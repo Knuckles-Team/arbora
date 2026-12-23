@@ -197,7 +197,10 @@ async def test_list_sources_returns_the_tenant_inventory() -> None:
     result = await list_sources(context, {}, None)
     assert result == {
         "value": {
-            "sources": [{"source_id": "src-1", "tenant": "tenant-a", "state": "active"}]
+            "sources": [
+                {"source_id": "src-1", "tenant": "tenant-a", "state": "active"}
+            ],
+            "unavailable": [],
         }
     }
     assert runner.list_calls == ["tenant-a"]
@@ -256,7 +259,8 @@ async def test_list_packs_returns_the_tenant_inventory() -> None:
     result = await list_packs(_context(runner=runner), {}, None)
     assert result == {
         "value": {
-            "packs": [{"pack_id": "pack-1", "tenant": "tenant-a", "state": "active"}]
+            "packs": [{"pack_id": "pack-1", "tenant": "tenant-a", "state": "active"}],
+            "unavailable": [],
         }
     }
     assert runner.pack_calls == ["tenant-a"]

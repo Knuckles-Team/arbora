@@ -11,11 +11,12 @@ import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+import httpx
 import msgpack
 import pytest
 
 from arbora.api.ops.registry_factory import get_registry
-from arbora.security.role_rights import EDITOR, role_rights
+from arbora.security.role_rights import EDITOR, PERSON, role_rights
 from arbora.security.scope_registry import scope_classes
 from tests import test_real_boot as boot
 
@@ -203,3 +204,54 @@ def _reads(caller: dict[str, Any], scope: str) -> tuple[bool, bool]:
     node = {"node_id": f"doc:{scope}"}
     read = boot._post_op(caller, "eg.graph.GetNodeProperties", node)["result"]
     return any(f"walrus{scope}" in hit["text"] for hit in found), bool(read)
+
+
+# spec: ARBORA-HOST-R047.6
+@pytest.mark.spec("ARBORA-HOST-R047.6")
+def test_a_person_with_the_basic_role_finds_writes_and_reads() -> None:
+    """What the fresh installation proves for its only caller, as a separate person."""
+    from fastmcp import Client
+
+    async def over_mcp(stack: dict[str, Any], *calls: tuple[str, dict]) -> list[Any]:
+        async with Client(f"{stack['base_url']}/mcp", auth=stack["token"]) as client:
+            asked = [await client.call_tool(tool, params) for tool, params in calls]
+            return [answer.structured_content for answer in asked]
+
+    held: dict[str, Any] = {}
+    with boot._booted_stack(
+        before_serve=held.update, signer_grants=(f"tenant:{boot.TENANT}",)
+    ) as stack:
+        asyncio.run(_enroll(stack, held["signer_key"]))
+        rights = role_rights(list(get_registry()), scope_classes())[PERSON]
+        ada, bert = (
+            {**stack, "token": held["issuer"].token(person, roles=rights)}
+            for person in PEOPLE
+        )
+        note = {"namespace": "first", "key": "note"}
+        entry = {**note, "value": {"text": "sent by ada"}}
+        found = boot._post_op(ada, "retrieval.search", {"query": "remember a note"})
+        assert found["ok"] is True, found
+        boot._post_op_keyed(ada, "memory.write", entry)
+        assert "sent by ada" in json.dumps(boot._post_op(ada, "memory.read", note))
+
+        entry = {"namespace": "first", "key": "mcp", "value": {"text": "over mcp"}}
+        write = {"op": "memory.write", "params": entry, "require_plan": True}
+        found, preview = asyncio.run(
+            over_mcp(ada, ("find", {"intent": "remember a note"}), ("act", write))
+        )
+        assert found["ok"] is True, found
+        plan = {"plan_ref": preview["meta"]["plan"]["plan_ref"]}
+        ask = {"op": "memory.read", "params": {"namespace": "first", "key": "mcp"}}
+        written, read = asyncio.run(
+            over_mcp(ada, ("act", {**write, **plan}), ("ask", ask))
+        )
+        assert written["ok"] is True and "over mcp" in json.dumps(read), (written, read)
+        # The entry belongs to its writer.
+        for own in ({**note}, ask["params"]):
+            other = httpx.post(
+                f"{bert['base_url']}/api/v1/ops/memory.read",
+                json=own,
+                headers={"Authorization": f"Bearer {bert['token']}"},
+                timeout=30,
+            )
+            assert "sent by ada" not in other.text and "over mcp" not in other.text

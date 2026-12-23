@@ -4,6 +4,7 @@
 
 ### Added
 
+- `ingest.sources.list` and `ingest.packs.list` name in `unavailable` the connected servers that did not answer, and show the rest. Before, one silent server failed the whole list.
 - `jobs.cancel` cancels a job that your schedule or `program.optimize` queued.
 - Arbora fetches the token of the identity broker itself and renews it before it ends. Set `IDENTITY_BROKER_CLIENT_ID` and `IDENTITY_BROKER_CLIENT_SECRET_REF`; `IDENTITY_BROKER_TOKEN_URL` is needed only when the broker uses another token endpoint. While the identity provider does not answer, arbora keeps serving and `/health/ready` reports `sign_in` as unavailable.
 - One function decides whether an approval counts. It names the person, reads the approver group at the moment of use, compares the whole request, and needs an engine that reserves the decision record for its System identity.

@@ -94,7 +94,8 @@ def _fault(reply: httpx.Response) -> str:
 def _plan_to_confirm(op: Any, reply: httpx.Response) -> str | None:
     """The plan of a preview that the caller itself may confirm."""
     if "plan_ref" in reply.text and op.confirm in {Confirm.PLAN, Confirm.NONE}:
-        return _error(reply)["details"]["plan_ref"]
+        # An answer may hold the plan of somebody's request; only a refusal is a preview.
+        return _error(reply).get("details", {}).get("plan_ref")
     return None
 
 

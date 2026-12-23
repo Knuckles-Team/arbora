@@ -90,6 +90,8 @@ class IngestSourceInventory(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     sources: tuple[IngestSourceRecord, ...]
+    #: Connected servers that did not say which sources they have.
+    unavailable: tuple[str, ...] = ()
 
 
 class IngestPackRecord(BaseModel):
@@ -108,6 +110,8 @@ class IngestPackInventory(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     packs: tuple[IngestPackRecord, ...]
+    #: Connected servers that did not say which sources they have.
+    unavailable: tuple[str, ...] = ()
 
 
 IngestJobKind = Literal[

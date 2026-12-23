@@ -133,7 +133,7 @@ async def _swap(
 
 
 async def test_a_swap_that_another_write_overtook_is_sent_again(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     engine = _Busy(3)
     assert await _swap(monkeypatch, engine) == {"swapped": True}
@@ -142,6 +142,9 @@ async def test_a_swap_that_another_write_overtook_is_sent_again(
     with pytest.raises(EngineRefusal) as refused:
         await _swap(monkeypatch, always)
     assert refused.value.code == "WRITE_CONFLICT" and always.sent == 5
+    # The caller gets the code; the operator reads why in the log.
+    assert "KvCas: WRITE_CONFLICT the graph changed" in caplog.text
+    assert "the graph changed" not in str(refused.value.details)
     once = _Busy(1)
     with pytest.raises(EngineRefusal):
         await _swap(monkeypatch, once, "KvPut")

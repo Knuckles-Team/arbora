@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import logging
 from collections.abc import AsyncIterator, Iterator, Mapping
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import replace
@@ -25,6 +26,8 @@ from arbora.api.invoke.executor import ExecutionContext
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.core.claims import claim_values
 from arbora.security.anonymous import client_scope
+
+logger = logging.getLogger(__name__)
 
 
 def refusal_code(code: str, detail: str | None) -> str:
@@ -236,9 +239,15 @@ async def send_on_client(
     try:
         payload = await _sent(send_by_id, client, method, params, graph, key)
     except EngineResponseError as exc:
-        code = refusal_code(exc.code, exc.detail)
-        raise EngineRefusal(code, details=_refusal_details(code, exc.detail)) from exc
+        raise _refusal(method, exc.code, exc.detail) from exc
     return decode(payload)
+
+
+def _refusal(method: str, code: str, detail: str | None) -> EngineRefusal:
+    """The refusal for the caller, who gets the code only; the log keeps the reason."""
+    logger.warning("engine refused %s: %s %s", method, code, (detail or "")[:300])
+    named = refusal_code(code, detail)
+    return EngineRefusal(named, details=_refusal_details(named, detail))
 
 
 def _refusal_details(code: str, detail: str | None) -> dict[str, Any]:

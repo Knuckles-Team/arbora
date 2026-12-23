@@ -247,7 +247,8 @@ async def test_packs_list_serves_one_pack_per_declaring_connector(wired: Any) ->
     runner = wired.build(_Fleet())
     listed = (await service.list_packs(_context(runner), {}, None))["value"]
     assert listed == {
-        "packs": [{"pack_id": "fixture", "tenant": "tenant-a", "state": "active"}]
+        "packs": [{"pack_id": "fixture", "tenant": "tenant-a", "state": "active"}],
+        "unavailable": [],
     }
     failing = wired.build(_Fleet(fail_tool=True))
     params = {"source_id": "fixture/items", "mode": "full"}
@@ -343,7 +344,7 @@ async def test_for_each_fan_out_passes_through_the_declaration(wired: Any) -> No
 
     fleet.resources_read = read  # type: ignore[method-assign]
     runner = wired.build(fleet)
-    parsed = (await runner._declarations(None))["fixture"]
+    parsed = (await runner._declarations(None)).of["fixture"]
     child = parsed.source("details")
     assert child is not None and child.for_each is not None
     assert (child.for_each.source, child.for_each.argument, child.for_each.field) == (
@@ -551,3 +552,38 @@ async def test_a_person_without_the_fleet_rights_is_told_which(wired: Any) -> No
         await service.list_sources(context, {}, None)
     assert refused.value.code == "SCOPE_REQUIRED"
     assert refused.value.details == {"missing_scopes": ["mcp:delegate"]}
+
+
+@pytest.mark.spec("ARBORA-OPS-R020.6.2")
+async def test_a_silent_connector_is_named_and_the_rest_is_shown(wired: Any) -> None:
+    class Partly(_Fleet):
+        async def resources_list(self, caller: Any, **params: Any) -> dict[str, Any]:
+            listed = await super().resources_list(caller, **params)
+            uri = {"kind": "resource", "uri": "connector://resources"}
+            listed["items"] += [{**uri, "server": s} for s in ("silent", "broken")]
+            return listed
+
+        async def resources_read(
+            self, caller: Any, *, server: str, uri: str
+        ) -> dict[str, Any]:
+            if server == "silent":
+                raise TimeoutError
+            if server == "broken":
+                return {"uri": uri, "text": "not a declaration"}
+            return await super().resources_read(caller, server=server, uri=uri)
+
+    context = _context(wired.build(Partly()))
+    sources = (await service.list_sources(context, {}, None))["value"]
+    assert [s["source_id"] for s in sources["sources"]] == ["fixture/items"]
+    assert sources["unavailable"] == ["broken", "silent"]
+    packs = (await service.list_packs(context, {}, None))["value"]
+    assert [p["pack_id"] for p in packs["packs"]] == ["fixture"]
+    assert packs["unavailable"] == ["broken", "silent"]
+    # The others still sync; the silent one says so, and not that it has no such source.
+    params = {"source_id": "fixture/items", "mode": "full"}
+    receipt = (await service.sync_source(context, params, None))["value"]
+    assert receipt["status"] == "completed"
+    with pytest.raises(OperationRefused) as silent:
+        await service.get_source_status(context, {"source_id": "silent/items"}, None)
+    assert silent.value.code == "UNAVAILABLE"
+    assert silent.value.details["server"] == "silent"

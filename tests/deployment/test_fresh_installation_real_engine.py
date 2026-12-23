@@ -2,6 +2,10 @@
 
 The wheel is built from this checkout and installed into an environment of its own. The
 packages it needs come from the environment under test, so the engine is the one it holds.
+
+A start without a setting knows one caller, who holds the local secret. That alone does not
+prove what other people can do: tests/test_real_boot_everyday_person.py makes the same calls
+as a separate person with the basic role.
 """
 
 from __future__ import annotations

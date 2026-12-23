@@ -19,7 +19,7 @@ import logging
 import uuid
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from typing import Any, cast
+from typing import Any, NamedTuple, cast
 
 from scion_sdk.ingest.service import KnowledgeIngest
 from scion_sdk.ingest.source_sync import (
@@ -100,6 +100,7 @@ _LEASE_S = 600.0
 _SEAM_TIMEOUT_S = 60.0
 #: The fleet catalog page size (its maximum) and page bound for one listing.
 _CATALOG_PAGE = 100
+_READS_AT_ONCE = 8
 _MAX_CATALOG_PAGES = 50
 
 ClientFactory = Callable[[str], Awaitable[Any]]
@@ -307,6 +308,20 @@ def _job_times(item: Mapping[str, Any], status: str) -> tuple[int | None, int | 
     )
 
 
+class _Declarations(NamedTuple):
+    """What the connected servers declare, and which of them did not say it."""
+
+    of: dict[str, IngestSourceDeclaration]
+    unavailable: tuple[str, ...]
+
+    def get(self, server: str) -> IngestSourceDeclaration | None:
+        """What this server declares; a refusal when it did not answer."""
+        if server in self.unavailable:
+            reason = "the connector does not answer"
+            raise OperationRefused("UNAVAILABLE", {"reason": reason, "server": server})
+        return self.of.get(server)
+
+
 class ConnectorIngestRunner:
     """The ``ingest_runner`` service for declared connector sources.
 
@@ -338,9 +353,8 @@ class ConnectorIngestRunner:
         self._contract_for = contract_for or accepted_contract_source
         self._last_runs: dict[tuple[str, str, str], dict[str, str]] = {}
 
-    async def _declarations(self, caller: Any) -> dict[str, IngestSourceDeclaration]:
-        """Each fleet server's declaration, read from ``connector://resources``."""
-        _require_fleet_scopes(caller)
+    async def _declaring_servers(self, caller: Any) -> list[str]:
+        """The connected servers that offer a declaration."""
         items: list[Mapping[str, Any]] = []
         cursor: str | None = None
         for _ in range(_MAX_CATALOG_PAGES):
@@ -352,34 +366,50 @@ class ConnectorIngestRunner:
             cursor = found.get("next_cursor")
             if not cursor:
                 break
-        servers = sorted(
+        return sorted(
             {
                 str(item.get("server"))
                 for item in items
                 if item.get("uri") == RESOURCES_URI and item.get("server")
             }
         )
-        declarations: dict[str, IngestSourceDeclaration] = {}
-        for server in servers:
-            read = await self._fleet.resources_read(
-                caller, server=server, uri=RESOURCES_URI
-            )
-            payload = parse_declaration(str(_payload(read).get("text") or "{}"))
-            declarations[server] = IngestSourceDeclaration.model_validate(payload)
-        return declarations
 
-    async def sources_of(self, caller: Any, server: str) -> list[str]:
-        """The ids of the sources that one server declares; none when it does not answer."""
+    async def _declarations(self, caller: Any) -> _Declarations:
+        """Each fleet server's declaration, read from ``connector://resources``."""
+        _require_fleet_scopes(caller)
+        servers = await self._declaring_servers(caller)
+        # At once: several silent servers then cost one time limit, not one each.
+        slots = asyncio.Semaphore(_READS_AT_ONCE)
+
+        async def read(server: str) -> IngestSourceDeclaration | None:
+            async with slots:
+                return await self._declaration_of(caller, server)
+
+        answers = await asyncio.gather(*(read(server) for server in servers))
+        read_of = dict(zip(servers, answers, strict=True))
+        return _Declarations(
+            {server: found for server, found in read_of.items() if found is not None},
+            tuple(server for server, found in read_of.items() if found is None),
+        )
+
+    async def _declaration_of(
+        self, caller: Any, server: str
+    ) -> IngestSourceDeclaration | None:
+        """What one server declares; ``None`` when it does not answer or cannot be read."""
         try:
             read = await self._fleet.resources_read(
                 caller, server=server, uri=RESOURCES_URI
             )
             payload = parse_declaration(str(_payload(read).get("text") or "{}"))
-            declared = IngestSourceDeclaration.model_validate(payload)
+            return IngestSourceDeclaration.model_validate(payload)
         except Exception:
             logger.warning("the sources of %s are not known", server, exc_info=True)
-            return []
-        return [spec.source_id for spec in declared.sources]
+            return None
+
+    async def sources_of(self, caller: Any, server: str) -> list[str]:
+        """The ids of the sources that one server declares; none when it does not answer."""
+        declared = await self._declaration_of(caller, server)
+        return [] if declared is None else [spec.source_id for spec in declared.sources]
 
     async def _declared(self, caller: Any, source_id: str) -> tuple[Any, Any]:
         server, source = _split(source_id)
@@ -419,10 +449,12 @@ class ConnectorIngestRunner:
         declarations = await self._declarations(caller)
         records = [
             await self._record(tenant, server, declaration, spec)
-            for server, declaration in sorted(declarations.items())
+            for server, declaration in sorted(declarations.of.items())
             for spec in declaration.sources
         ]
-        return IngestSourceInventory(sources=tuple(records))
+        return IngestSourceInventory(
+            sources=tuple(records), unavailable=declarations.unavailable
+        )
 
     async def get_source_status(
         self, *, tenant: str, source_id: str, caller: Any = None
@@ -653,7 +685,7 @@ class ConnectorIngestRunner:
         """
         declarations = await self._declarations(caller)
         packs = []
-        for server, declaration in sorted(declarations.items()):
+        for server, declaration in sorted(declarations.of.items()):
             records = [
                 await self._record(tenant, server, declaration, spec)
                 for spec in declaration.sources
@@ -668,7 +700,9 @@ class ConnectorIngestRunner:
                     ),
                 )
             )
-        return IngestPackInventory(packs=tuple(packs))
+        return IngestPackInventory(
+            packs=tuple(packs), unavailable=declarations.unavailable
+        )
 
     @staticmethod
     def _job_record(
