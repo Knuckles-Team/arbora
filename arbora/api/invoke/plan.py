@@ -470,7 +470,8 @@ class EgPlanStore:
         if lease is None or refusal is not None or not gate.asks:
             return None
         grant = lease["grant"]
-        return await self._gated_refusal(grant, plan_ref, binding, gate, person)
+        issued = binding.as_issued(grant)
+        return await self._gated_refusal(grant, plan_ref, issued, gate, person)
 
     async def consume(
         self,
