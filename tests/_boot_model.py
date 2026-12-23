@@ -21,6 +21,9 @@ MAX_ASTRAL_TRIGGER = "__arbora_test_max_astral_reply__"
 OVERSIZED_EVENT_TRIGGER = "__arbora_test_oversized_terminal_event__"
 #: A request with this text is answered only after a minute.
 SLOW_REPLY_TRIGGER = "__arbora_test_slow_reply__"
+#: The JSON after this text is a tool call that the model makes once: ``{"tool", "with"}``.
+#: Its reply then repeats what the tool answered.
+TOOL_CALL_TRIGGER = "__arbora_test_tool_call__"
 MAX_ASTRAL_REPLY = "😀" * 65_536
 OVERSIZED_EVENT_REPLY = "😀" * 100_000
 
@@ -64,6 +67,75 @@ def _chunks(reply: str = REPLY) -> list[dict]:
     ]
 
 
+def _texts(messages: list[dict], role: str) -> list[str]:
+    """What the messages of ``role`` say; a content can be one text or several parts."""
+    said = [m.get("content") or "" for m in messages if m.get("role") == role]
+    return [c if isinstance(c, str) else "".join(p["text"] for p in c) for c in said]
+
+
+def _tool_call(messages: list[dict]) -> dict | None:
+    """The call that a person's text orders, until a tool has answered."""
+    asked = [t for t in _texts(messages, "user") if TOOL_CALL_TRIGGER in t]
+    if not asked or _texts(messages, "tool"):
+        return None
+    order = json.loads(asked[-1].split(TOOL_CALL_TRIGGER, 1)[1])
+    function = {"name": order["tool"], "arguments": json.dumps(order["with"])}
+    return {"index": 0, "id": "call-boot", "type": "function", "function": function}
+
+
+def _as_tool_call(answer: dict, call: dict) -> dict:
+    """``answer`` with a tool call in the place of its text."""
+    choice = answer["choices"][0]
+    part = "delta" if "delta" in choice else "message"
+    said = {"role": "assistant", "content": None, "tool_calls": [call]}
+    ends = "tool_calls" if part == "message" else choice["finish_reason"]
+    return {**answer, "choices": [{**choice, part: said, "finish_reason": ends}]}
+
+
+def _ordered(request: dict, answers: list[dict]) -> list[dict]:
+    """The answers, with a tool call when the request orders one."""
+    call = _tool_call(request.get("messages", []))
+    if call is None:
+        return answers
+    first = _as_tool_call(answers[0], call)
+    rest = [
+        json.loads(json.dumps(a).replace('"stop"', '"tool_calls"')) for a in answers[1:]
+    ]
+    return [first, *rest]
+
+
+def _planned(request: dict) -> str | None:
+    """A plan of one task, when the request asks for a plan and not for an answer."""
+    told = [
+        *_texts(request["messages"], "system"),
+        *_texts(request["messages"], "developer"),
+    ]
+    if not any("output_task_id" in text for text in told):
+        return None
+    prompt = _texts(request["messages"], "user")[-1]
+    task = {"task_id": "answer", "prompt": prompt, "depends_on": []}
+    return json.dumps({"tasks": [task], "output_task_id": "answer"})
+
+
+def _told_by_tools(request: dict) -> str:
+    messages = request.get("messages", [])
+    if not any(TOOL_CALL_TRIGGER in text for text in _texts(messages, "user")):
+        return ""
+    return "".join(f" The tool said: {text}" for text in _texts(messages, "tool"))
+
+
+def _reply(request: dict, messages: str) -> tuple[list[str], str]:
+    """The proofs that the request names, and the text of the answer."""
+    nonces = re.findall(r"proof-[0-9a-f]{32}", messages)
+    # Only explicit synthetic test prompts select a large response.
+    if MAX_ASTRAL_TRIGGER in messages:
+        return nonces, MAX_ASTRAL_REPLY
+    if OVERSIZED_EVENT_TRIGGER in messages:
+        return nonces, OVERSIZED_EVENT_REPLY
+    reply = REPLY + (" " + nonces[-1] if nonces else "")
+    return nonces, _planned(request) or reply + _told_by_tools(request)
+
+
 def _record_request(request: dict) -> None:
     """Append what the model was given: the system texts, tool names and user texts."""
     path = os.getenv("BOOT_MODEL_REQUESTS")
@@ -99,14 +171,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         messages = json.dumps(request.get("messages", []))
         _record_request(request)
         time.sleep(60 * (SLOW_REPLY_TRIGGER in messages))
-        nonces = re.findall(r"proof-[0-9a-f]{32}", messages)
-        # Only explicit synthetic test prompts select a large response.
-        if MAX_ASTRAL_TRIGGER in messages:
-            reply = MAX_ASTRAL_REPLY
-        elif OVERSIZED_EVENT_TRIGGER in messages:
-            reply = OVERSIZED_EVENT_REPLY
-        else:
-            reply = REPLY + (" " + nonces[-1] if nonces else "")
+        nonces, reply = _reply(request, messages)
         if receipt_path := os.getenv("BOOT_MODEL_RECEIPTS"):
             with Path(receipt_path).open("a") as receipts:
                 receipts.write(
@@ -116,9 +181,16 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                     + "\n"
                 )
         if not request.get("stream"):
-            self._send(200, "application/json", json.dumps(_completion(reply)).encode())
+            self._send(
+                200,
+                "application/json",
+                json.dumps(_ordered(request, [_completion(reply)])[0]).encode(),
+            )
             return
-        frames = "".join(f"data: {json.dumps(chunk)}\n\n" for chunk in _chunks(reply))
+        frames = "".join(
+            f"data: {json.dumps(chunk)}\n\n"
+            for chunk in _ordered(request, _chunks(reply))
+        )
         self._send(200, "text/event-stream", (frames + "data: [DONE]\n\n").encode())
 
     def _send(self, status: int, content_type: str, body: bytes) -> None:

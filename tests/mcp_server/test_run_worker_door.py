@@ -103,6 +103,17 @@ def test_the_worker_names_the_caller_of_the_session_and_the_process_gets_none() 
         assert door.run_worker(lambda _who: None) is None
 
 
+def test_only_the_process_takes_up_the_run_of_somebody_else() -> None:
+    door, _ = _door([])
+    asked: list[str] = []
+    with use_session(PROCESS):
+        worker = door.run_worker(lambda who: asked.append(who), submitter=WHO[0])
+        assert worker._submitter == {"principal": WHO[0], "tenant": WHO[1]}
+        assert worker._standing() is None and asked == [WHO[0]]
+    with use_session(PERSON), pytest.raises(RunWorkerRefused, match=CLAIM_REFUSED):
+        door.run_worker(lambda _who: None, submitter="somebody-else")
+
+
 @pytest.mark.parametrize("known", [True, False])
 def test_the_local_person_without_sign_in_runs_agents(
     monkeypatch: pytest.MonkeyPatch, known: bool

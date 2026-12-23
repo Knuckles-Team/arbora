@@ -107,6 +107,7 @@
 
 ### Fixed
 
+- The directory sync takes roles away from people who are in no mapped group any more, and it can give a role to a person who already exists. A failed or incomplete answer of the directory changes nothing. One person whom the engine refuses no longer stops the sync, and the last administrator keeps the roles.
 - A fresh reading of the connector catalog is no longer refused when the engine confirms it within the same moment.
 - Every refusal code of the engine now reaches the caller with a fitting HTTP status. Before, about 600 codes were answered as `INTERNAL`, which hid the reason.
 - A graph that is still opening answers HTTP 503 with `Retry-After` and `retryable: true`; it was an HTTP 400 that looked final. Other refusals that end by themselves, for example a full queue, carry `Retry-After` too. A graph whose stored data can not be read says that trying again does not help.

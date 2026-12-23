@@ -27,6 +27,7 @@ __all__ = [
     "RunWorkerRefused",
     "SUBMITTER_CHECK",
     "TAKEN_OVER",
+    "accepted_at",
     "lease_kept",
     "refusal_text",
     "worker_of",
@@ -101,6 +102,21 @@ def held_claim(claim: dict[str, Any] | None, worker: RunWorker | None) -> Any:
 def worker_of(claim: Any) -> RunWorker | None:
     """The worker of a held claim, ``None`` for a claim under the caller's own session."""
     return claim.worker if isinstance(claim, HeldClaim) else None
+
+
+def accepted_at(engine: Any, tenant: str, item_id: str) -> int | None:
+    """When the engine accepted a run, in seconds: the first entry of its history.
+
+    ``None`` when nobody can say, so nobody can say either whether the run may go on.
+    """
+    try:
+        page = engine.work_items.list_transitions(
+            tenant=tenant, work_item_id=item_id, cursor=None, limit=1
+        )
+        return int(page["entries"][0]["at_ms"]) // 1000
+    except Exception:
+        logger.warning("the start of run %s could not be read", item_id, exc_info=True)
+        return None
 
 
 def _fence_of(row: Mapping[str, Any], holder: str) -> tuple[str, int, int]:

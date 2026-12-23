@@ -467,29 +467,44 @@ class _TaskWorkItemEngine:
         own = _is_process(_ambient_session(), self._engine.door_session())
         return own or self.records_submitters()
 
-    def run_worker(self, standing: Callable[[str], str | None]) -> Any:
+    def _needs_worker(self, session: Any, others: bool) -> bool:
+        """``False`` for the process on its own run; refuse a caller on another's run."""
+        from arbora.a2a.run_worker import CLAIM_REFUSED, RunWorkerRefused
+
+        own = _is_process(session, self._engine.door_session())
+        if own and not others:
+            return False
+        if (others and not own) or not self.records_submitters():
+            raise RunWorkerRefused(CLAIM_REFUSED)
+        return True
+
+    def run_worker(
+        self, standing: Callable[[str], str | None], *, submitter: str = ""
+    ) -> Any:
         """The process as the worker of one run of the current caller, or ``None``.
+
+        Only the process itself may name another ``submitter``, for a run that it takes
+        up again after a restart. The engine compares the name in the claim.
 
         The submitter is the caller of the verified session. The process works on its own
         runs under its own session, so it gets ``None``. ``standing`` answers for the
         submitter it is given. The process identity reaches the
         engine's write verbs only inside the returned worker.
         """
-        from arbora.a2a.run_worker import CLAIM_REFUSED, RunWorker, RunWorkerRefused
+        from arbora.a2a.run_worker import RunWorker
 
         session = _ambient_session()
-        if _is_process(session, self._engine.door_session()):
-            return None
-        if not self.records_submitters():
-            raise RunWorkerRefused(CLAIM_REFUSED)
         principal, tenant = _principal_of(session)
+        submitter = submitter or principal
+        if not self._needs_worker(session, submitter != principal):
+            return None
         graph = self._engine.work_item_graph
         return RunWorker(
             _BlockingWorkItems(self._engine.process_read_client(graph).work_items),
             graph=graph,
             tenant=tenant,
-            submitter=principal,
-            standing=lambda: standing(principal),
+            submitter=submitter,
+            standing=lambda: standing(submitter),
         )
 
 

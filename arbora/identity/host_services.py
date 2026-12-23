@@ -23,6 +23,7 @@ from arbora.identity.directory_sync import (
     run_sync,
 )
 from arbora.identity.engine import IdentityUnavailable
+from arbora.identity.engine_admin import IdentityRefused
 from arbora.identity.ldap import LdapBindConfig
 from arbora.identity.scim import ScimServiceCredential, ScimUser
 from arbora.identity.scim_routes import ScimPorts
@@ -205,7 +206,7 @@ class DirectorySyncService:
                 self._config,
                 emit=self._emit,
             )
-        except (SyncRefused, IdentityUnavailable):
+        except (SyncRefused, IdentityRefused, IdentityUnavailable):
             return False
         return True
 

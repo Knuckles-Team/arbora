@@ -124,7 +124,9 @@ class Provider:
 
 @contextlib.contextmanager
 def installation(
-    prepare: Callable[[dict[str, Any]], None] = lambda _value: None, **settings: str
+    prepare: Callable[[dict[str, Any]], None] = lambda _value: None,
+    issuer_type: type[_Issuer] = PeopleIssuer,
+    **settings: str,
 ) -> Iterator[tuple[dict[str, Any], dict[str, str], Provider, Any]]:
     port = _free_port()
     origin = f"https://localhost:{port}"
@@ -151,7 +153,7 @@ def installation(
         process_token_roles=PROCESS_IDENTITY_ROLES,
         process_token_email=False,
         claim_tenant=False,
-        issuer_type=PeopleIssuer,
+        issuer_type=issuer_type,
         before_serve=before_serve,
     ) as stack:
 

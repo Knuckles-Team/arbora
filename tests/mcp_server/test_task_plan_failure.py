@@ -174,6 +174,13 @@ async def test_provider_failure_does_not_borrow_stale_owner_ledger(chain, monkey
     assert not calls
 
 
+def test_the_installed_packages_carry_what_a_planned_run_needs():
+    import meristem.graph
+
+    au, eg = task_plan_runtime._contracts()
+    assert au is meristem.graph and callable(eg.send_publish_current_plan)
+
+
 def test_missing_failure_contract_refuses_before_planning(monkeypatch):
     import meristem.graph as au
 

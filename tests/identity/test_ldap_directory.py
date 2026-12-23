@@ -16,6 +16,7 @@ BIND = LdapBindConfig(host="ldap.test", port=636, bind_dn="cn=svc")
 class _Connection:
     def __init__(self) -> None:
         self.searched: list[tuple] = []
+        self.result = {"result": 0}
         self.entries = [
             SimpleNamespace(
                 entry_attributes_as_dict={
@@ -60,6 +61,10 @@ def test_snapshot_reads_groups_and_the_disabled_flag() -> None:
         ("eve", (), True),
     ]
     assert connection.searched[0][0] == "dc=x"
+    # A search that a limit cut off is not the whole directory.
+    connection.result = {"result": 4}
+    with pytest.raises(IdentityUnavailable):
+        directory.snapshot()
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R010.2.2")

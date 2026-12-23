@@ -405,13 +405,26 @@ when the provider still states it. Who signs in during the first 30 seconds afte
 has none of the provider's roles until the next sign-in. An access token of another device that is less than 30 seconds old at the sign-out
 can still work until it ends.
 
+**The directory sync** (`ARBORA_LDAP_HOST`) follows the groups of an LDAP directory.
+`ARBORA_LDAP_GROUP_ROLES` says which group gives which roles. Who is in no such group any more
+loses the roles that the setting names, administrator included, and keeps every other role. One
+run takes something from at most `ARBORA_LDAP_MAX_DEPROVISION_FRACTION` of the people in the
+directory (0.2 by default; a small directory needs more), together with those whom it disables.
+A run that would take more changes nothing, and neither does one whose answer is empty, cut
+off or names no mapped group for anybody. The last administrator keeps the roles; the log says
+so at each run until somebody else administers. A person who is missing from the directory
+altogether keeps their roles, because arbora cannot tell them from an account made in arbora:
+disable them there. A role that you take out of the setting is no longer the directory's, so
+take it away in arbora.
+
 **End all sessions of a person.** An administrator does this with `identity.users.force_logout`.
 Everything from a sign-in before that moment is refused, also a token that a program renewed
 since. The person's running agents end too, before their next step: a model request, a tool
 call or any other effect. Such a run ends as failed and names this reason; what it did before
-stays done. Who signs in during the first 30 seconds afterwards is refused once and has to
+stays done. A run counts from the moment arbora accepted it, also when it waited or goes on
+after a restart. Who signs in during the first 30 seconds afterwards is refused once and has to
 sign in again. Arbora sees the time of the sign-in only in the claim `auth_time`. Without it a program
-can fetch new tokens until its session at the provider ends, so end that session there too. To
+can fetch new tokens, which count as a new sign-in, until its session at the provider ends, so end that session there too. To
 lock somebody out, use `arbora-identity disable`: it refuses every token of the person, new
 ones as well. After `enable` the person can sign in again, at the earliest 30 seconds after the
 lock-out.

@@ -102,7 +102,7 @@ def test_the_end_of_all_sessions_takes_no_right(
     ("family", "op", "request_"),
     [
         ("user", "set_status", {"principal_id": "usr:1", "status": "active"}),
-        ("access", "change_user_role", {"principal_id": "usr:1", "change": "assign"}),
+        ("access", "change_user_role", {"principal_id": "usr:1", "change": "add"}),
         ("access", "change_membership", {"principal_id": "usr:1", "change": "add"}),
         ("user", "get", {"id": "usr:1"}),
     ],

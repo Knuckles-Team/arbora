@@ -107,7 +107,7 @@ _WITHDRAWS = MappingProxyType(
         ("session", "revoke_all"): "id",
     }
 )
-_GIVES = frozenset({"active", "assign", "add"})
+_GIVES = frozenset({"active", "add"})
 
 
 def _times(family: str, now: int) -> Cutoff:

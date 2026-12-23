@@ -8,6 +8,7 @@ import pytest
 
 from arbora.identity.directory_sync import SyncConfig, SyncRefused, run_sync
 from arbora.identity.engine import IdentityUnavailable
+from arbora.identity.engine_admin import IdentityRefused
 from arbora.identity.ldap import DirectoryUser, LdapBindConfig
 
 BIND = LdapBindConfig(host="ldap.test", port=636, bind_dn="cn=svc")
@@ -27,12 +28,38 @@ class Directory:
 
 
 class Port:
-    def __init__(self, existing):
+    """The engine's people. It takes only the words of its contract."""
+
+    def __init__(self, existing, administrators=()):
         self.existing, self.calls = existing, []
+        self.administrators = set(administrators)
 
     async def identity(self, client, claims, family, op, request=None, *, expect):
         self.calls.append((family, op, request))
-        return self.existing if (family, op) == ("user", "list") else {}
+        return getattr(self, f"_{op}", dict)(**(request or {}))
+
+    def _list(self, **_page):
+        return self.existing
+
+    def _resolve(self, id):
+        return {"scopes": ["identity:admin"] if id in self.administrators else []}
+
+    def _change_user_role(self, change, **_request):
+        assert change in ("add", "remove")
+
+    def _create(self, username, **_request):
+        if not username.isascii():
+            raise IdentityRefused("IDENTITY_INVALID_REQUEST")
+
+    def changed(self):
+        """The writes, each as person, role or state, and what happened to it."""
+        asked = [
+            r for _, op, r in self.calls if op in ("change_user_role", "set_status")
+        ]
+        return [
+            (r["principal_id"], r.get("role_id", r.get("status")), r.get("change"))
+            for r in asked
+        ]
 
 
 def _users(*names, disabled=()):
@@ -81,3 +108,101 @@ def test_bind_failure_and_deprovision_fraction_write_nothing() -> None:
     assert (
         IdentityUnavailable is not None
     )  # an empty snapshot is refused by the plan itself
+
+
+def _row(name, *roles, **changes):
+    row = {"username": name, "principal_id": f"p-{name}", "roles": list(roles)}
+    return {
+        **row,
+        "kind": "human",
+        "status": "active",
+        "is_bootstrap": False,
+        **changes,
+    }
+
+
+def _others(count, group="cn=eng"):
+    return [DirectoryUser(f"u{n}", (group,)) for n in range(count)]
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R010.2.3.3")
+def test_who_left_every_mapped_group_loses_what_the_mapping_gives() -> None:
+    port = Port(
+        [
+            _row("eve", "engineer", "operator", "user", "given-here"),
+            _row("zoe", "user"),
+        ],
+        administrators=("p-eve", "p-zoe"),
+    )
+    left = [DirectoryUser("Eve", ("cn=other",)), DirectoryUser("zoe")]
+    report, events = _run(port, Directory([*_others(8), *left]))
+    assert port.changed() == [
+        ("p-eve", "engineer", "remove"),
+        ("p-eve", "operator", "remove"),
+    ]
+    assert (report.withdrawn, report.refused) == (1, 0)
+    assert events[-1]["withdrawn"] == "1"
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R010.2.3.3")
+def test_too_many_at_once_take_nothing() -> None:
+    """Those who left and those disabled count together."""
+    names = ("ann", "bob", "eve")
+    port = Port([_row(name, "engineer") for name in names])
+    gone = [DirectoryUser("ann"), DirectoryUser("bob"), DirectoryUser("eve", (), True)]
+    with pytest.raises(SyncRefused) as refused:
+        _run(port, Directory([*_others(8), *gone]))
+    assert refused.value.code == "DEPROVISION_FRACTION_EXCEEDED"
+    assert {op for _, op, _ in port.calls} == {"list"}
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R010.2.3.3")
+@pytest.mark.parametrize("group", ["cn=other", "cn=ops"])
+def test_the_last_administrator_keeps_the_roles_and_the_rest_goes_on(group) -> None:
+    """Also when another group gives fewer roles; the emergency account does not count."""
+    others = [
+        _row("root", is_bootstrap=True),
+        _row("off", status="disabled"),
+        _row("job", kind="service"),
+        _row("bob", "operator"),
+    ]
+    admins = ("p-eve", "p-root", "p-off", "p-job")
+    port = Port([_row("eve", "engineer", "operator"), *others], administrators=admins)
+    people = [*_others(20), DirectoryUser("eve", (group,)), DirectoryUser("bob")]
+    report, events = _run(port, Directory(people))
+    assert port.changed() == [("p-bob", "operator", "remove")]
+    assert (report.refused, events[-1]["outcome"]) == (1, "incomplete")
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R010.2.3.3")
+def test_a_failed_answer_or_one_without_groups_takes_nothing() -> None:
+    port = Port([_row("eve", "engineer")])
+
+    class Broken(Directory):
+        def snapshot(self):
+            raise ConnectionError("cut off")
+
+    hidden = Directory(
+        [DirectoryUser(f"u{n}") for n in range(9)] + [DirectoryUser("eve")]
+    )
+    for directory, code in (
+        (Broken([]), "DIRECTORY_READ_FAILED"),
+        (Directory([]), "DIRECTORY_READ_FAILED"),
+        (hidden, "DIRECTORY_NAMES_NO_GROUP"),
+    ):
+        with pytest.raises(SyncRefused) as refused:
+            _run(port, directory)
+        assert refused.value.code == code
+    assert port.changed() == []
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R010.2.3.3")
+def test_a_person_the_engine_refuses_does_not_stop_the_others() -> None:
+    port = Port([_row("eve", "engineer")])
+    people = [
+        *_others(8),
+        DirectoryUser("jos\u00e9", ("cn=eng",)),
+        DirectoryUser("eve"),
+    ]
+    report, _ = _run(port, Directory(people))
+    assert (report.created, report.withdrawn, report.refused) == (8, 1, 1)

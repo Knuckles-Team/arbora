@@ -19,7 +19,7 @@ from typing import Any
 import httpx
 import pytest
 
-from tests._boot_model import REPLY, SLOW_REPLY_TRIGGER
+from tests._boot_model import REPLY, SLOW_REPLY_TRIGGER, TOOL_CALL_TRIGGER
 from tests.identity.test_host_commands_real_boot import run_command
 from tests.identity.test_provider_sign_in_real_boot import (
     CLIENT,
@@ -59,7 +59,7 @@ def _working(stack: dict[str, Any], person: Any) -> str:
 
     def listed() -> bool:
         rows = _tasks(person)
-        found[:] = [k for k, row in rows.items() if "working" in json.dumps(row)]
+        found[:] = [k for k, row in rows.items() if row["state"] == "active"]
         return bool(found)
 
     _wait(listed, timeout=60, what="a working run", logs=stack["logs"])
@@ -67,17 +67,17 @@ def _working(stack: dict[str, Any], person: Any) -> str:
 
 
 def _ended(stack: dict[str, Any], person: Any, task: str) -> str:
-    """How the run ended, as its person reads it."""
-    seen: list[str] = []
+    """How the run ended, as its person reads it: the state and the reason of a failure."""
+    seen: list[Any] = []
 
     def ended() -> bool:
         status, answer = call(person, "agents.tasks.get", {"task_id": task})
         assert status == 200, answer
-        seen[:] = [json.dumps(answer)]
-        return not any(f'"{word}"' in seen[0] for word in ("working", "submitted"))
+        seen[:] = [answer["result"]["value"]]
+        return seen[0]["state"] not in ("queued", "active")
 
     _wait(ended, timeout=150, what="the end of the run", logs=stack["logs"])
-    return seen[0]
+    return f"{seen[0]['state']} {seen[0]['error_code']}"
 
 
 def _slow() -> str:
@@ -121,7 +121,7 @@ def test_a_sign_out_ends_the_cookie_for_good_and_no_run() -> None:
 
             assert refused()
             again = enter(provider, browser, "ada")
-            assert "completed" in _ended(stack, again, task)
+            assert _ended(stack, again, task) == "done None"
         stack["restart_arbora"]()
         _wait(
             lambda: _is_up(again), timeout=120, what="the restart", logs=stack["logs"]
@@ -154,7 +154,7 @@ def test_the_basic_role_stops_a_run_and_reads_its_events() -> None:
             began = time.monotonic()
             status, answer = call(ada, "agents.tasks.cancel", {"task_id": task})
             assert status == 200, answer
-            assert "cancel" in _ended(stack, ada, task)
+            assert _ended(stack, ada, task).startswith("failed CANCEL")
             assert time.monotonic() - began < 30
             assert REPLY not in asked.result(timeout=60)[1]
 
@@ -179,8 +179,7 @@ def test_the_end_of_all_sessions_ends_a_working_run_and_a_new_sign_in_works() ->
             time.sleep(max(0.0, locked + 32 - time.time()))
             again = enter(provider, browser, "ada")
             said = _ended(stack, again, task)
-        assert "failed" in said and "ended all sessions" in said, said
-        assert REPLY not in said
+        assert said == "failed SESSIONS_ENDED"
         assert REPLY in _ask(again, "Hello again.")[1]
 
 
@@ -193,29 +192,39 @@ def _principal_of(value: Any) -> str:
     return found[0]
 
 
+def _synced(env: dict[str, str], who: str, state: str) -> dict[str, Any]:
+    """What one run of the directory sync did, and the roles the person has after it."""
+    done = subprocess.run(
+        [sys.executable, "-m", "tests.identity._sync_once", who, state],
+        env={**env, "PYTHONPATH": os.pathsep.join(sys.path)},
+        capture_output=True,
+        text=True,
+        timeout=240,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr[-4000:]
+    return dict(json.loads(done.stdout.splitlines()[-1]))
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R010.2.3.3")
 def test_a_role_that_the_directory_takes_is_not_brought_back_by_an_old_token() -> None:
+    users = "identity.users.list"
     with _set_up() as (stack, env, provider, browser):
-        assert enter(provider, browser, "ada", groups=["it"])
+        assert enter(provider, browser, "ada")
+        # Somebody else administers, so the last administrator is not at stake.
+        root = provider._token("root", {"groups": ["it"]})
+        assert _api(stack, root, users).status_code == 200
+        given = _synced(env, "ada", "in")
+        assert ("administrator" in given["roles"], given["refused"]) == (True, 0), given
         issued = int(time.time())
-        old = provider._token("ada", {"iat": issued - 60, "groups": ["it"]})
-        users = "identity.users.list"
+        old = provider._token("ada", {"iat": issued - 60, "azp": CLIENT})
         assert _api(stack, old, users).status_code == 200
-        done = subprocess.run(
-            [sys.executable, "-m", "tests.identity._sync_once", "ada"],
-            env={**env, "PYTHONPATH": os.pathsep.join(sys.path)},
-            capture_output=True,
-            text=True,
-            timeout=240,
-            check=False,
-        )
-        assert done.returncode == 0, done.stderr[-4000:]
-        roles = json.loads(done.stdout.splitlines()[-1])
-        assert roles["before"] != roles["after"], roles
+        taken = _synced(env, "ada", "out")
+        assert "administrator" not in taken["roles"], taken
+        assert (taken["withdrawn"], taken["refused"]) == (1, 0), taken
         _is_out(stack, old, 401, "TOKEN_SUPERSEDED")
-        # Issued a moment after the loss: within the clocks' difference it still opens
-        # the door, but it states the lost group in vain.
-        young = provider._token("ada", {"groups": ["it"], "azp": CLIENT})
-        assert _api(stack, young).status_code == 200
+        # Issued a moment after the loss: it opens the door, but gives no lost right.
+        young = provider._token("ada", {"azp": CLIENT})
         assert _api(stack, young, users).status_code == 403
 
 
@@ -235,3 +244,18 @@ def test_the_run_of_a_person_with_a_stored_plan_ends_with_an_answer() -> None:
         assert read[1]["result"]["value"]["task_plan"] != {
             "availability": "unavailable"
         }, read
+
+
+@pytest.mark.spec("ARBORA-OPS-R021.4.5.1.2.1")
+def test_a_changing_tool_inside_a_run_still_asks_the_person() -> None:
+    """The run started without a confirmation; what it wants to change needs one."""
+    wish = {"op": "preferences.set", "params": {"value": {"theme": "dark"}}}
+    order = f"{TOOL_CALL_TRIGGER} {json.dumps({'tool': 'act', 'with': wish})}"
+    with _set_up() as (stack, _env, provider, browser):
+        ada = enter(provider, browser, "ada")
+        status, text = _ask(ada, order)
+        assert (status, "CONFIRMATION_REQUIRED" in text) == (200, True), (
+            f"{text[-6000:]}\n{stack['logs']()[-8000:]}"
+        )
+        kept = call(ada, "preferences.get", {})
+        assert "dark" not in json.dumps(kept), kept

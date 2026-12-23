@@ -36,6 +36,7 @@ from .run_delegation import (
     RunDelegationRefused,
     delegation_refused,
 )
+from .run_worker import held_claim
 
 __all__ = [
     "A2ARunReclaimConsumer",
@@ -154,14 +155,7 @@ class A2ARunReclaimConsumer:
         engine = self._engine()
         with use_session(candidate.session):
             try:
-                claim = await asyncio.to_thread(
-                    work_items.claim_specific,
-                    engine,
-                    item_id,
-                    token=f"arbora-a2a-reclaim:{item_id}",
-                    lease_ttl_s=self._lease_ttl_s,
-                    now=self._clock(),
-                )
+                claim = await self._claim(engine, item_id, candidate)
             except Exception as exc:  # only the delegation refusal is an answer
                 if not delegation_refused(exc):
                     raise
@@ -172,7 +166,10 @@ class A2ARunReclaimConsumer:
                 return ReclaimOutcome(item_id, "skipped")
             try:
                 await self._authority.resume_reclaimed(
-                    engine, dict(item), claim, session=candidate.session
+                    engine,
+                    dict(item),
+                    claim,
+                    session=candidate.session,
                 )
             except RunDelegationRefused as refused:
                 # The claim names no delegation of the run's owner: no step runs.
@@ -183,6 +180,23 @@ class A2ARunReclaimConsumer:
                 )
                 return ReclaimOutcome(item_id, "failed")
             return ReclaimOutcome(item_id, "resumed")
+
+    async def _claim(
+        self, engine: Any, item_id: str, candidate: ReclaimCandidate
+    ) -> Any:
+        """The claim under the worker that asks for the person of the run at each step."""
+        worker = await self._authority.runs.worker_of_item(
+            engine, candidate.item, session=candidate.session
+        )
+        claim = await asyncio.to_thread(
+            work_items.claim_specific,
+            worker or engine,
+            item_id,
+            token=f"arbora-a2a-reclaim:{item_id}",
+            lease_ttl_s=self._lease_ttl_s,
+            now=self._clock(),
+        )
+        return held_claim(claim, worker)
 
     async def _fail(self, engine: Any, item: Mapping[str, Any]) -> None:
         """Final ``failed`` event first, then ``CancelWorkItem`` (the commit)."""

@@ -51,9 +51,7 @@ PLANNER_INSTRUCTIONS = (
 
 def _contracts() -> tuple[Any, Any]:
     try:
-        au = import_module("meristem.runtime")
-        runtime = import_module("meristem.runtime")
-        _failure_type = runtime.RunFailed
+        au = import_module("meristem.graph")
         eg = import_module("medulla.generated.coordination")
         models = import_module("medulla.generated.models")
         if not all(
