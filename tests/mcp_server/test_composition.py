@@ -330,8 +330,11 @@ def test_arbora_runtime_shapes_use_connector_content_contract() -> None:
     # The skills directory, plus the SDK data-resource provider that every
     # package shipping ontology files gets.
     skill_providers = [p for p in mcp.providers if type(p) is SkillsDirectoryProvider]
-    assert len(skill_providers) == 1 and len(mcp.providers) == 2
-    assert type(mcp.providers[1]).__name__ == "_DataResourceProvider"
+    assert len(skill_providers) == 1
+    assert [type(provider).__name__ for provider in mcp.providers[1:]] == [
+        "_DataResourceProvider",
+        "_DerivedOntologyProvider",
+    ]
     (provider,) = skill_providers
     skills_root = Path(arbora.skills.__file__).resolve().parent
     assert sorted(path.parent.name for path in skills_root.glob("*/SKILL.md")) == [
