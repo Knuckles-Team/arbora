@@ -12,20 +12,17 @@ import re
 from arbora.api.errors import EngineRefusal
 from arbora.security.operation_result import OpError
 
-_RIGHT = r"'([a-z][a-z0-9:_-]{1,63})'"
-_SCOPE = re.compile(rf"lacks required scope {_RIGHT}")
-#: The graph that all tenants share is open to the engine's operator only.
+_SCOPE = re.compile(r"lacks required scope '([a-z][a-z0-9:_-]{1,63})'")
+#: The graph that all tenants share, and what has no owner for each row, are open to an
+#: administrator of the engine only.
 _ADMIN = re.compile(
-    rf"lacks (admin capability required for {_RIGHT}|\w+ access to graph '__commons__')"
+    r"lacks (admin capability required for|\w+ access to graph '__commons__')"
+    r"|requires kg:admin|under active RLS"
 )
 _LACKED = "engine_right"
-_OPERATOR = "engine operator"
-_ONLY_ARBORA = "only_arbora_itself_holds_this_right_at_the_engine"
-
-
-def _only_arbora(scope: str) -> bool:
-    """Whether the engine gives this right to its own operator and to no role."""
-    return scope.startswith("admin:") or scope == "kg:admin"
+_ADMIN_GRANT = "admin grant"
+#: No right of a token stands for this grant, so ``missing_scopes`` can not name it.
+_NEEDS_GRANT = "needs_an_admin_grant_in_the_engine"
 
 
 def lacked_right(code: str, detail: str | None) -> dict[str, str]:
@@ -33,11 +30,9 @@ def lacked_right(code: str, detail: str | None) -> dict[str, str]:
     if code != "ACCESS_DENIED":
         return {}
     if _ADMIN.search(detail or ""):
-        return {_LACKED: _OPERATOR}
+        return {_LACKED: _ADMIN_GRANT}
     scope = _SCOPE.search(detail or "")
-    if scope is None:
-        return {}
-    return {_LACKED: _OPERATOR if _only_arbora(scope[1]) else scope[1]}
+    return {_LACKED: scope[1]} if scope else {}
 
 
 def engine_answer(refusal: EngineRefusal) -> OpError:
@@ -45,6 +40,6 @@ def engine_answer(refusal: EngineRefusal) -> OpError:
     right = refusal.details.get(_LACKED)
     if right is None:
         return OpError(refusal.code, dict(refusal.details), source="engine")
-    if right == _OPERATOR:
-        return OpError("POLICY_DENIED", {"reason": _ONLY_ARBORA})
+    if right == _ADMIN_GRANT:
+        return OpError("POLICY_DENIED", {"reason": _NEEDS_GRANT})
     return OpError("SCOPE_REQUIRED", {"missing_scopes": [right]})

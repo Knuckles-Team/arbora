@@ -9,8 +9,11 @@ handler did not run here, so it is neither proven nor a fault. The arbora under 
 starts by itself, and the test binds nothing for it.
 
 The walk runs as arbora's own identity, as a separate person with the basic role and as a
-separate administrator. Arbora's own identity alone proves little: what only it may do
-fails for people.
+separate administrator, who holds the rights and the grants that the setup gives. Arbora's
+own identity alone proves little: what only it may do fails for people. What a caller is
+offered must not fail for a right that this caller can never hold (ARBORA-OPS-R931.3).
+tests/deployment/test_fresh_installation_real_engine.py makes the same walk as the one
+person of an installation without sign-in.
 """
 
 from __future__ import annotations
@@ -20,6 +23,7 @@ import json
 import os
 import uuid
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 import httpx
@@ -28,10 +32,11 @@ import pytest
 from arbora.api.mcp.examples import example_params
 from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import Confirm, Effect, Surface
+from arbora.identity.installation import ROLE_GRANTS
 from arbora.security.role_rights import ADMINISTRATOR, PERSON, role_rights
 from arbora.security.scope_registry import scope_classes
-from tests.test_real_boot import TENANT, _booted_stack
-from tests.test_real_boot_everyday_person import _enroll
+from tests.test_real_boot import PROCESS_SUBJECT, TENANT, _booted_stack
+from tests.test_real_boot_everyday_person import _as, _enroll
 
 pytestmark = [pytest.mark.real_boot, pytest.mark.timeout(2400)]
 
@@ -54,6 +59,11 @@ _NOT_BUILT = (
     "invalid effect authority",
     "plan lease unavailable",
 )
+
+
+#: A generated operation with several variants. Its example is one that asks for a right of
+#: arbora itself, the others do not; the caller is told which right it is.
+_ONE_VARIANT = MappingProxyType({"eg.graph.PolicyEvolution": "admin:policy-capability"})
 
 
 def _error(reply: httpx.Response) -> dict[str, Any]:
@@ -177,6 +187,40 @@ def _let_in(answers: dict[str, dict[str, Any]]) -> bool:
     return '"ok":true' in answers["eg.graph.GetNodesByLabel"]["body"]
 
 
+def _failed(answers: dict[str, dict[str, Any]]) -> dict[str, str]:
+    return {op: a["fault"] for op, a in answers.items() if a["fault"]}
+
+
+def _never_allowed(
+    ops: list[Any], answers: dict[str, dict[str, Any]], who: str
+) -> dict[str, str]:
+    """What this person is offered and the engine never lets them do."""
+    rights = set(role_rights(ops, scope_classes()).get(who, ()))
+    offered = [o.id for o in ops if o.principals.admits("human") and o.scopes <= rights]
+    lacking = [op for op in offered if _lacks_a_right(op, answers[op]["body"])]
+    return {
+        op: f"offered, never allowed: {answers[op]['body'][:300]}" for op in lacking
+    }
+
+
+def _lacks_a_right(op_id: str, body: str) -> bool:
+    known = f'"missing_scopes":["{_ONE_VARIANT.get(op_id)}"]'
+    refused = '"SCOPE_REQUIRED"' in body or "needs_an_admin_grant" in body
+    return refused and known not in body
+
+
+async def _grant_administrator(stack: dict[str, Any]) -> None:
+    """The grants that the setup gives the role of an administrator."""
+
+    async def grant(client: Any) -> None:
+        for given in ROLE_GRANTS[ADMINISTRATOR]:
+            await client.rbac.add_grant(
+                ADMINISTRATOR, given["resource"], given["action"]
+            )
+
+    await _as(stack, PROCESS_SUBJECT, ("kg:admin", "kg:write"), grant)
+
+
 def _tokens(stack: dict[str, Any], ops: list[Any]) -> dict[str, str]:
     """A token for arbora's own identity, the basic role and an administrator."""
     rights = role_rights(ops, scope_classes())
@@ -209,10 +253,11 @@ def _walk(stack: dict[str, Any], ops: list[Any], who: str) -> dict[str, str]:
     assert answers.keys() == {op.id for op in ops}
     assert _let_in(answers), who
     _only_console_operations_wait(ops, answers)
-    return {f"{who} {op}": a["fault"] for op, a in answers.items() if a["fault"]}
+    faults = _never_allowed(ops, answers, who) | _failed(answers)
+    return {f"{who} {op}": fault for op, fault in faults.items()}
 
 
-@pytest.mark.spec("ARBORA-OPS-R931")
+@pytest.mark.spec("ARBORA-OPS-R931", "ARBORA-OPS-R931.3")
 def test_every_offered_operation_answers_on_a_real_engine() -> None:
     ops = [op for op in get_registry() if Surface.HTTP in op.surfaces]
     assert len(ops) > 1000
@@ -221,10 +266,13 @@ def test_every_offered_operation_answers_on_a_real_engine() -> None:
     with _booted_stack(
         extra_token_roles=roles,
         before_serve=held.update,
-        signer_grants=(f"tenant:{TENANT}",),
+        signer_grants=(f"tenant:{TENANT}", ADMINISTRATOR),
     ) as stack:
-        people = tuple(f"a-{role}" for role in (PERSON, ADMINISTRATOR))
-        asyncio.run(_enroll(stack, held["signer_key"], people))
+        asyncio.run(_enroll(stack, held["signer_key"], (f"a-{PERSON}",)))
+        administrator = (f"a-{ADMINISTRATOR}",)
+        roles_held = (ADMINISTRATOR,)
+        asyncio.run(_enroll(stack, held["signer_key"], administrator, roles_held))
+        asyncio.run(_grant_administrator(stack))
         faults = _walk(stack, ops, "arbora")
         faults |= _walk(stack, ops, PERSON) | _walk(stack, ops, ADMINISTRATOR)
     assert faults == {}

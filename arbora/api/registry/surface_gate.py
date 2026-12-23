@@ -21,7 +21,8 @@ _PRINCIPAL_WIDTH = MappingProxyType(
     {
         "any": 3,
         "human": 2,
-        "service_only": 2,
+        "host_only": 2,
+        "service_only": 1,
         "human_undelegated": 1,
     }
 )

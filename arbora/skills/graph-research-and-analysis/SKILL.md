@@ -24,7 +24,6 @@ exist: search with `find(intent="...")`.
 | Need | Operation |
 |---|---|
 | Gather from the graph and the web | `retrieval.search`, `retrieval.space`, `research.web`, `query.uql` |
-| Compare retrieval methods | `retrieval.evaluation.compare` |
 | One report across sources | `query.cross_source_report` |
 | Structure and influence in the graph | `eg.compute.PageRank`, `eg.compute.BetweennessCentrality` |
 | Effect of an intervention, or a what-if | `eg.query.CausalEstimate`, `eg.query.CausalCounterfactual` |

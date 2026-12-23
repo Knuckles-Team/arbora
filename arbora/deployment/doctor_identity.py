@@ -355,12 +355,13 @@ def _graph_identity_readiness(token_ref: str, oauth2: Any) -> tuple[str, bool]:
     return "oauth2_client_credentials", ready
 
 
-def _anonymous_identity(cfg: Any) -> dict[str, Any]:
+def _anonymous_identity() -> dict[str, Any]:
     """The login-free mode, judged by the checks the start itself runs."""
+    from arbora.core.settings import RuntimeConfig
     from arbora.security.anonymous import validate_configuration
 
     try:
-        validate_configuration(cfg)
+        validate_configuration(RuntimeConfig())
     except ValueError as exc:
         return _result(
             "graph_identity",
@@ -420,7 +421,7 @@ def _check_graph_identity() -> dict[str, Any]:
 
         cfg = AgentConfig()
         if getattr(cfg, "arbora_auth_mode", "external") == "none":
-            return _anonymous_identity(cfg)
+            return _anonymous_identity()
         if local_process_authority_enabled(cfg):
             return _result(
                 "graph_identity",

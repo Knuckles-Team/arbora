@@ -9,7 +9,10 @@ and none can call it. Three facts decide it, and all come from the program:
 * it is an engine method that no person can use yet
   (:data:`NOT_SERVED_METHODS`).
 
-The registry factory applies the rule once. Removing the mark, or a pinned
+An operation that only signed-in people cannot use is offered to the callers who can
+(:data:`HOST_ONLY`, ARBORA-OPS-R931.8).
+
+The registry factory applies the rules once. Removing the mark, or a pinned
 engine that has the permission, offers the operation again.
 """
 
@@ -32,6 +35,40 @@ NOT_SERVED_METHODS: Mapping[str, str] = MappingProxyType(
     }
 )
 
+#: The engine refuses these to every signed-in person, also to an administrator, because
+#: they need an ``Admin`` grant in the engine. That grant opens all of its administration,
+#: where the fresh sign-in of arbora does not stand in front, so arbora does not give it.
+HOST_ONLY: frozenset[str] = frozenset(
+    {
+        "agents.certify",
+        "decisions.evaluations.read",
+        "eg.cluster.ListRegisteredServers",
+        "eg.cluster.PlanMatViewGet",
+        "eg.messaging.AwaitWatermark",
+        "eg.messaging.CdcRead",
+        "eg.messaging.CepPoll",
+        "eg.messaging.FiredTriggers",
+        "eg.messaging.ListTriggers",
+        "eg.messaging.ReadContinuousQuery",
+        "eg.messaging.Watch",
+        "finance.delegation.grant",
+        "finance.delegation.revoke",
+        "fleet.servers.config.get",
+        "fleet.skills.toggle",
+        "fleet.tools.toggle",
+        "ontology.portable.import",
+        "policy.create",
+        "policy.retire",
+        "policy.review.approve",
+        "policy.source.bind",
+        "policy.update",
+        "retrieval.evaluation.compare",
+        "skills.eval.calibrate",
+        "skills.eval.case.add",
+        "skills.eval.report",
+    }
+)
+
 
 def not_offered(row: str) -> Callable[[Handler], Handler]:
     """Mark a handler that cannot succeed yet with the row that will change that."""
@@ -49,4 +86,4 @@ def not_offered_row(handler: object) -> str | None:
     return row if isinstance(row, str) else None
 
 
-__all__ = ["NOT_SERVED_METHODS", "not_offered", "not_offered_row"]
+__all__ = ["HOST_ONLY", "NOT_SERVED_METHODS", "not_offered", "not_offered_row"]

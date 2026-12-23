@@ -1235,3 +1235,21 @@ def test_python_env_fails_when_meristem_absent() -> None:
     assert result["status"] == "fail"
     assert result["detail"] == "meristem not installed"
     assert result["remediation"] == "pip install meristem"
+
+
+@pytest.mark.spec("ARBORA-HOST-R047.5")
+@pytest.mark.parametrize(
+    ("jwks", "status"), [("", "ok"), ("https://login.example.test/keys", "fail")]
+)
+def test_graph_identity_doctor_judges_a_real_login_free_installation(
+    monkeypatch: pytest.MonkeyPatch, jwks: str, status: str
+) -> None:
+    """With the settings a host really reads, not a stand-in for them."""
+    monkeypatch.setenv("ARBORA_AUTH_MODE", "none")
+    monkeypatch.setenv("AUTH_JWT_JWKS_URI", jwks)
+    for secret in ("GRAPH_SERVICE_AUTH_SECRET", "MEDULLA_SIGNER_KEYS_JSON"):
+        monkeypatch.delenv(secret, raising=False)
+    report = D.run_doctor(["graph_identity"], config=RuntimeConfig())
+    (result,) = report["checks"]
+    assert result["status"] == status, result
+    assert result["data"]["mode"] == "anonymous_local"

@@ -284,19 +284,9 @@ def _identity_fields_valid(caller: RequestCaller) -> bool:
 
 def principal_rule(op: Any, caller: RequestCaller) -> OpError | None:
     rule = op.principals
-    is_service = caller.principal_kind == "service"
-    is_human = caller.principal_kind == "human"
-    if rule not in set(PrincipalRule):
-        return OpError("PRINCIPAL_NOT_ALLOWED")
-    denied = (
-        (rule == PrincipalRule.HUMAN and not is_human)
-        or (
-            rule == PrincipalRule.HUMAN_UNDELEGATED
-            and (not is_human or caller.delegated)
-        )
-        or (rule == PrincipalRule.SERVICE_ONLY and not is_service)
-    )
-    if denied:
+    if rule not in set(PrincipalRule) or not PrincipalRule(rule).admits(
+        caller.principal_kind, delegated=caller.delegated
+    ):
         return OpError("PRINCIPAL_NOT_ALLOWED")
     return None
 

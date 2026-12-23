@@ -358,16 +358,6 @@ tasks:
     op: models.list
     params_match: {}
   budget: 3
-- id: ops-backup
-  area: fleet
-  family: ops.backup
-  prompt: 'Reserve a durable backup scoped to the caller''s own tenant. For example: back up this tenant
-    now.'
-  expect:
-    kind: op_call
-    op: ops.backup
-    params_match: {}
-  budget: 4
 - id: ops-config
   area: fleet
   family: ops.config
@@ -417,16 +407,6 @@ tasks:
     op: ops.process.propose
     params_match: {}
   budget: 3
-- id: ops-restore
-  area: fleet
-  family: ops.restore
-  prompt: 'Restore a durable backup scoped to the caller''s own tenant. For example: restore this tenant
-    from a backup.'
-  expect:
-    kind: op_call
-    op: ops.restore
-    params_match: {}
-  budget: 4
 - id: ops-tenants
   area: fleet
   family: ops.tenants

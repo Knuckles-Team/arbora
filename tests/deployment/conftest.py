@@ -25,7 +25,7 @@ _CHILD = textwrap.dedent(
     from arbora.deployment import engine_lock
     from arbora.core.settings import RuntimeConfig
     from arbora.mcp_server.composition import (
-        ensure_local_engine, local_engine_config,
+        attach_reused_engine, ensure_local_engine, local_engine_config,
     )
     from arbora.mcp_server.served_engine import EngineAttachments
     base = Path(sys.argv[3])
@@ -36,7 +36,11 @@ _CHILD = textwrap.dedent(
         extra_args=("--auth-mode", "none"), start_timeout_s=90, stop_grace_s=20,
     )
     attachments = EngineAttachments()
-    endpoint = ensure_local_engine(config, attachments)
+    if sys.argv[4] == "reuse":
+        endpoint = config.endpoint
+        attach_reused_engine(endpoint, 5)
+    else:
+        endpoint = ensure_local_engine(config, attachments)
     print(json.dumps({"address": endpoint.address, "spawned": attachments.spawned}),
           flush=True)
     sys.stdin.readline()
@@ -93,10 +97,11 @@ class Child:
 
 
 @pytest.fixture
-def start_child(runtime_dir: Path, tmp_path: Path) -> Iterator[Callable[[int], Child]]:
+def start_child(runtime_dir: Path, tmp_path: Path) -> Iterator[Callable[..., Child]]:
+    """Start an arbora host; ``reuse`` is one whose operator named the engine."""
     children: list[Child] = []
 
-    def start(port: int) -> Child:
+    def start(port: int, how: str = "own") -> Child:
         process = subprocess.Popen(  # noqa: S603 - fixed argv, the running interpreter
             [
                 sys.executable,
@@ -105,6 +110,7 @@ def start_child(runtime_dir: Path, tmp_path: Path) -> Iterator[Callable[[int], C
                 str(port),
                 str(tmp_path / "store"),
                 str(runtime_dir),
+                how,
             ],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,

@@ -37,6 +37,22 @@ def test_redacted_traceback_keeps_frames_and_drops_messages() -> None:
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R653")
+@pytest.mark.parametrize(
+    ("code", "shown"),
+    [("STALE_VERSION", True), ("INTERNAL", True), (SECRET, False), ("KEY", False)],
+)
+def test_the_error_code_of_the_engine_stays_readable(code: str, shown: bool) -> None:
+    class Refusal(Exception):
+        def __init__(self) -> None:
+            super().__init__(SECRET)
+            self.code = code
+
+    text = redacted_traceback(Refusal())
+    assert SECRET not in text
+    assert (f"Refusal: {code} " in text) is shown
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R653")
 def test_installed_factory_redacts_every_formatter_and_is_idempotent() -> None:
     install_traceback_redaction()
     factory = logging.getLogRecordFactory()

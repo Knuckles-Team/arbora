@@ -27,7 +27,7 @@ exist: search with `find(intent="...")`.
 |---|---|
 | See the model | `ontology.schema.list`, `ontology.schema.graph`, `ontology.schema.classes`, `ontology.interfaces.list` |
 | Check data against its shapes | `ontology.validate` |
-| Move a model in or out | `ontology.portable.export`, `ontology.portable.import` |
+| Move a model out | `ontology.portable.export` |
 | Import an approved ontology | `deploy.ontology.import` |
 | Find and read objects | `ontology.objects.search`, `ontology.objects.get`, `ontology.objects.aggregate`, `ontology.objects.pivot` |
 | Edit one object, or take the edit back | `ontology.objects.edit`, `ontology.objects.revert` |

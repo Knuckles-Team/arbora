@@ -308,6 +308,11 @@ class LocalEngineConfig:
     def endpoint(self) -> EngineEndpoint:
         return EngineEndpoint("tcp", f"127.0.0.1:{self.port}")
 
+    @property
+    def without_secret(self) -> bool:
+        """Whether the engine admits everybody who reaches its port."""
+        return "--auth-mode" in self.extra_args and "none" in self.extra_args
+
 
 _RANGES: Mapping[str, tuple[float, float]] = MappingProxyType(
     {
@@ -369,6 +374,9 @@ def served_engine_address(settings: RuntimeConfig) -> str:
     )
 
 
+_OTHER_STORE = "ENGINE_STORE_DIFFERS"
+
+
 def start_local_engine(
     settings: RuntimeConfig, attachments: EngineAttachments
 ) -> EngineEndpoint:
@@ -376,12 +384,18 @@ def start_local_engine(
     try:
         return ensure_local_engine(local_engine_config(settings), attachments)
     except EngineRefusal as refused:
-        raise EngineRefusal(
-            refused.code,
-            f"{refused.detail}. No engine address is set, so arbora starts the engine "
-            "itself, and that failed. Set GRAPH_SERVICE_ENDPOINTS to a running engine, "
-            "or MEDULLA_BIN to the engine program arbora may start",
-        ) from refused
+        raise _with_the_settings_that_help(refused) from refused.__cause__
+
+
+def _with_the_settings_that_help(refused: EngineRefusal) -> EngineRefusal:
+    if refused.code == _OTHER_STORE:
+        return refused
+    return EngineRefusal(
+        refused.code,
+        f"{refused.detail}. No engine address is set, so arbora starts the engine "
+        "itself, and that failed. Set GRAPH_SERVICE_ENDPOINTS to a running engine, "
+        "or MEDULLA_BIN to the engine program arbora may start",
+    )
 
 
 def _anonymous_importer_env() -> dict[str, str]:
@@ -482,11 +496,55 @@ def _take_client_lock(endpoint: EngineEndpoint) -> int:
     return fd
 
 
-def _write_marker(endpoint: EngineEndpoint, pid: int) -> None:
+def _store_id(config: LocalEngineConfig) -> str:
+    """Names the store of this installation without its path."""
+    import hashlib
+
+    path = str(_persist_dir(config).resolve())
+    return hashlib.sha256(path.encode()).hexdigest()[:16]
+
+
+def _write_marker(
+    endpoint: EngineEndpoint, config: LocalEngineConfig, pid: int
+) -> None:
     from arbora.deployment import engine_lock
 
     engine_lock.engine_marker_path(endpoint.address).write_text(
-        json.dumps({"pid": pid, "started_at": time.strftime("%Y-%m-%dT%H:%M:%S")})
+        json.dumps(
+            {
+                "pid": pid,
+                "started_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                "store": _store_id(config),
+            }
+        )
+    )
+
+
+def _refuse_other_store(endpoint: EngineEndpoint, config: LocalEngineConfig) -> None:
+    """Refuse an engine that is not known to hold the store of this installation.
+
+    Attaching would mix the records of two installations (ARBORA-DEPLOY-R018.4). With a
+    secret, the engine itself refuses a stranger. Without sign-in there is none, so only
+    the marker proves it: it lies in a folder of this user, and it must name the live
+    engine and, since the release that writes it, the store.
+    """
+    from arbora.deployment import engine_lock
+
+    marker = engine_lock.engine_marker_path(endpoint.address)
+    proven = not config.without_secret
+    try:
+        store = json.loads(marker.read_text()).get("store") or _store_id(config)
+        if config.without_secret:
+            proven = _owned_pid(endpoint, marker) > 0
+    except (OSError, ValueError, AttributeError, EngineRefusal):
+        store = _store_id(config)
+    if proven and store == _store_id(config):
+        return
+    raise EngineRefusal(
+        _OTHER_STORE,
+        f"the engine on {endpoint.address} does not belong to this installation, so its"
+        " data is not used. Set ENGINE_LOCAL_PORT to a free port, so that arbora starts"
+        " its own engine, or GRAPH_SERVICE_ENDPOINTS to use that one on purpose",
     )
 
 
@@ -571,7 +629,7 @@ def _spawn_engine(
             },
         )
     ENGINE_SPAWNS.inc()
-    _write_marker(endpoint, process.pid)
+    _write_marker(endpoint, config, process.pid)
     logger.info(
         "started the local engine (pid %s) on %s", process.pid, endpoint.address
     )
@@ -671,6 +729,7 @@ def ensure_local_engine(
                         except BaseException:
                             _abandon(endpoint, config, attachment.process)
                             raise
+            _refuse_other_store(endpoint, config)
         except BaseException:
             _release_client_lock(fd)
             raise

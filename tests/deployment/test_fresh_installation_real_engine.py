@@ -26,6 +26,9 @@ from typing import Any, cast
 import httpx
 import pytest
 
+from arbora.api.ops.registry_factory import get_registry
+from arbora.api.registry import PrincipalRule, Surface
+from tests.api.test_offered_operations_real_engine import _ask_all
 from tests.test_real_boot import HEAVY_BOOT_TEST_TIMEOUT_S, _free_port, _terminate
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -104,12 +107,21 @@ class Fresh:
                 stdout=stream,
                 stderr=subprocess.STDOUT,
             )
+        try:
+            self._wait(process)
+        except BaseException:
+            _terminate(process)
+            raise
+        return process
+
+    def _wait(self, process: subprocess.Popen[bytes]) -> None:
         deadline = time.monotonic() + START_LIMIT_S
         while not self.ready():
             assert process.poll() is None, self.tail()
             assert time.monotonic() < deadline, self.tail()
             time.sleep(1)
-        return process
+        store = self.home / ".local" / "share" / "arbora" / "engine"
+        assert any(store.glob("*.redb")), f"no store of its own\n{self.tail()}"
 
     def ready(self) -> bool:
         try:
@@ -223,3 +235,42 @@ def test_a_fresh_installation_finds_writes_and_reads_over_mcp(fresh: Fresh) -> N
     )
     assert written["ok"] is True, written
     assert "over-mcp" in json.dumps(read), read
+
+
+def _servers_after_the_first_import(fresh: Fresh) -> dict[str, Any]:
+    """The answer once arbora's own content is in the store.
+
+    Until then each operation of the catalog says that it is warming up, and a walk
+    would prove nothing about them.
+    """
+    deadline = time.monotonic() + START_LIMIT_S
+    while True:
+        answer = fresh.post("fleet.servers", {}).json()
+        waiting = answer.get("error", {}).get("code") == "UNAVAILABLE"
+        if not waiting or time.monotonic() > deadline:
+            return answer
+        time.sleep(2)
+
+
+@pytest.mark.spec("ARBORA-FLEET-R162", "ARBORA-OPS-R931", "ARBORA-OPS-R931.3")
+@pytest.mark.timeout(2400)
+def test_every_offered_operation_answers_the_local_person(fresh: Fresh) -> None:
+    """The walk of tests/api/test_offered_operations_real_engine.py without a sign-in.
+
+    It is the last test here, because it also calls what deletes.
+    """
+    servers = _servers_after_the_first_import(fresh)
+    assert servers["ok"], f"{servers}\n{fresh.tail()}"
+    ops = [op for op in get_registry() if Surface.HTTP in op.surfaces]
+    stack = {"token": fresh.secret(), "base_url": fresh.url}
+    answers = asyncio.run(_ask_all(stack, ops))
+    if name := os.environ.get("PROBE_OUT"):
+        kept = {"got": answers, "log": fresh.log.read_text(errors="replace")}
+        Path(name).write_text(json.dumps(kept))
+    faults = {op_id: a["fault"] for op_id, a in answers.items() if a["fault"]}
+    for op in ops:
+        if op.principals is PrincipalRule.HOST_ONLY:
+            body = answers[op.id]["body"]
+            assert "PRINCIPAL_NOT_ALLOWED" not in body, op.id
+            assert "needs_an_admin_grant" not in body, op.id
+    assert faults == {}

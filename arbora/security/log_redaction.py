@@ -22,9 +22,14 @@ literal value.
 
 import hashlib
 import logging
+import re
 import traceback
 
 __all__ = ["install_traceback_redaction", "redact_for_log", "redacted_traceback"]
+
+
+#: A fixed error word of the engine, such as ``STALE_VERSION``.
+_CODE = re.compile(r"[A-Z][A-Z0-9]*(_[A-Z0-9]+)+|INTERNAL|CONFLICT|BUSY|UNAVAILABLE")
 
 
 def redact_for_log(value: object) -> str:
@@ -49,6 +54,11 @@ def _cause_chain(exc: BaseException) -> list[BaseException]:
     return chain
 
 
+def _code_of(item: BaseException) -> str:
+    code = getattr(item, "code", None)
+    return f"{code} " if isinstance(code, str) and _CODE.fullmatch(code) else ""
+
+
 def _render_one(item: BaseException) -> str:
     frames = "".join(
         f'  File "{frame.filename}", line {frame.lineno}, in {frame.name}\n'
@@ -56,7 +66,7 @@ def _render_one(item: BaseException) -> str:
     )
     return (
         f"Traceback (most recent call last):\n{frames}"
-        f"{type(item).__qualname__}: {redact_for_log(str(item))}\n"
+        f"{type(item).__qualname__}: {_code_of(item)}{redact_for_log(str(item))}\n"
     )
 
 
@@ -66,7 +76,7 @@ def redacted_traceback(exc: BaseException) -> str:
     Frames keep only file, line and function name: source lines can quote a
     literal and are dropped. The message of each exception is replaced by
     :func:`redact_for_log`, so a secret carried in a message never reaches a
-    log sink.
+    log sink. The error code of an engine refusal is a fixed word and is kept.
     """
     return "\n".join(_render_one(item) for item in reversed(_cause_chain(exc))).rstrip(
         "\n"

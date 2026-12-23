@@ -333,6 +333,7 @@ def operations() -> tuple[OpSpec, ...]:
             result=ScheduleResult,
             handler=handler,
             scope=READ_SCOPE,
+            engine_rights=(JOB_SCOPE,),
         ),
     )
 

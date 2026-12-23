@@ -177,6 +177,45 @@ async def test_component_reads_use_only_generated_contracts(
     assert page.receipt.graph == CONTEXT.tenant_id
 
 
+@pytest.mark.spec("ARBORA-FLEET-R162")
+@pytest.mark.asyncio
+async def test_a_component_that_no_connector_owns_is_no_part_of_the_catalog(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def component(name: str, origin: str, connector: str | None) -> SimpleNamespace:
+        return SimpleNamespace(
+            component_id=name,
+            kind=SimpleNamespace(value="skill"),
+            summary=name,
+            tenant_id="tenant-a",
+            entry_revision=1,
+            definition_digest="sha256:" + "b" * 64,
+            content_digest="sha256:" + "c" * 64,
+            lifecycle=SimpleNamespace(value="published"),
+            attributes={"pack.connector": connector} if connector else {},
+            provenance=SimpleNamespace(origin=origin),
+        )
+
+    own = component("arbora:skill:working-in-a-run", "native", None)
+    packed = component("mcp:github/skill/review", "source_package", "github")
+    listed = [own, packed]
+
+    async def search(_client: Any, _request: Any, _graph: str | None) -> Any:
+        return SimpleNamespace(entries=tuple(listed), next_cursor=None)
+
+    monkeypatch.setattr(adapter, "send_agent_component_search", search)
+    port = make_port(binder=GraphBinder())
+    request = ComponentSearchRequest(tenant_id="tenant-a", kinds=("skill",), limit=64)
+
+    page = await port.search_components(request)
+    assert [entry.server_name for entry in page.entries] == ["github"]
+
+    # A pack that lost its connector is a fault and is not passed over.
+    listed.append(component("mcp:?/skill/x", "source_package", None))
+    with pytest.raises(RuntimeError, match="connector identity"):
+        await port.search_components(request)
+
+
 @pytest.mark.asyncio
 async def test_adapter_rejects_cross_tenant_and_non_commons_reads() -> None:
     port = make_port()

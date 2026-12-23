@@ -98,18 +98,28 @@ def test_an_engine_refusal_keeps_its_reason_code_not_its_text() -> None:
         ),
         (
             "verified request context lacks required scope 'admin:fleet-catalog'",
-            "POLICY_DENIED",
-            {"reason": "only_arbora_itself_holds_this_right_at_the_engine"},
+            "SCOPE_REQUIRED",
+            {"missing_scopes": ["admin:fleet-catalog"]},
         ),
         (
             "verified principal lacks admin capability required for 'security:admin'",
             "POLICY_DENIED",
-            {"reason": "only_arbora_itself_holds_this_right_at_the_engine"},
+            {"reason": "needs_an_admin_grant_in_the_engine"},
         ),
         (
             "verified principal lacks Read access to graph '__commons__'",
             "POLICY_DENIED",
-            {"reason": "only_arbora_itself_holds_this_right_at_the_engine"},
+            {"reason": "needs_an_admin_grant_in_the_engine"},
+        ),
+        (
+            "streaming cursors have no actor-stable ownership under active RLS",
+            "POLICY_DENIED",
+            {"reason": "needs_an_admin_grant_in_the_engine"},
+        ),
+        (
+            "CEP subscriptions has no per-row ownership and requires kg:admin",
+            "POLICY_DENIED",
+            {"reason": "needs_an_admin_grant_in_the_engine"},
         ),
         ("verified principal lacks Read access to graph 'x'", "ACCESS_DENIED", {}),
     ],

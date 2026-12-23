@@ -29,6 +29,7 @@ from arbora.api.ops._common import (
 )
 from arbora.api.ops.engine_calls import EngineRefusal, engine_send
 from arbora.api.registry import Effect, OpSpec
+from arbora.api.registry.offer import not_offered
 from arbora.observability.state import HealthState
 
 
@@ -293,6 +294,7 @@ async def _backup_send(
         raise EngineRefusal(refused.code, details={"reason": reason}) from refused
 
 
+@not_offered("ARBORA-OPS-R931.3")
 async def handle_ops_backup(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
@@ -307,6 +309,7 @@ async def handle_ops_backup(
     return {"value": receipt.model_dump(mode="json")}
 
 
+@not_offered("ARBORA-OPS-R931.3")
 async def handle_ops_restore(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:

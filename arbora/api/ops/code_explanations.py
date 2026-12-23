@@ -151,6 +151,7 @@ def operations() -> tuple[OpSpec, ...]:
             result=ExplanationResult,
             handler=f"{module}.handle_code_explanations_get",
             scope=SCOPE,
+            engine_rights=("source:read",),
         ),
         build_read_op(
             op_id="code.explanations.notes",
@@ -160,6 +161,7 @@ def operations() -> tuple[OpSpec, ...]:
             result=ExplanationNotesResult,
             handler=f"{module}.handle_code_explanations_notes",
             scope=SCOPE,
+            engine_rights=("source:read",),
         ),
     )
 

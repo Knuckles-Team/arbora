@@ -164,6 +164,7 @@ def operations() -> tuple[OpSpec, ...]:
             result=DesignArtifactResult,
             handler=f"{module}.handle_design_artifacts_get",
             scope=SCOPE,
+            engine_rights=("source:read",),
         ),
     )
 

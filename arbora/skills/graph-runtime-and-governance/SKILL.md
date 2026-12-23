@@ -39,9 +39,9 @@ exist: search with `find(intent="...")`.
 | Approvals and their rules | `approvals.list`, `approvals.decide`, `approvals.rules.set` |
 | Connected servers and tools | `fleet.servers`, `fleet.tools`, `fleet.catalog.search`, `fleet.servers.register` |
 | Seed missing secrets of a service | `secrets.sync` |
-| Maintenance and backup | `ops.maintenance.status`, `ops.maintenance.run`, `ops.backup`, `ops.restore` |
+| Maintenance | `ops.maintenance.status`, `ops.maintenance.run` |
 
-`ops.config.set`, `ops.backup` and `ops.restore` need a confirmation by a signed-in
+`ops.config.set` needs a confirmation by a signed-in
 person on the console page, with a fresh second factor. When people sign in only through
 an identity provider that sends no second factor, nobody can confirm them: change the
 setting or make the backup on the host, and look for no way around it. A setting belongs to the whole process; the answer says

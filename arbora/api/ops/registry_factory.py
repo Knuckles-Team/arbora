@@ -6,14 +6,14 @@ from collections.abc import Iterable
 from inspect import iscoroutinefunction
 from types import ModuleType
 
-from arbora.api.registry import Composite, Effect, OpSpec, Registry
+from arbora.api.registry import Composite, Effect, OpSpec, PrincipalRule, Registry
 from arbora.api.registry.eg_binding import (
     EgContractError,
     load_catalog,
     load_eg_bindings,
     load_generated_scopes,
 )
-from arbora.api.registry.offer import NOT_SERVED_METHODS, not_offered_row
+from arbora.api.registry.offer import HOST_ONLY, NOT_SERVED_METHODS, not_offered_row
 from arbora.api.registry.pending_scopes import apply_pending_scopes
 
 
@@ -46,6 +46,19 @@ def _offered_methods(methods: Iterable[OpSpec]) -> list[OpSpec]:
     return [
         op for op in methods if op.effect is not Effect.ADMIN and _served_method(op)
     ]
+
+
+def _with_host_rule(ops: Iterable[OpSpec]) -> list[OpSpec]:
+    """Keep from signed-in people what the engine gives to its administrator only."""
+    ruled = [
+        op.model_copy(update={"principals": PrincipalRule.HOST_ONLY})
+        if op.id in HOST_ONLY
+        else op
+        for op in ops
+    ]
+    if stale := HOST_ONLY - {op.id for op in ruled}:
+        raise ValueError(f"host-only rule names no operation: {sorted(stale)}")
+    return ruled
 
 
 def get_registry() -> Registry:
@@ -339,4 +352,4 @@ def get_registry() -> Registry:
     generated = _offered_methods(
         load_eg_bindings(catalog=engine_catalog, curated_ops=curated)
     )
-    return Registry((*curated, *generated), catalog=engine_catalog)
+    return Registry(_with_host_rule((*curated, *generated)), catalog=engine_catalog)

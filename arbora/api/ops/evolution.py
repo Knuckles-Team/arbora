@@ -440,6 +440,7 @@ def operations() -> tuple[OpSpec, ...]:
             result=EvolutionResult,
             handler=f"{module}.handle_schedules_list",
             scope=READ_SCOPE,
+            engine_rights=("jobs:write",),
         ),
         build_read_op(
             op_id="evolution.proposals.list",

@@ -37,6 +37,19 @@ class PrincipalRule(StrEnum):
     HUMAN = "human"
     HUMAN_UNDELEGATED = "human_undelegated"
     SERVICE_ONLY = "service_only"
+    #: Arbora itself, or the one local person of an installation without sign-in.
+    HOST_ONLY = "host_only"
+
+    def admits(self, kind: str, *, delegated: bool = False) -> bool:
+        """Whether a caller of this kind may run such an operation."""
+        refused = {
+            PrincipalRule.ANY: False,
+            PrincipalRule.HUMAN: kind != "human",
+            PrincipalRule.HUMAN_UNDELEGATED: kind != "human" or delegated,
+            PrincipalRule.SERVICE_ONLY: kind != "service",
+            PrincipalRule.HOST_ONLY: kind == "human",
+        }
+        return not refused[self]
 
 
 class Confirm(StrEnum):

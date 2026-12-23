@@ -154,7 +154,7 @@ class GeneratedFleetCatalogPort:
                 self._tenant_graph,
             )
         return ComponentPage(
-            entries=tuple(self._component(entry) for entry in page.entries),
+            entries=tuple(map(self._component, filter(_of_a_connector, page.entries))),
             next_cursor=page.next_cursor,
             receipt=self._receipt(COMPONENT_SEARCH_SOURCE, self._context.tenant_id),
         )
@@ -274,6 +274,16 @@ class GeneratedFleetCatalogPort:
 
 
 __all__ = ["GeneratedFleetCatalogPort"]
+
+
+def _of_a_connector(entry: AgentComponentEntry) -> bool:
+    """Whether a pack brought this component.
+
+    Arbora publishes components of its own, and so can a person. They belong to no
+    connector and are no part of this catalog (ARBORA-FLEET-R162).
+    """
+    owner = (entry.attributes or {}).get("pack.connector")
+    return bool(owner) or getattr(entry.provenance, "origin", None) != "native"
 
 
 #: Engine tool-fact fields and the MCP annotation names they project to.

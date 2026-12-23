@@ -8,7 +8,7 @@ from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping
 from typing import Any, Protocol
 
 from .digest import canonical_registry
-from .spec import OpSpec, PrincipalRule, Surface, Verb
+from .spec import OpSpec, Surface, Verb
 
 
 class Caller(Protocol):
@@ -40,14 +40,7 @@ def authorized(op: OpSpec, caller: Caller, *, policy: PolicyDecision) -> bool:
     kind = caller.principal_kind
     if not _caller_admitted(caller, kind):
         return False
-    if op.principals is PrincipalRule.SERVICE_ONLY and kind != "service":
-        return False
-    if (
-        op.principals in {PrincipalRule.HUMAN, PrincipalRule.HUMAN_UNDELEGATED}
-        and kind != "human"
-    ):
-        return False
-    if op.principals is PrincipalRule.HUMAN_UNDELEGATED and caller.delegated:
+    if not op.principals.admits(kind, delegated=caller.delegated):
         return False
     if not op.scopes.issubset(caller.effective_scopes):
         return False

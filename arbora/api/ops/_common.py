@@ -100,8 +100,13 @@ def _build_op(
     http: HttpShape | None = None,
     tags: frozenset[str] = frozenset(),
     envelope: tuple[str, ...] = (),
+    engine_rights: tuple[str, ...] = (),
 ) -> OpSpec:
-    """The one OpSpec constructor every builder below specializes."""
+    """The one OpSpec constructor every builder below specializes.
+
+    ``engine_rights`` are what the engine checks besides ``scope``; with them
+    declared, nobody is offered an operation that the engine then refuses.
+    """
     return OpSpec(
         id=op_id,
         verb=verb,
@@ -110,7 +115,7 @@ def _build_op(
         params=params,
         result=result,
         binding=Composite(handler=handler),
-        scopes=frozenset({scope}),
+        scopes=frozenset({scope, *engine_rights}),
         effect=effect,
         idempotency=idempotency,
         audit=audit,

@@ -74,6 +74,31 @@ def test_anonymous_cannot_satisfy_human_or_service_rule(local_mode):
         assert principal_rule(SimpleNamespace(principals=rule), caller) is not None
 
 
+@pytest.mark.spec("ARBORA-OPS-R931.3")
+@pytest.mark.asyncio
+async def test_a_host_operation_is_for_arbora_and_the_local_person_only(local_mode):
+    """Listing, call and policy give the same answer for each of the three callers."""
+    from arbora.api.invoke.steps import principal_rule
+    from arbora.api.mcp.caller import caller_from_session
+    from arbora.api.policy.eunomia import PolicyItem, _principal_matches_rule
+    from arbora.api.registry import PrincipalRule
+    from arbora.api.registry.registry import authorized
+
+    op = SimpleNamespace(principals=PrincipalRule.HOST_ONLY, scopes=frozenset())
+    item = PolicyItem("op:x", frozenset(), principal_rule="host_only")
+    facts = {"authenticated": True, "delegated": False, "effective_scopes": frozenset()}
+    local = caller_from_session(anonymous.session(), credential_kind="none")
+    for caller, admitted in (
+        (local, True),
+        (SimpleNamespace(principal_kind="service", **facts), True),
+        (SimpleNamespace(principal_kind="human", **facts), False),
+    ):
+        assert (principal_rule(op, caller) is None) is admitted
+        assert authorized(op, caller, policy=lambda _op, _caller: True) is admitted
+        kind = caller.principal_kind
+        assert _principal_matches_rule(item, caller, kind) is admitted
+
+
 @pytest.mark.parametrize("host", ["0.0.0.0", "::", "example.com", "localhost"])
 def test_nonliteral_or_remote_bind_refused(local_mode, host):
     with pytest.raises(ValueError):

@@ -67,7 +67,10 @@ async def _as(
 
 
 async def _enroll(
-    stack: dict[str, Any], signer_key: str, people: tuple[str, ...] = PEOPLE
+    stack: dict[str, Any],
+    signer_key: str,
+    people: tuple[str, ...] = PEOPLE,
+    roles: tuple[str, ...] = (),
 ) -> None:
     """Let these people into the tenant; the engine refuses everybody else each call."""
 
@@ -77,7 +80,7 @@ async def _enroll(
                 person,
                 "Agent",
                 [],
-                [f"tenant:{boot.TENANT}"],
+                [f"tenant:{boot.TENANT}", *roles],
                 signer_id=boot.PROCESS_SUBJECT,
                 signer_key=signer_key,
             )
