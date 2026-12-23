@@ -45,6 +45,10 @@ class FakeEgEngine:
     def _on_Sparql(self, _params: Any, _key: Any) -> dict[str, Any]:
         return {"rows": []}
 
+    def _on_ApplyChangeEnvelopeDraft(self, _params: Any, _key: Any) -> dict[str, Any]:
+        """The catalog writer: the fake commits every change envelope."""
+        return {"result": "applied"}
+
     def _on_AddTriples(self, _params: Any, _key: Any) -> dict[str, Any]:
         return {}
 

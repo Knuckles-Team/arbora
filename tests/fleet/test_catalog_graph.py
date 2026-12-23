@@ -153,8 +153,8 @@ def _item_of(triples: Any, subjects: set[str]) -> dict[str, str]:
 
 
 class _Graph:
-    """An in-memory stand-in for the engine graph behind ``AddTriples``, the change
-    envelope and ``Sparql`` (the three methods the catalog write uses)."""
+    """An in-memory stand-in for the engine graph behind the change envelope
+    and ``Sparql``, the two methods the catalog write uses."""
 
     LINE = re.compile(r'^<([^>]*)> <([^>]*)> (<[^>]*>|".*") \.$')
 
@@ -163,10 +163,9 @@ class _Graph:
         self.add_calls: list[int] = []
         self.removed: list[str] = []
         self.envelopes: list[dict[str, Any]] = []
-        monkeypatch.setattr("medulla.generated.graph.send_add_triples", self.add)
         monkeypatch.setattr(
             "medulla.generated.transactions.send_apply_change_envelope_draft",
-            self.replace,
+            self.commit,
         )
         monkeypatch.setattr("medulla.generated.reasoning.send_sparql", self.sparql)
         monkeypatch.setattr(
@@ -179,7 +178,7 @@ class _Graph:
         self.add_calls.append(len(lines))
         self.lines |= set(lines)
 
-    async def replace(self, client: Any, params: dict[str, Any], graph: str) -> Any:
+    async def commit(self, client: Any, params: dict[str, Any], graph: str) -> Any:
         """One commit: nobody reads between its steps."""
         draft = params["draft"]
         ChangeEnvelopeDraft.model_validate(draft)
@@ -314,7 +313,9 @@ async def test_a_refused_catalog_write_fails_the_connector_with_its_code(
     async def refused(*_args: Any, **_kwargs: Any) -> None:
         raise EngineResponseError("SHACL_VIOLATION", "a data resource serves no class")
 
-    monkeypatch.setattr("medulla.generated.graph.send_add_triples", refused)
+    monkeypatch.setattr(
+        "medulla.generated.transactions.send_apply_change_envelope_draft", refused
+    )
     graph.lines.clear()  # the engine holds nothing: everything is written again
     with pytest.raises(onboarding.OnboardingStepRefused) as refusal:
         await _catalog_pass(fleet, "servicenow-mcp", _pack())
@@ -521,7 +522,8 @@ async def test_departed_nodes_are_removed_and_batches_are_split(
     monkeypatch.setattr(catalog_write, "batch_max_triples", lambda: 20)
     await _write(graph, _rich_pack(owner=None, tools=("a", "b")), monkeypatch)
     assert len(graph.add_calls) > 1 and max(graph.add_calls) <= 20
-    assert not graph.envelopes  # a first write replaces nothing
+    # A first write is one commit that replaces nothing.
+    assert (len(graph.envelopes), graph.removed) == (1, [])
     gone = asset_iri("c", "tool", "b")
     assert any(gone in line for line in graph.lines)
     await _write(graph, _rich_pack(owner=None, tools=("a",)), monkeypatch)
@@ -562,7 +564,7 @@ async def test_a_renewed_item_changes_in_one_commit(
     assert graph.lines == before  # a refused change leaves the old values
 
     await _write(graph, pack, monkeypatch)
-    assert len(graph.envelopes) == 1
+    assert len(graph.envelopes) == 2  # the first write and this change
     held: dict[tuple[str, str], list[str]] = {}
     for s, p, o in graph.triples():
         held.setdefault((s, p), []).append(o)

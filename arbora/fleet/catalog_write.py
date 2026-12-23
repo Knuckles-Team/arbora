@@ -2,9 +2,10 @@
 
 What a connector serves becomes triples in :mod:`arbora.fleet.catalog_graph`. This module
 compares them with what the engine holds and sends only what changed: the receipts are read
-once for all connectors, and whole connectors share an ``AddTriples`` up to the batch bound
-of the engine. What a changed connector replaces leaves in the same commit as the new values
-arrive, so no reader sees a node without them (ARBORA-FLEET-R041.25).
+once for all connectors, and whole connectors share a change envelope up to the batch bound
+of the engine. An envelope is one commit: what a changed connector replaces leaves as the new
+values arrive, so no reader sees a node without them (ARBORA-FLEET-R041.25). The engine judges
+the rows an envelope touches, so a write costs what it carries, however large the graph is.
 """
 
 from __future__ import annotations
@@ -263,11 +264,11 @@ class _New:
         )
 
 
-def _replacement(
+def _envelope(
     graph: str, removed: Sequence[Triple], added: Sequence[str]
 ) -> dict[str, Any]:
     """One change envelope: the outdated triples leave and the new ones arrive."""
-    steps = [("RemoveTriples", to_ntriples(removed))]
+    steps = [("RemoveTriples", to_ntriples(removed))] if removed else []
     steps += [("AddTriples", body) for body in added]
     operations = [
         {
@@ -365,6 +366,9 @@ class _Store:
         try:
             await self._send(group)
         except EngineResponseError as refusal:
+            if refusal.code == _LOST:  # nothing is written, and no content is at fault
+                self._fail(group, refusal)
+                return
             await self._without_faulty(group, refusal)
         except Exception as fault:  # not about the content: the next pass writes it
             logger.warning("%d catalogs are not written", len(group), exc_info=True)
@@ -403,13 +407,7 @@ class _Store:
             self.failed[write.connector] = cause
 
     async def _send(self, group: Sequence[CatalogWrite]) -> None:
-        """One ``AddTriples``; a connector above the bound takes several.
-
-        The receipts of the changes come last, so a set that was cut off is written again.
-        A group that replaces something goes as one commit, however large it is.
-        """
-        from medulla.generated.graph import send_add_triples
-
+        """One commit for the group, in steps of at most the batch bound each."""
         known = _Known(self.known.tenant, self.known.position, dict(self.known.state))
         triples: list[Triple] = []
         changes: list[Triple] = []
@@ -419,27 +417,32 @@ class _Store:
         parts = _chunks([*triples, *changes], batch_max_triples())
         bodies = [to_ntriples(part) for part in parts]
         removed = [t for w in group for t in self.outdated.get(w.connector, ())]
-        if removed:
-            await _replace(
-                self.client, self.graph, _replacement(self.graph, removed, bodies)
-            )
-        else:
-            for body in bodies:
-                await send_add_triples(self.client, {"ntriples": body}, self.graph)
+        await _commit(self.client, self.graph, _envelope(self.graph, removed, bodies))
         self.known = known
 
 
-async def _replace(client: Any, graph: str, envelope: dict[str, Any]) -> None:
+#: The code of a commit that lost to another writer; the engine has then written nothing.
+_LOST = "WRITE_CONFLICT"
+
+
+async def _commit(client: Any, graph: str, envelope: dict[str, Any]) -> None:
     """Commit the envelope; a commit that did not happen is a refusal of its content."""
     from medulla import EngineResponseError
     from medulla.generated.transactions import send_apply_change_envelope_draft
 
-    answer = await send_apply_change_envelope_draft(client, {"draft": envelope}, graph)
+    try:
+        answer = await send_apply_change_envelope_draft(
+            client, {"draft": envelope}, graph
+        )
+    except EngineResponseError as refusal:
+        if refusal.code != "CONFLICT":  # the wire's word for another graph version
+            raise
+        raise EngineResponseError(_LOST, str(refusal)) from refusal
     payload = getattr(answer, "payload", answer)
     result = payload.get("result") if isinstance(payload, Mapping) else None
     if result not in ("applied", "idempotent_skip"):
         raise EngineResponseError(
-            "CONFLICT", f"the catalog change is not committed: {result}"
+            _LOST, f"the catalog change is not committed: {result}"
         )
 
 

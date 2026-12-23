@@ -515,7 +515,10 @@ def test_handshake_pass_scopes_its_loop_transports(
 
     clients: list[_LoopClient] = []
     monkeypatch.setattr(
-        eg, "_on_AddTriples", lambda _params, _key: {"triples": 1}, raising=False
+        eg,
+        "_on_ApplyChangeEnvelopeDraft",
+        lambda _params, _key: {"result": "applied"},
+        raising=False,
     )
 
     async def connect(**kwargs: Any) -> _LoopClient:

@@ -336,16 +336,14 @@ class _Store:
         self.refuse: str | None = None
         self.refusals = 0
         self.detail = "node <{}> has no owner"
-        monkeypatch.setattr("medulla.generated.graph.send_add_triples", self.add)
         monkeypatch.setattr(
             "medulla.generated.transactions.send_apply_change_envelope_draft",
-            self.replace,
+            self.commit,
         )
         monkeypatch.setattr("medulla.generated.reasoning.send_sparql", self.stored)
         monkeypatch.setattr(catalog_write, "read_receipts", self.read)
 
-    async def add(self, _client: Any, params: dict[str, Any], _graph: str) -> None:
-        text = params["ntriples"]
+    def _add(self, text: str) -> None:
         if self.refuse and f"<{self.refuse}>" in text:
             self.refusals += 1
             raise EngineResponseError(
@@ -353,10 +351,10 @@ class _Store:
             )
         self.sent.append(text)
 
-    async def replace(self, client: Any, params: dict[str, Any], graph: str) -> Any:
+    async def commit(self, _client: Any, params: dict[str, Any], _graph: str) -> Any:
         steps = [o["method"] for o in params["draft"]["mutation"]["operations"]]
-        assert [step["method"] for step in steps] == ["RemoveTriples", "AddTriples"]
-        await self.add(client, steps[1]["params"], graph)
+        assert [step["method"] for step in steps][-1] == "AddTriples"
+        self._add(steps[-1]["params"]["ntriples"])
         return SimpleNamespace(payload={"result": "applied"})
 
     async def stored(self, *_args: Any) -> Any:
@@ -428,6 +426,35 @@ async def test_an_unnamed_fault_is_found_with_few_requests(
     ledger = CatalogLedger(object(), "g", "acme")
     assert list(await ledger.write([_catalog(e.name) for e in FLEET])) == [faulty]
     assert len(store.sent) + store.refusals <= 15
+
+
+@pytest.mark.parametrize("answer", ["CONFLICT", "WRITE_CONFLICT", "not applied"])
+@pytest.mark.spec("ARBORA-FLEET-R041.17.4")
+async def test_a_group_that_lost_to_another_writer_is_not_narrowed_down(
+    answer: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = _Store(monkeypatch)
+    asked: list[Any] = []
+
+    async def lose(*request: Any) -> Any:
+        asked.append(request)
+        if answer == "not applied":
+            return SimpleNamespace(payload={"result": "conflict"})
+        raise EngineResponseError(answer, "the graph is at another version")
+
+    monkeypatch.setattr(
+        "medulla.generated.transactions.send_apply_change_envelope_draft", lose
+    )
+    ledger = CatalogLedger(object(), "g", "acme")
+    failed = await ledger.write([_catalog(e.name) for e in FLEET])
+    assert len(asked) == 1 and len(failed) == len(FLEET)
+    codes = {getattr(fault, "code", None) for fault in failed.values()}
+    assert codes <= fleet_import.PASSING_FAULTS  # the pass tries them again
+    monkeypatch.setattr(
+        "medulla.generated.transactions.send_apply_change_envelope_draft", store.commit
+    )
+    assert await ledger.write([_catalog(e.name) for e in FLEET]) == {}
+    assert len(store.sent) == 1
 
 
 @pytest.mark.spec("ARBORA-FLEET-R041.17.4")
