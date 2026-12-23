@@ -307,7 +307,8 @@ def _requests(
     changed: Iterable[CatalogWrite], bound: int
 ) -> Iterator[list[CatalogWrite]]:
     """The groups of a write; doubtful connectors come last and each on its own."""
-    shared, alone = [], []
+    shared: list[CatalogWrite] = []
+    alone: list[CatalogWrite] = []
     for write in changed:
         (alone if _serves_unknown_class(write) else shared).append(write)
     yield from _fitting(shared, bound)
