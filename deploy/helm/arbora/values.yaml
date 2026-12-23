@@ -248,6 +248,11 @@ networkPolicy:
     # selectors for the identity provider, secret store, models and connectors.
     extra: []
 
+# Shows arbora the folder /etc/arbora/bypass of its node, read-only. Root of that node
+# switches the mode there with `arbora-identity bypass on`; without a file it is off.
+approvalBypass:
+  enabled: false
+
 # Approvals that a connector checks before it runs a destructive tool. When enabled, each
 # connector below that names its `package` gets a service account of its own and a token
 # that lives ten minutes and opens one route of arbora. A connector without an identity

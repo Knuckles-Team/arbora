@@ -22,6 +22,7 @@ OWNED_NAMESPACES = frozenset(
         "a2a-owner",
         "a2a.media",
         "a2a_events",
+        "approval.bypass",
         "approval.expected",
         "approval.spent",
         "builtin-entry",

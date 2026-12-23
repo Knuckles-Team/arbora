@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import Any, Literal
 
@@ -219,7 +219,14 @@ def _missing_rule(
 ) -> GateResolution | None:
     """The default of the first class that needs a rule of its own and has none."""
     needed = ((outer, joint.outer_alone), (inner, joint.inner_alone))
-    return next((g for g, alone in needed if alone and g.source == "default"), None)
+    # The wish for two people of the other rule must stay visible.
+    two_person = max(outer.two_person, inner.two_person)
+    missing = next((g for g, alone in needed if alone and g.source == "default"), None)
+    return _for_two(missing, two_person)
+
+
+def _for_two(gate: GateResolution | None, two_person: bool) -> GateResolution | None:
+    return None if gate is None else replace(gate, two_person=two_person)
 
 
 def _together(

@@ -199,10 +199,10 @@ def test_a_tenant_created_later_is_seeded_when_its_gate_is_first_read() -> None:
 
 
 @pytest.mark.spec("ARBORA-OPS-R918.8")
-def test_a_failed_seed_is_logged_once_per_tenant_and_the_strict_default_applies(
+def test_a_failed_seed_is_logged_and_tried_again_after_a_pause(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    from arbora.api.invoke.approval_rules import tenant_seeder
+    from arbora.api.invoke.approval_rules import SEED_PAUSE_S, tenant_seeder
     from arbora.api.invoke.gate_class import (
         STRICT_DEFAULT,
         engine_gate_reader,
@@ -221,7 +221,9 @@ def test_a_failed_seed_is_logged_once_per_tenant_and_the_strict_default_applies(
         written.append(method)
         return True
 
-    read = engine_gate_reader(send, tenant_seeder(send, list(get_registry())))
+    now = [100.0]
+    seeder = tenant_seeder(send, list(get_registry()), clock=lambda: now[0])
+    read = engine_gate_reader(send, seeder)
     for _ in range(3):
         gate = _run(resolve_gate(read, "deploy.manifest.apply", "t1"))
         assert gate == STRICT_DEFAULT
@@ -230,6 +232,9 @@ def test_a_failed_seed_is_logged_once_per_tenant_and_the_strict_default_applies(
     assert asked.count("ApprovalGateResolve") == 3
     assert [r for r in caplog.records if r.levelname == "ERROR"]
     assert written == []
+    now[0] += SEED_PAUSE_S
+    _run(resolve_gate(read, "deploy.manifest.apply", "t1"))
+    assert asked.count("GetNodePropertiesBatch") == 2
 
 
 @pytest.mark.spec("ARBORA-OPS-R918.8")

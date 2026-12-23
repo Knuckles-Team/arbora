@@ -345,6 +345,7 @@ async def test_a_release_without_declarations_moves_no_money(
         ("erpnext-agent", "erpnext_submit_salary_slips"),
         ("erpnext-agent", "erpnext_create_payroll_entry"),
         ("erpnext-agent", "erpnext_assign_salary_structure"),
+        ("erpnext-agent", "erpnext_create_bank_account"),
         ("erpnext-agent", "erpnext_create_salary_slips"),
         ("postiz-agent", "postiz_reset_credits"),
         ("erpnext-agent", "erpnext_call_method"),

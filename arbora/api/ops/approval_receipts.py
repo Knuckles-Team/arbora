@@ -117,7 +117,7 @@ async def _approved_item(context: Any, params: Mapping[str, Any]) -> None:
         )
     except ApprovalRefusal as refusal:
         raise refused(refusal) from refusal
-    if done.sole_approver:
+    if done.own_request:
         raise _refuse("SELF_APPROVAL")
     if done.subject != str(caller.principal):
         # The receipt names the approver, so only that person takes it.

@@ -7,6 +7,7 @@ import contextlib
 import time
 import uuid
 from collections.abc import AsyncIterator
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -14,6 +15,10 @@ import msgpack
 import pytest
 
 from arbora.access.approval_decision import ApprovalRefusal, Gate, Way
+from arbora.access.bypass import Bypass
+from arbora.access.bypass_approvals import BypassApprovals
+from arbora.api.invoke.gate_class import GateResolution
+from arbora.api.invoke.plan import EgPlanStore, PlanBinding
 from arbora.api.ops.approval_ports import (
     ExpectedGrants,
     ProcessDecisionRecords,
@@ -139,6 +144,27 @@ async def _make_an_approver(runtime: Runtime, subject: str = OWNER) -> None:
         await send("access", "change_membership", member)
 
 
+async def enter_people(runtime: Runtime, *subjects: str) -> None:
+    """One directory entry for each subject, all of them operators who may approve."""
+    admin = EngineIdentityAdmin(graph=TENANT_GRAPH)
+    claims = runtime.claims(PROCESS_SUBJECT, ["identity:admin"])
+    await _make_an_approver(runtime, "nobody-signs-in-as-this")
+    async with runtime.as_principal(PROCESS_SUBJECT, "identity:admin") as client:
+
+        async def send(
+            family: str, op: str, request: dict[str, Any], expect: str = "done"
+        ) -> None:
+            await admin.identity(client, claims, family, op, request, expect=expect)
+
+        for number, subject in enumerate(subjects):
+            person = {"principal_id": f"usr:person-{number}"}
+            entry = {**person, "username": f"person-{number}", "kind": "human"}
+            await send("user", "create", entry, "principal")
+            await send("idp", "link", {**person, "idp_id": IDP_ID, "subject": subject})
+            member = {**person, "group_id": "action-approvers", "change": "add"}
+            await send("access", "change_membership", member)
+
+
 async def _item(runtime: Runtime) -> tuple[str, dict[str, Any]]:
     now = int(time.time() * 1000)
     lease_id = f"action_approval:{uuid.uuid4().hex}"
@@ -182,9 +208,7 @@ async def _assumed(_self: Any, _tenant: str) -> bool:
     return True
 
 
-async def _scenario(stack: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
-    runtime = Runtime(stack)
-    await _prepare(runtime, stack["signer_key"])
+def _authority_of(runtime: Runtime) -> Any:
     authority = compose_approval_authority(
         admin=EngineIdentityAdmin(graph=TENANT_GRAPH),
         runtime=runtime,
@@ -199,6 +223,13 @@ async def _scenario(stack: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> N
         ),
     )
     assert authority is not None
+    return authority
+
+
+async def _scenario(stack: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    runtime = Runtime(stack)
+    await _prepare(runtime, stack["signer_key"])
+    authority = _authority_of(runtime)
 
     def now() -> int:
         return int(time.time() * 1000)
@@ -260,6 +291,159 @@ async def _scenario(stack: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> N
     await _close(runtime, AGENT, lease_id)
     with pytest.raises(ApprovalRefusal, match="decider_unknown"):
         await verify(lease_id, grant)
+
+
+class _ProcessLeases:
+    """The engine's control leases, each call as the process."""
+
+    def __init__(self, runtime: Runtime) -> None:
+        self._runtime = runtime
+
+    def __getattr__(self, name: str) -> Any:
+        async def call(**params: Any) -> Any:
+            scopes = ("lease:read", "lease:write")
+            async with self._runtime.as_principal(PROCESS_SUBJECT, *scopes) as client:
+                return await getattr(client.control_leases, name)(**params)
+
+        return call
+
+
+async def _bypass(stack: dict[str, Any], _patch: pytest.MonkeyPatch) -> None:
+    """A plan that arbora approves: recorded first, used once, and only while it is on."""
+    runtime = Runtime(stack)
+    await _prepare(runtime, stack["signer_key"])
+    await _make_an_approver(runtime)
+    authority = _authority_of(runtime)
+    until = int(time.time() * 1000) + 600_000
+    switch: list[Any] = [Bypass(TENANT, "usr:bootstrap", ("editor",), 1, until)]
+    bypass = BypassApprovals(Path("/"), authority, read=lambda *_: switch[0])
+    grants = ExpectedGrants(ProcessKeyValues(runtime, TENANT_GRAPH, TENANT).send)
+    store = EgPlanStore(
+        SimpleNamespace(control_leases=_ProcessLeases(runtime)),
+        lease_kind="arbora.plan",
+        authority=authority,
+        expected=lambda _tenant: grants,
+        bypass=bypass,
+    )
+    gate = GateResolution("production_qa", ("operator",), 600_000, "engine")
+    binding = PlanBinding(
+        "host.remove", "d" * 64, OWNER, TENANT, "r", "g", "destructive", "plan", "human"
+    )
+    session = SimpleNamespace(
+        actor=SimpleNamespace(
+            actor_id=OWNER,
+            actor_type="human",
+            authenticated=True,
+            verified_service=False,
+            delegated=False,
+            asked_through="editor",
+        ),
+        tenant=TENANT,
+        delegation_id="",
+    )
+
+    async def confirm(ref: str) -> Any:
+        return await store.consume(ref, binding, gate=gate, session=session)
+
+    ref = await store.issue(binding, gate=gate)
+    assert await confirm(ref) is None
+    assert await confirm(ref) is not None  # a plan runs once
+    found = await bypass.approved(TENANT, ref, "d" * 64)
+    assert found is not None and found.person == "usr:bootstrap"
+    listed = await bypass.executions(TENANT, "usr:bootstrap")
+    assert [row["approval_id"] for row in listed] == [ref]
+    assert await bypass.executions(TENANT, "usr:bootstrap", since_ms=until) == []
+    assert await bypass.executions(TENANT, "usr:other") == []
+
+    # The record is the process's own: nobody else writes one, also not for a new plan.
+    records = ProcessDecisionRecords(runtime, TENANT_GRAPH)
+    [kept] = listed
+    # The engine's own time of the write is no part of what a writer sends.
+    kept = {name: value for name, value in kept.items() if name != "tx_from"}
+    async with runtime.as_principal(AGENT, "node:write", "kg:write") as client:
+        for method in ("CreateNodeIfAbsent", "AddNode"):
+            await _refused_write(client, method, f"approval-reauth:{method}", kept)
+            assert await records.read(TENANT, f"approval-reauth:{method}") is None
+
+    # Switched off between the record and its use, it stands for nothing.
+    switch[0] = None
+    assert await bypass.approved(TENANT, ref, "d" * 64) is None
+    waits = await confirm(await store.issue(binding, gate=gate))
+    assert waits is not None and waits.code == "APPROVAL_REQUIRED"
+
+
+async def _process_question(stack: dict[str, Any], _patch: pytest.MonkeyPatch) -> None:
+    """Inside an operation the process asks as itself, and the caller stays the caller."""
+    from medulla import MedullaClient
+    from medulla.generated import send_by_id
+
+    from arbora.api.invoke.approval_rules import rule_node_id, rule_properties
+    from arbora.epistemic import ClientContext, EpistemicClientPool
+    from arbora.mcp_server.process_send import process_sender
+    from arbora.mcp_server.served_invocation import PoolLeases
+
+    runtime = Runtime(stack)
+    await _prepare(runtime, stack["signer_key"])
+
+    def context(who: str) -> ClientContext:
+        scopes = ("kg:read", "kg:write", "node:read", "lease:read", "lease:write")
+        claims = {**runtime.claims(who, scopes)}
+        return ClientContext(**{**claims, "roles": (), "delegation": ()})
+
+    pool = EpistemicClientPool(
+        MedullaClient.connect,
+        socket_path=stack["socket_path"],
+        auth_secret=stack["secret"],
+    )
+    question = {"request": {"operation": "notes.write"}}
+    rule_id = rule_node_id(TENANT, "notes.write")
+
+    async def as_itself(tenant: str = TENANT) -> str:
+        send = process_sender(pool, lambda _: context(PROCESS_SUBJECT), TENANT_GRAPH)
+        return str((await send("ApprovalGateResolve", question, tenant))["gate"])
+
+    async def as_bound(client: Any) -> str:
+        answer = await send_by_id(client, "ApprovalGateResolve", question, TENANT_GRAPH)
+        return str(answer["gate"])
+
+    async def rule(quorum: int) -> None:
+        body = rule_properties(
+            TENANT,
+            "notes.write",
+            role="operator",
+            quorum=quorum,
+            gate_class="production_qa",
+            expiry_ms=600_000,
+        )
+        async with pool.bind(context(PROCESS_SUBJECT), TENANT_GRAPH) as client:
+            await client.nodes.add(rule_id, body)
+
+    leases = PoolLeases(lambda: pool.bind(context(PROCESS_SUBJECT), TENANT_GRAPH))
+
+    async def inside(who: str) -> tuple[str, str, str]:
+        async with pool.bind(context(who), TENANT_GRAPH) as client:
+            before = await as_bound(client)
+            asked = await as_itself()
+            with pytest.raises(Exception):  # noqa: B017 - any refusal of the engine
+                await leases.issue(tenant="tenant:other", lease_id="x")
+            return before, asked, await as_bound(client)
+
+    try:
+        assert await as_itself() == "unresolved"  # no rule: the strict default applies
+        await rule(1)
+        # A caller learns nothing of the rule, before and after the process has asked,
+        # also with two callers at the same time and after a request that failed.
+        expected = ("unresolved", "single", "unresolved")
+        assert await asyncio.gather(inside(OWNER), inside(AGENT)) == [expected] * 2
+        await rule(0)
+        assert (await inside(OWNER))[1] == "none"
+        async with runtime.as_principal(
+            PROCESS_SUBJECT, "kg:write", "node:write"
+        ) as client:
+            await client.nodes.remove(rule_id)
+        assert (await inside(OWNER))[1] == "unresolved"
+    finally:
+        await pool.close()
 
 
 async def _keys(stack: dict[str, Any], _patch: pytest.MonkeyPatch) -> None:
@@ -331,7 +515,9 @@ async def _refused_write(
     assert (method, answer) == ("CreateNodeIfAbsent", False), (node_id, answer)
 
 
-@pytest.mark.parametrize("scenario", [_scenario, _keys, _planted])
+@pytest.mark.parametrize(
+    "scenario", [_scenario, _keys, _planted, _bypass, _process_question]
+)
 def test_a_real_engine_backs_the_check(
     scenario: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:

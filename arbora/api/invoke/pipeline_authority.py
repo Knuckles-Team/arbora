@@ -13,6 +13,7 @@ from arbora.api.invoke.executor import (
 )
 from arbora.api.invoke.gate_class import (
     GateResolution,
+    GateUnreadable,
     NoCommonRole,
     current_gate,
     resolve_gate,
@@ -140,6 +141,17 @@ async def _gate_now(
     return gate if subject == op.id else replace(gate, subject=subject)
 
 
+async def _gate_or_unreadable(
+    op: Any, params: Mapping[str, Any], services: InvokeServices, binding: PlanBinding
+) -> GateResolution | None:
+    """The gate of now; ``None`` when no rule could be read, which approves nothing."""
+    try:
+        return await _gate_now(op, params, services, binding)
+    except GateUnreadable:
+        _logger.warning("the approval rule of %s is unreadable", op.id, exc_info=True)
+        return None
+
+
 async def _consume_plan(
     op: Any,
     binding: PlanBinding,
@@ -154,11 +166,14 @@ async def _consume_plan(
     if stale is not None:
         return stale
     try:
+        gate = await _gate_or_unreadable(op, params, services, binding)
         return await services.plans.consume(
             plan_ref,
             binding,
-            gate=await _gate_now(op, params, services, binding),
+            gate=gate,
             person=_confirming_person(caller, surface, services),
+            session=caller.session,
+            gate_unreadable=gate is None,
         )
     except Exception:
         logging.getLogger(__name__).warning("authority call failed", exc_info=True)

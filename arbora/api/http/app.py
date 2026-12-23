@@ -13,6 +13,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import HTMLResponse, JSONResponse
 
+from arbora.api.http.held_write import OpenPlans, say_next_step
 from arbora.api.otlp_logs import body_key
 from arbora.api.registry import Invoke
 from arbora.core.settings import RuntimeConfig
@@ -61,7 +62,9 @@ def _outcome_response(
             registry_digest=digest,
         )
         return JSONResponse(
-            payload, status_code=status, headers=refusal_headers(status, payload)
+            say_next_step(payload),
+            status_code=status,
+            headers=refusal_headers(status, payload),
         )
     value = getattr(outcome, "value", outcome)
     meta = {"registry_digest": digest, "api_version": "v1"}
@@ -269,6 +272,7 @@ def create_api_application(
             openapi_url=openapi_url, title="Arbora API — Swagger UI"
         )
 
+    open_plans = OpenPlans()
     for op in registry:
         if Surface.HTTP not in op.surfaces and Surface.CONSOLE not in op.surfaces:
             continue
@@ -286,6 +290,7 @@ def create_api_application(
                 is_console_request=auth.is_console_request,
                 operation_authority=operation_authority,
                 resource_metadata=resource_metadata,
+                open_plans=open_plans,
             ),
             methods=["POST"],
             include_in_schema=False,
@@ -309,6 +314,7 @@ def create_api_application(
                     operation_authority=operation_authority,
                     derive_key=_BODY_KEYED.get(op.id),
                     resource_metadata=resource_metadata,
+                    open_plans=open_plans,
                 ),
                 methods=[str(op.http.method).upper()],
                 include_in_schema=False,

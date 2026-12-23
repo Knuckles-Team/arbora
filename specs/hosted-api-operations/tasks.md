@@ -675,7 +675,9 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T9197 [US1] ARBORA-OPS-R918.20 One approval covers its operation and the one call that this operation makes. Bound to tests/api/test_inner_calls.py. Size: M, 1 PR, 6 hours.
 - [ ] T9198 [US1] ARBORA-OPS-R918.27 A person decides through a client that the operator names. Bound to tests/access/test_approval_decision.py and tests/api/test_approval_clients.py. Size: M, 1 PR, 6 hours.
 - [ ] T9199 [US1] ARBORA-OPS-R918.28 A connector call that needs a person can always be asked for. Bound to tests/api/test_built_in_rule.py. Size: M, 1 PR, 6 hours.
+- [ ] T9200 [US1] ARBORA-OPS-R918.29 One person can let arbora approve in their place. Bound to tests/api/test_bypass_approvals.py. Size: M, 1 PR, 6 hours.
 - [ ] T9202 [US1] ARBORA-OPS-R918.34 A stored action rule that cannot be read holds what it may cover. Bound to tests/access/test_action_rules_real_engine.py. Size: M, 1 PR, 6 hours.
+- [ ] T9204 [US1] ARBORA-OPS-R918.51 An approver reads exactly what they approve, and whether they can decide now. Bound to tests/api/test_approval_content.py. Size: S, 1 PR, 3 hours.
 - [ ] T9195 [US1] ARBORA-OPS-R918.16 A governance record of a person's operation is written and read back by the process.
 - [ ] T9196 [US1] ARBORA-OPS-R918.17 The deployment's role list names each scope that the service identity works with.
 - [ ] T9105 [US1] ARBORA-OPS-R992 Store the approval rule state as data with one transition function. Size: M, 1 PR, 4 hours.
@@ -1353,12 +1355,6 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Refusal triggers: n/a: the row states no refusal.
   - Release: the release after medulla 3.3.7.
   - Accept: `pytest tests/api/test_schedule_delegation_notice.py::test_one_notice_fourteen_days_before_the_end -q`.
-- [ ] T9178 [US1] ARBORA-OPS-R918.29 Add the approval mode of a person.
-  - Files: `arbora/api/invoke/pipeline.py`, `arbora/api/ops/approvals.py`, new: `tests/api/test_approval_bypass.py`.
-  - Outcome: The test must cover the person, an agent of that person, another person, a missing right, a foreign tenant and a request that carries a credential.
-  - Refusal triggers: ACCESS_DENIED.
-  - Release: the release after the current one, or earlier.
-  - Accept: `pytest tests/api/test_approval_bypass.py::test_the_mode_approves_only_for_its_person -q`.
 - [ ] T9179 [US1] ARBORA-OPS-R958.1 Send only the fields that the engine takes.
   - Files: `arbora/knowledge/curator_scheduler.py`, new: `tests/integration/test_curation_requests.py`.
   - Outcome: The test must send each request to a real engine and use no double for the decoder.
@@ -1399,3 +1395,4 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Accept: `pytest tests/api/test_memory_end_time.py::test_an_ended_entry_is_never_returned -q`.
 - [ ] T9203 [US1] ARBORA-OPS-R867.10 A person's decision about an approval is the confirmation the engine asks for. Bound to tests/api/test_person_decision_hold.py. Size: S, 1 PR, 3 hours.
 - [ ] T9472 [US1] ARBORA-OPS-R867.11 What a person starts or keeps for themselves needs no second word. Bound to tests/api/test_person_starts.py. Size: S, 1 PR, 3 hours.
+- [ ] T9205 [US1] ARBORA-OPS-R867.12 A held call answers with its plan and says how to confirm it. Bound to tests/api/test_held_write.py. Size: S, 1 PR, 3 hours.

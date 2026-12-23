@@ -235,6 +235,7 @@ async def test_served_composition_hands_pins_the_engine_lease_client() -> None:
     The served client is the real per-call ``PoolLeases`` proxy (it answers any
     attribute name), so only the real classes catch a mis-wired store.
     """
+    from contextlib import nullcontext
     from types import SimpleNamespace
 
     from arbora.api.invoke.plan import EgPlanStore
@@ -243,10 +244,10 @@ async def test_served_composition_hands_pins_the_engine_lease_client() -> None:
 
     engine = _LeaseEngine()
 
-    async def service_client() -> Any:
-        return SimpleNamespace(control_leases=engine)
+    def as_process() -> Any:
+        return nullcontext(SimpleNamespace(control_leases=engine))
 
-    plans = _LeaseClient(PoolLeases(service_client)).store(
+    plans = _LeaseClient(PoolLeases(as_process)).store(
         EgPlanStore, lease_kind="arbora.plan", seal_key=None
     )
     store = _pin_store(SimpleNamespace(plans=plans))

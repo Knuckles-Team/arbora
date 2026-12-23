@@ -779,6 +779,12 @@ class FleetGateway:
             built_in_rule=self._asked_calls.built_in(
                 server, tool, effect, params.get("arguments")
             ),
+            only_a_person=self._asked_calls.only_a_person(
+                server,
+                tool,
+                _hint(descriptor.annotations, "destructive_hint", "destructiveHint"),
+                params.get("arguments"),
+            ),
         )
 
     def _judged(

@@ -44,6 +44,9 @@ class Approval(Protocol):
     subject: str
     sole_approver: bool
 
+    @property
+    def own_request(self) -> bool: ...
+
 
 class Leases(Protocol):
     async def issue(self, **request: Any) -> Mapping[str, Any]: ...
@@ -196,8 +199,9 @@ class ApprovalProofs:
             redemption_id=request.redemption_id,
             approver=approval.subject,
             person=approval.person,
-            # The check admits an own approval only from the one person who may approve.
-            own_approval=approval.sole_approver,
+            # A person approves an own request only as the one who may approve; where
+            # arbora approved in their place, no person looked at it.
+            own_approval=approval.own_request,
             sole_approver_in_person=approval.sole_approver,
         )
 

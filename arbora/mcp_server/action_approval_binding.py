@@ -68,8 +68,8 @@ def one_shot_action_policies(
             policy_version=session.policy_version,
         )
 
-    async def client() -> Any:
-        return await pool.connected_client(context(session.tenant), graph)
+    def as_process() -> Any:
+        return pool.bind(context(session.tenant), graph)
 
     async def no_gate(_op_id: str, _tenant: str) -> None:
         # The command files no plan; an item that names one is not judged here.
@@ -95,7 +95,7 @@ def one_shot_action_policies(
         graph=graph,
         config=config,
     )
-    leases = PoolLeases(client)
+    leases = PoolLeases(as_process)
     policies = ActionPolicies()
     if authority is not None:
         approvals = Approvals(

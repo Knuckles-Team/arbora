@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Mapping
+from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from types import MappingProxyType
 from typing import Any
 
@@ -19,6 +21,7 @@ import pytest
 from arbora.access.action_policy import ActionPolicies
 from arbora.api.invoke.gate_class import NO_APPROVAL, STRICT_DEFAULT, resolve_gate
 from arbora.core.settings import RuntimeConfig
+from arbora.mcp_server.process_send import process_sender
 from arbora.mcp_server.served_invocation import (
     _promotion_ci_tool,
     compose_served_invocation,
@@ -149,3 +152,30 @@ def test_served_composition_binds_the_promotion_pipeline_read(
     assert _promotion_ci_tool() == CI_TOOL
     monkeypatch.delenv("ARBORA_PROMOTION_CI_SERVER")
     assert _promotion_ci_tool() is None
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.2")
+def test_a_question_inside_an_operation_is_asked_as_the_process() -> None:
+    """The engine hides the rules from the caller, so the caller's name finds none."""
+    asker: ContextVar[str] = ContextVar("asker", default="process")
+
+    class Shared:
+        async def _send(self, *_args: Any, **_named: Any) -> str:
+            return asker.get()
+
+    class Pool:
+        @asynccontextmanager
+        async def bind(self, context: str, _graph: str) -> AsyncIterator[Shared]:
+            token = asker.set(context)
+            try:
+                yield Shared()
+            finally:
+                asker.reset(token)
+
+    async def inside_an_operation() -> tuple[str, str]:
+        asker.set("caller")
+        send = process_sender(Pool(), lambda tenant: f"process of {tenant}", "g")
+        question = {"request": {"operation": "x"}}
+        return await send("ApprovalGateResolve", question, "t"), asker.get()
+
+    assert asyncio.run(inside_an_operation()) == ("process of t", "caller")

@@ -262,11 +262,14 @@ def test_tiny_profile_names_why_an_unconfirmed_write_is_held(tiny_host: str) -> 
     held = _op(tiny_host, "eg.graph.AddNode", WRITE_PARAMS)
 
     assert held.status_code == 428, held.text
-    assert held.json()["error"]["details"] == {
-        "reason": "autonomy_require_confirmation",
-        "hint": "preview_with_require_plan",
-        "cause": "uncalibrated",
-    }
+    details = held.json()["error"]["details"]
+    assert (details["reason"], details["cause"], details["hint"]) == (
+        "autonomy_require_confirmation",
+        "uncalibrated",
+        "resubmit_with_plan_ref",
+    )
+    assert details["plan_ref"].startswith("arbora_plan:")
+    assert "Arbora-Plan-Ref" in details["next_step"]
 
 
 def test_tiny_profile_writes_and_reads_one_node(tiny_host: str) -> None:

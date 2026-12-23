@@ -11,6 +11,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 
+from arbora.api.http.held_write import OpenPlans, planned_call, request_name, with_plan
 from arbora.api.registry import Effect, Invoke
 
 from .auth import HTTPAuthenticationError
@@ -205,6 +206,7 @@ def make_endpoint(
     operation_authority: Any = None,
     derive_key: Callable[[dict[str, Any]], str] | None = None,
     resource_metadata: str | None = None,
+    open_plans: OpenPlans | None = None,
 ) -> Callable[[Request], Awaitable[JSONResponse]]:
     """Return the single handler used by every registered HTTP operation.
 
@@ -212,6 +214,8 @@ def make_endpoint(
     supplied by the server composition root; this module never imports it
     directly so it does not need that pipeline to exist to be importable.
     """
+
+    plans = OpenPlans.shared(open_plans)
 
     async def invoke_for_caller(request: Request, caller: Any) -> JSONResponse:
         digest = services.registry.digest
@@ -246,16 +250,28 @@ def make_endpoint(
             getattr(op, "effect", None) is Effect.READ,
             getattr(caller, "request_id", ""),
         )
-        with caller_session_scope(caller):
-            outcome = await invoke(
+        surface = _surface_for(request, caller, is_console_request)
+
+        async def run(require_plan: bool) -> Any:
+            return await invoke(
                 op.id,
                 params,
                 caller,
-                _surface_for(request, caller, is_console_request),
+                surface,
                 services=services,
                 plan_ref=plan_ref,
                 idempotency_key=key,
                 require_plan=require_plan,
+            )
+
+        with caller_session_scope(caller):
+            outcome = await run(planned_call(require_plan, plan_ref))
+            outcome = await with_plan(
+                outcome,
+                plans,
+                lambda: request_name(caller, op.id, params, key),
+                lambda: run(True),
+                plan_ref,
             )
         return response(outcome, op, caller.request_id)
 

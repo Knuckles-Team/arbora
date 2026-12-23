@@ -40,11 +40,14 @@ __all__ = [
     "SERVICE_PROPOSER",
     "lease_refusal",
     "length_delimited_digest",
+    "AUTO_APPROVED",
     "principal_fingerprint",
 ]
 
 #: The record kind of a decision, reserved by the engine (MEDULLA-IDENTITY-R760.8).
 DECISION_KIND = "ApprovalReauth"
+#: ``decision`` of a record that no person made.
+AUTO_APPROVED = "auto_approved"
 #: How recent the second factor of a sole approver must be when the engine decides.
 FRESH_MS = 300_000
 #: Fields the engine owns on the lease; a grant that carries one is never genuine.
@@ -90,6 +93,13 @@ class Approved:
     decided_at_ms: int
     #: They asked for it as well; the rules for an own request were met in person.
     sole_approver: bool
+    #: ``person``, or ``bypass`` when arbora approved in the person's place.
+    way: str = "person"
+
+    @property
+    def own_request(self) -> bool:
+        """Whether nobody but the one who asked stands behind the approval."""
+        return self.sole_approver or self.way == "bypass"
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,6 +159,8 @@ class DecisionRecords(Protocol):
     ) -> None: ...
 
     async def read(self, tenant: str, node_id: str) -> Mapping[str, Any] | None: ...
+
+    async def all(self, tenant: str) -> list[dict[str, Any]]: ...
 
 
 def principal_fingerprint(principal: str) -> str:
@@ -259,6 +271,10 @@ def _require(*checks: Callable[[], ApprovalRefusal | None]) -> None:
 def _record_id(tenant: str, lease_id: str, decided_by: str, revision: int) -> str:
     key = length_delimited_digest(lease_id, decided_by, str(revision))
     return f"approval-reauth:{tenant}:{key}"
+
+
+def _auto_id(tenant: str, ref: str) -> str:
+    return f"approval-auto:{tenant}:{length_delimited_digest(ref)}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -403,6 +419,46 @@ class ApprovalAuthority:
         if not await self._approvers(tenant, roles, directory.people):
             raise ApprovalRefusal("APPROVAL_REQUIRED", "approver_absent", _ADD)
 
+    async def person_of(self, tenant: str, subject: str) -> str | None:
+        """The active directory person whom exactly one provider links to ``subject``."""
+        links = await self._linked(tenant, subject)
+        who = links.get(self._provider, "") if len(links) == 1 else ""
+        return who if who in (await self._directory(tenant)).people else None
+
+    # -- what arbora approves in a person's place (ARBORA-OPS-R918.29) ----------------
+
+    async def record_auto(
+        self, tenant: str, ref: str, facts: Mapping[str, Any]
+    ) -> None:
+        """Record once that arbora approves ``ref`` by itself, or refuse."""
+        await self._require_guard(tenant)
+        node_id = _auto_id(tenant, ref)
+        properties = {
+            **facts,
+            "type": DECISION_KIND,
+            "node_type": DECISION_KIND,
+            "tenant": tenant,
+            "approval_id": ref,
+            "decision": AUTO_APPROVED,
+        }
+        await self._records.create(tenant, node_id, properties)
+        if _fields(await self._records.read(tenant, node_id), properties) != properties:
+            raise ApprovalRefusal("APPROVAL_REQUIRED", "decision_record_differs")
+
+    async def auto_of(self, tenant: str, ref: str) -> Mapping[str, Any] | None:
+        """The record of ``ref`` when arbora approved it by itself."""
+        await self._require_guard(tenant)
+        found = await self._records.read(tenant, _auto_id(tenant, ref))
+        wanted = {"tenant": tenant, "approval_id": ref, "decision": AUTO_APPROVED}
+        return found if _fields(found, wanted) == wanted else None
+
+    async def auto_records(
+        self, tenant: str, person: str, *, since_ms: int, limit: int
+    ) -> list[dict[str, Any]]:
+        """What arbora approved by itself for ``person``, the newest first."""
+        await self._require_guard(tenant)
+        return await self._records.newest_auto(tenant, person, since_ms, limit)
+
     # -- the decision ----------------------------------------------------------------
 
     async def _entry(self, tenant: str, subject: str, here: bool) -> str:
@@ -456,6 +512,31 @@ class ApprovalAuthority:
         )
         return person, own
 
+    async def admit(
+        self,
+        lease: Mapping[str, Any],
+        *,
+        tenant: str,
+        subject: str,
+        proposer: str,
+        gate: Gate,
+        expected: Mapping[str, Any] | None,
+        way: Way,
+        now_ms: int,
+    ) -> tuple[_Person, bool]:
+        """Who ``subject`` is and whether the request is their own; writes nothing.
+
+        Raises:
+            ApprovalRefusal: ``subject`` can not approve ``lease`` this way now.
+        """
+        _require(
+            lambda: _input_refusal(lease, tenant, proposer, expected),
+            lambda: grant_refusal(lease, expected),
+            lambda: _undecided_refusal(lease, now_ms),
+        )
+        await self._require_guard(tenant)
+        return await self._admit(tenant, subject, expected or {}, gate, way, now_ms)
+
     async def record(
         self,
         lease: Mapping[str, Any],
@@ -473,14 +554,15 @@ class ApprovalAuthority:
         The caller moves the lease afterwards, as the person. The record names one
         revision, so it supports exactly that step and nothing later.
         """
-        _require(
-            lambda: _input_refusal(lease, tenant, proposer, expected),
-            lambda: grant_refusal(lease, expected),
-            lambda: _undecided_refusal(lease, now_ms),
-        )
-        await self._require_guard(tenant)
-        person, own = await self._admit(
-            tenant, subject, expected or {}, gate, way, now_ms
+        person, own = await self.admit(
+            lease,
+            tenant=tenant,
+            subject=subject,
+            proposer=proposer,
+            gate=gate,
+            expected=expected,
+            way=way,
+            now_ms=now_ms,
         )
         revision = int(lease["revision"])
         lease_id = str(lease["lease_id"])

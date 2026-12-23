@@ -364,6 +364,15 @@
         "$ref": "#/$defs/extension"
       }
     },
+    "approvalBypass": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
     "connectorApprovals": {
       "type": "object",
       "properties": {

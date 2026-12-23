@@ -85,6 +85,15 @@ class Records:
     async def read(self, _tenant, node_id) -> Mapping[str, Any] | None:
         return self.rows.get(node_id)
 
+    async def newest_auto(self, _tenant, person, since_ms, limit) -> list[Any]:
+        rows = [
+            row
+            for row in self.rows.values()
+            if (row.get("decision"), row.get("approver")) == ("auto_approved", person)
+            and row["at_ms"] >= since_ms
+        ]
+        return sorted(rows, key=lambda row: -row["at_ms"])[:limit]
+
 
 class Case:
     """One item, its directory and its records; ``approve`` acts as the engine would."""

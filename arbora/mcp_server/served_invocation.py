@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import re
 import secrets
+import time
 from collections.abc import Callable, Coroutine, Mapping
 from functools import partial
 from typing import Any
@@ -74,15 +75,20 @@ PLAN_LEASE_KIND = "arbora.plan"
 
 
 class PoolLeases:
-    """``control_leases`` of the service-authorized EG client, resolved per call."""
+    """``control_leases`` as the process, bound for each call.
 
-    def __init__(self, service_client: Callable[[], Any]) -> None:
-        self._service_client = service_client
+    ``as_process()`` yields the engine client under the claims of the process. The bound
+    claims matter: the pool shares one client, and inside an operation it speaks for the
+    caller until somebody binds other claims.
+    """
+
+    def __init__(self, as_process: Callable[[], Any]) -> None:
+        self._as_process = as_process
 
     def __getattr__(self, name: str) -> Any:
         async def call(*args: Any, **kwargs: Any) -> Any:
-            client = await self._service_client()
-            return await getattr(client.control_leases, name)(*args, **kwargs)
+            async with self._as_process() as client:
+                return await getattr(client.control_leases, name)(*args, **kwargs)
 
         return call
 
@@ -756,6 +762,35 @@ def _approval_authority(
     )
 
 
+def _bypass_of(
+    authority: Any, bindings: Mapping[str, Any] | None, runtime: Any, graph: str
+) -> Any:
+    """What arbora approves in a person's place, with the daily reminder (R918.29)."""
+    if authority is None:
+        return None
+    from arbora.access.bypass import BYPASS_FOLDER
+    from arbora.access.bypass_approvals import BypassApprovals, remind
+    from arbora.api.domain.fleet.approval_notifier import notify_each
+    from arbora.api.ops.approval_ports import ProcessKeyValues, ProcessNumbers
+    from arbora.messaging.service import ReachNotifier
+
+    bypass = BypassApprovals(BYPASS_FOLDER, authority)
+
+    def numbers(tenant: str) -> ProcessNumbers:
+        return ProcessNumbers(ProcessKeyValues(runtime, graph, tenant).send)
+
+    def send(person: str, text: str) -> bool:
+        return notify_each(ReachNotifier(), [person], text) > 0
+
+    async def reminder() -> None:
+        await remind(bypass, numbers, send, int(time.time() * 1000))
+
+    runner = (bindings or {}).get("outbox_runner")
+    if runner is not None:
+        runner.also = reminder
+    return bypass
+
+
 def _with_approval_check(
     services: Any,
     authority: Any,
@@ -765,6 +800,7 @@ def _with_approval_check(
     graph: str,
     action_policies: Any,
     process_session: Any,
+    bypass: Any = None,
 ) -> Any:
     """``services`` and the action policy, both judged by the one approval check."""
     from arbora.api.ops.approval_host import with_approvals
@@ -778,6 +814,7 @@ def _with_approval_check(
         leases=leases,
         plan_lease_kind=PLAN_LEASE_KIND,
         expected=lambda tenant: ExpectedGrants.of(runtime, graph, tenant),
+        bypass=bypass,
     )
     bind_action_approvals(
         action_policies,
@@ -1086,10 +1123,13 @@ def compose_served_invocation(
     async def service_client() -> Any:
         return await pool.connected_client(connect_context(session().tenant), graph)
 
+    def bind_process() -> Any:
+        return pool.bind(connect_context(session().tenant), graph)
+
     from arbora.mcp_server.approval_proofs import with_approval_proofs
 
     bindings, late_approvals = with_approval_proofs(
-        bindings, config, PoolLeases(service_client)
+        bindings, config, PoolLeases(bind_process)
     )
     service_claims = build_service_claims(
         lambda: session().actor,
@@ -1183,10 +1223,11 @@ def compose_served_invocation(
     )
     from arbora.api.ops.approval_ports import ExpectedGrants
 
-    leases = _LeaseClient(PoolLeases(service_client))
+    leases = _LeaseClient(PoolLeases(bind_process))
     authority = _approval_authority(
         config, bindings, runtime=runtime, service_claims=service_claims, graph=graph
     )
+    bypass = _bypass_of(authority, bindings, runtime, graph)
     services = build_invoke_services(
         gate_send=gate_send,
         registry=registry,
@@ -1197,6 +1238,7 @@ def compose_served_invocation(
             seal_key=plan_seal_key,
             authority=authority,
             expected=lambda tenant: ExpectedGrants.of(runtime, graph, tenant),
+            bypass=bypass,
         ),
         policy_gate=PolicyGate(policy_mode),
         process_audit=process_audit,
@@ -1212,6 +1254,7 @@ def compose_served_invocation(
         graph=graph,
         action_policies=action_policies,
         process_session=process_session,
+        bypass=bypass,
     )
     _bind_late_doors(
         services,
@@ -1229,7 +1272,7 @@ def compose_served_invocation(
             feature_schema=tenant_pin,
             principal=confirm_principal,
         ),
-        leases=_LeaseClient(PoolLeases(service_client)),
+        leases=_LeaseClient(PoolLeases(bind_process)),
         client=service_client,
         graph=graph,
         tenant=minted.tenant,

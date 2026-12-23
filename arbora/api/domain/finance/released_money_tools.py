@@ -57,6 +57,8 @@ _RELEASED: Mapping[str, _Tool] = MappingProxyType(
         "erpnext_call_method": _ASKS,
         "erpnext_run_document_method": _ASKS,
         "erpnext_assign_salary_structure": _ASKS,
+        # Pays nothing itself; it decides where money goes later.
+        "erpnext_create_bank_account": _ASKS,
         "erpnext_create_payroll_entry": _ASKS,
         "erpnext_create_salary_slips": _ASKS,
         "erpnext_submit_salary_slips": _ASKS,
