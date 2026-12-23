@@ -31,6 +31,7 @@ from arbora.fleet.catalog_graph import (
 )
 from arbora.fleet.catalog_replay import CatalogDeltaReceipt
 from arbora.fleet.catalog_write import CatalogLedger, CatalogWrite
+from arbora.fleet.kept_refusals import KeptRefusals
 from arbora.fleet.onboarding import OnboardingStepRefused
 
 
@@ -239,6 +240,7 @@ def _fleet() -> SimpleNamespace:
         ),
         tenant_client=object(),
         surfaces={},
+        refusals=KeptRefusals(),
         _tenant=lambda: "acme",
         catalog_ledger=lambda: CatalogLedger(object(), "tenant__homelab", "acme"),
     )

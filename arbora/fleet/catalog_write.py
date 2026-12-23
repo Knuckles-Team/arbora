@@ -84,15 +84,20 @@ class CatalogWrite:
         to_ntriples([*write.triples, *write.receipts])
         return write
 
+    def whole(self) -> str:
+        """The digest of the whole set."""
+        lines = sorted(to_ntriples(self.triples).splitlines(keepends=True))
+        return hashlib.sha256("".join(lines).encode()).hexdigest()
+
     def digests(self) -> dict[str, str]:
         """The digest of each item, and one over the whole set for the connector.
 
         The second one notices a change that no served definition shows, such as another
         owner or a triple that this version of arbora writes for the first time.
         """
-        whole = "".join(sorted(to_ntriples(self.triples).splitlines(keepends=True)))
-        digest = hashlib.sha256(whole.encode()).hexdigest()
-        return item_digests(self.triples) | {connector_iri(self.connector): digest}
+        return item_digests(self.triples) | {
+            connector_iri(self.connector): self.whole()
+        }
 
 
 @dataclass(slots=True)

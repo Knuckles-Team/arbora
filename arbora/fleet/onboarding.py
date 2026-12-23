@@ -32,7 +32,6 @@ from collections.abc import (
     Callable,
     Collection,
     Iterable,
-    Iterator,
     Mapping,
     Sequence,
 )
@@ -50,6 +49,7 @@ from arbora.fleet.declarations import (
     tool_effects,
 )
 from arbora.fleet.fleet_import import GroupImport, Prepared, import_fleet
+from arbora.fleet.kept_refusals import KeptRefusals, content_key
 from arbora.fleet.onboarding_capture import (
     FleetEndpoint,
     OtherReleaseServed,
@@ -58,6 +58,13 @@ from arbora.fleet.onboarding_capture import (
     open_release_session,
     pack_declaration,
     self_served_connectors,
+)
+from arbora.fleet.onboarding_steps import (
+    CATALOG_STEP,
+    IMPORT_STEP,
+    OnboardingStepRefused,
+    onboarding_step,
+    step_refusal,
 )
 from arbora.fleet.pack_projection import (
     SCHEMA_TOO_LARGE,
@@ -259,6 +266,8 @@ class FleetOnboarding:
     release_session: Any = None
     #: Keeps the bodies of the captured packs for the catalog read.
     bodies: KnownBodies = field(default_factory=KnownBodies)
+    #: What the engine refused before, so the same pack is not sent to it again.
+    refusals: KeptRefusals = field(default_factory=KeptRefusals)
     #: Whether a server answered its first handshake of this start; ``None`` asks nobody.
     first_answer: Callable[[str], Awaitable[bool]] | None = None
     #: Seconds since the epoch; replaced in tests.
@@ -491,7 +500,6 @@ class FleetOnboarding:
     ) -> None:
         """Import one pack; an engine contract refusal marks the connector."""
         from arbora.api.contracts import pack_import_authority
-        from arbora.fleet.connect_contract import contract_rejection_code
         from arbora.semantic_provisioning import import_attested_pack
 
         try:
@@ -509,11 +517,7 @@ class FleetOnboarding:
                 terms=terms,
             )
         except Exception as exc:
-            code = contract_rejection_code(exc)
-            if code is not None:
-                contract = self.surfaces[endpoint.name]["contract"]
-                contract["outcome"] = "contract_rejected"
-                contract["reason"] = code
+            self._note_contract(endpoint.name, exc)
             raise
         self._record_import_receipt(endpoint.name, result)
         self._remember_deployed(
@@ -522,6 +526,29 @@ class FleetOnboarding:
             getattr(result, "binding_revision", None),
             str(getattr(result, "pack_digest", "")),
         )
+
+    def _note_contract(self, connector: str, refusal: Exception) -> None:
+        """An engine contract refusal marks the connector's report."""
+        from arbora.fleet.connect_contract import contract_rejection_code
+
+        code = contract_rejection_code(refusal)
+        if code is not None:
+            contract = self.surfaces[connector]["contract"]
+            contract["outcome"] = "contract_rejected"
+            contract["reason"] = code
+
+    def _refuse_again(self, item: Prepared) -> None:
+        """Stop a changed pack that this engine refused before with the refusal it got then.
+
+        The operator who approves a mass withdrawal has it tried in any case.
+        """
+        if not item.changed or item.name in self.allow_mass_withdrawal:
+            return
+        content = partial(content_key, item.pack)
+        refusal = self.refusals.of(IMPORT_STEP, item.name, content)
+        if refusal is not None:
+            self._note_contract(item.name, refusal)
+            raise refusal
 
     def _remember_deployed(
         self, connector: str, pack: Any, revision: Any, digest: str
@@ -649,8 +676,11 @@ class FleetOnboarding:
         prepared = await self.prepare(endpoint, auth=auth, trigger=trigger)
         if prepared is None:
             return False
-        await self._require_through(self.import_group, prepared)
-        await self._require_through(self.store_group, prepared)
+        try:
+            await self._require_through(self.import_group, prepared)
+            await self._require_through(self.store_group, prepared)
+        finally:
+            await self.keep_refusals()
         return prepared.sent
 
     @staticmethod
@@ -668,7 +698,12 @@ class FleetOnboarding:
 
     async def import_group(self, group: list[Prepared]) -> dict[str, Exception]:
         """Import several prepared packs together; return the connectors that failed."""
+        await self.refusals.load(self.tenant_client, str(self.session.graph))
         return await self._with_authority(group, GroupImport.bring_in)
+
+    async def keep_refusals(self) -> None:
+        """Write down what the engine refused in this pass, if that is something new."""
+        await self.refusals.save(self.tenant_client, str(self.session.graph))
 
     async def store_group(self, group: list[Prepared]) -> dict[str, Exception]:
         """Write the catalogs of imported packs together; return those that failed."""
@@ -795,6 +830,7 @@ class FleetOnboarding:
         with onboarding_step("ConnectorPackStatus"):
             item.changed = not await self.pack_unchanged(item.endpoint, item.pack)
         item.terms.head = self.heads.pop(item.name, None)
+        self._refuse_again(item)
 
     def decide_imports(self, connectors: Sequence[str]) -> Any:
         """The policy's verdict on the import of each of these proven connectors."""
@@ -826,7 +862,8 @@ class FleetOnboarding:
         self, item: Prepared, decisions: Any, components: Mapping[str, Any]
     ) -> None:
         hold_effects(item.name)
-        with onboarding_step("ConnectorPackImport"), proven_import(item.name):
+        noted = self.refusals.noting(item.name, partial(content_key, item.pack))
+        with noted, onboarding_step(IMPORT_STEP), proven_import(item.name):
             require_as_read(item.name, item.endpoint.url, item.evidence)
             await self._import_pack(
                 item.endpoint, item.pack, decisions, components, item.terms
@@ -909,11 +946,11 @@ class FleetOnboarding:
         from arbora.semantic_provisioning import bind_session_graph
 
         with bind_session_graph(str(self.session.graph)):
-            refused = await self.catalog_ledger().write(writes)
+            refused = await self.refusals.write(writes, self.catalog_ledger().write)
         failed: dict[str, Exception] = {}
         for connector, cause in refused.items():
             self.surfaces[connector]["catalog_error"] = _failure(cause)
-            failed[connector] = _step_refusal(CATALOG_STEP, cause) or cause
+            failed[connector] = step_refusal(CATALOG_STEP, cause) or cause
         return failed
 
     async def handshake_pass(
@@ -1313,54 +1350,6 @@ def _failure(exc: BaseException) -> str:
     return f"{type(exc).__name__}: {exc}"[:512]
 
 
-#: The step that writes a connector's catalog nodes.
-CATALOG_STEP = "catalog"
-
-#: The engine's own detail when it could not classify a refusal.
-_UNCLASSIFIED = "unclassified engine refusal"
-
-
-class OnboardingStepRefused(Exception):
-    """One onboarding step's refusal, with the engine refusal code (R064)."""
-
-    def __init__(self, step: str, code: str, detail: str) -> None:
-        self.step = step
-        self.code = code
-        self.detail = detail
-        hint = " (engine-side classification gap)" if _UNCLASSIFIED in detail else ""
-        super().__init__(f"{step} refused {code}: {detail}{hint}")
-
-
-def _step_refusal(step: str, exc: Exception) -> OnboardingStepRefused | None:
-    """The engine's refusal of a step; ``None`` for a fault without a code."""
-    code = getattr(exc, "code", None)
-    if not isinstance(code, str) or not code:
-        return None
-    detail = str(getattr(exc, "detail", None) or getattr(exc, "message", "") or "")
-    if not detail:
-        detail = str(exc).removeprefix(f"{code}: ")
-    return OnboardingStepRefused(step, code, detail[:400])
-
-
-@contextlib.contextmanager
-def onboarding_step(step: str) -> Iterator[None]:
-    """Label an engine refusal with the onboarding step that met it.
-
-    The engine refusal code (``EngineResponseError.code``) is kept as is,
-    never folded into a generic message (ARBORA-FLEET-R064).
-    """
-
-    try:
-        yield
-    except OnboardingStepRefused:
-        raise
-    except Exception as exc:
-        refusal = _step_refusal(step, exc)
-        if refusal is None:
-            raise
-        raise refusal from exc
-
-
 class _RegistryUnavailable(Exception):
     """No server can be registered now, so the pass ends."""
 
@@ -1483,6 +1472,7 @@ async def onboard_fleet(
             steps.create_task(
                 _onboard_all(onboarding, pending, report, lambda: progress(report))
             )
+        await onboarding.keep_refusals()
     return report
 
 
