@@ -63,6 +63,7 @@ def test_a_cell_stays_readable_json(
         {"columns": ["a"], "rows": [list(msgpack.packb(7))], "warnings": []},
         {"columns": ["a"], "rows": [{"a": 1}], "warnings": []},
         _answer(1, 2, columns=["a"]),
+        _answer(msgpack.ExtType(42, b"x")),
         {"rows": []},
         None,
     ],

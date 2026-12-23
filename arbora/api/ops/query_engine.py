@@ -7,7 +7,8 @@ engine-method passthrough and takes its scope and effect from that method;
 Arbora keeps no local ontology store and builds no SQL strings.
 
 ``query.sql`` is the one that is not a plain passthrough: the engine packs each
-row as MessagePack bytes, which no client reads, so its handler unpacks them.
+row as MessagePack bytes, which no client reads, so its handler unpacks them, and the
+engine's method also changes data, so the handler sends only a text that reads.
 """
 
 from __future__ import annotations
@@ -19,8 +20,10 @@ from typing import Any
 import msgpack
 from pydantic import Field
 
+from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_read_op
 from arbora.api.ops.engine_calls import decode, engine_send, unavailable
+from arbora.api.ops.sql_read_only import change_in
 from arbora.api.registry import (
     AuditClass,
     Effect,
@@ -54,8 +57,8 @@ def _cell(value: Any) -> Any:
     """One cell as readable JSON: bytes as base64, a moment as ISO 8601 text."""
     if isinstance(value, bytes):
         return base64.b64encode(value).decode("ascii")
-    if isinstance(value, msgpack.Timestamp):
-        return value.to_datetime().isoformat()
+    if isinstance(value, (msgpack.Timestamp, msgpack.ExtType)):
+        return _moment(value)
     if type(value) is int and abs(value) > _EXACT_INTEGER:
         return str(value)
     if isinstance(value, list):
@@ -63,6 +66,12 @@ def _cell(value: Any) -> Any:
     if isinstance(value, dict):
         return {str(key): _cell(item) for key, item in value.items()}
     return value
+
+
+def _moment(value: Any) -> str:
+    if isinstance(value, msgpack.Timestamp):
+        return value.to_datetime().isoformat()
+    raise ValueError("a cell of an unknown type")
 
 
 def _cells(row: Any, width: int) -> list[Any]:
@@ -73,10 +82,17 @@ def _cells(row: Any, width: int) -> list[Any]:
     return [_cell(cell) for cell in cells]
 
 
+def _require_read(text: str) -> None:
+    """Refuse a text that is not certainly one read, before the engine sees it."""
+    if (reason := change_in(text)) is not None:
+        raise OperationRefused("INVALID_ARGUMENT", {"field": "query", "reason": reason})
+
+
 async def handle_query_sql(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
-    """Run one statement as the caller and unpack the rows the engine packed."""
+    """Run one reading statement as the caller and unpack the rows the engine packed."""
+    _require_read(params["query"])
     answer = await engine_send(context, "Sql", {"query": params["query"]})
     try:
         columns, packed = answer["columns"], answer["rows"]
@@ -114,7 +130,7 @@ def operations() -> tuple[OpSpec, ...]:
         ),
         build_read_op(
             op_id="query.sql",
-            summary="Run a SQL query over the caller's graph",
+            summary="Run a SQL read over the caller's graph",
             examples=("run a SQL query",),
             params=SqlParams,
             result=SqlRows,

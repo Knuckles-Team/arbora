@@ -107,6 +107,17 @@ def test_curated_binding_cannot_weaken_engine_scope(tmp_path: Path) -> None:
         )
 
 
+@pytest.mark.spec("ARBORA-OPS-R018.2")
+def test_a_curated_read_cannot_bind_a_mutating_method(tmp_path: Path) -> None:
+    document, exclusions = _fixture(tmp_path)
+    with pytest.raises(EgContractError, match="a read bound to Admin, which mutates"):
+        load_eg_bindings(
+            catalog=document,
+            exclusions_path=exclusions,
+            curated_ops=(_curated("Admin", "query.admin"),),
+        )
+
+
 @pytest.mark.spec("ARBORA-FLEET-R012")
 def test_exclusion_needs_current_method_and_valid_reason(tmp_path: Path) -> None:
     document, exclusions = _fixture(tmp_path)
@@ -134,7 +145,9 @@ def test_superseded_exclusion_requires_registered_op(tmp_path: Path) -> None:
     load_eg_bindings(
         catalog=document,
         exclusions_path=exclusions,
-        curated_ops=(_curated("Admin", "query.read"),),
+        curated_ops=(
+            _curated("Admin", "query.read").model_copy(update={"effect": Effect.ADMIN}),
+        ),
     )
 
 
