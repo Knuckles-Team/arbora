@@ -7,10 +7,11 @@ from collections.abc import AsyncIterator, Mapping, Sequence
 from types import MappingProxyType
 from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from arbora.api.contracts.provisioning_capacity import ProvisionRequest
 from arbora.api.contracts.running_agents import RunControlParams, RunControlResult
+from arbora.api.domain.a2a.models import A2AMessage
 from arbora.api.invoke.certification_gate import MAX_RUN_SKILLS, SkillRef
 from arbora.api.ops._common import Params, bound_service
 from arbora.api.ops.engine_calls import engine_send
@@ -42,6 +43,13 @@ class AgentRunParams(Params):
     #: The atomic skills the run uses. Each needs its current stored attestation before
     #: the run starts (ARBORA-OPS-R872); a missing, stale or mismatched one refuses.
     skills: list[SkillRef] = Field(default_factory=list, max_length=MAX_RUN_SKILLS)
+
+    @field_validator("message")
+    @classmethod
+    def _is_a_message(cls, value: dict[str, Any]) -> dict[str, Any]:
+        """A message that the run could not read is refused before anything starts."""
+        A2AMessage.model_validate(value)
+        return value
 
 
 class TaskRefParams(Params):

@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from contextlib import nullcontext
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
 from arbora.a2a.agent_start import AgentStarts
 from arbora.api.ops import agents, browser
@@ -246,3 +248,21 @@ async def test_visual_state_is_unavailable_until_the_engine_serves_it() -> None:
     with pytest.raises(ArboraRefusal) as refused:
         await browser.handle_visual_state(_visual_context(None), _OBSERVATION, observe)
     assert refused.value.details["spec_row"] == "MEDULLA-DECISION-ENGINE-R816"
+
+
+# spec: ARBORA-OPS-R023
+@pytest.mark.spec("ARBORA-OPS-R023")
+@pytest.mark.parametrize(
+    "message",
+    [{"role": "user"}, {"role": "agent", "parts": []}, {"text": "hello"}],
+)
+def test_a_message_that_no_run_could_read_is_an_invalid_argument(message: Any) -> None:
+    with pytest.raises(ValidationError) as refused:
+        agents.AgentRunParams(message=message)
+    assert {error["loc"][0] for error in refused.value.errors()} == {"message"}
+    readable = {
+        "role": "user",
+        "messageId": "m-1",
+        "parts": [{"kind": "text", "text": "hello"}],
+    }
+    assert agents.AgentRunParams(message=readable).message == readable
