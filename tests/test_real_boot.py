@@ -1513,7 +1513,7 @@ async def test_mcp_find_returns_the_connector_tool(stack: dict[str, Any]) -> Non
             for item in found["result"]["items"]
             if item.get("kind") == "fleet" and item.get("server") == CONNECTOR
         ]
-        assert [item["name"] for item in tools] == ["echo"], (
+        assert [item["name"] for item in tools] == ["echo", "send_message"], (
             f"{found}\n{stack['logs']()}"
         )
 
@@ -1565,10 +1565,13 @@ async def test_mcp_act_calls_the_connector_tool(stack: dict[str, Any]) -> None:
         assert called["ok"] is True, f"{called}\n{stack['logs']()}"
         assert "echo:boot" in json.dumps(called["result"]), called
 
-    # The effect is recorded in EG: one terminal WorkItem holds its outcome.
+    # The effect is recorded in EG: one terminal WorkItem says that the call ran. A
+    # connector can answer with a secret, so its answer is not kept (ARBORA-OPS-R918.28).
     effect = await _effect_items(stack)
     assert [item["status"] for item in effect] == ["succeeded"], effect
-    assert "echo:boot" in effect[0]["metadata"]["outcome"], effect
+    kept = json.loads(effect[0]["metadata"]["outcome"])
+    answer = (kept["code"], kept["value"]["already_done"], "echo:boot" in str(effect))
+    assert answer == ("OK", True, False), effect
 
 
 @pytest.mark.spec(
@@ -1626,7 +1629,7 @@ def test_native_current_plan_lifecycle_uses_installed_engine(
             socket_path=stack["socket_path"],
             auth_secret=stack["secret"],
         )
-        engine = ServedEngine(pool)
+        engine = ServedEngine(pool, door_session=lambda: session)
         invocation = compose_served_invocation(
             config=RuntimeConfig(),
             keys=JwksCache(RuntimeConfig()),
@@ -1738,7 +1741,7 @@ def test_native_current_plan_lifecycle_uses_installed_engine(
 
 
 def _seed_native_read_events(engine: Any, run_id: str) -> None:
-    """Controlled durable rows; no producer or executable-plan claim."""
+    """Records written as the served host writes them; no producer or plan claim."""
     for sequence, kind in enumerate(
         ("run_started", "public_summary", "graph_complete"), 1
     ):
@@ -1751,7 +1754,7 @@ def _seed_native_read_events(engine: Any, run_id: str) -> None:
             "summary": "Checked the installed read boundary",
             "reasoning": "PRIVATE READ FIXTURE",
         }
-        assert engine.create_node(
+        assert engine.create_run_record(
             f"runevent:{event_id}",
             "RunEvent",
             {
@@ -2062,7 +2065,9 @@ def _process_engine(
             cast(ConnectClient, MedullaClient.connect),
             socket_path=stack["socket_path"],
             auth_secret=stack["secret"],
-        )
+        ),
+        # Every host knows the session of its own process.
+        door_session=lambda: session,
     )
     return session, engine
 
@@ -2198,10 +2203,7 @@ def test_a2a_answers_a_rejected_bearer_with_401(stack: dict[str, Any]) -> None:
 def test_message_stream_serves_the_run_as_an_event_stream(
     stack: dict[str, Any],
 ) -> None:
-    """The card advertises streaming because the event log is wired (A2A-R014).
-
-    Blocked on MEDULLA-IDENTITY-R742.1 (self-delegation): until a medulla wheel carrying it is in the stack, the engine refuses the run's delegation record and the call answers DELEGATION_UNAVAILABLE.
-    """
+    """The card advertises streaming because the event log is wired (A2A-R014)."""
     response = _a2a(
         stack, "message/stream", {"message": _boot_message("hi")}, stack["token"]
     )
@@ -2250,10 +2252,7 @@ def test_a_waiting_message_send_is_refused_before_a_run_starts(
 
 @pytest.mark.spec("ARBORA-OPS-R001")
 def test_the_tui_headless_prompt_completes(stack: dict[str, Any]) -> None:
-    """The installed test dependency completes its headless prompt end to end.
-
-    Blocked on MEDULLA-IDENTITY-R742.1 (self-delegation): until a medulla wheel carrying it is in the stack, the engine refuses the run's delegation record and the call answers DELEGATION_UNAVAILABLE.
-    """
+    """The installed test dependency completes its headless prompt end to end."""
     exe = shutil.which("tuig", path=str(Path(sys.executable).parent))
     assert exe is not None, "install the locked Tuig test extra for TUI acceptance"
     env = {

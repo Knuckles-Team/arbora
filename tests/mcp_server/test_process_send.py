@@ -148,6 +148,7 @@ async def test_a_run_stages_the_files_of_its_changeset(sent: Any) -> None:
 
 # spec: ARBORA-OPS-R036.2
 @pytest.mark.spec("ARBORA-OPS-R036.2")
+@pytest.mark.real_agent_check
 async def test_the_check_of_an_agent_reads_its_entry_and_parts(sent: Any) -> None:
     send, asked = sent
     starts = AgentStarts(send, lambda: "process")

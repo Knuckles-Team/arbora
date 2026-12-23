@@ -611,13 +611,13 @@ class ServedEngine:
     def _person_of_run(self, submitter: Mapping[str, str] | None) -> dict[str, str]:
         """The person whose records are read: the caller, or whom the process reads for."""
         session = _ambient_session(self.process_session)
-        if submitter and _is_process(session, self.process_session()):
+        if submitter and _is_process(session, self.door_session()):
             return {name: submitter[name] for name in _ACTOR}
         return dict(zip(_ACTOR, _principal_of(session), strict=True))
 
     def _record_owner(self) -> str:
         """The owner that the engine knows arbora's process by."""
-        return str(_session_context(self.process_session()).agent_id)
+        return str(_session_context(self.door_session()).agent_id)
 
     def _run_record_client(self) -> SessionRoutedClient:
         """The caller's session graph as arbora's process."""
