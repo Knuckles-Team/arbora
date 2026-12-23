@@ -1350,7 +1350,7 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Refusal triggers: n/a: the row states no refusal.
   - Release: the release after medulla 3.3.7.
   - Accept: `pytest tests/api/test_schedule_delegation_notice.py::test_one_notice_fourteen_days_before_the_end -q`.
-- [ ] T9178 [US1] ARBORA-OPS-R918.18 Add the approval mode of a person.
+- [ ] T9178 [US1] ARBORA-OPS-R918.29 Add the approval mode of a person.
   - Files: `arbora/api/invoke/pipeline.py`, `arbora/api/ops/approvals.py`, new: `tests/api/test_approval_bypass.py`.
   - Outcome: The test must cover the person, an agent of that person, another person, a missing right, a foreign tenant and a request that carries a credential.
   - Refusal triggers: ACCESS_DENIED.

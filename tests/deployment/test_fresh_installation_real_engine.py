@@ -210,8 +210,9 @@ def test_a_fresh_installation_finds_writes_and_reads_over_mcp(fresh: Fresh) -> N
     }
     found, preview = fresh.mcp(("find", {"intent": "remember a note"}), ("act", write))
     assert found["ok"] is True, found
-    assert preview["error"]["code"] == "CONFIRMATION_REQUIRED", preview
-    plan = {"plan_ref": preview["error"]["details"]["plan_ref"]}
+    # Over MCP a preview is an answer that carries its plan, not a refusal.
+    assert "plan" in preview.get("meta", {}), preview
+    plan = {"plan_ref": preview["meta"]["plan"]["plan_ref"]}
     written, read = fresh.mcp(
         ("act", {**write, **plan}),
         ("ask", {"op": "memory.read", "params": _read("over-mcp")}),
