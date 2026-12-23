@@ -457,6 +457,7 @@ def _recorded(tmp_path: Any, **entries: Any) -> FakeEngine:
         if item.kind == "connector":
             release_proof.keep_proof(name, "evidence")
             view.pack_effects = {**view.pack_effects, name: {"read": "read"}}
+            view.pack_scopes = {**view.pack_scopes, name: frozenset()}
         else:
             view.first_seen[name] = {"tool:read": "digest"}
     registry.remember_packs()
@@ -566,6 +567,7 @@ def test_a_record_whose_event_failed_is_the_base_of_the_next_write(tmp_path) -> 
     registry.load()
     release_proof.keep_proof("one", "evidence")
     view.pack_effects = {"one": {"read": "read"}}
+    view.pack_scopes = {"one": frozenset()}
     event = registry._event
     registry._event = _refuse  # type: ignore[method-assign, assignment]
     registry.remember_packs()
@@ -584,6 +586,7 @@ def test_a_failure_during_a_write_is_not_forgotten(tmp_path) -> None:
     registry.load()
     release_proof.keep_proof("one", "evidence")
     view.pack_effects = {"one": {"read": "read"}}
+    view.pack_scopes = {"one": frozenset()}
     write = engine.create_node
 
     def fails_meanwhile(node_id: str, label: str, props: Any) -> bool:
@@ -614,11 +617,14 @@ def test_the_first_records_of_a_fleet_share_their_requests(tmp_path) -> None:
         ]
 
     engine.create_nodes = create_nodes  # type: ignore[attr-defined]
+    scopes = {"one": frozenset({"crm:read"}), "two": frozenset[str]()}
     view.pack_effects = {"one": {"read": "read"}, "two": {"read": "write"}}
+    view.pack_scopes = scopes
     registry.remember_packs()
     assert requests == [(REGISTRATION_LABEL, 2), (EVENT_LABEL, 2)]
     # One record exists now, and one does not; an unchanged fleet asks for nothing.
     view.pack_effects = {"one": {"read": "write"}, "three": {}}
+    view.pack_scopes = {"one": scopes["one"], "three": frozenset()}
     registry.remember_packs()
     registry.remember_packs()
     assert len(requests) == 4
@@ -626,6 +632,7 @@ def test_the_first_records_of_a_fleet_share_their_requests(tmp_path) -> None:
     _registry(engine, again).load()
     known = {"one": {"read": "write"}, "two": {"read": "write"}, "three": {}}
     assert release_proof.recorded_effects() == known
+    assert release_proof.recorded_scopes() == scopes | {"three": frozenset()}
 
 
 @pytest.mark.spec("ARBORA-FLEET-R101.27")
@@ -636,6 +643,7 @@ def test_one_record_that_fails_does_not_keep_the_others_back(tmp_path, caplog) -
     for name in ("one", "two"):
         release_proof.keep_proof(name, "evidence")
     view.pack_effects = {"one": {"read": "read"}, "two": {}}
+    view.pack_scopes = {"one": frozenset(), "two": frozenset()}
     write = engine.create_node
 
     def refuses_one(node_id: str, label: str, props: Any) -> bool:

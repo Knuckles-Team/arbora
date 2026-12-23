@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 
 from arbora.fleet.catalog_items import CatalogItem
 from arbora.fleet.release_proof import (
-    EFFECTS,
+    EFFECT_ORDER,
     PackEffects,
     configured_view,
     recorded_effects,
@@ -84,7 +84,7 @@ def _strictest(effects: _Effects, floor: _Effects | None) -> _Effects:
         return effects
     # A tool that the pack before did not know asks.
     return {
-        tool: max(effect, floor.get(tool, "destructive"), key=EFFECTS.index)
+        tool: max(effect, floor.get(tool, "destructive"), key=EFFECT_ORDER.index)
         for tool, effect in effects.items()
     }
 
@@ -104,7 +104,7 @@ def _declared(view: ConfiguredView, known: PackEffects) -> PackEffects:
 
 
 def _milder(left: str, right: str) -> bool:
-    return EFFECTS.index(left) < EFFECTS.index(right)
+    return EFFECT_ORDER.index(left) < EFFECT_ORDER.index(right)
 
 
 def _apply(merged: dict[str, CatalogItem], effects: PackEffects) -> None:

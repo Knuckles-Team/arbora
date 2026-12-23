@@ -102,7 +102,9 @@ def content_key(pack: Any) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def kept_form(content: str, step: str, fault: Exception) -> Refusal | None:
+def kept_form(
+    content: Callable[[], str], step: str, fault: Exception
+) -> Refusal | None:
     """The refusal to keep; ``None`` for one that may be gone the next time.
 
     A fault, a refused permission, a decision of the policy and a rule about stored data
@@ -118,7 +120,7 @@ def kept_form(content: str, step: str, fault: Exception) -> Refusal | None:
     if not codes or not codes <= OF_THE_CONTENT | OF_THE_FLEET:
         return None
     alone = step == IMPORT_STEP and codes <= OF_THE_CONTENT
-    return Refusal(content, step, seen.code, seen.detail, of_the_fleet=not alone)
+    return Refusal(content(), step, seen.code, seen.detail, of_the_fleet=not alone)
 
 
 @dataclass(slots=True)
@@ -130,12 +132,13 @@ class KeptRefusals:
     _engine: str = ""
     _read: bool = False
 
-    async def load(self, client: Any, graph: str) -> None:
+    async def load(self, connect: Callable[[], tuple[Any, str]]) -> None:
         """Read the record once per process, if this engine and this arbora wrote it."""
         if self._read:
             return
         self._read = True
         try:
+            client, graph = connect()
             with bind_session_graph(graph):
                 self._engine = await _engine_identity(client, graph)
                 self._stored = await _stored(client, graph, self._engine)
@@ -192,12 +195,12 @@ class KeptRefusals:
         key = f"{step}:{connector}"
         self._kept.pop(key, None)
         if fault is not None:
-            kept = kept_form(content(), step, fault)
+            kept = kept_form(content, step, fault)
             self._kept |= {key: kept} if kept else {}
         elif step == IMPORT_STEP:
             self._kept = {k: v for k, v in self._kept.items() if not v.of_the_fleet}
 
-    async def save(self, client: Any, graph: str) -> None:
+    async def save(self, connect: Callable[[], tuple[Any, str]]) -> None:
         """Write the record when it changed; it is never what fails a pass."""
         from medulla.generated.storage import send_kv_put
 
@@ -206,6 +209,7 @@ class KeptRefusals:
         kept = {key: asdict(refusal) for key, refusal in sorted(self._kept.items())}
         value = json.dumps({"engine": self._engine, "refusals": kept}).encode()
         try:
+            client, graph = connect()
             with bind_session_graph(graph):
                 await send_kv_put(client, _WHERE | {"value": value}, graph)
         except Exception:  # it costs a later start only one more try

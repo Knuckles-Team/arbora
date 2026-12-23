@@ -698,12 +698,15 @@ class FleetOnboarding:
 
     async def import_group(self, group: list[Prepared]) -> dict[str, Exception]:
         """Import several prepared packs together; return the connectors that failed."""
-        await self.refusals.load(self.tenant_client, str(self.session.graph))
+        await self.refusals.load(self._own_graph)
         return await self._with_authority(group, GroupImport.bring_in)
+
+    def _own_graph(self) -> tuple[Any, str]:
+        return self.tenant_client, str(self.session.graph)
 
     async def keep_refusals(self) -> None:
         """Write down what the engine refused in this pass, if that is something new."""
-        await self.refusals.save(self.tenant_client, str(self.session.graph))
+        await self.refusals.save(self._own_graph)
 
     async def store_group(self, group: list[Prepared]) -> dict[str, Exception]:
         """Write the catalogs of imported packs together; return those that failed."""

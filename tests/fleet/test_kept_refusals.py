@@ -78,7 +78,7 @@ def _said(refusal: Any) -> str:
 async def _started(engine: _Engine) -> KeptRefusals:
     """The refusals as a new process reads them."""
     refusals = KeptRefusals()
-    await refusals.load(engine, "g")
+    await refusals.load(lambda: (engine, "g"))
     return refusals
 
 
@@ -113,7 +113,7 @@ def test_only_a_refusal_that_lasts_is_kept(
     refusal = (
         EngineResponseError(code, detail) if code else ConnectorPackRejected(detail)
     )
-    form = kept_form("content", step, refusal)
+    form = kept_form(lambda: "content", step, refusal)
     assert (form is not None) is kept
     assert getattr(form, "of_the_fleet", False) is of_the_fleet
 
@@ -123,7 +123,7 @@ def test_a_violation_beyond_the_cut_off_text_counts_too() -> None:
     with pytest.raises(OnboardingStepRefused) as refused, onboarding_step(IMPORT_STEP):
         raise ConnectorPackRejected(long)
     assert "CLASS_IN_USE" not in refused.value.detail
-    assert kept_form("content", IMPORT_STEP, refused.value) is None
+    assert kept_form(lambda: "content", IMPORT_STEP, refused.value) is None
 
 
 async def test_the_record_counts_for_the_same_content_and_the_same_engine(
@@ -132,12 +132,12 @@ async def test_the_record_counts_for_the_same_content_and_the_same_engine(
     engine = _Engine(monkeypatch)
     first = await _started(engine)
     first.note(IMPORT_STEP, "c", lambda: "one", ConnectorPackRejected(SEED))
-    await first.save(engine, "g")
+    await first.save(lambda: (engine, "g"))
     second = await _started(engine)
     assert _said(second.of(IMPORT_STEP, "c", lambda: "one")) == SEED
     assert second.of(IMPORT_STEP, "c", lambda: "two") is None
     assert second.of(IMPORT_STEP, "d", lambda: "one") is None
-    await second.save(engine, "g")
+    await second.save(lambda: (engine, "g"))
     assert engine.writes == 1  # a start with nothing new writes nothing
     engine.version = "3.3.7"
     assert (await _started(engine)).of(IMPORT_STEP, "c", lambda: "one") is None
@@ -224,7 +224,7 @@ async def test_a_refused_catalog_is_not_written_again(
         )
         asked.clear()
         with use_session(_session()):
-            await onboarding.refusals.load(engine, "g")
+            await onboarding.refusals.load(lambda: (engine, "g"))
             failed = await onboarding.write_catalogs(writes)
             await onboarding.keep_refusals()
         assert asked == expected and list(failed) == ["a"]

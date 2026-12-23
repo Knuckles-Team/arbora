@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from arbora.api.domain.fleet.catalog_faults import SkippedComponent
 from arbora.api.domain.fleet.catalog_reader import (
     COMMONS_GRAPH,
     COMPONENT_CONTENT_SOURCE,
@@ -278,7 +279,9 @@ def test_reader_fails_closed_when_search_entry_is_no_longer_current() -> None:
 
 
 @pytest.mark.spec("ARBORA-FLEET-R051.1")
-def test_reader_fails_closed_on_unresolved_server_provenance_pin() -> None:
+def test_reader_leaves_out_and_names_a_tool_with_an_unresolved_server_pin(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     bad_tool = replace(
         TOOL_COMPONENT,
         provenance_server=replace(
@@ -290,18 +293,89 @@ def test_reader_fails_closed_on_unresolved_server_provenance_pin() -> None:
         component_pages=[component_page(SERVER_COMPONENT, bad_tool)]
     )
 
-    with pytest.raises(FleetCatalogIntegrityError, match="unresolved server pin"):
-        asyncio.run(FleetCatalogReader(port).read())
+    catalog = asyncio.run(FleetCatalogReader(port).read())
+
+    assert [server.component for server in catalog.servers] == [SERVER_COMPONENT]
+    assert catalog.servers[0].provides == ()
+    assert catalog.skipped == (
+        SkippedComponent(
+            bad_tool.component_id, "tool", "search-mcp", "unresolved server pin"
+        ),
+    )
+    assert bad_tool.component_id in caplog.text
 
 
 @pytest.mark.spec("ARBORA-FLEET-R051.1")
-def test_reader_fails_closed_on_content_revision_mismatch() -> None:
+def test_reader_leaves_out_and_names_a_tool_with_other_content() -> None:
     port = FakeFleetCatalogPort()
     port.contents[TOOL_COMPONENT.component_id] = replace(
         content(TOOL_COMPONENT), content_digest="sha256:" + "f" * 64
     )
 
-    with pytest.raises(FleetCatalogIntegrityError, match="does not match"):
+    catalog = asyncio.run(FleetCatalogReader(port).read())
+
+    assert catalog.servers[0].provides == ()
+    [skipped] = catalog.skipped
+    assert skipped.component_id == TOOL_COMPONENT.component_id
+    assert "does not match" in skipped.reason
+
+
+@pytest.mark.spec("ARBORA-FLEET-R051.1")
+def test_a_faulty_server_record_stops_its_connector_and_names_it_only() -> None:
+    """The other connector is served; this one is not taken for one without a record."""
+    other = replace(
+        SERVER_COMPONENT,
+        component_id="mcp:mail/mcp_server/mail-mcp",
+        server_name="mail-mcp",
+        definition_digest="not-a-digest",
+    )
+    mail_tool = replace(
+        TOOL_COMPONENT,
+        component_id="mcp:mail/tool/send",
+        server_name="mail-mcp",
+        provenance_server=replace(SERVER_PIN, component_id=other.component_id),
+    )
+    port = FakeFleetCatalogPort(
+        component_pages=[
+            component_page(SERVER_COMPONENT, TOOL_COMPONENT, other, mail_tool)
+        ]
+    )
+
+    catalog = asyncio.run(FleetCatalogReader(port).read())
+
+    [served] = catalog.servers
+    assert [item.entry for item in served.provides] == [TOOL_COMPONENT]
+    assert {(row.component_id, row.kind, row.connector) for row in catalog.skipped} == {
+        (other.component_id, "mcp_server", "mail-mcp"),
+        (mail_tool.component_id, "tool", "mail-mcp"),
+    }
+
+
+@pytest.mark.spec("ARBORA-FLEET-R051.1")
+def test_two_server_records_of_one_connector_serve_neither() -> None:
+    twin = replace(SERVER_COMPONENT, component_id="mcp:other/mcp_server/search-mcp")
+    port = FakeFleetCatalogPort(
+        component_pages=[component_page(SERVER_COMPONENT, TOOL_COMPONENT, twin)]
+    )
+
+    catalog = asyncio.run(FleetCatalogReader(port).read())
+
+    assert catalog.servers == ()
+    assert {row.component_id for row in catalog.skipped} == {
+        SERVER_COMPONENT.component_id,
+        TOOL_COMPONENT.component_id,
+        twin.component_id,
+    }
+
+
+@pytest.mark.spec("ARBORA-FLEET-R051.1")
+def test_a_record_of_another_tenant_stops_the_whole_read() -> None:
+    foreign = replace(TOOL_COMPONENT, tenant_id="tenant-b")
+    port = FakeFleetCatalogPort(
+        component_pages=[component_page(SERVER_COMPONENT, foreign)]
+    )
+
+    with pytest.raises(FleetCatalogIntegrityError, match="another tenant"):
         asyncio.run(FleetCatalogReader(port).read())
 
 

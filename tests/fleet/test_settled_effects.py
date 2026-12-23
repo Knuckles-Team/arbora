@@ -88,7 +88,7 @@ class _Door:
         self._served = _served(tmp_path, source, registered=["one"])
         caller = self._served.caller
         caller.effective_scopes |= {"mcp:delegate"}
-        caller.session = object()
+        caller.session, caller.direct = object(), True
 
     async def effect(self, tool: str = "wipe") -> str:
         """What the gateway decides about a call of this tool."""

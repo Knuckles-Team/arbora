@@ -18,11 +18,25 @@ import hashlib
 import logging
 import threading
 import time
-from collections.abc import AsyncIterator, Callable, Iterable, Mapping, Sequence
+from collections import Counter
+from collections.abc import (
+    AsyncIterator,
+    Callable,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from dataclasses import dataclass, replace
 from enum import StrEnum
-from typing import Any, Final, Literal, Protocol
+from typing import Any, Final, Literal, Protocol, cast
 
+from arbora.api.domain.fleet.catalog_faults import (
+    FaultyRecord,
+    FleetCatalogIntegrityError,
+    SkippedComponent,
+    describe,
+)
 from arbora.api.domain.fleet.mcp_resource_reconciliation import (
     ReconciliationReceipt,
     require_reconciled_for_swap,
@@ -44,10 +58,6 @@ FLEET_COMPONENT_KINDS: Final[tuple[ComponentKind, ...]] = (
     "mcp_prompt",
     "mcp_resource",
 )
-
-
-class FleetCatalogIntegrityError(RuntimeError):
-    """The two EG authorities could not be joined without ambiguity."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,6 +168,8 @@ class ComponentPage:
     entries: tuple[ComponentRecord, ...]
     next_cursor: Any | None
     receipt: ReadReceipt
+    #: Fleet records of this page that could not be read, each with its reason.
+    skipped: tuple[SkippedComponent, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -214,6 +226,27 @@ class CatalogGeneration:
             raise ValueError("a catalog digest is 64 lowercase hex characters")
 
 
+def _skipped(entry: ComponentRecord, reason: str) -> SkippedComponent:
+    return SkippedComponent(entry.component_id, entry.kind, entry.server_name, reason)
+
+
+def _log_skipped(skipped: Sequence[SkippedComponent]) -> None:
+    if skipped:
+        logger.warning(
+            "fleet catalog left out %d faulty record(s): %s",
+            len(skipped),
+            describe(skipped),
+        )
+
+
+def _require_tenant(entry: ComponentRecord, context: ReadContext) -> None:
+    """Another tenant's record is not one bad record: the answer crossed the tenant."""
+    if entry.tenant_id != context.tenant_id:
+        raise FleetCatalogIntegrityError(
+            f"component {entry.component_id!r} belongs to another tenant"
+        )
+
+
 def catalog_digest(components: Iterable[ComponentRecord]) -> str:
     """SHA-256 of the sorted per-item digests of ``components``."""
     items = sorted(
@@ -231,6 +264,8 @@ class FleetCatalog:
 
     ``unadmitted`` names live registrations without a current ``mcp_server``
     component. The catalog skips them. Onboarding admits them later.
+    ``skipped`` names the records that could not be served, with their connector: such a
+    connector is not one without a record.
     ``generation`` stamps the snapshot with the engine catalog generation.
     """
 
@@ -238,6 +273,7 @@ class FleetCatalog:
     servers: tuple[CatalogServer, ...]
     unadmitted: tuple[str, ...] = ()
     generation: CatalogGeneration | None = None
+    skipped: tuple[SkippedComponent, ...] = ()
 
 
 class ReplicaState(StrEnum):
@@ -665,10 +701,11 @@ class FleetCatalogReader:
         kinds: tuple[ComponentKind, ...],
         registrations: Any,
         components: dict[str, ComponentRecord],
+        skipped: list[SkippedComponent],
     ) -> FleetCatalog:
         """Join what was read; a body read from the engine must not have moved since."""
         at_hand = all(self._at_hand(context, item) for item in components.values())
-        catalog = await self._join(context, registrations, components)
+        catalog = await self._join(context, registrations, components, skipped)
         if not at_hand:
             await self._require_unmoved(context, kinds, components)
         return catalog
@@ -677,9 +714,11 @@ class FleetCatalogReader:
         self, context: ReadContext, kinds: tuple[ComponentKind, ...]
     ) -> FleetCatalog:
         registrations, revision = await self._read_servers(context)
-        components = await self._read_components(context, kinds)
+        components, skipped = await self._read_components(context, kinds)
         await self._bodies.load()
-        catalog = await self._join_unmoved(context, kinds, registrations, components)
+        catalog = await self._join_unmoved(
+            context, kinds, registrations, components, skipped
+        )
         self._bodies.served(_bodies_of(catalog))
         return replace(
             catalog,
@@ -766,8 +805,9 @@ class FleetCatalogReader:
         self,
         context: ReadContext,
         kinds: tuple[ComponentKind, ...],
-    ) -> dict[str, ComponentRecord]:
+    ) -> tuple[dict[str, ComponentRecord], list[SkippedComponent]]:
         components: dict[str, ComponentRecord] = {}
+        skipped: list[SkippedComponent] = []
         async for page in self._component_pages(context, kinds):
             self._verify_receipt(
                 page.receipt,
@@ -775,14 +815,30 @@ class FleetCatalogReader:
                 source=COMPONENT_SEARCH_SOURCE,
                 graph=context.tenant_id,
             )
-            for entry in page.entries:
-                self._validate_component(entry, context, kinds)
+            skipped.extend(page.skipped)
+            for entry in self._valid(page.entries, context, kinds, skipped):
                 if entry.component_id in components:
                     raise FleetCatalogIntegrityError(
                         f"duplicate component {entry.component_id!r}"
                     )
                 components[entry.component_id] = entry
-        return components
+        return components, skipped
+
+    def _valid(
+        self,
+        entries: Iterable[ComponentRecord],
+        context: ReadContext,
+        kinds: tuple[ComponentKind, ...],
+        skipped: list[SkippedComponent],
+    ) -> Iterator[ComponentRecord]:
+        """The entries that can be served; the others are named in ``skipped``."""
+        for entry in entries:
+            try:
+                self._validate_component(entry, context, kinds)
+            except FaultyRecord as fault:
+                skipped.append(_skipped(entry, fault.reason))
+            else:
+                yield entry
 
     async def _require_unmoved(
         self,
@@ -799,7 +855,7 @@ class FleetCatalogReader:
         of them, after its content was read. One that came meanwhile is left for the
         next read.
         """
-        now = await self._read_components(context, kinds)
+        now, _skipped_now = await self._read_components(context, kinds)
         for component_id, entry in components.items():
             if now.get(component_id) != entry:
                 raise FleetCatalogIntegrityError(
@@ -807,34 +863,45 @@ class FleetCatalogReader:
                 )
 
     def _partition_components(
-        self, components: dict[str, ComponentRecord]
+        self, components: dict[str, ComponentRecord], skipped: list[SkippedComponent]
     ) -> tuple[dict[str, ComponentRecord], dict[str, list[ComponentRecord]]]:
-        server_components: dict[str, ComponentRecord] = {}
+        servers = [c for c in components.values() if c.kind == "mcp_server"]
+        server_components = self._sole_servers(servers, skipped)
         children: dict[str, list[ComponentRecord]] = {}
         for component in components.values():
             if component.kind == "mcp_server":
-                if component.server_name in server_components:
-                    raise FleetCatalogIntegrityError(
-                        f"multiple server components claim {component.server_name!r}"
-                    )
-                server_components[component.server_name] = component
                 continue
-            pin = component.provenance_server
-            if pin is None:
-                raise FleetCatalogIntegrityError(
-                    f"component {component.component_id!r} lacks MCP provenance"
-                )
-            parent = components.get(pin.component_id)
-            if parent is None or not self._pin_matches(pin, parent):
-                raise FleetCatalogIntegrityError(
-                    f"component {component.component_id!r} has an unresolved server pin"
-                )
-            if parent.server_name != component.server_name:
-                raise FleetCatalogIntegrityError(
-                    f"component {component.component_id!r} disagrees on server identity"
-                )
-            children.setdefault(parent.component_id, []).append(component)
+            fault = self._pin_fault(component, server_components)
+            if fault:
+                skipped.append(_skipped(component, fault))
+                continue
+            pin = cast(ComponentPin, component.provenance_server)
+            children.setdefault(pin.component_id, []).append(component)
         return server_components, children
+
+    @staticmethod
+    def _sole_servers(
+        servers: Sequence[ComponentRecord], skipped: list[SkippedComponent]
+    ) -> dict[str, ComponentRecord]:
+        """The server records by connector; two records of one connector are both out."""
+        claims = Counter(server.server_name for server in servers)
+        sole: dict[str, ComponentRecord] = {}
+        for server in servers:
+            if claims[server.server_name] > 1:
+                skipped.append(_skipped(server, "another record claims this connector"))
+            else:
+                sole[server.server_name] = server
+        return sole
+
+    def _pin_fault(
+        self, component: ComponentRecord, servers: Mapping[str, ComponentRecord]
+    ) -> str:
+        """Why no server record serves ``component``, or ``""``."""
+        pin = component.provenance_server
+        parent = servers.get(component.server_name)
+        if pin is None or parent is None or not self._pin_matches(pin, parent):
+            return "unresolved server pin"
+        return ""
 
     async def _join_server(
         self,
@@ -842,20 +909,16 @@ class FleetCatalogReader:
         registration: ServerRegistration | None,
         server_component: ComponentRecord,
         children: dict[str, list[ComponentRecord]],
+        skipped: list[SkippedComponent],
     ) -> CatalogServer:
         server_content = await self._read_content(context, server_component)
-        provided = []
+        provided: list[CatalogComponent] = []
         ordered_children = sorted(
             children.get(server_component.component_id, []),
             key=lambda item: (item.kind, item.upstream_name, item.component_id),
         )
         for child in ordered_children:
-            provided.append(
-                CatalogComponent(
-                    entry=child,
-                    content=await self._read_content(context, child),
-                )
-            )
+            provided.extend(await self._provided(context, child, skipped))
         return CatalogServer(
             registration=registration,
             component=server_component,
@@ -863,13 +926,44 @@ class FleetCatalogReader:
             provides=tuple(provided),
         )
 
+    async def _provided(
+        self,
+        context: ReadContext,
+        child: ComponentRecord,
+        skipped: list[SkippedComponent],
+    ) -> tuple[CatalogComponent, ...]:
+        try:
+            content = await self._read_content(context, child)
+        except FaultyRecord as fault:
+            skipped.append(_skipped(child, fault.reason))
+            return ()
+        return (CatalogComponent(entry=child, content=content),)
+
+    async def _joined(
+        self,
+        context: ReadContext,
+        registration: ServerRegistration | None,
+        server_component: ComponentRecord,
+        children: dict[str, list[ComponentRecord]],
+        skipped: list[SkippedComponent],
+    ) -> tuple[CatalogServer, ...]:
+        try:
+            server = await self._join_server(
+                context, registration, server_component, children, skipped
+            )
+        except FaultyRecord as fault:
+            skipped.append(_skipped(server_component, fault.reason))
+            return ()
+        return (server,)
+
     async def _join(
         self,
         context: ReadContext,
         registrations: dict[str, ServerRegistration],
         components: dict[str, ComponentRecord],
+        skipped: list[SkippedComponent],
     ) -> FleetCatalog:
-        server_components, children = self._partition_components(components)
+        server_components, children = self._partition_components(components, skipped)
         unadmitted = tuple(sorted(set(registrations).difference(server_components)))
         if unadmitted:
             # A registration precedes its catalog import, so this is a normal
@@ -882,14 +976,22 @@ class FleetCatalogReader:
             )
         joined: list[CatalogServer] = []
         for name, server_component in server_components.items():
-            joined.append(
-                await self._join_server(
-                    context, registrations.get(name), server_component, children
+            joined.extend(
+                await self._joined(
+                    context,
+                    registrations.get(name),
+                    server_component,
+                    children,
+                    skipped,
                 )
             )
+        _log_skipped(skipped)
         joined.sort(key=lambda item: item.component.server_name)
         return FleetCatalog(
-            context=context, servers=tuple(joined), unadmitted=unadmitted
+            context=context,
+            servers=tuple(joined),
+            unadmitted=unadmitted,
+            skipped=tuple(skipped),
         )
 
     async def _read_content(
@@ -915,10 +1017,7 @@ class FleetCatalogReader:
             and content.content_digest == entry.content_digest
         )
         if not identity:
-            raise FleetCatalogIntegrityError(
-                f"content for {entry.component_id!r} does not match "
-                "its current revision"
-            )
+            raise FaultyRecord("its content does not match its current revision")
         if self._snapshot_ttl_s > 0:
             with self._cache_lock:
                 if len(self._contents) >= _MAX_CACHED_CONTENTS:
@@ -1060,9 +1159,9 @@ class FleetCatalogReader:
         context: ReadContext,
         kinds: tuple[ComponentKind, ...],
     ) -> None:
+        _require_tenant(entry, context)
         valid = all(
             (
-                entry.tenant_id == context.tenant_id,
                 entry.kind in kinds,
                 entry.lifecycle == ComponentLifecycle.PUBLISHED,
                 entry.entry_revision >= 1,
@@ -1073,18 +1172,12 @@ class FleetCatalogReader:
             )
         )
         if not valid:
-            raise FleetCatalogIntegrityError(
-                f"component {entry.component_id!r} is malformed or out of scope"
-            )
+            raise FaultyRecord("malformed, unpublished or of another kind")
         if entry.kind == "mcp_server":
             if entry.provenance_server is not None:
-                raise FleetCatalogIntegrityError(
-                    f"server component {entry.component_id!r} cannot serve itself"
-                )
+                raise FaultyRecord("a server record can not name a server")
         elif entry.provenance_server is None:
-            raise FleetCatalogIntegrityError(
-                f"component {entry.component_id!r} lacks MCP provenance"
-            )
+            raise FaultyRecord("it names no server record")
 
     @staticmethod
     def _pin_matches(pin: ComponentPin, entry: ComponentRecord) -> bool:

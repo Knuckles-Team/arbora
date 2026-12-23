@@ -21,12 +21,14 @@ from arbora.fleet.configured_fleet import ConfiguredView, is_configured
 from arbora.fleet.release_proof import (
     EVIDENCE,
     PackEffects,
+    PackScopes,
     is_proven,
     known_effect,
     live_effect,
     note_catalog,
     pack_effects,
     recorded_effects,
+    recorded_scopes,
     unproven,
     with_known_effect,
 )
@@ -138,6 +140,11 @@ def _admitted_subjects(snapshot: Any) -> dict[str, Any]:
         for server in snapshot.servers
         if server.registration is not None
     }
+
+
+def _pack_scopes(admitted: Mapping[str, _ServerPolicy]) -> PackScopes:
+    """The scopes that the pack of each server asks of a caller."""
+    return {name: policy.required_scopes for name, policy in admitted.items()}
 
 
 def _require_service_subjects(
@@ -425,14 +432,24 @@ def _mark_unproven(
     return marked
 
 
-def _restore_effects(merged: dict[str, CatalogItem], effects: PackEffects) -> None:
-    """Before the first read of the engine catalog the recorded effects count.
+def _restore_packs(
+    merged: dict[str, CatalogItem], effects: PackEffects, scopes: PackScopes
+) -> frozenset[str]:
+    """Before the first read of the engine catalog the recorded packs count.
 
-    A pack can correct what its connector declares (ARBORA-FLEET-R101.27).
+    A pack can correct what its connector declares, and it says which scopes a caller
+    needs. A connector whose pack has no recorded scopes is not served until the read;
+    returns those (ARBORA-FLEET-R101.27).
     """
-    for item_id, item in merged.items():
-        if item.kind == "tool" and item.server in effects:
-            merged[item_id] = with_known_effect(item, effects)
+    waiting = frozenset(effects) - frozenset(scopes)
+    for item_id, item in tuple(merged.items()):
+        server = item.server or ""
+        if server in waiting:
+            del merged[item_id]
+        elif server in effects:
+            known = with_known_effect(item, effects) if item.kind == "tool" else item
+            merged[item_id] = replace(known, required_scopes=scopes[server])
+    return waiting
 
 
 def _live_effect(item: CatalogItem, probe: Mapping[str, Mapping[str, Any]]) -> str:
@@ -709,16 +726,18 @@ class CombinedFleetSource:
         self._last = (made_from, sdk, items)
         return items
 
-    @staticmethod
-    def _known_effects(
-        snapshot: Any, merged: dict[str, CatalogItem], packs: PackEffects
-    ) -> PackEffects:
-        """The effects of the packs, or the recorded ones before the first read."""
+    def _known_packs(
+        self,
+        snapshot: Any,
+        merged: dict[str, CatalogItem],
+        packs: tuple[PackEffects, PackScopes],
+    ) -> tuple[PackEffects, PackScopes]:
+        """What the packs say, or what the records keep before the first read."""
         if not getattr(snapshot, "unread", False):
             return packs
-        recorded = recorded_effects()
-        _restore_effects(merged, recorded)
-        return recorded
+        effects, scopes = recorded_effects(), recorded_scopes()
+        self.unadmitted_served -= _restore_packs(merged, effects, scopes)
+        return effects, scopes
 
     def _merge(
         self, snapshot: Any, probe: Mapping[str, Mapping[str, Any]], sdk: list[Any]
@@ -727,7 +746,7 @@ class CombinedFleetSource:
         subjects = _admitted_subjects(snapshot)
         _require_service_subjects(admitted, subjects)
         merged = _eg_merged_items(snapshot, admitted, subjects)
-        packs = pack_effects(admitted, merged.values())
+        packs = pack_effects(admitted, merged.values()), _pack_scopes(admitted)
         redeployed = self._redeployed(snapshot)
         if redeployed:
             probe = {k: v for k, v in probe.items() if k not in redeployed}
@@ -737,10 +756,10 @@ class CombinedFleetSource:
             merged, admitted, probe, held, self._probed
         )
         self.held = held
-        effects = with_settled_effects(
-            merged, self._known_effects(snapshot, merged, packs)
-        )
+        known, scopes = self._known_packs(snapshot, merged, packs)
+        effects = with_settled_effects(merged, known)
         self._marked = _mark_unproven(merged, probe, effects, self._marked)
-        note_catalog(effects, map(operator.itemgetter(3), self._marked.values()))
+        marked = map(operator.itemgetter(3), self._marked.values())
+        note_catalog(effects, marked, scopes)
         _merge_sdk_items(merged, sdk)
         return tuple(merged[name] for name in sorted(merged))

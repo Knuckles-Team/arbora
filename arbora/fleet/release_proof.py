@@ -15,7 +15,7 @@ import logging
 import time
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import replace
-from types import SimpleNamespace
+from types import MappingProxyType, SimpleNamespace
 from typing import Any
 
 from scion_sdk.manifest.release_digest import read_release_evidence
@@ -30,8 +30,10 @@ from arbora.observability.boot_phases import process_age_s
 from arbora.observability.gateway_metrics import publish_fleet_faults
 
 __all__ = [
+    "EFFECT_ORDER",
     "EVIDENCE",
     "PackEffects",
+    "PackScopes",
     "asks_until_proven",
     "drop_changed_proof",
     "failed_proof",
@@ -48,6 +50,7 @@ __all__ = [
     "read_evidence",
     "record_proven",
     "recorded_effects",
+    "recorded_scopes",
     "release_proofs",
     "fleet_faults",
     "release_fields",
@@ -72,7 +75,7 @@ _EFFECT_HINTS = (
     "idempotent_hint",
 )
 #: The effects from the mildest to the strictest, and those that ask a person.
-EFFECTS = ("read", "write", "destructive", "admin")
+EFFECT_ORDER = ("read", "write", "destructive", "admin")
 _ASKS = frozenset({"destructive", "admin"})
 #: The proof is there and does not fit; every other refusal is "not proven yet".
 _FAILED = frozenset(
@@ -292,7 +295,7 @@ def _proven_row(
 
 def _proof_row(view: ConfiguredView, name: str) -> dict[str, Any]:
     """``proven``, ``failed``, ``was_proven`` or ``unproven``, with the last check."""
-    note = dict(view.proof_notes.get(name, {}))
+    note = dict(view.proof_notes.get(name, {})) | _waits_for_catalog(view, name)
     failed = view.failed(name)
     if view.proven_evidence(name):
         return _proven_row(view, name, note)
@@ -302,6 +305,15 @@ def _proof_row(view: ConfiguredView, name: str) -> dict[str, Any]:
     lost = name in view.pack_effects and "reason" in note
     state = {True: _LOST, False: UNPROVEN}[lost]
     return {"state": state, "reason": "NOT_CHECKED", **note}
+
+
+def _waits_for_catalog(view: ConfiguredView, name: str) -> dict[str, str]:
+    """Why a connector is not served although nothing is wrong with it.
+
+    Its pack is known, but not which scopes to ask for.
+    """
+    waits = name in view.pack_effects and name not in view.pack_scopes
+    return {"not_served": "ENGINE_CATALOG_NOT_READ"} if waits else {}
 
 
 def keep_proof(server: str, evidence: str) -> None:
@@ -441,7 +453,7 @@ def unproven(
     said, override = _own_effect(item.annotations), None
     if item.kind == "tool":
         own = _effect(said)
-        effect = max(own, live, known, key=EFFECTS.index)
+        effect = max(own, live, known, key=EFFECT_ORDER.index)
         # Without an override a tool with a confirm argument is still planned.
         override = None if effect == own else effect
         details["attended_only"] = effect in _ASKS
@@ -458,6 +470,8 @@ def unproven(
 
 #: The effect of each tool in the last proven pack of each connector.
 PackEffects = Mapping[str, Mapping[str, str]]
+#: The scopes that the last proven pack of each connector asks of a caller.
+PackScopes = Mapping[str, frozenset[str]]
 
 
 def pack_effects(
@@ -484,6 +498,17 @@ def recorded_effects() -> PackEffects:
     return {r.name: r.effects for r in records if r.has_pack}
 
 
+def recorded_scopes() -> PackScopes:
+    """The scopes that the connectors' records keep; one without them is left out."""
+    view = configured_view()
+    records = view.snapshot() if view is not None else ()
+    return {
+        r.name: frozenset(r.pack_scopes)
+        for r in records
+        if r.has_pack and r.pack_scopes is not None
+    }
+
+
 def known_effect(effects: PackEffects, server: str, tool: str) -> str:
     """The effect of a tool in the last proven pack; one it does not know asks."""
     pack = effects.get(server)
@@ -494,11 +519,15 @@ def with_known_effect(item: CatalogItem, effects: PackEffects) -> CatalogItem:
     """The item with the stricter of its declared and its recorded effect."""
     own = _effect(item.annotations, item.effect_override)
     known = known_effect(effects, item.server or "", item.name)
-    effect = max(own, known, key=EFFECTS.index)
+    effect = max(own, known, key=EFFECT_ORDER.index)
     return item if effect == own else replace(item, effect_override=effect)
 
 
-def note_catalog(effects: PackEffects, marked: Iterable[CatalogItem]) -> None:
+def note_catalog(
+    effects: PackEffects,
+    marked: Iterable[CatalogItem],
+    scopes: PackScopes = MappingProxyType({}),
+) -> None:
     """Keep what a path without a catalog has to know about the unproven connectors."""
     view = configured_view()
     if view is None:
@@ -506,7 +535,7 @@ def note_catalog(effects: PackEffects, marked: Iterable[CatalogItem]) -> None:
     unasked: dict[str, set[str]] = {}
     for item in filter(_runs_unasked, marked):
         unasked.setdefault(item.server or "", set()).add(item.name)
-    view.pack_effects = effects
+    view.pack_effects, view.pack_scopes = effects, scopes
     view.unasked = {name: frozenset(tools) for name, tools in unasked.items()}
 
 

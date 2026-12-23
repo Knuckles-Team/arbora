@@ -166,6 +166,80 @@ async def test_component_reads_use_only_generated_contracts(
 
 
 @pytest.mark.asyncio
+@pytest.mark.spec("ARBORA-FLEET-R051.1")
+async def test_a_builtin_part_is_no_fleet_record_and_a_faulty_one_stops_only_itself(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from medulla.generated.agent_component import AgentComponentEntry
+
+    from arbora.api.domain.fleet.catalog_faults import SkippedComponent
+
+    digest = "sha256:" + "d" * 64
+    #: A tool of an agent that arbora itself published: no connector pack wrote it.
+    builtin = {
+        "component_id": "arbora:tool:find",
+        "kind": "tool",
+        "provenance": {"origin": "native"},
+        "attributes": {},
+        "facts": {"facts": "opaque"},
+        "summary": "Find an operation.",
+        "tenant_id": "tenant-a",
+        "actor_scope": "principal:one",
+        "purpose_id": "agent-component:publish",
+        "policy_digest": digest,
+        "source_revision": "1",
+        "source_revision_digest": digest,
+        "version": "1",
+        "content_digest": digest,
+        "definition_digest": digest,
+        "entry_revision": 1,
+        "lifecycle": "published",
+        "schema_version": 1,
+        "created_at_ms": 1,
+        "updated_at_ms": 1,
+    }
+    good = {
+        **builtin,
+        "component_id": "component:server",
+        "kind": "mcp_server",
+        "provenance": {
+            "origin": "source_package",
+            "package_id": "github",
+            "package_version": "1",
+        },
+        "attributes": {"pack.connector": "github"},
+    }
+    faulty = {
+        **good,
+        "component_id": "component:broken",
+        "attributes": {"pack.entry_digest": "e" * 64},
+    }
+    entries = tuple(
+        AgentComponentEntry.model_validate(row) for row in (builtin, good, faulty)
+    )
+
+    async def search(client: Any, request: Any, graph: str | None) -> Any:
+        return SimpleNamespace(entries=entries, next_cursor=None)
+
+    monkeypatch.setattr(adapter, "send_agent_component_search", search)
+    page = await make_port().search_components(
+        ComponentSearchRequest(
+            tenant_id="tenant-a", kinds=("mcp_server", "tool"), limit=64
+        )
+    )
+
+    assert [entry.component_id for entry in page.entries] == ["component:server"]
+    assert page.skipped == (
+        SkippedComponent(
+            "component:broken",
+            "mcp_server",
+            "",
+            "a connector pack wrote it without its connector",
+        ),
+    )
+
+
+@pytest.mark.asyncio
 async def test_adapter_rejects_cross_tenant_and_non_commons_reads() -> None:
     port = make_port()
 

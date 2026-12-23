@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import AbstractContextManager
 from types import MappingProxyType
 from typing import Any, cast
@@ -13,6 +13,7 @@ from medulla.generated.agent_component import (
     AgentComponentKind,
     AgentComponentSearchRequest,
     ComponentProvenanceMcpServer,
+    ComponentProvenanceNative,
 )
 from medulla.generated.cluster import send_list_registered_servers
 from medulla.generated.storage import (
@@ -23,6 +24,7 @@ from medulla.generated.storage import (
     send_kv_put,
 )
 
+from arbora.api.domain.fleet.catalog_faults import FaultyRecord, SkippedComponent
 from arbora.api.domain.fleet.catalog_reader import (
     COMMONS_GRAPH,
     COMPONENT_CONTENT_SOURCE,
@@ -55,6 +57,20 @@ _KINDS = MappingProxyType(
 
 
 GraphBinder = Callable[[str], AbstractContextManager[object]]
+
+
+def _connector(entry: AgentComponentEntry) -> str:
+    return str((entry.attributes or {}).get("pack.connector") or "")
+
+
+def _of_the_fleet(entry: AgentComponentEntry) -> bool:
+    """Whether a connector pack wrote ``entry``.
+
+    The library also holds the parts of arbora's own agents and of the ones people save.
+    They name no upstream source and carry nothing of a pack: no fleet record, no fault.
+    """
+    own = isinstance(entry.provenance, ComponentProvenanceNative)
+    return not own or any(name.startswith("pack.") for name in entry.attributes or {})
 
 
 def _search_filters(request: ComponentSearchRequest) -> dict[str, Any]:
@@ -153,8 +169,10 @@ class GeneratedFleetCatalogPort:
                 ),
                 self._tenant_graph,
             )
+        entries, skipped = self._records(page.entries)
         return ComponentPage(
-            entries=tuple(self._component(entry) for entry in page.entries),
+            entries=entries,
+            skipped=skipped,
             next_cursor=page.next_cursor,
             receipt=self._receipt(COMPONENT_SEARCH_SOURCE, self._context.tenant_id),
         )
@@ -236,15 +254,31 @@ class GeneratedFleetCatalogPort:
             lease_expires_at_ms=row.lease_expires_at_ms,
         )
 
+    @classmethod
+    def _records(
+        cls, page: Iterable[AgentComponentEntry]
+    ) -> tuple[tuple[ComponentRecord, ...], tuple[SkippedComponent, ...]]:
+        """The fleet records of ``page``, and those that could not be read."""
+        entries: list[ComponentRecord] = []
+        skipped: list[SkippedComponent] = []
+        for entry in filter(_of_the_fleet, page):
+            try:
+                entries.append(cls._component(entry))
+            except FaultyRecord as fault:
+                kind, connector = entry.kind.value, _connector(entry)
+                skipped.append(
+                    SkippedComponent(entry.component_id, kind, connector, fault.reason)
+                )
+        return tuple(entries), tuple(skipped)
+
     @staticmethod
     def _component(entry: AgentComponentEntry) -> ComponentRecord:
         kind = entry.kind.value
         if kind not in _KINDS:
-            raise RuntimeError("EG returned an unrequested fleet component kind")
-        attributes = entry.attributes or {}
-        connector = attributes.get("pack.connector")
+            raise FaultyRecord("the engine answered a kind that was not requested")
+        connector = _connector(entry)
         if not connector:
-            raise RuntimeError("pack-owned fleet component lacks connector identity")
+            raise FaultyRecord("a connector pack wrote it without its connector")
         provenance = entry.provenance
         if isinstance(provenance, ComponentProvenanceMcpServer):
             upstream_name = provenance.upstream_name
@@ -270,7 +304,9 @@ class GeneratedFleetCatalogPort:
             provenance_server=pin,
             tool_hints=_tool_hints(getattr(entry, "facts", None)),
             media_type=str(
-                attributes.get("content.media_type", "application/octet-stream")
+                (entry.attributes or {}).get(
+                    "content.media_type", "application/octet-stream"
+                )
             ),
         )
 

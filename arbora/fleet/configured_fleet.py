@@ -178,6 +178,8 @@ class ConfiguredView(ServerRegistryView):
         #: effects of the pack before for one that is being replaced.
         self.settled: set[str] = set()
         self.held_effects: dict[str, Mapping[str, str]] = {}
+        #: The scopes that each of these packs asks of a caller, where they are known.
+        self.pack_scopes: Mapping[str, frozenset[str]] = {}
         #: The effects each connector declared before its proof, by tool.
         self.live_effects: dict[str, dict[str, str]] = {}
         #: The tools of each unproven connector that run without a question.
@@ -365,10 +367,10 @@ def _doubtful(
 def _kept_effects(
     stored: ServerRegistration, named: ServerRegistration
 ) -> dict[str, Any]:
-    """The effects of a connector's last proven pack, and who decided its state."""
+    """The effects and scopes of the last proven pack, and who decided the state."""
     if named.kind != "connector":
         return {}
-    return stored.model_dump(include={"origin", "effects", "has_pack"})
+    return stored.model_dump(include={"origin", "effects", "has_pack", "pack_scopes"})
 
 
 def _desired(stored: ServerRegistration, named: ServerRegistration) -> str:
@@ -381,9 +383,9 @@ def _admitted_outside(stored: ServerRegistration, named: ServerRegistration) -> 
     return kinds == {"external"} and stored.endpoint_fields() == named.endpoint_fields()
 
 
-def _lacks_effects(current: ServerRegistration, effects: Mapping[str, str]) -> bool:
+def _lacks_pack(current: ServerRegistration, pack: Mapping[str, Any]) -> bool:
     """Whether the record of a connector still lacks what its pack says."""
-    known = current.has_pack and current.effects == effects
+    known = all(getattr(current, field) == value for field, value in pack.items())
     return current.kind == "connector" and not known
 
 
@@ -468,37 +470,42 @@ class ConfiguredRegistry(ServerRegistry):
                 self._remember(current, "first-sight", approved=digests)
 
     def remember_packs(self) -> None:
-        """Record the effects of each proven connector's pack.
+        """Record the effects and the scopes of each proven connector's pack.
 
         A start reads the records before it contacts a server, and the engine catalog
-        much later. A stricter effect of the pack counts from the first call.
+        much later. A stricter effect and a scope of the pack count from the first call.
         The first records of a fleet are written together (ARBORA-FLEET-R101.39).
         """
-        for current, effects in self._first_records(list(self._lacking())):
-            self._remember(current, PACK_EFFECTS, effects=effects, has_pack=True)
+        for current, pack in self._first_records(list(self._lacking())):
+            self._remember(current, PACK_EFFECTS, **pack)
 
-    def _lacking(self) -> Iterator[tuple[ServerRegistration, dict[str, str]]]:
-        """The proven connectors whose record lacks the effects of their pack."""
-        for name, effects in self._view.pack_effects.items():
+    def _lacking(self) -> Iterator[tuple[ServerRegistration, dict[str, Any]]]:
+        """The proven connectors whose record lacks what their pack says."""
+        for name, pack in self._proven_packs().items():
             current = self._view.get(name)
-            if current is None or not self._view.proven_evidence(name):
-                continue
-            if _lacks_effects(current, effects):
-                yield current, dict(effects)
+            if current is not None and _lacks_pack(current, pack):
+                yield current, pack
+
+    def _proven_packs(self) -> dict[str, dict[str, Any]]:
+        """What a record keeps of each pack; never the effects without the scopes."""
+        effects, scopes = self._view.pack_effects, self._view.pack_scopes
+        return {
+            name: {
+                "effects": dict(effects[name]),
+                "has_pack": True,
+                "pack_scopes": tuple(sorted(scopes[name])),
+            }
+            for name in effects.keys() & scopes.keys()
+            if self._view.proven_evidence(name)
+        }
 
     def _first_records(
-        self, due: list[tuple[ServerRegistration, dict[str, str]]]
-    ) -> list[tuple[ServerRegistration, dict[str, str]]]:
+        self, due: list[tuple[ServerRegistration, dict[str, Any]]]
+    ) -> list[tuple[ServerRegistration, dict[str, Any]]]:
         """Create the records that the engine lacks; return what is left to change."""
         first = [
-            current.model_copy(
-                update={
-                    "effects": effects,
-                    "has_pack": True,
-                    "revision": current.revision + 1,
-                }
-            )
-            for current, effects in due
+            current.model_copy(update={**pack, "revision": current.revision + 1})
+            for current, pack in due
         ]
         rows = [(_node_id(s.name), self._props(s, PACK_EFFECTS)) for s in first]
         try:

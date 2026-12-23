@@ -25,7 +25,7 @@ from arbora.api.registry import Confirm, Effect, Executor, PrincipalRule
 from arbora.core.claims import claim_values
 from arbora.core.connector_calls import mark_connector_call
 from arbora.fleet.asked_calls import UNLISTED, AskedCalls
-from arbora.fleet.release_proof import failed_proof, proven_evidence
+from arbora.fleet.release_proof import EFFECT_ORDER, failed_proof, proven_evidence
 from arbora.fleet.server_class import policy_for
 from arbora.security.anonymous import admitted_actor
 
@@ -344,7 +344,7 @@ def _proven_meanwhile(admitted: AdmittedTool, now: AdmittedTool) -> bool:
 
 def _strictness(tool: AdmittedTool) -> int:
     effect = annotation_effect(tool.annotations, override=tool.effect_override)[0]
-    return ("read", "write", "destructive", "admin").index(effect.value)
+    return EFFECT_ORDER.index(effect.value)
 
 
 def _connection(server: str) -> tuple[Any, ...]:
