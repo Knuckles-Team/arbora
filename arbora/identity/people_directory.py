@@ -16,7 +16,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
 from arbora.core.settings import RuntimeConfig
-from arbora.security.bearer import person_token_seconds
+from arbora.security.bearer import person_token_seconds, service_token_seconds
 from arbora.security.people import DirectoryPeople, directory_people
 from arbora.security.provider_claims import SIGN_IN_CLIENTS, sign_in_clients
 from arbora.security.token_age import Cutoff
@@ -224,8 +224,12 @@ def bind_people(
     """Give the doors of this host the directory that names people."""
     idp_id, issuer = provider_of(config)
     clients = sign_in_clients()
-    minutes = person_token_seconds() // 60
-    logger.info("access tokens of people may live %d minutes", minutes)
+    people, services = person_token_seconds() // 60, service_token_seconds() // 60
+    logger.info(
+        "access tokens may live %d minutes for people, %d for services",
+        people,
+        services,
+    )
     if not clients:
         logger.warning(
             "No client of the identity provider may set roles: people get the rights of "

@@ -124,8 +124,9 @@ def plan_directory_sync(
     """Pure sync plan from a directory snapshot (ARBORA-IDENTITY-R010.2.3.1).
 
     Disabled users are deprovisioned; enabled users get the roles their groups
-    map to, or are listed as unmapped when no group maps. Fails closed on an
-    empty snapshot, which would otherwise look like every account vanishing.
+    map to, or are listed as unmapped when no group maps. Names are compared as the engine
+    keeps them, in small letters. Fails closed on an empty snapshot, which would otherwise
+    look like every account vanishing.
     """
     if not snapshot:
         raise IdentityUnavailable("empty directory snapshot, sync refused")
@@ -133,11 +134,12 @@ def plan_directory_sync(
     deprovision: list[str] = []
     unmapped: list[str] = []
     for user in snapshot:
+        name = user.username.strip().lower()
         if user.disabled:
-            deprovision.append(user.username)
+            deprovision.append(name)
             continue
         try:
-            assignments[user.username] = map_groups_to_roles(user.group_dns, mapping)
+            assignments[name] = map_groups_to_roles(user.group_dns, mapping)
         except IdentityUnavailable:
-            unmapped.append(user.username)
+            unmapped.append(name)
     return SyncPlan(assignments, tuple(deprovision), tuple(unmapped))

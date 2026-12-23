@@ -13,7 +13,7 @@ _MAPPING = {_ADMINS: {"admin"}}
 def test_plan_assigns_roles_and_deprovisions_disabled() -> None:
     plan = plan_directory_sync(
         [
-            DirectoryUser("alice", (_ADMINS.upper(),)),
+            DirectoryUser("Alice", (_ADMINS.upper(),)),
             DirectoryUser("bob", (_ADMINS,), disabled=True),
             DirectoryUser("carol", ("cn=other,dc=example,dc=org",)),
         ],

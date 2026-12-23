@@ -17,13 +17,16 @@ from arbora.a2a.run_delegation import (
     run_delegation_id,
     run_standing,
 )
-from arbora.a2a.run_worker import RunWorker, RunWorkerRefused
+from arbora.a2a.run_worker import RunWorker, RunWorkerRefused, held_claim
 from arbora.core.settings import RuntimeConfig
 from arbora.run_origin import RunOriginRegistry
+from arbora.security.people import directory_people
 from arbora.security.session import use_session
+from arbora.work_items import claim_specific
 from tests.a2a.test_operation_bridge import session
 
 pytestmark = pytest.mark.spec("ARBORA-OPS-R021.4.5.1.2.1")
+CONFIG = RuntimeConfig()
 #: The basic role: what everybody holds who may sign in, and no right to shared data.
 CALLER = session(frozenset({"kg:read", "work:write", "work:submit"}))
 TENANT = str(CALLER.tenant)
@@ -41,6 +44,10 @@ ACTIVE = {
     "principal_active": True,
     "holds_tool_scope": True,
 }
+
+
+#: When the engine accepted the run.
+ACCEPTED = 1_000
 
 
 class Mismatch(Exception):
@@ -61,14 +68,22 @@ class Door:
         self.held = False
         self.log: list[str] = []
         self.person = SimpleNamespace(
-            get=self.get, cancel=self._cancel, cas_metadata=self._cas("person")
+            get=self.get,
+            cancel=self._cancel,
+            cas_metadata=self._cas("person"),
+            list_transitions=self.list_transitions,
         )
 
     @property
     def work_items(self) -> Any:
         return self.person
 
-    def run_worker(self, standing: Any) -> RunWorker:
+    def list_transitions(self, *, limit: int, **_asked: Any) -> dict[str, Any]:
+        assert limit == 1
+        return {"entries": [{"state": "ready", "at_ms": ACCEPTED * 1000}]}
+
+    def run_worker(self, standing: Any, submitter: str = "bea") -> RunWorker:
+        assert submitter == "bea"
         door = SimpleNamespace(
             get=self.get,
             claim=self._claim,
@@ -163,7 +178,7 @@ class Agent:
 
 
 def authority_of(
-    door: Door, agent: Any, state: Any, events: Events
+    door: Door, agent: Any, state: Any, events: Events, config: Any = CONFIG
 ) -> WorkItemA2AAuthority:
     """The task authority over ``door``; ``state`` answers the delegation record."""
 
@@ -177,7 +192,7 @@ def authority_of(
     return WorkItemA2AAuthority(
         lambda: door,
         origins=RunOriginRegistry(),
-        config=RuntimeConfig(),
+        config=config,
         executor=agent,
         events=events,
         standing_reader=read,
@@ -264,6 +279,87 @@ async def test_a_right_lost_between_two_effects_stops_the_second(catches: bool) 
     state, reason, text = events.seen[-1]
     assert (state, reason) == ("failed", "PERSON_DISABLED")
     assert text.endswith("What the run did before stays done.")
+
+
+class People:
+    """A directory whose administrator ends all sessions of ``bea`` at some time."""
+
+    ended: Any = 0
+
+    async def sessions_ended(self, principal: str, started: int) -> bool:
+        assert principal == "bea"
+        if isinstance(self.ended, Exception):
+            raise self.ended
+        return started <= self.ended
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R055")
+@pytest.mark.parametrize("catches", [False, True])
+@pytest.mark.parametrize(
+    ("ended", "said"),
+    [
+        (float("inf"), "SESSIONS_ENDED"),
+        (PermissionError("no answer"), "STANDING_UNAVAILABLE"),
+    ],
+)
+async def test_the_end_of_all_sessions_stops_the_next_effect_of_a_run(
+    ended: Any, said: str, catches: bool
+) -> None:
+    config, people, events, door = RuntimeConfig(), People(), Events(), Door()
+    directory_people(config).bind(people)  # type: ignore[arg-type]
+    agent = Agent(lambda: setattr(people, "ended", ended), catches=catches)
+    await work(authority_of(door, agent, lambda: ACTIVE, events, config), door)
+    assert agent.effects == 1
+    assert door.log == ["claim", "commit:failed"]
+    state, reason, text = events.seen[-1]
+    assert (state, reason) == ("failed", said)
+    assert text.endswith("What the run did before stays done.")
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R055")
+@pytest.mark.parametrize("ended", [ACCEPTED - 1, ACCEPTED + 1])
+@pytest.mark.parametrize("resumed", [False, True])
+async def test_a_run_counts_from_its_acceptance_also_when_it_waits_or_is_resumed(
+    ended: int, resumed: bool
+) -> None:
+    """Its worker comes long after the end of all sessions, on the first or a later host."""
+    config, people, events, door = RuntimeConfig(), People(), Events(), Door()
+    people.ended = ended
+    directory_people(config).bind(people)  # type: ignore[arg-type]
+    agent = Agent()
+    authority = authority_of(door, agent, lambda: ACTIVE, events, config)
+    if resumed:
+        worker = await authority.runs.worker_of_item(door, door.get(), session=CALLER)
+        with use_session(CALLER):
+            claim = await asyncio.to_thread(
+                claim_specific, worker, ITEM, token="t", lease_ttl_s=600
+            )
+            await authority.runs._run_claimed(
+                door,
+                held_claim(claim, worker),
+                item_id=ITEM,
+                session=CALLER,
+                agent_name="helper",
+                task="hello",
+                task_id=TASK,
+                context_id="c",
+                run_id=TASK,
+                resumed=True,
+            )
+    else:
+        await work(authority, door)
+    stopped = ended > ACCEPTED
+    assert agent.effects == (0 if stopped else 2)
+    assert door.log == ["claim", f"commit:{'failed' if stopped else 'succeeded'}"]
+    assert events.seen[-1][1] == ("SESSIONS_ENDED" if stopped else None)
+
+
+async def test_a_run_without_a_known_start_does_not_work() -> None:
+    door, agent = Door(), Agent()
+    door.person.list_transitions = lambda **_asked: None
+    events, _ = await _run(door, agent, lambda: ACTIVE)
+    assert (agent.effects, door.log) == (0, ["claim", "commit:failed"])
+    assert events.seen[0][:2] == ("failed", "STANDING_UNAVAILABLE")
 
 
 async def test_a_run_that_another_replica_holds_is_left_alone() -> None:

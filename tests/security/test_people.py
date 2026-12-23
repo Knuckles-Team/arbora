@@ -11,6 +11,7 @@ import pytest
 from arbora.security import people, token_rights
 from arbora.security.actor_context import ActorContext, ActorType
 from arbora.security.people import DirectoryPeople, PersonRefused
+from arbora.security.run_authority import CallerRevocations, RunCredentialLease
 from arbora.security.token_age import ALWAYS, Cutoff
 
 pytestmark = pytest.mark.spec("ARBORA-IDENTITY-R009.3")
@@ -529,6 +530,56 @@ def test_the_door_refuses_a_token_from_before_all_sessions_were_ended() -> None:
     engine.cut = Cutoff(tokens=1_000, everywhere=1_000)
     assert _refusal(directory, _claims(iat=900)).code == "TOKEN_SUPERSEDED"
     assert _name(directory, _claims(iat=1_031)).person_id == "usr:1"
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R055")
+def test_the_end_of_all_sessions_ends_the_work_from_before_and_a_sign_out_none() -> (
+    None
+):
+    engine = Engine()
+    directory = _people(engine)
+    engine.cut = Cutoff(tokens=1_000, roles=1_000, signed_out=1_000)
+    assert not asyncio.run(directory.sessions_ended("usr:1", 900))
+    engine.cut = Cutoff(tokens=1_000, everywhere=1_000)
+    assert asyncio.run(directory.sessions_ended("usr:1", 900))
+    # Nobody can sign in within the skew, so what began in it is from before as well.
+    assert asyncio.run(directory.sessions_ended("usr:1", 1_030))
+    assert not asyncio.run(directory.sessions_ended("usr:1", 1_031))
+    engine.fault = ConnectionError("down")
+    with pytest.raises(PersonRefused):
+        asyncio.run(directory.sessions_ended("usr:1", 1_031))
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R029.5")
+def test_only_a_sign_in_after_the_revocation_lets_a_person_start_runs_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    revocations = CallerRevocations()
+    monkeypatch.setattr(people, "CALLER_REVOCATIONS", revocations)
+    monkeypatch.setattr("time.time", lambda: 1_000.0)
+    directory = _people(Engine())
+    ada = _name(directory, _claims())
+
+    def starts() -> bool:
+        lease = RunCredentialLease(3_000, run_deadline=9_000, run_ref="run:1")
+        revocations.register(ada, lease)
+        return lease.revocation_reason is None
+
+    assert starts()
+    revocations.revoke_caller("acme", "usr:1", "stolen")
+    assert not starts()
+    # The same token, a renewed one of the same sign-in, one within the clocks'
+    # difference, and one for acting in the person's name.
+    for old in (
+        _claims(),
+        _claims(iat=1_500, auth_time=900),
+        _claims(iat=1_030),
+        _claims(iat=1_500, act={"sub": "some-agent"}),
+    ):
+        _name(directory, old)
+        assert not starts()
+    _name(directory, _claims(iat=1_500, auth_time=1_400))
+    assert starts()
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R055")

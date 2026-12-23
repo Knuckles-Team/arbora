@@ -70,20 +70,6 @@ class TokenCutoffs:
             raise IdentityUnavailable("a person's record is damaged")
         return held
 
-    async def rights_lost_at(self, principal: str) -> int | None:
-        """When the person last lost a right or was locked out, in seconds.
-
-        A sign-out does not count. For work that goes on without a token.
-        """
-        return (await self.read(principal)).roles or None
-
-    async def signed_out_everywhere_at(self, principal: str) -> int | None:
-        """When an administrator last ended all sessions of the person, in seconds.
-
-        A sign-out by the person themselves does not count.
-        """
-        return (await self.read(principal)).everywhere or None
-
     async def move(self, principal: str, to: Cutoff) -> None:
         """Move the person's times to those of ``to`` where they are later.
 
@@ -121,7 +107,7 @@ _WITHDRAWS = MappingProxyType(
         ("session", "revoke_all"): "id",
     }
 )
-_GIVES = frozenset({"active", "assign", "add"})
+_GIVES = frozenset({"active", "add"})
 
 
 def _times(family: str, now: int) -> Cutoff:

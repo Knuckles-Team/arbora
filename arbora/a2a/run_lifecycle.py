@@ -6,7 +6,9 @@ import asyncio
 import dataclasses
 import logging
 from collections.abc import Callable as _Callable
+from collections.abc import Mapping as _Mapping
 from contextlib import ExitStack
+from functools import partial
 from types import MappingProxyType
 from typing import Any, NamedTuple
 
@@ -151,6 +153,7 @@ class RunLifecycle:
         clock: _Callable[[], Any],
         delegation_reader: _Callable[[], Any],
         standing_reader: _Callable[[], Any],
+        sessions_ended: _Callable[[str, int], Any],
         events: _Callable[[], Any],
         held_output_graph: _Callable[[], Any],
         held_output_source: _Callable[[], Any],
@@ -166,6 +169,7 @@ class RunLifecycle:
         self._get_clock = clock
         self._get_delegation_reader = delegation_reader
         self._get_standing_reader = standing_reader
+        self._sessions_ended = sessions_ended
         self._get_events = events
         self._get_held_output_graph = held_output_graph
         self._get_held_output_source = held_output_source
@@ -346,7 +350,7 @@ class RunLifecycle:
         worker = None
         try:
             worker = await self._worker_of_caller(
-                work_engine, session, run_id or task_id
+                work_engine, session, item_id, run_id or task_id
             )
             return held_claim(await self._claim(worker or work_engine, item_id), worker)
         except Exception as failed:
@@ -408,18 +412,57 @@ class RunLifecycle:
         )
 
     async def _worker_of_caller(
-        self, work_engine: Any, session: Any, run_id: str
+        self, work_engine: Any, session: Any, item_id: str, run_id: str, **person: str
     ) -> Any:
-        """Arbora's process as the worker of the caller's run; ``None`` for its own run."""
-        from .run_delegation import run_standing
+        """Arbora's process as the worker of the caller's run; ``None`` for its own run.
 
+        The end of all sessions ends each run accepted before it, however long the run
+        waited for its worker.
+        """
+        from .run_delegation import run_standing
+        from .run_worker import accepted_at
+
+        accepted: list[int] = []
         door = getattr(work_engine, "run_worker", None)
         if door is None:
             return None
-        standing = run_standing(
-            self._get_standing_reader(), tenant=str(session.tenant), run_id=run_id
+        tenant = str(session.tenant)
+        ask = run_standing(
+            self._get_standing_reader(),
+            tenant=tenant,
+            run_id=run_id,
+            sessions_ended=lambda principal: self._sessions_ended(principal, *accepted),
         )
-        return await asyncio.to_thread(door, standing)
+
+        def standing(principal: str) -> str | None:
+            if not accepted:
+                start = accepted_at(work_engine, tenant, item_id)
+                if start is None:
+                    return "STANDING_UNAVAILABLE"
+                accepted.append(start)
+            return ask(principal)
+
+        return await asyncio.to_thread(partial(door, standing, **person))
+
+    async def worker_of_item(
+        self, work_engine: Any, item: _Mapping[str, Any], *, session: Any
+    ) -> Any:
+        """The worker for a run that arbora takes up again, bound to who submitted it.
+
+        ``None`` for a run of the process itself, or when the engine names no submitter.
+        """
+        submitter = str((item.get("submitter") or {}).get("principal") or "")
+        if not submitter:
+            return None
+        item_id = str(item["work_item_id"])
+        run_id = str((item.get("metadata") or {}).get("a2a_run_id") or "")
+        return await self._worker_of_caller(
+            work_engine,
+            session,
+            item_id,
+            run_id or item_id.removeprefix(_WORK_ITEM_PREFIX),
+            submitter=submitter,
+        )
 
     async def _claim(self, works: Any, item_id: str) -> dict[str, Any] | None:
         from arbora import work_items

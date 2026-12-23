@@ -1,0 +1,261 @@
+"""What ends with a sign-out, a lost role and the end of all sessions, and what goes on.
+
+People sign in at the fixture's provider with the basic role (ARBORA-IDENTITY-R055).
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import subprocess
+import sys
+import time
+import uuid
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any
+
+import httpx
+import pytest
+
+from tests._boot_model import REPLY, SLOW_REPLY_TRIGGER, TOOL_CALL_TRIGGER
+from tests.identity.test_host_commands_real_boot import run_command
+from tests.identity.test_provider_sign_in_real_boot import (
+    CLIENT,
+    _api,
+    _ask,
+    _is_out,
+    call,
+    enter,
+    installation,
+)
+from tests.test_real_boot import HEAVY_BOOT_TEST_TIMEOUT_S, _wait
+
+pytestmark = [
+    pytest.mark.real_boot,
+    pytest.mark.timeout(HEAVY_BOOT_TEST_TIMEOUT_S),
+    pytest.mark.spec("ARBORA-IDENTITY-R055"),
+]
+
+
+@contextlib.contextmanager
+def _set_up(**settings: str) -> Iterator[tuple[Any, Any, Any, Any]]:
+    with installation(**settings) as (stack, env, provider, browser):
+        code, out = run_command(env, "setup")
+        assert code == 0, out
+        yield stack, env, provider, browser
+
+
+def _tasks(person: Any) -> dict[str, dict[str, Any]]:
+    status, answer = call(person, "agents.tasks.list", {})
+    assert status == 200, answer
+    return {row["task_id"]: row for row in answer["result"]["value"]["items"]}
+
+
+def _working(stack: dict[str, Any], person: Any) -> str:
+    """The id of the person's one run that works now."""
+    found: list[str] = []
+
+    def listed() -> bool:
+        rows = _tasks(person)
+        found[:] = [k for k, row in rows.items() if row["state"] == "active"]
+        return bool(found)
+
+    _wait(listed, timeout=60, what="a working run", logs=stack["logs"])
+    return found[0]
+
+
+def _ended(stack: dict[str, Any], person: Any, task: str) -> str:
+    """How the run ended, as its person reads it: the state and the reason of a failure."""
+    seen: list[Any] = []
+
+    def ended() -> bool:
+        status, answer = call(person, "agents.tasks.get", {"task_id": task})
+        assert status == 200, answer
+        seen[:] = [answer["result"]["value"]]
+        return seen[0]["state"] not in ("queued", "active")
+
+    _wait(ended, timeout=150, what="the end of the run", logs=stack["logs"])
+    return f"{seen[0]['state']} {seen[0]['error_code']}"
+
+
+def _slow() -> str:
+    return f"{SLOW_REPLY_TRIGGER} {uuid.uuid4().hex}"
+
+
+def _confirmed(stack: dict[str, Any], token: str, op: str, body: dict[str, Any]) -> Any:
+    """An administrator's write, previewed first when arbora asks for that."""
+    answer = _api(stack, token, op, body)
+    if answer.status_code != 428:
+        return answer
+    plan = answer.json()["error"]["details"]["plan_ref"]
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Idempotency-Key": uuid.uuid4().hex,
+        "Arbora-Plan-Ref": plan,
+    }
+    url = f"{stack['base_url']}/api/v1/ops/{op}"
+    return httpx.post(url, json=body, headers=headers, timeout=120)
+
+
+def test_a_sign_out_ends_the_cookie_for_good_and_no_run() -> None:
+    with _set_up() as (stack, _env, provider, browser):
+        ada = enter(provider, browser, "ada")
+        copy = browser()
+        copy.cookies = dict(ada.cookies)
+        assert call(copy, "agents.tasks.list", {})[0] == 200
+        with ThreadPoolExecutor(1) as other:
+            other.submit(_ask, ada, _slow())
+            task = _working(stack, copy)
+            assert ada.sign_out().status_code in (200, 204)
+
+            def refused() -> bool:
+                with contextlib.suppress(httpx.HTTPError, ValueError):
+                    signed_in = copy.session().get("authenticated")
+                    return (
+                        signed_in is False
+                        and call(copy, "agents.tasks.list", {})[0] == 401
+                    )
+                return False
+
+            assert refused()
+            again = enter(provider, browser, "ada")
+            assert _ended(stack, again, task) == "done None"
+        stack["restart_arbora"]()
+        _wait(
+            lambda: _is_up(again), timeout=120, what="the restart", logs=stack["logs"]
+        )
+        assert refused()
+
+
+def _is_up(person: Any) -> bool:
+    with contextlib.suppress(httpx.HTTPError, ValueError):
+        return person.session().get("authenticated") is True
+    return False
+
+
+@pytest.mark.spec("ARBORA-OPS-R021.4.5.1.2.1")
+def test_the_basic_role_stops_a_run_and_reads_its_events() -> None:
+    with _set_up() as (stack, _env, provider, browser):
+        ada, bob = enter(provider, browser, "ada"), enter(provider, browser, "bob")
+        assert REPLY in _ask(ada, "Hello.")[1]
+        [done] = _tasks(ada)
+        status, answer = call(ada, "runs.events", {"run_id": done})
+        assert status == 200, answer
+        page = answer["result"]["value"]
+        assert (page["availability"], page["terminal"]) == ("available", True), page
+        assert page["events"][-1]["type"] == "graph_complete", page
+        foreign = call(bob, "runs.events", {"run_id": done})[1]
+        assert "graph_complete" not in json.dumps(foreign), foreign
+        with ThreadPoolExecutor(1) as other:
+            asked = other.submit(_ask, ada, _slow())
+            task = _working(stack, ada)
+            began = time.monotonic()
+            status, answer = call(ada, "agents.tasks.cancel", {"task_id": task})
+            assert status == 200, answer
+            assert _ended(stack, ada, task).startswith("failed CANCEL")
+            assert time.monotonic() - began < 30
+            assert REPLY not in asked.result(timeout=60)[1]
+
+
+def test_the_end_of_all_sessions_ends_a_working_run_and_a_new_sign_in_works() -> None:
+    with _set_up() as (stack, _env, provider, browser):
+        ada = enter(provider, browser, "ada")
+        issued = int(time.time())
+        tool = provider._token("ada", {"iat": issued - 60, "azp": "tool"})
+        user = call(ada, "identity.self.get", {})[1]["result"]["value"]
+        with ThreadPoolExecutor(1) as other:
+            other.submit(_ask, ada, _slow())
+            task = _working(stack, ada)
+            root = provider._token("root", {"groups": ["it"]})
+            principal = _principal_of(user)
+            answer = _confirmed(
+                stack, root, "identity.users.force_logout", {"user_id": principal}
+            )
+            assert answer.status_code == 200, answer.text
+            locked = time.time()
+            _is_out(stack, tool, 401, "TOKEN_SUPERSEDED")
+            time.sleep(max(0.0, locked + 32 - time.time()))
+            again = enter(provider, browser, "ada")
+            said = _ended(stack, again, task)
+        assert said == "failed SESSIONS_ENDED"
+        assert REPLY in _ask(again, "Hello again.")[1]
+
+
+def _principal_of(value: Any) -> str:
+    """The engine's id of a person, wherever the answer names it."""
+    found = [
+        word.strip('",{}') for word in json.dumps(value).split() if '"usr:' in word
+    ]
+    assert found, value
+    return found[0]
+
+
+def _synced(env: dict[str, str], who: str, state: str) -> dict[str, Any]:
+    """What one run of the directory sync did, and the roles the person has after it."""
+    done = subprocess.run(
+        [sys.executable, "-m", "tests.identity._sync_once", who, state],
+        env={**env, "PYTHONPATH": os.pathsep.join(sys.path)},
+        capture_output=True,
+        text=True,
+        timeout=240,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr[-4000:]
+    return dict(json.loads(done.stdout.splitlines()[-1]))
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R010.2.3.3")
+def test_a_role_that_the_directory_takes_is_not_brought_back_by_an_old_token() -> None:
+    users = "identity.users.list"
+    with _set_up() as (stack, env, provider, browser):
+        assert enter(provider, browser, "ada")
+        # Somebody else administers, so the last administrator is not at stake.
+        root = provider._token("root", {"groups": ["it"]})
+        assert _api(stack, root, users).status_code == 200
+        given = _synced(env, "ada", "in")
+        assert ("administrator" in given["roles"], given["refused"]) == (True, 0), given
+        issued = int(time.time())
+        old = provider._token("ada", {"iat": issued - 60, "azp": CLIENT})
+        assert _api(stack, old, users).status_code == 200
+        taken = _synced(env, "ada", "out")
+        assert "administrator" not in taken["roles"], taken
+        assert (taken["withdrawn"], taken["refused"]) == (1, 0), taken
+        _is_out(stack, old, 401, "TOKEN_SUPERSEDED")
+        # Issued a moment after the loss: it opens the door, but gives no lost right.
+        young = provider._token("ada", {"azp": CLIENT})
+        assert _api(stack, young, users).status_code == 403
+
+
+@pytest.mark.spec("ARBORA-OPS-R021.4.5.1.2.1")
+def test_the_run_of_a_person_with_a_stored_plan_ends_with_an_answer() -> None:
+    plan = json.dumps(
+        {"policy": {"policy": "default"}, "max_concurrency": 2, "max_steps": 4}
+    )
+    with _set_up(ARBORA_TASK_PLAN=plan) as (stack, _env, provider, browser):
+        ada = enter(provider, browser, "ada")
+        status, text = _ask(ada, "Hello.")
+        shown = f"{status} {text[-3000:]}\n{json.dumps(_tasks(ada))[-3000:]}"
+        assert REPLY in text, f"{shown}\n{stack['logs']()[-15000:]}"
+        [task] = _tasks(ada)
+        read = call(ada, "runs.get", {"run_id": task})
+        assert read[0] == 200, read
+        assert read[1]["result"]["value"]["task_plan"] != {
+            "availability": "unavailable"
+        }, read
+
+
+@pytest.mark.spec("ARBORA-OPS-R021.4.5.1.2.1")
+def test_a_changing_tool_inside_a_run_still_asks_the_person() -> None:
+    """The run started without a confirmation; what it wants to change needs one."""
+    wish = {"op": "preferences.set", "params": {"value": {"theme": "dark"}}}
+    order = f"{TOOL_CALL_TRIGGER} {json.dumps({'tool': 'act', 'with': wish})}"
+    with _set_up() as (stack, _env, provider, browser):
+        ada = enter(provider, browser, "ada")
+        status, text = _ask(ada, order)
+        assert (status, "CONFIRMATION_REQUIRED" in text) == (200, True), (
+            f"{text[-6000:]}\n{stack['logs']()[-8000:]}"
+        )
+        kept = call(ada, "preferences.get", {})
+        assert "dark" not in json.dumps(kept), kept

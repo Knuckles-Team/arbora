@@ -67,6 +67,7 @@ the secret itself. Then set:
 | `ARBORA_ADMIN_CLAIM` | who administers, as the provider states it, for example `roles=arbora-admin` or `groups=it` |
 | `ARBORA_TENANT_RULES` | only when the provider states no tenant: `[{"kind":"everyone","value":"my-company","issuer":"<the issuer>"}]` |
 | `ARBORA_PERSON_TOKEN_MINUTES` | only to change how long a person's access token may live: `90` minutes when unset, at most `120` |
+| `ARBORA_SERVICE_TOKEN_MINUTES` | only when the provider can not give services a token of 5 minutes: how long it may live, at most `120` |
 | `WEBUI_OIDC_SCOPE` | only when the provider needs a scope to name arbora as the audience; `openid profile email` when unset |
 
 Leave `ARBORA_AUTH_MODE` and `WEBUI_AUTH_MODE` unset. Arbora makes its own keys at the first
@@ -377,32 +378,60 @@ clock runs ahead, a token that is still valid can bring a role back once, for th
 **How long a token may live.** A person's access token may live 90 minutes, at every door: web
 page, API, MCP and A2A. When the provider gives longer ones, shorten them there or raise
 `ARBORA_PERSON_TOKEN_MINUTES`, at most to `120`; a lower value makes arbora stricter.
-Tokens of services, and tokens for acting in a person's name, stay at 5 minutes. A refused
-token names the setting and the life that arbora measured. A long life does not delay a change
-in arbora: rights and the state of the person are read again at each request. Somebody whom you
-disable only at the provider stays in until the token ends or the directory sync has run;
-`arbora-identity disable` counts at once.
+Tokens for acting in a person's name stay at 5 minutes. A refused token names the setting, and
+the log says the life that arbora measured.
+
+A service's own token may live 5 minutes. Many providers give an hour, and some can not give
+less: then set `ARBORA_SERVICE_TOKEN_MINUTES`, for example to `60`. `arbora-identity setup`
+measures a real token of the provider and says what to set. The longer life has a price: arbora
+does not ask about a service at each request, so a service that you disable at the provider
+stays in until its token ends.
+
+For people, a long life does not delay a change in arbora: rights and the state of the person
+are read again at each request. Somebody whom you disable only at the provider stays in until
+the token ends or the directory sync has run; `arbora-identity disable` counts at once.
 
 **Use of models.** Everybody who may sign in can start agents, and agents use model time. The
 limits of time and steps apply to each run; there is no limit for each person.
 
 **Sign out.** Signing out in the browser ends that session on the server, so a copy of its
 cookie is worth nothing. It also ends every access token that the person got before. Other
-devices and tools fetch new ones by themselves; agents that the person started go on. The same
-happens when a person is locked out or loses a role, and an earlier token then never brings the
-role back. Take the role away at the provider too: a token from after the change brings it back
+devices and tools fetch new ones by themselves. Agents that the person started go on; cancel a
+run to stop it.
+
+Earlier tokens end as well when a person is locked out or loses a role, and such a token then
+never brings the role back. Take the role away at the provider too: a token from after the change brings it back
 when the provider still states it. Who signs in during the first 30 seconds after losing a role
 has none of the provider's roles until the next sign-in. An access token of another device that is less than 30 seconds old at the sign-out
 can still work until it ends.
 
+**The directory sync** (`ARBORA_LDAP_HOST`) follows the groups of an LDAP directory.
+`ARBORA_LDAP_GROUP_ROLES` says which group gives which roles. Who is in no such group any more
+loses the roles that the setting names, administrator included, and keeps every other role. One
+run takes something from at most `ARBORA_LDAP_MAX_DEPROVISION_FRACTION` of the people in the
+directory (0.2 by default; a small directory needs more), together with those whom it disables.
+A run that would take more changes nothing, and neither does one whose answer is empty, cut
+off or names no mapped group for anybody. The last administrator keeps the roles; the log says
+so at each run until somebody else administers. A person who is missing from the directory
+altogether keeps their roles, because arbora cannot tell them from an account made in arbora:
+disable them there. A role that you take out of the setting is no longer the directory's, so
+take it away in arbora.
+
 **End all sessions of a person.** An administrator does this with `identity.users.force_logout`.
 Everything from a sign-in before that moment is refused, also a token that a program renewed
-since. Who signs in during the first 30 seconds afterwards is refused once and has to sign in
-again. Arbora sees the time of the sign-in only in the claim `auth_time`. Without it a program
-can fetch new tokens until its session at the provider ends, so end that session there too. To
+since. The person's running agents end too, before their next step: a model request, a tool
+call or any other effect. Such a run ends as failed and names this reason; what it did before
+stays done. A run counts from the moment arbora accepted it, also when it waited or goes on
+after a restart. Who signs in during the first 30 seconds afterwards is refused once and has to
+sign in again. Arbora sees the time of the sign-in only in the claim `auth_time`. Without it a program
+can fetch new tokens, which count as a new sign-in, until its session at the provider ends, so end that session there too. To
 lock somebody out, use `arbora-identity disable`: it refuses every token of the person, new
 ones as well. After `enable` the person can sign in again, at the earliest 30 seconds after the
 lock-out.
+
+The operation `identity.sessions.revoke` ends one recorded session of a client. It stops the
+runs that its person has at that moment. They can start new ones after they sign in again, at
+the earliest 30 seconds later.
 
 **Who signs which token.** The provider and arbora sign different tokens with different keys.
 Arbora refuses a token with one's name and the other's key.
@@ -410,7 +439,7 @@ Arbora refuses a token with one's name and the other's key.
 | Token | Signed by | Checked by, with which key | Issuer | Audience | Life |
 |---|---|---|---|---|---|
 | access token of a person | the provider | arbora, with the provider's keys at `AUTH_JWT_JWKS_URI` | `AUTH_JWT_ISSUER` | `AUTH_JWT_AUDIENCE` | 90 minutes, or `ARBORA_PERSON_TOKEN_MINUTES` |
-| access token of another service or an agent that calls arbora | the provider | the same | the same | the same | 5 minutes |
+| access token of another service or an agent that calls arbora | the provider | the same | the same | the same | 5 minutes, or `ARBORA_SERVICE_TOKEN_MINUTES` |
 | ID token of a sign-in | the provider | the web interface, and arbora at a fresh sign-in, with the same keys | the same | `WEBUI_OIDC_CLIENT_ID` | used once, at the sign-in |
 | token for a person's call to a connector | arbora, with the key that `setup` makes | the connector, with arbora's published key | `ARBORA_IDENTITY_ISSUER`; `urn:arbora:issuer` when unset | the connector (its client ID or name) | at most 5 minutes |
 | token for a call to another MCP server | this arbora process, with a key it makes at each start | that server | `arbora` | that server | at most 1 minute |

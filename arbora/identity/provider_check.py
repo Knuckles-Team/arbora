@@ -11,7 +11,11 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
-from arbora.security.bearer import PERSON_TOKEN_MAX_MINUTES, PERSON_TOKEN_SETTING
+from arbora.security.bearer import (
+    PERSON_TOKEN_MAX_MINUTES,
+    PERSON_TOKEN_SETTING,
+    SERVICE_TOKEN_SETTING,
+)
 
 from .cli import CommandRefused
 from .own_keys import KeyStore, own_key_store, published_keys
@@ -74,35 +78,54 @@ def _rights(claims: Mapping[str, Any]) -> set[str]:
         return set()
 
 
-def _way_out(minutes: int) -> str:
+def _way_out(setting: str, minutes: int) -> str:
     if minutes <= PERSON_TOKEN_MAX_MINUTES:
-        return f"set {PERSON_TOKEN_SETTING}={minutes}"
+        return f"set {setting}={minutes}"
     return (
-        f"shorten them there and set {PERSON_TOKEN_SETTING}, "
-        f"at most to {PERSON_TOKEN_MAX_MINUTES}"
+        f"shorten them there and set {setting}, at most to {PERSON_TOKEN_MAX_MINUTES}"
     )
 
 
-def token_life_advice(claims: Mapping[str, Any], allowed_s: int) -> str:
-    """What to set when the provider's tokens live longer than arbora accepts from people.
-
-    No token of a person exists yet. A provider mostly gives all of them one life, so the
-    life of arbora's own token is a good hint and no proof.
-    """
+def _life_of(claims: Mapping[str, Any]) -> int:
+    """How many seconds a token lives; 0 when it does not say."""
     end, begin = claims.get("exp"), claims.get("iat")
-    if type(end) is not int or type(begin) is not int or end - begin <= allowed_s:
-        return ""
-    minutes = -(-(end - begin) // 60)
-    return (
+    if type(end) is not int or type(begin) is not int:
+        return 0
+    return end - begin
+
+
+def _when(needed: bool, text: str) -> tuple[str, ...]:
+    return (text,) if needed else ()
+
+
+def token_life_advice(
+    claims: Mapping[str, Any], people_s: int, services_s: int
+) -> tuple[str, ...]:
+    """What to set when the provider's tokens live longer than arbora accepts.
+
+    ``claims`` are those of arbora's own token, which is a real token of a service. No token
+    of a person exists yet. A provider mostly gives all of them one life, so for people this
+    is a good hint and no proof.
+    """
+    lives = _life_of(claims)
+    minutes = -(-lives // 60)
+    people = (
         f"The provider's access tokens live {minutes} minutes, and arbora accepts "
-        f"{allowed_s // 60} from people. If the tokens of the client for people live as "
-        f"long, nobody can sign in: {_way_out(minutes)}."
+        f"{people_s // 60} from people. If the tokens of the client for people live as "
+        f"long, nobody can sign in: {_way_out(PERSON_TOKEN_SETTING, minutes)}."
     )
+    services = (
+        f"The provider's access tokens for services live {minutes} minutes, and arbora "
+        f"accepts {services_s // 60}. A service that calls arbora is refused: "
+        f"{_way_out(SERVICE_TOKEN_SETTING, minutes)}. A longer life has a price: a service "
+        "that you disable at the provider stays in until its token ends."
+    )
+    return _when(lives > people_s, people) + _when(lives > services_s, services)
 
 
 def check_own_clients(config: Any) -> tuple[str, ...]:
     """Refuse the setup with every fault of the two clients at once; else give advice."""
-    from arbora.security.bearer import person_token_seconds
+    from arbora.security.bearer import person_token_seconds, service_token_seconds
     from arbora.security.client_credentials import unverified_claims
     from arbora.security.request_identity import acquire_process_identity_token
     from arbora.security.settings import security_settings
@@ -131,8 +154,7 @@ def check_own_clients(config: Any) -> tuple[str, ...]:
     if said:
         raise CommandRefused("SETUP_CLIENT_INCOMPLETE", "; ".join(said))
     own = unverified_claims(held["arbora's own client"][0])
-    advice = token_life_advice(own, person_token_seconds())
-    return (advice,) if advice else ()
+    return token_life_advice(own, person_token_seconds(), service_token_seconds())
 
 
 async def check_keys_apart(

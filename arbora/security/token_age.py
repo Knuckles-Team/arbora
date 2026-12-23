@@ -11,10 +11,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-__all__ = ["ALWAYS", "Cutoff"]
+__all__ = ["ALWAYS", "SKEW_S", "Cutoff", "signed_in_at"]
 
-#: How far the provider's clock may be off, as for every other time in a token.
-_SKEW = 30
+#: How far the provider's clock may be off in seconds, as for every time in a token.
+SKEW_S = 30
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,15 +38,22 @@ class Cutoff:
         stolen sign-in always holds a young one.
         """
         issued = _issued(claims)
-        if self.everywhere and _signed_in(claims) <= self.everywhere + _SKEW:
+        if self.everywhere and signed_in_at(claims) <= self.everywhere + SKEW_S:
             return True
         if not (self.tokens or self.signed_out):
             return False
-        return issued <= self.signed_out or issued < self.tokens - _SKEW
+        return issued <= self.signed_out or issued < self.tokens - SKEW_S
+
+    def ends_run(self, started: int) -> bool:
+        """Whether work that began at ``started`` ends with all sessions of the person.
+
+        No sign-in within the skew after that time counts, so no work begins in it either.
+        """
+        return bool(self.everywhere) and started <= self.everywhere + SKEW_S
 
     def lets_set_roles(self, claims: Mapping[str, Any]) -> bool:
         """Whether the token is surely from after the last loss of a right."""
-        return not self.roles or _issued(claims) > self.roles + _SKEW
+        return not self.roles or _issued(claims) > self.roles + SKEW_S
 
     def with_later(self, other: Cutoff) -> Cutoff:
         """The later time of each kind; a time never moves back."""
@@ -63,7 +70,7 @@ def _issued(claims: Mapping[str, Any]) -> int:
     return issued if type(issued) is int else 0
 
 
-def _signed_in(claims: Mapping[str, Any]) -> int:
+def signed_in_at(claims: Mapping[str, Any]) -> int:
     """When the person signed in; the issue time where the provider does not say it."""
     signed_in, issued = claims.get("auth_time"), _issued(claims)
     return min(signed_in, issued) if type(signed_in) is int else issued

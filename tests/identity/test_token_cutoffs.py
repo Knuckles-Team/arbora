@@ -91,19 +91,18 @@ def test_the_end_of_all_sessions_takes_no_right(
     monkeypatch.setattr("time.time", lambda: 1_000.0)
     _change(CutoffAdmin(Admin(), cutoffs), "session", "revoke_all", id="usr:1")
     assert asyncio.run(cutoffs.read("usr:1")).refuses({"iat": 900})
-    assert asyncio.run(cutoffs.signed_out_everywhere_at("usr:1")) == 1_000
-    assert asyncio.run(cutoffs.rights_lost_at("usr:1")) is None
-    assert asyncio.run(cutoffs.signed_out_everywhere_at("usr:2")) is None
+    assert asyncio.run(cutoffs.read("usr:1")) == Cutoff(tokens=1_000, everywhere=1_000)
+    assert asyncio.run(cutoffs.read("usr:2")) == Cutoff()
     store.held["usr:1"] = {"value": b"damaged", "version": 1}
     with pytest.raises(IdentityUnavailable):
-        asyncio.run(cutoffs.signed_out_everywhere_at("usr:1"))
+        asyncio.run(cutoffs.read("usr:1"))
 
 
 @pytest.mark.parametrize(
     ("family", "op", "request_"),
     [
         ("user", "set_status", {"principal_id": "usr:1", "status": "active"}),
-        ("access", "change_user_role", {"principal_id": "usr:1", "change": "assign"}),
+        ("access", "change_user_role", {"principal_id": "usr:1", "change": "add"}),
         ("access", "change_membership", {"principal_id": "usr:1", "change": "add"}),
         ("user", "get", {"id": "usr:1"}),
     ],
@@ -125,7 +124,7 @@ def test_a_damaged_record_refuses_and_does_not_stop_a_lock_out(
         asyncio.run(cutoffs.read("usr:1"))
     off = {"principal_id": "usr:1", "status": "disabled"}
     assert _change(CutoffAdmin(admin, cutoffs), "user", "set_status", **off) == "done"
-    assert asyncio.run(cutoffs.rights_lost_at("usr:1"))
+    assert asyncio.run(cutoffs.read("usr:1")).roles
 
 
 def test_a_store_that_refuses_writes_does_not_stop_a_lock_out(

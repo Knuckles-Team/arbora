@@ -59,6 +59,7 @@ class LdapDirectory:
         self._connection.search(
             self._base_dn, self._filter, attributes=list(_ATTRIBUTES)
         )
+        _require_whole_answer(self._connection)
         users: list[DirectoryUser] = []
         for entry in self._connection.entries:
             values = entry.entry_attributes_as_dict
@@ -74,6 +75,13 @@ class LdapDirectory:
                 )
             )
         return users
+
+
+def _require_whole_answer(connection: Any) -> None:
+    """Refuse a search that a limit cut off or that the directory refused."""
+    result = getattr(connection, "result", None) or {}
+    if result.get("result", 0) != 0:
+        raise IdentityUnavailable("the directory did not answer the search in full")
 
 
 def _first(value: Any) -> Any:

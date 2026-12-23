@@ -122,19 +122,18 @@ def test_a_refused_redirect_address_is_named(
 
 @pytest.mark.parametrize(
     ("life", "said"),
-    [
-        (300, ""),
-        (3600, "ARBORA_PERSON_TOKEN_MINUTES=60"),
-        (5399, "ARBORA_PERSON_TOKEN_MINUTES=90"),
-        (86400, "shorten them there"),
-    ],
+    [(3600, "_TOKEN_MINUTES=60"), (5399, "=90"), (86400, "shorten them there")],
 )
 def test_the_setup_proposes_the_life_of_the_providers_tokens(
     life: int, said: str
 ) -> None:
-    advice = token_life_advice({"iat": 1_000, "exp": 1_000 + life}, 300)
-    assert (said in advice) if said else advice == ""
-    assert token_life_advice({"iat": 1_000, "exp": 1_000 + life}, life) == ""
+    claims = {"iat": 1_000, "exp": 1_000 + life}
+    people, services = token_life_advice(claims, 300, 300)
+    assert (said in people, said in services) == (True, True)
+    named = [text.partition("ARBORA_")[2][:7] for text in (people, services)]
+    assert named == ["PERSON_", "SERVICE"]
+    assert token_life_advice(claims, life, 300) == (services,)
+    assert token_life_advice(claims, life, life) == ()
 
 
 def test_every_refused_address_of_the_client_is_named(

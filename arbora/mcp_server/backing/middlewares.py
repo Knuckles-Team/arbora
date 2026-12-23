@@ -268,6 +268,18 @@ class ActorContextMiddleware(Middleware):
             reset_actor(actor_token)
         return result
 
+    async def on_request(self, context: MiddlewareContext, call_next):
+        """Check the caller of a list, a resource or a prompt as a tool call does.
+
+        A token that lives too long or a disabled person reads nothing here either
+        (ARBORA-IDENTITY-R017.5). The other two kinds of request check it themselves.
+        """
+        claims = self._claims(context) if self.require_verified_session else None
+        if claims and context.method not in ("initialize", "tools/call"):
+            await self._precheck_bearer()
+            await self._person(claims)
+        return await call_next(context)
+
     async def on_call_tool(self, context: MiddlewareContext, call_next):
         from arbora.security.actor_context import reset_actor, set_actor
         from arbora.security.request_identity import mint_graph_session

@@ -3,22 +3,27 @@
 The job ``identity.directory_sync`` runs every ``identity.ldap.sync_interval_seconds``
 (default 900, range [60, 86400]). One run binds the directory, plans from the snapshot with
 :func:`~arbora.identity.ldap.plan_directory_sync` and applies create, update, then
-deprovision through the identity port. A bind failure skips the run and keeps the prior
-state; a plan that deprovisions more than ``identity.ldap.max_deprovision_fraction``
-(default 0.2, range [0, 1]) refuses before any write. The plan carries each user's full
-intended role set, because the engine replaces a role set. Arbora keeps no account store.
+deprovision through the identity port. A directory that does not answer skips the run and
+keeps the prior state; a plan that takes something from more people than
+``identity.ldap.max_deprovision_fraction`` (default 0.2, range [0, 1]) refuses before any
+write. The plan carries each mapped user's full intended role set. A known user in no mapped
+group loses the roles that the mapping gives, and keeps every other one. Nobody takes the
+last administrator away. Arbora keeps no account store.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Mapping
-from dataclasses import dataclass
+import logging
+from collections.abc import Callable, Collection, Iterable, Mapping
+from dataclasses import asdict, dataclass
 from typing import Any, Protocol
 
 from arbora.identity.engine import IdentityUnavailable
+from arbora.identity.engine_admin import IdentityRefused
 from arbora.identity.ldap import (
     DirectoryUser,
     LdapBindConfig,
+    SyncPlan,
     bind_directory,
     plan_directory_sync,
 )
@@ -32,7 +37,10 @@ __all__ = [
     "run_sync",
 ]
 
+logger = logging.getLogger(__name__)
+
 JOB_ID = "identity.directory_sync"
+_ADMIN_SCOPE = "identity:admin"
 INTERVAL_RANGE = (60, 86_400)
 FRACTION_RANGE = (0.0, 1.0)
 _PAGE = 500
@@ -75,6 +83,10 @@ class SyncReport:
     created: int
     updated: int
     deprovisioned: int
+    #: People in no mapped group who lost the roles that the mapping gives.
+    withdrawn: int = 0
+    #: People whom the engine or the rule of the last administrator left as they were.
+    refused: int = 0
 
 
 def directory_sync_config(
@@ -111,6 +123,107 @@ async def _existing(
         after = page[-1]["principal_id"]
 
 
+class _Changes:
+    """The changes of one run, one person after another.
+
+    A refusal for one person leaves that person as they were and does not stop the rest.
+    """
+
+    def __init__(
+        self,
+        port: Any,
+        client: Any,
+        claims: Mapping[str, Any],
+        known: Mapping[str, Any],
+    ) -> None:
+        self._port, self._client, self._claims = port, client, claims
+        self.known = known
+
+    async def _send(
+        self, family: str, op: str, request: dict[str, Any], expect: str = "done"
+    ) -> Any:
+        return await self._port.identity(
+            self._client, self._claims, family, op, request, expect=expect
+        )
+
+    async def each(self, change: Callable[[str], Any], names: Iterable[str]) -> int:
+        """Apply ``change`` to each person; the number of those it was refused for."""
+        refused = 0
+        for name in names:
+            try:
+                await change(name)
+            except IdentityRefused as error:
+                refused += 1
+                logger.warning(
+                    "the directory sync left %r as they were (%s)", name, error.code
+                )
+        return refused
+
+    async def _administers(self, principal_id: str) -> bool:
+        found = await self._send("user", "resolve", {"id": principal_id}, "resolution")
+        return _ADMIN_SCOPE in found.get("scopes", ())
+
+    async def _keep_an_administrator(self, name: str) -> None:
+        """Refuse when nobody else who can sign in administers arbora."""
+        if not await self._administers(self.known[name]["principal_id"]):
+            return
+        for other, row in self.known.items():
+            person = row.get("kind") == "human" and row.get("status") == "active"
+            if other == name or not person or row.get("is_bootstrap"):
+                continue
+            if await self._administers(row["principal_id"]):
+                return
+        raise IdentityRefused("LAST_ADMIN_PROTECTED")
+
+    async def _change(self, name: str, role: str, change: str) -> None:
+        request = {"principal_id": self.known[name]["principal_id"], "role_id": role}
+        await self._send("access", "change_user_role", {**request, "change": change})
+
+    async def give_and_take(
+        self, name: str, give: Collection[str], take: Collection[str]
+    ) -> None:
+        for role in sorted(give):
+            await self._change(name, role, "add")
+        if take:
+            await self._keep_an_administrator(name)
+        for role in sorted(take):
+            await self._change(name, role, "remove")
+
+    async def create(self, name: str, roles: Collection[str]) -> None:
+        entry = {"username": name, "roles": sorted(roles), "kind": "human"}
+        await self._send("user", "create", entry, "principal")
+
+    async def disable(self, name: str) -> None:
+        principal_id = self.known[name]["principal_id"]
+        status = {"principal_id": principal_id, "status": "disabled"}
+        await self._send("user", "set_status", status)
+        await self._send("session", "revoke_all", {"id": principal_id})
+
+
+def _roles_of(known: Mapping[str, Any], name: str) -> set[str]:
+    return set(known[name].get("roles", ()))
+
+
+def _losers(
+    plan: SyncPlan, known: Mapping[str, Any], mapping: Mapping[str, Collection[str]]
+) -> dict[str, set[str]]:
+    """What the directory gave to people who are in no mapped group any more."""
+    gives = {role for roles in mapping.values() for role in roles}
+    held = {n: _roles_of(known, n) & gives for n in plan.unmapped if n in known}
+    return {name: roles for name, roles in sorted(held.items()) if roles}
+
+
+def _read_directory(directory: Directory) -> Collection[DirectoryUser]:
+    """The entries, or ``IdentityUnavailable``: half an answer takes nothing away."""
+    try:
+        return directory.snapshot()
+    except IdentityUnavailable:
+        raise
+    except Exception as error:
+        logger.warning("the directory could not be read (%s)", type(error).__name__)
+        raise IdentityUnavailable("the directory could not be read") from error
+
+
 async def run_sync(
     port: Any,
     client: Any,
@@ -120,80 +233,77 @@ async def run_sync(
     *,
     emit: Callable[[Mapping[str, str]], None] = lambda event: None,
 ) -> SyncReport:
-    """One sync run: bind, plan, then create, update and deprovision."""
+    """One sync run: bind, plan, then create, update, withdraw and deprovision."""
+
+    def refuse(code: str) -> SyncRefused:
+        emit({"op": JOB_ID, "outcome": code})
+        return SyncRefused(code)
+
     try:
         bind_directory(directory, config.bind)
     except IdentityUnavailable:
-        emit({"op": JOB_ID, "outcome": "DIRECTORY_BIND_FAILED"})
-        raise SyncRefused("DIRECTORY_BIND_FAILED") from None
-    snapshot = directory.snapshot()
-    plan = plan_directory_sync(snapshot, config.mapping)
-    if len(plan.deprovision) / len(snapshot) > config.max_deprovision_fraction:
-        emit({"op": JOB_ID, "outcome": "DEPROVISION_FRACTION_EXCEEDED"})
-        raise SyncRefused("DEPROVISION_FRACTION_EXCEEDED")
+        raise refuse("DIRECTORY_BIND_FAILED") from None
+    try:
+        snapshot = _read_directory(directory)
+        plan = plan_directory_sync(snapshot, config.mapping)
+    except IdentityUnavailable:
+        raise refuse("DIRECTORY_READ_FAILED") from None
+
+    most, everybody = config.max_deprovision_fraction, len(snapshot)
+    if len(plan.deprovision) / everybody > most:
+        raise refuse("DEPROVISION_FRACTION_EXCEEDED")
     known = await _existing(port, client, claims)
-    created = updated = deprovisioned = 0
-    for username, roles in sorted(plan.assignments.items()):
-        wanted = sorted(roles)
-        if username not in known:
-            await port.identity(
-                client,
-                claims,
-                "user",
-                "create",
-                {"username": username, "roles": wanted, "kind": "human"},
-                expect="principal",
-            )
-            created += 1
-        elif sorted(known[username].get("roles", ())) != wanted:
-            principal_id = known[username]["principal_id"]
-            for role in wanted:
-                await port.identity(
-                    client,
-                    claims,
-                    "access",
-                    "change_user_role",
-                    {"principal_id": principal_id, "role_id": role, "change": "assign"},
-                    expect="done",
-                )
-            for role in set(known[username].get("roles", ())) - set(wanted):
-                await port.identity(
-                    client,
-                    claims,
-                    "access",
-                    "change_user_role",
-                    {"principal_id": principal_id, "role_id": role, "change": "remove"},
-                    expect="done",
-                )
-            updated += 1
-    for username in plan.deprovision:
-        row = known.get(username)
-        if row is None:
-            continue
-        await port.identity(
-            client,
-            claims,
-            "user",
-            "set_status",
-            {"principal_id": row["principal_id"], "status": "disabled"},
-            expect="done",
-        )
-        await port.identity(
-            client,
-            claims,
-            "session",
-            "revoke_all",
-            {"id": row["principal_id"]},
-            expect="done",
-        )
-        deprovisioned += 1
-    emit(
-        {
-            "op": JOB_ID,
-            "outcome": "ok",
-            "created": str(created),
-            "updated": str(updated),
-            "deprovisioned": str(deprovisioned),
-        }
+    losers = _losers(plan, known, config.mapping)
+    if code := _too_much(plan, losers, everybody, most):
+        raise refuse(code)
+    return await _apply(_Changes(port, client, claims, known), plan, losers, emit)
+
+
+def _too_much(
+    plan: SyncPlan, losers: Collection[str], everybody: int, most: float
+) -> str:
+    """Why this answer of the directory takes nothing away; empty when it may."""
+    if losers and not plan.assignments:
+        # A directory that hides its groups looks as if everybody had left them.
+        return "DIRECTORY_NAMES_NO_GROUP"
+    if (len(plan.deprovision) + len(losers)) / everybody > most:
+        return "DEPROVISION_FRACTION_EXCEEDED"
+    return ""
+
+
+async def _apply(
+    changes: _Changes,
+    plan: SyncPlan,
+    losers: Mapping[str, set[str]],
+    emit: Callable[[Mapping[str, str]], None],
+) -> SyncReport:
+    known = changes.known
+    wanted = plan.assignments
+    new = sorted(set(wanted) - set(known))
+    other = sorted(
+        n for n in set(wanted) - set(new) if _roles_of(known, n) != wanted[n]
     )
-    return SyncReport(created, updated, deprovisioned)
+    gone = [name for name in plan.deprovision if name in known]
+
+    async def update(name: str) -> None:
+        held = _roles_of(known, name)
+        await changes.give_and_take(name, wanted[name] - held, held - wanted[name])
+
+    left = (
+        await changes.each(lambda name: changes.create(name, wanted[name]), new),
+        await changes.each(update, other),
+        await changes.each(
+            lambda name: changes.give_and_take(name, (), losers[name]), losers
+        ),
+        await changes.each(changes.disable, gone),
+    )
+    report = SyncReport(
+        created=len(new) - left[0],
+        updated=len(other) - left[1],
+        withdrawn=len(losers) - left[2],
+        deprovisioned=len(gone) - left[3],
+        refused=sum(left),
+    )
+    counts = {name: str(count) for name, count in asdict(report).items()}
+    emit({"op": JOB_ID, "outcome": "incomplete" if report.refused else "ok", **counts})
+    return report
