@@ -20,8 +20,9 @@ from arbora.api.invoke.plan import PLAN_TTL_MS, PlanBinding
 from arbora.api.invoke.steps import VerifiedCaller, authenticate
 
 #: ``arguments`` and ``inner`` are texts that the plan bounds and that may be empty;
-#: ``asked_over`` is empty when nobody knows how the request came.
-_MAY_BE_EMPTY = frozenset({"arguments", "inner", "asked_over"})
+#: ``asked_over`` is empty when nobody knows how the request came, and ``only_a_person``
+#: when arbora may approve the call by itself in the bypass mode.
+_MAY_BE_EMPTY = frozenset({"arguments", "inner", "asked_over", "only_a_person"})
 
 
 def _bounded(name: str, value: str) -> bool:

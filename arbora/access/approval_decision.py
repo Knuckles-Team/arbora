@@ -162,6 +162,12 @@ class DecisionRecords(Protocol):
 
     async def all(self, tenant: str) -> list[dict[str, Any]]: ...
 
+    async def newest_auto(
+        self, tenant: str, person: str, since_ms: int, limit: int
+    ) -> list[dict[str, Any]]:
+        """The newest records of what arbora approved for ``person``, at most ``limit``."""
+        ...
+
 
 def principal_fingerprint(principal: str) -> str:
     """The form in which the engine records a principal on a lease."""

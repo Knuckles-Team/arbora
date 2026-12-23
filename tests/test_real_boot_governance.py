@@ -37,7 +37,8 @@ from tests.test_real_boot import (
 __all__ = ["pytestmark"]
 
 PERSON_ROLES = (
-    *ROLES, "operator", "approvals:decide", "approvals:read", "kg:write", "registry:read",
+    *ROLES, "operator", "approvals:decide", "approvals:read", "kg:write", "kv:write",
+    "registry:read",
 )  # fmt: skip
 RULE: dict[str, Any] = {
     "action_kind": "approvals.rules.remove",
@@ -100,7 +101,9 @@ def doors() -> Iterator[dict[str, Any]]:
             "agent": Door(stack, assistant),
             "worker": Door(
                 stack,
-                lambda: issuer.token("arbora-process", email=False, roles=service),
+                lambda: issuer.token(
+                    PROCESS_SUBJECT, email=False, roles=service, client=PROCESS_SUBJECT
+                ),
             ),
         }
 

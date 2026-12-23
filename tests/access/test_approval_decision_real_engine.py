@@ -144,6 +144,13 @@ async def _make_an_approver(runtime: Runtime, subject: str = OWNER) -> None:
         await send("access", "change_membership", member)
 
 
+#: What the directory lets each of the entered people do.
+COLLEAGUE = (
+    "approvals:read", "kg:read", "kg:write", "kv:write", "mcp:delegate", "mcp:discover",
+    "registry:read", "work:write",
+)  # fmt: skip
+
+
 async def enter_people(runtime: Runtime, *subjects: str) -> None:
     """One directory entry for each subject, all of them operators who may approve."""
     admin = EngineIdentityAdmin(graph=TENANT_GRAPH)
@@ -156,6 +163,9 @@ async def enter_people(runtime: Runtime, *subjects: str) -> None:
         ) -> None:
             await admin.identity(client, claims, family, op, request, expect=expect)
 
+        # A token narrows what the directory gives a person, and never adds to it.
+        role = {"role_id": "colleague", "name": "colleague", "graph_grants": []}
+        await send("access", "upsert_role", {**role, "scopes": list(COLLEAGUE)})
         for number, subject in enumerate(subjects):
             person = {"principal_id": f"usr:person-{number}"}
             entry = {**person, "username": f"person-{number}", "kind": "human"}
@@ -163,6 +173,8 @@ async def enter_people(runtime: Runtime, *subjects: str) -> None:
             await send("idp", "link", {**person, "idp_id": IDP_ID, "subject": subject})
             member = {**person, "group_id": "action-approvers", "change": "add"}
             await send("access", "change_membership", member)
+            given = {**person, "role_id": "colleague", "change": "add"}
+            await send("access", "change_user_role", given)
 
 
 async def _item(runtime: Runtime) -> tuple[str, dict[str, Any]]:

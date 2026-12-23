@@ -480,6 +480,7 @@ async def test_service_child_requires_resolved_decision_and_owner(
         secret_arguments: frozenset[str] | None = None
         fixed_values: frozenset[tuple[str, str]] = frozenset()
         built_in_rule: bool = False
+        only_a_person: bool = True
 
     invoke_module = ModuleType("arbora.api.invoke")
     vars(invoke_module).update(FleetCallDecision=Decision)

@@ -104,7 +104,9 @@ def test_logs_route_drives_the_same_op_with_the_same_closed_list(
         async def authenticate(self, request):
             if request.headers.get("authorization") != "Bearer good":
                 raise HTTPAuthenticationError("bearer required")
-            return SimpleNamespace(authenticated=True, request_id="r1")
+            return SimpleNamespace(
+                authenticated=True, request_id="r1", tenant="t", principal="p"
+            )
 
         def is_console_request(self, request, caller):
             return False

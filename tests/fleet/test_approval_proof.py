@@ -94,7 +94,10 @@ class Host:
             for name, entry in self.entries.items()
         }
         self.approval: Any = SimpleNamespace(
-            person="person-7", subject="usr:ada", sole_approver=False
+            person="person-7",
+            subject="usr:ada",
+            sole_approver=False,
+            own_request=False,
         )
         self.checked: list[ApprovedPlan] = []
         self.now_ms = 1_800_000_000_000
@@ -292,7 +295,9 @@ async def test_a_plan_without_the_approval_of_a_person_gives_no_yes() -> None:
     host.approval = None
     async with host.opened() as reference:
         await _refused(host, _request(reference))
-        host.approval = SimpleNamespace(person="p", subject="s", sole_approver=True)
+        host.approval = SimpleNamespace(
+            person="p", subject="s", sole_approver=True, own_request=True
+        )
         await _refused(host, _request(reference))
 
 
