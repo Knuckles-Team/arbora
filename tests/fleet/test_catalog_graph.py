@@ -384,7 +384,7 @@ def has_flag(graph: _Graph, flag: str) -> bool:
     return any(f'"{flag}"' in line for line in graph.lines)
 
 
-OWN = "https://example.test/ontology/connector/notes#"
+OWN = "https://knuckles-team.github.io/ontology/connector/notes#"
 
 
 def _own_class_pack() -> SimpleNamespace:
@@ -430,10 +430,28 @@ def test_the_catalog_says_of_an_own_class_that_it_is_a_class() -> None:
     assert typed == {f"{OWN}Note"}  # Incident is a class of the engine
 
 
+CONNECTORS = "https://knuckles-team.github.io/ontology/connector/"
+
+
 @pytest.mark.spec("ARBORA-FLEET-R041.17.3")
-@pytest.mark.parametrize("name", [f"{KG}Forged", "urn:arbora:asset:other:tool:run"])
-def test_a_pack_types_no_node_of_the_engine_or_of_arbora(name: str) -> None:
-    assert catalog_graph._own_class(name, {"Forged": name}) == []
+@pytest.mark.parametrize(
+    ("iri", "own"),
+    [
+        (f"{CONNECTORS}notes-mcp#Note", True),
+        (f"{CONNECTORS}notes#Note", True),
+        (f"{CONNECTORS}not#Note", False),
+        (f"{CONNECTORS}notes-mcp-two#Note", False),
+        (f"{CONNECTORS}other#Note", False),
+        (f"{KG}Note", False),
+        (f"{CAT}Note", False),
+        ("https://example.test/connector/notes#Note", False),
+        ("urn:arbora:asset:other:tool:run", False),
+    ],
+)
+def test_a_pack_declares_classes_in_its_own_namespace_only(iri: str, own: bool) -> None:
+    typed = catalog_graph._own_class("notes-mcp", iri, {"Note": iri})
+    assert typed == ([(iri, RDF_TYPE, catalog_graph.OWL_CLASS)] if own else [])
+    assert catalog_graph._own_class("notes-mcp", iri, {}) == []
 
 
 @pytest.mark.spec("ARBORA-FLEET-R041.17.3")

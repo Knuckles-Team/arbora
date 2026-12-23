@@ -37,7 +37,10 @@ RDFS_COMMENT = "http://www.w3.org/2000/01/rdf-schema#comment"
 SCHEMA = "http://schema.org/"
 PROMPT_META_KEY = "team.knuckles/prompt"
 RESOURCES_URI = "connector://resources"
-_NOT_OF_A_PACK = (KG, CAT, CP, "urn:arbora:")
+#: ``<ontology>/connector/<name>#<class>``.
+_CONNECTOR_CLASS = re.compile(
+    re.escape(CAT.rsplit("/", 1)[0]) + r"/connector/([a-z0-9][a-z0-9-]*)#[^#/]+$"
+)
 _CLASS_NAME = re.compile(r"^[A-Z][A-Za-z0-9]*$")
 
 Triple = tuple[str, str, str | tuple[str]]
@@ -297,22 +300,30 @@ def _data_resources(
         if isinstance(description, str) and description.strip():
             yield (node, RDFS_COMMENT, (description.strip()[:500],))
         yield (node, f"{CP}servesClass", served)
-        yield from _own_class(served, classes)
+        yield from _own_class(connector, served, classes)
         for tool in source.get("tools") or ():
             if tool in tools:
                 yield (tools[tool], f"{CAT}lineageTo", node)
 
 
-def _own_class(served: str, classes: Mapping[str, str]) -> list[Triple]:
+def _own_class(connector: str, served: str, classes: Mapping[str, str]) -> list[Triple]:
     """Say that a class of the connector's own ontology is a class.
 
     The engine keeps that ontology in a graph of its own, so the tenant graph knows the
     class only from here, and refuses a resource whose class it does not know. A pack
-    says nothing about the names of the engine and of arbora.
+    speaks for its own namespace alone: not for the engine, nor for another connector.
     """
-    if served not in classes.values() or served.startswith(_NOT_OF_A_PACK):
-        return []
-    return [(served, RDF_TYPE, OWL_CLASS)]
+    own = served in classes.values() and _in_own_namespace(connector, served)
+    return [(served, RDF_TYPE, OWL_CLASS)] if own else []
+
+
+def _in_own_namespace(connector: str, iri: str) -> bool:
+    """Whether the class is under the connector's name, or under how that name begins.
+
+    ``caddy-mcp`` may name its namespace ``caddy-mcp`` or ``caddy``.
+    """
+    found = _CONNECTOR_CLASS.match(iri)
+    return found is not None and f"{connector}-".startswith(f"{found[1]}-")
 
 
 #: What an IRI never holds: with one of these it could end its place in a triple.
