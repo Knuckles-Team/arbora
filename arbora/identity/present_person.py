@@ -55,7 +55,7 @@ def _text(row: Mapping[str, Any], name: str) -> str:
     return str(row.get(name) or "")
 
 
-def _reached_roles(principal: str, status: str, reached: Any) -> set[str]:
+def reached_roles(principal: str, status: str, reached: Any) -> set[str]:
     """The roles that count now; none for a person who is not active."""
     if status != "active":
         return set()
@@ -87,7 +87,7 @@ def present_person(
         raise IdentityUnavailable("the answer names no person")
     status = _text(user, "status")
     known = _rows(roles, "role_id")
-    held = sorted(_reached_roles(principal, status, reached) & set(known))
+    held = sorted(reached_roles(principal, status, reached) & set(known))
     joined = {
         name: group
         for name, group in _rows(groups, "group_id").items()

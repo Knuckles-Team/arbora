@@ -93,6 +93,9 @@ class _OneRun:
     async def identity(self, _client: Any, *args: Any, **kwargs: Any) -> Any:
         return await self._admin.identity(await self._connection(), *args, **kwargs)
 
+    async def reached(self, principal: str) -> set[str]:
+        return set(await self._admin.reached(principal))
+
     async def record(self, *args: Any) -> None:
         await self._admin.record(await self._connection(), *args)
 

@@ -27,18 +27,27 @@ class Directory:
         return self.users
 
 
-def _give_chief(rows, administrators):
+def _give(rows, administrators, role):
     for row in rows:
-        if row["principal_id"] in administrators:
-            row["roles"].append("chief")
+        if row["principal_id"] in administrators and role not in row["roles"]:
+            row["roles"].append(role)
+
+
+def _by_id(rows):
+    return {row["principal_id"]: row for row in rows}
+
+
+_CHANGES = {"add": list.append, "remove": list.remove}
 
 
 class Port:
     """The engine's people. It takes only the words of its contract."""
 
-    def __init__(self, existing, administrators=()):
+    def __init__(self, existing, administrators=(), chief="chief"):
         self.existing, self.calls = existing, []
-        _give_chief(existing, administrators)
+        self.provider = {}
+        self.chief = chief
+        _give(existing, administrators, chief)
 
     async def identity(self, client, claims, family, op, request=None, *, expect):
         self.calls.append((family, op, request))
@@ -52,11 +61,18 @@ class Port:
         raise IdentityRefused("IDENTITY_NOT_AUTHORIZED")
 
     def _list_roles(self):
-        rights = {"chief": ["identity:admin"], "engineer": ["kg:read"], "operator": []}
+        rights = {"chief": [], "engineer": ["kg:read"], "operator": []}
+        rights[self.chief] = ["identity:admin"]
         return [{"role_id": name, "scopes": held} for name, held in rights.items()]
 
-    def _change_user_role(self, change, **_request):
-        assert change in ("add", "remove")
+    async def reached(self, principal):
+        """The person's own roles and those that the sign-in provider gives."""
+        row = _by_id(self.existing)[principal]
+        return {*row["roles"], *self.provider.get(principal, ())}
+
+    def _change_user_role(self, principal_id, role_id, change):
+        row = _by_id(self.existing)[principal_id]
+        _CHANGES[change](row["roles"], role_id)
 
     def _create(self, username, **_request):
         if not username.isascii():
@@ -178,7 +194,8 @@ def test_the_last_administrator_keeps_the_roles_and_the_rest_goes_on(group) -> N
         _row("bob", "operator"),
     ]
     admins = ("p-eve", "p-root", "p-off", "p-job")
-    port = Port([_row("eve", "engineer", "operator"), *others], administrators=admins)
+    eve = _row("eve", "engineer", "operator")
+    port = Port([eve, *others], administrators=admins, chief="engineer")
     people = [*_others(20), DirectoryUser("eve", (group,)), DirectoryUser("bob")]
     report, events = _run(port, Directory(people))
     assert port.changed() == [("p-bob", "operator", "remove")]
@@ -232,3 +249,24 @@ def test_two_administrators_who_leave_together_do_not_leave_arbora_without_one()
     report = asyncio.run(run_sync(port, None, {}, Directory(people), sync))
     assert (report.withdrawn, report.refused) == (1, 1)
     assert {name for name, _, _ in port.changed()} == {"p-ann"}
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R010.2.3.3")
+@pytest.mark.parametrize(("provider", "refused"), [({}, 1), ({"p-bob": {"chief"}}, 0)])
+def test_an_administrator_of_the_provider_is_another_one(provider, refused) -> None:
+    port = Port([_row("eve", "chief"), _row("bob")])
+    port.provider = provider
+    people = [*_others(8), DirectoryUser("eve"), DirectoryUser("bob")]
+    sync = SyncConfig(bind=BIND, mapping={"cn=eng": ["chief"]})
+    report = asyncio.run(run_sync(port, None, {}, Directory(people), sync))
+    assert (report.withdrawn, report.refused) == (1 - refused, refused)
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R010.2.3.3")
+def test_the_only_administrator_can_lose_a_role_that_does_not_administer() -> None:
+    port = Port([_row("eve", "chief", "engineer")])
+    sync = SyncConfig(bind=BIND, mapping={"cn=eng": ["chief"], "cn=ops": ["engineer"]})
+    people = [*_others(8), DirectoryUser("eve", ("cn=eng",))]
+    report = asyncio.run(run_sync(port, None, {}, Directory(people), sync))
+    assert (report.updated, report.refused) == (1, 0)
+    assert port.changed() == [("p-eve", "engineer", "remove")]

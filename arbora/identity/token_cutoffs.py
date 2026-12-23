@@ -18,6 +18,7 @@ from typing import Any
 from arbora.security.token_age import ALWAYS, Cutoff
 
 from .engine import IdentityUnavailable
+from .present_person import reached_roles
 
 logger = logging.getLogger(__name__)
 
@@ -69,6 +70,16 @@ class TokenCutoffs:
         if held is None:
             raise IdentityUnavailable("a person's record is damaged")
         return held
+
+    async def reached(self, principal: str) -> set[str]:
+        """The roles that count for an active person now, from wherever they have them."""
+        from arbora.security.anonymous import client_scope
+
+        async with asyncio.timeout(_ANSWER_S):
+            client = await self._connect()
+            with client_scope(client, dict(self._process())):
+                answer = await client.consensus.get_identity(principal)
+        return reached_roles(principal, "active", answer)
 
     async def move(self, principal: str, to: Cutoff) -> None:
         """Move the person's times to those of ``to`` where they are later.
@@ -168,6 +179,10 @@ class CutoffAdmin:
             )
             return False
         return True
+
+    async def reached(self, principal: str) -> set[str]:
+        """The roles that count for an active person now, those of the provider too."""
+        return await self._cutoffs.reached(principal)
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._admin, name)
