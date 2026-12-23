@@ -189,3 +189,91 @@ def test_the_readiness_route_answers_within_its_wall_bound(
     body = reply.json()
     assert body["status"] == "not_ready"
     assert "collection" in body["failing"]
+
+
+@pytest.mark.parametrize("name", ["engine", "fleet_supervision", "kg_mirrors"])
+@pytest.mark.spec("ARBORA-HOST-R008.1007")
+def test_the_report_never_repeats_the_text_of_an_error(name, health):
+    """Every signed-in person reads it; an engine refusal names graphs and people."""
+    refusal = "usr:ann lacks Write access to graph 'person__ann__notes'"
+
+    def probe(_session):
+        raise PermissionError(refusal)
+
+    health.probes.bind(name, probe)
+    report = rh.collect_health(health)
+    check = _check(report, name)
+    assert (check["status"], check["reason"]) == (
+        "unhealthy",
+        "probe raised PermissionError",
+    )
+    assert "ann" not in str(report)
+
+
+@pytest.mark.spec("ARBORA-HOST-R008.1007")
+def test_a_refresh_in_the_background_keeps_the_text_to_itself(health, monkeypatch):
+    class Now:
+        """A thread that runs at once."""
+
+        def __init__(self, *, target, **_):
+            self.start = target
+
+    def compute():
+        raise PermissionError("graph 'person__ann__notes'")
+
+    monkeypatch.setattr(rh.threading, "Thread", Now)
+    cache = rh._FleetSupervisionCache(ttl_s=60.0, max_staleness_s=120.0)
+    cache._refresh_in_background(compute)
+    assert cache._result["reason"] == "background refresh raised PermissionError"
+
+
+#: What each route that needs no sign-in may answer. A new field is a decision about
+#: what a stranger reads: names and fixed codes, never records, graphs or people.
+OPEN_ROUTES = {
+    "/health": {"status"},
+    "/health/ready": {
+        "status",
+        "failing",
+        "reason",
+        "approval_seed",
+        "not_served",
+        "identity",
+        "catalog",
+        "fleet",
+        "sign_in",
+    },
+    "/health/subsystems": {"status", "subsystems"},
+}
+
+
+def _raising(_session):
+    raise PermissionError("usr:ann may not write graph 'person__ann__notes'")
+
+
+def _telling(_session):
+    text = "graph 'person__ann__notes'"
+    return {"status": "unhealthy", "reason": text, "detail": {"graph": text}}
+
+
+@pytest.mark.parametrize("probe", [_raising, _telling])
+@pytest.mark.spec("ARBORA-HOST-R008.1007")
+def test_a_route_without_sign_in_answers_fixed_fields_only(probe):
+    from starlette.testclient import TestClient
+
+    from arbora.mcp_server import runtime
+    from arbora.mcp_server.host_context import build_host_context
+
+    rh._FLEET_SUPERVISION_CACHE.invalidate()
+    host = build_host_context()
+    _args, mcp, _middlewares = runtime._build_server(bootstrap=False, host=host)
+    for name, _check_of in rh._CHECKS:
+        host.observability.health.probes.bind(name, probe)
+    client = TestClient(mcp.http_app())
+    try:
+        for path, fields in OPEN_ROUTES.items():
+            reply = client.get(path)
+            assert set(reply.json()) <= fields, path
+            assert "ann" not in reply.text, path
+        assert "engine" in client.get("/health/ready").json()["failing"]
+    finally:
+        rh._FLEET_SUPERVISION_CACHE.invalidate()

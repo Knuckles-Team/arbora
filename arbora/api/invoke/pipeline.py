@@ -37,7 +37,7 @@ from arbora.api.invoke.audit import (
 )
 from arbora.api.invoke.audit_evidence import result_evidence
 from arbora.api.invoke.autonomy import (
-    CAUSE_UNCALIBRATED,
+    is_uncalibrated,
     require_autonomy_clearance,
 )
 from arbora.api.invoke.call_keys import derived_fleet_key, own_key, usable_key
@@ -677,20 +677,13 @@ async def _confirmation_gate(call: _Call) -> OpError | OpResult | None:
     return await _approval_wait(call)
 
 
-def _is_uncalibrated(refusal: OpError | None) -> bool:
-    """Whether the engine only says that it has no experience with such an action yet."""
-    if refusal is None or refusal.code != "CONFIRMATION_REQUIRED":
-        return False
-    return (refusal.details or {}).get("cause") == CAUSE_UNCALIBRATED
-
-
 def _decision_clears(call: _Call, refusal: OpError | None) -> OpError | None:
     """Lift that one hold where a person's own request is the confirmation already.
 
     That is a decision about an approval, or one of the few things that people do for
     themselves. Every other refusal stays, an unreadable verdict too (ARBORA-OPS-R867.5).
     """
-    if not _is_uncalibrated(refusal):
+    if not is_uncalibrated(refusal):
         return refusal
     config = call.services.config
     if not person_confirms(call.op.id, call.arguments, call.caller, config):
@@ -705,7 +698,7 @@ def _standing_clears(call: _Call, refusal: OpError | None) -> OpError | None:
     Only that one hold is lifted (ARBORA-OPS-R867.3); the grant is audit evidence.
     """
     standing = call.services.standing
-    if standing is None or not _is_uncalibrated(refusal):
+    if standing is None or not is_uncalibrated(refusal):
         return refusal
     grant = standing.grant_for(call.op.id, call.caller.principal)
     if grant is None:
@@ -717,17 +710,14 @@ def _standing_clears(call: _Call, refusal: OpError | None) -> OpError | None:
 async def _approval_wait(call: _Call) -> OpError | None:
     """Answer a plan still waiting for an approver without journaling a terminal outcome.
 
-    The wait is retriable: the same ``plan_ref`` runs once an approver approves it
-    (ARBORA-OPS-R918.3), so the refusal must not settle the effect journal.
+    The same ``plan_ref`` runs once it is approved (ARBORA-OPS-R918.3): journal nothing.
     """
     wait = getattr(call.services.plans, "approval_wait", None)
     if wait is None:
         return None
+    who = call.caller
     try:
-        caller = call.caller
-        found = await wait(
-            call.plan_ref, caller.tenant, caller.principal, caller.session
-        )
+        found = await wait(call.plan_ref, who.tenant, who.principal, who.session)
     except Exception:
         logging.getLogger(__name__).debug(
             "an unreadable lease is not a wait", exc_info=True

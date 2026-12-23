@@ -97,24 +97,27 @@ def _post(
 def test_each_route_forwards_session_tenant_and_code_and_returns_the_engine_answer(
     engine: _Engine,
 ) -> None:
-    engine.value = {"provisioning_uri": "otpauth://totp/x?secret=ENGINEHELD"}
-    status, answer = _post("/auth/mfa/totp/enroll")
-    assert status == 200 and answer == engine.value
     for path, code in (
-        ("/auth/mfa/totp/confirm", "111111"),
         ("/auth/mfa/totp/verify", "222222"),
         ("/auth/mfa/totp/disable", "333333"),
     ):
         engine.value = {"ok": True}
         assert _post(path, {"code": code}) == (200, {"ok": True})
-    assert [c["op"] for c in engine.calls] == ["enroll", "confirm", "verify", "disable"]
+    assert [c["op"] for c in engine.calls] == ["verify", "disable"]
     assert {c["family"] for c in engine.calls} == {"mfa"}
-    assert engine.calls[0]["request"] == {"tenant": "fixture-tenant", "session": TOKEN}
-    assert engine.calls[2]["request"] == {
+    assert engine.calls[0]["request"] == {
         "tenant": "fixture-tenant",
         "session": TOKEN,
         "code": "222222",
     }
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R006.3")
+def test_the_browser_has_no_route_to_enrol(engine: _Engine) -> None:
+    for path in ("/auth/mfa/totp/enroll", "/auth/mfa/totp/confirm"):
+        start, _response = asyncio.run(request(_app(), _scope(path), b"{}"))
+        assert start["status"] == 404, path
+    assert engine.calls == []
 
 
 def test_replay_invalid_and_lockout_are_the_engine_refusals(engine: _Engine) -> None:
@@ -147,7 +150,6 @@ def test_no_session_no_proof_or_a_bad_code_reaches_no_engine(engine: _Engine) ->
     assert _post("/auth/mfa/totp/verify", {"code": "123456"}, csrf=False)[0] == 401
     for body in ({}, {"code": "12345"}, {"code": "abcdef"}, {"code": "123456", "x": 1}):
         assert _post("/auth/mfa/totp/verify", body)[0] == 400
-    assert _post("/auth/mfa/totp/enroll", {"code": "123456"})[0] == 400
     assert engine.calls == []
 
 

@@ -14,6 +14,7 @@ from types import MappingProxyType
 from typing import Any
 
 from arbora.api.invoke.inner_calls import InnerCall
+from arbora.core.claims import claim_values
 
 __all__ = ["INNER_CALLS", "inner_call_of"]
 
@@ -70,6 +71,32 @@ async def _mapping(context: Any, params: Mapping[str, Any]) -> InnerCall | None:
     return InnerCall("fleet.call", await mapping_call(context, params))
 
 
+async def _rollback(context: Any, params: Mapping[str, Any]) -> InnerCall:
+    from arbora.api.domain.fleet.workload_calls import rollback_call
+    from arbora.api.ops.nested_invoke import capability_call
+
+    _binding, call = await capability_call(context, *rollback_call(params["service"]))
+    return InnerCall("fleet.call", call)
+
+
+async def _scale(context: Any, params: Mapping[str, Any]) -> InnerCall | None:
+    from arbora.api.domain.fleet.scale_records import ScaleIntentRecord
+    from arbora.api.domain.fleet.workload_calls import scale_call
+    from arbora.api.ops.nested_invoke import capability_call
+
+    if params.get("dry_run"):
+        return None
+    intent = ScaleIntentRecord.model_validate(claim_values(params["intent"]))
+    try:
+        capability, arguments = scale_call(intent)
+    except (
+        ValueError
+    ):  # a runtime nobody scales: the actuator reports it, nothing is sent
+        return None
+    _binding, call = await capability_call(context, capability, arguments)
+    return InnerCall("fleet.call", call)
+
+
 async def _command(_context: Any, params: Mapping[str, Any]) -> InnerCall:
     return InnerCall(str(params["command"]), dict(params["args"]), covered=False)
 
@@ -77,6 +104,8 @@ async def _command(_context: Any, params: Mapping[str, Any]) -> InnerCall:
 INNER_CALLS: Mapping[str, Derive] = MappingProxyType(
     {
         "commands.execute": _command,
+        "fleet.deploy_watch.dispatch": _rollback,
+        "fleet.reconcile.run": _scale,
         "ingest.pipeline.run": _aliased("ingest.pipeline.run"),
         "ingest.sources.discover": _discover,
         "ingest.sources.mapping.propose": _mapping,

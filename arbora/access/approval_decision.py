@@ -160,8 +160,6 @@ class DecisionRecords(Protocol):
 
     async def read(self, tenant: str, node_id: str) -> Mapping[str, Any] | None: ...
 
-    async def all(self, tenant: str) -> list[dict[str, Any]]: ...
-
     async def newest_auto(
         self, tenant: str, person: str, since_ms: int, limit: int
     ) -> list[dict[str, Any]]:

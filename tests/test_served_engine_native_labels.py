@@ -1,6 +1,6 @@
 """Released native label readback through the actual ServedEngine producer.
 
-Select ARBORA_NOAUTH_TEST_ENGINE_BINARY explicitly. These isolated storage
+The engine is the one of the installed medulla package. These isolated storage
 checks do not qualify browser admission or authenticated production traffic.
 """
 
@@ -16,19 +16,24 @@ from arbora.epistemic import EpistemicClientPool
 from arbora.mcp_server.served_engine import ServedEngine
 from arbora.security import anonymous
 from arbora.security.session import use_session
+from arbora.semantic_provisioning import ensure_base_graphs
 from tests.security.test_anonymous_mode import local_mode as local_mode
-from tests.test_real_boot import _free_port, _listening, _terminate, _wait
+from tests.test_real_boot import (
+    _free_port,
+    _listening,
+    _server_binary,
+    _terminate,
+    _wait,
+)
 
-pytestmark = pytest.mark.spec("ARBORA-FLEET-R015")
+pytestmark = [pytest.mark.real_boot, pytest.mark.spec("ARBORA-FLEET-R015")]
 
 
 @pytest.fixture
 def native_engine(tmp_path, local_mode):
     from medulla import MedullaClient
 
-    binary = os.environ.get("ARBORA_NOAUTH_TEST_ENGINE_BINARY")
-    if not binary:
-        pytest.skip("select a released matching native EG binary explicitly")
+    binary = _server_binary()
     port = _free_port()
     env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "LANG": "C.UTF-8"}
     with (tmp_path / "server.log").open("w") as log:
@@ -56,7 +61,12 @@ def native_engine(tmp_path, local_mode):
             )
             session = replace(anonymous.session(), graph="__commons__")
             with use_session(session):
-                yield ServedEngine(pool, lambda: session), session
+                engine = ServedEngine(pool, lambda: session)
+                # What every start does first: a fresh store has no graph of the tenant.
+                asyncio.run(
+                    ensure_base_graphs(engine=engine, session=anonymous.session())
+                )
+                yield engine, session
         finally:
             asyncio.run(pool.close())
             _terminate(process)

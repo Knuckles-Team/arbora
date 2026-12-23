@@ -456,7 +456,10 @@ def operations() -> tuple[OpSpec, ...]:
         build_read_op(
             verb=Verb.FIND,
             op_id="retrieval.search",
-            summary="Retrieve passages for a query within a context budget",
+            summary=(
+                "Retrieve passages for a query within a context budget; no hit is no "
+                "proof of absence, a fault of the text index is not reported"
+            ),
             examples=("find passages about this topic",),
             params=RetrievalSearchParams,
             result=RetrievalSearchResult,

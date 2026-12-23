@@ -21,12 +21,12 @@ from arbora.a2a.authority import WorkItemA2AAuthority
 from arbora.a2a.checkpoint import EngineHostCheckpoint
 from arbora.a2a.event_log import A2AEventLog, A2AEventStreams
 from arbora.a2a.run_delegation import EngineRunDelegations
-from arbora.a2a.run_lifecycle import _RUN_LEASE_SECONDS
 from arbora.a2a.run_reclaim import A2ARunReclaimConsumer, ExpiredLeaseCandidates
 from arbora.api.domain.a2a.models import A2AMessage, A2ARouteDecision, A2ATextPart
 from arbora.core.settings import RuntimeConfig
 from arbora.run_origin import RunOriginRegistry
 from arbora.security.session import use_session
+from arbora.work_items import RUN_HOLD_SECONDS, RUN_LEASE_SECONDS
 from tests.a2a._agent_run_delegation import (
     DelegationStore,
     LinkedPrincipals,
@@ -99,7 +99,7 @@ class Host:
             executor=self.executor,
             events=self.log,
             delegations=EngineRunDelegations(
-                store.send, clock=clock, lease_s=_RUN_LEASE_SECONDS
+                store.send, clock=clock, lease_s=RUN_LEASE_SECONDS
             ),
             principals=LinkedPrincipals(),
             delegation_reader=store.read
@@ -166,12 +166,15 @@ async def _projected(host: Host, task_id: str) -> str | None:
     return str(host.authority.project_held(item, task_id=task_id).status.state)
 
 
-def _consumer(host: Host, engine: FakeEngine, clock: Clock, who: Any) -> Any:
+def _consumer(
+    host: Host, engine: FakeEngine, clock: Clock, who: Any, *, resumes: bool = True
+) -> Any:
     return A2ARunReclaimConsumer(
         authority=host.authority,
         candidates=ExpiredLeaseCandidates(lambda: engine, lambda: [who], clock=clock),
         clock=clock,
         work_engine_provider=lambda: engine,
+        resumes=resumes,
     )
 
 
@@ -198,7 +201,7 @@ def test_run_resumes_after_restart_with_same_cursor(
             second = Host(engine, store, checkpoints, None, clock)
             consumer = _consumer(second, engine, clock, who)
             assert await consumer.run_once() == []
-            clock.now = START + _RUN_LEASE_SECONDS + 1
+            clock.now = START + RUN_HOLD_SECONDS + 1
             outcomes = await consumer.run_once()
             streams = A2AEventStreams(second.log, second.authority)
             whole = await streams.resume_from_cursor(task_id, 0)
@@ -235,6 +238,48 @@ def test_run_resumes_after_restart_with_same_cursor(
     assert out["rest"] == out["whole"][out["before"] :]
 
 
+# spec: ARBORA-A2A-R001.2.2.4
+@pytest.mark.spec("ARBORA-A2A-R001.2.2.4")
+@pytest.mark.parametrize("claimed", [True, False])
+def test_a_run_that_a_restart_cut_off_ends_and_says_so(
+    monkeypatch: pytest.MonkeyPatch, claimed: bool
+) -> None:
+    """Nothing is repeated, and the task names the reason, claimed before or never."""
+    engine, store, checkpoints, clock = _world(monkeypatch)
+    who = session(frozenset({"kg:read", "kg:write", "identity:delegate"}))
+
+    async def scenario() -> tuple[Any, ...]:
+        with use_session(who):
+            first = Host(engine, store, checkpoints, "write", clock)
+            task_id = await _interrupted_run(first)
+            row = engine.work_items.rows[f"workitem:orchestrator:{task_id}"]
+            if not claimed:
+                row.update(status="ready", updated_at_ms=int(START * 1000))
+                row.pop("lease_expires_at_ms")
+            second = Host(engine, store, checkpoints, None, clock)
+            consumer = _consumer(second, engine, clock, who, resumes=False)
+            assert await consumer.run_once() == []
+            clock.now = START + RUN_HOLD_SECONDS + 1
+            outcomes = await consumer.run_once()
+            again = await consumer.run_once()
+            item = await second.authority.owned_item(task_id)
+            task = second.authority.project_held(item, task_id=task_id)
+            stream = await A2AEventStreams(
+                second.log, second.authority
+            ).resume_from_cursor(task_id, 0)
+            assert stream is not None
+            return outcomes, again, second.executor.effects, task, await stream.batch()
+
+    outcomes, again, effects, task, events = asyncio.run(scenario())
+    assert [o.outcome for o in outcomes] == ["interrupted"]
+    assert (again, effects) == ([], [])
+    assert task.status.state == "failed"
+    assert task.metadata["arbora"]["errorCode"] == "RUN_INTERRUPTED"
+    assert (events[-1]["state"], events[-1]["final"]) == ("failed", True)
+    said = events[-1]["message"]["parts"][0]["text"]
+    assert "start it again" in said and "approval" in said
+
+
 @pytest.mark.spec("ARBORA-A2A-R001.2", "ARBORA-A2A-R001.2.2")
 def test_revoked_delegation_fails_the_run_with_a_final_failed_frame(
     monkeypatch: pytest.MonkeyPatch,
@@ -250,7 +295,7 @@ def test_revoked_delegation_fails_the_run_with_a_final_failed_frame(
             store.revoke(engine.work_items.rows[item_id]["metadata"]["delegation_id"])
             second = Host(engine, store, checkpoints, None, clock)
             consumer = _consumer(second, engine, clock, who)
-            clock.now = START + _RUN_LEASE_SECONDS + 1
+            clock.now = START + RUN_HOLD_SECONDS + 1
             outcomes = await consumer.run_once()
             again = await consumer.run_once()
             stream = await A2AEventStreams(
@@ -303,7 +348,7 @@ def _reclaim_after_expiry(
             tamper(engine, store, item_id)
             second = Host(engine, store, checkpoints, None, clock, reader)
             consumer = _consumer(second, engine, clock, who)
-            clock.now = START + _RUN_LEASE_SECONDS + 1
+            clock.now = START + RUN_HOLD_SECONDS + 1
             outcomes = await consumer.run_once()
             stream = await A2AEventStreams(
                 second.log, second.authority

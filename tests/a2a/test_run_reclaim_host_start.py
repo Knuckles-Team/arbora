@@ -14,10 +14,10 @@ from typing import Any
 
 import pytest
 
-from arbora.a2a.run_lifecycle import _RUN_LEASE_SECONDS
 from arbora.a2a.run_reclaim import A2ARunReclaimService
 from arbora.mcp_server.served_background import _background_services, _reclaim_service
 from arbora.security.session import use_session
+from arbora.work_items import RUN_HOLD_SECONDS
 from tests.a2a.test_checkpoint_resume_served import (  # noqa: F401
     START,
     Host,
@@ -61,8 +61,9 @@ def test_host_background_services_include_the_reclaim_consumer(
         pass
 
 
-@pytest.mark.spec("ARBORA-A2A-R001.2.2")
-def test_started_service_reclaims_one_expired_item_from_the_engine_list(
+# spec: ARBORA-A2A-R001.2.2.4
+@pytest.mark.spec("ARBORA-A2A-R001.2.2.4")
+def test_started_service_ends_one_expired_item_from_the_engine_list(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     engine, store, checkpoints, clock = _world(monkeypatch)
@@ -84,7 +85,7 @@ def test_started_service_reclaims_one_expired_item_from_the_engine_list(
             async def wait(seconds: float) -> None:
                 waits.append(seconds)
                 # The lease lapses while the host waits between polls.
-                clock.now = START + _RUN_LEASE_SECONDS + 1
+                clock.now = START + RUN_HOLD_SECONDS + 1
 
             service = _reclaim_service(
                 _runtime(second), process_session, clock=clock, sleep=wait
@@ -95,8 +96,9 @@ def test_started_service_reclaims_one_expired_item_from_the_engine_list(
 
     task_id, effects, waits = asyncio.run(scenario())
     row = engine.work_items.rows[f"workitem:orchestrator:{task_id}"]
-    # The first poll found nothing expired; the second reclaimed the one item.
-    assert effects == ["notify"] and row["status"] == "succeeded"
+    # The first poll found nothing expired; the second ended the one item.
+    assert effects == [] and row["status"] == "failed"
+    assert row["metadata"]["a2a_failure"] == "RUN_INTERRUPTED"
     assert len(waits) == 2
     # The session was asked of the process authority at each poll, not held.
     assert len(asked) >= 2

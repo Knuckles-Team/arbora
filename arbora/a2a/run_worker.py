@@ -44,6 +44,8 @@ _MISMATCH = "WORK_ITEM_SUBMITTER_MISMATCH"
 CLAIM_REFUSED = "RUN_CLAIM_REFUSED"
 #: Another worker holds the run now, or its lease has passed.
 TAKEN_OVER = "RUN_TAKEN_OVER"
+#: Arbora ended while it worked on the run, so nobody knows how far the run came.
+INTERRUPTED = "RUN_INTERRUPTED"
 #: The person who started the run asked to stop it.
 CANCELLED = "CANCELLED_BY_PERSON"
 _NOT_FOUND = "RUN_NOT_FOUND"
@@ -58,6 +60,7 @@ _TEXT: Mapping[str, str] = MappingProxyType(
         "STANDING_UNAVAILABLE": "Arbora could not check the rights of the account that started this run.",
         CLAIM_REFUSED: "The engine did not give this run to arbora.",
         CANCELLED: "The account that started this run stopped it.",
+        INTERRUPTED: "A restart of arbora interrupted this run. Please start it again. An approval that was asked or given for this run was not used and has no further effect.",
         TAKEN_OVER: "Another process of arbora took this run over.",
         _NOT_FOUND: "This run does not belong to the account that started it.",
         _PROTECTED: "The run tried to change a protected part of its record.",
@@ -67,6 +70,13 @@ _TEXT: Mapping[str, str] = MappingProxyType(
 _WRITABLE = frozenset({EVENT_SEQ_KEY, FAILURE_KEY})
 #: A lease is renewed when a third of it has passed.
 _RENEW_PART = 3
+
+
+#: What a person reads about the work of an ended run, by whether it had begun.
+_DONE = MappingProxyType(
+    {True: "What the run did before stays done.", False: "Nothing was done."}
+)
+_PERHAPS_DONE = "Look first at what the run may already have done."
 
 
 class RunWorkerRefused(PermissionError):
@@ -80,7 +90,7 @@ class RunWorkerRefused(PermissionError):
 def refusal_text(reason: str, *, worked: bool) -> str:
     """What a person reads about a run that arbora ended; ``worked`` when it had begun."""
     text = _TEXT.get(reason, _TEXT[CLAIM_REFUSED])
-    done = "What the run did before stays done." if worked else "Nothing was done."
+    done = _DONE[worked] if reason != INTERRUPTED else _PERHAPS_DONE
     return f"{text} {done}"
 
 
@@ -340,15 +350,46 @@ class RunWorker:
             raise RunWorkerRefused(_NOT_FOUND)
 
 
+async def _renew_again(
+    renew: Callable[[], Any], failures: int
+) -> tuple[int, Exception | None]:
+    """Renew once: the failures in a row, and the error that ends the run."""
+    try:
+        await asyncio.to_thread(renew)
+    except Exception as failed:
+        logger.warning("the lease of a run was not renewed", exc_info=True)
+        failures += 1
+        return failures, None if _may_retry(failed, failures) else failed
+    return 0, None
+
+
+def _may_retry(failed: Exception, failures: int) -> bool:
+    """Whether the lease still holds long enough for one more renewal."""
+    return not isinstance(failed, RunWorkerRefused) and failures < _RENEW_PART - 1
+
+
+def _lost(worker: RunWorker | None, failed: Exception) -> str:
+    """Close a worker whose lease is gone; the reason that its run ends with."""
+    reason = str(getattr(failed, "reason", TAKEN_OVER))
+    if worker is None:
+        return reason
+    worker.lose()
+    worker.refused = worker.refused or reason
+    return worker.refused
+
+
 @asynccontextmanager
 async def lease_kept(
-    worker: RunWorker,
+    worker: RunWorker | None,
     renew: Callable[[], Any],
     *,
     lease_s: float,
     sleep: Callable[[float], Awaitable[Any]] = asyncio.sleep,
 ) -> AsyncIterator[None]:
     """Renew the claim while the body runs; end the body when that fails.
+
+    One failed renewal is tried again while the lease still holds; a refusal is final.
+    ``worker`` is ``None`` for a run of the process itself.
 
     The body is cancelled at its next await and then raises :class:`RunWorkerRefused`,
     so a run that another worker took over causes no further effect.
@@ -358,16 +399,12 @@ async def lease_kept(
     refused: list[RunWorkerRefused] = []
 
     async def keep() -> None:
+        failures = 0
         while True:
             await sleep(lease_s / _RENEW_PART)
-            try:
-                await asyncio.to_thread(renew)
-            except Exception as failed:
-                logger.warning("a run stops: its lease was not renewed", exc_info=True)
-                worker.lose()
-                reason = worker.refused or str(getattr(failed, "reason", TAKEN_OVER))
-                worker.refused = reason
-                refused.append(RunWorkerRefused(reason))
+            failures, final = await _renew_again(renew, failures)
+            if final is not None:
+                refused.append(RunWorkerRefused(_lost(worker, final)))
                 body.cancel()
                 return
 

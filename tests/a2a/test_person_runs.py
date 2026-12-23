@@ -13,6 +13,7 @@ from arbora.a2a import run_lifecycle
 from arbora.a2a.authority import WorkItemA2AAuthority
 from arbora.a2a.event_log import FAILURE_KEY
 from arbora.a2a.run_delegation import (
+    RunDelegationRefused,
     delegation_reason,
     run_delegation_id,
     run_standing,
@@ -354,6 +355,13 @@ async def test_a_run_counts_from_its_acceptance_also_when_it_waits_or_is_resumed
     assert events.seen[-1][1] == ("SESSIONS_ENDED" if stopped else None)
 
 
+async def test_a_run_of_nobody_is_not_taken_up_again() -> None:
+    door = Door(None)
+    authority = authority_of(door, Agent(), lambda: ACTIVE, Events())
+    with pytest.raises(RunDelegationRefused):
+        await authority.runs.worker_of_item(door, door.get(), session=CALLER)
+
+
 async def test_a_run_without_a_known_start_does_not_work() -> None:
     door, agent = Door(), Agent()
     door.person.list_transitions = lambda **_asked: None
@@ -372,7 +380,7 @@ async def test_a_run_that_another_replica_holds_is_left_alone() -> None:
 async def test_a_claim_that_fails_ends_the_task_and_nobody_waits() -> None:
     door, agent = Door(), Agent()
 
-    def down(_request: Any) -> Any:
+    def down(request: dict[str, Any]) -> dict[str, Any]:
         raise ConnectionError
 
     door._claim = down  # type: ignore[method-assign]

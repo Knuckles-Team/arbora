@@ -12,64 +12,40 @@ absolute, so a replay of one execution key converges on the same state.
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import json
 import logging
 from collections.abc import Callable, Mapping
-from types import MappingProxyType
 from typing import Any
 
-from arbora.api.domain.fleet.fleet_tool_call import call_capability, refused_result
+from arbora.api.domain.fleet.fleet_tool_call import refused_result
 from arbora.api.domain.fleet.scale_records import (
     ScaleActuationRequest,
     ScaleActuationResult,
     ScaleIntentState,
 )
+from arbora.api.domain.fleet.workload_calls import rollback_call, scale_call
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.invoke.request_binding import bound_request
 
-ROLLBACK_CAPABILITY = "workload.rollback"
 
-#: The runtime ids an actuation target may carry, and the capability that scales each.
-RUNTIMES = MappingProxyType(
-    {
-        "deployment": "workload.scale.deployment",
-        "statefulset": "workload.scale.statefulset",
-    }
-)
-
-
-def split_workload(workload_id: str) -> tuple[str, str]:
-    """``<namespace>/<name>``; a bare name is in the ``default`` namespace."""
-    namespace, _, name = workload_id.rpartition("/")
-    return namespace or "default", name
-
-
-def scale_call(request: ScaleActuationRequest) -> tuple[str, dict[str, Any]]:
-    """The capability and core arguments that set one target's replica count."""
-    namespace, name = split_workload(request.target.workload_id)
-    capability = RUNTIMES.get(request.target.runtime_id)
-    if capability is None:
-        raise ValueError(f"no scale capability for runtime {request.target.runtime_id}")
-    arguments: dict[str, Any] = {
-        "name": name,
-        "namespace": namespace,
-        "replicas": request.desired_replicas,
-        "cluster": request.target.cluster_id,
-    }
-    return capability, arguments
-
-
-def rollback_call(service: str) -> tuple[str, dict[str, Any]]:
-    """The capability and core arguments that undo the last rollout of one service."""
-    namespace, name = split_workload(service)
-    return ROLLBACK_CAPABILITY, {"name": name, "namespace": namespace}
+def _answer(reply: Any) -> Any:
+    """What the connector answered; a nested ``fleet.call`` holds it under ``value``."""
+    answer = reply.get("value", reply) if isinstance(reply, Mapping) else reply
+    if isinstance(answer, str) and answer.lstrip().startswith("{"):
+        with contextlib.suppress(ValueError):
+            return json.loads(answer)
+    return answer
 
 
 async def deploy_rollback(context: Any, service: str, detail: str) -> None:
     """Roll one service back through ``fleet.call``; a refusing connector refuses."""
+    from arbora.api.ops.nested_invoke import invoke_capability
+
     del detail
     capability, arguments = rollback_call(service)
-    _binding, result = await call_capability(context, capability, arguments)
-    if refused_result(result):
+    _binding, reply = await invoke_capability(context, capability, arguments)
+    if refused_result(_answer(reply)):
         raise OperationRefused(
             "UPSTREAM_FAILED", {"reason": "the rollback was refused"}
         )
@@ -155,8 +131,10 @@ class FleetScaleActuator:
 
 def _dispatch_on_request_loop(capability: str, arguments: Mapping[str, Any]) -> Any:
     """Run one capability call on the loop of the request that started this reconcile."""
+    from arbora.api.ops.nested_invoke import invoke_capability
+
     context, loop = bound_request()
     future = asyncio.run_coroutine_threadsafe(
-        call_capability(context, capability, arguments), loop
+        invoke_capability(context, capability, arguments), loop
     )
-    return future.result()[1]
+    return _answer(future.result()[1])

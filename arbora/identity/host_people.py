@@ -10,7 +10,7 @@ from typing import Any
 
 from .cli import BOOTSTRAP_PRINCIPAL, CommandRefused, Environment
 
-__all__ = ["disable", "enable"]
+__all__ = ["disable", "enable", "end_sessions"]
 
 _PAGE = 1000
 
@@ -54,6 +54,13 @@ async def disable(env: Environment, named: str) -> dict[str, Any]:
     await env.identity("user", "set_status", status, "done")
     await env.identity("session", "revoke_all", {"id": person}, "done")
     return {"person": person, "status": "disabled"}
+
+
+async def end_sessions(env: Environment, named: str) -> dict[str, Any]:
+    """End every sign-in and the running agents of a person, who may sign in again."""
+    person = await _person(env, named)
+    await env.identity("session", "revoke_all", {"id": person}, "done")
+    return {"person": person, "sessions": "ended"}
 
 
 async def enable(env: Environment, named: str) -> dict[str, Any]:

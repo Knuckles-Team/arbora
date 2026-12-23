@@ -42,5 +42,4 @@ class Browser:
         return self.send("POST", path, json={}, headers=proof).status_code
 
     def sign_out(self) -> httpx.Response:
-        proof = {"X-CSRF-Token": str(self.session()["csrf_token"])}
-        return self.send("POST", "/auth/logout", headers=proof)
+        return self.send("POST", "/auth/logout")

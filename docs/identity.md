@@ -50,6 +50,8 @@ Register **two clients** at your provider, each with a secret of its own:
    second address starts with `MCP_PUBLIC_BASE_URL` instead.
 2. **For the identity broker:** a service client that signs in as itself. Its access token
    carries exactly the scope `identity:authenticate` and the audience of `AUTH_JWT_AUDIENCE`.
+   In Keycloak, remove the client scopes `profile`, `email`, `roles` and `web-origins` from
+   this client and keep `basic`: the others add rights to the token.
 
 Two clients are needed because a person's client must never carry the broker's right.
 
@@ -235,7 +237,7 @@ Run `arbora-identity rotate` once at a time. Two runs at the same moment can los
 ## Harden a demo install
 
 1. Run `setup-config doctor` and confirm the bind address, issuer, tenant, secret delivery and policy status.
-2. Configure the identity provider and run `arbora-identity setup`. It also creates the first administrator, which is for emergencies on the host.
+2. Configure the identity provider and run `arbora-identity setup`. It also creates the first administrator, which is for emergencies on the host. This version offers no enrolment of a second factor for arbora's own accounts; demand one at the identity provider.
 3. Rotate any auto-generated arbora service secret in both arbora and the engine, then restart the affected units together.
 4. Configure an external IdP only after its issuer, redirect URI, trust roots and scope mappings are reviewed. Dry-run mapping rules on sample claims, especially rules that could grant `identity:admin` or an approver group.
 5. For a store that already has local people, run the link migration dry-run and require **zero ownership changes** before `arbora-identity setup`. Verify the browser path with an ordinary user of the provider.
@@ -411,13 +413,15 @@ loses the roles that the setting names, administrator included, and keeps every 
 run takes something from at most `ARBORA_LDAP_MAX_DEPROVISION_FRACTION` of the people in the
 directory (0.2 by default; a small directory needs more), together with those whom it disables.
 A run that would take more changes nothing, and neither does one whose answer is empty, cut
-off or names no mapped group for anybody. The last administrator keeps the roles; the log says
+off or names no mapped group for anybody. The last administrator keeps every
+mapped role, also one that does not administer; the log says
 so at each run until somebody else administers. A person who is missing from the directory
 altogether keeps their roles, because arbora cannot tell them from an account made in arbora:
 disable them there. A role that you take out of the setting is no longer the directory's, so
 take it away in arbora.
 
-**End all sessions of a person.** An administrator does this with `identity.users.force_logout`.
+**End all sessions of a person.** Run `arbora-identity end-sessions --person <user name>`
+on the host. The web interface does not offer it in this version.
 Everything from a sign-in before that moment is refused, also a token that a program renewed
 since. The person's running agents end too, before their next step: a model request, a tool
 call or any other effect. Such a run ends as failed and names this reason; what it did before

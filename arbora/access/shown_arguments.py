@@ -25,7 +25,7 @@ from scion_sdk.privacy import sanitize_tool_response
 
 from arbora.access.fixed_values import FixedValues, is_fixed
 from arbora.access.rights_tools import names_whom
-from arbora.access.shown_configuration import readable_parts
+from arbora.access.shown_configuration import readable_parts, tool_groups
 from arbora.access.shown_names import SHOWN_INSIDE, SHOWN_NAMES
 from arbora.access.shown_targets import names_its_target
 
@@ -40,6 +40,9 @@ NOT_SHOWN = "[NOT_SHOWN]"
 _MAX_SHOWN = 64
 _MAX_TEXT = 500
 _FLEET_CALL = "fleet.call"
+_ADMIT = "fleet.server.admit"
+#: Rows that stand last among their like, behind the tools that run without a question.
+_EFFECTS = "effects."
 #: Stands beside a call whose values the approver can not read.
 _UNDECLARED = "The connector does not say which values are secret, so they are masked."
 _NO_TARGET = " The target is not shown."
@@ -164,10 +167,15 @@ def _own_values(op_id: str, params: Mapping[str, Any]) -> dict[str, Any]:
     return plain | _configured_values(op_id, params)
 
 
+def _admitted(op_id: str, params: Mapping[str, Any]) -> dict[str, Any]:
+    return tool_groups(params) if op_id == _ADMIT else {}
+
+
 def _configured_values(op_id: str, params: Mapping[str, Any]) -> dict[str, Any]:
-    rows: dict[str, Any] = {}
+    rows: dict[str, Any] = _admitted(op_id, params)
+    given = {**params, "": params}  # the empty name: the arguments as a whole
     for name, parts in SHOWN_INSIDE.get(op_id, {}).items():
-        rows |= _configuration(name, params.get(name), parts)
+        rows |= _configuration(name, given.get(name), parts)
     return rows
 
 
@@ -177,10 +185,14 @@ def _configuration(name: str, value: Any, parts: Collection[str]) -> dict[str, A
     if read is None:
         return {}
     shown, hidden = read
-    rows = dict(_leaves({name: shown})) if shown else {}
-    return rows | {
-        path: NOT_SHOWN for path, _ in (_leaves({name: hidden}) if hidden else ())
-    }
+    return _rows(name, shown) | dict.fromkeys(_rows(name, hidden), NOT_SHOWN)
+
+
+def _rows(name: str, parts: Mapping[str, Any]) -> dict[str, Any]:
+    """One row for each value; without a name the parts are arguments themselves."""
+    if not parts:
+        return {}
+    return dict(_leaves({name: parts} if name else parts))
 
 
 def _root(path: str) -> str:
@@ -193,7 +205,7 @@ def _says_whom(row: tuple[str, Any], tool: str) -> bool:
     return row[1] != NOT_SHOWN and names_whom(tool, *row)
 
 
-def _place(row: tuple[str, Any], tool: str) -> tuple[bool, bool, bool, bool, str]:
+def _place(row: tuple[str, Any], tool: str) -> tuple[bool, bool, bool, bool, bool, str]:
     """Where a row stands; the order of the arguments in the request does not count.
 
     The text is bounded, so who gets which right comes first, then a value that can be
@@ -201,9 +213,14 @@ def _place(row: tuple[str, Any], tool: str) -> tuple[bool, bool, bool, bool, str
     it out.
     """
     name, value = row
-    other = not _says_whom(row, tool)
-    hidden = value == NOT_SHOWN
-    return name not in ("server", "tool", "note"), other, hidden, "[" in name, name
+    return (
+        name not in ("server", "tool", "note"),
+        not _says_whom(row, tool),
+        value == NOT_SHOWN,
+        "[" in name,
+        name.startswith(_EFFECTS),
+        name,
+    )
 
 
 def shown_plan_arguments(

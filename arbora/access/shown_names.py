@@ -37,7 +37,6 @@ _DEFINED = MappingProxyType(
         "identity.roles.assign": "user_id role_id",
         "identity.roles.remove": "user_id role_id",
         "identity.roles.upsert": "role scopes description",
-        "identity.self.mfa.credentials.remove": "method credential_id",
         "identity.service_accounts.create": "username display_name roles",
         "identity.service_accounts.deprovision": "service_account_id",
         "identity.service_accounts.disable": "service_account_id",
@@ -46,7 +45,6 @@ _DEFINED = MappingProxyType(
         "identity.users.deprovision": "user_id",
         "identity.users.disable": "user_id",
         "identity.users.enable": "user_id",
-        "identity.users.force_logout": "user_id",
         "identity.users.unlock": "user_id",
         "messaging.send": "platform channel_id text",
         "policy.action_rules.remove": "rule_id effect",
@@ -57,7 +55,13 @@ _DEFINED = MappingProxyType(
         "a2a.peer.delete": "name",
         "apps.admit": "app_name source_id source_version prior_connector tenant_scope approve dry_run",
         "apps.retire_connector": "run_id approve",
+        "fleet.deploy_watch.dispatch": "service",
+        "fleet.reconcile.run": "intent dry_run",
+        "fleet.server.admit": "name definitions_digest",  # and the tools by group
+        "fleet.server.disable": "name",
+        "fleet.server.enable": "name",
         "fleet.server.remove": "name",
+        "fleet.server.set_readers": "name readers replaces",
         "fleet.servers.register": "name",
         "fleet.servers.remove": "name",
         "fleet.servers.update": "name",
@@ -122,11 +126,23 @@ SHOWN_NAMES: Mapping[str, frozenset[str]] = MappingProxyType(
 )
 
 #: Where a server is reached and what it starts.
-_SERVER = MappingProxyType({"config": _names("url transport command args")})
+_SERVER = MappingProxyType(
+    {"config": _names("url transport command args allowed_private_hosts")}
+)
+#: The same for an operation whose arguments are the configuration themselves.
+_SERVER_ITSELF = MappingProxyType(
+    {
+        "": _names("name kind url transport command args allowed_private_hosts"),
+        "auth": _names("kind header secret_ref"),
+    }
+)
 
-#: The parts an approver reads of an argument that holds free configuration.
+#: The parts an approver reads of an argument that holds free configuration. The empty name
+#: stands for the arguments as a whole.
 SHOWN_INSIDE: Mapping[str, Mapping[str, frozenset[str]]] = MappingProxyType(
     {
+        "fleet.server.register": _SERVER_ITSELF,
+        "fleet.server.update": _SERVER_ITSELF,
         "fleet.servers.register": _SERVER,
         "fleet.servers.update": _SERVER,
         "identity.providers.upsert": {

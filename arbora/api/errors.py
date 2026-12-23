@@ -12,6 +12,11 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import Any, Protocol, runtime_checkable
 
+from arbora.api.capability_details import (
+    capability_details,
+    matching_text,
+    short_names,
+)
 from arbora.api.sandbox_details import sandbox_details
 from arbora.security.people import SENTENCES
 
@@ -685,14 +690,6 @@ _ENGINE_REASON = re.compile(r"\b[A-Z][A-Z0-9]+(?:_[A-Z0-9]+)+\b")
 _ENGINE_AT = re.compile(r"\bat (\d{1,6}:\d{1,6})\b")
 
 
-def _short_names(values: Any) -> list[str] | None:
-    if not isinstance(values, (list, tuple)) or not values or len(values) > 64:
-        return None
-    if any(not isinstance(item, str) or len(item) > 128 for item in values):
-        return None
-    return list(values)
-
-
 def _argument_details(details: Mapping[str, Any]) -> dict[str, Any]:
     """The field names an argument refusal names, never an input value.
 
@@ -705,7 +702,7 @@ def _argument_details(details: Mapping[str, Any]) -> dict[str, Any]:
     if isinstance(field_name, str) and 0 < len(field_name) <= 128:
         public["field"] = field_name
     for key in _ARGUMENT_LISTS:
-        names = _short_names(details.get(key))
+        names = short_names(details.get(key))
         if names is not None:
             public[key] = names
     reason = details.get("reason")
@@ -844,7 +841,7 @@ def _texts(
     details: Mapping[str, Any], shapes: Mapping[str, re.Pattern[str]]
 ) -> dict[str, Any]:
     """Each named text that has its shape; the others are left out."""
-    found = {name: _matching_text(details.get(name), shapes[name]) for name in shapes}
+    found = {name: matching_text(details.get(name), shapes[name]) for name in shapes}
     return {name: text for name, text in found.items() if text is not None}
 
 
@@ -856,53 +853,9 @@ def _approval_details(details: Mapping[str, Any]) -> dict[str, Any]:
     projected = _texts(details, _APPROVAL_TEXTS)
     roles = details.get("approver_roles")
     if isinstance(roles, (list, tuple)) and 0 < len(roles) <= 16:
-        named = [role for role in roles if _matching_text(role, _ROLE)]
+        named = [role for role in roles if matching_text(role, _ROLE)]
         projected.update({"approver_roles": named} if named else {})
     return projected
-
-
-_CAPABILITY_ID = re.compile(r"[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){0,5}")
-_CAPABILITY_REASON = re.compile(r"[A-Z][A-Z_]{0,63}")
-
-
-def _matching_text(value: object, shape: re.Pattern[str]) -> str | None:
-    return value if isinstance(value, str) and shape.fullmatch(value) else None
-
-
-def _refused_declarations(value: object) -> list[dict[str, str]]:
-    """Each refused declaration as its server and Arbora's own reason, bounded."""
-    if not isinstance(value, (list, tuple)) or len(value) > 16:
-        return []
-    return [
-        {"server": row["server"][:128], "reason": row["reason"][:120]}
-        for row in value
-        if isinstance(row, Mapping)
-        and isinstance(row.get("server"), str)
-        and isinstance(row.get("reason"), str)
-    ]
-
-
-def _capability_details(details: Mapping[str, Any]) -> dict[str, Any]:
-    """The capability nobody provides, why, and the declaration that fixes it.
-
-    ARBORA-FLEET-R121: the capability id and reason are closed shapes; the
-    fix text and the connector names are Arbora-authored or registry names,
-    bounded; a refused declaration names its server and Arbora's own reason.
-    """
-    fix = details.get("fix")
-    found: dict[str, Any] = {
-        "capability": _matching_text(details.get("capability"), _CAPABILITY_ID),
-        "reason": _matching_text(details.get("reason"), _CAPABILITY_REASON),
-        "fix": fix if isinstance(fix, str) and len(fix) <= 240 else None,
-        "declared_by_unadmitted": _short_names(details.get("declared_by_unadmitted")),
-        "excluded": _short_names(details.get("excluded")),
-        "providers": _short_names(details.get("providers")),
-        "refused_declarations": _refused_declarations(
-            details.get("refused_declarations")
-        )
-        or None,
-    }
-    return {key: value for key, value in found.items() if value is not None}
 
 
 def _group_details(details: Mapping[str, Any]) -> dict[str, Any]:
@@ -923,7 +876,7 @@ def _load_cap_details(details: Mapping[str, Any]) -> dict[str, Any]:
     if cap in {"pinned", "session"}:
         projected["cap"] = cap
     for key in ("loaded_items", "pinned"):
-        names = _short_names(details.get(key))
+        names = short_names(details.get(key))
         if names is not None:
             projected[key] = names
     return projected
@@ -976,11 +929,11 @@ def _coverage_details(details: Mapping[str, Any]) -> dict[str, Any]:
             else:
                 return {}
         projected["missing"] = offenders
-    zero_tools = _short_names(details.get("zero_tools"))
+    zero_tools = short_names(details.get("zero_tools"))
     if zero_tools is not None:
         projected["zero_tools"] = zero_tools
     projected.update(_typed_reason(details))
-    projected.update(sandbox_details(details, _short_names(details.get("layers"))))
+    projected.update(sandbox_details(details, short_names(details.get("layers"))))
     return projected
 
 
@@ -1055,8 +1008,8 @@ _DETAIL_PROJECTORS: Mapping[
         ArboraErrorCode.POLICY_DENIED: _policy_details,
         ArboraErrorCode.APPROVAL_REQUIRED: _approval_details,
         ArboraErrorCode.SELF_APPROVAL: _approval_details,
-        ArboraErrorCode.CAPABILITY_UNAVAILABLE: _capability_details,
-        ArboraErrorCode.AMBIGUOUS_PROVIDER: _capability_details,
+        ArboraErrorCode.CAPABILITY_UNAVAILABLE: capability_details,
+        ArboraErrorCode.AMBIGUOUS_PROVIDER: capability_details,
     }
 )
 

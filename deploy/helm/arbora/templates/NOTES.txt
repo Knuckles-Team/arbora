@@ -6,6 +6,9 @@ The default images use registry.invalid and are render-only. Before applying:
   3. add explicit egress for identity, models, secret store and connectors;
   4. run helm lint/template, policy checks and a server-side dry-run;
   5. follow the arbora-deployment skill for application values and first-boot verification.
+{{- if and .Values.engine.tls.secretName .Values.engine.tls.authorityKey (eq .Values.topology "out-of-process-shared") }}
+The Secret {{ .Values.engine.tls.secretName }} must also hold the key {{ .Values.engine.tls.authorityKey }} with the certificate authority of the engine. Without it the Arbora pod does not start. Set engine.tls.authorityKey to "" for a certificate of a public authority.
+{{- end }}
 
 Identity mode: {{ .Values.identity.mode }} (Eunomia: {{ include "arbora.eunomiaType" . }}).
 {{- if ne .Values.identity.mode "none" }}

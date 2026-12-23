@@ -177,14 +177,16 @@ async def test_acceptance_and_deploy_watch_emit_release_gate_states() -> None:
 async def test_a_pipeline_status_change_emits_one_ci_gate_event() -> None:
     from types import SimpleNamespace
 
+    from scion_sdk.ingest import ChangeSet, Entity
+
     from arbora.ingest.connector_sources import _ObservedIngest
     from arbora.observer.ci_gate import changed_runs, ci_state
 
     def run(run_id: str, status: str, node_type: str = "core:PipelineRun") -> Any:
-        return SimpleNamespace(
-            id=run_id,
-            node_type=node_type,
-            properties={"status": status, "name": "build", "repository": "repo-a"},
+        return Entity(
+            run_id,
+            node_type,
+            {"status": status, "name": "build", "repository": "repo-a"},
         )
 
     assert [ci_state(s) for s in ("success", "failed", "queued", None)] == [
@@ -209,7 +211,7 @@ async def test_a_pipeline_status_change_emits_one_ci_gate_event() -> None:
             return "receipt"
 
     last: dict[tuple[str, str, str], dict[str, str]] = {}
-    ingest = _ObservedIngest(Inner(), last, "tenant:one")
+    ingest = _ObservedIngest(Inner(), last, "tenant:one", ("everybody",))
     binding = SimpleNamespace(connector="ci", stream="runs")
     for entities in (
         [run("r1", "queued"), run("r2", "success")],
@@ -217,7 +219,7 @@ async def test_a_pipeline_status_change_emits_one_ci_gate_event() -> None:
         [run("r1", "failed"), run("r2", "success")],
     ):
         assert (
-            await ingest.submit(binding, SimpleNamespace(entities=entities))
+            await ingest.submit(binding, ChangeSet(entities=tuple(entities)))
             == "receipt"
         )
     emitted = [(e.subject, e.state, dict(e.attrs)) for e in _drain()]

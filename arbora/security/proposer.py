@@ -18,6 +18,7 @@ __all__ = [
     "UNKNOWN",
     "acts_for_another",
     "client_of",
+    "is_direct_service",
     "is_service",
     "proposer_of",
 ]
@@ -95,3 +96,16 @@ def proposer_of(session: Any) -> tuple[str, str]:
         return principal, HUMAN
     alone = actor.verified_service is True and actor.delegated is not True
     return principal, SERVICE if alone else UNKNOWN
+
+
+def is_direct_service(actor: Any, claims: Mapping[str, Any], audience: Any) -> bool:
+    """A service that acts for itself and whose token is for arbora alone."""
+    from arbora.security.actor_context import ActorType
+
+    return (
+        "act" not in claims
+        and claims.get("aud") in (audience, [audience])
+        and claims.get("delegation", []) in ([], ())
+        and claims.get("principal_kind", "service") == "service"
+        and actor.actor_type == ActorType.AUTOMATED_SERVICE
+    )

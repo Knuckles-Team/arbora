@@ -20,7 +20,9 @@ from arbora.api.domain.fleet.scaling import graph_authority
 from arbora.api.domain.fleet.scaling.graph_authority import INVENTORY, REVISION_LABEL
 from arbora.api.domain.fleet.scaling.scaling_authority import ScaleIntent
 from arbora.api.invoke.pipeline import OperationRefused
+from arbora.api.invoke.pipeline_services import FleetCallDecision
 from arbora.api.ops import fleet_scaling
+from arbora.api.registry import Confirm, Effect, Executor, PrincipalRule
 from arbora.fleet.scaling.work_item_ledger import WorkItemScaleIntentLedger
 from arbora.mcp_server.served_invocation import (
     _with_provisioning_ports,
@@ -33,7 +35,11 @@ from tests.fleet.scaling.test_engine_scale_policy import PRINCIPAL, SCHEMA, Engi
 from tests.fleet.scaling.test_scaling_authority_contract import INTENT as PLAN_INTENT
 from tests.fleet.scaling.test_scaling_authority_contract import authority
 from tests.fleet.scaling.test_scaling_intent_reconciler import INTENT, NOW
-from tests.fleet.test_provisioning_ports_served import OPERATOR, FakeGateway
+from tests.fleet.test_provisioning_ports_served import (  # noqa: F401
+    OPERATOR,
+    FakeGateway,
+    nested_call,
+)
 from tests.inventory import _declared
 from tests.test_served_operation_api import served  # noqa: F401
 
@@ -139,6 +145,7 @@ def test_the_host_composes_the_reconciler_over_the_workitem_ledger(
     assert bare is not None and "scale_reconciler" not in bare
 
 
+@pytest.mark.usefixtures("nested_call")
 @pytest.mark.asyncio
 @pytest.mark.spec("ARBORA-FLEET-R024.14")
 async def test_reconcile_runs_through_the_workitem_ledger_and_replays_once(
@@ -234,6 +241,20 @@ class ServedGateway(FakeGateway):
 STACK: dict[str, Any] = {}
 
 
+async def _changing_call(_op: Any, _params: Any, _caller: Any) -> Any:
+    """The decision about a connector's tool that changes something and is no secret."""
+    return FleetCallDecision(
+        effect=Effect.WRITE,
+        confirm=Confirm.NONE,
+        principals=PrincipalRule.ANY,
+        executor=Executor.CALLER,
+        required_scopes=frozenset(),
+        executor_scopes=frozenset(),
+        subject_id=None,
+        credential_mode="delegated",
+    )
+
+
 def loopback_bindings() -> dict[str, Any]:
     """Extra bindings of the served app: the host composes the scale ports over them."""
     served_engine, fake = engine()
@@ -243,6 +264,7 @@ def loopback_bindings() -> dict[str, Any]:
         "task_plan_work_engine": served_engine,
         "fleet_gateway": gateway,
         "fleet_declarations": _declared.declarations([_declared.ORCHESTRATOR]),
+        "fleet_effect": _changing_call,
     }
 
 
@@ -287,7 +309,16 @@ def test_reconcile_served_through_invoke_acts_only_on_the_engine_verdict(
     )
     loopback.serve({}, "mcp:delegate")
 
-    allowed = loopback.call("fleet.reconcile.run", _reconcile_params("exec-1"), "k1")
+    # The harness approves by itself; ``test_provisioning_inner_calls`` runs the real check.
+    async def approved(*_leases: Any, **_facts: Any) -> str:
+        return "approval:fixture"
+
+    monkeypatch.setattr("arbora.api.ops.fleet.checked_approval_ref", approved)
+    monkeypatch.setattr(loopback.client, "control_leases", None, raising=False)
+
+    allowed = loopback.confirmed(
+        "fleet.reconcile.run", _reconcile_params("exec-1"), "k1"
+    )
     value = loopback.value(allowed)
     assert value["scaled"] is True and value["actuator_called"] is True
     gateway = STACK["gateway"]
@@ -297,14 +328,14 @@ def test_reconcile_served_through_invoke_acts_only_on_the_engine_verdict(
     assert asked[0][1]["request"]["question"]["kind"] == "scale_intent"
 
     replay = loopback.value(
-        loopback.call("fleet.reconcile.run", _reconcile_params("exec-1"), "k2")
+        loopback.confirmed("fleet.reconcile.run", _reconcile_params("exec-1"), "k2")
     )
     assert replay["replayed"] is True and len(gateway.calls) == 1
     assert len([c for c in loopback.engine_calls if c[0] == "Decide"]) == 1
 
     verdict["option"] = "refuse:SCALE_POOL_HEADROOM_EXCEEDED"
     denied = loopback.value(
-        loopback.call(
+        loopback.confirmed(
             "fleet.reconcile.run", _reconcile_params("exec-2", "scale-intent-2"), "k3"
         )
     )

@@ -106,13 +106,11 @@ def _ordered(request: dict, answers: list[dict]) -> list[dict]:
 
 def _planned(request: dict) -> str | None:
     """A plan of one task, when the request asks for a plan and not for an answer."""
-    told = [
-        *_texts(request["messages"], "system"),
-        *_texts(request["messages"], "developer"),
-    ]
+    messages = request.get("messages", [])
+    told = [*_texts(messages, "system"), *_texts(messages, "developer")]
     if not any("output_task_id" in text for text in told):
         return None
-    prompt = _texts(request["messages"], "user")[-1]
+    prompt = _texts(messages, "user")[-1]
     task = {"task_id": "answer", "prompt": prompt, "depends_on": []}
     return json.dumps({"tasks": [task], "output_task_id": "answer"})
 

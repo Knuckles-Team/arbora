@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from arbora.api.domain.ingest.source_readers import for_administrators
 from arbora.fleet.declarations import Declarations
 from arbora.inventory.declaration import CONNECTOR, DECLARATION, ENTITY_TYPES
 from arbora.inventory.ingest import InventoryIngestWriter
@@ -24,6 +25,10 @@ RECORDS = RecordSet(
         ),
     ),
 )
+
+
+def _writer(held: Any = None) -> InventoryIngestWriter:
+    return InventoryIngestWriter(object(), held, governed=for_administrators)
 
 
 @pytest.fixture
@@ -45,9 +50,12 @@ def submitted(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, Any]]:
 async def test_one_reconcile_changeset_carries_every_entity_and_relationship(
     submitted: list[tuple[Any, Any]],
 ) -> None:
-    written = await InventoryIngestWriter(client=object()).write(RECORDS)
+    written = await _writer().write(RECORDS)
     assert written == {"affected": 2, "relationships": 1}
     [(binding, change)] = submitted
+    # An administrator reads the inventory (ARBORA-OPS-R020.6.12).
+    access = change.entities[0].properties["_governance"]
+    assert access["access_read_roles"] == ["idm:administrator"]
     assert (binding.connector, binding.stream) == ("inventory-records", "machines")
     assert change.mode.value == "reconcile"
     assert set(change.live_ids) == {e.id for e in RECORDS.entities}
@@ -70,19 +78,19 @@ async def test_a_missing_mapping_refuses_mapping_undeclared(
     }
     held.remember(CONNECTOR, partial)
     with pytest.raises(InventoryRefused) as refused:
-        await InventoryIngestWriter(object(), held).write(RECORDS)
+        await _writer(held).write(RECORDS)
     assert refused.value.code == "MAPPING_UNDECLARED"
     assert refused.value.details["record_types"] == ["MemoryModule"]
     assert submitted == []
     held.remember(CONNECTOR, DECLARATION.model_dump(mode="json"))
-    await InventoryIngestWriter(object(), held).write(RECORDS)
+    await _writer(held).write(RECORDS)
 
 
 @pytest.mark.spec("ARBORA-OPS-R959.7")
 @pytest.mark.asyncio
 async def test_an_empty_record_set_refuses(submitted: list[tuple[Any, Any]]) -> None:
     with pytest.raises(InventoryRefused) as refused:
-        await InventoryIngestWriter(object()).write(RecordSet())
+        await _writer().write(RecordSet())
     assert refused.value.code == "INGEST_REFUSED"
     assert refused.value.details == {"reason": "empty_set"}
     assert submitted == []

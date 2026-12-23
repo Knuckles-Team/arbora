@@ -227,6 +227,18 @@ class PackageIndex:
             return True
         return parts.scheme == "http" and parts.hostname in _LOOPBACK
 
+    @classmethod
+    def on_loopback(cls, base_url: str) -> PackageIndex:
+        """The index of a release that is not published yet, for the sandbox only.
+
+        Any address that is not plain http on loopback refuses, so this never
+        points a recorder at another remote index (ARBORA-DEPLOY-R019.13).
+        """
+        parts = urlsplit(base_url)
+        if parts.scheme != "http" or parts.hostname not in _LOOPBACK:
+            raise ReleaseRecordRefused("RELEASE_INDEX_NOT_LOOPBACK")
+        return cls(base_url)
+
     async def release(self, distribution: str, version: str) -> PublishedRelease:
         """The index's published files for one exact distribution version."""
         if not self._origin_allowed(self.base_url):

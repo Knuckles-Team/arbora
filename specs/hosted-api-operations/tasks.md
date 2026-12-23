@@ -1331,12 +1331,23 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Accept: `uv run pytest tests/api/test_plan_propose.py`.
   - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
 - [ ] T9174 [US1] ARBORA-OPS-R020.6.9 Run scheduled source syncs.
-- [ ] T9175 [US1] ARBORA-OPS-R020.6.10 Give the records of a source their readers.
   - Files: `arbora/ingest/connector_sources.py`, `arbora/fleet/loop_worker.py`, new: `tests/ingest/test_scheduled_source_sync_served.py`.
   - Outcome: The test must create the schedule over MCP and read the records with `ask`.
   - Refusal triggers: SOURCE_NOT_FOUND, SCOPE_REQUIRED.
   - Release: the release after medulla 3.3.7.
   - Accept: `pytest tests/ingest/test_scheduled_source_sync_served.py::test_a_schedule_syncs_a_source_and_a_second_tick_writes_nothing -q`.
+- [ ] T9197 [US1] ARBORA-OPS-R020.6.10 Give the records of a source their readers.
+  - Files: `arbora/api/domain/ingest/source_readers.py`, `arbora/ingest/connector_sources.py`, `arbora/mcp_server/server.py`, new: `tests/ingest/test_source_readers.py`.
+  - Refusal triggers: UNAVAILABLE.
+  - Accept: `pytest tests/ingest/test_source_readers.py -q`.
+- [ ] T9198 [US1] ARBORA-OPS-R020.6.11 Let the owner of a server, or an administrator, set who reads its sources.
+  - Files: new: `arbora/api/ops/fleet_source_readers.py`, `arbora/fleet/server_registry.py`, `arbora/fleet/server_admin.py`, new: `tests/fleet/test_source_readers_setting.py`.
+  - Refusal triggers: CONFIRMATION_REQUIRED, SCOPE_REQUIRED, POLICY_DENIED, CONFLICT, UNAVAILABLE.
+  - Accept: `pytest tests/fleet/test_source_readers_setting.py -q`.
+- [ ] T9199 [US1] ARBORA-OPS-R020.6.12 Name the readers of what arbora itself brings in.
+  - Files: `arbora/api/ops/research.py`, `arbora/finance/import_ports.py`, `arbora/inventory/ingest.py`, and their tests.
+  - Refusal triggers: none of its own.
+  - Accept: `pytest tests/api/test_research_ops.py tests/api/test_finance_import_served.py tests/inventory/test_ingest_writer.py -q`.
 - [ ] T9175 [US1] ARBORA-OPS-R022.2.16 Give the worker one body for each queue.
   - Files: `arbora/fleet/loop_worker.py`, `tests/fleet/test_loop_worker.py`.
   - Outcome: The test must hold one case for each result and one for a lost worker.
@@ -1396,3 +1407,13 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T9203 [US1] ARBORA-OPS-R867.10 A person's decision about an approval is the confirmation the engine asks for. Bound to tests/api/test_person_decision_hold.py. Size: S, 1 PR, 3 hours.
 - [ ] T9472 [US1] ARBORA-OPS-R867.11 What a person starts or keeps for themselves needs no second word. Bound to tests/api/test_person_starts.py. Size: S, 1 PR, 3 hours.
 - [ ] T9205 [US1] ARBORA-OPS-R867.12 A held call answers with its plan and says how to confirm it. Bound to tests/api/test_held_write.py. Size: S, 1 PR, 3 hours.
+- [ ] T9238 [US1] ARBORA-OPS-R021.2.3 Join the ranked and the exact search.
+  - Files: `arbora/api/ops/retrieval_text.py`, `arbora/api/ops/retrieval_space.py`, `arbora/api/ops/documents.py`, `tests/api/test_retrieval_text.py`, `tests/api/test_retrieval_text_real_engine.py`.
+  - Outcome: The test must find rows by words, title and other scripts, keep each document once, keep an engine refusal, and give a stranger nothing.
+  - Refusal triggers: UNAVAILABLE, SCOPE_REQUIRED.
+  - Accept: `pytest tests/api/test_retrieval_text.py -q`.
+- [x] T9197 [US1] ARBORA-OPS-R939 Serve the evaluation reads.
+  - Files: new: `arbora/api/ops/decision_evaluations.py`, `arbora/api/ops/registry_factory.py`, new: `tests/api/test_decision_evaluations_served.py`.
+  - Outcome: Both views reach the engine as reads of the caller, with the tenant of the caller and the given cursor.
+  - Refusal triggers: SCOPE_REQUIRED, INVALID_ARGUMENT, UNAVAILABLE.
+  - Accept: `pytest tests/api/test_decision_evaluations_served.py::test_receipts_and_timeline_are_read_as_the_caller -q`.

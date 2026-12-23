@@ -156,7 +156,9 @@ def provider(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[dict, Pat
 #: Modules the factory leaves uncomposed on purpose: every call to their operations could
 #: only answer ``UNAVAILABLE`` until the engine serves the city state and the run trace,
 #: so they are not listed (pinned by ``test_city_state_operations_unregistered_until_served``).
-_UNCOMPOSED = frozenset({"presence", "activity"})
+#: ``identity_mfa``: enrolling a factor of the engine is not offered in this version
+#: (pinned by ``tests/test_real_boot_no_enrolment.py``).
+_UNCOMPOSED = frozenset({"presence", "activity", "identity_mfa"})
 
 
 def _declared_operations() -> list:

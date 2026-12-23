@@ -49,6 +49,7 @@ PENDING_COMMANDS: tuple[str, ...] = (
     "rotate",
     "disable",
     "enable",
+    "end-sessions",
 )
 COMMANDS: tuple[str, ...] = ("reconcile", "bypass", *PENDING_COMMANDS)
 
@@ -490,6 +491,9 @@ def _parser() -> argparse.ArgumentParser:
     whom = "a directory id or a user name"
     commands.add_parser("disable").add_argument("--person", required=True, help=whom)
     commands.add_parser("enable").add_argument("--person", required=True, help=whom)
+    commands.add_parser("end-sessions").add_argument(
+        "--person", required=True, help=whom
+    )
     new_key = commands.add_parser("rotate")
     new_key.add_argument(
         "--stolen",
@@ -526,9 +530,13 @@ async def _set_up(env: Environment, args: argparse.Namespace) -> dict[str, Any]:
 
 
 async def _set_admission(env: Environment, args: argparse.Namespace) -> dict[str, Any]:
-    from arbora.identity.host_people import disable, enable
+    from arbora.identity import host_people
 
-    act = disable if args.command == "disable" else enable
+    act = {
+        "disable": host_people.disable,
+        "enable": host_people.enable,
+        "end-sessions": host_people.end_sessions,
+    }[args.command]
     return await act(env, args.person)
 
 
@@ -551,6 +559,7 @@ async def _run(env: Environment, args: argparse.Namespace) -> dict[str, Any]:
         "rotate": lambda: rotate(env, args.stolen),
         "disable": lambda: _set_admission(env, args),
         "enable": lambda: _set_admission(env, args),
+        "end-sessions": lambda: _set_admission(env, args),
     }
     return await run[args.command]()
 

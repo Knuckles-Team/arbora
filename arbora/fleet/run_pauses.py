@@ -126,7 +126,7 @@ class RunPauses:
             _lease_engine(run, engine),
             run.work_item_id,
             run.claim,
-            lease_ttl_s=work_items.RUN_LEASE_SECONDS,
+            lease_ttl_s=work_items.RUN_HOLD_SECONDS,
         )
         if not kept:
             self._known.discard(run.run_id)

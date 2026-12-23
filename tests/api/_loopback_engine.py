@@ -197,6 +197,10 @@ def _module_bindings(module: Any) -> dict[str, Any]:
     return getattr(module, "loopback_bindings", dict)()
 
 
+def _pipeline_ports(extra: dict[str, Any]) -> dict[str, Any]:
+    return {k: extra[k] for k in ("fleet_effect",) if k in extra}
+
+
 @pytest.fixture
 def loopback(
     request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -212,8 +216,11 @@ def loopback(
     # A test module may bind more services (a plan engine, a model) by defining
     # ``loopback_bindings() -> dict``; the served stack composes them in.
     extra = _module_bindings(request.module)
+    ports = _pipeline_ports(extra)
 
     def composing(**kwargs: Any) -> Any:
+        # ``fleet_effect`` is a port of the pipeline, not a binding of a handler.
+        kwargs |= ports
         kwargs["bindings"] = {
             **kwargs["bindings"],
             **extra,

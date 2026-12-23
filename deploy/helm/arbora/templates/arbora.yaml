@@ -111,6 +111,9 @@ spec:
             {{- toYaml .Values.arbora.resources | nindent 12 }}
           volumeMounts:
             {{- include "arbora.sharedVolumeMounts" . | nindent 12 }}
+            {{- if and (not $unified) .Values.engine.tls.authorityKey }}
+            - {name: engine-ca, mountPath: /etc/arbora/engine-ca, readOnly: true}
+            {{- end }}
             {{- if and $engineTls (not $sidecar) }}
             - {name: engine-tls, mountPath: /etc/arbora/engine-tls, readOnly: true}
             {{- end }}
@@ -142,6 +145,13 @@ spec:
           # Shared topology: arbora replicas are stateless.
           emptyDir: {}
           {{- end }}
+        {{- if and (not $unified) .Values.engine.tls.authorityKey }}
+        - name: engine-ca
+          secret:
+            secretName: {{ .Values.engine.tls.secretName }}
+            # The authority only: arbora never gets the key of the engine.
+            items: [{key: {{ .Values.engine.tls.authorityKey | quote }}, path: ca.crt}]
+        {{- end }}
         {{- if $engineTls }}
         - name: engine-tls
           secret:

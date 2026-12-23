@@ -77,8 +77,13 @@ def test_a_person_reads_no_item_of_another_submitter() -> None:
 
 def test_the_process_reads_every_item() -> None:
     rows = [_row(WHO[0]), _row(None)]
+    door, reads = _door(rows)
     with use_session(PROCESS):
-        assert _door(rows)[0].work_items.list(tenant=WHO[1])["items"] == rows
+        assert door.work_items.list(tenant=WHO[1])["items"] == rows
+    # It also learns when a held lease ends, so it finds the runs that a restart cut off.
+    assert reads.asked == [
+        {"tenant": WHO[1], "include_submitter": True, "include_lease_expiry": True}
+    ]
 
 
 def test_an_engine_without_the_submitter_opens_no_run_to_a_person() -> None:

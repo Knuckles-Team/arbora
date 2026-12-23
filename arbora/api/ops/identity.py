@@ -36,6 +36,7 @@ from arbora.api.registry import (
     Surface,
     Verb,
 )
+from arbora.api.registry.offer import not_offered
 from arbora.identity.client_session import session_node_id, visible_sessions
 from arbora.identity.engine_admin import IdentityRefused
 from arbora.security.run_authority import CALLER_REVOCATIONS, CallerRevocations
@@ -383,16 +384,20 @@ async def handle_users_list(context: Any, params: Mapping[str, Any], op: OpSpec)
     return {"value": {"users": rows, **page}}
 
 
-async def handle_users_get(context: Any, params: Mapping[str, Any], op: OpSpec) -> Any:
-    user = await _send(
+async def user_record(context: Any, user_id: str) -> Any:
+    """One account; an unknown one refuses ``USER_NOT_FOUND``."""
+    return await _send(
         context,
         "user",
         "get",
-        {"id": params["user_id"]},
+        {"id": user_id},
         expect="user",
         refusals=_NOT_FOUND,
     )
-    return {"value": {"user": user}}
+
+
+async def handle_users_get(context: Any, params: Mapping[str, Any], op: OpSpec) -> Any:
+    return {"value": {"user": await user_record(context, params["user_id"])}}
 
 
 async def _create(context: Any, request: dict[str, Any], kind: str) -> Any:
@@ -492,6 +497,9 @@ async def handle_users_unlock(
     return {"value": {"user_id": params["user_id"], "locked": False}}
 
 
+# It asks for a second factor, which nobody can enrol in this version. The host command
+# ``arbora-identity end-sessions`` does the same.
+@not_offered("ARBORA-IDENTITY-R006.3")
 async def handle_users_force_logout(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> Any:

@@ -121,6 +121,7 @@ def build_a2a_service(
     ``streaming`` because this function wires it (ARBORA-A2A-R014).
     """
     from arbora.security.people import directory_people
+    from arbora.work_items import RUN_LEASE_SECONDS
 
     from .engine_principal import EnginePrincipals
     from .run_delegation import (
@@ -128,7 +129,6 @@ def build_a2a_service(
         engine_process_reader,
         engine_run_delegations,
     )
-    from .run_lifecycle import _RUN_LEASE_SECONDS
 
     log = A2AEventLog(engine_provider, config=config, clock=clock)
     process_reader = engine_process_reader(engine_provider, identity_broker)
@@ -138,7 +138,7 @@ def build_a2a_service(
         delegations=engine_run_delegations(
             engine_provider,
             clock=time.time,
-            lease_s=_RUN_LEASE_SECONDS,
+            lease_s=RUN_LEASE_SECONDS,
             read=process_reader,
         ),
         principals=(

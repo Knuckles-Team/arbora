@@ -21,11 +21,11 @@ from arbora.a2a.run_delegation import (
     owner_ref_of,
     run_delegation_id,
 )
-from arbora.a2a.run_lifecycle import _RUN_LEASE_SECONDS
 from arbora.core.settings import RuntimeConfig
 from arbora.run_origin import RunOriginRegistry
 from arbora.security.actor_context import ActorType
 from arbora.security.session import use_session
+from arbora.work_items import RUN_LEASE_SECONDS
 from tests.a2a._agent_run_delegation import (
     DelegationStore,
     LinkedPrincipals,
@@ -50,7 +50,7 @@ def test_a_first_run_records_one_agent_run_delegation() -> None:
         lambda: engine,
         origins=RunOriginRegistry(),
         delegations=EngineRunDelegations(
-            store.send, clock=lambda: now, lease_s=_RUN_LEASE_SECONDS
+            store.send, clock=lambda: now, lease_s=RUN_LEASE_SECONDS
         ),
         principals=LinkedPrincipals(),
         config=RuntimeConfig(),
@@ -77,7 +77,7 @@ def test_a_first_run_records_one_agent_run_delegation() -> None:
     assert record["kind"] == "agent_run" and record["run_id"] == TASK
     assert record["operations"] == ["kg:read", "kg:write"] and record["tool"] == ""
     assert record["tenant"] == "tenant:one" and record["principal"] == "person:one"
-    assert record["expires_at"] == int(now * 1000) + int(_RUN_LEASE_SECONDS * 3000)
+    assert record["expires_at"] == int(now * 1000) + int(RUN_LEASE_SECONDS * 3000)
 
 
 class _Refusal(Exception):
@@ -110,7 +110,7 @@ def test_an_engine_refusal_to_record_is_a_coded_refusal_not_a_server_error(
         raise _Refusal(code)
 
     recorder = EngineRunDelegations(
-        send, clock=lambda: 1_000.0, lease_s=_RUN_LEASE_SECONDS
+        send, clock=lambda: 1_000.0, lease_s=RUN_LEASE_SECONDS
     )
     with pytest.raises(A2ADelegationUnavailable) as raised:
         asyncio.run(
@@ -135,7 +135,7 @@ def test_any_other_failure_to_record_still_raises() -> None:
         raise RuntimeError("engine down")
 
     recorder = EngineRunDelegations(
-        send, clock=lambda: 1_000.0, lease_s=_RUN_LEASE_SECONDS
+        send, clock=lambda: 1_000.0, lease_s=RUN_LEASE_SECONDS
     )
     with pytest.raises(RuntimeError):
         asyncio.run(
@@ -236,7 +236,7 @@ def _admit(role: set[str], token: set[str]) -> list[tuple[str, ...]]:
         lambda: None,
         origins=RunOriginRegistry(),
         delegations=EngineRunDelegations(
-            engine, clock=lambda: 1_000.0, lease_s=_RUN_LEASE_SECONDS
+            engine, clock=lambda: 1_000.0, lease_s=RUN_LEASE_SECONDS
         ),
         principals=LinkedPrincipals(),
         config=RuntimeConfig(),
@@ -309,7 +309,7 @@ def _unconfigured_authority(store: DelegationStore) -> WorkItemA2AAuthority:
         lambda: None,
         origins=RunOriginRegistry(),
         delegations=EngineRunDelegations(
-            store.send, clock=lambda: 1_000.0, lease_s=_RUN_LEASE_SECONDS
+            store.send, clock=lambda: 1_000.0, lease_s=RUN_LEASE_SECONDS
         ),
         config=RuntimeConfig(),
     )
@@ -525,7 +525,7 @@ def _second_try(engine: _Engine, token: set[str]) -> dict[str, object]:
         delegations=EngineRunDelegations(
             engine.send,
             clock=lambda: 1_000.0,
-            lease_s=_RUN_LEASE_SECONDS,
+            lease_s=RUN_LEASE_SECONDS,
             read=engine.read,
         ),
         principals=LinkedPrincipals(),
@@ -665,7 +665,7 @@ def test_a_native_item_is_found_by_its_run_and_not_recorded_again() -> None:
         lambda: None,
         origins=RunOriginRegistry(),
         delegations=EngineRunDelegations(
-            never, clock=lambda: 1_000.0, lease_s=_RUN_LEASE_SECONDS
+            never, clock=lambda: 1_000.0, lease_s=RUN_LEASE_SECONDS
         ),
         principals=LinkedPrincipals(),
         task_plan_config=object(),

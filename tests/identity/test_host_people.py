@@ -50,6 +50,14 @@ def test_a_disabled_person_is_refused_and_their_sessions_end(
     assert changes == [("user", "set_status", {**status, "status": "active"})]
 
 
+def test_all_sessions_end_and_the_person_stays_active(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    code, detail, changes = _run(capsys, "end-sessions", "ada")
+    assert (code, detail) == (0, {"person": "usr:1", "sessions": "ended"})
+    assert changes == [("session", "revoke_all", {"id": "usr:1"})]
+
+
 @pytest.mark.parametrize(
     ("person", "refusal"),
     [

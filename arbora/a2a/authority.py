@@ -559,6 +559,7 @@ class WorkItemA2AAuthority:
                 idempotency_key=task_id,
                 created_by=owner_ref,
                 metadata=metadata,
+                max_attempts=work_items.RUN_CLAIMS,
             )
         except (OperationRefused, EngineResponseError) as exc:
             _refuse_submission(exc)
@@ -652,6 +653,14 @@ class WorkItemA2AAuthority:
             return await asyncio.to_thread(self._authorized_item, task_id, "kg:read")
         except ValueError:
             return None
+
+    async def end_interrupted(
+        self, work_engine: Any, item: Any, claim: Any, *, session: Any
+    ) -> str:
+        """End a run that a restart cut off (``RunLifecycle.end_interrupted``)."""
+        return await self.runs.end_interrupted(
+            work_engine, item, claim, session=session
+        )
 
     async def resume_reclaimed(
         self,
@@ -906,6 +915,7 @@ class WorkItemA2AAuthority:
                 "payload_ref": run_id,
                 "description": content,
                 "metadata": metadata,
+                "max_attempts": work_items.RUN_CLAIMS,
                 "conversation": {
                     "context_id": conversation_target,
                     "expected_revision": history_revision,

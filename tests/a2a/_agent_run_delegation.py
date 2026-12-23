@@ -154,12 +154,25 @@ class ReclaimWorkItems(FakeWorkItems):
         super().__init__()
         self.delegations = delegations
         self.cancels: list[dict[str, Any]] = []
+        self.claims = 1
+
+    def submit(self, request: dict[str, Any]) -> dict[str, Any]:
+        self.claims = request["max_attempts"]
+        return super().submit(request)
+
+    def _is_free(self, row: dict[str, Any], now_ms: int) -> bool:
+        """The engine gives an item up when its last claim has run out."""
+        if row["status"] != "leased" or row["lease_expires_at_ms"] > now_ms:
+            return bool(row["status"] == "ready")
+        if self.leases.count(row["work_item_id"]) < self.claims:
+            return True
+        row["status"] = "dead_letter"
+        return False
 
     def claim(self, request: dict[str, Any]) -> dict[str, Any]:
         row = self.rows[request["work_item_id"]]
         now_ms = request["now_ms"]
-        expired = row["status"] == "leased" and row["lease_expires_at_ms"] <= now_ms
-        if row["status"] != "ready" and not expired:
+        if not self._is_free(row, now_ms):
             return {"claimed": False}
         delegation_id = row["metadata"].get("delegation_id")
         if delegation_id is not None and not self.delegations.active(

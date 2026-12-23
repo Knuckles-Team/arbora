@@ -28,6 +28,7 @@ from arbora.access.bypass import (
     remove_bypass,
     write_bypass,
 )
+from arbora.core.environment import read_env
 
 __all__ = ["bypass_command"]
 
@@ -108,7 +109,7 @@ def _switch_on(
         ),
         file=sys.stderr,
     )
-    user = os.environ.get("SUDO_USER", "")
+    user = str(read_env("SUDO_USER"))
     if user and sudo(user):
         print(_NO_PASSWORD.format(user=user), file=sys.stderr)
     write_bypass(folder, Bypass(args.tenant, args.person, clients, now_ms, end_ms))

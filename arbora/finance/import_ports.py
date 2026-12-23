@@ -20,6 +20,7 @@ import json
 from collections.abc import Sequence
 from typing import Any
 
+from arbora.api.domain.ingest.source_readers import readers_of_caller, with_readers
 from arbora.api.invoke.pipeline import OperationRefused
 
 __all__ = [
@@ -131,6 +132,8 @@ class EngineActivitySink:
             MedullaIngestTransport(context.client, tenant_id=tenant)
         ).submit(
             ContractSource(revision=revision).bind(CONNECTOR, ACTIVITY_STREAM),
-            ChangeSet(entities=entities),
+            with_readers(
+                ChangeSet(entities=entities), readers_of_caller(context.caller)
+            ),
         )
         return int(receipt.affected_count)

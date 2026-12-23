@@ -132,16 +132,10 @@ _INHERITED_ENV_PREFIXES = ("LC_", "PYTHON", "UV_", "COVERAGE_")
 
 
 def _server_binary() -> str:
-    from medulla.server_binary import (
-        ServerBinaryNotFoundError,
-        resolve_server_binary,
-    )
+    """The engine of the installed medulla package; without it the test fails."""
+    from medulla.server_binary import resolve_server_binary
 
-    try:
-        return resolve_server_binary()
-    except ServerBinaryNotFoundError as exc:
-        pytest.skip(str(exc))
-        raise AssertionError("unreachable") from exc
+    return resolve_server_binary()
 
 
 def _listening(port: int) -> bool:
