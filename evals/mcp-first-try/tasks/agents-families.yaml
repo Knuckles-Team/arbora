@@ -162,33 +162,6 @@ tasks:
     op: commands.execute
     params_match: {}
   budget: 4
-- id: participant-ask
-  area: agents
-  family: participant.ask
-  prompt: 'Ask what one participant''s memory holds. For example: what do we know about this person.'
-  expect:
-    kind: op_call
-    op: participant.ask
-    params_match: {}
-  budget: 3
-- id: participant-card
-  area: agents
-  family: participant.card
-  prompt: 'Read one participant''s memory card. For example: show this person''s card.'
-  expect:
-    kind: op_call
-    op: participant.card
-    params_match: {}
-  budget: 3
-- id: participant-derivation
-  area: agents
-  family: participant.derivation
-  prompt: 'Show the pending memory derivation backlog. For example: how far behind is memory derivation.'
-  expect:
-    kind: op_call
-    op: participant.derivation.status
-    params_match: {}
-  budget: 3
 - id: participant-get
   area: agents
   family: participant.get

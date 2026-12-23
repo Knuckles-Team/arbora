@@ -17,8 +17,6 @@ OPERATIONS = {
     "participant.scope.put",
     "participant.observation.set",
     "participant.turn.append",
-    "participant.ask",
-    "participant.card",
     "assistant.profile.put",
     "assistant.profile.get",
     "assistant.profile.list",
@@ -35,6 +33,12 @@ def test_registry_lists_every_operation_and_scope_is_registered() -> None:
     # The assistant reads and writes share the engine's one profile scope.
     assert ops["assistant.profile.get"]["scopes"] == ["profile:write"]
     assert ops["assistant.profile.put"]["scopes"] == ["profile:write"]
+
+
+@pytest.mark.spec("ARBORA-OPS-R897.5", "ARBORA-OPS-R024.6")
+def test_nothing_offers_conclusions_that_nobody_draws() -> None:
+    offered = {op.id for op in get_registry() if op.id.startswith("participant.")}
+    assert offered == {op for op in OPERATIONS if op.startswith("participant.")}
 
 
 @pytest.mark.spec("ARBORA-OPS-R897.7")

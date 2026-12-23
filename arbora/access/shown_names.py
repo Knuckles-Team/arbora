@@ -112,8 +112,6 @@ _DEFINED = MappingProxyType(
         "evolution.proposals.decide": "proposal_id decision proposal_digest reason",
         "policy.retire": "receipt_digest",
         "policy.review.approve": "repository path commit blob_digest author approved",
-        "revision.promote": "subject receipt_digest",
-        "revision.rollback": "subject expected_champion_ref",
         "source.commit": "repository branch message paths base_head",
         "source.edit_symbol": "repo branch base_rev message",
         "source.land": "repository branch changeset",

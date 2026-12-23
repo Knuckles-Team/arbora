@@ -36,12 +36,6 @@ NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
 )
 _SCHEMA_VERSION = 1
 _Id = Field(min_length=1, max_length=256)
-_Observer = Field(
-    default="system",
-    min_length=1,
-    max_length=256,
-    description="'system' or a participant id",
-)
 
 
 class ParticipantPutParams(Params):
@@ -87,28 +81,9 @@ class TurnAppendParams(Params):
     timestamp_ms: int = Field(ge=0)
 
 
-class ParticipantAskParams(Params):
-    subject: str = _Id
-    question: str = Field(min_length=1, max_length=2048)
-    observer: str = _Observer
-    memory_scope: str | None = Field(default=None, min_length=1, max_length=256)
-    as_of_ms: int | None = Field(default=None, ge=0)
-
-
-class ParticipantCardParams(Params):
-    subject: str = _Id
-    observer: str = _Observer
-
-
 class TurnResult(Params):
     turn_committed: bool
     memory_id: str
-    derive: Literal["enqueued", "deferred"]
-
-
-def _observer(value: str) -> Any:
-    """The engine's observer reference: the word ``system`` or a participant."""
-    return "system" if value == "system" else {"participant": value}
 
 
 async def _participant(context: Any, op: dict[str, Any], *, write: bool) -> Any:
@@ -193,7 +168,7 @@ async def handle_observation_set(
 async def handle_turn_append(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
-    """Store one conversation turn; the engine enqueues the derive job."""
+    """Store one conversation turn as a private memory of the caller."""
     seed = f"{context.caller.tenant}|{context.idempotency_key}|{params['session_id']}"
     memory_id = "turn:" + hashlib.sha256(seed.encode()).hexdigest()[:32]
     record = {
@@ -206,7 +181,6 @@ async def handle_turn_append(
         "speaker": params["speaker"],
         "timestamp_ms": params["timestamp_ms"],
     }
-    derive: Literal["enqueued", "deferred"] = "enqueued"
     try:
         await engine_send(
             context, "MemoryRemember", {"request": {"record": record}}, idempotent=True
@@ -214,58 +188,8 @@ async def handle_turn_append(
     except EngineRefusal as refusal:
         if refusal.code != "DERIVE_BACKLOG_FULL":
             raise
-        # The turn is committed; only its derive job waits for room.
-        derive = "deferred"
-    return TurnResult(
-        turn_committed=True,
-        memory_id=memory_id,
-        derive=derive,
-    ).model_dump(mode="json")
-
-
-async def handle_participant_ask(
-    context: Any, params: Mapping[str, Any], op: OpSpec
-) -> dict[str, Any]:
-    """Ask one participant's memory; the answer cites claims or abstains."""
-    question: dict[str, Any] = {
-        "subject": params["subject"],
-        "question": params["question"],
-        "observer": _observer(params.get("observer", "system")),
-    }
-    if params.get("memory_scope"):
-        question["memory_scope"] = {"scope_id": params["memory_scope"]}
-    if params.get("as_of_ms") is not None:
-        question["as_of_ms"] = params["as_of_ms"]
-    answer = await _participant(
-        context, {"op": "ask", "question": question}, write=False
-    )
-    return {"value": answer}
-
-
-async def handle_participant_card(
-    context: Any, params: Mapping[str, Any], op: OpSpec
-) -> dict[str, Any]:
-    """One participant's card as one observer sees it."""
-    body = {
-        "op": "card",
-        "subject": params["subject"],
-        "observer": _observer(params.get("observer", "system")),
-    }
-    return {"value": await _participant(context, body, write=False)}
-
-
-class DerivationStatusParams(Params):
-    scope_id: str | None = Field(default=None, min_length=1, max_length=256)
-
-
-async def handle_derivation_status(
-    context: Any, params: Mapping[str, Any], op: OpSpec
-) -> dict[str, Any]:
-    """The pending derivation backlog per scope, session and subject (engine rows)."""
-    body: dict[str, Any] = {"op": "status"}
-    if params.get("scope_id"):
-        body["memory_scope"] = {"scope_id": params["scope_id"]}
-    return {"value": await _participant(context, body, write=False)}
+        # The turn is stored; only the engine's own follow-up task found no room.
+    return TurnResult(turn_committed=True, memory_id=memory_id).model_dump(mode="json")
 
 
 def operations() -> tuple[OpSpec, ...]:
@@ -288,7 +212,7 @@ def operations() -> tuple[OpSpec, ...]:
         (
             "participant.scope.put",
             "Put one memory scope",
-            "create a shared memory scope",
+            "create a memory scope for these sessions",
             ScopePutParams,
             "scope_put",
         ),
@@ -317,7 +241,7 @@ def operations() -> tuple[OpSpec, ...]:
         build_write_op(
             verb=Verb.WRITE,
             op_id="participant.turn.append",
-            summary="Append one conversation turn to participant memory",
+            summary="Store one conversation turn, private to the caller",
             examples=("remember what was just said",),
             params=TurnAppendParams,
             result=TurnResult,
@@ -342,30 +266,6 @@ def operations() -> tuple[OpSpec, ...]:
             ParticipantListParams,
             "participant_list",
         ),
-        (
-            "participant.ask",
-            Verb.ASK,
-            "Ask what one participant's memory holds",
-            "what do we know about this person",
-            ParticipantAskParams,
-            "participant_ask",
-        ),
-        (
-            "participant.card",
-            Verb.ASK,
-            "Read one participant's memory card",
-            "show this person's card",
-            ParticipantCardParams,
-            "participant_card",
-        ),
-        (
-            "participant.derivation.status",
-            Verb.ASK,
-            "Show the pending memory derivation backlog",
-            "how far behind is memory derivation",
-            DerivationStatusParams,
-            "derivation_status",
-        ),
     )
     built.extend(
         build_read_op(
@@ -389,11 +289,8 @@ __all__ = [
     "NATIVE_IDEMPOTENCY",
     "handle_member_add",
     "handle_observation_set",
-    "handle_participant_ask",
-    "handle_participant_card",
     "handle_participant_get",
     "handle_participant_list",
-    "handle_derivation_status",
     "handle_participant_put",
     "handle_scope_put",
     "handle_turn_append",

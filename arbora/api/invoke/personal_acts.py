@@ -66,7 +66,6 @@ PERSONAL_OPERATIONS = frozenset(
         "fleet.servers.update",
         "fleet.skills.toggle",
         "fleet.tools.toggle",
-        "ingest.drift.repair_approve",
         "ingest.sources.connections.create",
         "policy.action_rules.remove",
         "policy.bundle.bind",
