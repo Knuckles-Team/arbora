@@ -63,20 +63,29 @@ async def _a_schedule(person: _Person) -> None:
     await person.write(
         "schedules.create", name=name, task_kind="association.refresh", spec=every
     )
-    print("created", await person.schedule(name))
+    created = await person.schedule(name)
+    assert '"every_ms":1000' in created["expression"]
+    assert created["state"] == "active"
     print("runs", await person.read("schedules.runs", name=name))
-    print("paused", await person.write("schedules.pause", name=name))
-    print("listed", await person.schedule(name))
-    print("resumed", await person.write("schedules.resume", name=name))
-    print("listed", await person.schedule(name))
+    await person.write("schedules.pause", name=name)
+    assert (await person.schedule(name))["state"] == "paused"
+    await person.write("schedules.resume", name=name)
+    assert (await person.schedule(name))["state"] == "active"
 
 
 async def _a_loop(person: _Person) -> None:
+    """A loop's schedule carries the loop's id; pausing the loop pauses that schedule."""
     loop = f"loop-{uuid.uuid4().hex[:8]}"
+    every = {"interval": {"every_ms": 60_000, "start_ms": 0}}
+    await person.write(
+        "schedules.create", name=loop, task_kind="association.refresh", spec=every
+    )
     print("started", await person.write("evolution.loops.run", loop_id=loop))
     print("status", await person.read("evolution.loops.status", loop_id=loop))
-    print("paused", await person.write("evolution.loops.pause", loop_id=loop))
-    print("status", await person.read("evolution.loops.status", loop_id=loop))
+    paused = await person.write("evolution.loops.pause", loop_id=loop)
+    assert paused == {"state": "paused"}
+    assert (await person.schedule(loop))["state"] == "paused"
+    print("status after", await person.read("evolution.loops.status", loop_id=loop))
 
 
 async def _an_end(person: _Person) -> None:
@@ -85,7 +94,8 @@ async def _an_end(person: _Person) -> None:
     await person.write(
         "schedules.create", name=name, task_kind="association.refresh", spec=every
     )
-    print("deleted", await person.write("schedules.delete", name=name))
+    assert await person.schedule(name)
+    await person.write("schedules.delete", name=name)
     listed = await person.read("evolution.schedules.list")
     assert all(name not in row.values() for row in listed["items"])
 

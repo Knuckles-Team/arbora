@@ -31,6 +31,7 @@
 
 ### Changed
 
+- `schedules.delete` needs a confirmed preview by the owner, and no longer a fresh sign-in on the console.
 - **Action needed for `ARBORA_AUTH_MODE=none`:** a request must now send the local secret or come from arbora's own page (`arbora open --port <port>`). A2A with the secret is refused, and the HTTP entry and hooks of a harness plugin get 401; use the local (stdio) entry.
 - A harness plugin holds no agent files, and the `agents` list of its install record is not read. Run a registered agent through `act` with `agents.run`.
 - **Action needed: `fleet.call` can no longer hold a standing authorization.** Arbora does not start while `standing_authorizations.json` has a row whose `op` is `fleet.call`; the message is `standing_authorization_invalid` and names the file and the row. Remove that row before the upgrade. If such a row is added while arbora runs, every grant in the file is revoked until the row is removed. Such a grant covered every tool of every connector. An unattended caller that needs a connector tool needs an approved plan for each call.
@@ -87,6 +88,7 @@
 
 ### Fixed
 
+- `evolution.schedules.list` answers when a schedule exists. Before, the first schedule of a tenant made every call fail. The items are ordered by name, and `next_run_ms` is null.
 - A fresh reading of the connector catalog is no longer refused when the engine confirms it within the same moment.
 - arbora ends in order when it is told to stop while it still starts. In a container that signal was lost, and the start went on until the container was killed. An engine that arbora started is stopped too.
 - Every refusal code of the engine now reaches the caller with a fitting HTTP status. Before, about 600 codes were answered as `INTERNAL`, which hid the reason.

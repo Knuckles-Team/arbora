@@ -4,7 +4,8 @@ The registry is the list. Each operation is called once with its own example. An
 operation that needs a confirmation answers with a preview; with a plan it is then
 confirmed, so that its handler runs. A missing part, an unnamed reason and an internal
 error are faults. A refusal that names its reason, such as a record that does not exist,
-is an answer. The arbora under test starts by itself, and the test binds nothing for it.
+is an answer. An operation that a person confirms on the console is counted apart: its
+handler did not run here, so it is neither proven nor a fault. The arbora under test starts by itself, and the test binds nothing for it.
 """
 
 from __future__ import annotations
@@ -119,7 +120,11 @@ class _Caller:
         async with self._slots:
             try:
                 reply = await self._call(op)
-                answer = {"fault": _fault(reply), "body": reply.text[:600]}
+                answer = {
+                    "fault": _fault(reply),
+                    "needs_confirmation": '"STEP_UP_REQUIRED"' in reply.text,
+                    "body": reply.text[:600],
+                }
             except httpx.TransportError as broken:
                 answer = {"fault": f"no answer: {type(broken).__name__}", "body": ""}
         self.answers[op.id] = answer
@@ -142,6 +147,15 @@ async def _ask_all(stack: dict[str, Any], ops: list[Any]) -> dict[str, dict[str,
     return caller.answers
 
 
+def _only_console_operations_wait(
+    ops: list[Any], answers: dict[str, dict[str, Any]]
+) -> None:
+    """Name what waits for a fresh confirmation; nothing else may answer so."""
+    waiting = {op_id for op_id, a in answers.items() if a.get("needs_confirmation")}
+    print("needs a fresh confirmation:", *sorted(waiting))
+    assert waiting <= {op.id for op in ops if op.confirm is Confirm.CONSOLE}
+
+
 @pytest.mark.spec("ARBORA-OPS-R931")
 def test_every_offered_operation_answers_on_a_real_engine() -> None:
     ops = [op for op in get_registry() if Surface.HTTP in op.surfaces]
@@ -156,4 +170,5 @@ def test_every_offered_operation_answers_on_a_real_engine() -> None:
             }
             Path(report).write_text(json.dumps({"answers": answers, **logs}))
     assert answers.keys() == {op.id for op in ops}
+    _only_console_operations_wait(ops, answers)
     assert {op_id: a["fault"] for op_id, a in answers.items() if a["fault"]} == {}

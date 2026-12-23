@@ -15,7 +15,7 @@ from arbora.api.invoke import OpResult, invoke
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import engine_calls as _engine
 from arbora.api.ops import schedules
-from arbora.api.registry import Effect, Registry, Surface
+from arbora.api.registry import Confirm, Effect, Registry, Surface
 from tests.api._support import bound_runtime, make_verified_caller
 from tests.api.test_invoke_contract import setup_services
 
@@ -83,7 +83,7 @@ def test_operations_declare_scopes_effects_and_keys() -> None:
         assert OPS[op_id].idempotency.name == "KEY_REQUIRED"
     assert OPS["schedules.runs"].scopes == {"loops:read"}
     assert OPS["schedules.runs"].effect is Effect.READ
-    assert OPS["schedules.delete"].effect is Effect.ADMIN
+    assert OPS["schedules.delete"].effect is Effect.WRITE
     assert Surface.CONSOLE in OPS["schedules.delete"].surfaces
 
 
@@ -130,11 +130,13 @@ async def test_absent_engine_method_fails_closed_with_unavailable(
 
 @pytest.mark.spec("ARBORA-OPS-R022.2.7")
 @pytest.mark.asyncio
-async def test_delete_requires_step_up_and_owner(
+async def test_delete_requires_a_preview_a_person_and_the_owner(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _serve(monkeypatch)
-    assert OPS["schedules.delete"].effect is Effect.ADMIN
+    # The engine checks the owner, so the person needs a preview and no approval.
+    assert OPS["schedules.delete"].confirm is Confirm.PLAN
+    assert OPS["schedules.delete"].effect is Effect.WRITE
     assert OPS["schedules.delete"].principals.name == "HUMAN_UNDELEGATED"
     assert Surface.CONSOLE in OPS["schedules.delete"].surfaces
     client = _Client(refuse="SCHEDULE_NOT_FOUND")
