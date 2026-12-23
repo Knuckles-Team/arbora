@@ -232,8 +232,9 @@ def test_a_store_without_an_administrator_rule_is_not_opened(tmp_path: Path) -> 
     assert refused.value.code == "SETUP_NO_ADMINISTRATOR"
     assert "ARBORA_ADMIN_CLAIM" in refused.value.detail
     assert store.config is not None and store.config["mode"] == "local"
-    # The next run with the setting completes it.
-    assert _run(store, tmp_path, _plan(), accept_change=True)["opened"] is True
+    assert not store.idps, "nothing that the corrected setting would differ from"
+    # The next run with the setting completes it, and there is no change to confirm.
+    assert _run(store, tmp_path, _plan())["opened"] is True
 
 
 def test_changed_settings_are_named_and_applied_only_when_asked(tmp_path: Path) -> None:

@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
+from types import MappingProxyType
 from typing import Any
 
-__all__ = ["PROCESS_METHODS", "process_sender"]
+__all__ = ["PROCESS_METHODS", "PROCESS_READS", "process_sender"]
 
 #: Arbora's own questions (verdict, approval rules, resource gate) and its own records
 #: (rule seeds, team coordination, critique of a held output). Beside them the receipt of a
@@ -35,8 +36,27 @@ PROCESS_METHODS = frozenset(
 )
 
 
-def _require_own(method: str) -> None:
-    if method not in PROCESS_METHODS:
+#: Methods of which the process sends only these reads: the check of an agent before its run
+#: (``a2a/agent_start.py``). The name of the read stands in ``op`` under the given field. Each
+#: other operation of the method, a write above all, belongs to the caller.
+PROCESS_READS = MappingProxyType(
+    {
+        "AgentLibrary": ("operation", frozenset({"current"})),
+        "AgentComponent": ("op", frozenset({"current", "history"})),
+    }
+)
+
+
+def _is_own(method: str, params: Mapping[str, Any]) -> bool:
+    if method in PROCESS_METHODS:
+        return True
+    field, reads = PROCESS_READS.get(method, ("", frozenset()))
+    op = params.get("op")
+    return isinstance(op, Mapping) and op.get(field) in reads
+
+
+def _require_own(method: str, params: Mapping[str, Any]) -> None:
+    if not _is_own(method, params):
         raise PermissionError(f"the process does not send {method}")
 
 
@@ -51,7 +71,7 @@ def process_sender(
     """
 
     async def send(method: str, params: dict[str, Any], tenant: str) -> Any:
-        _require_own(method)
+        _require_own(method, params)
         from medulla.generated import send_by_id
 
         async with pool.bind(connect_context(tenant), graph) as client:
