@@ -301,6 +301,7 @@ class BoundOperationRuntime:
         if getattr(binding, "kind", None) == "eg":
             from medulla import EngineResponseError
 
+            from arbora.api.engine_rights import lacked_right
             from arbora.api.errors import EngineRefusal
 
             try:
@@ -317,9 +318,9 @@ class BoundOperationRuntime:
                 )
                 from arbora.api.errors import engine_reason_details
 
-                raise EngineRefusal(
-                    exc.code, details=engine_reason_details(exc.detail)
-                ) from exc
+                details = engine_reason_details(exc.detail)
+                details |= lacked_right(exc.code, exc.detail)
+                raise EngineRefusal(exc.code, details=details) from exc
         if getattr(binding, "kind", None) != "composite":
             raise RuntimeError("operation has no executable binding")
         module_name, function_name = binding.handler.rsplit(".", 1)

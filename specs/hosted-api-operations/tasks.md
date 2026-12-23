@@ -1362,6 +1362,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T9474 [US1] ARBORA-OPS-R022.2.19 Offer the cancel of a queued job to who queued it.
 - [ ] T9476 [US1] ARBORA-OPS-R020.6.13.1 Store a text in one plain call, private by default.
 - [ ] T9477 [US1] ARBORA-OPS-R020.6.13 Work on a submission instead of only storing it.
+- [ ] T9478 [US1] ARBORA-OPS-R009.4.1 Name the right that the engine misses.
 - [ ] T9475 [US1] ARBORA-OPS-R908.1 Offer the processing of a document when its pieces have its readers.
   - Files: new: `tests/api/test_schedule_delegation_notice.py`.
   - Outcome: The test must read 15 days and 14 days before the end, with a restart between them.

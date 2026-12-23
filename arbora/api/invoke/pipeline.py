@@ -17,6 +17,7 @@ from pydantic import BaseModel
 
 from arbora.api.domain.fleet.admission_models import AdmissionRefused
 from arbora.api.engine_refusals import UNSETTLED_REFUSALS
+from arbora.api.engine_rights import engine_answer
 from arbora.api.errors import EngineRefusal, FleetRefusal
 from arbora.api.invoke.action_class import (
     CALLED_TOOL_OPERATION,
@@ -1054,7 +1055,7 @@ def _typed_refusal(exc: OperationRefused | EngineRefusal | FleetRefusal) -> OpEr
     if isinstance(exc, EngineRefusal):
         # Error envelope validates against canonical generated evidence. No
         # handwritten code table or import-time generated metadata fallback.
-        return OpError(exc.code, dict(exc.details), source="engine")
+        return engine_answer(exc)
     details = {"server": exc.server, "tool": exc.tool}
     if exc.detail is not None:
         details["detail"] = exc.detail

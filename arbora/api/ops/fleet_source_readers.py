@@ -71,10 +71,11 @@ def _require_owner(context: Any, owner: str) -> None:
     if owner and owner == context.caller.principal:
         return
     if CONTROL not in context.caller.effective_scopes:
-        raise OperationRefused("SCOPE_REQUIRED", {"missing": [CONTROL]})
+        raise OperationRefused("SCOPE_REQUIRED", {"missing_scopes": [CONTROL]})
     if owner:
-        reason = "only the person who connected it sets the readers; you can disable or remove the server"
-        raise OperationRefused("POLICY_DENIED", {"reason": reason})
+        step = "The person who connected it sets the readers. You can disable or remove the server."
+        refusal = {"reason": "the_server_belongs_to_somebody_else", "next_step": step}
+        raise OperationRefused("POLICY_DENIED", refusal)
 
 
 async def _send_again(context: Any, server: str) -> list[dict[str, Any]]:

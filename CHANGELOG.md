@@ -5,6 +5,7 @@
 ### Added
 
 - `ingest.sources.list` and `ingest.packs.list` name in `unavailable` the connected servers that did not answer, and show the rest. Before, one silent server failed the whole list.
+- A refusal for a missing right at the engine names that right in `missing_scopes`. Before, it was a bare `ACCESS_DENIED`.
 - `jobs.cancel` cancels a job that your schedule or `program.optimize` queued.
 - Arbora fetches the token of the identity broker itself and renews it before it ends. Set `IDENTITY_BROKER_CLIENT_ID` and `IDENTITY_BROKER_CLIENT_SECRET_REF`; `IDENTITY_BROKER_TOKEN_URL` is needed only when the broker uses another token endpoint. While the identity provider does not answer, arbora keeps serving and `/health/ready` reports `sign_in` as unavailable.
 - One function decides whether an approval counts. It names the person, reads the approver group at the moment of use, compares the whole request, and needs an engine that reserves the decision record for its System identity.
@@ -163,6 +164,8 @@
 
 - Arbora can not ingest a single file or URL on request, except a web page through `research.web`. Everything else comes in through a connected source.
 - To hand arbora a text, store it as a `Document` with `eg.graph.AddNode`; `retrieval.search` finds the matching passage. Set `_shared_scope` to `private` to keep it to yourself: without it, everybody in the tenant can read the text. The skill `graph-modeling-and-mutation` shows the call.
+- Some reads need the right to write: the runs and the list of schedules (`jobs:write`), the skill measures (`telemetry:write`) and dashboards (`dashboard:write`). A person with the basic role cannot make them; an editor can. The refusal names the right.
+- A signed-in administrator can not read evaluation reports (`decisions.evaluations.read`, `skills.eval.report`) or the engine's list of servers (`fleet.servers.config.get`; `fleet.status` shows the servers), switch single skills or tools off (`fleet.skills.toggle`, `fleet.tools.toggle`), change policies (`policy.create`, `policy.update`, `policy.review.approve`, `policy.source.bind`) or grant a finance delegation (`finance.delegation.grant`). The engine gives these to arbora itself only, and the refusal says so.
 - Arbora does not split a document into pieces on request. `ontology.document.process` and `eg.ingestion.EnrichDocument` are not offered, because only arbora itself could read the pieces. The same holds for the pieces of a page that `research.web` saves; the page itself can be found and read.
 - Arbora can not index a source code repository on request, sample a forecast, or act on a native desktop.
 - There is no loop that a person can start and stop. A schedule repeats work and can be paused and deleted; a job that a schedule has already started runs to its end.

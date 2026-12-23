@@ -713,7 +713,7 @@ def _work_item_key(tenant: str, subject: str, freshness_window_s: int) -> str:
 def _research_precheck(context: Any, params: Mapping[str, Any]) -> None:
     """Refuse before any search, fetch or ingest (ARBORA-OPS-R067.4, R067.5)."""
     if INGEST_SCOPE not in set(context.caller.effective_scopes):
-        raise OperationRefused("SCOPE_REQUIRED", {"missing": INGEST_SCOPE})
+        raise OperationRefused("SCOPE_REQUIRED", {"missing_scopes": [INGEST_SCOPE]})
     if context.client is None:
         raise OperationRefused("UNAVAILABLE", {"reason": "engine_unavailable"})
     if "web_ingest" in context.services and context.services["web_ingest"] is None:

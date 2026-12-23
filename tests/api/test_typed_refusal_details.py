@@ -87,6 +87,48 @@ def test_an_engine_refusal_keeps_its_reason_code_not_its_text() -> None:
     assert "db01" not in str(error)
 
 
+@pytest.mark.spec("ARBORA-OPS-R009.4.1")
+@pytest.mark.parametrize(
+    ("detail", "code", "said"),
+    [
+        (
+            "verified request context lacks required scope 'source:read'",
+            "SCOPE_REQUIRED",
+            {"missing_scopes": ["source:read"]},
+        ),
+        (
+            "verified request context lacks required scope 'admin:fleet-catalog'",
+            "POLICY_DENIED",
+            {"reason": "only_arbora_itself_holds_this_right_at_the_engine"},
+        ),
+        (
+            "verified principal lacks admin capability required for 'security:admin'",
+            "POLICY_DENIED",
+            {"reason": "only_arbora_itself_holds_this_right_at_the_engine"},
+        ),
+        (
+            "verified principal lacks Read access to graph '__commons__'",
+            "POLICY_DENIED",
+            {"reason": "only_arbora_itself_holds_this_right_at_the_engine"},
+        ),
+        ("verified principal lacks Read access to graph 'x'", "ACCESS_DENIED", {}),
+    ],
+)
+def test_a_right_that_the_engine_misses_is_named(
+    detail: str, code: str, said: dict[str, str]
+) -> None:
+    from arbora.api.invoke.pipeline import _typed_refusal
+    from arbora.api.ops.engine_calls import _refusal
+
+    refusal = _refusal("AnalyticsJob", "ACCESS_DENIED", detail)
+    # A handler still sees the engine's own code.
+    assert refusal.code == "ACCESS_DENIED"
+    error = _envelope(_typed_refusal(refusal))
+    assert error["code"] == code
+    assert said.items() <= error["details"].items()
+    assert "'x'" not in str(error)
+
+
 def test_unreviewed_detail_keys_never_reach_the_envelope() -> None:
     from arbora.security.operation_result import OpError
 

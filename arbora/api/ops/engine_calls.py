@@ -20,6 +20,7 @@ from typing import Any
 import msgpack
 
 from arbora.api.engine_errors import ENGINE_ERRORS
+from arbora.api.engine_rights import lacked_right
 from arbora.api.errors import EngineRefusal
 from arbora.api.invoke.bootstrap import caller_dispatch_graph
 from arbora.api.invoke.executor import ExecutionContext
@@ -251,12 +252,12 @@ def _refusal(method: str, code: str, detail: str | None) -> EngineRefusal:
 
 
 def _refusal_details(code: str, detail: str | None) -> dict[str, Any]:
-    """The one engine detail a refusal is allowed to carry: the first retained cursor."""
+    """What of the engine's detail a refusal carries: the first retained cursor or a right."""
     if code == "CURSOR_EXPIRED":
         digits = "".join(ch if ch.isdigit() else " " for ch in detail or "").split()
         if digits:
             return {"first_retained_seq": int(digits[0])}
-    return {}
+    return lacked_right(code, detail)
 
 
 async def engine_graph_op(
