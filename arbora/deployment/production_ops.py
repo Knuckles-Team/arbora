@@ -24,7 +24,7 @@ from contextlib import AbstractContextManager, redirect_stdout
 from operator import attrgetter
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from filelock import FileLock
 
@@ -33,6 +33,9 @@ from arbora.core.environment import inherited_environment, read_env
 from arbora.core.settings import ArboraConfig as AgentConfig
 from arbora.core.settings import RuntimeConfig, platform_config_file
 from arbora.deployment.doctor_support import PROBE_FAULTS
+
+if TYPE_CHECKING:
+    from arbora.fleet.release_record import ReleaseRecorder
 
 
 class OneShotHost(Protocol):
@@ -483,12 +486,24 @@ def _pass_authority(session: Any, host: OneShotHost) -> Any:
     return LeaseRenewalAuthority(session, host.renewer(session))
 
 
+def _release_recorder(index: str | None, *, sandbox: bool) -> ReleaseRecorder:
+    """The recorder over the public index; only a sandbox pass may name another."""
+    from arbora.fleet.release_record import PackageIndex, ReleaseRecorder
+
+    if index is None:
+        return ReleaseRecorder()
+    if not sandbox:
+        raise ProductionOperationError("--sandbox-release-index needs --sandbox")
+    return ReleaseRecorder(PackageIndex.on_loopback(index))
+
+
 async def _onboard_fleet(
     served_url: str,
     host: OneShotHost,
     allow_mass_withdrawal: frozenset[str] = frozenset(),
     *,
     sandbox: bool = False,
+    sandbox_release_index: str | None = None,
 ) -> dict[str, Any]:
     """Run one full fleet onboarding pass under Arbora's process session.
 
@@ -497,6 +512,8 @@ async def _onboard_fleet(
     ``sandbox`` selects the declared sandbox fleet profile: only its
     connectors are onboarded, and only their failures (or a shared
     infrastructure failure) fail the run (ARBORA-FLEET-R085, R085.1).
+    ``sandbox_release_index`` is the loopback index of a release that is not
+    published yet; without ``sandbox`` it is refused (ARBORA-DEPLOY-R019.13).
     """
 
     from arbora.deployment.sandbox_fleet import (
@@ -512,9 +529,9 @@ async def _onboard_fleet(
         configured_fleet_endpoints,
         self_served_connectors,
     )
-    from arbora.fleet.release_record import ReleaseRecorder
     from arbora.fleet.virtual_catalog import VirtualCatalog
 
+    recorder = _release_recorder(sandbox_release_index, sandbox=sandbox)
     profile = load_sandbox_profile() if sandbox else None
     endpoints = configured_fleet_endpoints(exclude=self_served_connectors())
     if profile is not None:
@@ -530,7 +547,7 @@ async def _onboard_fleet(
                 declarations=Declarations(),
                 action_policies=host.action_policies(session, engine),
                 allow_mass_withdrawal=allow_mass_withdrawal,
-                release_recorder=ReleaseRecorder(),
+                release_recorder=recorder,
                 # The checks of the running arbora (ARBORA-FLEET-R002.10).
                 definition_admission=compose_definition_admission(engine, session),
                 authority=_pass_authority(session, host),
@@ -670,6 +687,14 @@ def _parser() -> argparse.ArgumentParser:
             " fail the run."
         ),
     )
+    onboard.add_argument(
+        "--sandbox-release-index",
+        metavar="URL",
+        help=(
+            "With --sandbox only: the http loopback package index that serves a"
+            " release that is not published yet."
+        ),
+    )
     _served_url_argument(
         subparsers.add_parser(
             "check-fleet-coverage",
@@ -712,6 +737,7 @@ _OPERATIONS: Mapping[str, Any] = MappingProxyType(
                 host,
                 _server_names(args.allow_mass_withdrawal),
                 sandbox=args.sandbox,
+                sandbox_release_index=args.sandbox_release_index,
             )
         ),
         "check-fleet-coverage": lambda args, host: asyncio.run(

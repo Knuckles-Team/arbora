@@ -6,20 +6,20 @@ connector name is data here, never a branch in code. The fixture-serving
 mode that makes each connector run without credentials belongs to the
 connector SDK; this module implements none of it.
 
-ARBORA-FLEET-R085.2: the file holds one entry ``{ role, server, profile, port }``
+ARBORA-FLEET-R085.2: the file holds one entry ``{ role, server, profile }``
 for each role of the city coverage manifest. ``server`` is ``fixture-<role>`` and
 ``profile`` names the bundled fixture profile of the connector SDK.
 """
 
 import json
 from collections import Counter
-from collections.abc import Collection, Iterable, Mapping
-from dataclasses import dataclass, field
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 PROFILE_PATH = Path(__file__).with_name("sandbox_fleet.json")
-PROFILE_VERSION = 2
+PROFILE_VERSION = 3
 
 #: Failure keys the onboarding pass uses for shared infrastructure, not for one
 #: connector. They always fail the run, in every mode.
@@ -47,12 +47,15 @@ class SandboxFleetRefused(SandboxProfileError):
 
 @dataclass(frozen=True, slots=True)
 class FixtureEntry:
-    """One fixture connector of the sandbox: a role served from its bundled profile."""
+    """One fixture connector of the sandbox: a role served from its bundled profile.
+
+    ``port`` is 0 until ``up`` gives the run its free ports; the profile file names none.
+    """
 
     role: str
     server: str
     profile: str
-    port: int
+    port: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,20 +66,18 @@ class SandboxFleetProfile:
     entries: tuple[FixtureEntry, ...] = field(default=())
 
 
-_ENTRY_FIELDS = frozenset({"role", "server", "profile", "port"})
+_ENTRY_FIELDS = frozenset({"role", "server", "profile"})
 
 
 def _entry_is_valid(raw: Mapping[str, Any]) -> bool:
     """The shape rules of one entry: ``fixture-<role>`` served from the profile of its role."""
-    role, port = raw["role"], raw["port"]
+    role = raw["role"]
     return (
         set(raw) == _ENTRY_FIELDS
         and isinstance(role, str)
         and bool(role)
         and raw["server"] == f"fixture-{role}"
         and raw["profile"] == role
-        and type(port) is int
-        and 1024 <= port <= 65535
     )
 
 
@@ -86,7 +87,7 @@ def _entry(raw: Any, position: int) -> FixtureEntry:
     name = label if isinstance(label, str) and label else f"entry {position}"
     if not complete or not _entry_is_valid(raw):
         raise SandboxFleetRefused(PROFILE_INVALID, [name])
-    return FixtureEntry(raw["role"], raw["server"], raw["profile"], raw["port"])
+    return FixtureEntry(raw["role"], raw["server"], raw["profile"])
 
 
 def _repeats(values: Iterable[Any]) -> list[Any]:
@@ -96,7 +97,6 @@ def _repeats(values: Iterable[Any]) -> list[Any]:
 
 def _check_unique(entries: tuple[FixtureEntry, ...]) -> None:
     repeated = [f"role {r}" for r in _repeats(e.role for e in entries)]
-    repeated += [f"port {p}" for p in _repeats(e.port for e in entries)]
     if repeated:
         raise SandboxFleetRefused(PROFILE_INVALID, repeated)
 
@@ -145,6 +145,15 @@ def load_sandbox_profile(
     if manifest is not None:
         check_manifest_roles(entries, manifest)
     return SandboxFleetProfile(frozenset(e.server for e in entries), entries)
+
+
+def on_ports(profile: SandboxFleetProfile, ports: Sequence[int]) -> SandboxFleetProfile:
+    """The profile with one port of this run for each entry, in order."""
+    placed = tuple(
+        replace(entry, port=port)
+        for entry, port in zip(profile.entries, ports, strict=True)
+    )
+    return replace(profile, entries=placed)
 
 
 def select_endpoints[T](
