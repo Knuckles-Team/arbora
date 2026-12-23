@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
+from types import MappingProxyType
 from typing import Any
 
 from arbora.api.invoke.pipeline import OperationRefused
@@ -42,12 +43,14 @@ _MAX_READERS = 256
 _CLOSED = frozenset({"confidential", "restricted"})
 #: The engine's marking for a record whose readers are not known. Only somebody who was
 #: given this marking reads it.
-_QUARANTINED: Mapping[str, Any] = {
-    "classification": "restricted",
-    "access_public": False,
-    "access_read_roles": [],
-    "access_markings": ["connector-unconfigured-acl"],
-}
+_QUARANTINED: Mapping[str, Any] = MappingProxyType(
+    {
+        "classification": "restricted",
+        "access_public": False,
+        "access_read_roles": [],
+        "access_markings": ["connector-unconfigured-acl"],
+    }
+)
 
 #: The readers of one server's sources.
 ReadersOf = Callable[[str], Sequence[str]]

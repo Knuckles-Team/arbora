@@ -56,6 +56,6 @@ def test_documented_commands_and_settings_exist() -> None:
 @pytest.mark.spec("ARBORA-IDENTITY-R015")
 def test_the_runbook_names_the_identity_probe_script() -> None:
     combined = "\n".join(_text(path) for path in DOCUMENTS)
-    assert "arbora-identity claim" in combined
+    assert "arbora-identity setup" in combined
     assert "/auth/setup" not in combined
     assert (ROOT / "scripts" / "identity_probe.py").is_file()

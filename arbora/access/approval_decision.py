@@ -70,7 +70,7 @@ SERVICE_PROPOSER = "service"
 _PAGE = 100
 _MAX_PAGES = 100
 
-_CLAIM = "arbora-identity claim"
+_CLAIM = "arbora-identity setup"
 _LINK = "arbora-identity link-claim, or arbora-identity add-approver"
 _ADD = "arbora-identity add-approver"
 _READ = "the scope identity:read for arbora's process identity"

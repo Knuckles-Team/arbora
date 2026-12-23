@@ -209,7 +209,6 @@ def create_api_application(
                 digest=registry.digest,
                 op="api.registry",
                 resource_metadata=resource_metadata,
-                message=refusal.sentence,
             )
         except IdentityUnavailable:
             return error_response(

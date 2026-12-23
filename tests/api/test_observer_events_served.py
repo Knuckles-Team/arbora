@@ -153,6 +153,8 @@ async def _drive_every_producer() -> None:
     """Run one real operation of each arbora producer; each only calls ``emit``."""
     from types import SimpleNamespace
 
+    from scion_sdk.ingest import ChangeSet, Entity
+
     from arbora.api.domain.agent_host.port_services import SandboxProcessTable
     from arbora.api.domain.control_plane.fleet_watch.service import (
         DeployProbe,
@@ -180,14 +182,11 @@ async def _drive_every_producer() -> None:
     class Inner:
         async def submit(self, binding: Any, changes: Any) -> None: ...
 
-    run_entity = SimpleNamespace(
-        id="run-1",
-        node_type="core:PipelineRun",
-        properties={"status": "failed", "name": "build", "repository": "r"},
-    )
-    await _ObservedIngest(Inner(), {}, "t").submit(
+    stated = {"status": "failed", "name": "build", "repository": "r"}
+    run_entity = Entity("run-1", "core:PipelineRun", stated)
+    await _ObservedIngest(Inner(), {}, "t", ("role:readers",)).submit(
         SimpleNamespace(connector="ci", stream="runs"),
-        SimpleNamespace(entities=[run_entity]),
+        ChangeSet(entities=(run_entity,)),
     )  # ci_gate
     emit_alerts(
         {"alerts": [{"status": "firing", "labels": {"alertname": "A"}}]}

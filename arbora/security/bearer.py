@@ -31,6 +31,7 @@ __all__ = [
     "bearer_evidence",
     "precheck_bearer",
     "profile_from_settings",
+    "require_token_life",
     "verify_bearer",
 ]
 
@@ -79,9 +80,10 @@ class BearerRefused(PermissionError):
         return self.refusal.status_code
 
     @property
-    def told(self) -> str:
-        """The text of the answer, which gives the reason to a verified holder only."""
-        return self.sentence or "Request refused"
+    def code(self) -> str:
+        """The wire code; only the holder of a verified token learns a reason."""
+        long = self.refusal is BearerRefusal.TOO_LONG_LIVED
+        return "TOKEN_TOO_LONG_LIVED" if long else "UNAUTHENTICATED"
 
     @property
     def public_body(self) -> dict[str, str]:
@@ -195,6 +197,21 @@ def _check_lifetime(
         )
     logging.getLogger(__name__).warning("bearer refused: %s", sentence)
     raise BearerRefused(BearerRefusal.TOO_LONG_LIVED, f"{sentence}.")
+
+
+def require_token_life(claims: Mapping[str, Any], runtime: RuntimeConfig) -> None:
+    """Refuse a verified token that lives longer than its holder's kind of token may.
+
+    Raises:
+        BearerRefused: it lives too long, or does not say when it was issued.
+    """
+    profile = profile_from_settings(runtime)
+    if profile is None:
+        return
+    issued, expires = claims.get("iat"), claims.get("exp")
+    if type(issued) is not int or type(expires) is not int:
+        raise BearerRefused(BearerRefusal.NOT_YET_VALID)
+    _check_lifetime(claims, issued, expires, profile)
 
 
 def _tenant(claims: Mapping[str, Any], name: str) -> str:

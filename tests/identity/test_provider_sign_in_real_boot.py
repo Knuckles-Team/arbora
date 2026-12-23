@@ -285,12 +285,15 @@ def test_a_person_who_is_locked_out_on_the_host_is_out_at_once() -> None:
         assert call(ada, "agents.tasks.list", {})[0] == 200
         code, out = run_command(env, "disable", "--person", "ada")
         assert code == 0, out
+        locked = time.time()
         assert call(ada, "agents.tasks.list", {})[0] in (401, 403)
         assert call(bob, "agents.tasks.list", {})[0] == 200
         with pytest.raises(AssertionError):
             enter(provider, browser, "ada", groups=["staff"])
         code, out = run_command(env, "enable", "--person", "ada")
         assert code == 0, out
+        # A lock-out counts for every sign-in of the 30 seconds after it, too.
+        time.sleep(max(0.0, locked + 32 - time.time()))
         again = enter(provider, browser, "ada", groups=["staff"])
         assert call(again, "agents.tasks.list", {})[0] == 200
 
@@ -384,6 +387,13 @@ def _mcp(stack: dict[str, Any], token: str) -> str:
         return f"{type(refused).__name__}: {refused}"
 
 
+def _is_out(stack: dict[str, Any], token: str, status: int, reason: str) -> None:
+    answer = _api(stack, token)
+    assert answer.status_code == status, answer.text
+    assert reason in answer.text
+    assert _mcp(stack, token) != "ok"
+
+
 @pytest.mark.spec("ARBORA-IDENTITY-R009.3")
 def test_a_long_token_stops_working_when_its_person_is_disabled() -> None:
     """At every door, for the lives that the usual providers give, without a setting."""
@@ -420,11 +430,9 @@ def test_a_long_token_stops_working_when_its_person_is_disabled() -> None:
         assert code == 0, out
         now = int(time.time())
         renewed = {"iat": now, "exp": now + 300, "azp": "tool"}
-        for token in (*tokens.values(), provider._token("ada", renewed)):
-            answer = _api(stack, token)
-            assert answer.status_code == 403, answer.text
-            assert "PERSON_REFUSED" in answer.text
-            assert _mcp(stack, token) != "ok"
+        for token in tokens.values():
+            _is_out(stack, token, 401, "TOKEN_SUPERSEDED")
+        _is_out(stack, provider._token("ada", renewed), 403, "PERSON_REFUSED")
         assert call(page, "agents.tasks.list", {})[0] in (401, 403)
         code, out = run_command(env, "enable", "--person", "ada")
         assert code == 0, out

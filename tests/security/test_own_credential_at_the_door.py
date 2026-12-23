@@ -17,6 +17,7 @@ from typing import Any
 
 import httpx
 import pytest
+from starlette.requests import Request
 
 import arbora
 from arbora.api.http.auth import (
@@ -65,7 +66,7 @@ async def _operations_door(keys: JwksCache, headers: Headers) -> bool:
 async def _session_door(keys: JwksCache, headers: Headers) -> bool:
     try:
         await _verify_bearer_headers(keys, tuple(_raw(headers)), _scope(headers))
-    except HTTPAuthenticationError:
+    except PermissionError:
         return False
     return True
 
@@ -231,6 +232,41 @@ def test_an_own_call_is_served_only_with_its_proof(keys: JwksCache, door: str) -
     }
     for case, proofs in refused.items():
         assert not asyncio.run(enter(keys, _bearer(token, *proofs))), case
+
+
+# spec: ARBORA-IDENTITY-R009.3
+@pytest.mark.spec("ARBORA-IDENTITY-R009.3")
+@pytest.mark.parametrize("door", sorted(DOORS.keys() - {"mcp"}))
+def test_a_token_that_lives_too_long_opens_no_door(keys: JwksCache, door: str) -> None:
+    """MCP checks it at ``initialize`` and at each call, see ``test_mcp_bearer_ingress``."""
+    enter, now = DOORS[door], int(time.time())
+    assert asyncio.run(enter(keys, _bearer(_token(exp=now + 300))))
+    for changes in ({"exp": now + 3600}, {"iat": None}):
+        assert not asyncio.run(enter(keys, _bearer(_token(**changes)))), changes
+
+
+# spec: ARBORA-IDENTITY-R009.3
+@pytest.mark.spec("ARBORA-IDENTITY-R009.3")
+def test_the_holder_of_a_token_that_lives_too_long_learns_why(keys: JwksCache) -> None:
+    from arbora.api.http.auth import (
+        AmbientHTTPAuthenticator,
+        verified_bearer_session_for_request,
+    )
+    from arbora.api.http.routes import error_response
+
+    async def session(request: Any) -> Any:
+        return await verified_bearer_session_for_request(keys, request)
+
+    long = _token(exp=int(time.time()) + 3600)
+    raw = {"type": "http", "query_string": b"", **_scope(_bearer(long))}
+    door = AmbientHTTPAuthenticator(session_for_request=session)
+    with pytest.raises(HTTPAuthenticationError) as caught:
+        asyncio.run(door.authenticate(Request(raw)))
+    assert caught.value.code == "TOKEN_TOO_LONG_LIVED"
+    assert "5 are allowed" in str(caught.value) and long not in str(caught.value)
+    answer = error_response(caught.value.code, digest="d", op="agents.tasks.list")
+    assert answer.status_code == 401
+    assert "ARBORA_PERSON_TOKEN_MINUTES" in bytes(answer.body).decode()
 
 
 def test_a_proof_ends_and_needs_the_client_secret(

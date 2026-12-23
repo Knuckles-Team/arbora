@@ -406,7 +406,7 @@ async def test_the_gate_of_now_names_the_approvers() -> None:
 @pytest.mark.parametrize(
     ("error", "reason", "step"),
     [
-        (Coded("IDENTITY_NOT_INITIALIZED"), "directory_not_claimed", "claim"),
+        (Coded("IDENTITY_NOT_INITIALIZED"), "directory_not_claimed", "setup"),
         (Coded("IDENTITY_NOT_AUTHORIZED"), "directory_unreadable", "identity:read"),
         (OSError("gone"), "directory_unreadable", "identity:read"),
     ],

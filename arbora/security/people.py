@@ -84,6 +84,7 @@ SENTENCES = MappingProxyType(
         "TENANT_DENIED": "Your account belongs to another organisation than this installation.",
         "CALLER_UNCLEAR": "The credential does not show whether a person or a service uses it. Ask the administrator to add the claim email to the access token.",
         "TOKEN_SUPERSEDED": "This sign-in has ended. Sign in again. If that is refused too, wait half a minute.",
+        "TOKEN_TOO_LONG_LIVED": "This access token lives longer than arbora allows. Shorten the life of access tokens at the sign-in provider. For people, ARBORA_PERSON_TOKEN_MINUTES allows up to 120 minutes.",
         "NAME_RESERVED": "The name in this credential is reserved. Ask the administrator.",
         "RATE_LIMITED": "Many new people signed in just now. Try again in a minute.",
         "IDENTITY_UNAVAILABLE": "Sign-in can not be checked at the moment. Try again in a minute.",
@@ -100,6 +101,7 @@ _STATUS = MappingProxyType(
         "SIGN_IN_NOT_SET_UP": 503,
         "RATE_LIMITED": 429,
         "TOKEN_SUPERSEDED": 401,
+        "TOKEN_TOO_LONG_LIVED": 401,
     }
 )
 #: New people in one minute; the engine's directory has room for 10,000 in all.

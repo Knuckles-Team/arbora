@@ -279,12 +279,15 @@ async def decode_door_token(
     """Verify a token that was presented at one of arbora's doors.
 
     Every door decodes through here, so arbora's own outbound credential is refused at
-    all of them (ARBORA-IDENTITY-R017.9). ``scope`` is the ASGI scope of the request.
+    all of them (ARBORA-IDENTITY-R017.9), and so is a token that lives too long
+    (ARBORA-IDENTITY-R009.3). ``scope`` is the ASGI scope of the request.
 
     Raises:
         TokenValidationError: the token is invalid, or it is arbora's own credential
             without the proof of an own call.
+        BearerRefused: the token is valid, but lives longer than arbora allows.
     """
+    from arbora.security.bearer import require_token_life
     from arbora.security.settings import security_settings
 
     config = security_settings(keys.config)
@@ -304,6 +307,7 @@ async def decode_door_token(
             detail="Token validation failed",
             headers={"WWW-Authenticate": "Bearer"},
         ) from None
+    require_token_life(claims, keys.config)
     return claims
 
 
