@@ -20,6 +20,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.invoke.pipeline_services import EXTERNAL_EFFECT_OPERATIONS
 from arbora.api.ops import identity_mfa
+from arbora.api.ops.registry_factory import get_registry
 from arbora.core.settings import RuntimeConfig
 from arbora.identity.engine_admin import IdentityRefused
 from arbora.identity.mfa_ceremonies import challenge_id_of
@@ -321,11 +322,12 @@ async def test_no_browser_session_refuses_every_operation() -> None:
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R006.3")
-def test_the_seven_operations_are_registered_self_scoped_and_journaled() -> None:
+def test_the_seven_operations_are_self_scoped_and_not_registered() -> None:
     specs = {spec.id: spec for spec in identity_mfa.operations()}
     mfa = {i: s for i, s in specs.items() if i.startswith("identity.self.mfa.")}
     assert len(mfa) == 7
     assert all(spec.scopes == frozenset({"identity:self"}) for spec in mfa.values())
     writes = [i for i, s in mfa.items() if s.effect.value != "read"]
-    assert len(writes) == 6 and set(writes) <= set(EXTERNAL_EFFECT_OPERATIONS)
+    assert len(writes) == 6 and not set(writes) & set(EXTERNAL_EFFECT_OPERATIONS)
+    assert not [spec.id for spec in get_registry() if "mfa" in spec.id.lower()]
     assert b64url_decode(b64url_encode(b"x")) == b"x"
