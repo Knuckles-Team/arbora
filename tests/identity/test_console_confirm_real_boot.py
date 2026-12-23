@@ -1,0 +1,198 @@
+"""A person confirms what changes the installation by signing in again (real engine)."""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import secrets
+import time
+from collections.abc import Iterator
+from typing import Any
+
+import httpx
+import pytest
+
+from tests.identity.test_host_commands_real_boot import run_command
+from tests.identity.test_provider_sign_in_real_boot import (
+    _api,
+    call,
+    enter,
+    installation,
+)
+from tests.test_real_boot import HEAVY_BOOT_TEST_TIMEOUT_S
+
+pytestmark = [
+    pytest.mark.real_boot,
+    pytest.mark.timeout(HEAVY_BOOT_TEST_TIMEOUT_S),
+    pytest.mark.spec("ARBORA-OPS-R918.12.2"),
+]
+IT = {"groups": ["it"]}
+_BACKUP = {"label": "before the change"}
+_SETTING = {"key": "FLEET_PINNED_CAP", "value": 7}
+
+
+@contextlib.contextmanager
+def _root(**settings: str) -> Iterator[tuple[Any, ...]]:
+    with installation(**settings) as (stack, env, provider, browser):
+        code, out = run_command(env, "setup")
+        assert code == 0, out
+        root = enter(provider, browser, "root", **IT)
+        try:
+            yield stack, provider, browser, root
+        except AssertionError:
+            print(stack["logs"]()[-12_000:])
+            raise
+
+
+def _held(person: Any, operation: str, body: dict[str, Any]) -> str:
+    """The reference of the plan that arbora holds for this call."""
+    status, answer = call(person, operation, body)
+    assert status == 428, (operation, status, answer)
+    error = answer["error"]
+    assert error["code"] == "STEP_UP_REQUIRED", answer
+    plan_ref = str(error["details"]["plan_ref"])
+    assert error["details"]["console_url"] == f"/console/confirm/{plan_ref}"
+    return plan_ref
+
+
+def _again(provider: Any, person: Any, plan_ref: str, who: str = "root") -> Any:
+    """The way to the provider and back, for one held plan."""
+    page = f"/api/v1/console/confirmations/{plan_ref}"
+    shown = person.send("GET", page)
+    assert shown.status_code == 200, shown.text
+    started = person.send("POST", f"{page}/sign-in")
+    assert started.status_code == 200, started.text
+    query = provider.approve(started.json()["result"]["address"], who, {})
+    return person.send("GET", "/auth/fresh/callback", params=query)
+
+
+def _confirm(person: Any, plan_ref: str) -> tuple[int, Any]:
+    done = person.send("POST", f"/api/v1/console/confirmations/{plan_ref}/confirm")
+    return done.status_code, done.json()
+
+
+def _done(provider: Any, person: Any, operation: str, body: dict[str, Any]) -> Any:
+    plan_ref = _held(person, operation, body)
+    back = _again(provider, person, plan_ref)
+    assert back.status_code == 303, back.text
+    assert back.headers["location"] == f"/console/confirm/{plan_ref}"
+    status, answer = _confirm(person, plan_ref)
+    assert status == 200, (operation, status, answer)
+    return answer["result"]
+
+
+def _planned(person: Any, operation: str, body: dict[str, Any]) -> None:
+    """An ordinary change, which arbora carries out after the person saw its plan."""
+    status, answer = call(person, operation, body)
+    if status == 200:
+        return
+    if not (reference := answer["error"]["details"].get("plan_ref")):
+        body = {**body, "require_plan": True}
+        reference = call(person, operation, body)[1]["error"]["details"]["plan_ref"]
+    headers = {
+        "Idempotency-Key": secrets.token_hex(8),
+        "Arbora-Plan-Ref": reference,
+    }
+    path = f"/api/v1/ops/{operation}"
+    done = person.send("POST", path, json=body, headers=headers)
+    assert done.status_code == 200, done.text
+
+
+def _person(person: Any, name: str) -> dict[str, Any]:
+    """One person as an administrator reads them on the page."""
+    status, answer = call(person, "identity.users.list", {})
+    assert status == 200, answer
+    [found] = [
+        row for row in answer["result"]["value"]["users"] if name in row["username"]
+    ]
+    return dict(found)
+
+
+def test_an_administrator_confirms_changes_of_five_kinds() -> None:
+    with _root() as (_stack, provider, browser, root):
+        enter(provider, browser, "ada")
+        kept = _done(provider, root, "ops.backup", _BACKUP)
+        assert kept["value"], kept
+        _done(provider, root, "ops.config.set", _SETTING)
+        ada = _person(root, "ada")
+        given = {"user_id": ada["principal_id"], "role_id": "approver"}
+        _done(provider, root, "identity.roles.assign", given)
+        assert "approver" in json.dumps(_person(root, "ada")), ada
+        server = {"name": "spare", "config": {"url": "https://spare.example/mcp"}}
+        _done(provider, root, "fleet.servers.register", server)
+        _done(provider, root, "fleet.servers.remove", {"name": "spare"})
+        interval = {"interval": {"every_ms": 3_600_000, "start_ms": 0}}
+        plan = {"name": "hourly", "task_kind": "association.refresh", "spec": interval}
+        _planned(root, "schedules.create", plan)
+        assert "hourly" in json.dumps(call(root, "schedules.list", {})[1])
+        _done(provider, root, "schedules.delete", {"name": "hourly"})
+        assert "hourly" not in json.dumps(call(root, "schedules.list", {})[1])
+
+
+def test_nothing_but_the_person_who_signs_in_again_confirms() -> None:
+    with _root() as (stack, provider, browser, root):
+        plan_ref = _held(root, "ops.backup", _BACKUP)
+
+        def refused(answer: tuple[int, Any], reason: str) -> None:
+            status, body = answer
+            assert status == 403, body
+            assert body["error"]["details"]["reason"] == reason, body
+
+        # The reference alone, sent as an ordinary call of the page.
+        sent = root.send(
+            "POST",
+            "/api/v1/ops/ops.backup",
+            json=_BACKUP,
+            headers={
+                "Arbora-Plan-Ref": plan_ref,
+                "Idempotency-Key": secrets.token_hex(8),
+            },
+        )
+        assert sent.status_code == 403, sent.text
+        refused(_confirm(root, plan_ref), "fresh_sign_in_spent")
+        # A program with the token of the same person, on both doors.
+        token = provider._token("root", {**IT, "azp": "tool"})
+        headers = {"Authorization": f"Bearer {token}", "Arbora-Plan-Ref": plan_ref}
+        assert _api(stack, token, "ops.backup").status_code == 403
+
+        door = f"{stack['base_url']}/api/v1/console/confirmations/{plan_ref}/confirm"
+        asked = httpx.post(door, headers=headers, timeout=30)
+        refused((asked.status_code, asked.json()), "not_the_page")
+        # The provider answers without asking, does not say when, or signs in another one.
+        for stated, said in (
+            (
+                {"auth_time": int(time.time()) - 3600},
+                "did not ask you to sign in again",
+            ),
+            ({"auth_time": None}, "does not say when you signed in"),
+        ):
+            provider.signs_in_again = stated
+            back = _again(provider, root, plan_ref)
+            assert (back.status_code, said in back.text) == (403, True), back.text
+            refused(_confirm(root, plan_ref), "fresh_sign_in_spent")
+        provider.signs_in_again = {}
+        back = _again(provider, root, plan_ref, who="ada")
+        assert (back.status_code, "Somebody else" in back.text) == (403, True)
+        # Another browser of the same person has no proof.
+        assert _again(provider, root, plan_ref).status_code == 303
+        other = enter(provider, browser, "root", **IT)
+        refused(_confirm(other, plan_ref), "fresh_sign_in_spent")
+        # The proof is for this plan alone, and it is gone after the attempt.
+        second = _held(root, "ops.config.set", _SETTING)
+        refused(_confirm(root, second), "changed")
+        refused(_confirm(root, plan_ref), "fresh_sign_in_spent")
+        # Once more, properly: it runs once.
+        assert _again(provider, root, plan_ref).status_code == 303
+        assert _confirm(root, plan_ref)[0] == 200
+        assert _confirm(root, plan_ref)[0] in (403, 409, 410)
+
+
+def test_the_operator_demands_a_stronger_sign_in() -> None:
+    with _root(ARBORA_CONFIRM_AMR="otp") as (stack, provider, _browser, root):
+        plan_ref = _held(root, "ops.backup", _BACKUP)
+        back = _again(provider, root, plan_ref)
+        assert (back.status_code, "stronger sign-in" in back.text) == (403, True)
+        provider.signs_in_again = {"amr": ["pwd", "otp"], "acr": "2"}
+        assert _again(provider, root, plan_ref).status_code == 303
+        assert _confirm(root, plan_ref)[0] == 200
+        assert "amr=pwd otp" in json.dumps(stack["logs"]())

@@ -20,6 +20,12 @@ CallerBuilder = Callable[[Mapping[str, Any], Any, Any], dict[str, str]]
 _POLICY_OPS = frozenset({"policy.create", "policy.update", "policy.retire"})
 
 
+def confirmation_evidence(caller: Any) -> dict[str, str]:
+    """How the person confirmed the held plan of this call (ARBORA-OPS-R918.12.2)."""
+    given = getattr(caller, "confirmation", None)
+    return {} if given is None else {"confirmation": given.evidence()}
+
+
 def _value(result: Any) -> Mapping[str, Any]:
     value = getattr(result, "value", None)
     return value if isinstance(value, Mapping) else {}

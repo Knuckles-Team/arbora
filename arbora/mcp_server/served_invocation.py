@@ -30,7 +30,7 @@ from arbora.access.action_policy import ActionPolicies
 from arbora.api.domain.agent_host.shipped_library import ShippedAgentsReport
 from arbora.core.environment import read_env
 from arbora.core.settings import RuntimeConfig
-from arbora.identity.ports import BrowserBoundaryFactory
+from arbora.identity.ports import BrowserBoundaryFactory, web_page
 from arbora.mcp_server.served_background import (
     _background_services,
     _chained_startup,
@@ -869,6 +869,23 @@ def _bind_people(
     )
 
 
+def _with_plan_sign_in(
+    bindings: Mapping[str, Any] | None,
+    config: Any,
+    broker: Any,
+    connect: Any,
+    graph: str,
+) -> Mapping[str, Any] | None:
+    """Beside an identity provider a person confirms a held plan by signing in again."""
+    from arbora.api.http.console_confirm import PLAN_SIGN_IN
+    from arbora.identity.ports import plan_sign_in
+
+    if bindings is None or broker is None or not config.auth_jwt_issuer:
+        return bindings
+    build = plan_sign_in(config, broker, connect=connect, graph=graph)
+    return {**bindings, PLAN_SIGN_IN: build}
+
+
 def compose_served_invocation(
     *,
     keys: JwksCache,
@@ -1014,6 +1031,7 @@ def compose_served_invocation(
             return connect_context(session().tenant).to_claims()
 
         _bind_people(config, broker, process_client, graph, session, cutoffs)
+        bindings = _with_plan_sign_in(bindings, config, broker, process_client, graph)
 
         async def broker_startup() -> None:
             await check_identity_broker(broker, external=bool(config.auth_jwt_issuer))
@@ -1304,7 +1322,8 @@ def compose_served_invocation(
             principal=confirm_principal,
         ),
         authenticator=AmbientHTTPAuthenticator(
-            session_for_request=partial(verified_bearer_session_for_request, keys)
+            session_for_request=partial(verified_bearer_session_for_request, keys),
+            **web_page(config),
         ),
     )
 

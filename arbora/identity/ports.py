@@ -18,6 +18,10 @@ from arbora.observability.state import IdentityContract
 
 from .engine import IdentityUnavailable, Resolution
 
+#: Where the provider sends a person back who confirms something with a fresh sign-in.
+#: An address of its own: the answer of an ordinary sign-in never comes here.
+FRESH_CALLBACK = "/auth/fresh/callback"
+
 
 def native_signin_scopes() -> list[str]:
     """The sign-in scopes of the native MCP client (ARBORA-IDENTITY-R030.4.8).
@@ -46,6 +50,21 @@ def bind_people(config: Any, broker: Any, **engine: Any) -> None:
     from .people_directory import bind_people as bind
 
     bind(config, broker, **engine)
+
+
+def plan_sign_in(config: Any, broker: Any, **engine: Any) -> Any:
+    """The fresh sign-in with which a person confirms one held plan."""
+    from .plan_sign_in import plan_sign_in as build
+
+    return build(config, broker, **engine)
+
+
+def web_page(config: Any) -> dict[str, Any]:
+    """Where arbora's own page lives and the provider's client that people use there."""
+    from .fresh_flow import page_origin
+    from .web_client import web_client
+
+    return {"console_origin": page_origin(config), "web_client": web_client()}
 
 
 def check_sign_in_settings(config: Any) -> None:

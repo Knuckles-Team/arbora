@@ -407,6 +407,24 @@ when the provider still states it. Who signs in during the first 30 seconds afte
 has none of the provider's roles until the next sign-in. An access token of another device that is less than 30 seconds old at the sign-out
 can still work until it ends.
 
+**Confirm a change of the installation.** Arbora asks the person again before it changes what
+concerns the whole installation, for example a setting, a role, a backup or the removal of a
+server. The web interface shows what will happen. The person then signs in once more at the
+provider and comes back to the same page. This sign-in counts for this one request, in this
+browser, for five minutes and once. No program and no agent can confirm, also not with the
+token of an administrator.
+
+The provider must send the claim `auth_time` in the ID token; most do when a client asks for
+a new sign-in. Without it arbora refuses and names the reason. Then use the commands of
+`arbora-identity` on the host for what they offer. Register `<WEBUI_ORIGIN>/auth/fresh/callback`
+at the provider as a second address to come back to. The provider decides how the person signs
+in, for example with a password and a code. Arbora records the method that the provider names.
+`ARBORA_CONFIRM_ACR` (one of these values) and `ARBORA_CONFIRM_AMR` (all of these values), each
+separated by spaces, demand a certain method for every confirmation.
+
+An installation without sign-in asks for the confirmation on its own page on the same machine.
+The secret of the installation is not enough.
+
 **The directory sync** (`ARBORA_LDAP_HOST`) follows the groups of an LDAP directory.
 `ARBORA_LDAP_GROUP_ROLES` says which group gives which roles. Who is in no such group any more
 loses the roles that the setting names, administrator included, and keeps every other role. One
@@ -421,7 +439,8 @@ disable them there. A role that you take out of the setting is no longer the dir
 take it away in arbora.
 
 **End all sessions of a person.** Run `arbora-identity end-sessions --person <user name>`
-on the host. The web interface does not offer it in this version.
+on the host, or use the page of the person in the web interface, where an administrator
+confirms it.
 Everything from a sign-in before that moment is refused, also a token that a program renewed
 since. The person's running agents end too, before their next step: a model request, a tool
 call or any other effect. Such a run ends as failed and names this reason; what it did before

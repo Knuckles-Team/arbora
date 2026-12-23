@@ -401,6 +401,17 @@ class EgPlanStore:
             return None, refusal
         return self._console_params(plan_ref, grant)
 
+    async def held_call(
+        self, plan_ref: str, caller: RequestCaller, registry_digest: str
+    ) -> tuple[str, dict[str, Any]] | OpError:
+        """The operation and the arguments of this caller's own held plan."""
+        shown, refusal = await self.get_console_plan(plan_ref, caller, registry_digest)
+        if shown is None:
+            return refusal or OpError("PLAN_MISMATCH")
+        lease = await self._leases.get(tenant=caller.tenant, lease_id=plan_ref)
+        params = self._open(plan_ref, str(lease["grant"][_SEALED]))
+        return str(shown["op"]), params
+
     def _console_params(
         self, plan_ref: str, grant: Mapping[str, Any]
     ) -> tuple[dict[str, Any] | None, OpError | None]:

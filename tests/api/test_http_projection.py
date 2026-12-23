@@ -263,7 +263,9 @@ async def test_console_projection_passes_only_verified_surface() -> None:
 
     caller = SimpleNamespace(request_id="req")
     endpoint = make_endpoint(
-        SimpleNamespace(id="identity.users.disable"),
+        SimpleNamespace(
+            id="identity.users.disable", surfaces={Surface.HTTP, Surface.CONSOLE}
+        ),
         services=SimpleNamespace(registry=SimpleNamespace(digest="digest")),
         authenticate=lambda _: _return_caller(caller),
         invoke=fake_invoke,

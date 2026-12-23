@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException, Request
 
+from arbora.api.invoke.attended import LOCAL_PAGE
 from arbora.api.mcp.caller import caller_from_session
 from arbora.core.settings import RuntimeConfig
 from arbora.run_origin import client_of_session, in_agent_run
@@ -45,9 +46,12 @@ class AmbientHTTPAuthenticator:
         session_for_request: Callable[[Request], Awaitable[Any]] | None = None,
         verify_browser_session: Callable[[Request, Any], Awaitable[int | None]]
         | None = None,
+        web_client: str = "",
     ) -> None:
         # Configured at the server composition root, never from a request.
         self.console_origin = console_origin
+        #: The provider's client of the web interface, which keeps a person's token sealed.
+        self.web_client = web_client
         if session_for_request is not None and not callable(session_for_request):
             raise ValueError("Verified HTTP session resolver required")
         if verify_browser_session is not None and not callable(verify_browser_session):
@@ -56,7 +60,32 @@ class AmbientHTTPAuthenticator:
         self._verify_browser_session = verify_browser_session
 
     def is_console_request(self, request: Request, caller: Any) -> bool:
-        """Only a fresh attended browser session may use Surface.CONSOLE."""
+        """Whether a person sends this themselves from arbora's own page.
+
+        The page only shows a held plan and asks for the confirmation; what confirms it is
+        judged at the plan. Without sign-in the check of the request says where it came
+        from. A person of a provider comes from the page's origin with the token of the web
+        client. A session of arbora's own sign-in needs its fresh second factor here.
+        """
+        if caller.credential_kind == "none":
+            return bool(caller.own_request and caller.admission == LOCAL_PAGE)
+        if caller.credential_kind == "bearer":
+            return self._from_the_web_page(request, caller)
+        return self._from_a_fresh_session(request, caller)
+
+    def _from_the_web_page(self, request: Request, caller: Any) -> bool:
+        origin = request.headers.get("origin")
+        return bool(
+            self.console_origin
+            and origin == self.console_origin
+            and self.web_client
+            and caller.client == self.web_client
+            and caller.own_request
+            and caller.principal_kind == "human"
+            and not caller.delegated
+        )
+
+    def _from_a_fresh_session(self, request: Request, caller: Any) -> bool:
         state = request.scope.get("state") or {}
         if state.get("arbora_session_admitted") is not True:
             return False

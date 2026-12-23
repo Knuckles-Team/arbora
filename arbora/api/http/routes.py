@@ -192,6 +192,22 @@ def _surface_for(
     return Surface.HTTP
 
 
+def _operation_surface(
+    request: Request,
+    caller: Any,
+    is_console_request: Callable[[Request, Any], bool] | None,
+    op: Any,
+) -> Any:
+    """The console for a request of arbora's own page, where ``op`` is served there.
+
+    Most operations are not: the page calls them like every other client.
+    """
+    from arbora.api.registry import Surface
+
+    served = Surface.CONSOLE in getattr(op, "surfaces", ())
+    return _surface_for(request, caller, is_console_request if served else None)
+
+
 def make_endpoint(
     op: Any,
     *,
@@ -250,7 +266,7 @@ def make_endpoint(
                 op.id,
                 params,
                 caller,
-                _surface_for(request, caller, is_console_request),
+                _operation_surface(request, caller, is_console_request, op),
                 services=services,
                 plan_ref=plan_ref,
                 idempotency_key=key,

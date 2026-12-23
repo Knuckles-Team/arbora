@@ -4,6 +4,7 @@
 
 ### Added
 
+- An administrator who signs in with a provider confirms changes of the whole installation, for example a setting, a role or a backup, by signing in again there. This needs the claim `auth_time` and the address `/auth/fresh/callback` at the provider. `ARBORA_CONFIRM_ACR` and `ARBORA_CONFIRM_AMR` demand a certain method.
 - `AUTH_PERSON_CLIENTS` names further programs, for example a terminal program, in which a person starts an agent without a preview. The web client always counts. Every other client gets a preview first.
 - `arbora-identity setup` prepares sign-in with any OpenID Connect provider from the settings alone. Everybody whom the provider signs in can work at once: read, keep their own data and start agents. `ARBORA_ADMIN_CLAIM`, `ARBORA_EDITOR_CLAIM` and `ARBORA_APPROVER_CLAIM` name who may do more, `ARBORA_REQUIRED_CLAIM` who may come in at all.
 - `arbora-identity disable --person <name>` locks a person out from the host, and `arbora-identity enable` lets them in again. `arbora-identity end-sessions` ends all sign-ins and running agents of a person who may sign in again. None of them needs the web interface or the provider.

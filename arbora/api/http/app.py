@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from secrets import token_hex
 from types import MappingProxyType
 from typing import Any
@@ -46,6 +46,20 @@ def _subapp_path(path: str) -> str:
     if path.startswith("/") and not path.startswith("/api/"):
         return path
     raise ValueError(f"operation HTTP path is outside /api/v1: {path}")
+
+
+def _found_at(
+    registry: Any, caller: Any, doors: Iterable[Any], allowed: Mapping[str, bool]
+) -> tuple[Any, ...]:
+    """What the caller may use at one of ``doors``, each operation once."""
+    found = {
+        op.id: op
+        for door in doors
+        for op in registry.find(
+            caller, surface=door, policy=lambda op, _: allowed.get(op.id, False)
+        )
+    }
+    return tuple(found[op_id] for op_id in sorted(found))
 
 
 def _outcome_response(
@@ -180,15 +194,12 @@ def create_api_application(
                     "authority call failed", exc_info=True
                 )
                 allowed[op.id] = False
-        return registry.find(
-            caller,
-            surface=(
-                Surface.CONSOLE
-                if auth.is_console_request(request, caller)
-                else Surface.HTTP
-            ),
-            policy=lambda op, _: allowed.get(op.id, False),
-        )
+        on_page = auth.is_console_request(request, caller)
+        doors = {
+            Surface.HTTP,
+            Surface.CONSOLE if on_page else Surface.HTTP,
+        }
+        return _found_at(registry, caller, doors, allowed)
 
     async def visible(request: Request) -> tuple[Any, ...] | JSONResponse:
         from arbora.identity.engine import IdentityUnavailable
@@ -313,15 +324,25 @@ def create_api_application(
                 include_in_schema=False,
             )
 
+    # A person confirms a held plan on arbora's own page (ARBORA-OPS-R918.12.2).
+    from .console_confirm import mount_console_page
+
+    def respond(result: Any, current_op: Any, request_id: str) -> JSONResponse:
+        return _outcome_response(
+            result, current_op, digest=registry.digest, request_id=request_id
+        )
+
+    mount_console_page(
+        app, services=services, auth=auth, invoke=invoke, respond=respond
+    )
+
     # A signed code-host delivery is admitted by the identity middleware and served
     # through the same invoke chokepoint (ARBORA-OPS-R896.8).
     mount_scm_events_route(
         app,
         services=services,
         invoke=invoke,
-        response=lambda result, current_op, request_id: _outcome_response(
-            result, current_op, digest=registry.digest, request_id=request_id
-        ),
+        response=respond,
     )
 
     # The virtual checkout streams one repository ref as NDJSON by driving

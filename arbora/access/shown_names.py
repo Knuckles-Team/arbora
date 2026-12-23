@@ -45,6 +45,7 @@ _DEFINED = MappingProxyType(
         "identity.users.deprovision": "user_id",
         "identity.users.disable": "user_id",
         "identity.users.enable": "user_id",
+        "identity.users.force_logout": "user_id",
         "identity.users.unlock": "user_id",
         "messaging.send": "platform channel_id text",
         "policy.action_rules.remove": "rule_id effect",

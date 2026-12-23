@@ -150,6 +150,7 @@ class EgAuditAdapter:
         "subject",
         "subject_session",
         "confirmed_by",
+        "confirmation",
     )
 
     @classmethod

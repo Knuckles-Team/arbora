@@ -25,6 +25,7 @@ from arbora.api.invoke.pipeline_services import (
 )
 from arbora.api.invoke.plan import ConfirmingPerson, PlanBinding, bind_plan
 from arbora.api.invoke.steps import (
+    AnonymousCaller,
     RequestCaller,
     authenticate,
     principal_rule,
@@ -47,6 +48,7 @@ _logger = logging.getLogger(__name__)
 
 
 MFA_FRESH_SECONDS = 900
+_CLOCK_SKEW_MS = 5_000
 
 
 async def _policy(
@@ -124,7 +126,7 @@ async def _effect_plan(
     binding = bind_plan(op, params, caller, services.registry.digest, inner)
     if plan_ref is None:
         return await _issue_plan(op, binding, params, services)
-    if op.confirm == Confirm.CONSOLE and not _console_ready(caller, surface):
+    if op.confirm == Confirm.CONSOLE and not _console_ready(caller, surface, plan_ref):
         return OpError("PRINCIPAL_NOT_ALLOWED")
     return await _consume_plan(
         op, binding, params, plan_ref, (caller, surface), services
@@ -158,7 +160,7 @@ async def _consume_plan(
             plan_ref,
             binding,
             gate=await _gate_now(op, params, services, binding),
-            person=_confirming_person(caller, surface, services),
+            person=_confirming_person(caller, surface, services, plan_ref),
         )
     except Exception:
         logging.getLogger(__name__).warning("authority call failed", exc_info=True)
@@ -310,34 +312,83 @@ def _roles_of(caller: RequestCaller) -> frozenset[str]:
     return frozenset(str(role) for role in roles)
 
 
+def shows_held_plan(op: Any, plan_ref: str | None) -> bool:
+    """Whether the call only makes the plan that a person then confirms on the page."""
+    return bool(op.confirm == Confirm.CONSOLE and plan_ref is None)
+
+
+def _needs_no_factor(op: Any, caller: RequestCaller, plan_ref: str | None) -> bool:
+    """A read, a held plan that is only shown now, or one the person just confirmed."""
+    given = caller.confirmation
+    confirmed = given is not None and given.plan_ref == plan_ref
+    own = confirmed and op.confirm == Confirm.CONSOLE
+    return op.effect == Effect.READ or shows_held_plan(op, plan_ref) or own
+
+
+def console_gate(
+    op: Any,
+    caller: RequestCaller,
+    surface: Surface,
+    config: Any,
+    plan_ref: str | None,
+) -> OpError | None:
+    """What a call needs that a person confirms on arbora's own page."""
+    refused = identity_gate(op, caller, surface, config, plan_ref)
+    if refused is not None or op.confirm != Confirm.CONSOLE:
+        return refused
+    if _console_ready(caller, surface, plan_ref):
+        return None
+    return OpError("PRINCIPAL_NOT_ALLOWED")
+
+
 def _confirming_person(
-    caller: RequestCaller, surface: Surface, services: InvokeServices
+    caller: RequestCaller, surface: Surface, services: InvokeServices, plan_ref: str
 ) -> ConfirmingPerson | None:
     """The caller as the person confirming on the console, or ``None``."""
-    if not _console_ready(caller, surface):
+    if not _console_ready(caller, surface, plan_ref):
         return None
+    at_ms = confirmed_at(caller, plan_ref)
+    assert at_ms is not None
 
     async def transition(**request: Any) -> Any:
         async with services.runtime.as_caller(caller) as client:
             return await client.control_leases.transition(**request)
 
-    assert caller.mfa_at_ms is not None
-    return ConfirmingPerson(_roles_of(caller), caller.mfa_at_ms, transition)
+    return ConfirmingPerson(_roles_of(caller), at_ms, transition)
 
 
-def _console_ready(caller: RequestCaller, surface: Surface) -> bool:
-    if (
-        surface != Surface.CONSOLE
-        or caller.delegated
-        or caller.mfa_at_ms is None
-        or caller.principal_kind != "human"
-        or caller.credential_kind != "session"
-    ):
+def _on_the_page(caller: RequestCaller, surface: Surface) -> bool:
+    """A person themselves on arbora's page; without sign-in the local page stands for one."""
+    kinds = {"anonymous"} if isinstance(caller, AnonymousCaller) else {"human"}
+    page = surface == Surface.CONSOLE and not caller.delegated
+    return page and caller.principal_kind in kinds
+
+
+def confirmed_at(caller: RequestCaller, plan_ref: str | None) -> int | None:
+    """When the person confirmed ``plan_ref``, or entered a second factor in a session."""
+    given = caller.confirmation
+    if given is not None:
+        return given.at_ms if given.plan_ref == plan_ref else None
+    return caller.mfa_at_ms if caller.credential_kind == "session" else None
+
+
+def _console_ready(
+    caller: RequestCaller, surface: Surface, plan_ref: str | None
+) -> bool:
+    """Whether the person may see the held plan, or has just confirmed exactly it."""
+    if not _on_the_page(caller, surface):
+        return False
+    return plan_ref is None or _is_recent(confirmed_at(caller, plan_ref))
+
+
+def _is_recent(at_ms: int | None) -> bool:
+    if at_ms is None:
         return False
     import time
 
-    age_ms = int(time.time() * 1000) - caller.mfa_at_ms
-    return 0 <= age_ms <= MFA_FRESH_SECONDS * 1000
+    # The clock of the provider may be a little ahead.
+    age_ms = int(time.time() * 1000) - at_ms
+    return -_CLOCK_SKEW_MS <= age_ms <= MFA_FRESH_SECONDS * 1000
 
 
 def _effect_authority_valid(
@@ -467,7 +518,11 @@ async def authorize(
 
 
 def identity_gate(
-    op: Any, caller: RequestCaller, surface: Surface, config: Any
+    op: Any,
+    caller: RequestCaller,
+    surface: Surface,
+    config: Any,
+    plan_ref: str | None = None,
 ) -> OpError | None:
     """Admin identity operations need the console and a fresh second factor.
 
@@ -478,7 +533,7 @@ def identity_gate(
         return None
     if surface != Surface.CONSOLE:
         return OpError("CONSOLE_ORIGIN_REQUIRED")
-    if op.effect == Effect.READ:
+    if _needs_no_factor(op, caller, plan_ref):
         return None
     import time
 

@@ -12,6 +12,16 @@ from arbora.core.task_plan_config import TaskPlanConfig
 from arbora.mcp_server.task_plan import evaluate_task_plan
 
 
+def _provider_return(page: Any) -> Any:
+    """Where the provider sends a person back who confirms a held plan."""
+    from starlette.routing import Route
+
+    from arbora.api.http.console_confirm import callback_route
+    from arbora.identity.ports import FRESH_CALLBACK
+
+    return Route(FRESH_CALLBACK, callback_route(page), methods=["GET"])
+
+
 @dataclass(frozen=True)
 class HostedInvocation:
     """Retain one admitted service bundle and its request authenticator.
@@ -124,7 +134,9 @@ class HostedInvocation:
     def mount_http(self, app: Any, *, prefix: str) -> None:
         from arbora.api.http.resource_metadata import protected_resource_metadata_route
 
-        app.mount((prefix.rstrip("/") or "/api") + "/v1", self.http_application())
+        operations = self.http_application()
+        app.mount((prefix.rstrip("/") or "/api") + "/v1", operations)
+        app.router.routes.append(_provider_return(operations.state.console_page))
         app.mount(
             (prefix.rstrip("/") or "/api") + "/runs",
             self.run_compatibility_application(),

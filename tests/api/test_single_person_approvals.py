@@ -460,6 +460,7 @@ def _caller(**changes: Any) -> Any:
         "delegated": False,
         "credential_kind": "session",
         "mfa_at_ms": 1,
+        "confirmation": None,
     }
     return SimpleNamespace(**{**facts, **changes})
 
@@ -471,7 +472,7 @@ def test_an_agent_a_service_or_a_delegated_token_is_never_the_person(
     import time
 
     monkeypatch.setattr(time, "time", lambda: 1 / 1000 + 10)
-    assert _console_ready(_caller(), Surface.CONSOLE) is True
+    assert _console_ready(_caller(), Surface.CONSOLE, "plan-1") is True
     for imposter in (
         _caller(delegated=True),  # an agent using the person's delegated token
         _caller(principal_kind="service"),
@@ -479,8 +480,8 @@ def test_an_agent_a_service_or_a_delegated_token_is_never_the_person(
         _caller(credential_kind="bearer"),
         _caller(mfa_at_ms=None),
     ):
-        assert _console_ready(imposter, Surface.CONSOLE) is False
-    assert _console_ready(_caller(), Surface.MCP) is False
+        assert _console_ready(imposter, Surface.CONSOLE, "plan-1") is False
+    assert _console_ready(_caller(), Surface.MCP, "plan-1") is False
 
 
 # --------------------------------------------------- the single-operator re-auth
