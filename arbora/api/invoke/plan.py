@@ -445,6 +445,17 @@ class EgPlanStore:
             return None, refusal
         return self._console_params(plan_ref, grant)
 
+    async def held_call(
+        self, plan_ref: str, caller: RequestCaller, registry_digest: str
+    ) -> tuple[str, dict[str, Any]] | OpError:
+        """The operation and the arguments of this caller's own held plan."""
+        shown, refusal = await self.get_console_plan(plan_ref, caller, registry_digest)
+        if shown is None:
+            return refusal or OpError("PLAN_MISMATCH")
+        lease = await self._leases.get(tenant=caller.tenant, lease_id=plan_ref)
+        params = self._open(plan_ref, str(lease["grant"][_SEALED]))
+        return str(shown["op"]), params
+
     def _console_params(
         self, plan_ref: str, grant: Mapping[str, Any]
     ) -> tuple[dict[str, Any] | None, OpError | None]:
@@ -485,6 +496,26 @@ class EgPlanStore:
         if any(grant.get(key) != value for key, value in wanted.items()):
             return None, OpError("PLAN_MISMATCH")
         return lease, None
+
+    async def confirm_own(
+        self,
+        plan_ref: str,
+        binding: PlanBinding,
+        gate: GateResolution,
+        person: ConfirmingPerson,
+    ) -> OpError | None:
+        """Count the person's own confirmation as the approval that a live plan waits for.
+
+        It runs before the plan is used and before anything is journaled, so a refusal
+        leaves the plan open for another approver. A plan that is not live, or not this
+        one, is judged where it is used.
+        """
+        lease, refusal = await self.validate(plan_ref, binding)
+        if lease is None or refusal is not None or not gate.asks:
+            return None
+        grant = lease["grant"]
+        issued = binding.as_issued(grant)
+        return await self._gated_refusal(grant, plan_ref, issued, gate, person)
 
     async def consume(
         self,
@@ -944,6 +975,14 @@ class PlanStore(Protocol):
         person: ConfirmingPerson | None = None,
         session: Any = None,
         gate_unreadable: bool = False,
+    ) -> OpError | None: ...
+
+    async def confirm_own(
+        self,
+        plan_ref: str,
+        binding: PlanBinding,
+        gate: GateResolution,
+        person: ConfirmingPerson,
     ) -> OpError | None: ...
 
     async def approval_of(

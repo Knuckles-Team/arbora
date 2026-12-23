@@ -92,8 +92,9 @@ def with_own_client(
     if caller is None:
         return caller
     asked = caller.own_request and not nested and not in_agent_run()
-    facts: dict[str, Any] = {"direct": False, "by_person": False}
+    facts: dict[str, Any] = {"direct": False, "by_person": False, "confirmation": None}
     if asked:
+        facts["confirmation"] = caller.confirmation
         facts["direct"] = _is_direct(op_id, caller)
         facts["by_person"] = _is_asked_by_person(op_id, caller, clients)
     if not (asked and _is_personal(op_id, params)):
@@ -102,6 +103,12 @@ def with_own_client(
 
 
 def own_factor(caller: Any) -> int | None:
+    """When the person confirmed this plan or entered a second factor, in their own request."""
+    given = getattr(caller, "confirmation", None)
+    return _session_factor(caller) if given is None else int(given.at_ms)
+
+
+def _session_factor(caller: Any) -> int | None:
     """When the person entered a second factor, for their own request in a session only."""
     if caller.credential_kind == "session" and caller.own_request:
         return caller.mfa_at_ms

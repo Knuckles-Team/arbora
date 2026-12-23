@@ -78,11 +78,15 @@ class Provider:
         issuer.people = self.answer
         self._codes: dict[str, tuple[str, dict[str, Any]]] = {}
         self._refresh: dict[str, tuple[str, dict[str, Any]]] = {}
+        self._again: dict[str, dict[str, list[str]]] = {}
+        #: What an ID token states beside the sign-in now, for a sign-in once more.
+        self.signs_in_again: dict[str, Any] = {}
 
     def approve(self, location: str, who: str, facts: dict[str, Any]) -> dict[str, str]:
         asked = parse_qs(urlsplit(location).query)
         code = secrets.token_hex(8)
         self._codes[code] = (who, facts)
+        self._again[code] = asked
         return {"state": asked["state"][0], "code": code}
 
     def answer(self, asked: dict[str, str]) -> tuple[int, bytes]:
@@ -98,7 +102,17 @@ class Provider:
             "refresh_token": refresh,
             "expires_in": held[1].get("exp", now + 300) - now,
         }
+        body |= self._id_token(held[0], self._again.pop(asked.get("code", ""), {}))
         return 200, json.dumps(body).encode()
+
+    def _id_token(self, who: str, asked: dict[str, list[str]]) -> dict[str, str]:
+        """The ID token of a sign-in once more, which names the nonce of its start."""
+        if asked.get("max_age") != ["0"]:
+            return {}
+        stated = {"aud": CLIENT, "auth_time": int(time.time())}
+        stated |= {"nonce": asked["nonce"][0], **self.signs_in_again}
+        kept = {k: v for k, v in stated.items() if v is not None}
+        return {"id_token": self._token(who, kept)}
 
     def _token(self, who: str, facts: dict[str, Any]) -> str:
         from joserfc import jwt

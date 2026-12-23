@@ -240,6 +240,22 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         False,
     ),
     (
+        "ARBORA_CONFIRM_ACR",
+        "string",
+        "",
+        "ARBORA-OPS-R918.12.2",
+        ("arbora.identity.plan_sign_in",),
+        False,
+    ),
+    (
+        "ARBORA_CONFIRM_AMR",
+        "string",
+        "",
+        "ARBORA-OPS-R918.12.2",
+        ("arbora.identity.plan_sign_in",),
+        False,
+    ),
+    (
         "ARBORA_CONNECTOR_IDENTITIES_FILE",
         "string",
         "",

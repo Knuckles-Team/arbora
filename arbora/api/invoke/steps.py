@@ -24,6 +24,24 @@ FORBIDDEN_OWNER = frozenset({"owner", "owner_ref"})
 
 
 @dataclass(frozen=True, slots=True)
+class PlanConfirmation:
+    """The person just confirmed one held plan themselves (ARBORA-OPS-R918.12.2).
+
+    They signed in again at the provider for it, or they use arbora's own page on this
+    machine where nobody signs in. Only the confirmation page's door makes one.
+    """
+
+    plan_ref: str
+    at_ms: int
+    #: How the provider says that they signed in, as far as it says so.
+    method: str = ""
+
+    def evidence(self) -> str:
+        """For the audit entry: when the person signed in for this, and how."""
+        return f"at={self.at_ms}; {self.method or 'the provider names no method'}"
+
+
+@dataclass(frozen=True, slots=True)
 class _CallerFacts:
     """Authority supplied by an authenticated surface adapter, never by params."""
 
@@ -51,6 +69,8 @@ class _CallerFacts:
     #: Whether a person asked for this call, as their own outermost request, through a
     #: program in which people write the message (ARBORA-OPS-R867.11).
     by_person: bool = False
+    #: The one held plan that the person confirmed with this request.
+    confirmation: PlanConfirmation | None = None
     session: Any = field(default=None, compare=False, repr=False)
 
     def __post_init__(self) -> None:

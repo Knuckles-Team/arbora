@@ -35,7 +35,7 @@ from arbora.api.invoke.audit import (
     ReservationState,
     kept_outcome,
 )
-from arbora.api.invoke.audit_evidence import result_evidence
+from arbora.api.invoke.audit_evidence import confirmation_evidence, result_evidence
 from arbora.api.invoke.autonomy import (
     is_uncalibrated,
     require_autonomy_clearance,
@@ -56,14 +56,15 @@ from arbora.api.invoke.inner_calls import (
 from arbora.api.invoke.personal_acts import content_refusal
 from arbora.api.invoke.pipeline_authority import (
     _base_authority,
-    _console_ready,
     _effect,
     _effect_authority_valid,
     _plan_gated,
     _refresh,
     _valid_fleet_decision,
+    approval_wait,
     authorize,
-    identity_gate,
+    console_gate,
+    shows_held_plan,
     split_envelope,
 )
 from arbora.api.invoke.pipeline_services import (
@@ -92,7 +93,6 @@ from arbora.api.invoke.steps import (
 )
 from arbora.api.registry import (
     AuditClass,
-    Confirm,
     Effect,
     Idempotency,
     Surface,
@@ -512,6 +512,7 @@ def _client_evidence(call: _Call) -> dict[str, str]:
 def _evidence(call: _Call, extra: Mapping[str, str] | None) -> dict[str, str]:
     """Counts and identifiers only: screening fields and the hook decisions."""
     named = {**_class_evidence(call), **_client_evidence(call)}
+    named |= confirmation_evidence(call.caller)
     merged = {**named, **call.admission_evidence, **(extra or {})}
     if call.hook_records and "hooks" not in merged:
         merged["hooks"] = json.dumps(
@@ -608,27 +609,26 @@ def _missing_idempotency_key(call: _Call) -> bool:
 
 def _person_gate(call: _Call) -> OpError | None:
     config = call.services.config
-    return identity_gate(call.op, call.caller, call.surface, config) or _act_refusal(
-        call.op.id, call.arguments, call
-    )
+    held = console_gate(call.op, call.caller, call.surface, config, call.plan_ref)
+    return held or _act_refusal(call.op.id, call.arguments, call)
 
 
 def _act_refusal(op_id: str, given: Mapping[str, Any], call: _Call) -> OpError | None:
     """What nobody sends, then what only the person does on their own page."""
-    services = call.services
-    return content_refusal(op_id, given, services.registry) or attended_refusal(
-        op_id, given, call.caller, services.config
-    )
+    refused = content_refusal(op_id, given, call.services.registry)
+    return refused or _unattended(op_id, given, call)
+
+
+def _unattended(op_id: str, given: Mapping[str, Any], call: _Call) -> OpError | None:
+    if shows_held_plan(call.op, call.plan_ref):
+        return None
+    return attended_refusal(op_id, given, call.caller, call.services.config)
 
 
 def _execution_refusal(call: _Call) -> OpError | None:
     gate = _person_gate(call)
     if gate is not None:
         return gate
-    if call.op.confirm == Confirm.CONSOLE and not _console_ready(
-        call.caller, call.surface
-    ):
-        return OpError("PRINCIPAL_NOT_ALLOWED")
     if _missing_idempotency_key(call):
         return OpError("INVALID_ARGUMENT", {"field": "idempotency_key"})
     if call.governed and not call.native_replay and not call.external_replay:
@@ -674,7 +674,7 @@ async def _confirmation_gate(call: _Call) -> OpError | OpResult | None:
     cleared = _standing_clears(call, _decision_clears(call, cleared))
     if cleared is not None or call.plan_ref is None:
         return cleared
-    return await _approval_wait(call)
+    return await approval_wait(call)
 
 
 def _decision_clears(call: _Call, refusal: OpError | None) -> OpError | None:
@@ -705,25 +705,6 @@ def _standing_clears(call: _Call, refusal: OpError | None) -> OpError | None:
         return refusal
     cast(dict, call.admission_evidence)["standing_authorization"] = grant.id
     return None
-
-
-async def _approval_wait(call: _Call) -> OpError | None:
-    """Answer a plan still waiting for an approver without journaling a terminal outcome.
-
-    The same ``plan_ref`` runs once it is approved (ARBORA-OPS-R918.3): journal nothing.
-    """
-    wait = getattr(call.services.plans, "approval_wait", None)
-    if wait is None:
-        return None
-    who = call.caller
-    try:
-        found = await wait(call.plan_ref, who.tenant, who.principal, who.session)
-    except Exception:
-        logging.getLogger(__name__).debug(
-            "an unreadable lease is not a wait", exc_info=True
-        )
-        return OpError("UNAVAILABLE", {"reason": "plan lease unavailable"})
-    return None if found is None else OpError("APPROVAL_REQUIRED", found)
 
 
 def _journal_key(call: _Call) -> str | None:

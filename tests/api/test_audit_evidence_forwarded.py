@@ -36,6 +36,7 @@ EVENT = {
     "subject": "person:two",
     "subject_session": "sess:two",
     "confirmed_by": "person",
+    "confirmation": "at=1; amr=otp",
     "hooks": "pre:allow;post:allow|x" + "y" * 300,
 }
 

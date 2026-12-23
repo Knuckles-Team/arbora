@@ -32,6 +32,7 @@ from .federated import (
 )
 from .oidc import OidcTokenRefused, check_id_token_claims
 from .oidc_transport import pkce_challenge
+from .ports import FRESH_CALLBACK
 
 if TYPE_CHECKING:
     from .fresh_sign_in import FreshBinding, FreshSignIn, RequiredMethods
@@ -50,8 +51,6 @@ __all__ = [
     "page_origin",
 ]
 
-#: An address of its own: the answer of an ordinary sign-in never comes here.
-FRESH_CALLBACK = "/auth/fresh/callback"
 #: ``Lax``, not ``Strict``: the provider sends the browser back from another site.
 FRESH_COOKIE = "__Host-arbora_fresh"
 #: From the click to the answer of the provider, and from there to the decision.

@@ -4,6 +4,7 @@
 
 ### Added
 
+- An administrator who signs in with a provider confirms changes of the whole installation, for example a setting, a role or a backup, by signing in again there. This needs the claim `auth_time` and the address `/auth/fresh/callback` at the provider. `ARBORA_CONFIRM_ACR` and `ARBORA_CONFIRM_AMR` demand a certain method.
 - `AUTH_PERSON_CLIENTS` names further programs, for example a terminal program, in which a person starts an agent without a preview. The web client always counts. Every other client gets a preview first.
 - `arbora-identity setup` prepares sign-in with any OpenID Connect provider from the settings alone. Everybody whom the provider signs in can work at once: read, keep their own data and start agents. `ARBORA_ADMIN_CLAIM`, `ARBORA_EDITOR_CLAIM` and `ARBORA_APPROVER_CLAIM` name who may do more, `ARBORA_REQUIRED_CLAIM` who may come in at all.
 - `arbora-identity disable --person <name>` locks a person out from the host, and `arbora-identity enable` lets them in again. `arbora-identity end-sessions` ends all sign-ins and running agents of a person who may sign in again. None of them needs the web interface or the provider.
@@ -63,7 +64,7 @@
 - **Action needed: `fleet.call` is judged by the tool it calls.** The autonomy question, the approval rule, the plan and the audit entry use the action class `fleet.call:<server>:<tool>`.
   - Trust that the engine recorded for `fleet.call` as a whole does not carry over. A tool that writes needs a confirmed plan until it has clean outcomes of its own.
   - An existing approval rule for `fleet.call` stays valid for each tool without a rule of its own. To gate one tool differently, call `approvals.rules.set` with `action_kind` set to `fleet.call:<server>:<tool>`.
-  - A tool that declares neither `readOnlyHint: true` nor `destructiveHint: false` now counts as destructive and needs an approved plan; it counted as a write before. Without an approval rule for the tool or for `fleet.call` such a call refuses `APPROVAL_REQUIRED` and names the missing rule. Set one rule for `fleet.call` before the upgrade, or install connector versions that declare the effects of their tools.
+  - A tool that declares neither `readOnlyHint: true` nor `destructiveHint: false` now counts as destructive and needs an approved plan; it counted as a write before. Without an approval rule for the tool or for `fleet.call` one person with the role `operator` approves each such call. Install connector versions that declare the effects of their tools to be asked less often.
 - **A2A `message/send` that waits for the reply is refused before the agent runs.** It ran the agent and then refused the reply, because arbora has no reviewer for replies yet. The error is `-32004` with reason `OUTPUT_REVIEW_UNAVAILABLE`. Use `message/stream`. A send with `blocking: false` works as before. This version does not review agent replies. A reply over `message/stream`, and a task that is read after `blocking: false`, is returned without a review.
 - **A chat channel starts no agent in this version.** A turn needs the sender's own verified session, which comes in a later version. A listed sender gets a sentence that says so, and `/help` and `/status` still answer. `/tools` is no longer a built-in command. Use the web interface, a terminal client or A2A.
 - The process identity needs three more roles: `node:write`, `identity:read` and `observe:read`.
@@ -92,10 +93,6 @@
 - Arbora refuses a decision record that states who approved it. Approve with `decide.recommendation.approve`; it names the person who calls it. An engine method that carries other engine methods (`eg.cluster.BranchWrite`, `eg.transactions.ApplyChangeEnvelope*`) takes ordinary calls only.
 - While the action rules in the store, or the file that `ACTION_POLICY_PATH` names, cannot be read, actions wait instead of running, and a damaged rule holds what it names. New: `policy.action_rules.list` and `policy.action_rules.remove` for a person with the role `operator`, and the health check `action_rules`. New rules go into the file that `ACTION_POLICY_PATH` names.
 - Arbora no longer stores the result or the error text of a connector call. Repeating a call that already ran answers `already_done: true`, not the first result. Results that an earlier version stored stay in its data; treat that data and its backups as secret.
-- **Action needed: `fleet.call` is judged by the tool it calls.** The autonomy question, the approval rule, the plan and the audit entry use the action class `fleet.call:<server>:<tool>`.
-  - Trust that the engine recorded for `fleet.call` as a whole does not carry over. A tool that writes needs a confirmed plan until it has clean outcomes of its own.
-  - An existing approval rule for `fleet.call` stays valid for each tool without a rule of its own. To gate one tool differently, call `approvals.rules.set` with `action_kind` set to `fleet.call:<server>:<tool>`.
-  - A tool that declares neither `readOnlyHint: true` nor `destructiveHint: false` now counts as destructive and needs an approved plan; it counted as a write before. Without an approval rule for the tool or for `fleet.call` one person with the role `operator` approves each such call. Install connector versions that declare the effects of their tools to be asked less often.
 - Scheduled curation does not run in this version. `ARBORA_CURATOR_TICK_S` is `0` by default. The readiness report shows the curator as not available in this version.
 - **Arbora checks an agent before each run.** A run gets its instructions and its tools only from the agent's own library record. Each refusal says its reason in a sentence, before anything is started.
   - **Action needed if you changed a built-in agent.** The built-in agents run only with exactly the content that arbora ships. A changed one is refused with `agent_changed`; save your version under a new name. A saved agent that sets limits, model settings or contracts in `runtime`, or another model or ontology than the shipped one, is refused too, because a run does not apply them yet. Removing a tool or skill stops every agent that names it. Arbora publishes only the ones that are missing, and an agent that an administrator removed stays removed.
@@ -110,12 +107,6 @@
 - Sign-in with SAML. Use a provider with OpenID Connect; Keycloak can stand between.
 - The setup code and its web route. The command `arbora-identity claim --username <name>` creates the first administrator.
 - A SAML sign-in that starts at the provider. SAML starts at `/auth/saml/login?provider=<provider id>`, and each entry of `ARBORA_IDENTITY_SAML_PROVIDERS` needs `sso_url`.
-- Scheduled curation does not run in this version. `ARBORA_CURATOR_TICK_S` is `0` by default. The readiness report shows the curator as not available in this version.
-- **Arbora checks an agent before each run.** A run gets its instructions and its tools only from the agent's own library record. Each refusal says its reason in a sentence, before anything is started.
-  - **Action needed if you changed a built-in agent.** The built-in agents run only with exactly the content that arbora ships. A changed one is refused with `agent_changed`; save your version under a new name. A saved agent that sets limits, model settings or contracts in `runtime`, or another model or ontology than the shipped one, is refused too, because a run does not apply them yet. Removing a tool or skill stops every agent that names it. Arbora publishes only the ones that are missing, and an agent that an administrator removed stays removed.
-  - An agent you saved needs a skill, and may use only the skills that arbora ships and the tools that a run offers.
-  - `agents.run` refuses a skill that is not the agent's own, unless the run names a workflow that holds it.
-- A message that names its agent in `metadata.agent_id`, `agentId`, `agentName` or `agent` is refused unless `metadata.agent_name` names the same one; only that field is read. It ran on the default agent before.
 
 ### Fixed
 
@@ -157,7 +148,6 @@
 - A sign-in through a provider ends only in the browser that started it. Before, the answer of a sign-in opened a session in any browser that brought it.
 - Arbora starts while the identity provider does not answer. The readiness reports the sign-in as unavailable until the provider is back.
 - The chart with a separate engine (`topology: out-of-process-shared`) starts. It gives arbora a `tls://` address, which arbora refused as malformed. Arbora trusts the certificate authority under `ca.crt` in the secret `engine.tls.secretName`; `engine.tls.authorityKey` names another key, and an empty value uses the public authorities.
-- **The records of a connected source can be read by a person.** Before, a record that brought no access list was visible to arbora's own process only, also for an administrator. The administrators read it now, or the person whose own credential fetched it. A list of the source stays as it is.
 - **You decide who reads what a connected server brings in.** `fleet.server.set_readers` sets the readers: the owner for a personal server, an administrator for the others. `fleet.status` shows them. Saved research pages and imported account activity belong to the person who asked for them.
 
 ### Security
