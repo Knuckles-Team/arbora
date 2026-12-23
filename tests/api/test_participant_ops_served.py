@@ -394,11 +394,16 @@ def test_participant_memory_journey(
     )
     assert saved.status_code == 200, saved.text
     assert engine.profiles["p1"]["tenant"] == "tenant:one"
+    message = {
+        "role": "user",
+        "messageId": "m-1",
+        "parts": [{"kind": "text", "text": "hello"}],
+    }
     # A run with the saved profile is refused: nothing holds a run to it yet.
     limited = _call(
         app,
         "agents.run",
-        {"message": {"parts": []}, "assistant_profile_ref": "p1"},
+        {"message": message, "assistant_profile_ref": "p1"},
         **{"Idempotency-Key": "run-0"},
     )
     assert limited.status_code == 501, limited.text
@@ -411,7 +416,7 @@ def test_participant_memory_journey(
     ran = _call(
         app,
         "agents.run",
-        {"message": {"parts": []}, "assistant_profile_ref": "p1"},
+        {"message": message, "assistant_profile_ref": "p1"},
         **{"Idempotency-Key": "run-1"},
     )
     assert ran.status_code == 200, ran.text
