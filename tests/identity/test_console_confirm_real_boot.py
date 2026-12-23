@@ -19,7 +19,9 @@ from tests.identity.test_provider_sign_in_real_boot import (
     enter,
     installation,
 )
-from tests.test_real_boot import HEAVY_BOOT_TEST_TIMEOUT_S
+from tests.identity.test_restart_real_boot import _kill
+from tests.identity.test_sessions_end_real_boot import _is_up
+from tests.test_real_boot import HEAVY_BOOT_TEST_TIMEOUT_S, _wait
 
 pytestmark = [
     pytest.mark.real_boot,
@@ -198,3 +200,13 @@ def test_the_operator_demands_a_stronger_sign_in() -> None:
         status, answer = _confirm(root, plan_ref)
         assert status == 200, json.dumps(answer)
         assert "amr=pwd otp" in json.dumps(stack["logs"]())
+
+
+def test_a_confirmation_given_before_a_restart_still_counts_after_it() -> None:
+    with _root() as (stack, provider, _browser, root):
+        plan_ref = _held(root, "ops.backup", _BACKUP)
+        assert _again(provider, root, plan_ref).status_code == 303
+        stack["restart_arbora"](_kill)
+        _wait(lambda: _is_up(root), timeout=120, what="arbora", logs=stack["logs"])
+        status, answer = _confirm(root, plan_ref)
+        assert status == 200, json.dumps(answer)

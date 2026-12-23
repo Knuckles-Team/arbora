@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import json
+import re
+import secrets
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import pytest
 
 from arbora.work_items import RUN_HOLD_SECONDS
-from tests._boot_model import REPLY
-from tests.identity.test_provider_sign_in_real_boot import _ask, enter
+from tests._boot_model import REPLY, TOOL_CALL_TRIGGER
+from tests.identity.test_provider_sign_in_real_boot import _ask, call, enter
 from tests.identity.test_sessions_end_real_boot import (
     TASK_PLAN,
     _all_ended,
@@ -64,3 +67,29 @@ def test_a_run_ends_when_arbora_dies_and_its_person_reads_why(
         # Nothing of the old run stands in the way of a new one.
         status, text = _ask(people["bob"], "hello again")
         assert (status, REPLY in text) == (200, True), text[-3000:]
+
+
+_WISH = {"value": {"theme": "dark"}}
+
+
+# spec: ARBORA-A2A-R001.2.2.4
+def test_what_a_run_asked_for_waits_for_its_person_across_a_restart() -> None:
+    """The plan lies in the engine: the person confirms it afterwards, and it runs once."""
+    wish = {"op": "preferences.set", "params": _WISH, "idempotency_key": "wish-1"}
+    order = f"{TOOL_CALL_TRIGGER} {json.dumps({'tool': 'act', 'with': wish})}"
+    with _set_up() as (stack, _env, provider, browser):
+        ada = enter(provider, browser, "ada")
+        _, text = _ask(ada, order)
+        found = re.search(r"arbora_plan:[0-9a-f]+", text)
+        assert found, text[-6000:]
+        stack["restart_arbora"](_kill)
+        _wait(lambda: _is_up(ada), timeout=120, what="the restart", logs=stack["logs"])
+        assert "dark" not in json.dumps(call(ada, "preferences.get", {}))
+        headers = {
+            "Arbora-Plan-Ref": found[0],
+            "Idempotency-Key": secrets.token_hex(8),
+        }
+        path = "/api/v1/ops/preferences.set"
+        done = ada.send("POST", path, json=_WISH, headers=headers)
+        assert done.status_code == 200, f"{done.text}\n{stack['logs']()[-8000:]}"
+        assert "dark" in json.dumps(call(ada, "preferences.get", {}))
