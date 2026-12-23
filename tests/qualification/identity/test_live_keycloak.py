@@ -78,6 +78,10 @@ def _client(name: str, secret: str = "", **more: Any) -> dict[str, Any]:
     }
 
 
+#: The process of the fixture gets one token for the whole test; the broker renews its own.
+_SERVICE_LIFE_S = {PROCESS_SUBJECT: 7200, BROKER_SUBJECT: 300}
+
+
 def _service(name: str, secret: str, roles: tuple[str, ...]) -> dict[str, Any]:
     """A client that signs in as itself; its token names its roles."""
     held = _client(
@@ -87,7 +91,7 @@ def _service(name: str, secret: str, roles: tuple[str, ...]) -> dict[str, Any]:
         standardFlowEnabled=False,
         # Every other default scope would add a right to the token.
         defaultClientScopes=["basic"],
-        attributes={"access.token.lifespan": "300"},
+        attributes={"access.token.lifespan": str(_SERVICE_LIFE_S[name])},
     )
     stated = {"claim.value": json.dumps(roles), "jsonType.label": "JSON"}
     held["protocolMappers"].append(
