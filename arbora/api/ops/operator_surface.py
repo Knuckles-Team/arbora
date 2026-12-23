@@ -31,7 +31,7 @@ from pydantic import Field, create_model
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_read_op, build_write_op
-from arbora.api.ops.engine_calls import engine_send
+from arbora.api.ops.engine_calls import engine_send, engine_send_as_process
 from arbora.api.ops.knowledge import EngineReply
 from arbora.api.ops.nested_invoke import invoke_registered
 from arbora.api.registry import Effect, OpSpec, Verb
@@ -417,6 +417,28 @@ def _server_request(
     return request
 
 
+#: What an administrator holds to change a server that arbora registered.
+_OWNERS_RIGHT = "admin:fleet-catalog"
+#: The right of the process with which arbora registers the servers of the fleet.
+_REGISTRAR = "kg:admin"
+
+
+async def _registry_send(
+    context: Any, method: str, request: dict[str, Any], *, idempotent: bool = False
+) -> Any:
+    """Ask the server registry, for a holder of the owner's right as arbora's process.
+
+    The registry stands in the graph that all tenants share. No person writes there, and a
+    server that arbora registered is hidden from every other reader. Anybody else asks as
+    themselves, and the engine decides.
+    """
+    if _OWNERS_RIGHT not in context.caller.effective_scopes:
+        return await engine_send(context, method, request, idempotent=idempotent)
+    return await engine_send_as_process(
+        context, method, request, scope=_REGISTRAR, idempotent=idempotent
+    )
+
+
 async def _registered_server(context: Any, name: str) -> dict[str, Any]:
     """The registry row of ``name``; an absent row answers exactly like a foreign one."""
     cursor: Any = None
@@ -424,7 +446,9 @@ async def _registered_server(context: Any, name: str) -> dict[str, Any]:
         request: dict[str, Any] = {"limit": 256}
         if cursor is not None:
             request["cursor"] = cursor
-        page = await engine_send(context, "ListRegisteredServers", {"request": request})
+        page = await _registry_send(
+            context, "ListRegisteredServers", {"request": request}
+        )
         for row in page.get("entries", []) if isinstance(page, Mapping) else []:
             if isinstance(row, Mapping) and row.get("name") == name:
                 return dict(row)
@@ -457,7 +481,7 @@ async def handle_server(
             request["transport"] = row["transport"]
     else:
         request = _server_request(name, params["config"], "enabled")
-    await engine_send(context, "RegisterServer", request, idempotent=True)
+    await _registry_send(context, "RegisterServer", request, idempotent=True)
     return {"value": {"name": name, "desired": request["desired"]}}
 
 
