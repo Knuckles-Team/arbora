@@ -90,7 +90,7 @@ class NoticeClient(FakeClient):
         if method == "Identity":
             return {"kind": "users", "value": USERS}
         if method in ("AgentLibrary", "AgentComponent"):
-            return await self.library.send(method, params, graph)
+            return await self.library.send(method, params, str(graph))
         if method == "Uql":
             return {"rows": [{"principal": "p:author"}]}
         if method == "MutationOutbox":
