@@ -223,6 +223,7 @@ class ArboraErrorCode(StrEnum):
     PERSON_REFUSED = "PERSON_REFUSED"
     CALLER_UNCLEAR = "CALLER_UNCLEAR"
     TOKEN_SUPERSEDED = "TOKEN_SUPERSEDED"
+    TOKEN_TOO_LONG_LIVED = "TOKEN_TOO_LONG_LIVED"
     SECOND_FACTOR_REQUIRED = "SECOND_FACTOR_REQUIRED"
     NAME_RESERVED = "NAME_RESERVED"
     IDENTITY_UNAVAILABLE = "IDENTITY_UNAVAILABLE"
@@ -464,6 +465,7 @@ _ARBORA_STATUS: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.PERSON_REFUSED: 403,
         ArboraErrorCode.CALLER_UNCLEAR: 403,
         ArboraErrorCode.TOKEN_SUPERSEDED: 401,
+        ArboraErrorCode.TOKEN_TOO_LONG_LIVED: 401,
         ArboraErrorCode.SECOND_FACTOR_REQUIRED: 403,
         ArboraErrorCode.NAME_RESERVED: 403,
         ArboraErrorCode.IDENTITY_UNAVAILABLE: 503,
@@ -1384,6 +1386,7 @@ _RPC_CODES: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.PERSON_REFUSED: -32003,
         ArboraErrorCode.CALLER_UNCLEAR: -32003,
         ArboraErrorCode.TOKEN_SUPERSEDED: -32003,
+        ArboraErrorCode.TOKEN_TOO_LONG_LIVED: -32003,
         ArboraErrorCode.SECOND_FACTOR_REQUIRED: -32003,
         ArboraErrorCode.NAME_RESERVED: -32003,
         ArboraErrorCode.IDENTITY_UNAVAILABLE: -32050,

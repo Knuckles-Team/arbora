@@ -29,8 +29,6 @@ class HTTPAuthenticationError(PermissionError):
     status_code: int
     #: The wire code of the refusal; a tenant refusal names its own.
     code: str = "UNAUTHENTICATED"
-    #: The answer's text; only the holder of a verified token learns a reason.
-    sentence: str = "Request refused"
 
 
 class AmbientHTTPAuthenticator:
@@ -142,7 +140,14 @@ class AmbientHTTPAuthenticator:
         except PermissionError as exc:
             # Static, non-secret reason, so a refused caller is diagnosable.
             logger.warning("HTTP caller refused: %s", exc)
-            raise HTTPAuthenticationError("Verified identity required") from None
+            raise _told(exc) from None
+
+
+def _told(fault: PermissionError) -> HTTPAuthenticationError:
+    """What this caller may be told: a verified person learns the reason, others none."""
+    if isinstance(fault, HTTPAuthenticationError):
+        return fault
+    return HTTPAuthenticationError("Verified identity required")
 
 
 def _admission(request: Request) -> str:
@@ -163,6 +168,10 @@ def of_this_request(caller: RequestCaller, admission: str = "") -> RequestCaller
     )
 
 
+def _said(fault: PermissionError) -> str:
+    return getattr(fault, "sentence", "") or "Verified request session required"
+
+
 def _refusal_of(fault: PermissionError) -> HTTPAuthenticationError:
     """The answer to a refused credential; a verified person learns the reason."""
     from arbora.security.people import PersonRefused
@@ -170,9 +179,8 @@ def _refusal_of(fault: PermissionError) -> HTTPAuthenticationError:
     if isinstance(fault, PersonRefused):
         denied = HTTPAuthenticationError(fault.sentence)
         denied.code, denied.status_code = fault.code, fault.status_code
-        denied.sentence = fault.sentence
         return denied
-    refusal = HTTPAuthenticationError("Verified request session required")
+    refusal = HTTPAuthenticationError(_said(fault))
     refusal.code = getattr(fault, "code", HTTPAuthenticationError.code)
     return refusal
 
@@ -278,7 +286,7 @@ async def verify_local_bearer_request(
         return await verify_local_bearer_token(token, keys=keys, scope=request.scope)
     except BearerRefused as refused:
         error = HTTPAuthenticationError("Verified local bearer required")
-        error.sentence = refused.told
+        error.code = refused.code
         #: 401 for every credential refusal, 503 while the authority is unreadable.
         error.status_code = refused.status_code
         raise error from None

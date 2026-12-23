@@ -10,10 +10,9 @@ The default images use registry.invalid and are render-only. Before applying:
 Identity mode: {{ .Values.identity.mode }} (Eunomia: {{ include "arbora.eunomiaType" . }}).
 {{- if ne .Values.identity.mode "none" }}
 People sign in with the identity provider {{ get .Values.arbora.config "AUTH_JWT_ISSUER" }}.
-First boot: create the emergency administrator with a terminal in the arbora container:
-  kubectl exec -it -n {{ .Release.Namespace }} deploy/{{ include "arbora.fullname" . }}-arbora -- arbora-identity claim --username <name>
-The command asks for the password. The web UI has no page for this step.
-This account does not sign in in the browser. People sign in through an identity provider;
+First boot: prepare the sign-in once with a terminal in the arbora container:
+  kubectl exec -it -n {{ .Release.Namespace }} deploy/{{ include "arbora.fullname" . }}-arbora -- arbora-identity setup
+The web UI has no page for this step. People sign in through your identity provider;
 this version cannot set up local accounts.
 {{- end }}
 Arbora service: {{ include "arbora.fullname" . }}-arbora.{{ .Release.Namespace }}.svc

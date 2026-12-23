@@ -401,7 +401,8 @@ since. Who signs in during the first 30 seconds afterwards is refused once and h
 again. Arbora sees the time of the sign-in only in the claim `auth_time`. Without it a program
 can fetch new tokens until its session at the provider ends, so end that session there too. To
 lock somebody out, use `arbora-identity disable`: it refuses every token of the person, new
-ones as well.
+ones as well. After `enable` the person can sign in again, at the earliest 30 seconds after the
+lock-out.
 
 **Who signs which token.** The provider and arbora sign different tokens with different keys.
 Arbora refuses a token with one's name and the other's key.

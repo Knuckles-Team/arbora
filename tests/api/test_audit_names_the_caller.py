@@ -121,16 +121,15 @@ def test_ending_a_session_answers_and_leaves_its_entry(
 
     sent: list[str] = []
 
-    async def owner(*_args: Any) -> str:
-        return "usr:bob"
-
     async def send(_context: Any, method: str, _params: Any) -> None:
         sent.append(method)
         if fault == "effect":
             raise RuntimeError("the engine did not answer")
 
-    monkeypatch.setattr(identity, "_session_principal", owner)
-    monkeypatch.setattr(identity, "engine_send", send)
+    async def held(*_args: Any) -> Any:
+        return "usr:bob", send
+
+    monkeypatch.setattr(identity, "_held_session", held)
     adapter = EgAuditAdapter(ProcessAudit(client, lambda _tenant: PROCESS))
     who = caller()
     services = SimpleNamespace(

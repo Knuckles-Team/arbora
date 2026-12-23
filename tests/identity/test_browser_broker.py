@@ -55,6 +55,7 @@ def broker_fixture(monkeypatch, synthetic_signing_key):
             "tenant_id": "fixture-tenant",
             "roles": ["identity:authenticate"],
             "scope": "identity:authenticate",
+            "iat": int(time.time()),
             "exp": int(time.time()) + 120,
         }
         claims.update(changes)

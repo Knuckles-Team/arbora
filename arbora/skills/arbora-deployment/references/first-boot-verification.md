@@ -24,10 +24,9 @@ graph, and an agent can reach the same backend over MCP.
 
 ## 2a. Engine identity store and agent runs
 
-- [ ] The tenant's engine identity store is claimed once per tenant graph: an
-      operator runs `arbora-identity claim --username <name>` (local mode), which
-      also registers the identity broker; for a store claimed before, run
-      `arbora-identity register-broker`. Until then every A2A
+- [ ] The tenant's engine identity store is set up once per tenant graph: an
+      operator runs `arbora-identity setup`, which also registers the identity
+      broker, the provider, the roles and the emergency administrator. Until then every A2A
       message answers `DELEGATION_UNAVAILABLE` with the reason
       `IDENTITY_NOT_INITIALIZED`.
 - [ ] Each identity-provider subject that may run an agent is an engine user.
