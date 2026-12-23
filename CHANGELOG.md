@@ -138,6 +138,9 @@
 - An agent run can not be scheduled. `schedules.create` refuses it and says so.
 - The records of a run belong to arbora's process. A person reads them with `agents.tasks.get` and `runs.events`, not with a free graph query. Runs of an older version keep their history.
 - A person's run ends unfinished when the arbora process that works on it ends. It stays `working` and is not taken up again; start a new run.
+- A conversation turn that `participant.turn.append` stores is private to the account that stored it. The other participants do not read it, not even when `participant.scope.put` names them in `shared_with`.
+- Sharing through arbora is not available yet; it comes with the next engine version.
+- When arbora cannot record who is affected by ending a session or by a message to another session, the call answers INDETERMINATE although nothing happened.
 
 ## [0.1.12] - 2026-12-10
 

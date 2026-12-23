@@ -9,6 +9,7 @@ no receipt; the tenant is the verified caller's.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from types import MappingProxyType
 from typing import Any, Literal
 
 from pydantic import Field
@@ -19,7 +20,9 @@ from arbora.api.registry import OpSpec
 
 SCOPE = "admin:decision-eval"
 #: The rows of each view, under the engine's own field name.
-_ROWS: Mapping[str, str] = {"receipts": "receipts", "timeline": "entries"}
+_ROWS: Mapping[str, str] = MappingProxyType(
+    {"receipts": "receipts", "timeline": "entries"}
+)
 
 
 class DecisionEvaluationsParams(Params):

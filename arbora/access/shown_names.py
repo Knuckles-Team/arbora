@@ -37,7 +37,6 @@ _DEFINED = MappingProxyType(
         "identity.roles.assign": "user_id role_id",
         "identity.roles.remove": "user_id role_id",
         "identity.roles.upsert": "role scopes description",
-        "identity.self.mfa.credentials.remove": "method credential_id",
         "identity.service_accounts.create": "username display_name roles",
         "identity.service_accounts.deprovision": "service_account_id",
         "identity.service_accounts.disable": "service_account_id",

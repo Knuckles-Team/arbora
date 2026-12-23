@@ -28,6 +28,7 @@ from arbora.mcp_server.served_invocation import (
 from arbora.security import request_identity
 from arbora.security.actor_context import ActorContext, ActorType
 from arbora.security.key_cache import JwksCache
+from tests.a2a._agent_library import Library
 from tests.schema_pins import SchemaPins
 from tests.test_served_operation_api import FakeClient, FakePool
 
@@ -81,21 +82,26 @@ class NoticeClient(FakeClient):
             ],
         }
         self.acked: list[str] = []
+        self.library = Library()
 
     async def _send(
         self, method: str, params: Any, graph: str | None, **kw: Any
     ) -> Any:
         if method == "Identity":
             return {"kind": "users", "value": USERS}
+        if method in ("AgentLibrary", "AgentComponent"):
+            return await self.library.send(method, params, graph)
         if method == "Uql":
             return {"rows": [{"principal": "p:author"}]}
         if method == "MutationOutbox":
-            op = params["op"]
-            if op["op"] == "pull":
-                return {"leases": list(self.pending[op["topics"][0]])}
-            self.acked.append(op["lease"]["record"]["intent"]["key"])
-            return {}
+            return self._outbox(params["op"])
         return await super()._send(method, params, graph, **kw)
+
+    def _outbox(self, op: Any) -> dict[str, Any]:
+        if op["op"] == "pull":
+            return {"leases": list(self.pending[op["topics"][0]])}
+        self.acked.append(op["lease"]["record"]["intent"]["key"])
+        return {}
 
 
 @pytest.fixture

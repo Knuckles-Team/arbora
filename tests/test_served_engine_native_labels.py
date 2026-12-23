@@ -16,6 +16,7 @@ from arbora.epistemic import EpistemicClientPool
 from arbora.mcp_server.served_engine import ServedEngine
 from arbora.security import anonymous
 from arbora.security.session import use_session
+from arbora.semantic_provisioning import ensure_base_graphs
 from tests.security.test_anonymous_mode import local_mode as local_mode
 from tests.test_real_boot import (
     _free_port,
@@ -60,7 +61,12 @@ def native_engine(tmp_path, local_mode):
             )
             session = replace(anonymous.session(), graph="__commons__")
             with use_session(session):
-                yield ServedEngine(pool, lambda: session), session
+                engine = ServedEngine(pool, lambda: session)
+                # What every start does first: a fresh store has no graph of the tenant.
+                asyncio.run(
+                    ensure_base_graphs(engine=engine, session=anonymous.session())
+                )
+                yield engine, session
         finally:
             asyncio.run(pool.close())
             _terminate(process)
