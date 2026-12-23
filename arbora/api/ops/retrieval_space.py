@@ -21,7 +21,6 @@ from pydantic import BaseModel, ConfigDict, Field
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, bound_service, build_read_op
 from arbora.api.ops.retrieval import (
-    RetrievalHit,
     RetrievalSearchOutcome,
     Retriever,
     request_retriever,
@@ -152,7 +151,7 @@ class EngineRetrievalPlan:
 
 
 class _RequestRetriever:
-    """One request's ``Retriever``: the engine search under the caller's own session."""
+    """One request's ``Retriever``: the engine's exact and ranked search as the caller."""
 
     def __init__(self, context: Any) -> None:
         self._context = context
@@ -163,6 +162,7 @@ class _RequestRetriever:
         from arbora.api.ops import engine_calls as _engine
         from arbora.api.ops.engine_calls import engine_send
         from arbora.api.ops.retrieval import MAX_SPANS
+        from arbora.api.ops.retrieval_text import joined_hits, ranked_rows
 
         request = {
             "schema_version": 1,
@@ -178,25 +178,15 @@ class _RequestRetriever:
         spans = answer.get("spans") if isinstance(answer, Mapping) else None
         if not isinstance(spans, list):
             raise OperationRefused("UNAVAILABLE", {"reason": "engine result malformed"})
+        rows = await ranked_rows(self._context, query)
         return RetrievalSearchOutcome(
-            tenant=tenant, hits=tuple(_hit(span) for span in spans)
+            tenant=tenant, hits=joined_hits(query, rows, spans)
         )
 
     async def freshness(self, *, tenant: str) -> Any:
         raise OperationRefused(
             "UNAVAILABLE", {"reason": "the engine publishes no source freshness read"}
         )
-
-
-def _hit(span: Mapping[str, Any]) -> RetrievalHit:
-    text = str(span["context_text"])
-    return RetrievalHit(
-        ref=f"{span['document_id']}@{span['document_revision']}"
-        f":{span['match_start']}-{span['match_end']}",
-        text=text,
-        # Budget accounting only: one token per four bytes, never a ranking input.
-        tokens=max(1, (len(text.encode()) + 3) // 4),
-    )
 
 
 class EngineRetriever:
