@@ -58,6 +58,7 @@ _DEFINED = MappingProxyType(
         "apps.admit": "app_name source_id source_version prior_connector tenant_scope approve dry_run",
         "apps.retire_connector": "run_id approve",
         "fleet.server.remove": "name",
+        "fleet.server.set_readers": "name readers replaces",
         "fleet.servers.register": "name",
         "fleet.servers.remove": "name",
         "fleet.servers.update": "name",

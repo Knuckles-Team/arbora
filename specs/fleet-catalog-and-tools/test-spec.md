@@ -962,3 +962,4 @@ Each entry names the test that proves the row Outcome.
   - Fixture: `tenant_engine_double` with the governed machine and a sole operator.
   - Asserts: the parent lists every declaration file, the 12 work-item kinds and the one pack that the operator named with its kinds; approval moves each child to `Approved`; `begin` runs once; a second run for the same tenant proposes nothing.
   - Negative: the proposer approving without declared self approval refuses GOVERNED_SELF_APPROVAL; a second `begin` refuses GOVERNED_ALREADY_SPENT; a principal without `tenant:provision-approve` refuses GOVERNED_APPROVER_NOT_AUTHORIZED and nothing is provisioned; an approver without `governance:admin-kinds` leaves the declarations open; an operator without the admin scope refuses TENANT_SCOPE_REQUIRED; 65 entries refuse GOVERNED_PARAMS_INVALID.
+- `ARBORA-FLEET-R101.38`: planned L2, an approver reads both addresses and a changed record refuses.

@@ -158,6 +158,19 @@ class ServerAdmin:
         await self._apply(changed)
         return self._report(changed)
 
+    async def set_readers(
+        self, caller: Any, name: str, readers: tuple[str, ...], *, revision: int
+    ) -> tuple[str, ...]:
+        """Record who reads this server's sources; the running server stays as it is."""
+        changed = await self._write(
+            self._registry.set_readers,
+            name,
+            readers,
+            revision=revision,
+            actor=_actor(caller),
+        )
+        return changed.readers
+
     async def admit(self, caller: Any, params: Mapping[str, Any]) -> dict[str, Any]:
         """Approve what the server serves now, and its effects, as an external server.
 

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from typing import Any
 
 from arbora.inventory.declaration import (
@@ -26,6 +27,8 @@ class InventoryIngestWriter:
     declarations: Any = None
     #: The tenant whose accepted connector pack the contract check reads.
     tenant: str = ""
+    #: Puts the readers on every record of a change (ARBORA-OPS-R020.6.12).
+    governed: Callable[[Any], Any] = field(kw_only=True)
 
     def _require_declared(self) -> None:
         held = self.declarations
@@ -86,7 +89,7 @@ class InventoryIngestWriter:
             MedullaIngestTransport(self.client, tenant_id=self.tenant)
         )
         try:
-            receipt = await ingest.submit(binding, change)
+            receipt = await ingest.submit(binding, self.governed(change))
         except IngestError as refused:
             raise InventoryRefused(
                 "INGEST_REFUSED", {"engine_code": getattr(refused, "code", "")}

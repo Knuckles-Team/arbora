@@ -113,6 +113,7 @@
 - Arbora starts while the identity provider does not answer. The readiness reports the sign-in as unavailable until the provider is back.
 - The chart with a separate engine (`topology: out-of-process-shared`) starts. It gives arbora a `tls://` address, which arbora refused as malformed. Arbora trusts the certificate authority under `ca.crt` in the secret `engine.tls.secretName`; `engine.tls.authorityKey` names another key, and an empty value uses the public authorities.
 - **The records of a connected source can be read by a person.** Before, a record that brought no access list was visible to arbora's own process only, also for an administrator. The administrators read it now, or the person whose own credential fetched it. A list of the source stays as it is.
+- **You decide who reads what a connected server brings in.** `fleet.server.set_readers` sets the readers: the owner for a personal server, an administrator for the others. `fleet.status` shows them. Saved research pages and imported account activity belong to the person who asked for them.
 
 ### Security
 

@@ -47,6 +47,11 @@ from arbora.api.domain.ingest.service import (
     IngestSubmissionReceipt,
     IngestSyncReceipt,
 )
+from arbora.api.domain.ingest.source_readers import (
+    ReadersOf,
+    administrators_only,
+    with_readers,
+)
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.core.work_item_errors import WorkItemBackendUnavailable
 from arbora.fleet.declarations import RESOURCES_URI, parse_declaration
@@ -56,7 +61,6 @@ from arbora.ingest.accepted_contract import (
     refusal_detail,
     show_refused_sync,
 )
-from arbora.ingest.source_readers import ReadersOf, administrators_only, with_readers
 from arbora.observer.ci_gate import changed_runs, emit_changes
 
 __all__ = [
@@ -338,6 +342,19 @@ class ConnectorIngestRunner:
             payload = parse_declaration(str(_payload(read).get("text") or "{}"))
             declarations[server] = IngestSourceDeclaration.model_validate(payload)
         return declarations
+
+    async def sources_of(self, caller: Any, server: str) -> list[str]:
+        """The ids of the sources that one server declares; none when it does not answer."""
+        try:
+            read = await self._fleet.resources_read(
+                caller, server=server, uri=RESOURCES_URI
+            )
+            payload = parse_declaration(str(_payload(read).get("text") or "{}"))
+            declared = IngestSourceDeclaration.model_validate(payload)
+        except Exception:
+            logger.warning("the sources of %s are not known", server, exc_info=True)
+            return []
+        return [spec.source_id for spec in declared.sources]
 
     async def _declared(self, caller: Any, source_id: str) -> tuple[Any, Any]:
         server, source = _split(source_id)
