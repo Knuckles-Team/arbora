@@ -16,7 +16,6 @@ the entry's EG version.
 from __future__ import annotations
 
 import json
-import logging
 from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any, Literal
@@ -394,15 +393,14 @@ async def handle_memory_files_read(
     """Read one document head or retained revision, with its head facts."""
     from medulla.generated.graph import decode_read_memory_snapshot
 
-    request: dict[str, Any] = {"doc_id": params["doc_id"]}
+    from arbora.api.ops.memory_files import own_document, shown
+
+    request: dict[str, Any] = {"doc_id": own_document(context, params["doc_id"])}
     if params.get("revision") is not None:
         request["revision"] = params["revision"]
     result = await _send(context, "ReadMemorySnapshot", request, None)
-    return {
-        "value": await _decoded(
-            result, "ReadMemorySnapshot", decode_read_memory_snapshot
-        )
-    }
+    value = await _decoded(result, "ReadMemorySnapshot", decode_read_memory_snapshot)
+    return {"value": {**value, "head": shown(context, value["head"])}}
 
 
 async def handle_memory_files_list(
@@ -411,77 +409,45 @@ async def handle_memory_files_list(
     """List document heads under a prefix; the cursor passes through unchanged."""
     from medulla.generated.graph import decode_list_memory_snapshots
 
+    from arbora.api.ops.memory_files import own_prefix, shown_page
+
     request: dict[str, Any] = {
-        "prefix": params.get("prefix", ""),
+        "prefix": own_prefix(context) + params.get("prefix", ""),
         "limit": min(200, max(1, int(params.get("limit", 50)))),
     }
     if params.get("cursor") is not None:
         request["cursor"] = params["cursor"]
     result = await _send(context, "ListMemorySnapshots", request, None)
-    return {
-        "value": await _decoded(
-            result, "ListMemorySnapshots", decode_list_memory_snapshots
-        )
-    }
+    value = await _decoded(result, "ListMemorySnapshots", decode_list_memory_snapshots)
+    return {"value": shown_page(context, value)}
 
 
 async def handle_memory_files_save(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
-    """Submit or resolve one document. The engine decides; Arbora never merges.
-
-    After the engine accepts or resolves a head, the projection is written to
-    the hosted directory and then acknowledged (ARBORA-OPS-R024.4.4).
-    """
-    from medulla.generated.graph import (
-        decode_read_memory_snapshot,
-        decode_sync_memory_snapshot,
-    )
+    """Submit or resolve one of the caller's documents; the engine decides."""
+    from medulla.generated.graph import decode_sync_memory_snapshot
 
     from arbora.api.invoke.pipeline import OperationRefused
-    from arbora.api.ops.memory_files import digest_matches, sync_outcome, sync_request
+    from arbora.api.ops.memory_files import (
+        digest_matches,
+        own_document,
+        shown,
+        sync_outcome,
+        sync_request,
+    )
 
-    materializer = context.services.get("memory_materializer")
-    if materializer is None:
-        raise OperationRefused(
-            "UNAVAILABLE", {"reason": "memory file materializer is not bound"}
-        )
-    materializer.root()
     content, digest = params.get("content"), params.get("content_digest")
     if content is not None and not digest_matches(content, digest or ""):
         raise OperationRefused("INVALID_ARGUMENT", {"field": "content_digest"})
-    materializer.path_for(params["doc_id"])
     key = context.idempotency_key or ""
-    result = await _send(context, "SyncMemorySnapshot", sync_request(params, key), key)
-    raw = await _decoded(result, "SyncMemorySnapshot", decode_sync_memory_snapshot)
-    value = sync_outcome(raw)
-    if raw["outcome"] not in ("accepted", "resolved"):
-        return {"value": value}
-    head = raw["head"]
-    text = content
-    if text is None or raw["outcome"] == "resolved":
-        read = await _send(
-            context, "ReadMemorySnapshot", {"doc_id": params["doc_id"]}, None
-        )
-        text = (
-            await _decoded(read, "ReadMemorySnapshot", decode_read_memory_snapshot)
-        )["content"]
-    value["materialized"] = False
-    if materializer.write(params["doc_id"], text):
-        try:
-            await _send(
-                context,
-                "SyncMemorySnapshot",
-                materializer.acknowledgment(params["doc_id"], head, key),
-                f"{key}:ack",
-            )
-            value["materialized"] = True
-        except Exception as error:  # the head stands; the report is retried
-            logging.getLogger(__name__).warning(
-                "memory file acknowledgment failed: %s",
-                type(error).__name__,
-                exc_info=True,
-            )
+    request = sync_request(params, key, own_document(context, params["doc_id"]))
+    result = await _send(context, "SyncMemorySnapshot", request, key)
+    value = sync_outcome(
+        await _decoded(result, "SyncMemorySnapshot", decode_sync_memory_snapshot)
+    )
+    if value.get("head"):
+        value["head"] = shown(context, value["head"])
     return {"value": value}
 
 

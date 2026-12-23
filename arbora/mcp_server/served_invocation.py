@@ -989,12 +989,6 @@ def compose_served_invocation(
         # ARBORA-IDENTITY-R018.1: the identity operations reach the engine
         # through the one administration port of the composition root.
         bindings = {**bindings, "identity_admin": engine_identity_admin(graph)}
-    if bindings is not None and "memory_materializer" not in bindings:
-        # ARBORA-OPS-R024.4.4: one materializer writes accepted memory file
-        # heads to the hosted directory and reports them to the engine.
-        from arbora.api.ops.memory_files import MemoryMaterializer
-
-        bindings = {**bindings, "memory_materializer": MemoryMaterializer(config)}
     if (
         bindings is not None
         and promotion_ci_tool is not None

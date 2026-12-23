@@ -140,7 +140,7 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [x] T118 ARBORA-OPS-R024.4.1 Versioned memory port; implement the planned served positive and negative acceptance.
 - [x] T119 ARBORA-OPS-R024.4.2 Snapshot reads and listing; implement the planned served positive and negative acceptance.
 - [x] T120 ARBORA-OPS-R024.4.3 Versioned saves and conflicts; implement the planned served positive and negative acceptance.
-- [x] T121 ARBORA-OPS-R024.4.4 Hosted materialization; implement the planned served positive and negative acceptance.
+- [x] T121 ARBORA-OPS-R024.4.4 A memory file belongs to one person; implement the planned served positive and negative acceptance.
 - [x] T122 ARBORA-OPS-R024.4.5 Authority and replay; implement the planned served positive and negative acceptance.
 - [x] T123 ARBORA-OPS-R024.4.6 Registration and served proof; implement the planned served positive and negative acceptance.
 
