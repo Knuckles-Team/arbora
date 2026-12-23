@@ -354,6 +354,7 @@ def test_arbora_runtime_shapes_use_connector_content_contract() -> None:
         "graph-runtime-and-governance",
         "meristem-source-integration",
         "using-arbora",
+        "working-in-a-run",
     ]
     skill_uris = sorted(
         str(resource.uri) for resource in anyio.run(provider.list_resources)
@@ -402,6 +403,8 @@ def test_arbora_runtime_shapes_use_connector_content_contract() -> None:
             "skill://meristem-source-integration/_manifest",
             "skill://using-arbora/SKILL.md",
             "skill://using-arbora/_manifest",
+            "skill://working-in-a-run/SKILL.md",
+            "skill://working-in-a-run/_manifest",
             *supporting,
         ]
     )
