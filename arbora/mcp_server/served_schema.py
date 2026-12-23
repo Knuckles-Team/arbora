@@ -8,6 +8,10 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 from arbora.access.action_policy import ActionPolicies, ActionPolicy
+from arbora.api.domain.agent_host.shipped_library import (
+    HEALTH_PROBE,
+    ShippedAgentsReport,
+)
 from arbora.api.registry import EgSchemaRef
 
 
@@ -304,6 +308,89 @@ def _deployment_library_startup(
         return await library.publish_at_startup(send, context_for, (tenant,), bindings)
 
     return startup
+
+
+def _shipped_agents_startup(
+    pool: Any,
+    graph: str,
+    connect_context: Callable[[str], Any],
+    session: Callable[[], Any],
+    action_policies: ActionPolicies,
+    report: ShippedAgentsReport,
+) -> Callable[[], Coroutine[Any, Any, None]]:
+    """The process-lifecycle publisher of the shipped agents (ARBORA-BUILTIN-R003).
+
+    It writes in the tenant the installation configures for its process, which is the
+    tenant whose people arbora serves. No request binding reaches it.
+    """
+    from arbora.api.contracts import ActionRequest
+    from arbora.api.domain.agent_host import shipped_library as shipped
+    from arbora.mcp_server.served_engine import ServedEngine
+    from arbora.security.session import resolve_session, use_session
+
+    engine = ServedEngine(pool, session)
+    tenant = str(session().tenant)
+
+    async def approve(
+        target: str, drafts: Mapping[str, str], part_digests: Mapping[str, str]
+    ) -> Mapping[str, Any]:
+        scope = (
+            "agent:library-write"
+            if target == shipped.ENTRIES
+            else "agent:component-write"
+        )
+
+        def action(verified: Any) -> ActionRequest:
+            return ActionRequest(
+                kind=shipped.PUBLISH_KIND,
+                target=target,
+                params={
+                    "drafts": dict(drafts),
+                    "part_digests": dict(part_digests),
+                    "tenant_id": verified.tenant,
+                    "graph": graph,
+                    "policy_revision": str(verified.policy_version),
+                },
+                source="arbora",
+                reason="publish the agents arbora ships",
+                actor_id=str(verified.actor.actor_id),
+            )
+
+        return await _receipted_publish_context(
+            action_policies.for_engine(engine),
+            lambda: _publication_session(session, tenant, graph, (scope,)),
+            action,
+            shipped.PUBLISH_KIND,
+        )
+
+    async def send(method: str, op: dict[str, Any], key: str | None) -> Any:
+        from medulla.generated import storage
+
+        sender = {
+            "AgentComponent": storage.send_agent_component,
+            "AgentLibrary": storage.send_agent_library,
+        }[method]
+        async with pool.bind(connect_context(tenant), graph) as client:
+            with use_session(session()):
+                resolve_session(graph=graph)
+                answer = await sender(client, {"op": op}, graph, idempotency_key=key)
+        return getattr(answer, "payload", answer)
+
+    async def startup() -> None:
+        publisher = shipped.ShippedAgentPublisher(
+            send, approve, tenant, str(session().actor.actor_id)
+        )
+        await shipped.publish_at_startup(publisher, report)
+
+    return startup
+
+
+def _shipped_agents_probe(
+    bindings: Mapping[str, Any] | None,
+) -> dict[str, Callable[..., Any]]:
+    """The readiness check of the shipped agents, on a host that publishes them."""
+    report = (bindings or {}).get("shipped_agents")
+    return {} if report is None else {HEALTH_PROBE: report.probe}
 
 
 def _rank_schema_lookup(bindings: Mapping[str, Any] | None) -> Any:

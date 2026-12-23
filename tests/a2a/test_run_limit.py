@@ -122,7 +122,7 @@ def test_a_repeated_message_does_not_count_and_a_refused_one_records_nothing(
     def send(task_id: str) -> None:
         asyncio.run(
             authority._with_delegation(
-                {}, None, session=session, task_id=task_id, agent_name="arbora"
+                {}, None, session=session, task_id=task_id, tools=("find", "act")
             )
         )
 

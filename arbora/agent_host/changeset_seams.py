@@ -141,6 +141,9 @@ def engine_blob_stager(
         tenant = tenant_of(run_ref)
         if not tenant:
             raise PermissionError("the run has no tenant to stage a blob for")
+        from arbora.agent_runs import require_run_effect
+
+        await require_run_effect()
         cursor = _scalar(
             await send("BlobBegin", {"chunk_size": BLOB_CHUNK_BYTES}, tenant), "cursor"
         )
@@ -186,9 +189,12 @@ def production_changeset_seams(
         transport = ServedSourceTransport(call, run_ref)
         return (client_for or SourceClient)(transport)
 
+    from arbora.agent_runs import require_run_effect
+
     return ChangesetSeams(
         target=target,
         source_client=source_client,
         stage_blob=engine_blob_stager(send, tenant_of),
         is_sandbox=is_isolated_backend,
+        before_effect=require_run_effect,
     )

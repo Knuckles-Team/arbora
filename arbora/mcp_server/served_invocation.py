@@ -27,6 +27,7 @@ from functools import partial
 from typing import Any
 
 from arbora.access.action_policy import ActionPolicies
+from arbora.api.domain.agent_host.shipped_library import ShippedAgentsReport
 from arbora.core.environment import read_env
 from arbora.core.settings import RuntimeConfig
 from arbora.identity.ports import BrowserBoundaryFactory
@@ -53,6 +54,8 @@ from arbora.mcp_server.served_finance import (
 from arbora.mcp_server.served_schema import (
     _deployment_library_startup,
     _rank_schema_lookup,
+    _shipped_agents_probe,
+    _shipped_agents_startup,
     _with_task_plan_schema,
     validate_provider_schema,
 )
@@ -901,6 +904,14 @@ def compose_served_invocation(
                 pool, graph, connect_context, session, action_policies
             ),
         )
+        shipped_agents = ShippedAgentsReport()
+        bindings = {**bindings, "shipped_agents": shipped_agents}
+        process_startup = _chained_startup(
+            process_startup,
+            _shipped_agents_startup(
+                pool, graph, connect_context, session, action_policies, shipped_agents
+            ),
+        )
     if bindings is not None:
         bindings, outbox_startup = _with_approval_notices(
             bindings, pool, graph, connect_context, session
@@ -1194,7 +1205,7 @@ def compose_served_invocation(
             return caller
 
         services.hooks.bind(host_hook_invoker(services, hook_caller))
-    health_probes: dict[str, Callable[..., Any]] = {}
+    health_probes = _shipped_agents_probe(bindings)
     outbox_runner = (bindings or {}).get("outbox_runner")
     if outbox_runner is not None:
         health_probes["outbox_consumers"] = outbox_runner.probe

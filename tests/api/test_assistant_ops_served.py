@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from arbora.api.errors import EngineRefusal
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import assistants
+from tests._checked_agent import run_checks
 from tests.api._knowledge_support import NO_OP, caller_context
 
 
@@ -98,6 +99,8 @@ async def _run_carries_the_profile_reference(monkeypatch: pytest.MonkeyPatch) ->
     calls: list[dict[str, Any]] = []
 
     class Service:
+        authority = run_checks()
+
         async def send_message(self, **params: Any) -> SimpleNamespace:
             calls.append(params)
             return SimpleNamespace(model_dump=lambda **_kw: {"id": "task-1"})

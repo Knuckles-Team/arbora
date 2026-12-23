@@ -52,6 +52,11 @@ class PausedRunEnded(RuntimeError):
     """The run ended, or lost its claim, while it was paused."""
 
 
+def _lease_engine(run: Any, engine: Any) -> Any:
+    """The worker that holds the run's lease, else ``engine``."""
+    return getattr(run, "worker", None) or engine
+
+
 class RunPauses:
     """Holds a run's model requests while its WorkItem carries the pause record."""
 
@@ -118,7 +123,7 @@ class RunPauses:
         """Renew the held lease; ``True`` (still paused) or ``PausedRunEnded`` when refused."""
         kept = await asyncio.to_thread(
             work_items.heartbeat,
-            engine,
+            _lease_engine(run, engine),
             run.work_item_id,
             run.claim,
             lease_ttl_s=work_items.RUN_LEASE_SECONDS,

@@ -1,5 +1,8 @@
 """``agents.run`` and ``agents.plan_run`` need each declared skill's attestation (ARBORA-OPS-R872).
 
+The skills of an agent are checked with the agent itself (``tests/a2a/test_agent_start.py``),
+so a run needs an attestation for the skills of its workflow.
+
 The gate runs inside the real handlers before any run effect. The engine behind the
 ``DecisionEval`` ``certification`` read is a structural double of an engine release that
 declares the op (the pinned release does not yet).
@@ -7,14 +10,17 @@ declares the op (the pinned release does not yet).
 
 from __future__ import annotations
 
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from arbora.a2a.agent_start import AgentStarts
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import agents, plans
 from arbora.security.session import use_session
+from tests._checked_agent import checked_agent
 from tests.a2a.test_operation_bridge import session
 from tests.api._engine_double import EngineDouble, context
 
@@ -45,6 +51,7 @@ class _A2A:
     """The A2A authority: records each run that reaches it."""
 
     def __init__(self) -> None:
+        self.authority = SimpleNamespace(agents=AgentStarts())
         self.started: list[dict[str, Any]] = []
 
     async def send_message(self, **kwargs: Any) -> Any:
@@ -66,15 +73,31 @@ def _run_context(a2a: _A2A) -> Any:
     return ctx
 
 
-@pytest.fixture(autouse=True)
-def _default_agent_entry(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The host registers the default fleet agent: its library entry holds no skill."""
-    from arbora.api.ops import agent_library
+_GRAPH_SKILL = [
+    {"component_id": "skill:one", "definition_digest": "d3", "kind": "skill"}
+]
+_IDENTITY = {"name": "nightly", "version": "1"}
+_WORKFLOW = {"message": {"parts": [], "metadata": {"workflow_id": "nightly"}}}
 
-    registered = EngineDouble(monkeypatch)
-    entry = {"agent_id": "arbora", "skills": []}
-    registered.serve("AgentLibrary", lambda params: {"entry": entry})
-    registered.install(agent_library)
+
+def _workflow(monkeypatch: pytest.MonkeyPatch, record: Any) -> None:
+    """The run names a workflow; ``record`` is what the engine's registry holds of it."""
+    from arbora.api.ops import engine_calls
+
+    async def admitted(_context: Any, message: Any) -> Any:
+        metadata = {**message["metadata"], "workflow_identity": _IDENTITY}
+        return {**message, "metadata": metadata}
+
+    monkeypatch.setattr(agents, "admit_workflow", admitted)
+    engine_send = engine_calls.engine_send
+
+    async def send(ctx: Any, method: str, params: dict[str, Any]) -> Any:
+        if method != "WorkflowRegistry":
+            return await engine_send(ctx, method, params)
+        assert params == {"op": "read", "identity": _IDENTITY}
+        return record
+
+    monkeypatch.setattr(engine_calls, "engine_send", send)
 
 
 _REFUSALS = (
@@ -92,8 +115,9 @@ async def test_agents_run_refuses_each_attestation_case_before_any_run(
     monkeypatch: pytest.MonkeyPatch, stored: Any, reason: str
 ) -> None:
     engine = _engine(monkeypatch, stored)
+    _workflow(monkeypatch, {"skills": _GRAPH_SKILL})
     a2a = _A2A()
-    params = {"message": {"parts": []}, "skills": [_SKILL]}
+    params = {**_WORKFLOW, "skills": [_SKILL]}
     with pytest.raises(OperationRefused) as refused:
         await agents.handle_agent(_run_context(a2a), params, _RUN)
     assert refused.value.code == "POLICY_DENIED"
@@ -116,8 +140,9 @@ async def test_agents_run_starts_once_the_attestation_is_exact(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _engine(monkeypatch, _stored())
+    _workflow(monkeypatch, {"skills": _GRAPH_SKILL})
     a2a = _A2A()
-    params = {"message": {"parts": []}, "skills": [_SKILL]}
+    params = {**_WORKFLOW, "skills": [_SKILL]}
     result = await agents.handle_agent(_run_context(a2a), params, _RUN)
     assert len(a2a.started) == 1
     assert result["value"] == {"id": "task:1"}
@@ -143,17 +168,9 @@ async def test_a_default_agent_run_declaring_no_skill_has_nothing_to_attest(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     engine = _engine(monkeypatch, None)
-    from arbora.api.ops import agent_library
-
-    library = EngineDouble(monkeypatch)
-    entry = {"agent_id": "arbora", "skills": []}
-    library.serve("AgentLibrary", lambda params: {"entry": entry})
-    library.install(agent_library)
     a2a = _A2A()
     await agents.handle_agent(_run_context(a2a), {"message": {"parts": []}}, _RUN)
-    # The default agent's own library entry holds no skill, so no attestation is read.
     assert engine.sent == [] and len(a2a.started) == 1
-    assert library.sent[0][1]["op"]["agent_id"] == "arbora"
 
 
 @pytest.mark.spec("ARBORA-OPS-R872")
@@ -171,96 +188,121 @@ def _library(monkeypatch: pytest.MonkeyPatch, skills: Any) -> EngineDouble:
 
     library = EngineDouble(monkeypatch)
     entry = {"agent_id": "helper", "skills": skills}
-    library.serve("AgentLibrary", lambda params: {"entry": entry})
+    library.serve("AgentLibrary", lambda params: entry)
     library.install(agent_library)
     return library
 
 
-_GRAPH_SKILL = [
-    {"component_id": "skill:one", "definition_digest": "d3", "kind": "skill"}
-]
 _NAMED = {"message": {"parts": [], "metadata": {"agent_name": "helper"}}}
 
 
+def _with_skill(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The start check answers an agent whose own skill is ``skill:one`` at ``d3``."""
+
+    async def check(self: Any, name: str, tenant: str, **_: Any) -> Any:
+        return replace(checked_agent(name), skills={"skill:one": "d3"})
+
+    monkeypatch.setattr(AgentStarts, "check", check)
+
+
 @pytest.mark.spec("ARBORA-OPS-R872")
-async def test_a_named_agent_declaring_no_skill_cannot_skip_the_gate(
+async def test_a_workflow_run_declaring_no_skill_cannot_skip_the_gate(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _engine(monkeypatch, _stored())
-    library = _library(monkeypatch, _GRAPH_SKILL)
+    _workflow(monkeypatch, {"skills": _GRAPH_SKILL})
     a2a = _A2A()
     with pytest.raises(OperationRefused) as refused:
-        await agents.handle_agent(_run_context(a2a), dict(_NAMED), _RUN)
-    # The skills come from the agent's definition node, read as the verified caller.
+        await agents.handle_agent(_run_context(a2a), dict(_WORKFLOW), _RUN)
+    # The skills come from the workflow's record, never from what the caller declares.
     assert refused.value.details["reason"] == "attestation_missing"
     assert a2a.started == []
-    [(method, sent, _idem)] = library.sent
-    assert method == "AgentLibrary"
-    assert sent["op"] == {
-        "operation": "current",
-        "agent_id": "helper",
-        "tenant_id": "tenant:one",
-    }
 
 
 @pytest.mark.spec("ARBORA-OPS-R872")
-async def test_a_declared_skill_at_another_digest_than_the_graph_refuses(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    ("skill", "reason"),
+    [
+        ({**_SKILL, "digest": "dX"}, "attestation_mismatch"),
+        ({**_SKILL, "id": "skill:two"}, "attestation_missing"),
+    ],
+)
+async def test_a_declared_skill_that_is_not_the_agents_own_refuses(
+    monkeypatch: pytest.MonkeyPatch, skill: dict[str, Any], reason: str
 ) -> None:
-    _engine(monkeypatch, _stored())
-    _library(monkeypatch, _GRAPH_SKILL)
-    a2a = _A2A()
-    params = {**_NAMED, "skills": [{**_SKILL, "digest": "dX"}]}
-    with pytest.raises(OperationRefused) as refused:
-        await agents.handle_agent(_run_context(a2a), params, _RUN)
-    assert refused.value.details["reason"] == "attestation_mismatch"
-    assert a2a.started == []
-
-
-@pytest.mark.spec("ARBORA-OPS-R872")
-async def test_the_graph_skills_run_once_attested_and_declared_skills_only_add(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _engine(monkeypatch, _stored())
-    _library(monkeypatch, _GRAPH_SKILL)
-    a2a = _A2A()
-    params = {**_NAMED, "skills": [_SKILL]}
-    await agents.handle_agent(_run_context(a2a), params, _RUN)
-    assert len(a2a.started) == 1
-    # An extra declared skill is gated too: it never replaces the graph set.
-    extra = {
-        "id": "skill:two",
-        "revision": 1,
-        "digest": "e",
-    }
+    engine = _engine(monkeypatch, _stored())
+    _with_skill(monkeypatch)
     a2a = _A2A()
     with pytest.raises(OperationRefused) as refused:
         await agents.handle_agent(
-            _run_context(a2a), {**_NAMED, "skills": [_SKILL, extra]}, _RUN
+            _run_context(a2a), {**_NAMED, "skills": [skill]}, _RUN
+        )
+    assert refused.value.details["reason"] == reason
+    assert a2a.started == [] and engine.sent == []
+
+
+@pytest.mark.spec("ARBORA-OPS-R872")
+async def test_the_agents_own_skill_needs_no_second_attestation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    engine = _engine(monkeypatch, None)
+    _with_skill(monkeypatch)
+    a2a = _A2A()
+    await agents.handle_agent(_run_context(a2a), {**_NAMED, "skills": [_SKILL]}, _RUN)
+    assert len(a2a.started) == 1 and engine.sent == []
+
+
+@pytest.mark.spec("ARBORA-OPS-R872")
+async def test_a_declared_skill_only_adds_to_the_workflows_set(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _engine(monkeypatch, _stored())
+    _workflow(monkeypatch, {"skills": _GRAPH_SKILL})
+    extra = {"id": "skill:two", "revision": 1, "digest": "e"}
+    a2a = _A2A()
+    with pytest.raises(OperationRefused) as refused:
+        await agents.handle_agent(
+            _run_context(a2a), {**_WORKFLOW, "skills": [_SKILL, extra]}, _RUN
         )
     assert refused.value.details["reason"] == "attestation_mismatch"
     assert a2a.started == []
 
 
 @pytest.mark.spec("ARBORA-OPS-R872")
+@pytest.mark.parametrize("record", [None, {"name": "nightly"}, {"skills": "x"}])
+async def test_an_unreadable_workflow_refuses_the_source_unavailable(
+    monkeypatch: pytest.MonkeyPatch, record: Any
+) -> None:
+    _engine(monkeypatch, _stored())
+    _workflow(monkeypatch, record)
+    a2a = _A2A()
+    with pytest.raises(OperationRefused) as refused:
+        await agents.handle_agent(
+            _run_context(a2a), {**_WORKFLOW, "skills": [_SKILL]}, _RUN
+        )
+    assert refused.value.code == "POLICY_DENIED"
+    assert refused.value.details["reason"] == "attestation_source_unavailable"
+    assert a2a.started == []
+
+
+@pytest.mark.spec("ARBORA-OPS-R872")
 @pytest.mark.parametrize("entry", [None, {"agent_id": "helper"}, {"skills": "x"}])
-async def test_an_unreadable_definition_refuses_the_source_unavailable(
+async def test_an_unreadable_plan_assignee_refuses_the_source_unavailable(
     monkeypatch: pytest.MonkeyPatch, entry: Any
 ) -> None:
     from arbora.api.ops import agent_library
 
     _engine(monkeypatch, _stored())
     library = EngineDouble(monkeypatch)
-    library.serve("AgentLibrary", lambda params: {"entry": entry})
+    library.serve("AgentLibrary", lambda params: entry)
     library.install(agent_library)
-    a2a = _A2A()
-    with pytest.raises(OperationRefused) as refused:
-        await agents.handle_agent(
-            _run_context(a2a), {**_NAMED, "skills": [_SKILL]}, _RUN
-        )
-    assert refused.value.code == "POLICY_DENIED"
+    ctx = context()
+    ctx.caller.session = session(frozenset())
+    plan = {"tasks": [{"task_id": "a", "prompt": "p", "assignee": "helper"}]}
+    params = {"plan": plan, "skills": [_SKILL]}
+    with use_session(ctx.caller.session), pytest.raises(OperationRefused) as refused:
+        await plans.handle_plan_run(ctx, params, _PLAN)
     assert refused.value.details["reason"] == "attestation_source_unavailable"
-    assert a2a.started == []
 
 
 @pytest.mark.spec("ARBORA-OPS-R872")
@@ -281,6 +323,8 @@ async def test_a_plan_task_assignee_definition_is_gated_with_no_declared_skill(
 async def test_a_composed_definition_reader_replaces_the_engine_read(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from arbora.api.invoke import certification_gate as gate
+
     engine = _engine(monkeypatch, _stored())
     asked: list[str] = []
 
@@ -288,11 +332,10 @@ async def test_a_composed_definition_reader_replaces_the_engine_read(
         asked.append(agent)
         return {"skills": _GRAPH_SKILL}
 
-    a2a = _A2A()
-    ctx = _run_context(a2a)
-    ctx.services["attestation_definition_reader"] = reader
-    await agents.handle_agent(ctx, {**_NAMED, "skills": [_SKILL]}, _RUN)
-    assert asked == ["helper"] and len(a2a.started) == 1
+    ctx = context()
+    ctx.services = {"attestation_definition_reader": reader}
+    await gate.require_run_attestation(ctx, [_SKILL], agents=["helper"])
+    assert asked == ["helper"]
     assert [m for m, *_ in engine.sent] == ["DecisionEval"]
 
 

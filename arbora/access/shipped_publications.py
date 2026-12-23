@@ -61,6 +61,7 @@ def spends_blast_budget(kind: Any, target: Any) -> bool:
 #: The action kinds of the start-up publications Arbora ships.
 TASK_PLAN_PUBLISH_KIND = "agent_library.task_plan_schema_publish"
 LIBRARY_PUBLISH_KIND = "agent_library.deployment_publish"
+AGENTS_PUBLISH_KIND = "agent_library.shipped_agents_publish"
 
 #: ``kind -> "module:check"``: the module that owns a kind answers whether a request
 #: publishes the content Arbora ships. A kind with no entry is never built in. The
@@ -70,6 +71,9 @@ _SHIPPED_CHECKS: Mapping[str, str] = MappingProxyType(
     {
         TASK_PLAN_PUBLISH_KIND: "arbora.api.task_plan_schema:is_shipped_schema",
         LIBRARY_PUBLISH_KIND: "arbora.deployment.assembly_library:is_shipped_library",
+        AGENTS_PUBLISH_KIND: (
+            "arbora.api.domain.agent_host.shipped_library:is_shipped_agents"
+        ),
     }
 )
 
@@ -79,6 +83,9 @@ _SHIPPED_TARGET_CHECKS: Mapping[str, str] = MappingProxyType(
     {
         TASK_PLAN_PUBLISH_KIND: "arbora.api.task_plan_schema:is_shipped_target",
         LIBRARY_PUBLISH_KIND: "arbora.deployment.assembly_library:is_shipped_target",
+        AGENTS_PUBLISH_KIND: (
+            "arbora.api.domain.agent_host.shipped_library:is_shipped_target"
+        ),
     }
 )
 

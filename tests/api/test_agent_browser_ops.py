@@ -7,13 +7,14 @@ from types import SimpleNamespace
 
 import pytest
 
+from arbora.a2a.agent_start import AgentStarts
 from arbora.api.ops import agents, browser
 from arbora.api.registry import Effect, PrincipalRule, Registry, Surface
 
 
 def _context(**services: object) -> SimpleNamespace:
     return SimpleNamespace(
-        caller=SimpleNamespace(session=object()),
+        caller=SimpleNamespace(session=object(), tenant="t"),
         client=object(),
         idempotency_key="key-1",
         services=services,
@@ -36,7 +37,6 @@ def test_agent_and_browser_ops_have_unique_ids_and_surface_limits() -> None:
     assert all(op.examples for op in registry)
 
 
-@pytest.mark.usefixtures("default_agent_registered")
 @pytest.mark.spec("ARBORA-OPS-R023", "ARBORA-OPS-R002")
 @pytest.mark.asyncio
 async def test_agent_run_uses_the_existing_a2a_service(
@@ -50,6 +50,8 @@ async def test_agent_run_uses_the_existing_a2a_service(
     calls: list[dict[str, object]] = []
 
     class Service:
+        authority = SimpleNamespace(agents=AgentStarts())
+
         async def send_message(self, **params: object) -> SimpleNamespace:
             calls.append(params)
             return SimpleNamespace(model_dump=lambda **_kwargs: {"id": "task-1"})
@@ -98,12 +100,12 @@ async def test_browser_op_uses_the_registered_authority(
 
 def test_browser_discovery_uses_preloaded_find_without_widening_execution():
     from arbora.api.registry import Effect, Surface, Verb
-    from arbora.core.agent_names import FLEET_TOOLS
+    from arbora.core.agent_names import TOOL_REQUIRED_SCOPES
 
     operations = {op.id: op for op in browser.operations()}
     discovery = operations["browser.discover"]
     assert discovery.verb is Verb.FIND
-    assert discovery.verb.value in FLEET_TOOLS
+    assert discovery.verb.value in TOOL_REQUIRED_SCOPES
     assert discovery.effect is Effect.READ
     assert Surface.MCP in discovery.surfaces
     assert Surface.MCP not in operations["browser.execute_call"].surfaces

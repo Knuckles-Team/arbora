@@ -258,13 +258,15 @@ class TaskProjection:
         """The terminal reply and the held-output block its run emitted, if any."""
         if item.get("status") != "succeeded":
             return None, None
+        from arbora.run_records import read_run_records
+
         run_id = str(item.get("metadata", {}).get("a2a_run_id") or task_id)
         engine, _work_engine = self._engine()
-        rows = engine.query_cypher(
-            "MATCH (e) WHERE e.type = 'RunEvent' "
-            "AND e.run_id = $run_id AND e.task_id = $run_id "
-            "AND e.event_type = $event_type "
-            "RETURN e.payload AS payload LIMIT 2",
+        rows, _reader = read_run_records(
+            engine,
+            item,
+            "e.task_id = $run_id AND e.event_type = $event_type",
+            "e.payload AS payload LIMIT 2",
             {"run_id": run_id, "event_type": "graph_complete"},
         )
         if rows == []:

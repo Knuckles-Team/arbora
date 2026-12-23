@@ -215,7 +215,6 @@ def test_an_in_process_request_names_itself() -> None:
 
 def test_the_fleet_agent_toolset_binds_the_served_intent_verbs(monkeypatch) -> None:
     """0.1.4: 'requested native Arbora tool is unavailable' for find/act."""
-    from arbora.core.agent_names import FLEET_TOOLS
     from arbora.mcp_server import runtime
     from arbora.mcp_server.host_caches import ToolTable
 
@@ -240,7 +239,7 @@ def test_the_fleet_agent_toolset_binds_the_served_intent_verbs(monkeypatch) -> N
         return verb
 
     table = ToolTable(ProcessAuthority(config=RuntimeConfig()))
-    for name in FLEET_TOOLS:
+    for name in ("find", "act"):
         table.bind_verb(name, make(name))
 
     # A legacy action tool of the same name must not shadow the served verb.
@@ -249,10 +248,10 @@ def test_the_fleet_agent_toolset_binds_the_served_intent_verbs(monkeypatch) -> N
 
     table["act"] = legacy_act
     toolset = runtime.build_native_arbora_toolset(
-        list(FLEET_TOOLS), table, toolset_id="run-a2a-1", emit=events.append
+        ["find", "act"], table, toolset_id="run-a2a-1", emit=events.append
     )
     tools = {tool.name: tool for tool in toolset.tools.values()}
-    assert set(tools) == set(FLEET_TOOLS)
+    assert set(tools) == {"find", "act"}
     result = asyncio.run(
         tools["act"].function(
             op="fleet.call",
@@ -316,7 +315,6 @@ def test_the_a2a_run_uses_the_task_id_and_the_fleet_tools(
 ) -> None:
     """The run's RunEvents name the task; the fleet agent gets find/act."""
     from arbora.a2a import authority as authority_mod
-    from arbora.core.agent_names import FLEET_TOOLS
 
     seen: list[Any] = []
 
@@ -339,8 +337,10 @@ def test_the_a2a_run_uses_the_task_id_and_the_fleet_tools(
     task_id = "a2a-" + "a" * 64
 
     import arbora.work_items as work_items
+    from arbora.a2a.agent_start import DEFINITION_KEY
 
-    monkeypatch.setattr(work_items, "get_work_item", lambda *a, **k: {})
+    item = {"metadata": {DEFINITION_KEY: "sha256:" + "a" * 64}}
+    monkeypatch.setattr(work_items, "get_work_item", lambda *a, **k: item)
     monkeypatch.setattr(
         work_items,
         "claim_specific",
@@ -365,7 +365,7 @@ def test_the_a2a_run_uses_the_task_id_and_the_fleet_tools(
     )
     assert seen[0].run_id == task_id
     assert seen[0].allowed_tools == (
-        FLEET_TOOLS if agent_name != "unrelated-agent" else None
+        ("find", "act") if agent_name != "unrelated-agent" else ()
     )
     artifacts = auth.outputs.artifacts(task_id)
     assert artifacts is not None

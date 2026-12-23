@@ -108,7 +108,6 @@ def build_a2a_service(
     feature_schema: Callable[[str], Mapping[str, Any]] | None = None,
     decision_principal: Callable[[], str] | None = None,
     provisioning: Any = None,
-    connector_prompt: Any = None,
     capacity: Any = None,
     ports: Any = None,
     executor: Any = None,
@@ -131,6 +130,7 @@ def build_a2a_service(
     from .run_lifecycle import _RUN_LEASE_SECONDS
 
     log = A2AEventLog(engine_provider, config=config, clock=clock)
+    process_reader = engine_process_reader(engine_provider, identity_broker)
     authority = WorkItemA2AAuthority(
         engine_provider,
         # PIN-LAG: None until the installed engine serves agent-run delegations.
@@ -138,7 +138,7 @@ def build_a2a_service(
             engine_provider,
             clock=time.time,
             lease_s=_RUN_LEASE_SECONDS,
-            read=engine_process_reader(engine_provider, identity_broker),
+            read=process_reader,
         ),
         principals=(
             EnginePrincipals(
@@ -149,6 +149,7 @@ def build_a2a_service(
             else None
         ),
         delegation_reader=engine_delegation_reader(engine_provider),
+        standing_reader=process_reader,
         origins=origins,
         task_plan_config=task_plan_config,
         hosted_invocation=hosted_invocation,
@@ -160,7 +161,6 @@ def build_a2a_service(
     push = PushDeliveryWorker(authority)
     authority.push = push
     authority.provisioning = provisioning
-    authority.connector_prompt = connector_prompt
     return A2AService(
         authority=authority,
         modality=modality,

@@ -82,6 +82,9 @@ def run_principal_call(
         if owner is None or owner.run_id != run_ref:
             # A foreign, closed or unknown run answers alike.
             return {"outcome": "refused", "refusal_code": "UNAVAILABLE"}
+        from arbora.agent_runs import require_run_effect
+
+        await require_run_effect()
         from arbora.security.session import use_session
 
         caller = caller_from_session(owner.session, credential_kind="session")

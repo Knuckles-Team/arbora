@@ -27,6 +27,7 @@
 - A destructive connector tool without an approval rule can be approved: one person with the role `operator` decides about this one call, within 24 hours. The item says `gate_source: builtin`. A tool that moves money stays refused.
 - `FLEET_ALWAYS_ASK` names servers that administer access, secrets or hosts. A person approves each of their calls (`all`), or each that is not a declared read (`changes`). Name the servers that hold secrets in this setting, and switch off their tools that return a secret. An assistant signed in with your login has your rights, also for these servers. A server set to `all` answers only a direct call: agent runs, plans, programs, tool tasks and sources that arbora reads by itself are refused with `direct_call_required`.
 - For a connector that does not declare its secret arguments, an approver reads the values that the tool's schema fixes, for example the method, and that the target is not shown.
+- **People can run agents under their own account.** Arbora's process works on a run only when the engine names the person who submitted it. It asks before each model request and each tool call whether that person is still active and still holds the right. A run that may not go on ends as failed and says why. A person can stop their own run while it works; it then ends as canceled, and what it did before stays done. The answer and the events of a run stay readable for its person. This needs an engine that lists `ClaimWorkItem.expected_submitter`; with another engine arbora refuses the run before anything is started.
 
 ### Changed
 
@@ -71,6 +72,12 @@
   - Trust that the engine recorded for `fleet.call` as a whole does not carry over. A tool that writes needs a confirmed plan until it has clean outcomes of its own.
   - An existing approval rule for `fleet.call` stays valid for each tool without a rule of its own. To gate one tool differently, call `approvals.rules.set` with `action_kind` set to `fleet.call:<server>:<tool>`.
   - A tool that declares neither `readOnlyHint: true` nor `destructiveHint: false` now counts as destructive and needs an approved plan; it counted as a write before. Without an approval rule for the tool or for `fleet.call` one person with the role `operator` approves each such call. Install connector versions that declare the effects of their tools to be asked less often.
+- Scheduled curation does not run in this version. `ARBORA_CURATOR_TICK_S` is `0` by default. The readiness report shows the curator as not available in this version.
+- **Arbora checks an agent before each run.** A run gets its instructions and its tools only from the agent's own library record. Each refusal says its reason in a sentence, before anything is started.
+  - **Action needed if you changed a built-in agent.** The built-in agents run only with exactly the content that arbora ships. A changed one is refused with `agent_changed`; save your version under a new name. A saved agent that sets limits, model settings or contracts in `runtime`, or another model or ontology than the shipped one, is refused too, because a run does not apply them yet. Removing a tool or skill stops every agent that names it. Arbora publishes only the ones that are missing, and an agent that an administrator removed stays removed.
+  - An agent you saved needs a skill, and may use only the skills that arbora ships and the tools that a run offers.
+  - `agents.run` refuses a skill that is not the agent's own, unless the run names a workflow that holds it.
+- A message that names its agent in `metadata.agent_id`, `agentId`, `agentName` or `agent` is refused unless `metadata.agent_name` names the same one; only that field is read. It ran on the default agent before.
 
 ### Removed
 
@@ -127,6 +134,9 @@
 - No agent runs from a chat channel. A message in a channel never decides an approval.
 - Stored messages without an answer are not retried.
 - No run starts with a limit that arbora would not hold. A run that names a role (`role_instance_id`), an assistant profile (`assistant_profile_ref`), `tool_allowlist`, `scope_ceiling` or `delegated_grants` is refused with `RUN_LIMIT_NOT_ENFORCED` and the name of the field, over `agents.run` and over A2A. A schedule with the target `roles.run` can not be saved.
+- An agent run can not be scheduled. `schedules.create` refuses it and says so.
+- The records of a run belong to arbora's process. A person reads them with `agents.tasks.get` and `runs.events`, not with a free graph query. Runs of an older version keep their history.
+- A person's run ends unfinished when the arbora process that works on it ends. It stays `working` and is not taken up again; start a new run.
 
 ## [0.1.12] - 2026-12-10
 

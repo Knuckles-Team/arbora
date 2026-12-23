@@ -8,22 +8,22 @@ from typing import Any
 
 __all__ = [
     "FLEET_AGENT_NAME",
-    "FLEET_TOOLS",
     "RUN_REQUIRED_SCOPES",
     "TOOL_REQUIRED_SCOPES",
     "WEBUI_AGENT_NAME",
     "named_agent",
-    "preloaded_agent_tools",
 ]
 
 #: The intent tools through which the fleet agent reaches the multiplexer.
 FLEET_TOOLS = ("find", "act")
 #: The scopes a hosted intent tool needs, all of which a delegation must carry for
-#: its run to be offered the tool: discovery for ``find``, delegation for ``act``.
+#: its run to be offered the tool: discovery for ``find``, delegation for ``act``,
+#: reading for ``ask``.
 TOOL_REQUIRED_SCOPES: Mapping[str, frozenset[str]] = MappingProxyType(
     {
         "find": frozenset({"mcp:discover"}),
         "act": frozenset({"mcp:delegate"}),
+        "ask": frozenset({"kg:read"}),
     }
 )
 #: The scopes every agent run needs, whatever its agent: it reads and writes its own
@@ -36,18 +36,18 @@ FLEET_AGENT_NAME = "arbora"
 WEBUI_AGENT_NAME = "webui-assistant"
 
 
+#: Keys that look as if they named the agent. Nothing reads them.
+_OTHER_NAME_KEYS = ("agentName", "agentId", "agent", "agent_id")
+
+
 def named_agent(metadata: Mapping[str, Any]) -> str:
     """The agent a message names in ``agent_name``; empty when it names none.
 
-    A message that names an agent only in ``agent_id`` is refused: the default agent must
-    never run in place of a named one.
+    A message that names another agent, or its only one, under a key that nothing reads
+    is refused: no agent may ever run in place of the one a caller named.
     """
     name = str(metadata.get("agent_name") or "").strip()
-    if not name and str(metadata.get("agent_id") or "").strip():
+    others = {str(metadata.get(key) or "").strip() for key in _OTHER_NAME_KEYS}
+    if others - {"", name}:
         raise ValueError("a message names its agent in metadata.agent_name")
     return name
-
-
-def preloaded_agent_tools(agent_name: str) -> tuple[str, ...] | None:
-    """Select hosted intent tools; caller/session admission remains unchanged."""
-    return FLEET_TOOLS if agent_name in {FLEET_AGENT_NAME, WEBUI_AGENT_NAME} else None

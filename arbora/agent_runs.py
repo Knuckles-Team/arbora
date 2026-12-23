@@ -61,6 +61,7 @@ __all__ = [
     "keep_plan",
     "record_run_event",
     "native_run_scope",
+    "require_run_effect",
     "resolve_model",
     "run_config",
 ]
@@ -86,8 +87,11 @@ class NativeRunContext:
     held_output: Any = field(default=None, repr=False)
     #: The tool subset the routing decision selected, carried to the harness (R002.2.1).
     tool_subset: tuple[str, ...] = field(default=(), repr=False)
-    #: The admitting connector's served prompt, the run's system prompt (ARBORA-FLEET-R040.4).
-    system_prompt: str | None = field(default=None, repr=False)
+    #: The checked agent of the run: its name, instructions and tools (ARBORA-OPS-R872).
+    #: ``None`` for a scope that starts no agent.
+    definition: Any = field(default=None, repr=False)
+    #: Arbora's process as the worker of a person's run; ``None`` for its own runs.
+    worker: Any = field(default=None, repr=False)
     planning_usage: dict[str, int] = field(default_factory=dict, repr=False)
 
 
@@ -284,7 +288,7 @@ def native_run_scope(
     hosted_invocation: Any = None,
     held_output: Any = None,
     tool_subset: tuple[str, ...] = (),
-    system_prompt: str | None = None,
+    definition: Any = None,
 ) -> Iterator[None]:
     """Bind only a claim obtained by the trusted A2A authority for this run."""
     # The run is owned by the session without the scopes that decide approvals.
@@ -305,7 +309,8 @@ def native_run_scope(
             hosted_invocation,
             held_output,
             tool_subset,
-            system_prompt,
+            definition,
+            getattr(claim, "worker", None),
         )
     )
     token = NATIVE_RUN.set(scope)
@@ -316,6 +321,47 @@ def native_run_scope(
         # Context copies in child tasks share revocation, not an everlasting fence.
         scope.active = False
         NATIVE_RUN.reset(token)
+
+
+def _nothing_to_stop() -> None:
+    """Outside a run nobody asks for a stop."""
+
+
+#: Raises once the run that works in this context was asked to stop.
+RUN_STOP: ContextVar[Callable[[], None]] = ContextVar(
+    "arbora_run_stop", default=_nothing_to_stop
+)
+
+
+async def require_run_effect() -> None:
+    """Ask before each effect of a person's run (ARBORA-OPS-R021.4.5.1.2.1).
+
+    Every way out of a run calls this: a model request, a tool call and an operation of the
+    host's ports. A run that was asked to stop has no further effect. Otherwise it passes
+    outside a run and in arbora's own runs. A person's run needs its live lease and the
+    person's right at this moment; a scope that has ended has neither.
+    """
+    RUN_STOP.get()()
+    scope = NATIVE_RUN.get()
+    worker = None if scope is None else scope.ownership.worker
+    if scope is None or worker is None:
+        return
+    if not scope.active:
+        raise RuntimeError("native run scope is closed")
+    await worker.effect()
+
+
+def _require_checked(request: Any, ownership: NativeRunContext | None) -> None:
+    """Refuse a run whose agent was not checked, or that asks for more than was checked."""
+    definition = None if ownership is None else ownership.definition
+    if (
+        definition is None
+        or not str(definition.instructions).strip()
+        or definition.name != request.agent_name
+        or tuple(request.allowed_tools or ()) != tuple(definition.tools)
+        or request.allowed_tools is None
+    ):
+        raise RuntimeError("AGENT_NOT_CHECKED: the agent of this run was not checked")
 
 
 def current_native_run(request: Any) -> NativeRunContext | None:
@@ -482,11 +528,13 @@ def _run_event_payload(
 
 def _valid_event_identity(run_id: Any, event_type: Any, step: Any) -> bool:
     """Keep event identifiers bounded before persistence or marker encoding."""
+    from arbora.run_records import RUN_RECORD_KINDS
+
     return (
         isinstance(run_id, str)
         and 0 < len(run_id) <= 512
         and isinstance(event_type, str)
-        and 0 < len(event_type) <= 64
+        and event_type in RUN_RECORD_KINDS
         and type(step) is int
         and 0 <= step <= 2**63 - 1
     )
@@ -521,10 +569,11 @@ def record_run_event(
 ) -> None:
     """Write one run event to the engine as a ``RunEvent`` node.
 
-    The served engine creates the node through EG ``CreateNodeIfAbsent``;
-    an engine with only the typed-batch seam or ``add_node`` uses that. A failed write is logged, never raised:
-    a run does not fail because its trace could not be stored.
+    Arbora's process writes it, and only a kind of ``RUN_RECORD_KINDS``. A failed write is
+    logged, never raised: a run does not fail because its trace could not be stored.
     """
+    from arbora.run_records import write_run_record
+
     run_id = event.get("run_id")
     event_type = event.get("type")
     step = event.get("step", 0)
@@ -563,28 +612,8 @@ def record_run_event(
         for key in ("tool_name", "op", "server", "tool"):
             properties[key] = str(event.get(key) or "")[:256]
         properties["ok"] = bool(event.get("ok"))
-    batch = getattr(engine, "batch_typed_mutations", None)
-    create_node = getattr(engine, "create_node", None)
-    add_node = getattr(engine, "add_node", None)
     try:
-        if callable(create_node):
-            # A RunEvent id is unique, so it is a create. The served engine's
-            # AddNode is refused on a cold graph write path (EG 2.27.2).
-            create_node(node_id, "RunEvent", properties)
-        elif callable(batch):
-            batch(
-                [
-                    {
-                        "kind": "node",
-                        "id": node_id,
-                        "node_type": "RunEvent",
-                        "properties": properties,
-                    }
-                ]
-            )
-        elif callable(add_node):
-            add_node(node_id, "RunEvent", properties)
-        else:
+        if not write_run_record(engine, node_id, properties):
             logger.warning("run event not persisted: no engine is bound")
     except Exception as exc:  # the trace never fails the run
         # The engine's refusal code and detail are public contract values;
@@ -697,6 +726,7 @@ class AgentRunPort:
         session = without_approvals(session)
         if ownership is not None and ownership.session != session:
             raise RuntimeError("native run session does not match the host scope")
+        _require_checked(request, ownership)
         observer = _bind_native_stream(request, session, ownership)
         kwargs: dict[str, Any] = {"session": session}
         if observer is not None:
@@ -728,6 +758,19 @@ class AgentRunPort:
         """The harness cycle ticks still running (ARBORA-HOST-R035)."""
         return tuple(self._ticks)
 
+    def _tick_ports(self, ownership: Any) -> Any:
+        """The ports a cycle tick may use, or ``None`` when no tick may start.
+
+        The tick starts after the run ended, so a person's run has no lease and no
+        checked agent for it.
+        """
+        if ownership is None or ownership.worker is not None or self._ports is None:
+            return None
+        ports = self._ports.current()
+        if ports is None or ports.harness_cycle_provider() is None:
+            return None
+        return ports
+
     def _start_cycle_tick(
         self, request: AgentExecutionRequest, session: GraphSession, ownership: Any
     ) -> None:
@@ -736,10 +779,8 @@ class AgentRunPort:
         A failure here logs and never changes the finished run result.
         """
         try:
-            ports = None if self._ports is None else self._ports.current()
-            if ownership is None or ports is None:
-                return
-            if ports.harness_cycle_provider() is None:
+            ports = self._tick_ports(ownership)
+            if ports is None:
                 return
             from meristem.graph import RunRequest
 

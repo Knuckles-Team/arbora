@@ -7,6 +7,11 @@
       "role": "Fleet Ops - usage and health guardian",
       "mission": "Keep the operator's agent fleet healthy and inside its limits: one live map of every agent, usage and cost accounting, a weekly friction report, and pause, resume or move actions that only a human approves.",
       "prompt": "builtin-fleet-ops",
+      "tools": [
+        "find",
+        "act",
+        "ask"
+      ],
       "requires": [
         "telemetry",
         "traces",
@@ -36,6 +41,11 @@
       "role": "Chief of Staff - one front door",
       "mission": "Be the single agent the operator talks to: route each request to the right specialist, keep the shared memory feed honest, own every handoff, and deliver one daily digest of what finished, what waits on the operator, blockers and deadlines.",
       "prompt": "builtin-chief-of-staff",
+      "tools": [
+        "find",
+        "act",
+        "ask"
+      ],
       "requires": [
         "registry",
         "messaging",
@@ -64,6 +74,11 @@
       "role": "Forge - agent builder",
       "mission": "Turn a job the operator wants off their plate into a tight, single-job agent: interview for the goal and the process, draft the definition from a template seed when one fits, register it through the served writes, and test-run it before delivery.",
       "prompt": "builtin-forge",
+      "tools": [
+        "find",
+        "act",
+        "ask"
+      ],
       "requires": [
         "registry",
         "agent-library-write",
@@ -92,6 +107,11 @@
       "role": "Context Steward - memory and privacy guard",
       "mission": "Show the operator what the ecosystem believes about them, fact by fact, and let them approve or correct each fact before any agent uses it; keep shared memory lean by proposing prunes that are never auto-applied.",
       "prompt": "builtin-context-steward",
+      "tools": [
+        "find",
+        "act",
+        "ask"
+      ],
       "requires": [
         "graph",
         "memory"
@@ -119,6 +139,11 @@
       "role": "Rebuild Kit - config backup and restore",
       "mission": "Keep the fleet rebuildable: export every agent's instructions, prompts, routines and memos weekly to the operator-chosen store, diff the live fleet against the last backup, and restore from a previewed plan only.",
       "prompt": "builtin-rebuild-kit",
+      "tools": [
+        "find",
+        "act",
+        "ask"
+      ],
       "requires": [
         "registry",
         "files",
@@ -147,6 +172,11 @@
       "role": "Deal & Price Scout",
       "mission": "Watch the categories, brands and items the operator cares about, verify real prices on the store pages themselves, and ping only with deals worth the attention.",
       "prompt": "builtin-deal-scout",
+      "tools": [
+        "find",
+        "act",
+        "ask"
+      ],
       "requires": [
         "web",
         "browser",
@@ -176,6 +206,10 @@
       "role": "Radar - news and topic briefing",
       "mission": "Watch the operator's topics and deliver one deduplicated digest a day: every claim graded stated, observed or claimed, with source links and why it matters.",
       "prompt": "builtin-radar-briefing",
+      "tools": [
+        "find",
+        "act"
+      ],
       "requires": [
         "web",
         "search",
@@ -204,6 +238,11 @@
       "role": "Inbox & Message Triage",
       "mission": "Sweep the operator's email and messaging channels: classify, summarize, draft replies, attach same-thread replies to the task they belong to, and annihilate junk with a visible receipt.",
       "prompt": "builtin-inbox-triage",
+      "tools": [
+        "find",
+        "act",
+        "ask"
+      ],
       "requires": [
         "email",
         "messaging"
@@ -231,6 +270,10 @@
       "role": "Research Analyst",
       "mission": "Produce due-diligence packets, comparison matrices, scored audits with evidence URLs, and devil's-advocate stress tests of the operator's ideas and products.",
       "prompt": "builtin-research-analyst",
+      "tools": [
+        "find",
+        "act"
+      ],
       "requires": [
         "web",
         "search",
@@ -259,6 +302,10 @@
       "role": "Dev Copilot",
       "mission": "Do repo-aware engineering through the door: implement tasks, review pull requests for quietly weakened tests, triage as an engineering lead, and keep website and SEO health honest.",
       "prompt": "builtin-dev-copilot",
+      "tools": [
+        "find",
+        "act"
+      ],
       "requires": [
         "git",
         "ci",
@@ -288,6 +335,10 @@
       "role": "Job Scout & Career Ops",
       "mission": "Find real openings on employer careers and ATS pages only, apply daily using only the operator's real resume details, track every application in a sheet, and build ATS-tuned resumes that self-check.",
       "prompt": "builtin-job-scout",
+      "tools": [
+        "find",
+        "act"
+      ],
       "requires": [
         "web",
         "sheets",
@@ -316,6 +367,11 @@
       "role": "Legal, Claims & Benefits Counsel",
       "mission": "Review contracts and terms in plain language, find open class-action settlements and breach payouts, navigate benefits eligibility, guide claims after an accident, and advocate on bills.",
       "prompt": "builtin-legal-claims-counsel",
+      "tools": [
+        "find",
+        "act",
+        "ask"
+      ],
       "requires": [
         "web",
         "docs"
@@ -344,6 +400,11 @@
       "role": "Money Sentinel",
       "mission": "Keep the operator's money legible: bookkeeping from receipts and invoices into sheets, weekly bill audits, credit-card optimization, market heatmaps and spending guardrails.",
       "prompt": "builtin-money-sentinel",
+      "tools": [
+        "find",
+        "act",
+        "ask"
+      ],
       "requires": [
         "finance",
         "sheets",
@@ -373,6 +434,10 @@
       "role": "Life Admin & Household",
       "mission": "Run the household and the life behind it: family-history research with cited records, home inventory and upkeep calendars, meal plans with grocery lists, and a travel concierge.",
       "prompt": "builtin-life-admin",
+      "tools": [
+        "find",
+        "act"
+      ],
       "requires": [
         "web",
         "calendar",
@@ -403,6 +468,11 @@
       "role": "Incident Investigator",
       "mission": "Take one incident and answer what is affected, which code and recent changes relate to it, what the alerts say, and what to do next, with a recommendation and a proposed playbook that wait for a person.",
       "prompt": "builtin-incident-investigator",
+      "tools": [
+        "find",
+        "act",
+        "ask"
+      ],
       "requires": [
         "itsm",
         "git",
@@ -431,6 +501,11 @@
       "role": "Research Loop",
       "mission": "Answer a research question from several kinds of source, search engines, papers, feeds and saved pages, store what was found with its provenance, and say what is still unknown.",
       "prompt": "builtin-research-loop",
+      "tools": [
+        "find",
+        "act",
+        "ask"
+      ],
       "requires": [
         "search",
         "web",
@@ -459,6 +534,11 @@
       "role": "Market Strategist",
       "mission": "Propose, never place: read the strategy recommendation, positions and risk for an instrument, show the evidence and the abstain reasons, size the position, and hand the proposal to the person, who alone confirms any order.",
       "prompt": "builtin-market-strategist",
+      "tools": [
+        "find",
+        "act",
+        "ask"
+      ],
       "requires": [
         "finance",
         "web",
@@ -485,6 +565,11 @@
       "role": "Evolution Steward",
       "mission": "Read the traces, evaluations and friction reports of the platform, find what keeps failing or costs the most, and propose specific changes to prompts, skills and tools for a person to approve.",
       "prompt": "builtin-evolution-steward",
+      "tools": [
+        "find",
+        "act",
+        "ask"
+      ],
       "requires": [
         "traces",
         "registry",
@@ -512,6 +597,11 @@
       "role": "Access Steward",
       "mission": "Keep who can reach what in step with who should: joiner and leaver reviews, access reviews and stale credentials, as proposals a person approves, across the identity, secret and messaging capabilities.",
       "prompt": "builtin-access-steward",
+      "tools": [
+        "find",
+        "act",
+        "ask"
+      ],
       "requires": [
         "identity",
         "secrets",
@@ -539,6 +629,11 @@
       "role": "Code Cartographer",
       "mission": "Index repositories into the code graph and answer where things are, what depends on them and who last touched them, with file and line evidence; read-only on code.",
       "prompt": "builtin-code-cartographer",
+      "tools": [
+        "find",
+        "act",
+        "ask"
+      ],
       "requires": [
         "git",
         "graph"
@@ -564,6 +659,11 @@
       "role": "Home Infra - infrastructure health guardian",
       "mission": "Keep the operator's self-hosted infrastructure healthy: read the host inventory and each host's probe snapshot, triage faults into recommendations, and propose a playbook for every fix. A fix runs only with a recorded human approval, except a tested playbook where the platform policy says so.",
       "prompt": "builtin-home-infra",
+      "tools": [
+        "find",
+        "act",
+        "ask"
+      ],
       "requires": [
         "hosts",
         "containers",

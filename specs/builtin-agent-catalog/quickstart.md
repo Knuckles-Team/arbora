@@ -9,10 +9,8 @@ Served behaviour rows: `ARBORA-BUILTIN-R003` (run gate), `ARBORA-BUILTIN-R004`
 uv run pytest tests/builtin_agents tests/agent_host tests/test_installed_content.py -q
 ```
 
-The run-gate scenario (`ARBORA-BUILTIN-R003`) is proven by
-`tests/builtin_agents/test_run_gate.py`: a message naming `fleet-ops` reaches
-the attestation gate with its library entry ensured; an unknown name writes
-nothing.
+The start scenario (`ARBORA-BUILTIN-R003`) and the comparison before a run
+(`ARBORA-BUILTIN-R002`) are proven by `tests/a2a/test_agent_start.py`.
 
 The prompt scenario (`ARBORA-BUILTIN-R004`) is proven by
 `tests/test_installed_content.py::test_arbora_serves_its_own_prompts_with_meta`:

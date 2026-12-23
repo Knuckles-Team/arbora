@@ -28,6 +28,7 @@ from arbora.api.domain.a2a.tool_action_admission import (
     ConfirmationKindInvalid,
     ConfirmRefusal,
 )
+from arbora.api.domain.agent_host.agent_refusal import refuse_named_workflow
 from arbora.api.http.auth import HTTPAuthenticationError
 from arbora.core.a2a_errors import (
     A2ADelegationUnavailable,
@@ -38,6 +39,7 @@ from arbora.core.a2a_errors import (
 from arbora.modality.models import ModalityRefused
 from arbora.security.key_cache import JwksCache
 
+from .agent_start import AgentStartRefused
 from .authority import (
     A2AContextUnavailable,
     A2AStreamingUnavailable,
@@ -257,6 +259,9 @@ async def _send_message(
     key = request.headers.get("Idempotency-Key", "")
     if not key:
         raise ValueError("Idempotency-Key is required")
+    refuse_named_workflow(
+        send_params.message.metadata, "workflow_id", "workflow_identity"
+    )
     configuration = send_params.configuration
     # ARBORA-A2A-R001.6: ``blocking: false`` answers with the admitted task at
     # once; an absent ``blocking`` keeps the blocking behavior.
@@ -451,6 +456,7 @@ _ERROR_CODES: Mapping[type[Exception], tuple[int, int]] = MappingProxyType(
         # The A2A code for an operation that this agent does not support.
         OutputReviewUnavailable: (-32004, 501),
         A2ARunLimitNotEnforced: (-32004, 501),
+        AgentStartRefused: (-32020, 403),
         A2ATransitionHistoryUnavailable: (-32012, 501),
     }
 )
@@ -488,11 +494,27 @@ def _refused_fields(error: Exception) -> list[str]:
     ]
 
 
+def _named_reason(error: Any) -> dict[str, Any] | None:
+    return {"reason": error.reason} if error.reason else None
+
+
+#: What an error says beside its text: closed codes, never caller input.
+_ERROR_DATA: Mapping[type[Exception], Callable[[Any], dict[str, Any] | None]] = (
+    MappingProxyType(
+        {
+            A2AAssemblyUnavailable: _named_reason,
+            OutputReviewUnavailable: _named_reason,
+            # ARBORA-OPS-R872: the reason and its plain text.
+            AgentStartRefused: lambda error: dict(error.details),
+        }
+    )
+)
+
+
 def _assembly_reason(error: Exception) -> dict[str, Any] | None:
     """The closed reason of an error that carries one."""
-    reason = getattr(error, "reason", None)
-    named = isinstance(error, (A2AAssemblyUnavailable, OutputReviewUnavailable))
-    return {"reason": reason} if named and reason else None
+    data = _ERROR_DATA.get(type(error))
+    return None if data is None else data(error)
 
 
 def _refusal_data(error: Exception) -> dict[str, Any] | None:
@@ -509,12 +531,25 @@ def _run_limited(request_id: Any, error: A2ARunLimitReached) -> JSONResponse:
     return answer
 
 
-def _application_error(request_id: Any, error: Exception) -> JSONResponse:
-    """Translate known service failures without echoing caller input."""
+def _refused_operation(request_id: Any, error: Exception) -> JSONResponse | None:
+    """The answer to an operation that arbora itself could not serve."""
     from arbora.api.invoke.pipeline import OperationRefused
 
-    if isinstance(error, OperationRefused) and error.code == "UPGRADE_REQUIRED":
+    if not isinstance(error, OperationRefused):
+        return None
+    if error.code == "UPGRADE_REQUIRED":
         return _error(request_id, -32013, "UPGRADE_REQUIRED: native run ownership", 501)
+    if error.code == "UNAVAILABLE":
+        reason = {"reason": str(error.details.get("reason") or "")}
+        return _error(request_id, -32003, "UNAVAILABLE", 503, reason)
+    return None
+
+
+def _application_error(request_id: Any, error: Exception) -> JSONResponse:
+    """Translate known service failures without echoing caller input."""
+    operation = _refused_operation(request_id, error)
+    if operation is not None:
+        return operation
     if isinstance(error, ModalityRefused):
         # ARBORA-OPS-R899.3: the typed modality refusal; its text names the
         # code and a fixed reason, never caller input.
@@ -740,6 +775,7 @@ async def _unary_request(
     except PermissionError as error:
         return _authentication_error(request_id, error)
     except (
+        AgentStartRefused,
         ApprovalRefused,
         ConfirmRefusal,
         ConfirmationKindInvalid,

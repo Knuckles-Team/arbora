@@ -22,6 +22,14 @@ from arbora.core.settings import RuntimeConfig
 DEFAULT_MCP_TIMEOUT = 60.0
 
 
+async def _asked_call(_ctx: Any, call_tool: Any, name: str, arguments: Any) -> Any:
+    """One remote tool call of a run, asked for first (ARBORA-OPS-R021.4.5.1.2.1)."""
+    from arbora.agent_runs import require_run_effect
+
+    await require_run_effect()
+    return await call_tool(name, arguments)
+
+
 def _service_auth(config: RuntimeConfig) -> Any:
     from arbora.security.client_credentials import child_auth
 
@@ -102,13 +110,20 @@ def build_url_toolset(
                 httpx_client_factory=_http_client_factory(trust, timeout),
             )
         toolset = (
-            MCPToolset(transport, id=toolset_id)
+            MCPToolset(transport, id=toolset_id, process_tool_call=_asked_call)
             if toolset_id
-            else MCPToolset(transport)
+            else MCPToolset(transport, process_tool_call=_asked_call)
         )
         return force_legacy_protocol_mode(toolset)
     finally:
         trust.cleanup()
+
+
+def _asking(toolsets: list[Any]) -> list[Any]:
+    """``toolsets`` whose every call first asks whether the run may still act."""
+    for toolset in toolsets:
+        toolset.apply(_ask_first)
+    return toolsets
 
 
 def load_config_toolsets(config_path: Path) -> list[Any]:
@@ -117,7 +132,14 @@ def load_config_toolsets(config_path: Path) -> list[Any]:
 
     from arbora.fleet.protocol_compat import force_legacy_protocol_mode
 
-    return list(force_legacy_protocol_mode(load_mcp_toolsets(Path(config_path))))
+    return _asking(
+        list(force_legacy_protocol_mode(load_mcp_toolsets(Path(config_path))))
+    )
+
+
+def _ask_first(toolset: Any) -> None:
+    """Set the hook on one server's toolset; a configuration file can declare none."""
+    toolset.process_tool_call = _asked_call
 
 
 class _HostToolClient:
@@ -137,6 +159,9 @@ class _HostToolClient:
         from meristem.host_ports import HostToolError
 
         self._require_unattended(name, HostToolError)
+        from arbora.agent_runs import require_run_effect
+
+        await require_run_effect()
         try:
             return await self._client.call_tool(name, arguments or {}, **kwargs)
         except ToolError as exc:

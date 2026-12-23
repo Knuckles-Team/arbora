@@ -454,8 +454,10 @@ async def _call_native_intent(
     from arbora.api.mcp.caller import use_request_ref
 
     _reject_caller_authority(kwargs)
+    from arbora.agent_runs import require_run_effect
     from arbora.run_origin import native_call_origin_scope
 
+    await require_run_effect()
     with (
         use_request_ref(f"run:{run_id or '-'}:{_uuid.uuid4().hex}"),
         native_call_origin_scope(run_id),
@@ -1069,6 +1071,10 @@ def _register_graph_tool_surface(
             graph=invocation.decision_graph,
             feature_schema=invocation.decision_feature_schema,
             principal=invocation.decision_principal,
+        )
+        # ARBORA-OPS-R872: without a sender every agent run is refused.
+        host.runs.a2a.authority.agents.bind(
+            invocation.engine_send, invocation.decision_principal
         )
         from arbora.a2a.held_output_source import bind_held_output
 

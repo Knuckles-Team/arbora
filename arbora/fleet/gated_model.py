@@ -1,13 +1,20 @@
-"""A model whose every request takes an inference gateway slot (ARBORA-CAPACITY-R752)."""
+"""A model whose every request is asked for first and takes a slot of its endpoint.
+
+A person's run needs its lease and the person's right for each request
+(ARBORA-OPS-R021.4.5.1.2.1). An endpoint with inference gateway slots serves a request
+inside one of them (ARBORA-CAPACITY-R752).
+"""
 
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager
+from contextlib import AbstractAsyncContextManager, asynccontextmanager, nullcontext
+from functools import partial
 from typing import Any
 
 from pydantic_ai.models.wrapper import WrapperModel
 
+from arbora.agent_runs import require_run_effect
 from arbora.fleet.model_slots import ModelSlots
 from arbora.fleet.run_pauses import RunPauses
 
@@ -22,7 +29,7 @@ class GatedModel(WrapperModel):
         wrapped: Any,
         *,
         endpoint: str,
-        slots: ModelSlots,
+        slots: ModelSlots | None,
         pauses: RunPauses | None = None,
         run_of: Callable[[], Any] = lambda: None,
     ) -> None:
@@ -34,18 +41,44 @@ class GatedModel(WrapperModel):
         """Hold the request while a person has paused the run (ARBORA-CAPACITY-R756)."""
         if self._pauses is not None:
             await self._pauses.hold(self._run_of())
+        await require_run_effect()
+
+    def _slot(self) -> AbstractAsyncContextManager[Any]:
+        if self._slots is None:
+            return nullcontext()
+        return self._slots.slot(self._endpoint)
 
     async def request(self, *args: Any, **kwargs: Any) -> Any:
         await self._held()
-        async with self._slots.slot(self._endpoint):
+        async with self._slot():
             return await super().request(*args, **kwargs)
 
     @asynccontextmanager
     async def request_stream(self, *args: Any, **kwargs: Any) -> AsyncIterator[Any]:
         await self._held()
-        async with self._slots.slot(self._endpoint):
+        async with self._slot():
             async with super().request_stream(*args, **kwargs) as stream:
                 yield stream
+
+
+def _gated(
+    model_id: str,
+    *,
+    resolve: Callable[[str], Any],
+    slots: ModelSlots | None,
+    pauses: RunPauses | None,
+    run_of: Callable[[], Any],
+) -> Any:
+    model = resolve(model_id)
+    if isinstance(model, str) and getattr(run_of(), "worker", None) is None:
+        return model
+    return GatedModel(
+        model,
+        endpoint=model_id,
+        slots=slots,
+        pauses=None if slots is None else pauses,
+        run_of=run_of,
+    )
 
 
 def gated_models(
@@ -54,16 +87,9 @@ def gated_models(
     pauses: RunPauses | None = None,
     run_of: Callable[[], Any] = lambda: None,
 ) -> Callable[[str], Any]:
-    """``resolve`` with each registry endpoint's model gated; a bare model id stays as is."""
-    if slots is None:
-        return resolve
+    """``resolve`` with each model gated.
 
-    def gated(model_id: str) -> Any:
-        model = resolve(model_id)
-        if isinstance(model, str):
-            return model
-        return GatedModel(
-            model, endpoint=model_id, slots=slots, pauses=pauses, run_of=run_of
-        )
-
-    return gated
+    A bare model id stays as it is in arbora's own runs, where the harness resolves it. A
+    person's run gets it gated too.
+    """
+    return partial(_gated, resolve=resolve, slots=slots, pauses=pauses, run_of=run_of)
