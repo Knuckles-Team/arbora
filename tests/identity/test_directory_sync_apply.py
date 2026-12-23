@@ -172,6 +172,20 @@ def test_who_left_every_mapped_group_loses_what_the_mapping_gives() -> None:
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R010.2.3.3")
+def test_the_role_that_everybody_has_stays() -> None:
+    """A lost role ends the sessions of its person, and this one nobody gave by hand."""
+    port = Port([_row("eve", "user", "given-here"), _row("u0", "user", "engineer")])
+    report, _events = _run(
+        port, Directory([*_others(8), DirectoryUser("eve", ("cn=eng",))])
+    )
+    assert port.changed() == [
+        ("p-eve", "engineer", "add"),
+        ("p-eve", "given-here", "remove"),
+    ]
+    assert (report.updated, report.refused) == (1, 0)
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R010.2.3.3")
 def test_too_many_at_once_take_nothing() -> None:
     """Those who left and those disabled count together."""
     names = ("ann", "bob", "eve")
