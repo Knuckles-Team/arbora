@@ -23,6 +23,8 @@ from arbora.core.turns import in_turn
 from arbora.fleet.catalog_graph import (
     CAT,
     CP,
+    KG,
+    OWL_CLASS,
     RDF_TYPE,
     RDFS_COMMENT,
     RDFS_LABEL,
@@ -197,7 +199,7 @@ class CatalogLedger:
             prior = [w for w in changed if connector_iri(w.connector) in known.state]
             outdated = await _outdated(self._client, self._graph, known, prior)
             store = _Store(self._client, self._graph, known, outdated)
-            for group in _fitting(changed, batch_max_triples()):
+            for group in _requests(changed, batch_max_triples()):
                 await store.write(group)
             self._known = store.known if store.certain else None
         return store.failed
@@ -301,6 +303,32 @@ def _replacement(
     }
 
 
+def _requests(
+    changed: Iterable[CatalogWrite], bound: int
+) -> Iterator[list[CatalogWrite]]:
+    """The groups of a write; doubtful connectors come last and each on its own."""
+    shared, alone = [], []
+    for write in changed:
+        (alone if _serves_unknown_class(write) else shared).append(write)
+    yield from _fitting(shared, bound)
+    for write in alone:
+        yield [write]
+
+
+def _serves_unknown_class(write: CatalogWrite) -> bool:
+    """Whether a served class is neither the engine's nor typed by this catalog.
+
+    The engine probably refuses it, and it would take a whole group along.
+    """
+    typed = {s for s, p, o in write.triples if p == RDF_TYPE and o == OWL_CLASS}
+    return any(
+        p == f"{CP}servesClass"
+        and o not in typed
+        and not str(o).startswith((KG, CAT, CP))
+        for _s, p, o in write.triples
+    )
+
+
 def _fitting(
     changed: Iterable[CatalogWrite], bound: int
 ) -> Iterator[list[CatalogWrite]]:
@@ -355,10 +383,20 @@ class _Store:
             self._fail(faulty, refusal)
             await self.write([write for write in group if write not in faulty])
             return
-        # The engine named nobody: halves find the faulty one with few requests.
-        half = len(group) // 2
+        await self._by_halves(group, refusal)
+
+    async def _by_halves(
+        self, group: Sequence[CatalogWrite], refusal: Exception
+    ) -> None:
+        """The engine named nobody: halves find the faulty one with few requests."""
+        half, stopped = len(group) // 2, len(self.failed)
         await self.write(group[:half])
-        await self.write(group[half:])
+        rest = group[half:]
+        if len(rest) > 1 and len(self.failed) == stopped:
+            # The first half is through, so the fault is in this one: no use sending it.
+            await self._by_halves(rest, refusal)
+        else:
+            await self.write(rest)
 
     def _fail(self, writes: Iterable[CatalogWrite], cause: Exception) -> None:
         for write in writes:

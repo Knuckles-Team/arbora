@@ -323,6 +323,7 @@ class _Store:
         self.receipts: list[CatalogDeltaReceipt] = []
         self.reads = 0
         self.refuse: str | None = None
+        self.refusals = 0
         self.detail = "node <{}> has no owner"
         monkeypatch.setattr("medulla.generated.graph.send_add_triples", self.add)
         monkeypatch.setattr(
@@ -335,6 +336,7 @@ class _Store:
     async def add(self, _client: Any, params: dict[str, Any], _graph: str) -> None:
         text = params["ntriples"]
         if self.refuse and f"<{self.refuse}>" in text:
+            self.refusals += 1
             raise EngineResponseError(
                 "SHACL_VIOLATION", self.detail.format(self.refuse)
             )
@@ -403,6 +405,35 @@ async def test_a_refused_catalog_leaves_the_others_written(
     store.refuse = None
     assert await ledger.write([_catalog("c-011")]) == {}
     assert "c-011" in store.sent[-1]
+
+
+@pytest.mark.parametrize("faulty", ["c-000", "c-064", "c-119"])
+@pytest.mark.spec("ARBORA-FLEET-R041.17.4")
+async def test_an_unnamed_fault_is_found_with_few_requests(
+    faulty: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = _Store(monkeypatch)
+    store.refuse, store.detail = connector_iri(faulty), "a rule that names no node"
+    ledger = CatalogLedger(object(), "g", "acme")
+    assert list(await ledger.write([_catalog(e.name) for e in FLEET])) == [faulty]
+    assert len(store.sent) + store.refusals <= 15
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.17.4")
+async def test_a_catalog_with_an_unknown_class_takes_no_group_along(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = _Store(monkeypatch)
+    foreign, own = "https://example.test/other#Thing", "https://example.test/own#Thing"
+    store.refuse, store.detail = foreign, "a rule that names no node"
+    fleet = [_catalog(e.name) for e in FLEET]
+    serves = f"{catalog_write.CP}servesClass"
+    fleet[11].triples.append((connector_iri("c-011"), serves, foreign))
+    fleet[12].triples.append((connector_iri("c-012"), serves, own))
+    fleet[12].triples.append((own, RDF_TYPE, catalog_write.OWL_CLASS))
+    ledger = CatalogLedger(object(), "g", "acme")
+    assert list(await ledger.write(fleet)) == ["c-011"]
+    assert (len(store.sent), store.refusals) == (1, 1)
 
 
 def _losing(head: Any) -> _Onboarding:
