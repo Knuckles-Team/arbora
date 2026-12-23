@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import replace
 from typing import Any, cast
 
@@ -12,6 +13,7 @@ from arbora.security.bearer import (
     BearerRefusal,
     BearerRefused,
     person_token_seconds,
+    service_token_seconds,
     verify_bearer,
 )
 from arbora.security.provider_claims import sign_in_clients
@@ -127,14 +129,50 @@ def test_only_a_persons_token_may_live_longer(
         assert said in caught.value.sentence and token not in caught.value.sentence
 
 
+# spec: ARBORA-IDENTITY-R009.3
+@pytest.mark.spec("ARBORA-IDENTITY-R009.3")
+def test_a_service_token_may_live_longer_only_by_its_own_setting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("ARBORA_SERVICE_TOKEN_MINUTES", raising=False)
+    assert service_token_seconds() == 300
+    monkeypatch.setenv("ARBORA_SERVICE_TOKEN_MINUTES", "60")
+    longer = replace(PROFILE, service_lifetime_seconds=service_token_seconds())
+    service = {"sub": "reports", "azp": "reports", "client_id": None}
+    hour = {"iat": NOW, "exp": NOW + 3600}
+    assert verify_bearer(mint(**hour, **service), longer, NOW, keys=JWKS)
+    with pytest.raises(BearerRefused, match="TOO_LONG") as strict:
+        verify_bearer(mint(**hour, **service), PROFILE, NOW, keys=JWKS)
+    assert "raise ARBORA_SERVICE_TOKEN_MINUTES" in strict.value.sentence
+    # Not a service in its own name: it acts for a person, is one, or shows nothing.
+    others: tuple[dict[str, object], ...] = (
+        {**service, "act": {"sub": "an-agent"}},
+        {"email": "ada@example.invalid", "azp": "web", "client_id": None},
+        {"azp": "unlisted", "client_id": None},
+    )
+    for other in others:
+        with pytest.raises(BearerRefused, match="TOO_LONG"):
+            verify_bearer(mint(**hour, **other), longer, NOW, keys=JWKS)
+
+
 @pytest.mark.spec("ARBORA-IDENTITY-R009.3")
 @pytest.mark.parametrize("minutes", ["4", "121", "an hour", "-5", "7.5"])
+@pytest.mark.parametrize(
+    ("setting", "seconds"),
+    [
+        ("ARBORA_PERSON_TOKEN_MINUTES", person_token_seconds),
+        ("ARBORA_SERVICE_TOKEN_MINUTES", service_token_seconds),
+    ],
+)
 def test_a_wrong_lifetime_refuses_the_start(
-    minutes: str, monkeypatch: pytest.MonkeyPatch
+    minutes: str,
+    setting: str,
+    seconds: Callable[[], int],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("ARBORA_PERSON_TOKEN_MINUTES", minutes)
-    with pytest.raises(ValueError, match="from 5 to 120"):
-        person_token_seconds()
+    monkeypatch.setenv(setting, minutes)
+    with pytest.raises(ValueError, match=f"{setting} must be .* from 5 to 120"):
+        seconds()
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R009.3")

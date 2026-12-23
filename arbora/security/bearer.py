@@ -41,8 +41,11 @@ _MAX_TOKEN_BYTES = 16_384
 _ACCESS_TOKEN_MAX_SECONDS = 300
 #: How long a person's access token may live, in minutes; 90 when unset, 120 at most.
 PERSON_TOKEN_SETTING = "ARBORA_PERSON_TOKEN_MINUTES"
+#: The same for a service that signs in as itself, never for a token that acts for a person.
+SERVICE_TOKEN_SETTING = "ARBORA_SERVICE_TOKEN_MINUTES"
 PERSON_TOKEN_MAX_MINUTES = 120
 _PERSON_TOKEN_MINUTES = "90"
+_SERVICE_TOKEN_MINUTES = "5"
 
 
 class BearerRefusal(StrEnum):
@@ -111,6 +114,9 @@ class BearerVerificationProfile:
     #: For a person's token, at every door. ``None`` where no directory is asked at each
     #: request whether the person may still come in: such a token gets no longer life.
     person_lifetime_seconds: int | None = None
+    #: For the token of a service itself. Arbora does not ask about a service at each
+    #: request, so its token counts until it ends; only the operator allows a longer life.
+    service_lifetime_seconds: int = _ACCESS_TOKEN_MAX_SECONDS
     #: The clients that only sign people in; their tokens may lack a person's claims.
     person_clients: frozenset[str] = frozenset()
 
@@ -121,8 +127,9 @@ class BearerVerificationProfile:
         if tuple(self.algorithms) != ("RS256",):
             raise ValueError("BEARER_PROFILE_INVALID")
         _require_lifetime(self.max_lifetime_seconds, _ACCESS_TOKEN_MAX_SECONDS)
+        longest = PERSON_TOKEN_MAX_MINUTES * 60
+        _require_lifetime(self.service_lifetime_seconds, longest)
         if self.person_lifetime_seconds is not None:
-            longest = PERSON_TOKEN_MAX_MINUTES * 60
             _require_lifetime(self.person_lifetime_seconds, longest)
 
     @property
@@ -161,16 +168,39 @@ def _page_roles(claims: Mapping[str, Any]) -> tuple[str, ...]:
 
 def person_token_seconds() -> int:
     """The configured life of a person's access token; a wrong value refuses the start."""
+    return _minutes_of(PERSON_TOKEN_SETTING, _PERSON_TOKEN_MINUTES)
+
+
+def service_token_seconds() -> int:
+    """The configured life of a service's own access token; 5 minutes when unset."""
+    return _minutes_of(SERVICE_TOKEN_SETTING, _SERVICE_TOKEN_MINUTES)
+
+
+def _minutes_of(setting: str, default: str) -> int:
     from arbora.core.environment import read_env
 
-    stated = str(read_env(PERSON_TOKEN_SETTING) or "").strip()
-    stated = stated or _PERSON_TOKEN_MINUTES
+    stated = str(read_env(setting) or "").strip() or default
     if stated.isdecimal() and 5 <= int(stated) <= PERSON_TOKEN_MAX_MINUTES:
         return int(stated) * 60
     raise ValueError(
-        f"{PERSON_TOKEN_SETTING} must be a whole number of minutes from 5 to "
+        f"{setting} must be a whole number of minutes from 5 to "
         f"{PERSON_TOKEN_MAX_MINUTES}"
     )
+
+
+def _allowed_life(
+    claims: Mapping[str, Any], profile: BearerVerificationProfile
+) -> tuple[int, str]:
+    """How many seconds this kind of token may live, and the setting that changes it."""
+    from arbora.security.people import shows_a_person
+    from arbora.security.proposer import is_service
+
+    if shows_a_person(claims, profile.person_clients):
+        if profile.person_lifetime_seconds is not None:
+            return profile.person_lifetime_seconds, PERSON_TOKEN_SETTING
+    elif is_service(claims):
+        return profile.service_lifetime_seconds, SERVICE_TOKEN_SETTING
+    return profile.max_lifetime_seconds, ""
 
 
 def _check_lifetime(
@@ -179,11 +209,7 @@ def _check_lifetime(
     expires: int,
     profile: BearerVerificationProfile,
 ) -> None:
-    from arbora.security.people import shows_a_person
-
-    shown = shows_a_person(claims, profile.person_clients)
-    person = profile.person_lifetime_seconds if shown else None
-    limit = person or profile.max_lifetime_seconds
+    limit, setting = _allowed_life(claims, profile)
     lives = expires - issued
     if lives <= limit + BEARER_CLOCK_SKEW_SECONDS:
         return
@@ -191,10 +217,8 @@ def _check_lifetime(
         f"This access token lives {lives // 60} minutes; {limit // 60} are allowed. "
         "Shorten the lifetime of access tokens at the identity provider"
     )
-    if person:
-        sentence += (
-            f" or raise {PERSON_TOKEN_SETTING} (at most {PERSON_TOKEN_MAX_MINUTES})"
-        )
+    if setting:
+        sentence += f" or raise {setting} (at most {PERSON_TOKEN_MAX_MINUTES})"
     logging.getLogger(__name__).warning("bearer refused: %s", sentence)
     raise BearerRefused(BearerRefusal.TOO_LONG_LIVED, f"{sentence}.")
 
@@ -373,6 +397,7 @@ def profile_from_settings(runtime: RuntimeConfig) -> BearerVerificationProfile |
         audience=audience,
         key_authority=authority,
         person_lifetime_seconds=_longer_life(runtime),
+        service_lifetime_seconds=service_token_seconds(),
         person_clients=sign_in_clients(),
     )
 
