@@ -15,6 +15,7 @@ from typing import Any, cast
 
 from pydantic import BaseModel
 
+from arbora.access.person_clients import person_clients
 from arbora.api.domain.fleet.admission_models import AdmissionRefused
 from arbora.api.engine_refusals import UNSETTLED_REFUSALS
 from arbora.api.errors import EngineRefusal, FleetRefusal
@@ -24,14 +25,21 @@ from arbora.api.invoke.action_class import (
     action_class,
 )
 from arbora.api.invoke.agent_ref import bind_agent_ref
-from arbora.api.invoke.attended import attended_refusal, with_own_client
+from arbora.api.invoke.attended import (
+    attended_refusal,
+    person_confirms,
+    with_own_client,
+)
 from arbora.api.invoke.audit import (
     EffectReservation,
     ReservationState,
     kept_outcome,
 )
 from arbora.api.invoke.audit_evidence import result_evidence
-from arbora.api.invoke.autonomy import require_autonomy_clearance
+from arbora.api.invoke.autonomy import (
+    CAUSE_UNCALIBRATED,
+    require_autonomy_clearance,
+)
 from arbora.api.invoke.call_keys import derived_fleet_key, own_key, usable_key
 from arbora.api.invoke.executor import (
     execution_context,
@@ -662,10 +670,32 @@ async def _confirmation_gate(call: _Call) -> OpError | OpResult | None:
         plan_approved=call.plan_approved,
         irreversible=call.op.effect == Effect.DESTRUCTIVE,
     )
-    cleared = _standing_clears(call, cleared)
+    cleared = _standing_clears(call, _decision_clears(call, cleared))
     if cleared is not None or call.plan_ref is None:
         return cleared
     return await _approval_wait(call)
+
+
+def _is_uncalibrated(refusal: OpError | None) -> bool:
+    """Whether the engine only says that it has no experience with such an action yet."""
+    if refusal is None or refusal.code != "CONFIRMATION_REQUIRED":
+        return False
+    return (refusal.details or {}).get("cause") == CAUSE_UNCALIBRATED
+
+
+def _decision_clears(call: _Call, refusal: OpError | None) -> OpError | None:
+    """Lift that one hold where a person's own request is the confirmation already.
+
+    That is a decision about an approval, or one of the few things that people do for
+    themselves. Every other refusal stays, an unreadable verdict too (ARBORA-OPS-R867.5).
+    """
+    if not _is_uncalibrated(refusal):
+        return refusal
+    config = call.services.config
+    if not person_confirms(call.op.id, call.arguments, call.caller, config):
+        return refusal
+    cast(dict, call.admission_evidence)["confirmed_by"] = "person"
+    return None
 
 
 def _standing_clears(call: _Call, refusal: OpError | None) -> OpError | None:
@@ -674,13 +704,7 @@ def _standing_clears(call: _Call, refusal: OpError | None) -> OpError | None:
     Only that one hold is lifted (ARBORA-OPS-R867.3); the grant is audit evidence.
     """
     standing = call.services.standing
-    details = getattr(refusal, "details", None) or {}
-    if (
-        standing is None
-        or refusal is None
-        or refusal.code != "CONFIRMATION_REQUIRED"
-        or details.get("cause") != "uncalibrated"
-    ):
+    if standing is None or not _is_uncalibrated(refusal):
         return refusal
     grant = standing.grant_for(call.op.id, call.caller.principal)
     if grant is None:
@@ -1311,7 +1335,13 @@ async def _prepared(
     if refused is not None:
         return refused
     params, envelope = split_envelope(op, params)
-    caller = with_own_client(op.id, params, caller, nested=nested is not None)
+    caller = with_own_client(
+        op.id,
+        params,
+        caller,
+        nested=nested is not None,
+        clients=person_clients(services.config),
+    )
     arguments = _arguments(op, params, services)
     if isinstance(arguments, OpError):
         return arguments

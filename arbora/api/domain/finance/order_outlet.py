@@ -1,10 +1,12 @@
 """The order outlet guard (ARBORA-DATA-MARKET-R007.8).
 
 A recommendation reaches an order only as a staged proposal (``market.order.stage``, R007.7)
-that a human confirms (R070). A tool that moves money is known by what the admitted connector declares it to be (a money
-capability), never by a name. The host admits exactly one call to it: a paper submit made
-by the paper order door. A cancel is a write capability of its own. Any other call through the governed fleet call refuses ``ORDER_OUTLET_CLOSED``. A new path that places an order
-therefore fails closed instead of bypassing the stage door.
+that a human confirms (R070). A tool that moves money is known by what the admitted
+connector declares it to be (a money capability); the releases that declare nothing yet are
+listed by tool name. The host admits exactly one call to it: a paper submit made by the paper
+order door. A cancel is a write capability of its own. Any other call through the governed
+fleet call refuses ``ORDER_OUTLET_CLOSED``. A new path that places an order therefore fails
+closed instead of bypassing the stage door.
 """
 
 from __future__ import annotations
@@ -14,9 +16,10 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any
 
+from arbora.api.domain.finance.released_money_tools import refused_as_money
 from arbora.api.domain.finance.venue_capabilities import ORDERS_SUBMIT
 from arbora.api.invoke.pipeline import OperationRefused
-from arbora.core.capability_definitions import MONEY_CAPABILITIES
+from arbora.core.capability_definitions import MONEY_CAPABILITIES, may_move_money
 
 __all__ = [
     "OrderOutletClosed",
@@ -46,31 +49,44 @@ def paper_order_scope() -> Iterator[None]:
         _in_paper_door.reset(token)
 
 
-def _declared_capabilities(declarations: Any, server: str) -> dict[str, str]:
-    """Tool name -> capability id, from the admitted connector's own declaration."""
+def _declared_capabilities(declarations: Any, server: str) -> dict[str, set[str]]:
+    """Tool name -> its capability ids, from the admitted connector's own declaration."""
     if declarations is None or declarations.deployed_pack(server) is None:
         return {}
     declared = declarations.declaration_of(server) or {}
     rows = declared.get("capabilities")
-    found: dict[str, str] = {}
+    found: dict[str, set[str]] = {}
     for row in rows if isinstance(rows, list) else ():
         if isinstance(row, Mapping) and row.get("tool") and row.get("id"):
-            found[str(row["tool"])] = str(row["id"])
+            found.setdefault(str(row["tool"]), set()).add(str(row["id"]))
     return found
 
 
-def moves_money(declarations: Any, server: str, tool: str) -> bool:
+def moves_money(
+    declarations: Any, server: str, tool: str, arguments: Any = None
+) -> bool:
     """Whether the declared tool places or changes an order or moves funds.
 
-    A tool is money when its connector declares it under a money capability. A tool the
+    A tool is money when its connector declares it under a money capability, or under one
+    that core does not know. One such capability is enough. A tool the
     connector leaves unclassified counts as money when the same connector declares any
     money capability and the tool is not declared read-only: a connector that moves
-    money cannot hide a write by leaving it out. Nothing here names a connector.
+    money cannot hide a write by leaving it out. The tools of releases that
+    declare no capability at all are in a table by name, for every server and whatever it declares.
     """
     capabilities = _declared_capabilities(declarations, server)
+    if refused_as_money(tool, arguments):
+        return True
     if tool in capabilities:
-        return capabilities[tool] in MONEY_CAPABILITIES
-    if not MONEY_CAPABILITIES.intersection(capabilities.values()):
+        return may_move_money(*capabilities[tool])
+    return _hides_a_write(declarations, server, tool, capabilities)
+
+
+def _hides_a_write(
+    declarations: Any, server: str, tool: str, capabilities: Mapping[str, set[str]]
+) -> bool:
+    """Whether a connector that moves money leaves ``tool`` out and it is no read."""
+    if MONEY_CAPABILITIES.isdisjoint(set().union(*capabilities.values())):
         return False
     return declarations.effect_class(server, tool) != "read_only"
 
@@ -83,11 +99,12 @@ def guard_child_call(declarations: Any, server: str, tool: str, arguments: Any) 
     The submit is admitted only inside the paper door, by what the connector
     declared the tool to be, never by an argument the caller sends.
     """
-    if not moves_money(declarations, server, tool):
+    if not moves_money(declarations, server, tool, arguments):
         return
     declared = _declared_capabilities(declarations, server).get(tool)
-    if declared == ORDERS_SUBMIT and _in_paper_door.get():
+    if declared == {ORDERS_SUBMIT} and _in_paper_door.get():
         return
     raise OrderOutletClosed(
-        "an order is staged with market.order.stage and confirmed by a human"
+        "arbora places no orders and sends no payments in this version; it prepares them, "
+        "and you carry them out at the exchange or the bank"
     )

@@ -69,7 +69,13 @@ class ProgramBudget(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    timeout_ms: int = Field(default=30_000, ge=100, le=300_000)
+    timeout_ms: int = Field(
+        default=30_000,
+        ge=100,
+        le=300_000,
+        description="How long the program may run. The start of its sandbox counts too, "
+        "so on a busy host a limit below a few seconds can end before the first call.",
+    )
     max_tool_calls: int = Field(default=64, ge=1, le=64)
     max_output_chars: int = Field(default=200_000, ge=1_000, le=200_000)
     memory_mb: int = Field(default=128, ge=16, le=128)

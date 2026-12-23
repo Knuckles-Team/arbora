@@ -61,6 +61,10 @@ identity:
   # (ARBORA_AUTH_NONE_HOSTS). The mode also needs DEPLOYMENT_PROFILE tiny, a
   # non-production APP_PROFILE and no engine secret.
   noneHosts: ""
+  # Further programs in which a person writes the message, for example a terminal or
+  # desktop program: a person starts an agent there without a preview. The web client
+  # always counts. Never the client of a coding tool or of an automation.
+  personClients: []
 
 # The client that arbora signs people in with. It holds exactly the scope
 # identity:authenticate and is not the client of arbora's own identity. Arbora fetches

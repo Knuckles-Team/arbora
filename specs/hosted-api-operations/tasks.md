@@ -1396,3 +1396,5 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Outcome: The test must keep an entry, replace it, let it end without a later write, write again and find the old content gone, and read it as another caller.
   - Refusal triggers: INVALID_ARGUMENT.
   - Accept: `pytest tests/api/test_memory_end_time.py::test_an_ended_entry_is_never_returned -q`.
+- [ ] T9203 [US1] ARBORA-OPS-R867.10 A person's decision about an approval is the confirmation the engine asks for. Bound to tests/api/test_person_decision_hold.py. Size: S, 1 PR, 3 hours.
+- [ ] T9472 [US1] ARBORA-OPS-R867.11 What a person starts or keeps for themselves needs no second word. Bound to tests/api/test_person_starts.py. Size: S, 1 PR, 3 hours.

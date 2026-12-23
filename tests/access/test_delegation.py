@@ -80,3 +80,17 @@ def test_exchange_lifetime_audience_and_expired_caller() -> None:
                 claims={**claims, "exp": int(NOW) - 1},
             )
         )
+
+
+# spec: ARBORA-OPS-R867.11
+@pytest.mark.spec("ARBORA-OPS-R867.11")
+def test_a_connector_gets_no_token_that_arbora_itself_would_accept() -> None:
+    """With arbora's own audience the token would pass as the person's own request."""
+    caller = SimpleNamespace(
+        principal="person:ada", tenant="tenant:one", effective_scopes=frozenset({"s:r"})
+    )
+    claims = {"sub": "person:ada", "tenant_id": "tenant:one", "exp": int(NOW) + 100}
+    with pytest.raises(PermissionError, match="never names arbora itself"):
+        asyncio.run(
+            exchange_for_actor(caller, "arbora", issuer=_issuer(), claims=claims)
+        )

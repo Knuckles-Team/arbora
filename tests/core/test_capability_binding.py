@@ -212,10 +212,50 @@ def test_the_money_set_is_the_money_capabilities_the_definitions_name() -> None:
     from arbora.core.capability_definitions import MONEY_CAPABILITIES
 
     assert MONEY_CAPABILITIES == {
+        "payment.send",
         "venue.orders.submit",
-        "venue.portfolio",
         "venue.strategy",
+        "venue.trading.resume",
+        "wallet.sign",
+        "wallet.transfer",
     }
+
+
+#: Every capability a connector of ours claims: money, or why it is not.
+MONEY_CLAIMS = {
+    "payment.send": "sends money",
+    "venue.orders.submit": "places an order",
+    "venue.strategy": "puts a strategy to work",
+    "venue.trading.resume": "lets stopped orders run again",
+    "wallet.sign": "signs a transfer",
+    "wallet.transfer": "moves funds",
+}
+OTHER_CLAIMS = {
+    "stops orders or takes one back": "venue.orders.cancel venue.trading.halt",
+    "reads finance data": "finance venue.account.binding venue.events.get "
+    "venue.events.list venue.events.search venue.guide venue.ledger.list "
+    "venue.market_data venue.markets.get venue.markets.list venue.markets.search "
+    "venue.orders.get venue.orders.list venue.orders.search venue.portfolio",
+    "secrets and people": "identity secrets secrets.create secrets.get secrets.set",
+    "hosts and workloads": "cluster.k8s.membership cluster.swarm.membership "
+    "host.hardware host.management_inventory mining.deep_train_predict "
+    "workload.rollback workload.scale.deployment workload.scale.statefulset",
+    "messages and media": "email image_gen messaging messaging.post.mattermost social "
+    "video_gen voice",
+    "documents, code and records": "calendar ci crm docs drive files git itsm sheets",
+    "searches and reads": "browser feeds graph maps memory papers search telemetry traces "
+    "web web.extract web.search",
+}
+
+
+@pytest.mark.spec("ARBORA-DATA-MARKET-R007.8")
+def test_every_claimed_capability_is_classed_as_money_or_not() -> None:
+    from arbora.core.capability_definitions import may_move_money
+
+    others = {name for names in OTHER_CLAIMS.values() for name in names.split()}
+    assert [name for name in sorted(others) if may_move_money(name)] == []
+    assert [name for name in MONEY_CLAIMS if not may_move_money(name)] == []
+    assert may_move_money("a.capability.nobody.classed")
 
 
 def test_every_class_a_builtin_agent_may_require_is_a_defined_capability() -> None:

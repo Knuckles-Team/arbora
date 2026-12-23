@@ -23,7 +23,7 @@ from arbora.api.errors import FleetRefusal, fleet_detail
 from arbora.api.registry import Confirm, Effect, Executor, PrincipalRule
 from arbora.core.claims import claim_values
 from arbora.core.connector_calls import mark_connector_call
-from arbora.fleet.asked_calls import UNLISTED, AskedCalls
+from arbora.fleet.asked_calls import UNLISTED, AskedCalls, shown_target
 from arbora.security.anonymous import admitted_actor
 
 if TYPE_CHECKING:
@@ -755,8 +755,11 @@ class FleetGateway:
 
         server, tool = params["server"], params["tool"]
         self._asked_calls.require_direct(server, caller)
+        target = shown_target(tool, params.get("arguments"))
         descriptor = await self._admitted_tool(caller, server, tool)
-        effect, confirm, principal = self._judged(server, tool, descriptor)
+        effect, confirm, principal = self._judged(
+            server, tool, descriptor, params.get("arguments")
+        )
         service = descriptor.credential_mode == "service"
         if service and self._service_call is None:
             raise RuntimeError("owner-stamped service child adapter is unavailable")
@@ -772,12 +775,14 @@ class FleetGateway:
             resource_protocol=getattr(descriptor, "resource_protocol", None),
             resource_param=getattr(descriptor, "resource_param", None),
             secret_arguments=descriptor.secret_arguments,
-            fixed_values=descriptor.fixed_values,
-            built_in_rule=self._asked_calls.built_in(server, tool, effect),
+            fixed_values=descriptor.fixed_values | target,
+            built_in_rule=self._asked_calls.built_in(
+                server, tool, effect, params.get("arguments")
+            ),
         )
 
     def _judged(
-        self, server: str, tool: str, descriptor: AdmittedTool
+        self, server: str, tool: str, descriptor: AdmittedTool, arguments: Any
     ) -> tuple[Effect, Confirm, PrincipalRule]:
         """What the call counts as: the declared effect, or more where a person is asked."""
         declared = annotation_effect(
@@ -787,7 +792,7 @@ class FleetGateway:
                 server, tool, descriptor
             ),
         )
-        return self._asked_calls.judged(server, tool, declared)
+        return self._asked_calls.judged(server, tool, declared, arguments)
 
     async def _admitted_tool(self, caller: Any, server: str, tool: str) -> AdmittedTool:
         if "mcp:delegate" not in caller.effective_scopes:
@@ -828,7 +833,7 @@ class FleetGateway:
             descriptor = await self._admitted_tool(caller, server, tool)
         except RuntimeError as exc:
             raise PermissionError("fleet authority changed before dispatch") from exc
-        current_effect, _, _ = self._judged(server, tool, descriptor)
+        current_effect, _, _ = self._judged(server, tool, descriptor, arguments)
         if current_effect is not expected_effect:
             raise RuntimeError("fleet effect changed before dispatch")
         arguments = _confirmed_arguments(tool, descriptor, arguments)

@@ -26,6 +26,7 @@ from scion_sdk.privacy import sanitize_tool_response
 from arbora.access.fixed_values import FixedValues, is_fixed
 from arbora.access.shown_configuration import readable_parts
 from arbora.access.shown_names import SHOWN_INSIDE, SHOWN_NAMES
+from arbora.access.shown_targets import names_its_target
 
 __all__ = [
     "declared_secret_arguments",
@@ -39,10 +40,8 @@ _MAX_SHOWN = 64
 _MAX_TEXT = 500
 _FLEET_CALL = "fleet.call"
 #: Stands beside a call whose values the approver can not read.
-_UNDECLARED = (
-    "The connector does not say which values are secret, so they are masked. "
-    "The target is not shown."
-)
+_UNDECLARED = "The connector does not say which values are secret, so they are masked."
+_NO_TARGET = " The target is not shown."
 _UPSTREAM = "scion/upstream"
 #: A tool that states its consequences, an empty list included, is built with a contract
 #: that has secret arguments, so without that list it has none.
@@ -105,7 +104,9 @@ def _bounded(value: Any) -> Any:
     return f"{value[:_MAX_TEXT]} [{len(value) - _MAX_TEXT} more characters not shown]"
 
 
-def _undeclared_values(given: Mapping[str, Any], fixed: FixedValues) -> dict[str, Any]:
+def _undeclared_values(
+    given: Mapping[str, Any], fixed: FixedValues, note: str
+) -> dict[str, Any]:
     """The arguments of a tool that does not say which of its values are secret.
 
     The values that its schema fixes can be read, and a credential's name still masks one.
@@ -114,8 +115,12 @@ def _undeclared_values(given: Mapping[str, Any], fixed: FixedValues) -> dict[str
     rest = {k: v for k, v in given.items() if k not in plain}
     rows = dict(_leaves(shown_arguments(plain))) if plain else {}
     rows |= {name: NOT_SHOWN for name, _ in (_leaves(rest) if rest else ())}
-    said = {"note": _UNDECLARED} if NOT_SHOWN in rows.values() else {}
+    said = {"note": note} if NOT_SHOWN in rows.values() else {}
     return said | {f"arguments.{name}": value for name, value in rows.items()}
+
+
+def _note(tool: str) -> str:
+    return _UNDECLARED if names_its_target(tool) else _UNDECLARED + _NO_TARGET
 
 
 def _call_values(
@@ -129,7 +134,7 @@ def _call_values(
     if not isinstance(given, Mapping):
         return plain
     if secret_paths is None:
-        return plain | _undeclared_values(given, fixed)
+        return plain | _undeclared_values(given, fixed, _note(str(plain["tool"])))
     if not given:
         return plain | {"arguments": {}}
     values = _leaves(shown_arguments(given, secret_paths))

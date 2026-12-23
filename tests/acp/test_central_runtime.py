@@ -27,6 +27,7 @@ from arbora import agent_runs, work_items
 from arbora.a2a.authority import WorkItemA2AAuthority
 from arbora.a2a.routing import OrchestratorA2ARouter
 from arbora.a2a.service import A2AService
+from arbora.acp.central_runtime import _task
 from arbora.api.domain.agent_host.host_port_adapters import (
     HostPortsSlot,
 )
@@ -35,11 +36,13 @@ from arbora.api.http.auth import (
     AmbientHTTPAuthenticator,
     verified_bearer_session_for_request,
 )
+from arbora.api.invoke.attended import person_asked, with_own_client
 from arbora.api.invoke.executor import BoundOperationRuntime
 from arbora.api.mcp.caller import caller_from_session
 from arbora.api.ops.agents import operations
 from arbora.api.registry import Registry
 from arbora.security.key_cache import JwksCache
+from arbora.security.operation_result import OpError
 from tests.a2a.test_operation_bridge import SessionRuntime
 from tests.acp.test_http_transport import connected
 from tests.acp.test_http_transport import http_server as http_server
@@ -308,6 +311,39 @@ async def test_central_actual_dependency_run_projects_only_committed_answer(cent
             )
         assert len(rows) == 1
         await conn.close_session(session_id=session.session_id)
+
+
+# spec: ARBORA-OPS-R867.11
+@pytest.mark.spec("ARBORA-OPS-R867.11")
+@pytest.mark.parametrize("http_server", ["jwt"], indirect=True)
+@pytest.mark.parametrize("named", [True, False])
+async def test_an_editor_starts_without_a_preview_only_when_it_is_named(central, named):
+    """A coding tool can open such a session too, so the signed client decides."""
+    http, root, *_, publication = central
+    http.headers["authorization"] = "Bearer " + publication["token"](
+        scope="kg:read kg:write query:decide",
+        azp="editor",
+        email="alice@example.test",
+    )
+    async with connected(http, root) as (conn, _client, _path):
+        session = await conn.new_session(cwd=str(root))
+        await conn.prompt(
+            session_id=session.session_id, prompt=[acp.text_block("help")]
+        )
+    (caller,) = publication["run_callers"]
+    assert (caller.client, caller.own_request) == ("editor", True)
+    clients = frozenset({"editor"} if named else {"web"})
+    asked = with_own_client("agents.run", {}, caller, nested=False, clients=clients)
+    assert person_asked("agents.run", {}, asked) is named
+
+
+# spec: ARBORA-OPS-R867.11
+@pytest.mark.spec("ARBORA-OPS-R867.11")
+def test_an_editor_that_has_to_confirm_reads_what_helps():
+    with pytest.raises(acp.RequestError, match="AUTH_PERSON_CLIENTS"):
+        _task(OpError("CONFIRMATION_REQUIRED"))
+    with pytest.raises(acp.RequestError, match="Central operation refused"):
+        _task(OpError("UNAVAILABLE"))
 
 
 @pytest.mark.parametrize("http_server", ["jwt"], indirect=True)

@@ -10,6 +10,7 @@ can not make one, neither directly nor through another operation.
 from __future__ import annotations
 
 import time
+from collections.abc import Mapping
 from dataclasses import replace
 from types import MappingProxyType
 from typing import Any
@@ -22,14 +23,31 @@ from arbora.api.invoke.steps import AnonymousCaller
 from arbora.run_origin import in_agent_run
 from arbora.security.operation_result import OpError
 
-__all__ = ["attended_refusal", "own_factor", "with_own_client"]
+__all__ = [
+    "DECISION_OPERATION",
+    "attended_refusal",
+    "own_factor",
+    "person_asked",
+    "person_confirms",
+    "person_decides",
+    "with_own_client",
+]
 
 #: The approval check judges the client of a decision itself; a denial needs none.
-_DECISION = "approvals.decide"
+DECISION_OPERATION = "approvals.decide"
 #: Operations whose caller gets a connector's answer directly, or no value of it at all:
 #: ``secrets.sync`` copies between stores and answers with names only.
 _DIRECT = frozenset({CALLED_TOOL_OPERATION, "secrets.sync"})
-
+#: What a person does without a second word (ARBORA-OPS-R867.11), by exact name: start an
+#: agent or go on with their chat, and save their own settings or their own memory. A value
+#: names the argument that has to say so. It approves nothing, and nobody else's data changes.
+PERSON_ASKS: Mapping[str, tuple[str, str] | None] = MappingProxyType(
+    {
+        "agents.run": None,
+        "memory.write": ("scope", "principal"),
+        "preferences.set": None,
+    }
+)
 
 #: What the check of a request without sign-in records for arbora's own page.
 LOCAL_PAGE = "page"
@@ -42,7 +60,7 @@ _LOCAL_PAGE = MappingProxyType(
 
 
 def _is_personal(op_id: str, params: Any) -> bool:
-    return op_id == _DECISION or is_personal(op_id, params)
+    return op_id == DECISION_OPERATION or is_personal(op_id, params)
 
 
 def _is_direct(op_id: str, caller: Any) -> bool:
@@ -50,22 +68,35 @@ def _is_direct(op_id: str, caller: Any) -> bool:
     return op_id in _DIRECT and not caller.delegated
 
 
-def with_own_client(op_id: str, params: Any, caller: Any, *, nested: bool) -> Any:
+def _is_asked_by_person(op_id: str, caller: Any, clients: frozenset[str]) -> bool:
+    return op_id in PERSON_ASKS and _is_person(caller) and _own_door(caller, clients)
+
+
+def with_own_client(
+    op_id: str,
+    params: Any,
+    caller: Any,
+    *,
+    nested: bool,
+    clients: frozenset[str] = frozenset(),
+) -> Any:
     """``caller`` as this operation may see it.
 
     Only the operation that the caller asked for keeps the client and the word that it is
     the caller's own request, and only where a person approves something or changes trust.
-    Nothing inside another operation or an agent run keeps either.
+    Nothing inside another operation or an agent run keeps either. ``clients`` are the
+    programs in which a person writes the message.
     """
     if caller is None:
         return caller
     asked = caller.own_request and not nested and not in_agent_run()
+    facts: dict[str, Any] = {"direct": False, "by_person": False}
+    if asked:
+        facts["direct"] = _is_direct(op_id, caller)
+        facts["by_person"] = _is_asked_by_person(op_id, caller, clients)
     if not (asked and _is_personal(op_id, params)):
-        caller = replace(caller, own_request=False, client="", admission="")
-    return replace(
-        caller,
-        direct=asked and _is_direct(op_id, caller),
-    )
+        facts |= {"own_request": False, "client": "", "admission": ""}
+    return replace(caller, **facts)
 
 
 def own_factor(caller: Any) -> int | None:
@@ -91,6 +122,59 @@ def attended_refusal(
     """Why ``caller`` may not carry out a personal act, or ``None``."""
     if not is_personal(op_id, params):
         return None
+    return _person_refusal(caller, config)
+
+
+def person_decides(op_id: str, caller: Any, config: Any) -> bool:
+    """Whether a person decides about an approval here, in their own request.
+
+    Then the person is the confirmation that the engine asks for before the system acts by
+    itself. The approval check judges them and their client again afterwards.
+    """
+    if op_id != DECISION_OPERATION or not (caller.own_request and _is_person(caller)):
+        return False
+    return _person_refusal(caller, config) is None
+
+
+def person_asked(op_id: str, arguments: Any, caller: Any) -> bool:
+    """Whether a person asked for exactly this in their own request.
+
+    Then asking is the confirmation that the engine wants before the system acts by itself.
+    """
+    if op_id not in PERSON_ASKS or caller.by_person is not True:
+        return False
+    own = PERSON_ASKS[op_id]
+    return own is None or arguments.get(own[0]) == own[1]
+
+
+def person_confirms(op_id: str, arguments: Any, caller: Any, config: Any) -> bool:
+    """Whether the person's own request is the confirmation already."""
+    return person_decides(op_id, caller, config) or person_asked(
+        op_id, arguments, caller
+    )
+
+
+def _own_door(caller: Any, clients: frozenset[str]) -> bool:
+    """Whether the call came through a program in which a person writes the message.
+
+    Both facts come from the door, none from the request: the signed client of the token,
+    and the check of a request without sign-in. The MCP door sets neither, because a model
+    writes the calls there.
+    """
+    if isinstance(caller, AnonymousCaller):
+        return bool(caller.admission)
+    return caller.client in clients
+
+
+def _is_person(caller: Any) -> bool:
+    """A human who acts themselves; without sign-in arbora's own page stands for one."""
+    if isinstance(caller, AnonymousCaller):
+        return True
+    return caller.principal_kind == "human" and not caller.delegated
+
+
+def _person_refusal(caller: Any, config: Any) -> OpError | None:
+    """Why this way does not count as a person's own act, or ``None``."""
     if isinstance(caller, AnonymousCaller):
         return _local_refusal(caller)
     fresh = Way(mfa_at_ms=own_factor(caller)).fresh(int(time.time() * 1000))

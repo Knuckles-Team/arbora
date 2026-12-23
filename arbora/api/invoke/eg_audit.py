@@ -149,6 +149,7 @@ class EgAuditAdapter:
         "standing_authorization",
         "subject",
         "subject_session",
+        "confirmed_by",
     )
 
     @classmethod

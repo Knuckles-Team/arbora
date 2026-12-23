@@ -35,6 +35,7 @@ EVENT = {
     "standing_authorization": "monitoring-alert",
     "subject": "person:two",
     "subject_session": "sess:two",
+    "confirmed_by": "person",
     "hooks": "pre:allow;post:allow|x" + "y" * 300,
 }
 

@@ -59,6 +59,8 @@ Coding clients connect to the served `/mcp` endpoint with their own OAuth login 
 
 This section needs a provider that has realms and an admin interface of the Keycloak kind. With another provider, leave `ARBORA_IDENTITY_CLIENT_CONTRACT` unset and create the client there yourself.
 
+You start an agent, go on with your chat, and save your own settings and your own memory without a confirmation when you do it yourself: in the web interface, or in a program whose client `AUTH_PERSON_CLIENTS` names, for example a terminal program or an editor. Every other client gets a preview first, and so does every coding tool over MCP. What a started agent changes still needs its confirmation. Do not name the client of a coding tool or of an automation there: arbora could not tell it from you. At your provider, switch off password sign-in (direct access grants), the service account, the implicit flow and token exchange for the named clients and for the web client; otherwise a script can get a token in the client's name. Without sign-in, every program on your computer can read the local secret and start an agent without a preview.
+
 What arbora declares:
 
 - A public client (default id `arbora-native-mcp`) that allows the authorization-code flow only and requires PKCE `S256`. It has no secret, no implicit flow, no password grant and no service account.

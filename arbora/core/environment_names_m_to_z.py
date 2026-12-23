@@ -994,7 +994,7 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         "string",
         "",
         "ARBORA-IDENTITY-R056",
-        ("arbora.security.provider_claims",),
+        ("arbora.access.person_clients", "arbora.security.provider_claims"),
         False,
     ),
     (

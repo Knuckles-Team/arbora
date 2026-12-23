@@ -63,6 +63,18 @@ def test_a_money_tool_stays_refused_without_a_rule() -> None:
     assert "approval_id" not in refused.details and host.connector.sent == []
 
 
+@pytest.mark.spec("ARBORA-DATA-MARKET-R007.8")
+def test_a_money_operation_says_where_it_is_carried_out() -> None:
+    from arbora.api.invoke.plan import _no_gate_refusal
+
+    def where(op_id: str) -> str:
+        binding: Any = SimpleNamespace(op_id=op_id)
+        return str(_no_gate_refusal(binding, "money").details["where"])
+
+    assert "at the exchange or the bank" in where("orders.change")
+    assert "adds an ApprovalRule" in where("fleet.call")
+
+
 @pytest.mark.parametrize(
     ("outer", "called", "built_in", "outer_rule", "inner_rule", "source"),
     [
@@ -414,3 +426,22 @@ def test_the_error_text_of_a_server_with_secrets_is_not_logged(
         mark_connector_call(silent=silent)
         _child_failure_result("vault", "read", ValueError(f"denied near {SECRET}"))
     assert (SECRET in caplog.text) is not silent
+
+
+def test_the_gateway_refuses_a_general_tool_without_its_target() -> None:
+    async def missing(*_: Any) -> Any:
+        raise PermissionError("no such tool")
+
+    gateway = FleetGateway(
+        tool_for=missing,
+        policy_check=missing,
+        delegated_call=missing,
+        confirming_tools=ConfirmingTools(),
+    )
+    params = {"server": "books", "tool": "erpnext_submit_document"}
+    given = {"arguments": {"doctype": "Payment Entry"}}
+    caller = make_verified_caller("example:write")()
+    with pytest.raises(OperationRefused) as refused:
+        asyncio.run(gateway.effect(None, {**params, **given}, caller))
+    assert refused.value.code == "INVALID_ARGUMENT"
+    assert refused.value.details["field"] == "arguments.name"

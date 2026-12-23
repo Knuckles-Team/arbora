@@ -198,6 +198,12 @@ class LocalIssuer:
             raise PermissionError("credential authority changed during issuance")
         return token
 
+    def _connector_audience(self, audience: str) -> str:
+        if audience == self._settings.audience:
+            # Arbora would take the token for the person's own request.
+            raise PermissionError("a connector token never names arbora itself")
+        return _text(audience)
+
     async def exchange(
         self, claims: Mapping[str, Any], audience: str
     ) -> tuple[str, int, str]:
@@ -215,6 +221,7 @@ class LocalIssuer:
             remaining_seconds,
         )
 
+        named = self._connector_audience(audience)
         now = self._clock()
         remaining = remaining_seconds(claims, now)
         if remaining <= 0:
@@ -225,7 +232,7 @@ class LocalIssuer:
         exchanged = {
             "iss": self._settings.issuer,
             "sub": claims["sub"],
-            "aud": _text(audience),
+            "aud": named,
             "tenant_id": claims["tenant_id"],
             "principal_kind": claims.get("principal_kind", "user"),
             "scope": claims.get("scope", ""),
