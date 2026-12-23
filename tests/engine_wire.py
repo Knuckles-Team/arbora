@@ -125,3 +125,26 @@ def sparql_table(
     table = {"vars": variables, "rows": rows, "proofs": [], "spatial": []}
     models.SparqlResult.model_validate(table)
     return table
+
+
+def applied(params: dict[str, Any]) -> dict[str, Any]:
+    """The engine's answer to a committed change envelope draft, for a double to give.
+
+    A draft whose content names an object without a policy never gets one.
+    """
+    from medulla.generated.models import ChangeEnvelopeApplied, ChangeEnvelopeDraft
+
+    draft = params["draft"]
+    ChangeEnvelopeDraft.model_validate(draft)
+    governed = {policy["object_id"] for policy in draft.get("policies", ())}
+    assert draft["content_version"]["object_id"] in governed
+    answer = {
+        "batch_id": draft["mutation"]["batch_id"],
+        "content_version": draft["content_version"],
+        "envelope_id": draft["envelope_id"],
+        "outbox_count": 0,
+        "projection_pending": False,
+        "replayed": False,
+    }
+    ChangeEnvelopeApplied.model_validate(answer)
+    return answer

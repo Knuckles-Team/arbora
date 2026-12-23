@@ -15,6 +15,7 @@ from arbora.fleet.catalog_graph import RDF_TYPE, connector_iri
 from arbora.fleet.catalog_replay import CatalogDeltaReceipt
 from arbora.fleet.catalog_write import CatalogLedger, CatalogWrite
 from arbora.fleet.fleet_import import Prepared, import_fleet
+from tests.engine_wire import applied
 
 FLEET = [
     SimpleNamespace(name=f"c-{n:03d}", url=f"http://c-{n}/mcp") for n in range(120)
@@ -351,11 +352,13 @@ class _Store:
             )
         self.sent.append(text)
 
-    async def commit(self, _client: Any, params: dict[str, Any], _graph: str) -> Any:
+    async def commit(
+        self, _client: Any, params: dict[str, Any], _graph: str, *, idempotency_key: str
+    ) -> Any:
         steps = [o["method"] for o in params["draft"]["mutation"]["operations"]]
         assert [step["method"] for step in steps][-1] == "AddTriples"
         self._add(steps[-1]["params"]["ntriples"])
-        return SimpleNamespace(payload={"result": "applied"})
+        return SimpleNamespace(payload=applied(params))
 
     async def stored(self, *_args: Any) -> Any:
         """The label of the one changed connector, as the engine holds it."""
@@ -436,10 +439,10 @@ async def test_a_group_that_lost_to_another_writer_is_not_narrowed_down(
     store = _Store(monkeypatch)
     asked: list[Any] = []
 
-    async def lose(*request: Any) -> Any:
+    async def lose(*request: Any, idempotency_key: str) -> Any:
         asked.append(request)
         if answer == "not applied":
-            return SimpleNamespace(payload={"result": "conflict"})
+            return SimpleNamespace(payload={"error": "conflict"})
         raise EngineResponseError(answer, "the graph is at another version")
 
     monkeypatch.setattr(

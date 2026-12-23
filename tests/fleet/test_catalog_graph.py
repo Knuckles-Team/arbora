@@ -12,7 +12,6 @@ from urllib.parse import quote
 
 import pytest
 from medulla import EngineResponseError
-from medulla.generated.models import ChangeEnvelopeDraft
 
 from arbora.fleet import catalog_graph, catalog_write
 from arbora.fleet import onboarding_capture as _onboarding_capture
@@ -33,6 +32,7 @@ from arbora.fleet.catalog_replay import CatalogDeltaReceipt
 from arbora.fleet.catalog_write import CatalogLedger, CatalogWrite
 from arbora.fleet.kept_refusals import KeptRefusals
 from arbora.fleet.onboarding import OnboardingStepRefused
+from tests.engine_wire import applied
 
 
 def _entry(kind: str, name: str, uri: str, body: Any) -> SimpleNamespace:
@@ -179,10 +179,12 @@ class _Graph:
         self.add_calls.append(len(lines))
         self.lines |= set(lines)
 
-    async def commit(self, client: Any, params: dict[str, Any], graph: str) -> Any:
+    async def commit(
+        self, client: Any, params: dict[str, Any], graph: str, *, idempotency_key: str
+    ) -> Any:
         """One commit: nobody reads between its steps."""
         draft = params["draft"]
-        ChangeEnvelopeDraft.model_validate(draft)
+        assert idempotency_key == draft["envelope_id"]  # a repeat finds the first one
         self.envelopes.append(draft)
         for operation in draft["mutation"]["operations"]:
             method = operation["method"]
@@ -192,7 +194,7 @@ class _Graph:
             lines = set(method["params"]["ntriples"].splitlines())
             self.removed += sorted(lines)
             self.lines -= lines
-        return SimpleNamespace(payload={"result": "applied"})
+        return SimpleNamespace(payload=applied(params))
 
     def triples(self) -> list[tuple[str, str, str]]:
         return [m.groups() for m in map(self.LINE.match, sorted(self.lines)) if m]  # type: ignore[misc]
@@ -555,7 +557,7 @@ async def test_a_renewed_item_changes_in_one_commit(
     )
 
     async def refused(*_args: Any, **_kwargs: Any) -> Any:
-        return SimpleNamespace(payload={"result": "conflict"})
+        return SimpleNamespace(payload={"error": "conflict"})
 
     with monkeypatch.context() as patch:
         patch.setattr(

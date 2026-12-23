@@ -28,6 +28,7 @@ from arbora.fleet.onboarding_service import (
     handshake_catalog_digest,
     served_catalog_digest,
 )
+from tests.engine_wire import applied
 from tests.fleet.test_fleet_onboarding import (
     _HEAD_CATALOG,
     ALPHA,
@@ -517,7 +518,7 @@ def test_handshake_pass_scopes_its_loop_transports(
     monkeypatch.setattr(
         eg,
         "_on_ApplyChangeEnvelopeDraft",
-        lambda _params, _key: {"result": "applied"},
+        lambda params, _key: applied(params),
         raising=False,
     )
 

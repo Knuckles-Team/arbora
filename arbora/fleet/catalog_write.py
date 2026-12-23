@@ -44,6 +44,7 @@ from arbora.fleet.catalog_replay import (
     read_receipts,
     replay_deltas,
 )
+from arbora.security.material_policy import policy_proof
 
 logger = logging.getLogger(__name__)
 
@@ -301,6 +302,7 @@ def _envelope(
             "sanitized_payload_digest": digest,
             "sanitizer_version": "none",
         },
+        "policies": [policy_proof(name, graph)],
         "mutation": {"batch_id": name, "operations": operations, "outbox": []},
     }
 
@@ -431,24 +433,22 @@ _LOST = "WRITE_CONFLICT"
 
 
 async def _commit(client: Any, graph: str, envelope: dict[str, Any]) -> None:
-    """Commit the envelope; a commit that did not happen is a refusal of its content."""
+    """Commit the envelope once: repeated after a lost answer it finds the first commit."""
     from medulla import EngineResponseError
     from medulla.generated.transactions import send_apply_change_envelope_draft
 
     try:
         answer = await send_apply_change_envelope_draft(
-            client, {"draft": envelope}, graph
+            client, {"draft": envelope}, graph, idempotency_key=envelope["envelope_id"]
         )
     except EngineResponseError as refusal:
         if refusal.code != "CONFLICT":  # the wire's word for another graph version
             raise
         raise EngineResponseError(_LOST, str(refusal)) from refusal
     payload = getattr(answer, "payload", answer)
-    result = payload.get("result") if isinstance(payload, Mapping) else None
-    if result not in ("applied", "idempotent_skip"):
-        raise EngineResponseError(
-            _LOST, f"the catalog change is not committed: {result}"
-        )
+    committed = payload.get("batch_id") if isinstance(payload, Mapping) else None
+    if committed != envelope["mutation"]["batch_id"]:
+        raise EngineResponseError(_LOST, "the catalog change is not committed")
 
 
 def _names(refusal: str, write: CatalogWrite) -> bool:

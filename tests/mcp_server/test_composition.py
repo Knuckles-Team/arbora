@@ -323,7 +323,7 @@ def test_arbora_runtime_shapes_use_connector_content_contract() -> None:
     assert sorted(str(r.uri) for r in mcp.resources) == [
         "connector://release",
         f"ontology://{own.name}/state_machines.ttl",
-        f"seed://{own.name}/seed.ttl",
+        f"seed://{own.name}/identity.ttl",
         f"shapes://{own.name}/runtime.shapes.ttl",
     ]
     assert mcp.live == ["connector://resources"]

@@ -45,6 +45,7 @@ from arbora.api.registry import (
     SubjectSource,
     Verb,
 )
+from arbora.security.material_policy import policy_proof
 
 SCOPE = "agent:decision-write"
 #: The one governed graph write the purge is (a change envelope with a revision guard).
@@ -149,6 +150,7 @@ def purge_envelope(
             "sanitized_payload_digest": digest,
             "sanitizer_version": "none",
         },
+        "policies": [policy_proof(f"paper-purge:{verdict}", "tenant")],
         "mutation": {
             "batch_id": f"paper-purge:{digest}",
             "expected_graph_version": expected_revision,

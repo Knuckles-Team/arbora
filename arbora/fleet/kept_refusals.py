@@ -22,6 +22,7 @@ from collections.abc import (
 )
 from dataclasses import asdict, dataclass, field
 from importlib.metadata import version as package_version
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final
 
 from arbora.fleet.onboarding_steps import (
@@ -49,7 +50,9 @@ type Faults = dict[str, Exception]
 type SendCatalogs = Callable[[Sequence[CatalogWrite]], Awaitable[Faults]]
 
 #: Where the record lies in the key-value store.
-_WHERE: Final = {"namespace": BODIES_NAMESPACE, "key": "refused-packs"}
+_WHERE: Final = MappingProxyType(
+    {"namespace": BODIES_NAMESPACE, "key": "refused-packs"}
+)
 #: Refusals that rest on the content of the pack and on the engine alone.
 OF_THE_CONTENT: Final = frozenset(
     {
@@ -211,7 +214,7 @@ class KeptRefusals:
         try:
             client, graph = connect()
             with bind_session_graph(graph):
-                await send_kv_put(client, _WHERE | {"value": value}, graph)
+                await send_kv_put(client, {**_WHERE, "value": value}, graph)
         except Exception:  # it costs a later start only one more try
             logger.warning("the refusals are not kept", exc_info=True)
             return
