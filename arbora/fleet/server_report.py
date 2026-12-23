@@ -7,7 +7,8 @@ for re-approval. A connector entry reports its class only.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from functools import partial
 from typing import Any
 
 from arbora.fleet.catalog_sources import external_definitions
@@ -47,7 +48,6 @@ def class_row(name: str, probe: Mapping[str, Any] | None) -> dict[str, Any]:
         "state": registration.desired,
         "auth": registration.auth.kind,
     }
-    digests = _digests(name, probe)
     describe = {
         "connector": _connector_detail,
         "pending": _pending_detail,
@@ -55,14 +55,18 @@ def class_row(name: str, probe: Mapping[str, Any] | None) -> dict[str, Any]:
     }[registration.kind]
     return {
         **row,
-        **describe(registration, digests),
+        **describe(registration, partial(_digests, name, probe)),
         **_refused_detail(registration),
         **stdio_notice(registration),
     }
 
 
 def _connector_detail(registration: Any, _digests: Any) -> dict[str, Any]:
-    """Why a connector gets no service credential (ARBORA-FLEET-R101.21)."""
+    """Why a connector gets no service credential (ARBORA-FLEET-R101.21).
+
+    A connector's row shows no definitions, so nothing computes their digests here: with
+    a hundred connectors that was a large part of every ``fleet.servers`` call.
+    """
     from arbora.security.service_addresses import SETTING_HINT, named_by_deployment
 
     if not registration.url or named_by_deployment(registration.url):
@@ -95,8 +99,11 @@ def _digests(name: str, probe: Mapping[str, Any] | None) -> dict[str, str]:
     return _taken_digests(name, probe)
 
 
-def _pending_detail(registration: Any, digests: dict[str, str]) -> dict[str, Any]:
+def _pending_detail(
+    registration: Any, definitions: Callable[[], dict[str, str]]
+) -> dict[str, Any]:
     """Why a pending server is not callable, and the exact call that admits it."""
+    digests = definitions()
     digest = definitions_digest(digests) if digests else "<probe first>"
     return {
         "state": "pending",
@@ -105,8 +112,11 @@ def _pending_detail(registration: Any, digests: dict[str, str]) -> dict[str, Any
     }
 
 
-def _external_detail(registration: Any, digests: dict[str, str]) -> dict[str, Any]:
+def _external_detail(
+    registration: Any, definitions: Callable[[], dict[str, str]]
+) -> dict[str, Any]:
     """The definitions an admitted server holds for re-approval, with the call that approves them."""
+    digests = definitions()
     held = held_items(registration.approved, digests) if digests else ()
     detail: dict[str, Any] = {"held": list(held)}
     if held:

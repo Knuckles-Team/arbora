@@ -8,7 +8,9 @@ both read the engine's own vocabulary and never a message Arbora wrote.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import hashlib
+from collections.abc import AsyncIterator, Mapping
+from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
@@ -87,7 +89,12 @@ PROCESS_READ_SCOPE = "node:read"
 
 
 async def engine_send_as_process(
-    context: Any, method: str, params: dict[str, Any], *, scope: str = PROCESS_SCOPE
+    context: Any,
+    method: str,
+    params: dict[str, Any],
+    *,
+    scope: str = PROCESS_SCOPE,
+    idempotent: bool = False,
 ) -> Any:
     """Send one engine call as the process identity, whoever the caller is.
 
@@ -95,20 +102,46 @@ async def engine_send_as_process(
     playbook run, an approval rule) is written by the System identity only
     (MEDULLA-IDENTITY-R760.8); a person or an agent never writes one through a generic
     write. The caller's role check happens before the handler calls this.
+    ``idempotent`` passes the caller's key on, bound to the caller: the engine sees one
+    principal for everybody, so equal keys of two callers must not meet there.
     """
     _require_method(method)
     graph = await _caller_graph(context)
+    key = _key_of_caller(context) if idempotent else None
+    async with process_client(context, scope) as client:
+        if client is not None:
+            return await send_on_client(client, method, params, graph, key=key)
+    return await engine_send(context, method, params, idempotent=idempotent)
+
+
+def _key_of_caller(context: Any) -> str:
+    parts = (str(context.caller.principal), str(context.idempotency_key))
+    return hashlib.sha256("\0".join(parts).encode()).hexdigest()
+
+
+@asynccontextmanager
+async def process_client(context: Any, scope: str) -> AsyncIterator[Any]:
+    """The engine client of the process identity with exactly one scope.
+
+    Some rights belong to a service alone, so the engine gives them to no person. The
+    pipeline has checked the caller's own right before a handler enters this, and the
+    audit event of the call names the caller. ``None`` when no process identity is bound.
+    """
     runtime = getattr(getattr(context, "operation_services", None), "runtime", None)
     if runtime is not None:
+        granted = getattr(runtime, "service_scopes", None)
+        if granted is not None and scope not in granted:
+            raise unavailable(f"the process identity does not hold {scope}")
         async with runtime.as_service(
             context.caller.tenant, required_scopes=frozenset({scope})
         ) as client:
-            return await send_on_client(client, method, params, graph, key=None)
-    if getattr(context, "service_identity", False):
+            yield client
+    elif getattr(context, "service_identity", False):
         # A service-executor operation already runs inside the process identity's claims
         # (``BoundOperationRuntime.as_service``); do not re-scope it to the caller.
-        return await send_on_client(context.client, method, params, graph, key=None)
-    return await engine_send(context, method, params)
+        yield context.client
+    else:
+        yield None
 
 
 async def governance_record(context: Any, node_id: str) -> dict[str, Any] | None:

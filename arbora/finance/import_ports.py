@@ -84,26 +84,23 @@ def activity_record_id(activity: Any) -> str:
     return hashlib.sha256(identity.encode()).hexdigest()
 
 
-def _ingest_contract(context: Any) -> tuple[str, str]:
-    """The registered contract digest and revision the activities commit under.
+def _ingest_contract(context: Any) -> str:
+    """The revision of the accepted pack the activities commit under.
 
-    The digest is the pack digest the engine accepted for the connector, which
-    fleet onboarding recorded from the engine's own import receipt in the
-    ``fleet_declarations`` registry. A connector with no registered pack is a
-    typed refusal before any submit: the sink never sends an empty or guessed
-    digest (ARBORA-DATA-MARKET-R009.6).
+    Fleet onboarding recorded that pack from the engine's own import receipt in the
+    ``fleet_declarations`` registry. A connector with no registered pack is a typed
+    refusal before any submit (ARBORA-DATA-MARKET-R009.6).
     """
     declarations = (getattr(context, "services", None) or {}).get("fleet_declarations")
     deployed = (
         declarations.deployed_pack(CONNECTOR) if declarations is not None else None
     )
-    digest = str(getattr(deployed, "pack_digest", "") or "")
-    if not digest:
+    if not getattr(deployed, "pack_digest", ""):
         raise OperationRefused(
             "UNAVAILABLE",
             {"reason": "ingest_contract_unregistered", "connector": CONNECTOR},
         )
-    return digest, str(getattr(deployed, "revision", "") or "")
+    return str(getattr(deployed, "revision", "") or "")
 
 
 def _import_tenant(activities: Sequence[Any]) -> str:
@@ -118,7 +115,7 @@ class EngineActivitySink:
         from scion_sdk.ingest import ChangeSet, ContractSource, Entity, KnowledgeIngest
         from scion_sdk.ingest.transport import MedullaIngestTransport
 
-        digest, revision = _ingest_contract(context)
+        revision = _ingest_contract(context)
         # One import is one tenant's; the contract check reads that tenant's pack.
         tenant = _import_tenant(activities)
         entities = tuple(
@@ -133,9 +130,7 @@ class EngineActivitySink:
         receipt = await KnowledgeIngest(
             MedullaIngestTransport(context.client, tenant_id=tenant)
         ).submit(
-            ContractSource(digest=digest, revision=revision).bind(
-                CONNECTOR, ACTIVITY_STREAM
-            ),
+            ContractSource(revision=revision).bind(CONNECTOR, ACTIVITY_STREAM),
             ChangeSet(entities=entities),
         )
         return int(receipt.affected_count)

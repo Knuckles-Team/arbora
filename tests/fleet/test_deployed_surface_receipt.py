@@ -71,9 +71,7 @@ def test_the_served_composition_reads_the_engine_receipt(
     assert candidate.generation is not None
     port.digest = candidate.generation.digest
     catalog.install(reader)
-    asyncio.run(
-        catalog.publish_from_engine(candidate, now_ms=lambda: int(NOW_S * 1000))
-    )
+    asyncio.run(catalog.publish_from_engine(candidate))
 
     # The engine's receipt, with its own generation and digest, reconciles the surface.
     asyncio.run(surface.require_reconciled())

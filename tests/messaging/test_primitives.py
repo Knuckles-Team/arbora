@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 
@@ -22,12 +23,10 @@ class _Svc:
         return {"configured": ["telegram"], "connected": ["telegram"]}
 
 
-class _KgSvc:
+class _KgSvc(_Svc):
     class _Eng:
-        def query_cypher(self, q, _p):
-            if "count" in q:
-                return [{"c": 12 if "Server" in q else 40}]
-            return [{"name": "gitlab-mcp"}]
+        def query_cypher(self, *_args):
+            raise AssertionError("a channel command read the graph as the process")
 
     def _resolve_engine(self):
         return self._Eng()
@@ -69,12 +68,16 @@ def test_command_specs_match_registry_and_filter_by_surface():
 @pytest.mark.asyncio
 async def test_builtin_commands_answer_locally():
     help_reply = await handle_command("/help@SomeBot", service=_Svc())
-    assert all(f"/{c.name}" in help_reply for c in COMMANDS)
+    assert set(re.findall(r"^/(\w+) ", help_reply, re.M)) == {"help", "status"}
     status = await handle_command("/status", service=_Svc())
     assert json.loads(status.split("status: ", 1)[1])["connected"] == ["telegram"]
-    tools = await handle_command("/tools", service=_KgSvc())
-    assert "12 MCP servers" in tools and "40 skills" in tools
-    assert "on demand" in await handle_command("/tools", service=_Svc())
+
+
+# spec: ARBORA-MESSAGING-R800.2
+@pytest.mark.asyncio
+@pytest.mark.parametrize("command", [f"/{c.name}" for c in COMMANDS])
+async def test_no_command_reads_the_graph_with_the_rights_of_the_process(command):
+    await handle_command(command, service=_KgSvc())
 
 
 # spec: ARBORA-MESSAGING-R800.2, ARBORA-MESSAGING-R800.4

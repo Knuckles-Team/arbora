@@ -14,7 +14,10 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from medulla import EngineResponseError
 from pydantic import ValidationError
+from scion_sdk.ingest.errors import ContractNotAcceptedError
+from scion_sdk.ingest.source_sync import SourceSyncError
 
 from arbora.api.domain.ingest import service
 from arbora.api.domain.ingest.service import IngestSourceRecord, IngestSourceState
@@ -172,7 +175,7 @@ def wired(monkeypatch: pytest.MonkeyPatch) -> Any:
     async def _accepted(_client: Any, _tenant: str, _connector: str) -> Any:
         from scion_sdk.ingest.model import ContractSource
 
-        return ContractSource(digest="accepted-pack-digest", revision="1")
+        return ContractSource(revision="1")
 
     def build(fleet: Any) -> ConnectorIngestRunner:
         return ConnectorIngestRunner(
@@ -382,7 +385,7 @@ async def test_a_batch_runs_under_the_engines_accepted_pack_head(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The contract is the pack head the engine accepted, not the connector's name."""
-    from arbora.ingest.connector_sources import _accepted_contract_source
+    from arbora.ingest.accepted_contract import accepted_contract_source
 
     seen: list[tuple[str, str]] = []
 
@@ -400,10 +403,105 @@ async def test_a_batch_runs_under_the_engines_accepted_pack_head(
 
     monkeypatch.setattr("medulla.connector_pack.ConnectorPackClient", _Pack)
 
-    accepted = await _accepted_contract_source(object(), "tenant-a", "fixture-mcp")
-    assert (accepted.digest, accepted.revision) == ("d" * 64, "7")
-    # No accepted head: bound by name, so the SDK refuses the batch and writes nothing.
-    assert (
-        await _accepted_contract_source(object(), "tenant-a", "unaccepted")
-    ).digest == ("unaccepted")
+    accepted = await accepted_contract_source(object(), "tenant-a", "fixture-mcp")
+    # The SDK takes no digest: the engine judges the batch against its own head.
+    assert (accepted.digest, accepted.revision) == ("", "7")
+    with pytest.raises(SourceSyncError, match="no accepted pack of unaccepted") as no:
+        await accepted_contract_source(object(), "tenant-a", "unaccepted")
+    assert no.value.reason == "contract_not_accepted"
     assert seen == [("tenant-a", "fixture-mcp"), ("tenant-a", "unaccepted")]
+
+
+@pytest.mark.spec("ARBORA-OPS-R020.6.2")
+async def test_a_damaged_pack_record_is_a_named_refusal_that_ends_the_job(
+    wired: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Also when the source status cannot be written, nothing stays claimed."""
+    from arbora.ingest.accepted_contract import accepted_contract_source
+
+    class _Pack:
+        def __init__(self, _client: Any) -> None: ...
+
+        async def status(self, **_: Any) -> Any:
+            raise EngineResponseError("PACK_RECORD_UNDECODABLE", "row 4")
+
+    async def conflict(*_args: Any) -> None:
+        raise EngineResponseError("KV_VERSION_CONFLICT")
+
+    monkeypatch.setattr("medulla.connector_pack.ConnectorPackClient", _Pack)
+    fleet = _Fleet()
+    runner = wired.build(fleet)
+    runner._contract_for = accepted_contract_source
+    monkeypatch.setattr(
+        "arbora.ingest.connector_sources.KvSourceCheckpoints.store", conflict
+    )
+    params = {"source_id": "fixture/items", "mode": "incremental"}
+    receipt = (await service.sync_source(_context(runner), params, None))["value"]
+    assert (receipt["status"], receipt["reason"]) == ("failed", "contract_not_accepted")
+    connector = DECLARATION["connector"]
+    assert receipt["detail"] == (
+        f"the stored pack of {connector} is not readable, onboard it again"
+    )
+    assert fleet.calls == [] and wired.ingest.batches == []
+    (item,) = wired.engine.items.values()
+    assert item["status"] == "failed"
+
+
+@pytest.mark.spec("ARBORA-OPS-R020.6.2")
+async def test_a_connector_without_an_accepted_pack_is_refused_before_a_read(
+    wired: Any,
+) -> None:
+    """No tool of the source runs; the answer names the reason and the connector."""
+
+    async def none(_client: Any, _tenant: str, connector: str) -> Any:
+        raise SourceSyncError(
+            "contract_not_accepted", f"the engine has no accepted pack of {connector}"
+        )
+
+    fleet = _Fleet()
+    runner = wired.build(fleet)
+    runner._contract_for = none
+    params = {"source_id": "fixture/items", "mode": "incremental"}
+    receipt = (await service.sync_source(_context(runner), params, None))["value"]
+    assert (receipt["status"], receipt["reason"]) == ("failed", "contract_not_accepted")
+    connector = DECLARATION["connector"]
+    assert receipt["detail"] == f"the engine has no accepted pack of {connector}"
+    assert fleet.calls == [] and wired.ingest.batches == []
+    (item,) = wired.engine.items.values()
+    assert item["status"] == "failed"
+    status = (
+        await service.get_source_status(
+            _context(runner), {"source_id": "fixture/items"}, None
+        )
+    )["value"]
+    assert (status["state"], status["sync_reason"], status["last_job_id"]) == (
+        "error",
+        "contract_not_accepted",
+        receipt["job_id"],
+    )
+
+
+@pytest.mark.spec("ARBORA-OPS-R020.6.8")
+async def test_a_batch_the_accepted_pack_does_not_allow_names_the_gap(
+    wired: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The answer says what the pack lacks, not only that the ingest was refused."""
+    gap = "fixture 7: the accepted pack has no mapping for FixtureItem"
+
+    async def refuse(_binding: Any, _changes: Any) -> Any:
+        # The field names come from the source: no line break and no length is trusted.
+        split = gap.replace(": ", ":\n")
+        raise ContractNotAcceptedError(f"contract_not_accepted: {split} {'x' * 999}")
+
+    monkeypatch.setattr(wired.ingest, "submit", refuse)
+    params = {"source_id": "fixture/items", "mode": "incremental"}
+    receipt = (
+        await service.sync_source(_context(wired.build(_Fleet())), params, None)
+    )["value"]
+    assert receipt["reason"] == "contract_not_accepted"
+    assert receipt["detail"][: len(gap)] == gap
+    assert len(receipt["detail"]) == 300
+    job = await wired.build(_Fleet()).get_job_status(
+        tenant="tenant-a", job_id=receipt["job_id"]
+    )
+    assert job.reason == "contract_not_accepted"

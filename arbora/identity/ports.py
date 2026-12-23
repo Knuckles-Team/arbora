@@ -5,6 +5,7 @@ facts. Composition must supply them from qualified authority or remain
 unavailable. No port is selected from request headers or ASGI state.
 """
 
+import contextlib
 import re
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import AbstractAsyncContextManager
@@ -52,6 +53,32 @@ async def sign_in_readiness(broker: Any) -> dict[str, Any]:
     """
     state = None if broker is None else await broker.sign_in_state()
     return {} if state is None else {"sign_in": state}
+
+
+async def report_broker_entry(
+    broker: Any, admin: Any, connect: Any, claims: Callable[[], Mapping[str, Any]]
+) -> None:
+    """Warn at the start when the engine's directory does not hold the broker (R013.8).
+
+    ``connect`` gives the client of the process and ``claims`` its own verified claims.
+    While the broker's issuer does not answer there is nothing to compare: arbora starts,
+    and the readiness reports the sign-in as unavailable until the issuer is back.
+    """
+    from .broker_entry import report_missing_entry
+    from .broker_token import BrokerUnavailable
+
+    async def read(principal: str) -> Any:
+        return await admin.identity(
+            await connect(),
+            claims(),
+            "user",
+            "get",
+            {"id": principal},
+            expect="user",
+        )
+
+    with contextlib.suppress(BrokerUnavailable):
+        await report_missing_entry(read, str((await broker())["principal"]))
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -199,7 +226,7 @@ class IdentityAdminPort(Protocol):
         ...
 
 
-def engine_identity_admin(graph: str) -> IdentityAdminPort:
+def engine_identity_admin(graph: str, answer_s: float = 5.0) -> IdentityAdminPort:
     """The engine-backed administration port, for the served composition.
 
     Served packages read the one port through here and never import the
@@ -207,7 +234,7 @@ def engine_identity_admin(graph: str) -> IdentityAdminPort:
     """
     from .engine_admin import EngineIdentityAdmin
 
-    return EngineIdentityAdmin(graph=graph)
+    return EngineIdentityAdmin(graph=graph, timeout_s=answer_s)
 
 
 def identity_read_port(

@@ -225,6 +225,7 @@ async def test_governed_call_hands_children_plain_json_for_nested_objects(
     gateway = object.__new__(gateway_ops.FleetGateway)
     gateway._delegated_call = delegated
     gateway._service_call = None
+    gateway._asked_calls = gateway_ops.UNLISTED
     gateway._confirming_tools = gateway_ops.ConfirmingTools()
 
     async def admitted(_caller, _server, _tool):
@@ -239,7 +240,9 @@ async def test_governed_call_hands_children_plain_json_for_nested_objects(
         )
 
     gateway._admitted_tool = admitted
-    caller = type("C", (), {"principal": "p", "tenant": "t", "request_id": "r"})()
+    caller = type(
+        "C", (), {"principal": "p", "tenant": "t", "request_id": "r", "direct": True}
+    )()
     from arbora.api.registry import Effect
 
     await gateway.call(

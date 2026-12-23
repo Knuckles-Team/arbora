@@ -26,12 +26,12 @@ missing, so neither mode is left half wired.
 - The operation API is mounted at `/api/v1`: `arbora/mcp_server/hosted_invocation.py:124`.
 - The sign-in scopes come from one list: `arbora/identity/ports.py:19`, row `ARBORA-IDENTITY-R030.4.8`.
 - The phone app reads the issuer from a setting because the door publishes no document for its operation API (consumer row `UNDERSTORY-ACCESS-R001`).
-- The action policy holds an action through `ActionPolicy._hold` (`arbora/access/action_policy.py:1181`) and files the approval through `queue_approval` (`arbora/access/action_policy.py:1335`), row `ARBORA-IDENTITY-R019.8`.
-- The approval lease helpers live in `arbora/access/approval_leases.py`: `file_approval` (`:123`), the granted probe `granted_approval` (`:164`), `pending_approvals` (`:176`) and `decide_approval` (`:182`), row `ARBORA-IDENTITY-R019.8`.
-- The granted probe on the policy is `ActionPolicy.granted_approval_id` (`arbora/access/action_policy.py:1308`), row `ARBORA-IDENTITY-R019.8`.
-- The approval decisions run under the verified session scope `verified_approval_session` (`arbora/access/approval.py:44`), the decision door of the approval machine.
-- The served fleet call handler is `handle_fleet_call` (`arbora/api/ops/fleet.py:510`); the `fleet.call` operation registers at `arbora/api/ops/fleet.py:638`, row `ARBORA-FLEET-R015`.
-- The one invoke pipeline is `arbora/api/invoke/pipeline.py:1170`; the confirmation gate is `_confirmation_gate` (`arbora/api/invoke/pipeline.py:569`), row `ARBORA-OPS-R009`.
+- The action policy holds an action through `ActionPolicy._hold` (`arbora/access/action_policy.py:1105`) and files the approval through `queue_approval` (`arbora/access/action_policy.py:1265`), row `ARBORA-IDENTITY-R019.8`.
+- The approval lease helpers live in `arbora/access/approval_leases.py`: `file_approval` (`:128`), the granted probe `granted_approval` (`:202`), `pending_approvals` (`:219`) and `decide_approval` (`:238`), row `ARBORA-IDENTITY-R019.8`.
+- The granted probe on the policy is `ActionPolicy.granted_approval_id` (`arbora/access/action_policy.py:1236`), row `ARBORA-IDENTITY-R019.8`.
+- The approval decisions run under the verified session scope `verified_approval_session` (`arbora/access/approval.py:52`), the decision door of the approval machine.
+- The served fleet call handler is `handle_fleet_call` (`arbora/api/ops/fleet.py:609`); the `fleet.call` operation registers at `arbora/api/ops/fleet.py:796`, row `ARBORA-FLEET-R015`.
+- The one invoke pipeline is `arbora/api/invoke/pipeline.py:1209`; the confirmation gate is `_confirmation_gate` (`arbora/api/invoke/pipeline.py:582`), row `ARBORA-OPS-R009`.
 - The refusal code `APPROVAL_REQUIRED` exists at `arbora/api/errors.py:95` (HTTP 403, JSON-RPC -32003).
 
 ## Assumptions
@@ -77,23 +77,30 @@ action through the `approval_required` tier of `ActionPolicy`. The hold files on
 `action.approval` control lease through `file_approval` (`ARBORA-IDENTITY-R019.8`). The grant
 binds the target session, the tool and the request digest. A retry dispatches only under a
 consumed, unexpired lease of the same digest. The granted probe is
-`ActionPolicy.granted_approval_id` (`arbora/access/action_policy.py:1308`). Without such a
+`ActionPolicy.granted_approval_id` (`arbora/access/action_policy.py:1236`). Without such a
 lease the call refuses `APPROVAL_REQUIRED` (`arbora/api/errors.py:95`) before target contact.
 The forwarded call carries the approval record that the connector's approval marker reads.
 The decisions stay the existing ones: `approvals.decide` consumes the lease under the
 verified session (`ARBORA-IDENTITY-R019.7`).
 
 The rollup keeps one gate. The wiring row attaches the gate at `handle_fleet_call`
-(`arbora/api/ops/fleet.py:510`), the one production call site every door reaches. The
+(`arbora/api/ops/fleet.py:609`), the one production call site every door reaches. The
 hot-path row proves the gate reads the approval state once per dispatch. The gate adds no
 further engine round trip.
 
-Cross-repo seams, stated by behaviour and not by row ID: the connector repository owns the
-approval marker on its destructive tools and consumes the approval record. The loop
-repository owns the plan-act-check loop that retries a held call. The sibling rows are not
-indexed yet; the seam list lives in the lane record outside this repository.
+The tier follows the target class. The default rule let every action run with a notice, because a
+sandbox is the boundary. That reason does not hold for a computer that a person uses, so
+`ARBORA-IDENTITY-R660.5` splits the rule. `ARBORA-IDENTITY-R660.6` gates the opening of a session.
+Approval and consent stay two answers from two people: the owner's approver and the person at the
+screen.
+
+Cross-repo seams: the connector owns the approval marker and the consent prompt
+(`CONN-SYSTEMS-MANAGER-COMPUTER-USE-R005`, `CONN-SYSTEMS-MANAGER-COMPUTER-USE-R014`). The loop
+that waits for a held call is `MERISTEM-RUN-R022.4`.
 
 ## Review
 
-- Author: lane 36h-oc-cu-arbora (spec lane)
-- Reviewer: pending
+- Author: the computer-use door lane and spec writer group hosts.
+- Reviewer: independent review lane (spec-red-team), review before merge.
+- R-1: The rows gated every action while the default policy let every action run. Closed by: ARBORA-IDENTITY-R660.5
+- R-2: No row said who approves the opening of a session. Closed by: ARBORA-IDENTITY-R660.6

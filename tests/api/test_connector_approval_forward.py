@@ -7,9 +7,9 @@ from typing import Any
 
 import pytest
 
+from arbora.access.approval_decision import ApprovalRefusal
 from arbora.api.domain.fleet.approval_meta import (
     APPROVAL_META_KEY,
-    ApprovalRefused,
     checked_approval_ref,
 )
 from arbora.api.domain.fleet.service_child import ServiceChildAdapter
@@ -142,9 +142,6 @@ async def test_gateway_service_call_forwards_the_approval_ref() -> None:
     assert calls == [{"approval_ref": APPROVAL_REF}]
 
 
-NOW_MS = 1_000_000
-
-
 class _Leases:
     """A control-lease view that answers by lease id."""
 
@@ -155,28 +152,35 @@ class _Leases:
         return self.by_id.get(lease_id)
 
 
-def _approval(
-    *, status: str = "consumed", op_id: str = "fleet.call", end: int = 2 * NOW_MS
-) -> dict[str, Any]:
-    return {
-        "kind": "action.approval",
-        "lease_id": APPROVAL_REF,
-        "status": status,
-        "revision": 2,
-        "issued_at_ms": 0,
-        "expires_at_ms": end,
-        "hard_expires_at_ms": end,
-        "grant": {"op_id": op_id, "plan_ref": PLAN_REF},
-    }
+class _Approvals:
+    """The host's approval check, answering or refusing every item."""
+
+    def __init__(self, refusal: Exception | None = None, op_id: str = "fleet.call"):
+        self.refusal, self.op_id = refusal, op_id
+
+    async def approved(self, _tenant: str, _item: str) -> Any:
+        if self.refusal is not None:
+            raise self.refusal
+        return None, SimpleNamespace(grant={"op_id": self.op_id})
+
+
+FILED = {APPROVAL_REF: {"kind": "action.approval", "lease_id": APPROVAL_REF}}
+DENIED = ApprovalRefusal("APPROVAL_DENIED", "approval_denied")
 
 
 def _plan(gate_source: str) -> dict[str, Any]:
     return {"kind": "arbora.plan", "grant": {"gate_source": gate_source}}
 
 
-async def _check(leases: _Leases, key: str | None = f"plan:{PLAN_REF}") -> str:
+async def _check(
+    leases: _Leases, approvals: Any = None, key: str = f"plan:{PLAN_REF}"
+) -> str:
     return await checked_approval_ref(
-        leases, tenant="acme", idempotency_key=key, op_id="fleet.call", now_ms=NOW_MS
+        leases,
+        lambda: approvals or _Approvals(),
+        tenant="acme",
+        idempotency_key=key,
+        op_id="fleet.call",
     )
 
 
@@ -195,10 +199,9 @@ async def test_destructive_call_carries_approval_ref() -> None:
     for key in (f"plan:{PLAN_REF}", "idem-1", None):
         context = SimpleNamespace(
             caller=SimpleNamespace(tenant="acme"),
-            client=SimpleNamespace(
-                control_leases=_Leases(**{APPROVAL_REF: _approval(end=10**15)})
-            ),
+            client=SimpleNamespace(control_leases=_Leases(**FILED)),
             services={"fleet_gateway": Gateway()},
+            operation_services=SimpleNamespace(approvals=_Approvals()),
             service_identity=False,
             owner="alice",
             fleet_decision=None,
@@ -211,37 +214,34 @@ async def test_destructive_call_carries_approval_ref() -> None:
 
 @pytest.mark.spec("ARBORA-OPS-R009.5")
 async def test_granted_approval_returns_its_reference() -> None:
-    assert await _check(_Leases(**{APPROVAL_REF: _approval()})) == APPROVAL_REF
+    assert await _check(_Leases(**FILED)) == APPROVAL_REF
     assert await _check(_Leases(), key="idem-1") == ""
 
 
 @pytest.mark.spec("ARBORA-OPS-R009.5")
+@pytest.mark.spec("ARBORA-OPS-R918.15")
 @pytest.mark.parametrize(
-    ("lease", "code"),
+    ("approvals", "code"),
     [
-        (_approval(status="revoked"), "POLICY_DENIED"),
-        (_approval(end=NOW_MS), "PLAN_EXPIRED"),
-        (_approval(status="active", end=NOW_MS), "PLAN_EXPIRED"),
-        (_approval(status="expired"), "PLAN_EXPIRED"),
-        (_approval(op_id="fleet.other"), "PLAN_MISMATCH"),
-        (_approval(status="active"), "CONFIRMATION_REQUIRED"),
+        (_Approvals(DENIED), "APPROVAL_DENIED"),
+        (_Approvals(op_id="fleet.other"), "PLAN_MISMATCH"),
     ],
-    ids=["denied", "expired", "pending-expired", "inactive", "wrong-op", "pending"],
+    ids=["refused-by-the-check", "wrong-op"],
 )
 async def test_refused_approval_never_reaches_the_connector(
-    lease: dict[str, Any], code: str
+    approvals: _Approvals, code: str
 ) -> None:
-    with pytest.raises(ApprovalRefused) as refused:
-        await _check(_Leases(**{APPROVAL_REF: lease}))
+    with pytest.raises(ApprovalRefusal) as refused:
+        await _check(_Leases(**FILED), approvals)
     assert refused.value.code == code
 
 
 @pytest.mark.spec("ARBORA-OPS-R009.5")
 async def test_absent_approval_refuses_only_an_engine_gated_plan() -> None:
     gated = _Leases(**{PLAN_REF: _plan("engine")})
-    with pytest.raises(ApprovalRefused) as refused:
-        await _check(gated)
-    assert refused.value.code == "CONFIRMATION_REQUIRED"
+    absent = ApprovalRefusal("APPROVAL_REQUIRED", "approval_absent")
+    with pytest.raises(ApprovalRefusal, match="approval_absent"):
+        await _check(gated, _Approvals(absent))
     assert await _check(_Leases(**{PLAN_REF: _plan("default")})) == ""
 
 
@@ -259,10 +259,9 @@ async def test_handler_refuses_before_the_gateway_call() -> None:
     op = next(o for o in fleet.specs() if o.id == "fleet.call")
     context = SimpleNamespace(
         caller=SimpleNamespace(tenant="acme"),
-        client=SimpleNamespace(
-            control_leases=_Leases(**{APPROVAL_REF: _approval(status="revoked")})
-        ),
+        client=SimpleNamespace(control_leases=_Leases(**FILED)),
         services={"fleet_gateway": Gateway()},
+        operation_services=SimpleNamespace(approvals=_Approvals(DENIED)),
         service_identity=False,
         owner="alice",
         fleet_decision=None,
@@ -273,7 +272,7 @@ async def test_handler_refuses_before_the_gateway_call() -> None:
         await fleet.handle_fleet_call(
             context, {"server": "s", "tool": "drop", "arguments": {}}, op
         )
-    assert refused.value.code == "POLICY_DENIED"
+    assert refused.value.code == "APPROVAL_DENIED"
     assert calls == []
 
 

@@ -34,8 +34,11 @@ from arbora.api.ops.question_round import (
     question_request,
 )
 from arbora.api.registry import OpSpec
+from arbora.api.registry.offer import not_offered
 
-SCOPE = "capacity:read"
+#: What the engine asks for ``Decide``; the shortfall also measures the ingest window.
+SCOPE = "query:decide"
+MEASURE_SCOPE = "source:ingest"
 SHORTFALL_QUESTION = "ingest_shortfall"
 #: The one option the engine family declares; the answer names ``goal:``/``purge:`` ids.
 ALLOCATION_OPTION = "allocation"
@@ -133,6 +136,7 @@ async def _ask(
         ) from refused
 
 
+@not_offered("MEDULLA-REPO-INGEST-R006.1")
 async def handle_ingest_shortfall_get(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
@@ -191,7 +195,7 @@ def operations() -> tuple[OpSpec, ...]:
             result=CapacityAnswerResult,
             handler="arbora.api.ops.capacity_questions.handle_ingest_shortfall_get",
             scope=SCOPE,
-        ),
+        ).model_copy(update={"scopes": frozenset({SCOPE, MEASURE_SCOPE})}),
         _common.build_read_op(
             op_id="capacity.run_adjustment.get",
             summary="Show the engine's model and width adjustment record of one run",

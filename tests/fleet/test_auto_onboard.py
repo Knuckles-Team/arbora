@@ -463,6 +463,9 @@ def test_onboard_fleet_wires_the_session_lease_as_the_renew_authority(
         def renewer(self, held: Any):
             return lambda: renewed.append(held)
 
+        def action_policies(self, _session: Any, _engine: Any) -> Any:
+            return SimpleNamespace()
+
     async def stub_pass(
         onboarding: FleetOnboarding, _endpoints: Any, **_kwargs: Any
     ) -> Any:

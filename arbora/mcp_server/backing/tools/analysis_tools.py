@@ -616,13 +616,19 @@ def _configure_parse_json_opts(config_value):
     return opts, None
 
 
+def _unwritten_config(profile):
+    """The profile's document; writing it is the host command.
+
+    A served caller must not select how the next start authenticates.
+    """
+    from arbora.deployment import generate_config
+
+    return generate_config(profile or "tiny")
+
+
 def _configure_action_generate_config(action, config_key, config_value):
     # action(s): 'generate_config', 'config_doctor', 'config_reference'
-    from arbora.deployment import (
-        config_doctor,
-        config_reference,
-        write_config,
-    )
+    from arbora.deployment import config_doctor, config_reference
 
     opts, err = _configure_parse_json_opts(config_value)
     if err:
@@ -634,12 +640,7 @@ def _configure_action_generate_config(action, config_key, config_value):
     if action == "generate_config":
         if opts.get("out"):
             return json.dumps({"error": "remote_path_not_allowed"})
-        return json.dumps(
-            write_config(
-                profile or "tiny",
-            ),
-            default=str,
-        )
+        return json.dumps(_unwritten_config(profile), default=str)
     # config_doctor
     if opts.get("config"):
         return json.dumps({"error": "remote_path_not_allowed"})

@@ -1,10 +1,9 @@
-"""Process operations: plan from the engine, list and decide approvals (ARBORA-OPS-R898).
+"""Process operations: plan from the engine and run the sealed plan (ARBORA-OPS-R898).
 
 ``process.plan`` asks the engine ``Decide`` ``ProcessPlan`` question over one stored
 workflow version and returns the sealed plan, its digest and the bindings unchanged:
-arbora adds no binding and no ranking. ``process.approvals.list`` and
-``process.approval.decide`` read and decide the approval waits of the run journal through
-the :class:`arbora.api.domain.processes.approvals.ApprovalBroker`. ``process.run`` plans, resolves the
+arbora adds no binding and no ranking. An approval step is an ordinary item of the inbox:
+``approvals.list`` shows it and ``approvals.decide`` decides it. ``process.run`` plans, resolves the
 bound prompts, binds the decision port and the approval waiter, and runs the sealed plan
 through the meristem run loop (MERISTEM-RUN-R018, ARBORA-OPS-R898.5). Against a pinned
 meristem without the control step kinds and ports it refuses ``UNAVAILABLE`` naming them.
@@ -13,33 +12,28 @@ meristem without the control step kinds and ports it refuses ``UNAVAILABLE`` nam
 from __future__ import annotations
 
 import asyncio
-import hashlib
-import time
 from collections.abc import Mapping
 from types import MappingProxyType
-from typing import Any, Literal
+from typing import Any
 
 from pydantic import Field
 
-from arbora.api.domain.processes.approvals import (
-    ApprovalBroker,
-    ApprovalNotPending,
-    ApproverRoleRequired,
-)
+from arbora.api.domain.processes.journal import RunJournal, RunKey
 from arbora.api.errors import EngineRefusal
 from arbora.api.invoke.bootstrap import caller_dispatch_graph
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, _build_op, build_read_op
+from arbora.api.ops.approval_host import approvals_of
+from arbora.api.ops.approval_ports import ProcessKeyValues
 from arbora.api.ops.engine_calls import engine_send, unavailable
 from arbora.api.registry import (
     AuditClass,
-    Confirm,
     Effect,
     Idempotency,
     OpSpec,
-    PrincipalRule,
     Verb,
 )
+from arbora.security.proposer import UNKNOWN, proposer_of
 
 READ_SCOPE = "process:read"
 RUN_SCOPE = "process:run"
@@ -48,7 +42,6 @@ RUN_SCOPE = "process:run"
 NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
     {"process.run": "process.journal:run-by-key"}
 )
-APPROVE_SCOPE = "process:approve"
 QUESTION_ID = "arbora.process.plan"
 _ID = Field(min_length=1, max_length=256)
 
@@ -80,40 +73,18 @@ class ProcessRunResult(Params):
     tasks: dict[str, Any] = Field(default_factory=dict)
 
 
-class ProcessApprovalListParams(Params):
-    run_id: str = _ID
-
-
-class ProcessApprovalListResult(Params):
-    items: list[dict[str, Any]]
-
-
-class ProcessApprovalDecideParams(Params):
-    run_id: str = _ID
-    step_id: str = _ID
-    verdict: Literal["approve", "reject"]
-    comment: str = Field(default="", max_length=2000)
-
-
-class ProcessApprovalDecideResult(Params):
-    run_id: str
-    step_id: str
-    state: str
-    verdict: str
-    approver: str
-
-
 def _tenant(context: Any) -> str:
     return str(context.caller.tenant)
 
 
-def broker_for(context: Any) -> ApprovalBroker:
-    """The broker over the engine journal, as the verified caller."""
-
-    async def send(method: str, params: dict[str, Any], key: str | None) -> Any:
-        return await engine_send(context, method, params, idempotent=key is not None)
-
-    return ApprovalBroker(send)
+async def journal_for(context: Any) -> RunJournal:
+    """The run journal in the process identity's own key space of the caller's tenant."""
+    values = ProcessKeyValues(
+        context.operation_services.runtime,
+        await caller_dispatch_graph(context),
+        _tenant(context),
+    )
+    return RunJournal(values.send)
 
 
 async def handle_process_plan(
@@ -157,52 +128,16 @@ def _is_binding(premise: Any) -> bool:
     return isinstance(name, str) and name.startswith("binding:")
 
 
-async def handle_approvals_list(
-    context: Any, params: Mapping[str, Any], op: OpSpec
-) -> dict[str, Any]:
-    """Pending and decided approvals of one run; another tenant's run lists nothing."""
-    rows = await broker_for(context).records(_tenant(context), params["run_id"])
-    return {"items": [r for r in rows if r.get("kind") == "approval"]}
-
-
-def _groups(context: Any) -> tuple[str, ...]:
-    claims = getattr(context.caller, "engine_claims", None) or {}
-    groups = claims.get("groups") if isinstance(claims, Mapping) else None
-    return tuple(str(g) for g in groups or ())
-
-
-async def handle_approval_decide(
-    context: Any, params: Mapping[str, Any], op: OpSpec
-) -> dict[str, Any]:
-    """Decide one pending approval once, as the verified person holding the approver role."""
-    try:
-        decided = await broker_for(context).resolve(
-            _tenant(context),
-            run_id=params["run_id"],
-            step_id=params["step_id"],
-            verdict=params["verdict"],
-            comment=params.get("comment", ""),
-            principal=str(context.caller.principal),
-            groups=_groups(context),
-            decided_ms=int(time.time() * 1000),
-        )
-    except ApprovalNotPending:
-        raise OperationRefused("APPROVAL_NOT_PENDING", {}) from None
-    except ApproverRoleRequired:
-        raise OperationRefused("APPROVER_NOT_IN_ROLE", {}) from None
-    return {
-        "run_id": decided["run_id"],
-        "step_id": decided["step_id"],
-        "state": decided["state"],
-        "verdict": decided["verdict"],
-        "approver": decided["approver"],
-    }
-
-
-def _run_id(context: Any) -> str:
-    """The run id of one request: stable per tenant and idempotency key, so a replay finds it."""
-    seed = f"{_tenant(context)}\0{context.idempotency_key}".encode()
-    return "process:" + hashlib.sha256(seed).hexdigest()[:32]
+def _run_key(context: Any) -> RunKey:
+    """The run of one request: stable per tenant, starter and idempotency key."""
+    caller = context.caller
+    proposer, kind = proposer_of(caller.session)
+    return RunKey.of(
+        _tenant(context),
+        str(caller.principal),
+        str(context.idempotency_key),
+        kind if proposer == caller.principal else UNKNOWN,
+    )
 
 
 def _prompt_reader(context: Any) -> Any:
@@ -248,10 +183,11 @@ def _decide_call(context: Any) -> Any:
     return call
 
 
-def _run_ports(context: Any, evidence: Any, graph: str) -> Any:
+def _run_ports(
+    context: Any, evidence: Any, graph: str, run: RunKey, plan_digest: str
+) -> Any:
     from arbora.api.domain.processes.run_ports import process_host_ports
 
-    clock = context.services.get("now_ms")
     wait = context.services.get("process_wait") or asyncio.sleep
     schema = context.services.get("process_question_schema")
     return process_host_ports(
@@ -259,9 +195,10 @@ def _run_ports(context: Any, evidence: Any, graph: str) -> Any:
         tenant=_tenant(context),
         graph=graph,
         schema_of=schema if callable(schema) else _published_schema(context),
-        broker=broker_for(context),
+        items=approvals_of(context),
+        run=run,
+        plan_digest=plan_digest,
         wait=wait,
-        now_ms=clock or (lambda: int(time.time() * 1000)),
         evidence=evidence,
     )
 
@@ -279,26 +216,25 @@ def _published_schema(context: Any) -> Any:
 
 
 async def _begin_run(
-    context: Any, planned: Mapping[str, Any], params: Mapping[str, Any]
-) -> str:
+    journal: RunJournal,
+    run: RunKey,
+    planned: Mapping[str, Any],
+    params: Mapping[str, Any],
+) -> None:
     """Journal the run once; a replay of the same key never starts a second run."""
-    broker = broker_for(context)
-    tenant, run_id = _tenant(context), _run_id(context)
-    evidence = await broker.evidence(tenant, run_id)
+    evidence = await journal.evidence(run)
     if evidence["run"] is not None:
         done = evidence["settled"]
-        raise _Replayed(run_id, str(planned["plan_digest"]), done)
+        raise _Replayed(run.run_id, str(planned["plan_digest"]), done)
     names = (b.get("id") if isinstance(b, Mapping) else b for b in planned["bindings"])
     sources = {str(n).removeprefix("binding:"): "engine" for n in names}
-    await broker.journal_run(
-        tenant,
-        run_id=run_id,
+    await journal.begin(
+        run,
         plan_digest=str(planned["plan_digest"]),
         workflow_id=params["workflow_id"],
         version=params["version"],
         binding_sources=sources,
     )
-    return run_id
 
 
 class _Replayed(Exception):
@@ -332,10 +268,12 @@ async def handle_process_run(
         raise OperationRefused(
             "PROCESS_PROMPT_UNRESOLVED", {"task_id": unresolved.task_id}
         ) from None
-    evidence = RunEvidence()
-    ports = _run_ports(context, evidence, await caller_dispatch_graph(context))
+    evidence, key = RunEvidence(), _run_key(context)
+    graph = await caller_dispatch_graph(context)
+    ports = _run_ports(context, evidence, graph, key, str(planned["plan_digest"]))
+    journal = await journal_for(context)
     try:
-        run_id = await _begin_run(context, planned, params)
+        await _begin_run(journal, key, planned, params)
     except _Replayed as replay:
         status = str((replay.settled or {}).get("status") or "")
         if not status:
@@ -351,21 +289,21 @@ async def handle_process_run(
     run = await execute_task_plan(
         plan,
         _plan_model(context),
-        run_id=run_id,
+        run_id=key.run_id,
         screen=screen_settings(context.services["config"]),
         ports=ports,
         prompts=prompts,
     )
     status = str(run.get("status") or "failed")
-    await broker_for(context).settle_run(
-        _tenant(context),
-        run_id=run_id,
+    await journal.settle(
+        key,
         status=status,
         branch_verdicts=evidence.branch_verdicts,
         decision_records=evidence.decision_records,
+        approvals=evidence.approvals,
     )
     return {
-        "run_id": run_id,
+        "run_id": key.run_id,
         "plan_digest": planned["plan_digest"],
         "status": status,
         "output": run.get("output"),
@@ -399,46 +337,18 @@ def operations() -> tuple[OpSpec, ...]:
             idempotency=Idempotency.KEY_REQUIRED,
             audit=AuditClass.EVENT,
         ),
-        build_read_op(
-            op_id="process.approvals.list",
-            summary="List the pending and decided approvals of one process run",
-            examples=("which approvals are pending for this run",),
-            params=ProcessApprovalListParams,
-            result=ProcessApprovalListResult,
-            handler=f"{module}.handle_approvals_list",
-            scope=READ_SCOPE,
-            verb=Verb.FIND,
-        ),
-        _build_op(
-            op_id="process.approval.decide",
-            summary="Approve or reject one pending approval step of a process run",
-            examples=("approve this process step",),
-            params=ProcessApprovalDecideParams,
-            result=ProcessApprovalDecideResult,
-            handler=f"{module}.handle_approval_decide",
-            scope=APPROVE_SCOPE,
-            verb=Verb.ACT,
-            effect=Effect.WRITE,
-            idempotency=Idempotency.KEY_REQUIRED,
-            audit=AuditClass.IDENTITY_CHAIN,
-            principals=PrincipalRule.HUMAN,
-            confirm=Confirm.PLAN,
-        ),
     )
 
 
 specs = operations
 
 __all__ = [
-    "APPROVE_SCOPE",
     "NATIVE_IDEMPOTENCY",
     "RUN_SCOPE",
     "READ_SCOPE",
-    "broker_for",
-    "handle_approval_decide",
-    "handle_approvals_list",
     "handle_process_plan",
     "handle_process_run",
+    "journal_for",
     "operations",
     "specs",
 ]

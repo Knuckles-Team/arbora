@@ -18,6 +18,7 @@ if _typing.TYPE_CHECKING:
 import arbora.fleet.child_resilience as _child_resilience
 from arbora.api.domain.finance.order_outlet import guard_child_call
 from arbora.api.domain.fleet.approval_meta import approval_call_kwargs
+from arbora.core.connector_calls import error_text_logged
 from arbora.fleet.child_payload_bounds import (
     _child_error_result,
     _child_failure_result,
@@ -732,7 +733,9 @@ class ProxiedCalls:
                 "TIMEOUT", f"no answer within {call_timeout:g} s; it may have run"
             )
         except Exception as e:
-            logger.warning("_call_service_child_once failed", exc_info=True)
+            logger.warning(
+                "_call_service_child_once failed", exc_info=error_text_logged()
+            )
             return _child_failure_result(server_name, original_name, e)
 
     async def _admitted_ephemeral_call(
@@ -837,7 +840,7 @@ class ProxiedCalls:
                 "TIMEOUT", f"no answer within {call_timeout:g} s; it may have run"
             )
         except Exception as e:
-            logger.warning("call_oauth_gated_tool failed", exc_info=True)
+            logger.warning("call_oauth_gated_tool failed", exc_info=error_text_logged())
             return _child_failure_result(server_name, original_name, e)
 
     async def _assert_oauth_tool_admitted(

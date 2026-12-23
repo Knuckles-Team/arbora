@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 import uuid
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import Any
 
 from arbora.access.action_policy import (
@@ -17,11 +17,10 @@ from arbora.access.action_policy import (
     ActionDecision,
     ActionPolicy,
     ActionRequest,
-    ActionRule,
     LedgerUnreadable,
     action_decision_record,
 )
-from arbora.access.approval_leases import granted_digests
+from arbora.access.action_rules import StoredRules
 from arbora.unique_records import create_records
 
 logger = logging.getLogger(__name__)
@@ -44,15 +43,15 @@ class _Group(ActionPolicy):
 
     def __init__(self, policy: ActionPolicy) -> None:
         self.__dict__.update(policy.__dict__)
-        self._rules: list[ActionRule] | None = None
+        self._stored: StoredRules | None = None
         self._ledgers: dict[str, list[dict[str, Any]] | LedgerUnreadable] = {}
         self._granted: frozenset[str] | None = None
         self._audit_ids: dict[int, str | None] = {}
 
-    def _kg_rules(self) -> list[ActionRule]:
-        if self._rules is None:
-            self._rules = super()._kg_rules()
-        return self._rules
+    def stored_rules(self) -> StoredRules:
+        if self._stored is None:
+            self._stored = super().stored_rules()
+        return self._stored
 
     def _recent_decisions(self, kind: str) -> list[dict[str, Any]] | LedgerUnreadable:
         if kind not in self._ledgers:
@@ -62,12 +61,17 @@ class _Group(ActionPolicy):
     def _granted_approval_id(
         self, request: ActionRequest, *, spend: bool = False
     ) -> str | None:
-        if self._granted is None:
-            # Unreadable grants raise, and the judgement of every request refuses.
-            self._granted = granted_digests(self.engine)
-        if request.digest() not in self._granted:
+        if request.digest() not in self._closed_approvals():
             return None
         return super()._granted_approval_id(request, spend=spend)
+
+    def _closed_approvals(self) -> Collection[str]:
+        """The approvals the group may hold, read once; no host port means none."""
+        if self._granted is None:
+            approvals = self._approval_port()
+            # Unreadable approvals raise, and the judgement of every request refuses.
+            self._granted = approvals.closed_digests() if approvals else frozenset()
+        return self._granted
 
     def judge(self, request: ActionRequest) -> ActionDecision:
         """Judge one request; the next one of the group sees the budget it spent."""

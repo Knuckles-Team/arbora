@@ -6,14 +6,10 @@ No handler accepts identity or tenant from operation parameters.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Mapping
+from contextlib import asynccontextmanager
 from typing import Any
 
-from arbora.access.approval_leases import (
-    ACTION_APPROVAL_KIND,
-    APPROVAL_ID_PREFIX,
-    approval_lease_to_props,
-)
 from arbora.access.external_policy_sync import (
     Applier,
     ApplyReport,
@@ -125,87 +121,71 @@ async def deny_elevation(context: Any, params: Mapping[str, Any], op: Any) -> An
     )
 
 
+@asynccontextmanager
+async def _as_process(context: Any, scope: str) -> AsyncIterator[Any]:
+    """Arbora's own client with one right that the engine gives to no person."""
+    from arbora.api.ops.engine_calls import process_client, unavailable
+
+    async with process_client(context, scope) as client:
+        if client is None:
+            raise unavailable("the process identity is not bound")
+        yield client
+
+
 async def list_leases(context: Any, params: Mapping[str, Any], op: Any) -> Any:
-    return await context.client.control_leases.list(
-        tenant=context.caller.tenant,
-        kind=params.get("kind"),
-        status=params.get("status"),
-        cursor=params.get("cursor"),
-        limit=params.get("limit", 100),
-    )
+    async with _as_process(context, "lease:read") as client:
+        return await client.control_leases.list(
+            tenant=context.caller.tenant,
+            kind=params.get("kind"),
+            status=params.get("status"),
+            cursor=params.get("cursor"),
+            limit=params.get("limit", 100),
+        )
 
 
 async def get_lease(context: Any, params: Mapping[str, Any], op: Any) -> Any:
-    lease = await context.client.control_leases.get(
-        tenant=context.caller.tenant, lease_id=params["lease_id"]
-    )
+    async with _as_process(context, "lease:read") as client:
+        lease = await client.control_leases.get(
+            tenant=context.caller.tenant, lease_id=params["lease_id"]
+        )
     if lease is None:
         raise LookupError("control lease is unavailable")
     return lease
 
 
+async def _reads_graph(context: Any, graph: str) -> bool:
+    """Whether the engine's list of the graphs that the caller may read names ``graph``."""
+    from arbora.api.ops.engine_calls import engine_send, unavailable
+
+    answer = await engine_send(context, "ListGraphs", {})
+    rows = answer.get("graphs") if isinstance(answer, Mapping) else answer
+    if not isinstance(rows, list):
+        raise unavailable("the engine graph catalog is missing")
+    return any(isinstance(row, Mapping) and row.get("name") == graph for row in rows)
+
+
+async def _asked_as_process(context: Any, params: Mapping[str, Any]) -> bool:
+    if not await _reads_graph(context, params["graph"]):
+        return False
+    async with _as_process(context, "security:check") as client:
+        allowed = await client.consensus.check_access(
+            params["agent_id"], params["action"], graph=params["graph"]
+        )
+    return bool(allowed)
+
+
 async def check_access(context: Any, params: Mapping[str, Any], op: Any) -> Any:
-    allowed = await context.client.consensus.check_access(
-        params["agent_id"], params["action"], graph=params["graph"]
-    )
-    return {"allowed": bool(allowed)}
+    """Whether the named principal may read or write the graph now.
+
+    Arbora asks with its own right. The engine then no longer limits the question to what
+    the caller may see, so the graph must first be in the caller's own list. A graph that
+    the caller may not read and one that does not exist answer the same: not allowed.
+    """
+    return {"allowed": await _asked_as_process(context, params)}
 
 
 async def explain_policy(context: Any, params: Mapping[str, Any], op: Any) -> Any:
     return await context.client.query.explain_policy(params["plan"])
-
-
-async def list_approvals(context: Any, params: Mapping[str, Any], op: Any) -> Any:
-    page = await context.client.control_leases.list(
-        tenant=context.caller.tenant,
-        kind=ACTION_APPROVAL_KIND,
-        status=params.get("status", "active"),
-        cursor=params.get("cursor"),
-        limit=params.get("limit", 100),
-    )
-    return {
-        "approvals": [
-            approval_lease_to_props(lease) for lease in page.get("leases", [])
-        ],
-        "next_cursor": page.get("next_cursor"),
-    }
-
-
-async def get_approval(context: Any, params: Mapping[str, Any], op: Any) -> Any:
-    lease = await context.client.control_leases.get(
-        tenant=context.caller.tenant, lease_id=params["approval_id"]
-    )
-    if lease is None or lease.get("kind") != ACTION_APPROVAL_KIND:
-        raise LookupError("action approval is unavailable")
-    return approval_lease_to_props(lease)
-
-
-async def _decide_approval(context: Any, params: Mapping[str, Any], target: str) -> Any:
-    approval_id = params["approval_id"]
-    if not approval_id.startswith(APPROVAL_ID_PREFIX):
-        raise ValueError("approval_id must identify an action approval")
-    lease = await context.client.control_leases.get(
-        tenant=context.caller.tenant, lease_id=approval_id
-    )
-    if lease is None or lease.get("kind") != ACTION_APPROVAL_KIND:
-        raise LookupError("action approval is unavailable")
-    if lease.get("status") != "active":
-        raise LookupError("action approval is no longer pending")
-    return await context.client.control_leases.transition(
-        tenant=context.caller.tenant,
-        lease_id=approval_id,
-        expected_revision=lease["revision"],
-        to=target,
-        idempotency_key=f"decide:{approval_id}",
-    )
-
-
-async def grant_approval(context: Any, params: Mapping[str, Any], op: Any) -> Any:
-    return await _decide_approval(context, params, "consumed")
-
-
-async def deny_approval(context: Any, params: Mapping[str, Any], op: Any) -> Any:
-    return await _decide_approval(context, params, "revoked")
 
 
 async def _rbac_admin(context: Any, op: Mapping[str, Any]) -> Any:
@@ -235,7 +215,8 @@ async def grant_share(context: Any, params: Mapping[str, Any], op: Any) -> Any:
             }
         },
     )
-    return {"value": answer if isinstance(answer, Mapping) else {}}
+    # The engine answers in words who reads the node now.
+    return {"value": answer if isinstance(answer, Mapping) else {"result": answer}}
 
 
 async def revoke_share(context: Any, params: Mapping[str, Any], op: Any) -> Any:

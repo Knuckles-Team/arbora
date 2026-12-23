@@ -48,7 +48,6 @@ executes granted entries through the durable action-outbox fence
 
 from __future__ import annotations
 
-import fnmatch
 import hashlib
 import json
 import logging
@@ -61,16 +60,26 @@ from dataclasses import dataclass, field, replace
 from itertools import chain
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any
+from typing import Any, Protocol
 
+from scion_sdk.privacy import sanitize_tool_response
+
+from arbora.access.action_policy_defaults import (
+    DEFAULT_POLICY,
+    TIER_APPROVAL,
+    TIER_AUTO,
+    TIER_AUTO_NOTIFY,
+    TIER_FORBIDDEN,
+)
 from arbora.access.action_policy_limits import (
     cap_text,
     cap_widens,
     counts_targets,
+    is_rate,
     read_cap,
     rule_end,
 )
-from arbora.access.approval_leases import file_approval, granted_approval
+from arbora.access.action_rules import StoredRules, names_action, stored_rules
 from arbora.access.assurance import verify_action
 from arbora.access.policy_receipt import (
     POLICY_RECEIPT_SCHEMA,
@@ -79,12 +88,11 @@ from arbora.access.policy_receipt import (
     canonical_policy_value,
 )
 from arbora.access.shipped_publications import (
-    BUILTIN_CONTENT_PACKS,
-    PACK_IMPORT_KIND,
     is_shipped_publication,
     shipped_rule_fields,
     spends_blast_budget,
 )
+from arbora.access.shown_arguments import shown_arguments
 from arbora.core.environment import read_env
 from arbora.unique_records import create_record
 
@@ -114,24 +122,39 @@ def is_irreversible(action_kind: str) -> bool:
     return any(tok in kind for tok in _IRREVERSIBLE_TOKENS)
 
 
+class ActionApprovalPort(Protocol):
+    """Files held actions for approval and reads which of them a person approved."""
+
+    def file(self, action: Mapping[str, Any]) -> str: ...
+
+    def granted(self, action: Mapping[str, Any], *, spend: bool) -> str | None: ...
+
+    def closed_digests(self) -> frozenset[str]:
+        """The request digests of the items that somebody approved, spent or not.
+
+        It grants nothing: an action that is not here has no approval, and one that is
+        here still goes through :meth:`granted`.
+        """
+        ...
+
+
 @dataclass(frozen=True, slots=True)
 class ActionPolicyPorts:
     """Readers the composition root binds; an unbound reader never widens scope.
 
     ``trust_ramp(engine, actor_id, kind)`` answers whether an earned trust
     record lifts an approval to an allow (the engine owns the record).
-    ``notifier(message)`` delivers an operator notice.
+    ``notifier(message)`` delivers an operator notice. ``approvals`` files a held action
+    and answers whether a person approved exactly it (``file``/``granted``); with none
+    bound nothing is held for approval and no approval counts.
     """
 
     trust_ramp: Callable[[Any, str, str], bool] | None = None
     notifier: Callable[[str], None] | None = None
+    approvals: ActionApprovalPort | None = None
 
 
 # Tiers (what a rule allows) and decisions (what the gate answers).
-TIER_AUTO = "auto"
-TIER_AUTO_NOTIFY = "auto_notify"
-TIER_APPROVAL = "approval_required"
-TIER_FORBIDDEN = "forbidden"
 _TIERS = frozenset({TIER_AUTO, TIER_AUTO_NOTIFY, TIER_APPROVAL, TIER_FORBIDDEN})
 #: The tiers that run without a person; only their rules can end by themselves.
 _UNATTENDED_TIERS = frozenset({TIER_AUTO, TIER_AUTO_NOTIFY})
@@ -146,6 +169,8 @@ _ALLOWING = frozenset({DECISION_ALLOW, DECISION_ALLOW_NOTIFY})
 
 # How many recent audit rows the durable rate/blast accounting scans.
 _LEDGER_SCAN_LIMIT = 500
+#: How much of the parameters an approver sees; the digest covers all of them.
+_SHOWN_PARAMS = 2000
 
 #: ``ActionDecision.denial`` codes of the rate/blast pre-checks.
 DENIAL_RATE_LIMITED = "rate_limited"
@@ -182,175 +207,6 @@ def _budget_set(limit: Any, key: str) -> bool:
         return int(limit.get(key, 0)) > 0
     except (TypeError, ValueError):
         return False
-
-
-# The conservative shipped policy (kept byte-for-byte in sync with
-# ``deploy/action-policy.default.yml`` — tests assert the parity) so an
-# installed wheel without the repo's ``deploy/`` tree gets identical behavior.
-DEFAULT_POLICY: Mapping[str, Any] = MappingProxyType(
-    {
-        "version": 1,
-        "defaults": {
-            "tier": TIER_APPROVAL,
-            "rate_limit": {"max": 3, "window_s": 3600},
-            "blast_radius": {"max_targets": 3, "window_s": 3600},
-        },
-        "rules": [
-            # No-op / diagnostic kinds run automatically; everything mutating
-            # falls through to the approval_required default.
-            {"kind": "diagnose", "target": "*", "tier": TIER_AUTO},
-            {"kind": "observe", "target": "*", "tier": TIER_AUTO},
-            {"kind": "notify", "target": "*", "tier": TIER_AUTO},
-            # Outbound user messaging (CONCEPT:MERISTEM-ECO.messaging.messaging-reach-service-governed): governed but default-on —
-            # auto+notify so reaching the user is auditable; operators may tighten a
-            # ``message.send`` rule to approval_required for a stricter posture.
-            {"kind": "message.send", "target": "*", "tier": TIER_AUTO_NOTIFY},
-            # Reactions/emotes (CONCEPT:MERISTEM-ECO.reactions.one-emote-registry-governance) are cosmetic, low-risk output any
-            # entrypoint may render — auto by default. Tighten to forbidden to disable
-            # reactions for a principal/context, or scope by target (the channel/surface).
-            {"kind": "reaction", "target": "*", "tier": TIER_AUTO},
-            # Agent-to-agent bus traffic (CONCEPT:MERISTEM-ECO.bus.agentbus-federated-agent-agent): a message between sessions is
-            # auto+notify so it's auditable but frictionless; a dispatch (CONCEPT:MERISTEM-ORCH.routing.resolve-body-single-canonical)
-            # hands an objective to the fleet — also auto+notify, since the Loop's own mutating
-            # steps re-enter this gate individually (same posture as run_playbook). Tighten a
-            # ``bus.send``/``bus.dispatch`` rule to approval_required for a stricter posture.
-            {"kind": "bus.send", "target": "*", "tier": TIER_AUTO_NOTIFY},
-            {"kind": "bus.dispatch", "target": "*", "tier": TIER_AUTO_NOTIFY},
-            # Durable WorkItem execution (agent_dispatch_worker.execute_work_item_turn):
-            # the assignment itself was
-            # already approved into its DAG at creation time (out of scope for
-            # this gate) — auto+notify so the claim->execute->outcome fleet loop
-            # runs unattended while every execution is audited via the
-            # AgentPolicyDecision this same gate writes. Tighten to
-            # approval_required for a stricter posture.
-            {"kind": "work_item.execute", "target": "*", "tier": TIER_AUTO_NOTIFY},
-            {"kind": "record_dry_run", "target": "*", "tier": TIER_AUTO},
-            # Sandboxed developer-workspace actions (CONCEPT:MERISTEM-OS.scaling.bridge-developer-workspace-mutating) default to
-            # auto: the workspace container/process IS the containment boundary.
-            # Operators override any of these to approval_required to require human
-            # sign-off on in-sandbox shell/file mutations.
-            {"kind": "workspace.cmd", "target": "*", "tier": TIER_AUTO},
-            {"kind": "workspace.write", "target": "*", "tier": TIER_AUTO},
-            {"kind": "workspace.edit", "target": "*", "tier": TIER_AUTO},
-            {"kind": "workspace.browse", "target": "*", "tier": TIER_AUTO},
-            # GUI computer-use (CONCEPT:MERISTEM-OS.governance.action-policy-rule): driving a desktop in a gui-sandbox
-            # container. The sandbox is the containment boundary (like the other
-            # workspace.* actions), but a click/type is more notable than a file write
-            # and per-click approval would make the agent loop unusable — so auto+notify:
-            # the loop runs, every desktop mutation is audited. (Capture is read-only and
-            # bypasses the gate.) Tighten to approval_required for human sign-off on input.
-            {"kind": "workspace.computer_use", "target": "*", "tier": TIER_AUTO_NOTIFY},
-            # Playbook *dispatch* is auto+notify: a playbook's mutating steps
-            # re-enter this gate individually with their concrete kinds.
-            {"kind": "run_playbook", "target": "*", "tier": TIER_AUTO_NOTIFY},
-            {"kind": "restart_service", "target": "*", "tier": TIER_APPROVAL},
-            {"kind": "rollback_service", "target": "*", "tier": TIER_APPROVAL},
-            {"kind": "scale_service", "target": "*", "tier": TIER_APPROVAL},
-            {"kind": "deploy_service", "target": "*", "tier": TIER_APPROVAL},
-            {"kind": "redeploy_stack", "target": "*", "tier": TIER_APPROVAL},
-            {"kind": "merge_promotion", "target": "*", "tier": TIER_APPROVAL},
-            # Arbora provisions its first-party content packs at deploy time
-            # through the pack import authority (``BUILTIN_CONTENT_PACKS``).
-            # Only those exact connector targets run unattended (audited); any
-            # other connector-pack import falls through to the approval_required
-            # default.
-            *(
-                {"kind": PACK_IMPORT_KIND, "target": target, "tier": TIER_AUTO_NOTIFY}
-                for target in BUILTIN_CONTENT_PACKS
-            ),
-            # Insight Engine closed loop (CONCEPT:MERISTEM-KG.evolution.insight-engine-closed-loop,
-            # workstream C4): a mined finding (:AssociationRule/:Anomaly/:PredictedEdge)
-            # that cleared its confidence floor and the promotion-governance validator
-            # still requires a human before it is promoted from a proposal Claim to a
-            # verified one — SAFETY-CRITICAL, this tier must never silently become
-            # auto/auto_notify (see
-            # tests/unit/test_action_policy.py::test_promote_mined_claim_default_never_auto).
-            {"kind": "promote_mined_claim", "target": "*", "tier": TIER_APPROVAL},
-            # SkillOpt-native ReflACT skill evolution (CONCEPT:MERISTEM-AHE.optimization.skillopt-native-reflact):
-            # a candidate :SkillVersion that beat its incumbent on the held-out
-            # benchmark still requires a human before it flips proposal -> active —
-            # SAFETY-CRITICAL, this tier must never silently become auto/auto_notify
-            # (see tests/unit/knowledge_graph/test_skill_evolution.py::
-            # test_winning_candidate_default_never_auto_promotes).
-            {"kind": "promote_skill_version", "target": "*", "tier": TIER_APPROVAL},
-            # Unified evolution matrix (CONCEPT:MERISTEM-AHE.harness.unified-promotion-gate):
-            # the native eg-program optimizer's system-prompt and MCP tool-description
-            # candidates now flow through the SAME promotion gate as promote_skill_version
-            # instead of being gated only by the bare KG_AGENT_AUTO_APPLY boolean
-            # (EvolveAgent.apply_edits, previously ungoverned) — SAFETY-CRITICAL, these
-            # tiers must never silently become auto/auto_notify (see
-            # tests/unit/harness/test_agent_hardening_loop.py::
-            # test_apply_blocked_when_action_policy_denies_even_with_auto_apply_on).
-            {"kind": "promote_prompt_version", "target": "*", "tier": TIER_APPROVAL},
-            {
-                "kind": "promote_tool_description_version",
-                "target": "*",
-                "tier": TIER_APPROVAL,
-            },
-            # Closed-loop agent mining (CONCEPT:MERISTEM-KG.evolution.insight-engine-closed-loop,
-            # workstream C6): a mined repeated-failure tool-call pattern
-            # (:SequentialPattern) that cleared its confidence floor and governance
-            # still requires a human before ``trace_pattern_miner`` applies any
-            # routing/prompt/tool change AND records the pattern's outcome via the
-            # EXISTING ``OutcomeRouter`` — SAFETY-CRITICAL, this tier must never
-            # silently become auto/auto_notify (see
-            # tests/unit/knowledge_graph/test_trace_pattern_miner.py::
-            # test_route_policy_update_default_never_auto).
-            {"kind": "route_policy_update", "target": "*", "tier": TIER_APPROVAL},
-            # Spec-level review/veto (CONCEPT:MERISTEM-OS.config.autonomous-spec-develop-off): a distilled :SpecProposal must
-            # clear this gate before it becomes a develop Loop — the EARLY checkpoint
-            # before any code is synthesized (merge_promotion is the LATE, publish-time
-            # gate). Default approval_required so the 24/7 loop holds specs for Claude/
-            # human review; relax this tier to auto-develop selected specs.
-            {"kind": "spec_promotion", "target": "*", "tier": TIER_APPROVAL},
-            # Secret-store mutations (CONCEPT:MERISTEM-OS.identity.encrypted-secret-store): writing or deleting a secret in
-            # the engine-encrypted ``__secrets__`` store is sensitive — approval_required.
-            # (Reads — secret.get / secret.list — are not gated, mirroring read posture.)
-            {"kind": "secret.set", "target": "*", "tier": TIER_APPROVAL},
-            {"kind": "secret.delete", "target": "*", "tier": TIER_APPROVAL},
-            # Live AgentConfig mutation through ``graph_config(action="set")``
-            # (CONCEPT:MERISTEM-OS.config.two-surfaces-by-default). A tool that can change
-            # production configuration reaches every subsystem at once — the eager
-            # MCP always-load set, auth mode, backend selection — so it is
-            # approval_required and stated explicitly rather than relying on the
-            # unmatched-kind fallback. Reads (get/describe/diff/reload) are not
-            # gated, mirroring the read posture of the other graph surfaces.
-            {"kind": "config.set", "target": "*", "tier": TIER_APPROVAL},
-            # Retained run-output review gate (CONCEPT:MERISTEM-ORCH.runvcs.retained-output-gate):
-            # a completed run's world delta is HELD as a proposal and materialized only on
-            # accept. ``run.select`` (materialize the held fs/KG delta into the real world) is
-            # the review itself — approval_required. ``run.discard`` (drop the proposal, world
-            # untouched) is always safe — auto.
-            {"kind": "run.select", "target": "*", "tier": TIER_APPROVAL},
-            {"kind": "run.discard", "target": "*", "tier": TIER_AUTO},
-            # Workload-aware data-placement mining (X-5, CONCEPT:MERISTEM-KG.evolution.placement-mining-canary-loop):
-            # a mined co-occurrence/hot-access finding (:PlacementProposal — shard_split/
-            # replica/cache_prewarm/materialized_join/embedding_refresh/index_change)
-            # that cleared its confidence floor and the promotion-governance validator
-            # still requires a human before ``placement_mining`` even ENTERS the measured
-            # canary (small-scope apply → measure → promote/rollback) — SAFETY-CRITICAL,
-            # this tier must never silently become auto/auto_notify (see
-            # tests/unit/knowledge_graph/test_placement_mining.py::
-            # test_apply_placement_change_default_never_auto).
-            {"kind": "apply_placement_change", "target": "*", "tier": TIER_APPROVAL},
-            # Ontology evolution as a governed proposal (CONCEPT:MERISTEM-KG.ontology.evolution-governed-loop,
-            # program item 7.5): an ``:OntologyProposal`` that parsed, passed OWL-RL/SHACL
-            # validation, and shadow-replayed its competency queries clean still requires
-            # a human/policy decision before `ontology_evolution.promote_ontology_proposal`
-            # flips it from a shadow-graph candidate to the tenant's ACTIVE ontology —
-            # SAFETY-CRITICAL, this tier must never silently become auto/auto_notify (see
-            # tests/unit/knowledge_graph/ontology/test_evolution.py::
-            # test_promote_ontology_proposal_default_never_auto). Preserves the
-            # pre-existing CONCEPT:MERISTEM-KG.ontology.do-not-auto-merge guarantee: nothing
-            # auto-merges into the canonical ontology.
-            {
-                "kind": "ontology_proposal_promotion",
-                "target": "*",
-                "tier": TIER_APPROVAL,
-            },
-        ],
-    }
-)
 
 
 def _now() -> float:
@@ -415,9 +271,7 @@ class ActionRule:
         return self._is_current() and self._names(request)
 
     def _names(self, request: ActionRequest) -> bool:
-        return fnmatch.fnmatchcase(request.kind, self.kind) and fnmatch.fnmatchcase(
-            request.target, self.target
-        )
+        return names_action(self.kind, self.target, request.kind, request.target)
 
     def _is_current(self) -> bool:
         return self.until is None or _now() < self.until
@@ -485,7 +339,7 @@ def action_decision_record(decision: ActionDecision) -> dict[str, Any]:
     return {
         "kind": req.kind,
         "target": req.target,
-        "params_json": json.dumps(req.params, default=str)[:2000],
+        "params_json": _shown_params(req)[:_SHOWN_PARAMS],
         "source": req.source,
         "tier": decision.tier,
         "decision": decision.decision,
@@ -526,13 +380,23 @@ def _policy_receipt(decision: ActionDecision) -> PolicyReceipt | None:
         return None
 
 
+_MINUTES_OF_A_DAY = 24 * 60
+
+
+def _minutes(text: str) -> int:
+    """``"HH:MM"`` as minutes of the day."""
+    hours, minutes = (list(map(int, text.strip().split(":"))) + [0])[:2]
+    found = hours * 60 + minutes
+    if not 0 <= found <= _MINUTES_OF_A_DAY:
+        raise ValueError("no time of day")
+    return found
+
+
 def _parse_window(window: str) -> tuple[int, int] | None:
     """Parse ``"HH:MM-HH:MM"`` into start/end minutes-of-day (UTC)."""
     try:
         start_s, end_s = str(window).split("-", 1)
-        sh, sm = (list(map(int, start_s.strip().split(":"))) + [0])[:2]
-        eh, em = (list(map(int, end_s.strip().split(":"))) + [0])[:2]
-        return sh * 60 + sm, eh * 60 + em
+        return _minutes(start_s), _minutes(end_s)
     except (ValueError, AttributeError):
         logger.warning("action_policy: unparsable maintenance_window %r", window)
         return None
@@ -623,9 +487,81 @@ def _coerce_rule(raw: dict[str, Any], origin: str) -> ActionRule | None:
     )
 
 
+#: What limits a rule, and whether a value of it has an effect at all.
+_APPLIES: Mapping[str, Callable[[Any], bool]] = MappingProxyType(
+    {
+        "maintenance_window": lambda value: _parse_window(value) is not None,
+        "rate_limit": is_rate,
+        "blast_radius": lambda value: read_cap(value) is not None,
+    }
+)
+
+
+def _require_applicable(raw: Mapping[str, Any]) -> None:
+    for name in ("rate_limit", "blast_radius"):
+        if not isinstance(raw.get(name), dict | None):
+            raise ValueError(f"{name} is no limit")
+    for name, applies in _APPLIES.items():
+        if raw.get(name) and not applies(raw[name]):
+            raise ValueError(f"{name} can not be applied")
+
+
+def coerce_stored_rule(raw: Mapping[str, Any]) -> ActionRule:
+    """The stored rule in ``raw``; a value that would be ignored makes it damaged.
+
+    Raises:
+        TypeError, ValueError: the rule is damaged.
+    """
+    for name in ("kind", "target"):
+        if name in raw and not (isinstance(raw[name], str) and raw[name].strip()):
+            raise ValueError(f"{name} is no name")
+    _require_applicable(raw)
+    if raw.get("tier") and raw["tier"] not in _TIERS:
+        raise ValueError("the tier is unknown")
+    rule = _coerce_rule(dict(raw), origin="kg")
+    if rule is None:
+        raise ValueError("no rule")
+    return rule
+
+
 def resolve_policy_path(explicit: str | None = None) -> Path | None:
     """Resolve the policy YAML: the explicit path, else ``None`` (the embedded default)."""
     return Path(explicit) if explicit else None
+
+
+def _shown_params(request: ActionRequest) -> str:
+    """The parameters as text for a record or a person: names kept, secrets masked."""
+    return json.dumps(shown_arguments(request.params), default=str)
+
+
+def _action_of(request: ActionRequest) -> dict[str, Any]:
+    """The content of ``request`` that its approval has to repeat."""
+    params = _shown_params(request)
+    return {
+        "kind": request.kind,
+        "target": request.target,
+        "request_digest": request.digest(),
+        "actor_id": request.actor_id,
+        "params_json": params[:_SHOWN_PARAMS],
+        "params_shortened": len(params) > _SHOWN_PARAMS,
+        "source": request.source,
+    }
+
+
+_FILE_UNREADABLE = (
+    "The action rules of this deployment cannot be read, so this action waits. Correct "
+    "the file that ACTION_POLICY_PATH names."
+)
+
+
+class ActionHeld(Exception):
+    """An action waits because a rule that may cover it cannot be read."""
+
+
+def _require_readable(stored: StoredRules, request: ActionRequest) -> None:
+    held = stored.held(request.kind, request.target)
+    if held:
+        raise ActionHeld(held)
 
 
 class ActionPolicy:
@@ -673,7 +609,11 @@ class ActionPolicy:
     # ── policy loading ──────────────────────────────────────────────
 
     def _load_file_policy(self) -> Mapping[str, Any]:
-        """Parse the policy YAML, mtime-cached; fall back to DEFAULT_POLICY."""
+        """The rule file of the deployment, or the shipped default without a readable one."""
+        return self._read_file_policy() or DEFAULT_POLICY
+
+    def _read_file_policy(self) -> Mapping[str, Any] | None:
+        """Parse the policy YAML, mtime-cached; None when the named file cannot be read."""
         path = self.policy_path
         if path is None:
             return DEFAULT_POLICY
@@ -683,22 +623,14 @@ class ActionPolicy:
             mtime = path.stat().st_mtime
             if self._file_cache and self._file_cache[0] == mtime:
                 return self._file_cache[1]
-
-            data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+            data = yaml.safe_load(path.read_text(encoding="utf-8"))
             if not isinstance(data, dict) or not isinstance(data.get("rules"), list):
-                logger.warning(
-                    "action_policy has no rules list — using shipped default"
-                )
-                data = DEFAULT_POLICY
+                raise ValueError("the file has no list of rules")
             self._file_cache = (mtime, data)
             return data
-        except (
-            OSError,
-            ValueError,
-            yaml.YAMLError,
-        ):  # a broken file must not open the gate
-            logger.warning("action_policy load failed — using default", exc_info=True)
-            return DEFAULT_POLICY
+        except (OSError, ValueError, yaml.YAMLError):
+            logger.warning("the action rule file cannot be read", exc_info=True)
+            return None
 
     def option(self, name: str, default: Any = None) -> Any:
         """Read one entry from the policy file's optional ``options:`` mapping.
@@ -713,51 +645,34 @@ class ActionPolicy:
             return default
         return options.get(name, default)
 
-    def _kg_rules(self) -> list[ActionRule]:
-        """KG-stored overrides: ``governance_rule`` nodes with scope='action_policy'.
+    def stored_rules(self) -> StoredRules:
+        """The rules that the engine stores: ``governance_rule`` nodes with the scope
+        ``action_policy``. Every decision reads them through this one method."""
+        return stored_rules(self.engine)
 
-        Stored either as flat properties (kind/target/tier/...) or as a
-        ``rule_json`` payload. Inactive rules (``active=false``) are skipped.
-        """
-        if self.engine is None:
-            return []
-        try:
-            rows = self.engine.query_cypher(
-                "MATCH (r:governance_rule {scope: 'action_policy'}) RETURN r LIMIT 100"
-            )
-        except Exception:  # overrides are best-effort
-            logger.debug("action_policy: KG rule load failed", exc_info=True)
-            return []
-        rules: list[ActionRule] = []
-        for row in rows or []:
-            props = row.get("r") if isinstance(row, dict) else None
-            if not isinstance(props, dict):
-                continue
-            if str(props.get("active", "true")).lower() in ("false", "0", "no"):
-                continue
-            raw: dict[str, Any] = props
-            if props.get("rule_json"):
-                try:
-                    raw = {**props, **json.loads(props["rule_json"])}
-                except (TypeError, ValueError):
-                    pass
-            rule = _coerce_rule(raw, origin="kg")
-            if rule is not None:
-                rules.append(rule)
-        rules.sort(key=lambda r: -r.priority)
-        return rules
-
-    def _rule_inputs(self, source: Any) -> tuple[Mapping[str, Any], list[ActionRule]]:
+    def _rule_inputs(self, source: Any) -> tuple[Mapping[str, Any], StoredRules]:
         """Select live policy inputs or the already captured qualified snapshot."""
         if source is None:
-            return self._load_file_policy(), self._kg_rules()
-        return source.inputs()
+            return self._live_inputs()
+        document, rules = source.inputs()
+        return document, StoredRules(rules=tuple(rules))
+
+    def _live_inputs(self) -> tuple[Mapping[str, Any], StoredRules]:
+        document = self._read_file_policy()
+        if document is None:
+            raise ActionHeld(_FILE_UNREADABLE)
+        return document, self.stored_rules()
 
     def _match(
         self, request: ActionRequest, *, source: Any = None
     ) -> tuple[ActionRule, dict[str, Any]]:
-        """First matching rule — KG overrides first, then file order — plus defaults."""
-        data, graph_rules = self._rule_inputs(source)
+        """First matching rule — KG overrides first, then file order — plus defaults.
+
+        Raises:
+            ActionHeld: a rule that may cover the action cannot be read.
+        """
+        data, stored = self._rule_inputs(source)
+        _require_readable(stored, request)
         raw_defaults = data.get("defaults")
         defaults: dict[str, Any] = (
             raw_defaults if isinstance(raw_defaults, dict) else {}
@@ -765,7 +680,7 @@ class ActionPolicy:
         file_rules = (
             _coerce_rule(raw, origin="file") for raw in data.get("rules") or []
         )
-        for rule in chain(graph_rules, file_rules):
+        for rule in chain(stored.rules, file_rules):
             if rule is not None and _applies(rule, request, defaults):
                 return rule, defaults
         if is_shipped_publication(request):
@@ -1177,7 +1092,7 @@ class ActionPolicy:
         if base.approval_id:
             return base
         base.decision = DECISION_UNAVAILABLE
-        base.reason = "approval receipt unavailable (fail closed)"
+        base.reason = self._unfiled_reason()
         base.rule_origin = "unavailable"
         return base
 
@@ -1311,53 +1226,54 @@ class ActionPolicy:
         """
         return self._granted_approval_id(request)
 
+    def _approval_port(self) -> ActionApprovalPort | None:
+        """The host's approval check; without an engine nothing is filed or granted."""
+        return None if self.engine is None else self._ports.approvals
+
+    def _unfiled_reason(self) -> str:
+        if self._ports.approvals is None:
+            return "approval cannot be requested here (fail closed)"
+        return "approval receipt unavailable (fail closed)"
+
     def _granted_approval_id(
         self, request: ActionRequest, *, spend: bool = False
     ) -> str | None:
         """Return an approval bound to this exact request, never a target match.
 
-        A consumed (approved), unexpired ``action.approval`` lease whose grant
-        names this request's digest (ARBORA-IDENTITY-R019.8).
+        The host's one approval check answers (ARBORA-OPS-R918.15); it compares the whole
+        action and not only its digest.
         """
-        if self.engine is None:
+        approvals = self._approval_port()
+        if approvals is None:
             return None
         try:
-            return granted_approval(
-                self.engine, request.digest(), now_ms=int(_now() * 1000), spend=spend
-            )
+            return approvals.granted(_action_of(request), spend=spend)
         except Exception:  # missing evidence fails closed
             logger.debug("action_policy: granted approval probe failed", exc_info=True)
         return None
 
     def queue_approval(self, request: ActionRequest, reason: str = "") -> str | None:
-        """File an ``action.approval`` control lease for this held request.
+        """File an approval item for this held request.
 
-        The engine reserves approval records for its native control-lease path
-        and refuses a generic ``ActionApproval`` node write, so the approval is
-        issued with ``IssueControlLease`` (ARBORA-IDENTITY-R019.8). Listed by
-        ``GET /api/fleet/approvals`` and ``approvals.list``; decided by
-        ``POST /api/fleet/approvals/grant`` and ``approvals.grant``/``deny``;
+        The item is an ``action.approval`` control lease (ARBORA-IDENTITY-R019.8),
+        listed by ``approvals.list`` and decided by ``approvals.decide``;
         executed by the fleet reconciler's approved-action drain
         (CONCEPT:MERISTEM-OS.config.desired-state-fleet-reconciler). A pending
         approval of the same request digest is reused, so a recurring request
         does not flood the queue. Returns ``None`` when nothing was filed; the
         caller then fails the hold closed.
         """
-        if self.engine is None:
+        approvals = self._approval_port()
+        if approvals is None:
             return None
         grant = {
-            "kind": request.kind,
-            "target": request.target,
-            "request_digest": request.digest(),
-            "proposer": request.actor_id,
-            "params_json": json.dumps(request.params, default=str)[:2000],
-            "source": request.source,
-            "reason": (reason or request.reason)[:2000],
+            **_action_of(request),
+            "reason": sanitize_tool_response(reason or request.reason)[:2000],
             "receipt_schema": POLICY_RECEIPT_SCHEMA,
             "requested_at": _now_iso(),
         }
         try:
-            approval_id = file_approval(self.engine, grant, now_ms=int(_now() * 1000))
+            approval_id = approvals.file(grant)
         except Exception as e:  # no approval: the hold fails closed
             logger.warning(
                 "action_policy: approval queue write failed (%s) for kind=%s target=%s",
@@ -1368,7 +1284,8 @@ class ActionPolicy:
             )
             return None
         self._notify(
-            f"[fleet-autonomy] approval required: {request.summary()} "
+            "[fleet-autonomy] approval required: "
+            f"{sanitize_tool_response(request.summary())} "
             f"(id={approval_id}, source={request.source})"
         )
         return approval_id
@@ -1442,7 +1359,7 @@ class ActionPolicy:
 # The fix: reuse ONE ``ActionPolicy`` per distinct engine identity so its
 # mtime-guarded YAML cache actually gets to do its job — the file is parsed
 # once and only re-parsed if its mtime changes on disk. This changes NO
-# governance semantics: KG-stored rule overrides (``_kg_rules``) and the
+# governance semantics: KG-stored rule overrides (``ActionPolicy.stored_rules``) and the
 # rate-limit/blast-radius ledger reads still hit the engine on every
 # ``decide()`` call (unchanged — those must reflect live mutable state); only
 # the immutable, disk-backed default/file policy is now built once and reused.
@@ -1467,6 +1384,12 @@ class ActionPolicies:
     @property
     def ports(self) -> ActionPolicyPorts:
         return self._ports
+
+    def bind_approvals(self, approvals: ActionApprovalPort) -> None:
+        """Give every gate the host's approval check, once the host has composed it."""
+        with self._lock:
+            self._ports = replace(self._ports, approvals=approvals)
+        self.invalidate()
 
     def for_engine(self, engine: Any = None) -> ActionPolicy:
         """The cached gate for ``engine`` (one shared gate when ``None``)."""

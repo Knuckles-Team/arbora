@@ -17,11 +17,14 @@ from dataclasses import dataclass, fields, replace
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
+from arbora.access.fixed_values import FixedValues, fixed_values
 from arbora.api.domain.fleet.approval_meta import approval_kwargs
 from arbora.api.domain.fleet.approval_scope import ApprovalScope, scope_or_plain
 from arbora.api.errors import FleetRefusal, fleet_detail
 from arbora.api.registry import Confirm, Effect, Executor, PrincipalRule
 from arbora.core.claims import claim_values
+from arbora.core.connector_calls import mark_connector_call
+from arbora.fleet.asked_calls import UNLISTED, AskedCalls
 from arbora.fleet.release_proof import failed_proof, proven_evidence
 from arbora.fleet.server_class import policy_for
 from arbora.security.anonymous import admitted_actor
@@ -267,6 +270,10 @@ class AdmittedTool:
     connection: tuple[Any, ...] = ()
     #: ``unproven`` while the release of the connector is not proven yet.
     release: str = ""
+    #: The argument paths the tool declares as secret; ``None`` when none could be read.
+    secret_arguments: frozenset[str] | None = None
+    #: The argument values that the tool's input schema fixes.
+    fixed_values: FixedValues = frozenset()
 
 
 #: What a changed field of an admitted tool means to the caller.
@@ -278,6 +285,8 @@ _CHANGED: Mapping[str, str] = MappingProxyType(
         "attended_only": "the approval rule",
         "connection": "the server, its address or its proven release",
         "release": "its proven release",
+        "secret_arguments": "the declared secret arguments",
+        "fixed_values": "the input schema",
     }
 )
 
@@ -314,7 +323,12 @@ def _as_admitted(admitted: AdmittedTool, now: AdmittedTool) -> AdmittedTool:
     """The present tool, seen as before its proof when the proof changes nothing."""
     if not _proven_meanwhile(admitted, now):
         return now
-    return replace(admitted, required_scopes=now.required_scopes)
+    return replace(
+        admitted,
+        required_scopes=now.required_scopes,
+        secret_arguments=now.secret_arguments,
+        fixed_values=now.fixed_values,
+    )
 
 
 def _proven_meanwhile(admitted: AdmittedTool, now: AdmittedTool) -> bool:
@@ -465,6 +479,8 @@ def _described(
         attended_only=_attended_only(item),
         connection=connection,
         release=_release_mark(item),
+        secret_arguments=getattr(item, "secret_arguments", None),
+        fixed_values=fixed_values(getattr(item, "schema", None)),
     )
 
 
@@ -707,6 +723,7 @@ class FleetGateway:
         policy_check: PolicyCheck,
         delegated_call: DelegatedCall,
         confirming_tools: ConfirmingTools,
+        asked_calls: AskedCalls = UNLISTED,
         catalog_ops: Any | None = None,
         service_call: ServiceCall | None = None,
         surface_mux: Any | None = None,
@@ -714,6 +731,7 @@ class FleetGateway:
     ) -> None:
         self._current_tool = current_tool
         self._confirming_tools = confirming_tools
+        self._asked_calls = asked_calls
         self._surface_mux = surface_mux
         self._tool_for = tool_for
         self._policy_check = policy_check
@@ -872,14 +890,10 @@ class FleetGateway:
         """Resolve B's canonical decision using current admitted authority only."""
         from arbora.api.invoke import FleetCallDecision
 
-        descriptor = await self._admitted_tool(caller, params["server"], params["tool"])
-        effect, confirm, principal = annotation_effect(
-            descriptor.annotations,
-            override=descriptor.effect_override,
-            confirming=self._confirming_tools.needs_confirmation(
-                params["server"], params["tool"], descriptor
-            ),
-        )
+        server, tool = params["server"], params["tool"]
+        self._asked_calls.require_direct(server, caller)
+        descriptor = await self._admitted_tool(caller, server, tool)
+        effect, confirm, principal = self._judged(server, tool, descriptor)
         service = descriptor.credential_mode == "service"
         if service and self._service_call is None:
             raise RuntimeError("owner-stamped service child adapter is unavailable")
@@ -895,7 +909,23 @@ class FleetGateway:
             resource_protocol=getattr(descriptor, "resource_protocol", None),
             resource_param=getattr(descriptor, "resource_param", None),
             release=descriptor.release,
+            secret_arguments=descriptor.secret_arguments,
+            fixed_values=descriptor.fixed_values,
+            built_in_rule=self._asked_calls.built_in(server, tool, effect),
         )
+
+    def _judged(
+        self, server: str, tool: str, descriptor: AdmittedTool
+    ) -> tuple[Effect, Confirm, PrincipalRule]:
+        """What the call counts as: the declared effect, or more where a person is asked."""
+        declared = annotation_effect(
+            descriptor.annotations,
+            override=descriptor.effect_override,
+            confirming=self._confirming_tools.needs_confirmation(
+                server, tool, descriptor
+            ),
+        )
+        return self._asked_calls.judged(server, tool, declared)
 
     async def _admitted_tool(self, caller: Any, server: str, tool: str) -> AdmittedTool:
         if "mcp:delegate" not in caller.effective_scopes:
@@ -949,6 +979,8 @@ class FleetGateway:
         approval_ref: str = "",
         approval_scope: ApprovalScope | None = None,
     ) -> Any:
+        self._asked_calls.require_direct(server, caller)
+        mark_connector_call(silent=self._asked_calls.holds_secrets(server))
         # The pipeline freezes arguments (nested objects are read-only
         # mappings, arrays are tuples). Children take plain JSON, so thaw once
         # here, the single hand-off to every child transport.
@@ -957,13 +989,7 @@ class FleetGateway:
             descriptor = await self._admitted_tool(caller, server, tool)
         except RuntimeError as exc:
             raise PermissionError("fleet authority changed before dispatch") from exc
-        current_effect, _, _ = annotation_effect(
-            descriptor.annotations,
-            override=descriptor.effect_override,
-            confirming=self._confirming_tools.needs_confirmation(
-                server, tool, descriptor
-            ),
-        )
+        current_effect, _, _ = self._judged(server, tool, descriptor)
         if current_effect is not expected_effect:
             raise RuntimeError("fleet effect changed before dispatch")
         arguments = _confirmed_arguments(tool, descriptor, arguments)
@@ -1017,6 +1043,7 @@ def compose_fleet_gateway(
     mux: Any,
     policy_check: PolicyCheck,
     service_call: ServiceCall | None = None,
+    always_ask: Callable[[str], str] = lambda _server: "",
 ) -> FleetGateway:
     """Assemble the only supported caller-credential fleet boundary.
 
@@ -1032,6 +1059,7 @@ def compose_fleet_gateway(
         policy_check=policy_check,
         delegated_call=oauth_delegated_call_for_mux(mux),
         confirming_tools=mux.fleet.confirming_tools,
+        asked_calls=AskedCalls(always_ask, mux.fleet.declarations),
         catalog_ops=ops,
         # Static child credentials stay unavailable until an owner-stamped,
         # typed service-child adapter is explicitly supplied.

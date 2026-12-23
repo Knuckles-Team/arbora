@@ -12,6 +12,9 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import Any, Protocol, runtime_checkable
 
+from arbora.api import error_messages
+from arbora.api.sandbox_details import sandbox_details
+
 _logger = logging.getLogger(__name__)
 
 
@@ -154,15 +157,12 @@ class ArboraErrorCode(StrEnum):
     STATE_UNKNOWN = "STATE_UNKNOWN"
     FEEDBACK_EVENT_INVALID = "FEEDBACK_EVENT_INVALID"
     EFFECT_UNCERTAIN = "EFFECT_UNCERTAIN"
-    APPROVAL_NOT_PENDING = "APPROVAL_NOT_PENDING"
-    APPROVER_NOT_IN_ROLE = "APPROVER_NOT_IN_ROLE"
     PROCESS_PROMPT_UNRESOLVED = "PROCESS_PROMPT_UNRESOLVED"
     # Refusals the served operations raise through ``OperationRefused``; each has a
     # closed wire status so none reaches a caller as an untyped 500.
     AUTHORITY_UNAVAILABLE = "AUTHORITY_UNAVAILABLE"
     UNSUPPORTED_ENFORCEMENT = "UNSUPPORTED_ENFORCEMENT"
     RESOURCE_ACCESS_DENIED = "RESOURCE_ACCESS_DENIED"
-    ANONYMOUS_EFFECT_NOT_ADMITTED = "ANONYMOUS_EFFECT_NOT_ADMITTED"
     WORKBENCH_WORKSPACE_FORBIDDEN = "WORKBENCH_WORKSPACE_FORBIDDEN"
     WORKBENCH_PROTOCOL_INCOMPATIBLE = "WORKBENCH_PROTOCOL_INCOMPATIBLE"
     WORKBENCH_EXTENSION_INCOMPATIBLE = "WORKBENCH_EXTENSION_INCOMPATIBLE"
@@ -205,6 +205,7 @@ class ArboraErrorCode(StrEnum):
     PROVISION_GRANT_DENIED = "PROVISION_GRANT_DENIED"
     REUSE_COMPONENT_MUTATION = "REUSE_COMPONENT_MUTATION"
     REUSE_UNREACHABLE = "REUSE_UNREACHABLE"
+    RUN_LIMIT_NOT_ENFORCED = "RUN_LIMIT_NOT_ENFORCED"
     SCOPE_DENIED = "SCOPE_DENIED"
     SCOPE_MISSING = "SCOPE_MISSING"
     SECRET_INLINE_REFUSED = (
@@ -392,8 +393,6 @@ _ARBORA_STATUS: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.STATE_UNKNOWN: 409,
         ArboraErrorCode.FEEDBACK_EVENT_INVALID: 400,
         ArboraErrorCode.EFFECT_UNCERTAIN: 409,
-        ArboraErrorCode.APPROVAL_NOT_PENDING: 409,
-        ArboraErrorCode.APPROVER_NOT_IN_ROLE: 403,
         ArboraErrorCode.PROCESS_PROMPT_UNRESOLVED: 422,
         ArboraErrorCode.GRAPH_IRI_INVALID: 400,
         ArboraErrorCode.DESKTOP_GRANT_MISSING: 404,
@@ -407,7 +406,6 @@ _ARBORA_STATUS: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.AUTHORITY_UNAVAILABLE: 503,
         ArboraErrorCode.UNSUPPORTED_ENFORCEMENT: 503,
         ArboraErrorCode.RESOURCE_ACCESS_DENIED: 403,
-        ArboraErrorCode.ANONYMOUS_EFFECT_NOT_ADMITTED: 403,
         ArboraErrorCode.WORKBENCH_WORKSPACE_FORBIDDEN: 403,
         ArboraErrorCode.WORKBENCH_PROTOCOL_INCOMPATIBLE: 409,
         ArboraErrorCode.WORKBENCH_EXTENSION_INCOMPATIBLE: 409,
@@ -444,6 +442,7 @@ _ARBORA_STATUS: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.PROVISION_GRANT_DENIED: 403,
         ArboraErrorCode.REUSE_COMPONENT_MUTATION: 409,
         ArboraErrorCode.REUSE_UNREACHABLE: 503,
+        ArboraErrorCode.RUN_LIMIT_NOT_ENFORCED: 501,
         ArboraErrorCode.SCOPE_DENIED: 403,
         ArboraErrorCode.SCOPE_MISSING: 403,
         ArboraErrorCode.SECRET_INLINE_REFUSED: 422,
@@ -534,14 +533,11 @@ class EngineRefusal(Exception):
     source: str = field(default="engine", init=False)
 
 
-def _engine_error(code: str) -> tuple[int, bool]:
+def _engine_error(code: str) -> tuple[int, bool] | None:
+    """The status and repeatability of an engine code, or None for an unknown one."""
     from arbora.api.engine_errors import ENGINE_ERRORS
-    from arbora.api.registry.eg_binding import EgContractError
 
-    try:
-        return ENGINE_ERRORS[code]
-    except KeyError as exc:
-        raise EgContractError("unknown engine error code") from exc
+    return ENGINE_ERRORS.get(code)
 
 
 @dataclass(slots=True)
@@ -567,34 +563,6 @@ class OpErrorLike(Protocol):
 
     @property
     def details(self) -> Mapping[str, Any]: ...
-
-
-_INDETERMINATE_MESSAGE = (
-    "Outcome unknown: the request may or may not have taken effect; "
-    "verify the target before retrying, using the audit reference"
-)
-_EFFECT_APPLIED_MESSAGE = (
-    "The request took effect, but its outcome could not be recorded: do not repeat it; "
-    "verify the target, using the audit reference"
-)
-
-
-_CODE_MESSAGES: Mapping[str, str] = MappingProxyType(
-    {
-        "PEER_UNREACHABLE": (
-            "The peer received nothing: it is safe to send the request again, with a "
-            "new idempotency key"
-        ),
-        "STEWARD_ROLE_MISSING": (
-            "This needs an owner or a steward of the asset. When nobody governs it, "
-            "assign an owner first"
-        ),
-    }
-)
-_REPLY_NOT_STORED_MESSAGE = (
-    "The peer answered, but its reply could not be written to the topic: do not forward "
-    "the message again; ask the peer for the reply, using the message id"
-)
 
 
 def _public_message(default: str) -> str:
@@ -788,7 +756,7 @@ def _public_details(
 
 
 _POLICY_REASON = re.compile(r"[a-z][a-z0-9_]{0,63}")
-_PHRASE = re.compile(r"[a-z]{2,16}( [a-z]{2,16}){1,5}")
+_PHRASE = re.compile(r"[a-z]{1,16}( [a-z]{1,16}){1,11}")
 
 
 def _policy_details(details: Mapping[str, Any]) -> dict[str, Any]:
@@ -804,6 +772,42 @@ def _policy_details(details: Mapping[str, Any]) -> dict[str, Any]:
         connector = details.get("connector")
         if isinstance(connector, str) and 0 < len(connector) <= 128:
             projected["connector"] = connector
+        projected.update(_texts(details, {"next_step": _SENTENCE}))
+    return projected
+
+
+#: A sentence that arbora wrote: letters and plain signs, so no address and no number.
+_SENTENCE = re.compile(r"[A-Za-z][A-Za-z ,.:_'-]{0,239}")
+_ROLE = re.compile(r"[A-Za-z][A-Za-z0-9_.:-]{0,63}")
+_APPROVAL_TEXTS = MappingProxyType(
+    {
+        "reason": re.compile(r"[a-z][a-z0-9_]{0,63}|[a-z]{2,16}( [a-z]{2,16}){1,7}"),
+        "approval_id": re.compile(r"action_approval:[A-Za-z0-9:_-]{1,128}"),
+        "action_class": re.compile(r"[\x21-\x7e]{1,512}"),
+        "where": _SENTENCE,
+        "next_step": _SENTENCE,
+    }
+)
+
+
+def _texts(
+    details: Mapping[str, Any], shapes: Mapping[str, re.Pattern[str]]
+) -> dict[str, Any]:
+    """Each named text that has its shape; the others are left out."""
+    found = {name: _matching_text(details.get(name), shapes[name]) for name in shapes}
+    return {name: text for name, text in found.items() if text is not None}
+
+
+def _approval_details(details: Mapping[str, Any]) -> dict[str, Any]:
+    """What a waiting operation needs: who can approve it, where, and why it waits.
+
+    ARBORA-OPS-R918.27: names and sentences of arbora only, never a value of an argument.
+    """
+    projected = _texts(details, _APPROVAL_TEXTS)
+    roles = details.get("approver_roles")
+    if isinstance(roles, (list, tuple)) and 0 < len(roles) <= 16:
+        named = [role for role in roles if _matching_text(role, _ROLE)]
+        projected.update({"approver_roles": named} if named else {})
     return projected
 
 
@@ -926,6 +930,7 @@ def _coverage_details(details: Mapping[str, Any]) -> dict[str, Any]:
     if zero_tools is not None:
         projected["zero_tools"] = zero_tools
     projected.update(_typed_reason(details))
+    projected.update(sandbox_details(details, _short_names(details.get("layers"))))
     return projected
 
 
@@ -967,10 +972,10 @@ def _applied_marker(details: Mapping[str, Any]) -> dict[str, bool]:
 def _indeterminate_message(details: Mapping[str, Any]) -> str:
     """What the caller may do after an outcome that arbora does not know."""
     if not _applied_marker(details):
-        return _INDETERMINATE_MESSAGE
+        return error_messages.INDETERMINATE
     if _forwarded_message(details):
-        return _REPLY_NOT_STORED_MESSAGE
-    return _EFFECT_APPLIED_MESSAGE
+        return error_messages.REPLY_NOT_STORED
+    return error_messages.EFFECT_APPLIED
 
 
 def _default_message(code: str, source: str, details: Mapping[str, Any]) -> str:
@@ -978,7 +983,7 @@ def _default_message(code: str, source: str, details: Mapping[str, Any]) -> str:
     if code == "INDETERMINATE":
         return _indeterminate_message(details)
     return (
-        _CODE_MESSAGES.get(code)
+        error_messages.BY_CODE.get(code)
         or {
             "arbora": "Request refused",
             "fleet": "Fleet call refused",
@@ -993,10 +998,13 @@ _DETAIL_PROJECTORS: Mapping[
     {
         ArboraErrorCode.INDETERMINATE: _indeterminate_details,
         ArboraErrorCode.INVALID_ARGUMENT: _argument_details,
+        ArboraErrorCode.RUN_LIMIT_NOT_ENFORCED: _argument_details,
         ArboraErrorCode.FLEET_GROUP_INVALID: _group_details,
         ArboraErrorCode.LOAD_CAP_EXCEEDED: _load_cap_details,
         ArboraErrorCode.UNAVAILABLE: _coverage_details,
         ArboraErrorCode.POLICY_DENIED: _policy_details,
+        ArboraErrorCode.APPROVAL_REQUIRED: _approval_details,
+        ArboraErrorCode.SELF_APPROVAL: _approval_details,
         ArboraErrorCode.CAPABILITY_UNAVAILABLE: _capability_details,
         ArboraErrorCode.AMBIGUOUS_PROVIDER: _capability_details,
     }
@@ -1091,7 +1099,7 @@ def _classify_fleet_refusal(
 
 
 def _unmapped_code(code: str) -> tuple[str, str, int, bool, dict[str, Any]]:
-    """A code outside the closed enum is a typed ``INTERNAL``, never an untyped 500.
+    """A code without a mapping is a typed ``INTERNAL``, never an untyped 500.
 
     The unmapped code rides in ``details`` (bounded, code-shaped only) so the
     caller and the operator can see which refusal lacks a wire mapping.
@@ -1099,6 +1107,9 @@ def _unmapped_code(code: str) -> tuple[str, str, int, bool, dict[str, Any]]:
     details: dict[str, Any] = {}
     if isinstance(code, str) and _FLEET_CODE.fullmatch(code) is not None:
         details["unmapped_code"] = code
+    _logger.warning(
+        "refusal code %s has no wire mapping", details.get("unmapped_code", "(no code)")
+    )
     return (
         ArboraErrorCode.INTERNAL.value,
         "arbora",
@@ -1137,14 +1148,22 @@ def _classify_open_code(
     return _classify_arbora_code(code, details)
 
 
+def _classify_engine_error(
+    error: OpErrorLike,
+) -> tuple[str, str, int, bool, dict[str, Any]]:
+    mapped = _engine_error(error.code)
+    if mapped is None:
+        return _unmapped_code(error.code)
+    details = _engine_details(getattr(error, "details", None) or {})
+    return error.code, "engine", *mapped, details
+
+
 def _classify_op_error(
     error: OpErrorLike,
 ) -> tuple[str, str, int, bool, dict[str, Any]]:
     source = getattr(error, "source", "arbora")
     if source == "engine":
-        status, retryable = _engine_error(error.code)
-        details = _engine_details(getattr(error, "details", None) or {})
-        return error.code, "engine", status, retryable, details
+        return _classify_engine_error(error)
     if source == "fleet":
         return _classify_fleet_code(error.code, retryable=False, details=error.details)
     if source != "arbora":
@@ -1262,14 +1281,11 @@ _RPC_CODES: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.STATE_UNKNOWN: -32602,
         ArboraErrorCode.FEEDBACK_EVENT_INVALID: -32602,
         ArboraErrorCode.EFFECT_UNCERTAIN: -32009,
-        ArboraErrorCode.APPROVAL_NOT_PENDING: -32009,
-        ArboraErrorCode.APPROVER_NOT_IN_ROLE: -32003,
         ArboraErrorCode.PROCESS_PROMPT_UNRESOLVED: -32602,
         ArboraErrorCode.HISTORY_REVISION_CONFLICT: -32009,
         ArboraErrorCode.AUTHORITY_UNAVAILABLE: -32050,
         ArboraErrorCode.UNSUPPORTED_ENFORCEMENT: -32050,
         ArboraErrorCode.RESOURCE_ACCESS_DENIED: -32003,
-        ArboraErrorCode.ANONYMOUS_EFFECT_NOT_ADMITTED: -32003,
         ArboraErrorCode.WORKBENCH_WORKSPACE_FORBIDDEN: -32003,
         ArboraErrorCode.WORKBENCH_PROTOCOL_INCOMPATIBLE: -32009,
         ArboraErrorCode.WORKBENCH_EXTENSION_INCOMPATIBLE: -32009,
@@ -1306,6 +1322,7 @@ _RPC_CODES: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.PROVISION_GRANT_DENIED: -32003,
         ArboraErrorCode.REUSE_COMPONENT_MUTATION: -32009,
         ArboraErrorCode.REUSE_UNREACHABLE: -32050,
+        ArboraErrorCode.RUN_LIMIT_NOT_ENFORCED: -32004,
         ArboraErrorCode.SCOPE_DENIED: -32003,
         ArboraErrorCode.SCOPE_MISSING: -32003,
         ArboraErrorCode.SECRET_INLINE_REFUSED: -32602,
@@ -1389,14 +1406,21 @@ def _arbora_rpc_pair(code: str) -> tuple[int, int]:
     return _RPC_CODES[typed], _ARBORA_STATUS[typed]
 
 
+def _engine_rpc_pair(code: str) -> tuple[int, int]:
+    """JSON-RPC and HTTP status of an engine code; an unknown one is ``INTERNAL``."""
+    mapped = _engine_error(code)
+    if mapped is None:
+        return _arbora_rpc_pair(ArboraErrorCode.INTERNAL)
+    return -32000, mapped[0]
+
+
 def a2a_error_status(
     code: ArboraErrorCode | str, *, source: str = "arbora"
 ) -> tuple[int, int]:
     """Return JSON-RPC and HTTP status without reclassifying engine codes."""
 
     if source == "engine":
-        status, _retryable = _engine_error(str(code))
-        return -32000, status
+        return _engine_rpc_pair(str(code))
     if source == "fleet":
         if _FLEET_CODE.fullmatch(str(code)) is None:
             raise ValueError("invalid fleet error code")

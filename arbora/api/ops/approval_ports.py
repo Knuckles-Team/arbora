@@ -14,11 +14,13 @@ from typing import Any
 
 import msgpack
 
+from arbora.access.approval_clients import approval_clients
 from arbora.access.approval_decision import DECISION_KIND, ApprovalAuthority
 from arbora.api.ops.engine_calls import node_rows, send_on_client
 from arbora.identity.ports import identity_read_port
 
 __all__ = [
+    "APPROVAL_SCOPES",
     "EXPECTED_NAMESPACE",
     "ExpectedGrants",
     "ProcessKeyValues",
@@ -31,6 +33,10 @@ _READ = frozenset({"node:read"})
 _OBSERVE = frozenset({"observe:read"})
 _KV_READ = frozenset({"kv:read"})
 _KV_WRITE = frozenset({"kv:write"})
+#: The process token carries each of these by name; a wider scope does not stand for one.
+APPROVAL_SCOPES = frozenset({"identity:read"}).union(
+    _WRITE, _READ, _OBSERVE, _KV_READ, _KV_WRITE
+)
 
 
 class ProcessDirectory:
@@ -114,6 +120,10 @@ class ProcessKeyValues:
 class ExpectedGrants:
     """The full content of requests that nothing else can compute again, written once."""
 
+    @classmethod
+    def of(cls, runtime: Any, graph: str, tenant: str) -> ExpectedGrants:
+        return cls(ProcessKeyValues(runtime, graph, tenant).send)
+
     def __init__(self, send: Callable[..., Awaitable[Any]]) -> None:
         self._send = send
 
@@ -144,8 +154,13 @@ class ExpectedGrants:
         return dict(found) if isinstance(found, Mapping) else None
 
 
+def _provider_of(config: Any) -> str:
+    """The provider whose subjects may decide; empty without one."""
+    return config.auth_idp_id if config.auth_jwt_issuer else ""
+
+
 def compose_approval_authority(
-    *, admin: Any, runtime: Any, service_claims: Any, graph: str, provider: str
+    *, admin: Any, runtime: Any, service_claims: Any, graph: str, config: Any
 ) -> ApprovalAuthority | None:
     """The one authority of a host; ``None`` when no directory port is bound."""
     if admin is None:
@@ -153,5 +168,6 @@ def compose_approval_authority(
     return ApprovalAuthority(
         ProcessDirectory(admin, runtime, service_claims),
         ProcessDecisionRecords(runtime, graph),
-        provider=provider,
+        provider=_provider_of(config),
+        clients=approval_clients(config),
     )

@@ -220,7 +220,6 @@ def test_every_member_has_an_http_status_and_a_json_rpc_code() -> None:
         ("PLAN_REQUIRED", 428),
         ("PAYLOAD_TOO_LARGE", 413),
         ("SESSION_NOT_OWNED", 404),
-        ("ANONYMOUS_EFFECT_NOT_ADMITTED", 403),
         ("RESOURCE_ACCESS_DENIED", 403),
         ("WORKBENCH_WORKSPACE_FORBIDDEN", 403),
         ("WORKBENCH_PROTOCOL_INCOMPATIBLE", 409),

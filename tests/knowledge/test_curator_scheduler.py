@@ -7,6 +7,8 @@ from typing import Any
 import pytest
 
 from arbora.api.errors import EngineRefusal
+from arbora.api.invoke.pipeline import OperationRefused
+from arbora.api.ops import agents
 from arbora.knowledge import curator_scheduler as cs
 
 
@@ -232,6 +234,11 @@ async def test_agents_run_starter_carries_only_the_curate_grant_and_the_epoch() 
     assert seen[0][1] == "agents.run"
     metadata = seen[0][2]["message"]["metadata"]
     assert metadata["delegated_grants"] == ["knowledge:curate"]
+    # The door refuses this run: nothing holds a run to its grants yet.
+    with pytest.raises(OperationRefused) as limited:
+        agents._refuse_run_limits(seen[0][2])
+    assert limited.value.code == "RUN_LIMIT_NOT_ENFORCED"
+    assert limited.value.details == {"field": "delegated_grants"}
     assert metadata["curation"] == {"loop_id": "l", "epoch": 3}
     # The run gate and the router read the agent under this name only.
     assert metadata["agent_name"] == "knowledge-curator"

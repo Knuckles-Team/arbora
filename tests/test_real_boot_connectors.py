@@ -32,6 +32,7 @@ from tests.test_real_boot import (  # noqa: F401
 from tests.test_real_boot_external import (
     _boot_root,
     _intent,
+    _manage,
     _payload,
     _registry_bound,
     _servers,
@@ -268,8 +269,8 @@ async def _reads(stack: dict[str, Any], step: str) -> None:
 async def _admit_external(stack: dict[str, Any], base: str) -> None:
     async with await _mcp_session(stack) as client:
         address = {"url": f"{base}/mcp", "allowed_private_hosts": ["127.0.0.1"]}
-        registered = await _intent(
-            client, "manage", "fleet.server.register", {"name": EXTERNAL, **address}
+        registered = await _manage(
+            stack, "fleet.server.register", {"name": EXTERNAL, **address}
         )
         assert registered["ok"] is True, registered
         row = (await _servers(client))[EXTERNAL]
@@ -278,7 +279,7 @@ async def _admit_external(stack: dict[str, Any], base: str) -> None:
             "definitions_digest": row["admit"]["params"]["definitions_digest"],
             "effects": {"read_note": "read", "write_note": "write"},
         }
-        admitted = await _intent(client, "manage", "fleet.server.admit", admission)
+        admitted = await _manage(stack, "fleet.server.admit", admission)
         assert admitted["ok"] is True, admitted
 
 
@@ -320,9 +321,12 @@ def test_the_import_window_holds_the_next_group(
 ) -> None:
     """The real ledger ends a group at 20 connectors, and the rule ends by itself."""
     from arbora.access.action_policy import ActionPolicy, ActionRequest
+    from arbora.core.settings import RuntimeConfig
+    from arbora.mcp_server.action_approval_binding import one_shot_action_policies
     from arbora.security.session import use_session
 
     session, engine = real_boot._process_engine(stack, monkeypatch)
+    ports = one_shot_action_policies(session, engine._pool, RuntimeConfig()).ports
     now = datetime.now(UTC)
 
     def decide(until: datetime, count: int) -> list[Any]:
@@ -331,7 +335,7 @@ def test_the_import_window_holds_the_next_group(
         defaults = {"tier": "approval_required", "blast_radius": cap}
         rules = [_import_rule("window-*", until)]
         path.write_text(json.dumps({"defaults": defaults, "rules": rules}))
-        policy = ActionPolicy(engine=engine, policy_path=path)
+        policy = ActionPolicy(engine=engine, policy_path=path, ports=ports)
         with use_session(session):
             return [
                 policy.decide(

@@ -216,6 +216,14 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         False,
     ),
     (
+        "MEDULLA_BACKUP_ROOT",
+        "string",
+        None,
+        "ARBORA-IDENTITY-R004.1",
+        ("arbora.api.ops.workspace_files",),
+        False,
+    ),
+    (
         "MEDULLA_BIN",
         "string",
         None,
@@ -288,12 +296,21 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         False,
     ),
     (
+        "MESSAGING_CHANNELS",
+        "string",
+        "",
+        "ARBORA-MESSAGING-R010",
+        ("arbora.api.ops.messaging_channels",),
+        False,
+    ),
+    (
         "MESSAGING_DEFAULT_CHANNEL",
         "string",
         "",
         "ARBORA-OPS-R896.8",
         (
             "arbora.api.ops.messaging",
+            "arbora.api.ops.messaging_channels",
             "arbora.messaging.alert_intake",
             "arbora.messaging.service",
         ),
@@ -306,6 +323,7 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         "ARBORA-OPS-R896.8",
         (
             "arbora.api.ops.messaging",
+            "arbora.api.ops.messaging_channels",
             "arbora.messaging.alert_intake",
             "arbora.messaging.service",
         ),
@@ -341,14 +359,6 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         None,
         "ARBORA-MESSAGING-R008.1",
         ("arbora.messaging.webhook_ingress",),
-        False,
-    ),
-    (
-        "MESSAGING_INBOX_RETRY_S",
-        "string",
-        "120",
-        "ARBORA-HOST-R011",
-        ("arbora.messaging.router",),
         False,
     ),
     (
@@ -977,6 +987,14 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         "",
         "ARBORA-DEPLOY-R013",
         ("arbora.deployment.preflight",),
+        False,
+    ),
+    (
+        "WEBUI_OIDC_CLIENT_ID",
+        "string",
+        "",
+        "ARBORA-IDENTITY-R056",
+        ("arbora.security.provider_claims",),
         False,
     ),
     (

@@ -72,7 +72,7 @@ The engine store has exactly one writer: never scale the unified service, pod,
 or Swarm service past one replica. The bundled operator skills `arbora-genesis`
 (substrate) and `arbora-deployment` (installation, identity, verification) walk
 through both the development (Compose) and production (Kubernetes/Helm)
-profiles end to end, including the forced first administrator, default
+profiles end to end, including the emergency administrator (`arbora-identity claim`), default
 authorization policy, secrets backend selection, and first-boot verification.
 
 ## Local sandbox
@@ -178,8 +178,13 @@ The importer is the process identity itself. An operator who prefers a separate 
 
 The Arbora process token must carry these roles: `kg:admin`,
 `connector:catalog-attest`, `admin:connector-pack`, `agent:pack-control`,
-`security:admin`, `mcp:discover`, `mcp:delegate`, `query:unified` and
-`node:read`.
+`security:admin`, `mcp:discover`, `mcp:delegate`, `query:unified`,
+`ingest:read`, `ingest:write`, `source:ingest`, `kv:shared:read`,
+`kv:shared:write` and the six that recording and checking an approval needs:
+`node:read`, `node:write`, `kv:read`, `kv:write`, `identity:read` and
+`observe:read`. Each one is named in the token; `kg:admin` does not stand for
+them. Arbora checks these six when it starts. If one is missing it does not
+start, and the message names the missing one and the client that needs it.
 
 On a fresh store, do these steps in order before the first serve:
 
@@ -211,6 +216,19 @@ engine-admission` prints the value under `arbora_config`. A connector entry
 can also name its own host in `allowed_private_hosts`.
 
 `tests/test_real_boot.py` runs these steps against a real engine.
+
+## The key for reviewed calls
+
+A call that a person reviews before it runs waits with sealed arguments. Arbora makes the
+key for this at its start and keeps it only in memory. After a restart a waiting call can
+no longer be shown, and arbora asks you to preview it again.
+
+| Arbora setting | Value |
+|---|---|
+| `ARBORA_REPLICAS` | How many arbora processes serve this installation. Default 1. |
+| `ARBORA_PLAN_SEAL_KEY_HEX` | 64 hexadecimal digits, the same for every process. Required when `ARBORA_REPLICAS` is above 1. A malformed value stops the start. |
+
+Make a key with `openssl rand -hex 32` and pass it as a secret.
 
 ## Explicit local anonymous mode
 
@@ -244,15 +262,33 @@ arbora --transport streamable-http --host 127.0.0.1 --port 18765 --auth-type non
 ```
 
 Do not configure JWT/OAuth credentials, engine signing secrets, static tokens,
-or a reverse proxy for this mode. Arbora refuses nonliteral/nonloopback binds,
-nonloopback request peers or Host values, and Origin, Cookie, or Authorization
-headers. A startup warning and `X-Arbora-Auth-Mode: none` identify the unsecured
-local instance. Changing modes requires a new serving process and a separately
-provisioned store; settings reload cannot change authority on live connections.
+or a reverse proxy for this mode. No account is needed, but a request must prove
+that it comes from you: arbora writes a local secret for its serving port to a
+file only your account can read. arbora's own clients send it, and
+`arbora open --port <port>` opens the page with a one-time code. A request
+without the secret or a page session is refused with `LOCAL_SECRET_REQUIRED`;
+only the health checks, the code exchange and, on the page listener, the page and
+the API description answer without it. A program, agent tool or locally started
+connector that runs under your account can read the file and act as you. Do not
+reuse this mode's engine folder for a later sign-in that names its tenant
+`local`: approvals made without sign-in are kept under that tenant.
+
+arbora listens on loopback only, unless a local (`tiny`, non-production) profile
+names the accepted `Host` values in `ARBORA_AUTH_NONE_HOSTS`. A startup warning
+and `X-Arbora-Auth-Mode: none` identify the instance. Changing modes requires a
+new serving process and a separately provisioned store; settings reload cannot
+change authority on live connections.
+
+These parts do not work in this mode:
+
+- A2A over HTTP with the secret is refused.
+- The HTTP entry of a harness plugin and the plugin hooks send no secret and are
+  answered with 401. Use the local (stdio) entry.
 
 Requests retain `authenticated=False`, the fixed principal `anonymous`, and
-tenant `local`. The isolated instance grants its documented operation scopes
-except approver scopes. It does not create human, service, MFA, delegation, or
+tenant `local`. Only a request that proved itself with the secret or a page
+session holds the scopes that decide approvals; stdio, background work and agent
+runs never do. The mode does not create human, service, MFA, delegation, or
 verified-credential evidence. Existing operation policies, approval requirements,
 PLAN seals, audit/effect journaling, and schema admission still apply. The
 non-secret importer mapping above is an explicit local-instance policy binding
@@ -356,6 +392,13 @@ credentials, identities, or graph contents. A failed canary is a release
 failure, not a warning to suppress.
 
 ## Production operations
+
+`ops.backup` copies the whole engine store while the engine runs; a signed-in person
+confirms it on the console page. `ops.restore` prepares a copy of a backup beside the
+store. Stop the engine and put the copy in place to use it. An engine that arbora
+starts, and the chart, keep backups in a private folder beside the store. For an
+engine of your own, set `MEDULLA_BACKUP_ROOT` to a private folder that exists. Copy
+backups to another disk: this folder is on the volume of the store.
 
 `arbora-production-ops` provides guarded backup and restore-validation
 commands. They require the deployment's workload identity, graph coordinator,

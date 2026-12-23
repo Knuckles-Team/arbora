@@ -1,7 +1,7 @@
 # Contract — the proof of an approval
 
 Provider: arbora ARBORA-FLEET-R103
-Consumer: scion-sdk connector approval check
+Consumer: scion-sdk SCION-CONNECTOR-CONTROL-R986
 
 ## Wire shape
 

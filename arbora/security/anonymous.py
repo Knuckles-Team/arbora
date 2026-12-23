@@ -6,13 +6,16 @@ provenance is kept distinct from verified credentials throughout dispatch.
 
 from __future__ import annotations
 
+import atexit
 import ipaddress
-import json
+from argparse import Namespace
+from dataclasses import replace
 from typing import Any
 from urllib.parse import urlsplit
 
 from arbora.core.settings import RuntimeConfig
 from arbora.security.key_cache import JwksCache
+from arbora.security.local_access import LocalAccess, LocalSecretRequired
 from arbora.security.signed_ingress import SignedIngressSlot
 
 PRINCIPAL = "anonymous"
@@ -20,6 +23,29 @@ TENANT = "local"
 POLICY = "no-auth"
 AUDIENCE = "medulla"
 _ACTIVE_MODE: str | None = None
+_ACCESS: LocalAccess | None = None
+
+#: The operator's list of Host names; it is what permits a non-loopback bind.
+HOSTS_KEY = "ARBORA_AUTH_NONE_HOSTS"
+_WIDE_HOSTS: frozenset[str] = frozenset()
+PLAIN_HTTP_RISK = (
+    "Over plain HTTP, whoever can read the network traffic gets the local secret and "
+    "with it full access: publish the port on this computer's loopback only, or "
+    "configure a sign-in."
+)
+
+#: The one line a start prints when the listener reaches beyond this computer.
+WIDE_REACH = (
+    "whoever reaches this address with the local secret is administrator. "
+    + PLAIN_HTTP_RISK
+)
+
+#: Answered without the local secret: a liveness word and nothing else.
+_OPEN_GETS = frozenset({"/health", "/health/ready"})
+#: A page exchanges its one-time code here for its own session value.
+EXCHANGE_PATH = "/local/session"
+#: Where the admission of a request is recorded for the operation adapters.
+ADMISSION_KEY = "arbora.admission"
 
 
 def enabled() -> bool:
@@ -65,25 +91,120 @@ def validate_startup(args: Any, runtime: RuntimeConfig) -> None:
     if mode != "none":
         _ACTIVE_MODE = mode
         return
-    from arbora.security.settings import security_settings
-
-    config = security_settings(runtime)
     _validate_transport(args)
-    _validate_credentials(config)
-    _validate_engine_endpoints(runtime.graph_service_endpoints or ())
+    validate_configuration(runtime)
+    _require_local_profile(runtime)
 
     _ACTIVE_MODE = mode
+    _serve_local_access(args)
+    _announce()
+
+
+def _announce() -> None:
+    """One warning at every start: there is no sign-in, and how far that reaches."""
     import logging
 
+    reach = WIDE_REACH if _WIDE_HOSTS else "loopback access only"
     logging.getLogger(__name__).warning(
-        "UNSECURED local anonymous mode: no credentials, loopback access only"
+        "UNSECURED local anonymous mode: no sign-in, %s", reach
+    )
+
+
+def _serve_local_access(args: Any) -> None:
+    """Write this serving process's secret; stdio has no listener and needs none."""
+    global _ACCESS
+    if _ACCESS is not None or getattr(args, "transport", "stdio") == "stdio":
+        return
+    _ACCESS = LocalAccess(int(getattr(args, "port", 8000)))
+    atexit.register(_ACCESS.close)
+
+
+def serve_page(port: int) -> None:
+    """Let the web page's listener on ``port`` admit the local person too."""
+    if _ACCESS is None:
+        _serve_local_access(Namespace(transport="http", port=port))
+    else:
+        _ACCESS.also_serve(port)
+
+
+def listener_admitted(host: str) -> bool:
+    """A listener on loopback, or on the wide bind this mode admits."""
+    return host == "localhost" or loopback(host) or wide_bind()
+
+
+def wide_bind() -> bool:
+    """Whether a listener may leave loopback: the one answer for every door.
+
+    It needs the mode without sign-in, the operator's Host list, and the local
+    secret this process wrote and checks on every request.
+    """
+    return all((enabled(), _WIDE_HOSTS, _ACCESS is not None))
+
+
+def listed_hosts() -> frozenset[str]:
+    """The Host names a wide bind answers to; empty on loopback."""
+    return _WIDE_HOSTS
+
+
+def local_access() -> LocalAccess:
+    """The secret holder of this process, or a refusal: without one nobody enters."""
+    if _ACCESS is None:
+        raise LocalSecretRequired("The local secret is required")
+    return _ACCESS
+
+
+def validate_configuration(runtime: RuntimeConfig) -> None:
+    """The settings the login-free mode refuses, checked at start and by the doctor."""
+    from arbora.security.settings import security_settings
+
+    _validate_credentials(security_settings(runtime))
+    _validate_engine_endpoints(runtime.graph_service_endpoints or ())
+
+
+def _require_local_profile(runtime: RuntimeConfig) -> None:
+    """A wide bind without sign-in is for the tiny, non-production shape only."""
+    from arbora.core.settings import is_production_profile
+
+    if not _WIDE_HOSTS:
+        return
+    if runtime.deployment_profile != "tiny" or is_production_profile():
+        raise ValueError(f"A production profile refuses {HOSTS_KEY}")
+
+
+def _listed_hosts() -> frozenset[str]:
+    """The Host names of a non-loopback bind, or a refusal naming what is missing."""
+    from arbora.core.environment import read_env
+
+    listed = {
+        name.strip().lower()
+        for name in str(read_env(HOSTS_KEY) or "").split(",")
+        if name.strip()
+    }
+    if not listed or any("*" in name for name in listed):
+        raise ValueError(
+            "Anonymous mode requires a literal loopback bind: start with "
+            f"--host 127.0.0.1 (or ::1), list the Host names in {HOSTS_KEY} "
+            "(no '*'), or configure a login"
+        )
+    return frozenset(listed)
+
+
+def _take_host_list(args: Any) -> None:
+    """A bind beyond loopback answers only the operator's Host names."""
+    global _WIDE_HOSTS
+    if loopback(str(getattr(args, "host", ""))):
+        _WIDE_HOSTS = frozenset()
+        return
+    _WIDE_HOSTS = _listed_hosts()
+    # The network listener takes exact Host names too: the same list.
+    args.allowed_hosts = getattr(args, "allowed_hosts", None) or ",".join(
+        sorted(_WIDE_HOSTS)
     )
 
 
 def _validate_transport(args: Any) -> None:
-    """Require an unproxied loopback listener without transport credentials."""
-    if not loopback(str(getattr(args, "host", ""))):
-        raise ValueError("Anonymous mode requires a literal loopback bind")
+    """Require an unproxied listener without transport credentials."""
+    _take_host_list(args)
     if getattr(args, "auth_type", "none") != "none":
         raise ValueError("Anonymous mode conflicts with transport authentication")
     credential_options = (
@@ -136,23 +257,64 @@ def _validate_engine_endpoints(endpoints: Any) -> None:
             raise ValueError("Anonymous mode requires a local engine endpoint")
 
 
-def validate_request(scope: Any) -> None:
-    if not enabled():
-        raise PermissionError("Anonymous mode is not configured")
+def _request_headers(scope: Any) -> dict[str, str]:
+    """The request's headers, refusing a repeated one that decides admission."""
+    found: dict[str, str] = {}
+    for key, value in scope.get("headers", ()):
+        name = key.decode("latin-1").lower()
+        if name in found and name in {"host", "origin", "authorization"}:
+            raise PermissionError(f"One loopback {name.title()} is required")
+        found[name] = value.decode("latin-1")
+    return found
+
+
+def _check_caller(scope: Any, headers: dict[str, str]) -> None:
+    """A loopback caller and Host, or on a wide bind a listed Host.
+
+    On a wide bind the address of a caller proves nothing either way; the secret does.
+    """
+    host = headers.get("host")
+    if host is None:
+        raise PermissionError("One loopback Host is required")
+    if _WIDE_HOSTS:
+        if host.lower() not in _WIDE_HOSTS:
+            raise PermissionError("Anonymous Host is not listed")
+        return
     peer = scope.get("client") or ()
     if not peer or not loopback(str(peer[0])):
         raise PermissionError("Anonymous requests require a loopback peer")
-    headers = tuple(scope.get("headers", ()))
-    if any(k.lower() in {b"authorization", b"cookie", b"origin"} for k, _ in headers):
-        raise PermissionError(
-            "Anonymous requests must not contain credentials or Origin"
-        )
-    hosts = [
-        v.decode("ascii", errors="strict") for k, v in headers if k.lower() == b"host"
-    ]
-    if len(hosts) != 1:
-        raise PermissionError("One loopback Host is required")
-    _validate_host(hosts[0])
+    _validate_host(host)
+
+
+def check_ingress(scope: Any) -> dict[str, str]:
+    """An admitted caller and Host, and no other site's page."""
+    if not enabled():
+        raise PermissionError("Anonymous mode is not configured")
+    headers = _request_headers(scope)
+    _check_caller(scope, headers)
+    host = headers["host"]
+    origin = headers.get("origin")
+    if origin is not None and origin != f"{scope.get('scheme', 'http')}://{host}":
+        raise PermissionError("Requests from another origin are refused")
+    if headers.get("sec-fetch-site") in {"cross-site", "same-site"}:
+        raise PermissionError("Requests from another site are refused")
+    return headers
+
+
+def validate_request(scope: Any) -> str:
+    """How this request proved it is the local person: ``secret`` or ``page``.
+
+    The answer is also written to the scope, over anything already there. A
+    liveness read needs no proof and is recorded as ``open``.
+    """
+    scope.pop(ADMISSION_KEY, None)
+    headers = check_ingress(scope)
+    if scope.get("method") == "GET" and scope.get("path") in _OPEN_GETS:
+        admission = "open"
+    else:
+        admission = local_access().admit(headers)
+    scope[ADMISSION_KEY] = admission
+    return admission
 
 
 def _validate_host(authority: str) -> None:
@@ -203,21 +365,46 @@ def validate_session(value: Any) -> None:
         or value.tenant != TENANT
         or value.policy_version != POLICY
         or value.audience != AUDIENCE
-        or any(classes.get(scope) in {None, "approver"} for scope in value.scopes)
+        or any(classes.get(scope) is None for scope in value.scopes)
     ):
         raise PermissionError("Anonymous session authority is invalid")
+
+
+def _scopes(approver: bool) -> frozenset[str]:
+    """Every registered scope, with or without those that decide approvals."""
+    from arbora.security.scope_registry import scope_classes
+
+    return frozenset(
+        name for name, kind in scope_classes().items() if approver or kind != "approver"
+    )
+
+
+def person_session(admission: str) -> Any:
+    """The session of one HTTP request that proved itself as the local person.
+
+    Only such a request may hold the scopes that decide approvals. Every other
+    session of this mode (process, stdio, background work, runs) is without them.
+    """
+    base = session()
+    if admission not in {"secret", "page"}:
+        return base
+    return replace(base, scopes=_scopes(approver=True))
+
+
+def without_approvals(value: Any) -> Any:
+    """``value`` for work that runs on a person's behalf: it decides no approval."""
+    if not admitted_actor(getattr(value, "actor", None)):
+        return value
+    return replace(value, scopes=value.scopes & _scopes(approver=False))
 
 
 def session() -> Any:
     if not enabled():
         raise PermissionError("Anonymous mode is not configured")
     from arbora.security.actor_context import ActorContext, ActorType
-    from arbora.security.scope_registry import scope_classes
     from arbora.security.session import GraphSession
 
-    scopes = frozenset(
-        name for name, kind in scope_classes().items() if kind != "approver"
-    )
+    scopes = _scopes(approver=False)
     actor = ActorContext(
         actor_id=PRINCIPAL,
         actor_type=ActorType.ANONYMOUS,
@@ -292,71 +479,3 @@ def network_run_kwargs(
             *kwargs.get("middleware", ()),
         ],
     }
-
-
-#: The operator list of admitted anonymous effects (ARBORA-IDENTITY-R004.6).
-EFFECT_POLICY_KEY = "anonymous_effect_policy"
-NOT_ADMITTED = "ANONYMOUS_EFFECT_NOT_ADMITTED"
-DIRECT_EFFECT_DENIED = "ANONYMOUS_DIRECT_EFFECT_DENIED"
-_DIGEST = __import__("re").compile(r"[0-9a-f]{64}")
-
-
-def _policy_entry(entry: Any) -> tuple[str, str, str] | None:
-    """One well-formed ``(op_id, target, action_digest)`` entry, else ``None``."""
-    if not isinstance(entry, dict):
-        return None
-    op_id, target = entry.get("op_id"), entry.get("target")
-    digest = entry.get("action_digest")
-    if not (
-        isinstance(op_id, str) and isinstance(target, str) and isinstance(digest, str)
-    ):
-        return None
-    return (op_id, target, digest) if _DIGEST.fullmatch(digest) else None
-
-
-def _identity_document(document: Any) -> dict[str, Any]:
-    """The ``identity`` value as an object, or an empty object.
-
-    The config document holds flat scalars only, so the ``identity`` key's
-    value is the JSON-encoded object carrying the operator list; a value
-    that is absent, not an object or unparsable yields nothing.
-    """
-    identity = (document or {}).get("identity")
-    if isinstance(identity, str):
-        try:
-            identity = json.loads(identity)
-        except (TypeError, ValueError):
-            return {}
-    return identity if isinstance(identity, dict) else {}
-
-
-def effect_policy(document: Any = None) -> tuple[tuple[str, str, str], ...]:
-    """The ``identity.anonymous_effect_policy`` entries; the default (empty) denies all.
-
-    An entry holds ``op_id``, ``target`` and ``action_digest`` (SHA-256, 64 lowercase
-    hex). A malformed entry is dropped, so it can never admit anything.
-    """
-    if document is None:
-        from arbora.core.settings import platform_config_file, read_config_document
-
-        path = platform_config_file("config.json")
-        document = read_config_document(path) if path.is_file() else {}
-    entries = _identity_document(document).get(EFFECT_POLICY_KEY) or []
-    parsed = (_policy_entry(entry) for entry in entries)
-    return tuple(entry for entry in parsed if entry is not None)
-
-
-def admit_effect(
-    op_id: str,
-    target: str,
-    action_digest: str,
-    *,
-    policy: tuple[tuple[str, str, str], ...] | None = None,
-) -> str | None:
-    """``None`` when an operator entry matches the operation, target and digest.
-
-    Otherwise ``ANONYMOUS_EFFECT_NOT_ADMITTED``. An anonymous actor never gains grants
-    through this check: the shared dispatcher still applies containment and confirmation.
-    """
-    entries = effect_policy() if policy is None else policy
-    return None if (op_id, target, action_digest) in entries else NOT_ADMITTED

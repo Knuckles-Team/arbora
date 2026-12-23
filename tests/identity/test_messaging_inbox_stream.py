@@ -11,6 +11,7 @@ import pytest
 from arbora.api.ops import messaging
 from arbora.identity.client_session import session_node_id
 from tests import engine_wire
+from tests.identity._session_fakes import caller
 
 TENANT = "tenant:one"
 
@@ -66,12 +67,17 @@ async def test_send_then_read_round_trips_on_the_stream_log(
     async def audit(event: Any, _cls: Any, _caller: Any) -> None:
         events.append(event)
 
+    async def reserve(_event: Any, _cls: Any, _caller: Any) -> str:
+        return "reserved"
+
     ada = engine_wire.context(
         client,
         tenant=TENANT,
         principal="person:ada",
-        operation_services=SimpleNamespace(audit_write=audit),
+        operation_services=SimpleNamespace(audit_preflight=reserve, audit_write=audit),
+        surface="http",
     )
+    ada.caller = caller(engine_claims=ada.caller.engine_claims)
     sent = await messaging.handle_inbox_send(
         ada,
         {"recipient_session_id": "a2", "body": "hello"},
@@ -89,4 +95,4 @@ async def test_send_then_read_round_trips_on_the_stream_log(
         ada, {"session_id": "a2", "cursor": "1"}, _op("messaging.inbox.read")
     )
     assert again["value"]["messages"] == []
-    assert events[0]["delivery_id"] == "0"
+    assert events[0]["subject_session"] == "a2"

@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 from typing import Any
+
+import platformdirs
 
 from arbora.core.environment import read_env
 from arbora.core.settings import RuntimeConfig
@@ -143,6 +146,13 @@ def _check_secrets_backend() -> dict[str, Any]:
     )
 
 
+def _reach_acknowledged() -> bool:
+    """The operator set one of the settings that reach beyond this computer."""
+    return bool(
+        read_env("ARBORA_AUTH_NONE_EXPOSE") or read_env("ARBORA_AUTH_NONE_HOSTS")
+    )
+
+
 def _check_identity_exposure(config: RuntimeConfig) -> dict[str, Any]:
     """Fail for an exposed none mode or a generated secret in production (R013.3).
 
@@ -157,7 +167,7 @@ def _check_identity_exposure(config: RuntimeConfig) -> dict[str, Any]:
     if config.arbora_auth_mode == "none":
         if not loopback(str(config.host)):
             failures.append("identity.exposed_none_mode")
-        elif read_env("ARBORA_AUTH_NONE_EXPOSE"):
+        elif _reach_acknowledged():
             failures.append("identity.exposed_none_mode")
     production = str(read_env("ARBORA_PROFILE") or "").lower() == "production"
     if production and read_env("GRAPH_SERVICE_AUTH_SECRET_GENERATED"):
@@ -345,6 +355,61 @@ def _graph_identity_readiness(token_ref: str, oauth2: Any) -> tuple[str, bool]:
     return "oauth2_client_credentials", ready
 
 
+def _anonymous_identity(cfg: Any) -> dict[str, Any]:
+    """The login-free mode, judged by the checks the start itself runs."""
+    from arbora.security.anonymous import validate_configuration
+
+    try:
+        validate_configuration(cfg)
+    except ValueError as exc:
+        return _result(
+            "graph_identity",
+            "fail",
+            str(exc),
+            remediation="Remove the conflicting setting, or set ARBORA_AUTH_MODE=external.",
+            data={"mode": "anonymous_local", "ready": False, "redacted": True},
+        )
+    data_dir = Path(platformdirs.user_data_dir("arbora")) / "engine"
+    return _result(
+        "graph_identity",
+        "ok",
+        "login-free mode on this computer only (stdio or a loopback address); "
+        f"the engine keeps its data in {data_dir}",
+        data={"mode": "anonymous_local", "ready": True, "redacted": True},
+    )
+
+
+def _configured_identity(cfg: Any) -> dict[str, Any]:
+    token_ref = str(cfg.kg_auth_token_ref or "").strip()
+    oauth2 = cfg.kg_identity_oauth2
+    if bool(token_ref) == bool(oauth2):
+        return _result(
+            "graph_identity",
+            "fail",
+            "graph process identity requires exactly one configured source",
+            remediation=(
+                "Configure either KG_AUTH_TOKEN_REF or KG_IDENTITY_OAUTH2 "
+                "in XDG AgentConfig, never raw token material or both sources."
+            ),
+            data={"ready": False, "redacted": True},
+        )
+    mode, ready = _graph_identity_readiness(token_ref, oauth2)
+    if not ready:
+        return _result(
+            "graph_identity",
+            "fail",
+            "graph process identity secret reference is unresolved",
+            remediation="Seed the configured identity reference in the secrets backend.",
+            data={"mode": mode, "ready": False, "redacted": True},
+        )
+    return _result(
+        "graph_identity",
+        "ok",
+        f"graph process identity source is ready ({mode})",
+        data={"mode": mode, "ready": True, "redacted": True},
+    )
+
+
 def _check_graph_identity() -> dict[str, Any]:
     """Validate graph process identity without minting or exposing a token."""
     try:
@@ -354,45 +419,26 @@ def _check_graph_identity() -> dict[str, Any]:
         )
 
         cfg = AgentConfig()
-        token_ref = str(cfg.kg_auth_token_ref or "").strip()
-        oauth2 = cfg.kg_identity_oauth2
+        if getattr(cfg, "arbora_auth_mode", "external") == "none":
+            return _anonymous_identity(cfg)
         if local_process_authority_enabled(cfg):
             return _result(
                 "graph_identity",
-                "ok",
-                "private ephemeral graph process authority is ready",
+                "fail",
+                "no identity source: arbora cannot serve over HTTP, and the engine "
+                "it starts itself refuses to run without a secret",
+                remediation=(
+                    "For one person on their own computer set ARBORA_AUTH_MODE=none "
+                    "(`setup-config generate --profile tiny` writes it); otherwise "
+                    "configure KG_AUTH_TOKEN_REF or KG_IDENTITY_OAUTH2."
+                ),
                 data={
                     "mode": "ephemeral_local",
-                    "ready": True,
+                    "ready": False,
                     "redacted": True,
                 },
             )
-        if bool(token_ref) == bool(oauth2):
-            return _result(
-                "graph_identity",
-                "fail",
-                "graph process identity requires exactly one configured source",
-                remediation=(
-                    "Configure either KG_AUTH_TOKEN_REF or KG_IDENTITY_OAUTH2 "
-                    "in XDG AgentConfig, never raw token material or both sources."
-                ),
-                data={"ready": False, "redacted": True},
-            )
-        mode, ready = _graph_identity_readiness(token_ref, oauth2)
-        if not ready:
-            return _result(
-                "graph_identity",
-                "fail",
-                "graph process identity secret reference is unresolved",
-                remediation="Seed the configured identity reference in the secrets backend.",
-                data={"mode": mode, "ready": False, "redacted": True},
-            )
-        return _result(
-            "graph_identity",
-            "ok",
-            f"graph process identity source is ready ({mode})",
-            data={"mode": mode, "ready": True, "redacted": True},
-        )
+        return _configured_identity(cfg)
     except PROBE_FAULTS as exc:  # doctor remains a redacted boundary
         return _result(
             "graph_identity",

@@ -114,7 +114,15 @@ class PolicyExplain(_Params):
 class ShareParams(_Params):
     node_id: str = Field(min_length=1, max_length=512)
     scope: Literal["private", "placement", "tenant"]
-    grantees: list[str] = Field(default_factory=list, max_length=64)
+    grantees: list[str] = Field(
+        default_factory=list,
+        max_length=64,
+        description=(
+            "With scope tenant: the only readers beside the owner, as agent ids or "
+            "team:<name>. Empty shares with the whole tenant; on a node shared with "
+            "names it withdraws the last one, and only the owner reads the node."
+        ),
+    )
 
 
 class ShareRevokeParams(_Params):
@@ -188,12 +196,7 @@ def _op(
 
 def operations() -> tuple[OpSpec, ...]:
     """Supported access operations; native EG deny is tracked as a gap.
-
-    ``approvals.list``/``get``/``grant``/``deny`` are implemented in
-    :mod:`arbora.api.ops.access_service` but intentionally not registered here:
-    the installed EG contract does not yet publish the ``approvals:read``/
-    ``approvals:decide`` scopes they require (ARBORA-IDENTITY-R019 follow-up,
-    tracked in ``specs/identity-access/tasks.md``).
+    The ``approvals.*`` operations live in :mod:`arbora.api.ops.approvals`.
     """
     return (
         _op(
@@ -241,7 +244,7 @@ def operations() -> tuple[OpSpec, ...]:
             "List tenant control leases",
             LeaseList,
             JsonResult,
-            scopes=("lease:read",),
+            scopes=("ops:read",),
         ),
         _op(
             "access.leases.get",
@@ -249,7 +252,7 @@ def operations() -> tuple[OpSpec, ...]:
             "Get a tenant control lease",
             LeaseGet,
             JsonResult,
-            scopes=("lease:read",),
+            scopes=("ops:read",),
         ),
         _op(
             "access.check",
@@ -257,7 +260,7 @@ def operations() -> tuple[OpSpec, ...]:
             "Check current graph access",
             AccessCheck,
             AccessDecision,
-            scopes=("security:check",),
+            scopes=("identity:read", "graph:read"),
         ),
         _op(
             "access.explain_policy",
@@ -270,7 +273,7 @@ def operations() -> tuple[OpSpec, ...]:
         _op(
             "access.share.grant",
             Verb.MANAGE,
-            "Share a node with named grantees at one scope",
+            "Share a node with the named readers only, or with the whole tenant",
             ShareParams,
             JsonResult,
             scopes=("access:share",),

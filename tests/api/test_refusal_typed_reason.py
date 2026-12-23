@@ -145,3 +145,25 @@ def test_the_engine_record_of_a_cold_start_reads_as_uncalibrated() -> None:
 
     assert uncalibrated_cause(cold) == CAUSE_UNCALIBRATED
     assert uncalibrated_cause(seasoned) is None
+
+
+@pytest.mark.parametrize(
+    ("written", "shown"),
+    [
+        (
+            "the engine answered the library with an unknown shape",
+            "the_engine_answered_the_library_with_an_unknown_shape",
+        ),
+        # A path, a value or an exception text is not a phrase and stays in the log.
+        ("cannot open /srv/data/key.pem", None),
+        ("Token abc123 is wrong", None),
+    ],
+)
+def test_a_reason_that_arbora_writes_itself_reaches_the_caller(
+    written: str, shown: str | None
+) -> None:
+    refusal = OpError("UNAVAILABLE", {"reason": written})
+    _status, envelope = to_envelope(
+        refusal, op="agents.library.get", request_id="r1", registry_digest="d1"
+    )
+    assert envelope["error"]["details"].get("reason") == shown

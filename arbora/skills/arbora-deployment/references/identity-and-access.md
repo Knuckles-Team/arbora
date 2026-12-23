@@ -21,6 +21,15 @@ non-loopback bind without a token verifier.
   `IDENTITY_BROKER_CLIENT_SECRET_REF` its secret (`env://` or `openbao://`).
   Arbora fetches and renews the token at the endpoint of the process identity
   or of `AUTH_JWT_ISSUER`; set `IDENTITY_BROKER_TOKEN_URL` for another one.
+- `AUTH_APPROVAL_CLIENTS` names, as a JSON list, the clients through which a person
+  approves, for example `["web-ui"]`. Name only a client that signs in people through a
+  browser, never one of an agent, of an automation or of arbora itself; arbora refuses to
+  start with its own. A decision counts only when the token of that very request was issued to a
+  named client. A person may then also approve what an agent or a run asked for under
+  their login. What they asked for on the same page needs a session of arbora's own
+  sign-in with a second factor of the last five minutes. While the list is empty, every
+  approval needs that. The same holds for changes of servers, outside agents and
+  applications, tool switches, policies, the sync of secrets and elevations.
 - After any role change, sign out (`/auth/logout`) and in again: a token minted
   before a grant never carries it.
 
@@ -74,17 +83,17 @@ authenticator (per mode) → identity store → ONE stable principal id + scopes
   → session → engine envelope → engine scope check / RBAC → executor
 ```
 
-- `none` — demo, loopback only: the authenticator always answers "the
-  bootstrap administrator" (a normal administrator, not in any approver
-  group). Guard rails: arbora and the web UI bind loopback only unless
-  `ARBORA_AUTH_NONE_EXPOSE` is exactly
-  `I-UNDERSTAND-ANYONE-WHO-CAN-REACH-THIS-PORT-IS-ADMIN`; `single-node-prod`
-  and `enterprise` refuse `none` without the same acknowledgement; every
-  request's Host must be `localhost`/`127.0.0.1`/`[::1]`; a red banner, a
-  `[DEMO]` title and a startup warning mark the install unsecured.
-- `local` — built-in users: every fresh instance forces creation of the first
-  administrator through `/auth/setup` with a one-time setup code
-  (`ARBORA_SETUP_CODE`, or written to the arbora log). Passwords follow
+- `none` — development, one local person without an account. A request proves
+  itself with the local secret of the serving process or a page session from
+  `arbora open`. arbora binds loopback only, unless a local (`tiny`,
+  non-production) profile lists the accepted Host names, with port, in
+  `ARBORA_AUTH_NONE_HOSTS`; production profiles refuse. A startup warning marks
+  the install unsecured. A program, agent tool or locally started connector
+  that runs under your account can read the secret and act as you.
+- `local` — built-in users. This version cannot set up local accounts for
+  people: `arbora-identity claim --username <name>`, run with a terminal on the
+  host, creates one emergency administrator, and that account does not sign in
+  through the web interface. Passwords follow
   NIST 800-63B; MFA (TOTP, WebAuthn, recovery codes) is optional per user and
   can be required per group.
 - `external` — an identity provider for people: one or more OIDC providers,
@@ -94,7 +103,8 @@ authenticator (per mode) → identity store → ONE stable principal id + scopes
   operator out.
 
 Transitions (`arbora-identity` CLI): `none → local` (`claim`), `none/local →
-external` (`link-claim` then `transition --to external`), `external → local`
+external` (`link-claim` then `transition --to external`, then `add-approver` for
+the first person who may approve), `external → local`
 (`transition --to local`), any `→ none` (`transition --to none --ack <text>`,
 needs loopback + the exact acknowledgement + an identity-admin session). Every
 transition rotates the issuer signing key, revokes all sessions, and needs
@@ -108,17 +118,28 @@ per identity mode, fails closed when on and the policy service is
 unreachable, and only narrows authority — visibility stays scope-filtered even
 with it off.
 
-**arbora's own service identity** will hold `capacity:throttle`,
-`capacity:admin`, `capacity:lease`, `capacity:read`, `node:read`, `node:write`,
-`fleet:events`, `identity:authenticate`, and `lease:read`/`lease:write`
-restricted by the engine's principal-scoped lease-kind allowlist
-(`MEDULLA_CONTROL_LEASE_KIND_POLICY_JSON`; any other kind refused).
-None of these scopes or the allowlist exist on `main` today. Never grant it
-`kg:admin` or an approver scope once they do.
+**arbora's own service identity** holds the roles that `docs/deployment.md`
+lists. Six of them record and check approvals: `node:read`, `node:write`,
+`kv:read`, `kv:write`, `identity:read` and `observe:read`. Arbora refuses to
+start without one of them and names it. Never grant this identity
+`identity:admin`, `identity:authenticate`, `approvals:decide` or a place in an approver group: it records
+a person's decision and never makes one. The `arbora-identity` commands need no
+such grant: each run makes itself a credential of at most five minutes with
+only the right that its calls need (`identity:admin`; `transition` also
+`identity:authenticate`, `add-approver` also `security:audit-write`), signed with the engine secret that
+only a person on the host can read.
 
-Related symptoms once served: a setup page that cannot be completed means a
-wrong or missing setup code (read `ARBORA_SETUP_CODE` or the log line; never
-bypass the gate); startup refused for a non-loopback bind in `none` means a
+The generated admission file holds these roles as `process_identity_roles`; their source is `PROCESS_IDENTITY_ROLES` in
+`arbora/deployment/config_generator.py`. The engine gives four of them to a
+service and to no person: `capacity:read`, `capacity:admin`, `lease:read` and
+`security:check`. arbora uses these for a person whose own right it has just
+checked, inside that one operation. Without them the operation answers
+`UNAVAILABLE` and names the missing role.
+
+Related symptoms once served: nobody can sign in to a fresh instance means that
+the first administrator is missing (run `arbora-identity claim`); every sign-in
+answers 503 while the start log names the identity broker's missing entry: run
+`arbora-identity register-broker`; startup refused for a non-loopback bind in `none` means a
 missing acknowledgement; discovery empty with `POLICY_UNAVAILABLE` means
 Eunomia is on and the policy service is unreachable — restore it, never turn
 Eunomia off to compensate.
@@ -136,20 +157,17 @@ factor. `none → local` uses `arbora-identity claim --username <name>`;
 `local → external` requires an enabled IdP, reviewed mapping dry-run and a
 linked administrator before `arbora-identity transition --to external
 --local-fallback break-glass --as <name>`. The signer rotates and sessions are
-revoked. If the IdP is unavailable, the local break-glass administrator must
-still be able to sign in with MFA.
+revoked. If the IdP is unavailable, nobody signs in through the browser; an
+operator works on the host with the `arbora-identity` commands.
 
-A browser probe must check the whole path. For local sign-in, submit the
-browser's JSON `/auth/login` request from the same origin, complete MFA for the
-administrator, and fetch `/auth/session` with the resulting
-`__Host-arbora_session` cookie. For external sign-in, begin at
-`/auth/oidc/{idp_id}/login`, follow the IdP's PKCE authorization-code form and
+A browser probe must check the whole path. Begin at
+`/auth/oidc/login?provider=<provider id>`, follow the IdP's PKCE authorization-code form and
 callback, then fetch `/auth/session` with that cookie. Compare the returned
 principal and **server-resolved** role for ordinary and administrator test
 users. Never infer admin authority from a UI label or a service token.
 
 Capture only statuses and synthetic principal identifiers as evidence. Never
-log session cookies, bearer tokens, passwords, TOTP seeds, setup codes or reset
+log session cookies, bearer tokens, passwords, TOTP seeds or reset
 tokens. A Keycloak discovery success, health response, and test-namespace pass
 are preparatory checks; repeat the browser path on the production URL after
 rollout. See the public `docs/identity.md` for the full operator sequence.

@@ -3,7 +3,8 @@
 ONE command spec, surfaced identically across every messaging service — registered on each
 platform via its native mechanism (Telegram ``setMyCommands``, Slack/Mattermost slash
 commands) and importable by agent-terminal-ui — so the user gets the **same** commands
-everywhere instead of per-platform menus. Built-in commands are answered here;
+everywhere instead of per-platform menus. Built-in commands are answered here
+from the process's own state and read nothing from the graph;
 agent-owned and unknown commands fall through to the messaging agent.
 
 CONCEPT:MERISTEM-ECO.messaging.single-inbound-command-dispatcher — Universal cross-platform messaging command registry
@@ -15,8 +16,6 @@ import json
 import logging
 from dataclasses import dataclass
 from typing import Any
-
-from arbora.security.identifiers import validate_identifier
 
 
 @dataclass(frozen=True)
@@ -42,7 +41,7 @@ COMMANDS: tuple[MessagingCommand, ...] = (
     MessagingCommand("help", "Show what this assistant can do and list commands", True),
     MessagingCommand("status", "Show messaging + agent status", True),
     MessagingCommand(
-        "tools", "Describe the tools, skills, and MCP fleet available", True
+        "tools", "Describe the tools, skills, and MCP fleet available", False
     ),
     MessagingCommand("skill", "Run a skill by name: /skill <name> [args]", False),
     # Cross-surface commands (terminal-ui already implements these; the registry is the
@@ -85,6 +84,15 @@ def _parse(content: str) -> tuple[str, str] | None:
     return name, rest.strip()
 
 
+#: The answer to ``/help``: the commands that this module answers itself.
+HELP = "\n".join(
+    [
+        "I'm your meristem assistant. Commands:",
+        *(f"/{c.name} — {c.description}" for c in COMMANDS if c.builtin),
+    ]
+)
+
+
 async def handle_command(content: str, *, service: Any) -> str | None:
     """Handle a built-in command and return its reply, or None to fall through to the agent.
 
@@ -100,82 +108,11 @@ async def handle_command(content: str, *, service: Any) -> str | None:
         return None
 
     if name == "help":
-        lines = ["I'm your meristem assistant. Commands:"]
-        lines += [f"/{c.name} — {c.description}" for c in COMMANDS]
-        lines.append(
-            "Or just message me normally — I use the Knowledge Graph and skills to help."
-        )
-        return "\n".join(lines)
+        return HELP
     if name == "status":
         try:
             return "status: " + json.dumps(service.status())
         except Exception:
             logging.getLogger(__name__).debug("fail-closed fallback", exc_info=True)
             return "status: unavailable"
-    if name == "tools":
-        return _capability_summary(service)
     return None
-
-
-def _capability_summary(service: Any) -> str:
-    """Summarize available MCP servers + skills FROM THE KG (CONCEPT:MERISTEM-ECO.messaging.eco-2).
-
-    Counts the ingested ``Server``/``Tool``/``Skill`` catalog in the shared graph and names
-    a few examples — so the agent answers "what can you do" from the KG without loading
-    every tool/skill into context.
-    """
-    engine = None
-    resolve = getattr(service, "_resolve_engine", None)
-    if callable(resolve):
-        engine = resolve()
-    query = getattr(engine, "query_cypher", None)
-    if not callable(query):
-        return (
-            "I'm a full meristem agent: universal tools (Knowledge Graph search, "
-            "reach_user, …), the skill library, and the MCP server fleet — loaded on "
-            "demand. Ask in plain language and I'll use what fits."
-        )
-
-    def _count(label: str) -> int:
-        try:
-            # Fixed literals at every call site below, not caller data —
-            # validated anyway so this stays safe if a caller ever passes a
-            # dynamic label.
-            label = validate_identifier(label, kind="label")
-            rows = query(f"MATCH (n:{label}) RETURN count(n) AS c", {})
-            return int((rows or [{}])[0].get("c", 0)) if rows else 0
-        except Exception:
-            logging.getLogger(__name__).debug("fail-closed fallback", exc_info=True)
-            return 0
-
-    def _names(label: str, limit: int = 6) -> list[str]:
-        try:
-            label = validate_identifier(label, kind="label")
-            rows = query(f"MATCH (n:{label}) RETURN n.name AS name LIMIT {limit}", {})
-            return [r.get("name") for r in (rows or []) if r.get("name")]
-        except Exception:
-            logging.getLogger(__name__).debug("fail-closed fallback", exc_info=True)
-            return []
-
-    servers = _count("Server")
-    tools = _count("Tool") + _count("CallableResource")
-    skills = _count("Skill")
-    if not (servers or tools or skills):
-        return (
-            "My capability catalog isn't indexed in the knowledge graph yet — but I have "
-            "the universal tools and can load fleet tools/skills on demand. Ask away."
-        )
-    parts = []
-    if servers:
-        ex = ", ".join(_names("Server")) or ""
-        parts.append(f"{servers} MCP servers" + (f" (e.g. {ex})" if ex else ""))
-    if tools:
-        parts.append(f"~{tools} tools")
-    if skills:
-        ex = ", ".join(_names("Skill")) or ""
-        parts.append(f"{skills} skills" + (f" (e.g. {ex})" if ex else ""))
-    return (
-        "From the knowledge-graph catalog I can draw on: "
-        + "; ".join(parts)
-        + ". I load the specific tool/skill on demand — just tell me what you need."
-    )

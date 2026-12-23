@@ -26,19 +26,41 @@ MACHINE_IRI_PATTERN = _IRI_PATTERN
 #: A validated host name or machine IRI; anything else is refused before a query.
 MACHINE_PATTERN = f"(?:{_HOST_PATTERN[1:-1]})|(?:{_IRI_PATTERN[1:-1]})"
 
+_PART_RELATIONS = (
+    "hasProcessor",
+    "hasMemoryModule",
+    "hasStorageDevice",
+    "hasNetworkInterface",
+    "hasNetworkBond",
+    "hasAccelerator",
+    "hasManagementController",
+)
+
+
+def related_subjects(*inverse: str) -> str:
+    """The pattern that binds ``?s`` to the machine ``?m``, its parts and its records.
+
+    ``inverse`` names the relations that point at the machine. Each arm is one small
+    match, so the read of all triples stands once, after it, and is joined on ``?s``.
+    """
+    arms = [
+        "{ ?m core:identityTier ?own . BIND(?m AS ?s) }",
+        *(f"{{ ?m core:{relation} ?s }}" for relation in _PART_RELATIONS),
+        *(f"{{ ?s core:{relation} ?m }}" for relation in inverse),
+    ]
+    return "{ " + "\n    UNION ".join(arms) + " }"
+
+
 #: The one fixed query: the canonical machine, its parts, its observers and its
 #: transition records. ``{selector}`` is replaced by a validated fragment only.
 MACHINE_FACTS_QUERY = (
     f"PREFIX core: <{CORE_NAMESPACE}>\n"
     "SELECT ?s ?p ?o WHERE {{\n"
     "  {{ SELECT ?m WHERE {{ ?m core:identityTier ?tier . {selector} }} }}\n"
-    "  {{ {{ BIND(?m AS ?s) ?s ?p ?o }}\n"
-    "    UNION {{ ?m ?owns ?s . ?s ?p ?o .\n"
-    "      VALUES ?owns {{ core:hasProcessor core:hasMemoryModule core:hasStorageDevice"
-    " core:hasNetworkInterface core:hasNetworkBond core:hasAccelerator"
-    " core:hasManagementController }} }}\n"
-    "    UNION {{ ?s core:observes ?m . ?s ?p ?o }}\n"
-    "    UNION {{ ?s core:transitionOf ?m . ?s ?p ?o }} }}\n"
+    "  "
+    + related_subjects("observes", "transitionOf").replace("{", "{{").replace("}", "}}")
+    + "\n"
+    "  {{ ?s ?p ?o }}\n"
     "}}"
 )
 _GIB = 1073741824

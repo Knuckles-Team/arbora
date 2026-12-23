@@ -4,8 +4,11 @@ ARBORA-CAPACITY-R002 (status/mode half): projects the in-process
 :class:`~arbora.api.domain.fleet.throttle_service.ThrottleRegistry` through the same
 operation registry, identity and error-handling chokepoint every other
 Arbora operation uses (see :mod:`arbora.api.ops.browser` for the sibling
-pattern). ``capacity.throttle.status`` declares only ``capacity:read``;
-``capacity.throttle.set_mode`` declares ``capacity:admin`` and
+pattern). The throttle state is arbora's own and no call reaches the engine, so
+the operations ask for the rights of an administrator of arbora and not for the
+engine's ``capacity:*`` rights, which belong to a service alone (R002.1).
+``capacity.throttle.status`` declares only ``ops:read``;
+``capacity.throttle.set_mode`` declares ``ops:admin`` and
 ``Effect.ADMIN`` -- the shared invoke pipeline enforces the declared scope
 and the resulting console step-up before either handler runs, so a reader
 can never flip enforcement through this operation.
@@ -264,7 +267,7 @@ def operations() -> tuple[OpSpec, ...]:
             params=RunningAgentsParams,
             result=RunningAgentsResult,
             binding=Composite(handler="arbora.api.ops.capacity.handle_running_agents"),
-            scopes=frozenset({"capacity:read"}),
+            scopes=frozenset({"work:read"}),
             effect=Effect.READ,
             surfaces=frozenset(
                 {Surface.MCP, Surface.HTTP, Surface.A2A, Surface.CONSOLE}
@@ -278,7 +281,7 @@ def operations() -> tuple[OpSpec, ...]:
             params=CapacityPartitionParams,
             result=CapacityStatusResult,
             binding=Composite(handler="arbora.api.ops.capacity.handle_capacity_status"),
-            scopes=frozenset({"capacity:read"}),
+            scopes=frozenset({"ops:read"}),
             effect=Effect.READ,
             surfaces=frozenset(
                 {Surface.MCP, Surface.HTTP, Surface.A2A, Surface.CONSOLE}
@@ -294,7 +297,7 @@ def operations() -> tuple[OpSpec, ...]:
             binding=Composite(
                 handler="arbora.api.ops.capacity.handle_capacity_receipt_get"
             ),
-            scopes=frozenset({"capacity:read"}),
+            scopes=frozenset({"ops:read"}),
             effect=Effect.READ,
             surfaces=frozenset(
                 {Surface.MCP, Surface.HTTP, Surface.A2A, Surface.CONSOLE}
@@ -310,7 +313,7 @@ def operations() -> tuple[OpSpec, ...]:
             binding=Composite(
                 handler="arbora.api.ops.capacity.handle_capacity_set_mode"
             ),
-            scopes=frozenset({"capacity:admin"}),
+            scopes=frozenset({"ops:admin"}),
             effect=Effect.ADMIN,
             confirm=Confirm.CONSOLE,
             principals=PrincipalRule.HUMAN_UNDELEGATED,

@@ -54,6 +54,8 @@ class _Ledger:
             return []
         return self.rows
 
+    process_cypher = query_cypher
+
     def create_node(self, *args: Any) -> bool:
         if self.audit_fails:
             raise ConnectionError("engine write refused")

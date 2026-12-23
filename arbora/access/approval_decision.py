@@ -8,7 +8,9 @@ An approval counts when all of this holds at the moment it is used:
 * the decider is one active person of the engine's directory who may approve under the gate
   as it is now;
 * the proposer is an entry of that directory too, or a service arbora verified;
-* the decider is not the proposer, except for the sole approver in person (R918.12).
+* the decision came over a client of the operator's choice, or with a fresh second factor;
+* the decider did not ask for it, or an agent asked under their login (R918.27), or they are
+  the sole approver in person (R918.12).
 
 Only top-level fields of the lease are read: a grant is written by whoever filed it. Anything
 missing, unreadable or ambiguous is a refusal that names the next step, never a pass.
@@ -21,9 +23,12 @@ from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from arbora.access.approval_clients import way_refusal
 from arbora.access.approval_leases import ACTION_APPROVAL_KIND
+from arbora.access.approval_refusal import ApprovalRefusal
 
 __all__ = [
+    "grant_refusal",
     "DECISION_KIND",
     "ApprovalAuthority",
     "ApprovalRefusal",
@@ -31,6 +36,7 @@ __all__ = [
     "DecisionRecords",
     "Gate",
     "IdentityReader",
+    "Way",
     "SERVICE_PROPOSER",
     "lease_refusal",
     "length_delimited_digest",
@@ -69,18 +75,6 @@ _GUARD = (
     "an engine release that reports ApprovalReauth among its protected record kinds"
 )
 _GUARD_READ = "the scope observe:read for arbora's process identity"
-_AGAIN = "ask again: request the operation without a plan_ref and approve the new item"
-
-
-class ApprovalRefusal(Exception):
-    """Why an approval does not count, and what to do about it."""
-
-    def __init__(self, code: str, reason: str, next_step: str = _AGAIN) -> None:
-        super().__init__(f"{code}: {reason}")
-        self.code, self.reason, self.next_step = code, reason, next_step
-
-    def details(self) -> dict[str, str]:
-        return {"reason": self.reason, "next_step": self.next_step}
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,6 +88,7 @@ class Approved:
     #: The verified principal whose fingerprint the engine recorded.
     subject: str
     decided_at_ms: int
+    #: They asked for it as well; the rules for an own request were met in person.
     sole_approver: bool
 
 
@@ -112,6 +107,20 @@ class Gate:
     two_person: bool = False
     #: A money plan: its own proposer approves only as the one active person of the tenant.
     money: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class Way:
+    """How a decision came in, from the one verified request that carried it."""
+
+    #: The client of the token, or empty for a session of arbora's own sign-in.
+    client: str = ""
+    #: Arbora's own sign-in: the subject is a person of the directory, not of a provider.
+    here: bool = False
+    mfa_at_ms: int | None = None
+
+    def fresh(self, at_ms: int) -> bool:
+        return self.mfa_at_ms is not None and 0 <= at_ms - self.mfa_at_ms <= FRESH_MS
 
 
 class IdentityReader(Protocol):
@@ -183,7 +192,7 @@ def lease_refusal(lease: Any, now_ms: int) -> ApprovalRefusal | None:
     return None
 
 
-def _grant_refusal(
+def grant_refusal(
     lease: Mapping[str, Any], expected: Mapping[str, Any] | None
 ) -> ApprovalRefusal | None:
     grant = lease.get("grant")
@@ -276,8 +285,15 @@ class ApprovalAuthority:
     """Records a person's decision before the engine takes it, and verifies it at use."""
 
     def __init__(
-        self, identity: IdentityReader, records: DecisionRecords, *, provider: str
+        self,
+        identity: IdentityReader,
+        records: DecisionRecords,
+        *,
+        provider: str,
+        clients: frozenset[str] = frozenset(),
     ) -> None:
+        #: The clients through which a decision counts; empty asks for a second factor.
+        self._clients = clients
         self._identity = identity
         self._records = records
         #: The one provider whose tokens this deployment admits; empty when the engine's
@@ -380,18 +396,46 @@ class ApprovalAuthority:
                 found |= set(group.get("members") or {}) & set(people)
         return frozenset(found)
 
+    async def require_approver(self, tenant: str, roles: Collection[str]) -> None:
+        """Refuse when no active person of ``tenant`` holds one of ``roles``."""
+        await self._require_guard(tenant)
+        directory = await self._directory(tenant)
+        if not await self._approvers(tenant, roles, directory.people):
+            raise ApprovalRefusal("APPROVAL_REQUIRED", "approver_absent", _ADD)
+
     # -- the decision ----------------------------------------------------------------
 
+    async def _entry(self, tenant: str, subject: str, here: bool) -> str:
+        """The directory id of who decides, or empty."""
+        if here:
+            return subject
+        links = await self._linked(tenant, subject)
+        # A subject that more than one provider links is ambiguous and is no one.
+        return links.get(self._provider, "") if len(links) == 1 else ""
+
+    def _asked_apart(self, expected: Mapping[str, Any], gate: Gate, way: Way) -> bool:
+        """Whether an own request came through an agent and is no money operation.
+
+        Each approval client is a page of the person, so a request over any of them is
+        their own, and one whose origin is unknown counts as such.
+        """
+        by_agent = expected.get("asked_over") not in {None, "", *self._clients}
+        return by_agent and way.client in self._clients and not gate.money
+
     async def _admit(
-        self, tenant: str, subject: str, expected: Mapping[str, Any], gate: Gate
+        self,
+        tenant: str,
+        subject: str,
+        expected: Mapping[str, Any],
+        gate: Gate,
+        way: Way,
+        at_ms: int,
     ) -> tuple[_Person, bool]:
-        """``(person, own)`` when ``subject`` may approve now, else a refusal."""
+        """``(person, own)`` when ``subject`` may approve this way, else a refusal."""
         if gate.two_person:
             raise ApprovalRefusal("APPROVAL_REQUIRED", "two_people_not_recordable")
-        links = await self._linked(tenant, subject)
+        who = await self._entry(tenant, subject, way.here)
         directory = await self._directory(tenant)
-        # A subject that more than one provider links is ambiguous and is no one.
-        who = links.get(self._provider, "") if len(links) == 1 else ""
         person = directory.people.get(who)
         if person is None:
             raise ApprovalRefusal("APPROVAL_REQUIRED", "decider_not_linked", _LINK)
@@ -399,11 +443,17 @@ class ApprovalAuthority:
         if person.id not in approvers:
             raise ApprovalRefusal("APPROVAL_REQUIRED", "decider_not_approver", _ADD)
         own = await self._is_own(tenant, person, expected, directory)
+        same_way = own and not self._asked_apart(expected, gate, way)
         alone = frozenset(directory.people) if gate.money else approvers
-        if own and alone != {person.id}:
+        if same_way and alone != {person.id}:
             raise ApprovalRefusal(
                 "SELF_APPROVAL", "another_approver_exists", "approvals.decide"
             )
+        _require(
+            lambda: way_refusal(
+                self._clients, way.client, fresh=way.fresh(at_ms), same_way=same_way
+            )
+        )
         return person, own
 
     async def record(
@@ -415,7 +465,7 @@ class ApprovalAuthority:
         proposer: str,
         gate: Gate,
         expected: Mapping[str, Any] | None,
-        mfa_at_ms: int | None,
+        way: Way,
         now_ms: int,
     ) -> Approved:
         """Record that ``subject`` is about to approve ``lease`` as it stands now.
@@ -425,16 +475,13 @@ class ApprovalAuthority:
         """
         _require(
             lambda: _input_refusal(lease, tenant, proposer, expected),
-            lambda: _grant_refusal(lease, expected),
+            lambda: grant_refusal(lease, expected),
             lambda: _undecided_refusal(lease, now_ms),
         )
         await self._require_guard(tenant)
-        person, own = await self._admit(tenant, subject, expected or {}, gate)
-        fresh = mfa_at_ms is not None and 0 <= now_ms - mfa_at_ms <= FRESH_MS
-        if own and not fresh:
-            raise ApprovalRefusal(
-                "SELF_APPROVAL", "second_factor_too_old", "sign in again"
-            )
+        person, own = await self._admit(
+            tenant, subject, expected or {}, gate, way, now_ms
+        )
         revision = int(lease["revision"])
         lease_id = str(lease["lease_id"])
         node_id = _record_id(tenant, lease_id, principal_fingerprint(subject), revision)
@@ -445,11 +492,12 @@ class ApprovalAuthority:
             "approval_id": lease_id,
             "revision": revision,
             "decision": "approved",
-            "provider": self._provider,
+            "provider": "" if way.here else self._provider,
+            "client": way.client,
             "subject": subject,
             "approver": person.id,
             "own_request": own,
-            "mfa_at_ms": mfa_at_ms if own else None,
+            "mfa_at_ms": way.mfa_at_ms,
         }
         await self._records.create(tenant, node_id, properties)
         if _fields(await self._records.read(tenant, node_id), properties) != properties:
@@ -479,21 +527,29 @@ class ApprovalAuthority:
         _require(
             lambda: _input_refusal(lease, tenant, proposer, expected),
             lambda: _window_refusal(lease, now_ms, consumed_at_ms),
-            lambda: _grant_refusal(lease, expected),
+            lambda: grant_refusal(lease, expected),
         )
         await self._require_guard(tenant)
         record = await self._decision_of(lease, tenant)
+        decided_at_ms = int(lease.get("updated_at_ms") or 0)
         person, own = await self._admit(
-            tenant, str(record["subject"]), expected or {}, gate
+            tenant,
+            str(record["subject"]),
+            expected or {},
+            gate,
+            _way_of(record),
+            decided_at_ms,
         )
         if record["approver"] != person.id or record["own_request"] is not own:
             raise ApprovalRefusal("APPROVAL_REQUIRED", "decider_changed")
-        decided_at_ms = int(lease.get("updated_at_ms") or 0)
-        if own and not 0 <= decided_at_ms - int(record["mfa_at_ms"] or 0) <= FRESH_MS:
-            raise ApprovalRefusal("SELF_APPROVAL", "second_factor_too_old")
         return Approved(
             person.id, person.name, str(record["subject"]), decided_at_ms, own
         )
+
+    def _of_ours(self, record: Any) -> Any:
+        """``record`` when its subject is named here or by the configured provider."""
+        known = (record or {}).get("provider") in ("", self._provider)
+        return record if known else None
 
     async def _decision_of(
         self, lease: Mapping[str, Any], tenant: str
@@ -511,13 +567,21 @@ class ApprovalAuthority:
             "approval_id": lease_id,
             "revision": before,
             "decision": "approved",
-            "provider": self._provider,
         }
+        found = self._of_ours(found)
         if found is None or _fields(found, expected) != expected:
             raise ApprovalRefusal("APPROVAL_REQUIRED", "decider_unknown")
         if principal_fingerprint(str(found.get("subject"))) != decided_by:
             raise ApprovalRefusal("APPROVAL_REQUIRED", "decider_unknown")
         return found
+
+
+def _way_of(record: Mapping[str, Any]) -> Way:
+    return Way(
+        client=str(record["client"]),
+        here=record["provider"] == "",
+        mfa_at_ms=record["mfa_at_ms"],
+    )
 
 
 _RESOLVE_LINK = ("idp", "resolve_link", "linked_principal")

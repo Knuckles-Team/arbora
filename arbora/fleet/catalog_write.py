@@ -12,14 +12,13 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import threading
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import quote, unquote
 
 from arbora.core.environment import read_env
-from arbora.core.turns import in_turn
+from arbora.core.turns import in_turn, turns_of
 from arbora.fleet.catalog_graph import (
     CAT,
     CP,
@@ -161,10 +160,6 @@ def _owned(node: str, items: Mapping[str, str]) -> dict[str, str]:
     return kept
 
 
-#: Two writers at a time would give their receipts the same numbers.
-_WRITER = threading.Lock()
-
-
 class CatalogLedger:
     """The recorded catalog of one tenant: read once, then kept in step with the writes.
 
@@ -177,10 +172,11 @@ class CatalogLedger:
         self._graph = graph
         self._tenant = tenant
         self._known: _Known | None = None
+        self._turn = turns_of(client).catalog
 
     async def snapshot(self) -> None:
         """Read what the engine holds; call it before the first write of a pass."""
-        async with in_turn(_WRITER):
+        async with in_turn(self._turn):
             self._known = await _known(self._client, self._graph, self._tenant)
 
     async def write(self, writes: Sequence[CatalogWrite]) -> dict[str, Exception]:
@@ -189,7 +185,7 @@ class CatalogLedger:
         A connector without a change sends nothing. A refusal keeps no other connector
         from being written.
         """
-        async with in_turn(_WRITER):
+        async with in_turn(self._turn):
             known = self._known or await _known(self._client, self._graph, self._tenant)
             self._known = (
                 None  # after a lost answer only the engine knows what is stored

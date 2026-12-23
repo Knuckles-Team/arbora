@@ -135,11 +135,11 @@ OIDC validates discovery metadata, issuer/audience/signature, `state`/`nonce`, P
 
 The engine owns the approval record. It keeps `ActionApproval`, `ControlLease` and `Gap` rows for its native paths and refuses a generic node write of them, so an approval is an `action.approval` control lease: filed with `IssueControlLease`, listed with `ListControlLeases`, decided with `TransitionControlLease` (`active` to `consumed` approves, `active` to `revoked` denies). The engine's schema-repair attach reads the same kind and the same `consumed` meaning.
 
-- One module, `arbora/access/approval_leases.py`, holds the kind, the 24-hour lifetime (the engine's maximum lease span), the grant shape and the four calls (`file_approval`, `granted_approval`, `pending_approvals`, `decide_approval`). The action policy, the fleet routes, the governance tool and `ApprovalDecisions` call it; the served `approvals.*` operations stay on the async client and project with the same `approval_lease_to_props`.
-- The synchronous action policy reaches the engine through `ServedEngine.control_leases`, a blocking view over the session graph's client that carries the verified session's tenant. Every call still runs under the caller's session; the view widens nothing.
-- Dedup is by request digest, not by target: the digest is what a grant must match, so reusing an approval for a different request would leave that request held forever.
-- An approval expires 24 hours after filing whether or not it was decided. A consumed lease stays the request's approval until it expires; this is the same single-request binding the policy receipt already checks.
-- Failure is closed: no lease view, an engine refusal or a collision gives no approval id, and the hold becomes `unavailable`.
+- One check, `arbora/access/approval_decision.py::ApprovalAuthority`, decides which approvals count (`ARBORA-OPS-R918.15`). `arbora/api/ops/approval_host.py` files and judges items for every caller, and `arbora/access/approval_leases.py` names the kind and the 24-hour lifetime (the engine's maximum lease span).
+- The synchronous action policy reaches the check through the port `ActionApprovalPort`. Filing and judging run as the process identity, and the verified session of the caller names the proposer.
+- An open item is reused by the whole action, not by its target: reusing an approval for a different request would leave that request held forever.
+- An approval expires 24 hours after filing whether or not it was decided, and it allows one execution.
+- Failure is closed: no bound check, an engine refusal or a missing record gives no approval id, and the hold becomes `unavailable`.
 
 ### Decisions, failure modes, and observability
 
@@ -715,7 +715,10 @@ Each row names its entry point and caller chain in its own text. This plan adds 
 The `Depends on` lines of requirements.md name each dependency by the row ID that owns it in the other repository.
 
 - `ARBORA-IDENTITY-R030.3.1` provides the operation API's protected-resource metadata that the phone client reads to find the issuer. Contract: `contracts/protected-resource-metadata.md`.
+- `MEDULLA-IDENTITY-R760.15` provides who reads a shared node, and `ARBORA-IDENTITY-R651` shows it. Contract: `contracts/who-reads-a-shared-node.md`.
+- `MEDULLA-IDENTITY-R774` provides the question to the first owner and `ARBORA-IDENTITY-R034` serves it; `MEDULLA-IDENTITY-R775` provides the approved change of an approver group and `ARBORA-IDENTITY-R035` serves it; `MEDULLA-IDENTITY-R776` provides the notice of a recovery and `ARBORA-IDENTITY-R036` sends it. Contract: `contracts/owner-approver-choice.md`.
+- `ARBORA-IDENTITY-R660.2`, `ARBORA-IDENTITY-R660.5` and `ARBORA-IDENTITY-R660.6` provide the approval that the screen provider and the run loop read. Contract: `contracts/computer-use-approval.md`.
 
 ### Amendments
 
-2026-12-19: Added the rollup `ARBORA-IDENTITY-R660` (computer-use action approvals) and its child rows `.1` to `.4`. This family owns the approval state machine (`ARBORA-IDENTITY-R019.7`, `ARBORA-IDENTITY-R019.8`), so the gating of the owner-approved computer-use feature extends this family instead of creating a new family. The connector-side approval marker and the loop retry are sibling seams, stated by behaviour in `research.md`.
+2026-12-19: Added the rollup `ARBORA-IDENTITY-R660` (computer-use action approvals) and its child rows `.1` to `.6`. This family owns the approval state machine (`ARBORA-IDENTITY-R019.7`, `ARBORA-IDENTITY-R019.8`), so the gating of the owner-approved computer-use feature extends this family instead of creating a new family. The connector-side approval marker and the loop retry are sibling seams, stated by behaviour in `research.md`.

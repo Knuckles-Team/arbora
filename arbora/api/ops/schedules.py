@@ -9,7 +9,9 @@ A schedule whose ``task_kind`` is ``roles.run`` names a ``role_instance_id`` in
 its ``spec``. Arbora reads that instance from the engine agent library as the
 caller and fills the token budget (from the instance usage limits) and the
 exclusion group (the instance id: one active run per role instance) when the
-caller gave none; the caller's own values win.
+caller gave none; the caller's own values win. No such schedule is saved yet: it refuses
+``RUN_LIMIT_NOT_ENFORCED``, because nothing holds a run to the limits of its role
+(ARBORA-A2A-R034).
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_read_op, build_write_op
 from arbora.api.ops.engine_calls import engine_send
 from arbora.api.registry import Effect, OpSpec
+from arbora.core.run_limit_fields import RUN_LIMIT_NOT_ENFORCED
 
 READ_SCOPE = "loops:read"
 CONTROL_SCOPE = "loops:control"
@@ -156,6 +159,11 @@ def _refuse_agent_run(params: Mapping[str, Any]) -> None:
         )
 
 
+def _refuse_role_run() -> None:
+    """Refuse a schedule of a role: its runs would not be held to the role's limits."""
+    raise OperationRefused(RUN_LIMIT_NOT_ENFORCED, {"field": "role_instance_id"})
+
+
 def _instance_budget(entry: Mapping[str, Any]) -> int | None:
     """The token budget one run of the instance may use, from its usage limits."""
     runtime = entry.get("runtime")
@@ -212,6 +220,7 @@ async def handle_schedule(
     if op.id in ("schedules.create", "schedules.update") and (
         params.get("task_kind") == ROLE_TARGET
     ):
+        _refuse_role_run()
         params = await _role_defaults(context, params)
     graph = await caller_dispatch_graph(context)
     body = {**_body(op.id, params), "graph": graph}

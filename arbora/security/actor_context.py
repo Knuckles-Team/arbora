@@ -373,6 +373,16 @@ class ActorContext:
     # The opaque session reference of the verified bearer (ARBORA-IDENTITY-R026.1);
     # never token text. Unset for a credential that opened no hosted session.
     session_ref: str | None = None
+    # What the verified token itself says about its holder (arbora.security.proposer):
+    # it was issued to act for another party, or it is a service acting in its own name.
+    # ``actor_type`` is provenance only and proves neither.
+    delegated: bool = False
+    verified_service: bool = False
+    # The OAuth client that the verified bearer names; recorded, never an access gate.
+    client: str = ""
+    #: The client whose token opened this session. It says how a request was asked and never
+    #: supports a decision, because agent runs work in the same session.
+    asked_through: str = field(default="", compare=False)
     credential_lease: CredentialLease | None = field(
         default=None,
         compare=False,

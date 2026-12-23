@@ -38,7 +38,7 @@ from typing import Any
 from medulla import EngineResponseError
 
 from arbora.access.action_policy import ActionPolicies
-from arbora.core.turns import in_turn
+from arbora.core.turns import in_turn, turns_of
 from arbora.observability.boot_phases import boot_phase
 from arbora.security.anonymous import session_context
 from arbora.semantic_content import (
@@ -69,6 +69,13 @@ GraphBinder = Callable[[str], AbstractContextManager[object]]
 
 class SemanticProvisioningError(RuntimeError):
     """A provisioning step was refused or answered inconsistently."""
+
+
+class ConnectorPackRejected(SemanticProvisioningError):
+    """The engine rejected a pack; the message names every entry and what is wrong."""
+
+    #: With a stable code the one-shot command prints the message (ARBORA-DEPLOY-R019.4).
+    code = "CONNECTOR_PACK_REJECTED"
 
 
 def bind_session_graph(graph: str) -> AbstractContextManager[object]:
@@ -438,18 +445,13 @@ async def _owner_principal(
     return payload
 
 
-#: The engine numbers all blob writes of a tenant in one row, so two at the same time
-#: refuse each other whatever they hold.
-_BLOB_WRITER = threading.Lock()
-
-
 @contextlib.asynccontextmanager
-async def _in_turn(method: str) -> AsyncIterator[None]:
+async def _in_turn(method: str, blobs: threading.Lock) -> AsyncIterator[None]:
     """One blob write at a time; the threads of the start have loops of their own."""
     if not method.startswith("Blob"):
         yield
         return
-    async with in_turn(_BLOB_WRITER):
+    async with in_turn(blobs):
         yield
 
 
@@ -473,6 +475,7 @@ class _ImportResultRecorder:
 
     def __init__(self, client: Any, terms: ImportTerms | None = None) -> None:
         self._client = client
+        self._blobs = turns_of(client).blobs
         self._terms = ImportTerms.or_new(terms)
         self.last_import: Any = None
         self._refused: Exception | None = None
@@ -512,7 +515,7 @@ class _ImportResultRecorder:
         return self._terms.next_pause() if refusal.code == "WRITE_CONFLICT" else None
 
     async def _once(self, method: str, *args: Any, **kwargs: Any) -> Any:
-        async with _in_turn(method):
+        async with _in_turn(method, self._blobs):
             return await self._client._send(method, *args, **kwargs)
 
 
@@ -541,7 +544,7 @@ def _undecodable_rejection(
         for item in raw
         if isinstance(item, Mapping)
     ]
-    return SemanticProvisioningError(
+    return ConnectorPackRejected(
         f"ConnectorPack import of {connector!r} was rejected "
         f"(engine_contract_mismatch: medulla client {_client_version()} "
         "cannot decode the engine's result): " + "; ".join(violations)
@@ -555,7 +558,7 @@ def _rejection(result: Any, connector: str) -> SemanticProvisioningError | None:
         f"{violation.code.value}:{violation.uri or ''}:{violation.detail}"
         for violation in getattr(result, "violations", ())
     ]
-    return SemanticProvisioningError(
+    return ConnectorPackRejected(
         f"ConnectorPack import of {connector!r} was rejected: " + "; ".join(violations)
     )
 

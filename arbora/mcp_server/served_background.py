@@ -309,6 +309,12 @@ def _reclaim_service(
     )
 
 
+def _orders_tool_tasks(runtime: Any) -> Any:
+    """The A2A service, if somebody can order a tool task there."""
+    a2a = getattr(runtime, "bindings", {}).get("a2a")
+    return a2a if getattr(a2a, "tool_task_admitter", None) is not None else None
+
+
 def _tool_task_service(
     runtime: Any,
     session: Callable[[], Any],
@@ -319,6 +325,10 @@ def _tool_task_service(
 ) -> tuple[Any, ...]:
     """The tool-task consumer for this host (ARBORA-A2A-R002.2.3.2), or none.
 
+    It starts only where a tool task can be ordered, which is where a
+    ``ToolTaskAdmitter`` is composed. The queue also takes items that arbora never
+    admitted, and the consumer runs as arbora itself, so without an admitter nothing
+    may work through it. No setting turns it on.
     One consumer starts per replica when the host composes the A2A service over an
     engine. A host that serves A2A without the engine client starts none and reports
     ``UNAVAILABLE`` on ``/ready``; a host that serves no A2A reports nothing.
@@ -331,7 +341,7 @@ def _tool_task_service(
         unavailable_probe,
     )
 
-    a2a = getattr(runtime, "bindings", {}).get("a2a")
+    a2a = _orders_tool_tasks(runtime)
     if a2a is None:
         return ()
     authority = getattr(a2a, "authority", None)

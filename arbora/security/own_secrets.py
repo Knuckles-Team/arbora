@@ -21,7 +21,6 @@ OWN_SECRETS = frozenset(
     {
         "ARBORA_MCP_TASK_CHANNEL_SECRET",
         "ARBORA_PLAN_SEAL_KEY_HEX",
-        "ARBORA_SETUP_CODE",
         "ARBORA_TOKEN",
         "ARBORA_TOKEN_SECRET",
         "ARD_SIGNING_PRIVATE_KEY",

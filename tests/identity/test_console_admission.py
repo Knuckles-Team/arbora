@@ -35,6 +35,7 @@ class CallerFixture:
             actor_type=resolution.kind,
             tenant_id=resolution.request_context["tenant"],
             ensure_credential_current=lambda: None,
+            delegated=False,
         )
         self.tenant = self.actor.tenant_id
         self.scopes = resolution.scopes

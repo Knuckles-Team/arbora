@@ -41,7 +41,7 @@ def test_raw_anonymous_transport_does_not_admit_browser_origin(local_mode):
             (b"origin", b"http://127.0.0.1:38001"),
         ],
     }
-    with pytest.raises(PermissionError, match="Origin"):
+    with pytest.raises(PermissionError, match="local secret"):
         anonymous.validate_request(scope)
 
 

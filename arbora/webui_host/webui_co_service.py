@@ -48,6 +48,7 @@ if TYPE_CHECKING:
     from arbora.browser_control.browser_state import BrowserState
     from arbora.observability.state import Telemetry
 from arbora.core.environment import default_env, read_env
+from arbora.security.local_access import DEFAULT_WEB_UI_PORT, WEB_UI_PORT_ENV
 
 __all__ = ["compose_web_application", "run_web_ui"]
 
@@ -61,8 +62,6 @@ _STOP_POLL_SECONDS = 0.5
 #: ``config.port``: that is arbora's OWN listener (the MCP transport), so
 #: reusing it makes the two co-services fight for one socket and whichever
 #: loses crash-loops. A dedicated variable keeps them independent.
-WEB_UI_PORT_ENV = "ARBORA_WEBUI_PORT"
-DEFAULT_WEB_UI_PORT = 8080
 DEFAULT_WEB_UI_HOST = "127.0.0.1"
 
 #: overstory refuses a non-loopback listener until the raw-query logging
@@ -83,6 +82,14 @@ def compose_web_application(app: Any, host: Any) -> None:
     from arbora.gateway.graph_api import register_graph_routes
 
     register_graph_routes(app, host)
+
+
+def _admit_local_page(port: int) -> None:
+    """Without sign-in the page's listener takes the same codes and sessions."""
+    from arbora.security import anonymous
+
+    if anonymous.enabled():
+        anonymous.serve_page(port)
 
 
 async def _serve_until_stopped(
@@ -169,6 +176,7 @@ def run_web_ui(
     # makes. `setdefault`, so an operator may select `redacted` instead and
     # supply a redacting access logger.
     default_env(ACCESS_LOG_POLICY_ENV, "disabled")
+    _admit_local_page(bind_port)
 
     # Import here, not at module import: arbora must start normally when the
     # `ag-ui` extra is absent, and only a deployment that asked for the WebUI

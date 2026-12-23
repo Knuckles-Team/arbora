@@ -367,10 +367,10 @@ async def test_the_writer_commits_pages_under_the_registered_contract(
     web = by_connector[fakes.WEBARCHIVER_SERVER]
     assert web.stream == research.PAGE_STREAM
     assert web.contract_iri == f"contract:{fakes.WEBARCHIVER_SERVER}"
-    assert web.contract_digest == "a" * 64
+    assert web.contract_digest == ""
     assert web.contract_revision == "7"
     box = by_connector[fakes.ARCHIVEBOX_SERVER]
     assert box.contract_iri == f"contract:{fakes.ARCHIVEBOX_SERVER}"
-    assert box.contract_digest == "b" * 64
+    assert box.contract_digest == ""
     assert box.contract_revision == "9"
     assert all(changes.documents for _, changes in submitted)

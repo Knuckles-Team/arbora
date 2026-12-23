@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import AsyncIterator, Callable, Iterator, Mapping
+from collections.abc import AsyncGenerator, Awaitable, Callable, Iterator, Mapping
 from contextlib import contextmanager
 from functools import lru_cache, partial
 from secrets import token_hex
@@ -32,6 +32,7 @@ from arbora.api.http.auth import HTTPAuthenticationError
 from arbora.core.a2a_errors import (
     A2ADelegationUnavailable,
     A2AIdempotencyConflict,
+    A2ARunLimitNotEnforced,
     A2ARunLimitReached,
 )
 from arbora.modality.models import ModalityRefused
@@ -51,6 +52,7 @@ from .critique_gate import (
     send_is_answered,
 )
 from .event_log import A2AEventGap, A2AEventStream, wire_event
+from .faults import answered_with_code, frames_with_code
 from .push import PushRefused
 from .routing import A2AAssemblyUnavailable, A2AOperationBridgeUnavailable
 from .service import A2AService
@@ -302,7 +304,7 @@ async def _event_frames(
     stream: A2AEventStream,
     caller: RequestCaller | None,
     request_id: Any,
-) -> AsyncIterator[bytes]:
+) -> AsyncGenerator[bytes]:
     """Replay the durable events after the cursor, then follow live ones.
 
     Each batch is read inside the caller's session scope; the scope is never
@@ -366,7 +368,7 @@ async def _stream_response(
     if stream is None:
         return _error(request_id, -32001, "Task not found", 404)
     return StreamingResponse(
-        _event_frames(first, stream, caller, request_id),
+        frames_with_code(request_id, _event_frames(first, stream, caller, request_id)),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
     )
@@ -448,6 +450,7 @@ _ERROR_CODES: Mapping[type[Exception], tuple[int, int]] = MappingProxyType(
         A2AOperationBridgeUnavailable: (-32011, 501),
         # The A2A code for an operation that this agent does not support.
         OutputReviewUnavailable: (-32004, 501),
+        A2ARunLimitNotEnforced: (-32004, 501),
         A2ATransitionHistoryUnavailable: (-32012, 501),
     }
 )
@@ -490,6 +493,13 @@ def _assembly_reason(error: Exception) -> dict[str, Any] | None:
     reason = getattr(error, "reason", None)
     named = isinstance(error, (A2AAssemblyUnavailable, OutputReviewUnavailable))
     return {"reason": reason} if named and reason else None
+
+
+def _refusal_data(error: Exception) -> dict[str, Any] | None:
+    """What a refusal tells its caller beside the message; never caller input."""
+    if isinstance(error, A2ARunLimitNotEnforced):
+        return error.details()
+    return _assembly_reason(error)
 
 
 def _run_limited(request_id: Any, error: A2ARunLimitReached) -> JSONResponse:
@@ -567,7 +577,7 @@ def _application_error(request_id: Any, error: Exception) -> JSONResponse:
     mapped = _ERROR_CODES.get(type(error))
     if mapped is not None:
         code, status = mapped
-        return _error(request_id, code, str(error), status, _assembly_reason(error))
+        return _error(request_id, code, str(error), status, _refusal_data(error))
     if isinstance(error, A2ARunLimitReached):
         return _run_limited(request_id, error)
     # The text of an error may echo the caller's message, in its own message and in the
@@ -614,6 +624,15 @@ def _operation_response(
     return JSONResponse(body, status_code=status, headers={"Cache-Control": "no-store"})
 
 
+_OPERATION_REFUSALS = (A2AOperationBridgeUnavailable, ValidationError)
+
+
+async def _operation_answer(
+    outcome: Awaitable[Any], respond: Callable[[Any], JSONResponse]
+) -> JSONResponse:
+    return respond(await outcome)
+
+
 async def _invoke_operation(
     request: Request,
     raw_params: dict[str, Any],
@@ -624,36 +643,37 @@ async def _invoke_operation(
     from arbora.api.http.auth import HTTPAuthenticationError
     from arbora.api.invoke.pipeline import invoke
     from arbora.api.registry import Surface
-    from arbora.security.operation_result import OpError, OpResult
+    from arbora.security.operation_result import OpError
 
     params = A2AOperationInvokeParams.model_validate(raw_params)
-    caller_id = ""
-    outcome: OpError | OpResult
+    respond = partial(
+        _operation_response,
+        op=params.op,
+        request_id=request_id,
+        digest=services.registry.digest,
+    )
     try:
         caller = await authenticator.authenticate(request)
     except HTTPAuthenticationError:
-        outcome = OpError("UNAUTHENTICATED")
-    else:
-        # A plan reference cannot substitute for the missing signed A2A exchange.
-        if params.plan_ref is not None:
-            raise A2AOperationBridgeUnavailable(
-                "A2A plan consumption requires the signed approval exchange"
-            )
-        caller_id = caller.request_id
-        outcome = await invoke(
-            params.op,
-            params.params,
-            caller,
-            Surface.A2A,
-            services=services,
-            idempotency_key=params.idempotency_key,
+        return respond(OpError("UNAUTHENTICATED"), caller_id="")
+    # A plan reference cannot substitute for the missing signed A2A exchange.
+    if params.plan_ref is not None:
+        raise A2AOperationBridgeUnavailable(
+            "A2A plan consumption requires the signed approval exchange"
         )
-    return _operation_response(
-        outcome,
-        op=params.op,
-        request_id=request_id,
-        caller_id=caller_id,
-        digest=services.registry.digest,
+    outcome = invoke(
+        params.op,
+        params.params,
+        caller,
+        Surface.A2A,
+        services=services,
+        idempotency_key=params.idempotency_key,
+    )
+    # A fault of the credential verifier is not caught here: no caller is known yet.
+    return await answered_with_code(
+        request_id,
+        _operation_answer(outcome, partial(respond, caller_id=caller.request_id)),
+        refusals=_OPERATION_REFUSALS,
     )
 
 
@@ -678,7 +698,7 @@ async def _operation_request(
         return await _invoke_operation(
             request, raw_params, request_id, services, authenticator
         )
-    except (A2AOperationBridgeUnavailable, ValidationError) as error:
+    except _OPERATION_REFUSALS as error:
         return _application_error(request_id, error)
 
 
@@ -727,6 +747,7 @@ async def _unary_request(
         A2ADelegationUnavailable,
         A2ATerminalEventUnavailable,
         A2AIdempotencyConflict,
+        A2ARunLimitNotEnforced,
         A2ARunLimitReached,
         A2AAssemblyUnavailable,
         A2AOperationBridgeUnavailable,
@@ -806,9 +827,10 @@ def create_a2a_handlers(
                 operation_services,
                 operation_authenticator,
             )
-        return await _unary_request(
+        answer = _unary_request(
             service, authenticator, request, method, raw_params, request_id, approvals
         )
+        return await answered_with_code(request_id, answer)
 
     return agent_card, json_rpc
 

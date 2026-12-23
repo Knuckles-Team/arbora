@@ -39,28 +39,34 @@ repository owns the target tools. The rollup extends this family because the fam
 `fleet.call` classification (`ARBORA-FLEET-R015`) and the intent surface.
 
 The design adds no serving path. Every door reaches `invoke`
-(`arbora/api/invoke/pipeline.py:1170`) and the handler `handle_fleet_call`
-(`arbora/api/ops/fleet.py:510`). The served annotation decides the effect class: observation
+(`arbora/api/invoke/pipeline.py:1209`) and the handler `handle_fleet_call`
+(`arbora/api/ops/fleet.py:609`). The served annotation decides the effect class: observation
 tools serve `readOnlyHint`, action tools serve `destructiveHint`. The classification stays
 `annotation_effect` (`arbora/fleet/gateway_ops.py:186`). A caller flag lifts nothing
 (`ARBORA-FLEET-R015.6`). Target-changing dispatch passes the approval gate of
 `ARBORA-IDENTITY-R660` before target contact. Connector refusals pass through unchanged.
 
-Cross-repo seams, stated by behaviour and not by row ID: the connector repository owns the
-observation state ids and the approval marker on its destructive tools. The loop repository
-owns the plan-act-check loop. The sibling rows are not indexed yet; the seam list lives in the
-lane record outside this repository.
+Cross-repo seams: the connector owns the state ids, the consent prompt and the approval marker
+(`CONN-SYSTEMS-MANAGER-COMPUTER-USE-R002`, `CONN-SYSTEMS-MANAGER-COMPUTER-USE-R005`). The shared
+session contract is `SCION-COMPUTER-USE-R001`. The loop is `MERISTEM-RUN-R022`. The evidence store
+is `MEDULLA-COMPUTER-USE-R001`. See contracts/computer-use-door.md.
 
 ## Grounding
 
-- The one invoke pipeline is `arbora/api/invoke/pipeline.py:1170`; the confirmation gate is `_confirmation_gate` (`arbora/api/invoke/pipeline.py:569`), row `ARBORA-OPS-R009`.
-- The served fleet call handler is `handle_fleet_call` (`arbora/api/ops/fleet.py:510`); the `fleet.call` operation registers at `arbora/api/ops/fleet.py:638`.
+- The one invoke pipeline is `arbora/api/invoke/pipeline.py:1209`; the confirmation gate is `_confirmation_gate` (`arbora/api/invoke/pipeline.py:582`), row `ARBORA-OPS-R009`.
+- The served fleet call handler is `handle_fleet_call` (`arbora/api/ops/fleet.py:609`); the `fleet.call` operation registers at `arbora/api/ops/fleet.py:796`.
 - The effect classification is `annotation_effect` (`arbora/fleet/gateway_ops.py:186`), row `ARBORA-FLEET-R015.6`.
-- The intent surface registers through `register_intent_surface` (`arbora/mcp_server/serving.py:40`); the verbs build with `make_verb` (`arbora/api/mcp/verbs.py:527`) and the `act` verb dispatches at `arbora/api/mcp/verbs.py:439`.
-- The HTTP operation route enters `invoke` at `arbora/api/http/routes.py:177`.
-- The approval lease helpers live in `arbora/access/approval_leases.py` (`file_approval` at `:123`, the granted probe `granted_approval` at `:164`), rows `ARBORA-IDENTITY-R019.8` and `ARBORA-IDENTITY-R019.9`.
+- The intent surface registers through `register_intent_surface` (`arbora/mcp_server/serving.py:40`); the verbs build with `make_verb` (`arbora/api/mcp/verbs.py:527`) and the `act` verb dispatches at `arbora/api/mcp/verbs.py:347`.
+- The HTTP operation route enters `invoke` at `arbora/api/http/routes.py:206`.
+- The approval lease helpers live in `arbora/access/approval_leases.py` (`file_approval` at `:128`, the granted probe `granted_approval` at `:202`), rows `ARBORA-IDENTITY-R019.8` and `ARBORA-IDENTITY-R019.9`.
 - The refusal code `APPROVAL_REQUIRED` exists at `arbora/api/errors.py:95`.
 - The measurement row `ARBORA-FLEET-R140.7` takes its numbers from the Measurements section below.
+- City planet: the existing city operations are `arbora/api/ops/fleet_city.py`, bound by `_with_city_ports` (`arbora/mcp_server/served_finance.py`). Their edit layer is one graph node with one version (`arbora/fleet/city_ports.py`), so it conflicts on every parallel write and holds at most 1024 edits.
+- City planet: the engine stream log is in use by `bus.send` (`arbora/api/ops/bus.py`). Versioned key-value records are in use by the approval broker (`arbora/api/domain/processes/approvals.py`) and by `memory.write` (`arbora/api/ops/memory.py`).
+- City planet: a write as the process identity is `engine_send_as_process` (`arbora/api/ops/engine_calls.py`). The plan flow is `ARBORA-OPS-R007.2`.
+- Provider choice: `arbora/core/capability_binding.py:361` (`_the_one`) refuses several providers of a sensitive capability until the operator chooses (`ARBORA-FLEET-R126`).
+- Tool effect: `arbora/fleet/gateway_ops.py:186` (`annotation_effect`) reads the effect; nothing compares the connector of a write with an authority.
+- Coverage binding: `arbora/api/registry/eg_binding.py:39` binds the source authority methods.
 
 ## Measurements
 
@@ -117,10 +123,14 @@ route with the other agent lanes on the host, so its tail reflects that load.
 
 ## Assumptions
 
-- A-1: The computer-use operations reach this repository only through the served `fleet.call` path. Status: resolved-by-fact `arbora/api/ops/fleet.py:510`. Decision: the rollup states the door behaviour for `fleet.call` and adds no second serving path.
+- A-1: The computer-use operations reach this repository only through the served `fleet.call` path. Status: resolved-by-fact `arbora/api/ops/fleet.py:609`. Decision: the rollup states the door behaviour for `fleet.call` and adds no second serving path.
 - A-2: The effect class of a computer-use call comes from the served annotation, not from caller arguments. Status: resolved-by-fact `arbora/fleet/gateway_ops.py:186`. Decision: the classification stays `annotation_effect`; `ARBORA-FLEET-R015.6` keeps a caller flag from lifting it.
-- A-3: The approval state for a target-changing action is the engine control lease of the identity family. Status: resolved-by-fact `arbora/access/approval_leases.py:123`. Decision: `ARBORA-FLEET-R140.3` cites the identity gate `ARBORA-IDENTITY-R660.2`; no second approval store exists in this family.
+- A-3: The approval state for a target-changing action is the engine control lease of the identity family. Status: resolved-by-fact `arbora/access/approval_leases.py:128`. Decision: `ARBORA-FLEET-R140.3` cites the identity gate `ARBORA-IDENTITY-R660.2`; no second approval store exists in this family.
 - A-4: The measurement numbers are the baseline measurement's per-phase p50, p95 and max over 30 samples per surface class. Status: decided D-1. Decision: the caps in `ARBORA-FLEET-R140.7` are the measured values recorded in the Measurements section; the bound tests enforce them; the source record stays outside the repository.
+- A-5: One confirmed grant satisfies the preview rule for writes, because its preview states what it allows. Status: decided D-2. Decision: the grant covers append, snapshot write and trim inside six stated facts, and every other action has its own preview.
+- A-6: The engine serves an ordered batch append. Status: resolved-by-fact MEDULLA-DURABLE-KERNEL-R899. Decision: the operations refuse `UNAVAILABLE` until the pinned engine has it.
+- A-7: The scope `scene:write` fits the planet writes. Status: resolved-by-fact `arbora/api/ops/presence.py:348`. Decision: the presence heartbeat already uses it for players. `fleet:control` would give a player rights over deployments.
+- A-5: Every household write tool names its concept. Status: decided D-5. Decision: the connector content gates require `operatesOn`, and a tool without it is not guarded and is listed by the coverage report.
 
 ## Gap sweep
 
@@ -129,15 +139,17 @@ route with the other agent lanes on the host, so its tail reflects that load.
 - config: n/a: the rollup adds no configuration of its own.
 - docs: ARBORA-FLEET-R140.1 (the served tool descriptions carry the entry point to every caller).
 - observability: ARBORA-FLEET-R140.4, ARBORA-FLEET-R140.7 (the refusal codes are the served signal; the measurement row carries the phase timings).
+- security-privacy: ARBORA-FLEET-R140.3, ARBORA-FLEET-R140.8, ARBORA-FLEET-R140.9 (the gate, the content-free evidence and the stop).
 - security-privacy: ARBORA-FLEET-R140.3 (the approval gate blocks target-changing dispatch; the identity family owns the decision).
 - performance: ARBORA-FLEET-R140.6, ARBORA-FLEET-R140.7.
+- city planet: crud ARBORA-FLEET-R160.1, ARBORA-FLEET-R160.2, ARBORA-FLEET-R160.3 and ARBORA-FLEET-R160.6; consumers ARBORA-FLEET-R160.7; observability ARBORA-FLEET-R160.7; security-privacy ARBORA-FLEET-R160.4 and ARBORA-FLEET-R160.5; performance ARBORA-FLEET-R160.8; no new configuration.
 - deploy: n/a: the family deploys as part of the server; the rollup adds no deployment of its own.
 - non-goals: n/a: the target tools, the observation state ids and the approval decisions are owned by sibling repositories and are named as seams.
 
 ## Contradictions
 
-- same-repo: none found against `ARBORA-FLEET-R015.6`; the rollup reuses its classification and adds the gate row only.
-- cross-repo-index: none found; the index holds no computer-use row of the sibling repositories yet, so the seams are stated by behaviour.
+- same-repo: C-2: the default policy lets every computer-use action run with a notice, and the gate rows ask for an approval of every action. Resolution: ARBORA-IDENTITY-R660.5 decides by target class.
+- cross-repo-index: C-1: no row of any repository appended the computer-use evidence to the engine. Resolution: ARBORA-FLEET-R140.8.
 - constitution: none found; the door fails closed and the approval decision stays with the identity family.
 - ecosystem-boundaries: none found; the target surface stays in the connector repository and the loop stays in the run repository.
 
@@ -147,12 +159,35 @@ route with the other agent lanes on the host, so its tail reflects that load.
 - Gate the action with the plan flow instead of the approval machine. Rejected: the plan flow confirms a plan preview; the action approval gates the concrete call, and the identity family already files the lease (`ARBORA-IDENTITY-R660.1`).
 - Translate connector refusals at the door. Rejected: a translation hides the target's reason; the passthrough row keeps the code unchanged.
 - Store the approval grant in this family. Rejected: every approval door decides the same control leases (`ARBORA-IDENTITY-R019.9`); a second store is a second authority.
+- City planet: a table or a file store in arbora for the log. Rejected: arbora stores nothing, and the engine already keeps ordered streams.
+- City planet: the edit layer of `ARBORA-FLEET-R087` for digs. Rejected: one record with one version conflicts on every write and rewrites itself for each dig.
+- City planet: a preview for each dig. Rejected: it stops play, and people confirm without reading.
+- City planet: a large brush that the player writes directly. Rejected: it makes a second writer and breaks the order that the session server gave out.
+- City planet: a reset that deletes at once. Rejected: it is slow for a large world, and a mistake would be final.
+- A prompt rule for each agent. Rejected: a client that uses no such prompt would write to the wrong system.
+- A setting with connector names per concept. Rejected: it repeats the ontology and names connectors in the core.
+- Let the connector write the evidence. Rejected: the door knows the caller, the approval and the tenant, and one writer covers every provider.
+- Fall back to a second provider in a session. Rejected: the person consented to one visible session, not to a second hidden one.
 
 ## Decisions
 
 - D-1: The measurement caps are the baseline measurement's per-phase p50 and p95 values, recorded in the Measurements section; the bound tests enforce them.
+- D-2 (2026-12-21): "Which agent uses this tool, and which one acts" is a question for the graph (ARBORA-FLEET-R137.2). The connector pack carries the facts, and `find` and the census read them there. A kept copy of the coverage document was rejected, because a second store can differ from the pack.
+- D-2: The planet grant covers only edits: append, snapshot write and trim, in one world, by one writer, up to 32 m, 10 edits per second for one actor and 30 days. Delete, reset, policy, recipe, restore and every brush above 32 m have their own preview.
+- D-3: The log keeps at most 250000 entries that are not folded. One entry costs about 1 KiB of engine memory, so one world costs at most about 250 MiB.
+- D-2: Design of `ARBORA-FLEET-R150`. Owner: `arbora/api/domain/fleet/write_authority.py` (new). Cohesion: the guard, the mirror branch and the refusal details change together. Dependency direction: the guard reads the held catalog and the engine binding. Interface depth: one function with two call sites, the preview and the execution. Special cases: a mirror write only. State: none. Environment: one engine read per guarded write.
+- D-3: The engine target replaces the operator choice for concepts with a declared order. Two places for one decision would drift.
+- D-4: An unreachable engine closes the guarded writes. An open guard would split a list during an outage.
+- D-5: The guard covers tools that name a concept. The coverage report lists the others.
+- D-6: Gap sweep of this extension: crud: `ARBORA-FLEET-R150.4`; consumers: `ARBORA-FLEET-R150.1`; config: `ARBORA-FLEET-R150.4`; docs: n/a: the operation descriptions document the two operations; observability: `ARBORA-FLEET-R150.5`; security-privacy: `ARBORA-FLEET-R150.2`; performance: `ARBORA-FLEET-R150.2`; deploy: n/a: no new workload; non-goals: n/a: arbora merges no records of two systems.
+- D-2: The engine append is synchronous. A session whose events cannot be recorded does not start and does not go on.
+- D-3: A stop needs no approval, because it only gives control back to the person.
+- D-4: One provider serves one session. The native connector comes first, because it reads an accessibility tree and not only pixels.
 
 ## Review
 
-- Author: lane 36h-oc-cu-arbora (spec lane)
-- Reviewer: pending
+- Author: the computer-use door lane and spec writer group hosts.
+- Reviewer: independent review lane (spec-red-team), review before merge.
+- R-1: The rollup shared its ID with the external-server family. Closed by: ARBORA-FLEET-R140
+- R-2: No row wrote the evidence that the engine stores. Closed by: ARBORA-FLEET-R140.8
+- R-3: No operation listed or stopped a live session. Closed by: ARBORA-FLEET-R140.9

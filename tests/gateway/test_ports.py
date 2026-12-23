@@ -8,8 +8,6 @@ from typing import Any
 import pytest
 
 from arbora.core.settings import RuntimeConfig
-from arbora.gateway import ontology_api
-from arbora.gateway.state import GatewayState
 from arbora.mcp_server.host_caches import build_host_caches
 
 
@@ -54,34 +52,6 @@ class _Application:
         return dict.fromkeys(items, True)
 
 
-@pytest.mark.asyncio
-async def test_ontology_route_dispatches_through_configured_application_port() -> None:
-    from types import SimpleNamespace
-
-    application = _Application()
-    gateway = GatewayState()
-    gateway.bind_application(application)
-    host = SimpleNamespace(gateway=gateway)
-    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(host=host)))
-
-    result = await ontology_api._call(
-        request,  # type: ignore[arg-type]
-        "ontology_value_types",
-        action="describe",
-        name="email",  # type: ignore[arg-type]
-    )
-
-    assert result == {
-        "tool": "ontology_value_types",
-        "action": "describe",
-        "name": "email",
-    }
-    assert application.calls == [
-        ("ontology_value_types", {"action": "describe", "name": "email"})
-    ]
-    assert gateway.application() is application
-
-
 @pytest.mark.spec("ARBORA-OPS-R039.7")
 @pytest.mark.asyncio
 async def test_invoke_operation_runs_the_invoke_pipeline_as_the_request_caller(
@@ -114,7 +84,6 @@ async def test_invoke_operation_runs_the_invoke_pipeline_as_the_request_caller(
     application = NativeGatewayApplication(
         invocation,  # type: ignore[arg-type]
         fleet=None,  # type: ignore[arg-type]
-        approvals=None,  # type: ignore[arg-type]
         engine_provider=lambda: None,
         caches=build_host_caches(RuntimeConfig()),
     )
@@ -129,7 +98,6 @@ async def test_invoke_operation_runs_the_invoke_pipeline_as_the_request_caller(
     bare = NativeGatewayApplication(
         None,
         fleet=None,  # type: ignore[arg-type]
-        approvals=None,  # type: ignore[arg-type]
         engine_provider=lambda: None,
         caches=build_host_caches(RuntimeConfig()),
     )

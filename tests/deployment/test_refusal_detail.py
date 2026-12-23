@@ -70,3 +70,22 @@ def test_refusal_prints_code_and_message_and_redacts_secrets(
     assert "not accepted" in report["error_message"]
     assert report["error_digest"].startswith("sha256:")
     assert _PLANTED[2] not in printed
+
+
+@pytest.mark.spec("ARBORA-DEPLOY-R019.4")
+def test_a_rejected_pack_names_the_entry_that_the_engine_refused() -> None:
+    from types import SimpleNamespace
+
+    from arbora.semantic_provisioning import _rejection
+
+    violation = SimpleNamespace(
+        code=SimpleNamespace(value="MALFORMED_BODY"),
+        uri="skill://example/SKILL.md",
+        detail="skill front matter is absent",
+    )
+    answer = SimpleNamespace(result="rejected", violations=[violation])
+    refused = _rejection(answer, "example")
+    assert refused is not None
+    detail = refusal_detail(refused)
+    assert detail["error_code"] == "CONNECTOR_PACK_REJECTED"
+    assert "MALFORMED_BODY:skill://example/SKILL.md" in detail["error_message"]

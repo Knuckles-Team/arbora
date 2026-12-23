@@ -30,15 +30,15 @@ Governing spec: [spec.md](spec.md). Design: [plan.md](plan.md).
 - [ ] T016 ARBORA-ACCEPTANCE-R006.7 P5 scenario: answers across connectors and across virtual graphs.
 - [ ] T017 [US2] ARBORA-ACCEPTANCE-R006.8 Final program scenario: vision questions are answered through the web UI and a messaging channel.
 - [ ] T9004 [US1] ARBORA-ACCEPTANCE-R006.9 Scenario: reasoning over any data through the served door.
-  - Files: new: `tests/scenarios/test_reasoning_any_data.py`, new: `tests/scenarios/reasoning_support.py`, new: `tests/scenarios/fixtures/reasoning/question.json`, new: `tests/scenarios/fixtures/reasoning/allergen_food.sql`, new: `tests/scenarios/fixtures/reasoning/allergen_food.r2rml.ttl`, new: `tests/scenarios/fixtures/reasoning/recipe_records.json`, new: `tests/scenarios/fixtures/reasoning/allergens.ttl`.
-  - Types: `load_fixture_set(root) -> FixtureSet` (`FixtureSet`: `question: dict`, `files: dict[str, bytes]`) and `verify_digests(fixture_set) -> None` in `tests/scenarios/reasoning_support.py`.
+  - Files: new: `tests/scenarios/test_reasoning_any_data.py`, new: `tests/scenarios/reasoning_support.py`, new: `tests/scenarios/fixtures/reasoning/question.json`, new: `tests/scenarios/fixtures/reasoning/allergen_food.sql`, new: `tests/scenarios/fixtures/reasoning/allergen_food.r2rml.ttl`, new: `tests/scenarios/fixtures/reasoning/recipe_records.json`, new: `tests/scenarios/fixtures/reasoning/allergens.ttl`, new: `tests/scenarios/fixtures/reasoning/digests.json`.
+  - Types: `load_fixture_set(root) -> FixtureSet` (`FixtureSet`: `question: dict`, `files: dict[str, bytes]`, `digests: dict[str, str]`), the constant `DIGESTS_SHA256: str` and `verify_digests(fixture_set) -> None` in `tests/scenarios/reasoning_support.py`.
   - Wire: n/a: the test uses existing served operations only. Wire change: no.
-  - Refusal triggers: SCENARIO_FIXTURE_DIGEST_MISMATCH: the SHA-256 of a fixture file under `tests/scenarios/fixtures/reasoning/` differs from the digest recorded for it in `question.json`, the scenario fails before any call (declared in `tests/scenarios/reasoning_support.py`)
+  - Refusal triggers: SCENARIO_FIXTURE_DIGEST_MISMATCH: the SHA-256 of a fixture file under `tests/scenarios/fixtures/reasoning/` differs from the digest recorded for it in `digests.json`, a listed file is missing, or the SHA-256 of `digests.json` differs from `DIGESTS_SHA256`; the scenario fails before any call (declared in `tests/scenarios/reasoning_support.py`)
   - Machine: n/a: the row holds no lifecycle and stores no state of its own
   - Storage: n/a: the row writes no record of its own Migration: none.
   - Flags: no feature flag and no setting; the code ships in every arbora build profile.
   - Semantics: concurrency: one client, one stack; idempotency: a rerun registers the same view and ingests the same records, so a second run reaches the same answer; durability: the answer is read after every write call returns.
-  - Limits: 5 fixture files; the question returns at most 10 rows; the whole scenario has a 300 s deadline.
+  - Limits: 5 fixture files and their `digests.json`; the question returns at most 10 rows; the whole scenario has a 300 s deadline.
   - Observability: the `ScenarioRun` record holds the verdict, the phase `release` and the commit; the test logs each call as `scenario_step` with the operation id.
   - Security: the scenario principal holds `federation:admin`, `graph:write`, `reasoning:run` and `kg:read` in one tenant named `scenario`; the graph and the view belong to that tenant only.
   - Out of scope: the engine methods themselves (MEDULLA-CQ-XSRC-R051.2), the fixture authoring (MEDULLA-CQ-XSRC-R051.1) and any answer from a source the caller cannot read.

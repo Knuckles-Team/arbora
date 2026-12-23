@@ -13,6 +13,7 @@ import typing as _typing
 import fastmcp.exceptions as _fastmcp_exceptions
 import fastmcp.tools as _fastmcp_tools
 
+from arbora.core.connector_calls import error_text_logged
 from arbora.fleet.protocol_compat import mcp_types_module
 
 if _typing.TYPE_CHECKING:
@@ -305,7 +306,7 @@ def _child_failure_result(
         "fleet child call failed (server=%s tool=%s causes=%s)",
         server_name,
         original_name,
-        rendered or type(exc).__name__,
+        _logged_causes(leaves, rendered or type(exc).__name__),
     )
     if any(
         _child_resilience.is_session_dead(leaf)
@@ -319,7 +320,21 @@ def _child_failure_result(
     if refusals:
         message = fleet_detail(str(refusals[0])) or "child refused the call"
         return _classified_child_error("CHILD_REFUSED", message)
-    return _child_error_result(public_error_text(exc))
+    return _child_error_result(_unclassified_text(exc))
+
+
+def _unclassified_text(exc: BaseException) -> str:
+    """The public text of any other error; making it logs the error itself."""
+    if error_text_logged():
+        return public_error_text(exc)
+    return type(exc).__name__
+
+
+def _logged_causes(leaves: list[BaseException], rendered: str) -> str:
+    """The causes for the log: only their kinds when the server holds secrets."""
+    if error_text_logged():
+        return rendered
+    return "; ".join(type(leaf).__name__ for leaf in leaves)
 
 
 def _child_required_scopes(

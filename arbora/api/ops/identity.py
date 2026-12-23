@@ -6,7 +6,7 @@ Every operation sends one engine ``Identity`` request through the
 provider, session or audit record: each result is what the engine returned.
 Administrator operations need the exact scope ``identity:admin``; the invoke
 pipeline refuses them off the console or after a stale second-factor check
-(``arbora.api.invoke.pipeline.identity_gate``).
+(``arbora.api.invoke.pipeline_authority.identity_gate``).
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from arbora.api.invoke.audit import recorded_effect
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops.engine_calls import decode, engine_send
 from arbora.api.ops.workstreams import pack, workstream_props
@@ -35,7 +36,6 @@ from arbora.identity.engine_admin import IdentityRefused
 from arbora.security.run_authority import CALLER_REVOCATIONS, CallerRevocations
 from arbora.security.session_revocation import (
     SessionNotOwned,
-    session_revocation_event,
 )
 
 #: The engine replays a session end by its node write key (ARBORA-IDENTITY-R029.5).
@@ -333,30 +333,19 @@ async def revoke_session(
     tenant = str(caller.tenant)
     node = session_node_id(tenant, session_id)
     principal = await _session_principal(context, node, tenant)
-    await engine_send(
-        context,
-        "CompareAndSetNodeFields",
-        {
-            "node_id": node,
-            "conditions_msgpack": pack({"principal": principal}),
-            "updates_msgpack": pack({"ended_at_ms": int(time.time() * 1000)}),
-        },
-    )
-    stopped = registry.revoke_caller(tenant, principal, reason)
-    services = context.operation_services
-    if services is not None:
-        await services.audit_write(
-            session_revocation_event(
-                tenant=tenant,
-                principal=principal,
-                session_id=session_id,
-                reason=reason,
-                stopped=stopped,
-                door="operation",
-            ),
-            AuditClass.EVENT,
-            caller,
+    request = {"session_id": session_id, "reason": reason}
+    touched = {"subject": principal, "subject_session": session_id}
+    async with recorded_effect(context, "identity.sessions.revoke", request, touched):
+        await engine_send(
+            context,
+            "CompareAndSetNodeFields",
+            {
+                "node_id": node,
+                "conditions_msgpack": pack({"principal": principal}),
+                "updates_msgpack": pack({"ended_at_ms": int(time.time() * 1000)}),
+            },
         )
+        stopped = registry.revoke_caller(tenant, principal, reason)
     return {"value": {"revoked": True, "leases_stopped": stopped}}
 
 

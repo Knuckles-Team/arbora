@@ -930,7 +930,6 @@
   },
   {
    "actions": [
-    "grant_approval",
     "policy_status",
     "submit_risk_veto",
     "verify_action"
@@ -1383,7 +1382,7 @@
    "surface": "intent"
   }
  ],
- "registry_digest": "e43b6f7188eea313e017e31f52a5c005a050e7585e3ea961888a3293bef1ce93",
+ "registry_digest": "9829638e1aeabce40f65d4e4a9b122c734494a9507975e7772e60ce3248e2ac7",
  "schema_version": 1,
  "source": "arbora operation registry (arbora.mcp_server.backing.tool_specs)",
  "supported_features": [

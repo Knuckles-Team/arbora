@@ -36,5 +36,30 @@ arbora --transport stdio
 When Arbora hosts HTTP routes or Overstory, those surfaces use the same
 composed services rather than starting another Arbora instance.
 
+## Two optional models
+
+**Two models are optional.** With a planner model you can ask free questions;
+without it, `ask` runs named operations only. With an embedding model Arbora finds
+texts by meaning; without it, by words only. Set the embedding model before you add
+content: texts from before must be added again.
+
+These are settings of the engine. Set them in the environment Arbora starts in; in
+a Compose start, in `local.env` beside the Compose file.
+
+```bash
+# Planner: the full chat-completions URL of an OpenAI-compatible service
+MEDULLA_NL_ENDPOINT=https://models.example/v1/chat/completions
+MEDULLA_NL_MODEL=your-planner-model
+# Only where a key is needed: the NAME of the variable that holds it
+MEDULLA_NL_API_KEY_ENV=PLANNER_API_KEY
+
+# Embedding model; an answer of another width than DIMS is refused (default 384)
+MEDULLA_EMBEDDING_URL=https://models.example/v1/embeddings
+MEDULLA_EMBEDDING_MODEL=your-embedding-model
+MEDULLA_EMBEDDING_DIMS=384
+```
+
+The chat model of Arbora's agents is a third, separate setting (`CHAT_MODELS`).
+
 Continue with [Deployment and configuration](deployment.md) for authenticated
 network serving, production profiles, diagnostics, and release canaries.

@@ -65,7 +65,7 @@ If shared filesystem ownership cannot isolate a projection, descriptor mode refu
 Retain the different-workspace denial case. No diagnostic bytes appear on MCP stdout.
 Restart the host, observe a new instance identity, and check bounded shutdown without stopping reused services.
 
-For both MCP transports, initialize a real client, compare all eight tools and invoke an admitted and denied operation.
+For both MCP transports, initialize a real client, compare the six tools and invoke an admitted and denied operation.
 Keep original R023 fallback, ranking and fleet-call tests in addition to this transport check.
 Unified terminal rendering requires the real terminal-client consumer; controlled adapters prove only the Arbora handoff.
 The proposed served scenarios have not been run and establish no runtime delivery by themselves.
@@ -93,7 +93,6 @@ Missing receipt fields or public consumer exports block positive served acceptan
 - `ARBORA-HOST-R009.10`: Future tests cover acceptance and refusals in requirements.md. Tests have not run.
 - `ARBORA-HOST-R022.1`: Future tests cover acceptance and refusals in requirements.md. Tests have not run.
 - `ARBORA-HOST-R010.8`: Future tests cover acceptance and refusals in requirements.md. Tests have not run.
-- `ARBORA-HOST-R032`: Future tests cover acceptance and refusals in requirements.md. Tests have not run.
 - `ARBORA-HOST-R033`: Unit tests drive the action policy and the served engine with recording doubles. They prove a create never reaches `AddNode`, including an add-only binding with an existing answered inbox record: capability detection refuses it and a direct create leaves the record and write count unchanged. These helper tests do not qualify older-store onboarding.
 - `ARBORA-HOST-R033.1`: `tests/test_persisted_shapes.py::test_the_one_action_decision_writer_stores_the_label` and `::test_served_engine_writes_build_their_body_from_the_label_model`.
 - `ARBORA-HOST-R033.2`: `tests/test_data_migrations.py`. The native tests need `ARBORA_NOAUTH_TEST_ENGINE_BINARY` and skip explicitly without it.
@@ -240,7 +239,7 @@ Each row below has no test bound by a `spec` marker. `Existing` names a test in 
 | `ARBORA-HOST-R005.2.5` | `tests/mcp_server/test_legacy_action_parity.py::test_family_orchestrate_mapped_and_resolvable` | Planned, not yet written |
 | `ARBORA-HOST-R005.2.6` | `tests/mcp_server/test_legacy_action_parity.py::test_family_mine_learn_mapped_and_resolvable` | Planned, not yet written |
 | `ARBORA-HOST-R005.2.7` | `tests/mcp_server/test_legacy_action_parity.py::test_family_governance_ops_mapped_and_resolvable` | Planned, not yet written |
-| `ARBORA-HOST-R005.2.8` | `tests/mcp_server/test_legacy_action_parity.py::test_every_legacy_action_has_resolvable_mapping` | Planned, not yet written |
+| `ARBORA-HOST-R005.2.8` | `tests/mcp_server/test_legacy_action_parity.py::test_every_action_gives_its_result_through_the_operation` | planned |
 | `ARBORA-HOST-R005.2.9` | `tests/mcp_server/test_legacy_action_served.py::test_mapped_and_retired_actions_over_mcp` | Planned, not yet written |
 | `ARBORA-HOST-R006.1` | `tests/architecture/test_fleet_sole_multiplexer.py::test_no_multiplexer_class_is_defined_outside_arbora_fleet` | Existing, not yet bound |
 | `ARBORA-HOST-R006.1` | `tests/test_package_layout.py::test_serving_packages_do_not_import_legacy_au_multiplexer` | Existing, not yet bound |
@@ -297,13 +296,13 @@ Each row below has no bound `Spec:` trailer yet; the table names the proving tes
 | `ARBORA-HOST-R009.4.2` | `tests/agent_host/test_log_sink_terminal_lifecycle.py::test_terminal_exit_stops_owned_thread_and_keeps_reused_services` | Planned, not yet written |
 | `ARBORA-HOST-R008.1000` | `arbora/mcp_server/server.py::mcp_server` | Exists |
 | `ARBORA-HOST-R008.1000` | `arbora/host_bindings.py::bind_messaging_ports` | Exists |
-| `ARBORA-HOST-R008.1000` | `tests/test_host_bindings.py::test_bind_messaging_ports_binds_all_four_ports` | Exists |
-| `ARBORA-HOST-R008.1001` | `arbora/host_bindings.py::SendDecision` | Planned, not yet written |
+| `ARBORA-HOST-R008.1000` | `tests/test_host_bindings.py::test_bind_messaging_ports_starts_no_agent_from_a_channel` | Exists |
+| `ARBORA-HOST-R008.1001` | `arbora/host_bindings.py::SendDecision` | Exists |
 | `ARBORA-HOST-R008.1001` | `tests/test_host_bindings.py::test_send_gate_admits_only_a_session_with_a_send_scope` | Exists |
 | `ARBORA-HOST-R008.1002` | `arbora/unique_records.py::create_record` | Exists |
 | `ARBORA-HOST-R008.1002` | `tests/test_host_bindings.py::test_outbound_mirror_records_one_node_per_message` | Exists |
 | `ARBORA-HOST-R008.1003` | `arbora/mcp_server/server.py::mcp_server` | Exists |
-| `ARBORA-HOST-R008.1003` | `tests/test_host_bindings.py::test_bind_messaging_ports_binds_all_four_ports` | Exists |
+| `ARBORA-HOST-R008.1003` | `tests/test_host_bindings.py::test_bind_messaging_ports_starts_no_agent_from_a_channel` | Exists |
 | `ARBORA-HOST-R008.1004` | `tests/observability/test_runtime_health.py::test_unbound_mandatory_probes_make_the_process_not_ready` | Exists |
 | `ARBORA-HOST-R008.1004` | `tests/test_host_bindings.py::test_a2a_without_authority_returns_401` | Planned, not yet written |
 | `ARBORA-HOST-R008.1007` | `tests/observability/test_runtime_health.py::test_a_failing_probe_is_unhealthy_with_its_reason` | Exists |
@@ -380,6 +379,8 @@ Each row below has no bound `Spec:` trailer yet; the table names the proving tes
 
 | Row | Invalid input | Missing dependency | Concurrency or race | Partial failure | Retry and idempotency | Timeout or limit | Authz boundary | Upgrade, migration, rollback |
 |---|---|---|---|---|---|---|---|---|
+| `ARBORA-HOST-R005.2.8` | ARBORA-HOST-R005.2.8 (an action that the table lacks fails the gate) | ARBORA-HOST-R005.2.8 (an engine that does not answer fails the call test) | n/a: the gate reads fixed files | ARBORA-HOST-R005.2.8 (a write of a test is checked in the engine) | n/a: each action is called once | ARBORA-HOST-R005.2.8 (each call has the time limit of the suite) | ARBORA-HOST-R005.2.8 (a call without the right is refused as in any operation) | n/a: no stored form changes |
+| `ARBORA-HOST-R039.3` | n/a: the state is built by the host and takes no request | ARBORA-HOST-R039.3 (with no bound approval check nothing is held for approval and no approval counts). | ARBORA-HOST-R039.3 (two policy states share no cache). | n/a: the state is built whole or the host does not start | n/a: nothing is retried | n/a: no deadline of its own | ARBORA-HOST-R039.3 (the bound check decides which approvals count). | n/a: nothing is stored |
 | `ARBORA-HOST-R001.9.2` | n/a: the test passes the endpoint the host started | ARBORA-HOST-R001.9.1 | n/a: one boot per test | n/a: the round-trip is one write then one read | n/a: boot is not retried | n/a: the fixture boots within its deadline | ARBORA-HOST-R001.9.2 | n/a: the store is the test's temporary directory |
 | `ARBORA-HOST-R008.1007.1` | n/a: probes take no input | ARBORA-HOST-R008.1007 | n/a: the pool submits before waiting | ARBORA-HOST-R008.1007.1 (an overshoot reports itself unhealthy with a named reason) | n/a: one collection per route hit | ARBORA-HOST-R008.1007.1 (the wall is the slowest bound plus headroom) | n/a: readiness is unattended by deployment | n/a: no stored state to migrate |
 | `ARBORA-HOST-R010.2` | ARBORA-HOST-R010.2 (an undeclared read refuses) | ARBORA-HOST-R010.8 | n/a: discovery is once per process | n/a: the manifest is whole or the load refuses | n/a: reads are not cached across processes | n/a: the scan has no deadline | n/a: environment visibility is not an authz axis | ARBORA-HOST-R010.2 (a conflicting declaration refuses at load) |
@@ -390,7 +391,47 @@ Each row below has no bound `Spec:` trailer yet; the table names the proving tes
 | `ARBORA-HOST-R037.3` | ARBORA-HOST-R037.3 (a refused input leaves the record unchanged) | n/a: no new dependency | n/a: each read is one probe | n/a: a refused launch changes nothing | n/a: the next pass retries with bounded backoff | n/a: the probe has the multiplexer's own deadline | ARBORA-HOST-R037.3 (a connector without evidence is refused) | n/a: no migration |
 | `ARBORA-HOST-R007.2.1` | n/a: the check takes no input | ARBORA-HOST-R007.2 (the census) | n/a: a static check | n/a: the check passes whole or fails | n/a: repeatable | n/a: no deadline of its own | n/a: no authority is exercised | n/a: no migration |
 | `ARBORA-HOST-R045` | ARBORA-HOST-R045 (a principal outside the tenant is refused ACCESS_DENIED) | ARBORA-HOST-R045 (the engine's graph types are the reference) | n/a: graph creation is idempotent by name | n/a: creation is one engine call | n/a: a rerun finds the graph present | n/a: creation has the deadline of an engine call | ARBORA-HOST-R045 (the tenant owns the graph) | ARBORA-HOST-R045 (graphs created as `Team` are re-created as `Tenant`) |
+| `ARBORA-HOST-R031.2` | ARBORA-HOST-R031.2 | n/a: covered by the dependency rows | ARBORA-HOST-R031.2 | n/a: the row reports the engine or connector answer unchanged | ARBORA-HOST-R031.2 | n/a: bounded by the limits of the row | ARBORA-HOST-R031.2 | n/a: no stored format of arbora changes |
+| `ARBORA-HOST-R031.3` | ARBORA-HOST-R031.3 | n/a: covered by the dependency rows | ARBORA-HOST-R031.3 | n/a: the row reports the engine or connector answer unchanged | ARBORA-HOST-R031.3 | n/a: bounded by the limits of the row | ARBORA-HOST-R031.3 | n/a: no stored format of arbora changes |
+| `ARBORA-HOST-R031.4` | ARBORA-HOST-R031.4 (a malformed count is unknown and is left out). | ARBORA-HOST-R031.4 (no usage block sends no token count, so the engine charges the full reservation). | n/a: one terminal commit for each run under its fence. | n/a: usage and outcome are one engine commit. | ARBORA-HOST-R031.4 (a replay sends the same usage under the same key). | n/a: the row adds no call and no wait. | ARBORA-HOST-R031.4 (the commit runs as the run principal). | n/a: the engine type already holds the optional counts. |
+| `ARBORA-HOST-R001.8` | ARBORA-HOST-R001.8 (a served method without a client coroutine fails the gate) | ARBORA-HOST-R001.8 (an installed client without the class fails the gate) | n/a: the gate reads fixed code | n/a: the gate passes whole or fails | n/a: repeatable | n/a: no deadline of its own | ARBORA-HOST-R001.8 (the planner method needs the scope kg:read) | ARBORA-HOST-R001.8 (a new medulla client is read by the same gate) |
+| `ARBORA-HOST-R008.1000` | n/a: the start takes no request input | ARBORA-HOST-R008.1004 (an unbound probe makes the process not ready) | n/a: one start in each process | ARBORA-HOST-R008.1000 (an error in a bind ends the start) | n/a: a new start binds again | n/a: no deadline of its own | ARBORA-HOST-R008.1004 (a request without authority is refused) | n/a: no state migrates |
+| `ARBORA-HOST-R008.1003` | n/a: the start takes no request input | ARBORA-HOST-R008.1004 (an unbound probe makes the process not ready) | n/a: one mount in each process | ARBORA-HOST-R008.1003 (an A2A application that ends early raises its error) | n/a: a new start mounts again | n/a: no deadline of its own | ARBORA-HOST-R008.1004 (a request without authority gets 401) | n/a: no state migrates |
+| `ARBORA-HOST-R008.1001` | ARBORA-HOST-R008.1001 (a call without a verified session gets a denied decision) | ARBORA-HOST-R008.1001 (a run whose agent has no entry in the library refuses the source as unavailable) | n/a: the decision is one frozen record | n/a: the decision is not stored | ARBORA-HOST-R008.1001 (an entry that exists is never written again) | n/a: one read of the session | ARBORA-HOST-R008.1001 (a session without a send scope is denied) | n/a: no stored shape changes |
+| `ARBORA-HOST-R008.1002` | ARBORA-HOST-R008.1002 (a call without a verified session is denied) | n/a: an engine without a record writer leaves the message unrecorded, which is the stated behaviour of the mirror | n/a: the id of a record comes from its content | n/a: one record is one write | ARBORA-HOST-R008.1002 (the same message gives one node) | n/a: the ring of signals has a fixed size | ARBORA-HOST-R008.1002 (a session with only kg:read is denied) | n/a: no stored shape changes |
+| `ARBORA-HOST-R047` | ARBORA-HOST-R047 (a start without a composed operation API stops) | ARBORA-HOST-R047 (the operation registry supplies the tools) | n/a: the host is built once | n/a: a start is whole or stops | n/a: a second start gives the same result | n/a: no deadline of its own | ARBORA-HOST-R047 (only the intent tools are listed) | ARBORA-HOST-R047 (a corrected setting or text and a new start) |
+| `ARBORA-HOST-R047.1` | ARBORA-HOST-R047.1 (the start stops and names both settings) | ARBORA-HOST-R047.1 (the engine program or a running engine) | n/a: the host is built once | n/a: a start is whole or stops | n/a: a second start gives the same result | n/a: no deadline of its own | ARBORA-HOST-R047.1 (the engine's own credentials decide) | ARBORA-HOST-R047.1 (a corrected setting or text and a new start) |
+| `ARBORA-HOST-R047.2` | ARBORA-HOST-R047.2 (a connector that reuses a credential is refused) | ARBORA-HOST-R047.2 (no secret store is needed) | n/a: the host is built once | n/a: a start is whole or stops | n/a: a second start gives the same result | n/a: no deadline of its own | ARBORA-HOST-R047.2 (no credential is reused) | ARBORA-HOST-R047.2 (a corrected setting or text and a new start) |
+| `ARBORA-HOST-R047.3` | ARBORA-HOST-R047.3 (another tool name is unavailable) | ARBORA-HOST-R047.3 (the served intent tools) | n/a: the host is built once | n/a: a start is whole or stops | n/a: a second start gives the same result | n/a: no deadline of its own | ARBORA-HOST-R047.3 (the caller's authority goes with the call) | ARBORA-HOST-R047.3 (a corrected setting or text and a new start) |
+| `ARBORA-HOST-R047.4` | ARBORA-HOST-R047.4 (an unknown name fails the build) | ARBORA-HOST-R047.4 (the registry is the reference) | n/a: the host is built once | n/a: a start is whole or stops | n/a: a second start gives the same result | n/a: no deadline of its own | n/a: a text grants nothing | ARBORA-HOST-R047.4 (a corrected setting or text and a new start) |
+| `ARBORA-HOST-R047.5` | ARBORA-HOST-R047.5 (an unknown profile is refused) | ARBORA-HOST-R047.5 (n/a: the command needs no service) | n/a: the host is built once | n/a: a start is whole or stops | n/a: a second start gives the same result | n/a: no deadline of its own | ARBORA-HOST-R047.5 (a secret value is masked) | ARBORA-HOST-R047.5 (a corrected setting or text and a new start) |
+| `ARBORA-HOST-R047.6` | n/a: the test sends valid calls | ARBORA-HOST-R047.6 (an engine that does not start ends the start with its reason) | n/a: one host at a time | n/a: a start is whole or stops | n/a: each write has its own key | ARBORA-HOST-R047.6 (the start has the deadline of the test) | n/a: one local person | n/a: an empty home has no older data |
 
 ## Row test entries
 
+- `ARBORA-HOST-R001.8`: `tests/mcp_server/test_engine_wiring_gate.py::test_every_served_engine_method_is_an_eg_coroutine` (every served method exists in the installed client) and `tests/mcp_server/backing/test_engine_tools_typed_views.py::test_a_typed_view_is_answered_with_its_fields` (a typed result keeps its fields).
 - `ARBORA-HOST-R045`: `tests/test_semantic_provisioning_wire.py::test_the_tenant_graph_is_created_with_a_graph_type_the_engine_serves` (L2): the request shape only; the membership check still needs a served engine.
+## Owner rows filed for the 3.3.7 seams
+Each entry names the test that proves the row Outcome.
+- `ARBORA-HOST-R031.2`: `tests/api/test_run_capacity_served.py::test_plan_run_reserves_spend_writes_the_lease_id_and_refuses_over_the_cap` (L3, planned) proves the Outcome.
+  - Tests: `tests/api/test_run_capacity_served.py::test_plan_run_reserves_spend_writes_the_lease_id_and_refuses_over_the_cap`
+  - Fixture: `spend_cell_engine_double`, an engine recording `AcquireCapacity` with a cell of capacity 100000 and a run request of `token_ceiling` 60000 twice.
+  - Asserts: the first run gets a lease and `spend_lease_id` in its metadata and receives `token_ceiling` 60000; replay with the same run id returns the same lease; a workstream with no cell runs with no reservation.
+  - Negative: the second concurrent run of 60000 is refused with SPEND_CAP_EXCEEDED before any claim; a missing cell on settle surfaces SPEND_CELL_UNSET unchanged; no local counting happens; an engine double that refuses the priority surfaces PRIORITY_NOT_ALLOWED_FOR_RESOURCE and the run is not claimed.
+- `ARBORA-HOST-R031.3`: `tests/api/test_run_capacity_served.py::test_a_second_writer_in_one_checkout_is_refused_naming_the_holder` (L3, planned) proves the Outcome.
+  - Tests: `tests/api/test_run_capacity_served.py::test_a_second_writer_in_one_checkout_is_refused_naming_the_holder`
+  - Fixture: `checkout_engine_double`, one checkout cell of capacity 1 and two write runs on the same host and path.
+  - Asserts: the first run holds the lease; the second is refused with CAPACITY_CHECKOUT_HELD carrying the first work item id; after the first terminal commit the second is admitted; a read-only run takes no lease.
+  - Negative: a release that the engine answers `stale_fence`, and one that it answers `expired`, are logged and never turn the committed run into an error.
+- `ARBORA-HOST-R031.4`: `tests/api/test_run_capacity_served.py::test_every_terminal_commit_carries_the_measured_usage_or_leaves_it_out` (L3, planned) proves the Outcome.
+  - Tests: `tests/api/test_run_capacity_served.py::test_every_terminal_commit_carries_the_measured_usage_or_leaves_it_out`
+  - Fixture: `commit_engine_double`, an engine that records `CommitWorkItemResult`; one run for each end (succeeded, failed, stopped at the budget, cancelled) with a usage block of 100 input and 50 output tokens in 3 requests.
+  - Asserts: each of the four commits carries `total_tokens` 150, `input_tokens` 100, `output_tokens` 50 and `requests` 3; a block with `usage_known` false and 2 requests sends only `requests` 2; a block with only `total_tokens` sends no input or output count.
+  - Negative: a run with no block sends no `usage`; a count of -1 is left out; no unknown count is ever sent as 0.
+- `ARBORA-HOST-R047`: rollup; closes with its children.
+- `ARBORA-HOST-R047.1`: `tests/deployment/test_engine_endpoint.py::test_an_engine_that_arbora_starts_is_used_like_a_configured_one` (L2).
+- `ARBORA-HOST-R047.2`: `tests/fleet/test_credential_reuse_composed.py::test_a_host_without_a_secret_store_starts_with_the_ports_unbound` (L2).
+- `ARBORA-HOST-R047.3`: `tests/mcp_server/test_harness_host.py::test_the_record_binds_native_tools_fleet_and_keepalive` (L2).
+- `ARBORA-HOST-R047.4`: `tests/skills/test_skill_tool_names.py::test_each_operation_that_a_skill_names_is_offered` (L2).
+- `ARBORA-HOST-R047.5`: `tests/deployment/test_config_generator.py::test_the_command_line_writes_explains_and_checks_a_configuration` (L2).
+- `ARBORA-HOST-R047.6`: `tests/deployment/test_fresh_installation_real_engine.py::test_a_fresh_installation_finds_writes_and_reads_over_http` and `tests/deployment/test_fresh_installation_real_engine.py::test_a_fresh_installation_finds_writes_and_reads_over_mcp` (L3).

@@ -98,19 +98,21 @@ served by the host like every other prompt.
 
 ## Requirements
 
-- **FR-001**: The catalog module loads and validates 17 agent definitions (5 tier-1 core, 12 tier-2 domain) and 20 tier-3 forge template seeds from package data at import; malformed data fails closed. Rows: `ARBORA-BUILTIN-R001`.
+- **FR-001**: The catalog module loads and validates 21 agent definitions (5 tier-1 core, 16 tier-2 domain) and 20 tier-3 forge template seeds from package data at import; malformed data fails closed. Rows: `ARBORA-BUILTIN-R001`.
 - **FR-002**: The registrar ensures one `AgentLibrary` entry per catalog agent per tenant through the served library operations; it is idempotent and never rewrites an existing entry. Rows: `ARBORA-BUILTIN-R002`.
 - **FR-003**: The server composition binds the registrar as a host service, and a run naming a catalog agent ensures its entry before the attestation gate; a named unknown agent is unchanged. Rows: `ARBORA-BUILTIN-R003`.
 - **FR-004**: Each catalog agent owns a prompt document served as a native MCP prompt under topic `builtin-agent`. Rows: `ARBORA-BUILTIN-R004`.
 - **FR-005**: The served read `builtin.agents.list` returns the catalog and the forge templates, with an optional tier filter, under scope `agent:library-read`. Rows: `ARBORA-BUILTIN-R005`.
+- **FR-006**: The home, diet and outreach agents answer from engine rules and write only on receipts. Rows: `ARBORA-BUILTIN-R090`.
 
 ## Success Criteria
 
 - **SC-001**: Importing `arbora.builtin_agents` validates the full catalog: unique ids, tiers in 1-3, a prompt document per agent, provenance per template. Rows: `ARBORA-BUILTIN-R001`.
 - **SC-002**: The first ensured run creates exactly one publish per agent; a repeat changes nothing; an operator entry survives untouched. Rows: `ARBORA-BUILTIN-R002`.
 - **SC-003**: A named built-in run reaches the attestation gate with its entry present; an unknown name reaches it with no catalog write. Rows: `ARBORA-BUILTIN-R003`.
-- **SC-004**: `prompts/list` serves all 17 builtin prompts with the `builtin-agent` topic count; the installed-content test passes. Rows: `ARBORA-BUILTIN-R004`.
-- **SC-005**: The registry serves `builtin.agents.list`; the handler returns 17 agents and 20 templates; a tier filter narrows the result. Rows: `ARBORA-BUILTIN-R005`.
+- **SC-004**: `prompts/list` serves all 21 builtin prompts with the `builtin-agent` topic count; the installed-content test passes. Rows: `ARBORA-BUILTIN-R004`.
+- **SC-005**: The registry serves `builtin.agents.list`; the handler returns 21 agents and 20 templates; a tier filter narrows the result. Rows: `ARBORA-BUILTIN-R005`.
+- **SC-006**: One served test proves a receipt for every write of the three agents. Rows: `ARBORA-BUILTIN-R090.9`.
 
 ## Assumptions
 
@@ -135,7 +137,7 @@ rows above own.
 ## Scope and interfaces
 
 Owned behaviour: the catalog data and its import-time validation; the per-tenant
-registrar; the additive ensure-on-name branch in `run_agent_name`; the 17 served
+registrar; the additive ensure-on-name branch in `run_agent_name`; the 21 served
 prompt documents; the served read `builtin.agents.list`.
 
 Public contracts: the `builtin.agents.list` operation (read, scope

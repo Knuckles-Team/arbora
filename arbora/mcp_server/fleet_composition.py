@@ -19,6 +19,7 @@ from contextlib import contextmanager
 from typing import Any
 
 from arbora.api.mcp.discovery import not_ready_detail
+from arbora.fleet.listed_servers import always_ask
 
 __all__ = [
     "LateFleetGateway",
@@ -343,6 +344,11 @@ def bind_fleet_gateway(
         item = await ops.admitted_tool(caller, server, tool)
         return await _scoped(item, caller)
 
-    gateway = compose_fleet_gateway(ops=ops, mux=mux, policy_check=policy_check)
+    gateway = compose_fleet_gateway(
+        ops=ops,
+        mux=mux,
+        policy_check=policy_check,
+        always_ask=lambda server: always_ask(server, services.config),
+    )
     late.bind(gateway, ops, reader)
     return gateway

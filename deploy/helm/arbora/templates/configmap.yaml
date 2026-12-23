@@ -21,8 +21,17 @@ data:
   {{- with .Values.identity.noneExposeAck }}
   ARBORA_AUTH_NONE_EXPOSE: {{ . | quote }}
   {{- end }}
+  {{- with .Values.identity.noneHosts }}
+  ARBORA_AUTH_NONE_HOSTS: {{ . | quote }}
+  {{- end }}
   {{- with .Values.identity.noneHostname }}
   ARBORA_AUTH_NONE_HOSTNAME: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.identity.approvalClients }}
+  AUTH_APPROVAL_CLIENTS: {{ . | toJson | quote }}
+  {{- end }}
+  {{- with .Values.fleet.alwaysAsk }}
+  FLEET_ALWAYS_ASK: {{ . | toJson | quote }}
   {{- end }}
   {{- with .Values.identityBroker.clientId }}
   IDENTITY_BROKER_CLIENT_ID: {{ . | quote }}
@@ -97,6 +106,8 @@ metadata:
   labels:
     {{- include "arbora.labels" . | nindent 4 }}
 data:
+  # Where ops.backup writes: beside the store, on the same volume.
+  MEDULLA_BACKUP_ROOT: {{ if include "arbora.unified" . }}/var/lib/arbora/engine-backups{{ else }}/var/lib/medulla/backups{{ end }}
   {{- range $key, $value := .Values.engine.config }}
   {{ $key }}: {{ $value | toString | quote }}
   {{- end }}

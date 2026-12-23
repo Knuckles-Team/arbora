@@ -23,11 +23,14 @@ ARCHITECTURE_DIR = "tests/architecture"
 
 STATIC_SCAN_TESTS: tuple[str, ...] = (
     "tests/a2a/test_first_party_facade.py",
+    "tests/access/test_approval_leases.py",
     "tests/access/test_service_imports.py",
     "tests/api/test_decide_wire_shape.py",
     "tests/api/test_engine_methods_exist.py",
     "tests/api/test_error_code_closure.py",
+    "tests/api/test_inner_calls.py",
     "tests/api/test_lease_and_job_wire.py",
+    "tests/api/test_owned_namespaces.py",
     "tests/api/test_recommendation_order_outlet.py",
     "tests/control_plane/test_boundary.py",
     "tests/core/test_providers.py",
@@ -47,6 +50,7 @@ STATIC_SCAN_TESTS: tuple[str, ...] = (
     "tests/harness_plugins/test_credential_machine.py",
     "tests/harness_plugins/test_install_state_machine.py",
     "tests/identity/test_client_registrar.py",
+    "tests/identity/test_first_approver.py",
     "tests/identity/test_identity_ports_boundary.py",
     "tests/identity/test_port_only_dependents.py",
     "tests/identity/test_tenant_resolution.py",

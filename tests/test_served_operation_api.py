@@ -14,7 +14,7 @@ import asyncio
 import contextlib
 import json
 import time
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -29,7 +29,6 @@ from arbora.a2a.authority import WorkItemA2AAuthority
 from arbora.a2a.routing import OrchestratorA2ARouter
 from arbora.a2a.service import A2AService
 from arbora.access.action_policy import ActionPolicies
-from arbora.access.approval import ApprovalDecisions
 from arbora.agent_runs import AgentRunPort
 from arbora.api.domain.agent_host.host_port_adapters import (
     HostPortsSlot,
@@ -210,6 +209,10 @@ class FakePool[ClientT]:
     async def connected_client(self, _context: Any, _graph: str) -> ClientT:
         return self.client
 
+    @contextlib.asynccontextmanager
+    async def bind(self, _context: Any, _graph: str) -> AsyncIterator[ClientT]:
+        yield self.client
+
 
 def _actor() -> ActorContext:
     return ActorContext(
@@ -294,7 +297,6 @@ def _served(
         invocation,
         gateway=host.gateway,
         fleet=FleetState(),
-        approvals=ApprovalDecisions(),
         engine_provider=lambda: client,
         caches=build_host_caches(config),
     )
@@ -306,7 +308,6 @@ def _served(
     install_gateway_application(
         gateway=host.gateway,
         fleet=FleetState(),
-        approvals=ApprovalDecisions(),
         engine_provider=lambda: None,
         caches=build_host_caches(config),
     )
@@ -631,6 +632,46 @@ def test_two_running_loops_each_drive_their_own_engine_client(
     assert len(connected) == 2 and len(loops) == 2
     assert serving in loops
     assert sum(len(engine.sent) for engine in connected) == 3
+
+
+def _refused_task_list(served: Any, code: str) -> tuple[Any, list[dict[str, Any]]]:
+    """The answer to a task list that the engine refuses with ``code``, and its calls."""
+    from medulla import EngineResponseError
+
+    app, client = served
+    calls: list[dict[str, Any]] = []
+
+    def refused(**request: Any) -> Any:
+        calls.append(request)
+        raise EngineResponseError(code, "graph 'tenant__acme' names a tenant")
+
+    client.work_items.list = refused
+    return _call(app, "agents.tasks.list", {"limit": 50}), calls
+
+
+@pytest.mark.spec("ARBORA-OPS-R009.13")
+def test_a_graph_that_is_still_opening_is_answered_as_try_again(served: Any) -> None:
+    response, calls = _refused_task_list(served, "PARTIAL_MATERIALIZATION")
+
+    assert response.status_code == 503, response.text
+    assert response.headers["Retry-After"] == "1"
+    error = response.json()["error"]
+    assert (error["code"], error["retryable"]) == ("PARTIAL_MATERIALIZATION", True)
+    assert error["message"] == "The graph is still opening, try again"
+    assert "tenant__acme" not in response.text
+    # The engine client repeats within its own limit; arbora adds no second loop.
+    assert len(calls) == 1
+
+
+@pytest.mark.spec("ARBORA-OPS-R009.13")
+def test_an_unreadable_graph_is_not_offered_for_a_repeat(served: Any) -> None:
+    response, _calls = _refused_task_list(served, "GRAPH_UNREADABLE")
+
+    assert response.status_code == 500, response.text
+    assert "Retry-After" not in response.headers
+    error = response.json()["error"]
+    assert (error["code"], error["retryable"]) == ("GRAPH_UNREADABLE", False)
+    assert "trying again does not help" in error["message"]
 
 
 @pytest.mark.spec("ARBORA-OPS-R009.11")

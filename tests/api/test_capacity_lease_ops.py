@@ -21,6 +21,7 @@ from arbora.api.errors import EngineRefusal
 from arbora.api.ops import capacity_lease
 from arbora.api.ops.engine_calls import refusal_code
 from arbora.api.registry import Confirm, Registry
+from arbora.security.actor_context import ActorType
 from tests.api._loopback_engine import Loopback, loopback  # noqa: E402,F401
 from tests.test_served_operation_api import served  # noqa: E402,F401
 
@@ -28,7 +29,9 @@ VECTORS = json.loads(
     (Path(__file__).parent / "vectors" / "capacity_lease_wire.json").read_text()
 )
 HOLDER = "principal:sha256:HOLDER"
-SCOPES = ("capacity:lease", "capacity:read", "capacity:admin")
+WORKER_SCOPES = ("capacity:lease", "work:read")
+ADMINISTRATOR_SCOPES = ("work:read", "ops:read", "ops:admin")
+PROCESS_SCOPES = {"CapacityStatus": "capacity:read", "RevokeCapacity": "capacity:admin"}
 OPS = {
     "AcquireCapacity": "capacity.lease.request",
     "StartCapacity": "capacity.lease.start",
@@ -70,7 +73,23 @@ def _serve(loopback: Loopback, answers: dict[str, Any]) -> None:
         return handler
 
     loopback.serve_unreleased({m: answer(m) for m in answers})
-    loopback.serve({}, *SCOPES)
+    _as_worker(loopback)
+
+
+def _as_worker(loopback: Loopback) -> None:
+    loopback.caller_type = ActorType.AUTOMATED_SERVICE
+    loopback.serve({}, *WORKER_SCOPES)
+
+
+def _as_administrator(loopback: Loopback) -> None:
+    loopback.caller_type = ActorType.HUMAN
+    loopback.serve({}, *ADMINISTRATOR_SCOPES)
+
+
+def _sign_in_for(loopback: Loopback, method: str) -> None:
+    """The methods that arbora sends as itself need an administrator before it."""
+    if method in PROCESS_SCOPES:
+        _as_administrator(loopback)
 
 
 def _call(loopback: Loopback, vector: dict[str, Any]) -> Any:
@@ -88,6 +107,7 @@ def _replay_methods(loopback: Loopback, answers: dict[str, Any]) -> None:
         if vector["reply"] is not answers[vector["name"]]:
             continue  # the queued acquire is replayed separately
         loopback.engine_calls.clear()
+        _sign_in_for(loopback, vector["name"])
         reply = _call(loopback, vector)
         assert reply.status_code == 200, reply.text
         value = Loopback.value(reply)
@@ -110,6 +130,7 @@ def _replay_refusals(loopback: Loopback) -> None:
         vector = next(v for v in VECTORS["methods"] if v["name"] == method)
         code = refusal_code(refusal["code"], refusal["error"])
         _serve(loopback, {method: EngineRefusal(code)})
+        _sign_in_for(loopback, vector["name"])
         reply = _call(loopback, vector)
         assert reply.json()["error"]["code"] == refusal["code"], reply.text
 
@@ -121,8 +142,8 @@ def test_six_lease_operations_are_registered_and_pass_engine_refusals_through(
     registry = Registry(capacity_lease.operations())
     assert sorted(op.id for op in registry) == sorted(OPS.values())
     assert registry["capacity.lease.request"].scopes == {"capacity:lease"}
-    assert registry["capacity.lease.get"].scopes == {"capacity:read"}
-    assert registry["capacity.lease.revoke"].scopes == {"capacity:admin"}
+    assert registry["capacity.lease.get"].scopes == {"work:read"}
+    assert registry["capacity.lease.revoke"].scopes == {"ops:admin"}
     assert registry["capacity.lease.revoke"].confirm is Confirm.PLAN
     from arbora.api.ops.registry_factory import get_registry
 
@@ -167,7 +188,73 @@ def test_holder_digest_comes_from_the_verified_caller(loopback: Loopback) -> Non
 
     # A caller without the scope is refused before any engine call.
     loopback.engine_calls.clear()
+    _as_worker(loopback)
     loopback.serve({})
     denied = loopback.call("capacity.lease.renew", served_params, "key-denied")
     assert denied.status_code in {401, 403}, denied.text
+    assert loopback.engine_calls == []
+
+
+def _lease_of(principal: str) -> dict[str, Any]:
+    status = next(v for v in VECTORS["methods"] if v["name"] == "CapacityStatus")
+    reply = json.loads(json.dumps(status["reply"]))
+    reply["leases"][0]["actor_digest"] = opaque_principal(principal)
+    return reply
+
+
+@pytest.mark.spec("ARBORA-CAPACITY-R754.2")
+def test_a_holder_reads_its_own_lease_and_an_administrator_every_lease(
+    loopback: Loopback,
+) -> None:
+    params = {"lease_id": "lease-lane-1"}
+    _serve(loopback, {"CapacityStatus": _lease_of("person:one")})
+    own = loopback.call("capacity.lease.get", params, "key-own")
+    assert own.status_code == 200, own.text
+    assert loopback.process_scopes == [("CapacityStatus", "capacity:read")]
+
+    # Another holder's lease answers like an absent one, except to an administrator.
+    _serve(loopback, {"CapacityStatus": _lease_of("person:two")})
+    foreign = loopback.call("capacity.lease.get", params, "key-foreign")
+    assert foreign.json()["error"]["code"] == "NOT_FOUND", foreign.text
+    _as_administrator(loopback)
+    seen = loopback.call("capacity.lease.get", params, "key-administrator")
+    assert seen.status_code == 200, seen.text
+
+
+@pytest.mark.spec("ARBORA-CAPACITY-R754.2")
+def test_arbora_uses_its_own_right_only_after_the_callers_was_checked(
+    loopback: Loopback,
+) -> None:
+    revoke = next(v for v in VECTORS["methods"] if v["name"] == "RevokeCapacity")
+    params = _params(revoke)
+
+    def refused(key: str) -> str:
+        return loopback.call("capacity.lease.revoke", params, key).json()["error"][
+            "code"
+        ]
+
+    _serve(loopback, {"RevokeCapacity": revoke["reply"]})
+    # A person without the administrator's right, and a service that holds it.
+    loopback.caller_type = ActorType.HUMAN
+    loopback.serve({}, "capacity:admin", "ops:read")
+    assert refused("key-person") == "SCOPE_REQUIRED"
+    loopback.caller_type = ActorType.AUTOMATED_SERVICE
+    loopback.serve({}, *ADMINISTRATOR_SCOPES)
+    assert refused("key-service") == "PRINCIPAL_NOT_ALLOWED"
+    assert (loopback.engine_calls, loopback.process_scopes) == ([], [])
+
+    _sign_in_for(loopback, revoke["name"])
+    reply = _call(loopback, revoke)
+    assert reply.status_code == 200, reply.text
+    assert loopback.process_scopes == [("RevokeCapacity", "capacity:admin")]
+
+
+@pytest.mark.spec("ARBORA-CAPACITY-R754.2")
+def test_the_steps_of_a_worker_are_not_offered_to_a_person(loopback: Loopback) -> None:
+    renew = next(v for v in VECTORS["methods"] if v["name"] == "RenewCapacity")
+    _serve(loopback, {"RenewCapacity": renew["reply"]})
+    loopback.caller_type = ActorType.HUMAN
+    loopback.serve({}, *WORKER_SCOPES)
+    reply = _call(loopback, renew)
+    assert reply.json()["error"]["code"] == "PRINCIPAL_NOT_ALLOWED"
     assert loopback.engine_calls == []

@@ -427,12 +427,10 @@ class SourceIngestWriter:
             batch = [doc for doc in documents if doc.page.backend == backend]
             connector = backend
             _require_declared_mappings(self.declarations, connector)
-            digest, revision = _resolve_ingest_contract(self.declarations, connector)
+            revision = _resolve_ingest_contract(self.declarations, connector)
             records = [_page_document(Document, doc) for doc in batch]
             receipt = await ingest.submit(
-                ContractSource(digest=digest, revision=revision).bind(
-                    connector, PAGE_STREAM
-                ),
+                ContractSource(revision=revision).bind(connector, PAGE_STREAM),
                 ChangeSet(documents=tuple(records)),
             )
             affected += receipt.affected_count
@@ -440,27 +438,25 @@ class SourceIngestWriter:
         return {"affected": affected, "relationships": relationships}
 
 
-def _resolve_ingest_contract(declarations: Any, connector: str) -> tuple[str, str]:
-    """The registered contract digest and revision the pages commit under.
+def _resolve_ingest_contract(declarations: Any, connector: str) -> str:
+    """The revision of the accepted pack the pages commit under.
 
     Research pages are not imports: each backend's pages commit under the
     contract arbora's own research ingest runs under, which is the registered
-    contract of the connector that fetched them. The digest is the pack digest
-    the engine accepted for the connector, recorded by fleet onboarding from
-    the engine's own import receipt in the ``fleet_declarations`` registry. A
-    connector with no registered pack is a typed refusal before any submit;
-    nothing commits under an empty or guessed digest (ARBORA-OPS-R067.4).
+    contract of the connector that fetched them: the pack the engine accepted,
+    recorded by fleet onboarding from the engine's own import receipt in the
+    ``fleet_declarations`` registry. A connector with no registered pack is a
+    typed refusal before any submit (ARBORA-OPS-R067.4).
     """
     deployed = (
         declarations.deployed_pack(connector) if declarations is not None else None
     )
-    digest = str(getattr(deployed, "pack_digest", "") or "")
-    if not digest:
+    if not getattr(deployed, "pack_digest", ""):
         raise OperationRefused(
             "UNAVAILABLE",
             {"reason": "ingest_contract_unregistered", "connector": connector},
         )
-    return digest, str(getattr(deployed, "revision", "") or "")
+    return str(getattr(deployed, "revision", "") or "")
 
 
 def _require_declared_mappings(declarations: Any, connector: str) -> None:

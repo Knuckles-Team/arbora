@@ -46,12 +46,12 @@ if TYPE_CHECKING:
 
 from arbora.access.action_policy import (
     DENIAL_RATE_LIMITED,
-    PACK_IMPORT_KIND,
     ActionDecision,
     ActionPolicies,
     ActionRequest,
 )
 from arbora.access.action_policy_group import decide_group
+from arbora.access.shipped_publications import PACK_IMPORT_KIND
 from arbora.security.session import GraphSession, resolve_session
 
 __all__ = [

@@ -246,20 +246,28 @@ async def handle_connections_delete(
     }
 
 
+def _discover(connection: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        "server": str(connection["provider"]),
+        "tool": "discover",
+        "arguments": {
+            "connection_id": connection["connection_id"],
+            "settings": connection["settings"],
+        },
+    }
+
+
+async def discover_call(context: Any, params: Mapping[str, Any]) -> dict[str, Any]:
+    """The connector call that carries out a discovery."""
+    return _discover(await _connection(context, params["connection_id"]))
+
+
 async def handle_discover(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     """Ask the provider connector to discover, then record the job on the connection."""
     connection = await _connection(context, params["connection_id"])
-    answer = await _connector(
-        context,
-        str(connection["provider"]),
-        "discover",
-        {
-            "connection_id": connection["connection_id"],
-            "settings": connection["settings"],
-        },
-    )
+    answer = await _connector(context, **_discover(connection))
     job_id = answer.get("job_id")
     if not isinstance(job_id, str) or not job_id:
         raise OperationRefused(
@@ -295,6 +303,19 @@ async def handle_mapping_get(
     }
 
 
+def _propose(connection: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        "server": str(connection["provider"]),
+        "tool": "propose_mapping",
+        "arguments": {"connection_id": connection["connection_id"]},
+    }
+
+
+async def mapping_call(context: Any, params: Mapping[str, Any]) -> dict[str, Any]:
+    """The connector call that proposes a mapping."""
+    return _propose(await _connection(context, params["connection_id"]))
+
+
 async def handle_mapping_propose(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
@@ -302,12 +323,7 @@ async def handle_mapping_propose(
     mapping = params.get("mapping")
     if mapping is None:
         connection = await _connection(context, params["connection_id"])
-        answer = await _connector(
-            context,
-            str(connection["provider"]),
-            "propose_mapping",
-            {"connection_id": connection["connection_id"]},
-        )
+        answer = await _connector(context, **_propose(connection))
         mapping = answer.get("mapping")
         if not isinstance(mapping, Mapping):
             raise OperationRefused(

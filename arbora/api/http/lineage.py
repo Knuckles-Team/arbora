@@ -20,6 +20,7 @@ from fastapi.responses import JSONResponse
 from arbora.api.errors import ArboraErrorCode, ArboraRefusal, to_envelope
 
 from .auth import HTTPAuthenticationError
+from .refusal_headers import refusal_headers
 from .routes import MAX_BODY_BYTES, _surface_for, caller_session_scope
 
 LINEAGE_OP = "eg.ingestion.LineageIngest"
@@ -102,7 +103,7 @@ def _refusal(outcome: Any, *, digest: str, request_id: str) -> JSONResponse:
         registry_digest=digest,
     )
     return JSONResponse(
-        envelope, status_code=status, headers={"Cache-Control": "no-store"}
+        envelope, status_code=status, headers=refusal_headers(status, envelope)
     )
 
 

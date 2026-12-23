@@ -12,10 +12,12 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from arbora.api.domain.fleet.fleet_tool_call import capability_providers
+from arbora.api.invoke.inner_calls import NestedCall, approved_inner, nested_key
 from arbora.api.invoke.pipeline import OperationRefused, invoke
 from arbora.api.ops.engine_calls import unavailable
 from arbora.api.registry import OpSpec, Surface
 from arbora.core.capability_binding import Binding
+from arbora.core.claims import claim_values
 from arbora.security.operation_result import OpError
 
 
@@ -34,18 +36,28 @@ async def invoke_capability(
     replaces the nested invocation, for a caller that binds its own. ``require``
     may refuse the provider before anything is sent to it.
     """
-    binding = (await capability_providers(context, capability))[0]
+    binding, call = await capability_call(context, capability, arguments)
     require(binding)
-    reply = await (invoke or invoke_registered)(
-        context,
-        "fleet.call",
-        {
-            "server": binding.server,
-            "tool": binding.tool,
-            "arguments": binding.call_arguments(arguments),
-        },
-    )
-    return binding, reply
+    return binding, await (invoke or invoke_registered)(context, "fleet.call", call)
+
+
+async def capability_call(
+    context: Any, capability: str, arguments: Mapping[str, Any]
+) -> tuple[Binding, dict[str, Any]]:
+    """The provider of ``capability`` and the params of the ``fleet.call`` that reaches it.
+
+    A plan names the provider that its approver read, so its handler keeps that one while
+    it still provides the capability (ARBORA-OPS-R918.20).
+    """
+    providers = await capability_providers(context, capability)
+    approved = getattr(context, "inner", None)
+    named = (approved.call.server, approved.call.tool) if approved else None
+    binding = next((b for b in providers if (b.server, b.tool) == named), providers[0])
+    return binding, {
+        "server": binding.server,
+        "tool": binding.tool,
+        "arguments": binding.call_arguments(arguments),
+    }
 
 
 def registered(context: Any, op_id: str) -> OpSpec | None:
@@ -81,19 +93,15 @@ async def invoke_registered(
     outer = getattr(context, "idempotency_key", None)
     result = await invoke(
         op_id,
-        dict(arguments),
+        # An operation's params are frozen, and the target validates plain values.
+        claim_values(arguments),
         context.caller,
         Surface.HTTP,
         services=services,
-        idempotency_key=_nested_key(outer, op_id, key_suffix),
+        idempotency_key=nested_key(outer, op_id, key_suffix),
+        # The pipeline compares the call with the approved one.
+        nested=NestedCall(approved_inner(context, key_suffix)),
     )
     if isinstance(result, OpError) or result.code != "OK":
         raise OperationRefused(result.code, dict(result.details))
     return result.value
-
-
-def _nested_key(outer: str | None, op_id: str, suffix: str | None) -> str | None:
-    """The nested call's idempotency key, derived from the outer request's."""
-    if not outer:
-        return None
-    return f"{outer}:{op_id}:{suffix}" if suffix else f"{outer}:{op_id}"

@@ -193,14 +193,21 @@ def _method_policy(
     return scope, policy
 
 
+def _administers(scope: str, scope_class: str, policy: dict[str, Any]) -> bool:
+    if scope_class == "service-only":
+        # A service reads the engine's placement; no person and no run does.
+        return bool(policy["mutates"]) and _admin_scope(scope)
+    return scope_class == "admin" or _admin_scope(scope)
+
+
+def _admin_scope(scope: str) -> bool:
+    return scope.startswith("admin:") or scope == "security:admin"
+
+
 def _method_effect(
     scope: str, scope_class: str, policy: dict[str, Any]
 ) -> tuple[bool, Effect]:
-    is_admin = (
-        scope_class == "admin"
-        or scope.startswith("admin:")
-        or scope == "security:admin"
-    )
+    is_admin = _administers(scope, scope_class, policy)
     effect = (
         Effect.ADMIN if is_admin else Effect.WRITE if policy["mutates"] else Effect.READ
     )

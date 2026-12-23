@@ -1,14 +1,4 @@
 tasks:
-- id: browser-act
-  area: workstream
-  family: browser.act
-  prompt: 'Act on the run-bound visual state of the last observation. For example: act on the last observed
-    frame.'
-  expect:
-    kind: op_call
-    op: browser.act
-    params_match: {}
-  budget: 4
 - id: browser-desktop-action
   area: workstream
   family: browser.desktop_action
@@ -29,16 +19,6 @@ tasks:
     op: browser.discover
     params_match: {}
   budget: 3
-- id: browser-observe
-  area: workstream
-  family: browser.observe
-  prompt: 'Record a run-bound observation and read its reusable visual state. For example: observe my
-    browser frame for this run.'
-  expect:
-    kind: op_call
-    op: browser.observe
-    params_match: {}
-  budget: 4
 - id: browser-request-call
   area: workstream
   family: browser.request_call
@@ -236,6 +216,15 @@ tasks:
     op: messaging.alert
     params_match: {}
   budget: 4
+- id: messaging-channels
+  area: workstream
+  family: messaging.channels
+  prompt: 'Which chat rooms has the operator connected, so that I can choose where to post?'
+  expect:
+    kind: op_call
+    op: messaging.channels.list
+    params_match: {}
+  budget: 3
 - id: messaging-inbox
   area: workstream
   family: messaging.inbox
@@ -246,6 +235,15 @@ tasks:
     op: messaging.inbox.read
     params_match: {}
   budget: 3
+- id: messaging-send
+  area: workstream
+  family: messaging.send
+  prompt: 'Post "the release is ready" in the team channel; I will approve it.'
+  expect:
+    kind: op_call
+    op: messaging.send
+    params_match: {}
+  budget: 4
 - id: sessions-browse
   area: workstream
   family: sessions.browse

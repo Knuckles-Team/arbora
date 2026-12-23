@@ -35,7 +35,13 @@ from fastapi.responses import JSONResponse, Response
 from arbora.api.errors import ArboraErrorCode, ArboraRefusal, to_envelope
 
 from .auth import HTTPAuthenticationError
-from .routes import MAX_BODY_BYTES, _surface_for, caller_session_scope
+from .refusal_headers import refusal_headers
+from .routes import (
+    MAX_BODY_BYTES,
+    NOTHING_INVOKED,
+    _surface_for,
+    caller_session_scope,
+)
 
 QUERY_OP = "query.sparql"
 UPDATE_OP = "eg.graph.ApplyMutation"
@@ -306,7 +312,7 @@ def _refusal(outcome: Any, *, op: str, digest: str, request_id: str) -> Response
     status, envelope = to_envelope(
         outcome, op=op, request_id=request_id or token_hex(12), registry_digest=digest
     )
-    headers = {"Cache-Control": "no-store"}
+    headers = refusal_headers(status, envelope)
     if status == 401:
         headers["WWW-Authenticate"] = "Bearer"
     return JSONResponse(envelope, status_code=status, headers=headers)
@@ -358,11 +364,13 @@ def mount_sparql_protocol(
         write: bool = False,
     ) -> tuple[Any, Any] | Response:
         digest = services.registry.digest
+        request.state.invoked = NOTHING_INVOKED
         try:
             caller = await authenticate(request)
         except HTTPAuthenticationError:
             return _code("UNAUTHENTICATED", op=op, digest=digest)
         surface = _surface_for(request, caller, is_console_request)
+        request.state.invoked = (op, not write, caller.request_id)
         with caller_session_scope(caller):
             outcome = await invoke(
                 op,

@@ -12,6 +12,7 @@ from arbora.access.action_policy import (
     DENIAL_LEDGER_UNREADABLE,
     DENIAL_RATE_LIMITED,
     ActionPolicy,
+    ActionPolicyPorts,
     ActionRequest,
 )
 from arbora.access.action_policy_group import decide_group
@@ -19,7 +20,7 @@ from arbora.api.contracts.provisioning import (
     PackImportDecisions,
     ProvisioningAuthorityError,
 )
-from tests._eg_fakes import SyncControlLeases
+from tests._eg_fakes import HeldActions
 
 pytestmark = pytest.mark.spec("ARBORA-FLEET-R041.17.5")
 
@@ -37,13 +38,15 @@ class _Engine:
 
     def __init__(self, unlabeled: int = 0, *, writes: bool = True) -> None:
         self.unlabeled, self.writes = unlabeled, writes
-        self.control_leases: Any = SyncControlLeases()
+        self.held = HeldActions()
         self.reads: list[str] = []
         self.batches: list[list[tuple[str, dict[str, Any]]]] = []
 
     def query_cypher(self, query: str, params: Any = None) -> list[Any]:
         self.reads.append(query)
         return [{"n": self.unlabeled}] if "count(d)" in query else []
+
+    process_cypher = query_cypher
 
     def create_nodes(self, _label: str, rows: list[Any]) -> list[bool]:
         if not self.writes:
@@ -58,7 +61,8 @@ class _Engine:
 def _policy(engine: Any, tmp_path: Path, rate: str = "{}") -> ActionPolicy:
     path = tmp_path / "policy.yml"
     path.write_text(_POLICY.replace("RATE", rate))
-    return ActionPolicy(engine, policy_path=path)
+    ports = ActionPolicyPorts(approvals=engine.held)
+    return ActionPolicy(engine, policy_path=path, ports=ports)
 
 
 def _request(target: str) -> ActionRequest:
@@ -93,7 +97,13 @@ def test_a_limit_counts_the_verdicts_of_the_same_group(tmp_path: Path) -> None:
     assert second.denial == DENIAL_RATE_LIMITED
 
 
-def test_unreadable_evidence_refuses_the_group(tmp_path: Path) -> None:
+def _unreadable(*_args: Any) -> Any:
+    raise ConnectionError("the engine does not answer")
+
+
+def test_unreadable_evidence_refuses_the_group(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     limited = "{max: 6, window_s: 3600}"
     unreadable = decide_group(
         _policy(_Engine(unlabeled=3), tmp_path, limited),
@@ -101,7 +111,7 @@ def test_unreadable_evidence_refuses_the_group(tmp_path: Path) -> None:
     )
     assert {d.denial for d in unreadable} == {DENIAL_LEDGER_UNREADABLE}
     no_approvals = _Engine()
-    no_approvals.control_leases = None
+    monkeypatch.setattr(no_approvals.held, "closed_digests", _unreadable)
     unapproved = decide_group(
         _policy(no_approvals, tmp_path), [_request("a"), _request("b")]
     )
@@ -110,6 +120,15 @@ def test_unreadable_evidence_refuses_the_group(tmp_path: Path) -> None:
         _policy(_Engine(writes=False), tmp_path), [_request("a"), _request("b")]
     )
     assert {d.denial for d in unrecorded} == {DENIAL_AUDIT_UNRECORDED}
+
+
+def test_unreadable_rules_refuse_the_group(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    no_rules = _Engine()
+    monkeypatch.setattr(no_rules, "process_cypher", _unreadable)
+    unruled = decide_group(_policy(no_rules, tmp_path), [_request("a"), _request("b")])
+    assert not any(d.allowed for d in unruled)
 
 
 def test_a_verdict_serves_one_connector_once(tmp_path: Path) -> None:

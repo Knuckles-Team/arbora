@@ -36,7 +36,7 @@ from arbora.security.session import (  # noqa: E402
     resolve_session,
     use_session,
 )
-from tests._eg_fakes import SyncControlLeases  # noqa: E402
+from tests._eg_fakes import HeldActions  # noqa: E402
 
 
 def _session(**changes: Any) -> GraphSession:
@@ -64,11 +64,13 @@ class _Audit:
         self.attempts: list[str] = []
         self.existing: set[str] = set()
         self.fail = False
-        self.control_leases = SyncControlLeases(tenant="tenant-a")
+        self.held = HeldActions()
 
     def query_cypher(self, _query: str, _params: Any = None) -> list[Any]:
         resolve_session()
         return []
+
+    process_cypher = query_cypher
 
     def create_node(self, node_id: str, label: str, properties: Any) -> bool:
         bound = resolve_session()
@@ -140,6 +142,7 @@ def fixture(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setenv("ACTION_POLICY_PATH", str(policy_file))
     policies = action_policy.ActionPolicies()
     audit, pool = _Audit(), _Pool()
+    policies.bind_approvals(audit.held)
     sessions = [_session()]
     reads: list[GraphSession] = []
 
@@ -232,10 +235,10 @@ def test_schema_policy_override_is_exact_kind_and_target(fixture: Any) -> None:
     policy = fixture.policies.for_engine(fixture.audit)
     intent = _served_schema._schema_action(fixture.sessions[0], "tenant-a", fixture.pin)
 
-    assert policy.classify(intent) == action_policy.TIER_AUTO_NOTIFY
-    assert policy.classify(replace(intent, target="arbora.agents.plan_run.other")) == (
-        action_policy.TIER_APPROVAL
-    )
+    other = replace(intent, target="arbora.agents.plan_run.other")
+    with use_session(fixture.sessions[0]):
+        assert policy.classify(intent) == action_policy.TIER_AUTO_NOTIFY
+        assert policy.classify(other) == action_policy.TIER_APPROVAL
 
 
 def test_schema_publication_accepts_eg_admin_aggregate_scope(fixture: Any) -> None:
@@ -435,8 +438,7 @@ def test_an_authored_schema_action_stays_held_under_the_default_policy(
     assert fixture.pool.sent == []
     assert [row[1] for row in fixture.audit.records] == ["ActionDecision"]
     assert fixture.audit.records[-1][2]["decision"] == "queue_approval"
-    (lease,) = fixture.audit.control_leases.rows.values()
-    assert (lease["kind"], lease["status"]) == ("action.approval", "active")
+    assert len(fixture.audit.held.filed) == 1
 
 
 def test_matching_component_reuse_needs_no_new_write_receipt(

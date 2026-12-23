@@ -1,0 +1,276 @@
+"""Who on this computer is the local person in the mode without sign-in.
+
+A loopback address proves nothing: every program and every account on the computer
+reaches it. Each installation has one random secret per serving port, in a file only
+its own user can read; deleting the file renews it at the next start. A request
+proves itself with that secret, or with the session value arbora's own page got for a
+one-time code. Nothing here logs a secret, a code or a value.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import ipaddress
+import os
+import secrets
+import stat
+import time
+from collections.abc import Mapping
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import platformdirs
+from filelock import FileLock, Timeout
+
+__all__ = [
+    "LocalAccess",
+    "LocalSecretRequired",
+    "access_dir",
+    "bearer_for",
+    "code_unused",
+    "forward_page",
+    "issue_code",
+    "secret_for",
+    "serving",
+    "stored_secret",
+]
+
+#: Request header carrying the page's own session value.
+PAGE_HEADER = "x-arbora-page-session"
+CODE_TTL_S = 300
+_MAX_CODES = 3
+_MAX_PAGES = 16
+
+
+class LocalSecretRequired(PermissionError):
+    """The request proves neither the local secret nor a page session."""
+
+    code = "LOCAL_SECRET_REQUIRED"
+
+
+#: The web page's port setting and its default; the page listener takes the codes.
+WEB_UI_PORT_ENV = "ARBORA_WEBUI_PORT"
+DEFAULT_WEB_UI_PORT = 8080
+
+
+def access_dir() -> Path:
+    return Path(platformdirs.user_data_dir("arbora")) / "access"
+
+
+def _private_dir(path: Path) -> Path:
+    """``path`` owned by this user with no rights for anybody else, or a refusal."""
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if os.name == "posix":
+        info = path.lstat()
+        if (
+            not stat.S_ISDIR(info.st_mode)
+            or info.st_uid != os.getuid()
+            or info.st_mode & 0o077
+        ):
+            raise PermissionError(
+                f"{path} must be a directory of this user with mode 0700"
+            )
+    return path
+
+
+def _write_private(path: Path, text: str) -> None:
+    path.unlink(missing_ok=True)
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(descriptor, "w", encoding="ascii") as handle:
+        handle.write(text)
+
+
+def stored_secret(path: Path) -> str:
+    """The secret in ``path``, or ``""``; refused when anyone else can read it."""
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return ""
+    if os.name == "posix" and (
+        not stat.S_ISREG(info.st_mode)
+        or info.st_uid != os.getuid()
+        or info.st_mode & 0o077
+    ):
+        raise PermissionError(
+            f"{path} must be a file of this user with mode 0600; delete it to renew it"
+        )
+    return path.read_text(encoding="ascii").strip()
+
+
+def serving(port: int, directory: Path | None = None) -> bool:
+    """Whether a process of this installation serves ``port`` now."""
+    path = (directory or access_dir()) / f"lock-{port}"
+    if not path.is_file():
+        return False
+    probe = FileLock(path)
+    try:
+        probe.acquire(blocking=False)
+    except Timeout:
+        return True
+    probe.release()
+    return False
+
+
+def _digest(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def forward_page(port: int, url: str) -> Path:
+    """A page only this user can read that sends the browser on to ``url``.
+
+    A browser is started with this file's name, so a code never stands on a command
+    line, which other users of the computer can read.
+    """
+    path = _private_dir(access_dir()) / f"open-{port}.html"
+    _write_private(
+        path, f'<!doctype html><meta http-equiv="refresh" content="0;url={url}">\n'
+    )
+    return path
+
+
+def _codes(directory: Path, port: int) -> Path:
+    return _private_dir(_private_dir(directory) / f"codes-{port}")
+
+
+def issue_code(port: int, directory: Path | None = None) -> str:
+    """A code the running service on ``port`` accepts once, for a few minutes."""
+    directory = directory or access_dir()
+    if not serving(port, directory):
+        raise FileNotFoundError(f"arbora is not serving on port {port}")
+    codes = _codes(directory, port)
+    unused = sorted(codes.iterdir(), key=lambda item: item.stat().st_mtime_ns)
+    for old in unused[: max(0, len(unused) - _MAX_CODES + 1)]:
+        old.unlink(missing_ok=True)
+    code = secrets.token_urlsafe(24)
+    _write_private(codes / _digest(code), "")
+    return code
+
+
+def code_unused(port: int, code: str) -> bool:
+    """Whether the code still waits for the page that exchanges it."""
+    return (access_dir() / f"codes-{port}" / _digest(code)).is_file()
+
+
+def _served_secret(directory: Path, port: int) -> str:
+    """The secret of ``port`` while arbora serves it and only its user can read it."""
+    if not serving(port, directory):
+        return ""
+    try:
+        return stored_secret(directory / f"secret-{port}")
+    except OSError:
+        return ""
+
+
+def secret_for(url: str, directory: Path | None = None) -> str:
+    """The local secret for arbora's own clients, or ``""``.
+
+    Only for a literal loopback address, only the file of exactly its port, and only
+    while arbora serves it: the secret is never sent to anything else.
+    """
+    try:
+        parsed = urlsplit(url)
+        local = ipaddress.ip_address(parsed.hostname or "").is_loopback
+        port = parsed.port
+    except ValueError:
+        return ""
+    if not local or port is None:
+        return ""
+    return _served_secret(directory or access_dir(), port)
+
+
+def bearer_for(url: str, given: str) -> str:
+    """The token a client of ``url`` sends: the given one, else the local secret."""
+    return given or secret_for(url)
+
+
+class LocalAccess:
+    """The secret, codes and page sessions of one serving process."""
+
+    def __init__(self, port: int, directory: Path | None = None) -> None:
+        self._directory = directory or access_dir()
+        self._ports = [port]
+        self._secret = ""
+        self._pages: dict[str, None] = {}
+        self._locks: list[FileLock] = []
+        _private_dir(self._directory)
+        self._claim(port)
+
+    @property
+    def secret_path(self) -> Path:
+        return self._directory / f"secret-{self._ports[0]}"
+
+    def also_serve(self, port: int) -> None:
+        """A second listener of this process shares the secret, codes and sessions."""
+        if port not in self._ports:
+            self._claim(port)
+            self._ports.append(port)
+
+    def _claim(self, port: int) -> None:
+        """Take ``port``, unless another process serves it, and keep its secret.
+
+        Codes left from an earlier start are dropped. A second port of this process
+        gets the secret of the first.
+        """
+        lock = FileLock(self._directory / f"lock-{port}")
+        try:
+            # A moment's wait: a probe of ``serving`` holds the lock very briefly.
+            lock.acquire(timeout=1)
+        except Timeout:
+            raise PermissionError(
+                f"Another arbora already serves port {port}"
+            ) from None
+        self._locks.append(lock)
+        for old in _codes(self._directory, port).iterdir():
+            old.unlink(missing_ok=True)
+        self._keep_secret(self._directory / f"secret-{port}")
+
+    def _keep_secret(self, path: Path) -> None:
+        """Read the installation's secret, or write one where there is none."""
+        kept = stored_secret(path)
+        if not self._secret:
+            self._secret = kept or secrets.token_urlsafe(32)
+        if kept != self._secret:
+            _write_private(path, self._secret)
+
+    def close(self) -> None:
+        """Stop serving: release the ports; the secret stays for the next start."""
+        for lock in self._locks:
+            lock.release()
+        self._locks.clear()
+
+    def _take_code(self, code: str) -> float:
+        """Use up the code of any of this process's listeners; return its age."""
+        for port in self._ports:
+            entry = _codes(self._directory, port) / _digest(code)
+            try:
+                age = time.time() - entry.stat().st_mtime
+                entry.unlink()
+            except FileNotFoundError:
+                continue
+            return age
+        raise LocalSecretRequired("The code is unknown or was used")
+
+    def redeem(self, code: str) -> str:
+        """Exchange an unused, unexpired code for a new page session value."""
+        if self._take_code(code) > CODE_TTL_S:
+            raise LocalSecretRequired("The code has expired")
+        value = secrets.token_urlsafe(32)
+        self._pages[value] = None
+        while len(self._pages) > _MAX_PAGES:
+            del self._pages[next(iter(self._pages))]
+        return value
+
+    def admit(self, headers: Mapping[str, str]) -> str:
+        """``"secret"`` or ``"page"`` for a request that proves itself."""
+        presented = headers.get("authorization", "")
+        if presented and secrets.compare_digest(
+            presented.encode(), f"Bearer {self._secret}".encode()
+        ):
+            return "secret"
+        page = headers.get(PAGE_HEADER, "")
+        if not presented and any(
+            secrets.compare_digest(page.encode(), known.encode())
+            for known in self._pages
+        ):
+            return "page"
+        raise LocalSecretRequired("The local secret is required")

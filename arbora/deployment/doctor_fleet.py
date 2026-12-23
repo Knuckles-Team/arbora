@@ -271,7 +271,9 @@ def _check_venv_drift() -> dict[str, Any]:
         from arbora.deployment.venv_plan import Workspace, WorkspaceNotFoundError
         from arbora.deployment.venv_sync import detect_drift
     except ImportError as exc:
-        return _result("venv_drift", "error", f"venv_sync is not importable: {exc}")
+        return _result(
+            "venv_drift", "error", f"venv_sync is not importable: {type(exc).__name__}"
+        )
 
     try:
         workspace = Workspace.discover()
@@ -282,12 +284,16 @@ def _check_venv_drift() -> dict[str, Any]:
             "no uv workspace above this checkout (normal for a deployed runtime)",
         )
     except PROBE_FAULTS as exc:  # a probe must never crash the doctor
-        return _result("venv_drift", "error", f"workspace discovery failed: {exc}")
+        return _result(
+            "venv_drift", "error", f"workspace discovery failed: {type(exc).__name__}"
+        )
 
     try:
         report = detect_drift(workspace)
     except PROBE_FAULTS as exc:  # a probe must never crash the doctor
-        return _result("venv_drift", "error", f"drift detection failed: {exc}")
+        return _result(
+            "venv_drift", "error", f"drift detection failed: {type(exc).__name__}"
+        )
 
     status = {"ok": "ok", "warn": "warn", "fail": "fail"}[report.status]
     return _result(

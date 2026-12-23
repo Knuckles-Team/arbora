@@ -10,7 +10,14 @@ import math
 from datetime import datetime
 from typing import Any
 
-__all__ = ["cap_text", "cap_widens", "counts_targets", "read_cap", "rule_end"]
+__all__ = [
+    "cap_text",
+    "cap_widens",
+    "counts_targets",
+    "is_rate",
+    "read_cap",
+    "rule_end",
+]
 
 #: The furthest end of a rule at the moment it is read: 30 days.
 MAX_RULE_LIFETIME_S = 30 * 24 * 3600.0
@@ -50,6 +57,15 @@ def read_cap(cap: Any) -> tuple[float, float] | None:
     if not math.isfinite(window_s) or window_s <= 0:
         return None
     return (targets if targets > 0 else math.inf), window_s
+
+
+def is_rate(limit: Any) -> bool:
+    """Whether ``limit`` states a number of actions and a window that can be counted."""
+    try:
+        count, window_s = int(limit["max"]), float(limit.get("window_s", 3600))
+    except (AttributeError, KeyError, OverflowError, TypeError, ValueError):
+        return False
+    return count >= 0 and math.isfinite(window_s) and window_s > 0
 
 
 def cap_widens(cap: Any, default: Any) -> bool:

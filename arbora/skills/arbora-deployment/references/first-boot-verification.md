@@ -25,7 +25,9 @@ graph, and an agent can reach the same backend over MCP.
 ## 2a. Engine identity store and agent runs
 
 - [ ] The tenant's engine identity store is claimed once per tenant graph: an
-      operator runs `config initialize` (local mode). Until then every A2A
+      operator runs `arbora-identity claim --username <name>` (local mode), which
+      also registers the identity broker; for a store claimed before, run
+      `arbora-identity register-broker`. Until then every A2A
       message answers `DELEGATION_UNAVAILABLE` with the reason
       `IDENTITY_NOT_INITIALIZED`.
 - [ ] Each identity-provider subject that may run an agent is an engine user.
@@ -65,6 +67,31 @@ graph, and an agent can reach the same backend over MCP.
       money operation, `fleet.call` or a wildcard: any of them stops the start.
 - [ ] An approval rule for `fleet.call` exists, so a destructive connector tool
       can be approved. A rule for `fleet.call:<server>:<tool>` gates one tool.
+
+## 2b. The first approver
+
+An approval counts only when the engine's directory names an active person of the
+group `action-approvers`. A role in the token alone is not enough, so a new
+installation and an upgraded one both need this step once:
+
+- [ ] The person signs in once, so the directory has an entry linked to the
+      provider's subject.
+- [ ] On the host, with a terminal, a person runs `arbora-identity add-approver
+      --provider <registry id> --subject <subject>`. The command makes itself a
+      credential for this one run and stores nothing. It shows provider, subject and person and waits for the subject to
+      be typed. For a person who cannot sign in first, add `--person <directory
+      id>` to create the link; an existing link is never moved.
+- [ ] That person approves one harmless plan with a fresh second factor. Do this
+      before the first real change is due.
+- [ ] A further approver is added with the operation
+      `identity.groups.set_members`, and the present approver approves it. Only
+      when no approver can approve any more, a person runs `add-approver` on the
+      host with `--even-if-one-exists`. It adds one person, removes nobody and
+      resets no second factor.
+
+After a restore of an older store, treat every plan that was approved before the
+restore as open: check in the target system whether its call already ran before
+you approve it again.
 
 ## 3. Browser sign-in path
 

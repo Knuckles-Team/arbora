@@ -33,26 +33,34 @@ runtimeSecret:
   # Created/synchronized outside this chart (External Secrets, a CSI driver, or
   # an operator-run `kubectl create secret`). No secret values belong in values.
   # Both arbora and the engine read it: GRAPH_SERVICE_AUTH_SECRET (the shared
-  # envelope HMAC), MEDULLA_* engine secrets, and optional
-  # ARBORA_SETUP_CODE.
+  # envelope HMAC), MEDULLA_* engine secrets, and the
+  # values that the env:// references of the configuration name.
   name: arbora-runtime
   optional: false
 
-# Identity mode. Forward configuration: arbora does not read
-# ARBORA_AUTH_MODE yet (today it always authenticates through an external
-# OIDC issuer; see the arbora-deployment skill's "Not available yet"
-# section). Once served, the mode is DURABLE engine state; this value only
-# seeds it on first boot and the stored mode wins after.
+# ARBORA_AUTH_MODE, read at every start. With `external` an identity provider signs
+# people in. The chart does not render until these are set (docs/identity.md):
+#   arbora.config: AUTH_JWT_ISSUER, AUTH_JWT_JWKS_URI, AUTH_JWT_AUDIENCE and
+#     KG_IDENTITY_OAUTH2 (or KG_AUTH_TOKEN_REF), arbora's own identity
+#   identityBroker: clientId and clientSecretRef
 identity:
-  # none | local | external. A pod never binds loopback only, so `none` renders
-  # only with the exact acknowledgement below.
-  mode: local
+  # none | external. A pod never binds loopback only, so `none` renders only with
+  # the exact acknowledgement below.
+  mode: external
   # ARBORA_IDENTITY_ISSUER / ARBORA_IDENTITY_TENANT: required outside tiny.
   issuer: ""
   tenant: ""
   # Exact string I-UNDERSTAND-ANYONE-WHO-CAN-REACH-THIS-PORT-IS-ADMIN, or empty.
   noneExposeAck: ""
   noneHostname: ""
+  # Clients of the identity provider through which a person approves and changes
+  # servers: the client of your web page, never the client of an agent or of arbora
+  # itself. Empty: every approval needs a session with a fresh second factor.
+  approvalClients: []
+  # `none` only: the accepted Host names with port, comma separated
+  # (ARBORA_AUTH_NONE_HOSTS). The mode also needs DEPLOYMENT_PROFILE tiny, a
+  # non-production APP_PROFILE and no engine secret.
+  noneHosts: ""
 
 # The client that arbora signs people in with. It holds exactly the scope
 # identity:authenticate and is not the client of arbora's own identity. Arbora fetches
@@ -65,9 +73,15 @@ identityBroker:
   # Only when the broker uses another token endpoint than arbora's own identity.
   tokenUrl: ""
 
+fleet:
+  # Servers that administer access, secrets or hosts, by the name that fleet.servers
+  # shows. all: a person approves each call, reads too. changes: each call that the tool
+  # does not declare as a read. For example {"<secret store>": all, "<hosts>": changes}.
+  alwaysAsk: {}
+
 policy:
   eunomia:
-    # "" derives from identity.mode: none -> none, local/external -> embedded.
+    # "" derives from identity.mode: none -> none, external -> embedded.
     # When on, an unreachable policy decision point fails closed.
     type: ""
     # Container path of the policy document (mount it with arbora.extraVolumes).

@@ -20,6 +20,8 @@ at call time, so a renewed process credential applies without a rebuild.
 
 from __future__ import annotations
 
+import re
+import secrets
 from collections.abc import Callable, Coroutine, Mapping
 from functools import partial
 from typing import Any
@@ -409,11 +411,9 @@ def _with_capacity(
         return bindings, nothing
     from arbora.fleet.capacity_binding import with_capacity
 
-    async def send(method: str, params: dict[str, Any], tenant: str) -> Any:
-        from medulla.generated import send_by_id
+    from .process_send import process_sender
 
-        client = await pool.connected_client(connect_context(tenant), graph)
-        return await send_by_id(client, method, params, graph)
+    send = process_sender(pool, connect_context, graph)
 
     from arbora.api.task_plan_schema import published_pin
     from arbora.fleet.capacity_binding import capacity_verdict_ask
@@ -649,7 +649,7 @@ def _with_security_evaluation(
 
 
 def _with_operator_audit(
-    bindings: Mapping[str, Any] | None,
+    bindings: Mapping[str, Any] | None, process_audit: Any
 ) -> Mapping[str, Any] | None:
     """Bind the operator-only audit chain behind pin-lag (ARBORA-OPS-R052.5).
 
@@ -660,7 +660,22 @@ def _with_operator_audit(
         return bindings
     from arbora.api.ops.operator_audit import EngineOperatorAudit
 
-    return {**bindings, "operator_audit": EngineOperatorAudit()}
+    return {**bindings, "operator_audit": EngineOperatorAudit(process_audit)}
+
+
+def _with_ops_admin(
+    bindings: Mapping[str, Any] | None, config: RuntimeConfig
+) -> Mapping[str, Any] | None:
+    """Bind this host's checks, settings and rules (ARBORA-OPS-R024.5)."""
+    if bindings is None:
+        return bindings
+    from arbora.mcp_server.served_ops_admin import HostOperations, HostPolicy
+
+    return {
+        "policy_reader": HostPolicy(config),
+        "ops_admin_store": HostOperations(config, bindings.get("health")),
+        **bindings,
+    }
 
 
 def _with_federation_sources(
@@ -723,6 +738,53 @@ def _with_host_adapters(
     return {**{k: v for k, v in adapters.items() if k not in bindings}, **bindings}
 
 
+def _approval_authority(
+    config: Any, bindings: Mapping[str, Any] | None, **process: Any
+) -> Any:
+    """The one check of approvals, as the process identity (ARBORA-OPS-R918.15)."""
+    from arbora.api.ops.approval_ports import compose_approval_authority
+
+    return compose_approval_authority(
+        admin=(bindings or {}).get("identity_admin"),
+        config=config,
+        **process,
+    )
+
+
+def _with_approval_check(
+    services: Any,
+    authority: Any,
+    leases: Any,
+    *,
+    runtime: Any,
+    graph: str,
+    action_policies: Any,
+    process_session: Any,
+) -> Any:
+    """``services`` and the action policy, both judged by the one approval check."""
+    from arbora.api.ops.approval_host import with_approvals
+    from arbora.api.ops.approval_ports import ExpectedGrants
+    from arbora.mcp_server.action_approval_binding import bind_action_approvals
+    from arbora.mcp_server.served_engine import _ambient_session
+
+    services = with_approvals(
+        services,
+        authority,
+        leases=leases,
+        plan_lease_kind=PLAN_LEASE_KIND,
+        expected=lambda tenant: ExpectedGrants.of(runtime, graph, tenant),
+    )
+    bind_action_approvals(
+        action_policies,
+        services.approvals,
+        leases=leases,
+        session=lambda: _ambient_session(process_session),
+        runtime=runtime,
+        graph=graph,
+    )
+    return services
+
+
 def _take_identity_broker(bindings: Any) -> tuple[Any, Any]:
     """The broker the host serves its A2A door with, and the bindings without it.
 
@@ -732,6 +794,16 @@ def _take_identity_broker(bindings: Any) -> tuple[Any, Any]:
         return None, None
     rest = {k: v for k, v in bindings.items() if k != "identity_broker"}
     return bindings.get("identity_broker"), rest
+
+
+async def _report_sign_in(
+    config: Any, broker: Any, admin: Any, connect: Any, claims: Any
+) -> None:
+    """Where arbora signs people in itself, say at the start when nobody can."""
+    from arbora.identity.ports import report_broker_entry
+
+    if config.enable_web_ui and config.webui_auth_mode == "eg":
+        await report_broker_entry(broker, admin, connect, claims)
 
 
 def compose_served_invocation(
@@ -799,7 +871,16 @@ def compose_served_invocation(
         _with_delivery_ports(_with_city_ports(_with_world_port(bindings)))
     )
     bindings = _with_provisioning_ports(bindings)
-    bindings = _with_operator_audit(bindings)
+    from arbora.api.invoke.eg_audit import EgAuditAdapter, ProcessAudit
+
+    async def audit_client(tenant: str) -> Any:
+        return await pool.connected_client(connect_context(tenant), graph)
+
+    process_audit = ProcessAudit(
+        audit_client, lambda tenant: connect_context(tenant).to_claims()
+    )
+    bindings = _with_operator_audit(bindings, process_audit)
+    bindings = _with_ops_admin(bindings, config)
     bindings = _with_federation_sources(bindings)
     bindings = _with_security_evaluation(bindings)
     bindings = _with_host_adapters(bindings)
@@ -843,7 +924,10 @@ def compose_served_invocation(
             bindings, pool, graph, connect_context, session
         )
         process_startup = _chained_startup(process_startup, drain_startup)
-    from arbora.identity.ports import check_identity_broker
+    from arbora.identity.ports import (
+        check_identity_broker,
+        engine_identity_admin,
+    )
 
     broker, bindings = _take_identity_broker(bindings)
     if broker is not None or config.auth_jwt_issuer:
@@ -852,6 +936,13 @@ def compose_served_invocation(
         # over-scoped credential refuses the boot.
         async def broker_startup() -> None:
             await check_identity_broker(broker, external=bool(config.auth_jwt_issuer))
+            await _report_sign_in(
+                config,
+                broker,
+                engine_identity_admin(graph),
+                lambda: pool.connected_client(connect_context(session().tenant), graph),
+                lambda: connect_context(session().tenant).to_claims(),
+            )
 
         process_startup = _chained_startup(process_startup, broker_startup)
     if (
@@ -895,8 +986,6 @@ def compose_served_invocation(
     if bindings is not None and "identity_admin" not in bindings:
         # ARBORA-IDENTITY-R018.1: the identity operations reach the engine
         # through the one administration port of the composition root.
-        from arbora.identity.ports import engine_identity_admin
-
         bindings = {**bindings, "identity_admin": engine_identity_admin(graph)}
     if bindings is not None and "memory_materializer" not in bindings:
         # ARBORA-OPS-R024.4.4: one materializer writes accepted memory file
@@ -945,9 +1034,6 @@ def compose_served_invocation(
     # make their engine ``Identity`` requests as the host service identity of this tenant.
     identity_port = _identity_port(bindings, runtime, service_claims, session)
 
-    async def audit_client(tenant: str) -> Any:
-        return await pool.connected_client(connect_context(tenant), graph)
-
     registry = get_registry()
     changes: dict[str, Any] = {"schema_validate": validate_provider_schema}
     if registry.get("fleet.call") is not None:
@@ -982,14 +1068,15 @@ def compose_served_invocation(
         op_id for op_id in EXTERNAL_EFFECT_OPERATIONS if registry.get(op_id) is not None
     )
 
-    async def gate_send(method: str, params: dict[str, Any], tenant: str) -> Any:
-        """The engine as the service identity, for the approval gate question."""
-        from medulla.generated import send_by_id
+    from .process_send import process_sender
 
+    ask_engine = process_sender(pool, connect_context, graph)
+
+    async def gate_send(method: str, params: dict[str, Any], tenant: str) -> Any:
+        """The engine as the service identity: gate, verdict and routing questions."""
         from arbora.api.ops.engine_calls import decode
 
-        client = await pool.connected_client(connect_context(tenant), graph)
-        return decode(await send_by_id(client, method, params, graph))
+        return decode(await ask_engine(method, params, tenant))
 
     # ARBORA-IDENTITY-R019.3: the resource gate asks the engine for each decision, behind
     # the capability guard (PIN-LAG); a pinned release without the method refuses.
@@ -1018,18 +1105,37 @@ def compose_served_invocation(
             gate_send, feature_schema=tenant_pin, principal=confirm_principal
         )
     )
+    from arbora.api.ops.approval_ports import ExpectedGrants
+
+    leases = _LeaseClient(PoolLeases(service_client))
+    authority = _approval_authority(
+        config, bindings, runtime=runtime, service_claims=service_claims, graph=graph
+    )
     services = build_invoke_services(
         gate_send=gate_send,
         registry=registry,
         runtime=runtime,
-        plans=_LeaseClient(PoolLeases(service_client)).store(
-            EgPlanStore, lease_kind=PLAN_LEASE_KIND, seal_key=plan_seal_key
+        plans=leases.store(
+            EgPlanStore,
+            lease_kind=PLAN_LEASE_KIND,
+            seal_key=plan_seal_key,
+            authority=authority,
+            expected=lambda tenant: ExpectedGrants.of(runtime, graph, tenant),
         ),
         policy_gate=PolicyGate(policy_mode),
-        audit_client_factory=audit_client,
+        process_audit=process_audit,
         config=config,
         admission_sources=_admission_sources(bindings),
         **changes,
+    )
+    services = _with_approval_check(
+        services,
+        authority,
+        leases.control_leases,
+        runtime=runtime,
+        graph=graph,
+        action_policies=action_policies,
+        process_session=process_session,
     )
     _bind_late_doors(
         services,
@@ -1039,7 +1145,6 @@ def compose_served_invocation(
     )
     from arbora.a2a.chain_composition import compose_approval_chain
     from arbora.a2a.engine_decide import build_ask_decide
-    from arbora.api.invoke.eg_audit import EgAuditAdapter
 
     approval_chain = compose_approval_chain(
         ask_decide=build_ask_decide(
@@ -1052,7 +1157,7 @@ def compose_served_invocation(
         client=service_client,
         graph=graph,
         tenant=minted.tenant,
-        audit_adapter=EgAuditAdapter(audit_client),
+        audit_adapter=EgAuditAdapter(process_audit),
         current_session=current_session,
     )
     from arbora.mcp_server.process_identity import process_identity_startup
@@ -1066,6 +1171,7 @@ def compose_served_invocation(
             service_client,
             str(minted.actor.actor_id),
             anonymous=config.arbora_auth_mode == "none",
+            scopes=minted.scopes,
         ),
     )
     for starter in thread_starters:
@@ -1152,6 +1258,32 @@ class _LeaseClient:
         return factory(self, **kwargs)
 
 
+def _plan_seal_key() -> bytes:
+    """The key that seals the arguments of a plan that a person confirms.
+
+    Without the setting the process makes its own. The review of such a plan then ends
+    with the process, and the person starts it again. Several processes share the reviews,
+    so with ``ARBORA_REPLICAS`` above one the start needs the setting.
+    """
+    raw_key = str(read_env("ARBORA_PLAN_SEAL_KEY_HEX") or "").strip()
+    return _shared_seal_key(raw_key) if raw_key else _own_seal_key()
+
+
+def _shared_seal_key(raw_key: str) -> bytes:
+    if re.fullmatch(r"[0-9a-fA-F]{64}", raw_key) is None:
+        raise ValueError("ARBORA_PLAN_SEAL_KEY_HEX must be 64 hexadecimal digits")
+    return bytes.fromhex(raw_key)
+
+
+def _own_seal_key() -> bytes:
+    if int(read_env("ARBORA_REPLICAS") or 1) > 1:
+        raise ValueError(
+            "ARBORA_REPLICAS is above 1, so every arbora process needs the same "
+            "ARBORA_PLAN_SEAL_KEY_HEX (64 hexadecimal digits)"
+        )
+    return secrets.token_bytes(32)
+
+
 def served_invocation_from_settings(
     *,
     keys: JwksCache,
@@ -1163,21 +1295,12 @@ def served_invocation_from_settings(
     browser_boundary_factory: BrowserBoundaryFactory | None = None,
     config: RuntimeConfig,
 ) -> Any:
-    """The served invocation from the deployment settings, or ``None``.
-
-    Without ``GRAPH_SERVICE_ENDPOINTS`` the process has no engine to bind and
-    serves no operation-invoke API.
-    """
+    """The served invocation from the deployment settings."""
     from arbora.mcp_server.task_plan import configured_task_plan
 
     task_plan_config = configured_task_plan(config)
-    if not config.graph_service_endpoints:
-        if task_plan_config is not None:
-            raise ValueError("task planning requires graph service endpoints")
-        return None
     # The host's one pool: startup composition reads EG through it too.
     pool = engine_pool()
-    raw_key = str(read_env("ARBORA_PLAN_SEAL_KEY_HEX") or "").strip()
     return compose_served_invocation(
         keys=keys,
         pool=pool,
@@ -1188,7 +1311,7 @@ def served_invocation_from_settings(
         process_session=process_session,
         action_policies=action_policies,
         policy_mode=str(read_env("EUNOMIA_MODE") or "none"),
-        plan_seal_key=bytes.fromhex(raw_key) if raw_key else None,
+        plan_seal_key=_plan_seal_key(),
         bindings=bindings,
         fleet_effect=fleet_effect,
         task_plan_config=task_plan_config,

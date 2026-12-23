@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import time
 import uuid
+from collections.abc import AsyncIterator
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
@@ -12,7 +13,6 @@ from typing import Any
 import msgpack
 import pytest
 
-from arbora.access import approval_leases
 from arbora.api.invoke.bootstrap import (
     build_operation_runtime,
     build_service_claims,
@@ -24,9 +24,10 @@ from arbora.api.ops import (
     approval_receipts,
     approval_rule_admin,
     finance_orders,
-    single_operator,
     step_admission,
 )
+from arbora.api.ops.action_approvals import ActionApprovals
+from arbora.api.ops.approval_ports import ProcessDecisionRecords, ProcessKeyValues
 from arbora.api.ops.registry_factory import get_registry
 from arbora.core.settings import RuntimeConfig
 from arbora.deployment.config_generator import PROCESS_IDENTITY_ROLES
@@ -44,7 +45,13 @@ from arbora.security.session import (
 from tests.a2a.test_tool_task_native import _session
 from tests.access.test_approval_decision_real_engine import OWNER, Runtime, _prepare
 from tests.fleet.test_run_pause_real_engine import _engine, _engine_process
-from tests.test_real_boot import HEAVY_BOOT_TEST_TIMEOUT_S, TENANT, TENANT_GRAPH
+from tests.test_real_boot import (
+    HEAVY_BOOT_TEST_TIMEOUT_S,
+    PROCESS_SUBJECT,
+    TENANT,
+    TENANT_GRAPH,
+    _server_binary,
+)
 
 pytestmark = [
     pytest.mark.real_boot,
@@ -67,6 +74,12 @@ KINDS = {
     "governance_rule",
 }
 
+#: A label that no rule guards.
+ORDINARY = "OrdinaryTask"
+
+#: What a writer of nodes holds.
+WRITE = ("kg:read", "kg:write", "node:write")
+
 
 class Host:
     """The process, one signed-in person and the engine they share."""
@@ -76,7 +89,7 @@ class Host:
         process: GraphSession = _session().with_graph(TENANT_GRAPH)
         roles = tuple(PROCESS_IDENTITY_ROLES)
         #: The process holds exactly the roles that a deployment gives it.
-        self.process = replace(
+        self.process: Any = replace(
             process,
             actor=replace(process.actor, roles=roles),
             scopes=_resolve_authenticated_scopes(replace(process.actor, roles=roles)),
@@ -164,32 +177,17 @@ async def _registry(host: Host) -> None:
 
 
 async def _spent(host: Host) -> None:
-    now = int(time.time() * 1000)
-    grant = {"kind": "config.set", "target": "X", "request_digest": "d" * 64}
-    with use_session(host.process):
-        lease = await asyncio.to_thread(
-            approval_leases.file_approval, host.engine, grant, now_ms=now
-        )
-        await asyncio.to_thread(
-            approval_leases.decide_approval,
-            host.engine,
-            lease,
-            "approved",
-            approver="usr:approver",
-        )
-    with use_session(host.process):
-        assert await asyncio.to_thread(
-            approval_leases.granted_approval, host.engine, "d" * 64, now_ms=now
-        )
+    """The mark that an approval was used lives in the process's own key space."""
+    approvals = ActionApprovals(
+        SimpleNamespace(),  # type: ignore[arg-type]
+        leases=None,
+        spent=lambda tenant: ProcessKeyValues(host.runtime, TENANT_GRAPH, tenant),
+        session=lambda: host.person,
+    )
     with use_session(host.person):
-        # The same request at the same millisecond, sent at once: one of them wins.
+        # The same approval, used at once by many callers: one of them gets it.
         spent = await asyncio.gather(
-            *(
-                asyncio.to_thread(
-                    approval_leases._spend, host.engine, lease, "d" * 64, now
-                )
-                for _ in range(8)
-            )
+            *(approvals._claim(TENANT, "action_approval:spent") for _ in range(8))
         )
     assert sorted(spent) == [False] * 7 + [True]
 
@@ -252,9 +250,13 @@ async def _order(host: Host) -> None:
     await host.handled("order.proposal.confirm", params)
 
 
-async def _sign_in(host: Host) -> None:
-    item = {"approval_id": "a1", "decision": "granted"}
-    await host.handled("approvals.decide", item, single_operator.single_operator_reauth)
+async def _decision(host: Host) -> None:
+    records = ProcessDecisionRecords(host.runtime, TENANT_GRAPH)
+    with use_session(host.person):
+        node_id = f"approval-reauth:{TENANT}:{'e' * 64}"
+        body = {"type": "ApprovalReauth", "node_type": "ApprovalReauth"}
+        await records.create(TENANT, node_id, {**body, "tenant": TENANT})
+        assert await records.read(TENANT, node_id)
 
 
 async def _wallet(host: Host) -> None:
@@ -274,22 +276,282 @@ async def _wallet(host: Host) -> None:
     await wallet.reconcile(projection, "k1")
 
 
-async def _forged(host: Host) -> dict[str, str]:
-    """What the engine answers to a person's own generic write of each kind."""
+async def _records(host: Host, kinds: set[str]) -> dict[str, dict[str, bytes]]:
+    """Each stored record of ``kinds`` by kind and node id, with its content."""
+    from medulla.generated import send_by_id
+
+    held: dict[str, dict[str, bytes]] = {}
+    scopes = ("kg:read", "kg:admin", "node:write")
+    async with host.runtime.as_principal(PROCESS_SUBJECT, *scopes) as client:
+        for kind in sorted(kinds):
+            query = f"MATCH (n {{type: '{kind}'}}) RETURN n.id AS id LIMIT 100"
+            with use_session(host.process):
+                rows = await asyncio.to_thread(host.engine.query_cypher, query)
+            for row in rows:
+                stored = await send_by_id(
+                    client, "GetNodeProperties", {"node_id": row["id"]}, TENANT_GRAPH
+                )
+                held.setdefault(kind, {})[row["id"]] = msgpack.packb(stored)
+    return held
+
+
+def _changing_ways(kind: str, node_id: str) -> dict[str, tuple[str, dict[str, Any]]]:
+    """Requests that change or remove a stored record without a plain write of its node."""
+    claimed = msgpack.packb({"status": "claimed", "decision": "approved"})
+    claim = {"label": kind, "updates_msgpack": claimed}
+    raise_weight = {"node_id": node_id, "now_ms": 1, "weight": 0.9}
+    decay = {"node_id": node_id, "now_ms": 2, "half_life_ms": 1}
+    return {
+        "Batch claim": _batch(node_id, {"op": "ClaimNext", **claim}),
+        "Batch reinforce": _batch(node_id, {"op": "Reinforce", **raise_weight}),
+        "ClaimNext": ("ClaimNext", claim),
+        "Reinforce": ("Reinforce", raise_weight),
+        "DecayNode": ("DecayNode", decay),
+        "RemoveNode": ("RemoveNode", {"node_id": node_id}),
+    }
+
+
+def _creating_ways(kind: str) -> dict[str, tuple[str, dict[str, Any]]]:
+    """Requests that make a new record under an id that is free."""
+    label = {"type": kind, "node_type": kind}
+    body = {"properties_msgpack": msgpack.packb(label)}
+    add, upsert = (
+        msgpack.packb([{"op": op, "id": f"{op}:{kind}", "properties": label}])
+        for op in ("add_node", "upsert_node")
+    )
+    return {
+        "AddNode": ("AddNode", {"node_id": f"added:{kind}", **body}),
+        "CreateNodeIfAbsent": (
+            "CreateNodeIfAbsent",
+            {"node_id": f"created:{kind}", **body},
+        ),
+        "Batch create": _batch(
+            f"batch:{kind}",
+            {"op": "CreateNodeIfAbsent", "node_id": f"batch:{kind}", **body},
+        ),
+        "BatchUpdate add": ("BatchUpdate", {"operations_msgpack": add}),
+        "BatchUpdate upsert": ("BatchUpdate", {"operations_msgpack": upsert}),
+    }
+
+
+def _relabelling_ways(kind: str, node_id: str) -> dict[str, tuple[str, dict[str, Any]]]:
+    """Requests that turn an existing record into one of ``kind``."""
+    label = {"type": kind, "node_type": kind}
+    fields = {
+        "node_id": node_id,
+        "conditions_msgpack": msgpack.packb({"status": "pending"}),
+        "updates_msgpack": msgpack.packb(label),
+    }
+    upsert = [{"op": "upsert_node", "id": node_id, "properties": label}]
+    statement = (
+        f"MATCH (n {{id: '{node_id}'}}) SET n.type = '{kind}', n.node_type = '{kind}'"
+    )
+    return {
+        "CompareAndSetNodeFields": (
+            "CompareAndSetNodeFields",
+            fields,
+        ),
+        "Batch compare": _batch(node_id, {"op": "CompareAndSetNodeFields", **fields}),
+        "BatchUpdate relabel": (
+            "BatchUpdate",
+            {"operations_msgpack": msgpack.packb(upsert)},
+        ),
+        "Cypher": ("CypherQuery", {"query": statement, "mode": "write"}),
+    }
+
+
+def _batch(node_id: str, operation: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    """``operation`` behind a harmless one, which must not carry it along."""
+    note = {
+        "op": "CreateNodeIfAbsent",
+        "node_id": f"note:{operation['op']}:{node_id}",
+        "properties_msgpack": msgpack.packb({"type": "Note", "node_type": "Note"}),
+    }
+    return "Batch", {"operations": [note, operation]}
+
+
+async def _plant(client: Any, kind: str, *node_ids: str, **access: str) -> None:
+    """Store records of ``kind`` that every changing way would really change.
+
+    A claim takes a pending node, and a memory write only one with an importance. On a
+    record without them these requests do nothing, and their answer would prove nothing.
+    """
+    from medulla.generated import send_by_id
+
+    reachable = {"status": "pending", "importance": 0.5, "last_access_ms": 1}
+    body = {"type": kind, "node_type": kind, **reachable, **access}
+    for node_id in node_ids:
+        params = {"node_id": node_id, "properties_msgpack": msgpack.packb(body)}
+        await send_by_id(client, "CreateNodeIfAbsent", params, TENANT_GRAPH)
+
+
+async def _answer(client: Any, request: tuple[str, dict[str, Any]]) -> str:
+    """The engine's answer to one request, or its refusal, as text."""
     from medulla import EngineResponseError
     from medulla.generated import send_by_id
 
-    answers = {}
-    async with host.runtime.as_principal(OWNER, "kg:write", "node:write") as client:
-        for kind in sorted(KINDS):
-            body = msgpack.packb({"type": kind, "node_type": kind})
-            params = {"node_id": f"forged:{kind}", "properties_msgpack": body}
-            try:
-                await send_by_id(client, "CreateNodeIfAbsent", params, TENANT_GRAPH)
-                answers[kind] = "written"
-            except EngineResponseError as exc:
-                answers[kind] = str(exc)
-    return answers
+    try:
+        reply = await send_by_id(client, *request, TENANT_GRAPH)
+    except EngineResponseError as exc:
+        return str(exc)
+    return f"answered {reply!r}"
+
+
+async def _readable(client: Any, node_ids: list[str]) -> list[str]:
+    """The ids whose record a read by id shows to the client."""
+    seen = []
+    for node_id in node_ids:
+        said = await _answer(client, ("GetNodeProperties", {"node_id": node_id}))
+        if "importance" in said:
+            seen.append(node_id)
+    return seen
+
+
+async def _ways_work_on_an_ordinary_record(host: Host, person: Any) -> None:
+    """Each way changes an unprotected record, so a refusal elsewhere says something."""
+    ways = _changing_ways(ORDINARY, "ordinary:0")
+    await _plant(person, ORDINARY, *(f"ordinary:{n}" for n in range(len(ways))))
+    idle = []
+    for way, request in {**ways, **_creating_ways(ORDINARY)}.items():
+        before = await _records(host, {ORDINARY})
+        said = await _answer(person, request)
+        changed = await _records(host, {ORDINARY}) != before
+        print(f"{ORDINARY} by {way}: changed={changed} {said}")
+        if not changed:
+            idle.append(f"{way}: {said}")
+    assert idle == [], "these ways change nothing: " + "\n".join(idle)
+
+
+async def _hidden_records(host: Host, process: Any, person: Any) -> list[str]:
+    """The person cannot read them: denied, or the answer for a record that is absent."""
+    for kind in KINDS:
+        await _plant(process, kind, f"hidden:{kind}")
+    assert await _readable(person, [f"hidden:{kind}" for kind in KINDS]) == []
+    absent = {
+        way: await _answer(person, request)
+        for way, request in _changing_ways("AbsentTask", "absent:0").items()
+    }
+    wrong = []
+    async for way, name, said in _tried(host, person, "hidden"):
+        if "POLICY_DENIED" not in said and said != absent[way]:
+            wrong.append(f"{name}: {said}, but for an absent record: {absent[way]}")
+    return wrong
+
+
+async def _open_records(host: Host, process: Any, person: Any) -> list[str]:
+    """The person can read them: denied, whatever the way."""
+    for kind in KINDS:
+        await _plant(process, kind, f"open:{kind}", _shared_scope="org")
+    ids = sorted(f"open:{kind}" for kind in KINDS)
+    assert await _readable(person, ids) == ids
+    wrong = [
+        f"{name}: {said}"
+        async for _way, name, said in _tried(host, person, "open")
+        if "POLICY_DENIED" not in said
+    ]
+    await _require_no_note(host, *ids)
+    return wrong
+
+
+async def _tried(host: Host, person: Any, state: str) -> AsyncIterator[tuple[str, ...]]:
+    """Every changing way on every ``state`` record, and that none of them did anything."""
+    held = await _records(host, KINDS)
+    # The comparison below reads real content of every kind.
+    assert {k for k in KINDS if held.get(k, {}).get(f"{state}:{k}")} == KINDS
+    assert msgpack.packb(None) not in [
+        v for rows in held.values() for v in rows.values()
+    ]
+    for kind in sorted(KINDS):
+        for way, request in _changing_ways(kind, f"{state}:{kind}").items():
+            said = await _answer(person, request)
+            print(f"{state} {kind} by {way}: {said}")
+            yield way, f"{state} {kind} by {way}", said
+    await _require_unchanged(host, held)
+
+
+async def _require_no_note(host: Host, *node_ids: str) -> None:
+    """A refused batch leaves its harmless operation out too."""
+    notes = await _records(host, {"Note"})
+    assert [n for n in notes.get("Note", {}) if n.endswith(node_ids)] == []
+
+
+async def _require_unchanged(host: Host, held: dict[str, dict[str, bytes]]) -> None:
+    """The whole set of records, ids and content, is the one from before."""
+    after = await _records(host, KINDS)
+    changed = [kind for kind in sorted(KINDS) if after.get(kind) != held.get(kind)]
+    print(f"kinds with a made, changed or removed record: {changed}")
+    assert changed == []
+
+
+async def _new_records(host: Host, person: Any) -> list[str]:
+    """A new record is denied, whether or not the person could read it."""
+    held = await _records(host, KINDS)
+    wrong = []
+    for kind in sorted(KINDS):
+        for way, request in _creating_ways(kind).items():
+            said = await _answer(person, request)
+            print(f"new {kind} by {way}: {said}")
+            if "POLICY_DENIED" not in said:
+                wrong.append(f"new {kind} by {way}: {said}")
+    await _require_unchanged(host, held)
+    await _require_no_note(host, *(f"batch:{kind}" for kind in KINDS))
+    return wrong
+
+
+async def _own_records(host: Host, person: Any) -> list[str]:
+    """A person's own ordinary record never becomes one of a guarded kind."""
+    other = "OtherTask"
+    ways = _relabelling_ways(other, "")
+    # First on an unprotected kind: each way really changes the label.
+    for n, way in enumerate(ways):
+        node_id = f"relabel:{n}"
+        await _plant(person, ORDINARY, node_id)
+        said = await _answer(person, _relabelling_ways(other, node_id)[way])
+        assert node_id in (await _records(host, {other})).get(other, {}), (way, said)
+    held = await _records(host, KINDS)
+    wrong = []
+    for kind in sorted(KINDS):
+        node_id = f"own:{kind}"
+        await _plant(person, ORDINARY, node_id)
+        for way, request in _relabelling_ways(kind, node_id).items():
+            said = await _answer(person, request)
+            print(f"own record to {kind} by {way}: {said}")
+            if "POLICY_DENIED" not in said:
+                wrong.append(f"own record to {kind} by {way}: {said}")
+        assert node_id in (await _records(host, {ORDINARY}))[ORDINARY]
+    await _require_unchanged(host, held)
+    return wrong
+
+
+async def _forged_by_a_person(host: Host) -> list[str]:
+    """Every answer to a person's forged record that is not the refusal it must be."""
+    async with (
+        host.runtime.as_principal(PROCESS_SUBJECT, *WRITE) as process,
+        host.runtime.as_principal(OWNER, *WRITE) as person,
+    ):
+        await _ways_work_on_an_ordinary_record(host, person)
+        wrong = await _own_records(host, person)
+        wrong += await _new_records(host, person)
+        wrong += await _hidden_records(host, process, person)
+        # A claim takes any readable record of a kind, so these come last.
+        return wrong + await _open_records(host, process, person)
+
+
+def _require_the_rule_in_the_engine() -> None:
+    """Name the engine under test, and stop on one that was built without the rule.
+
+    The engine reports a version but no build, so the file says it: the engine names
+    each kind that it guards.
+    """
+    import hashlib
+    import mmap
+
+    with open(_server_binary(), "rb") as binary:
+        digest = hashlib.file_digest(binary, "sha256").hexdigest()
+        print(f"engine under test: sha256 {digest}")
+        with mmap.mmap(binary.fileno(), 0, access=mmap.ACCESS_READ) as content:
+            unknown = {kind for kind in KINDS if content.find(kind.encode()) < 0}
+    assert unknown == set(), f"the engine {digest} is too old: it has no such rule"
 
 
 async def _all_writers(stack: dict[str, Any]) -> None:
@@ -302,7 +564,7 @@ async def _all_writers(stack: dict[str, Any]) -> None:
         "rules": _rules,
         "playbook": _playbook,
         "order": _order,
-        "sign-in": _sign_in,
+        "decision": _decision,
         "wallet": _wallet,
     }
     failed = {}
@@ -313,10 +575,11 @@ async def _all_writers(stack: dict[str, Any]) -> None:
             failed[name] = repr(outcome)
     assert failed == {}
     with use_session(host.process):
-        # The policy reads a `governance_rule`; no operation of arbora writes one.
-        assert await host.labels() == KINDS - {"governance_rule"}
-    refused = await _forged(host)
-    assert {k: v for k, v in refused.items() if "POLICY_DENIED" not in v} == {}
+        # The policy reads a `governance_rule`; no operation of arbora writes one. A used
+        # approval is marked in the process's own key space, not by an `ApprovalSpend`.
+        assert await host.labels() == KINDS - {"governance_rule", "ApprovalSpend"}
+    wrong = await _forged_by_a_person(host)
+    assert wrong == [], "\n".join(wrong)
 
 
 def test_a_persons_operation_writes_each_record_as_the_process(
@@ -325,9 +588,6 @@ def test_a_persons_operation_writes_each_record_as_the_process(
     async def nothing(*_args: Any, **_kwargs: Any) -> None:
         return None
 
-    async def one_person(_context: Any) -> frozenset[str]:
-        return frozenset({OWNER})
-
     async def admission(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
         receipt = {"proposer": "agent:other"}
         return {"receipt_id": "r", "receipt_digest": "b" * 64, "receipt": receipt}
@@ -335,7 +595,7 @@ def test_a_persons_operation_writes_each_record_as_the_process(
     # What each operation checks before it writes has tests of its own.
     monkeypatch.setattr(approval_receipts, "_approved_item", nothing)
     monkeypatch.setattr(approval_rule_admin, "_require_rule_authority", nothing)
-    monkeypatch.setattr(single_operator, "_human_principals", one_person)
     monkeypatch.setattr(finance_orders, "engine_send", admission)
+    _require_the_rule_in_the_engine()
     with _engine_process() as stack:
         asyncio.run(_all_writers(stack))

@@ -56,3 +56,8 @@ See [design](plan.md) and [tests](test-spec.md). Generated delivery evidence is 
 - [x] T052 ARBORA-MESSAGING-R800.1004 One failed heartbeat does not stop polling; a lost lease re-acquires.
 - [x] T053 ARBORA-MESSAGING-R800.1005 Describe the intake lease machine in the ontology.
 - [x] T054 ARBORA-MESSAGING-R800.7 The Telegram adapter speaks the Bot HTTP API with httpx and has no SDK dependency.
+- [ ] T055 [US1] ARBORA-MESSAGING-R010 Offer the channel message.
+  - Files: `arbora/messaging/service.py`, new: `tests/integration/test_channel_message.py`.
+  - Outcome: The test must list the channels, send to a stand-in channel, refuse the approval, name a channel that is not configured, repeat the call, cut the answer of the channel, and try to send from a plan, a schedule and an agent run.
+  - Refusal triggers: CHANNEL_NOT_CONFIGURED.
+  - Accept: `pytest tests/integration/test_channel_message.py::test_one_approved_message_reaches_the_chosen_channel -q`.

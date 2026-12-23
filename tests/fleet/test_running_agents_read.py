@@ -75,7 +75,9 @@ def _lease(item_id: str, tenant: str, state: str = "running", **kw: Any) -> dict
 def _context(monkeypatch, *, tenant, owner, rows, leases):
     sent: list[dict[str, Any]] = []
 
-    async def engine_send(context, method, params, **_):
+    async def engine_send(context, method, params, *, scope):
+        # Arbora reads the leases with its own right: no person holds this one.
+        assert scope == "capacity:read"
         sent.append({"method": method, **params["request"]})
         return {
             "leases": [
@@ -86,7 +88,9 @@ def _context(monkeypatch, *, tenant, owner, rows, leases):
             "next_cursor": None,
         }
 
-    monkeypatch.setattr("arbora.fleet.running_agents.engine_send", engine_send)
+    monkeypatch.setattr(
+        "arbora.fleet.running_agents.engine_send_as_process", engine_send
+    )
     session = SimpleNamespace(tenant=tenant, owner=owner)
     ports = OperationPorts(
         running_agents=EngineRunningAgents(), run_identity=Identity()
@@ -229,7 +233,7 @@ def test_the_read_is_registered_and_the_host_composes_its_port() -> None:
     from arbora.api.ops.registry_factory import get_registry
 
     op = Registry(capacity.operations())["capacity.agents.running"]
-    assert op.scopes == {"capacity:read"} and op.params.model_fields == {}
+    assert op.scopes == {"work:read"} and op.params.model_fields == {}
     assert "capacity.agents.running" in {o.id for o in get_registry()}
     assert isinstance(build_operation_ports().running_agents, EngineRunningAgents)
 

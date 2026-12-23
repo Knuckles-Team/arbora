@@ -10,7 +10,6 @@ from typing import Any
 
 from pydantic import Field
 
-from arbora.access.approval import ApprovalDecisions
 from arbora.core.event_loop import run_blocking_ordered
 from arbora.core.settings import RuntimeConfig
 from arbora.mcp_server.host_caches import ToolTable
@@ -22,17 +21,16 @@ logger = logging.getLogger(__name__)
 def register_governance_tools(
     mcp: Any,
     tools: ToolTable,
-    approvals: ApprovalDecisions,
     engine_provider: Callable[[], Any],
     config: RuntimeConfig,
 ) -> None:
-    """Register approval decisions, risk vetoes, and ActionPolicy verification."""
+    """Register risk vetoes, and ActionPolicy verification."""
 
     @mcp.tool(
         name="graph_governance",
         description=(
-            "Govern orchestration actions. Actions: 'grant_approval' atomically decides a "
-            "pending action approval; 'submit_risk_veto' records a governed veto against an "
+            "Govern orchestration actions. Actions: "
+            "'submit_risk_veto' records a governed veto against an "
             "existing target; 'verify_action' evaluates an ActionPolicy request without "
             "writing a decision or approval; 'ownership_report' runs the W2.8 per-graph "
             "RBAC-ownership disposition pass (read-only) over the live engine catalog; "
@@ -57,15 +55,9 @@ def register_governance_tools(
         action: str = Field(
             default="verify_action",
             description=(
-                "grant_approval | submit_risk_veto | verify_action | ownership_report | "
+                "submit_risk_veto | verify_action | ownership_report | "
                 "ownership_apply | claim_ownership | policy_status"
             ),
-        ),
-        approval_id: str = Field(
-            default="", description="Pending action_approval:* id (grant_approval)."
-        ),
-        decision: str = Field(
-            default="approved", description="approved | denied (grant_approval)."
         ),
         target_id: str = Field(
             default="",
@@ -134,10 +126,7 @@ def register_governance_tools(
         return await run_blocking_ordered(
             _execute_governance_action,
             engine,
-            approvals=approvals,
             action=action,
-            approval_id=approval_id,
-            decision=decision,
             target_id=target_id,
             reason=reason,
             kind=kind,
@@ -158,10 +147,7 @@ def register_governance_tools(
 def _execute_governance_action(
     engine: Any,
     *,
-    approvals: ApprovalDecisions,
     action: str,
-    approval_id: str,
-    decision: str,
     target_id: str,
     reason: str,
     kind: str,
@@ -175,12 +161,6 @@ def _execute_governance_action(
     apply: bool,
 ) -> str:
     try:
-        if action == "grant_approval":
-            return json.dumps(
-                approvals.decide(engine, approval_id, decision),
-                default=str,
-            )
-
         if action == "submit_risk_veto":
             if not target_id:
                 raise ValueError("target_id is required for submit_risk_veto")

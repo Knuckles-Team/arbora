@@ -108,6 +108,7 @@ class _Fleet:
             session=SimpleNamespace(actor=actor),
             principal=actor.actor_id,
             tenant=actor.tenant_id,
+            direct=True,
         )
         return await gateway.call(
             caller, "one", "read", {}, expected_effect=Effect.READ

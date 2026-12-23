@@ -48,6 +48,7 @@ __all__ = [
     "ConfiguredRegistry",
     "ConfiguredView",
     "configured_registrations",
+    "engine_decides",
     "is_configured",
 ]
 
@@ -617,3 +618,9 @@ def is_configured(name: Any) -> bool:
     """Whether the deployment's fleet file names this server."""
     view = registry_view()
     return isinstance(view, ConfiguredView) and name in view.configured
+
+
+def engine_decides(registration: Any, raw_catalog: Mapping[str, Any]) -> bool:
+    """Whether the engine's pack, not the registration, says how a server is reached."""
+    name, connector = registration.name, registration.kind == "connector"
+    return connector and name in raw_catalog and not is_configured(name)

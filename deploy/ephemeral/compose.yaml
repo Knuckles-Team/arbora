@@ -7,6 +7,7 @@
 # survives `down --volumes`.
 #
 # Usage (Docker Compose v2.24+):
+#   (set the sign-in settings of deploy/compose/.env.example first)
 #   ARBORA_IMAGE=<immutable image> FIXTURE_CONNECTOR_IMAGE=<immutable image> \
 #     docker compose -f deploy/ephemeral/compose.yaml up --wait --wait-timeout 120
 #   docker compose -f deploy/ephemeral/compose.yaml down --volumes
@@ -39,10 +40,18 @@ services:
     environment:
       APP_PROFILE: dev
       DEPLOYMENT_PROFILE: tiny
-      ARBORA_AUTH_MODE: local
+      ARBORA_AUTH_MODE: external
       EUNOMIA_TYPE: embedded
       SECRETS_BACKEND: vault
       ALLOWED_HOSTS: localhost,127.0.0.1
+      AUTH_JWT_ISSUER: ${AUTH_JWT_ISSUER:?set AUTH_JWT_ISSUER to the issuer of your identity provider, see docs/identity.md}
+      AUTH_JWT_JWKS_URI: ${AUTH_JWT_JWKS_URI:?set AUTH_JWT_JWKS_URI to the key address of your identity provider, see docs/identity.md}
+      AUTH_JWT_AUDIENCE: ${AUTH_JWT_AUDIENCE:?set AUTH_JWT_AUDIENCE to the audience of the tokens for arbora, see docs/identity.md}
+      KG_IDENTITY_OAUTH2: ${KG_IDENTITY_OAUTH2:?set KG_IDENTITY_OAUTH2 to the token_url, client_id and client_secret reference of arbora, see docs/identity.md}
+      IDENTITY_BROKER_CLIENT_ID: ${IDENTITY_BROKER_CLIENT_ID:?set IDENTITY_BROKER_CLIENT_ID to the client of the identity broker, see docs/identity.md}
+      IDENTITY_BROKER_CLIENT_SECRET_REF: env://ARBORA_BROKER_CLIENT_SECRET
+      ARBORA_CLIENT_SECRET: ${ARBORA_CLIENT_SECRET:-}
+      ARBORA_BROKER_CLIENT_SECRET: ${ARBORA_BROKER_CLIENT_SECRET:-}
     env_file:
       - path: ../compose/arbora-runtime.env
     ports:

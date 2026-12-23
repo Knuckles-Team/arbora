@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import make_dataclass
 from types import SimpleNamespace
 from typing import Any
 
@@ -18,7 +19,7 @@ def caller(
     tenant: str = TENANT,
     scopes: frozenset[str] = frozenset({"identity:self"}),
     **changes: Any,
-) -> SimpleNamespace:
+) -> Any:
     base = {
         "principal": principal,
         "tenant": tenant,
@@ -30,7 +31,7 @@ def caller(
         "credential_kind": "bearer",
     }
     base.update(changes)
-    return SimpleNamespace(**base)
+    return make_dataclass("Caller", list(base))(**base)
 
 
 class Engine:
@@ -98,8 +99,11 @@ class Engine:
         return await self.send(context, method, params, **kw)
 
 
-def context(who: SimpleNamespace, **extra: Any) -> SimpleNamespace:
+def context(who: Any, **extra: Any) -> SimpleNamespace:
     events: list[Any] = []
+
+    async def reserve(event: Any, cls: Any, c: Any) -> str:
+        return "reserved"
 
     async def write(event: Any, cls: Any, c: Any) -> None:
         events.append(event)
@@ -107,7 +111,8 @@ def context(who: SimpleNamespace, **extra: Any) -> SimpleNamespace:
     return SimpleNamespace(
         caller=who,
         services=extra.pop("services", {}),
-        operation_services=SimpleNamespace(audit_write=write),
+        operation_services=SimpleNamespace(audit_preflight=reserve, audit_write=write),
+        surface=extra.pop("surface", "http"),
         idempotency_key="key-1",
         client=None,
         events=events,

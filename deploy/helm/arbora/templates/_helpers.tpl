@@ -55,7 +55,7 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | quote }}
 {{- if or (not (include "arbora.unified" .)) .Values.engine.tcp.enabled }}true{{ end -}}
 {{- end }}
 
-{{/* Eunomia default per identity mode: none -> none, local/external -> embedded. */}}
+{{/* Eunomia default per identity mode: none -> none, external -> embedded. */}}
 {{- define "arbora.eunomiaType" -}}
 {{- if .Values.policy.eunomia.type -}}
 {{- .Values.policy.eunomia.type -}}
@@ -66,12 +66,67 @@ embedded
 {{- end -}}
 {{- end }}
 
+{{/* Arbora does not start in external mode without these; one sentence names them all. */}}
+{{- define "arbora.validateSignIn" -}}
+{{- if eq .Values.identity.mode "external" -}}
+{{- $config := .Values.arbora.config -}}
+{{- $missing := list -}}
+{{- range list "AUTH_JWT_ISSUER" "AUTH_JWT_JWKS_URI" "AUTH_JWT_AUDIENCE" -}}
+{{- if not (get $config .) -}}{{- $missing = append $missing (printf "arbora.config.%s" .) -}}{{- end -}}
+{{- end -}}
+{{- if not (or (get $config "KG_IDENTITY_OAUTH2") (get $config "KG_AUTH_TOKEN_REF")) -}}
+{{- $missing = append $missing "arbora.config.KG_IDENTITY_OAUTH2 (or KG_AUTH_TOKEN_REF)" -}}
+{{- end -}}
+{{- range list "clientId" "clientSecretRef" -}}
+{{- if not (get $.Values.identityBroker .) -}}{{- $missing = append $missing (printf "identityBroker.%s" .) -}}{{- end -}}
+{{- end -}}
+{{- if $missing -}}
+{{- fail (printf "identity.mode=external signs people in with your identity provider, so set %s (see docs/identity.md)" (join ", " $missing)) -}}
+{{- end -}}
+{{- range list "AUTH_JWT_ISSUER" "AUTH_JWT_JWKS_URI" -}}
+{{- if not (hasPrefix "https://" (get $config .)) -}}
+{{- fail (printf "arbora.config.%s must be an https:// address of your identity provider" .) -}}
+{{- end -}}
+{{- end -}}
+{{- include "arbora.validateOwnIdentity" $config -}}
+{{- end -}}
+{{- end }}
+
+{{/* arbora's own identity: a rendered manifest holds a reference to the secret, never the
+     secret. The message does not repeat the refused value. */}}
+{{- define "arbora.validateOwnIdentity" -}}
+{{- $reference := "^(env|openbao|vault|file)://.+" -}}
+{{- with get . "KG_AUTH_TOKEN_REF" -}}
+{{- if not (regexMatch $reference (toString .)) -}}
+{{- fail "arbora.config.KG_AUTH_TOKEN_REF must be a reference, for example env://ARBORA_TOKEN" -}}
+{{- end -}}
+{{- end -}}
+{{- with get . "KG_IDENTITY_OAUTH2" -}}
+{{- $oauth2 := . -}}
+{{- if kindIs "string" . -}}{{- $oauth2 = fromJson . -}}{{- end -}}
+{{- $given := values (pick $oauth2 "client_secret" "client_secret_ref") | compact -}}
+{{- $clear := false -}}
+{{- range $given -}}{{- if not (regexMatch $reference (toString .)) -}}{{- $clear = true -}}{{- end -}}{{- end -}}
+{{- if or $clear (not $given) -}}
+{{- fail "arbora.config.KG_IDENTITY_OAUTH2 must be a JSON object whose client_secret is a reference, for example env://ARBORA_CLIENT_SECRET" -}}
+{{- end -}}
+{{- /* This address receives the secret. */ -}}
+{{- if not (regexMatch "^(https://.+|http://(localhost|127\\.0\\.0\\.1|\\[::1\\])(:[0-9]+)?(/.*)?)$" (toString (get $oauth2 "token_url"))) -}}
+{{- fail "arbora.config.KG_IDENTITY_OAUTH2 must have an https token_url; http is taken for this host only" -}}
+{{- end -}}
+{{- end -}}
+{{- end }}
+
 {{/* Render-time guard rails. Each failure names the value to change. */}}
 {{- define "arbora.validate" -}}
 {{- $ack := "I-UNDERSTAND-ANYONE-WHO-CAN-REACH-THIS-PORT-IS-ADMIN" -}}
 {{- if and (eq .Values.identity.mode "none") (ne .Values.identity.noneExposeAck $ack) -}}
-{{- fail (printf "identity.mode=none on Kubernetes needs identity.noneExposeAck=%s: a pod never binds loopback only, so anyone who reaches it is an administrator. Use local or external instead." $ack) -}}
+{{- fail (printf "identity.mode=none on Kubernetes needs identity.noneExposeAck=%s: a pod never binds loopback only, so anyone who reaches it is an administrator. Use external instead." $ack) -}}
 {{- end -}}
+{{- if and (eq .Values.identity.mode "none") (not .Values.identity.noneHosts) -}}
+{{- fail "identity.mode=none needs identity.noneHosts: the Host names with port that reach this pod, comma separated (ARBORA_AUTH_NONE_HOSTS)" -}}
+{{- end -}}
+{{- include "arbora.validateSignIn" . -}}
 {{- if and (include "arbora.engineTcp" .) (not .Values.engine.tls.secretName) -}}
 {{- fail "engine.tls.secretName is required: the engine refuses a non-loopback TCP listener without TLS (out-of-process-shared, or engine.tcp.enabled)" -}}
 {{- end -}}
@@ -127,6 +182,11 @@ envFrom:
 
 {{/* Engine argv shared by the sidecar and the shared StatefulSet. */}}
 {{- define "arbora.engineArgs" -}}
+{{- /* The engine writes a backup only into a private folder that exists. */}}
+- /bin/sh
+- -c
+- 'mkdir -p "$MEDULLA_BACKUP_ROOT"; chmod 700 "$MEDULLA_BACKUP_ROOT"; exec "$@"'
+- engine
 - medulla-server
 - --persist-dir
 - {{ if include "arbora.unified" . }}/var/lib/arbora/engine{{ else }}/var/lib/medulla/data{{ end }}

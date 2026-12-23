@@ -24,7 +24,6 @@ from types import MappingProxyType
 from typing import Any, Literal
 
 from arbora.access.action_policy import ActionPolicies
-from arbora.access.approval import ApprovalDecisions
 from arbora.browser_control.browser_state import BrowserState
 from arbora.core.environment import inherited_environment, read_env
 from arbora.core.settings import RuntimeConfig
@@ -33,7 +32,6 @@ from arbora.gateway.state import GatewayState
 from arbora.mcp_server import runtime
 from arbora.mcp_server.host_caches import HostCaches, ToolTable
 from arbora.mcp_server.hosted_invocation import HostedInvocation
-from arbora.mcp_server.routes import mount_rest_routes
 from arbora.mcp_server.served_engine import EngineAttachments
 from arbora.mcp_server.webui_mcp_delegation import webui_mcp_delegation_helpers
 from arbora.messaging.intake import configured_platforms, start_messaging_intake
@@ -334,6 +332,39 @@ def local_engine_config(settings: RuntimeConfig, **overrides: Any) -> LocalEngin
     return dataclasses.replace(base, **overrides)
 
 
+def configured_engine_address(settings: RuntimeConfig) -> str:
+    """The first ``GRAPH_SERVICE_ENDPOINTS`` entry, or ``""`` when none is set."""
+    entries = (str(item).strip() for item in settings.graph_service_endpoints or ())
+    return next((entry for entry in entries if entry), "")
+
+
+def served_engine_address(settings: RuntimeConfig) -> str:
+    """The address of the engine this host serves: the configured one, else its own.
+
+    Every part of the host that needs the address reads it here, so an engine
+    arbora started is used exactly like a configured one (ARBORA-HOST-R047.1).
+    """
+    return (
+        configured_engine_address(settings)
+        or f"tcp://{local_engine_config(settings).endpoint.address}"
+    )
+
+
+def start_local_engine(
+    settings: RuntimeConfig, attachments: EngineAttachments
+) -> EngineEndpoint:
+    """Attach to this host's own engine; a failure names the two settings that help."""
+    try:
+        return ensure_local_engine(local_engine_config(settings), attachments)
+    except EngineRefusal as refused:
+        raise EngineRefusal(
+            refused.code,
+            f"{refused.detail}. No engine address is set, so arbora starts the engine "
+            "itself, and that failed. Set GRAPH_SERVICE_ENDPOINTS to a running engine, "
+            "or MEDULLA_BIN to the engine program arbora may start",
+        ) from refused
+
+
 def _anonymous_importer_env() -> dict[str, str]:
     """Bind Arbora's own content pack import to the explicit no-auth principal.
 
@@ -472,6 +503,17 @@ def _mark_store_open(config: LocalEngineConfig) -> None:
     mark.touch()
 
 
+def _backup_folder(persist: Path) -> Path:
+    """The folder beside the store that ``ops.backup`` writes to; private to this user.
+
+    The engine takes a backup only into a private folder that exists (ARBORA-OPS-R024.5).
+    """
+    folder = persist.with_name(f"{persist.name}-backups")
+    folder.mkdir(mode=0o700, exist_ok=True)
+    folder.chmod(0o700)
+    return folder
+
+
 def _spawn_engine(
     endpoint: EngineEndpoint, config: LocalEngineConfig
 ) -> subprocess.Popen[bytes]:
@@ -503,7 +545,11 @@ def _spawn_engine(
             stdout=log,
             stderr=subprocess.STDOUT,
             start_new_session=True,
-            env={**inherited_environment(), **config.extra_env},
+            env={
+                "MEDULLA_BACKUP_ROOT": str(_backup_folder(persist)),
+                **inherited_environment(),
+                **config.extra_env,
+            },
         )
     ENGINE_SPAWNS.inc()
     _write_marker(endpoint, process.pid)
@@ -1009,14 +1055,12 @@ class NativeGatewayApplication:
         invocation: HostedInvocation | None = None,
         *,
         fleet: FleetState,
-        approvals: ApprovalDecisions,
         engine_provider: Callable[[], Any],
         caches: HostCaches,
     ) -> None:
         self._engine_provider = engine_provider
         self._invocation = invocation
         self._fleet = fleet
-        self._approvals = approvals
         self._caches = caches
 
     async def execute_tool(self, tool: str, /, **kwargs: Any) -> Any:
@@ -1055,9 +1099,6 @@ class NativeGatewayApplication:
     def engine(self) -> Any:
         return self._engine_provider()
 
-    def decide_approval(self, approval_id: str, decision: str) -> dict[str, str]:
-        return self._approvals.decide(self.engine(), approval_id, decision)
-
     def ensure_tools_registered(self) -> None:
         runtime.ensure_tools_registered(self._caches)
 
@@ -1071,19 +1112,16 @@ class NativeGatewayApplication:
         authenticator: Any = None,
         invoke: Any = None,
     ) -> None:
-        """Mount an explicitly composed API only after contract admission.
+        """Mount the composed operation API, the one HTTP surface (ARBORA-HOST-R047).
 
-        The existing process still supplies no API dependencies. Its legacy
-        action surface is unchanged; no partial API composition falls back to it.
+        An application without a composed invocation needs every API dependency;
+        nothing else is mounted in their place.
         """
         dependencies = (services, visibility, authenticator, invoke)
         if self._invocation is not None:
             if any(value is not None for value in dependencies):
                 raise ValueError("cannot replace composed invocation dependencies")
             self._invocation.mount_http(app, prefix=prefix)
-            return
-        if all(value is None for value in dependencies):
-            mount_rest_routes(app, self._caches.tools, prefix=prefix)
             return
         from arbora.api.registry.eg_binding import EgContractError
 
@@ -1113,7 +1151,6 @@ def install_gateway_application(
     *,
     gateway: GatewayState,
     fleet: FleetState,
-    approvals: ApprovalDecisions,
     engine_provider: Callable[[], Any],
     caches: HostCaches,
 ) -> NativeGatewayApplication:
@@ -1122,7 +1159,6 @@ def install_gateway_application(
     application = NativeGatewayApplication(
         invocation,
         fleet=fleet,
-        approvals=approvals,
         engine_provider=engine_provider,
         caches=caches,
     )

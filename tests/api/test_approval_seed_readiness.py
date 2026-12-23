@@ -10,6 +10,7 @@ from arbora.observability.runtime_health import (
     approval_seed_state,
     failing_checks,
 )
+from tests.api.approval_support import EngineLeases, approval_check, no_gate
 
 
 def _report(seeded: dict) -> dict:
@@ -44,3 +45,28 @@ def test_an_engine_without_graphs_seeds_nothing_and_is_not_configured() -> None:
     assert report["checks"][0]["status"] == "not_configured"
     assert approval_seed_state(report) is None
     assert failing_checks(report) == []
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.15")
+@pytest.mark.parametrize(
+    ("people", "warned"),
+    [({"kc:owner": ()}, True), ({"kc:owner": ("operator",)}, False)],
+)
+def test_the_start_names_the_missing_step_when_nobody_can_approve(
+    people: dict, warned: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    from types import SimpleNamespace
+
+    from arbora.mcp_server.approval_seed import report_missing_approver
+
+    check = approval_check(EngineLeases(lambda: 0), people, gate=no_gate)
+    invocation = SimpleNamespace(services=SimpleNamespace(approvals=check.host))
+    session = SimpleNamespace(
+        actor=None, engine_verified_context=lambda: {"tenant": "tenant:one"}
+    )
+    with caplog.at_level("WARNING", logger="arbora.mcp_server.approval_seed"):
+        report_missing_approver(session, invocation)
+    assert bool(caplog.records) is warned
+    if warned:
+        assert "arbora-identity add-approver" in caplog.text
+        assert "approver_absent" in caplog.text

@@ -21,6 +21,7 @@ from arbora.fleet.declarations import Declarations
 from arbora.fleet.definition_admission import DefinitionAdmission, admission_triples
 from arbora.fleet.onboarding import FleetOnboarding, OnboardingStepRefused
 from arbora.fleet.onboarding_capture import FleetEndpoint
+from arbora.fleet.pack_projection import Projection
 from tests.fleet.test_skill_upgrade_served import UpgradeEngine
 
 ENDPOINT = FleetEndpoint("crm-mcp", "http://crm-mcp.example/mcp")
@@ -96,15 +97,16 @@ class _Onboarding(FleetOnboarding):
     def _check_contract(self, connector: str, pack: Any) -> None:
         return None
 
-    async def _check_projection(self, connector: str) -> None:
+    async def projection_state(self, connector: str) -> Projection:
+        return Projection()
+
+    async def _check_projection(self, connector: str, found: Any) -> None:
         return None
 
     events: list[str]
     receipts: list[Any]
 
-    async def _import_pack(
-        self, endpoint: Any, pack: Any, decisions: Any = None, components: Any = None
-    ) -> None:
+    async def _import_pack(self, endpoint: Any, pack: Any, *_shared: Any) -> None:
         self.events.append("import")
 
 

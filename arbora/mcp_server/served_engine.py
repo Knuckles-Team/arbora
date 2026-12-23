@@ -112,6 +112,10 @@ class SessionRoutedClient(SessionRouted):
     def graph_name(self) -> str:
         return self._graph
 
+    @property
+    def writer_turns(self) -> Any:
+        return getattr(self._pool, "turns", None)
+
     def under(self, claims: Mapping[str, Any]) -> SessionRoutedClient:
         """The same graph view, sending every request under ``claims``."""
         view = _ClaimsClient(self._pool, self._graph)
@@ -354,30 +358,6 @@ class _TaskWorkItemEngine:
         )
 
 
-class _BlockingControlLeases:
-    """EG's ``control_leases`` methods, called synchronously under one caller.
-
-    The action policy and the fleet approval routes are synchronous; each
-    verb runs the async EG method to completion through :func:`run_blocking`.
-    ``tenant`` is the verified session's tenant, which every control-lease
-    request must carry (ARBORA-IDENTITY-R019.8).
-    """
-
-    def __init__(self, routed: Any, tenant: str) -> None:
-        self._routed = routed
-        self.tenant = tenant
-
-    def __getattr__(self, name: str) -> Any:
-        if name.startswith("_"):
-            raise AttributeError(name)
-        method = getattr(self._routed, name)
-
-        def call(*args: Any, **kwargs: Any) -> Any:
-            return run_blocking(lambda: method(*args, **kwargs))
-
-        return call
-
-
 class ServedEngine:
     """The served process's engine handle over the one EG client pool."""
 
@@ -443,17 +423,6 @@ class ServedEngine:
         """
         return _TaskWorkItemEngine(self)
 
-    @property
-    def control_leases(self) -> _BlockingControlLeases:
-        """EG control leases on the session graph, under the caller's tenant."""
-        session = _ambient_session(self.process_session)
-        return _BlockingControlLeases(
-            self.graph_compute.for_graph(
-                str(session.graph)
-            ).async_client.control_leases,
-            str(session.tenant),
-        )
-
     async def health(self, graph: str) -> Mapping[str, Any]:
         """EG's own health document, read under the ambient session."""
         return await self.graph_compute.for_graph(graph).async_client.health()
@@ -476,6 +445,45 @@ class ServedEngine:
             return await client.query.cypher_read(bound)
 
         return list(run_blocking(run))
+
+    def _process_view(self, caller: Any) -> SessionRoutedClient:
+        """The graph of the caller's tenant, read under the process identity.
+
+        A session can be bound to another graph for a while. The records of the process are
+        in the tenant's own graph, so that one is read, whatever the session names.
+
+        The engine shows a record of the process to nobody else, and a reader who may not
+        see it gets an empty answer. So whoever needs such a record reads it here.
+        """
+        process = self.door_session()
+        if process is None:
+            raise RuntimeError("a process session is required for a process read")
+        from arbora.security.request_identity import home_graph
+
+        tenant = str(caller.tenant)
+        view = _ClaimsClient(self.pool, home_graph(tenant))
+        view._context = replace(_session_context(process), tenant=tenant)
+        return view
+
+    def process_cypher(
+        self, query: str, params: Mapping[str, Any] | None = None
+    ) -> list[Any]:
+        """Read records of the process for the ambient caller's tenant."""
+        view = self._process_view(_ambient_session(self.process_session))
+        bound = _bind_parameters(query, params)
+        return list(run_blocking(lambda: view.query.cypher_read(bound)))
+
+    async def process_cypher_async(
+        self, query: str, params: Mapping[str, Any] | None = None, *, session: Any
+    ) -> list[Any]:
+        """:meth:`process_cypher` on this loop for exactly ``session``."""
+        from arbora.security.session import resolve_session
+
+        caller = resolve_session(session, required_scope="kg:read")
+        view = self._process_view(caller)
+        rows = await view.query.cypher_read(_bind_parameters(query, params))
+        resolve_session(caller, required_scope="kg:read")
+        return list(rows)
 
     async def query_cypher_async(
         self,
@@ -538,13 +546,25 @@ class ServedEngine:
         ``CreateNodeIfAbsent`` on the same graph is admitted. Returns whether
         this call created the node.
         """
-        return self._create(
-            self._session_client(),
-            node_id,
-            label,
-            properties,
-            key=f"arbora:create-node:{node_id}",
-        )
+        import msgpack
+        from medulla.generated.graph import send_create_node_if_absent
+
+        client = self._session_client()
+        body = record_body(label, properties)
+        params = {
+            "node_id": node_id,
+            "properties_msgpack": msgpack.packb(body, use_bin_type=True),
+        }
+
+        async def run() -> Any:
+            return await send_create_node_if_absent(
+                client,
+                params,
+                client.graph_name,
+                idempotency_key=f"arbora:create-node:{node_id}",
+            )
+
+        return bool(run_blocking(run))
 
     def create_nodes(
         self, label: str, rows: Sequence[tuple[str, Mapping[str, Any]]]
@@ -568,58 +588,6 @@ class ServedEngine:
             return answers
 
         return [bool(answer.get("created")) for answer in run_blocking(run)]
-
-    def create_governance_node(
-        self,
-        node_id: str,
-        label: str,
-        properties: Mapping[str, Any] | None = None,
-    ) -> bool:
-        """Create one governance record as the process identity, whoever the caller is.
-
-        The engine takes these records from its System identity only
-        (MEDULLA-IDENTITY-R760.8). The record stays on the graph and in the tenant of
-        the caller's verified session. The caller of this method has already checked
-        what the record states; no generic write reaches it. Each call has a key of its
-        own: with one key for a record the engine would repeat the answer of the first
-        create, and two callers would both read that they created it.
-        """
-        from uuid import uuid4
-
-        from arbora.security.session import current_session
-
-        client = self._session_client()
-        if current_session() is not None:
-            client = self.process_read_client(client.graph_name)
-        return self._create(client, node_id, label, properties, key=uuid4().hex)
-
-    @staticmethod
-    def _create(
-        client: SessionRoutedClient,
-        node_id: str,
-        label: str,
-        properties: Mapping[str, Any] | None,
-        *,
-        key: str,
-    ) -> bool:
-        import msgpack
-        from medulla.generated.graph import send_create_node_if_absent
-
-        body = record_body(label, properties)
-        params = {
-            "node_id": node_id,
-            "properties_msgpack": msgpack.packb(body, use_bin_type=True),
-        }
-
-        async def run() -> Any:
-            return await send_create_node_if_absent(
-                client,
-                params,
-                client.graph_name,
-                idempotency_key=key,
-            )
-
-        return bool(run_blocking(run))
 
     def compare_and_set_node(
         self,
@@ -680,23 +648,20 @@ def _build_process_pool(settings: RuntimeConfig, attachments: EngineAttachments)
     from arbora.epistemic import ConnectClient, EpistemicClientPool
     from arbora.mcp_server.composition import (
         attach_reused_engine,
-        ensure_local_engine,
-        local_engine_config,
+        configured_engine_address,
         parse_engine_endpoint,
         require_remote_engine_credential,
+        start_local_engine,
     )
 
-    endpoints = settings.graph_service_endpoints
-    if endpoints:
+    if configured := configured_engine_address(settings):
         # A configured endpoint is connect-only: nothing starts locally.
-        endpoint = parse_engine_endpoint(
-            next((item for item in endpoints if str(item).strip()), "")
-        )
+        endpoint = parse_engine_endpoint(configured)
         require_remote_engine_credential(endpoint)
         if str(read_env("ENGINE_REUSE")).strip().lower() in {"1", "true"}:
             attach_reused_engine(endpoint)
     else:
-        endpoint = ensure_local_engine(local_engine_config(settings), attachments)
+        endpoint = start_local_engine(settings, attachments)
     return EpistemicClientPool(
         cast(ConnectClient, MedullaClient.connect),
         **endpoint.client_kwargs(),
@@ -770,6 +735,12 @@ class EngineHandles:
                     pool, self._process_session, self._door_session
                 )
             return self._engine
+
+    async def connected(self, session: Any) -> Any:
+        """The pool's own client for one verified ``session``, on the running loop."""
+        return await self.pool().connected_client(
+            _session_context(session), str(session.graph)
+        )
 
     def reset(self) -> None:
         """Forget the pool and the handle (process teardown only)."""

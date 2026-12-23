@@ -11,6 +11,7 @@ from arbora.access.approval_decision import (
     ApprovalAuthority,
     ApprovalRefusal,
     Gate,
+    Way,
     length_delimited_digest,
     principal_fingerprint,
 )
@@ -38,7 +39,7 @@ class Directory:
     def __init__(self) -> None:
         self.links = {("idp", "sub-ann"): "usr:ann", ("idp", "sub-bob"): "usr:bob"}
         self.providers = ["idp"]
-        self.users = [
+        self.users: list[dict[str, Any]] = [
             {"principal_id": f"usr:{n}", "username": n, "kind": "human"}
             | {"status": "active", "roles": ["user"]}
             for n in ("ann", "bob")
@@ -88,10 +89,13 @@ class Records:
 class Case:
     """One item, its directory and its records; ``approve`` acts as the engine would."""
 
-    def __init__(self, *, provider: str = "idp") -> None:
+    def __init__(self, *, provider: str = "idp", clients: Any = ()) -> None:
         self.directory, self.records = Directory(), Records()
         self.authority = ApprovalAuthority(
-            self.directory, self.records, provider=provider
+            self.directory,
+            self.records,
+            provider=provider,
+            clients=frozenset(clients),
         )
         self.gate = GATE
         self.proposer = "agent:a"
@@ -106,12 +110,20 @@ class Case:
             "hard_expires_at_ms": NOW + 600_000,
         }
 
-    def propose_as(self, proposer: str) -> None:
+    def propose_as(self, proposer: str, over: str = "") -> None:
         self.proposer = proposer
         self.expected = {**GRANT, "proposer": proposer, "proposer_kind": "human"}
+        self.expected["asked_over"] = over
         self.lease["grant"] = dict(self.expected)
 
-    async def record(self, subject: str, *, mfa: int | None = NOW) -> Any:
+    async def record(
+        self,
+        subject: str,
+        *,
+        mfa: int | None = NOW,
+        client: str = "",
+        here: bool = False,
+    ) -> Any:
         return await self.authority.record(
             self.lease,
             tenant=T,
@@ -119,7 +131,7 @@ class Case:
             proposer=self.proposer,
             gate=self.gate,
             expected=self.expected,
-            mfa_at_ms=mfa,
+            way=Way(client=client, here=here, mfa_at_ms=mfa),
             now_ms=NOW,
         )
 
@@ -348,7 +360,7 @@ async def test_a_person_without_an_entry_cannot_be_compared() -> None:
     with pytest.raises(ApprovalRefusal, match="proposer_not_linked"):
         await case.record("sub-ann")
     # A verified service has no entry and is still not the person.
-    case.expected["proposer_kind"] = "service"
+    case.expected = {**case.lease["grant"], "proposer_kind": "service"}
     case.lease["grant"] = dict(case.expected)
     await case.approve()
     assert (await case.verify()).sole_approver is False
@@ -471,6 +483,101 @@ async def test_without_a_provider_the_directory_id_signs_in_itself() -> None:
     case = Case(provider="")
     await case.approve("usr:ann")
     assert (await case.verify()).person == "usr:ann"
+
+
+PAGE: dict[str, Any] = {"client": "page", "mfa": None}
+AGENT: dict[str, Any] = {"client": "agent-app", "mfa": None}
+FRESH = {"here": True}
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.27")
+@pytest.mark.parametrize(
+    ("clients", "way", "asked", "refusal"),
+    [
+        # What a service asks for, decided on the page or with a second factor.
+        ({"page"}, PAGE, None, None),
+        ({"page"}, FRESH, None, None),
+        # What an agent or a run asked for under the person's own login.
+        ({"page"}, PAGE, "agent-app", None),
+        ({"page"}, PAGE, "agent run", None),
+        # What the person asked for on the page itself, or in an unknown way.
+        ({"page"}, PAGE, "page", "second_factor_too_old"),
+        ({"page"}, PAGE, "", "second_factor_too_old"),
+        ({"page"}, FRESH, "page", None),
+        # Each named client is a page of the person.
+        ({"page", "phone"}, PAGE, "phone", "second_factor_too_old"),
+        ({"page", "phone"}, PAGE, "agent run", None),
+        # Another client, no client and a run decide nothing.
+        ({"page"}, AGENT, None, "approval_client_unknown"),
+        ({"page"}, AGENT, "agent run", "second_factor_too_old"),
+        ({"page"}, {"mfa": None}, None, "approval_client_unknown"),
+        # Without the setting only the second factor counts, for every request.
+        ((), PAGE, None, "approval_client_unknown"),
+        ((), PAGE, "agent-app", "second_factor_too_old"),
+        ((), FRESH, None, None),
+    ],
+)
+async def test_which_way_a_decision_counts(
+    clients: Any, way: dict[str, Any], asked: str | None, refusal: str | None
+) -> None:
+    """The deployment has a provider, as in production; arbora's own sign-in names the
+    person by the id of the directory."""
+    case = Case(clients=clients)
+    if asked is not None:
+        case.propose_as("sub-ann", asked)
+    subject = "usr:ann" if way.get("here") else "sub-ann"
+    if refusal is None:
+        await case.approve(subject, **way)
+        assert (await case.verify()).person == "usr:ann"
+        return
+    with pytest.raises(ApprovalRefusal) as refused:
+        await case.record(subject, **way)
+    assert refused.value.reason == refusal and case.records.rows == {}
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.27")
+async def test_an_agent_request_is_decided_also_beside_a_second_approver() -> None:
+    case = Case(clients={"page"})
+    case.directory.members["usr:bob"] = "local"
+    case.propose_as("sub-ann", "agent run")
+    await case.approve(**PAGE)
+    assert (await case.verify()).person == "usr:ann"
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.27")
+async def test_two_pages_do_not_approve_for_each_other() -> None:
+    case = Case(clients={"page", "phone"})
+    case.directory.members["usr:bob"] = "local"
+    case.propose_as("sub-ann", "phone")
+    with pytest.raises(ApprovalRefusal, match="SELF_APPROVAL") as refused:
+        await case.record(**{"subject": "sub-ann", **PAGE})
+    assert refused.value.reason == "another_approver_exists"
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.27")
+async def test_a_client_taken_off_the_list_no_longer_supports_its_decisions() -> None:
+    case = Case(clients={"page"})
+    await case.approve(**PAGE)
+    case.authority = ApprovalAuthority(
+        case.directory, case.records, provider="idp", clients=frozenset({"other"})
+    )
+    assert await case.reason() == "approval_client_unknown"
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.27")
+async def test_an_own_money_request_never_counts_as_an_agents() -> None:
+    case = Case(clients={"page"})
+    case.gate = Gate(frozenset({"operator"}), money=True)
+    case.propose_as("sub-ann", "agent run")
+    with pytest.raises(ApprovalRefusal, match="SELF_APPROVAL"):
+        await case.record("sub-ann", **PAGE)
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.27")
+async def test_a_provider_subject_is_never_read_as_a_directory_id() -> None:
+    case = Case(clients={"page"})
+    with pytest.raises(ApprovalRefusal, match="decider_not_linked"):
+        await case.record("usr:ann", **PAGE)
 
 
 async def test_a_digest_over_parts_has_no_ambiguous_border() -> None:

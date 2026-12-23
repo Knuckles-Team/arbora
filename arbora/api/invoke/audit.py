@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import AsyncIterator, Mapping
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, replace
 from enum import StrEnum
+from types import MappingProxyType
 from typing import Any, Protocol
 
 from arbora.api.invoke.steps import RequestCaller
 from arbora.core.claims import params_digest
+from arbora.core.connector_calls import connector_asked
 from arbora.security.operation_result import OpError, OpResult
 
 
@@ -74,6 +77,36 @@ def run_event_caller(caller: RequestCaller) -> RequestCaller:
     return replace(caller, request_id=run_request_id(caller))
 
 
+@asynccontextmanager
+async def recorded_effect(
+    context: Any, op_id: str, params: Mapping[str, Any], evidence: Mapping[str, str]
+) -> AsyncIterator[None]:
+    """A second entry beside the call's, for whom or what an effect touched.
+
+    It is reserved before the effect, so an effect that nobody can record does not
+    happen. When the effect fails the reservation stays open, because part of the effect
+    may have happened (ARBORA-OPS-R036.3).
+    """
+    from arbora.api.registry import AuditClass
+
+    services = context.operation_services
+    if services is None:
+        yield
+        return
+    caller = run_event_caller(context.caller)
+    event = {
+        **evidence,
+        **_base_fields(context.surface, params, context.caller),
+        "op": op_id,
+        "tenant": caller.tenant,
+        "principal": caller.principal,
+        "result_status": "OK",
+    }
+    event["audit_ref"] = await services.audit_preflight(event, AuditClass.EVENT, caller)
+    yield
+    await services.audit_write(event, AuditClass.EVENT, caller)
+
+
 class ReservationState(StrEnum):
     """What a durable effect reservation granted: a claim, a replay, or a refusal."""
 
@@ -90,6 +123,28 @@ class EffectReservation:
     reference: str
     state: ReservationState
     outcome: OpResult | OpError | None = None
+
+
+#: What a repeated connector call reads in place of its result.
+RESULT_NOT_KEPT = MappingProxyType(
+    {
+        "already_done": True,
+        "note": "This call already ran. Its result is not kept.",
+    }
+)
+
+
+def kept_outcome(outcome: OpResult | OpError) -> OpResult | OpError:
+    """What the effect journal stores of ``outcome`` (ARBORA-OPS-R918.28).
+
+    A connector can answer with a secret and nothing declares that it did, so the journal
+    keeps of an operation that asked a connector only that it ran and how it ended.
+    """
+    if not connector_asked():
+        return outcome
+    if isinstance(outcome, OpError):
+        return replace(outcome, details={})
+    return replace(outcome, value=dict(RESULT_NOT_KEPT), details={})
 
 
 class EffectJournal(Protocol):

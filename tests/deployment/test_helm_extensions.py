@@ -12,6 +12,8 @@ import pytest
 import yaml
 
 CHART = Path(__file__).resolve().parents[2] / "deploy" / "helm" / "arbora"
+#: The sign-in settings without which the chart does not render.
+SIGN_IN = Path(__file__).parent / "fixtures" / "helm-sign-in-values.yaml"
 NAMESPACE = "extension-fixture"
 LOCAL_PEER = {
     "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": NAMESPACE}}
@@ -49,7 +51,8 @@ def _render(tmp_path: Path, values: dict[str, Any]) -> list[dict[str, Any]]:
         directory = tmp_path / name.lower()
         directory.mkdir()
         env[name] = str(directory)
-    flags = ["--kube-version", "1.31.0", "--values", str(value_file)]
+    flags = ["--kube-version", "1.31.0"]
+    flags += ["--values", str(SIGN_IN), "--values", str(value_file)]
     commands = [
         [helm, "lint", str(CHART), "--strict", *flags],
         [helm, "template", "fixture", str(CHART), "--namespace", NAMESPACE, *flags],

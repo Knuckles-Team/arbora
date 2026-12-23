@@ -77,6 +77,8 @@ TENANT = "boot"
 ISSUER = "http://127.0.0.1/arbora-boot-test"
 IDP_ID = "primary-oidc"
 BROKER_SUBJECT = "svc-identity-broker"
+#: The client of the page where people decide (AUTH_APPROVAL_CLIENTS).
+PAGE_CLIENT = "boot-page"
 AUDIENCE = "arbora-boot-test"
 POLICY_VERSION = "boot-test-policy"
 TENANT_GRAPH = f"tenant__{TENANT}____commons__"
@@ -481,6 +483,7 @@ class _Issuer:
         email: bool = True,
         roles: tuple[str, ...] | None = None,
         tenant: str = TENANT,
+        client: str = PAGE_CLIENT,
     ) -> str:
         """One fixture-issued token. The default lifetime is the served
         surfaces' bearer cap: a served surface refuses an access token whose
@@ -503,6 +506,7 @@ class _Issuer:
                 "iss": ISSUER,
                 "aud": AUDIENCE,
                 "sub": subject,
+                "azp": client,
                 **identity,
                 "tenant_id": tenant,
                 "roles": list(effective_roles),
@@ -520,7 +524,7 @@ class _Issuer:
         for client_id, (secret, subject, roles) in self.clients.items():
             basic = base64.b64encode(f"{client_id}:{secret}".encode()).decode()
             if hmac.compare_digest(authorization, f"Basic {basic}"):
-                token = self.token(subject, roles=roles, email=False)
+                token = self.token(subject, roles=roles, email=False, client=client_id)
                 answer = {
                     "access_token": token,
                     "token_type": "Bearer",
@@ -1174,6 +1178,7 @@ def _do_booted_stack(
             "GRAPH_SERVICE_AUTH_SECRET": secret,
             "ARBORA_BOOT_PROCESS_TOKEN": process_token,
             "ARBORA_BOOT_BROKER_SECRET": broker_secret,
+            "AUTH_APPROVAL_CLIENTS": json.dumps([PAGE_CLIENT]),
             "IDENTITY_BROKER_CLIENT_ID": BROKER_SUBJECT,
             "IDENTITY_BROKER_CLIENT_SECRET_REF": "env://ARBORA_BOOT_BROKER_SECRET",
             "IDENTITY_BROKER_TOKEN_URL": issuer.token_url,
@@ -1939,7 +1944,9 @@ async def _check_foreign_native_mcp(
             _assert_native_read_refusal(result)
 
 
-def _post_op_keyed(stack: dict[str, Any], op_id: str, params: dict[str, Any]) -> Any:
+def _post_op_keyed(
+    stack: dict[str, Any], op_id: str, params: dict[str, Any], **headers: str
+) -> Any:
     """One write of a cold engine: preview, confirm with the plan, execute once.
 
     A fresh engine has no clean outcome of the action class, so its autonomy
@@ -1963,6 +1970,7 @@ def _post_op_keyed(stack: dict[str, Any], op_id: str, params: dict[str, Any]) ->
             **auth,
             "Idempotency-Key": f"boot-{uuid.uuid4().hex[:12]}",
             "Arbora-Plan-Ref": plan_ref,
+            **headers,
         },
         timeout=120,
     )
@@ -1970,6 +1978,44 @@ def _post_op_keyed(stack: dict[str, Any], op_id: str, params: dict[str, Any]) ->
         f"{op_id} answered {response.status_code}: {response.text}\n{stack['logs']()}"
     )
     return response.json()
+
+
+@pytest.mark.spec("ARBORA-A2A-R002.2.3.2")
+def test_a_tool_task_put_into_the_queue_directly_is_never_run(
+    stack: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The engine takes the item (``SubmitWorkItem``); no worker of arbora touches it.
+
+    The item is complete and submitted under arbora's own principal, so a worker could
+    read its request: only the missing worker keeps it as it is.
+    """
+    from arbora import work_items
+    from arbora.a2a.tool_task import ToolTaskRequest, tool_task_work_item_id
+    from arbora.a2a.tool_task_requests import EgToolTaskRequestStore
+    from arbora.security.session import use_session
+
+    session, engine = _process_engine(stack, monkeypatch)
+    request = ToolTaskRequest(
+        operation_id="query.uql",
+        parameters_json='{"text":"MATCH (:BootProbe) |> LIMIT 1"}',
+        principal=session.actor.actor_id,
+        tenant=session.tenant,
+        session_id="session-direct",
+        authority_ref="delegation:none",
+        policy_revision="p1",
+        registry_digest="a" * 64,
+    )
+    job = f"direct-{uuid.uuid4().hex[:12]}"
+    item_id = tool_task_work_item_id(job)
+    with use_session(session):
+        EgToolTaskRequestStore(engine).store(job, request)
+        before = work_items.get_work_item(engine, item_id)
+        # The worker would look every two seconds.
+        time.sleep(8)
+        after = work_items.get_work_item(engine, item_id)
+    assert before is not None
+    assert before["status"] == "ready"
+    assert after == before
 
 
 async def _pack_status(stack: dict[str, Any], connector: str) -> Any:
@@ -1999,6 +2045,31 @@ async def _pack_status(stack: dict[str, Any], connector: str) -> Any:
             ConnectorPackStatusRequest(connector=connector, tenant_id=TENANT),
             TENANT_GRAPH,
         )
+    finally:
+        await client.close()
+
+
+async def _held_lease(stack: dict[str, Any], session: Any, lease_id: str) -> Any:
+    """The item as the engine holds it, read with the process identity."""
+    from medulla import MedullaClient
+
+    client = await MedullaClient.connect(
+        socket_path=stack["socket_path"],
+        auth_secret=stack["secret"],
+        graph_name=TENANT_GRAPH,
+        verified_context={
+            "principal": PROCESS_SUBJECT,
+            "tenant": TENANT,
+            "audience": AUDIENCE,
+            "agent_id": PROCESS_SUBJECT,
+            "roles": list(ROLES),
+            "scopes": list(ROLES),
+            "policy_version": POLICY_VERSION,
+            "delegation": [],
+        },
+    )
+    try:
+        return await client.control_leases.get(tenant=session.tenant, lease_id=lease_id)
     finally:
         await client.close()
 
@@ -2045,15 +2116,10 @@ def test_a_held_pack_import_queues_an_approval_lease(
 
     The installed engine refuses a generic ``ActionApproval`` node write
     (native record authority), so the action policy must file the approval as
-    an ``action.approval`` control lease under the process identity, and the
-    approvals listing reads it back as pending.
+    an ``action.approval`` control lease under the process identity.
     """
-    from arbora.access.action_policy import (
-        DECISION_QUEUE,
-        ActionPolicy,
-        ActionRequest,
-    )
-    from arbora.access.approval_leases import pending_approvals
+    from arbora.access.action_policy import DECISION_QUEUE, ActionRequest
+    from arbora.mcp_server.action_approval_binding import one_shot_action_policies
     from arbora.security.session import use_session
 
     session, engine = _process_engine(stack, monkeypatch)
@@ -2067,14 +2133,11 @@ def test_a_held_pack_import_queues_an_approval_lease(
         actor_id=PROCESS_SUBJECT,
     )
     with use_session(session):
-        policy = ActionPolicy(engine=engine)
+        policies = one_shot_action_policies(session, engine._pool, RuntimeConfig())
+        policy = policies.for_engine(engine)
         held = policy.decide(request)
         again = policy.decide(request)
-        lease = engine.control_leases.get(
-            tenant=session.tenant, lease_id=str(held.approval_id)
-        )
-        # The listing every approval door reads (R019.9) shows it pending.
-        pending = {entry["id"]: entry for entry in pending_approvals(engine)}
+        lease = asyncio.run(_held_lease(stack, session, str(held.approval_id)))
 
     assert held.decision == DECISION_QUEUE, (held.reason, stack["logs"]())
     assert str(held.approval_id).startswith("action_approval:"), held
@@ -2083,8 +2146,7 @@ def test_a_held_pack_import_queues_an_approval_lease(
     assert (lease["kind"], lease["status"]) == ("action.approval", "active")
     assert lease["grant"]["request_digest"] == request.digest()
     assert lease["grant"]["target"] == request.target
-    assert pending[held.approval_id]["kind"] == "connector_pack_import"
-    assert pending[held.approval_id]["target"] == request.target
+    assert lease["grant"]["kind"] == "connector_pack_import"
 
 
 @pytest.mark.spec("ARBORA-OPS-R020.6.6")

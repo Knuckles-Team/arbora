@@ -49,6 +49,8 @@ class IngestSyncReceipt(BaseModel):
     reason: str | None = None
     #: The engine refusal code when ``reason`` is ``ingest_refused``.
     engine_code: str | None = None
+    #: What the accepted pack lacks when ``reason`` is ``contract_not_accepted``.
+    detail: str | None = None
 
 
 class IngestIndexReceipt(BaseModel):

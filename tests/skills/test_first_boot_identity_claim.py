@@ -20,7 +20,7 @@ CHECKLIST = (
 def test_the_checklist_names_the_identity_claim_and_the_standing_grants() -> None:
     text = CHECKLIST.read_text(encoding="utf-8")
     for needed in (
-        "config initialize",
+        "arbora-identity claim",
         "IDENTITY_NOT_INITIALIZED",
         "usr:<id>",
         "Never assume it equals the subject",

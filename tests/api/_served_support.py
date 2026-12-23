@@ -12,7 +12,7 @@ import contextlib
 import json
 import time
 from collections.abc import Callable, Iterator
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from fastmcp import FastMCP
@@ -31,8 +31,16 @@ from tests.test_served_operation_api import SCOPES
 TENANT = "tenant:one"
 
 
+#: The client of the page where people decide; ``confirmable_invocation`` names it.
+PAGE = "page"
+
+
 def person(
-    name: str, tenant: str = TENANT, extra_scopes: tuple[str, ...] = ()
+    name: str,
+    tenant: str = TENANT,
+    extra_scopes: tuple[str, ...] = (),
+    *,
+    client: str = "",
 ) -> ActorContext:
     return ActorContext(
         actor_id=f"person:{name}",
@@ -42,6 +50,7 @@ def person(
         roles=(*SCOPES, *extra_scopes),
         credential_expires_at=int(time.time()) + 3600,
         session_ref=f"session-{name}",
+        asked_through=client,
     )
 
 
@@ -69,9 +78,14 @@ def confirmable_invocation(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     import dataclasses
     from types import SimpleNamespace
 
+    monkeypatch.setenv("AUTH_APPROVAL_CLIENTS", f'["{PAGE}"]')
     import tests.test_served_operation_api as harness
     from arbora.api.invoke.plan import EgPlanStore
-    from tests.api.test_invoke_contract import FixtureJournal, FixtureLeases
+    from tests.api.test_invoke_contract import (
+        FixtureAuthority,
+        FixtureJournal,
+        FixtureLeases,
+    )
 
     captured: dict[str, Any] = {}
     compose = harness.compose_served_invocation
@@ -88,6 +102,7 @@ def confirmable_invocation(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
                 SimpleNamespace(control_leases=leases),
                 lease_kind="fixture.plan",
                 seal_key=b"x" * 32,
+                authority=cast(Any, FixtureAuthority()),
             ),
             effects=journal,
         )
@@ -258,7 +273,7 @@ class TwoTenants:
         self.monkeypatch = monkeypatch
         self.credentials = {TENANT: CREDENTIAL_ONE, TENANT_TWO: CREDENTIAL_TWO}
         self.actors = {
-            TENANT: person("one", TENANT, scopes),
+            TENANT: person("one", TENANT, scopes, client=PAGE),
             TENANT_TWO: person("two", TENANT_TWO, scopes),
         }
 
@@ -304,14 +319,16 @@ def two_tenant_served(
 
     import tests.test_served_operation_api as harness
     from arbora.access.action_policy import ActionPolicies
-    from arbora.access.approval import ApprovalDecisions
     from arbora.api.invoke.plan import EgPlanStore
     from arbora.fleet.state import FleetState
     from arbora.gateway.graph_api import register_graph_routes
     from arbora.mcp_server.composition import install_gateway_application
     from arbora.mcp_server.host_context import build_host_context
     from arbora.mcp_server.served_invocation import refused_fleet_effect
-    from tests.api.test_invoke_contract import FixtureJournal, FixtureLeases
+    from tests.api.test_invoke_contract import (
+        FixtureJournal,
+        FixtureLeases,
+    )
 
     http, client = served
     scopes = ("workstream:read", "workstream:write")
@@ -348,7 +365,6 @@ def two_tenant_served(
         invocation,
         gateway=host.gateway,
         fleet=FleetState(),
-        approvals=ApprovalDecisions(),
         engine_provider=lambda: None,
         caches=build_host_caches(RuntimeConfig()),
     )

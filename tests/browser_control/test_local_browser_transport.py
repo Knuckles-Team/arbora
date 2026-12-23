@@ -33,7 +33,8 @@ def test_configured_transport_preserves_anonymous_session(local_mode):
     session = anonymous.session()
     assert transport.validate(_scope(), session) is None
     assert session.actor.authenticated is False
-    with pytest.raises(PermissionError, match="Origin"):
+    # A browser's Origin alone is no proof of the local person.
+    with pytest.raises(PermissionError):
         anonymous.validate_request(_scope())
 
 

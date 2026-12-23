@@ -372,14 +372,13 @@ def build_native_arbora_toolset(
     toolset_id: str,
     emit: Callable[[dict[str, Any]], None] = discard_event,
 ) -> Any:
-    """Bind registered Arbora tools for one governed in-process delegation.
+    """Bind the served intent tools for one governed in-process delegation.
 
     Native delegation must not connect Arbora back to its own HTTP endpoint or
     call raw registered functions directly.  Each generated PydanticAI tool
-    preserves the registered function's schema but dispatches through
-    :func:`_execute_tool`, which reuses the verified caller session, rejects
-    caller-supplied authority, resolves FastMCP defaults, and preserves bounded
-    dispatch isolation.  The marker is consumed by the mandatory identity-policy
+    preserves the intent tool's schema and calls it as the verified caller of
+    the run (:func:`_intent_dispatch`).  Any other name is refused: only the
+    intent tools are offered.  The marker is consumed by the mandatory identity-policy
     wrapper before a specialist receives the toolset.
     """
 
@@ -395,9 +394,9 @@ def build_native_arbora_toolset(
     for name in tool_names:
         if re.fullmatch(r"[a-z][a-z0-9_]{0,63}", name or "") is None:
             raise ValueError("native Arbora tool name is invalid")
-        # A served intent verb wins over a legacy registered tool of the same
-        # name: the run must call the governed verb, not an action tool.
-        function = tools.verbs.get(name) or tools.get(name)
+        # Only a served intent verb is offered to a run (ARBORA-HOST-R047.3): the
+        # internal action tools behind the gateway have no governed entry.
+        function = tools.verbs.get(name)
         if function is None:
             raise RuntimeError("requested native Arbora tool is unavailable")
         registered.append((name, function))
@@ -407,11 +406,7 @@ def build_native_arbora_toolset(
     for name, function in registered:
         schema_source = Tool(function, name=name)
 
-        dispatch = (
-            _intent_dispatch(name, function, run_id, emit)
-            if name in tools.verbs
-            else _registered_dispatch(tools, name)
-        )
+        dispatch = _intent_dispatch(name, function, run_id, emit)
         bound.append(
             Tool.from_schema(
                 dispatch,
@@ -427,13 +422,6 @@ def build_native_arbora_toolset(
         id=toolset_id,
         metadata={"arbora_native": True},
     )
-
-
-def _registered_dispatch(tools: ToolTable, name: str) -> Any:
-    async def dispatch(**kwargs: Any) -> Any:
-        return await _execute_tool(tools, name, **kwargs)
-
-    return dispatch
 
 
 def _intent_dispatch(
@@ -698,6 +686,12 @@ def _with_unsecured_banner(instructions: str, config: RuntimeConfig) -> str:
     return f"{banner} {instructions}" if banner else instructions
 
 
+def _require_invocation(served: bool, invocation: Any) -> None:
+    """The old action tools are internal: no process may serve them (R047)."""
+    if served and invocation is None:
+        raise ValueError("a served process needs its composed invocation")
+
+
 def _build_server(
     bootstrap: bool = True,
     *,
@@ -720,6 +714,7 @@ def _build_server(
     """
     from arbora.mcp_server.backing.server_factory import create_mcp_server
 
+    _require_invocation(bootstrap, invocation)
     if host is None:
         # A headless build (no served process) owns a context of its own.
         from arbora.mcp_server.host_context import build_host_context
@@ -922,18 +917,31 @@ async def _connect_anonymous_medulla(endpoint: Any) -> Any:
     return await MedullaClient.connect(tcp_addr=endpoint.address, auth_mode="none")
 
 
+def _anonymous_a2a_graph(invocation: Any) -> str:
+    """The decision graph of the none-mode ``/a2a`` application, or ``""``.
+
+    Its policy admits a loopback origin only, so a wide bind does not serve it.
+    """
+    from arbora.security.anonymous import enabled, wide_bind
+
+    if not enabled() or wide_bind():
+        return ""
+    return getattr(invocation, "decision_graph", "")
+
+
 def _anonymous_a2a(args: Any, invocation: Any, settings: RuntimeConfig) -> Any:
     """The provider of the none-mode anonymous ``/a2a`` application, or ``None``."""
-    from arbora.security.anonymous import enabled
-
-    graph = getattr(invocation, "decision_graph", "")
-    if not (enabled() and graph):
+    graph = _anonymous_a2a_graph(invocation)
+    if not graph:
         return None
     from arbora import __version__
     from arbora.a2a.anonymous_host import anonymous_a2a_provider
-    from arbora.mcp_server.composition import parse_engine_endpoint
+    from arbora.mcp_server.composition import (
+        parse_engine_endpoint,
+        served_engine_address,
+    )
 
-    endpoint = parse_engine_endpoint((settings.graph_service_endpoints or [""])[0])
+    endpoint = parse_engine_endpoint(served_engine_address(settings))
 
     async def connect() -> Any:
         return await _connect_anonymous_medulla(endpoint)
@@ -988,7 +996,6 @@ def _register_graph_tool_surface(
         backing = register_arbora_surface(
             mcp,
             action_policies=host.policy.action_policies,
-            approvals=host.policy.approvals,
             engine_provider=host.engine.served,
             caches=host.caches,
             health=host.observability.health,
@@ -1009,7 +1016,6 @@ def _register_graph_tool_surface(
         backing = register_arbora_surface(
             mcp,
             action_policies=host.policy.action_policies,
-            approvals=host.policy.approvals,
             engine_provider=host.engine.served,
             caches=host.caches,
             health=host.observability.health,
@@ -1113,7 +1119,7 @@ def _register_served_intent_surface(
     *,
     ranking: Any = FLOOR_ONLY,
 ) -> Any:
-    """Register the eight-tool intent surface over ``invocation``'s services.
+    """Register the six-tool intent surface over ``invocation``'s services.
 
     The native verb twins bind into ``tools``, the host's tool table.
     """

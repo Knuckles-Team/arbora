@@ -9,6 +9,7 @@ grant, and the terminal outcome built from the run state machine's terminal even
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 from collections.abc import Mapping
 from types import SimpleNamespace
 from typing import Any
@@ -26,9 +27,11 @@ from arbora.agent_host.port_backends import (
 )
 from arbora.agent_runs import NativeRunContext
 from arbora.api.invoke.plan import approval_id_for
+from arbora.api.ops import approvals
 from arbora.core.settings import RuntimeConfig
 from arbora.security import request_identity
 from tests.api._served_support import capture_invocation, person
+from tests.api.approval_support import EngineLeases, approval_check, person_context
 from tests.pin_lag.test_host_ports_pin_lag import main_shape  # noqa: F401
 from tests.test_served_operation_api import served  # noqa: F401
 
@@ -66,26 +69,40 @@ def _owner(claim: Mapping[str, Any] | None = None) -> NativeRunContext:
     )
 
 
-def _lease(status: str, *, proposer: str = "person:one", expires: int = 5_000) -> Any:
-    def handle(params: dict[str, Any], principal: str) -> Any:
-        return {
-            "lease_id": approval_id_for(PLAN_REF),
-            "kind": "action.approval",
-            "status": status,
-            "revision": 1,
-            "issued_at_ms": 1,
-            "expires_at_ms": expires,
-            "hard_expires_at_ms": expires,
-            "grant": {
-                "request_digest": "d",
-                "op_id": "publish.post",
-                "proposer": proposer,
-                "gate_class": "publishing",
-                "approver_roles": ["editors"],
-            },
-        }
+async def _no_wait(_seconds: float) -> None:
+    """The waiter's pause, over at once."""
 
-    return handle
+
+async def _decided_item(decision: str) -> tuple[EngineLeases, Any]:
+    """The run's approval item, decided by an editor through the served decision."""
+    leases = EngineLeases(lambda: 1_000)
+
+    async def no_gate(_op: str, _tenant: str) -> None:
+        return None
+
+    people = {"person:one": (), "person:ed": ("editors",)}
+    host = approval_check(leases, people, gate=no_gate).host
+    item = approval_id_for(PLAN_REF)
+    grant = {
+        "request_digest": "d",
+        "op_id": "publish.post",
+        "proposer": "person:one",
+        "proposer_kind": "human",
+        "gate_class": "publishing",
+        "approver_roles": ["editors"],
+    }
+    await host.file("tenant:one", item, grant, lifetime_ms=4_000)
+    await approvals.handle_approvals_decide(
+        person_context(leases, host, "person:ed", "editors"),
+        {
+            "approval_id": item,
+            "decision": decision,
+            "plan_digest": "d",
+            "reason": "reviewed",
+        },
+        None,  # type: ignore[arg-type]
+    )
+    return leases, host
 
 
 @pytest.mark.spec("ARBORA-OPS-R890.1")
@@ -97,39 +114,23 @@ def test_production_lease_reader_decides_the_waiter_through_approvals_get(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _http, client = served
-    answers = {"status": "consumed"}
-    reads: list[str] = []
-
-    async def get(*, tenant: str, lease_id: str) -> Any:
-        reads.append(lease_id)
-        if lease_id != approval_id_for(PLAN_REF):
-            return None
-        return _lease(answers["status"])({}, "person:one")
-
-    # The engine's control-lease read, the one lower boundary double of this test.
-    monkeypatch.setattr(
-        client, "control_leases", SimpleNamespace(get=get), raising=False
-    )
     owner = _owner()
-    ports = compose_host_ports(
-        captured["invocation"].services,
-        wait=lambda seconds: asyncio.sleep(0),
-        resolve_run=lambda ref: owner if ref == RUN else None,
-        seams=HostSeams(clock_ms=lambda: 1_000),
-    )
-    assert ports is not None and ports.approval is not None
 
-    async def verdict(status: str) -> Any:
-        answers["status"] = status
-        return await ports.approval(RUN, RUN, "editors", 30, PLAN_REF)
+    def verdict(decision: str, run_id: str = RUN) -> str:
+        leases, host = asyncio.run(_decided_item(decision))
+        monkeypatch.setattr(client, "control_leases", leases, raising=False)
+        ports = compose_host_ports(
+            dataclasses.replace(captured["invocation"].services, approvals=host),
+            wait=_no_wait,
+            resolve_run={RUN: owner}.get,
+            seams=HostSeams(clock_ms=lambda: 1_000),
+        )
+        waited = ports.approval(run_id, RUN, "editors", 30, PLAN_REF)
+        return asyncio.run(waited).verdict
 
-    approved = asyncio.run(verdict("consumed"))
-    denied = asyncio.run(verdict("revoked"))
-    assert approved.verdict == "approve" and denied.verdict == "reject"
+    assert (verdict("approved"), verdict("denied")) == ("approve", "reject")
     # A foreign run answers like an absent inbox item: nothing is granted.
-    foreign = asyncio.run(ports.approval("run:other", RUN, "editors", 30, PLAN_REF))
-    assert foreign.verdict == "reject"
-    assert reads == [approval_id_for(PLAN_REF)] * 2
+    assert verdict("approved", "run:other") == "reject"
 
 
 @pytest.mark.spec("ARBORA-OPS-R890.2")

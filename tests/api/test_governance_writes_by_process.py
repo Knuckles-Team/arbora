@@ -16,7 +16,6 @@ from typing import Any
 import msgpack
 import pytest
 
-from arbora.access import approval_leases
 from arbora.api.domain.agent_host.usage_ledger import USAGE_SCOPES
 from arbora.api.invoke.approval_rules import rule_node_id
 from arbora.api.invoke.bootstrap import deny_subject_access
@@ -24,14 +23,12 @@ from arbora.api.invoke.executor import prepare_executor
 from arbora.api.invoke.gate_class import GateResolution
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import approval_rule_admin as admin
+from arbora.api.ops import engine_calls
 from arbora.api.ops.engine_calls import PROCESS_READ_SCOPE, PROCESS_SCOPE
 from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import Executor, SubjectSource
 from arbora.deployment.config_generator import PROCESS_IDENTITY_ROLES
 from arbora.knowledge import curator_scheduler
-from arbora.mcp_server.served_engine import ServedEngine
-from arbora.security.actor_context import ActorContext
-from arbora.security.session import GraphSession, use_session
 from tests.api._lane_double import EngineDouble, context
 
 
@@ -339,7 +336,7 @@ def test_a_deployment_covers_each_operation_that_writes_a_record() -> None:
         "order.proposal.confirm",
     }
     for op_id in writers:
-        op = get_registry().get(op_id)
+        op: Any = get_registry().get(op_id)
         assert op.executor_scopes == {PROCESS_SCOPE}, op_id
     assert {PROCESS_SCOPE, PROCESS_READ_SCOPE} <= set(PROCESS_IDENTITY_ROLES)
 
@@ -367,51 +364,6 @@ def test_the_role_list_never_lets_the_process_act_for_a_person() -> None:
     from arbora.a2a.run_delegation import DELEGATE_SCOPE
 
     assert DELEGATE_SCOPE not in PROCESS_IDENTITY_ROLES
-
-
-class _Pool:
-    """Records who sends each create, and answers as the engine does for one key."""
-
-    def __init__(self) -> None:
-        self.sent: list[tuple[str, str, str]] = []
-        self.by_key: dict[str, bool] = {}
-
-    async def connected_client(self, context: Any, graph: str) -> Any:
-        async def send(
-            _method: str, params: Any, _graph: str, *, idempotency_key: str
-        ) -> bool:
-            created = not any(node == params["node_id"] for _, _, node in self.sent)
-            answer = self.by_key.setdefault(idempotency_key, created)
-            self.sent.append((context.principal, context.tenant, params["node_id"]))
-            return answer
-
-        return SimpleNamespace(
-            _send=send,
-            graph_name=graph,
-            use_verified_context=lambda _claims: contextlib.nullcontext(),
-        )
-
-
-def _session(actor_id: str) -> GraphSession:
-    actor = ActorContext(actor_id=actor_id, tenant_id="t1", authenticated=True)
-    return GraphSession(
-        actor=actor,
-        tenant="t1",
-        graph="g",
-        scopes=frozenset({"kg:write"}),
-        audience="a",
-        policy_version="v1",
-    )
-
-
-@pytest.mark.spec("ARBORA-OPS-R918.16")
-def test_the_process_writes_the_spent_mark_of_a_persons_action_once() -> None:
-    pool = _Pool()
-    engine = ServedEngine(pool, door_session=lambda: _session("arbora"))
-    with use_session(_session("human:ann")):
-        spent = [approval_leases._spend(engine, "l1", "d", 1) for _ in range(2)]
-    assert spent == [True, False]
-    assert {(who, tenant) for who, tenant, _ in pool.sent} == {("arbora", "t1")}
 
 
 #: The operations that the service identity executes on the caller's own tenant. Their own
@@ -445,7 +397,7 @@ async def test_each_operation_on_the_own_tenant_is_listed_and_refused() -> None:
     async def served_check(caller: Any, subject: str) -> bool:
         return await deny_subject_access(None, caller, subject)
 
-    caller = SimpleNamespace(tenant="acme", principal="ann")
+    caller: Any = SimpleNamespace(tenant="acme", principal="ann")
     for op in found.values():
         runtime = SimpleNamespace(
             service_scopes=frozenset(op.executor_scopes),
@@ -453,3 +405,28 @@ async def test_each_operation_on_the_own_tenant_is_listed_and_refused() -> None:
         )
         answer = await prepare_executor(op, {}, caller, runtime)
         assert answer is not None and answer.code == "SUBJECT_ACCESS_DENIED", op.id
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R051")
+async def test_a_callers_key_stays_its_own_when_arbora_sends_the_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The engine sees one principal for everybody, so the key carries the caller."""
+    keys: list[str | None] = []
+
+    async def send(*_args: Any, key: str | None) -> None:
+        keys.append(key)
+
+    monkeypatch.setattr(engine_calls, "send_on_client", send)
+    ctx, _caller_client, _process_client = stack(monkeypatch, (), [])
+    ctx.idempotency_key = "same"
+    for person in ("human:ann", "human:ann", "human:bob"):
+        ctx.caller.principal = person
+        await engine_calls.engine_send_as_process(
+            ctx, "RevokeCapacity", {}, scope="capacity:admin", idempotent=True
+        )
+    await engine_calls.engine_send_as_process(ctx, "AddNode", {})
+    ann, again, bob, plain = keys
+    assert ann == again != bob
+    assert bob is not None and "human" not in bob
+    assert plain is None

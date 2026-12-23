@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from tests.api._served_support import (
+    PAGE,
     McpAsk,
     RecordingEngine,
     confirmable_invocation,
@@ -44,7 +45,7 @@ def stack(monkeypatch: pytest.MonkeyPatch) -> Any:
 
 
 def _who(name: str, *scopes: str) -> Any:
-    one = person(name)
+    one = person(name, client=PAGE)
     return replace(one, roles=(*one.roles, *scopes))
 
 

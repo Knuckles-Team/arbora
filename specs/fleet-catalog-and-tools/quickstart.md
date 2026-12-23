@@ -39,3 +39,7 @@ Test command: `pytest tests/fleet/test_group_load_unload.py::test_group_load_and
 5. Read `report.json`: the overall pass rate, the families below the bound and the failure kinds.
 
 Test command: `pytest tests/evals/test_replay_report.py::test_replay_is_byte_identical_and_a_stale_suite_is_refused`.
+
+## See the agents of a fleet tool (`ARBORA-FLEET-R137`)
+
+Call `find` with the name of a fleet tool. Expected: the row holds `agents` and `acts`. Call `fleet.catalog.list` in summary mode. Expected: each connector has `agent_coverage` with a state and a tool count.

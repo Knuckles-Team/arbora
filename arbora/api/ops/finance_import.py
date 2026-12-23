@@ -94,6 +94,14 @@ async def _content(context: Any, params: Mapping[str, Any]) -> bytes:
     return bytes(await source.read(context, params["artifact"]))
 
 
+def _no_preview(missing: PinLagUnavailable) -> OperationRefused:
+    """The installed connector library has no preview of a file with values."""
+    reason = "the installed connector library cannot read this file"
+    return OperationRefused(
+        "UNAVAILABLE", {"reason": reason, "missing": missing.missing}
+    )
+
+
 async def handle_import_preview(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
@@ -101,7 +109,7 @@ async def handle_import_preview(
     try:
         csv = require_csv_preview()
     except PinLagUnavailable as missing:
-        raise OperationRefused("UNAVAILABLE", {"missing": missing.missing}) from missing
+        raise _no_preview(missing) from missing
     content = await _content(context, params)
     mapping = csv.ColumnMapping(header_to_field=dict(params["mapping"]))
     preview = csv.preview_csv_mapping(content, mapping)
@@ -172,7 +180,7 @@ async def handle_import_commit(
     try:
         csv = require_csv_preview()
     except PinLagUnavailable as missing:
-        raise OperationRefused("UNAVAILABLE", {"missing": missing.missing}) from missing
+        raise _no_preview(missing) from missing
     sink = bound_service(
         context, "finance_activity_sink", reason="the activity sink is not composed"
     )

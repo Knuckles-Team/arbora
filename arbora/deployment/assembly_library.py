@@ -447,11 +447,13 @@ def _same_body(entry: Any, *, draft: Mapping[str, Any]) -> bool:
 
 #: The context of a draft that is only compared with the stored entry. A context for a
 #: write costs a policy decision, and an unchanged library needs none.
-_COMPARED_ONLY: Mapping[str, Any] = {
-    "actor_scope": "action-scope:compared-only",
-    "purpose_id": PURPOSE_ID,
-    "policy_digest": "sha256:" + "0" * 64,
-}
+_COMPARED_ONLY: Mapping[str, Any] = MappingProxyType(
+    {
+        "actor_scope": "action-scope:compared-only",
+        "purpose_id": PURPOSE_ID,
+        "policy_digest": "sha256:" + "0" * 64,
+    }
+)
 
 
 class _Writer:

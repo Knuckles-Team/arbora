@@ -18,6 +18,18 @@ from arbora.security.connector_identity import connector_identities
 __all__ = ["LateApprovals", "with_approval_proofs"]
 
 
+async def _gate_of(services: Any, plan: ApprovedPlan) -> Any:
+    """The gate that judged the plan: of its action class, or of its operation."""
+    from dataclasses import replace
+
+    from arbora.api.invoke.gate_class import resolve_gate
+
+    own = plan.binding.op_id
+    judged = plan.action_class or own
+    gate = await resolve_gate(services.gate_reader, judged, plan.tenant)
+    return gate if judged == own else replace(gate, subject=judged)
+
+
 class LateApprovals:
     """The host's approval check, bound once the operation services exist."""
 
@@ -29,13 +41,9 @@ class LateApprovals:
 
     async def approved(self, plan: ApprovedPlan) -> Any:
         """The person whose approval ``plan`` was consumed under; raises without one."""
-        from arbora.api.invoke.gate_class import resolve_gate
-
         if self._services is None:
             raise RuntimeError("the approval check is not composed")
-        gate = await resolve_gate(
-            self._services.gate_reader, plan.binding.op_id, plan.tenant
-        )
+        gate = await _gate_of(self._services, plan)
         return await self._services.plans.approval_of(plan.plan_ref, plan.binding, gate)
 
 

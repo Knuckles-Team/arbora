@@ -956,6 +956,7 @@ def start_fleet_onboarding(
     declarations: Declarations,
     action_policies: ActionPolicies,
     served_url: str | None = None,
+    engine_address: str = "",
     smoke_service: FleetSmokeService | None = None,
     spawn_worker: Callable[[tuple[str, ...]], Any] | None = None,
     feature_schema: Callable[[str], Mapping[str, Any]] | None = None,
@@ -966,6 +967,8 @@ def start_fleet_onboarding(
 ) -> threading.Thread | None:
     """Start the background onboarding service; never raise into boot.
 
+    ``engine_address`` is the engine this host serves; the supervised ingest worker
+    connects to it, and without it no worker is declared.
     ``served_url`` defaults to :func:`configured_served_url`. Without it, the
     self-served registrations renew at their live URL. ``renew_authority`` is
     the host's renewing hook (``near_expiry()`` and ``async renew()``) the
@@ -986,7 +989,12 @@ def start_fleet_onboarding(
     )
 
     ports = compose_onboarding_ports(
-        gateway, engine, session, spawn=spawn_worker, feature_schema=feature_schema
+        gateway,
+        engine,
+        session,
+        engine_endpoint=engine_address,
+        spawn=spawn_worker,
+        feature_schema=feature_schema,
     )
     declare_data_prep_at_boot(engine, session)
     service = FleetOnboardingService(

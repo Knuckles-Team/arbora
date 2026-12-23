@@ -1,0 +1,446 @@
+"""In the mode without sign-in only the secret or arbora's own page is the person."""
+
+from __future__ import annotations
+
+import json
+import os
+import stat
+import time
+from argparse import Namespace
+
+import pytest
+
+from arbora.mcp_server.backing import server_parser
+from arbora.security import anonymous, local_exchange, local_open
+from arbora.security.local_access import (
+    CODE_TTL_S,
+    LocalAccess,
+    LocalSecretRequired,
+    issue_code,
+    secret_for,
+)
+
+pytestmark = pytest.mark.spec("ARBORA-IDENTITY-R004.1")
+
+PORT = 8000
+HOST = "127.0.0.1:8000"
+ORIGIN = "http://127.0.0.1:8000"
+
+
+@pytest.fixture
+def access(monkeypatch, tmp_path):
+    holder = LocalAccess(PORT, tmp_path / "access")
+    monkeypatch.setattr(anonymous, "_ACTIVE_MODE", "none")
+    monkeypatch.setattr(anonymous, "_ACCESS", holder)
+    return holder
+
+
+def _scope(method="POST", path="/mcp", **headers):
+    pairs = {"host": HOST} | {k.replace("_", "-"): v for k, v in headers.items()}
+    return {
+        "type": "http",
+        "scheme": "http",
+        "method": method,
+        "path": path,
+        "client": ("127.0.0.1", 50000),
+        "headers": [(k.encode(), v.encode()) for k, v in pairs.items()],
+    }
+
+
+def _bearer(holder):
+    return f"Bearer {holder.secret_path.read_text()}"
+
+
+@pytest.mark.parametrize(
+    "headers", [{}, {"authorization": "Bearer wrong"}, {"x_arbora_page_session": "no"}]
+)
+def test_a_loopback_address_alone_is_nobody(access, headers):
+    scope = _scope(**headers)
+    scope[anonymous.ADMISSION_KEY] = "page"
+
+    with pytest.raises(LocalSecretRequired):
+        anonymous.validate_request(scope)
+
+    assert anonymous.ADMISSION_KEY not in scope
+
+
+def test_the_secret_admits_and_says_how(access):
+    scope = _scope(authorization=_bearer(access))
+    scope[anonymous.ADMISSION_KEY] = "page"
+
+    assert anonymous.validate_request(scope) == "secret"
+    assert scope[anonymous.ADMISSION_KEY] == "secret"
+
+
+def test_liveness_needs_no_secret(access):
+    for path in ("/health", "/health/ready"):
+        assert anonymous.validate_request(_scope("GET", path)) == "open"
+    with pytest.raises(LocalSecretRequired):
+        anonymous.validate_request(_scope("GET", "/health/subsystems"))
+    with pytest.raises(LocalSecretRequired):
+        anonymous.validate_request(_scope("POST", "/health"))
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"origin": "http://127.0.0.1:9999"},
+        {"origin": "null"},
+        {"sec_fetch_site": "cross-site"},
+        {"sec_fetch_site": "same-site"},
+        {"host": "evil.example"},
+    ],
+)
+def test_another_site_is_refused_even_with_the_secret(access, headers):
+    with pytest.raises(PermissionError) as refused:
+        anonymous.validate_request(_scope(authorization=_bearer(access), **headers))
+
+    assert not isinstance(refused.value, LocalSecretRequired)
+
+
+def test_a_code_works_once_and_only_for_a_while(access, tmp_path):
+    code = issue_code(PORT, tmp_path / "access")
+    session = access.redeem(code)
+    scope = _scope(origin=ORIGIN, x_arbora_page_session=session)
+
+    assert anonymous.validate_request(scope) == "page"
+    with pytest.raises(LocalSecretRequired):
+        access.redeem(code)
+
+    late = issue_code(PORT, tmp_path / "access")
+    for entry in (tmp_path / "access" / f"codes-{PORT}").iterdir():
+        past = time.time() - CODE_TTL_S - 1
+        os.utime(entry, (past, past))
+    with pytest.raises(LocalSecretRequired, match="expired"):
+        access.redeem(late)
+
+
+def test_only_a_few_unused_codes_exist(access, tmp_path):
+    for _ in range(6):
+        issue_code(PORT, tmp_path / "access")
+
+    assert len(list((tmp_path / "access" / f"codes-{PORT}").iterdir())) == 3
+
+
+async def _exchange(headers, body):
+    sent = []
+
+    async def receive():
+        return {"type": "http.request", "body": body}
+
+    async def send(message):
+        sent.append(message)
+
+    scope = _scope(path=anonymous.EXCHANGE_PATH, **headers)
+    assert await local_exchange.answer_exchange(scope, receive, send)
+    return sent[0]["status"], json.loads(sent[1]["body"])
+
+
+async def test_the_page_exchanges_its_code(access, tmp_path):
+    body = json.dumps({"code": issue_code(PORT, tmp_path / "access")}).encode()
+
+    assert (await _exchange({}, body))[0] == 403
+    status, answer = await _exchange({"origin": ORIGIN}, body)
+    assert (
+        status == 200
+        and access.admit({"x-arbora-page-session": answer["session"]}) == "page"
+    )
+    status, answer = await _exchange({"origin": ORIGIN}, body)
+    assert (status, answer["code"]) == (401, "LOCAL_SECRET_REQUIRED")
+
+
+@pytest.mark.skipif(os.name != "posix", reason="file modes are POSIX")
+def test_the_secret_is_private_and_each_instance_keeps_its_own(tmp_path):
+    first = LocalAccess(PORT, tmp_path / "access")
+    second = LocalAccess(PORT + 1, tmp_path / "access")
+
+    assert stat.S_IMODE(first.secret_path.stat().st_mode) == 0o600
+    first.close()
+    assert second.secret_path.is_file() and first.secret_path.is_file()
+
+    wide = tmp_path / "wide"
+    wide.mkdir(mode=0o755)
+    wide.chmod(0o755)
+    with pytest.raises(PermissionError, match="0700"):
+        LocalAccess(PORT, wide)
+
+
+@pytest.mark.parametrize("admission", ["secret", "page"])
+def test_the_local_person_holds_every_scope(access, admission):
+    from arbora.security.scope_registry import scope_classes
+
+    session = anonymous.person_session(admission)
+
+    assert session.scopes == frozenset(scope_classes())
+    assert session.actor.authenticated is False
+    anonymous.validate_session(session)
+
+
+def test_no_other_session_of_the_mode_decides_approvals(access):
+    """Process, stdio, background and run sessions hold no approver scope."""
+    from arbora.security.scope_registry import scope_classes
+    from arbora.security.system_session import mint_local_process_session
+
+    approving = {n for n, kind in scope_classes().items() if kind == "approver"}
+    person = anonymous.person_session("page")
+    others = (
+        anonymous.session(),
+        anonymous.person_session("open"),
+        anonymous.without_approvals(person),
+        mint_local_process_session(),
+    )
+
+    assert approving <= person.scopes
+    assert all(not approving & value.scopes for value in others)
+
+
+def test_clients_get_the_secret_only_for_its_own_loopback_port(access, tmp_path):
+    directory = tmp_path / "access"
+
+    assert secret_for("http://127.0.0.1:8000", directory)
+    for url in (
+        "http://127.0.0.1:8001",
+        "http://10.0.0.5:8000",
+        "http://localhost:8000",
+        "http://127.0.0.1",
+    ):
+        assert secret_for(url, directory) == ""
+
+
+def test_a_second_start_on_a_port_keeps_the_first_secret(access, tmp_path):
+    first = access.secret_path.read_text()
+
+    with pytest.raises(PermissionError, match="already serves"):
+        LocalAccess(PORT, tmp_path / "access")
+
+    assert access.secret_path.read_text() == first
+
+
+@pytest.fixture
+def wide(access, monkeypatch):
+    monkeypatch.setattr(anonymous, "_WIDE_HOSTS", frozenset())
+    monkeypatch.setenv(anonymous.HOSTS_KEY, "localhost:8000")
+    anonymous._validate_transport(Namespace(host="0.0.0.0", auth_type="none"))
+    return access
+
+
+def test_a_wide_bind_still_asks_every_caller_for_the_secret(wide):
+    def bridge(**headers):
+        scope = _scope(host="localhost:8000", **headers)
+        return scope | {"client": ("172.20.0.3", 4000)}
+
+    with pytest.raises(LocalSecretRequired):
+        anonymous.validate_request(bridge())
+    assert anonymous.validate_request(bridge(authorization=_bearer(wide))) == "secret"
+    with pytest.raises(PermissionError, match="not listed"):
+        anonymous.validate_request(_scope(authorization=_bearer(wide)))
+
+
+@pytest.mark.parametrize("hosts", ["", "*"])
+def test_a_wide_bind_needs_a_host_list(monkeypatch, hosts):
+    monkeypatch.setattr(anonymous, "_WIDE_HOSTS", frozenset())
+    monkeypatch.setenv(anonymous.HOSTS_KEY, hosts)
+
+    with pytest.raises(ValueError, match=anonymous.HOSTS_KEY):
+        anonymous._validate_transport(Namespace(host="0.0.0.0", auth_type="none"))
+
+
+@pytest.mark.parametrize(
+    ("deployment", "app", "admitted"),
+    [("tiny", "", True), ("single-node-prod", "", False), ("tiny", "prod", False)],
+)
+def test_a_wide_bind_is_for_the_local_shape_only(
+    monkeypatch, deployment, app, admitted
+):
+    from types import SimpleNamespace
+
+    monkeypatch.setenv("APP_PROFILE", app)
+    monkeypatch.setattr(anonymous, "_WIDE_HOSTS", frozenset({"localhost:8000"}))
+    runtime = SimpleNamespace(deployment_profile=deployment)
+
+    if admitted:
+        anonymous._require_local_profile(runtime)
+        return
+    with pytest.raises(ValueError, match="production"):
+        anonymous._require_local_profile(runtime)
+
+
+def test_the_page_listener_takes_the_same_codes(access, tmp_path):
+    anonymous.serve_page(8080)
+
+    session = access.redeem(issue_code(8080, tmp_path / "access"))
+
+    assert access.admit({"x-arbora-page-session": session}) == "page"
+    access.close()
+    assert not secret_for("http://127.0.0.1:8000", tmp_path / "access")
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "status"),
+    [
+        ("GET", "/", 200),
+        ("GET", "/assets/app.js", 200),
+        ("GET", "/auth/session", 200),
+        ("GET", "/api/sessions", 401),
+        ("GET", "/metrics", 401),
+        ("POST", "/", 401),
+    ],
+)
+async def test_the_page_loads_before_a_session_and_the_api_does_not(
+    access, method, path, status
+):
+    from functools import partial
+
+    import httpx
+    from starlette.applications import Starlette
+    from starlette.responses import PlainTextResponse
+    from starlette.routing import Route
+
+    from arbora.core.settings import RuntimeConfig
+    from arbora.security.key_cache import JwksCache
+    from arbora.security.request_identity import ActorIdentityMiddleware
+    from arbora.security.signed_ingress import SignedIngressSlot
+
+    async def answer(request):
+        return PlainTextResponse("ok")
+
+    routes = [Route("/{path:path}", answer, methods=["GET", "POST"])]
+    app = partial(ActorIdentityMiddleware, public_pages=True)(
+        Starlette(routes=routes), JwksCache(RuntimeConfig()), SignedIngressSlot()
+    )
+    transport = httpx.ASGITransport(app=app, client=("127.0.0.1", 1234))
+
+    async with httpx.AsyncClient(transport=transport, base_url=ORIGIN) as client:
+        assert (await client.request(method, path)).status_code == status
+
+
+_NETWORK = Namespace(transport="streamable-http", host="0.0.0.0", auth_type="none")
+
+
+@pytest.mark.parametrize(
+    ("part", "value"),
+    [("_WIDE_HOSTS", frozenset()), ("_ACCESS", None), ("_ACTIVE_MODE", "local")],
+)
+def test_a_listener_leaves_loopback_only_with_mode_list_and_secret(
+    wide, monkeypatch, caplog, part, value
+):
+    server_parser._validate_network_exposure(_NETWORK)
+
+    monkeypatch.setattr(anonymous, part, value)
+
+    with pytest.raises(SystemExit):
+        server_parser._validate_network_exposure(_NETWORK)
+    assert anonymous.HOSTS_KEY in caplog.text
+
+
+def test_the_network_listener_takes_the_operators_host_list(wide):
+    args = Namespace(host="0.0.0.0", auth_type="none", allowed_hosts="")
+
+    anonymous._validate_transport(args)
+
+    assert args.allowed_hosts == "localhost:8000"
+
+
+@pytest.mark.parametrize(("serving", "port"), [((8000, 8080), 8080), ((8000,), 8000)])
+def test_open_takes_the_page_port_while_a_page_serves(
+    monkeypatch, capsys, tmp_path, serving, port
+):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    monkeypatch.delenv("ARBORA_WEBUI_PORT", raising=False)
+    holder = LocalAccess(serving[0])
+    for other in serving[1:]:
+        holder.also_serve(other)
+
+    assert local_open.main([]) == 0
+    holder.close()
+
+    assert capsys.readouterr().out.startswith(f"http://127.0.0.1:{port}/#code=")
+
+
+def test_the_secret_stays_over_a_restart_and_deleting_it_renews_it(tmp_path):
+    directory = tmp_path / "installation"
+    first = LocalAccess(8000, directory)
+    kept = first.secret_path.read_text()
+    first.close()
+    second = LocalAccess(8000, directory)
+    assert second.secret_path.read_text() == kept
+    second.close()
+    second.secret_path.unlink()
+    third = LocalAccess(8000, directory)
+    assert third.secret_path.read_text() not in ("", kept)
+    third.close()
+
+
+@pytest.mark.parametrize("mode", [0o640, 0o604])
+def test_a_secret_others_can_read_is_refused(tmp_path, mode):
+    directory = tmp_path / "installation"
+    holder = LocalAccess(8000, directory)
+    holder.close()
+    holder.secret_path.chmod(mode)
+    with pytest.raises(PermissionError, match="0600"):
+        LocalAccess(8000, directory)
+
+
+def test_the_client_lines_are_stdio_first_then_http(tmp_path, monkeypatch, capsys):
+    from arbora.security import local_open
+
+    directory = tmp_path / "installation"
+    holder = LocalAccess(8000, directory)
+    monkeypatch.setattr(local_open, "access_dir", lambda: directory)
+    assert local_open.main(["--client"]) == 0
+    lines = [line for line in capsys.readouterr().out.splitlines() if line[0] == "{"]
+    stdio, http = (json.loads(line)["mcpServers"]["arbora"] for line in lines)
+    secret = holder.secret_path.read_text()
+    assert stdio["args"] == ["--transport", "stdio"] and secret not in lines[0]
+    assert http["headers"]["Authorization"] == f"Bearer {secret}"
+    assert http["url"] == "http://127.0.0.1:8000/mcp"
+    holder.close()
+
+
+def test_without_sign_in_the_listener_takes_its_own_origin_only(access):
+    from arbora.mcp_server.backing import server_factory
+    from arbora.security.http_boundary import normalize_origins
+
+    args = Namespace(allowed_origins="", tls_certfile="")
+    origins = server_factory._listener_origins(args, ["127.0.0.1:8000"])
+    assert normalize_origins(origins) == normalize_origins(["http://127.0.0.1:8000"])
+    with pytest.raises(PermissionError, match="another origin"):
+        anonymous.check_ingress(_scope(origin="http://127.0.0.1:9000"))
+    assert anonymous.check_ingress(_scope(origin=ORIGIN))["origin"] == ORIGIN
+
+
+def test_with_sign_in_only_the_listed_origins_count(monkeypatch):
+    from arbora.mcp_server.backing import server_factory
+
+    monkeypatch.setattr(anonymous, "_ACTIVE_MODE", "local")
+    args = Namespace(allowed_origins="https://app.example.test")
+    assert server_factory._listener_origins(args, ["127.0.0.1:8000"]) == [
+        "https://app.example.test"
+    ]
+
+
+def test_the_browser_is_never_given_the_code_as_an_argument(
+    tmp_path, monkeypatch, capsys
+):
+    from arbora.security import local_access
+
+    directory = tmp_path / "installation"
+    holder = LocalAccess(8000, directory)
+    for module in (local_open, local_access):
+        monkeypatch.setattr(module, "access_dir", lambda: directory)
+    monkeypatch.setattr(local_open.sys.stdout, "isatty", lambda: True)
+    seen = []
+
+    def browser(address):
+        page = directory / "open-8000.html"
+        seen.append((address, page.read_text(), stat.S_IMODE(page.stat().st_mode)))
+        return False
+
+    monkeypatch.setattr(local_open.webbrowser, "open", browser)
+    assert local_open.main(["--port", "8000"]) == 0
+    code = capsys.readouterr().out.split("#code=")[1].split()[0]
+    ((address, page, mode),) = seen
+    assert code not in address and address.startswith("file://")
+    assert code in page and mode == 0o600
+    assert not (directory / "open-8000.html").exists()
+    holder.close()

@@ -28,8 +28,11 @@ class TokenIssuer:
         self.delay_s = 0.0
         self._server: Any = None
         self.start(0)
-        self.port = self._server.server_address[1]
+        self.port = self.bound_port()
         self.url = f"http://127.0.0.1:{self.port}"
+
+    def bound_port(self) -> int:
+        return self._server.server_address[1]
 
     def start(self, port: int | None = None) -> None:
         issuer = self

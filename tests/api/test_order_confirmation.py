@@ -355,7 +355,11 @@ def test_the_plan_digest_is_the_same_with_and_without_the_proof() -> None:
 
     op = get_registry().get("wallet.operate")
     caller: Any = SimpleNamespace(
-        principal="actor-1", tenant="t1", policy_revision="p1", request_id="r1"
+        principal="actor-1",
+        tenant="t1",
+        policy_revision="p1",
+        request_id="r1",
+        session=None,
     )
     unsigned = confirmed()
     signed = {**unsigned, "proof": {"signature": "SECRET"}}

@@ -2,57 +2,103 @@
 
 The decision port sends ``Decide`` ``BranchSelect`` and ``DecisionTableEval`` to the engine as
 the verified caller; arbora decides nothing about a branch or a decision table. The approval
-waiter creates the one pending record of the step in the :class:`ApprovalBroker` and reads it
-back until ``process.approval.decide`` resolves it. Time comes from the injected ``wait`` and
-``now_ms``, never the wall clock.
+waiter files one ordinary approval item for the step, which a person decides through
+``approvals.decide``, and asks the one approval check until it has an answer
+(ARBORA-OPS-R918.15). Time comes from the injected ``wait``, never the wall clock.
 """
 
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping
-from typing import Any
+from functools import partial
+from typing import Any, Protocol
 
-from arbora.api.domain.processes.approvals import ApprovalBroker
+from arbora.access.approval_decision import length_delimited_digest
+from arbora.access.approval_leases import APPROVAL_ID_PREFIX
+from arbora.api.domain.processes.journal import RunKey
+from arbora.run_origin import AGENT_RUN
 
 Wait = Callable[[float], Awaitable[None]]
 
 
-class BrokerApprovalWaiter:
-    """The ``decided`` half of the harness ``ApprovalWaiter``: pending record, then verdict."""
+class ApprovalItems(Protocol):
+    """Files an approval item and answers its verdict once there is one."""
+
+    async def file(
+        self,
+        tenant: str,
+        approval_id: str,
+        grant: Mapping[str, Any],
+        *,
+        lifetime_ms: int,
+    ) -> None: ...
+
+    async def verdict(
+        self, tenant: str, approval_id: str
+    ) -> Mapping[str, Any] | None: ...
+
+
+def step_approval_id(run: RunKey, step_id: str) -> str:
+    """The one approval item of one step of one run."""
+    digest = length_delimited_digest(run.tenant, run.owner, run.run_id, step_id)
+    return f"{APPROVAL_ID_PREFIX}process:{digest}"
+
+
+class StepApprovalWaiter:
+    """The ``decided`` half of the harness ``ApprovalWaiter``: file the item, then ask."""
 
     def __init__(
         self,
-        broker: ApprovalBroker,
-        tenant: str,
+        items: ApprovalItems,
+        run: RunKey,
+        plan_digest: str,
         wait: Wait,
-        now_ms: Callable[[], int],
+        evidence: RunEvidence,
         *,
         poll_seconds: float = 1.0,
     ) -> None:
-        self._broker = broker
-        self._tenant = tenant
+        self._items = items
+        self._run = run
+        self._plan_digest = plan_digest
         self._wait = wait
-        self._now_ms = now_ms
+        self._evidence = evidence
         self._poll = poll_seconds
 
     async def decided(
-        self, run_id: str, task_id: str, approver_role: str, plan_ref: str
+        self,
+        _run_id: str,
+        task_id: str,
+        approver_role: str,
+        _plan_ref: str,
+        *,
+        timeout_s: int,
     ) -> Mapping[str, Any]:
-        await self._broker.wait(
-            self._tenant,
-            run_id=run_id,
-            step_id=task_id,
-            approver_role=approver_role,
-            requested_ms=self._now_ms(),
+        run = self._run
+        approval_id = step_approval_id(run, task_id)
+        await self._items.file(
+            run.tenant,
+            approval_id,
+            {
+                "request_digest": length_delimited_digest(self._plan_digest, task_id),
+                "op_id": "process.run",
+                "proposer": run.owner,
+                "proposer_kind": run.owner_kind,
+                "asked_over": AGENT_RUN,
+                "approver_roles": [approver_role],
+                "gate_class": "production_qa",
+                "run_id": run.run_id,
+                "step_id": task_id,
+                "plan_digest": self._plan_digest,
+            },
+            lifetime_ms=timeout_s * 1000,
         )
         while True:
-            record = await self._broker.read(self._tenant, run_id, task_id)
-            if record is not None and record.get("state") == "decided":
-                return {
-                    "verdict": record["verdict"],
-                    "approver": record.get("approver", ""),
-                    "decided_at_ms": int(record.get("decided_ms") or 0),
-                }
+            verdict = await self._items.verdict(run.tenant, approval_id)
+            if verdict is not None:
+                self._evidence.approvals.append(
+                    {"approval_id": approval_id, "step_id": task_id, **verdict}
+                )
+                return verdict
             await self._wait(self._poll)
 
 
@@ -62,6 +108,7 @@ class RunEvidence:
     def __init__(self) -> None:
         self.branch_verdicts: list[str] = []
         self.decision_records: list[str] = []
+        self.approvals: list[Mapping[str, Any]] = []
 
     def note(self, question: str, record_id: str) -> None:
         if not record_id:
@@ -94,9 +141,10 @@ def process_host_ports(
     tenant: str,
     graph: str,
     schema_of: Callable[[str, str], Mapping[str, Any] | None] | None,
-    broker: ApprovalBroker,
+    items: ApprovalItems,
+    run: RunKey,
+    plan_digest: str,
     wait: Wait,
-    now_ms: Callable[[], int],
     evidence: RunEvidence,
 ) -> Any:
     """The ``HostPorts`` of one process run."""
@@ -106,7 +154,15 @@ def process_host_ports(
         decision_port,
     )
 
-    waiter = BrokerApprovalWaiter(broker, tenant, wait, now_ms)
+    waiter = StepApprovalWaiter(items, run, plan_digest, wait, evidence)
+
+    async def approval(
+        run_id: str, task_id: str, approver_role: str, timeout_s: int, plan_ref: str
+    ) -> Any:
+        decided = partial(waiter.decided, timeout_s=timeout_s)
+        ask = approval_waiter(decided, wait)
+        return await ask(run_id, task_id, approver_role, timeout_s, plan_ref)
+
     bound = bind_host_ports(
         decision=recording(
             decision_port(
@@ -117,14 +173,16 @@ def process_host_ports(
             ),
             evidence,
         ),
-        approval=approval_waiter(waiter.decided, wait),
+        approval=approval,
     )
     return bound
 
 
 __all__ = [
-    "BrokerApprovalWaiter",
+    "ApprovalItems",
     "RunEvidence",
+    "StepApprovalWaiter",
     "process_host_ports",
     "recording",
+    "step_approval_id",
 ]

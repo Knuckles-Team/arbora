@@ -73,8 +73,8 @@ async def _engine(path: str) -> Any:
         GRAPH,
         idempotency_key=None,
     )
-    leases = fake.Leases()
-    leases.put("t1")
+    leases = fake.Leases.checked(fake._now, fake.PEOPLE)
+    await leases.put("t1")
     served: Any = client
     served.control_leases = leases
     return served
@@ -94,6 +94,11 @@ def _anonymous_transport(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
+def _asked(client: Any, monkeypatch: pytest.MonkeyPatch, who: str) -> Any:
+    host = client.control_leases.check.host
+    return fake._ctx(client, monkeypatch, who, "t1", host)
+
+
 def _code(raised: pytest.ExceptionInfo[OperationRefused]) -> str:
     return raised.value.code
 
@@ -106,10 +111,10 @@ async def test_issue_spend_and_a_second_spend_on_a_released_engine(
     client = await _engine(socket_path)
     _anonymous_transport(monkeypatch)
     try:
-        approver = fake._ctx(client, monkeypatch, "human:ann", "t1", ("ops",))
+        approver = _asked(client, monkeypatch, "human:ann")
         issued = await fake._issue(approver)
         assert len(issued["receipt_digest"]) == 64
-        executor = fake._ctx(client, monkeypatch, "service:heal-runner", "t1", ())
+        executor = _asked(client, monkeypatch, "service:heal-runner")
         spent = await fake._spend(executor, issued["receipt_digest"])
         assert spent["receipt_digest"] == issued["receipt_digest"]
         with pytest.raises(OperationRefused) as again:
@@ -127,9 +132,9 @@ async def test_two_concurrent_spends_have_exactly_one_winner(
     client = await _engine(socket_path)
     _anonymous_transport(monkeypatch)
     try:
-        approver = fake._ctx(client, monkeypatch, "human:ann", "t1", ("ops",))
+        approver = _asked(client, monkeypatch, "human:ann")
         digest = (await fake._issue(approver))["receipt_digest"]
-        executor = fake._ctx(client, monkeypatch, "service:heal-runner", "t1", ())
+        executor = _asked(client, monkeypatch, "service:heal-runner")
         outcomes = await asyncio.gather(
             *(fake._spend(executor, digest) for _ in range(4)),
             return_exceptions=True,

@@ -10,7 +10,7 @@ import ast
 import asyncio
 import json
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable, Coroutine
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -42,7 +42,7 @@ DOOR = "door.example.test"
 PATH = "/mcp"
 
 Headers = list[tuple[str, str]]
-Door = Callable[[JwksCache, Headers], Awaitable[bool]]
+Door = Callable[[JwksCache, Headers], Coroutine[Any, Any, bool]]
 
 
 def _raw(headers: Headers) -> list[tuple[bytes, bytes]]:
@@ -55,7 +55,8 @@ def _scope(headers: Headers) -> dict[str, Any]:
 
 async def _operations_door(keys: JwksCache, headers: Headers) -> bool:
     try:
-        await verify_local_bearer_request(keys, SimpleNamespace(scope=_scope(headers)))
+        request: Any = SimpleNamespace(scope=_scope(headers))
+        await verify_local_bearer_request(keys, request)
     except HTTPAuthenticationError:
         return False
     return True
@@ -418,7 +419,7 @@ def test_the_proof_covers_the_query(keys: JwksCache) -> None:
     token = _own_token()
     proof = own_process(keys.config).proof(CLIENT, token, "POST", f"{PATH}?dry_run=1")
     for query, served in ((b"dry_run=1", True), (b"dry_run=0", False), (b"", False)):
-        request = SimpleNamespace(
+        request: Any = SimpleNamespace(
             scope={**_scope(_bearer(token, proof)), "query_string": query}
         )
         call = verify_local_bearer_request(keys, request)

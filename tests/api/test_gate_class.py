@@ -171,4 +171,4 @@ def test_engine_gate_reader_maps_the_decision_answer_and_unresolved_is_strict() 
     plan_ref = asyncio.run(store.issue(_binding(), {"x": 1}, free))
     assert [row["kind"] for row in client.control_leases.issued] == ["arbora.plan"]
     assert client.control_leases.issued[0]["grant"]["gate_source"] == "none"
-    assert asyncio.run(store.approval_pending(plan_ref, "tenant-a")) is False
+    assert asyncio.run(store.approval_wait(plan_ref, "tenant-a", "agent:one")) is None

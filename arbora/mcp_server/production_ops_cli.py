@@ -11,6 +11,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
 
+from arbora.access.action_policy import ActionPolicies
 from arbora.core.settings import RuntimeConfig
 from arbora.deployment import production_ops
 from arbora.security.key_cache import JwksCache
@@ -37,7 +38,8 @@ class ProcessHost:
             "http", JwksCache(config := RuntimeConfig()), config
         )
         with use_actor(session.actor), use_session(session):
-            engine = EngineHandles(config=config).served()
+            # The command is the process: it reads the records only the process may see.
+            engine = EngineHandles(door_session=lambda: session, config=config).served()
             bootstrap._wait_for_engine_materialization(engine)
             yield session, engine
 
@@ -55,6 +57,13 @@ class ProcessHost:
         config = RuntimeConfig()
         authority = ProcessAuthority(JwksCache(config), config=config)
         return lambda: bootstrap._refresh_process_authority(authority, session)
+
+    def action_policies(self, session: Any, engine: Any) -> ActionPolicies:
+        """The command's policy gates; a held action waits in the served inbox."""
+
+        from arbora.mcp_server.action_approval_binding import one_shot_action_policies
+
+        return one_shot_action_policies(session, engine.pool, RuntimeConfig())
 
 
 def main(argv: list[str] | None = None) -> int:

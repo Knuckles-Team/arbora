@@ -15,6 +15,7 @@ import sys
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
+from arbora.core.environment import inherited_environment
 from arbora.semantic_content import (
     ContentProvider,
     default_content_providers,
@@ -82,7 +83,8 @@ def build_own_pack(connector: str) -> Any:
 
 def _child_environment() -> dict[str, str]:
     """What a build needs to start, and nothing else: no secret and no setting."""
-    return {name: os.environ[name] for name in CHILD_ENVIRONMENT if name in os.environ}
+    inherited = inherited_environment()
+    return {name: inherited[name] for name in CHILD_ENVIRONMENT if name in inherited}
 
 
 async def _build_in_child(connector: str) -> Any:

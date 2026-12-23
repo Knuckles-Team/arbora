@@ -64,7 +64,7 @@ def test_cancelled_file_task_retains_worker_and_never_queries(
         raise AssertionError("cancelled file stage must never query")
 
     monkeypatch.setattr(action_policy_source, "_validated_document", blocked_file)
-    monkeypatch.setattr(type(engine), "query_cypher_async", forbidden_query)
+    monkeypatch.setattr(type(engine), "process_cypher_async", forbidden_query)
 
     async def run():
         tasks = [
@@ -143,14 +143,14 @@ def test_async_source_rechecks_mode_after_query(native_engine, tmp_path, monkeyp
     path = tmp_path / "policy.json"
     path.write_text('{"rules": []}')
     policy = ActionPolicy(engine, policy_path=path)
-    original = type(engine).query_cypher_async
+    original = type(engine).process_cypher_async
 
     async def revoke(self, *args, **kwargs):
         rows = await original(self, *args, **kwargs)
         monkeypatch.setattr(anonymous, "_ACTIVE_MODE", "required")
         return rows
 
-    monkeypatch.setattr(type(engine), "query_cypher_async", revoke)
+    monkeypatch.setattr(type(engine), "process_cypher_async", revoke)
 
     async def run():
         try:
@@ -163,14 +163,14 @@ def test_async_source_rechecks_mode_after_query(native_engine, tmp_path, monkeyp
 
 
 def test_equal_priority_override_order_is_stable():
-    from arbora.access.action_policy_source import _rules_from_rows
+    from arbora.access.action_rules import judged_rows
 
     rows = [
-        {"r": {"kind": "observe", "tier": "forbidden", "priority": 2}},
-        {"r": {"kind": "observe", "tier": "auto", "priority": 2}},
-        {"r": {"kind": "observe", "tier": "approval_required", "priority": 3}},
+        {"id": "a", "kind": "observe", "tier": "forbidden", "priority": 2},
+        {"id": "b", "kind": "observe", "tier": "auto", "priority": 2},
+        {"id": "c", "kind": "observe", "tier": "approval_required", "priority": 3},
     ]
-    assert [rule.tier for rule in _rules_from_rows(rows)] == [
+    assert [rule.tier for rule in judged_rows(rows).rules] == [
         "approval_required",
         "forbidden",
         "auto",

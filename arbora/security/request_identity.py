@@ -68,7 +68,6 @@ byte-for-byte the same.
 """
 
 import contextvars
-import json
 import logging
 import re
 import uuid
@@ -78,6 +77,7 @@ from typing import TYPE_CHECKING, Any
 
 from arbora.core.environment import read_env
 from arbora.core.settings import RuntimeConfig
+from arbora.security.asgi_replies import read_body, send_json
 from arbora.security.error_surface import carry_errors
 from arbora.security.forward_credential import FORWARD_JWKS_PATH
 from arbora.security.key_cache import JwksCache
@@ -106,6 +106,15 @@ _correlation_id: contextvars.ContextVar[str | None] = contextvars.ContextVar(
 def default_graph_name() -> str:
     """The configured default graph (``KG_DEFAULT_GRAPH``, default ``__commons__``)."""
     return str(read_env("KG_DEFAULT_GRAPH") or "").strip() or _DEFAULT_GRAPH
+
+
+def home_graph(tenant: str) -> str:
+    """The graph that holds a tenant's own records, whatever graph a session names now."""
+    from arbora.security import anonymous
+
+    if anonymous.enabled() and tenant == anonymous.TENANT:
+        return str(anonymous.session().graph)
+    return tenant_graph_name(tenant, base=default_graph_name())
 
 
 def tenant_graph_name(tenant: str | None, base: str = _DEFAULT_GRAPH) -> str:
@@ -760,6 +769,7 @@ def actor_from_claims_and_group_map(
 ) -> ActorContext:
     """The actor of validated ``claims`` under the group-to-capability ``group_map``."""
     from .identity import base_capabilities, normalize_identity
+    from .proposer import acts_for_another, client_of, is_service
 
     identity = normalize_identity(claims)
     actor_type = ActorType.HUMAN if identity.email else ActorType.AUTOMATED_SERVICE
@@ -773,12 +783,21 @@ def actor_from_claims_and_group_map(
         groups=identity.groups,
         credential_expires_at=credential_expires_at,
         session_ref=_session_ref_claim(claims),
+        delegated=acts_for_another(claims),
+        verified_service=is_service(claims),
+        client=_client_claim(claims),
+        asked_through=client_of(claims),
     )
 
 
 def _session_ref_claim(claims: dict[str, Any]) -> str | None:
     value = claims.get("session_ref")
     return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def _client_claim(claims: dict[str, Any]) -> str:
+    named = (claims.get("azp"), claims.get("client_id"))
+    return next((name for name in named if isinstance(name, str) and name), "")
 
 
 async def _decode_own_token(keys: JwksCache, token: str) -> dict[str, Any]:
@@ -1030,21 +1049,6 @@ def mint_actor_from_token_sync(token: str, keys: JwksCache) -> ActorContext:
         raise RuntimeError("Graph process identity token validation failed") from exc
 
 
-async def _send_json(send: Any, status: int, payload: dict[str, Any]) -> None:
-    body = json.dumps(payload).encode("utf-8")
-    await send(
-        {
-            "type": "http.response.start",
-            "status": status,
-            "headers": [
-                (b"content-type", b"application/json"),
-                (b"www-authenticate", b"Bearer"),
-            ],
-        }
-    )
-    await send({"type": "http.response.body", "body": body})
-
-
 async def _resolve_prevalidated_actor(
     prevalidated: Any, send: Any, config: RuntimeConfig
 ) -> tuple[ActorContext | None, bool]:
@@ -1059,7 +1063,7 @@ async def _resolve_prevalidated_actor(
     try:
         return actor_from_claims(prevalidated, config), False
     except (TypeError, ValueError):
-        await _send_json(send, 401, {"error": "Token validation failed"})
+        await send_json(send, 401, {"error": "Token validation failed"})
         return None, True
 
 
@@ -1074,7 +1078,7 @@ async def _resolve_bearer_actor(
         return await actor_from_bearer_token(token, keys=keys, scope=scope), False
     except TokenValidationError as exc:
         if exc.status_code == HTTP_401_UNAUTHORIZED:
-            await _send_json(send, 401, {"error": "Token validation failed"})
+            await send_json(send, 401, {"error": "Token validation failed"})
             return None, True
         # A verification-path fault that is NOT a credential rejection
         # (currently only `_decode_jwt`'s 500 when its JWT dependency is
@@ -1086,11 +1090,11 @@ async def _resolve_bearer_actor(
             exc.status_code,
             exc.detail,
         )
-        await _send_json(send, exc.status_code, {"error": exc.detail})
+        await send_json(send, exc.status_code, {"error": exc.detail})
         return None, True
     except Exception as exc:  # any other failure = invalid credential
         logger.debug("bearer validation failed: %s", type(exc).__name__, exc_info=True)
-        await _send_json(send, 401, {"error": "Token validation failed"})
+        await send_json(send, 401, {"error": "Token validation failed"})
         return None, True
 
 
@@ -1109,7 +1113,7 @@ async def _resolve_request_actor(
     if handled:
         return None, True
     if token and not config.auth_jwt_jwks_uri:
-        await _send_json(send, 401, {"error": "Token validation unavailable"})
+        await send_json(send, 401, {"error": "Token validation unavailable"})
         return None, True
     if token and actor is None:
         actor, handled = await _resolve_bearer_actor(keys, token, send, scope)
@@ -1141,20 +1145,6 @@ def _without_admission_marker(scope: Any) -> Any:
     return {**scope, "state": state}
 
 
-async def _read_body(receive: Any, limit: int = 1_048_576) -> bytes | None:
-    """The whole request body, or ``None`` past ``limit`` bytes or on a disconnect."""
-    body = bytearray()
-    while True:
-        message = await receive()
-        if message.get("type") != "http.request":
-            return None
-        body.extend(message.get("body", b""))
-        if len(body) > limit:
-            return None
-        if not message.get("more_body", False):
-            return bytes(body)
-
-
 async def _mint_request_session(
     actor: ActorContext, send: Any, config: RuntimeConfig
 ) -> GraphSession | None:
@@ -1173,10 +1163,10 @@ async def _mint_request_session(
     try:
         return mint_graph_session(actor, config)
     except (CredentialExpiredError, SessionExpiredError):
-        await _send_json(send, 401, {"error": "Bearer credential expired"})
+        await send_json(send, 401, {"error": "Bearer credential expired"})
         return None
     except PermissionError:
-        await _send_json(send, 403, {"error": "Verified tenant claim required"})
+        await send_json(send, 403, {"error": "Verified tenant claim required"})
         return None
 
 
@@ -1196,8 +1186,16 @@ class ActorIdentityMiddleware:
     same server-minted session authority.
     """
 
-    def __init__(self, app: Any, keys: JwksCache, ingress: SignedIngressSlot) -> None:
+    def __init__(
+        self,
+        app: Any,
+        keys: JwksCache,
+        ingress: SignedIngressSlot,
+        public_pages: bool = False,
+    ) -> None:
         self.app = app
+        # The web page's own files are readable before anybody signed in.
+        self._public_pages = public_pages
         self._keys = keys
         self._ingress = ingress
 
@@ -1210,7 +1208,7 @@ class ActorIdentityMiddleware:
         if path not in UNAUTHENTICATED_PATHS and not path.startswith(
             SIGNED_INGRESS_PREFIX
         ):
-            await _send_json(
+            await send_json(
                 send,
                 401,
                 {"error": "Verified Bearer identity required"},
@@ -1260,7 +1258,7 @@ class ActorIdentityMiddleware:
         )
 
         admitter = self._ingress.admitter()
-        body = await _read_body(receive)
+        body = await read_body(receive)
         headers = {
             key.decode("latin-1").lower(): value.decode("latin-1")
             for key, value in scope.get("headers") or []
@@ -1275,7 +1273,7 @@ class ActorIdentityMiddleware:
                 logger.warning("signed ingress admission unavailable", exc_info=True)
                 admitted = None
         if admitted is None:
-            await _send_json(send, 401, {"error": "Verified Bearer identity required"})
+            await send_json(send, 401, {"error": "Verified Bearer identity required"})
             return
         actor = ActorContext(
             actor_id=admitted.principal,
@@ -1284,6 +1282,7 @@ class ActorIdentityMiddleware:
             tenant_id=admitted.tenant,
             authenticated=True,
             credential_expires_at=admitted.expires_at,
+            verified_service=True,
         )
         session = await _mint_request_session(actor, send, self._keys.config)
         if session is None:
@@ -1329,7 +1328,7 @@ class ActorIdentityMiddleware:
                 reset_actor(ctx_token)
                 raise
         except (CredentialExpiredError, SessionExpiredError):
-            await _send_json(send, 401, {"error": "Bearer credential expired"})
+            await send_json(send, 401, {"error": "Bearer credential expired"})
             return
 
         response_started = False
@@ -1345,10 +1344,63 @@ class ActorIdentityMiddleware:
         except (CredentialExpiredError, SessionExpiredError):
             if response_started:
                 raise
-            await _send_json(send, 401, {"error": "Bearer credential expired"})
+            await send_json(send, 401, {"error": "Bearer credential expired"})
         finally:
             reset_session(session_token)
             reset_actor(ctx_token)
+
+    async def _serve_page_read(self, scope: Any, receive: Any, send: Any) -> None:
+        """A file of the page: the caller and Host are checked, no person is bound."""
+        from arbora.security.anonymous import check_ingress
+
+        try:
+            check_ingress(scope)
+        except (PermissionError, ValueError, UnicodeError):
+            await send_json(send, 403, {"error": "Anonymous local request refused"})
+            return
+        await self.app(scope, receive, send)
+
+    async def _served_without_proof(self, scope: Any, receive: Any, send: Any) -> bool:
+        """Answer the code exchange and, on a web listener, the page's own files."""
+        from arbora.security.local_exchange import answer_exchange, is_page_read
+
+        if await answer_exchange(scope, receive, send):
+            return True
+        if not (self._public_pages and is_page_read(scope)):
+            return False
+        await self._serve_page_read(scope, receive, send)
+        return True
+
+    async def _serve_local(self, scope: Any, receive: Any, send: Any) -> None:
+        """The mode without sign-in: the local person, or a refusal."""
+        from arbora.security.anonymous import person_session, validate_request
+        from arbora.security.local_access import LocalSecretRequired
+
+        if await self._served_without_proof(scope, receive, send):
+            return
+        try:
+            local_session = person_session(validate_request(scope))
+        except LocalSecretRequired as exc:
+            await send_json(send, 401, {"error": str(exc), "code": exc.code})
+            return
+        except (PermissionError, ValueError, UnicodeError):
+            await send_json(send, 403, {"error": "Anonymous local request refused"})
+            return
+
+        async def anonymous_send(message: Any) -> None:
+            if message.get("type") == "http.response.start":
+                kept = [
+                    (key, value)
+                    for key, value in message.get("headers", ())
+                    if key.lower() != b"x-arbora-auth-mode"
+                ]
+                headers = [*kept, (b"x-arbora-auth-mode", b"none")]
+                message = {**message, "headers": headers}
+            await send(message)
+
+        await self._dispatch_authenticated(
+            scope, receive, anonymous_send, local_session.actor, local_session
+        )
 
     async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
         if scope.get("type") != "http":
@@ -1359,39 +1411,12 @@ class ActorIdentityMiddleware:
 
         config = security_settings(self._keys.config)
 
-        from arbora.security.anonymous import enabled, validate_request
-        from arbora.security.anonymous import session as anonymous_session
+        from arbora.security.anonymous import enabled
 
         from .auth import parse_bearer_authorization
 
         if enabled():
-            try:
-                validate_request(scope)
-                local_session = anonymous_session()
-            except (PermissionError, ValueError, UnicodeError):
-                await _send_json(
-                    send, 403, {"error": "Anonymous local request refused"}
-                )
-                return
-
-            async def anonymous_send(message: Any) -> None:
-                if message.get("type") == "http.response.start":
-                    message = {
-                        **message,
-                        "headers": [
-                            *(
-                                (key, value)
-                                for key, value in message.get("headers", ())
-                                if key.lower() != b"x-arbora-auth-mode"
-                            ),
-                            (b"x-arbora-auth-mode", b"none"),
-                        ],
-                    }
-                await send(message)
-
-            await self._dispatch_authenticated(
-                scope, receive, anonymous_send, local_session.actor, local_session
-            )
+            await self._serve_local(scope, receive, send)
             return
 
         path = scope.get("path", "")
@@ -1401,7 +1426,7 @@ class ActorIdentityMiddleware:
         try:
             token = parse_bearer_authorization(_extract_authorization_headers(scope))
         except PermissionError:
-            await _send_json(send, 401, {"error": "Verified Bearer identity required"})
+            await send_json(send, 401, {"error": "Verified Bearer identity required"})
             return
 
         actor, handled = await _resolve_request_actor(

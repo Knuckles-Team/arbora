@@ -59,6 +59,8 @@ def test_the_one_action_decision_writer_stores_the_label():
         def query_cypher(self, query: str, params: Any = None) -> list[Any]:
             return [{"n": 0}] if "count(d)" in query else []
 
+        process_cypher = query_cypher
+
         def create_node(self, node_id: str, label: str, properties: Any) -> bool:
             written.append((node_id, label, dict(properties)))
             return True

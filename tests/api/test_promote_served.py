@@ -12,8 +12,9 @@ from test_invoke_contract import FixtureRuntime, run, setup_services
 from arbora.api.invoke.plan import EgPlanStore, approval_id_for
 from arbora.api.ops import approvals, promote
 from arbora.api.registry import Registry
-from tests.api._support import make_verified_caller
-from tests.api.test_approvals_served import Clock, Leases
+from tests.api._support import make_verified_caller, service_session
+from tests.api.approval_support import EngineLeases, approval_check, person_context
+from tests.api.test_approvals_served import Clock
 from tests.api.test_promote_ops import (
     APPLY,
     DIGEST,
@@ -37,7 +38,7 @@ class Runtime(FixtureRuntime):
     service_scopes = frozenset({"example:execute"})
 
     def __init__(
-        self, leases: Leases, pipeline: Pipeline, records: dict[str, Any]
+        self, leases: EngineLeases, pipeline: Pipeline, records: dict[str, Any]
     ) -> None:
         super().__init__()
         self.leases, self.pipeline, self.records = leases, pipeline, records
@@ -54,6 +55,7 @@ class Runtime(FixtureRuntime):
             caller=context.caller,
             client=SimpleNamespace(control_leases=self.leases),
             idempotency_key=context.idempotency_key,
+            operation_services=context.operation_services,
             services={
                 "plan_step_invoke": self.pipeline,
                 "promotion_ci_tool": {"server": "ci", "tool": "ci_status"},
@@ -64,7 +66,9 @@ class Runtime(FixtureRuntime):
 
 def _agent() -> Any:
     return make_verified_caller("fleet:control")(
-        principal="agent:one", effective_scopes=SCOPES
+        principal="agent:one",
+        effective_scopes=SCOPES,
+        session=service_session("agent:one"),
     )
 
 
@@ -72,7 +76,8 @@ def _agent() -> Any:
 def world(monkeypatch: pytest.MonkeyPatch) -> Any:
     import medulla.generated as generated
 
-    leases, clock, records = Leases(), Clock(), {}
+    clock, records = Clock(), {}
+    leases = EngineLeases(clock)
     sent: list[str] = []
 
     async def assemble(*_a: Any, **_k: Any) -> dict[str, Any]:
@@ -105,26 +110,29 @@ def world(monkeypatch: pytest.MonkeyPatch) -> Any:
             external_effect_operations=frozenset({"deploy.promotions.apply"}),
         )
         fields = {f: getattr(services, f) for f in services.__dataclass_fields__}
+        check = approval_check(
+            leases,
+            {"person:rm": ("release-managers",)},
+            gate=reader,
+            plan_lease_kind="fixture.plan",
+        )
+        fields["approvals"] = check.host
         fields["plans"] = EgPlanStore(
             SimpleNamespace(control_leases=leases),
             lease_kind="fixture.plan",
             seal_key=b"x" * 32,
             clock_ms=clock,
+            authority=check.authority,
+            expected=lambda _tenant: check.expected,
         )
         return type(services)(**fields), runtime
 
     return SimpleNamespace(build=build, leases=leases, sent=sent, records=records)
 
 
-def _approve(leases: Leases, ref: str) -> None:
+def _approve(leases: EngineLeases, host: Any, ref: str) -> None:
     item = leases.rows[approval_id_for(ref)]
-    approver = SimpleNamespace(
-        caller=SimpleNamespace(
-            principal="person:rm", tenant="tenant:one", roles=("release-managers",)
-        ),
-        client=SimpleNamespace(control_leases=leases),
-        services={"now_ms": lambda: 5_000_000},
-    )
+    approver = person_context(leases, host, "person:rm", "release-managers")
     asyncio.run(
         approvals.handle_approvals_decide(
             approver,
@@ -174,7 +182,7 @@ def test_agent_promotes_after_approval_and_refusals_run_nothing(world: Any) -> N
     assert len(pipeline.calls) == before and world.sent == []
 
     # An approver approves; the apply runs once and the record is readable.
-    _approve(world.leases, ref)
+    _approve(world.leases, services.approvals, ref)
     done = go(
         "deploy.promotions.apply", apply_params, idempotency_key="k1", plan_ref=ref
     )

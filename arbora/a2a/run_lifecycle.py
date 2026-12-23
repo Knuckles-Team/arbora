@@ -169,13 +169,17 @@ class RunLifecycle:
         """
         from arbora.api.contracts.agent_control_contracts import AgentExecutionRequest
         from arbora.core.agent_names import preloaded_agent_tools
+        from arbora.security.anonymous import without_approvals
 
         if (
             self._get_task_plan_config() is not None
             and self._get_hosted_invocation() is None
         ):
             raise RuntimeError("UPGRADE_REQUIRED: hosted task-plan invocation")
-        run_session, acting_scope = _acting_scope(session, acting_session)
+        # The run's claim, stream and tools hold no scope that decides approvals.
+        run_session, acting_scope = _acting_scope(
+            without_approvals(session), without_approvals(acting_session)
+        )
         subset = await self._selected_tools(work_engine, item_id)
         system_prompt = await self._connector_prompt(agent_name, run_session)
         with ExitStack() as scopes:

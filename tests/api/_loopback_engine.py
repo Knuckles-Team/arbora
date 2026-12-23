@@ -17,8 +17,14 @@ from typing import Any
 
 import pytest
 
+from arbora.security.actor_context import ActorType
 from arbora.security.operation_result import OpResult
-from tests.api._served_support import confirmable_invocation, person, route_methods
+from tests.api._served_support import (
+    PAGE,
+    confirmable_invocation,
+    person,
+    route_methods,
+)
 from tests.test_served_operation_api import _call, _value
 
 KEY = "Idempotency-Key"
@@ -75,6 +81,10 @@ class Loopback:
         self.config: dict[str, Any] = {}
         self.captured: dict[str, Any] = {}
         self.bindings: dict[str, Any] = {}
+        #: Each engine method that arbora sent with a right of its own, and that right.
+        self.process_scopes: list[tuple[str, str]] = []
+        #: What the verified caller is; a service holds rights that no person does.
+        self.caller_type = ActorType.HUMAN
 
     @property
     def invocation(self) -> Any:
@@ -83,7 +93,7 @@ class Loopback:
 
     def serve(self, handlers: dict[str, Handler], *scopes: str) -> None:
         """Route these engine methods to ``handlers`` as a verified operator."""
-        one = person("one")
+        one = person("one", client=PAGE)
         recorded: dict[str, Handler] = {}
         for method, handler in handlers.items():
 
@@ -103,7 +113,9 @@ class Loopback:
             self.monkeypatch,
             {
                 "fixture-verified": replace(
-                    one, roles=(*one.roles, "fleet:control", *scopes)
+                    one,
+                    actor_type=self.caller_type,
+                    roles=(*one.roles, "fleet:control", *scopes),
                 )
             },
         )
@@ -133,9 +145,22 @@ class Loopback:
             self.engine_calls.append((method, params, str(context.caller.principal)))
             return handlers[method](params, str(context.caller.principal))
 
-        from tests.api._engine_double import patch_engine_send
+        from tests.api._engine_double import patch_engine_send, patch_process_send
 
         patch_engine_send(self.monkeypatch, send)
+
+        async def as_process(
+            context: Any,
+            method: str,
+            params: dict[str, Any],
+            *,
+            scope: str,
+            idempotent: bool = False,
+        ) -> Any:
+            self.process_scopes.append((method, scope))
+            return await send(context, method, params)
+
+        patch_process_send(self.monkeypatch, as_process)
         self.serve({})
 
     def serve_decide(self, handler: Callable[[dict[str, Any]], Any]) -> None:

@@ -302,7 +302,7 @@ def _check_webui_reference_model() -> dict[str, Any] | None:
         return _result(
             "overstory",
             "fail",
-            f"web UI package reference model is stale: {exc}",
+            f"web UI package reference model is stale: {type(exc).__name__}",
             remediation="fix the reference to name the renamed web UI package",
         )
     return None
@@ -326,7 +326,7 @@ def _check_installed_webui_layout() -> dict[str, Any] | None:
         return _result(
             "overstory",
             "warn",
-            f"installed overstory package layout is incomplete: {exc}",
+            f"installed overstory package layout is incomplete: {type(exc).__name__}",
             remediation="reinstall the overstory extra (`uv sync --extra overstory`)",
         )
     return None
@@ -449,7 +449,9 @@ def run_preflight(
             results.append(fn())
         except Exception as exc:
             logging.getLogger(__name__).debug("fail-closed fallback", exc_info=True)
-            results.append(_result(comp, "error", f"check raised: {exc}"))
+            results.append(
+                _result(comp, "error", f"check raised: {type(exc).__name__}")
+            )
 
     worst = max((_RANK[r["status"]] for r in results), default=0)
     overall = {0: "ready", 1: "warnings", 2: "blocked"}[worst]

@@ -23,7 +23,8 @@ from .checkout import make_checkout_endpoint
 from .git_bridge import mount_git_bridge
 from .lineage import mount_lineage_route
 from .openapi import document
-from .routes import error_response, make_endpoint
+from .refusal_headers import refusal_headers
+from .routes import answer_failures, error_response, make_endpoint
 from .scm_events import mount_scm_events_route
 from .sparql import mount_sparql_protocol
 
@@ -47,18 +48,6 @@ def _subapp_path(path: str) -> str:
     raise ValueError(f"operation HTTP path is outside /api/v1: {path}")
 
 
-#: Refusals whose reply tells the caller when to come back (R001.5 of the
-#: adaptive-capacity spec: a throttled call retries after one second).
-_RETRY_AFTER_S = MappingProxyType({"CAPACITY_THROTTLED": "1"})
-
-
-def _refusal_headers(code: str) -> dict[str, str]:
-    headers = {"Cache-Control": "no-store"}
-    if code in _RETRY_AFTER_S:
-        headers["Retry-After"] = _RETRY_AFTER_S[code]
-    return headers
-
-
 def _outcome_response(
     outcome: Any, op: Any, *, digest: str, request_id: str
 ) -> JSONResponse:
@@ -72,7 +61,7 @@ def _outcome_response(
             registry_digest=digest,
         )
         return JSONResponse(
-            payload, status_code=status, headers=_refusal_headers(outcome.code)
+            payload, status_code=status, headers=refusal_headers(status, payload)
         )
     value = getattr(outcome, "value", outcome)
     meta = {"registry_digest": digest, "api_version": "v1"}
@@ -178,6 +167,8 @@ def create_api_application(
             status_code=422,
             headers={"Cache-Control": "no-store"},
         )
+
+    answer_failures(app, digest=registry.digest)
 
     async def visible_for(request: Request, caller: Any) -> tuple[Any, ...]:
         allowed: dict[str, bool] = {}
@@ -399,6 +390,7 @@ def create_run_compatibility_application(
 ) -> FastAPI:
     """Legacy run URLs use the exact registry/auth/invoke path, never a bypass."""
     app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
+    answer_failures(app, digest=services.registry.digest)
 
     def response(outcome: Any, op: Any, request_id: str) -> JSONResponse:
         if hasattr(outcome, "code") and outcome.code != "OK":

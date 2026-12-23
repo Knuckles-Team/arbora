@@ -239,16 +239,6 @@ def _decode_engine_server_config(body: bytes) -> dict[str, _typing.Any]:
     }
 
 
-def _engine_decides(
-    registration: _typing.Any, raw_catalog: _typing.Mapping[str, _typing.Any]
-) -> bool:
-    """Whether the engine's pack, not the registration, says how a server is reached."""
-    from arbora.fleet.configured_fleet import is_configured
-
-    name, connector = registration.name, registration.kind == "connector"
-    return connector and name in raw_catalog and not is_configured(name)
-
-
 class MCPMultiplexer:
     """Aggregates and proxies multiple MCP servers over a single stdio connection."""
 
@@ -876,6 +866,7 @@ class MCPMultiplexer:
         Another connector the engine holds keeps its pack config and gains its own
         approved private hosts.
         """
+        from arbora.fleet.configured_fleet import engine_decides
         from arbora.fleet.server_registry import registry_view
 
         view = registry_view()
@@ -886,7 +877,7 @@ class MCPMultiplexer:
         for name, registration in registered.items():
             if registration.desired != "enabled":
                 raw_catalog.pop(name, None)
-            elif not _engine_decides(registration, raw_catalog):
+            elif not engine_decides(registration, raw_catalog):
                 raw_catalog[name] = registration.child_config()
             elif registration.allowed_private_hosts:
                 raw_catalog[name]["allowed_private_hosts"] = list(

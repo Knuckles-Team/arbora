@@ -1,0 +1,444 @@
+"""One approval covers its operation and the one call that this makes (ARBORA-OPS-R918.20).
+
+The real pipeline, handlers and approval check run; only the engine's leases, its directory
+and the connector itself are doubles.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from collections.abc import Mapping
+from contextlib import asynccontextmanager
+from dataclasses import replace
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from test_approvals_served import Clock, _decide
+from test_invoke_contract import FixtureRuntime, run, setup_services
+from test_invoke_governance import fleet_decision
+
+from arbora.api.invoke.action_class import action_class
+from arbora.api.invoke.executor import BoundOperationRuntime
+from arbora.api.invoke.gate_class import current_gate
+from arbora.api.invoke.inner_calls import InnerPlan, gate_key, nested_key
+from arbora.api.invoke.plan import EgPlanStore, approval_id_for
+from arbora.api.ops import finance, fleet, operator_surface
+from arbora.api.ops.approval_rule_admin import RuleSetParams
+from arbora.api.ops.inner_calls import INNER_CALLS
+from arbora.api.ops.registry_factory import get_registry
+from arbora.api.registry import Confirm, Effect, Registry
+from tests.api._support import make_verified_caller, service_session
+from tests.api.approval_support import EngineLeases, approval_check, person_context
+
+pytestmark = pytest.mark.spec("ARBORA-OPS-R918.20")
+
+RULE = {
+    "gate_class": "publishing",
+    "approver_roles": ["editors"],
+    "expires_in_ms": 60_000,
+}
+SCOPES = frozenset(
+    {"work:write", "work:execute", "fleet:invoke", "example:write", "finance:read"}
+    | {"finance:propose-order", "arbora:discover", "mcp:delegate", "registry:read"}
+)
+CREATE = {"definition": {"name": "weekly report"}}
+TOOL = "fleet.call:business-process:create"
+
+
+class _Runtime(FixtureRuntime):
+    """Runs the real handlers; ``bindings`` holds the connector."""
+
+    service_scopes = SCOPES
+
+    def __init__(self, leases: EngineLeases, bindings: dict[str, Any]) -> None:
+        super().__init__()
+        self.leases, self.bindings = leases, bindings
+
+    @asynccontextmanager
+    async def as_caller(self, supplied: Any) -> Any:
+        yield SimpleNamespace(control_leases=self.leases)
+
+    @asynccontextmanager
+    async def as_service(self, tenant: str, *, required_scopes: Any) -> Any:
+        yield SimpleNamespace(control_leases=self.leases)
+
+    async def dispatch(self, op: Any, params: Any, context: Any) -> Any:
+        self.calls.append(op.id)
+        return await BoundOperationRuntime.dispatch(self, op, params, context)  # type: ignore[arg-type]
+
+
+class _Connector:
+    """The fleet gateway: what reached a connector, and how it answers."""
+
+    def __init__(self) -> None:
+        self.sent: list[tuple[str, str, Any]] = []
+        self.references: list[str] = []
+        self.failure: Exception | None = None
+        self.answer: dict[str, Any] = {"created": True, "mode": "paper"}
+
+    async def call(
+        self, _caller: Any, server: str, tool: str, arguments: Any, **facts: Any
+    ) -> Any:
+        self.sent.append((server, tool, arguments))
+        self.references.append(facts["approval_ref"])
+        if self.failure is not None:
+            raise self.failure
+        return self.answer
+
+
+class _Host:
+    """One arbora whose engine names ``rules`` and holds no action for trusted."""
+
+    def __init__(
+        self,
+        rules: Mapping[str, Any],
+        effects: Mapping[str, Effect] | None = None,
+        clients: frozenset[str] = frozenset(),
+        *,
+        built_in: bool = False,
+        **bindings: Any,
+    ) -> None:
+        self.rules, self.effects = dict(rules), dict(effects or {})
+        self.connector, clock = _Connector(), Clock()
+        self.leases = EngineLeases(clock)
+        self.trusted = True
+
+        async def reader(name: str, _tenant: str) -> Any:
+            return self.rules.get(name)
+
+        async def verdict(_name: str, _tenant: str, _irreversible: bool) -> str:
+            return "allow" if self.trusted else "require_confirmation"
+
+        async def decide(_op: Any, params: Any, _caller: Any) -> Any:
+            effect = self.effects.get(params["tool"], Effect.WRITE)
+            gated = effect is Effect.DESTRUCTIVE
+            confirm = Confirm.PLAN if gated else Confirm.NONE
+            return fleet_decision(
+                effect=effect,
+                confirm=confirm,
+                required_scopes=frozenset(),
+                built_in_rule=built_in & gated,
+            )
+
+        wanted = {"fleet.call", *INNER_CALLS}
+        ops = [op for op in get_registry() if op.id in wanted]
+        services, _, self.audit, self.journal, _ = setup_services(
+            registry=Registry(ops),
+            gate_reader=reader,
+            autonomy=verdict,
+            fleet_effect=decide,
+            external_effect_operations=frozenset(wanted),
+            native_idempotency=frozenset(),
+        )
+        self.runtime = _Runtime(
+            self.leases, {"fleet_gateway": self.connector, **bindings}
+        )
+        check = approval_check(
+            self.leases,
+            {"person:ed": ("editors", "operator")},
+            gate=reader,
+            plan_lease_kind="fixture.plan",
+            clients=clients,
+        )
+        plans = EgPlanStore(
+            SimpleNamespace(control_leases=self.leases),
+            lease_kind="fixture.plan",
+            seal_key=b"x" * 32,
+            clock_ms=clock,
+            authority=check.authority,
+            expected=lambda _tenant: check.expected,
+        )
+        self.services = replace(
+            services, plans=plans, approvals=check.host, runtime=self.runtime
+        )
+        self.host, self.records = check.host, check.records
+
+    def ask(self, op_id: str, params: dict[str, Any], **options: Any) -> Any:
+        agent = make_verified_caller("example:write")(
+            principal="agent:one",
+            session=service_session("agent:one"),
+            effective_scopes=SCOPES,
+        )
+        return run(self.services, op_id=op_id, params=params, supplied=agent, **options)
+
+    def planned(self, op_id: str, params: dict[str, Any]) -> str:
+        preview = self.ask(op_id, params, require_plan=True)
+        assert preview.code == "CONFIRMATION_REQUIRED", preview
+        return str(preview.details["plan_ref"])
+
+    def approve(self, plan_ref: str, role: str = "editors") -> None:
+        who = person_context(self.leases, self.host, "person:ed", role)
+        _decide(self.leases, who, plan_ref)
+
+    def confirm(self, op_id: str, params: dict[str, Any], plan_ref: str) -> Any:
+        return self.ask(op_id, params, require_plan=True, plan_ref=plan_ref)
+
+    def status(self, plan_ref: str) -> str:
+        return str(self.leases.rows[plan_ref]["status"])
+
+
+def _shown(host: _Host, plan_ref: str) -> dict[str, Any]:
+    item = host.leases.rows[approval_id_for(plan_ref)]
+    return dict(json.loads(item["grant"]["arguments"]))
+
+
+def test_a_covered_inner_call_runs_once_under_the_approval_that_named_it() -> None:
+    """Also a tool that needs a plan on its own, and an action the engine does not trust."""
+    rules = {"workflows.create": RULE, "fleet.call": RULE}
+    host = _Host(rules, {"create": Effect.DESTRUCTIVE})
+    host.trusted = False
+    ref = host.planned("workflows.create", CREATE)
+    shown = _shown(host, ref)
+    assert (shown["calls.op"], shown["calls.server"], shown["calls.tool"]) == (
+        "fleet.call",
+        "business-process",
+        "create",
+    )
+    waiting = host.confirm("workflows.create", CREATE, ref)
+    assert waiting.code == "APPROVAL_REQUIRED" and host.connector.sent == []
+    host.approve(ref)
+    assert host.confirm("workflows.create", CREATE, ref).code == "OK"
+    assert host.confirm("workflows.create", CREATE, ref).code == "OK"
+    assert host.connector.sent == [("business-process", "create", CREATE)]
+    assert host.connector.references == [approval_id_for(ref)]
+    assert host.runtime.calls == ["workflows.create", "fleet.call"]
+
+
+def test_the_rule_of_the_called_tool_gates_the_outer_plan_too() -> None:
+    host = _Host({TOOL: RULE}, {"create": Effect.DESTRUCTIVE})
+    ref = host.planned("workflows.create", CREATE)
+    refused = host.confirm("workflows.create", CREATE, ref)
+    assert refused.code == "APPROVAL_REQUIRED" and host.status(ref) == "active"
+    host.approve(ref)
+    assert host.confirm("workflows.create", CREATE, ref).code == "OK"
+
+
+@pytest.mark.parametrize("outer", [{}, {"workflows.create": {"gate": "none"}}])
+def test_a_destructive_inner_call_without_any_rule_never_runs(
+    outer: dict[str, Any],
+) -> None:
+    host = _Host(outer, {"create": Effect.DESTRUCTIVE})
+    ref = host.planned("workflows.create", CREATE)
+    refused = host.confirm("workflows.create", CREATE, ref)
+    assert refused.code == "APPROVAL_REQUIRED"
+    assert refused.details["reason"] == "no approval rule covers this operation"
+    assert host.status(ref) == "active" and host.connector.sent == []
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [("server", "elsewhere"), ("tool", "delete"), ("arguments", {"definition": {}})],
+)
+def test_another_server_tool_or_argument_is_not_covered(
+    monkeypatch: pytest.MonkeyPatch, name: str, value: Any
+) -> None:
+    rules = {"workflows.create": RULE, "fleet.call": RULE}
+    host = _Host(rules, {"create": Effect.DESTRUCTIVE})
+    host.effects["delete"] = Effect.DESTRUCTIVE
+    ref = host.planned("workflows.create", CREATE)
+    host.approve(ref)
+    asked = operator_surface.workflow_call
+
+    # The handler asks for something else than the plan was made for.
+    def other(op_id: str, params: Any) -> dict[str, Any]:
+        call = asked(op_id, params)
+        return (
+            {**call, name: value} if "workflows.create" in host.runtime.calls else call
+        )
+
+    monkeypatch.setattr(operator_surface, "workflow_call", other)
+    refused = host.confirm("workflows.create", CREATE, ref)
+    assert refused.code == "CONFIRMATION_REQUIRED" and host.connector.sent == []
+
+
+def test_a_changed_inner_call_makes_the_plan_another_plan(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    host = _Host({"workflows.create": RULE})
+    ref = host.planned("workflows.create", CREATE)
+    host.approve(ref)
+    monkeypatch.setattr(operator_surface, "WORKFLOW_SERVER", "elsewhere")
+    refused = host.confirm("workflows.create", CREATE, ref)
+    assert refused.code == "PLAN_MISMATCH"
+    assert host.status(ref) == "active" and host.connector.sent == []
+
+
+def test_a_freely_chosen_inner_call_is_never_covered_and_costs_no_approval() -> None:
+    command = {
+        "command": "fleet.call",
+        "args": {"server": "wiki", "tool": "delete", "arguments": {}},
+    }
+    host = _Host({"commands.execute": RULE})
+    ref = host.planned("commands.execute", command)
+    host.approve(ref)
+    host.effects["delete"] = Effect.DESTRUCTIVE
+    refused = host.confirm("commands.execute", command, ref)
+    assert refused.code == "CONFIRMATION_REQUIRED"
+    assert refused.details["inner_op"] == "fleet.call"
+    assert host.status(ref) == "active" and host.connector.sent == []
+
+
+def test_a_refusal_before_the_call_leaves_keeps_the_approval_usable() -> None:
+    host = _Host({"workflows.create": RULE})
+    ref = host.planned("workflows.create", CREATE)
+    host.approve(ref)
+    ready = host.services
+
+    async def starting(_op: Any, _params: Any, _caller: Any) -> Any:
+        raise TimeoutError
+
+    host.services = replace(ready, fleet_effect=starting)
+    refused = host.confirm("workflows.create", CREATE, ref)
+    assert refused.code == "UNAVAILABLE" and refused.details["inner_op"] == "fleet.call"
+    assert host.status(ref) == "active" and host.connector.sent == []
+    host.services = ready
+    assert host.confirm("workflows.create", CREATE, ref).code == "OK"
+
+
+def test_a_lost_answer_uses_the_approval_up_and_is_never_repeated() -> None:
+    host = _Host({"workflows.create": RULE})
+    ref = host.planned("workflows.create", CREATE)
+    host.approve(ref)
+    host.connector.failure = ConnectionError("the answer is lost")
+    assert host.confirm("workflows.create", CREATE, ref).code == "INDETERMINATE"
+    assert host.status(ref) == "consumed" and len(host.connector.sent) == 1
+    host.connector.failure = None
+    assert host.confirm("workflows.create", CREATE, ref).code == "INDETERMINATE"
+    assert len(host.connector.sent) == 1
+
+
+@pytest.mark.parametrize("key", ["plan:one", "nested:one", nested_key("a", "b", None)])
+def test_no_caller_can_send_the_key_of_an_inner_call(key: str) -> None:
+    host = _Host({"workflows.create": RULE})
+    refused = host.ask("workflows.create", CREATE, idempotency_key=key)
+    assert refused.code == "INVALID_ARGUMENT"
+    assert refused.details == {"field": "idempotency_key"} | refused.details
+
+
+def test_two_rules_gate_the_plan_together() -> None:
+    """Whoever approves satisfies the rule of the operation and the rule of the tool."""
+    strict = {**RULE, "approver_roles": ["owners", "editors"], "two_person": True}
+    host = _Host({"workflows.create": RULE, TOOL: strict})
+    ref = host.planned("workflows.create", CREATE)
+    grant = host.leases.rows[approval_id_for(ref)]["grant"]
+    assert (grant["approver_roles"], grant["gate_two_person"]) == (["editors"], True)
+    nobody = _Host({"workflows.create": RULE, TOOL: {**RULE, "approver_roles": ["x"]}})
+    refused = nobody.ask("workflows.create", CREATE, require_plan=True)
+    assert refused.code == "POLICY_DENIED"
+    assert refused.details["reason"] == "no role satisfies both approval rules"
+    assert nobody.leases.rows == {} and nobody.connector.sent == []
+
+
+NONE = {"gate": "none"}
+
+
+@pytest.mark.parametrize(
+    ("outer", "called", "outer_rule", "inner_rule", "gated"),
+    [
+        # The rule of the operation stands for an inner write.
+        ("workflows.create", "write", RULE, None, True),
+        # For a destructive or administrative call the tool needs a rule of its own.
+        ("workflows.create", "destructive", RULE, None, False),
+        ("workflows.create", "admin", RULE, None, False),
+        ("workflows.create", "destructive", RULE, RULE, True),
+        ("workflows.create", "destructive", None, RULE, True),
+        # The operation is as grave itself, or moves money.
+        ("grave.op", "destructive", RULE, None, True),
+        ("orders.change", "destructive", RULE, None, True),
+        # The rule of the tool never stands for a grave operation or for money.
+        ("grave.op", "write", None, RULE, False),
+        ("orders.change", "destructive", None, RULE, False),
+        # "No approval" for the operation never frees the inner call.
+        ("grave.op", "destructive", NONE, None, False),
+        ("workflows.create", "write", NONE, None, False),
+    ],
+)
+def test_which_rule_stands_for_the_inner_call(
+    outer: str, called: str, outer_rule: Any, inner_rule: Any, gated: bool
+) -> None:
+    effect = Effect.DESTRUCTIVE if outer == "grave.op" else Effect.WRITE
+    op = SimpleNamespace(id=outer, effect=effect, built_in_rule=False)
+    inner = InnerPlan("fleet.call", TOOL, called, "digest")
+    rules = {outer: outer_rule, TOOL: inner_rule}
+
+    async def read(name: str, _tenant: str) -> Any:
+        return rules.get(name)
+
+    key = gate_key(op, outer, inner.as_text())
+    gate = asyncio.run(current_gate(read, key, "t1"))
+    assert gate.source == ("engine" if gated else "default")
+
+
+@pytest.mark.parametrize(
+    "tool", ["wipe with backup", "status with wipe", 'x", "y', '["status", "wipe"]']
+)
+def test_a_tool_name_is_never_read_as_two_classes(tool: str) -> None:
+    """The rule of exactly this tool is asked for, alone and as an inner call."""
+    asked: list[str] = []
+
+    async def read(name: str, _tenant: str) -> Any:
+        asked.append(name)
+        return RULE
+
+    judged = action_class("fleet.call", {"server": "srv", "tool": tool})
+    asyncio.run(current_gate(read, judged, "t1"))
+    assert asked == [judged]
+    op = SimpleNamespace(
+        id="workflows.create", effect=Effect.WRITE, built_in_rule=False
+    )
+    inner = InnerPlan("fleet.call", judged, "write", "digest")
+    key = gate_key(op, op.id, inner.as_text())
+    asyncio.run(current_gate(read, key, "t1"))
+    assert asked == [judged, op.id, judged]
+    assert RuleSetParams(action_kind=judged, required_role="r").action_kind == judged
+    with pytest.raises(ValueError, match="action_kind"):
+        RuleSetParams(action_kind=key, required_role="r")
+
+
+def test_the_paper_order_keeps_the_venue_its_approver_read() -> None:
+    from tests.finance import _venue_declared as venue
+
+    held = venue.declarations()
+    host = _Host({"orders.paper_submit": RULE}, fleet_declarations=held)
+    order = {"account_id": "acct-1", "symbol": "AAPL", "side": "buy", "qty": 2.0}
+    ref = host.planned("orders.paper_submit", order)
+    shown = _shown(host, ref)
+    assert shown["calls.tool"] == "emerald_orders_submit" and shown["symbol"] == "AAPL"
+    host.approve(ref)
+    done = host.confirm("orders.paper_submit", order, ref)
+    assert done.code == "OK", done
+    ((_server, tool, sent),) = host.connector.sent
+    assert (tool, sent["mode"], sent["symbol"]) == (
+        "emerald_orders_submit",
+        "paper",
+        "AAPL",
+    )
+
+
+def test_every_listed_operation_exists_and_every_nesting_module_is_known() -> None:
+    """A handler that starts to call another operation is a decision made here."""
+    from pathlib import Path
+
+    assert set(INNER_CALLS) <= {op.id for op in get_registry()}
+    root = Path(fleet.__file__).parents[2]
+    nesting = {
+        str(path.relative_to(root))
+        for path in root.rglob("*.py")
+        if "nested_invoke import" in path.read_text(encoding="utf-8")
+    }
+    assert nesting == {
+        "api/domain/finance/fleet_read_port.py",
+        "api/ops/atlas.py",
+        "api/ops/composed_execution.py",
+        "api/ops/ecosystem.py",
+        "api/ops/finance.py",
+        "api/ops/incident_source.py",
+        "api/ops/inner_calls.py",
+        "api/ops/market_compute.py",
+        "api/ops/market_detail.py",
+        "api/ops/ontology_objects.py",
+        "api/ops/operator_surface.py",
+    }
+    assert callable(finance.paper_order_call)

@@ -41,3 +41,31 @@ tool-to-operation parity requirement:
 | `load_tools` | `fleet.tools.load` |
 | `unload_tools` | `fleet.tools.unload` |
 | `multiplexer_status` | `fleet.status` |
+
+The surface is the same whether `GRAPH_SERVICE_ENDPOINTS` names an engine or not.
+Without the setting arbora starts the engine itself and uses its address. If that
+fails, the start ends with a message that names both ways out.
+
+An operation that could only refuse in this version is not listed. An agent run gets
+the same six verbs, never a name from inside arbora.
+
+## Notes with an end, messages and charts
+
+- `memory.write` takes `expires_in_s`. After that time `memory.read` answers
+  `found: false` and `memory.list` leaves the entry out. **The text itself stays in the
+  store until the next write with an end time in the same namespace.** That write empties
+  the ended entries among the first 4,000 of the namespace. To remove a confidential text
+  at once, call `memory.delete`.
+- `messaging.channels.list` names the channels that the operator configured. Set
+  `MESSAGING_CHANNELS` to a comma-separated list of `platform:channel`, for example
+  `telegram:4242,telegram:777`; the default channel always belongs to it.
+  `messaging.send` sends a text to one of them. A person approves each message first.
+- `charts.describe` says in words what a render result reports: the number of rows, the
+  level of detail, and whether the chart is exact or an approximation.
+
+## Settings on the command line
+
+`setup-config reference` prints every option, `setup-config generate` writes a
+configuration for a profile, and `setup-config doctor` checks it. Settings of the whole
+process are changed in the configuration file, followed by a restart. No operation
+returns the value of a secret.

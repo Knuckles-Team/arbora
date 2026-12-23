@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from arbora.unique_records import create_record, has_record_writer
-from tests._eg_fakes import SyncControlLeases
+from tests._eg_fakes import HeldActions
 
 
 class _CreateOnlyEngine:
@@ -21,7 +21,6 @@ class _CreateOnlyEngine:
 
     def __init__(self) -> None:
         self.created: dict[str, tuple[str, dict[str, Any]]] = {}
-        self.control_leases = SyncControlLeases()
 
     def create_node(self, node_id: str, label: str, properties: Any) -> bool:
         if node_id in self.created:
@@ -35,6 +34,8 @@ class _CreateOnlyEngine:
     def query_cypher(self, query: str, params: Any = None) -> list[Any]:
         return []
 
+    process_cypher = query_cypher
+
 
 @pytest.mark.spec("ARBORA-HOST-R033")
 def test_action_policy_decisions_and_approvals_are_created() -> None:
@@ -43,11 +44,13 @@ def test_action_policy_decisions_and_approvals_are_created() -> None:
         TIER_AUTO_NOTIFY,
         ActionDecision,
         ActionPolicy,
+        ActionPolicyPorts,
         ActionRequest,
     )
 
     engine = _CreateOnlyEngine()
-    policy = ActionPolicy(engine=engine)
+    held = HeldActions()
+    policy = ActionPolicy(engine=engine, ports=ActionPolicyPorts(approvals=held))
     request = ActionRequest(kind="connector_pack_import", target="mattermost-mcp")
     audit_id = policy._audit(
         ActionDecision(
@@ -62,10 +65,10 @@ def test_action_policy_decisions_and_approvals_are_created() -> None:
     assert audit_id and approval_id
     assert engine.created[audit_id][0] == "ActionDecision"
     assert engine.created[audit_id][1]["kind"] == "connector_pack_import"
-    # The approval is an engine control lease, never a generic graph node.
+    # The approval goes through the approval port, never into a graph node.
     assert approval_id not in engine.created
-    lease = engine.control_leases.rows[approval_id]
-    assert (lease["kind"], lease["status"]) == ("action.approval", "active")
+    (filed,) = held.filed
+    assert filed["kind"] == "connector_pack_import"
 
 
 @pytest.mark.spec("ARBORA-HOST-R033")

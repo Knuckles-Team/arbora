@@ -171,6 +171,12 @@ def _eg_merged_items(
     return merged
 
 
+def _secret_arguments(pack: CatalogItem, live: CatalogItem) -> frozenset[str] | None:
+    """What the pack and the live tool declare together; unread when neither does."""
+    read = [p for p in (pack.secret_arguments, live.secret_arguments) if p is not None]
+    return frozenset().union(*read) if read and not live.passed_on else None
+
+
 def _merge_probed_item(
     merged: dict[str, CatalogItem],
     item: CatalogItem,
@@ -207,6 +213,8 @@ def _merge_probed_item(
                 if item.annotations is not None
                 else previous.annotations
             ),
+            secret_arguments=_secret_arguments(previous, item),
+            passed_on=item.passed_on,
         )
 
 
@@ -332,6 +340,7 @@ def _external_item(item: CatalogItem, registration: ServerRegistration) -> Catal
         executor_scopes=frozenset(),
         subject_id=None,
         annotations=None,
+        secret_arguments=None,
         effect_override=(
             registration.effects.get(item.name, "write")
             if item.kind == "tool"

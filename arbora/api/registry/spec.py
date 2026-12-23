@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from enum import StrEnum
+from types import MappingProxyType
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -150,6 +152,10 @@ class HttpShape(BaseModel):
     path: str = Field(pattern=r"^/")
 
 
+#: The validation context of a real call. A params model may check a call against the
+#: host's settings; an example or a document is validated without it.
+CALLED: Mapping[str, bool] = MappingProxyType({"called": True})
+
 #: The tags an operation may carry; each is enforced in the one invoke pipeline.
 SOURCE_AUTHORITY = "source_authority"
 OP_TAGS = frozenset({SOURCE_AUTHORITY})
@@ -195,6 +201,13 @@ class OpSpec(BaseModel):
     #: digest covers the intent only and a resubmit that adds them matches the plan
     #: (ARBORA-DATA-MARKET-R007.2). The handler reads them from ``ExecutionContext.envelope``.
     envelope: tuple[str, ...] = ()
+    #: The secret argument paths of one connector call, set by the invoke pipeline from
+    #: the tool's own declaration; ``None`` when none was read. Not part of the contract.
+    secret_arguments: frozenset[str] | None = Field(default=None, exclude=True)
+    #: The values that the called tool's schema fixes, for whoever approves the call.
+    fixed_values: frozenset[tuple[str, str]] = Field(default=frozenset(), exclude=True)
+    #: A called tool that a person approves also while no rule covers it (ARBORA-OPS-R918.28).
+    built_in_rule: bool = Field(default=False, exclude=True)
 
     @field_validator("tags")
     @classmethod

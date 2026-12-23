@@ -2,8 +2,8 @@
 
 The composition root calls these once while it builds the server:
 
-* :func:`bind_messaging_ports` binds the messaging host ports. The turn
-  handler runs one turn on the fleet agent, the action gate is the Arbora
+* :func:`bind_messaging_ports` binds the messaging host ports. No turn
+  handler is bound, so no channel message starts an agent. The action gate is the Arbora
   admission decision for one outbound send, the outbound mirror records a sent
   message in the knowledge engine, and the runtime signal goes to the bounded
   signal buffer.
@@ -44,7 +44,6 @@ __all__ = [
     "mount_sdk_a2a",
     "outbound_mirror",
     "prompt_normalizer",
-    "turn_handler",
 ]
 
 #: The model of the fleet agent, as a pydantic-ai model name.
@@ -71,20 +70,6 @@ def fleet_agent(build_toolset: Callable[[], Any]) -> Any:
 
     model = str(read_env(MODEL_SETTING, "") or "") or None
     return Agent(model, name=FLEET_AGENT_NAME, toolsets=[toolset])
-
-
-async def turn_handler(
-    build_toolset: Callable[[], Any], engine: Any, text: str, *, session: Any = ""
-) -> str | None:
-    """Run one inbound turn on the fleet agent and return the reply text.
-
-    ``session`` is the sender's ``SenderSession`` (ARBORA-MESSAGING-R007.1) for a
-    channel turn; the fleet agent runs under the principal it names.
-    """
-    del engine, session
-    result = await fleet_agent(build_toolset).run(text)
-    output = getattr(result, "output", None)
-    return str(output) if output else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -161,12 +146,8 @@ def bind_messaging_ports(
     tools: HostTools,
     signals: RuntimeSignalBuffer,
     delegation: Mapping[str, Any],
-    *,
-    build_toolset: Callable[[], Any],
 ) -> None:
-    """Bind the messaging host ports at startup; the turn handler runs over the toolset."""
-    from functools import partial
-
+    """Bind the messaging host ports at startup; no agent runs from a channel."""
     from arbora.messaging.host_ports import bind_host_ports
     from arbora.observability.runtime_signals import record_runtime_signal
 
@@ -174,7 +155,6 @@ def bind_messaging_ports(
         record_runtime_signal(signals, kind, subject, dict(detail))
 
     bind_host_ports(
-        turn_handler=partial(turn_handler, build_toolset),
         action_gate=action_gate,
         outbound_mirror=outbound_mirror,
         runtime_signal=runtime_signal,

@@ -10,7 +10,7 @@ import asyncio
 import logging
 import time
 from collections.abc import Awaitable, Callable
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from arbora.messaging.models import EventType, InboundEvent
 from arbora.messaging.supervision import (
@@ -181,65 +181,8 @@ class InboundRouter:
             if task is not None:
                 self._tasks.append(task)
 
-        # CONCEPT:MERISTEM-ECO.messaging.durable-inbound-pending — durable-inbox reaper: re-answers inbound turns that were recorded
-        # pending but never got a reply (engine down / crashed mid-flight), so nothing is lost.
-        if self._backends:
-            self._tasks.append(
-                asyncio.create_task(
-                    self._inbox_reaper_loop(), name="messaging-inbox-reaper"
-                )
-            )
-
         if self._tasks:
             await asyncio.gather(*self._tasks, return_exceptions=True)
-
-    def _backend_for(self, platform: str) -> MessagingBackend | None:
-        """The connected backend for a platform id (CONCEPT:MERISTEM-ECO.messaging.durable-inbound-pending), for reaper retries."""
-        for b in self._backends:
-            if platform and (
-                str(getattr(b, "id", "")) == platform
-                or str(getattr(b, "platform", "")) == platform
-            ):
-                return b
-        return self._backends[0] if self._backends else None
-
-    async def _inbox_reaper_loop(self) -> None:
-        """Periodically re-attempt durably-recorded but still-unanswered inbound messages
-        (CONCEPT:MERISTEM-ECO.messaging.durable-inbound-pending). Uses this router's own backends + the universal reply path, so a
-        turn that failed while the engine was down is answered once the system recovers."""
-        from arbora.messaging.inbox import retry_unanswered
-        from arbora.messaging.service import MessagingService
-
-        interval = float(read_env("MESSAGING_INBOX_RETRY_S"))
-        while self._running:
-            await asyncio.sleep(interval)
-            try:
-                engine = MessagingService.instance()._resolve_engine()
-
-                async def _reply_send(m: dict[str, Any], _eng: Any = engine) -> bool:
-                    backend = self._backend_for(str(m.get("platform", "")))
-                    if backend is None:
-                        return False
-                    from arbora.messaging.host_ports import host_ports
-
-                    graph_agent_reply = host_ports().turn_handler
-                    if graph_agent_reply is None:
-                        return False
-                    reply = await graph_agent_reply(
-                        _eng, m.get("text", ""), session=m.get("session", "")
-                    )
-                    if not reply:
-                        return False
-                    result = await backend.send_message(m.get("channel_id", ""), reply)
-                    return bool(result.success)
-
-                await retry_unanswered(engine, _reply_send)
-            except Exception as e:  # the reaper must survive any single pass
-                logger.debug(
-                    "[CONCEPT:MERISTEM-ECO.messaging.durable-inbound-pending] inbox reaper pass failed: %s",
-                    e,
-                    exc_info=True,
-                )
 
     async def stop(self) -> None:
         """Stop all listener tasks gracefully.

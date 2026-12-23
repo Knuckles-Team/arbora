@@ -18,6 +18,7 @@ from typing import Any
 
 from pydantic import Field
 
+from arbora.access.approval_decision import ApprovalRefusal
 from arbora.api.domain.deployment.assembly import (
     graph_digest,
     require_confirmed_plan,
@@ -26,8 +27,8 @@ from arbora.api.domain.deployment.assembly import (
 from arbora.api.domain.deployment.assembly_view import render_graph
 from arbora.api.domain.deployment.image_digests import is_digest_pinned
 from arbora.api.invoke.pipeline import OperationRefused
-from arbora.api.invoke.plan import approval_id_for
 from arbora.api.ops._common import Params, build_read_op, build_write_op
+from arbora.api.ops.approval_host import approvals_of, item_of_plan, refused
 from arbora.api.ops.deploy import _assemble
 from arbora.api.ops.engine_calls import engine_send
 from arbora.api.registry import Confirm, OpSpec
@@ -153,16 +154,14 @@ def _now_ms(context: Any) -> int:
 
 
 async def _require_approved(context: Any) -> str:
-    """The approval item of this plan must be approved; return its id."""
-    key = context.idempotency_key or ""
-    if not key.startswith("plan:"):
+    """The approval item of this plan must count; return its id."""
+    approval_id = item_of_plan(context.idempotency_key)
+    if approval_id is None:
         raise OperationRefused("APPROVAL_REQUIRED", {})
-    approval_id = approval_id_for(key.removeprefix("plan:"))
-    item = await context.client.control_leases.get(
-        tenant=context.caller.tenant, lease_id=approval_id
-    )
-    if not (isinstance(item, Mapping) and item.get("status") == "consumed"):
-        raise OperationRefused("APPROVAL_REQUIRED", {})
+    try:
+        await approvals_of(context).approved(context.caller.tenant, approval_id)
+    except ApprovalRefusal as refusal:
+        raise refused(refusal) from refusal
     return approval_id
 
 

@@ -1,38 +1,56 @@
 """The identity names a deployment supplies (ARBORA-IDENTITY-R015).
 
-The runbook in ``docs/identity.md`` tells an operator to deliver ``ARBORA_IDENTITY_ISSUER``,
-``ARBORA_IDENTITY_TENANT`` and the optional ``ARBORA_SETUP_CODE`` through the secret
-backend. This module is the one place that reads them. The setup code is never returned
-as a value: only whether one is configured leaves this module.
+The runbook in ``docs/identity.md`` tells an operator to deliver ``ARBORA_IDENTITY_ISSUER``
+and ``ARBORA_IDENTITY_TENANT``. This module is the one place that reads them.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
 
 from arbora.core.environment import read_env
 from arbora.security.tenant_rules import configured_rules
 
+if TYPE_CHECKING:
+    from arbora.core.settings import RuntimeConfig
+
 ISSUER_ENV = "ARBORA_IDENTITY_ISSUER"
 TENANT_ENV = "ARBORA_IDENTITY_TENANT"
-SETUP_CODE_ENV = "ARBORA_SETUP_CODE"
+#: The issuer of arbora's own tokens when no other name is set.
+OWN_ISSUER = "urn:arbora:issuer"
 
 
 @dataclass(frozen=True, slots=True)
 class IdentityDeployment:
-    """The issuer and tenant overrides, and whether a one-time setup code is delivered."""
+    """The issuer and tenant overrides."""
 
     issuer: str | None
     tenant: str | None
-    setup_code_configured: bool
 
     def report(self) -> dict[str, object]:
         """The doctor view: names present or absent, never a secret value."""
         return {
             ISSUER_ENV: self.issuer is not None,
             TENANT_ENV: self.tenant is not None,
-            SETUP_CODE_ENV: self.setup_code_configured,
         }
+
+
+def _providers() -> dict[str, Any]:
+    from .federated import oidc_providers
+
+    return oidc_providers(str(read_env("ARBORA_IDENTITY_OIDC_PROVIDERS") or ""))
+
+
+def provider_of(config: RuntimeConfig) -> tuple[str, str]:
+    """``(registry id, issuer)`` of the one provider that signs people in.
+
+    The browser's provider entry names the issuer. Without one, it is the issuer whose
+    tokens the doors accept.
+    """
+    entry = _providers().get(config.auth_idp_id)
+    issuer = entry.issuer if entry else str(config.auth_jwt_issuer or "")
+    return config.auth_idp_id, issuer
 
 
 def _text(name: str) -> str | None:
@@ -41,7 +59,7 @@ def _text(name: str) -> str | None:
 
 
 def identity_deployment() -> IdentityDeployment:
-    """Read the three names afresh; nothing is cached.
+    """Read both names afresh; nothing is cached.
 
     An invalid ``ARBORA_TENANT_RULES`` refuses here, at start (ARBORA-IDENTITY-R033.1).
     """
@@ -49,5 +67,4 @@ def identity_deployment() -> IdentityDeployment:
     return IdentityDeployment(
         issuer=_text(ISSUER_ENV),
         tenant=_text(TENANT_ENV),
-        setup_code_configured=_text(SETUP_CODE_ENV) is not None,
     )

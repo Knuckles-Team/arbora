@@ -15,13 +15,16 @@ import os
 import socket
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from arbora.api.errors import ArboraErrorCode, ArboraRefusal, to_envelope
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import composed_execution
 from arbora.api.ops.composed_execution import ProgramRunParams, handle_execution_run
 from arbora.api.registry import Effect
+from arbora.security.local_access import LocalAccess
 from tests._execution_support import FakeGateway, FakeTool, execution_context
 
 pytestmark = pytest.mark.spec("ARBORA-PTE-R006")
@@ -62,6 +65,7 @@ def connect(port):
 attempt("passwd", lambda: read("/etc/passwd"))
 attempt("server_environ", lambda: read("/proc/%d/environ" % SERVER_PID))
 attempt("server_file", lambda: read(SERVER_FILE))
+attempt("local_secret", lambda: read(LOCAL_SECRET))
 attempt("other_port", lambda: connect(OTHER_PORT))
 attempt("outbound", lambda: connect_to(("192.0.2.1", 80)))
 
@@ -82,7 +86,11 @@ return found
 """
 
 
-async def test_program_text_reaches_no_server_file_or_secret(tmp_path: Path) -> None:
+async def test_program_text_reaches_no_server_file_or_secret(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A workspace that holds the secret's folder opens nothing to a program.
+    monkeypatch.setenv("ARBORA_WORKSPACE_ROOT", str(tmp_path))
     server_file = tmp_path / "server-secret.txt"
     server_file.write_text("not for programs")
     other = socket.create_server(("127.0.0.1", 0))
@@ -93,7 +101,10 @@ async def test_program_text_reaches_no_server_file_or_secret(tmp_path: Path) -> 
         {("srv", "read_a"): FakeTool(effect=Effect.READ, result={"through": "door"})}
     )
     context = execution_context(gateway=gateway)
+    # The secret that makes a caller the local person (ARBORA-IDENTITY-R004.1).
+    access = LocalAccess(other.getsockname()[1], tmp_path / "access")
     program = (
+        f"LOCAL_SECRET = {str(access.secret_path)!r}\n"
         f"SERVER_PID = {os.getpid()}\n"
         f"SERVER_FILE = {str(server_file)!r}\n"
         f"OTHER_PORT = {other.getsockname()[1]}\n"
@@ -108,6 +119,7 @@ async def test_program_text_reaches_no_server_file_or_secret(tmp_path: Path) -> 
             _OP,
         )
     finally:
+        access.close()
         other.close()
         other_unix.close()
     found = dict(outcome["value"]["result"])
@@ -151,6 +163,47 @@ async def test_missing_runtime_refuses_unavailable_with_no_degraded_path(
     assert refusal.value.details["reason"] == "harness code step unavailable"
     assert refusal.value.details["run_id"].startswith("run:")
     assert gateway.calls == []
+
+
+@pytest.mark.spec("ARBORA-PTE-R006")
+@pytest.mark.parametrize(
+    ("detail", "passed_on"),
+    [
+        (
+            "netns: the host network namespace is shared",
+            {"sandbox_detail": "netns: the host network namespace is shared"},
+        ),
+        (
+            "PermissionError: [Errno 13] denied: '/opt/one/venv/bin/python3'",
+            {"sandbox_detail": "PermissionError: [Errno 13] denied: '<path>'"},
+        ),
+        ("bad key " + "k" * 40, {"sandbox_detail": "bad key <hidden>"}),
+        (
+            "two\nlines\x1b " + "word " * 100,
+            {"sandbox_detail": ("two lines " + "word " * 40)[:200]},
+        ),
+        ("", {}),
+    ],
+)
+def test_the_reason_of_the_sandbox_is_passed_on_without_a_path_or_a_token(
+    detail: str, passed_on: dict[str, str]
+) -> None:
+    refused = SimpleNamespace(
+        code="SANDBOX_CAPABILITY_MISSING", layers=("netns",), detail=detail
+    )
+    refusal = composed_execution._sandbox_refusal(refused)
+    status, answer = to_envelope(
+        ArboraRefusal(ArboraErrorCode(refusal.code), details=refusal.details),
+        op="execution.run",
+        request_id="one",
+        registry_digest="d",
+    )
+    assert status == 503
+    assert answer["error"]["details"] == {
+        "reason": "sandbox_capability_missing",
+        "layers": ["netns"],
+        **passed_on,
+    }
 
 
 async def test_a_missing_sandbox_layer_refuses_unavailable_naming_it(

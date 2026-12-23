@@ -8,10 +8,12 @@ For each inbound message the handler does these steps in order:
    a typed modality refusal is answered in the channel and runs no turn.
 2. It gives the text to a waiting goal loop when that loop asked the question.
 3. It answers a built-in command at once.
-4. It collects a burst of messages from one channel into one turn. It gives
-   that turn to the bound turn handler and sends the reply as a thread reply.
+4. It collects a burst of one person's messages in one channel into one turn. It
+   gives that turn to the bound turn handler and sends the reply as a thread reply.
+   With no turn handler bound it says that no agent runs from a channel.
 
-The turn handler runs the agent. The front end does not run the agent.
+The served host binds no turn handler in this release: a turn would need the sender's
+own verified session, and nothing here may run with the rights of the process.
 """
 
 from __future__ import annotations
@@ -32,6 +34,12 @@ __all__ = ["channel_session", "create_planner_handler", "sender_admitted"]
 
 logger = logging.getLogger(__name__)
 
+#: The answer to an admitted sender while the host binds no turn handler.
+NO_AGENT = (
+    "This version does not start an agent from a chat channel. "
+    "Use the web interface or a terminal client instead."
+)
+
 InboundHandler = Callable[[InboundEvent, MessagingBackend], Awaitable[None]]
 
 
@@ -39,8 +47,7 @@ def sender_admitted(event: InboundEvent) -> bool:
     """Admit only senders the operator listed in ``MESSAGING_ALLOWED_SENDERS``.
 
     Entries are ``<platform>:<user id>``, comma separated. An empty list
-    admits no one: a channel bot is reachable by anyone who finds it, and an
-    admitted message runs a turn under Arbora's verified process session.
+    admits no one: a channel bot is reachable by anyone who finds it.
     """
     from scion_sdk.config import csv_values
 
@@ -64,14 +71,17 @@ async def _send(backend: MessagingBackend, event: InboundEvent, text: str) -> No
         logger.error("messaging reply send failed: %s", exc, exc_info=True)
 
 
+def _one_sender(items: list[dict[str, Any]]) -> bool:
+    return len({(str(i["event"].platform), i["event"].user_id) for i in items}) == 1
+
+
 def _burst_responder(service: Any) -> Callable[[str, list[Any]], Awaitable[None]]:
     async def reply_to_burst(_key: str, items: list[dict[str, Any]]) -> None:
         event, backend = items[-1]["event"], items[-1]["backend"]
         combined = "\n".join(item["content"] for item in items)
         turn_handler = host_ports().turn_handler
         if turn_handler is None:
-            logger.error("messaging: no turn handler is bound; burst not answered")
-            return
+            return await _send(backend, event, NO_AGENT)
         try:
             sender = session_for_sender(
                 str(event.platform),
@@ -90,7 +100,35 @@ def _burst_responder(service: Any) -> Callable[[str, list[Any]], Awaitable[None]
         if reply:
             await _send(backend, event, reply)
 
-    return reply_to_burst
+    async def reply_to_one_sender(key: str, items: list[dict[str, Any]]) -> None:
+        if _one_sender(items):
+            await reply_to_burst(key, items)
+        else:
+            logger.error("messaging: a burst mixed several senders; no turn run")
+
+    return reply_to_one_sender
+
+
+async def _with_attachments(
+    event: InboundEvent, backend: MessagingBackend, content: str
+) -> str:
+    """The message with its attachments as text; empty when it was answered here.
+
+    Without an agent nothing is read or stored: turning speech into text would run with
+    the rights of the process for a message that nobody works on.
+    """
+    if host_ports().turn_handler is None:
+        await _send(backend, event, NO_AGENT)
+        return ""
+    from arbora.messaging.media import normalize_inbound
+    from arbora.modality.models import ModalityRefused
+
+    try:
+        return await normalize_inbound(event, host_ports().prompt_normalizer, content)
+    except ModalityRefused as refusal:
+        logger.warning("messaging: attachment refused: %s", refusal.code)
+        await _send(backend, event, refusal.user_message())
+        return ""
 
 
 async def create_planner_handler(
@@ -132,17 +170,7 @@ async def create_planner_handler(
             )
             return
         if has_attachments:
-            from arbora.messaging.media import normalize_inbound
-            from arbora.modality.models import ModalityRefused
-
-            try:
-                content = await normalize_inbound(
-                    event, host_ports().prompt_normalizer, content
-                )
-            except ModalityRefused as refusal:
-                logger.warning("messaging: attachment refused: %s", refusal.code)
-                await _send(backend, event, refusal.user_message())
-                return
+            content = await _with_attachments(event, backend, content)
             if not content:
                 return
         if service.deliver_reply(str(event.platform), event.channel_id, content):
@@ -152,7 +180,8 @@ async def create_planner_handler(
             await _send(backend, event, command_reply)
             return
         await coalescer.submit(
-            f"{event.platform}:{event.channel_id}",
+            # One burst is one person's text: it runs with that person's rights only.
+            f"{event.platform}:{event.channel_id}:{event.user_id}",
             {"event": event, "backend": backend, "content": content},
         )
 

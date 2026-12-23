@@ -78,7 +78,7 @@ def _configure(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         deployment,
         "identity_deployment",
-        lambda: IdentityDeployment("https://issuer.test", "tenant:one", False),
+        lambda: IdentityDeployment("https://issuer.test", "tenant:one"),
     )
     monkeypatch.setattr(
         settings,
@@ -149,6 +149,6 @@ def test_an_unconfigured_deployment_leaves_the_exchange_unbound(
     import arbora.identity.deployment_settings as deployment
 
     monkeypatch.setattr(
-        deployment, "identity_deployment", lambda: IdentityDeployment(None, None, False)
+        deployment, "identity_deployment", lambda: IdentityDeployment(None, None)
     )
     assert composition.bind_actor_exchange(FleetState(), store_factory=_Store) is False

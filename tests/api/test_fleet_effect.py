@@ -54,6 +54,7 @@ def _gateway_and_caller(
     fields: dict[str, object] = {
         "effective_scopes": frozenset({"mcp:delegate"}),
         "session": object(),
+        "direct": True,
     }
     if principal is not None:
         fields["principal"] = principal
@@ -476,6 +477,10 @@ async def test_service_child_requires_resolved_decision_and_owner(
         credential_mode: str
         resource_protocol: str | None = None
         resource_param: str | None = None
+        secret_arguments: frozenset[str] | None = None
+        fixed_values: frozenset[tuple[str, str]] = frozenset()
+        release: str = ""
+        built_in_rule: bool = False
 
     invoke_module = ModuleType("arbora.api.invoke")
     vars(invoke_module).update(FleetCallDecision=Decision)
@@ -524,6 +529,7 @@ async def test_service_child_requires_resolved_decision_and_owner(
         effective_scopes=frozenset({"mcp:delegate", "finance:read"}),
         session=object(),
         principal="alice",
+        direct=True,
     )
     decision = await gateway.effect(None, {"server": "s", "tool": "t"}, caller)
     assert decision.executor is Executor.SERVICE

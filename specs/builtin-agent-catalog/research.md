@@ -18,9 +18,9 @@ Versions locked at spec time: arbora `0.1.11`, medulla `3.3.5`, scion-sdk `0.15.
   `READ_SCOPE = "agent:library-read"` for its served reads: the scope the
   discovery read reuses.
 - `ARBORA-BUILTIN-R004` — `arbora/prompts/incident-triage-system.json` is the
-  prompt document shape the 17 built-in documents follow.
+  prompt document shape the 21 built-in documents follow.
 - `tests/test_installed_content.py:185` — `EXPECTED_GROUPS` topic counts the new
-  `builtin-agent: 17` group joins (`ARBORA-BUILTIN-R004`).
+  `builtin-agent: 21` group joins (`ARBORA-BUILTIN-R004`).
 - `pyproject.toml:259` — `[tool.setuptools.package-data]` ships every
   `arbora/**/*.json`, so the catalog and the prompt documents need no packaging
   change (`ARBORA-BUILTIN-R001`, `ARBORA-BUILTIN-R004`).
@@ -32,12 +32,17 @@ Versions locked at spec time: arbora `0.1.11`, medulla `3.3.5`, scion-sdk `0.15.
 - `ARBORA-BUILTIN-R005` — `evals/mcp-first-try/tasks/agents-families.yaml`
   must cover every served operation family; the catalog read joins it.
 
+- Closed class set: `arbora/builtin_agents/catalog.py:27` (`ALLOWED_REQUIRES`) holds no food, fitness, inventory or campaign class.
+- Existing agents: `ARBORA-BUILTIN-R008` (`fitness-coach`) writes training plans; `ARBORA-BUILTIN-R018` (`household-planner`) plans the calendar of a week; neither reads stock, offers or nutrition targets.
+
 ## Assumptions
 
 - A-1 Status: resolved-by-fact `arbora/api/domain/agent_host/default_agent.py:75` Decision: ship `builtin-agent` / `builtin.catalog` as free-string role and purpose mirroring the default fleet agent, with no engine change.
 - A-2 Status: resolved-by-fact `arbora/api/ops/agent_library.py:204` Decision: reuse the existing `agent:library-read` scope for the discovery read instead of generating a new one.
-- A-3 Status: resolved-by-fact `pyproject.toml:259` Decision: ship `catalog.json` and the 17 prompt documents through the existing package-data glob, with no packaging change.
+- A-3 Status: resolved-by-fact `pyproject.toml:259` Decision: ship `catalog.json` and the 21 prompt documents through the existing package-data glob, with no packaging change.
 - A-4 Status: resolved-by-fact `arbora/api/domain/agent_host/default_agent.py:95` Decision: add the ensure step as a duck-typed `services.get("builtin_agents")` branch inside `run_agent_name`, so hosts without the binding are untouched.
+- A-5: The training plan itself stays with `ARBORA-BUILTIN-R008`. Status: decided D-3. Decision: the diet planner reads its result and never writes a workout.
+- A-6: The number of confirmations for a cooked meal. Status: decided D-4. Decision: one receipt per connector write, shown together.
 
 ## Gap sweep
 
@@ -57,7 +62,7 @@ Versions locked at spec time: arbora `0.1.11`, medulla `3.3.5`, scion-sdk `0.15.
 - security-privacy: `ARBORA-BUILTIN-R005` — the read is scope-gated by
   `agent:library-read`; no catalog entry carries private data, the evidence
   strings are public install counts from the community directory snapshot.
-- performance: n/a: 17 small JSON records validated once at import; no hot
+- performance: n/a: 21 small JSON records validated once at import; no hot
   path grows and the served read adds no engine round trip.
 - deploy: `ARBORA-BUILTIN-R001` — `catalog.json` ships inside the wheel through
   the existing package-data glob; no migration, no connector repository change.
@@ -96,6 +101,9 @@ Versions locked at spec time: arbora `0.1.11`, medulla `3.3.5`, scion-sdk `0.15.
   `serves` field is `Agent:<agent_id>`, so a shared document cannot name every
   agent it serves.
 
+- One grouped confirmation for three connectors. Rejected: a person could then approve a stock change without seeing it, and a receipt binds one operation.
+- An agent per connector pair. Rejected: the pairs multiply and repeat the same rules.
+
 ## Review
 
 - Author: the implementation agent of branch `feat/builtin-agent-catalog`
@@ -105,3 +113,11 @@ Versions locked at spec time: arbora `0.1.11`, medulla `3.3.5`, scion-sdk `0.15.
 - R-3: the served read had no direct refusal test for a caller lacking `agent:library-read`; `tests/builtin_agents/test_ops.py` now proves the pipeline's `require_scopes` step refuses it with `SCOPE_REQUIRED` before any effect. Closed by: `ARBORA-BUILTIN-R005`.
 - R-4: the composition test docstring still said 29 prompts after the count grew to 46; updated. Closed by: `ARBORA-BUILTIN-R004`.
 - Verdict: the review verified ensure semantics (`NOT_FOUND` → create, existing entry untouched, other refusals propagate), the additive duck-typed run gate, handler naming, scope reuse and catalog consistency (17 agents, 20 templates, no id clashes, every prompt document present); the four items above were the only findings and all are closed.
+
+## Decisions
+
+- D-1: Three agents and not one: diet, home and outreach differ in capabilities, privacy class and approvals. Pantry, parts and assets share one agent, because each question there crosses the inventories.
+- D-2: The agents hold no arithmetic. Every score, shortage, target and eligibility comes from an engine rule.
+- D-3: Workouts stay with the fitness coach. The diet planner owns targets, meals and intake.
+- D-4: Each connector write has its own receipt. The run shows the receipts of one phase together. Design of `ARBORA-BUILTIN-R090`: the owner is `arbora/builtin_agents`; the state is the use-case run; there is no special case.
+- D-5: Gap sweep of this extension: crud: `ARBORA-BUILTIN-R090.5`; consumers: `ARBORA-BUILTIN-R090.9`; config: `ARBORA-BUILTIN-R090.7`; docs: n/a: the prompt documents and the catalogue rows of the organization describe the use cases; observability: `ARBORA-BUILTIN-R090.8`; security-privacy: `ARBORA-BUILTIN-R090.8`; performance: n/a: the agents run bounded steps under the run limits of the host; deploy: n/a: the catalog ships with the package; non-goals: n/a: no order is placed and no advice of a professional is given.

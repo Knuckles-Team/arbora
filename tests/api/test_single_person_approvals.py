@@ -15,13 +15,20 @@ from typing import Any
 import msgpack
 import pytest
 
+from arbora.access.approval_decision import principal_fingerprint
 from arbora.api.invoke.approval_rules import default_rules, seed_default_rules
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.invoke.pipeline_authority import _console_ready
-from arbora.api.invoke.plan import EgPlanStore, PlanBinding
+from arbora.api.invoke.plan import (
+    ConfirmingPerson,
+    EgPlanStore,
+    PlanBinding,
+    approval_id_for,
+)
 from arbora.api.ops import approvals
 from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import PrincipalRule, Surface
+from tests.api.approval_support import EngineLeases, approval_check, person_context
 
 NOW = 1_000_000
 ROLE = "operator"
@@ -244,23 +251,6 @@ def test_an_operators_own_rule_is_kept_on_the_first_start() -> None:
 # ------------------------------------------------------------- the plan door
 
 
-class Leases:
-    def __init__(self) -> None:
-        self.rows: dict[str, dict[str, Any]] = {}
-
-    async def issue(self, **fields: Any) -> dict[str, Any]:
-        self.rows[fields["lease_id"]] = {**fields, "status": "active", "revision": 1}
-        return {"outcome": "issued"}
-
-    async def get(self, *, tenant: str, lease_id: str) -> Any:
-        return self.rows.get(lease_id)
-
-    async def transition(self, **r: Any) -> dict[str, Any]:
-        row = self.rows[r["lease_id"]]
-        row.update(status=r["to"], revision=row["revision"] + 1)
-        return {"outcome": "applied"}
-
-
 def _gate(**changes: Any) -> Any:
     from arbora.api.invoke.gate_class import GateResolution
 
@@ -277,116 +267,190 @@ def _binding(op_id: str, effect: str) -> PlanBinding:
     return PlanBinding(op_id, "d", "person:one", "t1", "r", "g", effect, "plan")
 
 
-async def _plan(
-    op_id: str, effect: str, gate: Any
-) -> tuple[EgPlanStore, Leases, str, PlanBinding]:
-    leases = Leases()
-    store = EgPlanStore(
-        SimpleNamespace(control_leases=leases),
-        lease_kind="arbora.plan",
-        clock_ms=lambda: NOW,
-    )
-    binding = _binding(op_id, effect)
-    return store, leases, await store.issue(binding, None, gate), binding
+class Door:
+    """One gated plan of ``person:one``, the people of the tenant and the check."""
+
+    def __init__(
+        self, op_id: str, effect: str, gate: Any, people: dict[str, tuple[str, ...]]
+    ) -> None:
+        self.leases = EngineLeases(lambda: NOW)
+        self.gate, self.binding = gate, _binding(op_id, effect)
+
+        async def reader(_op: str, _tenant: str) -> dict[str, Any]:
+            answer = "two_person" if self.gate.two_person else "single"
+            expires = self.gate.expires_in_ms
+            return {**self.gate.as_grant(), "gate": answer, "expires_in_ms": expires}
+
+        self.check = approval_check(self.leases, people, gate=reader)
+        self.store = EgPlanStore(
+            SimpleNamespace(control_leases=self.leases),
+            lease_kind="arbora.plan",
+            clock_ms=lambda: NOW,
+            authority=self.check.authority,
+            expected=lambda _tenant: self.check.expected,
+        )
+
+    async def propose(self) -> Door:
+        self.ref = await self.store.issue(self.binding, None, self.gate)
+        self.item = self.leases.rows[approval_id_for(self.ref)]
+        return self
+
+    async def decide(self, who: str, decision: str = "approved") -> Any:
+        ctx = person_context(self.leases, self.check.host, who, ROLE, tenant="t1")
+        params = {
+            "approval_id": approval_id_for(self.ref),
+            "decision": decision,
+            "plan_digest": "d",
+            "reason": "ok",
+        }
+        return await approvals.handle_approvals_decide(ctx, params, None)  # type: ignore[arg-type]
+
+    async def confirm(
+        self, *, own: bool = False, roles: tuple[str, ...] = (ROLE,), mfa: int = NOW
+    ) -> Any:
+        person = ConfirmingPerson(
+            frozenset(roles), mfa, self.leases.by("person:one").transition
+        )
+        return await self.store.consume(
+            self.ref, self.binding, gate=self.gate, person=person if own else None
+        )
 
 
-async def _consume(
-    op_id: str,
-    effect: str,
-    gate: Any,
-    *,
-    own: bool,
-    item: str | None = None,
-    roles: tuple[str, ...] = (ROLE,),
-) -> Any:
-    store, leases, ref, binding = await _plan(op_id, effect, gate)
-    if item is not None:
-        leases.rows[f"action_approval:{ref.split(':', 1)[1]}"]["status"] = item
-    return await store.consume(
-        ref, binding, own_confirmation=own, confirmer_roles=roles
-    )
+ONE = {"person:one": (ROLE,), "person:none": ()}
+TWO = {"person:one": (ROLE,), "person:two": (ROLE,)}
+
+
+async def _door(
+    op_id: str = "fleet.call",
+    effect: str = "destructive",
+    gate: Any = None,
+    people: Any = None,
+) -> Door:
+    return await Door(op_id, effect, gate or _gate(), people or ONE).propose()
 
 
 @pytest.mark.asyncio
 @pytest.mark.spec("ARBORA-OPS-R918.9")
-async def test_the_person_approves_an_agents_proposal() -> None:
-    assert (
-        await _consume("fleet.call", "destructive", _gate(), own=False, item="consumed")
-        is None
-    )
-    refused = await _consume("fleet.call", "destructive", _gate(), own=False)
+@pytest.mark.spec("ARBORA-OPS-R918.15")
+async def test_another_person_approves_and_the_plan_runs() -> None:
+    door = await _door(people=TWO)
+    refused = await door.confirm()
     assert refused.code == "APPROVAL_REQUIRED"
     # The refusal says who can approve and where.
     assert refused.details["approver_roles"] == [ROLE]
-    assert refused.details["approval_id"].startswith("action_approval:")
+    assert refused.details["approval_id"] == approval_id_for(door.ref)
     assert "approvals.decide" in refused.details["where"]
+    assert (await door.decide("person:two"))["single_operator_reauth"] is False
+    assert await door.confirm() is None
+    done = await door.store.approval_of(door.ref, door.binding, door.gate)
+    assert (done.person, done.sole_approver) == ("person:two", False)
+
+
+@pytest.mark.asyncio
+@pytest.mark.spec("ARBORA-OPS-R918.15")
+@pytest.mark.parametrize("who", ["person:one", "arbora", "agent:other"])
+async def test_a_closed_item_alone_is_no_approval(who: str) -> None:
+    door = await _door()
+    await door.leases.by(who).transition(
+        tenant="t1",
+        lease_id=approval_id_for(door.ref),
+        expected_revision=1,
+        to="consumed",
+        idempotency_key="k",
+    )
+    refused = await door.confirm()
+    assert refused.code == "APPROVAL_REQUIRED"
+    assert refused.details["reason"] == "decider_unknown"
+    assert door.leases.rows[door.ref]["status"] == "active"
+
+
+@pytest.mark.asyncio
+@pytest.mark.spec("ARBORA-OPS-R918.15")
+async def test_a_gate_that_changed_since_the_plan_refuses_it() -> None:
+    door = await _door(people=TWO)
+    await door.decide("person:two")
+    door.gate = _gate(approver_roles=("legal",))
+    refused = await door.confirm()
+    assert refused.code == "PLAN_STALE"
+
+
+@pytest.mark.asyncio
+@pytest.mark.spec("ARBORA-OPS-R918.15")
+async def test_an_approver_who_left_before_the_use_no_longer_counts() -> None:
+    door = await _door(people=TWO)
+    await door.decide("person:two")
+    door.check.directory.users[1]["roles"] = []
+    refused = await door.confirm()
+    assert refused.details["reason"] == "decider_not_approver"
 
 
 @pytest.mark.asyncio
 @pytest.mark.spec("ARBORA-OPS-R918.9")
-async def test_the_persons_own_console_confirmation_approves_their_own_destructive_plan() -> (
-    None
-):
-    assert await _consume("fleet.call", "destructive", _gate(), own=True) is None
-    assert await _consume("deploy.manifest.apply", "admin", _gate(), own=True) is None
+@pytest.mark.parametrize(
+    ("op_id", "effect"),
+    [("fleet.call", "destructive"), ("deploy.manifest.apply", "admin")],
+)
+async def test_the_persons_own_console_confirmation_approves_their_own_destructive_plan(
+    op_id: str, effect: str
+) -> None:
+    door = await _door(op_id, effect)
+    assert await door.confirm(own=True) is None
+    # The engine names the person, and the plan is spent.
+    assert door.item["decided_by"] == principal_fingerprint("person:one")
+    again = await door.confirm(own=True)
+    assert again.code == "PLAN_CONSUMED"
+    done = await door.store.approval_of(door.ref, door.binding, door.gate)
+    assert done.sole_approver is True
 
 
 @pytest.mark.asyncio
 @pytest.mark.spec("ARBORA-OPS-R918.9")
 async def test_the_own_confirmation_needs_a_role_the_gate_names() -> None:
     for roles in ((), ("viewer",), ("security-admin",)):
-        refused = await _consume(
-            "fleet.call", "destructive", _gate(), own=True, roles=roles
-        )
+        refused = await (await _door()).confirm(own=True, roles=roles)
         assert refused.code == "APPROVAL_REQUIRED", roles
         assert refused.details["approver_roles"] == [ROLE]
     # Holding one of several named roles is enough.
-    gate = _gate(approver_roles=(ROLE, "second"))
-    assert (
-        await _consume("fleet.call", "destructive", gate, own=True, roles=("second",))
-        is None
+    door = await _door(
+        gate=_gate(approver_roles=(ROLE, "second")), people={"person:one": ("second",)}
     )
+    assert await door.confirm(own=True, roles=("second",)) is None
 
 
 @pytest.mark.asyncio
 @pytest.mark.spec("ARBORA-OPS-R918.9")
-async def test_the_own_confirmation_closes_the_open_approval_item_once() -> None:
-    store, leases, ref, binding = await _plan("fleet.call", "destructive", _gate())
-    item = leases.rows[f"action_approval:{ref.split(':', 1)[1]}"]
-    assert item["status"] == "active"
-    assert (
-        await store.consume(
-            ref, binding, own_confirmation=True, confirmer_roles=(ROLE,)
-        )
-        is None
-    )
-    assert item["status"] == "consumed"
-    # The plan is spent: a replay is refused, never run twice.
-    again = await store.consume(
-        ref, binding, own_confirmation=True, confirmer_roles=(ROLE,)
-    )
-    assert again is not None and again.code == "PLAN_CONSUMED"
+async def test_the_own_confirmation_needs_the_only_approver_and_a_fresh_sign_in() -> (
+    None
+):
+    crowded = await (await _door(people=TWO)).confirm(own=True)
+    assert crowded.details["reason"] == "another_approver_exists"
+    stale = await (await _door()).confirm(own=True, mfa=NOW - 300_001)
+    assert stale.details["reason"] == "second_factor_too_old"
 
 
 @pytest.mark.asyncio
 @pytest.mark.spec("ARBORA-OPS-R918.9")
 @pytest.mark.parametrize(
-    ("op_id", "effect", "gate", "item"),
+    ("op_id", "effect", "gate"),
     [
-        ("orders.change", "write", _gate(gate_class="money_movement"), None),
-        ("wallet.operate", "destructive", _gate(gate_class="money_movement"), None),
-        ("fleet.call", "destructive", _gate(two_person=True), None),
-        ("fleet.call", "destructive", _gate(), "revoked"),
-        ("fleet.call", "write", _gate(), None),
+        ("orders.change", "write", _gate(gate_class="money_movement")),
+        ("wallet.operate", "destructive", _gate(gate_class="money_movement")),
+        ("fleet.call", "destructive", _gate(two_person=True)),
+        ("fleet.call", "write", _gate()),
     ],
-    ids=["money", "money-destructive", "two-person", "denied", "not-destructive"],
+    ids=["money", "money-destructive", "two-person", "not-destructive"],
 )
 async def test_the_own_confirmation_never_stands_for_money_two_persons_or_a_denial(
-    op_id: str, effect: str, gate: Any, item: str | None
+    op_id: str, effect: str, gate: Any
 ) -> None:
-    refused = await _consume(op_id, effect, gate, own=True, item=item)
-    assert refused is not None
-    assert refused.code in {"APPROVAL_REQUIRED", "APPROVAL_DENIED"}
+    door = await _door(op_id, effect, gate)
+    refused = await door.confirm(own=True)
+    assert refused.code == "APPROVAL_REQUIRED"
+    # A denial is final for the person's own confirmation too.
+    denied = await _door()
+    await denied.decide("person:one", "denied")
+    refused = await denied.confirm(own=True)
+    assert refused.code == "APPROVAL_DENIED"
 
 
 def _caller(**changes: Any) -> Any:
@@ -421,162 +485,61 @@ def test_an_agent_a_service_or_a_delegated_token_is_never_the_person(
 
 # --------------------------------------------------- the single-operator re-auth
 
-
-class Directory:
-    def __init__(self, *humans: str, services: tuple[str, ...] = ()) -> None:
-        self.rows = [
-            {"principal_id": h, "kind": "human", "status": "active"} for h in humans
-        ]
-        self.rows += [
-            {"principal_id": s, "kind": "service", "status": "active"} for s in services
-        ]
-
-    async def identity(
-        self,
-        client: Any,
-        claims: Any,
-        family: str,
-        op: str,
-        request: Any,
-        *,
-        expect: str,
-    ) -> Any:
-        assert (family, op, expect) == ("user", "list", "users")
-        return self.rows
+ALONE = {"person:one": (ROLE,)}
 
 
-class Engine:
-    def __init__(self) -> None:
-        self.sent: list[tuple[str, dict[str, Any]]] = []
-
-    async def _send(self, method: str, params: Any, graph: Any, **_k: Any) -> Any:
-        self.sent.append((method, params))
-        return True
-
-
-def _context(
-    monkeypatch: pytest.MonkeyPatch, directory: Any, **caller: Any
-) -> tuple[Any, Any]:
-    from tests.api._lane_double import EngineDouble, context
-
-    leases = _ApprovalLeases()
-    engine = EngineDouble(CreateNodeIfAbsent=lambda p: True)
-    engine.control_leases = leases  # type: ignore[attr-defined]
-    ctx = context(
-        engine, monkeypatch, tenant="t1", services={"identity_admin": directory}
+async def _refusal(door: Door, who: str = "person:one", **facts: Any) -> str:
+    ctx = person_context(
+        door.leases, door.check.host, who, ROLE, **{"tenant": "t1", **facts}
     )
-    ctx.services["now_ms"] = lambda: NOW
-    facts = {
-        "principal": "person:one",
-        "tenant": "t1",
-        "roles": (ROLE,),
-        "engine_claims": {"principal": "person:one"},
-        "principal_kind": "human",
-        "delegated": False,
-        "credential_kind": "session",
-        "mfa_at_ms": NOW - 1_000,
+    params = {
+        "approval_id": approval_id_for(door.ref),
+        "decision": "approved",
+        "plan_digest": "d",
+        "reason": "ok",
     }
-    ctx.caller = SimpleNamespace(**{**facts, **caller})
-    return ctx, (engine, leases)
-
-
-class _ApprovalLeases:
-    def __init__(self) -> None:
-        self.row = {
-            "lease_id": "action_approval:one",
-            "kind": "action.approval",
-            "status": "active",
-            "revision": 1,
-            "expires_at_ms": NOW + 60_000,
-            "hard_expires_at_ms": NOW + 60_000,
-            "grant": {
-                "request_digest": "dg",
-                "op_id": "orders.change",
-                "proposer": "person:one",
-                "gate_class": "money_movement",
-                "approver_roles": [ROLE],
-            },
-        }
-
-    async def get(self, *, tenant: str, lease_id: str) -> Any:
-        return self.row
-
-    async def transition(self, **request: Any) -> dict[str, Any]:
-        self.row.update(status=request["to"], revision=2)
-        return {"outcome": "applied"}
-
-
-PARAMS = {
-    "approval_id": "action_approval:one",
-    "decision": "approved",
-    "plan_digest": "dg",
-    "reason": "ok",
-}
-
-
-def _decide(ctx: Any) -> Any:
-    return _run(approvals.handle_approvals_decide(ctx, PARAMS, None))  # type: ignore[arg-type]
-
-
-def _code(ctx: Any) -> str:
     with pytest.raises(OperationRefused) as refused:
-        _decide(ctx)
+        await approvals.handle_approvals_decide(ctx, params, None)  # type: ignore[arg-type]
+    assert door.item["status"] == "active"
     return refused.value.code
 
 
+@pytest.mark.asyncio
 @pytest.mark.spec("ARBORA-OPS-R918.9")
-def test_the_sole_operator_approves_their_own_money_proposal_after_a_fresh_sign_in(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    ctx, (engine, leases) = _context(
-        monkeypatch, Directory("person:one", services=("svc:a",))
-    )
-    answer = _decide(ctx)
+async def test_the_sole_operator_approves_their_own_money_proposal_after_a_fresh_sign_in() -> (
+    None
+):
+    door = await _door("orders.change", "write", people=ALONE)
+    answer = await door.decide("person:one")
     assert answer["changed"] is True and answer["single_operator_reauth"] is True
-    assert leases.row["status"] == "consumed"
-    recorded = [call[0] for call in engine.sent if call[0] == "CreateNodeIfAbsent"]
-    assert recorded == ["CreateNodeIfAbsent"]
+    (record,) = door.check.records.rows.values()
+    assert record["type"] == "ApprovalReauth" and record["own_request"] is True
+    assert await door.confirm() is None
 
 
+@pytest.mark.asyncio
 @pytest.mark.spec("ARBORA-OPS-R918.9")
-def test_a_two_person_tenant_a_stale_sign_in_and_a_forged_claim_refuse(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    two, (_e, leases) = _context(monkeypatch, Directory("person:one", "person:two"))
-    assert _code(two) == "SELF_APPROVAL"
-    stale, _ = _context(
-        monkeypatch, Directory("person:one"), mfa_at_ms=NOW - 10_000_000
-    )
-    assert _code(stale) == "SELF_APPROVAL"
-    unseen, _ = _context(monkeypatch, Directory("person:one"), mfa_at_ms=None)
-    assert _code(unseen) == "SELF_APPROVAL"
-    delegated, _ = _context(monkeypatch, Directory("person:one"), delegated=True)
-    assert _code(delegated) == "SELF_APPROVAL"
+async def test_a_two_person_tenant_a_stale_sign_in_and_a_forged_claim_refuse() -> None:
+    money = ("orders.change", "write", None)
+    # ONE lists a second active person who is no approver: enough to refuse money.
+    assert await _refusal(await _door(*money, ONE)) == "SELF_APPROVAL"
+    stale = await _refusal(await _door(*money, ALONE), mfa_at_ms=NOW - 10_000_000)
+    unseen = await _refusal(await _door(*money, ALONE), mfa_at_ms=None)
+    bearer = await _refusal(await _door(*money, ALONE), credential_kind="bearer")
+    assert {stale, unseen, bearer} == {"SELF_APPROVAL"}
+    delegated = await _refusal(await _door(*money, ALONE), delegated=True)
+    assert delegated == "APPROVAL_REQUIRED"
     # A claim of the caller that it is the only operator changes nothing.
-    forged, _ = _context(
-        monkeypatch,
-        Directory("person:one", "person:two"),
-        engine_claims={
-            "principal": "person:one",
-            "single_operator": True,
-            "roles": [ROLE],
-        },
-    )
-    forged.caller.single_operator = True
-    assert _code(forged) == "SELF_APPROVAL"
+    claims = {"principal": "person:one", "single_operator": True, "roles": [ROLE]}
+    forged = await _refusal(await _door(*money, ONE), engine_claims=claims)
+    assert forged == "SELF_APPROVAL"
     # The directory is unreadable: fail closed.
-    blind, _ = _context(monkeypatch, None)
-    blind.services.pop("identity_admin")
-    assert _code(blind) == "SELF_APPROVAL"
-    assert leases.row["status"] == "active"
+    blind = await _door(*money, ALONE)
+    blind.check.directory.error = OSError("gone")
+    assert await _refusal(blind) == "SELF_APPROVAL"
 
 
 @pytest.mark.spec("ARBORA-OPS-R918.9")
-def test_an_agent_proposal_is_approved_by_the_person_and_the_op_is_human_only(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    ctx, (_e, leases) = _context(monkeypatch, Directory("person:one", "person:two"))
-    leases.row["grant"]["proposer"] = "agent:one"
-    assert _decide(ctx)["single_operator_reauth"] is False
+def test_the_decision_operation_is_for_a_person_only() -> None:
     op = next(o for o in approvals.operations() if o.id == "approvals.decide")
     assert op.principals is PrincipalRule.HUMAN_UNDELEGATED

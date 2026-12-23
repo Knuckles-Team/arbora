@@ -34,6 +34,8 @@ class ApprovedPlan:
     caller: str
     #: The plan binding, handed to the approval check unchanged.
     binding: Any
+    #: The class whose approval rule gated the plan, when it is not the operation itself.
+    action_class: str = ""
 
 
 class RedeemRequest(BaseModel):

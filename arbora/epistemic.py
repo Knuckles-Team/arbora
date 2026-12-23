@@ -21,6 +21,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mappin
 from dataclasses import dataclass, replace
 from typing import Any, Protocol, Self
 
+from arbora.core.turns import WriterTurns
 from arbora.security.anonymous import client_scope
 
 logger = logging.getLogger(__name__)
@@ -382,6 +383,7 @@ class EpistemicClientPool:
         self._graph_tenants: dict[str, str] = {}
         self._lock = threading.Lock()
         self._closed = False
+        self.turns = WriterTurns()
 
     @property
     def graph_count(self) -> int:

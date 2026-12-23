@@ -131,12 +131,18 @@ _PROFILE_PRESETS: Mapping[str, dict[str, Any]] = MappingProxyType(
             "DEPLOYMENT_PROFILE": "tiny",
             "SECRETS_BACKEND": "vault",
             "ENGINE_TOPOLOGY": _ENGINE_TOPOLOGY_DEFAULTS["tiny"],
+            # One person on their own computer: no login, loopback or stdio only
+            # (ARBORA-IDENTITY-R004.3). No other profile selects this.
+            "ARBORA_AUTH_MODE": "none",
+            # A loopback install has no public ingress and so no public origin.
+            "WEBUI_ORIGIN": "",
         },
         "single-node-prod": {
             # One host: the engine is the authority; pg-age is an async mirror (interop/
             # BI/DR). Gateway hardened, secrets resolved from the vault backend.
             "APP_PROFILE": "production",
             "DEPLOYMENT_PROFILE": "single-node-prod",
+            "ARBORA_AUTH_MODE": "external",
             "ENGINE_TOPOLOGY": _ENGINE_TOPOLOGY_DEFAULTS["single-node-prod"],
             "GRAPH_DB_CONNECTION_PROFILE_REF": None,
             "GRAPH_MIRROR_TARGETS": ["age"],
@@ -171,6 +177,7 @@ _PROFILE_PRESETS: Mapping[str, dict[str, Any]] = MappingProxyType(
             # Hand off multi-node wiring to the deployment workflow skill.
             "APP_PROFILE": "production",
             "DEPLOYMENT_PROFILE": "enterprise",
+            "ARBORA_AUTH_MODE": "external",
             "ENGINE_TOPOLOGY": _ENGINE_TOPOLOGY_DEFAULTS["enterprise"],
             "GRAPH_DB_CONNECTION_PROFILE_REF": None,
             "GRAPH_MIRROR_TARGETS": ["age"],
@@ -369,6 +376,13 @@ PROCESS_IDENTITY_ROLES: tuple[str, ...] = (
     "finance:propose-order",
     # Work of the process itself: the usage of a run.
     "usage:write",
+    # Rights that the engine gives to a service alone. Arbora uses them for a person
+    # whose own right it has just checked, and never lends them to a run
+    # (ARBORA-IDENTITY-R051).
+    "capacity:read",
+    "capacity:admin",
+    "lease:read",
+    "security:check",
 )
 
 
@@ -435,6 +449,17 @@ def generate_engine_admission(
     }
 
 
+def _set_public_origin(data: dict[str, Any], profile: str) -> None:
+    """A served profile takes the production origin; a loopback install has none."""
+    if profile == "tiny":
+        return
+    from arbora.api.domain.deployment.genesis_environments import (
+        load_environment_profile,
+    )
+
+    data["WEBUI_ORIGIN"] = load_environment_profile("prod").public_ingress.public_origin
+
+
 def generate_config(profile: str = "tiny") -> dict[str, Any]:
     """Return a portable config dict for ``profile`` (schema defaults + overlay).
 
@@ -449,16 +474,7 @@ def generate_config(profile: str = "tiny") -> dict[str, Any]:
     # JSON-normalize (drops non-serializable defaults to their str form).
     data = json.loads(json.dumps(data, default=str))
     data.update(_PROFILE_PRESETS[profile])
-    from arbora.api.domain.deployment.genesis_environments import (
-        load_environment_profile,
-    )
-
-    environment = {"tiny": "dev", "single-node-prod": "prod", "enterprise": "prod"}[
-        profile
-    ]
-    data["WEBUI_ORIGIN"] = load_environment_profile(
-        environment
-    ).public_ingress.public_origin
+    _set_public_origin(data, profile)
     return _flat_config_document(_sanitize_generated_value(data))
 
 
@@ -487,6 +503,27 @@ def _flat_config_document(data: Mapping[str, Any]) -> dict[str, Any]:
     return flat
 
 
+class ConfigExistsError(ValueError):
+    """A configuration is already there; generation never replaces one."""
+
+
+def _write_new(path: Path, document: dict[str, Any]) -> None:
+    """Create ``path`` holding ``document``; a file or link already there stays."""
+    from arbora.core.settings import write_private_mapping
+
+    staged = path.with_name(f"{path.name}.{os.getpid()}.new")
+    write_private_mapping(staged, document)
+    try:
+        os.link(staged, path)
+    except FileExistsError as exc:
+        raise ConfigExistsError(
+            f"{path} already exists and is not overwritten. Move it away, or name "
+            "another file with --out."
+        ) from exc
+    finally:
+        staged.unlink()
+
+
 def write_config(
     profile: str = "tiny",
     path: str | Path | None = None,
@@ -495,11 +532,9 @@ def write_config(
 
     ``path`` defaults to the XDG config location meristem loads at startup.
     """
-    cfg = generate_config(profile)
     out = Path(path) if path else _default_config_path()
-    from arbora.core.settings import write_private_mapping
-
-    write_private_mapping(out, dict(sorted(cfg.items())))
+    cfg = generate_config(profile)
+    _write_new(out, dict(sorted(cfg.items())))
     return {
         "status": "success",
         "profile": profile,

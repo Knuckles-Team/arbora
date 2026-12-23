@@ -13,6 +13,8 @@ from typing import Any
 
 import httpx
 
+from arbora.security.local_access import bearer_for
+
 from .invoke import Transport
 
 __all__ = ["HttpTransport", "OperationError"]
@@ -44,6 +46,7 @@ class HttpTransport(Transport):
     ) -> None:
         if not base_url.startswith(("http://", "https://")):
             raise ValueError("base_url must be an absolute http(s) URL")
+        token = bearer_for(base_url, token)
         if not token:
             raise ValueError("a bearer token is required")
         self._base_url = base_url.rstrip("/")

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -21,6 +23,7 @@ from arbora.api.invoke.gate_class import (
     resolve_gate,
 )
 from arbora.api.invoke.pipeline import OperationRefused
+from arbora.api.invoke.plan import bind_plan
 from arbora.api.ops.approval_rule_admin import gate_subject
 from arbora.api.ops.fleet import FleetCallParams
 from arbora.api.registry import Confirm, Effect
@@ -93,9 +96,7 @@ def test_every_audit_event_names_the_called_tool() -> None:
     sent = EgAuditAdapter._evidence(
         {"action_class": TRUSTED, "standing_authorization": "monitoring", "op": "x"}
     )
-    assert sent == {
-        "evidence": {"action_class": TRUSTED, "standing_authorization": "monitoring"}
-    }
+    assert sent == {"action_class": TRUSTED, "standing_authorization": "monitoring"}
 
 
 @pytest.mark.spec("ARBORA-OPS-R867.3")
@@ -113,7 +114,7 @@ def test_the_audit_outcome_carries_the_evidence_of_its_reservation(
     expected = {"action_class": TRUSTED if trusted else OTHER}
     if not trusted:
         expected["standing_authorization"] = "monitoring"
-    assert reserved == outcome == {"evidence": expected}
+    assert reserved == outcome == expected
 
 
 @pytest.mark.parametrize(
@@ -356,3 +357,25 @@ def test_the_class_is_unambiguous_and_fits_the_engine_bound() -> None:
     assert action_class("fleet.call", _call("a" * 64, "sha256")) != (
         "fleet.call:sha256:" + "a" * 64
     )
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.18")
+def test_the_handler_binds_the_same_plan_that_was_approved() -> None:
+    """Issue, use and proof of one call name the same arguments, masked the same way."""
+
+    async def decide(op: Any, params: Any, caller: Any) -> Any:
+        found = fleet_decision(effect=Effect.DESTRUCTIVE, confirm=Confirm.PLAN)
+        return replace(found, secret_arguments=frozenset({"pin_text"}))
+
+    served = _served(Effect.DESTRUCTIVE, fleet_effect=decide)
+    call = {**_call(), "arguments": {"pin_text": "1234", "label": "bug"}}
+    plan_ref = _run(served, call).details["plan_ref"]
+    done = _run(served, call, plan_ref=plan_ref)
+    assert done.code == "OK"
+    ((op, params, context),) = served.runtime.calls
+    grant = served.leases.rows[plan_ref]["grant"]
+    again = bind_plan(op, params, context.caller, context.registry_digest).as_grant()
+    assert again == {name: grant[name] for name in again}
+    shown = json.loads(again["arguments"])
+    assert shown["arguments.label"] == "bug"
+    assert shown["arguments.pin_text"] == "[REDACTED_SECRET]"

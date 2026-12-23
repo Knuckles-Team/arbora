@@ -62,6 +62,12 @@ class FleetCallDecision:
     resource_param: str | None = None
     #: ``unproven`` while the release of the connector is not proven (R101.27).
     release: str = ""
+    #: The argument paths the tool declares as secret; ``None`` when none could be read.
+    secret_arguments: frozenset[str] | None = None
+    #: The argument values that the tool's input schema fixes.
+    fixed_values: frozenset[tuple[str, str]] = frozenset()
+    #: The call asks a person also while no approval rule covers it (ARBORA-OPS-R918.28).
+    built_in_rule: bool = False
 
 
 FleetEffect = Callable[
@@ -287,6 +293,8 @@ class InvokeServices:
     autonomy: AskVerdict | None = None
     #: Standing authorizations of automated callers (ARBORA-OPS-R867.3); ``None`` grants none.
     standing: Any = None
+    #: Says whether an approval item counts (ARBORA-OPS-R918.15); without one none does.
+    approvals: Any = None
 
     def __post_init__(self) -> None:
         self._cover_plan_gated_operations()

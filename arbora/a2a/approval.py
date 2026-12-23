@@ -19,6 +19,15 @@ from arbora.api.domain.a2a.models import A2APlanConfirmParams
 from arbora.api.invoke.plan import PLAN_TTL_MS, PlanBinding
 from arbora.api.invoke.steps import VerifiedCaller, authenticate
 
+#: ``arguments`` and ``inner`` are texts that the plan bounds and that may be empty;
+#: ``asked_over`` is empty when nobody knows how the request came.
+_MAY_BE_EMPTY = frozenset({"arguments", "inner", "asked_over"})
+
+
+def _bounded(name: str, value: str) -> bool:
+    """Whether one plan binding is usable."""
+    return name in _MAY_BE_EMPTY or (bool(value.strip()) and len(value) <= 512)
+
 
 class PendingCallBinding(BaseModel):
     """Server-owned binding, never an authoritative object supplied on the wire."""
@@ -49,10 +58,7 @@ class PendingCallBinding(BaseModel):
             raise ValueError("approval must name the original human")
         if self.plan.confirm != "plan":
             raise ValueError("A2A cannot confirm console-only operations")
-        if any(
-            not value.strip() or len(value) > 512
-            for value in self.plan.as_grant().values()
-        ):
+        if not all(_bounded(*row) for row in self.plan.as_grant().items()):
             raise ValueError("plan bindings must be nonempty and bounded")
         if any(
             re.fullmatch(r"[0-9a-f]{64}", digest) is None

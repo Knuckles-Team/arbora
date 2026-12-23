@@ -267,6 +267,12 @@ where = ["."]
 include = ["arbora*"]
 exclude = ["tests*"]
 
+[tool.setuptools.data-files]
+# The built-in environment profiles and the run-plan manifest they are checked
+# against live outside the package; an installed wheel needs them too.
+"share/arbora" = ["genesis.yaml"]
+"share/arbora/deploy/environments" = ["deploy/environments/*.yaml"]
+
 [tool.setuptools.package-data]
 # Every data file under arbora/ ships: a runtime load of a file left out of the
 # wheel crash-loops only an installed deploy, never a source-tree test. The

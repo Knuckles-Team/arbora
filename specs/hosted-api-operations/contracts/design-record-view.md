@@ -5,6 +5,7 @@ Seam between `ARBORA` and the repositories named below. The medulla side of the 
 Provider: medulla MEDULLA-CQ-NETWORK-R001.1
 Provider: medulla MEDULLA-CQ-NETWORK-R001.3
 Provider: medulla MEDULLA-NETWORK-DESIGN-R001.9
+Provider: overstory OVERSTORY-DECIDE-R013.1
 Consumer: arbora ARBORA-OPS-R943
 
 ## Wire shape
@@ -17,7 +18,8 @@ Consumer: arbora ARBORA-OPS-R943
 - `NETWORK_SCOPE_DENIED`: the caller lacks scope `reasoning:run`.
 - `NO_CANDIDATE_FITS`: the record is Refused; the answer carries the excluding limits and the view shows them.
 - `GOVERNED_DIGEST_MISMATCH`: the approved digest differs from the record candidate digest or the artifact digest.
-- `GOVERNED_SELF_APPROVAL`: the approver is the proposer or its delegate.
+- `GOVERNED_SELF_APPROVAL`: the approver is the proposer and is not the one active holder of the approver group with a second factor for this action, or acts for the proposer.
+- `GOVERNED_SOLE_APPROVER_WAIT`: another person lost the approver group less than 24 hours ago.
 
 ## Authoritative types
 

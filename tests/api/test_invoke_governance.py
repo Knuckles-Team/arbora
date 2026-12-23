@@ -13,8 +13,9 @@ from test_invoke_contract import caller, operation, run, setup_services
 
 from arbora.api.errors import to_envelope
 from arbora.api.invoke import FleetCallDecision, OpError, OpResult, invoke
-from arbora.api.invoke.eg_audit import EgAuditAdapter
+from arbora.api.invoke.eg_audit import EgAuditAdapter, ProcessAudit
 from arbora.api.invoke.executor import BoundOperationRuntime
+from arbora.api.invoke.gate_class import resolve_gate
 from arbora.api.invoke.plan import bind_plan
 from arbora.api.policy.eunomia import PolicyGate
 from arbora.api.registry import (
@@ -492,7 +493,10 @@ def test_eg_audit_uses_actual_keyword_and_links_receipt(monkeypatch):
     receipts = []
     override = {}
 
-    async def append(*, op, surface, params_sha256, status, request_id, audit_class):
+    async def append(
+        *, op, surface, params_sha256, status, request_id, audit_class, evidence
+    ):
+        assert evidence["actor"] == "person:one"
         receipts.append((status, audit_class))
         return {
             "graph": "tenant:one",
@@ -506,7 +510,7 @@ def test_eg_audit_uses_actual_keyword_and_links_receipt(monkeypatch):
 
     @contextmanager
     def context(claims):
-        assert claims["principal"] == "person:one"
+        assert claims["principal"] == "svc:arbora"
         yield
 
     async def client(tenant):
@@ -514,7 +518,9 @@ def test_eg_audit_uses_actual_keyword_and_links_receipt(monkeypatch):
             admin=SimpleNamespace(audit_append=append), use_verified_context=context
         )
 
-    adapter = EgAuditAdapter(client)
+    adapter = EgAuditAdapter(
+        ProcessAudit(client, lambda tenant: {"principal": "svc:arbora"})
+    )
     event = {
         "tenant": "tenant:one",
         "principal": "person:one",
@@ -748,7 +754,10 @@ def test_external_effect_coordinator_has_exact_per_operation_coverage():
         caller(),
         services.registry.digest,
     )
-    reference = asyncio.run(services.plans.issue(binding, params))
+    gate = asyncio.run(
+        resolve_gate(services.gate_reader, binding.op_id, binding.tenant)
+    )
+    reference = asyncio.run(services.plans.issue(binding, params, gate=gate))
     assert run(services, resolved_from_intent=True, plan_ref=reference).code == "OK"
     assert len(runtime.calls) == 1 and journal.rows
     assert run(services, op_id="example.other", idempotency_key="same").code == "OK"

@@ -17,16 +17,53 @@ from typing import Any
 import pytest
 
 from tests.pin_lag.test_host_ports_pin_lag import main_shape  # noqa: F401
-from tests.processes.test_approvals import _Journal
 
 __all__ = [
     "PLAN",
     "PRINCIPAL",
+    "Journal",
     "ProcessEngine",
-    "approver_clock",
     "main_run_task",
+    "no_gate",
     "run_loop",
 ]
+
+
+class Journal:
+    """The engine key-value journal: versioned values per ``(namespace, key)``."""
+
+    def __init__(self) -> None:
+        self.rows: dict[tuple[str, str], tuple[int, str]] = {}
+        self.calls: list[tuple[str, dict[str, Any], str | None]] = []
+
+    async def __call__(
+        self, method: str, params: dict[str, Any], key: str | None
+    ) -> Any:
+        self.calls.append((method, params, key))
+        slot = (params["namespace"], params.get("key", ""))
+        if method == "KvGet":
+            version, value = self.rows.get(slot, (0, ""))
+            return {"value": value, "version": version} if version else None
+        if method == "KvCas":
+            version = self.rows.get(slot, (0, ""))[0]
+            if version != params["expected_version"]:
+                error = RuntimeError("version mismatch")
+                error.code = "CAS_CONFLICT"  # type: ignore[attr-defined]
+                raise error
+            self.rows[slot] = (version + 1, params["new"])
+            return {"version": version + 1}
+        entries = [
+            {"value": value, "version": version}
+            for (ns, k), (version, value) in sorted(self.rows.items())
+            if ns == params["namespace"] and k.startswith(params["prefix"])
+        ]
+        return {"entries": entries}
+
+
+async def no_gate(_op_id: str, _tenant: str) -> None:
+    """The engine names no approval rule; a step's own item states its approvers."""
+    return None
+
 
 PRINCIPAL = "principal:one"
 SCHEMA = {"component_id": "decide.schema.process"}
@@ -125,7 +162,7 @@ class ProcessEngine:
     """The engine methods a process run reaches: ``Decide``, node reads and the journal."""
 
     def __init__(self, *, arm: str = "x1", tenant: str = "tenant:one") -> None:
-        self.journal = _Journal()
+        self.journal = Journal()
         self.arm, self.tenant = arm, tenant
         self.sent: list[tuple[str, dict[str, Any]]] = []
 
@@ -228,28 +265,3 @@ async def run_loop(
 
     run = map_process_plan(plan, prompts or {}, model=model)
     return await _Loop(plan, run, run_id, ports).run()
-
-
-def approver_clock(broker: Any, seen: dict[str, Any], approved: list[str]) -> Any:
-    """A controlled clock: the poll tick is the finance approver deciding; the timeout never fires."""
-    import asyncio
-
-    async def wait(seconds: float) -> None:
-        if seconds >= 30:
-            await asyncio.Event().wait()
-        for row in await broker.records("tenant:one", seen["run_id"]):
-            if row.get("state") != "pending":
-                continue
-            await broker.resolve(
-                "tenant:one",
-                run_id=row["run_id"],
-                step_id=row["step_id"],
-                verdict="approve",
-                comment="",
-                principal="person:finance",
-                groups=("role:finance",),
-                decided_ms=7,
-            )
-            approved.append(row["step_id"])
-
-    return wait

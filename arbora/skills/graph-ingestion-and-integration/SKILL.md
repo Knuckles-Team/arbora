@@ -10,182 +10,74 @@ description: >-
 
 # Graph ingestion and integration
 
-Build an idempotent source-to-graph flow with explicit provenance, freshness,
-and verification.
+Bring a source into the graph so that a second run changes nothing, and prove what
+arrived.
 
-## Choose the route
+Every step goes through the six tools `find`, `ask`, `why`, `write`, `act` and
+`manage`; `using-arbora` teaches the call shape. The tables name operations by
+id. Read the parameters of one with `find(op="<operation id>")` before the first
+call, and use the tool its `verb` names. An operation this list does not name may
+exist: search with `find(intent="...")`.
 
-| Need | Primary operation |
+## Choose the operation
+
+| Need | Operation |
 |---|---|
-| Ingest one artifact | `graph_ingest` |
-| Register or inspect a source | `source_connector` |
-| Synchronize changed content | `source_sync` |
-| Drain queued source work | `source_drain` |
-| Process document content | `document_process` |
-| Profile, clean and validate a dataset before it enters the graph | `graph_data_prep` |
-| Transform graph data | `graph_etl` |
-| Refresh registered sources | `source_sync` with `mode="full"` |
-| Manage recurring feeds | `graph_feeds` |
-| Export or share selected data | `graph_share` |
-| Send approved changes upstream | `graph_writeback` |
-| Collect or upload agent session bundles | `ingest_sessions` |
+| Ingest one document, URL or pack, or extract facts | `ingest.submissions.create` |
+| Index one repository | `ingest.repositories.index` |
+| Research the web and keep the pages | `research.web` |
+| See the sources and their state | `ingest.sources.list`, `ingest.sources.status`, `retrieval.freshness` |
+| Connect a new source | `ingest.sources.providers.list`, `ingest.sources.connections.create`, `ingest.sources.discover` |
+| Agree how fields map to types | `ingest.sources.mapping.propose`, `ingest.sources.mapping.get`, `ingest.sources.mapping.approve` |
+| See what a sync would change, then sync | `ingest.sources.sync.preview`, `ingest.sources.sync` |
+| Follow, reorder or stop work | `ingest.jobs.list`, `ingest.jobs.status`, `ingest.jobs.prioritize`, `ingest.jobs.cancel`, `ingest.sources.runs.get` |
+| Records that were refused | `ingest.quarantine.list` |
+| A source changed its shape | `ingest.drift.list`, `ingest.drift.repair_propose`, `ingest.drift.repair_approve` |
+| Query a foreign source where it is | `federation.sources.register`, `federation.sources.probe`, `federation.sources.columns` |
+| Let someone else read a foreign source | `federation.sources.share`, `federation.sources.unshare` |
+| Send changes back to the source | `fleet.write_back.preview`, `fleet.write_back.commit`, `write_back.proposals.list`, `write_back.proposal.approve` |
+| Repeat a sync | `schedules.create` |
 
-Use one operation directly for a bounded artifact or sync. Delegate through
-`graph_workflows` when onboarding a source requires discovery, mapping,
-backfill, validation, and a scheduled delta flow.
-
-## Action reference
-
-| Tool | Actions | Notes |
-|---|---|---|
-| `graph_ingest` | ingests one artifact; `content_type` routes explicitly (`config`, `prompt`, `mcp_server`, `skill`, `document`, `conversation`, `codebase`) or auto-classifies; `action="distill"` exports a KG subgraph to a portable skill-graph, `action="import_pack"` round-trips one back in | delta-skip via a durable content-hash manifest — re-ingesting an unchanged source is a no-op |
-| `source_sync` | `source=<connector>` + `mode=full\|delta\|reconcile`; `source="all"` fans out one laned `connector_sync` task per candidate across every registered connector — declarative, computed from the registries, never hand-enumerated | see "Full ingest" below for the one-call fleet-wide sweep |
-| `graph_etl` | `action="run"` (pull `source` into the KG and/or load `sink` from the KG — a write-back SoR, a graph store `stardog`/`neo4j`/`age`/`jena_fuseki`, or `sink="table"` for the native engine SQL table), `action="list"` (sources/sinks/backends), `action="lineage"` (recorded runs) | composes ingestion + write-back + graph-store machinery into one source → (ontological transform) → sink flow |
-| `graph_data_prep` | `profile_dataset`, `clean_dataset`, `validate_prepared`, `commit_prepared` | the pre-ingest bench: the first three are side-effect free and answer "is this dataset fit to land?"; only `commit_prepared` crosses the governed `ChangeEnvelope` mutation boundary |
-| `graph_ingest` (hydrate) | `graph_ingest(source=<connector>, mode="full")` re-mirrors one external source; `source="all"` fans to the fleet-wide sweep | a thin alias delegating to the same unified `source_sync` core — use `graph_etl`/`source_sync` directly for delta/reconcile modes |
-| `graph_feeds` | `list`, `add` (one `url=` or bulk `urls=`), `remove`, `sync` (run the feed sweep now, `mode=delta\|full`) | manages `:FeedSource` nodes (native RSS, FreshRSS, ScholarX arXiv) ingested through one world-model gate |
-| `graph_writeback` | `target=leanix\|servicenow\|erpnext\|process\|capability\|…`; ops: `inferences_json`, `enrichments_json`, `creations_json`, `retirements_json`; `action=write\|proposals\|approve` | fail-closed: `dry_run=true` is the default and previews the exact proposed writes; a live write needs the target's own enable flag (e.g. `LEANIX_ENABLE_WRITE`) |
-| `graph_share` | `org` (share with the owner's org in place), `commons` (promote a copy into the shared cross-org commons graph), `mark` (attach a mandatory `marking`), `private` (restrict back) | the explicit promotion path for data that is private-to-its-owner by default; actor/owner is the ambient identity, never caller-supplied |
-
-### Full ingest — every source in one fan-out
-
-A full ingest exercises every ingestion family in parallel, each on its own task
-lane (`meristem/knowledge_graph/core/task_lanes.py`) so heavy codebase
-indexing in the `ingestion` lane can never head-of-line-block connector/feed syncs
-in the `connectors`/`worldview` lanes:
-
-```text
-# 1) codebase + documents (heavy file-ingestion lane) — workspace + doc + ontology +
-#    config + skill paths, resolved via repository-manager
-graph_ingest(target_path="<JSON array of paths>")
-
-# 2-4) every connector + both native feed sources, fanned across the connectors/
-#      worldview lanes in one declarative call — the candidate set is computed from
-#      the registries (_DELTA_HANDLERS, capability registry, PACKAGE_PRESETS,
-#      MATERIALIZE_SOURCES) at run time, never hand-enumerated here
-source_sync(source="all", mode="full")
-```
-
-Use `mode="full"` for a complete (re-)hydrate, `mode="delta"` for an incremental
-top-up (the write-layer content-hash delta makes unchanged entities a no-op either
-way). Monitor every lane's drain with `graph_jobs(action="list")`.
-
-Every `agents/*` connector also does the complementary **native push**: its own code
-writes into the ONE engine as it works (typed OWL nodes + documents + raw blobs, via
-the shared `native_ingest` primitive) — so the KG stores the data itself, not just
-metadata. Both directions (hub-side pull above, package-side push) are default-on
-and engine-guarded (a clean no-op with no reachable engine). The full category→tool
-matrix, the connector→OWL-entity reference (20+ connectors), and the per-package
-native-push matrix are in
-[`references/ingest-connector-reference.md`](references/ingest-connector-reference.md)
-(kept in lockstep with the registries — adding a connector needs no change to this
-skill or that reference).
+A connector's own tools are reached with `fleet.call`. To build a connector for a
+system that has none, use the connector builder of `scion-sdk`.
 
 ## Workflow
 
-### 1. Define the source contract
+### 1. Define the source
 
-Record the source kind, stable source identifier, ownership, update cadence,
-scope, and expected entities. Use a declarative `mcp_tool` connector preset for
-an external system that already has an MCP surface. Reserve native connectors
-for governed schemas, zero-infrastructure sources, or engine hot paths.
+Record its kind, stable identifier, owner, how often it changes and what should
+arrive. Credentials are given as a reference to the secret store, never as a value.
 
-### 2. Inspect before writing
+### 2. Look before you write
 
-- Sample a bounded page.
-- Confirm identifiers, pagination, timestamps, deletion semantics, and content
-  encoding.
-- Map source fields to canonical graph types and relationships.
-- Reject records that cannot satisfy required identity or policy fields.
+Discover the connection, read a small sample, and check identifiers, paging,
+timestamps and how deletions show. Propose the mapping and preview the sync. For a
+plan or dry run, stop here and return the mapping, the counts and the checks.
 
-For any governed GraphQL hierarchy, use `source_connector` with
-`source_type="graphql_document"`. Keep the endpoint, auth, named TLS profile,
-queries, hierarchy/document/application/dependency mappings, partial-error
-allowlists, ACL, classification, retention, and HMAC key behind the secret
-profile reference. No source taxonomy or query belongs in the skill or package.
-Use bounded variables and `dry_run`; accept partial data or an optional-field
-fallback only when the runtime profile explicitly allowlists the affected field.
+### 3. Ingest
 
-For an authoritative hierarchy snapshot, set entity and document scopes
-explicitly and run `dry_run` with the prior checkpoint before reconciliation.
-Review only the privacy-safe manifest: missing identities, truncation, planned
-deletions, and reconciliation eligibility. An incomplete, changed-profile,
-truncated, unnormalizable, or unapproved empty snapshot cannot delete prior
-knowledge. Dependency records remain reified evidence nodes, and documents use
-the native retrieval-index handoff.
+Approve exactly the mapping you read (`ingest.sources.mapping.approve` takes its
+digest), then sync. Every one of these calls needs an `idempotency_key`.
 
-For registered Neo4j/openCypher, Apache AGE, LadybugDB/Kuzu, remote
-medulla, or generic GraphQL sources, use
-`graph-runtime-and-governance` to run the universal connection sequence:
-`graph_configure(action="discover_connection_schema")` →
-`graph_configure(action="propose_connection_mapping")` →
-`graph_configure(action="approve_connection_mapping")` →
-`graph_configure(action="external_graph_doctor")` →
-`graph_configure(action="ingest_connection")`, using only a neutral connection
-alias and opaque configuration references. Discovery is bounded and read-only.
-Standard GraphQL introspection is used only when AgentConfig explicitly permits
-it. Without a mapping-policy ref, introspection may generate bounded structural
-read/mapping proposals, but exact-digest approval is still mandatory and raw
-samples must not persist. Otherwise the profile must supply a bounded read probe. Never treat
-Neo4j `elementId()` or AGE `id(n)` as durable identity—require a common stable
-property. Run a dry-run before the native ChangeEnvelope import and retain only
-opaque identifiers, governance metadata, counts, capability flags, pseudonyms,
-and digests. Any schema drift invalidates approval and fails closed.
+```text
+ask(op="ingest.sources.sync.preview", params={"connection_id": "sample-connection"})
+act(op="ingest.sources.sync", params={"source_id": "sample-source"}, idempotency_key="sync-1")
+```
 
-For a plan, inspection, or dry-run request, return the sampled schema, proposed
-mapping, privacy-safe manifest, and verification plan, then stop. Do not approve
-a mapping, ingest, reconcile, schedule, or write back unless the corresponding
-mutation is explicitly authorized.
+### 4. Verify
 
-### 3. Ingest idempotently
+Follow the job to its end, compare processed, skipped and refused counts with the
+sample, and read one record back. Run the same sync again: unchanged content must
+be skipped.
 
-- Prefer `source_sync` for a registered source and `graph_ingest` for a single
-  artifact.
-- Preserve a neutral source reference, content hash, observed time, and connector version.
-- Use deterministic identifiers so retries update rather than duplicate.
-- Keep enrichment on the canonical document-processing path.
+### 5. Write back only when asked
 
-For an authorized delta, call
-`source_sync(source="registered-source", mode="delta")`. Once that sync completes,
-use `graph-query-and-explanation` to read back a representative record with
-`graph_query(query="MATCH (n {id: $id}) RETURN n.id LIMIT 1", params='{"id":"synthetic-record"}')`.
-The sync receipt and the read-back together provide the evidence for verification.
-
-### 4. Verify the graph
-
-- Re-run the same delta and expect unchanged content to be skipped.
-- Query a representative node and relationship created by the mapping.
-- Compare processed, skipped, failed, and deleted counts with the source sample.
-- Check freshness and connector coverage before scheduling recurring sync.
-
-### 5. Add writeback only when authorized
-
-- Treat read ingestion and source mutation as separate policy decisions.
-- Preview the intended upstream changes.
-- Require stable target identifiers, conflict handling, and an audit record.
-- Report partial failures without claiming full success.
-
-Use an economy model for extraction, field classification, and batch validation.
-Escalate only schema ambiguity, conflict resolution, or final synthesis.
+Preview the changes, name the target records, and let a person approve. Report a
+partial failure as one.
 
 ## Guardrails
 
-- Never place credentials or secret values in skill inputs, examples, reports,
-  or persisted metadata.
-- Do not invent a connector when an existing MCP source preset can express the
-  integration.
-- Bound pages, batches, retries, and enrichment cost.
-- Reject insecure GraphQL transport, mutation/subscription documents, unbounded
-  generated roots, repeated cursors, unallowlisted partial errors, and blanket
-  optional-field fallbacks.
-- Require exact current GraphQL runtime-document formats for connection,
-  mapping-policy, and auth refs; missing or unknown versions fail closed.
-- Never reconcile a non-empty GraphQL baseline from an empty authoritative result
-  unless `allow_empty_snapshot` is part of the exact approved mapping digest.
-- Keep TLS verification on by default. Configure platform trust or a complete
-  PEM chain through runtime environment/secret projection; never embed a CA
-  location or `verify=false` in a source profile.
-- Preserve tenant and graph scope across every stage.
-- Do not approve a mapping, ingest, reconcile, schedule, or write back without
-  explicit authorization for that mutation.
-- Do not enable recurring sync or writeback without explicit authorization.
+- No credentials in parameters, examples, reports or stored metadata.
+- Never treat an empty answer of a source as a reason to delete what is there.
+- Bound pages, batches and retries.
+- Approve a mapping, sync, schedule or write back only when that step was asked for.

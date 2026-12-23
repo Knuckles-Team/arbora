@@ -34,7 +34,7 @@ from tests.test_real_boot import (
 __all__ = ["pytestmark"]
 
 PERSON_ROLES = (*ROLES, "operator", "approvals:decide", "approvals:read", "kg:write")
-RULE = {
+RULE: dict[str, Any] = {
     "action_kind": "approvals.rules.remove",
     "required_role": "operator",
     "quorum": 1,

@@ -101,6 +101,7 @@ class BrowserAuthApplication:
     ):
         from .account_ceremonies import AccountCeremonies
         from .mfa_ceremonies import MfaCeremonies, log_audit
+        from .setup_state import SetupState
 
         sink = audit or log_audit
         self.ceremonies = MfaCeremonies(client, graph, origin, sink)
@@ -111,6 +112,7 @@ class BrowserAuthApplication:
         self.federation = federation
         self.client, self.authority = client, authority
         self.graph, self.origin = graph, origin
+        self.setup = SetupState(client, graph)
         self.issuer, self.caller = issuer, caller
         self._in_flight = 0
         self._capacity_lock = threading.Lock()
@@ -148,6 +150,7 @@ class BrowserAuthApplication:
                     {"error": "Identity unavailable"}, status_code=503
                 )
             response.headers["Cache-Control"] = "no-store"
+            _forget_start(scope, response)
             await response(scope, receive, send)
         except BaseException:
             credential = getattr(response, "_created_session", None)
@@ -224,11 +227,12 @@ class BrowserAuthApplication:
         return None if build is None else JSONResponse(build())
 
     async def _federated(self, scope: Any, receive: Any) -> Any:
-        """The OIDC redirect, the OIDC callback and the SAML ACS (R009.2.3, R012.2.3.2).
+        """The starts and the answers of OIDC and SAML (R009.2.3, R012.2.3.2).
 
-        They are entered by a provider's redirect or form post, so the exact-origin proof
-        of the POST routes does not apply; the host check, the one-use state and the
-        signed assertion are the proof. Every refusal is the one 401 of ``__call__``.
+        An answer is entered by a provider's redirect or form post, so the exact-origin
+        proof of the POST routes does not apply. The proof is the host check, the one-use
+        state and the cookie of the browser that started; SAML adds the signed assertion.
+        Every refusal is the one 401 of ``__call__``.
         """
         if self.federation is None:
             return None
@@ -238,6 +242,7 @@ class BrowserAuthApplication:
         handlers = {
             ("GET", fed.OIDC_LOGIN): self._oidc_login,
             ("GET", fed.OIDC_CALLBACK): self._oidc_callback,
+            ("GET", fed.SAML_LOGIN): self._saml_login,
             ("POST", fed.SAML_ACS): self._saml_acs,
         }
         handler = handlers.get(route)
@@ -258,16 +263,24 @@ class BrowserAuthApplication:
 
     async def _oidc_login(self, scope: Any, receive: Any) -> Any:
         query = _query_fields(scope)
-        url = await self.federation.oidc_start(query.get("provider"))
-        return RedirectResponse(url, status_code=303)
+        start = await self.federation.oidc_start(query.get("provider"))
+        return _to_provider(start, "Lax")
+
+    async def _saml_login(self, scope: Any, receive: Any) -> Any:
+        start = await self.federation.saml_start(_query_fields(scope).get("provider"))
+        # The provider's answer is a form post from its own site, so ``Lax`` would not
+        # bring the cookie back.
+        return _to_provider(start, "None")
 
     async def _oidc_callback(self, scope: Any, receive: Any) -> Any:
-        identity = await self.federation.oidc_complete(_query_fields(scope))
+        identity = await self.federation.oidc_complete(
+            _query_fields(scope), _brought(scope)
+        )
         return await self._external(scope, identity)
 
     async def _saml_acs(self, scope: Any, receive: Any) -> Any:
         identity = await self.federation.saml_complete(
-            await _form_fields(scope, receive)
+            await _form_fields(scope, receive), _brought(scope)
         )
         return await self._external(scope, identity)
 
@@ -476,15 +489,10 @@ class BrowserAuthApplication:
         """The provider's logout URL with ``id_token_hint``, from the sign-in hint cookie."""
         if self.federation is None:
             return None
-        from .browser import _headers
         from .federated import HINT_COOKIE
 
-        for header in _headers(scope, b"cookie"):
-            for part in header.decode("latin-1").split(";"):
-                name, _, value = part.strip().partition("=")
-                if name == HINT_COOKIE:
-                    return await self.federation.end_session_url(value)
-        return None
+        hint = _cookie(scope, HINT_COOKIE)
+        return await self.federation.end_session_url(hint) if hint else None
 
     def _stop_leases(self, state: Any, token: str | None) -> None:
         """Close every live run lease of the signed-out caller and audit it once."""
@@ -584,13 +592,15 @@ class BrowserAuthApplication:
             credential = session_from_scope(scope)
             if credential is None:
                 # Presentation only, necessary to render the existing password
-                # form. No principal, tenant, CSRF proof or grant is exposed.
+                # form. No principal, tenant, CSRF proof or grant is exposed; that
+                # nobody can sign in yet is the one fact about the store.
                 return JSONResponse(
                     {
                         "authenticated": False,
                         "mode": "local",
                         "roles": [],
                         "webui_role": None,
+                        **await self.setup.answer(),
                     }
                 )
             require_mutation_proof(scope, trusted_origin=self.origin)
@@ -709,6 +719,52 @@ def _logout_response(end_session: str | None) -> Any:
     if end_session:
         return JSONResponse({"end_session_url": end_session})
     return Response(status_code=204)
+
+
+_STARTS = "arbora.identity.brought_starts"
+
+
+def _cookie(scope: Any, wanted: str) -> str:
+    """The value of one cookie, or an empty text; a doubled one counts as none."""
+    from .browser import _headers
+
+    found = [
+        value
+        for header in _headers(scope, b"cookie")
+        for part in header.decode("latin-1").split(";")
+        for name, _, value in (part.strip().partition("="),)
+        if name == wanted
+    ]
+    return found[0] if len(found) == 1 else ""
+
+
+def _brought(scope: Any) -> Any:
+    """The started sign-ins this browser brings; ``_forget_start`` ends the used ones."""
+    from .federated import BroughtStarts
+
+    scope[_STARTS] = BroughtStarts(lambda name: _cookie(scope, name))
+    return scope[_STARTS]
+
+
+def _to_provider(start: Any, same_site: str) -> Any:
+    """Send the browser to its provider; the cookie marks it as the one that started."""
+    from .federated import LOGIN_STATE_TTL_MS
+
+    response = RedirectResponse(start.url, status_code=303)
+    response.headers["Set-Cookie"] = (
+        f"{start.cookie}={start.browser}; Max-Age={LOGIN_STATE_TTL_MS // 1000}; "
+        f"Secure; HttpOnly; SameSite={same_site}; Path=/"
+    )
+    return response
+
+
+def _forget_start(scope: Any, response: Any) -> None:
+    """Every answer to a provider's return ends that start, a refusal too."""
+    for name in getattr(scope.get(_STARTS), "ended", ()):
+        response.headers.append(
+            "Set-Cookie",
+            f"{name}=; Max-Age=0; Secure; HttpOnly; SameSite=Lax; Path=/",
+        )
 
 
 def _hint_cookie(hint: str) -> str:

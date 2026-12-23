@@ -16,7 +16,13 @@ from arbora.security.connector_identity import (
     CONNECTOR_IDENTITIES_FILE,
     connector_identities,
 )
-from tests.deployment.test_helm_extensions import CHART, NAMESPACE, _extension, _render
+from tests.deployment.test_helm_extensions import (
+    CHART,
+    NAMESPACE,
+    SIGN_IN,
+    _extension,
+    _render,
+)
 
 pytestmark = pytest.mark.spec("ARBORA-FLEET-R103.3")
 
@@ -155,7 +161,8 @@ def test_an_open_or_incomplete_declaration_does_not_render(
     assert helm is not None, "Helm must be provisioned to run chart rendering tests"
     values = tmp_path / "values.json"
     values.write_text(json.dumps(_values(**changes)), encoding="utf-8")
-    command = [helm, "template", "fixture", str(CHART), "--values", str(values)]
+    command = [helm, "template", "fixture", str(CHART), "--values", str(SIGN_IN)]
+    command += ["--values", str(values)]
     result = subprocess.run(
         command,
         capture_output=True,

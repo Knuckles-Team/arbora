@@ -54,3 +54,17 @@ def test_claim_present_for_session_absent_for_api_key() -> None:
         ).session_ref
         is None
     )
+
+
+@pytest.mark.spec("ARBORA-OPS-R036.1")
+@pytest.mark.parametrize(
+    ("claims", "client"),
+    [({"azp": "console"}, "console"), ({"client_id": "tool"}, "tool"), ({}, "")],
+)
+def test_the_actor_keeps_the_client_that_the_token_names(
+    claims: dict[str, str], client: str
+) -> None:
+    from arbora.security.request_identity import actor_from_claims_and_group_map
+
+    held = {"sub": "person:one", "tenant": "tenant:one", **claims}
+    assert actor_from_claims_and_group_map(held, None).client == client

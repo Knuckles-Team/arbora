@@ -97,7 +97,7 @@ class OwnProcess:
         """
         if is_person(claims):
             return False
-        return _client_of(claims) in self._clients() or self._in_file(subject)
+        return _client_of(claims) in self.clients() or self._in_file(subject)
 
     def _in_file(self, subject: tuple[str, str]) -> bool:
         from arbora.security.client_credentials import rotating_file_claims
@@ -150,7 +150,7 @@ class OwnProcess:
         found.pop("", None)
         return found
 
-    def _clients(self) -> set[str]:
+    def clients(self) -> set[str]:
         """Every own client. arbora never calls itself as the identity broker."""
         broker = self._config.declared_value("IDENTITY_BROKER_CLIENT_ID")
         return {*self._secrets(), str(broker or "").strip()} - {""}

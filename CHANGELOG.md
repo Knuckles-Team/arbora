@@ -7,9 +7,30 @@
 - Arbora fetches the token of the identity broker itself and renews it before it ends. Set `IDENTITY_BROKER_CLIENT_ID` and `IDENTITY_BROKER_CLIENT_SECRET_REF`; `IDENTITY_BROKER_TOKEN_URL` is needed only when the broker uses another token endpoint. While the identity provider does not answer, arbora keeps serving and `/health/ready` reports `sign_in` as unavailable.
 - One function decides whether an approval counts. It names the person, reads the approver group at the moment of use, compares the whole request, and needs an engine that reserves the decision record for its System identity.
 - `agents.tasks.list` and `agents.tasks.get` name the run of a task in `run_id`, for the `runs.*` reads. It is set before the run starts; `state` says whether the task runs.
+- `arbora-identity add-approver` names the first person who may approve. It runs on the host only; a further approver is added with the approval of the present one.
+- The sign-in answer says when an installation has no administrator yet.
+- `messaging.channels.list` shows the channels that the operator allows in `MESSAGING_CHANNELS`, and `messaging.send` sends one message to one of them after a person has approved exactly this message. The default channel is always allowed.
+- `memory.write` takes `expires_in_s`. No read or list returns the entry after its end. The next write with an end time in the same namespace removes the ended content; until then it is still in the store.
+- `charts.describe` says in text what a rendered chart shows.
+- `execution.run` on a host that cannot isolate a program says why, not only which layer is missing.
+- `arbora-identity setup` prepares sign-in with an OpenID Connect provider in one run, from the settings alone. `ARBORA_ADMIN_CLAIM`, `ARBORA_EDITOR_CLAIM` and `ARBORA_APPROVER_CLAIM` say who gets more rights than a new person. It checks arbora's own clients at the provider first and names what is missing.
+- `arbora-identity rotate --stolen` replaces arbora's own keys at once and refuses what the old ones signed.
+- An approval item shows its request. Secret values are masked, and an item says when a value is masked.
+- For arbora's own operations an approver reads the values that matter, for example which person joins which group. A change of an approval rule shows the present rule beside the new one.
+- An approver reads the address and the command of a server to be registered, and the issuer of a sign-in provider.
+- One approval covers an operation and the one connector call that this operation makes. The approver reads the server and the tool, and the rules of both must be satisfied.
+- The start names each role that the process identity needs for approvals and lacks, and says when nobody can approve yet.
+- Operations that a person confirms on the console get their plan without a setting. `ARBORA_PLAN_SEAL_KEY_HEX` (64 hexadecimal digits) is needed only when several arbora processes share these reviews; without it a review ends when arbora restarts.
+- For arbora's own operations an approver reads the values that matter, for example which person joins which group.
+- `AUTH_APPROVAL_CLIENTS` names the clients through which a person approves, for example the client of the web interface. A person may then approve what an agent or a run asked for under their login. What they asked for on the same page still needs a fresh second factor.
+- A refusal of an operation that waits for approval names the approval item, who can approve it, where, and why it waits.
+- A destructive connector tool without an approval rule can be approved: one person with the role `operator` decides about this one call, within 24 hours. The item says `gate_source: builtin`. A tool that moves money stays refused.
+- `FLEET_ALWAYS_ASK` names servers that administer access, secrets or hosts. A person approves each of their calls (`all`), or each that is not a declared read (`changes`). Name the servers that hold secrets in this setting, and switch off their tools that return a secret. An assistant signed in with your login has your rights, also for these servers. A server set to `all` answers only a direct call: agent runs, plans, programs, tool tasks and sources that arbora reads by itself are refused with `direct_call_required`.
+- For a connector that does not declare its secret arguments, an approver reads the values that the tool's schema fixes, for example the method, and that the target is not shown.
 
 ### Changed
 
+- **Action needed for `ARBORA_AUTH_MODE=none`:** a request must now send the local secret or come from arbora's own page (`arbora open --port <port>`). A2A with the secret is refused, and the HTTP entry and hooks of a harness plugin get 401; use the local (stdio) entry.
 - A harness plugin holds no agent files, and the `agents` list of its install record is not read. Run a registered agent through `act` with `agents.run`.
 - **Action needed: `fleet.call` can no longer hold a standing authorization.** Arbora does not start while `standing_authorizations.json` has a row whose `op` is `fleet.call`; the message is `standing_authorization_invalid` and names the file and the row. Remove that row before the upgrade. If such a row is added while arbora runs, every grant in the file is revoked until the row is removed. Such a grant covered every tool of every connector. An unattended caller that needs a connector tool needs an approved plan for each call.
 - **Action needed: `fleet.call` is judged by the tool it calls.** The autonomy question, the approval rule, the plan and the audit entry use the action class `fleet.call:<server>:<tool>`.
@@ -17,12 +38,51 @@
   - An existing approval rule for `fleet.call` stays valid for each tool without a rule of its own. To gate one tool differently, call `approvals.rules.set` with `action_kind` set to `fleet.call:<server>:<tool>`.
   - A tool that declares neither `readOnlyHint: true` nor `destructiveHint: false` now counts as destructive and needs an approved plan; it counted as a write before. Without an approval rule for the tool or for `fleet.call` such a call refuses `APPROVAL_REQUIRED` and names the missing rule. Set one rule for `fleet.call` before the upgrade, or install connector versions that declare the effects of their tools.
 - **A2A `message/send` that waits for the reply is refused before the agent runs.** It ran the agent and then refused the reply, because arbora has no reviewer for replies yet. The error is `-32004` with reason `OUTPUT_REVIEW_UNAVAILABLE`. Use `message/stream`. A send with `blocking: false` works as before. This version does not review agent replies. A reply over `message/stream`, and a task that is read after `blocking: false`, is returned without a review.
+- **A chat channel starts no agent in this version.** A turn needs the sender's own verified session, which comes in a later version. A listed sender gets a sentence that says so, and `/help` and `/status` still answer. `/tools` is no longer a built-in command. Use the web interface, a terminal client or A2A.
 - The process identity needs three more roles: `node:write`, `identity:read` and `observe:read`.
+- **The process identity needs four more roles: `capacity:read`, `capacity:admin`, `lease:read` and `security:check`.** Without them the operations below answer `UNAVAILABLE`. Arbora uses them only for a person whose own right it has just checked.
+- **Operations that no person could call can be called now.** The engine gives the scopes `capacity:*`, `lease:read` and `security:check` to services only. A person now needs `ops:read` for `capacity.throttle.status`, `capacity.throttle.receipt.get`, `resources.list` and `access.leases.*`, `ops:admin` for `capacity.throttle.set_mode` and `capacity.lease.revoke`, `identity:read` and `graph:read` for `access.check`, and `work:read` for `capacity.agents.running` and `capacity.lease.get`. A service that read these with `capacity:read` or `lease:read` needs the new scope. `capacity.lease.request`, `.start`, `.renew` and `.release` are offered to services only.
 - Scheduled curation does not run in this version. `ARBORA_CURATOR_TICK_S` is `0` by default.
+- `access.share.grant` with named grantees shares the node with them only, and the result says who reads it. Sent again without names it withdraws the last one; revoke the share first to open the node to the whole tenant. This needs the engine 3.3.6 (ARBORA-IDENTITY-R651).
 - A message that names its agent in `metadata.agent_id` is refused; the field is `metadata.agent_name`. It ran on the default agent before.
+- After an upgrade, run `arbora-identity add-approver` once. Until then nobody can approve, and each refusal names this step.
+- `arbora-identity` commands make themselves a credential for one run of at most five minutes. The service identity needs no administrator role.
+- **Arbora offers one tool surface: `find`, `ask`, `why`, `write`, `act` and `manage`.** The same six tools are served with and without `GRAPH_SERVICE_ENDPOINTS`. The older action tools (`graph_*`, `engine_*` and others) and their REST routes are no longer offered.
+- An engine that arbora starts itself is used like one that you name in `GRAPH_SERVICE_ENDPOINTS`. When arbora cannot start it, the message names that setting and `MEDULLA_BIN`.
+- `ops.doctor`, `ops.config` and `policy.read` answer with the checks, the settings and the policy of the running arbora. They needed parts before that no start of arbora built. An agent run can not read them.
+- `ops.backup` copies the whole store of the engine while it runs, and `ops.restore` prepares a copy beside it. Both need the permission `admin:backup` and a folder that the engine owns, named in `MEDULLA_BACKUP_ROOT`. An engine without this folder answers with the name of the setting.
+- The methods with which an operator administers the engine are no longer offered one by one, because every call to them was refused. The operations `ops.*`, `policy.*` and `identity.*` do this work.
+- A refusal says its reason more often. Short reasons that arbora writes itself were kept back in the log.
+- Arbora starts without a secret store. Only a connector that reuses a person's credential then refuses.
+- An operation that would refuse every call is not offered: `process.plan`, `process.run`, `process.approvals.list`, `process.approval.decide`, `access.share.grant`, `access.share.revoke`, `access.ownership.plan`, `access.ownership.apply`, `browser.observe`, `browser.act` and `development.run.start`.
+- The two app launchers `graph_task_progress_app` and `graph_trace_waterfall_app` are gone. Their pages showed no data.
+- An agent run that names a tool gets the six intent tools, and no older action tool.
+- Approvals that were asked for or given before the upgrade do not count. Ask for them again.
+- An approval step of a process run is an item of the approval inbox. `approvals.list` and `approvals.decide` replace `process.approvals.list`, `process.approval.decide` and the `grant_approval` action of `graph_governance`.
+- A person's own confirmation on the console counts as an approval only while this person is the only one who can approve, and only within five minutes after a second factor.
+- State that arbora acts on can not be written through the generic key-value and lease operations of the engine.
+- `arbora-identity add-approver --even-if-one-exists` adds one more approver on the host when no present approver can approve any more. The present approvers get a message, and the audit chain records it first.
+- **Action needed: name the client of your approval page in `AUTH_APPROVAL_CLIENTS`.** While the setting is empty, each decision needs a session of arbora's own sign-in with a fresh second factor, also for a request of a service. The same holds for these operations: add, change, admit, switch or remove a server, register an outside agent, admit an application, switch tools and skills, activate or bind a policy, set the mode of a project, share a federation source, delegate a finance grant, sync secrets, approve an elevation, review a policy, accept or reject a proposal of the evolution, of the development or of the curation, apply a drift repair, create a connection of a source, endorse an asset. The engine methods that do the same (`eg.*`) are treated the same. None of them works over MCP or inside another operation. **Known limit:** an agent that works under a person's login and holds the scope can still promote a skill tier (`skills.tier.promote`) and ship a harness edit; give the scopes `skills:review` and `harness:edit` only to people whose agents may do that. Name only a client that signs in people through a browser. An automated setup registers its servers in `mcp_config.json` before the start.
+- Without sign-in, these operations count only on arbora's own page on the same computer. MCP calls, programs with the local secret and agent runs get `POLICY_DENIED` with the reason `local_page_required`. **Known limit:** a program under your own account can open that page as you can.
+- Arbora refuses a decision record that states who approved it. Approve with `decide.recommendation.approve`; it names the person who calls it. An engine method that carries other engine methods (`eg.cluster.BranchWrite`, `eg.transactions.ApplyChangeEnvelope*`) takes ordinary calls only.
+- While the action rules in the store, or the file that `ACTION_POLICY_PATH` names, cannot be read, actions wait instead of running, and a damaged rule holds what it names. New: `policy.action_rules.list` and `policy.action_rules.remove` for a person with the role `operator`, and the health check `action_rules`. New rules go into the file that `ACTION_POLICY_PATH` names.
+- Arbora no longer stores the result or the error text of a connector call. Repeating a call that already ran answers `already_done: true`, not the first result. Results that an earlier version stored stay in its data; treat that data and its backups as secret.
+- **Action needed: `fleet.call` is judged by the tool it calls.** The autonomy question, the approval rule, the plan and the audit entry use the action class `fleet.call:<server>:<tool>`.
+  - Trust that the engine recorded for `fleet.call` as a whole does not carry over. A tool that writes needs a confirmed plan until it has clean outcomes of its own.
+  - An existing approval rule for `fleet.call` stays valid for each tool without a rule of its own. To gate one tool differently, call `approvals.rules.set` with `action_kind` set to `fleet.call:<server>:<tool>`.
+  - A tool that declares neither `readOnlyHint: true` nor `destructiveHint: false` now counts as destructive and needs an approved plan; it counted as a write before. Without an approval rule for the tool or for `fleet.call` one person with the role `operator` approves each such call. Install connector versions that declare the effects of their tools to be asked less often.
+
+### Removed
+
+- The setup code and its web route. The command `arbora-identity claim --username <name>` creates the first administrator.
+- A SAML sign-in that starts at the provider. SAML starts at `/auth/saml/login?provider=<provider id>`, and each entry of `ARBORA_IDENTITY_SAML_PROVIDERS` needs `sso_url`.
 
 ### Fixed
 
+- A fresh reading of the connector catalog is no longer refused when the engine confirms it within the same moment.
+- Every refusal code of the engine now reaches the caller with a fitting HTTP status. Before, about 600 codes were answered as `INTERNAL`, which hid the reason.
+- A graph that is still opening answers HTTP 503 with `Retry-After` and `retryable: true`; it was an HTTP 400 that looked final. Other refusals that end by themselves, for example a full queue, carry `Retry-After` too. A graph whose stored data can not be read says that trying again does not help.
+- **Action needed: the chart, Compose and Swarm files set `ARBORA_AUTH_MODE` to `external`.** They set `local`, which arbora refuses at start. The chart's `identity.mode` no longer takes `local`. The chart does not render, and the Compose and Swarm files do not deploy, until the settings of your identity provider are there; the message names each missing one. The chart also refuses an identity provider address without https and a client secret in clear. Swarm needs two more secrets, `arbora_client_secret` and `arbora_broker_client_secret`, and Compose needs the file `arbora.env`.
 - `a2a.federation.forward` sends a message at most once to a peer that may have received it. After a time-out it was sent up to three times, and each time could start a run on the peer. A lost answer is now `INDETERMINATE` with the message id; only a send that never reached the peer is repeated. A second call with the same idempotency key forwards nothing. When the peer answered but the reply could not be written to the topic, the error says so.
 - An A2A task no longer has `null` fields, for example `artifacts` before the run has ended. The field is absent now. The A2A client of scion-sdk refused such a task and never read the reply. The metadata is unchanged, and the last page of a history or a list still says `null` for its cursor.
 - The engine audit entry stores the id of the standing authorization a call used, and the called tool of a connector call. The id was collected but not stored.
@@ -39,12 +99,30 @@
 - A schedule timing needs every field of its form, and a refusal names the field that is missing or wrong.
 - A schedule of agent runs is refused, because nothing runs its queued tasks yet.
 - The check that a server configuration holds secrets only as references also covers lists.
+- An unexpected fault of an A2A request answers with the code `INTERNAL` and a reference (`data.request_id`) that the log holds too. It was a bare HTTP 500 before. A stream ends with the same error in its last frame.
+- The engine tools for a shortest path and for community detection answer with fields again. With medulla 3.3.6 the answer was one line of text.
+- People without administrator rights can change things again: writes, connector calls and agent runs were refused with "audit reservation unavailable", because arbora wrote the audit entry with the right of the caller. Arbora now writes each entry itself, and the entry names the person, the client, the agent and the run.
+- Ending somebody's session and sending an inbox message answer with success again and leave an audit entry that names the affected person and session. Both took effect, answered with an error and left no such entry.
+- The audit entry of a run that has not failed has the status `ok`. It had `error`.
+- People can start a named agent: arbora asked the engine for the route with the identity of the person and then refused the answer.
+- `ops.config` shows no content of settings that can hold credentials under another name, such as headers, provider entries and commands. `ops.config.set` changes sizes, times and counts only; sign-in, approvals, guards, commands and providers change on the host.
+- `arbora token` reads the settings of the installation from its `config.json`, as the service does.
+- `arbora-identity claim` registers the identity broker in the engine's directory. Without that entry every sign-in through arbora ended with 503. If the identity broker is set up after the claim, run `arbora-identity register-broker`; arbora names the command at its start.
+- Sign-in with an OIDC provider starts again. Arbora sent the engine a login state that it refuses and expected another reply kind, so every start ended with 503.
+- A sign-in through a provider ends only in the browser that started it. Before, the answer of a sign-in opened a session in any browser that brought it.
+- Arbora starts while the identity provider does not answer. The readiness reports the sign-in as unavailable until the provider is back.
 
 ### Security
 
 - arbora's login is sent only to addresses that the deployment declares. Before you upgrade, make sure that the address of each connector that needs this login is the `url` of an entry under `mcpServers` in `mcp_config.json`. A connector at another address answers with `SERVICE_ADDRESS_UNDECLARED`.
 - A server gets a secret reference or a login provider only when its entry in `mcp_config.json` gives it. `fleet.server.register` and `fleet.server.update` refuse any other one, and a stored server that names one is not opened. Before you upgrade, add the header, environment and login provider of each such server to its entry. A pending server is opened without its header.
 - arbora's own service credential opens none of arbora's doors. A caller that uses the same client as arbora needs a client of its own.
+
+### Known limits
+
+- No agent runs from a chat channel. A message in a channel never decides an approval.
+- Stored messages without an answer are not retried.
+- No run starts with a limit that arbora would not hold. A run that names a role (`role_instance_id`), an assistant profile (`assistant_profile_ref`), `tool_allowlist`, `scope_ceiling` or `delegated_grants` is refused with `RUN_LIMIT_NOT_ENFORCED` and the name of the field, over `agents.run` and over A2A. A schedule with the target `roles.run` can not be saved.
 
 ## [0.1.12] - 2026-12-10
 

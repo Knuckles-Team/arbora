@@ -13,14 +13,19 @@ import pytest
 from arbora.fleet.gateway_ops import ConfirmingTools
 from arbora.security import anonymous
 from arbora.security.key_cache import JwksCache
+from arbora.security.local_access import LocalAccess
 from arbora.security.signed_ingress import SignedIngressSlot
 
 pytestmark = pytest.mark.spec("ARBORA-IDENTITY-R004.3")
 
 
 @pytest.fixture
-def local_mode(monkeypatch):
+def local_mode(monkeypatch, tmp_path):
     monkeypatch.setattr(anonymous, "_ACTIVE_MODE", None)
+    monkeypatch.setattr(anonymous, "_WIDE_HOSTS", frozenset())
+    monkeypatch.delenv(anonymous.HOSTS_KEY, raising=False)
+    access = LocalAccess(18765, tmp_path / "access")
+    monkeypatch.setattr(anonymous, "_ACCESS", access)
     monkeypatch.setenv("ARBORA_AUTH_MODE", "none")
     for key in (
         "AUTH_JWT_JWKS_URI",
@@ -35,6 +40,7 @@ def local_mode(monkeypatch):
     anonymous.validate_startup(
         Namespace(host="127.0.0.1", auth_type="none"), RuntimeConfig()
     )
+    return {"Authorization": f"Bearer {access.secret_path.read_text()}"}
 
 
 def test_anonymous_provenance_is_not_verified(local_mode):
@@ -54,6 +60,7 @@ def test_anonymous_provenance_is_not_verified(local_mode):
 
 
 def test_anonymous_cannot_satisfy_human_or_service_rule(local_mode):
+    """Every scope never makes the local person a verified human or a service."""
     from arbora.api.invoke.steps import principal_rule
     from arbora.api.mcp.caller import caller_from_session
     from arbora.api.registry import PrincipalRule
@@ -65,7 +72,6 @@ def test_anonymous_cannot_satisfy_human_or_service_rule(local_mode):
         PrincipalRule.SERVICE_ONLY,
     ):
         assert principal_rule(SimpleNamespace(principals=rule), caller) is not None
-    assert not any(scope.startswith("approvals:") for scope in caller.effective_scopes)
 
 
 @pytest.mark.parametrize("host", ["0.0.0.0", "::", "example.com", "localhost"])
@@ -172,7 +178,8 @@ async def test_real_asgi_admission_projects_anonymous_caller(local_mode):
     async with httpx.AsyncClient(
         transport=transport, base_url="http://127.0.0.1:18765"
     ) as client:
-        response = await client.get("/probe")
+        assert (await client.get("/probe")).status_code == 401
+        response = await client.get("/probe", headers=local_mode)
         assert response.status_code == 200
         assert response.json() == {
             "authenticated": False,
@@ -182,13 +189,11 @@ async def test_real_asgi_admission_projects_anonymous_caller(local_mode):
         assert response.headers["x-arbora-auth-mode"] == "none"
         assert (
             await client.get("/probe", headers={"Authorization": "Bearer forged"})
-        ).status_code == 403
-        assert (
-            await client.get("/probe", headers={"Host": "evil.example"})
-        ).status_code == 403
-        assert (
-            await client.get("/probe", headers={"Origin": "http://127.0.0.1"})
-        ).status_code == 403
+        ).status_code == 401
+        other_host = local_mode | {"Host": "evil.example"}
+        other_site = local_mode | {"Origin": "http://127.0.0.1"}
+        assert (await client.get("/probe", headers=other_host)).status_code == 403
+        assert (await client.get("/probe", headers=other_site)).status_code == 403
 
 
 @pytest.mark.asyncio
@@ -305,7 +310,7 @@ def test_anonymous_actor_cannot_claim_verified_identity_attributes(local_mode, u
 @pytest.mark.parametrize(
     "updates",
     [
-        {"scopes": frozenset({"rbac:approve-elevation"})},
+        {"scopes": frozenset({"not:a:scope"})},
         {"policy_version": "other"},
         {"audience": "other"},
     ],
@@ -373,13 +378,16 @@ async def test_real_fastmcp_outer_http_boundary_covers_public_routes(local_mode)
         response = await client.get("/health")
         assert response.status_code == 200
         assert response.headers["x-arbora-auth-mode"] == "none"
-        for headers in (
-            {"Authorization": "Bearer forged"},
+        other_host, other_site = (
             {"Host": "evil.example"},
             {"Origin": "http://127.0.0.1"},
-            {"Cookie": "session=forged"},
-        ):
-            assert (await client.get("/health", headers=headers)).status_code == 403
+        )
+        assert (await client.get("/health", headers=other_host)).status_code == 403
+        assert (await client.get("/health", headers=other_site)).status_code == 403
+        forged, cookie = {"Authorization": "Bearer forged"}, {"Cookie": "a=b"}
+        assert (await client.post("/mcp")).status_code == 401
+        assert (await client.post("/mcp", headers=forged)).status_code == 401
+        assert (await client.post("/mcp", headers=cookie)).status_code == 401
 
 
 def test_work_item_projection_preserves_anonymous_provenance(local_mode):
@@ -474,7 +482,9 @@ def test_anonymous_requires_exactly_one_host(local_mode, hosts):
 
 @pytest.mark.parametrize("host", [b"localhost:80", b"127.0.0.1:80", b"[::1]:80"])
 def test_anonymous_accepts_local_host_authorities(local_mode, host):
-    anonymous.validate_request({"client": ("::1", 1000), "headers": [(b"host", host)]})
+    secret = local_mode["Authorization"].encode()
+    headers = [(b"host", host), (b"authorization", secret)]
+    anonymous.validate_request({"client": ("::1", 1000), "headers": headers})
 
 
 @pytest.mark.parametrize(

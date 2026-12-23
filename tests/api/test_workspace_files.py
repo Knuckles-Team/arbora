@@ -121,3 +121,59 @@ async def test_an_unconfigured_root_is_unavailable(
 ) -> None:
     monkeypatch.delenv("ARBORA_WORKSPACE_ROOT", raising=False)
     assert await _code(wf.handle_files_list(None, {}, NO_OP)) == "UNAVAILABLE"
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R004.1")
+@pytest.mark.parametrize(
+    "path",
+    ["data/arbora/access", "data/arbora/access/secret-8000", "link/secret-8000"],
+)
+def test_no_file_operation_reaches_the_local_secret(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, path: str
+) -> None:
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    access = tmp_path / "data" / "arbora" / "access"
+    access.mkdir(parents=True)
+    (access / "secret-8000").write_text("s")
+    (tmp_path / "link").symlink_to(access)
+    root = tmp_path.resolve()
+
+    for reach in (wf.resolve_under_root, wf._writable):
+        with pytest.raises(OperationRefused, match="PATH_ESCAPE"):
+            reach(root, path)
+    assert wf.resolve_under_root(root, "data") == root / "data"
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R004.1")
+@pytest.mark.parametrize(
+    "path",
+    [
+        "data/arbora",
+        "data/arbora/identity/keys",
+        "data/arbora/engine/graph",
+        "data/arbora/notes.txt",
+        "store/graph",
+        "backups/one",
+    ],
+)
+def test_no_file_operation_reaches_the_data_store_or_backups(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, path: str
+) -> None:
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setenv("GRAPH_SERVICE_PERSIST_DIR", str(tmp_path / "store"))
+    monkeypatch.setenv("MEDULLA_BACKUP_ROOT", str(tmp_path / "backups"))
+    with pytest.raises(OperationRefused, match="PATH_ESCAPE"):
+        wf.resolve_under_root(tmp_path.resolve(), path)
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R004.1")
+def test_a_workspace_inside_the_data_folder_is_served_without_its_secrets(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    data = (tmp_path / "arbora").resolve()
+    workspace = data / "workspace"
+    assert wf.resolve_under_root(workspace, "a.txt") == workspace / "a.txt"
+    for sealed in ("access", "identity", "engine"):
+        with pytest.raises(OperationRefused, match="PATH_ESCAPE"):
+            wf.resolve_under_root(data, sealed)

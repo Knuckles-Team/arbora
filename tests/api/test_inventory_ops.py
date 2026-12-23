@@ -14,7 +14,7 @@ from arbora.api.ops import inventory
 from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import AuditClass, Confirm, Effect, Idempotency
 from arbora.core.service_endpoints import inventory_digest
-from arbora.inventory.describe import MACHINE_FACTS_QUERY
+from arbora.inventory.describe import MACHINE_FACTS_QUERY, machine_query
 from arbora.inventory.refusal import InventoryRefused
 from tests import test_served_operation_api
 from tests.api import _inventory_support, _loopback_engine
@@ -127,6 +127,61 @@ async def test_describe_refuses_unknown_machine_and_bad_values(
             context(malformed, monkeypatch), {"machine": "alpha"}, OP
         )
     assert unavailable.value.code == "UNAVAILABLE"
+
+
+PART = "urn:machine-part:cpu:1"
+SNAPSHOT = "urn:snapshot:1"
+STRANGER = "urn:note:1"
+SECOND_MACHINE = "urn:machine:uuid:00000000000000000000000000000002"
+STORED = "\n".join(
+    f"{subject} {predicate} {obj} ."
+    for subject, predicate, obj in (
+        (f"<{MACHINE}>", "a", f"<{CORE}Machine>"),
+        (f"<{MACHINE}>", f"<{CORE}identityTier>", '"uuid"'),
+        (f"<{MACHINE}>", f"<{CORE}machineName>", '"alpha"'),
+        (f"<{MACHINE}>", f"<{CORE}hasProcessor>", f"<{PART}>"),
+        (f"<{PART}>", f"<{CORE}model>", '"EPYC"'),
+        (f"<{SNAPSHOT}>", f"<{CORE}observes>", f"<{MACHINE}>"),
+        (f"<{SNAPSHOT}>", f"<{CORE}observesMachine>", f"<{MACHINE}>"),
+        (f"<{SECOND_MACHINE}>", "a", f"<{CORE}Machine>"),
+        (f"<{SECOND_MACHINE}>", f"<{CORE}identityTier>", '"uuid"'),
+        (f"<{SECOND_MACHINE}>", f"<{CORE}machineName>", '"beta"'),
+        (f"<{STRANGER}>", f"<{CORE}mentions>", f"<{MACHINE}>"),
+    )
+)
+
+
+def _run(query: str) -> list[tuple[str, ...]]:
+    """The rows of ``query`` over the stored machines."""
+    import pyoxigraph
+
+    store = pyoxigraph.Store()
+    store.load(STORED.encode(), format=pyoxigraph.RdfFormat.TURTLE)
+    answer: Any = store.query(query)
+    return [tuple(term.value for term in row) for row in answer]
+
+
+@pytest.mark.spec("ARBORA-OPS-R959.11")
+@pytest.mark.parametrize("machine", ["alpha", MACHINE])
+def test_the_describe_query_reads_the_machine_and_what_belongs_to_it(
+    machine: str,
+) -> None:
+    rows = _run(machine_query(machine))
+    assert len(rows) == len(set(rows)) == 7
+    assert {row[0] for row in rows} == {MACHINE, PART, SNAPSHOT}
+    assert _run(machine_query("ghost")) == []
+
+
+@pytest.mark.spec("ARBORA-OPS-R961")
+def test_the_list_query_pages_machines_with_what_belongs_to_each() -> None:
+    subjects = {(row[0], row[1]) for row in _run(inventory.machines_query(None, 500))}
+    own = {(MACHINE, MACHINE), (MACHINE, PART), (MACHINE, SNAPSHOT)}
+    other = {(SECOND_MACHINE, SECOND_MACHINE)}
+    assert subjects == own | other
+    first = _run(inventory.machines_query(None, 1))
+    assert {(row[0], row[1]) for row in first} == own
+    second = _run(inventory.machines_query(MACHINE, 1))
+    assert {(row[0], row[1]) for row in second} == other
 
 
 @pytest.mark.spec("ARBORA-OPS-R959.11")
@@ -934,7 +989,7 @@ async def test_machines_list_pages_by_iri_with_lifecycle_parts_and_newest_observ
     )
     query = client.sent[1][1]["query"]
     assert query == inventory.machines_query(ALPHA_IRI, 500)
-    assert f"FILTER(?m > <{ALPHA_IRI}>)" in query
+    assert f'FILTER(STR(?m) > "{ALPHA_IRI}")' in query
     assert [m["id"] for m in second["machines"]] == [BETA_IRI]
     assert second["machines"][0]["lifecycle"] == "commissioned"
     assert second["next"] is None

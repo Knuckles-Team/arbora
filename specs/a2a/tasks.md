@@ -127,7 +127,7 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
   - Docs: `docs/a2a.md` (a section "Fork a run from a revision").
   - Accept: `uv run pytest tests/a2a/test_run_fork_served.py tests/a2a/test_run_fork_bench.py`.
 - [ ] T094 [US4] ARBORA-A2A-R030 Suspend and resume with a value, no polling process
-  - Files: new: `arbora/a2a/run_suspend.py`, new: `arbora/api/ops/run_resume.py`, `arbora/api/domain/processes/run_ports.py` (edit: remove the poll loop), `arbora/api/domain/processes/approvals.py` (edit: `resolve` calls the resumer), `arbora/a2a/run_reclaim.py` (edit: candidates include a ready item that holds a resume record), `arbora/a2a/run_lifecycle.py` (edit: `resume_reclaimed` reads the resume record), `arbora/work_items.py` (edit: interrupt and resume keys), `arbora/api/ops/registry_factory.py` (edit), new: `tests/a2a/test_run_suspend_served.py`, new: `tests/a2a/test_run_suspend_bench.py`, `tests/processes/test_approvals.py` (edit), `docs/a2a.md` (edit).
+  - Files: new: `arbora/a2a/run_suspend.py`, new: `arbora/api/ops/run_resume.py`, `arbora/api/domain/processes/run_ports.py` (edit: remove the poll loop), `arbora/api/ops/approvals.py` (edit: a decision calls the resumer), `arbora/a2a/run_reclaim.py` (edit: candidates include a ready item that holds a resume record), `arbora/a2a/run_lifecycle.py` (edit: `resume_reclaimed` reads the resume record), `arbora/work_items.py` (edit: interrupt and resume keys), `arbora/api/ops/registry_factory.py` (edit), new: `tests/a2a/test_run_suspend_served.py`, new: `tests/a2a/test_run_suspend_bench.py`, `tests/processes/test_run_journal.py` (edit), `docs/a2a.md` (edit).
   - Types: `class InterruptRecord(Params): interrupt_id: str; payload: dict[str, Any]; schema_digest: str; approver_role: str; deadline_ms: int; checkpoint_revision: int`. `class RunResumeParams(Params): run_id: str; interrupt_id: str; value: Any; signature: str; idempotency_key: str`. `class RunResumeResult(Params): run_id: str; interrupt_id: str; state: InterruptState`. `class HostSuspender: async def suspend(self, run: NativeRunContext, record: InterruptRecord) -> None`. `class SuspendedRuns: async def resume(self, params: RunResumeParams, caller: VerifiedCaller) -> RunResumeResult` and `async def list(self, since: str | None, limit: int, caller: VerifiedCaller) -> SuspendedPage`. `class SuspendedItem(Params): interrupt_id: str; run_id: str; payload: dict[str, Any]; node: str; suspended_at_ms: int; may_resume: bool`. `class SuspendedPage(Params): items: list[SuspendedItem]; resolved: list[str]; cursor: str`.
   - Wire: `runs.resume` (verb `act`, `Confirm.PLAN`, `Effect.WRITE`, `Idempotency.KEY_REQUIRED`, scope `work:write`, approver role claim of the interrupt) takes `{run_id, interrupt_id, value, signature, idempotency_key}` and answers `{run_id, interrupt_id, state}`. A2A: the task state `input-required` carries `{interrupt_id, payload, approver_role, deadline_ms}` and the `arbora.plan/confirm` resume message carries `{interrupt_id, value}`. `runs.suspended` (verb `ask`, scope `kg:read`) takes `{since?: string, limit?: number}` and answers `{items: [{interrupt_id, run_id, payload, node, suspended_at_ms, may_resume}], resolved: [interrupt_id], cursor}`, where `since` is the `cursor` of an earlier answer, `resolved` lists the interrupts resumed, cancelled or timed out after `since` so a client drops them without a reload, and `may_resume` is true when the caller holds the approver role of the interrupt. Engine sends: `CasWorkItemMetadata` and `DeferWorkItem` through `arbora/work_items.py`. Wire change: yes (one operation is added and the `input-required` payload gains the interrupt fields).
   - Refusal triggers: INTERRUPT_VALUE_INVALID: the value fails the interrupt schema whose digest is stored, and the run stays suspended (declared in `docs/a2a.md`, member in `arbora/api/errors.py`). INTERRUPT_NOT_SUSPENDED: the run holds no open interrupt with that id, including an interrupt already resumed (declared in `docs/a2a.md`, member in `arbora/api/errors.py`). INTERRUPT_STALE: the interrupt names a checkpoint revision older than the head of the run (declared in `docs/a2a.md`, member in `arbora/api/errors.py`). INVALID_SIGNATURE: the detached signature does not verify over the canonical resume bytes (declared in `docs/a2a.md`, existing member `SignatureCheck` in `arbora/a2a/approval.py`). GRANT_REPLAYED: the grant of this interrupt was consumed before (declared in `docs/a2a.md`, existing member in `arbora/a2a/grant_store.py`). ACCESS_DENIED: the caller lacks the approver role of the interrupt or the tenant of the run, and `runs.suspended` never lists a run of another tenant and refuses a `since` cursor issued to another tenant (declared in `docs/a2a.md`, passed through by `arbora/api/engine_errors.py`).
@@ -141,3 +141,57 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
   - Out of scope: the interrupt node and the harness resume (`MERISTEM-RUN-R024`), engine leases and the WorkItem methods, the person-initiated pause of a run (`ARBORA-CAPACITY-R756`), approval inbox pages.
   - Docs: `docs/a2a.md` (a section "Suspend and resume").
   - Accept: `uv run pytest tests/a2a/test_run_suspend_served.py tests/a2a/test_run_suspend_bench.py tests/processes/test_approvals.py`.
+- [ ] T9001 [US1] ARBORA-A2A-R027 The host supervises run liveness and asks the engine whether a run is stalled (rollup). Deliver through its children.
+- [ ] T9002 [US1] ARBORA-A2A-R027.1 Liveness facts are sampled for every active run.
+  - Files: new: `arbora/a2a/run_stall.py`, `arbora/a2a/run_lifecycle.py`, `arbora/a2a/run_events.py`, new: `tests/a2a/test_run_stall.py`.
+  - Types: `RunLiveness` (frozen dataclass: `run_id: str`, `last_act_ms: int`, `last_commit_ms: int`, `consecutive_failed_calls: int`, `suspend_gap_ms: int`, `hold_active: bool`); `RunLivenessSampler.note_act(run_id, now_ms) -> None`, `note_commit(run_id, now_ms) -> None`, `note_call_result(run_id, ok: bool, now_ms) -> None`, `note_hold(run_id, active: bool) -> None`, `tick(now_ms) -> None`, `snapshot(run_id, now_ms) -> dict[str, int | str | bool]`, `drop(run_id) -> None`.
+  - Wire: n/a: the sampler is in-process and sends nothing; its snapshot is the request fact set of R027.2. Wire change: no.
+  - Refusal triggers: none, because the row refuses nothing (`Refuses: none.`).
+  - Machine: n/a: the row holds no lifecycle and stores no state of its own
+  - Storage: n/a: the row writes no record of its own Migration: none.
+  - Flags: no feature flag and no setting; the code ships in every arbora build profile.
+  - Semantics: concurrency: one lock per sampler guards the dict and every note call takes it for one dict update; idempotency: the same sequence of notes gives the same snapshot; durability: none, the record lives in process memory and a restart starts every run with `last_act_ms` and `last_commit_ms` set to the restart time.
+  - Limits: at most 10000 tracked runs; a snapshot of an unknown run id returns the facts with both timestamps 0 and counter 0; `suspend_gap_ms` is clamped to 86400000.
+  - Observability: gauge `arbora_run_liveness_tracked_runs` and trace event `run_liveness_dropped` with the run id.
+  - Security: the sampler holds run ids and counters and no content; it is read only by the supervisor of R027.2 inside the same tenant scope as the run.
+  - Out of scope: asking the engine and acting on the verdict (ARBORA-A2A-R027.2), the stall thresholds (the engine, MEDULLA-DECISION-ENGINE-R133.9) and any persisted liveness history.
+  - Accept: `uv run pytest tests/a2a/test_run_stall.py -k test_snapshot_carries_the_seven_facts_and_resets_the_failed_call_counter`.
+  - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
+- [ ] T9003 [US1] ARBORA-A2A-R027.2 The supervisor sends the stall question to the engine and the host admits any stop.
+  - Files: new: `arbora/a2a/run_stall.py`, `arbora/a2a/engine_decide.py`, `arbora/a2a/run_lifecycle.py`, `arbora/api/engine_errors.py`, new: `tests/a2a/test_run_stall.py`.
+  - Types: `RunStallSupervisor(sampler, decide, lifecycle, now_ms, interval_s=30)` with `tick() -> list[StallDecision]`; `StallDecision` (frozen dataclass: `run_id: str`, `outcome: Literal["stalled","healthy","abstain"]`, `cause: str`, `idle_ms: int`, `acted: bool`).
+  - Wire: request: `Decide` with `question_kind` `run_stall` and the params `run_id`, `last_act_ms`, `last_commit_ms`, `consecutive_failed_calls`, `now_ms`, `suspend_gap_ms` as decimal text and `hold_active` as text `true` or `false`; answer: the advisory option with the verdict, cause, idle time and limits and three `Claim` premises. Wire change: no.
+  - Refusal triggers: STALL_CLOCK_REGRESSED: the engine saw `now_ms` earlier than `last_act_ms` or `last_commit_ms`, the supervisor records the refusal and takes no action (new entry `(400, False)` in `ENGINE_ERRORS` of `arbora/api/engine_errors.py`, added when the pinned engine release holds the code of MEDULLA-DECISION-ENGINE-R133.9.4); PARAMETER_INVALID: the engine saw a missing or malformed fact, the supervisor records the refusal and takes no action (declared in `arbora/api/engine_errors.py`)
+  - Semantics: concurrency: ticks of one supervisor never overlap (a tick that finds the previous one running is skipped); idempotency: a second `stalled` verdict for a run already stopping requests no second stop; durability: the `DecisionLog` write happens before the stop request returns and a failed write is logged and does not block the stop.
+  - Limits: interval 30 s, fixed as the constructor argument `interval_s=30`; at most 200 Decide calls per tick, never-asked runs first, then the oldest last question, ties by run id; each call has a 5 s deadline.
+  - Observability: counter `arbora_run_stall_verdicts_total{outcome}` and trace events `run_stall_asked`, `run_stall_stop_requested` and `run_stall_refused` with the engine code.
+  - Security: the Decide call runs as the host service identity of the run tenant with scope `query:decide`; the stop request uses the existing stop authority of the run; a foreign tenant run is never sampled.
+  - Out of scope: the stall rule and thresholds (MEDULLA-DECISION-ENGINE-R133.9), collecting facts (ARBORA-A2A-R027.1) and any stop of a run on a verdict alone.
+  - Accept: `uv run pytest tests/a2a/test_run_stall.py`.
+- [ ] T9009 [US1] ARBORA-A2A-R034 Enforce the limits of a run.
+  - Files: `arbora/a2a/authority.py`, `arbora/api/ops/agents.py`, `arbora/api/invoke/steps.py`, new: `tests/integration/test_run_limits.py`.
+  - Outcome: The test must use a real engine and a recording model, and try one call inside and one outside for each limit and each way in.
+  - Refusal triggers: RUN_LIMIT_EXCEEDED.
+  - Accept: `pytest tests/integration/test_run_limits.py::test_each_limit_holds_for_each_way_in -q`.
+- [ ] T9010 [US1] ARBORA-A2A-R034.1 Keep the limits in the run record.
+  - Outcome: The test must restart arbora between two calls of one run and send a follow-up that asks for more.
+  - Accept: `pytest tests/integration/test_run_limits.py::test_the_limits_hold_after_a_restart_and_in_a_follow_up -q`.
+- [ ] T9011 [US1] ARBORA-A2A-R034.2 Resolve the names of a limit at the admission.
+  - Outcome: The test must name one tool in each allowed way and see one and the same id.
+  - Refusal triggers: RUN_LIMIT_NAME_UNKNOWN.
+  - Accept: `pytest tests/integration/test_run_limits.py::test_an_empty_list_allows_nothing_and_an_unknown_name_is_refused -q`.
+- [ ] T9012 [US1] ARBORA-A2A-R034.3 Give the run the instructions of its role or profile.
+  - Outcome: The test must read the request that the recording model got, and change the profile between two calls.
+  - Refusal triggers: ACCESS_DENIED.
+  - Accept: `pytest tests/integration/test_run_limits.py::test_a_profile_run_uses_the_instructions_of_its_version -q`.
+- [ ] T9013 [US1] ARBORA-A2A-R034.4 Bring the agent files back.
+  - Outcome: The test must build the bundle and send each generated call through the real door.
+  - Refusal triggers: n/a: the row states no refusal.
+  - Accept: `pytest tests/integration/test_run_limits.py::test_each_generated_agent_call_is_accepted -q`.
+  - Accept: `uv run pytest tests/a2a/test_run_suspend_served.py tests/a2a/test_run_suspend_bench.py tests/processes/test_run_journal.py`.
+- [ ] T9014 [US1] ARBORA-A2A-R002.2.3.2 Start the tool-task consumer only where an admitter is composed.
+  - Files: `arbora/mcp_server/served_background.py`, `tests/a2a/test_tool_task_served.py`, `tests/test_real_boot.py`.
+  - Accept: `pytest tests/a2a/test_tool_task_served.py -q`.
+- [ ] T9015 [US1] ARBORA-A2A-R002.2.5 Compose the admitter, run as the orderer and hand out the result.
+  - Files: `arbora/a2a/tool_task_card.py`, `arbora/a2a/tool_task_host.py`, `arbora/a2a/tool_task_requests.py`, `arbora/api/ops/agents.py`.
+  - Release: the release after the current one.

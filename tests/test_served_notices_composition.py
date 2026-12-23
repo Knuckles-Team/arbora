@@ -19,6 +19,7 @@ import pytest
 from arbora.access.action_policy import ActionPolicies
 from arbora.api.domain.fleet.approval_notifier import APPROVALS_TOPIC
 from arbora.api.domain.fleet.outbox_consumer import TRUST_FLAG_TOPIC, OutboxRunner
+from arbora.api.ops.approval_ports import APPROVAL_SCOPES
 from arbora.core.settings import RuntimeConfig
 from arbora.mcp_server.served_invocation import (
     compose_served_invocation,
@@ -134,7 +135,7 @@ def _compose(
         actor_type=ActorType.HUMAN,
         tenant_id="tenant:one",
         authenticated=True,
-        roles=("kg:read",),
+        roles=("kg:read", *sorted(APPROVAL_SCOPES)),
         credential_expires_at=int(time.time()) + 3600,
     )
     process = request_identity.mint_graph_session(actor, RuntimeConfig())

@@ -256,6 +256,11 @@ def _check_approval_seed(cfg: Any) -> dict[str, Any]:
     return _bound_probe(cfg.health, "approval_seed", mandatory=False)
 
 
+def _check_action_rules(cfg: Any) -> dict[str, Any]:
+    """The stored action rules; a damaged one is named by its id (ARBORA-OPS-R918.34)."""
+    return _bound_probe(cfg.health, "action_rules", mandatory=False)
+
+
 def _check_messaging(cfg: Any) -> dict[str, Any]:
     """Messaging co-service (Telegram/Slack/Mattermost/...) — configured iff any
     platform has credentials in the environment; healthy iff every configured
@@ -471,7 +476,7 @@ class _FleetSupervisionCache:
                     )
                     result = _unhealthy(
                         "fleet_supervision",
-                        f"background refresh raised {type(exc).__name__}: {exc}",
+                        f"background refresh raised {type(exc).__name__}",
                     )
             self._store(result)
 
@@ -658,6 +663,7 @@ _CHECKS: tuple[tuple[str, Callable[[Any], dict[str, Any]]], ...] = (
     ("messaging", _check_messaging),
     ("outbox_consumers", _check_outbox_consumers),
     ("approval_seed", _check_approval_seed),
+    ("action_rules", _check_action_rules),
     ("state_store", _check_state_store),
     ("connector_components", _check_connector_components),
     ("fleet_supervision", _check_fleet_supervision),
@@ -702,7 +708,7 @@ def _finish_check(
         # healthy — any exception here becomes an explicit "unhealthy", never
         # a swallowed pass. (CONCEPT:MERISTEM-OS.observability.no-op-without-metrics)
         logger.warning("health probe %s raised", name, exc_info=exc)
-        result = _unhealthy(name, f"probe raised {type(exc).__name__}: {exc}")
+        result = _unhealthy(name, f"probe raised {type(exc).__name__}")
     result.setdefault("name", name)
     result["latency_ms"] = round((time.monotonic() - started) * 1000.0, 1)
     return result
@@ -796,9 +802,7 @@ def collect_health(health: HealthState) -> HealthReport:
             checks=[
                 cast(
                     HealthCheck,
-                    _unhealthy(
-                        "config", f"AgentConfig() raised {type(exc).__name__}: {exc}"
-                    ),
+                    _unhealthy("config", f"AgentConfig() raised {type(exc).__name__}"),
                 )
             ],
             generated_at=_now_iso(),

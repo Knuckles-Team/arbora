@@ -2,13 +2,9 @@
 
 from __future__ import annotations
 
-from contextlib import contextmanager
-from typing import Any
-
 import pytest
 
 from arbora.access import action_policy as ap
-from arbora.access import approval
 
 
 @pytest.fixture(autouse=True)
@@ -87,59 +83,3 @@ def test_policy_cache_is_per_engine() -> None:
     policies = ap.ActionPolicies()
     assert policies.for_engine(engine) is policies.for_engine(engine)
     assert policies.for_engine(engine) is not policies.for_engine(object())
-
-
-class _Graph:
-    """The verified approval writer: records each lease decision."""
-
-    def __init__(self, applied: bool) -> None:
-        self.applied = applied
-        self.calls: list[tuple[str, str]] = []
-
-    def decide(self, approval_id: str, status: str) -> None:
-        self.calls.append((approval_id, status))
-        if not self.applied:
-            raise LookupError("approval is missing or no longer pending")
-
-
-def _bind(graph: _Graph) -> tuple[approval.ApprovalDecisions, list[str]]:
-    scopes: list[str] = []
-
-    @contextmanager
-    def scope(_engine: Any, required: str):
-        scopes.append(required)
-        yield graph
-
-    return approval.ApprovalDecisions(scope), scopes
-
-
-@pytest.mark.spec("ARBORA-IDENTITY-R019.9")
-@pytest.mark.parametrize(
-    ("decision", "status"),
-    [("approve", "approved"), ("Approved", "approved"), ("reject", "denied")],
-)
-def test_approval_decision_writes_through_the_session(decision, status) -> None:
-    graph = _Graph(applied=True)
-    decisions, scopes = _bind(graph)
-    result = decisions.decide(None, "action_approval:1", decision)
-    assert result == {"approval_id": "action_approval:1", "decision": status}
-    assert scopes == ["kg:write"]
-    assert graph.calls == [("action_approval:1", status)]
-
-
-@pytest.mark.spec("ARBORA-IDENTITY-R019.9")
-@pytest.mark.parametrize(
-    ("approval_id", "decision", "bound", "applied", "error"),
-    [
-        ("other:1", "approve", True, True, ValueError),
-        ("action_approval:1", "maybe", True, True, ValueError),
-        ("action_approval:1", "approve", False, True, PermissionError),
-        ("action_approval:1", "approve", True, False, LookupError),
-    ],
-)
-def test_approval_decision_refusals(approval_id, decision, bound, applied, error):
-    decisions = (
-        _bind(_Graph(applied=applied))[0] if bound else approval.ApprovalDecisions()
-    )
-    with pytest.raises(error):
-        decisions.decide(None, approval_id, decision)
