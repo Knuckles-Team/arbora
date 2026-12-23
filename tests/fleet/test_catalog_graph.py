@@ -423,6 +423,20 @@ def test_a_resource_serves_the_class_its_own_ontology_declares() -> None:
 
 
 @pytest.mark.spec("ARBORA-FLEET-R041.17.3")
+def test_the_catalog_says_of_an_own_class_that_it_is_a_class() -> None:
+    """The tenant graph does not hold the ontology of a connector."""
+    base = catalog_triples("notes", _own_class_pack())
+    typed = {s for s, p, o in base if p == RDF_TYPE and o == catalog_graph.OWL_CLASS}
+    assert typed == {f"{OWN}Note"}  # Incident is a class of the engine
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.17.3")
+@pytest.mark.parametrize("name", [f"{KG}Forged", "urn:arbora:asset:other:tool:run"])
+def test_a_pack_types_no_node_of_the_engine_or_of_arbora(name: str) -> None:
+    assert catalog_graph._own_class(name, {"Forged": name}) == []
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.17.3")
 def test_a_source_without_a_class_is_no_data_resource_and_is_named() -> None:
     pack = _own_class_pack()
     base = catalog_triples("notes", pack)

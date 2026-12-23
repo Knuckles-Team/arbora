@@ -31,11 +31,13 @@ KG = CORE_NAMESPACE
 CAT = module_namespace("catalog")
 CP = module_namespace("connector-pack")
 RDF_TYPE = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type"
+OWL_CLASS = "http://www.w3.org/2002/07/owl#Class"
 RDFS_LABEL = "http://www.w3.org/2000/01/rdf-schema#label"
 RDFS_COMMENT = "http://www.w3.org/2000/01/rdf-schema#comment"
 SCHEMA = "http://schema.org/"
 PROMPT_META_KEY = "team.knuckles/prompt"
 RESOURCES_URI = "connector://resources"
+_NOT_OF_A_PACK = (KG, CAT, CP, "urn:arbora:")
 _CLASS_NAME = re.compile(r"^[A-Z][A-Za-z0-9]*$")
 
 Triple = tuple[str, str, str | tuple[str]]
@@ -295,9 +297,22 @@ def _data_resources(
         if isinstance(description, str) and description.strip():
             yield (node, RDFS_COMMENT, (description.strip()[:500],))
         yield (node, f"{CP}servesClass", served)
+        yield from _own_class(served, classes)
         for tool in source.get("tools") or ():
             if tool in tools:
                 yield (tools[tool], f"{CAT}lineageTo", node)
+
+
+def _own_class(served: str, classes: Mapping[str, str]) -> list[Triple]:
+    """Say that a class of the connector's own ontology is a class.
+
+    The engine keeps that ontology in a graph of its own, so the tenant graph knows the
+    class only from here, and refuses a resource whose class it does not know. A pack
+    says nothing about the names of the engine and of arbora.
+    """
+    if served not in classes.values() or served.startswith(_NOT_OF_A_PACK):
+        return []
+    return [(served, RDF_TYPE, OWL_CLASS)]
 
 
 #: What an IRI never holds: with one of these it could end its place in a triple.
