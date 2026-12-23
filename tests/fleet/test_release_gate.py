@@ -226,3 +226,28 @@ def test_onboarding_refuses_an_edited_install_before_it_reads_or_imports_a_pack(
     )
     assert not captured
     assert not [c for c in eg.calls if c[0].startswith("ConnectorPack")]
+
+
+async def test_the_gate_reads_the_pin_as_the_host_for_any_caller(
+    eg: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A person may be the first to open a connector, and can not read the record."""
+    from scion_sdk.runner import release_pins
+
+    from arbora.security.session import current_session
+
+    asked: list[Any] = []
+
+    async def digests(_self: Any, _distribution: str, _version: str) -> frozenset[str]:
+        asked.append(current_session())
+        return frozenset({"sha256:a"})
+
+    monkeypatch.setattr(release_pins.MedullaReleasePins, "pinned_digests", digests)
+    onboarding = _onboarding(eg)
+    host = _session()
+    actor = dataclasses.replace(host.actor, actor_id="person:one")
+    person = dataclasses.replace(host, actor=actor)
+    with use_session(person):
+        assert await onboarding.pinned_digests("x", "1") == {"sha256:a"}
+        assert current_session() is person
+    assert asked[0].actor == onboarding.session.actor != person.actor

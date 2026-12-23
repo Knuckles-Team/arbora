@@ -258,7 +258,7 @@ def test_somebody_decided_on_each_right_of_an_editor(rights):
 
 #: How people sign in, and what the whole tenant means by its words. Personal acts as soon as the
 #: list of personal acts is in this tree; then this set is empty.
-NOT_YET_PERSONAL = frozenset({"identity.mode_transition", "ontology.portable.import"})
+NOT_YET_PERSONAL = frozenset({"ontology.portable.import"})
 
 
 def _personal_operations() -> frozenset[str]:

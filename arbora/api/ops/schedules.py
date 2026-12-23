@@ -32,6 +32,8 @@ from arbora.core.run_limit_fields import RUN_LIMIT_NOT_ENFORCED
 
 READ_SCOPE = "loops:read"
 CONTROL_SCOPE = "loops:control"
+#: The engine's own right for a job; a schedule and ``program.optimize`` both queue one.
+JOB_SCOPE = "jobs:write"
 #: The engine job op each operation sends, in the ``AnalyticsJob`` op envelope.
 _ENGINE_OPS = MappingProxyType(
     {
@@ -134,6 +136,17 @@ class ScheduleWriteParams(Params):
     max_tokens: int | None = Field(default=None, ge=0)
     exclusion_group: str | None = Field(default=None, min_length=1, max_length=64)
     min_spacing_s: int | None = Field(default=None, ge=0, le=604_800)
+
+
+class JobCancelParams(Params):
+    job_id: str = Field(
+        min_length=1,
+        max_length=512,
+        description=(
+            "The job to cancel: work_item_id of a run in schedules.runs, or job_id "
+            "from program.optimize."
+        ),
+    )
 
 
 class ScheduleRunsParams(ScheduleRefParams):
@@ -239,6 +252,20 @@ async def handle_schedule(
     }
 
 
+async def handle_job_cancel(
+    context: Any, params: Mapping[str, Any], op: OpSpec
+) -> dict[str, Any]:
+    """Cancel one queued or running job; the engine serves only who queued it."""
+    answer = await engine_send(
+        context,
+        "AnalyticsJob",
+        {"op": {"Cancel": {"job_id": params["job_id"]}}},
+        idempotent=True,
+    )
+    state = answer.get("state") if isinstance(answer, Mapping) else None
+    return {"value": {"job_id": params["job_id"], "state": state}}
+
+
 def operations() -> tuple[OpSpec, ...]:
     handler = "arbora.api.ops.schedules.handle_schedule"
     common: dict[str, Any] = {
@@ -289,6 +316,15 @@ def operations() -> tuple[OpSpec, ...]:
             params=ScheduleResumeParams,
             **common,
         ),
+        build_write_op(
+            op_id="jobs.cancel",
+            summary="Cancel one job that your schedule or program.optimize queued",
+            examples=("stop this scheduled job",),
+            params=JobCancelParams,
+            result=ScheduleResult,
+            handler="arbora.api.ops.schedules.handle_job_cancel",
+            scope=JOB_SCOPE,
+        ),
         build_read_op(
             op_id="schedules.runs",
             summary="Show the tick history of one schedule",
@@ -304,10 +340,12 @@ def operations() -> tuple[OpSpec, ...]:
 specs = operations
 
 __all__ = [
+    "JobCancelParams",
     "ScheduleRefParams",
     "ScheduleResult",
     "ScheduleRunsParams",
     "ScheduleWriteParams",
+    "handle_job_cancel",
     "handle_schedule",
     "operations",
     "specs",

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 import uuid
 from typing import Any
@@ -16,7 +17,7 @@ pytestmark = [pytest.mark.real_boot, pytest.mark.timeout(900)]
 
 #: The engine looks at its schedules every few seconds.
 FIRES_WITHIN_S = 120.0
-ROLES = ("loops:read", "loops:control", "ops:read")
+ROLES = ("loops:read", "loops:control", "ops:read", "jobs:write")
 
 
 class _Person:
@@ -97,12 +98,24 @@ async def _an_end(person: _Person) -> None:
     assert all(name not in row.values() for row in listed["items"])
 
 
+async def _a_queued_job(person: _Person) -> None:
+    """Nothing in this stack works on the queue, so the job waits until it is stopped."""
+    name = f"schedule-{uuid.uuid4().hex[:8]}"
+    once = {"one_shot": {"at_ms": int(time.time() * 1000)}}
+    await person.write(
+        "schedules.create", name=name, task_kind="association.refresh", spec=once
+    )
+    job_id = (await person.fired(name))[0]["work_item_id"]
+    stopped = await person.write("jobs.cancel", job_id=job_id)
+    assert "Cancel" in json.dumps(stopped["state"]), stopped
+
+
 @pytest.fixture(scope="module")
 def stack() -> Any:
     with _booted_stack(extra_token_roles=ROLES) as booted:
         yield booted
 
 
-@pytest.mark.parametrize("steps", [_a_schedule, _an_end])
+@pytest.mark.parametrize("steps", [_a_schedule, _an_end, _a_queued_job])
 def test_a_person_controls_it(stack: dict[str, Any], steps: Any) -> None:
     asyncio.run(_with_person(stack, steps))

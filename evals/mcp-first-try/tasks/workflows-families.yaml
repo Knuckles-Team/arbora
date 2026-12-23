@@ -26,6 +26,15 @@ tasks:
     op: events.search
     params_match: {}
   budget: 3
+- id: jobs-cancel
+  area: workflows
+  family: jobs.cancel
+  prompt: 'Cancel one job that your schedule or program.optimize queued. For example: stop this scheduled job.'
+  expect:
+    kind: op_call
+    op: jobs.cancel
+    params_match: {}
+  budget: 4
 - id: schedules-create
   area: workflows
   family: schedules.create

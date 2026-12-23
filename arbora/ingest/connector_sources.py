@@ -94,6 +94,8 @@ def _parse_error_ref(value: Any) -> tuple[str | None, str | None]:
 SOURCE_SYNC_KIND = "arbora.ingest.source_sync"
 #: The engine WorkItem kind of one queued ingest submission; a worker leases it.
 SUBMISSION_KIND = "arbora.ingest.submission"
+#: The rights that reading ``connector://resources`` through the fleet needs.
+_DECLARATION_SCOPES = frozenset({"mcp:discover", "mcp:delegate"})
 _LEASE_S = 600.0
 _SEAM_TIMEOUT_S = 60.0
 #: The fleet catalog page size (its maximum) and page bound for one listing.
@@ -116,6 +118,14 @@ def _caller_session(caller: Any) -> Iterator[None]:
 
     with use_session(session):
         yield
+
+
+def _require_fleet_scopes(caller: Any) -> None:
+    """Name the rights a caller lacks to read what the connectors declare."""
+    held = getattr(caller, "effective_scopes", None)
+    missing = [] if held is None else sorted(_DECLARATION_SCOPES - set(held))
+    if missing:
+        raise OperationRefused("SCOPE_REQUIRED", {"missing_scopes": missing})
 
 
 class _LoopBoundNamespace:
@@ -224,6 +234,18 @@ class _ObservedIngest:
         return receipt
 
 
+class _HostCheckpoints(KvSourceCheckpoints):
+    """Source checkpoints that the host writes; a person has no right to shared records."""
+
+    def __init__(self, client: Any, as_host: Callable[[], Any]) -> None:
+        super().__init__(client)
+        self._as_host = as_host
+
+    async def store(self, state: Any, version: int) -> int:
+        with self._as_host():
+            return await super().store(state, version)
+
+
 class FleetSourceSession:
     """An SDK :class:`SourceSession` over the governed fleet gateway call path."""
 
@@ -305,17 +327,20 @@ class ConnectorIngestRunner:
         contract_for: Callable[[Any, str, str], Awaitable[ContractSource]]
         | None = None,
         readers_of: ReadersOf = administrators_only,
+        work_session: Callable[[], Any] | None = None,
     ) -> None:
         self._fleet = fleet
         self._readers_of = readers_of
         self._data_client = data_client
         self._control_client = control_client
+        self._work_session = work_session
         self._ingest_for = ingest_for or _knowledge_ingest
         self._contract_for = contract_for or accepted_contract_source
         self._last_runs: dict[tuple[str, str, str], dict[str, str]] = {}
 
     async def _declarations(self, caller: Any) -> dict[str, IngestSourceDeclaration]:
         """Each fleet server's declaration, read from ``connector://resources``."""
+        _require_fleet_scopes(caller)
         items: list[Mapping[str, Any]] = []
         cursor: str | None = None
         for _ in range(_MAX_CATALOG_PAGES):
@@ -426,6 +451,29 @@ class ConnectorIngestRunner:
         except WorkItemBackendUnavailable as exc:
             raise OperationRefused("UNAVAILABLE", {"reason": str(exc)}) from exc
 
+    async def _store_job(
+        self,
+        control: _SyncEngine,
+        key: str,
+        tenant: str,
+        caller: Any,
+        metadata: dict[str, Any],
+    ) -> tuple[str, bool]:
+        """Store the sync job as the host; it names the caller."""
+        from arbora import work_items
+
+        with self._as_host():
+            return await _seam(
+                work_items.submit_work_item_atomic,
+                control,
+                kind=SOURCE_SYNC_KIND,
+                idempotency_key=key,
+                tenant=tenant,
+                description=f"sync {metadata['source_id']}",
+                created_by=str(getattr(caller, "principal", "") or ""),
+                metadata=metadata,
+            )
+
     async def _run(
         self,
         declaration: Any,
@@ -445,15 +493,8 @@ class ConnectorIngestRunner:
         key = hashlib.sha256(
             f"{source_id}|{mode}|{idempotency_key}".encode()
         ).hexdigest()
-        item_id, created = await _seam(
-            work_items.submit_work_item_atomic,
-            control,
-            kind=SOURCE_SYNC_KIND,
-            idempotency_key=key,
-            tenant=tenant,
-            description=f"sync {source_id}",
-            metadata={"source_id": source_id, "mode": mode},
-        )
+        metadata = {"source_id": source_id, "mode": mode}
+        item_id, created = await self._store_job(control, key, tenant, caller, metadata)
         if not created:
             current = await _seam(work_items.get_work_item, control, item_id) or {}
             return self._receipt(
@@ -552,7 +593,7 @@ class ConnectorIngestRunner:
     ) -> SourceSyncReport:
         """Run one claimed sync, if the engine has accepted a pack to judge it by."""
         connector = declaration.connector
-        checkpoints = KvSourceCheckpoints(client)
+        checkpoints = _HostCheckpoints(client, self._as_host)
         try:
             contract = await self._contract_for(client, tenant, connector)
         except SourceSyncError as exc:
@@ -654,6 +695,20 @@ class ConnectorIngestRunner:
             reason=reason,
             engine_code=engine_code,
         )
+
+    @contextmanager
+    def _as_host(self) -> Iterator[None]:
+        """Store a job or a checkpoint as the host; the job names the caller.
+
+        The engine takes a work item only from the identity that its context names.
+        """
+        if self._work_session is None:
+            yield
+            return
+        from arbora.security.session import use_session
+
+        with use_session(self._work_session()):
+            yield
 
     async def _control(self, tenant: str) -> _SyncEngine:
         return _SyncEngine(

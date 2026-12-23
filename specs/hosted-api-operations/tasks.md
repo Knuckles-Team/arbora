@@ -1359,6 +1359,7 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Release: the release after medulla 3.3.7.
   - Accept: `pytest tests/api/test_scheduled_agent_run_served.py::test_three_ticks_give_three_runs_as_the_person -q`.
 - [ ] T9177 [US1] ARBORA-OPS-R022.2.18 Announce the end of a schedule delegation.
+- [ ] T9474 [US1] ARBORA-OPS-R022.2.19 Offer the cancel of a queued job to who queued it.
   - Files: new: `tests/api/test_schedule_delegation_notice.py`.
   - Outcome: The test must read 15 days and 14 days before the end, with a restart between them.
   - Refusal triggers: n/a: the row states no refusal.

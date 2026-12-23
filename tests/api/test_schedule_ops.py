@@ -443,3 +443,37 @@ async def test_a_scheduled_agent_run_is_refused_before_the_engine(op_id: str) ->
         "field": "task_kind",
         "reason": "scheduled agent runs come with the next version",
     }
+
+
+@pytest.mark.spec("ARBORA-OPS-R022.2.19")
+@pytest.mark.asyncio
+async def test_a_queued_job_is_cancelled_as_the_caller(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _serve(monkeypatch)
+    client = _Client(answer={"job_id": "job-1", "state": {"Cancelled": {}}})
+    context = _context(client, monkeypatch)
+    answer = await schedules.handle_job_cancel(
+        context, {"job_id": "job-1"}, OPS["jobs.cancel"]
+    )
+    assert answer == {"value": {"job_id": "job-1", "state": {"Cancelled": {}}}}
+    assert client.sent[0][:2] == (
+        "AnalyticsJob",
+        {"op": {"Cancel": {"job_id": "job-1"}}},
+    )
+    assert client.claims == [{"principal": "alice"}]
+    assert OPS["jobs.cancel"].scopes == {"jobs:write"}
+
+
+@pytest.mark.spec("ARBORA-OPS-R022.2.19")
+@pytest.mark.asyncio
+async def test_a_foreign_job_keeps_the_engine_refusal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _serve(monkeypatch)
+    context = _context(_Client(refuse="JOB_NOT_FOUND"), monkeypatch)
+    with pytest.raises(EngineRefusal) as refused:
+        await schedules.handle_job_cancel(
+            context, {"job_id": "job-1"}, OPS["jobs.cancel"]
+        )
+    assert refused.value.code == "JOB_NOT_FOUND"

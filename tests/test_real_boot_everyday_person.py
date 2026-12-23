@@ -13,6 +13,9 @@ from typing import Any
 
 import pytest
 
+from arbora.api.ops.registry_factory import get_registry
+from arbora.security.role_rights import EDITOR, role_rights
+from arbora.security.scope_registry import scope_classes
 from tests import test_real_boot as boot
 
 pytestmark = boot.pytestmark
@@ -61,9 +64,13 @@ async def _as(
         await client.close()
 
 
-async def _enroll(stack: dict[str, Any], signer_key: str) -> None:
+async def _enroll(
+    stack: dict[str, Any], signer_key: str, people: tuple[str, ...] = PEOPLE
+) -> None:
+    """Let these people into the tenant; the engine refuses everybody else each call."""
+
     async def register(client: Any) -> None:
-        for person in PEOPLE:
+        for person in people:
             await client.consensus.register_identity(
                 person,
                 "Agent",
@@ -73,6 +80,15 @@ async def _enroll(stack: dict[str, Any], signer_key: str) -> None:
                 signer_key=signer_key,
             )
 
+    async def open_graph(client: Any) -> None:
+        # A person of the identity store gets this from the role of their tenant alone. Here
+        # the engine knows the person only from its older register, so the role needs a grant.
+        for access in ("Read", "Write"):
+            await client.rbac.add_grant(
+                f"tenant:{boot.TENANT}", {"Graph": boot.TENANT_GRAPH}, access
+            )
+
+    await _as(stack, boot.PROCESS_SUBJECT, ("kg:admin", "kg:write"), open_graph)
     await _as(stack, boot.PROCESS_SUBJECT, ("security:admin",), register)
 
 
@@ -121,3 +137,29 @@ def test_an_everyday_person_changes_things_and_the_entry_names_them() -> None:
         # The person has no way to such an entry of their own.
         with pytest.raises(Exception, match="ACCESS_DENIED|PERMISSION|SCOPE"):
             asyncio.run(_as(stack, PEOPLE[0], EVERYDAY, _forge))
+
+
+# spec: ARBORA-OPS-R020.6.2, ARBORA-HOST-R037.3
+@pytest.mark.spec("ARBORA-OPS-R020.6.2")
+@pytest.mark.spec("ARBORA-HOST-R037.3")
+def test_a_person_syncs_a_source_that_nobody_opened_before() -> None:
+    """The host reads the release record and stores the job; the person holds neither right."""
+    source = {"source_id": f"{boot.INGEST_CONNECTOR}/items"}
+    held: dict[str, Any] = {}
+    with boot._booted_stack(
+        before_serve=held.update, signer_grants=(f"tenant:{boot.TENANT}",)
+    ) as stack:
+        asyncio.run(_enroll(stack, held["signer_key"]))
+        editor = role_rights(list(get_registry()), scope_classes())[EDITOR]
+        token = held["issuer"].token(PEOPLE[0], roles=editor)
+        person = {**stack, "token": token}
+        listed = boot._post_op(person, "ingest.sources.list", {})
+        assert source["source_id"] in json.dumps(listed), listed
+        synced = boot._post_op_keyed(
+            person, "ingest.sources.sync", {**source, "mode": "full"}
+        )
+        receipt = synced["result"]["value"]
+        assert receipt["status"] == "completed", (receipt, stack["logs"]())
+        job = {"job_id": receipt["job_id"]}
+        seen = boot._post_op(person, "ingest.jobs.status", job)["result"]["value"]
+        assert seen["state"] == "completed", seen

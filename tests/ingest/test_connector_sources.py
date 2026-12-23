@@ -177,8 +177,9 @@ def wired(monkeypatch: pytest.MonkeyPatch) -> Any:
 
         return ContractSource(revision="1")
 
-    def build(fleet: Any) -> ConnectorIngestRunner:
+    def build(fleet: Any, **more: Any) -> ConnectorIngestRunner:
         return ConnectorIngestRunner(
+            **more,
             fleet=fleet,
             data_client=client,
             control_client=client,
@@ -505,3 +506,48 @@ async def test_a_batch_the_accepted_pack_does_not_allow_names_the_gap(
         tenant="tenant-a", job_id=receipt["job_id"]
     )
     assert job.reason == "contract_not_accepted"
+
+
+@pytest.mark.spec("ARBORA-OPS-R020.6.2")
+async def test_the_host_stores_the_job_and_the_job_names_the_person(
+    wired: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The engine takes a job only from the identity that its context names."""
+    from arbora import work_items
+    from arbora.ingest import connector_sources
+    from arbora.security.session import current_session
+    from tests._eg_fakes import service_session
+
+    host = service_session("tenant-a", "graph")
+    stored: list[tuple[Any, str]] = []
+    submit = work_items.submit_work_item_atomic
+
+    def record(engine: Any, **job: Any) -> Any:
+        stored.append((current_session(), job["created_by"]))
+        return submit(engine, **job)
+
+    checkpointed: list[Any] = []
+    store = connector_sources.KvSourceCheckpoints.store
+
+    async def note(self: Any, state: Any, version: int) -> int:
+        checkpointed.append(current_session().actor)
+        return await store(self, state, version)
+
+    monkeypatch.setattr(work_items, "submit_work_item_atomic", record)
+    monkeypatch.setattr(connector_sources.KvSourceCheckpoints, "store", note)
+    runner = wired.build(_Fleet(), work_session=lambda: host)
+    params = {"source_id": "fixture/items", "mode": "full"}
+    await service.sync_source(_context(runner), params, None)
+    assert [(held.actor, by) for held, by in stored] == [(host.actor, "p")]
+    assert checkpointed and set(checkpointed) == {host.actor}
+    assert current_session() is None
+
+
+@pytest.mark.spec("ARBORA-OPS-R020.6.2")
+async def test_a_person_without_the_fleet_rights_is_told_which(wired: Any) -> None:
+    context = _context(wired.build(_Fleet()))
+    context.caller.effective_scopes = frozenset({"ingest:read", "mcp:discover"})
+    with pytest.raises(OperationRefused) as refused:
+        await service.list_sources(context, {}, None)
+    assert refused.value.code == "SCOPE_REQUIRED"
+    assert refused.value.details == {"missing_scopes": ["mcp:delegate"]}

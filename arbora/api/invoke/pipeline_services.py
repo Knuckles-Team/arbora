@@ -190,6 +190,7 @@ EXTERNAL_EFFECT_OPERATIONS: tuple[str, ...] = (
     "workflows.run",
     "a2a.media.upload",
     "a2a.federation.forward",
+    "jobs.cancel",
     "schedules.create",
     "schedules.pause",
     "schedules.resume",

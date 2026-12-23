@@ -4,6 +4,7 @@
 
 ### Added
 
+- `jobs.cancel` cancels a job that your schedule or `program.optimize` queued.
 - Arbora fetches the token of the identity broker itself and renews it before it ends. Set `IDENTITY_BROKER_CLIENT_ID` and `IDENTITY_BROKER_CLIENT_SECRET_REF`; `IDENTITY_BROKER_TOKEN_URL` is needed only when the broker uses another token endpoint. While the identity provider does not answer, arbora keeps serving and `/health/ready` reports `sign_in` as unavailable.
 - One function decides whether an approval counts. It names the person, reads the approver group at the moment of use, compares the whole request, and needs an engine that reserves the decision record for its System identity.
 - `agents.tasks.list` and `agents.tasks.get` name the run of a task in `run_id`, for the `runs.*` reads. It is set before the run starts; `state` says whether the task runs.
@@ -91,6 +92,9 @@
 
 ### Fixed
 
+- A signed-in person can sync a source with `ingest.sources.sync`. Only arbora's own identity could before.
+- A connector opens for the first person who calls it. Until arbora itself had opened it, it was refused with `RELEASE_PIN_UNAVAILABLE`.
+- `ingest.sources.*` names the missing right (`mcp:discover` or `mcp:delegate`). It answered `INTERNAL` before.
 - `a2a.federation.forward` names why it refused, for example `PEER_UNKNOWN` or `TOPIC_NOT_IN_SCOPE`. It answered `INTERNAL` before.
 - A `PLAN_MISMATCH` says what changed when the operation knows it, for example `the_record_changed`.
 - `evolution.schedules.list` answers when a schedule exists. Before, the first schedule of a tenant made every call fail. The items are ordered by name, and `next_run_ms` is null.

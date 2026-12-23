@@ -5,7 +5,12 @@ operation that needs a confirmation answers with a preview; with a plan it is th
 confirmed, so that its handler runs. A missing part, an unnamed reason and an internal
 error are faults. A refusal that names its reason, such as a record that does not exist,
 is an answer. An operation that a person confirms on the console is counted apart: its
-handler did not run here, so it is neither proven nor a fault. The arbora under test starts by itself, and the test binds nothing for it.
+handler did not run here, so it is neither proven nor a fault. The arbora under test
+starts by itself, and the test binds nothing for it.
+
+The walk runs as arbora's own identity, as a separate person with the basic role and as a
+separate administrator. Arbora's own identity alone proves little: what only it may do
+fails for people.
 """
 
 from __future__ import annotations
@@ -23,12 +28,17 @@ import pytest
 from arbora.api.mcp.examples import example_params
 from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import Confirm, Effect, Surface
-from tests.test_real_boot import _booted_stack
+from arbora.security.role_rights import ADMINISTRATOR, PERSON, role_rights
+from arbora.security.scope_registry import scope_classes
+from tests.test_real_boot import TENANT, _booted_stack
+from tests.test_real_boot_everyday_person import _enroll
 
 pytestmark = [pytest.mark.real_boot, pytest.mark.timeout(2400)]
 
-#: Answers that say nobody serves the operation.
-_UNKNOWN = frozenset({"UNKNOWN_OP", "UNKNOWN_METHOD", "METHOD_NOT_YET_SERVED"})
+#: Answers that say nobody serves the operation, or that it was never asked.
+_UNKNOWN = frozenset(
+    {"UNKNOWN_OP", "UNKNOWN_METHOD", "METHOD_NOT_YET_SERVED", "UNAUTHENTICATED"}
+)
 #: Answers that must say which part is missing or why. A mismatch without a reason means
 #: that the operation did not take its own plan.
 _MUST_EXPLAIN = frozenset(
@@ -161,19 +171,59 @@ def _only_console_operations_wait(
     assert waiting <= {op.id for op in ops if op.confirm is Confirm.CONSOLE}
 
 
+def _let_in(answers: dict[str, dict[str, Any]]) -> bool:
+    """Whether the engine knows this caller: a walk of refusals alone proves nothing."""
+    return '"ok":true' in answers["eg.graph.GetNodesByLabel"]["body"]
+
+
+def _tokens(stack: dict[str, Any], ops: list[Any]) -> dict[str, str]:
+    """A token for arbora's own identity, the basic role and an administrator."""
+    rights = role_rights(ops, scope_classes())
+    return {
+        "arbora": stack["token"],
+        **{
+            role: stack["mint"](
+                f"a-{role}", roles=rights[role], session_ref=uuid.uuid4().hex
+            )
+            for role in (PERSON, ADMINISTRATOR)
+        },
+    }
+
+
+def _report(stack: dict[str, Any], who: str, answers: dict[str, Any]) -> None:
+    """Keep the answers and both logs beside the run, when the caller names a file."""
+    if name := os.environ.get("PROBE_OUT"):
+        file, root = Path(name), stack["diagnostics"].root
+        kept = json.loads(file.read_text()) if who != "arbora" else {}
+        logs = {log: (root / log).read_text() for log in ("arbora.log", "eg.log")}
+        file.write_text(json.dumps({**kept, who: answers, **logs}))
+
+
+def _walk(stack: dict[str, Any], ops: list[Any], who: str) -> dict[str, str]:
+    """The faults that this caller meets, by ``caller operation``."""
+    # The token is made just before the walk, because it ends after five minutes.
+    token = _tokens(stack, ops)[who]
+    answers = asyncio.run(_ask_all({**stack, "token": token}, ops))
+    _report(stack, who, answers)
+    assert answers.keys() == {op.id for op in ops}
+    assert _let_in(answers), who
+    _only_console_operations_wait(ops, answers)
+    return {f"{who} {op}": a["fault"] for op, a in answers.items() if a["fault"]}
+
+
 @pytest.mark.spec("ARBORA-OPS-R931")
 def test_every_offered_operation_answers_on_a_real_engine() -> None:
     ops = [op for op in get_registry() if Surface.HTTP in op.surfaces]
     assert len(ops) > 1000
     roles = tuple(sorted({scope for op in ops for scope in op.scopes}))
-    with _booted_stack(extra_token_roles=roles) as stack:
-        answers = asyncio.run(_ask_all(stack, ops))
-        if report := os.environ.get("PROBE_OUT"):
-            root = stack["diagnostics"].root
-            logs = {
-                name: (root / name).read_text() for name in ("arbora.log", "eg.log")
-            }
-            Path(report).write_text(json.dumps({"answers": answers, **logs}))
-    assert answers.keys() == {op.id for op in ops}
-    _only_console_operations_wait(ops, answers)
-    assert {op_id: a["fault"] for op_id, a in answers.items() if a["fault"]} == {}
+    held: dict[str, Any] = {}
+    with _booted_stack(
+        extra_token_roles=roles,
+        before_serve=held.update,
+        signer_grants=(f"tenant:{TENANT}",),
+    ) as stack:
+        people = tuple(f"a-{role}" for role in (PERSON, ADMINISTRATOR))
+        asyncio.run(_enroll(stack, held["signer_key"], people))
+        faults = _walk(stack, ops, "arbora")
+        faults |= _walk(stack, ops, PERSON) | _walk(stack, ops, ADMINISTRATOR)
+    assert faults == {}

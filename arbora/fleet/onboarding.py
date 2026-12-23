@@ -189,6 +189,14 @@ class FleetOnboarding:
     #: Seconds since the epoch; replaced in tests.
     clock: Callable[[], float] = time.time
 
+    async def pinned_digests(self, distribution: str, version: str) -> frozenset[str]:
+        """The recorded digests of one release, read as the host."""
+        from scion_sdk.runner.release_pins import MedullaReleasePins
+
+        with self._as_process() as graph:
+            pins = MedullaReleasePins(self.tenant_client, graph)
+            return await pins.pinned_digests(distribution, version)
+
     @property
     def tenant_client(self) -> Any:
         return self.engine.graph_compute.for_graph(str(self.session.graph)).async_client
@@ -218,6 +226,25 @@ class FleetOnboarding:
                 now_ms=now_ms,
             )
 
+    @contextlib.contextmanager
+    def _as_process(self) -> Iterator[str]:
+        """The host's own authority on the connector's graph, whoever is calling.
+
+        A person's call may be the first that opens a connector. The release record
+        belongs to the host, and that person can neither read nor write it.
+        """
+        from arbora.security.actor_context import use_actor
+        from arbora.security.session import use_session
+        from arbora.semantic_provisioning import bind_session_graph
+
+        graph = str(self.session.graph)
+        with (
+            use_actor(self.session.actor),
+            use_session(self.session),
+            bind_session_graph(graph),
+        ):
+            yield graph
+
     async def _send_release(self, request: dict[str, Any]) -> Any:
         """Send one ``RecordRelease`` as the process authority, in the connector's graph."""
         from medulla import EngineResponseError
@@ -225,10 +252,8 @@ class FleetOnboarding:
 
         from arbora.api.ops.engine_calls import refusal_code
         from arbora.fleet.release_record import ReleaseRecordRefused
-        from arbora.semantic_provisioning import bind_session_graph
 
-        graph = str(self.session.graph)
-        with bind_session_graph(graph):
+        with self._as_process() as graph:
             try:
                 return await send_by_id(
                     self.tenant_client, "RecordRelease", {"release": request}, graph
@@ -253,7 +278,6 @@ class FleetOnboarding:
 
         from arbora.api.ops.engine_calls import refusal_code
         from arbora.fleet.release_record import ReleaseRecordRefused
-        from arbora.semantic_provisioning import bind_session_graph
 
         commit = IndexCommit(
             author=source.repository,
@@ -265,8 +289,7 @@ class FleetOnboarding:
         scope = IndexRepositoryScope(
             repository_id=source.repository, refs=[], commits=[commit]
         )
-        graph = str(self.session.graph)
-        with bind_session_graph(graph):
+        with self._as_process() as graph:
             try:
                 await send_by_id(
                     self.tenant_client,
@@ -287,8 +310,6 @@ class FleetOnboarding:
         content digest against the recorded pin (ARBORA-HOST-R037.3). ``None``
         when this host composes no recorder: the gate then refuses.
         """
-        from scion_sdk.runner.release_pins import MedullaReleasePins
-
         from arbora.fleet.release_gate import ReleaseGate
 
         if self.release_recorder is None:
@@ -297,7 +318,7 @@ class FleetOnboarding:
             recorder=self.release_recorder,
             send=self._send_release,
             source_index=self._index_source_commit,
-            pins=MedullaReleasePins(self.tenant_client, str(self.session.graph)),
+            pins=self,
         )
 
     async def _admit_release(
