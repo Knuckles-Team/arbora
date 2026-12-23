@@ -1327,6 +1327,7 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Accept: `uv run pytest tests/api/test_plan_propose.py`.
   - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
 - [ ] T9174 [US1] ARBORA-OPS-R020.6.9 Run scheduled source syncs.
+- [ ] T9175 [US1] ARBORA-OPS-R020.6.10 Give the records of a source their readers.
   - Files: `arbora/ingest/connector_sources.py`, `arbora/fleet/loop_worker.py`, new: `tests/ingest/test_scheduled_source_sync_served.py`.
   - Outcome: The test must create the schedule over MCP and read the records with `ask`.
   - Refusal triggers: SOURCE_NOT_FOUND, SCOPE_REQUIRED.

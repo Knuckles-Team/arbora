@@ -435,3 +435,4 @@ Each entry names the test that proves the row Outcome.
 - `ARBORA-HOST-R047.4`: `tests/skills/test_skill_tool_names.py::test_each_operation_that_a_skill_names_is_offered` (L2).
 - `ARBORA-HOST-R047.5`: `tests/deployment/test_config_generator.py::test_the_command_line_writes_explains_and_checks_a_configuration` (L2).
 - `ARBORA-HOST-R047.6`: `tests/deployment/test_fresh_installation_real_engine.py::test_a_fresh_installation_finds_writes_and_reads_over_http` and `tests/deployment/test_fresh_installation_real_engine.py::test_a_fresh_installation_finds_writes_and_reads_over_mcp` (L3).
+- `ARBORA-HOST-R049`: planned L2, a rendered deployment names one model for the agents and the planner, and the doctor names a value that differs.

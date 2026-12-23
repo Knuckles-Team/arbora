@@ -422,3 +422,9 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
   - Release: the release after the current one, or earlier.
   - Accept: `pytest tests/identity/test_recover_approver.py::test_a_locked_out_approver_is_replaced_on_the_host -q`.
 - [ ] T9477 [US1] ARBORA-IDENTITY-R056 One command prepares the sign-in through the configured provider. Size: M, 1 PR, 4 hours.
+- [ ] T208 [US1] ARBORA-IDENTITY-R053 Carry the caller's context into the three helper threads.
+  - Files: `arbora/fleet_tool_call.py`, `arbora/api/domain/mcp_server/backing/context_helpers.py`, `arbora/messaging/service.py`, new: `tests/security/test_caller_in_threads.py`.
+  - Accept: `pytest tests/security/test_caller_in_threads.py -q`.
+- [ ] T209 [US1] ARBORA-IDENTITY-R053.1 Remove the fallback to the process session.
+  - Files: `arbora/mcp_server/served_engine.py` and the background tasks of the host.
+  - Release: the release after the current one.
