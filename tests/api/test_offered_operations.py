@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from importlib import import_module
 from pathlib import Path
 from types import SimpleNamespace
@@ -36,9 +37,10 @@ TASKS = Path(__file__).parents[2] / "evals" / "mcp-first-try" / "tasks"
 
 
 def test_no_offered_operation_is_refused_for_how_it_is_declared() -> None:
+    ops: Iterable[Any] = get_registry()
     refused = [
         op.id
-        for op in get_registry()
+        for op in ops
         if not _effect_authority_valid(op.effect, op.confirm, op.principals)
     ]
     assert refused == []

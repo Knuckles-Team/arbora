@@ -92,6 +92,12 @@
 - `evolution.loops.status`, `evolution.loops.run` and `evolution.loops.pause`. Nobody could stop a run that they had started, and nothing in arbora creates a loop that can run. Use a schedule: `schedules.create`, `evolution.schedules.list`, `schedules.pause`, `schedules.resume` and `schedules.delete`.
 - The setup code and its web route. The command `arbora-identity claim --username <name>` creates the first administrator.
 - A SAML sign-in that starts at the provider. SAML starts at `/auth/saml/login?provider=<provider id>`, and each entry of `ARBORA_IDENTITY_SAML_PROVIDERS` needs `sso_url`.
+- `arbora-production-ops backup` works with the current engine. `--archive-root` must be the backup root of the engine.
+  - A backup that takes longer than one request goes on; the command waits for the finished bundle up to `ARBORA_BACKUP_WAIT_SECONDS` (3600).
+  - A bundle that fails the check of arbora is kept. It was deleted before.
+  - The report lists the stores that the bundle does not hold.
+- `restore-validate` starts the restore tool of the engine from `MEDULLA_BIN`; `MEDULLA_RESTORE_BIN` is gone. A refused restore shows the reason of the engine.
+- `restore-validate` starts its engine on a private socket. The setting `RESTORE_VALIDATION_PORT` is gone.
 
 ### Fixed
 
@@ -170,6 +176,8 @@
 - Some reads need the right to write: the runs and the list of schedules (`jobs:write`), the skill measures (`telemetry:write`) and dashboards (`dashboard:write`). A person with the basic role cannot make them; an editor can. The refusal names the right.
 - People who sign in, administrators too, are not offered some work on the engine: changes of policies (`policy.create`, `policy.update`, `policy.retire`, `policy.review.approve`, `policy.source.bind`), evaluation reports (`decisions.evaluations.read`, `skills.eval.report`), switches for single skills and tools (`fleet.skills.toggle`, `fleet.tools.toggle`) and grants of a finance delegation. The engine has only one right for all of its administration, and arbora does not give it to a person. The one local person of an installation without sign-in has these operations.
 - `ops.backup` and `ops.restore` are not offered. Make the backup on the host with `arbora-production-ops`; `docs/deployment.md` shows it.
+- A backup does not hold stored files, time series, state machines and analytics jobs. A copy of the store folder is no backup: the engine refuses a store file that was copied.
+- An installation without sign-in can not make a backup in this version.
 - Without sign-in, another user of the same computer can reach the engine that arbora starts, because it asks for no secret. Use this mode only on a computer that you do not share.
 - Arbora does not split a document into pieces on request. `ontology.document.process` and `eg.ingestion.EnrichDocument` are not offered, because only arbora itself could read the pieces. The same holds for the pieces of a page that `research.web` saves; the page itself can be found and read.
 - Arbora can not index a source code repository on request, sample a forecast, or act on a native desktop.

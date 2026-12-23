@@ -173,7 +173,8 @@ async def _stored_function_scenario(runtime: Runtime) -> None:
     for name in BODIES:
         # An answer or a refusal: only the state counts.
         call = _served(runtime, OWNER, f"SELECT {name}()")
-        [answer] = await asyncio.gather(call, return_exceptions=True)
+        answers: list[Any] = await asyncio.gather(call, return_exceptions=True)
+        answer = answers[0]
         print(name, repr(answer)[:200])
         after = [await _served(runtime, OWNER, text) for text in reads]
         assert after == before, (name, answer)

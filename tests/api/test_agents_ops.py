@@ -153,7 +153,8 @@ def test_the_run_id_is_the_stored_one_or_the_task_id_before_the_run_starts(
 async def test_a_text_that_is_no_task_id_is_a_task_that_does_not_exist() -> None:
     class _Authority(_Service):
         async def get_task(self, task_id: str) -> A2ATask | None:
-            return WorkItemA2AAuthority._work_item_id(task_id) and None
+            WorkItemA2AAuthority._work_item_id(task_id)
+            return None
 
     ops = {op.id: op for op in agents.operations()}
     for service in (_Authority([]), _Service([])):

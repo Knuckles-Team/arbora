@@ -2092,7 +2092,7 @@ def test_a_held_pack_import_queues_an_approval_lease(
         actor_id=PROCESS_SUBJECT,
     )
     with use_session(session):
-        policies = one_shot_action_policies(session, engine._pool, RuntimeConfig())
+        policies = one_shot_action_policies(session, engine.pool, RuntimeConfig())
         policy = policies.for_engine(engine)
         held = policy.decide(request)
         again = policy.decide(request)

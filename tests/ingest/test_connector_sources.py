@@ -531,7 +531,9 @@ async def test_the_host_stores_the_job_and_the_job_names_the_person(
     store = connector_sources.KvSourceCheckpoints.store
 
     async def note(self: Any, state: Any, version: int) -> int:
-        checkpointed.append(current_session().actor)
+        session = current_session()
+        assert session is not None
+        checkpointed.append(session.actor)
         return await store(self, state, version)
 
     monkeypatch.setattr(work_items, "submit_work_item_atomic", record)

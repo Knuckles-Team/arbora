@@ -58,7 +58,7 @@ def _context() -> Any:
 
 
 async def _run(op_id: str, params: dict[str, Any]) -> None:
-    op = get_registry().get(op_id)
+    op: Any = get_registry().get(op_id)
     module, _, name = op.binding.handler.rpartition(".")
     handler = getattr(importlib.import_module(module), name)
     checked = op.params.model_validate(params).model_dump(mode="json")
@@ -113,10 +113,15 @@ async def test_the_client_reads_the_body(op_id: str, params: dict[str, Any]) -> 
 
 
 async def test_the_operator_audit_read_names_a_chain_of_the_engine() -> None:
+    from arbora.api.invoke.eg_audit import ProcessAudit
     from arbora.api.ops.operator_audit import EngineOperatorAudit
 
+    def never(*_: Any) -> Any:
+        raise AssertionError("a read goes as its caller, not as the process")
+
+    audit = EngineOperatorAudit(ProcessAudit(client_factory=never, claims=never))
     with pytest.raises(_Sent):
-        await EngineOperatorAudit().read(_context(), request_id="request-1")
+        await audit.read(_context(), request_id="request-1")
 
 
 @pytest.mark.parametrize(
