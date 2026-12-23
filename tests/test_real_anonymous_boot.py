@@ -1,6 +1,6 @@
-"""Opt-in real anonymous serving gate: only the model is simulated.
+"""Real anonymous serving gate: only the model is simulated.
 
-Set ARBORA_NOAUTH_TEST_ENGINE_BINARY to a matching built EG server. This test
+The engine is the one of the installed medulla package. This test
 never manufactures credentials, substitutes graph storage, or relaxes startup
 contract admission. The ordinary authenticated real-boot suite is separate.
 """
@@ -19,16 +19,20 @@ from pathlib import Path
 import httpx
 import pytest
 
-from tests.test_real_boot import _free_port, _listening, _terminate, _wait
+from tests.test_real_boot import (
+    _free_port,
+    _listening,
+    _server_binary,
+    _terminate,
+    _wait,
+)
 
 pytestmark = [pytest.mark.real_boot, pytest.mark.spec("ARBORA-IDENTITY-R004.3")]
 
 
 @pytest.fixture(scope="module")
 def anonymous_stack(tmp_path_factory):
-    binary = os.getenv("ARBORA_NOAUTH_TEST_ENGINE_BINARY")
-    if not binary:
-        pytest.skip("select a matching no-auth native EG binary explicitly")
+    binary = _server_binary()
     root = tmp_path_factory.mktemp("anonymous-real-boot")
     ports = {key: _free_port() for key in ("engine", "model", "arbora")}
     base_url = f"http://127.0.0.1:{ports['arbora']}"

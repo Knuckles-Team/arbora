@@ -1,7 +1,6 @@
 """Versioned data migrations: type-only ActionDecision rows are labelled in place.
 
-The native tests run the released engine selected by
-ARBORA_NOAUTH_TEST_ENGINE_BINARY (skipped without it); the rest use doubles.
+The native tests run the engine of the installed medulla package; the rest use doubles.
 """
 
 from __future__ import annotations
@@ -58,6 +57,7 @@ def _props(engine: Any, node_id: str) -> dict[str, Any]:
     return dict(rows[0]["n"])
 
 
+@pytest.mark.real_boot
 def test_native_migration_labels_rows_in_place_and_is_recorded(native_engine):
     engine, session = native_engine
     client = engine.graph_compute.for_graph(session.graph).async_client
@@ -111,6 +111,7 @@ def test_native_migration_labels_rows_in_place_and_is_recorded(native_engine):
     assert DATA_MIGRATIONS[0].apply(engine, _MIGRATION) == MigrationResult(0, 0, 0)
 
 
+@pytest.mark.real_boot
 def test_native_unreadable_ledger_denial_names_the_cause(native_engine):
     engine, session = native_engine
     client = engine.graph_compute.for_graph(session.graph).async_client

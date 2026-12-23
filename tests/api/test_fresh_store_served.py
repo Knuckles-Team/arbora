@@ -1,14 +1,12 @@
 """A fresh store is usable on an engine that serves the approval gate (ARBORA-OPS-R918.8).
 
-Runs a released engine binary that serves ``ApprovalGateResolve`` (set
-``ARBORA_TEST_ENGINE_BINARY_GATE``) on a fresh store: the first start seeds the default
-approval rules, an agent's destructive plan is held, the person approves it, and it
-executes once. It skips without that binary or when the engine has no gate method.
+Runs the engine of the installed medulla package on a fresh store: the first start seeds
+the default approval rules, an agent's destructive plan is held, the person approves it,
+and it executes once.
 """
 
 from __future__ import annotations
 
-import os
 import shutil
 import subprocess
 import tempfile
@@ -23,15 +21,13 @@ from arbora.api.invoke.approval_rules import seed_default_rules
 from arbora.api.invoke.gate_class import engine_gate_reader, resolve_gate
 from arbora.api.invoke.plan import EgPlanStore, PlanBinding
 from arbora.api.ops.registry_factory import get_registry
+from tests.test_real_boot import _server_binary
 
-BINARY = os.environ.get("ARBORA_TEST_ENGINE_BINARY_GATE")
 GRAPH = "tenant-content"
 TENANT = "local"
 OP = "deploy.manifest.apply"
 
-pytestmark = pytest.mark.skipif(
-    not BINARY, reason="no engine binary that serves the gate"
-)
+pytestmark = pytest.mark.real_boot
 
 
 @pytest.fixture
@@ -39,7 +35,7 @@ def socket_path() -> Iterator[str]:
     root = Path(tempfile.mkdtemp(prefix="eg-", dir="/tmp"))
     process = subprocess.Popen(
         [
-            str(BINARY),
+            _server_binary(),
             "--auth-mode",
             "none",
             "--socket-path",
@@ -65,10 +61,8 @@ def socket_path() -> Iterator[str]:
 
 async def _client(path: str) -> Any:
     from medulla import MedullaClient
-    from medulla.generated import METHOD_IDS, send_by_id
+    from medulla.generated import send_by_id
 
-    if "ApprovalGateResolve" not in METHOD_IDS:
-        pytest.skip("the engine client has no ApprovalGateResolve")
     client = await MedullaClient.connect(
         socket_path=path, auth_mode="none", graph_name=GRAPH
     )
