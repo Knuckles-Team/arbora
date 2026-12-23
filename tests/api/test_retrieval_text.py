@@ -79,7 +79,12 @@ async def test_an_error_of_the_index_is_never_an_empty_answer(
     ctx, _ = _served(monkeypatch, spans=[], named=_rows(), ranked=refusal)
     with pytest.raises(EngineRefusal):
         await _search(ctx, "word")
-    for shape in ({}, {"Rows": {}}, {"Rows": {"rows": ["x"]}}):
+    shapes: tuple[dict[str, Any], ...] = (
+        {},
+        {"Rows": {}},
+        {"Rows": {"rows": ["x"]}},
+    )
+    for shape in shapes:
         ctx, _ = _served(monkeypatch, spans=[], named=_rows(), ranked=shape)
         with pytest.raises(OperationRefused) as refused:
             await _search(ctx, "word")

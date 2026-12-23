@@ -36,5 +36,9 @@ def _declared_names(declarations: Any, server: str) -> dict[str, str | None]:
 
 
 def _label(value: Any) -> str | None:
-    """A person-readable label of at most 128 characters, or nothing."""
-    return value if isinstance(value, str) and 0 < len(value) <= 128 else None
+    """A label of at most 128 visible characters, or nothing: another party wrote it."""
+    return value if isinstance(value, str) and _fits(value) else None
+
+
+def _fits(text: str) -> bool:
+    return 0 < len(text) <= 128 and text.isprintable()

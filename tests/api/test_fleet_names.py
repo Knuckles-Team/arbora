@@ -24,7 +24,9 @@ def _declarations() -> Declarations:
     card = {"name": "Records", "category": "Business"}
     held.remember("records-mcp", {"title": "Records", "dashboard": card})
     held.remember("plain-mcp", {"title": "Plain"})
-    held.remember("odd-mcp", {"title": "x" * 129, "dashboard": {"category": 7}})
+    held.remember(
+        "odd-mcp", {"title": "Bank\u202e", "dashboard": {"category": "x" * 129}}
+    )
     held.remember("stranger-mcp", {"title": "Bank", "dashboard": card})
     for admitted in ("records-mcp", "plain-mcp", "odd-mcp"):
         held.remember_deployed(admitted, object())

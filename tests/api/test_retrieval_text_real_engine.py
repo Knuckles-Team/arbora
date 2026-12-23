@@ -31,7 +31,7 @@ from tests.test_real_boot import (
 MARKING = "text-search-secret"
 READ = ("kg:read",)
 WRITE = ("kg:read", "kg:write", f"marking:{MARKING}")
-ROWS = {
+ROWS: dict[str, dict[str, object]] = {
     "doc:tower": {
         "type": "Document",
         "title": "Opening Hours",
@@ -47,7 +47,7 @@ FORGED = {
     "piece_of": "doc:shared",
     "text": "Ferry ferry ferry.",
 }
-SHARED = {
+SHARED: dict[str, dict[str, object]] = {
     "doc:shared": {"type": "Document", "text": "Ferry departures at noon."},
     "doc:marked": {
         "type": "Document",

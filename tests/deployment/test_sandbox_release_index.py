@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from arbora.access.action_policy import ActionPolicies
 from arbora.deployment import production_ops, sandbox
 from arbora.fleet import onboarding, onboarding_capture, onboarding_service
 from arbora.fleet.release_record import (
@@ -104,10 +105,17 @@ def _onboard(monkeypatch: pytest.MonkeyPatch, *argv: str) -> PackageIndex:
     class Host:
         @contextmanager
         def open(self) -> Iterator[tuple[Any, Any]]:
-            yield SimpleNamespace(actor=None), SimpleNamespace()
+            compute = SimpleNamespace(
+                for_graph=lambda _graph: SimpleNamespace(async_client=None)
+            )
+            session = SimpleNamespace(actor=None, graph="tenant-one")
+            yield session, SimpleNamespace(graph_compute=compute)
 
         def renewer(self, session: Any) -> Callable[[], Any]:
             return lambda: session
+
+        def action_policies(self, session: Any, engine: Any) -> ActionPolicies:
+            return ActionPolicies()
 
     monkeypatch.setattr(onboarding, "onboard_fleet", one_pass)
     monkeypatch.setattr(

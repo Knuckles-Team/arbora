@@ -139,9 +139,9 @@ def joined_hits(
         first_spans.setdefault(str(span["document_id"]), span)
     hits: list[RetrievalHit] = []
     for row_id, document, fields in _once(rows, frozenset(first_spans)):
-        span = first_spans.pop(document, None)
+        exact = first_spans.pop(document, None)
         hits.append(
-            span_hit(span) if span else _text_hit(row_id, _passage(fields, words))
+            span_hit(exact) if exact else _text_hit(row_id, _passage(fields, words))
         )
     given = {hit.ref for hit in hits}
     rest = (hit for hit in map(span_hit, spans) if hit.ref not in given)
