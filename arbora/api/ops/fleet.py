@@ -35,6 +35,7 @@ from arbora.api.domain.fleet.approval_proof_models import ProofRefused
 from arbora.api.domain.fleet.approval_scope import approval_scope
 from arbora.api.domain.fleet.catalog_reader import ReplicaState
 from arbora.api.domain.fleet.service_child import ServiceChildOutcomeUnknown
+from arbora.api.ops.fleet_names import with_declared_names
 from arbora.api.registry import (
     AuditClass,
     Composite,
@@ -458,7 +459,13 @@ async def handle_fleet_operation(
     elif op.id == "fleet.resources.read":
         result = await gateway.resources_read(caller, **params)
     elif op.id == "fleet.status":
-        result = _with_desired_status(context, await gateway.status(caller, **params))
+        from arbora.api.ops.fleet_source_readers import with_source_readers
+
+        result = with_declared_names(
+            context.services.get("tool_declarations"),
+            _with_desired_status(context, await gateway.status(caller, **params)),
+        )
+        result = await with_source_readers(context, result)
         if params.get("require_full_coverage"):
             coverage = result.get("coverage")
             if not isinstance(coverage, Mapping) or coverage.get("ok") is not True:

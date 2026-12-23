@@ -1,215 +1,180 @@
 {
-  "version": 2,
+  "version": 3,
   "fleet": [
     {
       "role": "arcade",
       "server": "fixture-arcade",
-      "profile": "arcade",
-      "port": 39101
+      "profile": "arcade"
     },
     {
       "role": "bank",
       "server": "fixture-bank",
-      "profile": "bank",
-      "port": 39102
+      "profile": "bank"
     },
     {
       "role": "billboards",
       "server": "fixture-billboards",
-      "profile": "billboards",
-      "port": 39103
+      "profile": "billboards"
     },
     {
       "role": "cinema",
       "server": "fixture-cinema",
-      "profile": "cinema",
-      "port": 39104
+      "profile": "cinema"
     },
     {
       "role": "construction-yard",
       "server": "fixture-construction-yard",
-      "profile": "construction-yard",
-      "port": 39105
+      "profile": "construction-yard"
     },
     {
       "role": "cooling-plant",
       "server": "fixture-cooling-plant",
-      "profile": "cooling-plant",
-      "port": 39106
+      "profile": "cooling-plant"
     },
     {
       "role": "exchange",
       "server": "fixture-exchange",
-      "profile": "exchange",
-      "port": 39107
+      "profile": "exchange"
     },
     {
       "role": "fire-watch",
       "server": "fixture-fire-watch",
-      "profile": "fire-watch",
-      "port": 39108
+      "profile": "fire-watch"
     },
     {
       "role": "gym-market",
       "server": "fixture-gym-market",
-      "profile": "gym-market",
-      "port": 39109
+      "profile": "gym-market"
     },
     {
       "role": "heritage-museum",
       "server": "fixture-heritage-museum",
-      "profile": "heritage-museum",
-      "port": 39110
+      "profile": "heritage-museum"
     },
     {
       "role": "library",
       "server": "fixture-library",
-      "profile": "library",
-      "port": 39111
+      "profile": "library"
     },
     {
       "role": "maintenance-depot",
       "server": "fixture-maintenance-depot",
-      "profile": "maintenance-depot",
-      "port": 39112
+      "profile": "maintenance-depot"
     },
     {
       "role": "observatory",
       "server": "fixture-observatory",
-      "profile": "observatory",
-      "port": 39113
+      "profile": "observatory"
     },
     {
       "role": "office-towers",
       "server": "fixture-office-towers",
-      "profile": "office-towers",
-      "port": 39114
+      "profile": "office-towers"
     },
     {
       "role": "passport-office",
       "server": "fixture-passport-office",
-      "profile": "passport-office",
-      "port": 39115
+      "profile": "passport-office"
     },
     {
       "role": "planning-bureau",
       "server": "fixture-planning-bureau",
-      "profile": "planning-bureau",
-      "port": 39116
+      "profile": "planning-bureau"
     },
     {
       "role": "police-court",
       "server": "fixture-police-court",
-      "profile": "police-court",
-      "port": 39117
+      "profile": "police-court"
     },
     {
       "role": "port",
       "server": "fixture-port",
-      "profile": "port",
-      "port": 39118
+      "profile": "port"
     },
     {
       "role": "post-office",
       "server": "fixture-post-office",
-      "profile": "post-office",
-      "port": 39119
+      "profile": "post-office"
     },
     {
       "role": "radio-station",
       "server": "fixture-radio-station",
-      "profile": "radio-station",
-      "port": 39120
+      "profile": "radio-station"
     },
     {
       "role": "records-office",
       "server": "fixture-records-office",
-      "profile": "records-office",
-      "port": 39121
+      "profile": "records-office"
     },
     {
       "role": "sandbox-yard",
       "server": "fixture-sandbox-yard",
-      "profile": "sandbox-yard",
-      "port": 39122
+      "profile": "sandbox-yard"
     },
     {
       "role": "stadium-lab",
       "server": "fixture-stadium-lab",
-      "profile": "stadium-lab",
-      "port": 39123
+      "profile": "stadium-lab"
     },
     {
       "role": "storage-depot",
       "server": "fixture-storage-depot",
-      "profile": "storage-depot",
-      "port": 39124
+      "profile": "storage-depot"
     },
     {
       "role": "studio",
       "server": "fixture-studio",
-      "profile": "studio",
-      "port": 39125
+      "profile": "studio"
     },
     {
       "role": "suburbs",
       "server": "fixture-suburbs",
-      "profile": "suburbs",
-      "port": 39126
+      "profile": "suburbs"
     },
     {
       "role": "traffic-control",
       "server": "fixture-traffic-control",
-      "profile": "traffic-control",
-      "port": 39127
+      "profile": "traffic-control"
     },
     {
       "role": "transit-tunnels",
       "server": "fixture-transit-tunnels",
-      "profile": "transit-tunnels",
-      "port": 39128
+      "profile": "transit-tunnels"
     },
     {
       "role": "treasury",
       "server": "fixture-treasury",
-      "profile": "treasury",
-      "port": 39129
+      "profile": "treasury"
     },
     {
       "role": "tv-tower",
       "server": "fixture-tv-tower",
-      "profile": "tv-tower",
-      "port": 39130
+      "profile": "tv-tower"
     },
     {
       "role": "university",
       "server": "fixture-university",
-      "profile": "university",
-      "port": 39131
+      "profile": "university"
     },
     {
       "role": "utility-works",
       "server": "fixture-utility-works",
-      "profile": "utility-works",
-      "port": 39132
+      "profile": "utility-works"
     },
     {
       "role": "warehouse-factory",
       "server": "fixture-warehouse-factory",
-      "profile": "warehouse-factory",
-      "port": 39133
+      "profile": "warehouse-factory"
     },
     {
       "role": "water-works",
       "server": "fixture-water-works",
-      "profile": "water-works",
-      "port": 39134
+      "profile": "water-works"
     },
     {
       "role": "workshop",
       "server": "fixture-workshop",
-      "profile": "workshop",
-      "port": 39135
+      "profile": "workshop"
     }
   ]
 }

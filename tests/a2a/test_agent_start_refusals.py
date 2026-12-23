@@ -167,13 +167,11 @@ def _authority_with_process(
 async def test_a_person_is_refused_before_anything_is_written(
     monkeypatch: pytest.MonkeyPatch, door: str, process: str, reason: str, said: str
 ) -> None:
-    from arbora.api.domain.a2a.models import A2AMessage
+    from arbora.api.domain.a2a.models import A2AMessage, A2ATextPart
     from arbora.security.session import use_session
 
     authority, reached = _authority_with_process(monkeypatch, process)
-    message = A2AMessage(
-        role="user", parts=[{"kind": "text", "text": "hello"}], message_id="m"
-    )
+    message = A2AMessage(role="user", parts=[A2ATextPart(text="hello")], message_id="m")
     with use_session(session(frozenset({"kg:read", "kg:write"}))):
         with pytest.raises(AgentStartRefused) as refused:
             if door == "start":

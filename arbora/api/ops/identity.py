@@ -384,16 +384,20 @@ async def handle_users_list(context: Any, params: Mapping[str, Any], op: OpSpec)
     return {"value": {"users": rows, **page}}
 
 
-async def handle_users_get(context: Any, params: Mapping[str, Any], op: OpSpec) -> Any:
-    user = await _send(
+async def user_record(context: Any, user_id: str) -> Any:
+    """One account; an unknown one refuses ``USER_NOT_FOUND``."""
+    return await _send(
         context,
         "user",
         "get",
-        {"id": params["user_id"]},
+        {"id": user_id},
         expect="user",
         refusals=_NOT_FOUND,
     )
-    return {"value": {"user": user}}
+
+
+async def handle_users_get(context: Any, params: Mapping[str, Any], op: OpSpec) -> Any:
+    return {"value": {"user": await user_record(context, params["user_id"])}}
 
 
 async def _create(context: Any, request: dict[str, Any], kind: str) -> Any:

@@ -12,15 +12,15 @@ from typing import Any
 import pytest
 from scion_sdk.ingest import ChangeSet, Document, Entity
 
-from arbora.api.invoke.pipeline import OperationRefused
-from arbora.ingest import source_readers
-from arbora.ingest.connector_sources import ConnectorIngestRunner
-from arbora.ingest.source_readers import (
+from arbora.api.domain.ingest import source_readers
+from arbora.api.domain.ingest.source_readers import (
     SourceReaders,
     checked_readers,
     default_readers,
     with_readers,
 )
+from arbora.api.invoke.pipeline import OperationRefused
+from arbora.ingest.connector_sources import ConnectorIngestRunner
 from tests.ingest.test_connector_sources import _Engine, _Fleet, _Ingest
 
 pytestmark = pytest.mark.spec("ARBORA-OPS-R020.6.10")
@@ -104,6 +104,15 @@ def test_a_personal_credential_belongs_to_its_owner_and_the_rest_to_administrato
     with pytest.raises(OperationRefused):
         readers("unknown")
     assert default_readers({"credential_owner": " "}) == ("idm:administrator",)
+    with pytest.raises(OperationRefused):
+        default_readers({"credential_owner": "person:owner"})
+
+
+def test_the_local_user_reads_everything_when_there_is_no_sign_in(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(source_readers.anonymous, "enabled", lambda: True)
+    assert _member()["access_read_roles"] == ["idm:administrator", "anonymous"]
 
 
 @pytest.mark.asyncio

@@ -38,6 +38,7 @@ from arbora.security.session import (
     current_session,
     use_session,
 )
+from tests._checked_agent import checked_agent
 
 
 def _session() -> GraphSession:
@@ -56,6 +57,7 @@ def _native(session: GraphSession, run_id: str):
         context_id=f"context:{run_id}",
         work_item_id=f"work:{run_id}",
         session=session,
+        definition=checked_agent("helper", ()),
         claim={
             "claimed": True,
             "tenant": session.tenant,
@@ -112,7 +114,9 @@ async def _run(
 ) -> tuple[Any, tuple[asyncio.Task[None], ...]]:
     with _native(session, run_id):
         result = await port.execute_agent(
-            AgentExecutionRequest(agent_name="helper", task="work", run_id=run_id),
+            AgentExecutionRequest(
+                agent_name="helper", task="work", run_id=run_id, allowed_tools=()
+            ),
             session=session,
         )
     ticks = port.pending_ticks

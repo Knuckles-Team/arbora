@@ -6,6 +6,8 @@ ARBORA-FLEET-R124.
 from __future__ import annotations
 
 import importlib.util
+import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -40,13 +42,25 @@ def _registry(tmp_path: Path, repo: str, server: str) -> Path:
     return path
 
 
-def _run(registry: Path, *paths: str, ci: str = "") -> subprocess.CompletedProcess[str]:
-    import os
+def _tree(tmp_path: Path) -> Path:
+    """A tree of its own with the gate and its registry reader.
 
-    env = {**os.environ, "ARBORA_CONNECTOR_REGISTRY": str(registry), "CI": ci}
+    A file planted into the real tree would be seen by every test that reads the
+    package at the same time.
+    """
+    tree = tmp_path / "tree"
+    for source in (SCRIPT, ROOT / "arbora" / "fleet" / "coverage.py"):
+        copy = tree / source.relative_to(ROOT)
+        copy.parent.mkdir(parents=True)
+        shutil.copy(source, copy)
+    return tree
+
+
+def _run(tree: Path, registry: Path, *paths: str) -> subprocess.CompletedProcess[str]:
+    env = {**os.environ, "ARBORA_CONNECTOR_REGISTRY": str(registry), "CI": ""}
     return subprocess.run(
-        [sys.executable, str(SCRIPT), *paths],
-        cwd=ROOT,
+        [sys.executable, str(tree / SCRIPT.relative_to(ROOT)), *paths],
+        cwd=tree,
         env=env,
         capture_output=True,
         text=True,
@@ -58,30 +72,22 @@ def _run(registry: Path, *paths: str, ci: str = "") -> subprocess.CompletedProce
 def test_a_planted_name_fails_and_the_name_comes_from_the_registry(
     tmp_path: Path,
 ) -> None:
-    probe = ROOT / "arbora" / "_planted_probe.py"
-    probe.write_text('SERVER = "zz-planted-mcp"\n"""not a docstring"""\n', "utf-8")
-    try:
-        registered = _run(
-            _registry(tmp_path, "zz-planted-mcp", "zz-other"),
-            str(probe.relative_to(ROOT)),
-        )
-        assert registered.returncode == 1
-        assert "'zz-planted-mcp'" in registered.stderr
-        assert "_planted_probe.py:1" in registered.stderr
-        # The same literal in a tree whose registry does not hold it is not a finding:
-        # the forbidden names are the registry's, not a list kept here.
-        unregistered = _run(
-            _registry(tmp_path, "zz-else-mcp", "zz-other"), str(probe.relative_to(ROOT))
-        )
-        assert unregistered.returncode == 0, unregistered.stderr
-        # A server id given by ``mcp_server`` is forbidden too.
-        renamed = _run(
-            _registry(tmp_path, "zz-else-mcp", "zz-planted-mcp"),
-            str(probe.relative_to(ROOT)),
-        )
-        assert renamed.returncode == 1
-    finally:
-        probe.unlink()
+    tree = _tree(tmp_path)
+    probe = "arbora/_planted_probe.py"
+    (tree / probe).write_text(
+        'SERVER = "zz-planted-mcp"\n"""not a docstring"""\n', "utf-8"
+    )
+    registered = _run(tree, _registry(tmp_path, "zz-planted-mcp", "zz-other"), probe)
+    assert registered.returncode == 1
+    assert "'zz-planted-mcp'" in registered.stderr
+    assert "_planted_probe.py:1" in registered.stderr
+    # The same literal in a tree whose registry does not hold it is not a finding:
+    # the forbidden names are the registry's, not a list kept here.
+    unregistered = _run(tree, _registry(tmp_path, "zz-else-mcp", "zz-other"), probe)
+    assert unregistered.returncode == 0, unregistered.stderr
+    # A server id given by ``mcp_server`` is forbidden too.
+    renamed = _run(tree, _registry(tmp_path, "zz-else-mcp", "zz-planted-mcp"), probe)
+    assert renamed.returncode == 1
 
 
 @pytest.mark.spec("ARBORA-FLEET-R124")
@@ -105,8 +111,6 @@ def test_a_missing_registry_cannot_run_and_never_passes_in_ci(tmp_path: Path) ->
     probe = "arbora/__init__.py"
     # An explicit registry that does not exist falls through to the other locations;
     # point the lookup at nothing by hiding every candidate.
-    import os
-
     env = {
         **os.environ,
         "ARBORA_CONNECTOR_REGISTRY": str(missing),
@@ -149,7 +153,7 @@ def test_the_listing_holds_every_module_on_disk_and_no_cache(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     gate = _gate()
-    # Another test plants a probe in the real tree, so tracked files are a subset here.
+    # A checkout may hold a new file that git does not track yet, so this is a subset.
     tracked = subprocess.run(
         ["git", "ls-files", "arbora"],
         cwd=ROOT,

@@ -380,7 +380,7 @@ async def test_a_run_that_another_replica_holds_is_left_alone() -> None:
 async def test_a_claim_that_fails_ends_the_task_and_nobody_waits() -> None:
     door, agent = Door(), Agent()
 
-    def down(_request: Any) -> Any:
+    def down(request: dict[str, Any]) -> dict[str, Any]:
         raise ConnectionError
 
     door._claim = down  # type: ignore[method-assign]

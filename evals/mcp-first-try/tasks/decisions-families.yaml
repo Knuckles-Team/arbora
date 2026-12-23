@@ -81,6 +81,17 @@ tasks:
     op: decision.provenance.get
     params_match: {}
   budget: 3
+- id: decisions-evaluations
+  area: decisions
+  family: decisions.evaluations
+  prompt: 'Read the evaluation receipts of our decision policies. For example: show the evaluation
+    receipts of our decision policies.'
+  expect:
+    kind: op_call
+    op: decisions.evaluations.read
+    params_match:
+      view: receipts
+  budget: 3
 - id: decision-why-not
   area: decisions
   family: decision.why_not

@@ -81,12 +81,16 @@ async def _never(*_args: Any, **_kwargs: Any) -> Any:
     raise AssertionError("the effect was reached")
 
 
+def _owned() -> Any:
+    run = agent_runs.NATIVE_RUN.get()
+    assert run is not None
+    return run.ownership
+
+
 async def _model(slots: Any, resolved: Any) -> None:
     from arbora.fleet.gated_model import gated_models
 
-    model = gated_models(
-        lambda _id: resolved, slots, None, lambda: agent_runs.NATIVE_RUN.get().ownership
-    )("m")
+    model = gated_models(lambda _id: resolved, slots, None, _owned)("m")
     await model.request([], None, None)
 
 

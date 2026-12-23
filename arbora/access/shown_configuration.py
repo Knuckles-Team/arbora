@@ -18,10 +18,13 @@ from urllib.parse import SplitResult, urlsplit
 
 from scion_sdk.privacy import sanitize_tool_response
 
-__all__ = ["readable_parts"]
+__all__ = ["readable_parts", "tool_groups"]
 
 _NO_ADDRESS = "[address not readable]"
 _NO_TEXT = "[not readable]"
+_NO_REFERENCE = "[not a valid reference]"
+#: Where a secret lies, as the server registry accepts it.
+_REFERENCE = re.compile(r"(?:env|vault|secret)://[A-Za-z0-9][A-Za-z0-9_./#-]*")
 #: ``user:password@host`` without a scheme; an image that names its digest is none.
 _SIGNED_IN = re.compile(r"[^/@]*:[^@]*@(?!sha256:)")
 
@@ -93,19 +96,46 @@ def _command(text: str) -> str:
     return _line(text) if text.isprintable() else _NO_TEXT
 
 
+def _reference(text: str) -> str:
+    """The place of a secret; a text that is no place could be the secret itself."""
+    return text if _REFERENCE.fullmatch(text) else _NO_REFERENCE
+
+
+def _hosts(names: Sequence[str]) -> list[str]:
+    return [_text("host", name) for name in names]
+
+
 #: How a part is shown; one without an entry is shown as it is, after the mask.
 _AS: Mapping[str, Callable[[str], str | None]] = MappingProxyType(
-    {"url": _address, "issuer": _address, "command": _command}
+    {
+        "url": _address,
+        "issuer": _address,
+        "command": _command,
+        "secret_ref": _reference,
+    }
 )
+#: The same for a list of texts; any other list stays hidden.
+_LIST_AS: Mapping[str, Callable[[Sequence[str]], list[str]]] = MappingProxyType(
+    {"args": _words, "allowed_private_hosts": _hosts}
+)
+#: Tool names are put together in rows of this many characters.
+_ROW = 400
+#: Most rows of one group; the tools that run without a question get the most.
+_ROWS = 6
+_ROWS_UNATTENDED = 30
 
 
 def _readable(name: str, value: Any) -> Any:
     """What is shown of one part, or ``None`` when it stays hidden."""
     if isinstance(value, str):
         return _AS.get(name, lambda text: _text(name, text))(value)
-    if name == "args" and isinstance(value, list | tuple):
-        return _words(value) if all(isinstance(word, str) for word in value) else None
+    if name in _LIST_AS and _is_texts(value):
+        return _LIST_AS[name](value)
     return None
+
+
+def _is_texts(value: Any) -> bool:
+    return isinstance(value, list | tuple) and all(isinstance(v, str) for v in value)
 
 
 def _once(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -135,3 +165,59 @@ def readable_parts(
     read = {name: _readable(name, given[name]) for name in names if name in given}
     shown = {name: part for name, part in read.items() if part is not None}
     return shown, {k: v for k, v in given.items() if k not in shown}
+
+
+def _tool(name: str) -> str:
+    """A tool's name; quoted when it could be read as more than one."""
+    return name if re.fullmatch(r"[\w.:/-]+", name, re.ASCII) else json.dumps(name)
+
+
+def _in_rows(names: Collection[str]) -> list[list[str]]:
+    rows: list[list[str]] = []
+    room = 0
+    for name in sorted(names):
+        if len(name) + 2 > room:
+            rows.append([])
+            room = _ROW
+        rows[-1].append(name)
+        room -= len(name) + 2
+    return rows
+
+
+def _group(label: str, tools: Collection[str], most: int = _ROWS) -> dict[str, str]:
+    """How many tools a group has and how many of them are cut, then the names in rows."""
+    rows = _in_rows([_tool(name) for name in tools])[:most]
+    cut = len(tools) - sum(map(len, rows))
+    count = f"{len(tools)} tools" + f", {cut} of them not shown" * bool(cut)
+    return {label: count} | {
+        f"{label}[{i}]": ", ".join(row) for i, row in enumerate(rows)
+    }
+
+
+def _unattended(tools: Any, stated: Mapping[Any, Any]) -> dict[str, str]:
+    """The tools that run without a question, and those of them without a stated effect."""
+    if not _is_texts(tools):
+        return {}
+    unstated = set(tools) - set(stated)
+    rows = _group("unattended", set(tools), _ROWS_UNATTENDED)
+    return rows | (
+        _group("unattended, effect not stated", unstated) if unstated else {}
+    )
+
+
+def tool_groups(params: Mapping[str, Any]) -> dict[str, str]:
+    """What the admission of a server decides for its tools, grouped.
+
+    ``unattended`` tools run without a question later; one without a stated effect counts
+    as ``write``. A group says its number of tools, so an approver sees when names are
+    missing from the bounded text.
+    """
+    given = params.get("effects")
+    effects = given if isinstance(given, Mapping) else {}
+    rows = _unattended(params.get("unattended"), effects)
+    if not _is_texts(list(effects.values())):
+        return rows
+    for effect in sorted(set(effects.values())):
+        tools = [str(tool) for tool, stated in effects.items() if stated == effect]
+        rows |= _group(f"effects.{_tool(effect)}", tools)
+    return rows

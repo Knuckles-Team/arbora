@@ -235,7 +235,7 @@ Run `arbora-identity rotate` once at a time. Two runs at the same moment can los
 ## Harden a demo install
 
 1. Run `setup-config doctor` and confirm the bind address, issuer, tenant, secret delivery and policy status.
-2. Configure the identity provider and run `arbora-identity setup`. It also creates the first administrator, which is for emergencies on the host.
+2. Configure the identity provider and run `arbora-identity setup`. It also creates the first administrator, which is for emergencies on the host. This version offers no enrolment of a second factor for arbora's own accounts; demand one at the identity provider.
 3. Rotate any auto-generated arbora service secret in both arbora and the engine, then restart the affected units together.
 4. Configure an external IdP only after its issuer, redirect URI, trust roots and scope mappings are reviewed. Dry-run mapping rules on sample claims, especially rules that could grant `identity:admin` or an approver group.
 5. For a store that already has local people, run the link migration dry-run and require **zero ownership changes** before `arbora-identity setup`. Verify the browser path with an ordinary user of the provider.

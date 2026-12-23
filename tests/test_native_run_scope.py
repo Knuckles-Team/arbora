@@ -11,6 +11,7 @@ import pytest
 from meristem.host_ports import HostPorts
 
 from arbora import agent_runs, work_items
+from arbora.a2a.agent_start import DEFINITION_KEY
 from arbora.a2a.authority import WorkItemA2AAuthority
 from arbora.api.domain.agent_host.host_port_adapters import (
     HostPortsSlot,
@@ -42,6 +43,10 @@ CLAIM = {
 }
 
 
+#: The durable item of an admitted run names the definition its agent was checked with.
+ITEM = {"metadata": {DEFINITION_KEY: "sha256:" + "a" * 64}}
+
+
 def scope(**changes: Any) -> Any:
     return agent_runs.native_run_scope(
         **{
@@ -67,7 +72,7 @@ async def test_real_a2a_run_exposes_claim_only_to_host_planning(
         agent_runs, "run_config", lambda config: {"agent_model": "test"}
     )
     monkeypatch.setattr(work_items, "claim_specific", lambda *a, **k: dict(CLAIM))
-    monkeypatch.setattr(work_items, "get_work_item", lambda *a, **k: {})
+    monkeypatch.setattr(work_items, "get_work_item", lambda *a, **k: dict(ITEM))
     monkeypatch.setattr(
         work_items, "commit_result", lambda *a, **k: commits.append((a, k))
     )
@@ -209,7 +214,7 @@ async def test_a2a_binds_actual_engine_graph_not_caller_default(
     from arbora.mcp_server.task_plan import TaskPlanConfig
 
     monkeypatch.setattr(work_items, "claim_specific", lambda *a, **k: dict(CLAIM))
-    monkeypatch.setattr(work_items, "get_work_item", lambda *a, **k: {})
+    monkeypatch.setattr(work_items, "get_work_item", lambda *a, **k: dict(ITEM))
     monkeypatch.setattr(work_items, "commit_result", lambda *a, **k: None)
     seen = []
 

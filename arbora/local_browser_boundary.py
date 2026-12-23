@@ -13,13 +13,14 @@ from arbora.security.session import use_session
 logger = logging.getLogger(__name__)
 
 
-class _OwnedBoundary(LocalBrowserBoundary):
-    """The one boundary the owner issues; the public class cannot be built."""
+def _issued(handler: Any) -> LocalBrowserBoundary:
+    """The one boundary the owner issues; the public class cannot be built.
 
-    __slots__ = ()
-
-    def __init__(self, handler: Any) -> None:
-        self._handler = handler
+    The web host takes this exact class and no subclass of it.
+    """
+    boundary = object.__new__(LocalBrowserBoundary)
+    boundary._handler = handler
+    return boundary
 
 
 def local_browser_boundary(owner: LocalBrowserChannelOwner) -> LocalBrowserBoundary:
@@ -44,7 +45,7 @@ def local_browser_boundary(owner: LocalBrowserChannelOwner) -> LocalBrowserBound
         async with asyncio.timeout(1):
             await send({"type": "websocket.close", "code": 4403})
 
-    return _OwnedBoundary(handler)
+    return _issued(handler)
 
 
 async def _serve(owner: Any, scope: Any, receive: Any, send: Any) -> None:

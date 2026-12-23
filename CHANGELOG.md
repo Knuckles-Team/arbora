@@ -92,6 +92,13 @@
   - Trust that the engine recorded for `fleet.call` as a whole does not carry over. A tool that writes needs a confirmed plan until it has clean outcomes of its own.
   - An existing approval rule for `fleet.call` stays valid for each tool without a rule of its own. To gate one tool differently, call `approvals.rules.set` with `action_kind` set to `fleet.call:<server>:<tool>`.
   - A tool that declares neither `readOnlyHint: true` nor `destructiveHint: false` now counts as destructive and needs an approved plan; it counted as a write before. Without an approval rule for the tool or for `fleet.call` one person with the role `operator` approves each such call. Install connector versions that declare the effects of their tools to be asked less often.
+- Scheduled curation does not run in this version. `ARBORA_CURATOR_TICK_S` is `0` by default. The readiness report shows the curator as not available in this version.
+- **Arbora checks an agent before each run.** A run gets its instructions and its tools only from the agent's own library record. Each refusal says its reason in a sentence, before anything is started.
+  - **Action needed if you changed a built-in agent.** The built-in agents run only with exactly the content that arbora ships. A changed one is refused with `agent_changed`; save your version under a new name. A saved agent that sets limits, model settings or contracts in `runtime`, or another model or ontology than the shipped one, is refused too, because a run does not apply them yet. Removing a tool or skill stops every agent that names it. Arbora publishes only the ones that are missing, and an agent that an administrator removed stays removed.
+  - An agent you saved needs a skill, and may use only the skills that arbora ships and the tools that a run offers.
+  - `agents.run` refuses a skill that is not the agent's own, unless the run names a workflow that holds it.
+- A message that names its agent in `metadata.agent_id`, `agentId`, `agentName` or `agent` is refused unless `metadata.agent_name` names the same one; only that field is read. It ran on the default agent before.
+- **`fleet.deploy_watch.dispatch` and `fleet.reconcile.run` need `fleet:control` and a confirmed plan, and only a person may call them.** Before, `mcp:delegate` was enough to roll a service back with probes that the caller supplied. The plan names the connector, the tool and the workload that it changes.
 
 ### Removed
 
@@ -145,6 +152,9 @@
 - Sign-in with an OIDC provider starts again. Arbora sent the engine a login state that it refuses and expected another reply kind, so every start ended with 503.
 - A sign-in through a provider ends only in the browser that started it. Before, the answer of a sign-in opened a session in any browser that brought it.
 - Arbora starts while the identity provider does not answer. The readiness reports the sign-in as unavailable until the provider is back.
+- The chart with a separate engine (`topology: out-of-process-shared`) starts. It gives arbora a `tls://` address, which arbora refused as malformed. Arbora trusts the certificate authority under `ca.crt` in the secret `engine.tls.secretName`; `engine.tls.authorityKey` names another key, and an empty value uses the public authorities.
+- **The records of a connected source can be read by a person.** Before, a record that brought no access list was visible to arbora's own process only, also for an administrator. The administrators read it now, or the person whose own credential fetched it. A list of the source stays as it is.
+- **You decide who reads what a connected server brings in.** `fleet.server.set_readers` sets the readers: the owner for a personal server, an administrator for the others. `fleet.status` shows them. Saved research pages and imported account activity belong to the person who asked for them.
 
 ### Security
 
@@ -154,12 +164,16 @@
 
 ### Known limits
 
-- No run starts with a limit that arbora would not hold. A run that names a role (`role_instance_id`), an assistant profile (`assistant_profile_ref`), `tool_allowlist`, `scope_ceiling` or `delegated_grants` is refused with `RUN_LIMIT_NOT_ENFORCED` and the name of the field, over `agents.run` and over A2A. A schedule with the target `roles.run` can not be saved.
+- A person can not enrol a second factor in arbora in this version. The operations `identity.self.mfa.*` and the routes `/auth/mfa/totp/enroll` and `/auth/mfa/totp/confirm` are not offered. A factor enrolled earlier still works at sign-in and can be removed with `/auth/mfa/totp/disable`. Demand the second factor at your identity provider. Before the upgrade, remove the demand for one from each group of arbora's own accounts: a member without a factor can not sign in and can not enrol.
 - No agent runs from a chat channel. A message in a channel never decides an approval.
 - Stored messages without an answer are not retried.
+- No run starts with a limit that arbora would not hold. A run that names a role (`role_instance_id`), an assistant profile (`assistant_profile_ref`), `tool_allowlist`, `scope_ceiling` or `delegated_grants` is refused with `RUN_LIMIT_NOT_ENFORCED` and the name of the field, over `agents.run` and over A2A. A schedule with the target `roles.run` can not be saved.
 - An agent run can not be scheduled. `schedules.create` refuses it and says so.
 - The records of a run belong to arbora's process. A person reads them with `agents.tasks.get` and `runs.events`, not with a free graph query. Runs of an older version keep their history.
 - A restart of arbora ends the runs that it works on. Each ends as failed with `RUN_INTERRUPTED` within about two minutes after arbora serves again, and its last message says so. Arbora repeats nothing and does not take the run up again: look at what it may already have done, then start it again. An approval that was asked or given for the run has no further effect.
+- A conversation turn that `participant.turn.append` stores is private to the account that stored it. The other participants do not read it, not even when `participant.scope.put` names them in `shared_with`.
+- Sharing through arbora is not available yet; it comes with the next engine version.
+- When arbora cannot record who is affected by ending a session or by a message to another session, the call answers INDETERMINATE although nothing happened.
 
 ## [0.1.12] - 2026-12-10
 

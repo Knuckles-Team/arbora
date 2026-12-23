@@ -205,7 +205,7 @@ def _served_invocation(
     or the one this host starts itself; the surface is the same (ARBORA-HOST-R047).
     """
     from arbora.a2a.source_grant import EngineSourceGrants
-    from arbora.ingest.source_readers import SourceReaders
+    from arbora.api.domain.ingest.source_readers import SourceReaders
     from arbora.mcp_server.backing.server_parser import create_mcp_parser
     from arbora.mcp_server.current_plan_reader import NativeCurrentPlanReader
     from arbora.mcp_server.fleet_composition import LateFleetGateway, LateServerAdmin
@@ -296,7 +296,7 @@ def _bind_source_readers(readers: Any, fleet_mux: Any) -> None:
     def config_of(name: str) -> Any:
         return getattr(fleet_mux.children.get(name), "cfg", None)
 
-    readers.bind(config_of)
+    readers.bind(config_of, _registered_server)
 
 
 def _bind_served_fleet(
@@ -324,6 +324,14 @@ def _bind_served_fleet(
             feature_schema=invocation.decision_feature_schema,
             principal=invocation.decision_principal,
         )
+
+
+def _registered_server(name: str) -> Any:
+    """The record of one server in the view in memory, or ``None``."""
+    from arbora.fleet.server_registry import registry_view
+
+    view = registry_view()
+    return view.get(name) if view is not None else None
 
 
 def _register_resident_surface(
