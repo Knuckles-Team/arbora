@@ -16,6 +16,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from medulla import EngineResponseError
 
 from arbora.access.action_policy import ActionPolicies
 from arbora.api.contracts.provisioning import _import_request
@@ -64,6 +65,10 @@ class _Registry(FakeEgEngine):
         self.registers: list[tuple[dict[str, Any], str]] = []
         self.attested: list[str] = []
         self.list_error: Exception | None = None
+        #: The servers whose registration the engine refuses.
+        self.refuses: set[str] = set()
+        #: What somebody else registered: the fields of a listed server.
+        self.said: dict[str, dict[str, Any]] = {}
         #: connector -> (catalog binding dict, pack_digest hex) of its head.
         self.heads: dict[str, tuple[dict[str, Any], str]] = {}
 
@@ -82,6 +87,7 @@ class _Registry(FakeEgEngine):
                 "last_heartbeat_ms": 1,
                 "lease_expires_at_ms": lease,
             }
+            | self.said.get(name, {})
             for name, lease in sorted(self.leases.items())
         ]
         return {
@@ -94,7 +100,12 @@ class _Registry(FakeEgEngine):
             "registry_digest": "3" * 64,
         }
 
+    def _only_the_owner(self, name: str) -> None:
+        if name in self.refuses:
+            raise EngineResponseError("ACCESS_DENIED", "not the owner")
+
     def _on_RegisterServer(self, params: Any, key: Any) -> Any:
+        self._only_the_owner(params["name"])
         self.registers.append((params, key))
         self.leases[params["name"]] = NOW_MS + params["ttl_secs"] * 1000
         return "registered"
@@ -589,6 +600,44 @@ def test_self_registrations_renew_at_their_live_url_without_a_served_url(
 
     assert report.renewed == ["arbora"]
     assert eg.registers[0][0]["url"] == SELF_URL
+
+
+@pytest.mark.spec("ARBORA-FLEET-R028")
+def test_a_refused_registration_stops_that_server_alone(eg: _Registry) -> None:
+    eg.refuses = {"alpha-mcp"}
+
+    report = _run_in_session(
+        onboard_fleet(_onboarding(eg), (ALPHA, BETA), served_url=SELF_URL)
+    )
+
+    assert list(report.failed) == ["alpha-mcp"]
+    assert "ACCESS_DENIED" in report.failed["alpha-mcp"]
+    assert report.onboarded == ["beta-mcp"]
+    assert "alpha-mcp" not in report.renewed and "arbora" in report.renewed
+    assert [connector for connector, _ in _RecordingSink.imported] == ["beta-mcp"]
+
+    eg.refuses = set()
+    again = _run_in_session(
+        onboard_fleet(_onboarding(eg), (ALPHA, BETA), served_url=SELF_URL)
+    )
+    assert again.failed == {} and "alpha-mcp" in again.onboarded
+
+
+@pytest.mark.spec("ARBORA-FLEET-R028")
+def test_a_renewal_changes_nothing_that_somebody_else_registered() -> None:
+    registry = _Registry(leases={"alpha-mcp": 1, "moved-mcp": 1})
+    own = {"resources": {"api_token": "openbao://kv/alpha"}, "desired": "disabled"}
+    registry.said = {"alpha-mcp": {**own, "transport": "sse"}, "moved-mcp": own}
+    moved = {"alpha-mcp": "http://alpha-mcp/mcp", "moved-mcp": "http://elsewhere/mcp"}
+    asyncio.run(
+        ensure_server_registrations(
+            registry, moved, renew_margin_ms=RENEW_MARGIN_MS, now_ms=NOW_MS
+        )
+    )
+    same, new = (params for params, _key in registry.registers)
+    assert json.loads(same["resources_json"]) == own["resources"]
+    assert (same["transport"], same["desired"]) == ("sse", "disabled")
+    assert (new["resources_json"], new["desired"]) == ("{}", "enabled")
 
 
 def test_registry_outage_reports_and_captures_nothing(eg: _Registry) -> None:

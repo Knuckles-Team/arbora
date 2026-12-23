@@ -184,7 +184,7 @@ def contract_pack(seed: bytes | None = b"seed-v1", manifest: bytes = b"m1"):
 class GroupSteps:
     """Doubles of the steps that a group of connectors shares in the engine."""
 
-    async def renew(self, endpoints, *, now_ms=None):
+    async def renew(self, endpoints, *, now_ms=None, refused=None):
         return ()
 
     def decide_imports(self, connectors):

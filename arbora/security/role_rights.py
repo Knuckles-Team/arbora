@@ -89,6 +89,7 @@ OWN_DATA: Mapping[str, str] = MappingProxyType(
 #: Rights that the engine checks inside a call and that no operation declares.
 UNDECLARED: Mapping[str, str] = MappingProxyType(
     {
+        "admin:fleet-catalog": "changes a server that somebody else registered",
         "kv:shared:write": "writes shared records",
     }
 )

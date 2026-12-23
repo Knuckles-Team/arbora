@@ -305,3 +305,13 @@ def test_a_new_operation_needs_no_new_line_in_a_list():
 
     rights = role_rights([Operation()], {"shelf:read": "user"})
     assert all(rights[role] == ("shelf:read",) for role in ROLES)
+
+
+@pytest.mark.spec("ARBORA-FLEET-R028")
+def test_only_an_administrator_changes_a_server_that_arbora_registered(
+    operations, classes
+):
+    """The engine asks for this right when the caller does not own the registration."""
+    rights = role_rights(operations, classes)
+    holders = {role for role in ROLES if "admin:fleet-catalog" in rights[role]}
+    assert holders == {ADMINISTRATOR}

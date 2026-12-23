@@ -185,19 +185,99 @@ async def registry_page(commons: Any) -> Any:
     return await send_list_registered_servers(commons, {"request": {}}, COMMONS_GRAPH)
 
 
-async def _without_a_long_lease(
-    commons: Any, endpoints: Mapping[str, str], needed_until_ms: int
-) -> tuple[str, ...]:
-    """The endpoints that EG does not list, or whose lease ends before this time."""
-    leases = {
-        entry.name: int(entry.lease_expires_at_ms)
-        for entry in (await registry_page(commons)).entries
-    }
-    return tuple(
-        name
-        for name in endpoints
-        if name not in leases or 0 < needed_until_ms >= leases[name]
+def _lasts(entry: Any, needed_until_ms: int) -> bool:
+    return entry is not None and not (
+        0 < needed_until_ms >= int(entry.lease_expires_at_ms)
     )
+
+
+def _registration(name: str, url: str, entry: Any) -> dict[str, Any]:
+    """What to register: a listed server at the same address keeps all it says.
+
+    Somebody else may have registered it. Then arbora may renew it, but not change it.
+    """
+    said = {
+        "resources_json": "{}",
+        "transport": "streamable_http",
+        "desired": "enabled",
+    }
+    if entry is not None and entry.url == url:
+        said = {
+            "resources_json": json.dumps(entry.resources or {}, sort_keys=True),
+            "transport": entry.transport.value,
+            "desired": entry.desired.value,
+        }
+    return {"name": name, "url": url, "ttl_secs": REGISTRATION_TTL_SECS, **said}
+
+
+def _registration_key(name: str, url: str, renew_margin_ms: int, now: int) -> str:
+    """The idempotency key of one issue, never of a server.
+
+    The engine refuses a key whose receipt an earlier issue has committed
+    (IDEMPOTENCY_CONFLICT). Each renewal window therefore carries its own key, and
+    every other registration, also one after a lapsed lease, gets a fresh one.
+    """
+    issue = now // renew_margin_ms if renew_margin_ms else secrets.token_hex(8)
+    return f"arbora:register-server:{name}:{url}:{issue}"
+
+
+async def _register_all(
+    commons: Any,
+    due: Mapping[str, dict[str, Any]],
+    key_of: Callable[[str, str], str],
+) -> dict[str, Exception]:
+    """Register these servers side by side; the faults by server."""
+    from medulla.generated.cluster import send_register_server
+
+    slots = asyncio.Semaphore(REGISTRATIONS_AT_ONCE)
+
+    async def register(name: str, registration: dict[str, Any]) -> None:
+        async with slots:
+            await send_register_server(
+                commons,
+                registration,
+                COMMONS_GRAPH,
+                idempotency_key=key_of(name, registration["url"]),
+            )
+
+    answers = await asyncio.gather(
+        *(register(name, registration) for name, registration in due.items()),
+        return_exceptions=True,
+    )
+    return {
+        name: answer
+        for name, answer in zip(due, answers, strict=True)
+        if isinstance(answer, Exception)
+    }
+
+
+def _due(
+    entries: Iterable[Any],
+    endpoints: Mapping[str, str],
+    now_ms: int,
+    renew_margin_ms: int,
+) -> dict[str, dict[str, Any]]:
+    """The registrations to send: every endpoint whose lease does not last."""
+    listed = {entry.name: entry for entry in entries}
+    needed_until = now_ms + renew_margin_ms if renew_margin_ms else 0
+    return {
+        name: _registration(name, url, listed.get(name))
+        for name, url in endpoints.items()
+        if not _lasts(listed.get(name), needed_until)
+    }
+
+
+def _registered(
+    due: Iterable[str],
+    faults: dict[str, Exception],
+    refused: dict[str, Exception] | None,
+) -> tuple[str, ...]:
+    """The names without a fault. The faults go to ``refused``, or the first is raised."""
+    if refused is not None:
+        refused.update(faults)
+    elif faults:
+        raise next(iter(faults.values()))
+    return tuple(name for name in due if name not in faults)
 
 
 async def ensure_server_registrations(
@@ -206,55 +286,28 @@ async def ensure_server_registrations(
     *,
     renew_margin_ms: int = 0,
     now_ms: int | None = None,
+    refused: dict[str, Exception] | None = None,
 ) -> tuple[str, ...]:
     """Register each ``name -> URL`` endpoint without a sufficiently live lease.
+
+    Returns the names that are registered now. With ``refused`` a server that the
+    engine does not register is noted there and the others go on; without it the first
+    such fault is raised.
 
     EG lists only live registrations. With ``renew_margin_ms`` zero, any
     listed registration is left untouched. A positive margin re-registers a
     lease that lapses within that window.
-
-    Idempotency keys are per-issue, never per-server: the engine re-derives
-    the lease server-side on every RegisterServer, and it refuses a key
-    whose receipt was already committed by an earlier issue
-    (IDEMPOTENCY_CONFLICT). Each renewal window therefore carries its own
-    key, and every other (re)registration gets a fresh one.
     """
 
-    from medulla.generated.cluster import send_register_server
-
     now = int(time.time() * 1000) if now_ms is None else now_ms
-    due = await _without_a_long_lease(
-        commons, endpoints, now + renew_margin_ms if renew_margin_ms else 0
+    entries = (await registry_page(commons)).entries
+    due = _due(entries, endpoints, now, renew_margin_ms)
+    faults = await _register_all(
+        commons,
+        due,
+        lambda name, url: _registration_key(name, url, renew_margin_ms, now),
     )
-    slots = asyncio.Semaphore(REGISTRATIONS_AT_ONCE)
-
-    async def register(name: str) -> None:
-        url = endpoints[name]
-        if renew_margin_ms:
-            key = f"arbora:register-server:{name}:{url}:{now // renew_margin_ms}"
-        else:
-            # A fresh key per issue: reusing the key of an earlier, already
-            # committed issue is refused as IDEMPOTENCY_CONFLICT, and a
-            # first-start (re)registration after a lease lapse is a new
-            # operation, not a replay of the old receipt.
-            key = f"arbora:register-server:{name}:{url}:{secrets.token_hex(8)}"
-        async with slots:
-            await send_register_server(
-                commons,
-                {
-                    "name": name,
-                    "url": url,
-                    "resources_json": "{}",
-                    "ttl_secs": REGISTRATION_TTL_SECS,
-                    "transport": "streamable_http",
-                    "desired": "enabled",
-                },
-                COMMONS_GRAPH,
-                idempotency_key=key,
-            )
-
-    await asyncio.gather(*map(register, due))
-    return due
+    return _registered(due, faults, refused)
 
 
 async def ensure_registrations(

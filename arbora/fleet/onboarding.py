@@ -275,9 +275,17 @@ class FleetOnboarding:
         return self.engine.graph_compute.for_graph(COMMONS_GRAPH).async_client
 
     async def renew(
-        self, endpoints: Mapping[str, str], *, now_ms: int | None = None
+        self,
+        endpoints: Mapping[str, str],
+        *,
+        now_ms: int | None = None,
+        refused: dict[str, Exception] | None = None,
     ) -> tuple[str, ...]:
-        """Register every endpoint whose lease is absent or lapses soon."""
+        """Register every endpoint whose lease is absent or lapses soon.
+
+        With ``refused`` a server that is not registered is noted there, and the others
+        are registered; without it the first fault is raised.
+        """
 
         from arbora.semantic_provisioning import (
             COMMONS_GRAPH,
@@ -293,6 +301,7 @@ class FleetOnboarding:
                     endpoints,
                     renew_margin_ms=RENEW_MARGIN_MS,
                     now_ms=now_ms,
+                    refused=refused,
                 )
 
     async def _send_release(self, request: dict[str, Any]) -> Any:
@@ -1356,6 +1365,12 @@ class _RegistryUnavailable(Exception):
     """No server can be registered now, so the pass ends."""
 
 
+def _name_unregistered(report: Any, refused: Mapping[str, Exception]) -> None:
+    for name, fault in refused.items():
+        report.failed.setdefault(name, _failure(fault))
+        logger.warning("%s is not registered: %s", name, fault, exc_info=fault)
+
+
 async def _renew_all(
     onboarding: FleetOnboarding,
     endpoints: Sequence[FleetEndpoint],
@@ -1365,7 +1380,9 @@ async def _renew_all(
 ) -> None:
     targets = await onboarding.self_endpoints(self_served_connectors(), served_url)
     targets.update({item.name: item.url for item in endpoints})
-    report.renewed.extend(await onboarding.renew(targets))
+    refused: dict[str, Exception] = {}
+    report.renewed.extend(await onboarding.renew(targets, refused=refused))
+    _name_unregistered(report, refused)
 
 
 async def _renew_or_end(

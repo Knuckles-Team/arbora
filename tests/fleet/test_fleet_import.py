@@ -21,6 +21,14 @@ FLEET = [
 ]
 
 
+def _stopped_at(refused: dict[str, str], names: Any, step: str) -> dict[str, Exception]:
+    return {
+        name: ValueError(f"{name}: {step}")
+        for name in names
+        if refused.get(name) == step
+    }
+
+
 class _Onboarding:
     """Records each engine operation of a pass, in order."""
 
@@ -69,8 +77,9 @@ class _Onboarding:
     async def ensure_authority(self) -> None:
         return None
 
-    async def renew(self, _endpoints: Any) -> None:
+    async def renew(self, endpoints: Any, *, refused: Any) -> None:
         self.calls.append("register")
+        refused.update(_stopped_at(self.refused, endpoints, "register"))
 
     def decide_imports(self, _connectors: Any) -> object:
         self.calls.append("decide")
@@ -125,7 +134,9 @@ async def test_a_group_reads_before_its_first_write_and_shares_its_writes() -> N
     assert all(not c.startswith("finish") for c in onboarding.calls[:stored])
 
 
-@pytest.mark.parametrize("step", ["answered", "prepare", "head", "import", "catalogs"])
+@pytest.mark.parametrize(
+    "step", ["answered", "prepare", "head", "register", "import", "catalogs"]
+)
 @pytest.mark.spec("ARBORA-FLEET-R041.17.4")
 async def test_a_faulty_connector_drops_out_alone(step: str) -> None:
     onboarding = _Onboarding()
@@ -303,7 +314,7 @@ async def test_a_pack_is_taken_over_before_it_is_read_and_without_its_catalog() 
 async def test_an_unreachable_engine_fails_the_group_and_finishes_nobody() -> None:
     onboarding = _Onboarding()
 
-    async def unreachable(_endpoints: Any) -> None:
+    async def unreachable(_endpoints: Any, *, refused: Any) -> None:
         raise ConnectionError("engine")
 
     onboarding.renew = unreachable  # type: ignore[method-assign]

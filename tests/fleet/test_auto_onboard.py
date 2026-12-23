@@ -181,7 +181,7 @@ async def test_registration_and_release_start_one_pass_each(monkeypatch) -> None
         async def renew_stale_receipt(self, pack):
             return False
 
-        async def renew(self, endpoints, *, now_ms=None):
+        async def renew(self, endpoints, *, now_ms=None, refused=None):
             renewed.extend(endpoints)
             return ()
 

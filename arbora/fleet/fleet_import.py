@@ -140,8 +140,13 @@ class GroupImport:
         item.terms.pauses = tries
 
     async def _register(self) -> None:
-        """The registrations that an import needs; one that is long enough stays."""
-        await self.onboarding.renew({i.name: i.endpoint.url for i in self._left()})
+        """The registrations that an import needs; one that is long enough stays.
+
+        A server that the engine does not register stops alone, until the next pass.
+        """
+        await self.onboarding.renew(
+            {i.name: i.endpoint.url for i in self._left()}, refused=self.failed
+        )
 
     async def _import(self) -> None:
         changed = [item for item in self._left() if item.changed]
