@@ -36,10 +36,11 @@ class _Person:
     async def write(self, op_id: str, **params: Any) -> dict[str, Any]:
         """Preview the write, then confirm exactly this preview."""
         key = {"Idempotency-Key": uuid.uuid4().hex}
-        shown = await self._post(op_id, {**params, "require_plan": True}, **key)
+        body = {**params, "require_plan": True}
+        shown = await self._post(op_id, body, **key)
         plan_ref = shown.json()["error"]["details"].get("plan_ref")
         assert plan_ref, (op_id, shown.text)
-        reply = await self._post(op_id, params, **key, **{"Arbora-Plan-Ref": plan_ref})
+        reply = await self._post(op_id, body, **key, **{"Arbora-Plan-Ref": plan_ref})
         assert reply.status_code == httpx.codes.OK, (op_id, reply.text)
         return reply.json()["result"]["value"]
 

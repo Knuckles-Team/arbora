@@ -26,8 +26,10 @@ from tests.test_real_boot import _booted_stack
 
 pytestmark = [pytest.mark.real_boot, pytest.mark.timeout(2400)]
 
-#: Answers that say nobody serves the operation.
-_UNKNOWN = frozenset({"UNKNOWN_OP", "UNKNOWN_METHOD", "METHOD_NOT_YET_SERVED"})
+#: Answers that say nobody serves the operation, or that it did not take its own plan.
+_UNKNOWN = frozenset(
+    {"UNKNOWN_OP", "UNKNOWN_METHOD", "METHOD_NOT_YET_SERVED", "PLAN_MISMATCH"}
+)
 #: Answers that must say which part is missing or why.
 _MUST_EXPLAIN = frozenset({"UNAVAILABLE", "ENGINE_UNAVAILABLE", "INTERNAL"})
 #: Words of a part that the start of arbora itself should have built.
@@ -101,14 +103,17 @@ class _Caller:
 
     async def _call(self, op: Any) -> httpx.Response:
         headers = {"Idempotency-Key": uuid.uuid4().hex}
+        asked: dict[str, bool] = {}
         reply = await self._post(op, headers)
         if "preview_with_require_plan" in reply.text:
             # The caller's rule asks for a confirmation that the operation itself does not.
-            reply = await self._post(op, headers, require_plan=True)
+            asked["require_plan"] = True
+            reply = await self._post(op, headers, **asked)
         plan_ref = _plan_to_confirm(op, reply)
         if plan_ref is None:
             return reply
-        return await self._post(op, {**headers, "Arbora-Plan-Ref": plan_ref})
+        confirmed = {**headers, "Arbora-Plan-Ref": plan_ref}
+        return await self._post(op, confirmed, **asked)
 
     async def ask(self, op: Any) -> None:
         async with self._slots:
