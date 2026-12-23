@@ -39,7 +39,10 @@ from arbora.semantic_content import (
 #: The pack index URI prefix of a seed part (``seed://identity``, ``seed://catalog``).
 SEED_URI_PREFIX = "seed://"
 COMMONS_GRAPH = "__commons__"
-TENANT_GRAPH_TYPE = "Team"
+COMMONS_GRAPH_TYPE = "Commons"
+#: The only type whose members the engine admits by their tenant role; it records the
+#: creator's verified tenant as the owner (ARBORA-HOST-R045).
+TENANT_GRAPH_TYPE = "Tenant"
 #: The system graph that durable WorkItems (leases, queues, dispatch) live on.
 #: A fresh store has no such graph, and every WorkItem read then fails.
 CONTROL_GRAPH = "__control__"
@@ -120,16 +123,16 @@ def shell_context(tenant_id: str, key: str) -> Any:
 async def ensure_tenant_graph(
     client: Any, graph: str, graph_type: str = TENANT_GRAPH_TYPE
 ) -> bool:
-    """Create the graph when absent; return whether it was created."""
+    """Create the graph when absent; return whether it was created.
 
-    from medulla.generated.cluster import (
-        decode_list_graphs,
-        send_create_graph,
-        send_list_graphs,
-    )
+    An existing graph that should be a tenant graph and is not stops the start: the
+    engine would refuse every person of the tenant there, without naming the cause.
+    """
 
-    listed = decode_list_graphs(await send_list_graphs(client, {}, graph))
-    if any(listing.name == graph for listing in listed):
+    from medulla.generated.cluster import send_create_graph
+
+    if found := await _type_of(client, graph):
+        _require_tenant_type(graph, found, graph_type)
         return False
     await send_create_graph(
         client,
@@ -138,6 +141,29 @@ async def ensure_tenant_graph(
         idempotency_key=f"arbora:create-graph:{graph}",
     )
     return True
+
+
+async def _type_of(client: Any, graph: str) -> str:
+    """The type of an existing graph, and nothing for one that does not exist."""
+    from medulla.generated.cluster import decode_list_graphs, send_list_graphs
+
+    listed = decode_list_graphs(await send_list_graphs(client, {}, graph))
+    return next((item.type.value for item in listed if item.name == graph), "")
+
+
+def _require_tenant_type(graph: str, found: str, wanted: str) -> None:
+    """Refuse an existing graph that its tenant's people could not use."""
+    if wanted == TENANT_GRAPH_TYPE and found != wanted:
+        raise SemanticProvisioningError(
+            f"graph {graph!r} exists with the type {found!r}, but a tenant's graph must "
+            f"have the type {wanted!r}: the people of the tenant could not use it. It was "
+            "created by an earlier arbora; the upgrade notes say how to replace it."
+        )
+
+
+def session_graph_type(graph: str) -> str:
+    """The type of a session's graph: a tenant's own one, or the shared commons."""
+    return COMMONS_GRAPH_TYPE if graph == COMMONS_GRAPH else TENANT_GRAPH_TYPE
 
 
 async def ensure_base_graphs(
@@ -153,8 +179,9 @@ async def ensure_base_graphs(
         return {}
     bind = bind_graph or bind_session_graph
     created: dict[str, bool] = {}
+    own = str(session.graph)
     for graph, graph_type in (
-        (str(session.graph), TENANT_GRAPH_TYPE),
+        (own, session_graph_type(own)),
         (CONTROL_GRAPH, CONTROL_GRAPH_TYPE),
     ):
         with bind(graph):

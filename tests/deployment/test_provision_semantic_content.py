@@ -51,7 +51,7 @@ class _Engine(FakeEgEngine):
 
     def _on_ListGraphs(self, _params: Any, _key: Any) -> Any:
         return [
-            {"name": name, "type": "Team", "valid": True, "index_manifests": []}
+            {"name": name, "type": "Tenant", "valid": True, "index_manifests": []}
             for name in sorted(self.graphs)
         ]
 
