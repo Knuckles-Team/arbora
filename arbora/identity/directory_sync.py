@@ -41,6 +41,9 @@ logger = logging.getLogger(__name__)
 
 JOB_ID = "identity.directory_sync"
 _ADMIN_SCOPE = "identity:admin"
+#: The engine gives this role to everybody it registers; the directory never takes it away,
+#: because a lost role ends the person's sessions.
+_EVERYBODY = "user"
 INTERVAL_RANGE = (60, 86_400)
 FRACTION_RANGE = (0.0, 1.0)
 _PAGE = 500
@@ -215,6 +218,19 @@ def _roles_of(known: Mapping[str, Any], name: str) -> set[str]:
     return set(known[name].get("roles", ()))
 
 
+def _differences(
+    known: Mapping[str, Any], wanted: Mapping[str, Collection[str]]
+) -> dict[str, tuple[set[str], set[str]]]:
+    """What each known person of the directory gets and loses, where it is anything."""
+    found = {}
+    for name in sorted(set(wanted) & set(known)):
+        held, meant = _roles_of(known, name), set(wanted[name])
+        give, take = meant - held, held - meant - {_EVERYBODY}
+        if give or take:
+            found[name] = (give, take)
+    return found
+
+
 def _losers(
     plan: SyncPlan, known: Mapping[str, Any], mapping: Mapping[str, Collection[str]]
 ) -> dict[str, set[str]]:
@@ -291,18 +307,15 @@ async def _apply(
     known = changes.known
     wanted = plan.assignments
     new = sorted(set(wanted) - set(known))
-    other = sorted(
-        n for n in set(wanted) - set(new) if _roles_of(known, n) != wanted[n]
-    )
+    change = _differences(known, wanted)
     gone = [name for name in plan.deprovision if name in known]
 
     async def update(name: str) -> None:
-        held = _roles_of(known, name)
-        await changes.give_and_take(name, wanted[name] - held, held - wanted[name])
+        await changes.give_and_take(name, *change[name])
 
     left = (
         await changes.each(lambda name: changes.create(name, wanted[name]), new),
-        await changes.each(update, other),
+        await changes.each(update, change),
         await changes.each(
             lambda name: changes.give_and_take(name, (), losers[name]), losers
         ),
@@ -310,7 +323,7 @@ async def _apply(
     )
     report = SyncReport(
         created=len(new) - left[0],
-        updated=len(other) - left[1],
+        updated=len(change) - left[1],
         withdrawn=len(losers) - left[2],
         deprovisioned=len(gone) - left[3],
         refused=sum(left),
