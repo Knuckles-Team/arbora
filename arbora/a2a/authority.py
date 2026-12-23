@@ -27,6 +27,7 @@ from arbora.core.agent_names import OWN_WORK_SCOPE
 from arbora.core.settings import RuntimeConfig
 from arbora.core.work_item_errors import NativeWorkItemRequired
 from arbora.run_origin import RunOriginRegistry
+from arbora.security.people import directory_people
 
 from .agent_start import DEFINITION_KEY, AgentStartRefused, AgentStarts
 from .engine_principal import PRINCIPAL_UNKNOWN, acting_context
@@ -284,6 +285,7 @@ class WorkItemA2AAuthority:
             clock=lambda: self.clock,
             delegation_reader=lambda: self.delegation_reader,
             standing_reader=lambda: self.standing_reader,
+            sessions_ended=directory_people(config).sessions_ended,
             events=lambda: self.events,
             held_output_graph=lambda: self.held_output_graph,
             held_output_source=lambda: self.held_output_source,

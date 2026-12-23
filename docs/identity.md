@@ -396,21 +396,29 @@ limits of time and steps apply to each run; there is no limit for each person.
 
 **Sign out.** Signing out in the browser ends that session on the server, so a copy of its
 cookie is worth nothing. It also ends every access token that the person got before. Other
-devices and tools fetch new ones by themselves; agents that the person started go on. The same
-happens when a person is locked out or loses a role, and an earlier token then never brings the
-role back. Take the role away at the provider too: a token from after the change brings it back
+devices and tools fetch new ones by themselves. Agents that the person started go on; cancel a
+run to stop it.
+
+Earlier tokens end as well when a person is locked out or loses a role, and such a token then
+never brings the role back. Take the role away at the provider too: a token from after the change brings it back
 when the provider still states it. Who signs in during the first 30 seconds after losing a role
 has none of the provider's roles until the next sign-in. An access token of another device that is less than 30 seconds old at the sign-out
 can still work until it ends.
 
 **End all sessions of a person.** An administrator does this with `identity.users.force_logout`.
 Everything from a sign-in before that moment is refused, also a token that a program renewed
-since. Who signs in during the first 30 seconds afterwards is refused once and has to sign in
-again. Arbora sees the time of the sign-in only in the claim `auth_time`. Without it a program
+since. The person's running agents end too, before their next step: a model request, a tool
+call or any other effect. Such a run ends as failed and names this reason; what it did before
+stays done. Who signs in during the first 30 seconds afterwards is refused once and has to
+sign in again. Arbora sees the time of the sign-in only in the claim `auth_time`. Without it a program
 can fetch new tokens until its session at the provider ends, so end that session there too. To
 lock somebody out, use `arbora-identity disable`: it refuses every token of the person, new
 ones as well. After `enable` the person can sign in again, at the earliest 30 seconds after the
 lock-out.
+
+The operation `identity.sessions.revoke` ends one recorded session of a client. It stops the
+runs that its person has at that moment. They can start new ones after they sign in again, at
+the earliest 30 seconds later.
 
 **Who signs which token.** The provider and arbora sign different tokens with different keys.
 Arbora refuses a token with one's name and the other's key.

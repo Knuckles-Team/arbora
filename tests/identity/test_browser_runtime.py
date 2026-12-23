@@ -435,7 +435,7 @@ def test_generated_contract_login_session_logout_with_ephemeral_signing_key(
         person = (str(held.request_context["tenant"]), str(held.principal_id))
 
         def signed_out() -> str | None:
-            return CALLER_REVOCATIONS._revoked.get(person)
+            return CALLER_REVOCATIONS._revoked.get(person, (None, 0))[0]
 
         CALLER_REVOCATIONS.revoke_caller(*person, "logout")
         assert signed_out() == "logout"

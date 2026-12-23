@@ -12,6 +12,7 @@ from arbora.core.settings import RuntimeConfig
 from arbora.mcp_server.backing.middlewares import ActorContextMiddleware
 from arbora.security.bearer import BearerRefusal, BearerRefused
 from arbora.security.key_cache import JwksCache
+from arbora.security.people import PersonRefused
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R017.5")
@@ -54,3 +55,43 @@ def test_mcp_tool_call_verifies_the_bearer_first(
         assert ("engine" in order) == (
             token == "good"
         )  # a refused bearer reaches nothing
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R017.5")
+@pytest.mark.parametrize(
+    "method",
+    ["resources/list", "resources/read", "prompts/get", "prompts/list", "tools/list"],
+)
+@pytest.mark.parametrize("bad", ["", "token", "person"])
+def test_a_list_a_resource_and_a_prompt_need_a_caller_who_may_come_in(
+    method: str, bad: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def precheck(_token: str, **_: Any) -> None:
+        if bad == "token":
+            raise BearerRefused(BearerRefusal.TOO_LONG_LIVED)
+
+    async def named(actor: Any, _claims: Any, _config: Any) -> Any:
+        if bad == "person":
+            raise PersonRefused("PERSON_REFUSED")
+        return actor
+
+    monkeypatch.setattr("arbora.security.bearer.precheck_bearer", precheck)
+    monkeypatch.setattr("arbora.security.request_identity.named_person", named)
+    claims = {"sub": "ada", "tenant_id": "tenant:one", "scope": "kg:read"}
+    monkeypatch.setattr(ActorContextMiddleware, "_claims", lambda *_: claims)
+    monkeypatch.setattr(
+        ActorContextMiddleware, "_raw_token", staticmethod(lambda: "token")
+    )
+    middleware = ActorContextMiddleware(
+        keys=JwksCache(RuntimeConfig()), require_verified_session=True
+    )
+
+    async def next_call(_context: Any) -> str:
+        return "read"
+
+    asked = middleware.on_request(SimpleNamespace(method=method), next_call)  # type: ignore[arg-type]
+    if bad:
+        with pytest.raises(PermissionError):
+            asyncio.run(asked)
+    else:
+        assert asyncio.run(asked) == "read"

@@ -52,6 +52,7 @@ _TEXT: Mapping[str, str] = MappingProxyType(
     {
         "PERSON_DISABLED": "The account that started this run is disabled.",
         "RIGHT_LOST": "The account that started this run lost a right that the run needs.",
+        "SESSIONS_ENDED": "An administrator ended all sessions of the account that started this run.",
         "DELEGATION_REVOKED": "The permission of this run was taken back or has ended.",
         "STANDING_UNAVAILABLE": "Arbora could not check the rights of the account that started this run.",
         CLAIM_REFUSED: "The engine did not give this run to arbora.",

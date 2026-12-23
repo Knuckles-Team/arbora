@@ -7,6 +7,7 @@ import dataclasses
 import logging
 from collections.abc import Callable as _Callable
 from contextlib import ExitStack
+from functools import partial
 from types import MappingProxyType
 from typing import Any, NamedTuple
 
@@ -151,6 +152,7 @@ class RunLifecycle:
         clock: _Callable[[], Any],
         delegation_reader: _Callable[[], Any],
         standing_reader: _Callable[[], Any],
+        sessions_ended: _Callable[[str, int], Any],
         events: _Callable[[], Any],
         held_output_graph: _Callable[[], Any],
         held_output_source: _Callable[[], Any],
@@ -166,6 +168,7 @@ class RunLifecycle:
         self._get_clock = clock
         self._get_delegation_reader = delegation_reader
         self._get_standing_reader = standing_reader
+        self._sessions_ended = sessions_ended
         self._get_events = events
         self._get_held_output_graph = held_output_graph
         self._get_held_output_source = held_output_source
@@ -417,7 +420,12 @@ class RunLifecycle:
         if door is None:
             return None
         standing = run_standing(
-            self._get_standing_reader(), tenant=str(session.tenant), run_id=run_id
+            self._get_standing_reader(),
+            tenant=str(session.tenant),
+            run_id=run_id,
+            sessions_ended=partial(
+                self._sessions_ended, started=int(self._get_clock()())
+            ),
         )
         return await asyncio.to_thread(door, standing)
 

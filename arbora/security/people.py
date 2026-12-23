@@ -38,8 +38,9 @@ from .provider_claims import (
     states_roles,
     unmapped_writer,
 )
+from .run_authority import CALLER_REVOCATIONS
 from .tenant_rules import TenantRefused, tenant_claim, tenant_for
-from .token_age import Cutoff
+from .token_age import Cutoff, signed_in_at
 
 __all__ = [
     "SENTENCES",
@@ -332,7 +333,7 @@ class DirectoryPeople:
         check_admitted(subject, claims, self._tenant())
         principal = await self._principal(subject, claims, delegated=delegated)
         if not delegated:
-            await self._check_age(principal, claims)
+            await self._comes_in(principal, claims)
         person = await self._current(principal)
         await self._note_page_names(actor, claims, person)
         return self._as_person(actor, claims, person)
@@ -394,6 +395,11 @@ class DirectoryPeople:
         # The web interface has a loop of its own, and a lock belongs to one loop.
         here = (id(asyncio.get_running_loop()), subject)
         return self._one_at_a_time.setdefault(here, asyncio.Lock())
+
+    async def _comes_in(self, principal: str, claims: Mapping[str, Any]) -> None:
+        """Check the token's age; a sign-in after a revocation allows new runs again."""
+        await self._check_age(principal, claims)
+        CALLER_REVOCATIONS.signed_in(self._tenant(), principal, signed_in_at(claims))
 
     async def _check_age(self, principal: str, claims: Mapping[str, Any]) -> Cutoff:
         """Refuse a token from before the person signed out or lost a right.
@@ -641,6 +647,14 @@ class DirectoryPeople:
         """
         return await self._current(principal)
 
+    async def sessions_ended(self, principal: str, started: int) -> bool:
+        """Whether all sessions of the person were ended after work began at ``started``.
+
+        A sign-out by the person themselves ends no work.
+        """
+        cutoff: Cutoff = await self._ask(self._directory.cutoff(principal))
+        return cutoff.ends_run(started)
+
     async def _current(self, principal: str) -> Any:
         try:
             person = await self._directory.current(principal)
@@ -768,6 +782,12 @@ class PeopleSlot:
     async def standing(self, principal: str) -> Any:
         """:meth:`DirectoryPeople.standing`, or ``None`` without a directory."""
         return None if self._people is None else await self._people.standing(principal)
+
+    async def sessions_ended(self, principal: str, started: int) -> bool:
+        """:meth:`DirectoryPeople.sessions_ended`; ``False`` without a directory."""
+        return self._people is not None and await self._people.sessions_ended(
+            principal, started
+        )
 
     async def admit(self, idp_id: str, subject: str) -> Arrival:
         """:meth:`DirectoryPeople.admit` for a sign-in in the browser."""

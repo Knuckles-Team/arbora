@@ -226,39 +226,54 @@ def delegation_reason(
 _ASK_AGAIN_SECONDS = 1.0
 
 
+def _asked_twice(question: Callable[[], Awaitable[Any]], sleep: Any) -> Any:
+    """The answer to ``question``; one that fails is asked again after a short wait."""
+    from arbora.epistemic import run_blocking
+
+    try:
+        return run_blocking(question)
+    except Exception:
+        logger.info("the person of a run is asked for once more", exc_info=True)
+        sleep(_ASK_AGAIN_SECONDS)
+        return run_blocking(question)
+
+
+async def _no_sessions_ended(_principal: str) -> bool:
+    """A host without a directory of people ends no sessions."""
+    return False
+
+
 def run_standing(
     read: DelegationStateReader | None,
     *,
     tenant: str,
     run_id: str,
+    sessions_ended: Callable[[str], Awaitable[bool]] = _no_sessions_ended,
     sleep: Callable[[float], None] = time.sleep,
 ) -> Callable[[str], str | None]:
     """Ask the engine now whether the person of a run may go on; no answer means no.
 
     A read that fails is repeated once after a short wait, so one lost answer does not
-    end a long run. The caller runs it on a worker thread.
+    end a long run. The caller runs it on a worker thread. ``sessions_ended`` says whether
+    an administrator ended all sessions of the person since the run began.
     """
-    from arbora.epistemic import run_blocking
 
-    def state_of(reader: DelegationStateReader) -> Mapping[str, Any] | None:
-        try:
-            return run_blocking(lambda: reader(run_delegation_id(run_id)))
-        except Exception:
-            logger.info("the person of a run is asked for once more", exc_info=True)
-            sleep(_ASK_AGAIN_SECONDS)
-            return run_blocking(lambda: reader(run_delegation_id(run_id)))
+    def reason_now(reader: DelegationStateReader, principal: str) -> str | None:
+        state = _asked_twice(lambda: reader(run_delegation_id(run_id)), sleep)
+        ended = _asked_twice(lambda: sessions_ended(principal), sleep)
+        reason = delegation_reason(
+            state, tenant=tenant, run_id=run_id, principal=principal
+        )
+        return reason or ("SESSIONS_ENDED" if ended else None)
 
     def ask(principal: str) -> str | None:
         if read is None:
             return "STANDING_UNAVAILABLE"
         try:
-            state = state_of(read)
+            return reason_now(read, principal)
         except Exception:
             logger.warning("the person of a run could not be checked", exc_info=True)
             return "STANDING_UNAVAILABLE"
-        return delegation_reason(
-            state, tenant=tenant, run_id=run_id, principal=principal
-        )
 
     return ask
 

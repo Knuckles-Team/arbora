@@ -20,10 +20,12 @@ from arbora.a2a.run_delegation import (
 from arbora.a2a.run_worker import RunWorker, RunWorkerRefused
 from arbora.core.settings import RuntimeConfig
 from arbora.run_origin import RunOriginRegistry
+from arbora.security.people import directory_people
 from arbora.security.session import use_session
 from tests.a2a.test_operation_bridge import session
 
 pytestmark = pytest.mark.spec("ARBORA-OPS-R021.4.5.1.2.1")
+CONFIG = RuntimeConfig()
 #: The basic role: what everybody holds who may sign in, and no right to shared data.
 CALLER = session(frozenset({"kg:read", "work:write", "work:submit"}))
 TENANT = str(CALLER.tenant)
@@ -163,7 +165,7 @@ class Agent:
 
 
 def authority_of(
-    door: Door, agent: Any, state: Any, events: Events
+    door: Door, agent: Any, state: Any, events: Events, config: Any = CONFIG
 ) -> WorkItemA2AAuthority:
     """The task authority over ``door``; ``state`` answers the delegation record."""
 
@@ -177,7 +179,7 @@ def authority_of(
     return WorkItemA2AAuthority(
         lambda: door,
         origins=RunOriginRegistry(),
-        config=RuntimeConfig(),
+        config=config,
         executor=agent,
         events=events,
         standing_reader=read,
@@ -263,6 +265,41 @@ async def test_a_right_lost_between_two_effects_stops_the_second(catches: bool) 
     assert door.log == ["claim", "commit:failed"]
     state, reason, text = events.seen[-1]
     assert (state, reason) == ("failed", "PERSON_DISABLED")
+    assert text.endswith("What the run did before stays done.")
+
+
+class People:
+    """A directory whose administrator ends all sessions of ``bea`` at some time."""
+
+    ended: Any = 0
+
+    async def sessions_ended(self, principal: str, started: int) -> bool:
+        assert principal == "bea"
+        if isinstance(self.ended, Exception):
+            raise self.ended
+        return started <= self.ended
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R055")
+@pytest.mark.parametrize("catches", [False, True])
+@pytest.mark.parametrize(
+    ("ended", "said"),
+    [
+        (float("inf"), "SESSIONS_ENDED"),
+        (PermissionError("no answer"), "STANDING_UNAVAILABLE"),
+    ],
+)
+async def test_the_end_of_all_sessions_stops_the_next_effect_of_a_run(
+    ended: Any, said: str, catches: bool
+) -> None:
+    config, people, events, door = RuntimeConfig(), People(), Events(), Door()
+    directory_people(config).bind(people)  # type: ignore[arg-type]
+    agent = Agent(lambda: setattr(people, "ended", ended), catches=catches)
+    await work(authority_of(door, agent, lambda: ACTIVE, events, config), door)
+    assert agent.effects == 1
+    assert door.log == ["claim", "commit:failed"]
+    state, reason, text = events.seen[-1]
+    assert (state, reason) == ("failed", said)
     assert text.endswith("What the run did before stays done.")
 
 

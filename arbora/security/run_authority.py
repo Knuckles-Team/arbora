@@ -39,6 +39,7 @@ from arbora.security.actor_context import (
     CredentialExpiredError,
     CredentialLease,
 )
+from arbora.security.token_age import SKEW_S
 
 logger = logging.getLogger(__name__)
 audit_logger = logging.getLogger("arbora.audit.run_authority")
@@ -159,7 +160,8 @@ class CallerRevocations:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._revoked: dict[tuple[str, str], str] = {}
+        #: The reason, and when, in seconds.
+        self._revoked: dict[tuple[str, str], tuple[str, int]] = {}
         self._leases: dict[tuple[str, str], set[RunCredentialLease]] = {}
         self._checks: list[RevocationCheck] = []
 
@@ -179,7 +181,7 @@ class CallerRevocations:
 
     def register(self, actor: ActorContext, lease: RunCredentialLease) -> None:
         with self._lock:
-            reason = self._revoked.get(self._key(actor))
+            reason = self._reason_of(actor)
             self._leases.setdefault(self._key(actor), set()).add(lease)
         if reason is not None:
             lease.revoke(reason)
@@ -196,7 +198,8 @@ class CallerRevocations:
         """Revoke a caller now; returns how many live run leases closed."""
         key = (str(tenant), str(principal))
         with self._lock:
-            self._revoked.setdefault(key, reason)
+            first, _at = self._revoked.get(key, (reason, 0))
+            self._revoked[key] = (first, int(time.time()))
             leases = tuple(self._leases.get(key, ()))
         for lease in leases:
             lease.revoke(reason)
@@ -207,9 +210,25 @@ class CallerRevocations:
         with self._lock:
             self._revoked.pop((str(tenant), str(principal)), None)
 
+    def signed_in(self, tenant: str, principal: str, at: int) -> None:
+        """Let a person start runs again who signed in after the revocation.
+
+        ``at`` is the provider's time of the sign-in. Within the skew of the clocks it
+        could be from before, so such a sign-in lifts nothing.
+        """
+        key = (str(tenant), str(principal))
+        with self._lock:
+            held = self._revoked.get(key)
+            if held is not None and at > held[1] + SKEW_S:
+                del self._revoked[key]
+
+    def _reason_of(self, actor: ActorContext) -> str | None:
+        held = self._revoked.get(self._key(actor))
+        return None if held is None else held[0]
+
     async def __call__(self, actor: ActorContext) -> str | None:
         with self._lock:
-            reason = self._revoked.get(self._key(actor))
+            reason = self._reason_of(actor)
             checks = tuple(self._checks)
         if reason is not None:
             return reason
