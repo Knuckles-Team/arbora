@@ -121,6 +121,15 @@ class ConsolePage:
         digest = self._services.registry.digest
         return _Refused(error_response(code, digest=digest, op=_OP))
 
+    def _plan(self, refusal: OpError | None) -> _Refused:
+        """Why the held plan can not be used, with the reason that the store names."""
+        if refusal is None:
+            return self._code("PLAN_MISMATCH")
+        reason = str((refusal.details or {}).get("reason") or "")
+        if not reason:
+            return self._code(refusal.code)
+        return self._told(409, refusal.code, "plan_unusable", reason)
+
     async def _caller(self, request: Request) -> Any:
         try:
             return await self._auth.authenticate(request)
@@ -146,7 +155,7 @@ class ConsolePage:
             logger.warning("the held plan could not be read", exc_info=True)
             raise self._code("UNAVAILABLE") from None
         if plan is None:
-            raise self._code(refusal.code if refusal else "PLAN_MISMATCH")
+            raise self._plan(refusal)
         subject = _subject(caller, request)
         return ShownPlan(caller.tenant, plan_ref, plan, caller.principal, subject)
 
@@ -223,7 +232,7 @@ class ConsolePage:
             plan.plan_ref, caller, services.registry.digest
         )
         if isinstance(held, OpError):
-            raise self._code(held.code)
+            raise self._plan(held)
         op_id, params = held
         with caller_session_scope(caller):
             outcome = await self._invoke(

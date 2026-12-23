@@ -27,7 +27,7 @@ from arbora.api.ops._common import (
     build_read_op,
     build_write_op,
 )
-from arbora.api.ops.engine_calls import EngineRefusal, engine_send
+from arbora.api.ops.engine_calls import EngineRefusal, engine_send_as_process
 from arbora.api.registry import Confirm, Effect, OpSpec
 from arbora.observability.state import HealthState
 
@@ -280,9 +280,15 @@ def _backup_name(context: Any) -> str:
 async def _backup_send(
     context: Any, method: str, params: dict[str, Any], *, idempotent: bool = False
 ) -> Any:
-    """One backup call to the engine; an engine without a backup folder says so."""
+    """One backup call to the engine; an engine without a backup folder says so.
+
+    The engine copies its store for a service only. The pipeline has checked the person's
+    own right and their confirmation before, and the audit entry names the person.
+    """
     try:
-        return await engine_send(context, method, params, idempotent=idempotent)
+        return await engine_send_as_process(
+            context, method, params, scope="admin:backup", idempotent=idempotent
+        )
     except EngineRefusal as refused:
         if refused.code != "ENGINE_UNAVAILABLE":
             raise
@@ -296,7 +302,7 @@ async def _backup_send(
 async def handle_ops_backup(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
-    """Copy the engine's whole store, as the caller, while the engine keeps running."""
+    """Copy the engine's whole store while the engine keeps running."""
     name = _backup_name(context)
     report = await _backup_send(
         context, "Backup", {"destination": name, "label": params["label"]}
