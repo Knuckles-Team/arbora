@@ -42,15 +42,14 @@ the first request) and a `reason` for a fallback.
 
 `agents.tasks.pause` and `agents.tasks.resume` hold and release a running agent the
 caller owns. The pause is written into the run's durable WorkItem record, so every
-replica sees it and a restart does not lose it: a run reclaimed after a restart or after
-its lease expired reads the record and stays paused.
+replica sees it. The pause ends with the run: when the arbora process that works on the run
+stops, the run ends within about two minutes as failed (`RUN_INTERRUPTED`).
 
 - A paused agent finishes the model request in flight, then waits before asking for its
   next model slot. It holds no slot while paused, so other runs use it.
 - While paused the agent renews its lease, so its claim is not lost. If the renewal is
   refused (the lease was lost) the run stops with an error rather than carrying on.
-- A run has no deadline of its own beyond the lease; a delegation that expires while the
-  run is paused refuses the resume of a reclaimed run.
+- A run has no deadline of its own while its worker renews the lease.
 - A pause means something only while the run is leased or running. A run that ends is no longer listed or held; if it goes back to pending for a retry it keeps the pause and is paused again once it is held, and it can be resumed then.
 - Every model request reads the record once. A failed read is retried 3 times; a run nobody paused then goes on, but a run last read as paused keeps holding while the read fails.
 - Only requests to registered model endpoints are held.

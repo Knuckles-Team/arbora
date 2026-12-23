@@ -39,6 +39,14 @@ pytestmark = [
 ]
 
 
+#: The setting with which the engine stores the plan of each run.
+TASK_PLAN = {
+    "ARBORA_TASK_PLAN": json.dumps(
+        {"policy": {"policy": "default"}, "max_concurrency": 2, "max_steps": 4}
+    )
+}
+
+
 @contextlib.contextmanager
 def _set_up(**settings: str) -> Iterator[tuple[Any, Any, Any, Any]]:
     with installation(**settings) as (stack, env, provider, browser):
@@ -66,7 +74,9 @@ def _working(stack: dict[str, Any], person: Any) -> str:
     return found[0]
 
 
-def _ended(stack: dict[str, Any], person: Any, task: str) -> str:
+def _ended(
+    stack: dict[str, Any], person: Any, task: str, *, within: float = 150
+) -> str:
     """How the run ended, as its person reads it: the state and the reason of a failure."""
     seen: list[Any] = []
 
@@ -76,7 +86,7 @@ def _ended(stack: dict[str, Any], person: Any, task: str) -> str:
         seen[:] = [answer["result"]["value"]]
         return seen[0]["state"] not in ("queued", "active")
 
-    _wait(ended, timeout=150, what="the end of the run", logs=stack["logs"])
+    _wait(ended, timeout=within, what="the end of the run", logs=stack["logs"])
     return f"{seen[0]['state']} {seen[0]['error_code']}"
 
 
@@ -230,10 +240,7 @@ def test_a_role_that_the_directory_takes_is_not_brought_back_by_an_old_token() -
 
 @pytest.mark.spec("ARBORA-OPS-R021.4.5.1.2.1")
 def test_the_run_of_a_person_with_a_stored_plan_ends_with_an_answer() -> None:
-    plan = json.dumps(
-        {"policy": {"policy": "default"}, "max_concurrency": 2, "max_steps": 4}
-    )
-    with _set_up(ARBORA_TASK_PLAN=plan) as (stack, _env, provider, browser):
+    with _set_up(**TASK_PLAN) as (stack, _env, provider, browser):
         ada = enter(provider, browser, "ada")
         status, text = _ask(ada, "Hello.")
         shown = f"{status} {text[-3000:]}\n{json.dumps(_tasks(ada))[-3000:]}"

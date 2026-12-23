@@ -1,13 +1,14 @@
-"""Reclaim of A2A runs whose lease expired (ARBORA-A2A-R001.2.2).
+"""The end of A2A runs that a restart cut off (ARBORA-A2A-R001.2.2.4).
 
-A host that dies mid-run leaves a leased WorkItem whose lease then lapses. This
-consumer finds such an item, claims it by name and resumes the run from
-``EngineHostCheckpoint`` under the run's ``agent_run`` delegation, the same way
-the tool-task consumer proves ``authority_ref`` before it acts: the claim's
-``delegation_id`` must name a delegation whose principal is the run's owner, else
-the run ends ``failed`` and no step runs. It holds no state
-that correctness depends on: the item, its lease fence, the delegation and the
-event log live in the engine.
+A host that dies mid-run leaves a WorkItem whose lease then passes, or one that no
+worker ever claimed. This consumer finds such an item, claims it by name and ends the
+run as failed with the reason ``RUN_INTERRUPTED``: no step is repeated and no run stays
+active for good. It holds no state that correctness depends on: the item, its lease
+fence, the delegation and the event log live in the engine.
+
+``resumes`` lets it take the run up again from its checkpoint instead
+(ARBORA-A2A-R001.2.2). The served host does not set it before the limits of a run live in
+the engine (ARBORA-A2A-R034), because a resumed run would get its budget anew.
 
 The engine refuses the named claim with ``DELEGATION_INVALID`` when the delegation
 is revoked, expired or no longer held, and it does not fail the item. The consumer
@@ -32,7 +33,6 @@ from arbora.security.session import use_session
 from .event_log import FAILURE_KEY
 from .run_delegation import (
     DELEGATION_INVALID,
-    DELEGATION_KEY,
     RunDelegationRefused,
     delegation_refused,
 )
@@ -51,7 +51,10 @@ _KIND = "orchestrator_task"
 _SCHEMA = "arbora-a2a-unary-v1"
 _PREFIX = "workitem:orchestrator:"
 _HELD = frozenset({"leased", "running"})
+#: The states of an item that no worker holds and that has not ended.
+_WAITING = frozenset({"submitted", "ready"})
 _PAGE = 100
+_HOLD_MS = int(work_items.RUN_HOLD_SECONDS * 1000)
 DEFAULT_POLL_INTERVAL_S = 2.0
 _POLL_RANGE = (0.1, 60.0)
 
@@ -67,12 +70,12 @@ class ReclaimCandidate:
 @dataclass(frozen=True, slots=True)
 class ReclaimOutcome:
     item_id: str
-    #: ``resumed``, ``failed`` (the delegation was refused) or ``skipped``.
+    #: ``interrupted``, ``resumed``, ``failed`` (the delegation was refused) or ``skipped``.
     outcome: str
 
 
 class ExpiredLeaseCandidates:
-    """The A2A items of each tenant whose lease expired on the injected clock."""
+    """The A2A items of each tenant that no worker holds any more on the injected clock."""
 
     def __init__(
         self,
@@ -105,21 +108,30 @@ class ExpiredLeaseCandidates:
 
     @staticmethod
     def expired(item: Mapping[str, Any], now_ms: int) -> bool:
-        """A held, delegation-bearing A2A item whose lease horizon has passed."""
+        """An A2A item whose lease has passed, or that nobody claimed for as long."""
         metadata = item.get("metadata")
-        lease = item.get("lease_expires_at_ms")
+        until = _free_from(item)
         return (
             isinstance(metadata, Mapping)
             and metadata.get("a2a_schema") == _SCHEMA
-            and bool(metadata.get(DELEGATION_KEY))
-            and item.get("status") in _HELD
-            and isinstance(lease, int)
-            and lease <= now_ms
+            and isinstance(until, int)
+            and until <= now_ms
         )
 
 
+def _free_from(item: Mapping[str, Any]) -> Any:
+    """When no worker holds an unfinished item any more, in milliseconds; else ``None``."""
+    if item.get("status") in _HELD:
+        return item.get("lease_expires_at_ms")
+    since = item.get("updated_at_ms")
+    if item.get("status") not in _WAITING or not isinstance(since, int):
+        return None
+    # Its host claims a run at once after it was accepted.
+    return since + _HOLD_MS
+
+
 class A2ARunReclaimConsumer:
-    """Claim, resume or fail the expired-lease A2A runs of one host replica."""
+    """Claim and end the A2A runs that a dead host left behind."""
 
     def __init__(
         self,
@@ -131,13 +143,12 @@ class A2ARunReclaimConsumer:
         sleep: Callable[[float], Any] = asyncio.sleep,
         emit: Callable[[str, Mapping[str, Any]], None] | None = None,
         poll_interval_s: float = DEFAULT_POLL_INTERVAL_S,
-        lease_ttl_s: float | None = None,
+        lease_ttl_s: float = work_items.RUN_HOLD_SECONDS,
+        resumes: bool = False,
     ) -> None:
         low, high = _POLL_RANGE
         if not low <= poll_interval_s <= high:
             raise ValueError(f"poll_interval_s must be within [{low}, {high}]")
-        from .run_lifecycle import _RUN_LEASE_SECONDS
-
         self._authority = authority
         self._candidates = candidates
         self._clock = clock
@@ -145,11 +156,12 @@ class A2ARunReclaimConsumer:
         self._sleep = sleep
         self._emit = emit or (lambda _event, _fields: None)
         self._poll = poll_interval_s
-        self._lease_ttl_s = lease_ttl_s or _RUN_LEASE_SECONDS
+        self._lease_ttl_s = lease_ttl_s
+        self._resumes = resumes
         self._task: asyncio.Task[None] | None = None
 
     async def reclaim(self, candidate: ReclaimCandidate) -> ReclaimOutcome:
-        """Claim one item by name and resume it, or fail it on a refused delegation."""
+        """Claim one item by name and end or resume it; fail it on a refused delegation."""
         item = candidate.item
         item_id = str(item["work_item_id"])
         engine = self._engine()
@@ -164,22 +176,36 @@ class A2ARunReclaimConsumer:
                 return ReclaimOutcome(item_id, "failed")
             if claim is None:
                 return ReclaimOutcome(item_id, "skipped")
-            try:
-                await self._authority.resume_reclaimed(
-                    engine,
-                    dict(item),
-                    claim,
-                    session=candidate.session,
+            if not self._resumes:
+                reason = await self._authority.end_interrupted(
+                    engine, item, claim, session=candidate.session
                 )
-            except RunDelegationRefused as refused:
-                # The claim names no delegation of the run's owner: no step runs.
-                await self._fail(engine, item)
                 self._emit(
-                    "a2a_run_delegation_refused",
-                    {"work_item_id": item_id, "reason": refused.reason},
+                    "a2a_run_interrupted", {"work_item_id": item_id, "reason": reason}
                 )
-                return ReclaimOutcome(item_id, "failed")
-            return ReclaimOutcome(item_id, "resumed")
+                return ReclaimOutcome(item_id, "interrupted")
+            return await self._resume(engine, item, claim, candidate.session)
+
+    async def _resume(
+        self, engine: Any, item: Mapping[str, Any], claim: Any, session: Any
+    ) -> ReclaimOutcome:
+        item_id = str(item["work_item_id"])
+        try:
+            await self._authority.resume_reclaimed(
+                engine,
+                dict(item),
+                claim,
+                session=session,
+            )
+        except RunDelegationRefused as refused:
+            # The claim names no delegation of the run's owner: no step runs.
+            await self._fail(engine, item)
+            self._emit(
+                "a2a_run_delegation_refused",
+                {"work_item_id": item_id, "reason": refused.reason},
+            )
+            return ReclaimOutcome(item_id, "failed")
+        return ReclaimOutcome(item_id, "resumed")
 
     async def _claim(
         self, engine: Any, item_id: str, candidate: ReclaimCandidate

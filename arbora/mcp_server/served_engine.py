@@ -361,10 +361,16 @@ class _ScopedTaskWorkItems:
     def list(self, **asked: Any) -> Any:
         """A page of items in full, without the items of anybody else."""
         known = self._submitters()
-        page = run_blocking(lambda: self._reads.list(**asked, **_told(known)))
+        told = {**_told(known), **self._told_process(known)}
+        page = run_blocking(lambda: self._reads.list(**asked, **told))
         if not known:
             return page
         return {**page, "items": [r for r in page["items"] if self._visible(r, known)]}
+
+    def _told_process(self, known: bool) -> dict[str, bool]:
+        """The end of a held lease, which tells the process what a restart cut off."""
+        own = known and _is_process(_ambient_session(), self._process())
+        return {"include_lease_expiry": True} if own else {}
 
     def _visible(self, row: Mapping[str, Any], known: bool) -> bool:
         session = _ambient_session()

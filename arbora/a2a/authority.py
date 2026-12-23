@@ -653,6 +653,14 @@ class WorkItemA2AAuthority:
         except ValueError:
             return None
 
+    async def end_interrupted(
+        self, work_engine: Any, item: Any, claim: Any, *, session: Any
+    ) -> str:
+        """End a run that a restart cut off (``RunLifecycle.end_interrupted``)."""
+        return await self.runs.end_interrupted(
+            work_engine, item, claim, session=session
+        )
+
     async def resume_reclaimed(
         self,
         work_engine: Any,

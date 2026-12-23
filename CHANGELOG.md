@@ -107,6 +107,8 @@
 
 ### Fixed
 
+- No run stays active for good after a restart or a crash of arbora.
+- One failed renewal no longer ends a run. Arbora renews its hold on a run every 40 seconds and tries once more before it gives up.
 - The directory sync takes roles away from people who are in no mapped group any more, and it can give a role to a person who already exists. A failed or incomplete answer of the directory changes nothing. One person whom the engine refuses no longer stops the sync, and the last administrator keeps the roles.
 - A fresh reading of the connector catalog is no longer refused when the engine confirms it within the same moment.
 - Every refusal code of the engine now reaches the caller with a fitting HTTP status. Before, about 600 codes were answered as `INTERNAL`, which hid the reason.
@@ -156,7 +158,7 @@
 - Stored messages without an answer are not retried.
 - An agent run can not be scheduled. `schedules.create` refuses it and says so.
 - The records of a run belong to arbora's process. A person reads them with `agents.tasks.get` and `runs.events`, not with a free graph query. Runs of an older version keep their history.
-- A person's run ends unfinished when the arbora process that works on it ends. It stays `working` and is not taken up again; start a new run.
+- A restart of arbora ends the runs that it works on. Each ends as failed with `RUN_INTERRUPTED` within about two minutes after arbora serves again, and its last message says so. Arbora repeats nothing and does not take the run up again: look at what it may already have done, then start it again. An approval that was asked or given for the run has no further effect.
 
 ## [0.1.12] - 2026-12-10
 

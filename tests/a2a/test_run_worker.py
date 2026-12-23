@@ -251,6 +251,39 @@ async def _run(engine: Engine, name: str, steps: int, *, renewed: bool) -> str:
     return "done"
 
 
+@pytest.mark.parametrize(
+    ("fails", "failed", "kept"),
+    [(1, ConnectionError, True), (2, ConnectionError, False), (1, None, False)],
+)
+async def test_one_lost_renewal_ends_no_run(
+    fails: int, failed: type[Exception] | None, kept: bool
+) -> None:
+    """A second one in a row does, before the lease ends; so does a refusal at once."""
+    asked: list[int] = []
+    renewed = asyncio.Event()
+
+    def renew() -> None:
+        asked.append(1)
+        if len(asked) <= fails:
+            raise failed() if failed else RunWorkerRefused("RUN_TAKEN_OVER")
+
+    async def sleep(_seconds: float) -> None:
+        await asyncio.sleep(0)
+        if len(asked) > fails:
+            renewed.set()
+
+    async def body() -> None:
+        async with lease_kept(None, renew, lease_s=30, sleep=sleep):
+            await asyncio.wait_for(renewed.wait(), 10)
+
+    if kept:
+        await body()
+    else:
+        with pytest.raises(RunWorkerRefused, match="RUN_TAKEN_OVER"):
+            await body()
+        assert len(asked) == fails
+
+
 async def test_a_run_longer_than_its_lease_keeps_it_and_nobody_takes_it_over() -> None:
     engine = Engine()
     run = asyncio.create_task(_run(engine, "first", 6, renewed=True))
@@ -267,14 +300,15 @@ async def test_a_run_longer_than_its_lease_keeps_it_and_nobody_takes_it_over() -
     ]
 
 
-async def test_a_run_whose_renewal_fails_stops_before_its_next_effect() -> None:
+async def test_a_run_whose_renewals_fail_stops_before_its_lease_ends() -> None:
     engine = Engine()
     with pytest.raises(RunWorkerRefused, match="RUN_TAKEN_OVER"):
         await _run(engine, "first", 6, renewed=False)
     effects = [entry for entry in engine.log if entry.startswith("first:")]
     engine.now = engine.until
     assert claimed(worker(engine), "second")
-    assert effects == ["first:0"]
+    # The second effect began while the lease held; none followed the second failure.
+    assert effects == ["first:0", "first:1"]
     assert "commit:succeeded" not in engine.log
 
 

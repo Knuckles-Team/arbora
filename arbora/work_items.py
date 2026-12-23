@@ -488,8 +488,10 @@ def cas_work_item_metadata(
     return result.get("outcome") == "applied"
 
 
-#: How long one agent run may hold its WorkItem lease.
+#: The measure of a run's delegation, which lasts three times as long.
 RUN_LEASE_SECONDS = 600.0
+#: How long a worker holds a run without renewing. A run whose arbora died ends after it.
+RUN_HOLD_SECONDS = 120.0
 #: The metadata key of a durable pause on a run's WorkItem (ARBORA-CAPACITY-R756).
 PAUSE_KEY = "arbora_paused_at_ms"
 #: How many times a pause write retries when the item's metadata changed under it.
@@ -551,6 +553,7 @@ def set_priority_bucket(engine: Any, item_id: str, *, bucket: int) -> bool:
 __all__ = [
     "SPEC_ROW",
     "PAUSE_KEY",
+    "RUN_HOLD_SECONDS",
     "RUN_LEASE_SECONDS",
     "cas_work_item_metadata",
     "paused_at",

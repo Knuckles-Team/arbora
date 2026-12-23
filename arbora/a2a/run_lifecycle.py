@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 _WORK_ITEM_PREFIX = "workitem:orchestrator:"
 
 
-from arbora.work_items import RUN_LEASE_SECONDS as _RUN_LEASE_SECONDS
+from arbora.work_items import RUN_HOLD_SECONDS as _RUN_HOLD_SECONDS
 
 from .run_stop import RunStops
 
@@ -105,6 +105,33 @@ def _failure_note(reason: str | None) -> dict[str, str] | None:
     from .event_log import FAILURE_KEY
 
     return None if reason is None else {FAILURE_KEY: reason}
+
+
+def _renew_hold(work_engine: Any, item_id: str, claim: Any) -> None:
+    """Hold a run for one more term; refused when another worker has it."""
+    from arbora import work_items
+
+    from .run_worker import TAKEN_OVER, RunWorkerRefused, worker_of
+
+    works = worker_of(claim) or work_engine
+    if not work_items.heartbeat(works, item_id, claim, lease_ttl_s=_RUN_HOLD_SECONDS):
+        raise RunWorkerRefused(TAKEN_OVER)
+
+
+async def _last_check(worker: Any) -> None:
+    """Ask once more for the person of the run; the process asks nobody for its own."""
+    if worker is not None:
+        await worker.effect()
+
+
+def _submitter_of(item: _Mapping[str, Any]) -> str:
+    """Whom the engine names as the submitter of a run; refused when it names nobody."""
+    from .run_delegation import RunDelegationRefused
+
+    submitter = str((item.get("submitter") or {}).get("principal") or "")
+    if not submitter:
+        raise RunDelegationRefused("submitter")
+    return submitter
 
 
 #: The A2A state of a run's last event by the outcome of its attempt; the rest failed.
@@ -449,11 +476,14 @@ class RunLifecycle:
     ) -> Any:
         """The worker for a run that arbora takes up again, bound to who submitted it.
 
-        ``None`` for a run of the process itself, or when the engine names no submitter.
+        ``None`` for a run of the process itself.
+
+        Raises:
+            RunDelegationRefused: the engine does not name who submitted the run.
         """
-        submitter = str((item.get("submitter") or {}).get("principal") or "")
-        if not submitter:
+        if getattr(work_engine, "run_worker", None) is None:
             return None
+        submitter = _submitter_of(item)
         item_id = str(item["work_item_id"])
         run_id = str((item.get("metadata") or {}).get("a2a_run_id") or "")
         return await self._worker_of_caller(
@@ -472,7 +502,7 @@ class RunLifecycle:
             works,
             item_id,
             token=f"arbora-a2a:{item_id}",
-            lease_ttl_s=_RUN_LEASE_SECONDS,
+            lease_ttl_s=_RUN_HOLD_SECONDS,
             now=self._get_clock()(),
         )
 
@@ -520,6 +550,54 @@ class RunLifecycle:
         )
         if self._get_events() is not None:
             self._get_events().notify(item_id)
+
+    async def end_interrupted(
+        self,
+        work_engine: Any,
+        item: _Mapping[str, Any],
+        claim: Any,
+        *,
+        session: Any,
+    ) -> str:
+        """End a run that a restart cut off, under the claim that arbora won; the reason.
+
+        No step of the run is repeated. A run whose person may not go on ends with that
+        reason instead.
+        """
+        from .run_worker import INTERRUPTED, worker_of
+
+        worker = worker_of(claim)
+        if worker is not None:
+            worker.stop(INTERRUPTED)
+        reason = INTERRUPTED if worker is None else str(worker.refused)
+        metadata = item["metadata"]
+        item_id = str(item["work_item_id"])
+        task_id = item_id.removeprefix(_WORK_ITEM_PREFIX)
+        context_id = str(metadata.get("a2a_context_id") or "")
+        attempt = _ended_attempt(reason)
+        await self._publish_outcome(
+            item_id,
+            claim,
+            None,
+            attempt,
+            session=session,
+            task_id=task_id,
+            context_id=context_id,
+        )
+        await self._commit_outcome(
+            worker or work_engine,
+            item_id,
+            claim,
+            outcome=attempt.outcome,
+            result_ref=attempt.result_ref,
+            error_ref=attempt.error_ref,
+            task_id=task_id,
+            context_id=context_id,
+            completion_kwargs=self._completion_kwargs(
+                attempt.usage, str(metadata.get("a2a_run_id") or task_id)
+            ),
+        )
+        return reason
 
     async def resume_reclaimed(
         self,
@@ -759,27 +837,20 @@ class RunLifecycle:
         observer: Any,
         **run: Any,
     ) -> _Attempt:
-        """:meth:`_attempt` while the lease of a person's run is renewed."""
-        from arbora import work_items
-
+        """:meth:`_attempt` while the lease of the run is renewed."""
         from .run_worker import RunWorkerRefused, lease_kept
 
-        if worker is None:
-            return await self._attempt(work_engine, claim, observer, **run)
-        if worker.refused is not None:
-            return _ended_attempt(worker.refused)
+        refusal = getattr(worker, "refused", None)
+        if refusal is not None:
+            return _ended_attempt(refusal)
 
-        def renew() -> None:
-            work_items.heartbeat(
-                worker, run["item_id"], claim, lease_ttl_s=_RUN_LEASE_SECONDS
-            )
-
+        renew = partial(_renew_hold, work_engine, run["item_id"], claim)
         attempt = None
         try:
-            async with lease_kept(worker, renew, lease_s=_RUN_LEASE_SECONDS):
+            async with lease_kept(worker, renew, lease_s=_RUN_HOLD_SECONDS):
                 attempt = await self._attempt(work_engine, claim, observer, **run)
                 # A run that went on after a refusal did not succeed.
-                await worker.effect()
+                await _last_check(worker)
         except RunWorkerRefused as refused:
             self.outputs.forget(run["task_id"])
             usage = None if attempt is None else attempt.usage
