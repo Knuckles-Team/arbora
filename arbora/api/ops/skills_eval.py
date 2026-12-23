@@ -16,7 +16,7 @@ from typing import Any
 from pydantic import Field
 
 from arbora.api.ops._common import Params, build_read_op, build_write_op
-from arbora.api.ops.engine_calls import engine_send
+from arbora.api.ops.engine_calls import caller_body, engine_send
 from arbora.api.ops.knowledge import EngineReply
 from arbora.api.registry import OpSpec, Verb
 
@@ -74,7 +74,10 @@ async def _eval(
     context: Any, name: str, request: dict[str, Any], *, write: bool
 ) -> dict[str, Any]:
     body = {"op": {"op": name, "request": {**request, "tenant_id": _tenant(context)}}}
-    return {"value": await engine_send(context, "DecisionEval", body, idempotent=write)}
+    with caller_body():
+        return {
+            "value": await engine_send(context, "DecisionEval", body, idempotent=write)
+        }
 
 
 async def handle_case_add(
@@ -135,7 +138,10 @@ async def handle_ablation_record(
     """Record one ablation through the engine's learning write."""
     write = {"write": "record_ablation", "record": params["record"]}
     body = {"op": {"op": "learn", "tenant_id": _tenant(context), "write": write}}
-    return {"value": await engine_send(context, "DecisionLog", body, idempotent=True)}
+    with caller_body():
+        return {
+            "value": await engine_send(context, "DecisionLog", body, idempotent=True)
+        }
 
 
 def _decide_request(context: Any, params: Mapping[str, Any]) -> dict[str, Any]:
@@ -150,7 +156,12 @@ def _decide_request(context: Any, params: Mapping[str, Any]) -> dict[str, Any]:
 
 async def decide_as_caller(context: Any, params: Mapping[str, Any]) -> dict[str, Any]:
     request = _decide_request(context, params)
-    return {"value": await engine_send(context, "Decide", {"request": request})}
+    with caller_body():
+        return {
+            "value": await engine_send(
+                context, "Decide", {"request": request}, idempotent=False
+            )
+        }
 
 
 async def handle_canary_decide(

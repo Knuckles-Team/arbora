@@ -20,7 +20,7 @@ from typing import Any
 from pydantic import Field
 
 from arbora.api.ops._common import Params, build_write_op
-from arbora.api.ops.engine_calls import engine_send
+from arbora.api.ops.engine_calls import caller_body, engine_send
 from arbora.api.registry import OpSpec, Verb
 
 SCOPE = "admin:decision-eval"
@@ -43,12 +43,13 @@ async def handle_agents_certify(
         "tenant_id": str(context.caller.tenant),
         "idempotency_key": str(context.idempotency_key),
     }
-    answer = await engine_send(
-        context,
-        "DecisionEval",
-        {"op": {"op": "certify_local_skill", "request": stamped}},
-        idempotent=True,
-    )
+    with caller_body():
+        answer = await engine_send(
+            context,
+            "DecisionEval",
+            {"op": {"op": "certify_local_skill", "request": stamped}},
+            idempotent=True,
+        )
     return {"value": dict(answer) if isinstance(answer, Mapping) else {}}
 
 

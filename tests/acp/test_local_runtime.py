@@ -44,6 +44,18 @@ async def test_invalid_startup_never_emits_protocol_success(args):
     assert stderr
 
 
+async def _answer(call, process):
+    """The answer of ``call``, or a failure as soon as the agent process has ended."""
+    asked, ended = asyncio.ensure_future(call), asyncio.ensure_future(process.wait())
+    try:
+        await asyncio.wait({asked, ended}, return_when=asyncio.FIRST_COMPLETED)
+        assert asked.done(), f"the agent process ended with {ended.result()}"
+        return asked.result()
+    finally:
+        asked.cancel()
+        ended.cancel()
+
+
 async def test_real_local_backend_identity_and_failed_turn_without_replay(tmp_path):
     # Unknown model provider guarantees no provider network call or credential use.
     async with acp.spawn_agent_process(
@@ -58,19 +70,22 @@ async def test_real_local_backend_identity_and_failed_turn_without_replay(tmp_pa
         str(tmp_path),
         env=dict(os.environ),
     ) as (connection, process):
-        async with asyncio.timeout(10):
-            initialized = await connection.initialize(protocol_version=1)
-            assert not initialized.agent_capabilities.load_session
-            session = await connection.new_session(cwd=str(tmp_path), mcp_servers=[])
-            with pytest.raises(acp.RequestError):
-                await connection.prompt(
-                    session_id=session.session_id, prompt=[acp.text_block("hello")]
-                )
-            with pytest.raises(acp.RequestError) as caught:
-                await connection.prompt(
-                    session_id=session.session_id, prompt=[acp.text_block("continue")]
-                )
-            assert str(caught.value) == "Run failed"
+        initialized = await _answer(connection.initialize(protocol_version=1), process)
+        assert not initialized.agent_capabilities.load_session
+        session = await _answer(
+            connection.new_session(cwd=str(tmp_path), mcp_servers=[]), process
+        )
+
+        def prompt(text):
+            return connection.prompt(
+                session_id=session.session_id, prompt=[acp.text_block(text)]
+            )
+
+        with pytest.raises(acp.RequestError):
+            await _answer(prompt("hello"), process)
+        with pytest.raises(acp.RequestError) as caught:
+            await _answer(prompt("continue"), process)
+        assert str(caught.value) == "Run failed"
     assert process.returncode is not None
 
 

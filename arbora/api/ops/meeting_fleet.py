@@ -32,7 +32,7 @@ class FleetMeetingSummarizer:
             raise OperationRefused(
                 "UNAVAILABLE", {"reason": "fleet gateway is not bound"}
             )
-        items = await gateway.catalog.with_capability(request.caller, "meeting_summary")
+        items = await gateway.with_capability(request.caller, "meeting_summary")
         item = next((i for i in items if i.id == admission["provider"]), None)
         if item is None or not item.server:
             raise OperationRefused("PROVIDER_UNAVAILABLE", {"attempt": attempt})

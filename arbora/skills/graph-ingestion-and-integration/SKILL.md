@@ -32,7 +32,6 @@ exist: search with `find(intent="...")`.
 | See what a sync would change, then sync | `ingest.sources.sync.preview`, `ingest.sources.sync` |
 | Follow, reorder or stop work | `ingest.jobs.list`, `ingest.jobs.status`, `ingest.jobs.prioritize`, `ingest.jobs.cancel`, `ingest.sources.runs.get` |
 | Records that were refused | `ingest.quarantine.list` |
-| A source changed its shape | `ingest.drift.list`, `ingest.drift.repair_propose`, `ingest.drift.repair_approve` |
 | Query a foreign source where it is | `federation.sources.register`, `federation.sources.probe`, `federation.sources.columns` |
 | Let someone else read a foreign source | `federation.sources.share`, `federation.sources.unshare` |
 | Send changes back to the source | `fleet.write_back.preview`, `fleet.write_back.commit`, `write_back.proposals.list`, `write_back.proposal.approve` |

@@ -114,6 +114,16 @@ def schedule_spec(spec: Any) -> Any:
     return spec
 
 
+class ScheduleResumeParams(ScheduleRefParams):
+    seen: dict[str, Any] | None = Field(
+        default=None,
+        description=(
+            "The whole schedule as it was read, unchanged. If somebody has changed it "
+            "since, the engine refuses with CONFLICT; read it again and show it."
+        ),
+    )
+
+
 class ScheduleWriteParams(Params):
     name: str = _NAME
     task_kind: str = Field(min_length=1, max_length=128)
@@ -134,13 +144,19 @@ class ScheduleResult(Params):
     value: dict[str, Any]
 
 
+def _with_seen(body: dict[str, Any], params: Mapping[str, Any]) -> dict[str, Any]:
+    """The body with the schedule that the person saw, when the caller sent it."""
+    seen = params.get("seen")
+    return body if seen is None else {**body, "seen": seen}
+
+
 def _body(op_id: str, params: Mapping[str, Any]) -> dict[str, Any]:
     if op_id in ("schedules.create", "schedules.update"):
         return {key: value for key, value in params.items() if value is not None}
     body: dict[str, Any] = {"name": params["name"]}
     if op_id == "schedules.runs":
         body["limit"] = params["limit"]
-    return body
+    return _with_seen(body, params)
 
 
 ROLE_TARGET = "roles.run"
@@ -264,7 +280,7 @@ def operations() -> tuple[OpSpec, ...]:
             op_id="schedules.resume",
             summary="Resume one owned schedule",
             examples=("resume this schedule",),
-            params=ScheduleRefParams,
+            params=ScheduleResumeParams,
             **common,
         ),
         build_read_op(

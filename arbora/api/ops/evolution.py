@@ -366,10 +366,13 @@ async def handle_proposals_decide(
             {
                 "op": {
                     "op": "review",
-                    "revision_id": params["proposal_id"],
-                    "decision": params["decision"],
-                    "digest": params["proposal_digest"],
-                    "reason": params["reason"],
+                    "tenant_id": str(context.caller.tenant),
+                    "review": {
+                        "revision_id": params["proposal_id"],
+                        "decision": params["decision"],
+                        "digest": params["proposal_digest"],
+                        "reason": params["reason"],
+                    },
                 }
             },
             idempotent=True,

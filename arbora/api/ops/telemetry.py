@@ -15,6 +15,7 @@ from pydantic import Field
 
 from arbora.api.ops import _common
 from arbora.api.registry import OpSpec
+from arbora.api.registry.offer import not_offered
 
 TelemetryReadParams, TelemetryReadResult = _common.read_op_models("TelemetryRead")
 
@@ -32,6 +33,7 @@ class TelemetryReader(Protocol):
     async def read(self, *, tenant: str) -> TelemetrySnapshot: ...
 
 
+@not_offered("ARBORA-OPS-R024.1")
 async def handle_telemetry_read(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:

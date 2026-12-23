@@ -131,7 +131,6 @@ async def handle_design_artifacts_get(
         ARTIFACT_METHOD,
         {
             "request": {
-                "tenant": str(context.caller.tenant),
                 "artifact_ref": params["artifact_ref"],
             }
         },

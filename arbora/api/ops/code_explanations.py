@@ -107,7 +107,6 @@ async def handle_code_explanations_get(
         READ_METHOD,
         {
             "request": {
-                "tenant": str(context.caller.tenant),
                 "query_digest": params["query_digest"],
                 "repository_revision": params["repository_revision"],
             }
@@ -130,7 +129,6 @@ async def handle_code_explanations_notes(
         NOTES_METHOD,
         {
             "request": {
-                "tenant": str(context.caller.tenant),
                 "query_digest": params["query_digest"],
                 "after_sequence": params.get("after_sequence", 0),
                 "limit": params.get("limit", 100),

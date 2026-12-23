@@ -59,7 +59,7 @@ class Gateway:
         async def with_capability(caller: Any, capability: str) -> tuple[Any, ...]:
             return {"meeting_transcript": (text,)}.get(capability, (item,))
 
-        self.catalog = SimpleNamespace(with_capability=with_capability)
+        self.with_capability = with_capability
         self.calls: list[tuple[str, str, dict[str, Any]]] = []
 
     async def effect(self, op: Any, params: Any, caller: Any) -> Any:

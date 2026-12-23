@@ -113,7 +113,7 @@ and use the tool its `verb` names.
 | Start or pause a pass | `evolution.loops.run`, `evolution.loops.pause` |
 | Planned passes | `evolution.schedules.list` |
 | Proposals: read, decide, measure | `evolution.proposals.list`, `evolution.proposals.decide`, `evolution.proposals.metrics` |
-| File a gap or a defect | `defect.file`, `defect.triage` |
+| File a gap or a defect | `defect.file`, `defect.transition` |
 | Search topics, papers and code | `retrieval.search`, `query.uql`, `code.context.read` |
 | Ingest a paper or a repository | `ingest.submissions.create`, `ingest.repositories.index`, `ingest.jobs.status` |
 | Read requirements and plans | `spec.query`, `sdd.documents.read` |

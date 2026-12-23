@@ -13,7 +13,7 @@ import math
 import re
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
-from typing import Any, Protocol, runtime_checkable
+from typing import Any, Literal, Protocol, runtime_checkable
 
 from pydantic import Field, ValidationError, model_validator
 from scion_sdk.current_plan import CurrentPlanRead, CurrentPlanRequest
@@ -81,13 +81,18 @@ class MetricsWindow(Params):
         return self
 
 
+#: What the engine can measure and group by; both sets are closed there.
+RunMetric = Literal["cost", "tokens", "solved", "latency", "score"]
+RunMetricGroup = Literal[
+    "agent", "project", "termination", "technique", "arm", "config"
+]
+
+
 class RunMetricsParams(Params):
     """The ``RunMetrics`` request: what to measure, how to group it, over when."""
 
-    query: str = Field(min_length=1, max_length=128, strict=True)
-    group_by: str | None = Field(
-        default=None, min_length=1, max_length=128, strict=True
-    )
+    query: RunMetric
+    group_by: RunMetricGroup | None = None
     window: MetricsWindow | None = None
 
 

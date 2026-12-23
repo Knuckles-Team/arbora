@@ -685,21 +685,17 @@ async def handle_source_land(
 async def handle_source_revert(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
-    """Revert is the engine's decision path (MEDULLA-SCM-R009).
-
-    PIN-LAG: neither the pinned release nor engine ``main`` publishes a revert
-    method yet, so the operation refuses ``UNAVAILABLE`` naming it.
-    """
-
-    SourceRevertParams.model_validate(dict(params))
+    """Revert is the engine's decision path (MEDULLA-SCM-R009)."""
     request = SourceRevertParams.model_validate(dict(params))
     answer = await engine_send(
         context,
         "RevertChangeset",
         {
-            "repo": request.repository,
-            "branch": request.branch,
-            "changeset": request.changeset,
+            "request": {
+                "repo": request.repository,
+                "branch": request.branch,
+                "changeset": request.changeset,
+            }
         },
         idempotent=True,
     )

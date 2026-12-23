@@ -630,6 +630,14 @@ class FleetGateway:
             caller, servers
         )
 
+    async def with_capability(self, caller: Any, capability: str) -> Any:
+        return await self._catalog(caller, "mcp:discover").with_capability(
+            caller, capability
+        )
+
+    async def catalog_item(self, caller: Any, item_id: str) -> Any:
+        return await self._catalog(caller, "mcp:discover").catalog_item(caller, item_id)
+
     async def catalog(
         self, caller: Any, *, server: str = "", include_tools: bool = True
     ) -> Any:

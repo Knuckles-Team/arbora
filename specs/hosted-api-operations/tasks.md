@@ -690,6 +690,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T9114 [US1] ARBORA-OPS-R996 Make the schema-context route use the operation's sender. Size: S, 1 PR, 4 hours.
 - [ ] T9116 [US1] ARBORA-OPS-R931 Offer no operation that would refuse every call. Size: S, 1 PR, 4 hours.
 - [ ] T9120 [US1] ARBORA-OPS-R931.1 Refuse the engine's placement to people and agent runs. Size: XS, 1 PR, 1 hour.
+- [ ] T9232 [US1] ARBORA-OPS-R931.2 arbora sends only bodies that the engine's client can read. Size: S, 1 PR
 - [ ] T9115 [US1] ARBORA-OPS-R997 Bind the share and process operations to scopes the engine registers. Size: S, 1 PR, 4 hours.
 - [ ] T818 [US6] ARBORA-OPS-R897.9 Memory, supersession and as-of reads are intent operations
   - Files: new: `arbora/api/ops/memory_intent.py`, new: `arbora/api/ops/facts.py`, `arbora/api/ops/registry_factory.py` (edit), `arbora/api/errors.py` (edit: four members), new: `tests/api/test_memory_intent_ops_served.py`, new: `tests/api/test_memory_intent_ops_bench.py`, `docs/interfaces.md` (edit).

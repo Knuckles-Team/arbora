@@ -428,6 +428,16 @@ class MultiplexerOps(PinOperations):
         _require_discover_scope(caller)
         return await self.catalog.server_groups(caller, servers)
 
+    async def with_capability(self, caller: Any, capability: str) -> Any:
+        """The caller-visible tools that declare ``capability`` (ARBORA-OPS-R065.3)."""
+        _require_discover_scope(caller)
+        return await self.catalog.with_capability(caller, capability)
+
+    async def catalog_item(self, caller: Any, item_id: str) -> Any:
+        """One caller-visible catalog item, or ``None``."""
+        _require_discover_scope(caller)
+        return await self.catalog.get(item_id, caller)
+
     def _fleet_names(self) -> tuple[set[str], set[str]]:
         """(registered connectors, configured endpoints), each by server name.
 

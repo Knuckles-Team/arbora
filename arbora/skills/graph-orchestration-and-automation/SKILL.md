@@ -29,7 +29,7 @@ exist: search with `find(intent="...")`.
 | Read what a run did | `runs.get`, `runs.events`, `runs.execution_graph`, `runs.node` |
 | Pick an agent, or publish one | `agents.library.list`, `agents.library.get`, `agents.library.create` |
 | Stored workflows | `workflows.list`, `workflows.create`, `workflows.run` |
-| Goals and loops | `agents.goals.run`, `agents.goals.iterations`, `loops.run`, `loops.status`, `loops.pause` |
+| Goals and loops | `agents.goals.run`, `agents.goals.iterations`, `evolution.loops.run`, `evolution.loops.status`, `evolution.loops.pause` |
 | Repeat work on a schedule | `schedules.create`, `schedules.runs`, `schedules.pause`, `schedules.delete` |
 | Approvals | `approvals.list`, `approvals.get`, `approvals.decide` |
 | Hand work between sessions | `workstream.checkpoint`, `workstream.get`, `messaging.inbox.send`, `messaging.inbox.read` |

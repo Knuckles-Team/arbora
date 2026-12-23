@@ -24,7 +24,7 @@ class RecordingGateway:
             server="notes-mcp",
             annotations={"capability": "meeting_summary"},
         )
-        self.catalog = SimpleNamespace(with_capability=self._items(item))
+        self.with_capability = self._items(item)
 
     @staticmethod
     def _items(item: Any) -> Any:

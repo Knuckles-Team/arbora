@@ -53,6 +53,7 @@ def test_a_read_with_the_control_refuses_invalid_argument() -> None:
     services, runtime, _, _, _ = _fleet_services(Effect.READ)
     refused = run(services, op_id="fleet.call", idempotency_key="k", require_plan=True)
     assert refused.code == "INVALID_ARGUMENT" and not runtime.calls
+    assert "call it again without require_plan" in refused.details["reason"]
     services, runtime, _, _, _ = setup_services(operation(effect=Effect.READ))
     refused = run(services, idempotency_key="k", require_plan=True)
     assert refused.code == "INVALID_ARGUMENT" and not runtime.calls

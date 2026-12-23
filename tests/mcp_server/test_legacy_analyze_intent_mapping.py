@@ -56,11 +56,13 @@ def test_remaining_analyze_actions_mapped() -> None:
     registry = get_registry()
     for action, operation in (
         ("inspect", "ontology.inspect"),
-        ("security_scan", "security.posture.read"),
         ("readiness", "ops.doctor"),
     ):
         assert resolve_legacy_action(action).operation == operation
         assert registry.get(operation) is not None
+    # Not offered, because no part of arbora fills its reader yet: the row says so.
+    assert resolve_legacy_action("security_scan").retired_by == "ARBORA-OPS-R024.2"
+    assert registry.get("security.posture.read") is None
     retired = (
         "executable_rag",
         "recommend",

@@ -107,10 +107,11 @@ def test_corpus_mapped() -> None:
 @pytest.mark.spec("ARBORA-HOST-R005.2.3.5")
 def test_rebuild_and_observe_mapped() -> None:
     assert _operation("rebuild_indexes") == "ingest.repositories.index"
-    assert _operation("observe") == "telemetry.read"
     registry = get_registry()
     assert registry.get("ingest.repositories.index") is not None
-    assert registry.get("telemetry.read") is not None
+    # Not offered, because no part of arbora fills its reader yet: the row says so.
+    assert resolve_legacy_action("observe").retired_by == "ARBORA-OPS-R024.1"
+    assert registry.get("telemetry.read") is None
 
 
 @pytest.mark.spec("ARBORA-HOST-R005.2.3.6")
@@ -192,7 +193,8 @@ def test_family_governance_ops_mapped_and_resolvable() -> None:
     assert _operation("verify", "graph_audit") == "identity.audit.verify"
     assert _operation("verify_action", "graph_governance") == "access.check"
     assert _operation("policy_status", "graph_governance") == "policy.read"
-    assert _operation("posture", "graph_compliance") == "security.posture.read"
+    posture = resolve_legacy_action("posture", "graph_compliance")
+    assert posture.retired_by == "ARBORA-OPS-R024.2"
     assert _operation("send", "graph_bus") == "bus.send"
 
 

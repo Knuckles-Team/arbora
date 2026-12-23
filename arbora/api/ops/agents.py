@@ -398,10 +398,22 @@ def _skills_beside(
     return others
 
 
+async def _task_or_none(service: Any, task_id: str) -> Any:
+    """The task, or ``None`` also for a text that can be no task id."""
+    from arbora.core.a2a_errors import A2ATaskIdInvalid
+
+    try:
+        return await service.get_task(task_id)
+    except A2ATaskIdInvalid:
+        return None
+
+
 async def _read_task(service: Any, params: Mapping[str, Any]) -> dict[str, Any]:
-    task = await service.get_task(params["task_id"])
+    from arbora.api.invoke.pipeline import OperationRefused
+
+    task = await _task_or_none(service, params["task_id"])
     if task is None:
-        raise LookupError("A2A task not found")
+        raise OperationRefused("NOT_FOUND")
     return task_record(task)
 
 

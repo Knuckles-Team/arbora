@@ -170,6 +170,23 @@ async def test_pause_and_resume_are_scoped_and_idempotent(
         }
 
 
+@pytest.mark.spec("ARBORA-OPS-R022.2.8")
+async def test_a_resume_passes_the_schedule_that_the_person_saw(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _serve(monkeypatch)
+    client = _Client()
+    seen = {"name": "n", "state": "paused", "resumed_ms": 1}
+    params = schedules.ScheduleResumeParams(name="n", seen=seen).model_dump()
+    context = _context(client, monkeypatch)
+    await schedules.handle_schedule(context, params, OPS["schedules.resume"])
+    assert client.sent[-1][1]["op"]["ScheduleResume"] == {
+        "name": "n",
+        "seen": seen,
+        "graph": "tenant-content",
+    }
+
+
 @pytest.mark.spec("ARBORA-OPS-R022.2.9")
 @pytest.mark.asyncio
 async def test_runs_returns_engine_tick_history_unchanged(

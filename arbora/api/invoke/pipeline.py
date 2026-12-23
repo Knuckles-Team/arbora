@@ -568,13 +568,20 @@ def _reference_refusal(call: _Call) -> OpError | None:
     return None
 
 
+_READ_HAS_NO_PLAN = (
+    "this call only reads, so there is no plan; call it again without require_plan"
+)
+
+
 def _request_refusal(call: _Call) -> OpError | None:
     refused = _reference_refusal(call)
     if refused is not None:
         return refused
     if call.require_plan and call.op.effect == Effect.READ:
         # A plan has no effect to confirm on a read (ARBORA-OPS-R007.3).
-        return OpError("INVALID_ARGUMENT", {"field": "require_plan"})
+        return OpError(
+            "INVALID_ARGUMENT", {"field": "require_plan", "reason": _READ_HAS_NO_PLAN}
+        )
     if call.plans_itself and not call.external_replay:
         # OperationIdentity replays only by resubmitting the mutation. It cannot
         # prove whether a consumed confirmation already reached that owner. A

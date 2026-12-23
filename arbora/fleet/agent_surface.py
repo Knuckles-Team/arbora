@@ -37,7 +37,7 @@ __all__ = [
 BEST_PRACTICES: Mapping[str, str] = MappingProxyType(
     {
         "discover-first": "Call find before concluding a capability is unavailable.",
-        "preview-then-confirm": "write, act and manage preview first; resubmit with the returned plan_ref and execute=true.",
+        "preview-then-confirm": "write, act and manage preview first; resubmit with the returned plan_ref and execute=true. A call that only reads has no plan: call it without require_plan.",
         "one-idempotency-key": "Send one idempotency key per intended effect; a replay returns the recorded outcome.",
     }
 )
