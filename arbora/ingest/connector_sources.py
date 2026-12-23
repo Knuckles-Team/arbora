@@ -17,7 +17,7 @@ import hashlib
 import inspect
 import logging
 import uuid
-from collections.abc import Awaitable, Callable, Iterator, Mapping
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import Any, cast
 
@@ -56,6 +56,7 @@ from arbora.ingest.accepted_contract import (
     refusal_detail,
     show_refused_sync,
 )
+from arbora.ingest.source_readers import ReadersOf, administrators_only, with_readers
 from arbora.observer.ci_gate import changed_runs, emit_changes
 
 __all__ = [
@@ -190,20 +191,27 @@ class _ObservedIngest:
     """An ingest service that reports changed pipeline run statuses after each commit.
 
     The previous status map of each stream lives here, so one batch is compared with the
-    batch before it (ARBORA-OPS-R960.5). Every other call passes through.
+    batch before it (ARBORA-OPS-R960.5). Each record that brings no access list gets the
+    readers of its source (ARBORA-OPS-R020.6.10). Every other call passes through.
     """
 
     def __init__(
-        self, inner: Any, last: dict[tuple[str, str, str], dict[str, str]], tenant: str
+        self,
+        inner: Any,
+        last: dict[tuple[str, str, str], dict[str, str]],
+        tenant: str,
+        readers: Sequence[str],
     ) -> None:
         self._inner = inner
         self._last = last
         self._tenant = tenant
+        self._readers = readers
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._inner, name)
 
     async def submit(self, binding: Any, changes: Any) -> Any:
+        changes = with_readers(changes, self._readers)
         receipt = await self._inner.submit(binding, changes)
         key = (self._tenant, str(binding.connector), str(binding.stream))
         changed, remembered = changed_runs(self._last.get(key, {}), changes.entities)
@@ -280,6 +288,7 @@ class ConnectorIngestRunner:
         fleet: The governed fleet gateway (``LateFleetGateway``).
         data_client: ``tenant -> client`` on the tenant graph (SourceIngest, KV).
         control_client: ``tenant -> client`` on the control graph (WorkItems).
+        readers_of: ``server -> readers`` of the records its sources bring.
     """
 
     def __init__(
@@ -291,8 +300,10 @@ class ConnectorIngestRunner:
         ingest_for: Callable[[Any, str], Any] | None = None,
         contract_for: Callable[[Any, str, str], Awaitable[ContractSource]]
         | None = None,
+        readers_of: ReadersOf = administrators_only,
     ) -> None:
         self._fleet = fleet
+        self._readers_of = readers_of
         self._data_client = data_client
         self._control_client = control_client
         self._ingest_for = ingest_for or _knowledge_ingest
@@ -448,7 +459,9 @@ class ConnectorIngestRunner:
                 tenant,
                 declaration,
                 spec,
-                ingest=_ObservedIngest(watch, self._last_runs, tenant),
+                ingest=_ObservedIngest(
+                    watch, self._last_runs, tenant, self._readers_of(server)
+                ),
                 server=server,
                 session=FleetSourceSession(self._fleet, caller, server),
                 mode=mode,
