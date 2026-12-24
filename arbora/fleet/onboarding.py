@@ -63,8 +63,11 @@ from arbora.fleet.onboarding_capture import (
 from arbora.fleet.onboarding_steps import (
     CATALOG_STEP,
     IMPORT_STEP,
-    OnboardingStepRefused,
+    ProjectionFailed,
+    ServerNotAnswering,
+    failure_state,
     onboarding_step,
+    run_time_failure,
     step_refusal,
 )
 from arbora.fleet.pack_projection import (
@@ -95,29 +98,6 @@ RENEW_MARGIN_MS = 6 * 3600 * 1000
 TriggerReason = Literal[
     "registered", "config_pass", "release_changed", "list_changed", "handshake"
 ]
-
-
-class ProjectionFailed(RuntimeError):
-    """A pack import committed and its projection did not apply (R041.19)."""
-
-    def __init__(self, connector: str, code: str) -> None:
-        super().__init__(f"{connector}: imported_projection_failed: {code}")
-        self.connector = connector
-        self.code = code
-
-
-class ServerNotAnswering(RuntimeError):
-    """A server did not answer its first handshake; it is asked again until it does."""
-
-    def __init__(self, connector: str) -> None:
-        super().__init__(f"{connector}: does not answer yet")
-
-
-def _run_time_failure(connector: str, code: str) -> ProjectionFailed | None:
-    """The failed projection, unless the deployment names the server: then a note."""
-    from arbora.fleet.configured_fleet import is_configured
-
-    return None if is_configured(connector) else ProjectionFailed(connector, code)
 
 
 @dataclass(frozen=True, slots=True)
@@ -668,7 +648,7 @@ class FleetOnboarding:
         self.surfaces[connector] |= failed_projection(connector, found, graph)
         if found.code in SCHEMA_TOO_LARGE:
             return None
-        return _run_time_failure(connector, found.code or UNNAMED_FAILURE)
+        return run_time_failure(connector, found.code or UNNAMED_FAILURE)
 
     async def _reprojected(self, connector: str, found: Projection) -> Projection:
         """Project a failed pack again, once per process and pack; what holds then."""
@@ -772,7 +752,7 @@ class FleetOnboarding:
 
     def _mark_failed(self, connector: str, error: Exception) -> None:
         report = self.surfaces.setdefault(connector, {})
-        state, cause = _failure_state(report, error)
+        state, cause = failure_state(report, error)
         report["onboarding_state"] = state
         report["cause"] = cause
         report["counts"] = asdict(PackSurfaceCounts.build(report, {"outcome": state}))
@@ -1350,33 +1330,6 @@ class FleetOnboarding:
         live = {entry.name: entry.url for entry in page.entries}
         urls = {name: served_url or live.get(name, "") for name in connectors}
         return {name: url for name, url in urls.items() if url}
-
-
-def _failure_state(report: Mapping[str, Any], error: Exception) -> tuple[str, str]:
-    """The onboarding state and typed cause one failed pass records."""
-    from scion_sdk.runner.errors import ReleaseVerificationError
-
-    from arbora.fleet.connect_contract import ContractRefused
-
-    contract = report.get("contract", {})
-    if isinstance(error, ReleaseVerificationError):
-        return "release_refused", error.code
-    if contract.get("outcome") == "contract_rejected":
-        return "contract_rejected", str(contract.get("reason", ""))
-    if isinstance(error, ProjectionFailed):
-        return "imported_projection_failed", error.code
-    if isinstance(error, ContractRefused):
-        return "contract_rejected", error.code
-    return _step_state(error)
-
-
-def _step_state(error: Exception) -> tuple[str, str]:
-    """The state of a pass that a refused step or an unclassified fault ended."""
-    if isinstance(error, OnboardingStepRefused) and error.step == CATALOG_STEP:
-        return "catalog_refused", error.code
-    if "expired" in str(error).lower():
-        return "onboarding_failed", "authority_expired"
-    return "onboarding_failed", type(error).__name__
 
 
 def _failure(exc: BaseException) -> str:

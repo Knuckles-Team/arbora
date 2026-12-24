@@ -382,7 +382,7 @@ def test_graph_identity_doctor_validates_token_ref_without_exposing_it(monkeypat
         lambda _ref: "opaque-runtime-token",
     )
 
-    result = D._check_graph_identity()
+    result = D._check_graph_identity(RuntimeConfig())
     rendered = json.dumps(result, sort_keys=True)
     assert result["status"] == "ok"
     assert result["data"] == {
@@ -410,7 +410,7 @@ def test_graph_identity_doctor_rejects_ambiguous_or_missing_source(monkeypatch):
         ),
     ):
         monkeypatch.setattr("arbora.core.settings.ArboraConfig", lambda cfg=cfg: cfg)
-        result = D._check_graph_identity()
+        result = D._check_graph_identity(RuntimeConfig())
         assert result["status"] == "fail"
         assert result["data"] == {"ready": False, "redacted": True}
 
@@ -424,7 +424,7 @@ def test_graph_identity_doctor_refuses_tiny_with_no_identity_source(monkeypatch)
     )
     monkeypatch.setattr("arbora.core.settings.ArboraConfig", lambda: cfg)
 
-    result = D._check_graph_identity()
+    result = D._check_graph_identity(RuntimeConfig())
 
     assert result["status"] == "fail"
     assert "ARBORA_AUTH_MODE=none" in result["remediation"]

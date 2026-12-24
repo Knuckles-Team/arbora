@@ -31,7 +31,7 @@ from arbora.fleet.catalog_graph import (
 from arbora.fleet.catalog_replay import CatalogDeltaReceipt
 from arbora.fleet.catalog_write import CatalogLedger, CatalogWrite
 from arbora.fleet.kept_refusals import KeptRefusals
-from arbora.fleet.onboarding import OnboardingStepRefused
+from arbora.fleet.onboarding_steps import OnboardingStepRefused
 from tests.engine_wire import applied
 
 
@@ -321,12 +321,12 @@ async def test_a_refused_catalog_write_fails_the_connector_with_its_code(
         "medulla.generated.transactions.send_apply_change_envelope_draft", refused
     )
     graph.lines.clear()  # the engine holds nothing: everything is written again
-    with pytest.raises(onboarding.OnboardingStepRefused) as refusal:
+    with pytest.raises(OnboardingStepRefused) as refusal:
         await _catalog_pass(fleet, "servicenow-mcp", _pack())
     report = fleet.surfaces["servicenow-mcp"]
     assert "SHACL_VIOLATION" in report["catalog_error"]
     # The state, and the code that the status, the metric and the page read.
-    assert onboarding._failure_state(report, refusal.value) == (
+    assert onboarding.failure_state(report, refusal.value) == (
         "catalog_refused",
         "SHACL_VIOLATION",
     )

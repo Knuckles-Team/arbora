@@ -19,8 +19,9 @@ from arbora.api.domain.fleet.engine_admission import EngineAdmission
 from arbora.fleet.catalog_graph import to_ntriples
 from arbora.fleet.declarations import Declarations
 from arbora.fleet.definition_admission import DefinitionAdmission, admission_triples
-from arbora.fleet.onboarding import FleetOnboarding, OnboardingStepRefused
+from arbora.fleet.onboarding import FleetOnboarding
 from arbora.fleet.onboarding_capture import FleetEndpoint
+from arbora.fleet.onboarding_steps import OnboardingStepRefused
 from arbora.fleet.pack_projection import Projection
 from tests.fleet.test_skill_upgrade_served import UpgradeEngine
 

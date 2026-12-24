@@ -72,9 +72,6 @@ _OPEN_GETS = {
     "/health/ready",
     "/healthz",
     "/openapi.json",
-    "/docs",
-    "/docs/oauth2-redirect",
-    "/redoc",
 }
 
 

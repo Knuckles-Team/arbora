@@ -122,7 +122,7 @@ def test_pipeline_keeps_unsettled_for_an_unknown_grouped_cause():
     assert pipeline._grouped_refusal(_group(ValueError("x"))) is None
     assert pipeline._grouped_refusal(ValueError("x")) is None
     assert (
-        pipeline._cause_classes(_group(OSError("a"), ValueError("b")))
+        pipeline.cause_classes(_group(OSError("a"), ValueError("b")))
         == "OSError,ValueError"
     )
 

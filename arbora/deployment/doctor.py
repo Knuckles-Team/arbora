@@ -540,7 +540,7 @@ CHECKS: Mapping[str, Callable[..., dict[str, Any]]] = MappingProxyType(
 # Checks that accept a `live=` kwarg and prove real reachability when the doctor
 # is run with `--live` -- shared between `run_doctor`'s dispatch and
 # `interactive_apply`'s post-apply re-run so the two never drift apart.
-_CONFIG_CHECK_NAMES = frozenset({"auth", "identity_exposure"})
+_CONFIG_CHECK_NAMES = frozenset({"auth", "graph_identity", "identity_exposure"})
 _LIVE_CHECK_NAMES = frozenset(
     {
         "mcp_fleet",

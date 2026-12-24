@@ -358,6 +358,16 @@ tasks:
     op: models.list
     params_match: {}
   budget: 3
+- id: ops-backup
+  area: fleet
+  family: ops.backup
+  prompt: 'Save a copy of everything the engine holds into a folder of the host. For example: keep a safe
+    copy of our data before the upgrade.'
+  expect:
+    kind: op_call
+    op: ops.backup
+    params_match: {}
+  budget: 3
 - id: ops-config
   area: fleet
   family: ops.config

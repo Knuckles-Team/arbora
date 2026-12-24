@@ -45,6 +45,7 @@ from arbora.api.invoke.call_keys import derived_fleet_key, own_key, usable_key
 from arbora.api.invoke.executor import (
     execution_context,
 )
+from arbora.api.invoke.fault_causes import cause_classes, leaves_of
 from arbora.api.invoke.hooks import HookRecord
 from arbora.api.invoke.inner_calls import (
     ApprovedInner,
@@ -993,23 +994,12 @@ async def _dispatch_outcome(call: _Call, audit_ref: str) -> OpResult | OpError:
             "operation %s dispatch failed (%s): causes=%s",
             call.op.id,
             call.caller.request_id,
-            _cause_classes(exc),
+            cause_classes(exc),
             # The text of a connector's failure can hold a secret (ARBORA-OPS-R918.28).
             exc_info=not connector_asked(),
         )
         return _unsettled(call, audit_ref, "INTERNAL")
     return OpResult(value=value)
-
-
-def _leaves(exc: BaseException) -> list[BaseException]:
-    if isinstance(exc, BaseExceptionGroup):
-        return [leaf for sub in exc.exceptions for leaf in _leaves(sub)]
-    return [exc]
-
-
-def _cause_classes(exc: BaseException) -> str:
-    """Leaf exception classes only: a task-group wrapper hides its cause in str()."""
-    return ",".join(dict.fromkeys(type(leaf).__name__ for leaf in _leaves(exc)))
 
 
 def _settled_refusal(exc: BaseException) -> OpError | None:
@@ -1032,7 +1022,7 @@ def _engine_response_refusal(exc: BaseException) -> OpError | None:
     from arbora.api.engine_errors import ENGINE_ERRORS
     from arbora.api.ops.engine_calls import refusal_code
 
-    leaves = _leaves(exc)
+    leaves = leaves_of(exc)
     if len(leaves) != 1 or not isinstance(leaves[0], EngineResponseError):
         return None
     code = refusal_code(leaves[0].code, leaves[0].detail)
@@ -1051,7 +1041,7 @@ def _grouped_refusal(exc: BaseException) -> OpError | None:
     """
     if not isinstance(exc, BaseExceptionGroup):
         return None
-    leaves = _leaves(exc)
+    leaves = leaves_of(exc)
     if len(leaves) != 1:
         return None
     if isinstance(leaves[0], (OperationRefused, EngineRefusal, FleetRefusal)):
