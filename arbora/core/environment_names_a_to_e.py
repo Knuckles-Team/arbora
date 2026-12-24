@@ -882,7 +882,7 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
     (
         "ENGINE_LOCAL_PORT",
         "int",
-        "47980",
+        "27980",
         "ARBORA-OPS-R013",
         ("arbora.mcp_server.composition",),
         False,

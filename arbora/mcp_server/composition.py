@@ -8,6 +8,7 @@ import concurrent.futures
 import contextlib
 import contextvars
 import dataclasses
+import errno
 import json
 import logging
 import os
@@ -286,11 +287,16 @@ def detect_composition(
     )
 
 
+#: Below the ports that Linux (from 32768) and macOS and Windows (from 49152) give to
+#: outgoing connections: any of those can hold a port for a moment (ARBORA-DEPLOY-R018.11).
+DEFAULT_ENGINE_PORT = 27980
+
+
 @dataclasses.dataclass(frozen=True)
 class LocalEngineConfig:
     """The local engine lifecycle settings (ARBORA-DEPLOY-R018 config keys)."""
 
-    port: int = 47980
+    port: int = DEFAULT_ENGINE_PORT
     start_timeout_s: float = 60.0
     probe_timeout_s: float = 2.0
     idle_shutdown_s: int = 300
@@ -346,7 +352,7 @@ def local_engine_config(settings: RuntimeConfig, **overrides: Any) -> LocalEngin
     base = LocalEngineConfig(
         extra_args=("--auth-mode", "none") if anonymous else (),
         extra_env=_anonymous_importer_env() if anonymous else {},
-        port=int(_ranged("ENGINE_LOCAL_PORT", 47980)),
+        port=int(_ranged("ENGINE_LOCAL_PORT", DEFAULT_ENGINE_PORT)),
         start_timeout_s=_ranged("ENGINE_START_TIMEOUT_S", 60),
         probe_timeout_s=_ranged("ENGINE_PROBE_TIMEOUT_S", 2),
         idle_shutdown_s=int(_ranged("ENGINE_IDLE_SHUTDOWN_S", 300)),
@@ -375,6 +381,9 @@ def served_engine_address(settings: RuntimeConfig) -> str:
 
 
 _OTHER_STORE = "ENGINE_STORE_DIFFERS"
+_PORT_TAKEN = "ENGINE_PORT_TAKEN"
+#: Refusals that already name the setting that solves them.
+_COMPLETE = (_OTHER_STORE, _PORT_TAKEN)
 
 
 def start_local_engine(
@@ -388,7 +397,7 @@ def start_local_engine(
 
 
 def _with_the_settings_that_help(refused: EngineRefusal) -> EngineRefusal:
-    if refused.code == _OTHER_STORE:
+    if refused.code in _COMPLETE:
         return refused
     return EngineRefusal(
         refused.code,
@@ -636,6 +645,31 @@ def _spawn_engine(
     return process
 
 
+def _port_is_taken(port: int) -> bool:
+    """Whether another program holds the port, as a server or for a connection."""
+    with socket.socket() as probe:
+        try:
+            probe.bind(("127.0.0.1", port))
+        except OSError as refused:
+            return refused.errno == errno.EADDRINUSE
+    return False
+
+
+def _ended_early(endpoint: EngineEndpoint, status: int) -> EngineRefusal:
+    """Why an engine that arbora started ended before it answered."""
+    port = int(endpoint.address.rpartition(":")[2])
+    if _port_is_taken(port):
+        return EngineRefusal(
+            _PORT_TAKEN,
+            f"another program uses port {port}, so the engine could not start there."
+            " Set ENGINE_LOCAL_PORT to a free port",
+        )
+    return EngineRefusal(
+        "ENGINE_START_TIMEOUT",
+        f"the engine exited with status {status} while starting",
+    )
+
+
 def _wait_until_running(
     endpoint: EngineEndpoint,
     config: LocalEngineConfig,
@@ -644,10 +678,7 @@ def _wait_until_running(
     deadline = time.monotonic() + config.start_timeout_s
     while time.monotonic() < deadline:
         if process.poll() is not None:
-            raise EngineRefusal(
-                "ENGINE_START_TIMEOUT",
-                f"the engine exited with status {process.returncode} while starting",
-            )
+            raise _ended_early(endpoint, process.returncode)
         if probe_engine(endpoint, config.probe_timeout_s).state == EngineState.RUNNING:
             return
         time.sleep(0.2)

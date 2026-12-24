@@ -141,6 +141,7 @@
 
 ### Fixed
 
+- The engine that arbora starts itself listens on port 27980 in place of 47980. The operating system could give the old port to any outgoing connection, and arbora then did not start. A taken port is named now, with the setting `ENGINE_LOCAL_PORT`.
 - A delivery write to a code host is not sent twice when its answer is lost. Its step stays reserved while the call may run, and after that only the same request can go out again. `development.delivery.effect.reconcile` answers `repeatable` in place of `absent`.
 - A refused connector says in one way why nobody can use it and what ends that, for example that an administrator removed it, switched it off, or that its release does not fit. `fleet.servers` shows the same under `admission`.
 - A server whose process has failed too often says how to try it again: `fleet.server.enable` gives it one new set of restarts, in every process of arbora.

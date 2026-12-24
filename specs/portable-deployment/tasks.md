@@ -277,6 +277,7 @@ One task per active leaf row, in requirement order. A rollup parent is covered b
 - [x] T039 ARBORA-DEPLOY-R018.3 Start only when absent.
 - [x] T040 ARBORA-DEPLOY-R018.4 Second process attaches.
 - [ ] T9482 ARBORA-DEPLOY-R018.10 Let the engine of an installation without sign-in admit its own user only.
+- [ ] T9499 ARBORA-DEPLOY-R018.11 Give the local engine a port outside the range of outgoing connections. Size: S, 1 PR, 2 hours.
 - [x] T041 ARBORA-DEPLOY-R018.5 Last client out stops the engine arbora started.
 - [x] T042 ARBORA-DEPLOY-R018.6 Remote engine skips local start.
 - [ ] T043 ARBORA-DEPLOY-R010.1 Development skill keeps every original topic.
