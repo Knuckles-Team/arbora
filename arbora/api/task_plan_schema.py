@@ -513,13 +513,11 @@ def startup_pins() -> TaskPlanSchemaPins | None:
 
 
 def engine_publish(
-    client_for: Callable[[str], Awaitable[Any]],
+    bind_client: BindClient,
     context_for: Callable[[str, Mapping[str, Any]], Awaitable[Mapping[str, Any]]],
     graph: str | None = None,
-    *,
-    bind_client: BindClient | None = None,
 ) -> Publish:
-    """Publish through the engine; reuse a current entry with the same body.
+    """Publish through the engine as the process that ``bind_client`` binds; reuse a current entry with the same body.
 
     A restart reads the current entry first, so a re-publish never collides
     with the earlier publish under a fresh mutation context.
@@ -563,8 +561,6 @@ def engine_publish(
         return str(payload["component"]["definition_digest"])
 
     async def publish(tenant: str, pin: Mapping[str, Any]) -> str:
-        if bind_client is None:
-            return await _publish(await client_for(tenant), tenant, pin)
         async with bind_client(tenant) as client:
             return await _publish(client, tenant, pin)
 

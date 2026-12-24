@@ -54,6 +54,7 @@ from arbora.api.domain.ingest.source_readers import (
 )
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.core.work_item_errors import WorkItemBackendUnavailable
+from arbora.fleet.connector_read import read_connector
 from arbora.fleet.declarations import RESOURCES_URI, parse_declaration
 from arbora.ingest.accepted_contract import (
     ContractWatch,
@@ -94,6 +95,8 @@ def _parse_error_ref(value: Any) -> tuple[str | None, str | None]:
 SOURCE_SYNC_KIND = "arbora.ingest.source_sync"
 #: The engine WorkItem kind of one queued ingest submission; a worker leases it.
 SUBMISSION_KIND = "arbora.ingest.submission"
+#: The work items that the ``ingest.jobs`` operations know; any other is not found.
+_JOB_KINDS = frozenset({SOURCE_SYNC_KIND, SUBMISSION_KIND})
 #: The rights that reading ``connector://resources`` through the fleet needs.
 _DECLARATION_SCOPES = frozenset({"mcp:discover", "mcp:delegate"})
 _LEASE_S = 600.0
@@ -102,8 +105,6 @@ _SEAM_TIMEOUT_S = 60.0
 _CATALOG_PAGE = 100
 _READS_AT_ONCE = 8
 _MAX_CATALOG_PAGES = 50
-
-ClientFactory = Callable[[str], Awaitable[Any]]
 
 logger = logging.getLogger(__name__)
 
@@ -260,15 +261,9 @@ class FleetSourceSession:
         return bool(name)
 
     async def call_tool(self, name: str, arguments: Mapping[str, Any]) -> Any:
-        from arbora.api.registry import Effect
-
         try:
-            result = await self._fleet.call(
-                self._caller,
-                self._server,
-                name,
-                dict(arguments),
-                expected_effect=Effect.READ,
+            result = await read_connector(
+                self._fleet, self._caller, self._server, name, arguments
             )
         except Exception as failure:
             # The SDK reports only that the tool failed; the closed refusal code
@@ -336,18 +331,23 @@ class ConnectorIngestRunner:
         self,
         *,
         fleet: Any,
-        data_client: ClientFactory,
-        control_client: ClientFactory,
+        data: Any,
+        control: Any,
         ingest_for: Callable[[Any, str], Any] | None = None,
         contract_for: Callable[[Any, str, str], Awaitable[ContractSource]]
         | None = None,
         readers_of: ReadersOf = administrators_only,
         work_session: Callable[[], Any] | None = None,
     ) -> None:
+        """``data`` and ``control`` are views of the tenant's two graphs.
+
+        They send each request for the session around it, so the runner says for each
+        step whether the caller or the host asks.
+        """
         self._fleet = fleet
         self._readers_of = readers_of
-        self._data_client = data_client
-        self._control_client = control_client
+        self._data = data
+        self._control_view = control
         self._work_session = work_session
         self._ingest_for = ingest_for or _knowledge_ingest
         self._contract_for = contract_for or accepted_contract_source
@@ -420,10 +420,11 @@ class ConnectorIngestRunner:
         return declaration, spec
 
     async def _record(
-        self, tenant: str, server: str, declaration: Any, spec: Any
+        self, tenant: str, server: str, declaration: Any, spec: Any, caller: Any
     ) -> IngestSourceRecord:
-        checkpoints = KvSourceCheckpoints(await self._data_client(tenant))
-        state, _ = await checkpoints.load(declaration.connector, spec.source_id)
+        checkpoints = KvSourceCheckpoints(self._data)
+        with _caller_session(caller):
+            state, _ = await checkpoints.load(declaration.connector, spec.source_id)
         return IngestSourceRecord(
             source_id=f"{server}/{spec.source_id}",
             tenant=tenant,
@@ -448,7 +449,7 @@ class ConnectorIngestRunner:
     ) -> IngestSourceInventory:
         declarations = await self._declarations(caller)
         records = [
-            await self._record(tenant, server, declaration, spec)
+            await self._record(tenant, server, declaration, spec, caller)
             for server, declaration in sorted(declarations.of.items())
             for spec in declaration.sources
         ]
@@ -460,7 +461,9 @@ class ConnectorIngestRunner:
         self, *, tenant: str, source_id: str, caller: Any = None
     ) -> IngestSourceRecord:
         declaration, spec = await self._declared(caller, source_id)
-        return await self._record(tenant, _split(source_id)[0], declaration, spec)
+        return await self._record(
+            tenant, _split(source_id)[0], declaration, spec, caller
+        )
 
     async def sync_source(
         self,
@@ -494,17 +497,27 @@ class ConnectorIngestRunner:
         """Store the sync job as the host; it names the caller."""
         from arbora import work_items
 
+        return await self._of_host(
+            work_items.submit_work_item_atomic,
+            control,
+            kind=SOURCE_SYNC_KIND,
+            idempotency_key=key,
+            tenant=tenant,
+            description=f"sync {metadata['source_id']}",
+            created_by=str(getattr(caller, "principal", "") or ""),
+            metadata=metadata,
+        )
+
+    async def _of_host(
+        self, call: Callable[..., Any], *args: Any, **kwargs: Any
+    ) -> Any:
+        """One step of a sync job as the host, which stored the job and works on it.
+
+        The engine takes a job, its claim and its result only from the identity that the
+        job's context names (ARBORA-OPS-R020.6.2). The records are sent as the person.
+        """
         with self._as_host():
-            return await _seam(
-                work_items.submit_work_item_atomic,
-                control,
-                kind=SOURCE_SYNC_KIND,
-                idempotency_key=key,
-                tenant=tenant,
-                description=f"sync {metadata['source_id']}",
-                created_by=str(getattr(caller, "principal", "") or ""),
-                metadata=metadata,
-            )
+            return await _seam(call, *args, **kwargs)
 
     async def _run(
         self,
@@ -519,20 +532,20 @@ class ConnectorIngestRunner:
         from arbora import work_items
 
         server = _split(source_id)[0]
-        control = _SyncEngine(
-            await self._control_client(tenant), asyncio.get_running_loop()
-        )
+        control = self._control()
         key = hashlib.sha256(
             f"{source_id}|{mode}|{idempotency_key}".encode()
         ).hexdigest()
         metadata = {"source_id": source_id, "mode": mode}
         item_id, created = await self._store_job(control, key, tenant, caller, metadata)
         if not created:
-            current = await _seam(work_items.get_work_item, control, item_id) or {}
+            current = (
+                await self._of_host(work_items.get_work_item, control, item_id) or {}
+            )
             return self._receipt(
                 item_id, source_id, tenant, mode, current.get("status")
             )
-        claim = await _seam(
+        claim = await self._of_host(
             work_items.claim_specific,
             control,
             item_id,
@@ -541,7 +554,7 @@ class ConnectorIngestRunner:
         )
         if claim is None:
             return self._receipt(item_id, source_id, tenant, mode, "queued")
-        client = await self._data_client(tenant)
+        client = self._data
         watch = ContractWatch(self._ingest_for(client, tenant))
         try:
             report = await self._sync(
@@ -561,7 +574,7 @@ class ConnectorIngestRunner:
             # The receipt carries only the reason code; keep the cause visible
             # (tool name and exception type, never arguments or results).
             logger.warning("source sync %s failed: %s: %s", source_id, exc.reason, exc)
-            await _seam(
+            await self._of_host(
                 work_items.commit_result,
                 control,
                 item_id,
@@ -590,7 +603,7 @@ class ConnectorIngestRunner:
                 report.records_seen,
                 refused,
             )
-        await _seam(
+        await self._of_host(
             work_items.commit_result,
             control,
             item_id,
@@ -687,7 +700,7 @@ class ConnectorIngestRunner:
         packs = []
         for server, declaration in sorted(declarations.of.items()):
             records = [
-                await self._record(tenant, server, declaration, spec)
+                await self._record(tenant, server, declaration, spec, caller)
                 for spec in declaration.sources
             ]
             failed = any(record.state == IngestSourceState.ERROR for record in records)
@@ -744,10 +757,18 @@ class ConnectorIngestRunner:
         with use_session(self._work_session()):
             yield
 
-    async def _control(self, tenant: str) -> _SyncEngine:
-        return _SyncEngine(
-            await self._control_client(tenant), asyncio.get_running_loop()
-        )
+    def _control(self) -> _SyncEngine:
+        return _SyncEngine(self._control_view, asyncio.get_running_loop())
+
+    async def _ingest_job(self, job_id: str, caller: Any) -> dict[str, Any]:
+        """The ingest job of this id as the caller may see it, never other work."""
+        from arbora import work_items
+
+        with _caller_session(caller):
+            item = await _seam(work_items.get_work_item, self._control(), job_id)
+        if item is None or item.get("kind") not in _JOB_KINDS:
+            raise OperationRefused("NOT_FOUND", {"reason": "job is not known"})
+        return item
 
     async def submit_ingest(
         self,
@@ -765,7 +786,7 @@ class ConnectorIngestRunner:
         key = hashlib.sha256(
             f"{kind}|{target}|{sorted(options.items())}|{idempotency_key}".encode()
         ).hexdigest()
-        control = await self._control(tenant)
+        control = self._control()
         try:
             with _caller_session(caller):
                 item_id, _ = await _seam(
@@ -796,7 +817,7 @@ class ConnectorIngestRunner:
     ) -> IngestJobInventory:
         from arbora import work_items
 
-        control = await self._control(tenant)
+        control = self._control()
         jobs: list[IngestJobRecord] = []
         next_cursor = None
         with _caller_session(caller):
@@ -820,7 +841,8 @@ class ConnectorIngestRunner:
     ) -> IngestJobControlReceipt:
         from arbora import work_items
 
-        control = await self._control(tenant)
+        await self._ingest_job(job_id, caller)
+        control = self._control()
         with _caller_session(caller):
             applied = await _seam(work_items.cancel_work_item, control, job_id)
         return IngestJobControlReceipt(
@@ -832,7 +854,8 @@ class ConnectorIngestRunner:
     ) -> IngestJobControlReceipt:
         from arbora import work_items
 
-        control = await self._control(tenant)
+        await self._ingest_job(job_id, caller)
+        control = self._control()
         with _caller_session(caller):
             applied = await _seam(
                 work_items.set_priority_bucket, control, job_id, bucket=bucket
@@ -844,13 +867,4 @@ class ConnectorIngestRunner:
     async def get_job_status(
         self, *, tenant: str, job_id: str, caller: Any = None
     ) -> IngestJobRecord:
-        from arbora import work_items
-
-        control = _SyncEngine(
-            await self._control_client(tenant), asyncio.get_running_loop()
-        )
-        with _caller_session(caller):
-            item = await _seam(work_items.get_work_item, control, job_id)
-        if item is None:
-            raise OperationRefused("NOT_FOUND", {"reason": "job is not known"})
-        return self._job_record(tenant, job_id, item)
+        return self._job_record(tenant, job_id, await self._ingest_job(job_id, caller))

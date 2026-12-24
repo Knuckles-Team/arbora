@@ -128,6 +128,9 @@
 - A pack that the engine refuses because its ontology contradicts itself is not sent again until the pack changes.
 - A connector may declare classes in a namespace of its own that does not carry its name. It never declares a class of the engine or of another connector.
 - Two access contracts of a connector on one entity work together. Each class keeps a mapping with only its own fields, and each is approved alone.
+- Each request to the engine carries the identity of the one who asks. A request without an identity is refused before it is sent.
+- `ingest.jobs.*` ask the engine as the caller and answer `NOT_FOUND` for work that is no ingest job.
+- An approved step finds the record of its run again when a person confirms it.
 - `identity.clients.list` and `identity.clients.get` work for a person who may only manage their own account. Before, they were refused with `ACCESS_DENIED`.
 - No run stays active for good after a restart or a crash of arbora.
 - One failed renewal no longer ends a run. Arbora renews its hold on a run every 40 seconds and tries once more before it gives up.
@@ -198,6 +201,8 @@
 
 ### Security
 
+- A connector call that an operation makes passes the same confirmation, approval and audit as a direct `fleet.call`. A tool that asks a person is refused inside an operation; approve the operation or call the tool directly.
+- Engine methods that remove data, for example `eg.graph.RemoveNode` or `eg.storage.KvDelete`, need a plan and an approval. `eg.transactions.TxnRemoveNode` and `eg.transactions.TxnRemoveEdge` are no longer offered, and a removal inside a batch is refused.
 - arbora's login is sent only to addresses that the deployment declares. Before you upgrade, make sure that the address of each connector that needs this login is the `url` of an entry under `mcpServers` in `mcp_config.json`. A connector at another address answers with `SERVICE_ADDRESS_UNDECLARED`.
 - A server gets a secret reference or a login provider only when its entry in `mcp_config.json` gives it. `fleet.server.register` and `fleet.server.update` refuse any other one, and a stored server that names one is not opened. Before you upgrade, add the header, environment and login provider of each such server to its entry. A pending server is opened without its header.
 - arbora's own service credential opens none of arbora's doors. A caller that uses the same client as arbora needs a client of its own.

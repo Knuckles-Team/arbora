@@ -34,7 +34,8 @@ exist: search with `find(intent="...")`.
 | Run a named action on objects | `ontology.actions.list`, `ontology.actions.apply` |
 | Preview a derived property | `ontology.derive` |
 | Keep a set of objects | `ontology.object_sets.save`, `ontology.object_sets.list` |
-| Low-level nodes and edges | `eg.graph.AddNode`, `eg.graph.AddEdge`, `eg.graph.CompareAndSetNodeFields`, `eg.graph.RemoveNode`, `eg.graph.RemoveEdge` |
+| Low-level nodes and edges | `eg.graph.AddNode`, `eg.graph.AddEdge`, `eg.graph.CompareAndSetNodeFields` |
+| Remove a node or an edge (needs a plan and an approval) | `eg.graph.RemoveNode`, `eg.graph.RemoveEdge` |
 | Remember something for the caller | `memory.write`, `memory.read`, `memory.list`, `memory.delete` |
 | Link two records of the same thing | `entity.approve_link` |
 | Raise or settle doubt about knowledge | `knowledge.flag.raise`, `knowledge.flag.resolve`, `curation.proposals.review` |

@@ -45,10 +45,9 @@ def _with_loop_worker(
     async def send(method: str, params: dict[str, Any]) -> Any:
         from medulla.generated import send_by_id
 
-        client = await pool.connected_client(
-            connect_context(str(session().tenant)), graph
-        )
-        return await send_by_id(client, method, params, graph)
+        process = connect_context(str(session().tenant))
+        async with pool.bind(process, graph) as client:
+            return await send_by_id(client, method, params, graph)
 
     host = socket.gethostname()
     runner = LoopWorkerRunner(
@@ -89,10 +88,9 @@ def _with_observer_drain(
     async def send(method: str, params: dict[str, Any], tenant: str) -> Any:
         from medulla.generated import send_by_id
 
-        client = await pool.connected_client(
-            connect_context(tenant or str(session().tenant)), graph
-        )
-        return await send_by_id(client, method, params, graph)
+        process = connect_context(tenant or str(session().tenant))
+        async with pool.bind(process, graph) as client:
+            return await send_by_id(client, method, params, graph)
 
     async def startup() -> None:
         import asyncio
@@ -183,7 +181,7 @@ def _directory_sync(
 LDAP_BIND_CREDENTIAL_PATH = "arbora/identity/ldap-bind-password"
 
 
-def _scm_ingress(client: Any, graph: str) -> Any:
+def _scm_ingress(as_process: Any, graph: str) -> Any:
     """The signed code-host ingress admitter for the host's ingress slot (ARBORA-OPS-R896.8).
 
     The admitter exists only when ``ARBORA_DEVELOPMENT_SCM_SOURCES`` declares a source; with
@@ -194,7 +192,7 @@ def _scm_ingress(client: Any, graph: str) -> Any:
     from arbora.identity.ports import scm_ingress_from_settings
 
     return scm_ingress_from_settings(
-        client, graph, clock_ms=lambda: time.time_ns() // 1_000_000
+        as_process, graph, clock_ms=lambda: time.time_ns() // 1_000_000
     )
 
 

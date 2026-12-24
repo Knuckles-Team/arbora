@@ -90,12 +90,7 @@ def lifecycle(monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setattr("arbora.work_items._session", lambda: session)
     engine = SimpleNamespace(work_items=_WorkItems())
 
-    async def client(_tenant: str) -> Any:
-        return engine
-
-    runner = ConnectorIngestRunner(
-        fleet=None, data_client=client, control_client=client
-    )
+    runner = ConnectorIngestRunner(fleet=None, data=engine, control=engine)
     caller = SimpleNamespace(tenant="tenant-a", principal="p", session=None)
     context = SimpleNamespace(
         caller=caller, services={"ingest_runner": runner}, idempotency_key="k1"

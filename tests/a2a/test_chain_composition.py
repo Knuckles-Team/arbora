@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from types import SimpleNamespace
 from typing import Any
 
@@ -53,12 +54,9 @@ def test_production_chain_is_built_from_the_engine_alone() -> None:
         async def decide(self, request: Any, *, tenant: str) -> None:
             return None
 
-    async def client() -> Any:
-        return object()
-
     chain = compose_approval_chain(
         leases=SimpleNamespace(control_leases=SimpleNamespace()),
-        client=client,
+        as_process=contextlib.nullcontext,
         graph="g",
         tenant="t",
         audit_adapter=Adapter(),

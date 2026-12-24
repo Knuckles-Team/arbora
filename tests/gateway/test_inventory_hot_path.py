@@ -17,8 +17,12 @@ from typing import Any
 
 import pytest
 
+from arbora.api.domain.mcp_server import effect_journal
+from arbora.api.registry import Effect
 from tests import test_served_operation_api
+from tests._fleet_door import DecidingGateway
 from tests.api._served_support import McpAsk, person, route_methods
+from tests.api.test_invoke_contract import FixtureJournal
 from tests.engine_wire import iri, literal, sparql_table
 from tests.inventory import _declared
 from tests.inventory._doubles import MACHINE_DOUBLES
@@ -54,7 +58,7 @@ class RecordedFleet:
         self.calls: list[tuple[str, str, dict[str, Any]]] = []
 
     async def effect(self, call_op: Any, params: Any, caller: Any) -> Any:
-        return SimpleNamespace(required_scopes=frozenset(), effect=None)
+        return SimpleNamespace(required_scopes=frozenset(), effect=Effect.READ)
 
     async def catalog(
         self, caller: Any, *, server: str = "", include_tools: bool = False
@@ -112,6 +116,11 @@ def _capturing(
         bindings = dict(kwargs.get("bindings") or {})
         if gateway is not None:
             bindings["fleet_gateway"] = gateway
+            kwargs["fleet_effect"] = DecidingGateway(gateway).effect
+            journal = FixtureJournal()
+            monkeypatch.setattr(
+                effect_journal, "EgEffectJournal", lambda *_a, **_k: journal
+            )
             bindings["fleet_declarations"] = _declared.declarations()
         kwargs["bindings"] = bindings
         captured["invocation"] = compose(**kwargs)

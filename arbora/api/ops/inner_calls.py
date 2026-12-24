@@ -3,7 +3,8 @@
 A closed list (ARBORA-OPS-R918.20). An operation belongs here when its handler calls one
 other operation and the target follows from its own definition. ``commands.execute`` stands
 here because its target is known before it runs; the caller chooses it, so the approval of
-the command never covers it. The target of a call that a program or a run chooses is not
+the command never covers it; the same holds for ``development.delivery.effect``, whose
+caller names server and tool. The target of a call that a program or a run chooses is not
 known before, so that operation is not listed and each of its calls is judged on its own.
 """
 
@@ -97,6 +98,18 @@ async def _scale(context: Any, params: Mapping[str, Any]) -> InnerCall | None:
     return InnerCall("fleet.call", call)
 
 
+async def _write_back(context: Any, params: Mapping[str, Any]) -> InnerCall:
+    from arbora.api.ops.write_back import commit_call
+
+    return InnerCall("fleet.call", commit_call(context, params))
+
+
+async def _delivery_effect(_context: Any, params: Mapping[str, Any]) -> InnerCall:
+    from arbora.api.ops.development_effects import effect_call
+
+    return InnerCall("fleet.call", effect_call(params), covered=False)
+
+
 async def _command(_context: Any, params: Mapping[str, Any]) -> InnerCall:
     return InnerCall(str(params["command"]), dict(params["args"]), covered=False)
 
@@ -104,8 +117,10 @@ async def _command(_context: Any, params: Mapping[str, Any]) -> InnerCall:
 INNER_CALLS: Mapping[str, Derive] = MappingProxyType(
     {
         "commands.execute": _command,
+        "development.delivery.effect": _delivery_effect,
         "fleet.deploy_watch.dispatch": _rollback,
         "fleet.reconcile.run": _scale,
+        "fleet.write_back.commit": _write_back,
         "ingest.sources.discover": _discover,
         "ingest.sources.mapping.propose": _mapping,
         "orders.change": _order_change,

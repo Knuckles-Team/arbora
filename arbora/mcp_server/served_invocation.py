@@ -103,8 +103,8 @@ class PoolRuns:
     async def get(self, *, tenant: str, **which: Any) -> Any:
         from arbora.semantic_provisioning import CONTROL_GRAPH
 
-        client = await self._pool.connected_client(self._context(tenant), CONTROL_GRAPH)
-        return await client.work_items.get(tenant=tenant, **which)
+        async with self._pool.bind(self._context(tenant), CONTROL_GRAPH) as client:
+            return await client.work_items.get(tenant=tenant, **which)
 
 
 async def refused_fleet_effect(
@@ -128,7 +128,6 @@ def _with_ingest_runner(
     bindings: Mapping[str, Any] | None,
     pool: Any,
     graph: str,
-    connect_context: Callable[[str], Any],
     work_session: Callable[[], Any] | None = None,
 ) -> Mapping[str, Any] | None:
     """Bind the connector-source ``ingest_runner`` over the fleet gateway.
@@ -140,18 +139,15 @@ def _with_ingest_runner(
         return bindings
     from arbora.api.domain.ingest.source_readers import administrators_only
     from arbora.ingest.connector_sources import ConnectorIngestRunner
+    from arbora.mcp_server.served_engine import SessionRoutedClient
     from arbora.semantic_provisioning import CONTROL_GRAPH
-
-    async def data_client(tenant: str) -> Any:
-        return await pool.connected_client(connect_context(tenant), graph)
-
-    async def control_client(tenant: str) -> Any:
-        return await pool.connected_client(connect_context(tenant), CONTROL_GRAPH)
 
     runner = ConnectorIngestRunner(
         fleet=bindings["fleet_gateway"],
-        data_client=data_client,
-        control_client=control_client,
+        # Each request speaks for the session around it: the caller, or the process
+        # where the runner says so. Without a session it is refused.
+        data=SessionRoutedClient(pool, graph),
+        control=SessionRoutedClient(pool, CONTROL_GRAPH),
         readers_of=bindings.get("source_readers", administrators_only),
         work_session=work_session,
     )
@@ -388,10 +384,9 @@ def _with_approval_notices(
     async def send(method: str, params: dict[str, Any]) -> Any:
         from medulla.generated import send_by_id
 
-        client = await pool.connected_client(
-            connect_context(str(session().tenant)), graph
-        )
-        return await send_by_id(client, method, params, graph)
+        process = connect_context(str(session().tenant))
+        async with pool.bind(process, graph) as client:
+            return await send_by_id(client, method, params, graph)
 
     notifier = ReachNotifier()
     runner = OutboxRunner(
@@ -995,7 +990,7 @@ def compose_served_invocation(
     minted = session()
     bindings = _with_host_config(bindings, config)
     bindings = _with_host_owned_state(bindings)
-    bindings = _with_ingest_runner(bindings, pool, graph, connect_context, session)
+    bindings = _with_ingest_runner(bindings, pool, graph, session)
     bindings = _with_fleet_source_executor(bindings, pool, graph, process_session)
     bindings = _with_nl_federation_planner(bindings)
     bindings = _with_projection_reader(bindings)
@@ -1308,7 +1303,7 @@ def compose_served_invocation(
             principal=confirm_principal,
         ),
         leases=_LeaseClient(PoolLeases(bind_process)),
-        client=service_client,
+        as_process=bind_process,
         graph=graph,
         tenant=minted.tenant,
         audit_adapter=EgAuditAdapter(process_audit),
@@ -1322,7 +1317,7 @@ def compose_served_invocation(
     process_startup = _chained_startup(
         process_startup,
         process_identity_startup(
-            service_client,
+            bind_process,
             str(minted.actor.actor_id),
             anonymous=config.arbora_auth_mode == "none",
             scopes=minted.scopes,
@@ -1363,7 +1358,7 @@ def compose_served_invocation(
         task_plan_config=task_plan_config,
         process_startup=process_startup,
         health_probes=health_probes,
-        signed_ingress=_scm_ingress(service_client, graph),
+        signed_ingress=_scm_ingress(bind_process, graph),
         background_services=_background_services(
             services,
             runtime,

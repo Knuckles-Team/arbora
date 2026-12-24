@@ -148,6 +148,7 @@ def test_an_everyday_person_changes_things_and_the_entry_names_them() -> None:
 # spec: ARBORA-OPS-R020.6.2, ARBORA-HOST-R037.3
 @pytest.mark.spec("ARBORA-OPS-R020.6.2")
 @pytest.mark.spec("ARBORA-HOST-R037.3")
+@pytest.mark.spec("ARBORA-OPS-R020.6.14")
 def test_a_person_syncs_a_source_that_nobody_opened_before() -> None:
     """The host reads the release record and stores the job; the person holds neither right."""
     source = {"source_id": f"{boot.INGEST_CONNECTOR}/items"}
@@ -169,6 +170,31 @@ def test_a_person_syncs_a_source_that_nobody_opened_before() -> None:
         job = {"job_id": receipt["job_id"]}
         seen = boot._post_op(person, "ingest.jobs.status", job)["result"]["value"]
         assert seen["state"] == "completed", seen
+        _jobs_are_asked_for_by_each_person(stack, held["issuer"], editor, job)
+
+
+def _jobs_are_asked_for_by_each_person(
+    stack: dict[str, Any], issuer: Any, rights: Any, job: dict[str, str]
+) -> None:
+    """The engine judges each person by themselves (ARBORA-OPS-R020.6.14)."""
+    first, second = (
+        {**stack, "token": issuer.token(person, roles=rights)} for person in PEOPLE
+    )
+    for person in (second, first):
+        seen = boot._post_op(person, "ingest.jobs.status", job)["result"]["value"]
+        assert (seen["kind"], seen["state"]) == ("sync", "completed"), seen
+        listed = boot._post_op(person, "ingest.jobs.list", {})["result"]["value"]
+        assert [row["job_id"] for row in listed["jobs"]] == [job["job_id"]]
+        # The first cancel of the second person is no repeat of the first one's.
+        ended = boot._post_op_keyed(person, "ingest.jobs.cancel", job)
+        assert ended["result"]["value"]["applied"] is False
+        # The host sent the job, and the engine lets only the sender change its metadata.
+        # A request that went out as the host would be admitted here.
+        with pytest.raises(AssertionError, match="ACCESS_DENIED"):
+            boot._post_op_keyed(person, "ingest.jobs.prioritize", {**job, "bucket": 1})
+    absent = {"job_id": "work-item:" + "0" * 64}
+    with pytest.raises(AssertionError, match="NOT_FOUND"):
+        boot._post_op(first, "ingest.jobs.status", absent)
 
 
 # spec: ARBORA-OPS-R908.1

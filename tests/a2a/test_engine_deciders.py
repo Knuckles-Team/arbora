@@ -8,6 +8,7 @@ of engine ``main``'s models and drive the deciders and the admitters through the
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from types import SimpleNamespace
 from typing import Any
 
@@ -174,13 +175,10 @@ def test_the_chain_binds_both_admitters_from_one_decide_seam(main_shape: None) -
         async def preflight(self, event: Any, audit_class: Any, caller: Any) -> str:
             return "ref"
 
-    async def client() -> Any:
-        return object()
-
     def build(**kwargs: Any) -> Any:
         return compose_approval_chain(
             leases=SimpleNamespace(control_leases=SimpleNamespace()),
-            client=client,
+            as_process=contextlib.nullcontext,
             graph="g",
             tenant="t",
             audit_adapter=Adapter(),

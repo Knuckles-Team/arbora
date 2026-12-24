@@ -100,6 +100,11 @@ def _now_ms(now: float | None = None) -> int:
     return int((time.time() if now is None else now) * 1000)
 
 
+def _sender() -> str:
+    """The principal of the current session, as part of an idempotency key."""
+    return str(getattr(getattr(_session(), "actor", None), "actor_id", ""))
+
+
 def _key(*parts: object) -> str:
     raw = json.dumps(parts, sort_keys=True, default=str, separators=(",", ":"))
     return hashlib.sha256(raw.encode()).hexdigest()
@@ -436,7 +441,8 @@ def request_cancel(
     result = _work_items(engine).cancel(
         tenant=_tenant(),
         work_item_id=item_id,
-        idempotency_key=_key("cancel", item_id),
+        # Two people who cancel one item send two requests; the engine compares them.
+        idempotency_key=_key("cancel", item_id, _sender()),
         now_ms=_now_ms(now),
         reason_ref=reason,
     )

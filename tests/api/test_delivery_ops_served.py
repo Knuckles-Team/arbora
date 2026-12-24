@@ -8,12 +8,15 @@ for the delivery methods engine ``main`` serves (the pinned release declares non
 from __future__ import annotations
 
 import hashlib
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from medulla import EngineResponseError
 
 from arbora.api.ops import development_delivery as delivery
+from arbora.api.registry import Confirm, Effect
+from tests._fleet_door import with_fleet_door
 from tests.api._served_support import confirmable_invocation, person, route_methods
 from tests.test_served_operation_api import _call, _value, served  # noqa: F401
 
@@ -167,8 +170,6 @@ def test_a_foreign_or_unknown_delivery_answers_the_same_refusal(env: Any) -> Non
 @pytest.mark.spec("ARBORA-OPS-R896.7")
 def test_stop_and_answer_admit_only_a_human_principal() -> None:
     """The one principal rule of the invoke pipeline refuses a service or agent caller."""
-    from types import SimpleNamespace
-
     from arbora.api.invoke.steps import principal_rule
 
     ops = {op.id: op for op in delivery.operations()}
@@ -220,8 +221,6 @@ def _arming_record(verdict: str, request: dict[str, Any]) -> dict[str, Any]:
 def _arm_context(
     monkeypatch: pytest.MonkeyPatch, verdict: str, sent: list[dict[str, Any]]
 ) -> tuple[Any, _Connector]:
-    from types import SimpleNamespace
-
     connector = _Connector()
     caller = SimpleNamespace(tenant="tenant:one", principal=_PRINCIPAL)
     services = {
@@ -294,8 +293,6 @@ async def test_arm_needs_owner_receipt_on_head_and_platform_never_merges(
 
 @pytest.mark.spec("ARBORA-OPS-R896.10")
 async def test_arm_without_composed_receipts_or_connector_refuses_unavailable() -> None:
-    from types import SimpleNamespace
-
     from arbora.api.invoke.pipeline import OperationRefused
 
     caller = SimpleNamespace(tenant="tenant:one", principal=_PRINCIPAL)
@@ -338,9 +335,24 @@ class _EffectFleet:
         self.applied: dict[str, dict[str, str]] = {}
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.lose_answer = False
+        #: The effects of tools that are declared otherwise than by their name.
+        self.declared: dict[str, Effect] = {}
 
-    async def __call__(self, server: str, tool: str, arguments: dict[str, Any]) -> Any:
+    async def effect(self, _op: Any, params: Any, _caller: Any) -> Any:
+        reads = params["tool"] == "effect_status"
+        found = self.declared.get(
+            params["tool"], Effect.READ if reads else Effect.WRITE
+        )
+        plan = Confirm.PLAN if found is Effect.DESTRUCTIVE else Confirm.NONE
+        return SimpleNamespace(effect=found, confirm=plan)
+
+    async def call(
+        self, _caller: Any, server: str, tool: str, arguments: Any, **_: Any
+    ) -> Any:
         self.calls.append((tool, arguments))
+        return self._answer(tool, arguments)
+
+    def _answer(self, tool: str, arguments: Any) -> Any:
         if tool == "effect_status":
             key = arguments["idempotency_key"]
             if key in self.applied:
@@ -362,19 +374,28 @@ class _EffectFleet:
         return {"receipt": receipt}
 
 
+def _effect_context(fleet: _EffectFleet) -> Any:
+    return with_fleet_door(
+        SimpleNamespace(
+            caller=SimpleNamespace(tenant="tenant:one"),
+            services={"fleet_gateway": fleet},
+            idempotency_key="delivery-1",
+            service_identity=False,
+            owner=None,
+            registry_digest="",
+        )
+    )
+
+
 @pytest.mark.spec("ARBORA-OPS-R896.11")
 async def test_delivery_writes_are_idempotent_and_uncertain_effects_reconcile(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from types import SimpleNamespace
-
     from arbora.api.ops import development_effects as effects
-    from arbora.api.ops.research import FleetCaller
 
     kv, fleet = _KvEngine(), _EffectFleet()
     monkeypatch.setattr(effects, "engine_send", kv)
-    monkeypatch.setattr(FleetCaller, "call", lambda self, s, t, a: fleet(s, t, a))
-    context = SimpleNamespace(caller=SimpleNamespace(tenant="tenant:one"), services={})
+    context = _effect_context(fleet)
     base = {
         "delivery_id": "d1",
         "assignment_id": "a1",
@@ -400,16 +421,12 @@ async def test_delivery_writes_are_idempotent_and_uncertain_effects_reconcile(
 async def test_a_lost_effect_answer_is_uncertain_until_reconciled(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from types import SimpleNamespace
-
     from arbora.api.invoke.pipeline import OperationRefused
     from arbora.api.ops import development_effects as effects
-    from arbora.api.ops.research import FleetCaller
 
     kv, fleet = _KvEngine(), _EffectFleet()
     monkeypatch.setattr(effects, "engine_send", kv)
-    monkeypatch.setattr(FleetCaller, "call", lambda self, s, t, a: fleet(s, t, a))
-    context = SimpleNamespace(caller=SimpleNamespace(tenant="tenant:one"), services={})
+    context = _effect_context(fleet)
     base = {
         "delivery_id": "d1",
         "assignment_id": "a1",
@@ -443,19 +460,66 @@ async def test_a_lost_effect_answer_is_uncertain_until_reconciled(
     assert len([c for c in fleet.calls if c[0] == "post_comment"]) == 1
 
 
+@pytest.mark.spec("ARBORA-OPS-R918.30")
+async def test_an_effect_that_a_person_must_approve_is_refused_and_can_be_tried_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from arbora.api.invoke.pipeline import OperationRefused
+    from arbora.api.ops import development_effects as effects
+
+    kv, fleet = _KvEngine(), _EffectFleet()
+    monkeypatch.setattr(effects, "engine_send", kv)
+    context = _effect_context(fleet)
+    step = {"delivery_id": "d1", "assignment_id": "a1", "step": "close-1"}
+    wanted = {
+        **step,
+        "effect_kind": "close",
+        "target": "org/repo#7",
+        "payload_digest": "sha256:" + "a" * 64,
+        "server": "github",
+        "tool": "close",
+    }
+    fleet.declared["close"] = Effect.DESTRUCTIVE
+    with pytest.raises(OperationRefused) as refused:
+        await effects.handle_delivery_effect(context, wanted, None)
+    assert refused.value.code == "CONFIRMATION_REQUIRED" and fleet.calls == []
+    # Nothing left, so the step is free again and not uncertain.
+    fleet.declared["close"] = Effect.WRITE
+    done = await effects.handle_delivery_effect(context, wanted, None)
+    assert done["state"] == "done" and len(fleet.calls) == 1
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.30")
+@pytest.mark.parametrize("effect", [Effect.WRITE, Effect.DESTRUCTIVE])
+async def test_a_reconciliation_only_reads(
+    monkeypatch: pytest.MonkeyPatch, effect: Effect
+) -> None:
+    from arbora.api.invoke.pipeline import OperationRefused
+    from arbora.api.ops import development_effects as effects
+
+    kv, fleet = _KvEngine(), _EffectFleet()
+    monkeypatch.setattr(effects, "engine_send", kv)
+    kv.store["d1:a1:s1"] = (1, b'{"state": "pending"}')
+    fleet.declared["effect_status"] = effect
+    step = {"delivery_id": "d1", "assignment_id": "a1", "step": "s1"}
+    with pytest.raises(OperationRefused) as refused:
+        await effects.handle_delivery_effect_reconcile(
+            _effect_context(fleet),
+            {**step, "server": "github", "tool": "effect_status"},
+            None,
+        )
+    assert refused.value.code == "CONFIRMATION_REQUIRED" and fleet.calls == []
+
+
 @pytest.mark.spec("ARBORA-OPS-R896.11")
 async def test_an_effect_the_provider_never_applied_reconciles_absent_and_retries(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from types import SimpleNamespace
-
     from arbora.api.ops import development_effects as effects
-    from arbora.api.ops.research import FleetCaller
 
     kv, fleet = _KvEngine(), _EffectFleet()
     monkeypatch.setattr(effects, "engine_send", kv)
-    monkeypatch.setattr(FleetCaller, "call", lambda self, s, t, a: fleet(s, t, a))
-    context = SimpleNamespace(caller=SimpleNamespace(tenant="tenant:one"), services={})
+    context = _effect_context(fleet)
     base = {
         "delivery_id": "d1",
         "assignment_id": "a1",

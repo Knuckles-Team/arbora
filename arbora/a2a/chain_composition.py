@@ -13,6 +13,7 @@ import hashlib
 import json
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
+from contextlib import AbstractAsyncContextManager
 from typing import Any
 
 from arbora.access.credential_reuse_decider import AskDecide
@@ -31,24 +32,29 @@ LEASE_KIND = "arbora.human_grant"
 
 
 class LazyKeys:
-    """``HumanApprovalKeyAuthority`` over a client resolved when a key is read."""
+    """``HumanApprovalKeyAuthority`` that asks the engine as the process for each key."""
 
     def __init__(
-        self, client: Callable[[], Awaitable[Any]], *, graph: str, tenant: str
+        self,
+        as_process: Callable[[], AbstractAsyncContextManager[Any]],
+        *,
+        graph: str,
+        tenant: str,
     ) -> None:
-        self._client = client
+        self._as_process = as_process
         self._graph = graph
         self._tenant = tenant
 
     async def resolve_key(self, key_id: str, *, principal_id: str, purpose: str) -> Any:
         from arbora.identity.approval_engine import EngineHumanApprovalKeys
 
-        keys = EngineHumanApprovalKeys(
-            await self._client(), graph=self._graph, tenant=self._tenant
-        )
-        return await keys.resolve_key(
-            key_id, principal_id=principal_id, purpose=purpose
-        )
+        async with self._as_process() as client:
+            keys = EngineHumanApprovalKeys(
+                client, graph=self._graph, tenant=self._tenant
+            )
+            return await keys.resolve_key(
+                key_id, principal_id=principal_id, purpose=purpose
+            )
 
 
 def audit_sink(
@@ -93,7 +99,7 @@ async def acknowledge(binding: PendingCallBinding) -> Mapping[str, Any]:
 def compose_approval_chain(
     *,
     leases: Any,
-    client: Callable[[], Awaitable[Any]],
+    as_process: Callable[[], AbstractAsyncContextManager[Any]],
     graph: str,
     tenant: str,
     audit_adapter: Any,
@@ -114,7 +120,7 @@ def compose_approval_chain(
     audit = audit_sink(audit_adapter, current_session)
     return ApprovalChain(
         HumanGrantStore(leases, lease_kind=LEASE_KIND),
-        RegisteredKeyProducer(LazyKeys(client, graph=graph, tenant=tenant)),
+        RegisteredKeyProducer(LazyKeys(as_process, graph=graph, tenant=tenant)),
         acknowledge,
         audit,
         tool_actions=(

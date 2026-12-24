@@ -17,6 +17,7 @@ the changes the venue publishes a tool for.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping
+from contextlib import AbstractAsyncContextManager
 from typing import Any
 
 import msgpack
@@ -29,7 +30,8 @@ __all__ = ["EngineWalletOperations", "FleetFinanceChangePort", "reservation_id"]
 #: ``(method, params)`` to the engine as the host service identity, answers decoded.
 Wire = Callable[[str, dict[str, Any]], Awaitable[Any]]
 #: ``() -> client``: an engine client for the resolver's trust read.
-ClientFactory = Callable[[], Awaitable[Any]]
+#: The engine client under the claims of the process, for the time of one request.
+AsProcess = Callable[[], AbstractAsyncContextManager[Any]]
 #: ``(projection, key) -> receipt``: the governed provider door.
 ProviderDoor = Callable[[Mapping[str, str], str], Awaitable[Mapping[str, Any]]]
 
@@ -48,13 +50,13 @@ class EngineWalletOperations:
     def __init__(
         self,
         wire: Wire,
-        client: ClientFactory,
+        as_process: AsProcess,
         *,
         provider: ProviderDoor | None = None,
         clock_ms: Callable[[], int],
     ) -> None:
         self._wire = wire
-        self._client = client
+        self._as_process = as_process
         self._provider = provider
         self._clock_ms = clock_ms
 
@@ -88,10 +90,10 @@ class EngineWalletOperations:
             change_set_id=request.nonce,
             idempotency_key=request.idempotency_key,
         )
-        verifier = WalletSignatureVerifier(
-            trust.EngineWalletKeyResolver(await self._client())
-        )
-        result = await verifier.verify(request, binding, now=self._clock_ms() // 1000)
+        async with self._as_process() as client:
+            verifier = WalletSignatureVerifier(trust.EngineWalletKeyResolver(client))
+            now = self._clock_ms() // 1000
+            result = await verifier.verify(request, binding, now=now)
         return {
             "outcome": result.outcome,
             "reason": result.reason,

@@ -14,6 +14,7 @@ read later.
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Coroutine
+from contextlib import AbstractAsyncContextManager
 from typing import Any
 
 from arbora.api.ops.approval_ports import APPROVAL_SCOPES
@@ -58,7 +59,7 @@ def role_name(identity: Any) -> str | None:
 
 
 def process_identity_startup(
-    client: Callable[[], Coroutine[Any, Any, Any]],
+    as_process: Callable[[], AbstractAsyncContextManager[Any]],
     principal: str,
     *,
     anonymous: bool,
@@ -74,8 +75,8 @@ def process_identity_startup(
         if anonymous:
             return
         _require_scopes(principal, scopes)
-        engine = await client()
-        identity = await engine.consensus.get_identity(principal)
+        async with as_process() as engine:
+            identity = await engine.consensus.get_identity(principal)
         held = role_name(identity)
         if held == "System":
             return

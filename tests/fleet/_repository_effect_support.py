@@ -15,6 +15,8 @@ from scion_sdk.writeback import (
 )
 
 from arbora.api.ops.write_back import WriteBackBinding, WriteBackBindings
+from arbora.api.registry import Effect
+from tests._fleet_door import with_fleet_door
 
 PAYLOAD = b"\x00hello\n"
 
@@ -37,8 +39,10 @@ def intent_fields() -> dict[str, Any]:
     }
 
 
-def make_request() -> RepositorySourceEffectRequest:
-    intent = RepositorySourceEffectIntent.model_validate(intent_fields())
+def make_request(**intended: Any) -> RepositorySourceEffectRequest:
+    intent = RepositorySourceEffectIntent.model_validate(
+        {**intent_fields(), **intended}
+    )
     change = make_writeback_fixture().change_set.model_copy(
         update={
             "entity_id": intent.repository_id,
@@ -107,6 +111,9 @@ class FakeGateway:
         self._result = result
         self._error = error
 
+    async def effect(self, _op: Any, _params: Any, _caller: Any) -> Any:
+        return SimpleNamespace(effect=Effect.WRITE)
+
     async def call(
         self, caller: Any, server: str, tool: str, arguments: Any, **kw: Any
     ) -> Any:
@@ -127,7 +134,7 @@ def context(
         services["write_back_bindings"] = bindings
     if gateway is not None:
         services["fleet_gateway"] = gateway
-    return SimpleNamespace(
+    made = SimpleNamespace(
         caller=SimpleNamespace(tenant="tenant-a", principal="caller-a"),
         services=services,
         idempotency_key=key,
@@ -137,6 +144,7 @@ def context(
         fleet_decision=None,
         registry_digest="",
     )
+    return with_fleet_door(made)
 
 
 def params(request: RepositorySourceEffectRequest, binding: WriteBackBinding) -> dict:

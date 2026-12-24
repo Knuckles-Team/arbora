@@ -8,8 +8,12 @@ declared connector), the engine KV and WorkItem methods, and the ingest submit.
 
 from __future__ import annotations
 
+import asyncio
 import json
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -22,11 +26,14 @@ from scion_sdk.ingest.source_sync import SourceSyncError
 from arbora.api.domain.ingest import service
 from arbora.api.domain.ingest.service import IngestSourceRecord, IngestSourceState
 from arbora.api.invoke.pipeline import OperationRefused
+from arbora.epistemic import EpistemicClientPool
 from arbora.ingest.connector_sources import (
     SOURCE_SYNC_KIND,
     ConnectorIngestRunner,
     FleetSourceSession,
 )
+from arbora.security.actor_context import ActorType
+from arbora.security.session import current_session
 
 DECLARATION = {
     "connector": "fixture-mcp",
@@ -169,9 +176,6 @@ def wired(monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setattr("arbora.work_items._session", lambda: session)
     engine, ingest = _Engine(), _Ingest()
 
-    async def client(_tenant: str) -> Any:
-        return engine
-
     async def _accepted(_client: Any, _tenant: str, _connector: str) -> Any:
         from scion_sdk.ingest.model import ContractSource
 
@@ -179,10 +183,8 @@ def wired(monkeypatch: pytest.MonkeyPatch) -> Any:
 
     def build(fleet: Any, **more: Any) -> ConnectorIngestRunner:
         return ConnectorIngestRunner(
-            **more,
+            **{"data": engine, "control": engine, **more},
             fleet=fleet,
-            data_client=client,
-            control_client=client,
             ingest_for=lambda _client, _tenant: ingest,
             contract_for=_accepted,
         )
@@ -267,10 +269,10 @@ def test_served_invocation_binds_ingest_runner() -> None:
     from arbora.mcp_server.served_invocation import _with_ingest_runner
 
     fleet = object()
-    bound = _with_ingest_runner({"fleet_gateway": fleet}, object(), "g", lambda t: t)
+    bound = _with_ingest_runner({"fleet_gateway": fleet}, object(), "g")
     assert bound is not None
     assert isinstance(bound["ingest_runner"], ConnectorIngestRunner)
-    assert _with_ingest_runner({}, object(), "g", lambda t: t) == {}
+    assert _with_ingest_runner({}, object(), "g") == {}
     assert isinstance(FleetSourceSession(fleet, None, "s"), FleetSourceSession)
 
 
@@ -516,7 +518,6 @@ async def test_the_host_stores_the_job_and_the_job_names_the_person(
     """The engine takes a job only from the identity that its context names."""
     from arbora import work_items
     from arbora.ingest import connector_sources
-    from arbora.security.session import current_session
     from tests._eg_fakes import service_session
 
     host = service_session("tenant-a", "graph")
@@ -589,3 +590,97 @@ async def test_a_silent_connector_is_named_and_the_rest_is_shown(wired: Any) -> 
         await service.get_source_status(context, {"source_id": "silent/items"}, None)
     assert silent.value.code == "UNAVAILABLE"
     assert silent.value.details["server"] == "silent"
+
+
+class _Connection:
+    """One connection of the pool: it notes under whose claims each request leaves."""
+
+    authenticated = True
+
+    def __init__(self, claims: Mapping[str, Any], items: dict[str, Any]) -> None:
+        self._claims = ContextVar("claims", default=claims)
+        self.asked: list[tuple[str, str]] = []
+        self.work_items = SimpleNamespace(
+            get=self._noted("get", lambda work_item_id, **_: items.get(work_item_id)),
+            cancel=self._noted("cancel", lambda **_: {"outcome": "cancelled"}),
+            cas_metadata=self._noted("cas_metadata", lambda **_: {"applied": True}),
+        )
+
+    def _noted(self, name: str, answer: Any) -> Any:
+        async def send(**asked: Any) -> Any:
+            await asyncio.sleep(0)  # the others go on in between
+            self.asked.append((name, self._claims.get()["principal"]))
+            return answer(**asked)
+
+        return send
+
+    @contextmanager
+    def use_verified_context(self, claims: Mapping[str, Any]) -> Iterator[Any]:
+        token = self._claims.set(claims)
+        try:
+            yield self
+        finally:
+            self._claims.reset(token)
+
+
+def _person(name: str) -> Any:
+    from tests._eg_fakes import service_session
+
+    host = service_session("tenant-a", "graph")
+    actor = replace(host.actor, actor_id=name, actor_type=ActorType.HUMAN)
+    session = replace(host, actor=actor, scopes=frozenset({"ingest:write"}))
+    return SimpleNamespace(tenant="tenant-a", principal=name, session=session)
+
+
+async def _over_one_connection(wired: Any, item: dict[str, Any]) -> tuple[Any, Any]:
+    """The runner over the real pool, which the host has opened first."""
+    from arbora.mcp_server.served_engine import SessionRoutedClient, _session_context
+
+    opened: list[_Connection] = []
+
+    async def connect(**asked: Any) -> Any:
+        opened.append(_Connection(asked["verified_context"], {"job": item}))
+        return opened[-1]
+
+    pool = EpistemicClientPool(connect)
+    host = _person("service:arbora").session
+    await pool.connected_client(_session_context(host), "control")
+    routed = SessionRoutedClient(pool, "control")
+    [connection] = opened
+    return wired.build(_Fleet(), data=routed, control=routed), connection
+
+
+@pytest.mark.spec("ARBORA-OPS-R020.6.14")
+async def test_twenty_people_ask_for_a_job_each_as_themselves(wired: Any) -> None:
+    item = {"kind": SOURCE_SYNC_KIND, "status": "ready"}
+    runner, engine = await _over_one_connection(wired, item)
+    people = [f"usr:p{number}" for number in range(20)]
+
+    async def all_of_it(name: str) -> None:
+        asked = {"tenant": "tenant-a", "job_id": "job", "caller": _person(name)}
+        assert (await runner.get_job_status(**asked)).status == "queued"
+        assert (await runner.cancel_job(**asked)).applied is True
+        assert (await runner.prioritize_job(**asked, bucket=1)).applied is True
+
+    await asyncio.gather(*map(all_of_it, people))
+    for name in people:
+        calls = [call for call, who in engine.asked if who == name]
+        assert calls.count("cancel") == calls.count("cas_metadata") == 1
+        assert calls.count("get") >= 3
+    assert {who for _call, who in engine.asked} == set(people)
+
+
+@pytest.mark.spec("ARBORA-OPS-R020.6.14")
+async def test_other_work_is_no_ingest_job(wired: Any) -> None:
+    item = {"kind": "orchestrator_task", "status": "ready"}
+    runner, engine = await _over_one_connection(wired, item)
+    asked = {"tenant": "tenant-a", "job_id": "job", "caller": _person("usr:ada")}
+    for operation, more in (
+        (runner.get_job_status, {}),
+        (runner.cancel_job, {}),
+        (runner.prioritize_job, {"bucket": 1}),
+    ):
+        with pytest.raises(OperationRefused) as refused:
+            await operation(**asked, **more)
+        assert refused.value.code == "NOT_FOUND"
+    assert {call for call, _who in engine.asked} == {"get"}

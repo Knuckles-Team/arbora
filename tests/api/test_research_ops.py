@@ -174,7 +174,7 @@ async def test_research_web_refuses_a_caller_without_the_child_scope(
     )
     with pytest.raises(OperationRefused) as refused:
         await research.handle_research_web(context, research_params(), research_op())
-    assert refused.value.code == "SCOPE_DENIED"
+    assert refused.value.code == "SCOPE_REQUIRED"
 
 
 @pytest.mark.spec("ARBORA-OPS-R067.4")

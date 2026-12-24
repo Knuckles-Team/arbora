@@ -22,7 +22,7 @@ from typing import Any
 
 from scion_sdk.http.safe_post import SsrfBlockedError
 
-from arbora.api.registry import Effect
+from arbora.fleet.connector_read import read_connector
 
 logger = logging.getLogger(__name__)
 
@@ -328,12 +328,12 @@ class FleetSourceExecutor:
                     arguments = dict(request.arguments)
                     if cursor:
                         arguments[request.cursor_arg] = cursor
-                    payload = await self._gateway.call(
+                    payload = await read_connector(
+                        self._gateway,
                         self._caller,
                         request.connector,
                         request.tool,
                         arguments,
-                        expected_effect=Effect.READ,
                     )
                     done += 1
                     rows.extend(_page(payload, request.rows_key))
@@ -450,12 +450,12 @@ class FleetSourceExecutor:
                     arguments = dict(request.arguments)
                     if cursor:
                         arguments[request.cursor_arg] = cursor
-                    payload = await self._gateway.call(
+                    payload = await read_connector(
+                        self._gateway,
                         self._caller,
                         request.connector,
                         request.tool,
                         arguments,
-                        expected_effect=Effect.READ,
                     )
                     pages += 1
                     source_rows = _page(payload, request.rows_key)
@@ -633,12 +633,12 @@ class FleetSourceExecutor:
             batch = refs[start : start + ACCESS_CHECK_BATCH]
             try:
                 reply = await asyncio.wait_for(
-                    self._gateway.call(
+                    read_connector(
+                        self._gateway,
                         self._caller,
                         connector,
                         tool,
                         {"record_refs": list(batch)},
-                        expected_effect=Effect.READ,
                     ),
                     timeout=timeout_s,
                 )

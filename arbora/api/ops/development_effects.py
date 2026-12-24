@@ -122,13 +122,52 @@ def _receipt(answer: Any) -> dict[str, Any]:
     return {f: receipt[f] for f in ("effect_id", "provider_ref", "applied_at")}
 
 
+def effect_call(params: Mapping[str, Any]) -> dict[str, Any]:
+    """The connector call that applies one delivery effect."""
+    key = delivery_effect_key(
+        params["delivery_id"], params["assignment_id"], params["step"]
+    )
+    named = {name: params[name] for name in ("effect_kind", "target", "payload_digest")}
+    request = {**named, "idempotency_key": key}
+    return {
+        "server": params["server"],
+        "tool": params["tool"],
+        "arguments": {"request": request},
+    }
+
+
+#: Refusals that come before the connector is asked, so the step may be tried again.
+_NOTHING_SENT = frozenset(
+    {
+        "CONFIRMATION_REQUIRED",
+        "DIRECT_CALL_REQUIRED",
+        "POLICY_DENIED",
+        "PRINCIPAL_NOT_ALLOWED",
+        "SCOPE_REQUIRED",
+        "UNKNOWN_TOOL",
+    }
+)
+
+
+async def _sent(context: Any, params: Mapping[str, Any], key: str, version: int) -> Any:
+    """Call the connector for a reserved step; a call that was not sent frees the step."""
+    from arbora.api.ops.nested_invoke import ConnectorCallFailed
+    from arbora.api.ops.research import FleetCaller
+
+    try:
+        return await FleetCaller(context).call(**effect_call(params))
+    except ConnectorCallFailed:
+        raise OperationRefused("EFFECT_UNCERTAIN", {}) from None
+    except OperationRefused as refused:
+        if refused.code in _NOTHING_SENT:
+            await _store(context, key, version, {"state": "absent"})
+        raise
+
+
 async def handle_delivery_effect(
     context: Any, params: Mapping[str, Any], op: Any
 ) -> dict[str, Any]:
     """Apply one effect once: a done key returns its receipt, a pending key refuses."""
-    from arbora.api.domain.fleet.service_child import ServiceChildOutcomeUnknown
-    from arbora.api.ops.research import FleetCaller
-
     key = delivery_effect_key(
         params["delivery_id"], params["assignment_id"], params["step"]
     )
@@ -140,19 +179,7 @@ async def handle_delivery_effect(
     if state == "pending":
         raise OperationRefused("EFFECT_UNCERTAIN", {})
     await _store(context, key, version, {"state": "pending"})
-    effect = {
-        "effect_kind": params["effect_kind"],
-        "target": params["target"],
-        "payload_digest": params["payload_digest"],
-        "idempotency_key": key,
-    }
-    try:
-        answer = await FleetCaller(context).call(
-            params["server"], params["tool"], {"request": effect}
-        )
-    except ServiceChildOutcomeUnknown:
-        raise OperationRefused("EFFECT_UNCERTAIN", {}) from None
-    receipt = _receipt(answer)
+    receipt = _receipt(await _sent(context, params, key, version + 1))
     await _store(context, key, version + 1, {"state": "done", "receipt": receipt})
     return {"idempotency_key": key, "state": "done", "receipt": receipt}
 
@@ -174,7 +201,10 @@ async def handle_delivery_effect_reconcile(
             "receipt": (held or {}).get("receipt"),
         }
     answer = await FleetCaller(context).call(
-        params["server"], params["tool"], {"idempotency_key": key}
+        params["server"],
+        params["tool"],
+        {"idempotency_key": key},
+        read_only=True,
     )
     value = answer.get("value", answer) if isinstance(answer, Mapping) else {}
     if not isinstance(value, Mapping) or value.get("state") not in (

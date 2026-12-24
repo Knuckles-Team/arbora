@@ -20,6 +20,7 @@ from typing import Any
 
 import yaml
 
+from .removals import removes_data
 from .spec import (
     SOURCE_AUTHORITY,
     AuditClass,
@@ -204,13 +205,16 @@ def _admin_scope(scope: str) -> bool:
     return scope.startswith("admin:") or scope == "security:admin"
 
 
+#: The effect of a method that changes data, by whether it takes some away.
+_CHANGES = MappingProxyType({True: Effect.DESTRUCTIVE, False: Effect.WRITE})
+
+
 def _method_effect(
-    scope: str, scope_class: str, policy: dict[str, Any]
+    method_id: str, scope: str, scope_class: str, policy: dict[str, Any]
 ) -> tuple[bool, Effect]:
     is_admin = _administers(scope, scope_class, policy)
-    effect = (
-        Effect.ADMIN if is_admin else Effect.WRITE if policy["mutates"] else Effect.READ
-    )
+    changes = _CHANGES[removes_data(method_id)]
+    effect = Effect.ADMIN if is_admin else changes if policy["mutates"] else Effect.READ
     return is_admin, effect
 
 
@@ -247,7 +251,7 @@ def _method_op(row: dict[str, Any], scopes: dict[str, str]) -> OpSpec:
     method_id, domain = _method_identity(row)
     scope, policy = _method_policy(row, method_id, scopes)
     scope_class = scopes[scope]
-    is_admin, effect = _method_effect(scope, scope_class, policy)
+    is_admin, effect = _method_effect(method_id, scope, scope_class, policy)
     idempotency = _method_idempotency(row, method_id, policy)
     stability = _method_stability(row, method_id)
     summary = _method_summary(row, method_id)

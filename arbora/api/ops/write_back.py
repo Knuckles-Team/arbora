@@ -34,12 +34,12 @@ from arbora.api.ops.write_back_models import (
 from arbora.api.registry import (
     AuditClass,
     Confirm,
-    Effect,
     Idempotency,
     OpSpec,
     PrincipalRule,
     Verb,
 )
+from arbora.core.claims import claim_values
 
 #: The largest request the parser reads before the trusted binding supplies the
 #: tighter per-source payload limit.
@@ -284,12 +284,30 @@ def _verified_receipt(request: Any, payload: Any) -> Any:
     return receipt
 
 
+def _effect_call(
+    typed: RepositoryWriteBackParams, binding: WriteBackBinding
+) -> dict[str, Any]:
+    """The ``fleet.call`` that applies this effect; the plan of the commit names it."""
+    return {
+        "server": binding.server,
+        "tool": binding.tool,
+        "arguments": {"request": typed.request},
+    }
+
+
+def commit_call(context: Any, params: Mapping[str, Any]) -> dict[str, Any]:
+    """The one connector call of ``fleet.write_back.commit`` with ``params``."""
+    typed = RepositoryWriteBackParams.model_validate(claim_values(params))
+    request = parse_repository_request(typed.request)
+    return _effect_call(typed, resolve_binding(context, request, typed))
+
+
 async def handle_write_back_commit(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     """Apply one confirmed repository effect through the governed fleet gateway."""
-    from arbora.api.domain.fleet.service_child import ServiceChildOutcomeUnknown
     from arbora.api.invoke.pipeline import OperationRefused
+    from arbora.api.ops.nested_invoke import ConnectorCallFailed, call_covered_connector
 
     key = getattr(context, "idempotency_key", None)
     if not isinstance(key, str) or not key.startswith("plan:"):
@@ -302,24 +320,11 @@ async def handle_write_back_commit(
     )
     if current is None or current.digest() != binding.digest():
         raise _refuse("CONFIG_CHANGED")
-    gateway = context.services.get("fleet_gateway")
-    if gateway is None:
+    if context.services.get("fleet_gateway") is None:
         raise _refuse("PRODUCER_MISSING", reason="fleet gateway is not bound")
     try:
-        result = await gateway.call(
-            context.caller,
-            binding.server,
-            binding.tool,
-            {"request": typed.request},
-            expected_effect=Effect.WRITE,
-            service_identity=context.service_identity,
-            owner=context.owner,
-            owner_ref=getattr(context, "owner_ref", None),
-            fleet_decision=context.fleet_decision,
-            registry_digest=context.registry_digest,
-            approval_ref=key.removeprefix("plan:"),
-        )
-    except ServiceChildOutcomeUnknown:
+        result = await call_covered_connector(context, _effect_call(typed, binding))
+    except ConnectorCallFailed:
         raise _refuse("EFFECT_UNCERTAIN") from None
     except OperationRefused:
         raise

@@ -12,7 +12,7 @@ import dataclasses
 
 import pytest
 
-from arbora.api.errors import _ARBORA_STATUS, ArboraErrorCode
+from arbora.api.errors import _ARBORA_STATUS, ArboraErrorCode, FleetRefusal
 from arbora.api.invoke import OpResult, invoke
 from arbora.api.registry import Effect, Surface
 from tests.fleet._pin_harness import harness, pin
@@ -61,9 +61,21 @@ async def test_pin_needs_load_authority_and_call_uses_caller_credential() -> Non
 
     # a call to the pinned tool takes the fleet.call path with her own
     # delegated credential
+    named = {"server": "s", "tool": "secret", "arguments": {}}
     await state.gateway.call(
-        state.alice, "s", "secret", {}, expected_effect=Effect.DESTRUCTIVE
+        state.alice,
+        **named,
+        expected_effect=Effect.DESTRUCTIVE,
+        fleet_decision=await state.gateway.effect(None, named, state.alice),
     )
+    # Without the decision of fleet.call nobody was asked, so nothing is sent.
+    sent = len(state.delegated_calls)
+    with pytest.raises(FleetRefusal) as unasked:
+        await state.gateway.call(
+            state.alice, **named, expected_effect=Effect.DESTRUCTIVE
+        )
+    assert unasked.value.code == "CONFIRMATION_REQUIRED"
+    assert len(state.delegated_calls) == sent
     server, tool, arguments, caller = state.delegated_calls[-1]
     assert (server, tool, arguments) == ("s", "secret", {})
     assert caller is state.alice

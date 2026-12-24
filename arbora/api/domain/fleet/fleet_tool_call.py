@@ -1,9 +1,8 @@
 """One governed ``fleet.call`` from inside a served handler (ARBORA-FLEET-R024.12).
 
 Handlers that must reach a connector (a rollback, a scale, a chat post) go through the
-same admission path as the served ``fleet.call`` operation: the gateway decides the
-effect, then dispatches under the verified caller and the service identity of the
-request. No handler keeps a client of its own.
+served ``fleet.call`` operation itself (``nested_invoke.call_connector``): a tool that a
+person has to approve is refused here as well. No handler keeps a client of its own.
 """
 
 from __future__ import annotations
@@ -70,28 +69,10 @@ async def call_capability(
 async def call_fleet_tool(
     context: Any, server: str, tool: str, arguments: Mapping[str, Any]
 ) -> Any:
-    """Dispatch one connector tool through the request's fleet gateway."""
-    from arbora.api.ops import fleet
+    """Call one connector tool as the request's caller, checked like ``fleet.call``."""
+    from arbora.api.ops.nested_invoke import call_connector
 
-    gateway = context.services.get("fleet_gateway")
-    if gateway is None:
-        raise OperationRefused("UNAVAILABLE", {"reason": "fleet gateway is not bound"})
-    call_op = next(op for op in fleet.operations() if op.id == "fleet.call")
-    params = {"server": server, "tool": tool, "arguments": dict(arguments)}
-    caller = context.caller
-    decision = await gateway.effect(call_op, params, caller)
-    return await gateway.call(
-        caller,
-        server,
-        tool,
-        dict(arguments),
-        expected_effect=decision.effect,
-        service_identity=context.service_identity,
-        owner=context.owner,
-        owner_ref=getattr(context, "owner_ref", None),
-        fleet_decision=decision,
-        registry_digest=context.registry_digest,
-    )
+    return await call_connector(context, server, tool, arguments)
 
 
 def refused_result(result: Any) -> bool:

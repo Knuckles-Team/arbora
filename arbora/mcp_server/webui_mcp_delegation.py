@@ -8,7 +8,7 @@ connection, or keeps a second catalog/probe cache.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from functools import partial
 from typing import Any, TypedDict
 
@@ -22,6 +22,7 @@ from arbora.fleet.child_payload_bounds import (
 from arbora.fleet.multiplexer import MCPMultiplexer, require_fleet_capability
 from arbora.fleet.shared_multiplexer import run_on_served_multiplexer
 from arbora.mcp_server.host_caches import ToolTable
+from arbora.security.session import current_session
 
 
 class WebUiMcpDelegation(TypedDict):
@@ -82,7 +83,6 @@ async def _call_native_tool(
 ) -> Any:
     """Invoke only registered native tools through the served middleware chain."""
     from arbora.mcp_server import runtime
-    from arbora.security.session import current_session
 
     require_fleet_capability("delegate", mux.fleet.config)
     assert_bounded_delegated_value(arguments)
@@ -98,6 +98,50 @@ async def _call_native_tool(
     return child_result_payload(result)
 
 
+async def _call_connector_tool(
+    tools: ToolTable,
+    mux: MCPMultiplexer,
+    server_name: str,
+    *,
+    tool_name: str,
+    arguments: dict[str, Any],
+    timeout: float,
+) -> Any:
+    """Call one connector tool as the signed-in person, through ``fleet.call``.
+
+    Rights, confirmation, approval and audit are those of the served operation
+    (ARBORA-OPS-R918.30). A tool that asks a person is refused here: the page has no place
+    to confirm it, and the plan waits with the person's approvals.
+    """
+    from arbora.mcp_server import runtime
+
+    require_fleet_capability("delegate", mux.fleet.config)
+    assert_bounded_delegated_value(arguments)
+    if current_session() is None:
+        raise ToolError("Verified caller session required")
+    act = tools.verbs.get("act")
+    if act is None:
+        raise ToolError("Connector calls are unavailable")
+    params = {"server": server_name, "tool": tool_name, "arguments": arguments}
+    with runtime.verified_tool_session_scope(tools.authority):
+        envelope = await asyncio.wait_for(
+            act(op="fleet.call", params=params), timeout=timeout
+        )
+    value = _connector_value(envelope)
+    assert_bounded_delegated_value(value)
+    return value
+
+
+def _connector_value(envelope: Any) -> Any:
+    """The answer of the connector in the envelope of ``act``; a refusal is raised."""
+    if envelope.get("ok") is not True:
+        raise ToolError(str(envelope.get("error", {}).get("code") or "UNAVAILABLE"))
+    if "plan" in envelope.get("meta", {}):
+        raise ToolError("CONFIRMATION_REQUIRED")
+    result = envelope.get("result")
+    return result["value"] if isinstance(result, Mapping) else result
+
+
 async def _call_mcp_tool(
     tools: ToolTable,
     *,
@@ -109,7 +153,7 @@ async def _call_mcp_tool(
     async def call_tool(mux: MCPMultiplexer) -> Any:
         native = {NATIVE_SERVER_NAME: partial(_call_native_tool, tools, mux)}
         dispatch = native.get(
-            server_name, partial(mux.delegate_server_tool, server_name=server_name)
+            server_name, partial(_call_connector_tool, tools, mux, server_name)
         )
         return await dispatch(
             tool_name=tool_name,

@@ -244,18 +244,17 @@ class FleetCaller:
             binding.server, binding.tool, binding.call_arguments(arguments)
         )
 
-    async def call(self, server: str, tool: str, arguments: dict[str, Any]) -> Any:
-        decision = await self.decision(server, tool, arguments)
-        caller = self.context.caller
-        return await self.context.services["fleet_gateway"].call(
-            caller,
-            server,
-            tool,
-            arguments,
-            expected_effect=decision.effect,
-            service_identity=self.context.service_identity,
-            owner=self.context.owner,
-            owner_ref=getattr(self.context, "owner_ref", None),
-            fleet_decision=decision,
-            registry_digest=self.context.registry_digest,
+    async def call(
+        self,
+        server: str,
+        tool: str,
+        arguments: dict[str, Any],
+        *,
+        read_only: bool = False,
+    ) -> Any:
+        """One call through the whole check of ``fleet.call`` (ARBORA-OPS-R918.30)."""
+        from arbora.api.ops.nested_invoke import call_connector
+
+        return await call_connector(
+            self.context, server, tool, arguments, read_only=read_only
         )
