@@ -49,8 +49,9 @@ class EngineCredentialReuseDecider:
         if record is None:
             return None
         # Pin-lag: require_models above refuses before this lookup when the pinned engine
-        # lacks the model, so the name is read from the module namespace.
-        family_answer = vars(models)["FamilyAnswerCredentialReuse"]
+        # lacks the model, so the name is read when the lookup runs.
+        name = "FamilyAnswerCredentialReuse"
+        family_answer = getattr(models, name)
         answer = family_answer.model_validate(record["answer"]).value
         return {
             "verdict": _text(answer.verdict),
