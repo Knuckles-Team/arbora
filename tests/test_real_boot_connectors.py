@@ -48,17 +48,19 @@ class Connector(NamedTuple):
     address: str
 
 
+#: Each release of them names its source commit and serves ``connector://release``:
+#: arbora serves no connector whose release it can not prove (ARBORA-HOST-R037.3).
 CONNECTORS = (
-    Connector("blender-connector", "blender-connector", "BLENDER_URL"),
+    Connector("gramps-mcp", "gramps-mcp", "GRAMPS_URL"),
     Connector("vaultwarden-mcp", "vaultwarden-mcp", "VAULTWARDEN_URL"),
-    Connector("nextcloud-agent", "nextcloud-mcp", "NEXTCLOUD_URL"),
+    Connector("mattermost-mcp", "mattermost-mcp", "MATTERMOST_URL"),
     Connector("dockerhub-api", "dockerhub-mcp", "DOCKERHUB_URL"),
 )
 NAMES = {connector.distribution for connector in CONNECTORS}
 #: Connector imports in one hour while a rollout runs.
 GROUP = 20
 #: A read that the connector answers itself, with no remote system.
-READ = ("blender-connector", "registry_list_namespaces")
+READ = ("dockerhub-api", "hub_admin_rate_limit")
 EXTERNAL = "tiny-external"
 RECEIPT_AGE = "ARBORA_MCP_RESOURCES_RECEIPT_MAX_AGE_MS"
 SHORT_AGE_MS = 20_000

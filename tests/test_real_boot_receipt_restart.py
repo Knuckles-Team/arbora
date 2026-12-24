@@ -34,6 +34,8 @@ def stack() -> Iterator[dict[str, Any]]:
         patch.setattr(real_boot, "BOOT_TIMEOUT_S", 480.0)
         with _booted_stack(
             extra_env={"ARBORA_MCP_RESOURCES_RECEIPT_MAX_AGE_MS": str(BOUND_MS)},
+            # The reading right of the operation that says whether the catalog converged.
+            extra_token_roles=("agent:pack-read",),
             private_root=Path(tempfile.gettempdir()),
         ) as booted:
             asyncio.run(_registry_bound(booted))
@@ -46,6 +48,7 @@ async def _converged(stack: dict[str, Any]) -> list[Any]:
     while time.monotonic() < deadline:
         async with await _mcp_session(stack) as client:
             answer = await _intent(client, "ask", "fleet.catalog.convergence", {})
+        last = answer
         if answer.get("ok"):
             last = _payload(answer).get("replicas", [])
             if last and all(row.get("state") == "converged" for row in last):
