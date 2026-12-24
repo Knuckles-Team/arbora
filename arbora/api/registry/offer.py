@@ -10,7 +10,7 @@ and none can call it. Three facts decide it, and all come from the program:
   (:data:`NOT_SERVED_METHODS`).
 
 An operation that only signed-in people cannot use is offered to the callers who can
-(:data:`HOST_ONLY`, ARBORA-OPS-R931.8).
+(:data:`HOST_ONLY`, ARBORA-OPS-R931.3).
 
 The registry factory applies the rules once. Removing the mark, or a pinned
 engine that has the permission, offers the operation again.

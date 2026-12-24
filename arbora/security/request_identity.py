@@ -767,11 +767,13 @@ def actor_from_claims(claims: dict[str, Any], config: RuntimeConfig) -> ActorCon
     * ``actor_type`` ← HUMAN when an ``email`` claim is present, else
       AUTOMATED_SERVICE (provenance only — not used for access decisions).
     """
+    from arbora.security.own_process import own_process
     from arbora.security.settings import security_settings
 
-    return actor_from_claims_and_group_map(
+    actor = actor_from_claims_and_group_map(
         claims, security_settings(config).identity_group_capability_map
     )
+    return replace(actor, own_process=own_process(config).is_process(claims))
 
 
 def actor_from_claims_and_group_map(

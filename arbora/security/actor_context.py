@@ -378,6 +378,9 @@ class ActorContext:
     # ``actor_type`` is provenance only and proves neither.
     delegated: bool = False
     verified_service: bool = False
+    # Whether the token is a credential of this arbora process itself, compared with those
+    # it holds (arbora.security.own_process); another service account never has it.
+    own_process: bool = False
     # The OAuth client that the verified bearer names; recorded, never an access gate.
     client: str = ""
     #: The client whose token opened this session. It says how a request was asked and never

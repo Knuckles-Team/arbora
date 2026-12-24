@@ -62,6 +62,7 @@ def caller_from_session(
         policy_revision=session.policy_version,
         request_id=request_id,
         mfa_at_ms=mfa_at_ms,
+        own_process=actor.own_process is True,
         session=session,
     )
 

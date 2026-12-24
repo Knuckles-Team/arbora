@@ -82,10 +82,10 @@ def test_the_entry_is_the_process_s_and_names_the_person_the_client_and_the_run(
     assert entry["evidence"]["run_id"] == "run-7" and entry["surface"] == "http"
 
 
-def test_a_name_in_the_request_changes_nothing() -> None:
-    entry = _write(caller(), actor="somebody:else", actor_client="forged")
-    assert entry["evidence"]["actor"] == "person:one"
-    assert "actor_client" not in entry["evidence"]
+def test_a_name_in_the_request_is_not_recorded() -> None:
+    with pytest.raises(ValueError, match="undeclared audit evidence: actor, actor_cl"):
+        _write(caller(), actor="somebody:else", actor_client="forged")
+    assert _write(caller())["evidence"]["actor"] == "person:one"
 
 
 def test_an_event_of_another_person_is_refused() -> None:

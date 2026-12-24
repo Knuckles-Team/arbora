@@ -20,6 +20,35 @@ CallerBuilder = Callable[[Mapping[str, Any], Any, Any], dict[str, str]]
 _POLICY_OPS = frozenset({"policy.create", "policy.update", "policy.retire"})
 
 
+#: What a finished operation reports beyond the entry. The engine closes an entry only with
+#: the evidence of its reservation, so these reach the run record and not the entry.
+RESULT_KEYS = frozenset(
+    {
+        "approval_ref",
+        "backends",
+        "boundary_size",
+        "caller_scope_digest",
+        "context_budget",
+        "decision_id",
+        "document_ids",
+        "entry_ids",
+        "fallback_count",
+        "finding_count",
+        "goal_digest",
+        "hit_counts",
+        "outcome",
+        "policy_ref",
+        "projection_count",
+        "projection_refs_digest",
+        "query_count",
+        "query_digest",
+        "scope_refs",
+        "version_digest",
+        "work_item_id",
+    }
+)
+
+
 def confirmation_evidence(caller: Any) -> dict[str, str]:
     """How the person confirmed the held plan of this call (ARBORA-OPS-R918.12.2)."""
     given = getattr(caller, "confirmation", None)

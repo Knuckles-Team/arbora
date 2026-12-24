@@ -11,6 +11,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
 
+from arbora.api.invoke.audit_evidence import RESULT_KEYS
 from arbora.api.invoke.executor import ClientFactory
 from arbora.api.invoke.steps import RequestCaller
 from arbora.api.registry import AuditClass
@@ -151,7 +152,36 @@ class EgAuditAdapter:
         "subject_session",
         "confirmed_by",
         "confirmation",
+        #: The mark of a connector whose release is not proven (ARBORA-FLEET-R101.27).
+        "release",
     )
+    #: What an event holds beside its evidence: the fields of the entry itself, and what
+    #: other records keep. Any other key refuses the entry, so no evidence is lost unseen.
+    KNOWN_KEYS = (
+        frozenset(EVIDENCE_KEYS)
+        | RESULT_KEYS
+        | {
+            "op",
+            "surface",
+            "principal",
+            "tenant",
+            "plan_digest",
+            "result_status",
+            "request_id",
+            "audit_ref",
+            "run_id",
+            "trace_id",
+            "session_id",
+            # The action class names the same server and tool.
+            "target",
+            "owner",
+        }
+    )
+
+    @classmethod
+    def _require_declared(cls, event: Mapping[str, str]) -> None:
+        if unknown := event.keys() - cls.KNOWN_KEYS:
+            raise ValueError(f"undeclared audit evidence: {', '.join(sorted(unknown))}")
 
     @classmethod
     def _evidence(cls, event: Mapping[str, str]) -> dict[str, str]:
@@ -159,8 +189,9 @@ class EgAuditAdapter:
 
         ARBORA-OPS-R042.5, R009.9: the engine stores ``evidence`` (identifiers
         and counts) in the chain entry. Evidence the caller supplied is never
-        silently dropped.
+        silently dropped: a key that nobody declared refuses the entry.
         """
+        cls._require_declared(event)
         return {
             key: _UNSAFE.sub(",", event[key])
             .encode()[:_MAX_VALUE]

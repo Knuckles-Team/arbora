@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
+from dataclasses import replace
 from enum import Enum
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
@@ -132,7 +133,9 @@ def _mint_local_process_authority(grant: LocalProcessGrant) -> GraphSession:
     # authority. Long-running process callers renew by minting a fresh proof;
     # destroying proof material must never turn a bounded credential into an
     # indefinite process grant.
-    actor = _actor_with_credential_lease(actor_from_claims_and_group_map(claims, None))
+    actor = _actor_with_credential_lease(
+        replace(actor_from_claims_and_group_map(claims, None), own_process=True)
+    )
     session = _mint_graph_session(
         actor,
         audience=_LOCAL_PROCESS_AUDIENCE,

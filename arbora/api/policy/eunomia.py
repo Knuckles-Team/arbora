@@ -136,7 +136,10 @@ def _principal_matches_rule(item: PolicyItem, caller: Any, kind: str) -> bool:
     from arbora.api.registry.spec import PrincipalRule
 
     delegated = bool(_caller_value(caller, "delegated", False))
-    return PrincipalRule(item.principal_rule).admits(kind, delegated=delegated)
+    host = _caller_value(caller, "own_process", False) is True
+    return PrincipalRule(item.principal_rule).admits(
+        kind, delegated=delegated, host=host
+    )
 
 
 def _required_scopes(item: PolicyItem, action: str) -> frozenset[str]:

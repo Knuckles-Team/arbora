@@ -77,7 +77,7 @@ def test_anonymous_cannot_satisfy_human_or_service_rule(local_mode):
 @pytest.mark.spec("ARBORA-OPS-R931.3")
 @pytest.mark.asyncio
 async def test_a_host_operation_is_for_arbora_and_the_local_person_only(local_mode):
-    """Listing, call and policy give the same answer for each of the three callers."""
+    """Listing, call and policy give the same answer for each of the four callers."""
     from arbora.api.invoke.steps import principal_rule
     from arbora.api.mcp.caller import caller_from_session
     from arbora.api.policy.eunomia import PolicyItem, _principal_matches_rule
@@ -90,8 +90,9 @@ async def test_a_host_operation_is_for_arbora_and_the_local_person_only(local_mo
     local = caller_from_session(anonymous.session(), credential_kind="none")
     for caller, admitted in (
         (local, True),
-        (SimpleNamespace(principal_kind="service", **facts), True),
-        (SimpleNamespace(principal_kind="human", **facts), False),
+        (SimpleNamespace(principal_kind="service", own_process=True, **facts), True),
+        (SimpleNamespace(principal_kind="service", own_process=False, **facts), False),
+        (SimpleNamespace(principal_kind="human", own_process=False, **facts), False),
     ):
         assert (principal_rule(op, caller) is None) is admitted
         assert authorized(op, caller, policy=lambda _op, _caller: True) is admitted

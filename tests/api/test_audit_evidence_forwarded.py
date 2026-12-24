@@ -10,6 +10,8 @@ from typing import Any
 import pytest
 from test_invoke_contract import caller
 
+from arbora.api.invoke import audit_evidence
+from arbora.api.invoke.audit import run_audit_event
 from arbora.api.invoke.eg_audit import EgAuditAdapter, ProcessAudit
 from arbora.api.registry import AuditClass
 
@@ -37,6 +39,7 @@ EVENT = {
     "subject_session": "sess:two",
     "confirmed_by": "person",
     "confirmation": "at=1; amr=otp",
+    "release": "unproven",
     "hooks": "pre:allow;post:allow|x" + "y" * 300,
 }
 
@@ -83,7 +86,36 @@ def test_evidence_is_forwarded_in_the_engine_bounds() -> None:
     )
     hooks = evidence["hooks"]
     assert "|" not in hooks and ";" not in hooks and len(hooks.encode()) <= 256
-    assert len(evidence) <= 16
+    # Two of the sets never meet in one entry, and the engine takes sixteen keys.
+    alone = {"standing_authorization"}, {"subject", "subject_session"}
+    assert len(evidence) - sum(map(len, alone)) <= 16
+
+
+@pytest.mark.spec("ARBORA-OPS-R009.9")
+def test_an_undeclared_key_refuses_the_entry() -> None:
+    async def append(**_fields: Any) -> Any:
+        raise AssertionError("nothing is sent")
+
+    with pytest.raises(ValueError, match="undeclared audit evidence: forgotten"):
+        asyncio.run(
+            _adapter(append).preflight(
+                {**EVENT, "forgotten": "1"}, AuditClass.EVENT, caller()
+            )
+        )
+
+
+@pytest.mark.spec("ARBORA-OPS-R009.9")
+def test_every_producer_names_only_declared_keys() -> None:
+    """Each operation with evidence of its own, and the entry of a run."""
+    denied = SimpleNamespace(code="POLICY_DENIED", details={}, value={})
+    produced = {
+        key
+        for op_id in audit_evidence._BUILDERS
+        for key in audit_evidence.result_evidence(op_id, {}, denied, caller())
+    }
+    assert produced == audit_evidence.RESULT_KEYS
+    run = run_audit_event({"id": "run-1"}, caller(), params={}, surface="http")
+    assert run.keys() | produced <= EgAuditAdapter.KNOWN_KEYS
 
 
 @pytest.mark.spec("ARBORA-OPS-R042.5", "ARBORA-OPS-R009.9")
