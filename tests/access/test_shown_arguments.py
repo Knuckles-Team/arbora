@@ -114,8 +114,8 @@ def test_a_plan_item_masks_what_the_tool_declares_and_what_the_name_says() -> No
     assert json.loads(plan.arguments) == {
         "server": "mail",
         "tool": "drop",
-        "arguments.pin_text": MASK,
-        "arguments.password": MASK,
+        "arguments.pin_text": f"{MASK} text",
+        "arguments.password": f"{MASK} text",
         "arguments.folders[0]": "in",
         "arguments.folders[1]": "out",
     }
@@ -499,3 +499,29 @@ def test_an_operation_that_needs_a_person_is_on_the_list() -> None:
     needed = {op.id for op in get_registry() if _needs_a_person(op)}
     unlisted = needed - SHOWN_NAMES.keys()
     assert {one for one in unlisted if not one.startswith("eg.")} == NAMES_ONLY
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.18")
+def test_a_masked_argument_shows_its_name_and_its_kind() -> None:
+    """A connector decides what is secret; the kind shows a value that is no credential."""
+    given = {
+        "force": True,
+        "amount": 12,
+        "to": ["a@example.com", "b@example.com"],
+        "options": {"x": 1},
+        "empty": "",
+        "rows": [{"key": "k-123456"}, {"key": 7}],
+    }
+    secret = frozenset({"force", "amount", "to", "options", "empty", "rows.key"})
+    plan = _plan(given, secret)
+    assert json.loads(plan.arguments) == {
+        "server": "mail",
+        "tool": "drop",
+        "arguments.force": f"{MASK} yes or no",
+        "arguments.amount": f"{MASK} number",
+        "arguments.to": f"{MASK} list",
+        "arguments.options": f"{MASK} group of values",
+        "arguments.empty": f"{MASK} empty",
+        "arguments.rows[0].key": f"{MASK} text",
+        "arguments.rows[1].key": f"{MASK} number",
+    }

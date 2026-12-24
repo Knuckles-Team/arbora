@@ -19,12 +19,15 @@ __all__ = [
     "ACTION_APPROVAL_KIND",
     "APPROVAL_ID_PREFIX",
     "APPROVAL_LIFETIME_MS",
+    "HUMAN_GRANT_KIND",
     "approval_lease_to_props",
 ]
 
 #: The control-lease ``kind`` of an action approval. The engine's governed
 #: schema repair reads approvals of this same kind.
 ACTION_APPROVAL_KIND = "action.approval"
+#: The kind of a grant that a person gave to a waiting run.
+HUMAN_GRANT_KIND = "arbora.human_grant"
 #: Every approval lease id starts with this prefix.
 APPROVAL_ID_PREFIX = "action_approval:"
 #: An approval lives 24 hours from filing: the engine's maximum lease span.

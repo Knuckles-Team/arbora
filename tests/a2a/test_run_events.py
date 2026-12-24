@@ -146,6 +146,10 @@ def test_a_reply_that_differs_from_the_streamed_text_replaces_the_artifact(
     assert published[-1]["artifact"]["parts"][0]["text"] == "the real answer"
 
 
+async def _nobody_to_ask() -> None:
+    """The standing of a stream without a person."""
+
+
 @pytest.mark.spec("ARBORA-A2A-R001.4.1")
 def test_a_slow_consumer_gets_a_final_error_frame(bound: None) -> None:  # noqa: F811
     engine = _engine()
@@ -159,7 +163,7 @@ def test_a_slow_consumer_gets_a_final_error_frame(bound: None) -> None:  # noqa:
             await log.publish(ITEM, _draft("working"), claim=claim)
         stream = await streams.resume_from_cursor(TASK, 0)
         assert stream is not None
-        frames = _event_frames(None, stream, None, "rpc-1")
+        frames = _event_frames(None, stream, None, "rpc-1", _nobody_to_ask)
         received = [(await anext(frames)).decode() for _ in range(3)]
         # The consumer stalls while the run publishes far beyond the buffer.
         for _ in range(20):

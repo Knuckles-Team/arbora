@@ -11,10 +11,18 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-__all__ = ["ALWAYS", "SKEW_S", "Cutoff", "signed_in_at"]
+__all__ = ["ALWAYS", "PROVIDER_SESSION_STAYS", "SKEW_S", "Cutoff", "signed_in_at"]
 
 #: How far the provider's clock may be off in seconds, as for every time in a token.
 SKEW_S = 30
+
+#: What whoever ends all sessions has to know; arbora can not see it from its side.
+PROVIDER_SESSION_STAYS = (
+    "The person's session at the identity provider goes on. If the provider's tokens do "
+    "not state the time of the sign-in (auth_time), a client that renews its token comes "
+    "in again after 30 seconds. To keep the person out, end that session at the provider "
+    "too, or disable the person."
+)
 
 
 @dataclass(frozen=True, slots=True)

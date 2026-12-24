@@ -62,3 +62,16 @@ def test_transition_round_trip_over_http_and_mcp() -> None:
             )
         )
     assert refused.value.code == "IDENTITY_EPOCH_CONFLICT"
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R014.1")
+def test_the_mode_without_a_sign_in_page_is_no_target() -> None:
+    from arbora.api.ops.identity import ModeTransition
+
+    (spec,) = identity_mode.operations()
+    for model, more in ((spec.params, {}), (ModeTransition, {"issuer_kid": "k1"})):
+        assert model.model_validate({"to": "external", "expected_epoch": 3, **more})
+        with pytest.raises(ValueError, match="external"):
+            model.model_validate({"to": "local", "expected_epoch": 3, **more})
+        said = model.model_json_schema()["properties"]["to"]["description"]
+        assert "no sign-in page" in said

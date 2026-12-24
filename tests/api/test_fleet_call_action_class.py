@@ -378,4 +378,4 @@ def test_the_handler_binds_the_same_plan_that_was_approved() -> None:
     assert again == {name: grant[name] for name in again}
     shown = json.loads(again["arguments"])
     assert shown["arguments.label"] == "bug"
-    assert shown["arguments.pin_text"] == "[REDACTED_SECRET]"
+    assert shown["arguments.pin_text"] == "[REDACTED_SECRET] text"

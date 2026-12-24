@@ -434,8 +434,9 @@ A run that would take more changes nothing, and neither does one whose answer is
 off or names no mapped group for anybody. The last administrator keeps every
 mapped role, also one that does not administer; the log says
 so at each run until somebody else administers. A person who is missing from the directory
-altogether keeps their roles, because arbora cannot tell them from an account made in arbora:
-disable them there. A role that you take out of the setting is no longer the directory's, so
+altogether keeps their roles, because the entry can also be hidden by a filter or a lost right
+of the reading account: the log names these people and the report counts them as `missing`;
+disable the ones who left. The sync never changes the emergency account. A role that you take out of the setting is no longer the directory's, so
 take it away in arbora.
 
 The sync finds a person by the user name. It leaves an account alone that somebody got by signing
@@ -458,6 +459,9 @@ can fetch new tokens, which count as a new sign-in, until its session at the pro
 lock somebody out, use `arbora-identity disable`: it refuses every token of the person, new
 ones as well. After `enable` the person can sign in again, at the earliest 30 seconds after the
 lock-out.
+
+A token for acting in the person's name, which arbora makes for a connector or another
+server, is not taken back. It lives at most 5 minutes, and arbora makes no new one.
 
 The operation `identity.sessions.revoke` ends one recorded session of a client. It stops the
 runs that its person has at that moment. They can start new ones after they sign in again, at

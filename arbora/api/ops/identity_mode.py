@@ -29,6 +29,11 @@ from arbora.api.registry import (
 from arbora.identity.engine_admin import IdentityRefused
 
 ADMIN_SCOPE = "identity:admin"
+#: Why the engine's other mode is no target.
+ONLY_EXTERNAL = (
+    "People sign in through an identity provider. The mode 'local' is not offered: "
+    "arbora has no sign-in page for it, so nobody could sign in any more."
+)
 #: The engine owns replay of the transition by its expected epoch.
 NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
     {"identity.mode_transition": "medulla:Identity"}
@@ -38,7 +43,7 @@ NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
 class ModeTransitionParams(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    to: Literal["local", "external"]
+    to: Literal["external"] = Field(description=ONLY_EXTERNAL)
     expected_epoch: int = Field(ge=0)
 
 

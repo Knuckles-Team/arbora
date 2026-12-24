@@ -1,7 +1,7 @@
 """The production composition of the A2A approval chain (ARBORA-A2A-R005.2.5, R005.5).
 
 The chain is built from nothing but the engine: human grants are control leases of
-``LEASE_KIND``, approval keys come from the identity authority's registered keys, and
+``HUMAN_GRANT_KIND``, approval keys come from the identity authority's registered keys, and
 every decision audit entry is a reserved ``audit_append`` of the verified caller. Arbora
 keeps no state. A run-keyed approval has no effect of its own to run: the waiting run
 reads its consumed grant, so the effect runner only acknowledges the grant.
@@ -16,6 +16,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from contextlib import AbstractAsyncContextManager
 from typing import Any
 
+from arbora.access.approval_leases import HUMAN_GRANT_KIND
 from arbora.access.credential_reuse_decider import AskDecide
 from arbora.api.domain.a2a.held_item_admission import HeldItemAdmitter, HeldItemDecider
 from arbora.api.domain.a2a.tool_action_admission import (
@@ -27,8 +28,6 @@ from .approval import PendingCallBinding
 from .confirm import ApprovalChain, RegisteredKeyProducer
 from .engine_deciders import EngineHeldItemDecider, EngineToolActionDecider
 from .grant_store import HumanGrantStore
-
-LEASE_KIND = "arbora.human_grant"
 
 
 class LazyKeys:
@@ -119,7 +118,7 @@ def compose_approval_chain(
         held_decider = held_decider or EngineHeldItemDecider(ask_decide)
     audit = audit_sink(audit_adapter, current_session)
     return ApprovalChain(
-        HumanGrantStore(leases, lease_kind=LEASE_KIND),
+        HumanGrantStore(leases, lease_kind=HUMAN_GRANT_KIND),
         RegisteredKeyProducer(LazyKeys(as_process, graph=graph, tenant=tenant)),
         acknowledge,
         audit,

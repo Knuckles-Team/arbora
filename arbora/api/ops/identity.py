@@ -26,6 +26,7 @@ from arbora.api.ops.engine_calls import (
     engine_send_as_process,
     unavailable,
 )
+from arbora.api.ops.identity_mode import ONLY_EXTERNAL
 from arbora.api.ops.workstreams import pack
 from arbora.api.registry import (
     AuditClass,
@@ -42,6 +43,7 @@ from arbora.security.run_authority import CALLER_REVOCATIONS, CallerRevocations
 from arbora.security.session_revocation import (
     SessionNotOwned,
 )
+from arbora.security.token_age import PROVIDER_SESSION_STAYS
 
 #: The engine replays a session end by its node write key (ARBORA-IDENTITY-R029.5).
 NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
@@ -164,7 +166,7 @@ class PolicySet(_P):
 
 
 class ModeTransition(_P):
-    to: Literal["local", "external"]
+    to: Literal["external"] = Field(description=ONLY_EXTERNAL)
     expected_epoch: int = Field(ge=0)
     issuer_kid: str = Field(min_length=1, max_length=256)
     ack: str | None = Field(default=None, max_length=256)
@@ -521,7 +523,7 @@ async def handle_users_force_logout(
     await _send(
         context, "session", "revoke_all", {"id": params["user_id"]}, expect="done"
     )
-    return {"value": {"revoked": live}}
+    return {"value": {"revoked": live, "note": PROVIDER_SESSION_STAYS}}
 
 
 async def handle_sessions_list(

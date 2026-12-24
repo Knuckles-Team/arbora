@@ -53,10 +53,10 @@ def one_shot_action_policies(
         build_operation_runtime,
         build_service_claims,
     )
+    from arbora.api.invoke.plan import PLAN_LEASE_KIND
     from arbora.epistemic import ClientContext
     from arbora.identity.ports import engine_identity_admin
     from arbora.mcp_server.served_invocation import (
-        PLAN_LEASE_KIND,
         PoolLeases,
         PoolRuns,
     )

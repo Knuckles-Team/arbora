@@ -50,6 +50,8 @@
 
 ### Changed
 
+- Upgrade arbora in place: an older arbora can not read the stored registration of a server once this version has noted a failed release proof in it.
+- `access.leases.list` and `access.leases.get` show a plan or an approval without the request it is about. `identity.mode_transition` accepts only `external`. The directory sync leaves the emergency account alone and reports who is missing in the directory. A masked value on the approval page says what kind of value it hides. Ending the sessions of a person says that the session at the provider stays. A stream ends when its person may no longer come in.
 - Every tool of a configured connector asks a person for each call until its release is proven, or until an administrator has confirmed the connector's tools and effects once. `fleet.servers` shows the call that confirms them. A new tool asks again.
 - An approval of a connector call counts only for the tool as it was when the person was asked. A tool with another description or input schema makes the plan stale.
 - The audit records an operation that was refused, with the status `denied` and the reason. The observer calls a request `admitted` only when it ran or was reserved, and `held` when its plan waits for a person.

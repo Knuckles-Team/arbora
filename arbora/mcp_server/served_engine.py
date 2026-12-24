@@ -366,18 +366,29 @@ class _ScopedTaskWorkItems:
         return row if row is None or self._visible(row, known) else None
 
     def list(self, **asked: Any) -> Any:
-        """A page of items in full, without the items of anybody else."""
+        """A page of items in full, without the items of anybody else.
+
+        The engine leaves them out before it fills the page: otherwise somebody else's
+        items could take every place in it.
+        """
         known = self._submitters()
-        told = {**_told(known), **self._told_process(known)}
+        told = {**_told(known), **self._told_who(known)}
         page = run_blocking(lambda: self._reads.list(**asked, **told))
         if not known:
             return page
         return {**page, "items": [r for r in page["items"] if self._visible(r, known)]}
 
-    def _told_process(self, known: bool) -> dict[str, bool]:
-        """The end of a held lease, which tells the process what a restart cut off."""
-        own = known and _is_process(_ambient_session(), self._process())
-        return {"include_lease_expiry": True} if own else {}
+    def _told_who(self, known: bool) -> dict[str, Any]:
+        """Whose items to list; the process gets all, and the end of a held lease.
+
+        The end tells the process what a restart cut off.
+        """
+        if not known:
+            return {}
+        session = _ambient_session()
+        if _is_process(session, self._process()):
+            return {"include_lease_expiry": True}
+        return {"submitter": _principal_of(session)[0]}
 
     def _visible(self, row: Mapping[str, Any], known: bool) -> bool:
         session = _ambient_session()

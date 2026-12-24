@@ -72,7 +72,6 @@ __all__ = [
 ]
 
 #: The lease kind of console plans in the EG control-lease allowlist.
-PLAN_LEASE_KIND = "arbora.plan"
 
 
 class PoolLeases:
@@ -814,6 +813,7 @@ def _with_approval_check(
     bypass: Any = None,
 ) -> Any:
     """``services`` and the action policy, both judged by the one approval check."""
+    from arbora.api.invoke.plan import PLAN_LEASE_KIND
     from arbora.api.ops.approval_host import with_approvals
     from arbora.api.ops.approval_ports import ExpectedGrants
     from arbora.mcp_server.action_approval_binding import bind_action_approvals
@@ -965,7 +965,7 @@ def compose_served_invocation(
         build_service_claims,
     )
     from arbora.api.invoke.pipeline_services import EXTERNAL_EFFECT_OPERATIONS
-    from arbora.api.invoke.plan import EgPlanStore
+    from arbora.api.invoke.plan import PLAN_LEASE_KIND, EgPlanStore
     from arbora.api.ops.registry_factory import get_registry
     from arbora.api.policy.eunomia import PolicyGate
     from arbora.epistemic import ClientContext

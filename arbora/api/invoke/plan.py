@@ -81,6 +81,8 @@ PLAN_EDGES: Mapping[tuple[PlanState, PlanEvent], PlanState] = MappingProxyType(
 )
 #: A lease is issued first; every plan reference starts here.
 INITIAL = _P.ISSUED
+#: The kind of the engine lease that holds a plan.
+PLAN_LEASE_KIND = "arbora.plan"
 #: Done, Failed and Expired are real ends: the confirmed call finished, the confirmed call
 #: failed, or the lease lapsed unused. A spent lease is never reused; a new plan is issued.
 TERMINALS = (_P.DONE, _P.FAILED, _P.EXPIRED)

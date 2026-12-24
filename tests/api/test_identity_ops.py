@@ -161,7 +161,9 @@ async def test_force_logout_counts_the_live_sessions_it_ends() -> None:
     result = await identity.handle_users_force_logout(
         _context(port), {"user_id": "u"}, _op("identity.users.force_logout")
     )
-    assert result == {"value": {"revoked": 2}}
+    assert result["value"]["revoked"] == 2
+    # Arbora can not end the session at the provider, so the answer says what to do.
+    assert "at the provider" in result["value"]["note"]
     assert port.calls[-1] == ("session", "revoke_all", {"id": "u"})
 
 

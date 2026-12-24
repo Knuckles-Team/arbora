@@ -334,3 +334,34 @@ def test_the_only_administrator_can_lose_a_role_that_does_not_administer() -> No
     report = asyncio.run(run_sync(port, None, {}, Directory(people), sync))
     assert (report.updated, report.refused) == (1, 0)
     assert port.changed() == [("p-eve", "engineer", "remove")]
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R010.2.3.2")
+@pytest.mark.parametrize("entry", [("cn=eng",), (), None])
+def test_an_entry_with_the_name_of_the_emergency_account_changes_nothing(entry) -> None:
+    root = _row("root", "chief", "engineer", source="local", is_bootstrap=True)
+    port = Port([root, _row("eve", "chief")])
+    named = DirectoryUser("root", entry or (), disabled=entry is None)
+    report, _ = _run(port, Directory([*_others(8), named]))
+    assert {op for _, op, _ in port.calls} <= {"list", "list_roles"}
+    assert report.refused == 1
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R010.2.3.2")
+def test_who_is_gone_from_the_directory_is_reported_and_stays(caplog) -> None:
+    rows = [
+        _row("left", "engineer", source="ldap:main"),
+        _row("alias", source="jit:provider"),
+        _row("here", source="local"),
+        _row("off", source="ldap:main", status="disabled"),
+        _row("job", source="ldap:main", kind="service"),
+        _row("root", source="ldap:main", is_bootstrap=True),
+        _row("u0", "engineer", source="ldap:main"),
+    ]
+    port = Port(rows)
+    report, events = _run(port, Directory(_others(8)), same_names=False)
+    assert (report.missing, events[-1]["missing"]) == (1, "1")
+    assert "left" in caplog.text and "alias" not in caplog.text
+    assert port.changed() == []
+    vouched, _ = _run(port, Directory(_others(8)))
+    assert vouched.missing == 2

@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from arbora.security.token_age import PROVIDER_SESSION_STAYS
+
 from .cli import BOOTSTRAP_PRINCIPAL, CommandRefused, Environment
 
 __all__ = ["disable", "enable", "end_sessions"]
@@ -60,7 +62,7 @@ async def end_sessions(env: Environment, named: str) -> dict[str, Any]:
     """End every sign-in and the running agents of a person, who may sign in again."""
     person = await _person(env, named)
     await env.identity("session", "revoke_all", {"id": person}, "done")
-    return {"person": person, "sessions": "ended"}
+    return {"person": person, "sessions": "ended", "note": PROVIDER_SESSION_STAYS}
 
 
 async def enable(env: Environment, named: str) -> dict[str, Any]:

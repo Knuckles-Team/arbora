@@ -57,6 +57,8 @@ _NAME_OF_THE_PROVIDER = (
 INTERVAL_RANGE = (60, 86_400)
 FRACTION_RANGE = (0.0, 1.0)
 _PAGE = 500
+#: Names that one line of the log holds at most; the report has the number.
+_MOST_NAMED = 50
 
 
 class SyncRefused(Exception):
@@ -103,6 +105,8 @@ class SyncReport:
     withdrawn: int = 0
     #: People whom the engine or the rule of the last administrator left as they were.
     refused: int = 0
+    #: Accounts of the directory that it does not name any more; they stay as they are.
+    missing: int = 0
 
 
 def directory_sync_config(
@@ -140,6 +144,12 @@ async def _existing(
         after = page[-1]["principal_id"]
 
 
+def _is_no_emergency_account(account: Mapping[str, Any]) -> None:
+    """That account is nobody of the directory, whatever the entries there say."""
+    if account.get("is_bootstrap"):
+        raise IdentityRefused("EMERGENCY_ACCOUNT")
+
+
 class _Changes:
     """The changes of one run, one person after another.
 
@@ -171,6 +181,7 @@ class _Changes:
         refused = 0
         for name in names:
             try:
+                _is_no_emergency_account(self.known[name])
                 self._is_the_same_person(name)
                 await change(name)
             except IdentityRefused as error:
@@ -179,6 +190,18 @@ class _Changes:
                     "the directory sync left %r as they were (%s)", name, error.code
                 )
         return refused
+
+    def missing(self, plan: SyncPlan) -> tuple[str, ...]:
+        """The accounts that the directory does not name any more; the log names them."""
+        names = _missing(self.known, plan, self._same_names)
+        if names:
+            logger.warning(
+                "the directory does not name %d people any more, and they stay active: %s. "
+                "Disable each one who left (arbora-identity disable --person <name>)",
+                len(names),
+                ", ".join(names[:_MOST_NAMED]),
+            )
+        return names
 
     def _is_the_same_person(self, name: str) -> None:
         """Refuse an account whose name somebody may have chosen at the provider."""
@@ -247,6 +270,30 @@ def _differences(
         if give or take:
             found[name] = (give, take)
     return found
+
+
+def _missing(
+    known: Mapping[str, Any], plan: SyncPlan, same_names: bool
+) -> tuple[str, ...]:
+    """Active people of the directory whom it does not name any more.
+
+    An entry can be gone because the person left, or because a filter or a right of the
+    reading account changed. So the operator is told, and nobody is locked out.
+    """
+    named = {*plan.assignments, *plan.deprovision, *plan.unmapped}
+    return tuple(
+        name
+        for name, row in sorted(known.items())
+        if name not in named and _of_directory(row, same_names)
+    )
+
+
+def _of_directory(row: Mapping[str, Any], same_names: bool) -> bool:
+    """Whether the account is an active person's and follows the directory."""
+    source = str(row.get("source") or "")
+    follows = source.startswith("ldap:") or (same_names and source != "local")
+    person = row.get("kind") == "human" and not row.get("is_bootstrap")
+    return follows and person and row.get("status") == "active"
 
 
 def _losers(
@@ -324,7 +371,7 @@ async def _apply(
     losers: Mapping[str, set[str]],
     emit: Callable[[Mapping[str, str]], None],
 ) -> SyncReport:
-    known = changes.known
+    known, missing = changes.known, changes.missing(plan)
     wanted = plan.assignments
     change = _differences(known, wanted)
     gone = [name for name in plan.deprovision if name in known]
@@ -345,6 +392,7 @@ async def _apply(
         deprovisioned=len(gone) - left[2],
         waiting=len(set(wanted) - set(known)),
         refused=sum(left),
+        missing=len(missing),
     )
     counts = {name: str(count) for name, count in asdict(report).items()}
     emit({"op": JOB_ID, "outcome": "incomplete" if report.refused else "ok", **counts})
