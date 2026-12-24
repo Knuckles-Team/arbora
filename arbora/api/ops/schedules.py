@@ -293,8 +293,8 @@ def operations() -> tuple[OpSpec, ...]:
             summary="Delete one owned schedule",
             examples=("delete this schedule",),
             params=ScheduleRefParams,
-            # The engine lets only the owner delete, so a preview is enough, but an agent
-            # under the person's login can not do it.
+            # The engine lets only the owner delete, and an agent under the person's login
+            # can not do it. Like every removal it waits for an approver.
             effect=Effect.DESTRUCTIVE,
             confirm=Confirm.PLAN,
             principals=PrincipalRule.HUMAN_UNDELEGATED,

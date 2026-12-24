@@ -134,7 +134,8 @@ async def test_delete_requires_a_preview_a_person_and_the_owner(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _serve(monkeypatch)
-    # The engine checks the owner, so the person needs a preview and no approval.
+    # The engine checks the owner; the person needs a preview and, as for each removal, an
+    # approval.
     assert OPS["schedules.delete"].confirm is Confirm.PLAN
     assert OPS["schedules.delete"].effect is Effect.DESTRUCTIVE
     assert OPS["schedules.delete"].principals.name == "HUMAN_UNDELEGATED"
