@@ -472,10 +472,12 @@ def canonical_run_statuses() -> tuple[str, ...]:
 
 def replying_run_statuses() -> frozenset[str]:
     """The terminal statuses whose result carries a reply: completed or stopped, any reason."""
+    from meristem.graph.state import RunStatus
+
     return frozenset(
-        status
-        for status in canonical_run_statuses()
-        if status == "completed" or status.startswith("stopped")
+        status.value
+        for status in RunStatus
+        if status is RunStatus.COMPLETED or status.stop_reason is not None
     )
 
 

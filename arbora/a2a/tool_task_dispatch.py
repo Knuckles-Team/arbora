@@ -124,5 +124,5 @@ class EgWorkItemFence:
             result_ref=ref if succeeded else None,
             error_ref=None if succeeded else ref,
         )
-        if result != "committed":
+        if result != work_items.CommitResult.COMMITTED:
             raise WorkItemLeaseLost("tool-task result commit refused")

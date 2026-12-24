@@ -21,6 +21,7 @@ _WORK_ITEM_PREFIX = "workitem:orchestrator:"
 
 
 from arbora.work_items import RUN_HOLD_SECONDS as _RUN_HOLD_SECONDS
+from arbora.work_items import RequestedOutcome
 
 from .run_stop import RunStops
 
@@ -139,7 +140,7 @@ _END_STATE = MappingProxyType({"succeeded": "completed", "cancelled": "canceled"
 class _Attempt(NamedTuple):
     """What one agent attempt produced: its outcome, refs, usage and reply."""
 
-    outcome: str
+    outcome: RequestedOutcome
     result_ref: str | None
     error_ref: str | None
     usage: Any
@@ -962,7 +963,7 @@ class RunLifecycle:
         item_id: str,
         claim: Any,
         *,
-        outcome: str,
+        outcome: RequestedOutcome,
         result_ref: str | None,
         error_ref: str | None,
         task_id: str,
@@ -979,6 +980,7 @@ class RunLifecycle:
         from arbora import work_items
 
         failure: str | None = None
+        status: str
         try:
             status = await asyncio.to_thread(
                 work_items.commit_result,

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import secrets
+from collections.abc import Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Any, cast
 
 from scion_sdk.privacy import persistence_reference
@@ -18,6 +20,7 @@ from arbora.browser_control.browser_control_binding import (
     binding_properties,
 )
 from arbora.work_items import (
+    RequestedOutcome,
     commit_result,
     get_work_item,
     submit_work_item_atomic,
@@ -99,6 +102,12 @@ def transition_lease(
     return bool(authority.compare_and_set_node_fields(lease_id, current, updates))
 
 
+#: How the engine records a browser call; every other end is a failure.
+_NATIVE_OUTCOME: Mapping[str, RequestedOutcome] = MappingProxyType(
+    {"succeeded": "succeeded", "cancelled": "cancelled"}
+)
+
+
 def commit_call_outcome(
     engine: Any,
     *,
@@ -112,10 +121,7 @@ def commit_call_outcome(
 ) -> str:
     """Commit one claimed browser call through the native WorkItem fence."""
 
-    native_outcome = {
-        "succeeded": "succeeded",
-        "cancelled": "cancelled",
-    }.get(status, "failed")
+    native_outcome = _NATIVE_OUTCOME.get(status, "failed")
     result_ref = (
         persistence_reference("browser_result", result_digest, namespace=request_digest)
         if status == "succeeded" and result_digest

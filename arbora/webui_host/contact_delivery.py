@@ -28,6 +28,7 @@ from arbora.webui_host.contact_governance import (
     work_item_submission,
 )
 from arbora.work_items import (
+    CommitResult,
     claim_specific,
     commit_result,
     get_work_item,
@@ -238,9 +239,9 @@ class WebUIContactDelivery:
                 retryable=False,
             )
         )
-        if committed == "committed":
+        if committed == CommitResult.COMMITTED:
             return _result(receipt)
-        if committed == "noop":
+        if committed == CommitResult.NOOP:
             replay = await self._sync_runner(
                 lambda: get_work_item(engine, context.item_id)
             )

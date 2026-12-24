@@ -14,7 +14,8 @@ import hashlib
 import json
 import time
 from collections.abc import Mapping
-from typing import Any
+from enum import StrEnum
+from typing import Any, Literal
 
 from arbora.core.work_item_errors import (
     NativeWorkItemRequired,
@@ -361,17 +362,35 @@ def mark_effect_started(
     )
 
 
+#: The outcomes that a worker may ask for.
+type RequestedOutcome = Literal["succeeded", "failed", "cancelled"]
+
+
+class CommitResult(StrEnum):
+    """What became of a commit; an answer of the engine outside this set is refused."""
+
+    COMMITTED = "committed"
+    NOOP = "noop"
+    MISSING = "missing"
+    FENCED = "fenced"
+    RETRY_SCHEDULED = "retry_scheduled"
+    DEAD_LETTER = "dead_letter"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
 def commit_result(
     engine: Any,
     item_id: str,
     claim: Mapping[str, Any],
     *,
-    outcome: str,
+    outcome: RequestedOutcome,
     result_ref: str | None = None,
     error_ref: str | None = None,
     retryable: bool = False,
     run_completion: Mapping[str, Any] | None = None,
-) -> str:
+) -> CommitResult:
     """Commit an outcome (``CommitWorkItemResult``).
 
     Return ``committed`` when the requested outcome applied, ``noop`` when the
@@ -402,10 +421,10 @@ def commit_result(
         if refusal is None:
             raise
         if refusal.reason == "terminal_state":
-            return "noop"
+            return CommitResult.NOOP
         raise refusal from exc
-    status = str(result.get("outcome"))
-    return "committed" if status == outcome else status
+    status = CommitResult(result.get("outcome"))
+    return CommitResult.COMMITTED if status == outcome else status
 
 
 def defer_work_item(
