@@ -412,6 +412,23 @@ def _entity(contract: Any) -> Any:
     )
 
 
+def _entities(contracts: Sequence[Any]) -> tuple[Any, ...]:
+    """One entity for each way to read it; contracts that share the way add their fields.
+
+    What an entity shows is a candidate for an approval: each class keeps a mapping of its
+    own, with only the fields of its own contract, and each mapping is approved alone. Two
+    contracts that read a name by different keys or operations stay apart, so no mapping
+    can join the fields of the two.
+    """
+    merged: dict[tuple[str, str, str], Any] = {}
+    for found in map(_entity, contracts):
+        way = (found.name, found.key, found.operation)
+        known = merged.setdefault(way, found)
+        fields = dict.fromkeys((*known.fields, *found.fields))
+        merged[way] = replace(known, fields=tuple(fields))
+    return tuple(merged.values())
+
+
 async def _unwired_call(operation: str, arguments: Mapping[str, Any]) -> Any:
     """Keep the metadata adapter fail-closed until a governed reader binds it.
 
@@ -442,7 +459,7 @@ def _register_source(
     if len(set(source_kinds)) != 1:
         raise ValueError("access contracts for one source must share a known kind")
     kind = source_kinds[0]
-    entities = tuple(_entity(contract) for contract in contracts)
+    entities = _entities(contracts)
     metadata = MetadataContract(
         source_id=source_id,
         schema_version="1",
