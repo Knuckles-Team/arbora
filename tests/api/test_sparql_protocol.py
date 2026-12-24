@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Callable
 from dataclasses import replace
 from typing import Any, cast
 
@@ -29,6 +30,7 @@ from arbora.mcp_server.served_invocation import (
 )
 from arbora.security import request_identity
 from arbora.security.key_cache import JwksCache
+from tests.api._served_support import with_plans
 from tests.engine_wire import iri, literal, sparql_table
 from tests.schema_pins import SchemaPins
 from tests.test_served_operation_api import FakeClient, FakePool, _actor
@@ -98,7 +100,11 @@ class _RecordingEngine(FakeClient):
         return await super()._send(method, params, graph, **kwargs)
 
 
-def _app(monkeypatch: pytest.MonkeyPatch, roles: tuple[str, ...]) -> Any:
+def _app(
+    monkeypatch: pytest.MonkeyPatch,
+    roles: tuple[str, ...],
+    made: Callable[[Any], Any] = lambda invocation: invocation,
+) -> Any:
     monkeypatch.setenv("AUTH_JWT_AUDIENCE", "arbora-fixture")
     monkeypatch.setenv("KG_POLICY_VERSION", "policy:fixture")
     monkeypatch.setenv("AUTH_JWT_JWKS_URI", "https://identity.invalid/jwks")
@@ -123,7 +129,7 @@ def _app(monkeypatch: pytest.MonkeyPatch, roles: tuple[str, ...]) -> Any:
         fleet_effect=refused_fleet_effect,
     )
     app = FastAPI()
-    invocation.mount_http(app, prefix="/api")
+    made(invocation).mount_http(app, prefix="/api")
     return app, client
 
 
@@ -237,14 +243,14 @@ def test_protocol_query_and_update(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     assert update.status_code == 204, update.text
 
-    put = _request(
+    merged = _request(
         app,
-        "PUT",
+        "POST",
         "/api/v1/sparql/graphs?default",
         content='<urn:a> <urn:p> "one" .',
         headers={"Content-Type": "application/n-triples"},
     )
-    assert put.status_code == 204, put.text
+    assert merged.status_code == 204, merged.text
 
     # Each write asks the engine for its autonomy verdict first; those asks are not
     # the operation's own calls.
@@ -262,11 +268,36 @@ def test_protocol_query_and_update(monkeypatch: pytest.MonkeyPatch) -> None:
     assert calls[2][1]["event_type"] == RDF_GRAPH_WRITE_EVENT
     assert json.loads(calls[2][1]["query"]) == {
         "media_type": "application/n-triples",
-        "mode": "replace",
+        "mode": "merge",
         "body": '<urn:a> <urn:p> "one" .',
     }
     # The effect journal that held each write once per key is the invoke pipeline's
     # ``EffectJournal`` port now; its once-per-key proof lives with that port.
+
+
+@pytest.mark.spec("ARBORA-OPS-R867.13")
+@pytest.mark.parametrize(("method", "mode"), [("PUT", "replace"), ("DELETE", "delete")])
+def test_a_graph_is_replaced_or_deleted_only_with_a_confirmed_plan(
+    monkeypatch: pytest.MonkeyPatch, method: str, mode: str
+) -> None:
+    app, client = _app(monkeypatch, WRITE, lambda made: with_plans(made)[0])
+    path = "/api/v1/sparql/graphs?graph=urn:g"
+    given = {"content": "", "headers": {"Content-Type": "application/n-triples"}}
+    asked = _request(app, method, path, **given)
+    envelope = asked.json()
+    assert "CONFIRMATION_REQUIRED" in asked.text, asked.text
+    assert "ApplyMutation" not in {sent for sent, _, _ in client.sent}
+
+    given["headers"] = {**given["headers"], "arbora-plan-ref": _plan_ref(envelope)}
+    done = _request(app, method, path, **given)
+    assert done.status_code == 204, done.text
+    [written] = [params for sent, params, _ in client.sent if sent == "ApplyMutation"]
+    assert json.loads(written["query"])["mode"] == mode
+
+
+def _plan_ref(answer: Any) -> str:
+    [found] = set(_re.findall(r"arbora_plan:[0-9a-f]+", json.dumps(answer)))
+    return found
 
 
 @pytest.mark.spec("ARBORA-OPS-R857.2")

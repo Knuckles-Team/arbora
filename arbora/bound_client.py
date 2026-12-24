@@ -44,6 +44,7 @@ class BoundClaimsClient(MedullaClient):
 
 def requiring_claims(connect: Callable[..., Any]) -> Callable[..., Any]:
     """The same connection, by a client that needs bound claims for each request."""
-    if getattr(connect, "__func__", None) is MedullaClient.connect.__func__:  # type: ignore[attr-defined]
+    engines_own = getattr(MedullaClient.connect, "__func__", None)
+    if getattr(connect, "__func__", None) is engines_own:
         return BoundClaimsClient.connect
     return connect

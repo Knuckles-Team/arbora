@@ -202,7 +202,8 @@
 ### Security
 
 - A connector call that an operation makes passes the same confirmation, approval and audit as a direct `fleet.call`. A tool that asks a person is refused inside an operation; approve the operation or call the tool directly.
-- Engine methods that remove data, for example `eg.graph.RemoveNode` or `eg.storage.KvDelete`, need a plan and an approval. `eg.transactions.TxnRemoveNode` and `eg.transactions.TxnRemoveEdge` are no longer offered, and a removal inside a batch is refused.
+- Engine methods that remove data or take a right away, for example `eg.graph.RemoveNode` or `eg.storage.KvDelete`, need a plan and an approval. The same holds for a removal inside another method: a batch, an inner action such as `drop`, a SPARQL update with `DELETE`, or a graph write that replaces. `PUT` and `DELETE` on `/sparql/graphs` answer with a plan first; send its reference in the header `arbora-plan-ref`.
+- `eg.graph.Reconcile`, `eg.transactions.TxnRemoveNode` and `eg.transactions.TxnRemoveEdge` are no longer offered. `eg.query.GraphQl` only reads; for a change, call the operation that the refusal names.
 - arbora's login is sent only to addresses that the deployment declares. Before you upgrade, make sure that the address of each connector that needs this login is the `url` of an entry under `mcpServers` in `mcp_config.json`. A connector at another address answers with `SERVICE_ADDRESS_UNDECLARED`.
 - A server gets a secret reference or a login provider only when its entry in `mcp_config.json` gives it. `fleet.server.register` and `fleet.server.update` refuse any other one, and a stored server that names one is not opened. Before you upgrade, add the header, environment and login provider of each such server to its entry. A pending server is opened without its header.
 - arbora's own service credential opens none of arbora's doors. A caller that uses the same client as arbora needs a client of its own.

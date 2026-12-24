@@ -6,8 +6,7 @@ of them carry the real action inside. This module judges both, and it is the onl
 does. An inner action that is not named as free counts as personal. Three things are refused
 for everybody by :func:`content_refusal`: a commit that states who approved it, because the
 approver is always the verified caller of the operation that approves; and an engine method
-that carries another one which is no ordinary call, or that removes data without its name
-saying so.
+that carries another one which is no ordinary call, or a GraphQL request that changes data.
 """
 
 from __future__ import annotations
@@ -16,10 +15,8 @@ from collections.abc import Iterable, Mapping
 from types import MappingProxyType
 from typing import Any
 
-import msgpack
-
+from arbora.api.invoke.hidden_removals import GRAPHQL, graphql_change, removal_in
 from arbora.api.registry import Confirm, OpSpec, PrincipalRule
-from arbora.api.registry.removals import removes_data
 from arbora.security.operation_result import OpError
 
 __all__ = [
@@ -222,9 +219,14 @@ def _is_ordinary(op: OpSpec | None, params: Any) -> bool:
         and op.confirm is Confirm.NONE
         and op.principals is PrincipalRule.ANY
         and op.id not in CARRIERS
-        and not is_personal(op.id, params)
-        and not _states_an_approval(op.id, params)
+        and not _is_more(op.id, params)
     )
+
+
+def _is_more(op_id: str, params: Any) -> bool:
+    """Whether the arguments make the call more than an ordinary one."""
+    judges = (is_personal, removal_in, _states_an_approval)
+    return any(judge(op_id, params) for judge in judges)
 
 
 def _call_it_directly(method: str) -> OpError:
@@ -232,59 +234,23 @@ def _call_it_directly(method: str) -> OpError:
     return OpError("POLICY_DENIED", details)
 
 
-#: The methods whose operations travel packed, and the field that holds them.
-_PACKED: Mapping[str, str] = MappingProxyType(
-    {
-        "eg.transactions.BatchUpdate": "operations_msgpack",
-        "eg.transactions.MultiGraphBatchUpdate": "batches_msgpack",
-    }
-)
-
-
-def _packed_actions(body: Any) -> list[str]:
-    """Every ``op`` named in a packed batch; an unreadable batch names a removal."""
-    try:
-        opened = [msgpack.unpackb(bytes(body), raw=False)]
-    except (ValueError, TypeError, msgpack.exceptions.UnpackException):
-        return ["remove"]
-    found: list[str] = []
-    while opened:
-        held = opened.pop()
-        if isinstance(held, Mapping):
-            found.append(str(held.get("op", "")))
-            # An operation's own data is no further operation.
-            held = [] if "op" in held else list(held.values())
-        if isinstance(held, list | tuple):
-            opened += held
-    return found
-
-
-def _hidden_removal(op_id: str, params: Any) -> str:
-    """The removal inside a method that does not say so by its name, or empty.
-
-    The inner actions of :data:`FREE_INNER_ACTIONS` have their own rule.
-    """
-    if not op_id.startswith("eg.") or op_id in FREE_INNER_ACTIONS:
-        return ""
-    if removes_data(op_id.rpartition(".")[2]):
-        return ""
-    if op_id in _PACKED:
-        actions = _packed_actions(_part(params, _PACKED[op_id]))
-    else:
-        actions = [inner_action(params)]
-    return next((action for action in actions if removes_data(action)), "")
-
-
 def _said_openly(op_id: str, params: Any) -> OpError | None:
-    """Refuse a stated approval, and a removal that the name of the method hides."""
+    """Refuse a stated approval, and a change by the method that only reads."""
     if _states_an_approval(op_id, params):
         details = {
             "reason": "stated_approval",
             "next_step": "approve with decide.recommendation.approve",
         }
         return OpError("POLICY_DENIED", details)
-    removal = _hidden_removal(op_id, params)
-    return _call_it_directly(removal) if removal else None
+    return _changes_by_reading(op_id, params)
+
+
+def _changes_by_reading(op_id: str, params: Any) -> OpError | None:
+    instead = graphql_change(params) if op_id == GRAPHQL else ""
+    if not instead:
+        return None
+    details = {"reason": "graphql_only_reads", "next_step": f"call {instead}"}
+    return OpError("POLICY_DENIED", details)
 
 
 def content_refusal(
@@ -294,7 +260,6 @@ def content_refusal(
 
     A method that needs a confirmation, a service or a person runs only when it is called
     itself, never inside another one. One that no operation serves is not carried either.
-    The same holds for an action that removes data inside a method that is no removal.
     """
     if op_id not in CARRIERS:
         return _said_openly(op_id, params)

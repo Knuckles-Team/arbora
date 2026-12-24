@@ -55,6 +55,7 @@ from arbora.api.invoke.inner_calls import (
     gate_key,
     nested_key,
 )
+from arbora.api.invoke.local_effect import local_effective_op
 from arbora.api.invoke.personal_acts import content_refusal
 from arbora.api.invoke.pipeline_authority import (
     _base_authority,
@@ -150,19 +151,6 @@ class OperationRefused(Exception):
         super().__init__(code)
 
 
-def _local_effective_op(op: Any, params: Mapping[str, Any]) -> Any:
-    """An op whose gate depends on its own params; others stand as declared.
-
-    A composed run carrying an approved write list is plan-gated
-    (ARBORA-PTE-R005).
-    """
-    if op.id != "execution.run":
-        return op
-    from arbora.api.ops.composed_execution import plan_gated_op
-
-    return plan_gated_op(op, params)
-
-
 def _refused_effect(exc: OperationRefused, not_ready: Mapping[str, Any]) -> OpError:
     if exc.code == "UNAVAILABLE":
         return OpError("UNAVAILABLE", {**not_ready, **exc.details})
@@ -186,7 +174,7 @@ async def _effective_op(
     services: InvokeServices,
 ) -> tuple[Any, FleetCallDecision | None] | OpError:
     if op.id != CALLED_TOOL_OPERATION:
-        return _local_effective_op(op, params), None
+        return local_effective_op(op, params), None
     if services.fleet_effect is None:
         return OpError("UNAVAILABLE", {"reason": "fleet effect authority unavailable"})
     import asyncio
