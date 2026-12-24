@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from arbora.api.errors import to_envelope
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import ops as ops_admin
 from arbora.api.ops.ops import (
@@ -143,18 +144,23 @@ async def test_a_backup_gets_one_new_name_for_each_confirmed_call(engine_calls) 
 
 @pytest.mark.spec("ARBORA-OPS-R024.5")
 async def test_an_engine_without_a_backup_folder_says_what_is_missing(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     async def refuse(context, method, params, *, scope, idempotent=False):
         raise ops_admin.EngineRefusal("ENGINE_UNAVAILABLE")
 
     monkeypatch.setattr(ops_admin, "engine_send_as_process", refuse)
-    with pytest.raises(ops_admin.EngineRefusal) as refused:
+    with pytest.raises(OperationRefused) as refused:
         await ops_admin.handle_ops_backup(
             _context(store=None), {"label": "nightly"}, _OPS["ops.backup"]
         )
-    assert refused.value.code == "ENGINE_UNAVAILABLE"
-    assert "MEDULLA_BACKUP_ROOT" in refused.value.details["reason"]
+    names = {"op": "ops.backup", "request_id": "r", "registry_digest": "g"}
+    told = to_envelope(refused.value, **names)[1]["error"]
+    assert (told["code"], told["details"]["reason"]) == (
+        "UNAVAILABLE",
+        "engine_backup_folder_not_usable",
+    )
+    assert "MEDULLA_BACKUP_ROOT" in caplog.text
 
 
 @pytest.mark.spec("ARBORA-OPS-R024.5")

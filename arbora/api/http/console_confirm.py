@@ -67,6 +67,12 @@ def _subject(caller: Any, request: Request) -> str:
     return str(unverified_claims(token.strip()).get("sub") or "")
 
 
+def _said(details: Any) -> str:
+    """What to do next, else the reason; empty when the refusal names neither."""
+    told = details or {}
+    return str(told.get("next_step") or told.get("reason") or "")
+
+
 class ConsolePage:
     """The three requests of the page and the provider's answer."""
 
@@ -125,7 +131,7 @@ class ConsolePage:
         """Why the held plan can not be used, with the reason that the store names."""
         if refusal is None:
             return self._code("PLAN_MISMATCH")
-        reason = str((refusal.details or {}).get("reason") or "")
+        reason = _said(refusal.details)
         if not reason:
             return self._code(refusal.code)
         return self._told(409, refusal.code, "plan_unusable", reason)

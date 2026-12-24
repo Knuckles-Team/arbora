@@ -13,6 +13,7 @@ scope here; it is owned by ``ARBORA-HOST-R026.x``.
 from __future__ import annotations
 
 import hashlib
+import logging
 from collections.abc import Awaitable, Mapping
 from types import MappingProxyType
 from typing import Any, Literal, Protocol, runtime_checkable
@@ -31,10 +32,13 @@ from arbora.api.ops.engine_calls import (
     EngineRefusal,
     engine_send,
     engine_send_as_process,
+    unavailable,
 )
 from arbora.api.registry import Effect, OpSpec
 from arbora.api.registry.offer import not_offered
 from arbora.observability.state import HealthState
+
+_logger = logging.getLogger(__name__)
 
 
 class OpsDoctorParams(Params):
@@ -289,11 +293,11 @@ async def _backup_send(call: Awaitable[Any]) -> Any:
     except EngineRefusal as refused:
         if refused.code != "ENGINE_UNAVAILABLE":
             raise
-        reason = (
+        _logger.warning(
             "the engine cannot use its backup folder: MEDULLA_BACKUP_ROOT must name an "
             "existing folder that only the engine's user can read"
         )
-        raise EngineRefusal(refused.code, details={"reason": reason}) from refused
+        raise unavailable("engine backup folder not usable") from refused
 
 
 async def handle_ops_backup(
