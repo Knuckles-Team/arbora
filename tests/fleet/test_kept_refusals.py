@@ -38,7 +38,12 @@ SEED = "ConnectorPack import of 'c' was rejected: SEED_INVALID:seed://catalog:no
 
 def _rejected(detail: str) -> ConnectorPackRejected:
     """The rejection with the codes that the engine gave beside the text."""
-    codes = ("SEED_INVALID", "UNRESOLVED_REFERENCE", "CLASS_IN_USE")
+    codes = (
+        "SEED_INVALID",
+        "ONTOLOGY_INCONSISTENT",
+        "UNRESOLVED_REFERENCE",
+        "CLASS_IN_USE",
+    )
     return ConnectorPackRejected(detail, filter(detail.__contains__, codes))
 
 
