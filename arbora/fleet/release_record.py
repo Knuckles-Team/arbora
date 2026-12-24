@@ -26,7 +26,7 @@ import re
 import ssl
 import tempfile
 import zipfile
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -34,6 +34,11 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
+from scion_sdk.artifacts.delivered_pack import (
+    DeliveredPackError,
+    wheel_pack_document,
+    wheel_pack_pins,
+)
 from scion_sdk.manifest.release_digest import (
     ReleaseDigestError,
     ReleaseEvidence,
@@ -293,17 +298,20 @@ class PackageIndex:
 
 
 def release_request(
-    evidence: ReleaseEvidence, release: PublishedRelease, source: SourceCommit
+    evidence: ReleaseEvidence,
+    release: PublishedRelease,
+    source: SourceCommit,
+    pack_pins: Collection[str] = (),
 ) -> dict[str, Any]:
     """The engine ``RecordRelease`` request for one indexed release.
 
     ``artifact_digests`` are the strings ``connector-release-digest`` prints:
-    ``sha256:`` for the wheel and the sdist and ``content-sha256:`` for the wheel
-    content digest. ``changeset_head`` is the source commit the wheel's METADATA
+    ``sha256:`` for the wheel and the sdist, ``content-sha256:`` for the wheel content
+    digest and the ``pack_pins`` of the finished pack in the wheel. ``changeset_head`` is the source commit the wheel's METADATA
     names and the engine indexed before the write; ``git_ref`` is the wheel's
     ``Tag`` Project-URL when it has one.
     """
-    digests = {f"sha256:{release.wheel_sha256}", evidence.pin}
+    digests = {f"sha256:{release.wheel_sha256}", evidence.pin, *pack_pins}
     if release.sdist_sha256 is not None:
         digests.add(f"sha256:{release.sdist_sha256}")
     return {
@@ -458,6 +466,22 @@ class ReleaseRecorder:
         served = release.evidence
         self.pending.pop((_normalised(served.distribution), served.version), None)
 
+    async def pack_document(self, served: ReleaseEvidence) -> bytes | None:
+        """The finished pack in the published wheel; ``None`` when it holds none.
+
+        Whoever takes it compares it with the record of the release.
+        """
+        release = await self.index.release(served.distribution, served.version)
+        with tempfile.TemporaryDirectory(prefix="arbora-release-") as directory:
+            wheel = Path(directory) / "connector.whl"
+            await self.index.download_wheel(release, wheel)
+            return await asyncio.to_thread(wheel_pack_document, wheel)
+
+    def checked_digests(self, served: ReleaseEvidence) -> frozenset[str]:
+        """The digests of a release that this process has read from the index."""
+        found = self.pending.get((_normalised(served.distribution), served.version))
+        return frozenset(found.request["artifact_digests"]) if found else frozenset()
+
     async def _published(self, served: ReleaseEvidence) -> CheckedRelease:
         """Read the release from the package index and check its wheel."""
         release = await self.index.release(served.distribution, served.version)
@@ -467,13 +491,14 @@ class ReleaseRecorder:
             try:
                 evidence = wheel_release_evidence(wheel)
                 source = source_commit(_wheel_metadata(wheel), release.published_at)
-            except ReleaseDigestError:
+                pack_pins = await asyncio.to_thread(wheel_pack_pins, wheel)
+            except (ReleaseDigestError, DeliveredPackError):
                 raise ReleaseRecordRefused("RELEASE_WHEEL_INVALID") from None
         key = (_normalised(served.distribution), served.version)
         if (_normalised(evidence.distribution), evidence.version) != key:
             raise ReleaseRecordRefused("RELEASE_WHEEL_INVALID")
         return CheckedRelease(
-            evidence, source, release_request(evidence, release, source)
+            evidence, source, release_request(evidence, release, source, pack_pins)
         )
 
     async def record(

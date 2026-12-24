@@ -232,7 +232,7 @@ def test_the_gate_runs_before_the_session_is_used() -> None:
     order(
         "arbora.fleet.onboarding_capture.capture_server_pack",
         "_require_release",
-        "build_content_pack",
+        "_finished_or_read",
     )
     # Fleet tool calls admit before the tool call.
     order("arbora.fleet_tool_call._gated_call", "admit_connection", "call_tool")

@@ -10,6 +10,10 @@ from typing import Any, Final
 IMPORT_STEP: Final = "ConnectorPackImport"
 #: The step that writes a connector's catalog nodes.
 CATALOG_STEP: Final = "catalog"
+#: The step that takes the finished pack of a release.
+PACK_STEP: Final = "delivered pack"
+#: The steps whose refusal has a state of its own.
+_REFUSED_AT: Final = {CATALOG_STEP: "catalog_refused", PACK_STEP: "pack_refused"}
 
 #: The engine's own detail when it could not classify a refusal.
 _UNCLASSIFIED = "unclassified engine refusal"
@@ -103,8 +107,8 @@ def failure_state(report: Mapping[str, Any], error: Exception) -> tuple[str, str
 
 def _step_state(error: Exception) -> tuple[str, str]:
     """The state of a pass that a refused step or an unclassified fault ended."""
-    if isinstance(error, OnboardingStepRefused) and error.step == CATALOG_STEP:
-        return "catalog_refused", error.code
+    if isinstance(error, OnboardingStepRefused) and error.step in _REFUSED_AT:
+        return _REFUSED_AT[error.step], error.code
     if "expired" in str(error).lower():
         return "onboarding_failed", "authority_expired"
     return "onboarding_failed", type(error).__name__

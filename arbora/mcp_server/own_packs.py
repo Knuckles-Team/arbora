@@ -14,6 +14,12 @@ import sys
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
+from scion_sdk.artifacts.delivered_pack import (
+    DeliveredPack,
+    pack_document,
+    read_pack_document,
+)
+
 from arbora.core.environment import inherited_environment
 from arbora.core.own_python import installed_only, python_command
 from arbora.semantic_content import (
@@ -81,16 +87,6 @@ def build_own_pack(connector: str) -> Any:
     raise LookupError(f"{connector} declares no installed content")
 
 
-def _handed_over() -> Any:
-    """The form in which the child hands a pack over: JSON, which runs no code."""
-    from pydantic import ConfigDict, TypeAdapter, create_model
-    from scion_sdk.artifacts.pack import CapturedConnectorPack
-
-    as_text = ConfigDict(ser_json_bytes="base64", val_json_bytes="base64")
-    fields: Any = {"pack": (CapturedConnectorPack, ...)}
-    return TypeAdapter(create_model("HandedOver", __config__=as_text, **fields))
-
-
 def _child_environment() -> dict[str, str]:
     """What a build needs to start, and nothing else: no secret and no setting."""
     inherited = inherited_environment()
@@ -113,7 +109,7 @@ async def _build_in_child(connector: str) -> Any:
             await child.wait()
     if child.returncode:
         raise RuntimeError(f"the pack of {connector} is not built, see the log")
-    return _handed_over().validate_json(built).pack
+    return read_pack_document(built).pack
 
 
 class _OwnPackBuilder:
@@ -202,9 +198,7 @@ def _build_for_parent(connector: str) -> None:
     """Hand the pack over on the standard output; everything else goes to the log."""
     with os.fdopen(os.dup(1), "wb") as parent:
         os.dup2(2, 1)
-        handover = _handed_over()
-        pack = handover.validate_python({"pack": build_own_pack(connector)})
-        parent.write(handover.dump_json(pack, by_alias=True))
+        parent.write(pack_document(DeliveredPack(build_own_pack(connector))))
 
 
 if __name__ == "__main__":

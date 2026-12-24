@@ -1378,6 +1378,21 @@ class MCPMultiplexer:
             is Admission.ADMITTED
         )
 
+    def unconfirmed_connectors(self) -> frozenset[str]:
+        """The connectors whose pack this start has not compared with the engine yet.
+
+        ARBORA-FLEET-R041.28: the catalog of the last start names them already. They
+        count as admitted once an onboarding pass has compared or imported their pack.
+        """
+        from arbora.fleet.onboarding_service import registered_fleet_endpoints
+
+        known = self.fleet.declarations
+        return frozenset(
+            endpoint.name
+            for endpoint in registered_fleet_endpoints() or ()
+            if known.deployed_pack(endpoint.name) is None
+        )
+
     def _unadmitted_servers(self) -> list[str]:
         """Live registrations the last EG catalog read could not admit."""
         catalog = self._fleet_catalog

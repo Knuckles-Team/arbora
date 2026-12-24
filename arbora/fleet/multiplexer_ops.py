@@ -126,6 +126,9 @@ PACK_REGISTERED_UNPUBLISHED = "registered_unpublished"
 PACK_NOT_IN_FLEET = "not_in_fleet"
 #: Arbora has not read the engine's catalog yet, so it does not know the status.
 PACK_NOT_READ = "not_read"
+#: The engine holds a pack of the last start; this start has not compared it yet. Its
+#: tools can be called, since each call asks the engine for them (ARBORA-FLEET-R041.28).
+PACK_NOT_CONFIRMED = "not_confirmed"
 
 
 def _one_line(text: str) -> str:
@@ -250,6 +253,7 @@ class MultiplexerOps(PinOperations):
         pack_rejections: Callable[[], Mapping[str, str]] | None = None,
         served_unadmitted: Callable[[], Iterable[str]] | None = None,
         catalog_read: Callable[[], bool] = lambda: True,
+        unconfirmed: Callable[[], Container[str]] = frozenset,
         probe_for: Callable[[str], Mapping[str, Any] | None] = no_probe,
         tool_ranker: Callable[..., Awaitable[Sequence[str]]] | None = None,
         tool_recorder: ToolRecorder | None = None,
@@ -288,6 +292,8 @@ class MultiplexerOps(PinOperations):
         self._served_unadmitted = served_unadmitted or (lambda: ())
         #: Whether the engine's catalog was read at least once since the start.
         self._catalog_read = catalog_read
+        #: The connectors that this start has not compared with the engine yet.
+        self._unconfirmed = unconfirmed
         self._probe_for = probe_for
         #: The last registry failure logged, so a repeated status call does not
         #: repeat the warning (ARBORA-FLEET-R060.6).
@@ -592,7 +598,11 @@ class MultiplexerOps(PinOperations):
             return f"rejected/{rejected[name]}"
         if name in unadmitted:
             return "unadmitted" if self._catalog_read() else PACK_NOT_READ
-        return "admitted" if status == PACK_SERVED else status
+        return self._served_pack(name) if status == PACK_SERVED else status
+
+    def _served_pack(self, name: str) -> str:
+        waits = name in self._unconfirmed()
+        return PACK_NOT_CONFIRMED if waits else "admitted"
 
     def _without_pack(self) -> str:
         """The status of a registered server that the catalog does not hold."""
@@ -662,8 +672,8 @@ class MultiplexerOps(PinOperations):
     ) -> dict[str, Any]:
         """One page of every configured fleet server (ARBORA-FLEET-R095).
 
-        Each row: name, reachable, tool count, pack status (``admitted`` or
-        ``rejected/<code>``, else the census status), a one-line description
+        Each row: name, reachable, tool count, pack status (``admitted``,
+        ``not_confirmed`` or ``rejected/<code>``, else the census status), a one-line description
         and when it was checked. ``query`` matches name and description."""
         _require_discover_scope(caller)
         if not 1 <= limit <= 100:

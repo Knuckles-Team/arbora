@@ -9,7 +9,6 @@ import time
 from collections.abc import AsyncIterator, Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any, cast
 
 from arbora.core.settings import RuntimeConfig
@@ -18,6 +17,8 @@ from arbora.fleet.declarations import (
     entry_bytes,
     parse_declaration,
 )
+from arbora.fleet.delivered import WheelDocument, delivered_pack
+from arbora.fleet.onboarding_steps import PACK_STEP, onboarding_step
 
 logger = logging.getLogger(__name__)
 
@@ -86,50 +87,6 @@ def self_served_connectors() -> tuple[str, ...]:
     from arbora.semantic_content import required_content_connectors
 
     return required_content_connectors()
-
-
-def _resource_scheme(resource: Any) -> str:
-    scheme, separator, _ = str(getattr(resource, "uri", "")).partition("://")
-    return scheme if separator else ""
-
-
-class _PackResourceSession:
-    """A session view that lists only ConnectorPack-schemed resources.
-
-    A fleet server may also serve live data resources. Those are not catalog
-    content, so the capture never reads them.
-    """
-
-    def __init__(self, session: Any) -> None:
-        self._session = session
-
-    async def list_resources(self) -> list[Any]:
-        from scion_sdk.artifacts.resources import _RESOURCE_SCHEMES
-
-        listed = await self._session.list_resources()
-        kept = [
-            resource
-            for resource in listed
-            if _resource_scheme(resource) in _RESOURCE_SCHEMES
-            or str(getattr(resource, "uri", "")) == RESOURCES_URI
-        ]
-        # The catalog names a resource by its pack entry name and reads it by
-        # that name. The declaration is served as ``connector-resources``; name
-        # it by its URI so the relays read it by URI like every other resource.
-        return [
-            SimpleNamespace(
-                uri=resource.uri,
-                name=str(resource.uri),
-                mimeType=getattr(resource, "mimeType", None),
-                annotations=getattr(resource, "annotations", None),
-            )
-            if str(getattr(resource, "uri", "")) == RESOURCES_URI
-            else resource
-            for resource in kept
-        ]
-
-    async def read_resource(self, uri: str) -> str:
-        return await self._session.read_resource(uri)
 
 
 #: The connector SDK allows each caller 20 requests at once and 10 a second after them.
@@ -213,26 +170,6 @@ def _in_pack(uri: str) -> bool:
     return scheme in _RESOURCE_SCHEMES or uri == RESOURCES_URI
 
 
-def _capture_kinds() -> tuple[Any, ...]:
-    from scion_sdk.artifacts.prompts import PromptArtifactKind
-    from scion_sdk.artifacts.resources import ResourceArtifactKind
-    from scion_sdk.artifacts.skills import SkillArtifactKind
-    from scion_sdk.artifacts.tools import ToolArtifactKind
-
-    class PackResourceKind(ResourceArtifactKind):
-        async def list_entries(self, session: Any, server: Any) -> Any:
-            # The view implements the McpSession reads by duck typing.
-            view = cast(Any, _PackResourceSession(session))
-            return await super().list_entries(view, server)
-
-    return (
-        ToolArtifactKind(),
-        SkillArtifactKind(),
-        PromptArtifactKind(),
-        PackResourceKind(),
-    )
-
-
 def pack_declaration(connector: str, pack: Any) -> Mapping[str, Any] | None:
     """The pack's ``connector://resources`` declaration, when it has a readable one."""
 
@@ -266,16 +203,25 @@ async def _require_release(name: str, session: Any, evidence: str) -> None:
         raise OtherReleaseServed(name)
 
 
+async def _no_wheel() -> bytes | None:
+    return None
+
+
 async def capture_server_pack(
-    endpoint: FleetEndpoint, *, auth: Any = None, evidence: str = ""
+    endpoint: FleetEndpoint,
+    *,
+    auth: Any = None,
+    evidence: str = "",
+    pins: Collection[str] = (),
+    wheel: WheelDocument = _no_wheel,
 ) -> Any:
-    """Capture one live fleet server's catalog as a ConnectorPack.
+    """Get one fleet server's ConnectorPack: the finished one of its release, else read.
 
     ``evidence`` is the release evidence that is proven already. The session of the
-    capture must serve the same, else it raises :class:`OtherReleaseServed`.
+    capture must serve the same, else it raises :class:`OtherReleaseServed`. ``pins`` are
+    the digests of that release, and ``wheel`` gets the finished pack out of its wheel.
     """
 
-    from scion_sdk.artifacts.pack import build_content_pack
     from scion_sdk.ports.session import TransportEndpoint
     from scion_sdk.transports.mcp import McpTransport
 
@@ -285,10 +231,20 @@ async def capture_server_pack(
     )
     async with McpTransport().session(transport_endpoint) as session:
         await _require_release(endpoint.name, session, evidence)
-        async with contextlib.aclosing(_PacedSession(session)) as paced:
-            return await build_content_pack(
-                cast(Any, paced), connector=endpoint.name, kinds=_capture_kinds()
-            )
+        return await _finished_or_read(endpoint.name, session, pins, wheel)
+
+
+async def _finished_or_read(
+    connector: str, session: Any, pins: Collection[str], wheel: WheelDocument
+) -> Any:
+    from scion_sdk.artifacts.served_pack import build_served_pack
+
+    with onboarding_step(PACK_STEP):
+        finished = await delivered_pack(connector, session, pins, wheel)
+    if finished is not None:
+        return finished
+    async with contextlib.aclosing(_PacedSession(session)) as paced:
+        return await build_served_pack(cast(Any, paced), connector=connector)
 
 
 @contextlib.asynccontextmanager

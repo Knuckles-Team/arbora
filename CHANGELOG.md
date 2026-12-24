@@ -4,6 +4,8 @@
 
 ### Added
 
+- Arbora takes the finished pack that a connector release brings along, with one request, and checks it against the release. A pack with another digest is refused by name. A connector whose release has no pack is read as before.
+- `fleet.servers` shows `not_confirmed` for a connector whose pack this start has not compared with the engine yet. Its tools can be called in the meantime. A start compares all connectors with one answer of the engine and writes nothing when nothing changed.
 - An administrator who signs in with a provider confirms changes of the whole installation, for example a setting, a role or a backup, by signing in again there. This needs the claim `auth_time` and the address `/auth/fresh/callback` at the provider. `ARBORA_CONFIRM_ACR` and `ARBORA_CONFIRM_AMR` demand a certain method.
 - `AUTH_PERSON_CLIENTS` names further programs, for example a terminal program, in which a person starts an agent without a preview. The web client always counts. Every other client gets a preview first.
 - `arbora-identity setup` prepares sign-in with any OpenID Connect provider from the settings alone. Everybody whom the provider signs in can work at once: read, keep their own data and start agents. `ARBORA_ADMIN_CLAIM`, `ARBORA_EDITOR_CLAIM` and `ARBORA_APPROVER_CLAIM` name who may do more, `ARBORA_REQUIRED_CLAIM` who may come in at all.

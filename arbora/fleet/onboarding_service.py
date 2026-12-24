@@ -159,7 +159,7 @@ class FleetOnboardingService:
                 self.onboarding,
                 endpoints,
                 served_url=self.served_url,
-                admitted=set(self.multiplexer.admitted_connectors()) - self._unfinished,
+                admitted=self._finished(),
                 progress=progress,
             )
             progress(report)
@@ -167,6 +167,15 @@ class FleetOnboardingService:
         self._end_pass(set(report.failed))
         logger.info("fleet onboarding pass: %s", report.as_dict())
         return report
+
+    def _finished(self) -> set[str]:
+        """The connectors that the catalog serves and that this start has confirmed."""
+        known = self.onboarding.declarations
+        return {
+            name
+            for name in self.multiplexer.admitted_connectors()
+            if name not in self._unfinished and known.deployed_pack(name) is not None
+        }
 
     def _end_pass(self, unfinished: set[str]) -> None:
         self._unfinished = unfinished

@@ -286,6 +286,8 @@ async def test_a_build_process_gets_no_setting_of_this_process(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Any
 ) -> None:
     """Only named variables pass, so a new secret is never handed on by omission."""
+    from scion_sdk.artifacts.delivered_pack import DeliveredPackError
+
     from arbora.mcp_server import own_packs
 
     program = tmp_path / "python"
@@ -296,7 +298,7 @@ async def test_a_build_process_gets_no_setting_of_this_process(
     program.chmod(0o755)
     monkeypatch.setattr(sys, "executable", str(program))
     monkeypatch.setenv("ARBORA_MARKER", "only for the parent")
-    with pytest.raises(ValueError, match="validation error"):
+    with pytest.raises(DeliveredPackError, match="PACK_INVALID"):
         await own_packs._build_in_child("scion-sdk")
     seen = json.loads((tmp_path / "seen").read_text())
     assert "ARBORA_MARKER" not in seen and "PATH" in seen

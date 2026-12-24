@@ -9,18 +9,20 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from scion_sdk.artifacts.resources import ResourceArtifactKind
+from scion_sdk.contracts import ServerIdentity
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops.research import _require_declared_mappings
 from arbora.fleet import declarations
 from arbora.fleet.declarations import Declarations
-from arbora.fleet.onboarding_capture import _PackResourceSession, pack_declaration
+from arbora.fleet.onboarding_capture import pack_declaration
 
 
 class _Listing:
     async def list_resources(self):
         return [
-            SimpleNamespace(uri=u)
+            SimpleNamespace(uri=u, name="given by the server")
             for u in (
                 "connector://resources",
                 "ontology://x",
@@ -29,26 +31,35 @@ class _Listing:
             )
         ]
 
+    async def read_resource(self, _uri):
+        return "{}"
+
 
 @pytest.mark.spec("ARBORA-FLEET-R041.11")
 def test_capture_lists_the_declaration_and_not_a_manifest() -> None:
-    listed = asyncio.run(_PackResourceSession(_Listing()).list_resources())
+    listed = asyncio.run(
+        ResourceArtifactKind().list_entries(
+            _Listing(), ServerIdentity(name="web", version="1")
+        )
+    )
     # SDK 0.5.9 admits ``data`` as a pack resource scheme, so live data is kept.
     assert [r.uri for r in listed] == [
         "connector://resources",
         "ontology://x",
         "data://live",
     ]
+    # Hosts read the declaration by its address, whatever name the server gives it.
+    assert listed[0].name == "connector://resources"
 
 
 async def _capture(declaration: object) -> Any:
     """Capture a live in-process MCP server through the real SDK 0.5 pack path."""
     from fastmcp import FastMCP
-    from scion_sdk.artifacts.pack import build_content_pack
+    from scion_sdk.artifacts.served_pack import build_served_pack
     from scion_sdk.ports.session import TransportEndpoint
     from scion_sdk.transports.mcp import McpTransport
 
-    from arbora.fleet.onboarding_capture import _capture_kinds, _PacedSession
+    from arbora.fleet.onboarding_capture import _PacedSession
 
     server: FastMCP[object] = FastMCP("web-mcp", version="1.0.0")
 
@@ -61,9 +72,7 @@ async def _capture(declaration: object) -> Any:
         return "@prefix ex: <https://example.org/> . ex:Document a ex:Class ."
 
     async with McpTransport().session(TransportEndpoint(in_process=server)) as session:
-        return await build_content_pack(
-            _PacedSession(session, 0.0), connector="web-mcp", kinds=_capture_kinds()
-        )
+        return await build_served_pack(_PacedSession(session, 0.0), connector="web-mcp")
 
 
 def _pack(body: object) -> Any:
