@@ -375,6 +375,20 @@ class _EffectFleet:
         return {"receipt": receipt}
 
 
+def _lost() -> bytes:
+    """The record of a comment whose answer was lost."""
+    from arbora.api.ops.delivery_effect_state import DeliveryRecord, DeliveryState
+
+    request = {
+        "effect_kind": "comment",
+        "target": "org/repo#7",
+        "payload_digest": "sha256:" + "a" * 64,
+        "server": "github",
+        "tool": "post_comment",
+    }
+    return DeliveryRecord(DeliveryState.UNKNOWN, request).encoded()
+
+
 def _effect_context(fleet: _EffectFleet) -> Any:
     return with_fleet_door(
         SimpleNamespace(
@@ -500,7 +514,7 @@ async def test_a_reconciliation_only_reads(
 
     kv, fleet = _KvEngine(), _EffectFleet()
     monkeypatch.setattr(effects, "engine_send", kv)
-    kv.store["d1:a1:s1"] = (1, b'{"state": "pending"}')
+    kv.store["d1:a1:s1"] = (1, _lost())
     fleet.declared["effect_status"] = effect
     step = {"delivery_id": "d1", "assignment_id": "a1", "step": "s1"}
     with pytest.raises(OperationRefused) as refused:
@@ -534,7 +548,7 @@ async def test_an_effect_the_provider_never_applied_reconciles_absent_and_retrie
     never = base
     kv.store[effects.delivery_effect_key("d1", "a1", "comment-3")] = (
         1,
-        b'{"state": "pending"}',
+        _lost(),
     )
     gone = await effects.handle_delivery_effect_reconcile(
         context,
@@ -547,8 +561,8 @@ async def test_an_effect_the_provider_never_applied_reconciles_absent_and_retrie
         },
         None,
     )
-    assert gone["state"] == "absent"
-    # The reservation reads absent, so the retry applies.
+    # The code host may still get the lost call, so only the same request goes out again.
+    assert gone["state"] == "repeatable"
     assert (await effects.handle_delivery_effect(context, never, None))[
         "state"
     ] == "done"

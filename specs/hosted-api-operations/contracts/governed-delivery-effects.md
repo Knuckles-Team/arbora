@@ -7,11 +7,12 @@ Consumer: arbora ARBORA-OPS-R896.11
 
 ## Wire shape
 
-Each delivery write is one governed effect `{effect_kind, target, payload_digest, idempotency_key}`. The idempotency key is `delivery_id:assignment_id:step`. The effect kinds are push, open, comment, thread_reply, thread_resolve, close, arm and disarm. The apply returns an immutable receipt `{effect_id, provider_ref, applied_at}`. A restart lists effects without a receipt as `uncertain`.
+Each delivery write is one governed effect `{effect_kind, target, payload_digest, idempotency_key}`. The idempotency key is `delivery_id:assignment_id:step`. The effect kinds are push, open, comment, thread_reply, thread_resolve, close, arm and disarm. The apply returns an immutable receipt `{effect_id, provider_ref, applied_at}`. The connector applies one key once: a second apply with the same key returns the first receipt. The status read answers `applied` with the receipt, or `absent`; after a lost call `absent` allows only the same request with the same key (`ARBORA-OPS-R896.12`).
 
 ## Refusal codes
 
-- `EFFECT_UNCERTAIN`: a retry named an uncertain effect before its reconciliation.
+- `EFFECT_UNCERTAIN`: a retry named an uncertain effect before its reconciliation, or the call may still run.
+- `IDEMPOTENCY_CONFLICT`: the step stands for another request.
 - `EFFECT_OVERLAP`: two effects of one connector overlap on one target.
 
 ## Authoritative types

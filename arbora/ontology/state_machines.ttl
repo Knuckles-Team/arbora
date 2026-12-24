@@ -2671,6 +2671,155 @@ arbora:DeployRunMachine_serving-abort-failed a owl:Class ;
     :toState arbora:DeployRunFailed ;
     :firedBy arbora:DeployRunMachine_Event_abort .
 
+# Delivery write (ARBORA-OPS-R896.12).
+# Python: DeliveryState, DeliveryEvent, EDGES in arbora/api/ops/delivery_effect_state.py.
+# ---------------------------------------------------------------------------
+
+arbora:DeliveryEffectMachine a owl:Class, :StateMachine ;
+    rdfs:subClassOf :StateMachine ;
+    rdfs:label "Delivery write" ;
+    rdfs:comment "One write of a delivery to a code host. The step is reserved before the call. A lost answer, also after the end time of the call, is unknown and never absent. When the code host has no record of the key, only the same request may be sent again with the same key." ;
+    :initialState arbora:DeliveryEffectAbsent ;
+    :hasState arbora:DeliveryEffectAbsent ,
+        arbora:DeliveryEffectSending ,
+        arbora:DeliveryEffectResending ,
+        arbora:DeliveryEffectUnknown ,
+        arbora:DeliveryEffectRepeatable ,
+        arbora:DeliveryEffectDone .
+
+arbora:DeliveryEffectState a owl:Class ;
+    rdfs:subClassOf :State ;
+    rdfs:label "Delivery write state" .
+
+arbora:DeliveryEffectTransition a owl:Class ;
+    rdfs:subClassOf :Transition ;
+    rdfs:label "Delivery write transition" .
+
+arbora:DeliveryEffectEvent a owl:Class ;
+    rdfs:subClassOf :TransitionEvent ;
+    rdfs:label "Delivery write event" .
+
+arbora:DeliveryEffectTransitionRefused a owl:Class ;
+    rdfs:subClassOf arbora:TransitionRefused ;
+    rdfs:label "Delivery write transition refused" ;
+    rdfs:comment "DeliveryTransitionRefused, code DELIVERY_TRANSITION_ILLEGAL, fields machine (delivery_effect), from_state and event. The record does not change." .
+
+arbora:DeliveryEffectAbsent a owl:Class ;
+    rdfs:subClassOf arbora:DeliveryEffectState ;
+    :storedForm "absent" .
+
+arbora:DeliveryEffectSending a owl:Class ;
+    rdfs:subClassOf arbora:DeliveryEffectState ;
+    :storedForm "sending" .
+
+arbora:DeliveryEffectResending a owl:Class ;
+    rdfs:subClassOf arbora:DeliveryEffectState ;
+    :storedForm "resending" .
+
+arbora:DeliveryEffectUnknown a owl:Class ;
+    rdfs:subClassOf arbora:DeliveryEffectState ;
+    :storedForm "unknown" .
+
+arbora:DeliveryEffectRepeatable a owl:Class ;
+    rdfs:subClassOf arbora:DeliveryEffectState ;
+    :storedForm "repeatable" .
+
+arbora:DeliveryEffectDone a owl:Class ;
+    rdfs:subClassOf arbora:DeliveryEffectState, :TerminalState ;
+    :storedForm "done" .
+
+arbora:DeliveryEffectMachine_Event_reserve a owl:Class ;
+    rdfs:subClassOf arbora:DeliveryEffectEvent ;
+    :storedForm "reserve" .
+
+arbora:DeliveryEffectMachine_Event_refuse a owl:Class ;
+    rdfs:subClassOf arbora:DeliveryEffectEvent ;
+    :storedForm "refuse" .
+
+arbora:DeliveryEffectMachine_Event_lose a owl:Class ;
+    rdfs:subClassOf arbora:DeliveryEffectEvent ;
+    :storedForm "lose" .
+
+arbora:DeliveryEffectMachine_Event_miss a owl:Class ;
+    rdfs:subClassOf arbora:DeliveryEffectEvent ;
+    :storedForm "miss" .
+
+arbora:DeliveryEffectMachine_Event_confirm a owl:Class ;
+    rdfs:subClassOf arbora:DeliveryEffectEvent ;
+    :storedForm "confirm" .
+
+arbora:DeliveryEffectMachine_absent-reserve-sending a owl:Class ;
+    rdfs:subClassOf arbora:DeliveryEffectTransition ;
+    :fromState arbora:DeliveryEffectAbsent ;
+    :toState arbora:DeliveryEffectSending ;
+    :firedBy arbora:DeliveryEffectMachine_Event_reserve .
+
+arbora:DeliveryEffectMachine_repeatable-reserve-resending a owl:Class ;
+    rdfs:subClassOf arbora:DeliveryEffectTransition ;
+    :fromState arbora:DeliveryEffectRepeatable ;
+    :toState arbora:DeliveryEffectResending ;
+    :firedBy arbora:DeliveryEffectMachine_Event_reserve .
+
+arbora:DeliveryEffectMachine_sending-refuse-absent a owl:Class ;
+    rdfs:subClassOf arbora:DeliveryEffectTransition ;
+    :fromState arbora:DeliveryEffectSending ;
+    :toState arbora:DeliveryEffectAbsent ;
+    :firedBy arbora:DeliveryEffectMachine_Event_refuse .
+
+arbora:DeliveryEffectMachine_sending-lose-unknown a owl:Class ;
+    rdfs:subClassOf arbora:DeliveryEffectTransition ;
+    :fromState arbora:DeliveryEffectSending ;
+    :toState arbora:DeliveryEffectUnknown ;
+    :firedBy arbora:DeliveryEffectMachine_Event_lose .
+
+arbora:DeliveryEffectMachine_sending-confirm-done a owl:Class ;
+    rdfs:subClassOf arbora:DeliveryEffectTransition ;
+    :fromState arbora:DeliveryEffectSending ;
+    :toState arbora:DeliveryEffectDone ;
+    :firedBy arbora:DeliveryEffectMachine_Event_confirm .
+
+arbora:DeliveryEffectMachine_resending-refuse-repeatable a owl:Class ;
+    rdfs:subClassOf arbora:DeliveryEffectTransition ;
+    :fromState arbora:DeliveryEffectResending ;
+    :toState arbora:DeliveryEffectRepeatable ;
+    :firedBy arbora:DeliveryEffectMachine_Event_refuse .
+
+arbora:DeliveryEffectMachine_resending-lose-unknown a owl:Class ;
+    rdfs:subClassOf arbora:DeliveryEffectTransition ;
+    :fromState arbora:DeliveryEffectResending ;
+    :toState arbora:DeliveryEffectUnknown ;
+    :firedBy arbora:DeliveryEffectMachine_Event_lose .
+
+arbora:DeliveryEffectMachine_resending-confirm-done a owl:Class ;
+    rdfs:subClassOf arbora:DeliveryEffectTransition ;
+    :fromState arbora:DeliveryEffectResending ;
+    :toState arbora:DeliveryEffectDone ;
+    :firedBy arbora:DeliveryEffectMachine_Event_confirm .
+
+arbora:DeliveryEffectMachine_unknown-miss-repeatable a owl:Class ;
+    rdfs:subClassOf arbora:DeliveryEffectTransition ;
+    :fromState arbora:DeliveryEffectUnknown ;
+    :toState arbora:DeliveryEffectRepeatable ;
+    :firedBy arbora:DeliveryEffectMachine_Event_miss .
+
+arbora:DeliveryEffectMachine_unknown-confirm-done a owl:Class ;
+    rdfs:subClassOf arbora:DeliveryEffectTransition ;
+    :fromState arbora:DeliveryEffectUnknown ;
+    :toState arbora:DeliveryEffectDone ;
+    :firedBy arbora:DeliveryEffectMachine_Event_confirm .
+
+arbora:DeliveryEffectMachine_repeatable-miss-repeatable a owl:Class ;
+    rdfs:subClassOf arbora:DeliveryEffectTransition ;
+    :fromState arbora:DeliveryEffectRepeatable ;
+    :toState arbora:DeliveryEffectRepeatable ;
+    :firedBy arbora:DeliveryEffectMachine_Event_miss .
+
+arbora:DeliveryEffectMachine_repeatable-confirm-done a owl:Class ;
+    rdfs:subClassOf arbora:DeliveryEffectTransition ;
+    :fromState arbora:DeliveryEffectRepeatable ;
+    :toState arbora:DeliveryEffectDone ;
+    :firedBy arbora:DeliveryEffectMachine_Event_confirm .
+
 # Child runtime (ARBORA-FLEET-R091).
 # Python: ChildState, ChildEvent, CHILD_EDGES in arbora/fleet/child_machines.py.
 # ---------------------------------------------------------------------------

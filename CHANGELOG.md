@@ -141,6 +141,7 @@
 
 ### Fixed
 
+- A delivery write to a code host is not sent twice when its answer is lost. Its step stays reserved while the call may run, and after that only the same request can go out again. `development.delivery.effect.reconcile` answers `repeatable` in place of `absent`.
 - A refused connector says in one way why nobody can use it and what ends that, for example that an administrator removed it, switched it off, or that its release does not fit. `fleet.servers` shows the same under `admission`.
 - A server whose process has failed too often says how to try it again: `fleet.server.enable` gives it one new set of restarts, in every process of arbora.
 - A use-case run goes on after its approved step has run. Before, it waited for ever. A confirmed call whose process ended is shown as unknown, and `security.evaluate` is in the audit log.

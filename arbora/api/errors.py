@@ -1003,6 +1003,7 @@ _DETAIL_PROJECTORS: Mapping[
         ArboraErrorCode.FLEET_GROUP_INVALID: _group_details,
         ArboraErrorCode.LOAD_CAP_EXCEEDED: _load_cap_details,
         ArboraErrorCode.UNAVAILABLE: _coverage_details,
+        ArboraErrorCode.EFFECT_UNCERTAIN: _coverage_details,
         ArboraErrorCode.PLAN_MISMATCH: _typed_reason,
         ArboraErrorCode.POLICY_DENIED: _policy_details,
         ArboraErrorCode.APPROVAL_REQUIRED: _approval_details,

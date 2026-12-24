@@ -1372,6 +1372,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T9494 [US1] ARBORA-OPS-R020.6.15 Who sees less in a source never moves the common checkpoint. Size: S, 1 PR, 2 hours.
 - [ ] T9495 [US1] ARBORA-OPS-R036.7 A connector call that only reads needs no effect record. Size: S, 1 PR, 2 hours.
 - [ ] T9496 [US1] ARBORA-OPS-R036.8 The outcome of an effect and its end are one engine call. Size: S, 1 PR, 2 hours.
+- [ ] T9498 [US1] ARBORA-OPS-R896.12 A delivery write whose answer is lost is unknown, never absent. Size: S, 1 PR, 4 hours.
 - [ ] T9477 [US1] ARBORA-OPS-R020.6.13 Work on a submission instead of only storing it.
 - [ ] T9478 [US1] ARBORA-OPS-R009.4.1 Name the right that the engine misses.
 - [ ] T9479 [US1] ARBORA-OPS-R931.3 Offer operations with an administration grant to arbora and the local person only.
