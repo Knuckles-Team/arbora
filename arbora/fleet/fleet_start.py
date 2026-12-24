@@ -12,9 +12,8 @@ import logging
 import threading
 import time
 from collections.abc import Awaitable, Callable
-from concurrent.futures import Future
 from functools import partial
-from typing import Any, TypeGuard
+from typing import Any
 
 from arbora.access.shipped_publications import bind_configured_servers
 from arbora.api.domain.fleet.catalog_reader import forget_snapshots
@@ -23,9 +22,11 @@ from arbora.fleet.configured_fleet import (
     configured_registrations,
     is_configured,
 )
+from arbora.fleet.first_answer_machine import AnswerEvent, FirstAnswers
 from arbora.fleet.handed_packs import HandedPacks
 from arbora.fleet.server_registry import install_registry_view, registry_view
 from arbora.observability.boot_phases import boot_mark
+from arbora.observability.start_machine import ArboraStart, StartEvent
 from arbora.security.error_surface import carry_errors
 
 __all__ = ["FleetStart", "install_configured_fleet", "start_configured_fleet"]
@@ -43,8 +44,6 @@ PAUSE_S = 1.0
 LAST_PAUSE_S = 300.0
 #: The wait between two reads of the records while the engine refuses them.
 RECORDS_PAUSE_S = 2.0
-#: The wait of an onboarding pass for the names of the servers that are asked.
-LISTED_PAUSE_S = 0.05
 #: The waits before each try of what follows a served server.
 #: How often what the packs say is compared with the records; equal ones cost nothing.
 REMEMBER_PAUSE_S = 5.0
@@ -62,17 +61,17 @@ class FleetStart:
     def __init__(
         self,
         multiplexer: Any,
+        start: ArboraStart,
         *,
         width: int = WIDTH,
         read_records: Callable[[], bool] = lambda: True,
         settle: Callable[[str], Awaitable[bool]] | None = None,
         remember: Callable[[], None] | None = None,
-        at_once: bool = True,
     ) -> None:
         self._mux = multiplexer
-        #: Set once arbora serves: the answers of a whole fleet take the interpreter
-        #: from the start, and nobody can use a connector before arbora serves.
-        self._serving = _event(at_once)
+        #: The handshakes begin when arbora serves: the answers of a whole fleet take the
+        #: interpreter from the start.
+        self._start = start
         #: Where the first handshakes leave the finished packs for the onboarding.
         self.packs = HandedPacks()
         self._read_records = read_records
@@ -84,71 +83,18 @@ class FleetStart:
         self._stopped = asyncio.Event()
         self._ended = threading.Event()
         self._loop: asyncio.AbstractEventLoop | None = None
-        #: Per server whether it answered its first handshake; set after its proof.
-        self._firsts: dict[str, Future[bool]] = {}
-        #: The same for the servers that did not answer at first.
-        self._lates: dict[str, Future[bool]] = {}
-        self._listed = threading.Event()
-        #: Called when a server answers that did not at first.
-        self.late_answer: Callable[[], None] = lambda: None
+        #: What each server said so far; the onboarding waits for it.
+        self.answers = FirstAnswers()
         #: Holds the releases this start has checked, for the pass that records them.
         self.release_recorder: Any = None
 
-    async def first_answer(self, name: str) -> bool:
-        """Whether this server has answered; waits until its first try is over.
-
-        Safe on any thread. A server that this start does not ask counts as answering.
-        """
-        while not self._listed.is_set():
-            await asyncio.sleep(LISTED_PAUSE_S)
-        answered = await _known(self._firsts.get(name), unasked=True)
-        return answered or _said_yes(self._lates.get(name))
-
-    async def later_answer(self, name: str) -> bool:
-        """Waits for a server that did not answer at first; ``False`` when none comes.
-
-        It is told once the server is proven. Safe on any thread.
-        """
-        return await _known(self._lates.get(name), unasked=False)
-
-    def _expect(self, names: list[str]) -> None:
-        self._firsts = {name: Future() for name in names}
-        self._listed.set()
-
-    def _release_waiting(self) -> None:
-        self._listed.set()
-        for name in list(self._firsts):
-            self._told(name, False)
-            self._no_longer_asked(name)
-
-    def _told(self, name: str, answered: bool) -> None:
-        """Tell those that wait; the first answer counts, and later the late one."""
-        first = self._firsts.get(name)
-        if _open(first):
-            self._lates[name] = Future()  # before anybody can ask for it
-            first.set_result(answered)
-        elif answered:
-            self._told_late(name)
-
-    def _told_late(self, name: str) -> None:
-        late = self._lates.get(name)
-        if _open(late):
-            late.set_result(True)
-            self.late_answer()
-
-    def _no_longer_asked(self, name: str) -> None:
-        late = self._lates.get(name)
-        if _open(late):
-            late.set_result(False)
-
-    def arbora_serves(self) -> None:
-        """Let the handshakes begin; the records are read before that."""
-        self._serving.set()
-
     def stop(self) -> None:
         """End the handshakes; safe from another thread."""
+        self._start.stop()
         self._ended.set()
-        self._serving.set()
+        self._wake_tries()
+
+    def _wake_tries(self) -> None:
         if self._loop is not None and not self._loop.is_closed():
             self._loop.call_soon_threadsafe(self._stopped.set)
 
@@ -157,11 +103,18 @@ class FleetStart:
 
         After the last pause the onboarding passes go on trying.
         """
-        for pause_s in SETTLE_PAUSES_S:
-            done = await self._stops_within(pause_s) or await self._try_to_settle(name)
-            self._told(name, True)
+        tried = iter(SETTLE_PAUSES_S)
+        done = await self._settles_after(name, next(tried))
+        # Whether or not the check passed: the server has answered.
+        self.answers.fire(name, AnswerEvent.ANSWER)
+        for pause_s in tried:
             if done:
                 return
+            done = await self._settles_after(name, pause_s)
+
+    async def _settles_after(self, name: str, pause_s: float) -> bool:
+        """Whether nothing is left to try for a served server, after a pause."""
+        return await self._stops_within(pause_s) or await self._try_to_settle(name)
 
     async def _try_to_settle(self, name: str) -> bool:
         try:
@@ -181,7 +134,7 @@ class FleetStart:
 
     async def _again(self, name: str) -> None:
         """Try one server until it answers, is no longer served, or arbora stops."""
-        self._told(name, False)
+        self.answers.fire(name, AnswerEvent.NO_ANSWER)
         pause_s = PAUSE_S
         while (
             not await self._stops_within(pause_s) and name in self._mux.load_catalog()
@@ -191,8 +144,7 @@ class FleetStart:
                 await self._settled(name)
                 return
             pause_s = min(pause_s * 2, LAST_PAUSE_S)
-        self._no_longer_asked(name)
-        self._firsts.pop(name, None)
+        self.answers.end(name, stopped=self._stopped.is_set())
 
     async def _stops_within(self, seconds: float) -> bool:
         try:
@@ -222,7 +174,7 @@ class FleetStart:
         """Ask every configured server at once; then only those that did not answer."""
         self._loop = asyncio.get_running_loop()
         names, began = list(self._mux.load_catalog()), time.monotonic()
-        self._expect(names)
+        self.answers.expect(names)
         self.packs.wanted = True
         async with asyncio.TaskGroup() as tries:
 
@@ -236,6 +188,7 @@ class FleetStart:
             asked = [tries.create_task(serve(name)) for name in names]
             left = [name for name in await asyncio.gather(*asked) if name]
             self.packs.wanted = False
+            self._start.tell(StartEvent.ASKED_FLEET)
             boot_mark("fleet_asked")
             logger.log(
                 logging.WARNING if left else logging.INFO,
@@ -252,13 +205,12 @@ class FleetStart:
             logger.error("no server is contacted: the server records are not readable")
             if self._ended.wait(RECORDS_PAUSE_S):
                 return False
-        return True
+        return self._start.tell(StartEvent.READ_RECORDS)
 
     def _may_ask(self) -> bool:
         """Wait for the records and until arbora serves; ``False`` when it stops before."""
         read = self._wait_for_records()
-        self._serving.wait()
-        return read and not self._ended.is_set()
+        return read and self._start.wait_until_fleet_may_be_asked()
 
     def _serve_recorded(self) -> None:
         if self._may_ask():
@@ -277,33 +229,11 @@ class FleetStart:
             except Exception:  # serving outlives the start
                 logger.exception("the handshakes of the configured servers stopped")
             finally:  # nobody waits for a start that has ended
-                self._release_waiting()
+                self.answers.stop()
 
         threading.Thread(
             target=carry_errors(run), name="fleet-start", daemon=True
         ).start()
-
-
-def _event(is_set: bool) -> threading.Event:
-    event = threading.Event()
-    if is_set:
-        event.set()
-    return event
-
-
-def _open(answer: Future[bool] | None) -> TypeGuard[Future[bool]]:
-    return answer is not None and not answer.done()
-
-
-def _said_yes(answer: Future[bool] | None) -> bool:
-    return answer is not None and answer.done() and answer.result()
-
-
-async def _known(answer: Future[bool] | None, *, unasked: bool) -> bool:
-    """What an answer says, once it is there; ``unasked`` for a server without one."""
-    if answer is None:
-        return unasked
-    return await asyncio.shield(asyncio.wrap_future(answer))
 
 
 def install_configured_fleet(multiplexer: Any) -> ConfiguredView:
@@ -338,11 +268,16 @@ def _bind_leave(multiplexer: Any) -> None:
 
 
 def start_configured_fleet(
-    multiplexer: Any, engine: Any, session: Any, *, action_policies: Any
+    multiplexer: Any,
+    engine: Any,
+    session: Any,
+    *,
+    action_policies: Any,
+    arbora_start: ArboraStart,
 ) -> FleetStart:
     """Read the records, then shake hands with every server; all of it on a thread.
 
-    The handshakes begin when the caller says :meth:`FleetStart.arbora_serves`.
+    The handshakes begin when ``arbora_start`` serves.
 
     The release gate is there from the first handshake, so a proof needs no wait for
     the onboarding service.
@@ -381,10 +316,10 @@ def start_configured_fleet(
 
     start = FleetStart(
         multiplexer,
+        arbora_start,
         read_records=read_records,
         settle=settle,
         remember=remember,
-        at_once=False,
     )
     start.release_recorder = onboarding.release_recorder
     start.packs = multiplexer.fleet.packs

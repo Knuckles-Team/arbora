@@ -806,6 +806,7 @@ def _build_server(
             not_served_authorities,
             publications_field,
             readiness_reason,
+            start_field,
         )
 
         report = await collect_health_async(health)
@@ -834,7 +835,7 @@ def _build_server(
         body["identity"] = identity_readiness(health)
         # Reported, never gating (ARBORA-HOST-R051): arbora serves people while it
         # still publishes components of its own.
-        body.update(publications_field(report))
+        body.update(publications_field(report) | start_field(report))
         catalog = host.caches.warmup.state()
         if catalog is not None:
             # Reported, never gating (ARBORA-FLEET-R078): arbora serves while

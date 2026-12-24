@@ -33,6 +33,8 @@ from arbora.fleet.server_registry import (
     removed_servers,
 )
 from arbora.fleet.server_report import serving_names
+from arbora.observability.start_machine import ArboraStart, StartEvent
+from tests.fleet._support import serving_start
 from tests.fleet.external_support import EngineConflict, FakeEngine
 
 INSIDE = {"url": "http://github-mcp:8000/mcp"}
@@ -242,7 +244,7 @@ async def test_a_silent_or_dead_server_holds_up_no_other_and_is_asked_again(
 
     good = {f"good{n}": _answer for n in range(6)}
     mux = _Mux(silent=silent, dead=dead, **good)
-    start = fleet_start.FleetStart(mux, width=4)
+    start = fleet_start.FleetStart(mux, serving_start(), width=4)
     running = asyncio.create_task(start.run())
     async with asyncio.timeout(5):
         while not all(mux._probe_cache.get(name) for name in good):
@@ -295,7 +297,7 @@ async def test_retries_of_silent_servers_never_take_the_place_of_a_first_try() -
         await release.wait()
 
     mux = _Mux(silent=silent, good=_answer)
-    start = fleet_start.FleetStart(mux, width=1)
+    start = fleet_start.FleetStart(mux, serving_start(), width=1)
     again = asyncio.create_task(start._answers("silent", 60, start._later_slots))
     await asyncio.sleep(0)
     async with asyncio.timeout(5):
@@ -309,19 +311,20 @@ async def test_retries_of_silent_servers_never_take_the_place_of_a_first_try() -
 def test_the_handshakes_wait_until_arbora_serves_or_stops(serves: bool) -> None:
     read = threading.Event()
     mux = _Mux(good=_answer)
-    start = fleet_start.FleetStart(
-        mux, read_records=lambda: read.set() or True, at_once=False
-    )
+    arbora = ArboraStart()
+    arbora.fire(StartEvent.ENGINE_ANSWERED)
+    start = fleet_start.FleetStart(mux, arbora, read_records=lambda: read.set() or True)
     start.start()
     assert read.wait(5)  # the records are read beside the start
     assert mux.asked == []
     if serves:
-        start.arbora_serves()
-        assert asyncio.run(asyncio.wait_for(start.first_answer("good"), 5))
+        arbora.fire(StartEvent.SERVE)
+        assert asyncio.run(asyncio.wait_for(start.answers.first("good"), 5))
         start.stop()
     else:
+        arbora.stop()
         start.stop()
-        asyncio.run(asyncio.wait_for(start.first_answer("good"), 5))
+        asyncio.run(asyncio.wait_for(start.answers.first("good"), 5))
     assert mux.asked == (["good"] if serves else [])
 
 
@@ -330,7 +333,7 @@ async def test_the_handshakes_end_when_arbora_stops() -> None:
     async def dead() -> None:
         raise ConnectionRefusedError
 
-    start = fleet_start.FleetStart(_Mux(dead=dead))
+    start = fleet_start.FleetStart(_Mux(dead=dead), serving_start())
     running = asyncio.create_task(start.run())
     await asyncio.sleep(0.05)
     start.stop()

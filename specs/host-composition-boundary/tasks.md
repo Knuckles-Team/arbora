@@ -260,3 +260,6 @@
 - [ ] T9200 [US1] ARBORA-HOST-R051 Serve before the start-up publications.
   - Files: `arbora/mcp_server/startup_publications.py`, `arbora/mcp_server/served_invocation.py`.
   - Docs: n/a: the refusals and the health checks are documented by these rows
+- [ ] T9201 [US1] ARBORA-HOST-R051.1 Decide every step of the start in one state machine.
+  - Files: `arbora/observability/start_machine.py`, `arbora/mcp_server/server.py`.
+  - Docs: n/a: the state in the health report is documented by the row

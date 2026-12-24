@@ -11,6 +11,7 @@ import pytest
 
 from arbora.fleet import fleet_start
 from arbora.fleet.answer_time import within_own_time
+from tests.fleet._support import serving_start
 from tests.fleet.test_configured_fleet import _answer, _Mux
 
 pytestmark = pytest.mark.spec("ARBORA-FLEET-R101.30")
@@ -91,16 +92,18 @@ async def test_a_late_server_is_known_as_soon_as_it_is_proven(monkeypatch: Any) 
         proven.append(name)
         return True
 
-    start = fleet_start.FleetStart(_Mux(late=late, good=_answer), settle=settle)
-    start.late_answer = lambda: told.append(list(proven))
+    start = fleet_start.FleetStart(
+        _Mux(late=late, good=_answer), serving_start(), settle=settle
+    )
+    start.answers.late_answer = lambda: told.append(list(proven))
     async with asyncio.timeout(5):
         running = asyncio.create_task(start.run())
-        assert await start.first_answer("good")
-        assert not await start.first_answer("late")
-        later = asyncio.create_task(start.later_answer("late"))
+        assert await start.answers.first("good")
+        assert not await start.answers.first("late")
+        later = asyncio.create_task(start.answers.later("late"))
         healed.set()
         assert await later
-        assert await start.first_answer("late"), "the next pass takes it at once"
+        assert await start.answers.first("late"), "the next pass takes it at once"
         assert told == [["good", "late"]]
         await running
 
@@ -111,10 +114,10 @@ async def test_nobody_waits_for_a_server_after_the_end(monkeypatch: Any) -> None
     async def dead() -> None:
         raise ConnectionRefusedError
 
-    start = fleet_start.FleetStart(_Mux(dead=dead))
+    start = fleet_start.FleetStart(_Mux(dead=dead), serving_start())
     running = asyncio.create_task(start.run())
     async with asyncio.timeout(5):
-        assert not await start.first_answer("dead")
+        assert not await start.answers.first("dead")
         start.stop()
         await running
-        assert not await start.later_answer("dead")
+        assert not await start.answers.later("dead")

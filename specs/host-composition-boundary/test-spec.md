@@ -367,6 +367,7 @@ Each row below has no bound `Spec:` trailer yet; the table names the proving tes
 | ARBORA-HOST-R041.2 | `tests/control_plane/test_webui_state_machines.py::test_identity_legal_edge_succeeds`, `::test_identity_every_illegal_pair_is_refused_and_unchanged`, `::test_repository_refuses_a_replacement_along_an_unlisted_edge` and `tests/ontology/test_webui_machines_description.py::test_machine_matches_its_ontology_description` (L1). | The named conditions hold. |
 | ARBORA-HOST-R042 | `tests/mcp_server/test_host_start_order.py::test_background_services_start_after_process_startup_and_share_the_client` and `tests/mcp_server/test_host_start_order.py::test_a_host_with_no_background_service_returns_none` (L1). | The background services start after the process start-up has ended, and one loop holds the engine client at a time. |
 | ARBORA-HOST-R051 | `tests/mcp_server/test_startup_publications.py` and `tests/test_served_notices_composition.py::test_the_start_that_arbora_waits_for_publishes_nothing` (unit). | The blocking start publishes nothing; a failed publication is visible, counted and tried again; its readers say that it is not ready yet. |
+| ARBORA-HOST-R051.1 | `tests/observability/test_start_machine.py` (unit). | Every pair of state and event moves as the table says or is refused with its code; the state decides what is served; a publication that ends beside the last answer is not lost. |
 
 ## Door-origin hosted pages (ARBORA-HOST-R043, R043.1)
 

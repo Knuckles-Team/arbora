@@ -565,6 +565,20 @@ def _start_catalog_warmup(
     )
 
 
+def _start_of(invocation: Any) -> Any:
+    """The start that the composed host reports on, or one of its own without a host."""
+    from arbora.observability.start_machine import ArboraStart
+
+    return ArboraStart() if invocation is None else invocation.start
+
+
+def _stop_start(arbora_start: Any, fleet_start: Any) -> None:
+    """End the start, and the handshakes if it came that far."""
+    arbora_start.stop()
+    if fleet_start is not None:
+        fleet_start.stop()
+
+
 def _announce(network_serving: Any, host: str, port: int) -> None:
     """Tell the web interface in this process where arbora listens."""
     from arbora.webui_host.own_address import announce_own_address
@@ -765,13 +779,15 @@ def mcp_server(
     # ARBORA-FLEET-R101.30: every configured server is known from here on, and switched
     # off until the engine has said what was changed at run time.
     from arbora.fleet.fleet_start import (
-        FleetStart,
         install_configured_fleet,
         start_configured_fleet,
     )
 
     install_configured_fleet(fleet_mux)
-    fleet_start = FleetStart(fleet_mux)
+    from arbora.observability.start_machine import StartEvent
+
+    arbora_start = _start_of(invocation).bind(health.probes)
+    fleet_start = None
     co_service_supervisor = None
     catalog_warmup = None
     background_host = None
@@ -832,6 +848,7 @@ def mcp_server(
             )
             logger.info("Arbora base graphs ensured: %s", base_graphs)
             boot_mark("base_graphs_ensured")
+            arbora_start.fire(StartEvent.ENGINE_ANSWERED)
 
             # The records first, then the handshakes, beside the rest of the start
             # (ARBORA-FLEET-R101.30): no switched-off server is ever contacted.
@@ -840,6 +857,7 @@ def mcp_server(
                 host_context.engine.served(),
                 bootstrap_session,
                 action_policies=host_context.policy.action_policies,
+                arbora_start=arbora_start,
             )
             boot_mark("fleet_started")
 
@@ -944,7 +962,7 @@ def mcp_server(
             boot_mark("composed_services_started")
 
         boot_mark("serving")
-        fleet_start.arbora_serves()
+        arbora_start.fire(StartEvent.SERVE)
         if transport == "stdio":
             mcp.run(transport="stdio", show_banner=False)
         elif transport == "streamable-http":
@@ -966,7 +984,7 @@ def mcp_server(
         else:
             raise ValueError("arbora transport must be 'stdio' or 'streamable-http'")
     finally:
-        fleet_start.stop()
+        _stop_start(arbora_start, fleet_start)
         if catalog_warmup is not None:
             catalog_warmup.stop()
         if background_host is not None:

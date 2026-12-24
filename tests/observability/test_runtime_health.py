@@ -239,6 +239,7 @@ OPEN_ROUTES = {
         "not_served",
         "identity",
         "publications",
+        "start",
         "catalog",
         "fleet",
         "sign_in",

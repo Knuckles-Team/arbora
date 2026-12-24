@@ -25,6 +25,7 @@ from arbora.observability.runtime_health import (
     failing_checks,
     publications_field,
 )
+from arbora.observability.start_machine import StartEvent, StartState
 from arbora.observability.state import build_health_state
 from arbora.security.operation_result import OpError
 
@@ -59,6 +60,13 @@ class Publisher:
         return self.left
 
 
+def _publications(clock: Any = None) -> StartupPublications:
+    """The publications of a start whose engine has answered."""
+    publications = StartupPublications(clock)
+    publications.start.fire(StartEvent.ENGINE_ANSWERED)
+    return publications
+
+
 def never() -> bool:
     return False
 
@@ -69,7 +77,7 @@ def test_a_failed_publication_is_visible_and_tried_again(
 ) -> None:
     clock, publisher = Clock(), Publisher(4, error)
     seen: list[dict[str, Any]] = []
-    publications = StartupPublications(clock)
+    publications = _publications(clock)
 
     async def publish() -> None:
         seen.append(publications.probe())
@@ -93,7 +101,7 @@ def test_a_failed_publication_is_visible_and_tried_again(
 
 def test_the_pause_is_bounded_and_a_stop_ends_the_tries() -> None:
     clock, publisher = Clock(), Publisher(10**6)
-    publications = StartupPublications(clock)
+    publications = _publications(clock)
     publications.add("schemas", publisher.publish, publisher.owed)
     asyncio.run(publications.run(lambda: publisher.tries >= 12))
     assert publisher.tries == 12
@@ -101,7 +109,7 @@ def test_the_pause_is_bounded_and_a_stop_ends_the_tries() -> None:
 
 
 def test_one_publication_does_not_wait_for_another() -> None:
-    publications = StartupPublications(Clock())
+    publications = _publications(Clock())
     other = asyncio.Event()
     slow, fast = Publisher(), Publisher()
 
@@ -120,7 +128,7 @@ def test_one_publication_does_not_wait_for_another() -> None:
 
 
 def test_readiness_names_the_count_and_does_not_gate_on_it() -> None:
-    publications, publisher = StartupPublications(), Publisher()
+    publications, publisher = _publications(), Publisher()
     publications.add("schemas", publisher.publish, publisher.owed)
     health = build_health_state()
     health.probes.bind("startup_publications", publications.probe)
@@ -131,8 +139,12 @@ def test_readiness_names_the_count_and_does_not_gate_on_it() -> None:
     }
     assert "startup_publications" not in failing_checks(report)
 
+    publications.start.fire(StartEvent.READ_RECORDS)
+    publications.start.fire(StartEvent.SERVE)
+    assert publications.start.fire(StartEvent.ASKED_FLEET) is StartState.FLEET_ASKED
     asyncio.run(publications.run(never))
     assert publications_field(collect_health(health)) == {}
+    assert publications.start.state is StartState.COMPLETE
 
 
 @pytest.mark.real_agent_check

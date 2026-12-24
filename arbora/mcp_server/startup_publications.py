@@ -23,6 +23,7 @@ from arbora.mcp_server.served_schema import (
     _shipped_agents_startup,
     _with_task_plan_schema,
 )
+from arbora.observability.start_machine import ArboraStart
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +72,8 @@ class StartupPublications:
     def __init__(self, clock: Any = None) -> None:
         self._items: dict[str, _Publication] = {}
         self._clock = clock or SystemClock()
+        #: The start of arbora, which is complete once these are there.
+        self.start = ArboraStart(self._all_there)
 
     def add(
         self, name: str, publish: Callable[[], Awaitable[Any]], owed: Callable[[], int]
@@ -92,6 +95,10 @@ class StartupPublications:
         await asyncio.gather(
             *(self._publish(name, should_stop) for name in self._items)
         )
+        self.start.tell_published()
+
+    def _all_there(self) -> bool:
+        return all(item.finished for item in self._items.values())
 
     async def _publish(self, name: str, should_stop: Callable[[], bool]) -> None:
         item, pause = self._items[name], FIRST_PAUSE_S

@@ -961,9 +961,17 @@ def _release_recorder(fleet_start: Any) -> ReleaseRecorder:
     return getattr(fleet_start, "release_recorder", None) or ReleaseRecorder()
 
 
+def _answer_waits(fleet_start: Any) -> dict[str, Any]:
+    """How the onboarding waits for the servers; nothing to wait for without a start."""
+    if fleet_start is None:
+        return {}
+    answers = fleet_start.answers
+    return {"first_answer": answers.first, "later_answer": answers.later}
+
+
 def _wake_on_late_answers(fleet_start: Any, service: FleetOnboardingService) -> None:
     if fleet_start is not None:
-        fleet_start.late_answer = service.wake.set
+        fleet_start.answers.late_answer = service.wake.set
 
 
 def start_fleet_onboarding(
@@ -1030,8 +1038,7 @@ def start_fleet_onboarding(
             authority=renew_authority,
             bodies=multiplexer.fleet.bodies,
             handed=multiplexer.fleet.packs,
-            first_answer=getattr(fleet_start, "first_answer", None),
-            later_answer=getattr(fleet_start, "later_answer", None),
+            **_answer_waits(fleet_start),
             listed_tools=lambda name: listed_digest(multiplexer.probed(name)),
         ),
         multiplexer=multiplexer,

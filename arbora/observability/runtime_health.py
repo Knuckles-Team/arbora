@@ -71,6 +71,7 @@ from concurrent.futures import TimeoutError as _FutureTimeoutError
 from typing import Any, NotRequired, TypedDict, cast
 from urllib.parse import urlsplit
 
+from arbora.observability.start_machine import SERVES
 from arbora.observability.state import IDENTITY_CONTRACT_KEY, HealthState
 from arbora.security.error_surface import carry_errors
 
@@ -657,6 +658,22 @@ def _check_shipped_agents(cfg: Any) -> dict[str, Any]:
     return _bound_probe(cfg.health, "shipped_agents", mandatory=False)
 
 
+def _check_start(cfg: Any) -> dict[str, Any]:
+    """Where the start of arbora is, and what it serves there (ARBORA-HOST-R051.1)."""
+    return _bound_probe(cfg.health, "arbora_start", mandatory=False)
+
+
+def start_field(report: Mapping[str, Any]) -> dict[str, Any]:
+    """What ``/health/ready`` says about the start: the name of its state."""
+    for check in report.get("checks") or ():
+        if isinstance(check, Mapping) and check.get("name") == "arbora_start":
+            detail = check.get("detail")
+            state = detail.get("state") if isinstance(detail, Mapping) else None
+            # The route is open to everybody: only a name of the closed set gets out.
+            return {"start": state} if state in SERVES else {}
+    return {}
+
+
 def pending_publications(report: Mapping[str, Any]) -> int:
     """How many components of its own the host has still to publish."""
     for check in report.get("checks") or ():
@@ -709,6 +726,7 @@ _CHECKS: tuple[tuple[str, Callable[[Any], dict[str, Any]]], ...] = (
     ("kg_mirrors", _check_kg_mirrors),
     ("embedding_endpoint", _check_embedding_endpoint),
     ("ranking", _check_ranking),
+    ("arbora_start", _check_start),
     ("startup_publications", _check_startup_publications),
     ("shipped_agents", _check_shipped_agents),
     ("code_step", _check_code_step),

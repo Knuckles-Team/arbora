@@ -1348,6 +1348,7 @@ def compose_served_invocation(
         process_startup=process_startup,
         health_probes=health_probes,
         publication_waits=publications.waits_for,
+        start=publications.start,
         signed_ingress=_scm_ingress(bind_process, graph),
         background_services=publications.services()
         + _background_services(
