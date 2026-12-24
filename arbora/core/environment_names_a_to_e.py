@@ -464,6 +464,14 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         False,
     ),
     (
+        "ARBORA_LDAP_SAME_NAMES_AS_PROVIDER",
+        "bool",
+        "false",
+        "ARBORA-IDENTITY-R010.2.3.5",
+        ("arbora.identity.host_services",),
+        False,
+    ),
+    (
         "ARBORA_LDAP_SYNC_INTERVAL_S",
         "int",
         "900",

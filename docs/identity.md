@@ -438,6 +438,13 @@ altogether keeps their roles, because arbora cannot tell them from an account ma
 disable them there. A role that you take out of the setting is no longer the directory's, so
 take it away in arbora.
 
+The sync finds a person by the user name. It leaves an account alone that somebody got by signing
+in at the provider, and its log says so, because at some providers people can choose or change
+their own user name. Whoever takes the name of an administrator there would otherwise get that
+person's roles. Set `ARBORA_LDAP_SAME_NAMES_AS_PROVIDER=true` only if both hold: the provider's
+user names are those of the directory, and people cannot edit them. It is off by default.
+The sync makes no accounts. The first sign-in does, and the next run then gives the roles.
+
 **End all sessions of a person.** Run `arbora-identity end-sessions --person <user name>`
 on the host, or use the page of the person in the web interface, where an administrator
 confirms it.

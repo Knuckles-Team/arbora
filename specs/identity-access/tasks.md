@@ -68,6 +68,7 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
 - **ARBORA-IDENTITY-R010.2.3.1:** Pure directory sync plan with empty-snapshot refusal
 - **ARBORA-IDENTITY-R010.2.3.3:** Take away the mapped roles of people in no mapped group
 - **ARBORA-IDENTITY-R010.2.3.4:** Recognise people missing from the directory
+- **ARBORA-IDENTITY-R010.2.3.5:** Leave accounts alone whose name the provider gave
 - **ARBORA-IDENTITY-R010.2.3.2:** Schedule the sync and apply the plan through the identity port
 - **ARBORA-IDENTITY-R010.2.4:** Live directory probe
 - **ARBORA-IDENTITY-R011.1:** Typed SCIM service-credential model with refusal tests
@@ -220,6 +221,7 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
 - [ ] T059 ARBORA-IDENTITY-R010.2.3.2 Scheduled directory sync apply.
 - [x] T059a ARBORA-IDENTITY-R010.2.3.3 The sync takes away what the directory no longer gives.
 - [ ] T059b ARBORA-IDENTITY-R010.2.3.4 The sync recognises people who are missing from the directory.
+- [x] T059c ARBORA-IDENTITY-R010.2.3.5 The sync leaves accounts alone whose name the provider gave.
 - [ ] T060 ARBORA-IDENTITY-R010.2.4 Live directory probe.
 - [ ] T061 ARBORA-IDENTITY-R012 Native SAML service provider (rollup).
 - [x] T062 ARBORA-IDENTITY-R011.1 Typed SCIM service-credential model.

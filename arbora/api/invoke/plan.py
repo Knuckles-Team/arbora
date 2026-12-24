@@ -25,6 +25,7 @@ from arbora.access.approval_decision import (
     lease_refusal,
 )
 from arbora.access.approval_leases import ACTION_APPROVAL_KIND, APPROVAL_ID_PREFIX
+from arbora.access.asking_run import RUN_ENDED, RUN_UNFINISHED, run_did_not_finish
 from arbora.access.shown_arguments import shown_plan_arguments
 from arbora.api.domain.finance.money_operations import MONEY_OPERATIONS
 from arbora.api.invoke.action_class import shown_class
@@ -42,6 +43,7 @@ from arbora.core.claims import claim_values, params_digest
 from arbora.run_origin import asked_over, current_run_id
 from arbora.security.operation_result import OpError
 from arbora.security.proposer import UNKNOWN, proposer_of
+from arbora.security.run_tool_subset import asking_run_item
 
 PLAN_TTL_MS = 600_000
 
@@ -169,10 +171,16 @@ class PlanBinding:
     asked_over: str = ""
     #: ``yes`` when only a person approves the called tool (ARBORA-OPS-R918.29).
     only_a_person: str = ""
+    #: The WorkItem of the run that asked, or empty (ARBORA-OPS-R918.35).
+    asked_by_run: str = ""
 
     def as_issued(self, grant: Mapping[str, Any]) -> PlanBinding:
         """This binding with the way in which the plan of ``grant`` was asked for."""
-        return replace(self, asked_over=str(grant.get("asked_over") or ""))
+        return replace(
+            self,
+            asked_over=str(grant.get("asked_over") or ""),
+            asked_by_run=str(grant.get("asked_by_run", "")),
+        )
 
     def as_grant(self) -> dict[str, str]:
         return asdict(self)
@@ -199,6 +207,7 @@ def approval_grant(
         "proposer": binding.principal,
         "proposer_kind": binding.principal_kind,
         "asked_over": binding.asked_over,
+        "asked_by_run": binding.asked_by_run,
         "arguments": binding.arguments,
         **gate.as_grant(),
     }
@@ -254,6 +263,7 @@ def bind_plan(
         inner_text(inner),
         asked_over(caller.session),
         _persons_only(op),
+        asking_run_item(),
     )
 
 
@@ -326,6 +336,8 @@ class EgPlanStore:
             raise ValueError("configured plan lease kind is required")
         self._lease_kind = lease_kind
         self._leases = client.control_leases
+        #: The engine's record of the runs, as arbora's process reads it.
+        self._runs = getattr(client, "work_items", None)
         if seal_key is not None and len(seal_key) != 32:
             raise ValueError("plan seal key must be 32 bytes")
         self._cipher = AESGCM(seal_key) if seal_key is not None else None
@@ -440,7 +452,7 @@ class EgPlanStore:
         if refusal is not None:
             return None, refusal
         grant = lease.get("grant")
-        refusal = _console_grant_refusal(grant, caller, registry_digest)
+        refusal = await self._console_refusal(grant, caller, registry_digest)
         if refusal is not None:
             return None, refusal
         return self._console_params(plan_ref, grant)
@@ -455,6 +467,29 @@ class EgPlanStore:
         lease = await self._leases.get(tenant=caller.tenant, lease_id=plan_ref)
         params = self._open(plan_ref, str(lease["grant"][_SEALED]))
         return str(shown["op"]), params
+
+    async def _run_refusal(
+        self, tenant: str, grant: Mapping[str, Any]
+    ) -> OpError | None:
+        """A plan that a run asked for lives no longer than a run that did not finish."""
+        now_ms = self._clock_ms()
+        if await run_did_not_finish(self._runs, tenant, grant, now_ms):
+            return OpError(
+                "PLAN_EXPIRED", {"reason": RUN_UNFINISHED, "next_step": RUN_ENDED}
+            )
+        return None
+
+    async def _console_refusal(
+        self, grant: Any, caller: Any, registry_digest: str
+    ) -> OpError | None:
+        refusal = _console_grant_refusal(grant, caller, registry_digest)
+        return refusal or await self._run_refusal(caller.tenant, grant)
+
+    async def _while_its_run_stands(
+        self, tenant: str, lease: dict[str, Any], grant: Mapping[str, Any]
+    ) -> tuple[dict[str, Any] | None, OpError | None]:
+        refusal = await self._run_refusal(tenant, grant)
+        return (lease, None) if refusal is None else (None, refusal)
 
     def _console_params(
         self, plan_ref: str, grant: Mapping[str, Any]
@@ -495,7 +530,7 @@ class EgPlanStore:
         wanted = binding.as_issued(grant).as_grant()
         if any(grant.get(key) != value for key, value in wanted.items()):
             return None, OpError("PLAN_MISMATCH")
-        return lease, None
+        return await self._while_its_run_stands(binding.tenant, lease, grant)
 
     async def confirm_own(
         self,

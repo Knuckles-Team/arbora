@@ -21,6 +21,8 @@ MAX_ASTRAL_TRIGGER = "__arbora_test_max_astral_reply__"
 OVERSIZED_EVENT_TRIGGER = "__arbora_test_oversized_terminal_event__"
 #: A request with this text is answered only after a minute.
 SLOW_REPLY_TRIGGER = "__arbora_test_slow_reply__"
+#: The same, but only once a tool has answered in this run.
+SLOW_AFTER_TOOL_TRIGGER = "__arbora_test_slow_after_tool__"
 #: The JSON after this text is a tool call that the model makes once: ``{"tool", "with"}``.
 #: Its reply then repeats what the tool answered.
 TOOL_CALL_TRIGGER = "__arbora_test_tool_call__"
@@ -134,8 +136,15 @@ def _reply(request: dict, messages: str) -> tuple[list[str], str]:
     return nonces, _planned(request) or reply + _told_by_tools(request)
 
 
+def _is_slow(request: dict, messages: str) -> bool:
+    answered = _texts(request.get("messages", []), "tool")
+    return SLOW_REPLY_TRIGGER in messages or (
+        SLOW_AFTER_TOOL_TRIGGER in messages and bool(answered)
+    )
+
+
 def _record_request(request: dict) -> None:
-    """Append what the model was given: the system texts, tool names and user texts."""
+    """Append what the model was given: the texts of each role and the tool names."""
     path = os.getenv("BOOT_MODEL_REQUESTS")
     if not path:
         return
@@ -147,6 +156,7 @@ def _record_request(request: dict) -> None:
             if m.get("role") in ("system", "developer")
         ],
         "user": [m.get("content") for m in messages if m.get("role") == "user"],
+        "told": _texts(messages, "tool"),
         "tools": [t["function"]["name"] for t in request.get("tools") or ()],
     }
     with Path(path).open("a") as requests:
@@ -168,7 +178,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         request = json.loads(self.rfile.read(length) or b"{}")
         messages = json.dumps(request.get("messages", []))
         _record_request(request)
-        time.sleep(60 * (SLOW_REPLY_TRIGGER in messages))
+        time.sleep(60 * _is_slow(request, messages))
         nonces, reply = _reply(request, messages)
         if receipt_path := os.getenv("BOOT_MODEL_RECEIPTS"):
             with Path(receipt_path).open("a") as receipts:

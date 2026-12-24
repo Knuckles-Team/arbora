@@ -64,6 +64,7 @@ from arbora.security.key_cache import JwksCache
 
 __all__ = [
     "PoolLeases",
+    "PoolRuns",
     "refused_fleet_effect",
     "compose_served_invocation",
     "served_invocation_from_settings",
@@ -91,6 +92,19 @@ class PoolLeases:
                 return await getattr(client.control_leases, name)(*args, **kwargs)
 
         return call
+
+
+class PoolRuns:
+    """The record of a run in its tenant's control graph, read as arbora's process."""
+
+    def __init__(self, pool: Any, connect_context: Callable[[str], Any]) -> None:
+        self._pool, self._context = pool, connect_context
+
+    async def get(self, *, tenant: str, **which: Any) -> Any:
+        from arbora.semantic_provisioning import CONTROL_GRAPH
+
+        client = await self._pool.connected_client(self._context(tenant), CONTROL_GRAPH)
+        return await client.work_items.get(tenant=tenant, **which)
 
 
 async def refused_fleet_effect(
@@ -796,7 +810,7 @@ def _bypass_of(
 def _with_approval_check(
     services: Any,
     authority: Any,
-    leases: Any,
+    client: Any,
     *,
     runtime: Any,
     graph: str,
@@ -813,7 +827,8 @@ def _with_approval_check(
     services = with_approvals(
         services,
         authority,
-        leases=leases,
+        leases=client.control_leases,
+        runs=client.work_items,
         plan_lease_kind=PLAN_LEASE_KIND,
         expected=lambda tenant: ExpectedGrants.of(runtime, graph, tenant),
         bypass=bypass,
@@ -821,7 +836,7 @@ def _with_approval_check(
     bind_action_approvals(
         action_policies,
         services.approvals,
-        leases=leases,
+        leases=client.control_leases,
         session=lambda: _ambient_session(process_session),
         runtime=runtime,
         graph=graph,
@@ -1243,7 +1258,7 @@ def compose_served_invocation(
     )
     from arbora.api.ops.approval_ports import ExpectedGrants
 
-    leases = _LeaseClient(PoolLeases(bind_process))
+    leases = _LeaseClient(PoolLeases(bind_process), PoolRuns(pool, connect_context))
     authority = _approval_authority(
         config, bindings, runtime=runtime, service_claims=service_claims, graph=graph
     )
@@ -1269,7 +1284,7 @@ def compose_served_invocation(
     services = _with_approval_check(
         services,
         authority,
-        leases.control_leases,
+        leases,
         runtime=runtime,
         graph=graph,
         action_policies=action_policies,
@@ -1389,10 +1404,10 @@ def compose_served_invocation(
 
 
 class _LeaseClient:
-    """The ``client`` shape ``EgPlanStore`` reads: one ``control_leases``."""
+    """The ``client`` shape ``EgPlanStore`` reads: ``control_leases`` and the runs."""
 
-    def __init__(self, leases: PoolLeases) -> None:
-        self.control_leases = leases
+    def __init__(self, leases: PoolLeases, runs: PoolRuns | None = None) -> None:
+        self.control_leases, self.work_items = leases, runs
 
     def store(self, factory: Any, **kwargs: Any) -> Any:
         return factory(self, **kwargs)

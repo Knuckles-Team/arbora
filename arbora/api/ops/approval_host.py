@@ -22,6 +22,7 @@ from arbora.access.approval_decision import (
     grant_refusal,
 )
 from arbora.access.approval_leases import ACTION_APPROVAL_KIND
+from arbora.access.asking_run import RUN_ENDED, RUN_UNFINISHED, run_did_not_finish
 from arbora.access.bypass_approvals import BypassApprovals
 from arbora.api.invoke.approval_rules import OPERATOR_ROLE
 from arbora.api.invoke.attended import own_factor
@@ -144,6 +145,7 @@ class Approvals:
         plan_lease_kind: str,
         gate_reader: GateReader,
         expected: Callable[[str], ExpectedGrants],
+        runs: Any = None,
         clock_ms: Callable[[], int] = lambda: int(time.time() * 1000),
         bypass: BypassApprovals | None = None,
     ) -> None:
@@ -151,17 +153,35 @@ class Approvals:
         self.bypass = bypass
         self._authority = authority
         self._leases = leases
+        #: The engine's record of the runs, as arbora's process reads it.
+        self._runs = runs
         self._plan_lease_kind = plan_lease_kind
         self._gate_reader = gate_reader
         self._expected = expected
         self._clock_ms = clock_ms
 
     async def request_of(self, tenant: str, lease: Mapping[str, Any]) -> Request | None:
-        """What ``lease`` has to ask for; ``None`` when the process never recorded it."""
+        """What ``lease`` has to ask for; ``None`` when the process never recorded it.
+
+        Raises:
+            ApprovalRefusal: the run that asked did not finish, so nothing is asked any more.
+        """
         lease_id = str(lease.get("lease_id") or "")
         recorded = await self._expected(tenant).read(lease_id)
         if recorded is None:
             return None
+        request = await self._recorded_request(tenant, recorded)
+        # A plan that was used while its run worked was used rightly.
+        unused = request is not None and request.consumed_at_ms is None
+        if unused and await run_did_not_finish(
+            self._runs, tenant, recorded, self._clock_ms()
+        ):
+            raise ApprovalRefusal("PLAN_EXPIRED", RUN_UNFINISHED, RUN_ENDED)
+        return request
+
+    async def _recorded_request(
+        self, tenant: str, recorded: Mapping[str, Any]
+    ) -> Request | None:
         plan_ref = recorded.get("plan_ref")
         if isinstance(plan_ref, str):
             return await self._request_of_plan(tenant, plan_ref, recorded)

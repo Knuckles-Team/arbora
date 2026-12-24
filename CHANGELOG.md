@@ -136,6 +136,7 @@
 - `a2a.federation.forward` names why it refused, for example `PEER_UNKNOWN` or `TOPIC_NOT_IN_SCOPE`. It answered `INTERNAL` before.
 - A `PLAN_MISMATCH` says what changed when the operation knows it, for example `the_record_changed`.
 - `evolution.schedules.list` answers when a schedule exists. Before, the first schedule of a tenant made every call fail. The items are ordered by name, and `next_run_ms` is null.
+- **Action needed for the directory sync beside a sign-in provider: set `ARBORA_LDAP_SAME_NAMES_AS_PROVIDER=true`** if the provider's user names are the directory's and people cannot edit them. Without it the sync leaves accounts from a sign-in as they are and says so in the log. The sync no longer makes accounts, because the person then got a second one at the sign-in.
 - A fresh reading of the connector catalog is no longer refused when the engine confirms it within the same moment.
 - arbora ends in order when it is told to stop while it still starts. In a container that signal was lost, and the start went on until the container was killed. An engine that arbora started is stopped too.
 - Every refusal code of the engine now reaches the caller with a fitting HTTP status. Before, about 600 codes were answered as `INTERNAL`, which hid the reason.
@@ -215,7 +216,7 @@
 - No run starts with a limit that arbora would not hold. A run that names a role (`role_instance_id`), an assistant profile (`assistant_profile_ref`), `tool_allowlist`, `scope_ceiling` or `delegated_grants` is refused with `RUN_LIMIT_NOT_ENFORCED` and the name of the field, over `agents.run` and over A2A. A schedule with the target `roles.run` can not be saved.
 - An agent run can not be scheduled. `schedules.create` refuses it and says so.
 - The records of a run belong to arbora's process. A person reads them with `agents.tasks.get` and `runs.events`, not with a free graph query. Runs of an older version keep their history.
-- A restart of arbora ends the runs that it works on. Each ends as failed with `RUN_INTERRUPTED` within about two minutes after arbora serves again, and its last message says so. Arbora repeats nothing and does not take the run up again: look at what it may already have done, then start it again. An approval that was asked or given for the run has no further effect.
+- A restart of arbora ends the runs that it works on. Each ends as failed with `RUN_INTERRUPTED` within about two minutes after arbora serves again, and its last message says so. Arbora repeats nothing and does not take the run up again: look at what it may already have done, then start it again. Once it has ended, an approval that was asked or given for it has no further effect. This also holds for a run that was cancelled or that failed. What a run asked for before it finished as usual can still be confirmed.
 - A conversation turn that `participant.turn.append` stores is private to the account that stored it. The other participants do not read it, not even when `participant.scope.put` names them in `shared_with`.
 - Arbora does not draw conclusions from conversations yet, so the operations that would read them, `participant.ask`, `participant.card` and `participant.derivation.status`, are not offered.
 - Sharing through arbora is not available yet; it comes with the next engine version.
