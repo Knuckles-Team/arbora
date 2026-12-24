@@ -21,8 +21,8 @@ from tests.access.test_approval_decision_real_engine import (
     AGENT,
     OWNER,
     Runtime,
-    _make_an_approver,
     _prepare,
+    enter_people,
 )
 from tests.test_real_boot import CONNECTOR, ROLES, TENANT, _booted_stack, pytestmark
 from tests.test_real_boot_governance import PERSON_ROLES, Door
@@ -65,7 +65,7 @@ def doors() -> Iterator[dict[str, Door]]:
     async def people(value: dict[str, Any]) -> None:
         runtime = Runtime(value)
         await _prepare(runtime, value["signer_key"])
-        await _make_an_approver(runtime)
+        await enter_people(runtime, OWNER)
 
     def before_serve(value: dict[str, Any]) -> None:
         held["issuer"] = value["issuer"]
@@ -124,8 +124,8 @@ def test_a_connector_sends_a_message_after_one_approval(
         "plan_digest": item["plan_digest"],
         "reason": "the report may go out",
     }
-    decision, confirmed = _planned(person, "approvals.decide", decision)
-    decided = person.answer("approvals.decide", decision, **confirmed)
+    key = {"Idempotency-Key": uuid.uuid4().hex}
+    decided = person.answer("approvals.decide", decision, **key)
     assert decided["changed"] is True
 
     sent = service.post("fleet.call", call, **planned)

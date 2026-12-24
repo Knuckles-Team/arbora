@@ -6,6 +6,7 @@ The native tests run the engine of the installed medulla package; the rest use d
 from __future__ import annotations
 
 import asyncio
+from functools import partial
 from typing import Any
 
 import pytest
@@ -57,6 +58,13 @@ def _props(engine: Any, node_id: str) -> dict[str, Any]:
     return dict(rows[0]["n"])
 
 
+def _own_fields(engine: Any, node_id: str) -> dict[str, Any]:
+    """The row without the time at which the engine wrote this version of it."""
+    row = _props(engine, node_id)
+    row.pop("tx_from", None)
+    return row
+
+
 @pytest.mark.real_boot
 def test_native_migration_labels_rows_in_place_and_is_recorded(native_engine):
     engine, session = native_engine
@@ -67,6 +75,8 @@ def test_native_migration_labels_rows_in_place_and_is_recorded(native_engine):
     }
     for node_id, row in legacy.items():
         assert asyncio.run(client.nodes.create_if_absent(node_id, row))
+    # The engine writes the tenant and the time of the write next to the fields of a row.
+    stored = dict(zip(legacy, map(partial(_own_fields, engine), legacy), strict=True))
     policy = ActionPolicy(engine)
     request = ActionRequest(kind="connector_pack_import", target="c9", source="fleet")
 
@@ -91,7 +101,11 @@ def test_native_migration_labels_rows_in_place_and_is_recorded(native_engine):
     ]
     for node_id, row in legacy.items():
         # Exactly one field added; every original field and timestamp kept.
-        assert _props(engine, node_id) == {**row, "node_type": "ActionDecision"}
+        assert row.items() <= stored[node_id].items()
+        assert _own_fields(engine, node_id) == {
+            **stored[node_id],
+            "node_type": "ActionDecision",
+        }
     rows = policy._recent_decisions("connector_pack_import")
     assert isinstance(rows, list)
     assert {r["id"] for r in rows} == set(legacy)

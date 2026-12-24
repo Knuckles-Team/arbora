@@ -151,10 +151,25 @@ def test_a_served_arbora_refuses_the_operation_and_changes_no_rule(
     assert rule_of(doors["runtime"], RULE["action_kind"]) == before
 
 
+def _details(response: Any) -> dict[str, Any]:
+    return dict(response.json().get("error", {}).get("details", {}))
+
+
+def _planned(door: Door, op_id: str, params: dict[str, Any], held: Any) -> Any:
+    """The parameters and the answer after the plan that ``held`` asks for, if it does."""
+    if _details(held).get("hint") != "preview_with_require_plan":
+        return params, held
+    asked = {**params, "require_plan": True}
+    return asked, door.post(op_id, asked)
+
+
 def carried_out(door: Door, op_id: str, params: dict[str, Any], **key: str) -> Any:
-    """The answer to a call and, when it answers with a plan, to that plan sent back."""
-    response = door.post(op_id, params, **key)
-    details = response.json().get("error", {}).get("details", {})
+    """The answer to a call and, when it answers with a plan, to that plan sent back.
+
+    An operation that plans only when it is asked to says so in its hint.
+    """
+    params, response = _planned(door, op_id, params, door.post(op_id, params, **key))
+    details = _details(response)
     if "plan_ref" not in details:
         return response
     return door.post(op_id, params, **{"Arbora-Plan-Ref": details["plan_ref"]}, **key)
@@ -246,7 +261,7 @@ def test_no_agent_removes_a_stored_action_rule(
 def test_a_stored_rule_holds_an_ordinary_write_also_inside_another_operation(
     doors: dict[str, Any],
 ) -> None:
-    """The inner call of a command asks for the same rule as the call at the door."""
+    """The call at the door waits for its rule, and a command is no way around it."""
     wish = {"value": {"theme": "dark"}}
     command = {"command": "preferences.set", "args": wish}
 
@@ -260,10 +275,15 @@ def test_a_stored_rule_holds_an_ordinary_write_also_inside_another_operation(
         return found
 
     free = answers()
-    assert [status for status, _ in free] == [200, 200], json.dumps(free)
+    assert [status for status, _ in free] == [200, 428], json.dumps(free)
+    # The plan of a command never covers the call inside it. The process asked the engine
+    # there as well, and an engine without experience holds such a write.
+    inner = free[1][1]["error"]
+    assert inner["code"] == "CONFIRMATION_REQUIRED", inner
+    assert inner["details"]["cause"] == "uncalibrated", inner
     asyncio.run(_write_rule(doors["runtime"], "preferences.set", 1))
     held = answers()
     assert [body["error"]["code"] for _, body in held if "error" in body] == [
         "APPROVAL_REQUIRED",
-        "APPROVAL_REQUIRED",
+        "CONFIRMATION_REQUIRED",
     ], json.dumps(held)

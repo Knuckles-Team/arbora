@@ -29,6 +29,8 @@ from tests.test_real_boot import (
 
 pytestmark = [pytest.mark.real_boot, pytest.mark.spec("ARBORA-IDENTITY-R004.3")]
 
+OWN_PACKS = "arbora=anonymous,scion-sdk=anonymous,universal-skills=anonymous"
+
 
 @pytest.fixture(scope="module")
 def anonymous_stack(tmp_path_factory):
@@ -117,7 +119,7 @@ def anonymous_stack(tmp_path_factory):
             ],
             {
                 **base_env,
-                "MEDULLA_CONNECTOR_PACK_IMPORTERS": "arbora=anonymous",
+                "MEDULLA_CONNECTOR_PACK_IMPORTERS": OWN_PACKS,
             },
         )
         _wait(
@@ -164,8 +166,13 @@ def anonymous_stack(tmp_path_factory):
         _wait(
             lambda: ready(ports["arbora"], server), timeout=180, what="anonymous Arbora"
         )
+        # The local person proves who they are with the secret that only this user can read.
+        kept = root / "xdg-data" / "arbora" / "access" / f"secret-{ports['arbora']}"
+        secret = kept.read_text().strip()
         yield {
             "url": base_url,
+            "secret": secret,
+            "proof": {"Authorization": f"Bearer {secret}"},
             "env": base_env,
             "server_env": env,
             "root": root,
@@ -180,7 +187,10 @@ def anonymous_stack(tmp_path_factory):
 
 def test_real_tokenless_read_and_http_admission(anonymous_stack):
     with httpx.Client(
-        trust_env=False, base_url=anonymous_stack["url"], timeout=30
+        trust_env=False,
+        base_url=anonymous_stack["url"],
+        headers=anonymous_stack["proof"],
+        timeout=30,
     ) as client:
         response = client.post(
             "/api/v1/ops/query.uql", json={"text": "MATCH (:BootProbe) |> LIMIT 5"}
@@ -188,12 +198,16 @@ def test_real_tokenless_read_and_http_admission(anonymous_stack):
         assert response.status_code == 200, response.text
         assert response.json()["ok"] is True
         assert response.headers["x-arbora-auth-mode"] == "none"
-        for headers in (
-            {"Authorization": "Bearer forged"},
-            {"Host": "evil.example"},
-            {"Origin": "http://127.0.0.1"},
-        ):
+        for headers in ({"Host": "evil.example"}, {"Origin": "http://127.0.0.1"}):
             assert client.get("/health", headers=headers).status_code == 403
+        # Whether arbora lives needs no proof; everything else asks for the local secret.
+        forged = client.post(
+            "/api/v1/ops/query.uql",
+            json={"text": "MATCH (:BootProbe) |> LIMIT 5"},
+            headers={"Authorization": "Bearer forged"},
+        )
+        assert forged.status_code == 401, forged.text
+        assert forged.json()["code"] == "LOCAL_SECRET_REQUIRED"
 
 
 def test_actual_tui_completes_tokenless_chat(anonymous_stack):
@@ -204,7 +218,7 @@ def test_actual_tui_completes_tokenless_chat(anonymous_stack):
         [entry, "--headless", "--prompt", "hello anonymous real graph " + nonce],
         env={
             **anonymous_stack["env"],
-            "AGENT_AUTH_MODE": "none",
+            "AGENT_BEARER_TOKEN": anonymous_stack["secret"],
             "AGENT_URL": anonymous_stack["url"],
         },
         capture_output=True,
@@ -222,7 +236,10 @@ def test_actual_tui_completes_tokenless_chat(anonymous_stack):
     ]
     assert any(row["nonce"] == nonce and expected in row["reply"] for row in receipts)
     with httpx.Client(
-        trust_env=False, base_url=anonymous_stack["url"], timeout=30
+        trust_env=False,
+        base_url=anonymous_stack["url"],
+        headers=anonymous_stack["proof"],
+        timeout=30,
     ) as client:
         response = client.post(
             "/a2a",
@@ -258,7 +275,9 @@ def test_actual_tui_completes_tokenless_chat(anonymous_stack):
 async def test_real_tokenless_mcp_query(anonymous_stack):
     from fastmcp import Client
 
-    async with Client(anonymous_stack["url"] + "/mcp") as client:
+    async with Client(
+        anonymous_stack["url"] + "/mcp", auth=anonymous_stack["secret"]
+    ) as client:
         tools = await client.list_tools()
         assert "ask" in {tool.name for tool in tools}
         result = await client.call_tool(
@@ -344,7 +363,10 @@ def test_native_bounded_reply_events(anonymous_stack, reply_case):
     expected = OVERSIZED_EVENT_REPLY if oversized else MAX_ASTRAL_REPLY
     nonce = "proof-" + uuid.uuid4().hex
     with httpx.Client(
-        trust_env=False, base_url=anonymous_stack["url"], timeout=180
+        trust_env=False,
+        base_url=anonymous_stack["url"],
+        headers=anonymous_stack["proof"],
+        timeout=180,
     ) as client:
         sent = client.post(
             "/a2a",
@@ -354,15 +376,17 @@ def test_native_bounded_reply_events(anonymous_stack, reply_case):
                 "id": nonce,
                 "method": "message/send",
                 "params": {
+                    # No reviewer checks replies here, so the reply is read from the task.
+                    "configuration": {"blocking": False},
                     "message": {
                         "role": "user",
                         "messageId": nonce,
                         "parts": [{"kind": "text", "text": f"{trigger} {nonce}"}],
-                    }
+                    },
                 },
             },
         )
-        sent.raise_for_status()
+        assert sent.status_code == 200, sent.text
         task_id = sent.json()["result"]["id"]
         observed = {}
 

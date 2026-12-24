@@ -32,11 +32,9 @@ import pytest
 from arbora.api.mcp.examples import example_params
 from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import Confirm, Effect, Surface
-from arbora.identity.installation import ROLE_GRANTS
 from arbora.security.role_rights import ADMINISTRATOR, PERSON, role_rights
 from arbora.security.scope_registry import scope_classes
-from tests.test_real_boot import PROCESS_SUBJECT, TENANT, _booted_stack
-from tests.test_real_boot_everyday_person import _as, _enroll
+from tests.test_real_boot import ADMINISTRATORS, _as_process, _booted_stack
 
 pytestmark = [pytest.mark.real_boot, pytest.mark.timeout(2400)]
 
@@ -209,28 +207,18 @@ def _lacks_a_right(op_id: str, body: str) -> bool:
     return refused and known not in body
 
 
-async def _grant_administrator(stack: dict[str, Any]) -> None:
-    """The grants that the setup gives the role of an administrator."""
-
-    async def grant(client: Any) -> None:
-        for given in ROLE_GRANTS[ADMINISTRATOR]:
-            await client.rbac.add_grant(
-                ADMINISTRATOR, given["resource"], given["action"]
-            )
-
-    await _as(stack, PROCESS_SUBJECT, ("kg:admin", "kg:write"), grant)
-
-
 def _tokens(stack: dict[str, Any], ops: list[Any]) -> dict[str, str]:
     """A token for arbora's own identity, the basic role and an administrator."""
     rights = role_rights(ops, scope_classes())
     return {
-        "arbora": stack["token"],
+        "arbora": _as_process(stack)["token"],
         **{
             role: stack["mint"](
-                f"a-{role}", roles=rights[role], session_ref=uuid.uuid4().hex
+                f"a-{role}",
+                roles=(*groups, *rights[role]),
+                session_ref=uuid.uuid4().hex,
             )
-            for role in (PERSON, ADMINISTRATOR)
+            for role, groups in ((PERSON, ()), (ADMINISTRATOR, (ADMINISTRATORS,)))
         },
     }
 
@@ -262,17 +250,7 @@ def test_every_offered_operation_answers_on_a_real_engine() -> None:
     ops = [op for op in get_registry() if Surface.HTTP in op.surfaces]
     assert len(ops) > 1000
     roles = tuple(sorted({scope for op in ops for scope in op.scopes}))
-    held: dict[str, Any] = {}
-    with _booted_stack(
-        extra_token_roles=roles,
-        before_serve=held.update,
-        signer_grants=(f"tenant:{TENANT}", ADMINISTRATOR),
-    ) as stack:
-        asyncio.run(_enroll(stack, held["signer_key"], (f"a-{PERSON}",)))
-        administrator = (f"a-{ADMINISTRATOR}",)
-        roles_held = (ADMINISTRATOR,)
-        asyncio.run(_enroll(stack, held["signer_key"], administrator, roles_held))
-        asyncio.run(_grant_administrator(stack))
+    with _booted_stack(extra_token_roles=roles) as stack:
         faults = _walk(stack, ops, "arbora")
         faults |= _walk(stack, ops, PERSON) | _walk(stack, ops, ADMINISTRATOR)
     assert faults == {}

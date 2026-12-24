@@ -36,7 +36,7 @@ import threading
 import time
 import uuid
 import zipfile
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import AsyncIterator, Callable, Iterable, Iterator
 from functools import partial
 from pathlib import Path
 from typing import Any, cast
@@ -106,6 +106,8 @@ ROLES = PROCESS_IDENTITY_ROLES
 #: (the process principal), so the operator presents a separate credential for
 #: that same admitted principal.
 OPERATOR_SUBJECT = PROCESS_SUBJECT
+#: The role at the provider that makes a person an operator, whatever else the token says.
+ADMINISTRATORS = "administrators"
 
 
 #: Process plumbing the boot subprocesses may inherit; nothing that configures Arbora.
@@ -492,9 +494,8 @@ class _Issuer:
         surfaces' bearer cap: a served surface refuses an access token whose
         lifetime exceeds the bearer profile's ``max_lifetime_seconds`` (300 s,
         ARBORA-IDENTITY-R017.3/R017.4), so tokens a request presents must
-        stay within it. The process and service tokens are the exception:
-        their consumers never consult the bearer profile, so they keep their
-        own longer, explicit lifetimes.
+        stay within it. The process token is the exception: its consumer never
+        consults the bearer profile, so it keeps its own longer lifetime.
         """
         from joserfc import jwt
 
@@ -551,6 +552,9 @@ class _Issuer:
         """Replace the stack's served tokens with freshly minted ones (the
         fixture's renewal point: boot outlives one access token's lifetime)."""
         stack["token"] = self.token(OPERATOR_SUBJECT, roles=stack["token_roles"])
+        stack["service_token"] = self.token(
+            PROCESS_SUBJECT, email=False, client=PROCESS_SUBJECT
+        )
         stack["foreign_token"] = self.token(
             OPERATOR_SUBJECT, roles=stack["token_roles"], tenant="foreign-boot"
         )
@@ -560,12 +564,7 @@ class _Issuer:
         self._server.server_close()
 
 
-async def _admit_process_only(
-    socket_path: Path,
-    secret: str,
-    signer_key: str,
-    _operator_scopes: tuple[str, ...] = (),
-) -> None:
+async def _admit_process_only(socket_path: Path, secret: str, signer_key: str) -> None:
     from medulla import MedullaClient
 
     client = await MedullaClient.connect(
@@ -592,59 +591,68 @@ async def _admit_process_only(
 
 
 async def _admit_process_identity(
-    socket_path: Path,
-    secret: str,
-    signer_key: str,
-    operator_scopes: tuple[str, ...] = (),
+    socket_path: Path, secret: str, signer_key: str
 ) -> None:
     """Admit the process and claim the tenant's identity store for it."""
     await _admit_process_only(socket_path, secret, signer_key)
-    await _initialize_tenant_identity(socket_path, secret, operator_scopes)
+    await _initialize_tenant_identity(socket_path, secret)
 
 
-def _rights_of_a_person(scopes: Iterable[str]) -> list[str]:
-    """Those of ``scopes`` that the store lets a role give to a person.
+def _rights_of_an_operator() -> list[str]:
+    """Every right that the store lets a role give to a person.
 
-    It refuses a right that nobody serves, one that only services hold, and one that only
-    an approver group confers.
+    It refuses a right that only services hold and one that only an approver group confers.
     """
     from arbora.security.scope_registry import scope_classes
 
-    known = scope_classes()
-    refused = {None, "service-only", "approver"}
-    return sorted(scope for scope in set(scopes) if known.get(scope) not in refused)
+    refused = {"service-only", "approver"}
+    return sorted(name for name, kind in scope_classes().items() if kind not in refused)
 
 
-def _role_rule(rule_id: str, role: str, target: str) -> dict[str, Any]:
-    """A person whose token has ``role`` gets the role ``target`` of the tenant."""
+def _rights_of_everybody() -> list[str]:
+    """What an ordinary person of an installation may do (ARBORA-IDENTITY-R009.3)."""
+    from arbora.api.ops.registry_factory import get_registry
+    from arbora.security.role_rights import EDITOR, role_rights
+    from arbora.security.scope_registry import scope_classes
+
+    return sorted(role_rights(list(get_registry()), scope_classes())[EDITOR])
+
+
+def _role_rule(
+    rule_id: str, value: str, target: str, claim: str = "roles"
+) -> dict[str, Any]:
+    """A person whose token has ``value`` gets the role ``target`` of the tenant."""
     return {
         "rule_id": rule_id,
-        "claim_path": "roles",
+        "claim_path": claim,
         "match_kind": "equals",
-        "value": role,
+        "value": value,
         "target": f"role:{target}",
         "privileged": target == "operator",  # it holds rights of an administrator
     }
 
 
-async def _initialize_tenant_identity(
-    socket_path: Path, secret: str, operator_scopes: tuple[str, ...] = ()
-) -> None:
+async def _initialize_tenant_identity(socket_path: Path, secret: str) -> None:
     """Claim the tenant's engine identity store, as an operator does on a new deployment.
 
     An agent run records its delegation in that store, and the engine refuses the
     record with ``IDENTITY_NOT_INITIALIZED`` while it is unclaimed. The store is
     external, as in production: the deployment's OIDC provider is registered under
     ``IDP_ID`` with the create policy, so the first sign-in provisions the delegating
-    user. Its role holds what a run needs and its tools' scopes, and not the other scopes
-    of the caller's token: those must not stop a message.
+    user.
 
-    A token opens no more than the store lets its person do (ARBORA-IDENTITY-R009.3), so
-    the operator's own role holds ``operator_scopes``, the rights of the stack's token.
+    A token opens no more than the store lets its person do (ARBORA-IDENTITY-R009.3). The
+    store gives everybody what an ordinary person has, and an operator everything that a
+    person can hold, so the token of a test says what its caller may do.
     """
     from medulla import MedullaClient
 
     from arbora.identity.engine_admin import EngineIdentityAdmin
+    from arbora.identity.installation import (
+        BOOTSTRAP_PRINCIPAL,
+        ROLE_GRANTS,
+        tenant_role,
+    )
 
     claims = {
         "principal": PROCESS_SUBJECT,
@@ -688,13 +696,7 @@ async def _initialize_tenant_identity(
             {
                 "role_id": "caller",
                 "name": "caller",
-                "scopes": [
-                    "identity:self",
-                    "kg:read",
-                    "kg:write",
-                    "mcp:delegate",
-                    "mcp:discover",
-                ],
+                "scopes": _rights_of_everybody(),
                 "graph_grants": [],
             },
             "done",
@@ -705,8 +707,19 @@ async def _initialize_tenant_identity(
             {
                 "role_id": "operator",
                 "name": "operator",
-                "scopes": _rights_of_a_person(operator_scopes),
-                "graph_grants": [],
+                "scopes": _rights_of_an_operator(),
+                "graph_grants": list(map(dict, ROLE_GRANTS["administrator"])),
+            },
+            "done",
+        )
+        # The engine makes the role of a tenant when it binds the first person to it.
+        await send(
+            "access",
+            "change_user_role",
+            {
+                "principal_id": BOOTSTRAP_PRINCIPAL,
+                "role_id": tenant_role(TENANT),
+                "change": "add",
             },
             "done",
         )
@@ -724,10 +737,12 @@ async def _initialize_tenant_identity(
                 "jit_policy": "create",
                 "order": 0,
                 "rules": [
-                    # The operator, and a person who may start agents and no more.
-                    _role_rule("callers", ROLES[0], "caller"),
                     _role_rule("operators", ROLES[0], "operator"),
-                    _role_rule("people", "mcp:delegate", "caller"),
+                    # The provider's group of administrators; its name is no right.
+                    _role_rule("administrators", ADMINISTRATORS, "operator"),
+                    _role_rule("everybody", TENANT, "caller", "tenant"),
+                    # Whoever signs in for the tenant works with its shared graph.
+                    _role_rule("tenant", TENANT, tenant_role(TENANT), "tenant"),
                 ],
             },
             "done",
@@ -770,6 +785,9 @@ async def _initialize_tenant_identity(
 
 #: By ``claim_tenant``: how a booted stack admits its process.
 _ADMIT = {True: _admit_process_identity, False: _admit_process_only}
+#: The client people sign in with: only its tokens set the roles of a person. A caller
+#: that claims the store itself names its own client.
+_SIGN_IN = {True: {"ARBORA_SIGN_IN_CLIENTS": PAGE_CLIENT}, False: {}}
 
 
 def _wait(predicate: Any, *, timeout: float, what: str, logs: Any = None) -> None:
@@ -1097,8 +1115,7 @@ def _do_booted_stack(
         # arbora process principal as the system identity, signing as itself.
         if boot_stage is not None:
             boot_stage("native_system_bootstrap")
-        token_roles = tuple(dict.fromkeys((*ROLES, *extra_token_roles)))
-        asyncio.run(_ADMIT[claim_tenant](socket_path, secret, signer_key, token_roles))
+        asyncio.run(_ADMIT[claim_tenant](socket_path, secret, signer_key))
 
         model_port = _free_port()
         model_requests = root / "model-requests.jsonl"
@@ -1176,7 +1193,7 @@ def _do_booted_stack(
         # site directory, and each connector starts from that site as its module.
         site = root / "site"
         site.mkdir()
-        wheels = _build_fixture_wheels(root)
+        wheels = _build_fixture_wheels(root, FIXTURES)
         _install_fixture_wheels(wheels, site)
         processes.append(
             subprocess.Popen(
@@ -1221,13 +1238,13 @@ def _do_booted_stack(
                 }
             )
         )
+        token_roles = tuple(dict.fromkeys((*ROLES, *extra_token_roles)))
         process_token = issuer.token(
             PROCESS_SUBJECT,
             ttl=7200,
             roles=process_token_roles,
             email=process_token_email,
         )
-        service_token = issuer.token(PROCESS_SUBJECT, ttl=7200, email=False)
         # The one identity broker: a client of a service principal distinct from the
         # process, holding exactly identity:authenticate. Arbora fetches its token.
         broker_secret = uuid.uuid4().hex
@@ -1243,8 +1260,7 @@ def _do_booted_stack(
             "ARBORA_BOOT_PROCESS_TOKEN": process_token,
             "ARBORA_BOOT_BROKER_SECRET": broker_secret,
             "AUTH_APPROVAL_CLIENTS": json.dumps([PAGE_CLIENT]),
-            # The client people sign in with: only its tokens set the roles of a person.
-            "ARBORA_SIGN_IN_CLIENTS": PAGE_CLIENT,
+            **_SIGN_IN[claim_tenant],
             "IDENTITY_BROKER_CLIENT_ID": BROKER_SUBJECT,
             "IDENTITY_BROKER_CLIENT_SECRET_REF": "env://ARBORA_BOOT_BROKER_SECRET",
             "IDENTITY_BROKER_TOKEN_URL": issuer.token_url,
@@ -1418,11 +1434,14 @@ def _do_booted_stack(
             "socket_path": str(socket_path),
             "secret": secret,
             "base_url": base_url,
+            "config_dir": config_dir,
             "token": issuer.token(OPERATOR_SUBJECT, roles=token_roles),
             "foreign_token": issuer.token(
                 OPERATOR_SUBJECT, roles=token_roles, tenant="foreign-boot"
             ),
-            "service_token": service_token,
+            "service_token": issuer.token(
+                PROCESS_SUBJECT, email=False, client=PROCESS_SUBJECT
+            ),
             "token_roles": token_roles,
             "mint": issuer.token,
             "issuer_jwks_uri": issuer.jwks_uri,
@@ -1522,11 +1541,7 @@ def test_the_seeded_approval_rules_land_in_the_real_engine(
     assert want_rules, "the registry declares no gated operation"
 
     def _ids(label: str, prefix: str) -> set[str]:
-        answer = _post_op(
-            stack,
-            "eg.graph.GetNodesByLabel",
-            {"label": label, "limit": len(want_rules) + 50},
-        )
+        answer = asyncio.run(_process_rows(stack, label, len(want_rules) + 50))
         return set(re.findall(re.escape(prefix) + r"[A-Za-z0-9_.:\-]+", str(answer)))
 
     rules = _ids("ApprovalRule", "approval-rule:default:")
@@ -1626,6 +1641,73 @@ async def test_mcp_find_returns_the_connector_tool(stack: dict[str, Any]) -> Non
         assert [item["name"] for item in tools] == ["echo", "send_message"], (
             f"{found}\n{stack['logs']()}"
         )
+
+
+def _person_id(stack: dict[str, Any], subject: str) -> str:
+    """The id that the directory gave to ``subject``; records and audit entries use it."""
+    return asyncio.run(_linked_person(stack, subject))
+
+
+async def _linked_person(stack: dict[str, Any], subject: str) -> str:
+    from arbora.identity.engine_admin import EngineIdentityAdmin
+
+    request = {"idp_id": IDP_ID, "subject": subject}
+    async with _process_client(stack, ("identity:admin",)) as (client, claims):
+        found = await EngineIdentityAdmin(graph=TENANT_GRAPH).identity(
+            client, claims, "idp", "resolve_link", request, expect="linked_principal"
+        )
+    assert found.get("principal_id"), f"{subject} never signed in"
+    return str(found["principal_id"])
+
+
+def _as_process(stack: dict[str, Any]) -> dict[str, Any]:
+    """The stack for a caller that is the process itself, a service with its own name."""
+    token = stack["mint"](
+        PROCESS_SUBJECT,
+        roles=stack["token_roles"],
+        email=False,
+        client=PROCESS_SUBJECT,
+    )
+    return {**stack, "token": token}
+
+
+@contextlib.asynccontextmanager
+async def _process_client(
+    stack: dict[str, Any], scopes: Iterable[str]
+) -> AsyncIterator[tuple[Any, dict[str, Any]]]:
+    """A connection to the engine as the process, with its claims."""
+    from medulla import MedullaClient
+
+    claims = {
+        "principal": PROCESS_SUBJECT,
+        "tenant": TENANT,
+        "audience": AUDIENCE,
+        "agent_id": PROCESS_SUBJECT,
+        "roles": list(scopes),
+        "scopes": list(scopes),
+        "policy_version": POLICY_VERSION,
+        "delegation": [],
+    }
+    client = await MedullaClient.connect(
+        socket_path=stack["socket_path"],
+        auth_secret=stack["secret"],
+        graph_name=TENANT_GRAPH,
+        verified_context=claims,
+    )
+    try:
+        yield client, claims
+    finally:
+        await client.close()
+
+
+async def _process_rows(stack: dict[str, Any], label: str, limit: int) -> Any:
+    """The rows of ``label`` in the tenant graph as the engine shows them to the process.
+
+    Nobody owns what the host writes for itself, or what a connector brings in without
+    saying who may read it, and the engine shows such rows to no person.
+    """
+    async with _process_client(stack, ROLES) as (client, _claims):
+        return await client.call("GetNodesByLabel", {"label": label, "limit": limit})
 
 
 async def _effect_items(stack: dict[str, Any]) -> list[dict[str, Any]]:
@@ -1825,7 +1907,7 @@ def test_native_current_plan_lifecycle_uses_installed_engine(
                 # Replay is stored on the caller graph, as in the served run.
                 with use_session(session.with_graph(TENANT_GRAPH)):
                     _seed_native_read_events(engine, run_id)
-                await _check_served_native_reads(stack, run_id, item_id)
+                await _check_served_native_reads(_as_process(stack), run_id, item_id)
                 assert (
                     work_items.commit_result(
                         engine,
@@ -1837,7 +1919,8 @@ def test_native_current_plan_lifecycle_uses_installed_engine(
                     == "committed"
                 )
                 completed = await _read_native_surfaces(
-                    stack, {"runs.get": {"run_id": run_id, "task_id": item_id}}
+                    _as_process(stack),
+                    {"runs.get": {"run_id": run_id, "task_id": item_id}},
                 )
                 assert completed["runs.get"]["status"] == "completed", completed
             await pool.close()
@@ -1958,6 +2041,7 @@ def _assert_native_read_refusal(value: dict[str, Any]) -> None:
             "PRINCIPAL_NOT_ALLOWED",
             "SCOPE_REQUIRED",
             "POLICY_DENIED",
+            "TENANT_DENIED",
         }, value
     _assert_no_native_read_payload(json.dumps(value))
 
@@ -1991,6 +2075,23 @@ async def _check_foreign_native_reads(
     await _check_foreign_native_mcp(foreign, requests)
 
 
+async def _check_foreign_read(
+    client: Any, operation: str, params: dict[str, Any]
+) -> None:
+    from mcp.shared.exceptions import MCPError
+
+    try:
+        answer = await _paced_native_read(
+            client, operation, params, raise_on_error=False
+        )
+    except MCPError as refused:
+        # The door names a person before the call; it refuses the whole request.
+        assert "another organisation" in str(refused), refused
+        _assert_no_native_read_payload(str(refused))
+        return
+    _assert_native_read_refusal(_structured(answer))
+
+
 async def _check_foreign_native_mcp(
     foreign: dict[str, Any], requests: dict[str, dict[str, Any]]
 ) -> None:
@@ -2008,12 +2109,7 @@ async def _check_foreign_native_mcp(
             _assert_no_native_read_payload(exc.response.text)
             return
         for operation, params in requests.items():
-            result = _structured(
-                await _paced_native_read(
-                    client, operation, params, raise_on_error=False
-                )
-            )
-            _assert_native_read_refusal(result)
+            await _check_foreign_read(client, operation, params)
 
 
 def _post_op_keyed(
@@ -2247,20 +2343,17 @@ def test_ingest_sources_list_sync_status(stack: dict[str, Any]) -> None:
 
     # Records land as the declared mapping's ontology class, each pointing
     # back at the connector's FixtureItem mapping.
-    nodes = _post_op(
-        stack, "eg.graph.GetNodesByLabel", {"label": "Document", "limit": 10}
-    )
-    assert nodes["ok"] is True, nodes
+    nodes = asyncio.run(_process_rows(stack, "Document", 10))
     # The pinned engine addresses node properties by their full core
     # namespace IRI, not a short name.
     core = "https://knuckles-team.github.io/ontology/core#"
     mapped = {
         props[f"{core}sourceRecordId"]
-        for _node_id, props in nodes["result"]
+        for _node_id, props in nodes
         if props.get(f"{core}sourceMappingReference")
         == f"connector:{INGEST_CONNECTOR}#mappings/FixtureItem"
     }
-    assert mapped == {"item-1", "item-2", "item-3"}, json.dumps(nodes)[:3000]
+    assert mapped == {"item-1", "item-2", "item-3"}, str(nodes)[:3000]
 
 
 # ── A2A: the TUI's transport ─────────────────────────────────────────────────

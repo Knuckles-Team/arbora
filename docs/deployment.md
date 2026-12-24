@@ -256,8 +256,8 @@ not permission to bypass its policy or schema verification.
 
 ```bash
 # In separate terminals, using the same isolated configuration and loopback:
-# Explicitly admit only Arbora's own content pack, not unrelated connectors.
-export MEDULLA_CONNECTOR_PACK_IMPORTERS="arbora=anonymous"
+# Explicitly admit only the packs that arbora installs itself, not unrelated connectors.
+export MEDULLA_CONNECTOR_PACK_IMPORTERS="arbora=anonymous,scion-sdk=anonymous,universal-skills=anonymous"
 medulla-server --auth-mode none --tcp-only \
   --tcp-addr 127.0.0.1:19100 --persist-dir ./anonymous-store
 

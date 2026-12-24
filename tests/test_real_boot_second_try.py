@@ -32,6 +32,7 @@ from tests.test_real_boot import (
     ROLES,
     TENANT,
     _boot_message,
+    _person_id,
     pytestmark,
     stack,
 )
@@ -39,8 +40,8 @@ from tests.test_real_boot import (
 __all__ = ["pytestmark", "stack"]
 
 
-def _run_id(key: str) -> str:
-    owner = owner_ref_of(TENANT, OPERATOR_SUBJECT)
+def _run_id(booted: dict[str, Any], key: str) -> str:
+    owner = owner_ref_of(TENANT, _person_id(booted, OPERATOR_SUBJECT))
     return WorkItemA2AAuthority._task_id(TENANT, owner, key)
 
 
@@ -57,15 +58,15 @@ def _stream(booted: dict[str, Any], key: str) -> list[dict[str, Any]]:
     return events
 
 
-async def _recorded(runtime: Runtime, key: str) -> dict[str, Any]:
+async def _recorded(runtime: Runtime, run_id: str) -> dict[str, Any]:
     async with runtime.as_principal(PROCESS_SUBJECT, *ROLES) as client:
-        delegation = run_delegation_id(_run_id(key))
+        delegation = run_delegation_id(run_id)
         state = await _delegation_state(client, CONTROL_GRAPH, delegation)
-    assert state is not None, key
+    assert state is not None, run_id
     return dict(state["record"])
 
 
-async def _record_only(runtime: Runtime, key: str, like: dict[str, Any]) -> None:
+async def _record_only(runtime: Runtime, run_id: str, like: dict[str, Any]) -> None:
     from medulla.generated.security import decode_identity, send_identity
 
     who, operations = like["principal"], tuple(like["operations"])
@@ -77,7 +78,7 @@ async def _record_only(runtime: Runtime, key: str, like: dict[str, Any]) -> None
             )
 
     first_try = EngineRunDelegations(send, clock=time.time, lease_s=300)
-    ids: dict[str, Any] = {"task_id": _run_id(key), "run_id": _run_id(key)}
+    ids: dict[str, Any] = {"task_id": run_id, "run_id": run_id}
     await first_try.record(tenant=TENANT, principal=who, operations=operations, **ids)
 
 
@@ -86,10 +87,11 @@ def test_a_second_try_runs_under_the_record_of_the_first(stack: dict[str, Any]) 
     runtime = Runtime(stack)
     known, stopped = uuid.uuid4().hex, uuid.uuid4().hex
     assert all("error" not in event for event in _stream(stack, known))
-    like = asyncio.run(_recorded(runtime, known))
+    like = asyncio.run(_recorded(runtime, _run_id(stack, known)))
 
-    asyncio.run(_record_only(runtime, stopped, like))
-    before = asyncio.run(_recorded(runtime, stopped))
+    run_id = _run_id(stack, stopped)
+    asyncio.run(_record_only(runtime, run_id, like))
+    before = asyncio.run(_recorded(runtime, run_id))
     events = _stream(stack, stopped)
     assert all("error" not in event for event in events), stack["logs"]()
-    assert asyncio.run(_recorded(runtime, stopped)) == before
+    assert asyncio.run(_recorded(runtime, run_id)) == before

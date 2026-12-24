@@ -100,11 +100,9 @@ def _done(provider: Any, person: Any, operation: str, body: dict[str, Any]) -> A
     return answer["result"]
 
 
-def _planned(person: Any, operation: str, body: dict[str, Any]) -> None:
-    """An ordinary change, which arbora carries out after the person saw its plan."""
-    status, answer = call(person, operation, body)
-    if status == 200:
-        return
+def _sent_with_its_plan(person: Any, operation: str, body: dict[str, Any]) -> Any:
+    """The answer to a change that comes back with the plan which the person saw."""
+    answer = call(person, operation, body)[1]
     if not (reference := answer["error"]["details"].get("plan_ref")):
         body = {**body, "require_plan": True}
         reference = call(person, operation, body)[1]["error"]["details"]["plan_ref"]
@@ -113,8 +111,7 @@ def _planned(person: Any, operation: str, body: dict[str, Any]) -> None:
         "Arbora-Plan-Ref": reference,
     }
     path = f"/api/v1/ops/{operation}"
-    done = person.send("POST", path, json=body, headers=headers)
-    assert done.status_code == 200, done.text
+    return person.send("POST", path, json=body, headers=headers)
 
 
 def _person(person: Any, name: str) -> dict[str, Any]:
@@ -162,10 +159,12 @@ def test_an_administrator_confirms_changes_of_five_kinds() -> None:
         _done(provider, root, "fleet.servers.remove", {"name": "spare"})
         interval = {"interval": {"every_ms": 3_600_000, "start_ms": 0}}
         plan = {"name": "hourly", "task_kind": "association.refresh", "spec": interval}
-        _planned(root, "schedules.create", plan)
+        made = _sent_with_its_plan(root, "schedules.create", plan)
+        assert made.status_code == 200, made.text
+        # Like every removal, this one waits for an approver after the plan.
+        waits = _sent_with_its_plan(root, "schedules.delete", {"name": "hourly"})
+        assert waits.json()["error"]["code"] == "APPROVAL_REQUIRED", waits.text
         assert "hourly" in _schedules(root)
-        _planned(root, "schedules.delete", {"name": "hourly"})
-        assert "hourly" not in _schedules(root)
 
 
 def test_nothing_but_the_person_who_signs_in_again_confirms() -> None:

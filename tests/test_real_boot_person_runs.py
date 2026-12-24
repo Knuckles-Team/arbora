@@ -6,6 +6,7 @@ submitted the run, and arbora's process works on it.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 import uuid
@@ -17,14 +18,19 @@ import httpx
 import pytest
 
 from tests._boot_model import REPLY, SLOW_REPLY_TRIGGER
+from tests.access.test_approval_decision_real_engine import Runtime
 from tests.test_agents_start_real_engine import (
     _given,
     _headers,
     _message,
-    _operation,
     _rpc,
 )
-from tests.test_real_boot import _booted_stack
+from tests.test_real_boot import (
+    PROCESS_SUBJECT,
+    TENANT_GRAPH,
+    _booted_stack,
+    _person_id,
+)
 
 pytestmark = [
     pytest.mark.real_boot,
@@ -98,7 +104,9 @@ def _write_as_person(
 ) -> dict[str, Any]:
     """A write that is previewed first and then done."""
     url = f"{stack['base_url']}/api/v1/ops/{op_id}"
-    headers = _headers(_token(stack, who))
+    # An editor of the graph; the everyday rights alone write no node.
+    editor = (*EVERYDAY, "node:write")
+    headers = _headers(stack["mint"](who, roles=editor, session_ref=uuid.uuid4().hex))
     planned = {**params, "require_plan": True}
     bearer = {"Authorization": headers["Authorization"]}
     preview = httpx.post(url, json=planned, headers=bearer, timeout=120).json()
@@ -216,15 +224,23 @@ def test_a_person_has_answers_after_a_restart(stack: dict[str, Any]) -> None:
     assert REPLY in answer.text, answer.text[-1500:]
 
 
+async def _disable(stack: dict[str, Any], person: str) -> None:
+    """What the host's command does; the page would ask for a new sign-in."""
+    from arbora.identity.engine_admin import EngineIdentityAdmin
+
+    runtime, admin = Runtime(stack), EngineIdentityAdmin(graph=TENANT_GRAPH)
+    claims = runtime.claims(PROCESS_SUBJECT, ["identity:admin"])
+    status = {"principal_id": person, "status": "disabled"}
+    async with runtime.as_principal(PROCESS_SUBJECT, "identity:admin") as client:
+        await admin.identity(
+            client, claims, "user", "set_status", status, expect="done"
+        )
+
+
 def test_a_disabled_person_gets_no_run_and_is_told_why(stack: dict[str, Any]) -> None:
     first = f"before {uuid.uuid4().hex}"
     assert REPLY in _ask(stack, "cleo", first).text
-    listed = _operation(stack, "identity.users.list", {}).json()
-    [user] = [u for u in _users(listed) if "cleo" in json.dumps(u)]
-    done = _operation(
-        stack, "identity.users.disable", {"principal_id": user["principal_id"]}
-    )
-    assert done.status_code == 200, done.text
+    asyncio.run(_disable(stack, _person_id(stack, "cleo")))
     text = f"after {uuid.uuid4().hex}"
     began = time.monotonic()
     answer = _ask(stack, "cleo", text)
@@ -232,14 +248,3 @@ def test_a_disabled_person_gets_no_run_and_is_told_why(stack: dict[str, Any]) ->
     assert time.monotonic() - began < 30, "a refusal does not hang"
     assert '"completed"' not in answer.text and REPLY not in answer.text
     assert _given(stack, text) == []
-
-
-def _users(body: Any) -> list[dict[str, Any]]:
-    """The user rows of a list answer, wherever its envelope holds them."""
-    if isinstance(body, list):
-        return [row for item in body for row in _users(item)]
-    if not isinstance(body, dict):
-        return []
-    if "principal_id" in body:
-        return [body]
-    return [row for value in body.values() for row in _users(value)]

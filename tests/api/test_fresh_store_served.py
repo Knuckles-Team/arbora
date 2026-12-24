@@ -98,9 +98,8 @@ async def test_fresh_store_first_start_agent_plan_is_held(
         assert before["gate"] == "unresolved"
         first = await seed_default_rules(send, TENANT, get_registry())
         assert first["seeded"] and first["written"] > 0
-        assert (await seed_default_rules(send, TENANT, get_registry()))[
-            "seeded"
-        ] is False
+        again = await seed_default_rules(send, TENANT, get_registry())
+        assert (again["written"], again["kept"], again["retry"]) == (0, 0, False)
 
         async def gate_send(method: str, params: dict[str, Any], _tenant: str) -> Any:
             return await send(method, params)

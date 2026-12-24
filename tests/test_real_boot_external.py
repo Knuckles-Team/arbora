@@ -238,7 +238,8 @@ async def test_an_unknown_unauthenticated_server_is_registered_used_and_removed_
             assert "wrote:a" not in json.dumps(asked), asked
             assert asked["result"] is None, asked  # a preview, not a run
             meta = json.dumps(asked["meta"])
-            assert '"effect": "write"' in meta and "plan" in meta, meta
+            # Each write of an external server asks a person, so it counts as destructive.
+            assert '"effect": "destructive"' in meta and "plan" in meta, meta
             assert calls == ["read_note"], calls  # the write tool never ran unasked
 
             # Removing is destructive: it is held for an approver, so nothing is removed

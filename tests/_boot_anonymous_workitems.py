@@ -10,7 +10,11 @@ from types import SimpleNamespace
 
 from medulla import MedullaClient
 
-from arbora.api.domain.mcp_server.effect_journal import EgEffectJournal, request_context
+from arbora.api.domain.mcp_server.effect_journal import (
+    EFFECT_KIND,
+    EgEffectJournal,
+    request_context,
+)
 from arbora.core.settings import RuntimeConfig, load_config
 from arbora.security.anonymous import session, session_context, validate_startup
 from arbora.security.operation_result import OpResult
@@ -47,7 +51,7 @@ async def main():
             "work_item_id": "provenance-" + uuid.uuid4().hex,
             "idempotency_key": "provenance-" + uuid.uuid4().hex,
             "command_digest": "a" * 64,
-            "kind": "arbora.acceptance",
+            "kind": EFFECT_KIND,
             "priority": 0,
             "depends_on": [],
             "input_ref": "synthetic:provenance",

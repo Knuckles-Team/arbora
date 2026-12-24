@@ -119,7 +119,7 @@ def _ready_once(base_url: str) -> bool:
 
 
 @pytest.fixture(scope="module")
-def tiny_host(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
+def tiny_host(tmp_path_factory: pytest.TempPathFactory) -> Iterator[httpx.Client]:
     root = tmp_path_factory.mktemp("tiny-boot")
     config_dir = root / "config"
     config_dir.mkdir()
@@ -196,19 +196,22 @@ def tiny_host(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
             time.sleep(2)
         else:
             pytest.fail("the tiny host did not become ready")
-        yield base_url
+        # The local person proves who they are with the secret that only this user can read.
+        kept = root / "xdg-data" / "arbora" / "access" / f"secret-{port}"
+        proof = {"Authorization": f"Bearer {kept.read_text().strip()}"}
+        with httpx.Client(base_url=base_url, headers=proof, timeout=60) as host:
+            yield host
     finally:
         _terminate(process)
         log.close()
         composition.stand_down_engine(endpoint, attachments)
 
 
-def _op(base_url: str, op_id: str, params: dict[str, Any]) -> httpx.Response:
-    return httpx.post(
-        f"{base_url}/api/v1/ops/{op_id}",
+def _op(host: httpx.Client, op_id: str, params: dict[str, Any]) -> httpx.Response:
+    return host.post(
+        f"/api/v1/ops/{op_id}",
         json=params,
         headers={"Idempotency-Key": f"tiny-{uuid.uuid4().hex[:12]}"},
-        timeout=60,
     )
 
 
@@ -235,7 +238,7 @@ def test_tiny_profile_refuses_a_configured_external_endpoint(
 
 
 def _confirmed_write(
-    base_url: str, op_id: str, params: dict[str, Any]
+    host: httpx.Client, op_id: str, params: dict[str, Any]
 ) -> httpx.Response:
     """The write flow of a cold engine: preview, confirm with the plan, execute.
 
@@ -243,22 +246,23 @@ def _confirmed_write(
     verdict requires confirmation (ARBORA-OPS-R867). The preview answers
     ``CONFIRMATION_REQUIRED`` with the ``plan_ref``; the plan then executes once.
     """
-    preview = _op(base_url, op_id, {**params, "require_plan": True})
+    preview = _op(host, op_id, {**params, "require_plan": True})
     assert preview.status_code == 428, preview.text
     refusal = preview.json()["error"]
     assert refusal["code"] == "CONFIRMATION_REQUIRED", preview.text
-    return httpx.post(
-        f"{base_url}/api/v1/ops/{op_id}",
+    return host.post(
+        f"/api/v1/ops/{op_id}",
         json={**params, "require_plan": True},
         headers={
             "Idempotency-Key": f"tiny-{uuid.uuid4().hex[:12]}",
             "Arbora-Plan-Ref": refusal["details"]["plan_ref"],
         },
-        timeout=60,
     )
 
 
-def test_tiny_profile_names_why_an_unconfirmed_write_is_held(tiny_host: str) -> None:
+def test_tiny_profile_names_why_an_unconfirmed_write_is_held(
+    tiny_host: httpx.Client,
+) -> None:
     held = _op(tiny_host, "eg.graph.AddNode", WRITE_PARAMS)
 
     assert held.status_code == 428, held.text
@@ -272,7 +276,7 @@ def test_tiny_profile_names_why_an_unconfirmed_write_is_held(tiny_host: str) -> 
     assert "Arbora-Plan-Ref" in details["next_step"]
 
 
-def test_tiny_profile_writes_and_reads_one_node(tiny_host: str) -> None:
+def test_tiny_profile_writes_and_reads_one_node(tiny_host: httpx.Client) -> None:
     written = _confirmed_write(tiny_host, "eg.graph.AddNode", WRITE_PARAMS)
     assert written.status_code == 200, written.text
     assert written.json()["ok"] is True, written.text

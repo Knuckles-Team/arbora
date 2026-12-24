@@ -38,6 +38,7 @@ __all__ = ["pytestmark"]
 
 BOT_TOKEN = "123456:boot-test-token"  # nosec B105 - a fake token for the double
 CHAT_ID = "4242"
+#: The alerting service, which has a standing permission of its own.
 GRANT = {
     "id": "boot-monitoring-alert",
     "op": "messaging.alert",
@@ -92,7 +93,7 @@ def _post_alert(stack: dict[str, Any], text: str, key: str) -> Any:
         f"{stack['base_url']}/api/v1/messaging/alert",
         json={"text": text},
         headers={
-            "Authorization": f"Bearer {stack['token']}",
+            "Authorization": f"Bearer {stack['service_token']}",
             "Idempotency-Key": key,
         },
         timeout=60,
@@ -202,7 +203,7 @@ def test_an_admitted_alert_reaches_the_telegram_double(
         url,
         json={"text": "[firing] boot alert"},
         headers={
-            "Authorization": f"Bearer {stack['token']}",
+            "Authorization": f"Bearer {stack['service_token']}",
             # A write: the caller names its retry identity.
             "Idempotency-Key": "boot-alert-1",
         },

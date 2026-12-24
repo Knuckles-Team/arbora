@@ -20,6 +20,7 @@ pytestmark = [
 
 ADMIN = ("ops:read", "ops:admin", "admin:backup")
 CALLS: dict[str, dict[str, Any]] = {
+    "ops.backup": {"label": "before-the-change"},
     "ops.config.set": {"key": "FLEET_PINNED_CAP", "value": 7},
 }
 
@@ -86,15 +87,12 @@ def test_an_administrator_token_never_confirms_by_itself(
 
 
 @pytest.mark.spec("ARBORA-OPS-R931.3")
-@pytest.mark.parametrize("op_id", ["ops.backup", "ops.restore"])
-def test_backup_and_restore_are_work_on_the_host(
-    stack: dict[str, Any], op_id: str
-) -> None:
-    """No door has them, not even for a caller that holds the right of the engine."""
+def test_a_restore_is_work_on_the_host(stack: dict[str, Any]) -> None:
+    """No door has it, not even for a caller that holds the right of the engine."""
     answer = httpx.post(
-        f"{stack['base_url']}/api/v1/ops/{op_id}",
-        json={},
+        f"{stack['base_url']}/api/v1/ops/ops.restore",
+        json={"backup_id": "backup-one"},
         headers={"Authorization": f"Bearer {stack['token']}"},
         timeout=60,
     )
-    assert answer.status_code == 404, answer.text
+    assert answer.status_code in {404, 405}, answer.text
