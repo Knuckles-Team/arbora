@@ -26,6 +26,7 @@ from arbora.core.claims import claim_values
 from arbora.core.connector_calls import mark_connector_call
 from arbora.core.fleet_errors import ToolNotCallable
 from arbora.fleet.asked_calls import UNLISTED, AskedCalls, shown_target
+from arbora.fleet.catalog_items import definition_digest
 from arbora.fleet.release_proof import (
     EFFECT_ORDER,
     proven_evidence,
@@ -279,6 +280,8 @@ class AdmittedTool:
     secret_arguments: frozenset[str] | None = None
     #: The argument values that the tool's input schema fixes.
     fixed_values: FixedValues = frozenset()
+    #: The digest of what the tool says about itself (:func:`definition_digest`).
+    definition: str = ""
 
 
 #: What a changed field of an admitted tool means to the caller.
@@ -292,6 +295,7 @@ _CHANGED: Mapping[str, str] = MappingProxyType(
         "release": "its proven release",
         "secret_arguments": "the declared secret arguments",
         "fixed_values": "the input schema",
+        "definition": "the definition of the tool",
     }
 )
 
@@ -333,6 +337,7 @@ def _as_admitted(admitted: AdmittedTool, now: AdmittedTool) -> AdmittedTool:
         required_scopes=now.required_scopes,
         secret_arguments=now.secret_arguments,
         fixed_values=now.fixed_values,
+        definition=now.definition,
     )
 
 
@@ -486,6 +491,7 @@ def _described(
         release=_release_mark(item),
         secret_arguments=getattr(item, "secret_arguments", None),
         fixed_values=fixed_values(getattr(item, "schema", None)),
+        definition=definition_digest(item),
     )
 
 
@@ -933,6 +939,7 @@ class FleetGateway:
             release=descriptor.release,
             secret_arguments=descriptor.secret_arguments,
             fixed_values=descriptor.fixed_values | target,
+            definition=descriptor.definition,
             built_in_rule=self._asked_calls.built_in(
                 server, tool, effect, params.get("arguments")
             ),

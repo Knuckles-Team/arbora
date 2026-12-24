@@ -115,6 +115,7 @@ class _Host:
         self.connector, clock = _Connector(), Clock()
         self.leases = EngineLeases(clock)
         self.trusted = True
+        self.definition = "first"
         #: What the gateway says of the called tool while the bypass is on.
         self.only_a_person = False
         self.asker: dict[str, Any] = {}
@@ -135,6 +136,7 @@ class _Host:
                 required_scopes=frozenset(),
                 built_in_rule=built_in & gated,
                 only_a_person=self.only_a_person,
+                definition=self.definition,
             )
 
         wanted = {"fleet.call", *INNER_CALLS}
@@ -222,6 +224,29 @@ def test_a_covered_inner_call_runs_once_under_the_approval_that_named_it() -> No
     assert host.connector.sent == [("business-process", "create", CREATE)]
     assert host.connector.references == [approval_id_for(ref)]
     assert host.runtime.calls == ["workflows.create", "fleet.call"]
+
+
+CALL = {"server": "business-process", "tool": "create", "arguments": CREATE}
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.54")
+@pytest.mark.parametrize(
+    ("op_id", "params"), [("workflows.create", CREATE), ("fleet.call", CALL)]
+)
+def test_a_tool_with_another_definition_makes_the_plan_stale(
+    op_id: str, params: dict[str, Any]
+) -> None:
+    host = _Host({op_id: RULE, TOOL: RULE}, {"create": Effect.DESTRUCTIVE})
+    ref = host.planned(op_id, params)
+    host.approve(ref)
+    host.definition = "second"
+    refused = host.confirm(op_id, params, ref)
+    assert refused.code == "PLAN_STALE" and host.connector.sent == []
+    assert "another definition" in refused.details["reason"]
+    # A new plan asks a person about the tool as it is now.
+    again = host.planned(op_id, params)
+    host.approve(again)
+    assert host.confirm(op_id, params, again).code == "OK"
 
 
 def test_the_rule_of_the_called_tool_gates_the_outer_plan_too() -> None:

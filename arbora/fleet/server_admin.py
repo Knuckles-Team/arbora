@@ -20,6 +20,11 @@ from pydantic import ValidationError
 from arbora.api.domain.fleet.admission_models import canonical_digest
 from arbora.fleet.catalog_sources import external_definitions
 from arbora.fleet.configured_fleet import ConfiguredRegistry
+from arbora.fleet.release_proof import (
+    EFFECT_ORDER,
+    awaits_confirmation,
+    stated_effects,
+)
 from arbora.fleet.server_class import ServerClassConflict, stdio_notice
 from arbora.fleet.server_registry import (
     RegistryRefused,
@@ -57,12 +62,10 @@ def server_admin() -> ServerAdmin | None:
     return _installed
 
 
-def admit_call(name: str, digest: str) -> dict[str, Any]:
-    """The exact operation call that admits ``name`` as an external server."""
-    return {
-        "op": "fleet.server.admit",
-        "params": {"name": name, "definitions_digest": digest},
-    }
+def admit_call(name: str, digest: str, **stated: Any) -> dict[str, Any]:
+    """The exact operation call that admits ``name``; ``effects`` for a connector."""
+    params = {"name": name, "definitions_digest": digest, **stated}
+    return {"op": "fleet.server.admit", "params": params}
 
 
 def definitions_digest(digests: Mapping[str, str]) -> str:
@@ -185,6 +188,9 @@ class ServerAdmin:
     async def admit(self, caller: Any, params: Mapping[str, Any]) -> dict[str, Any]:
         """Approve what the server serves now, and its effects, as an external server.
 
+        A configured connector without a proven pack stays a connector; its tools and
+        their effects are confirmed (ARBORA-FLEET-R101.40).
+
         ``definitions_digest`` is the digest the operator saw on the pending
         entry. A server that changed since refuses ``DEFINITIONS_CHANGED``: the
         operator approves what they saw, never what arrived afterwards.
@@ -192,16 +198,21 @@ class ServerAdmin:
         name = str(params["name"])
         items, digests = await self._observe(name)
         effects, unattended = _approval(params, name, items, digests)
+        decided = {"approved": digests, "effects": effects, "actor": _actor(caller)}
+        return self._report(await self._recorded(name, unattended, decided))
+
+    async def _recorded(
+        self, name: str, unattended: tuple[str, ...], decided: Mapping[str, Any]
+    ) -> ServerRegistration:
+        """Write the decision; a connector runs on, an external server starts anew."""
+        if awaits_confirmation(name):
+            _require_whole_list(name, decided["effects"], unattended)
+            return await self._write(self._registry.confirm_connector, name, **decided)
         admitted = await self._write(
-            self._registry.admit_external,
-            name,
-            approved=digests,
-            effects=effects,
-            unattended=unattended,
-            actor=_actor(caller),
+            self._registry.admit_external, name, unattended=unattended, **decided
         )
         await self._apply(admitted)
-        return self._report(admitted)
+        return admitted
 
     async def _observe(self, name: str) -> tuple[Any, dict[str, str]]:
         """Probe a pending server now: what it serves and the digest of each definition."""
@@ -209,7 +220,7 @@ class ServerAdmin:
         if current is None:
             raise RegistryRefused("SERVER_UNKNOWN", name)
         if current.kind == "connector":
-            raise ServerClassConflict(name, "registered as a connector")
+            _require_awaited(name)
         info = await self._mux.probe_server(name, force=True)
         if self._mux.transport.release_refusals.get(name) == ServerClassConflict.code:
             raise ServerClassConflict(name, "serves connector resources")
@@ -265,6 +276,24 @@ def _approval(
         raise RegistryRefused("TOOL_UNKNOWN", name)
     _check_effects(effects, unattended, name)
     return effects, unattended
+
+
+def _require_awaited(name: str) -> None:
+    """Only a connector without a proven pack takes a person's word (R101.40)."""
+    if not awaits_confirmation(name):
+        raise ServerClassConflict(name, "registered as a connector")
+
+
+def _require_whole_list(
+    name: str, effects: Mapping[str, str], unattended: tuple[str, ...]
+) -> None:
+    """A person confirms every tool of a connector, and none milder than it says itself."""
+    stated = stated_effects(name)
+    if unattended or effects.keys() != stated.keys():
+        raise RegistryRefused("REGISTRATION_INVALID", "name each tool with its effect")
+    order = EFFECT_ORDER.index
+    if any(order(effects[tool]) < order(stated[tool]) for tool in stated):
+        raise RegistryRefused("REGISTRATION_INVALID", "a tool states more than that")
 
 
 def _actor(caller: Any) -> str:

@@ -50,6 +50,10 @@
 
 ### Changed
 
+- Every tool of a configured connector asks a person for each call until its release is proven, or until an administrator has confirmed the connector's tools and effects once. `fleet.servers` shows the call that confirms them. A new tool asks again.
+- An approval of a connector call counts only for the tool as it was when the person was asked. A tool with another description or input schema makes the plan stale.
+- An operation for arbora itself is refused to every other service account.
+- The audit entry of a connector call names a release that is not proven.
 - A sync job belongs to the person who asked for it: they see its source, change its priority and stop it. `ingest.jobs.cancel` also stops a running sync, before its next batch. An administrator sees and stops every job. `source_id` is left out for anybody else, and `ingest.sources.sync` also needs `work:submit`, which `kg:write` includes.
 - Arbora needs scion-sdk 0.18.0 or newer and does not start with an older one. The message names the installed version; `MCP_SDK_FLOOR_ENFORCE=warn` starts it anyway, but a connected source then writes no record.
 - `schedules.delete` needs a confirmed preview by the owner, and no longer a fresh sign-in on the console.

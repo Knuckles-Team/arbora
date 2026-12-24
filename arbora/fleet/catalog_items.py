@@ -501,6 +501,23 @@ def compute_schema_fingerprint(schema: Mapping[str, Any]) -> str:
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
+def definition_digest(item: Any) -> str:
+    """The digest of a tool's description and input schema (ARBORA-OPS-R918.54).
+
+    An approval counts for the tool as it was when the person was asked. The schema is read
+    in the one form of the connector contract, so the row of the engine and the answer of
+    the live connector give the same digest.
+    """
+    from scion_sdk.manifest.tool_schema import canonical_input_schema
+
+    schema = canonical_input_schema(
+        {"inputSchema": dict(getattr(item, "schema", None) or {})}
+    )
+    said = {"description": str(getattr(item, "description", "") or ""), "input": schema}
+    text = json.dumps(said, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
 _PROBE_IDENTITY_KEYS: Mapping[str, tuple[str, ...]] = MappingProxyType(
     {
         "resource": ("uri", "name"),

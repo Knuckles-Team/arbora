@@ -223,6 +223,8 @@ class OpSpec(BaseModel):
     secret_arguments: frozenset[str] | None = Field(default=None, exclude=True)
     #: The values that the called tool's schema fixes, for whoever approves the call.
     fixed_values: frozenset[tuple[str, str]] = Field(default=frozenset(), exclude=True)
+    #: The digest of the called tool's definition, for the plan (ARBORA-OPS-R918.54).
+    definition: str = Field(default="", exclude=True)
     #: A called tool that a person approves also while no rule covers it (ARBORA-OPS-R918.28).
     built_in_rule: bool = Field(default=False, exclude=True)
     #: A called tool that only a person approves, whatever is switched on (R918.29).

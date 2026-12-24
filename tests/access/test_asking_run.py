@@ -26,6 +26,7 @@ RUN = "item-1"
 PARAMS = {"theme": "dark"}
 OP: Any = SimpleNamespace(
     only_a_person=False,
+    definition="",
     id="op",
     effect=SimpleNamespace(value="destructive"),
     confirm=SimpleNamespace(value="console"),

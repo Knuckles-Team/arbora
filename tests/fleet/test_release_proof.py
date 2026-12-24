@@ -313,15 +313,13 @@ def _effect(item: Any) -> tuple[str, str]:
 
 
 @pytest.mark.spec("ARBORA-FLEET-R101.27")
-async def test_a_connector_runs_with_its_declared_effects_before_its_proof(
-    tmp_path,
-) -> None:
+async def test_a_connector_is_served_and_asks_before_its_proof(tmp_path) -> None:
     _view(tmp_path, one=ONE).replace(())
     info = _info(_evidence())
     before = await _tool(info)
-    assert _effect(before) == ("read", "none")
+    assert _effect(before) == ("destructive", "plan")
     assert before.details["release"] == "unproven"
-    assert before.details["attended_only"] is False
+    assert before.details["attended_only"] is True
 
     recorder = _Recorder()
     await release_proof.prove(_gate(recorder), "one", info[release_proof.EVIDENCE])
@@ -612,12 +610,13 @@ async def test_a_corrected_effect_counts_before_the_catalog_is_read(
     source = catalog_sources.CombinedFleetSource(verified=verified, live=live, sdk=sdk)
     tools = {i.server: i for i in await source() if i.kind == "tool"}
     assert _effect(tools["one"])[0] == "destructive"
-    assert _effect(tools["two"])[0] == "read"  # it never had a pack
+    assert _effect(tools["two"])[0] == "destructive"  # nobody has confirmed it
     assert release_proof.asks_until_proven("one", item.name) is not proven
 
     snapshots.append(SimpleNamespace(servers=()))  # the engine holds no pack any more
     tools = {i.server: i for i in await source() if i.kind == "tool"}
-    assert _effect(tools["one"])[0] == "read"
+    left = {True: "read", False: "destructive"}  # nobody confirmed its tools
+    assert _effect(tools["one"])[0] == left[proven]
 
 
 @pytest.mark.parametrize("proven", [True, False])
@@ -934,7 +933,7 @@ async def test_a_path_without_an_approval_calls_no_asking_tool_of_an_unproven_co
     with pytest.raises(FleetToolCallError, match="APPROVAL_REQUIRED"):
         await call_fleet_tool(read_only=False, server="one", tool="wipe", params={})
     await _tool(_info(_evidence()))  # the catalog holds it as a declared read
-    assert not call_needs_approval("one", "wipe")
+    assert call_needs_approval("one", "wipe")
     assert call_needs_approval("one", "another")
     await release_proof.prove(_gate(_Recorder()), "one", _evidence())
     assert not call_needs_approval("one", "another")

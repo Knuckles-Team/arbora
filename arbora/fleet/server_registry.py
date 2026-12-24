@@ -515,6 +515,30 @@ class ServerRegistry:
         self._swap(current, nxt, actor)
         return self._finish("admit", nxt, actor)
 
+    def confirm_connector(
+        self,
+        name: str,
+        *,
+        approved: Mapping[str, str],
+        effects: Mapping[str, str],
+        actor: str,
+    ) -> ServerRegistration:
+        """Record the tools and effects a person confirmed for a connector without a pack."""
+        current = self._require(name)
+        if current.kind != "connector" or current.has_pack:
+            raise RegistryRefused("SERVER_CLASS_CONFLICT", name)
+        nxt = current.model_copy(
+            update={
+                "approved": dict(approved),
+                "effects": dict(effects),
+                "approved_by": actor,
+                "origin": "operator",
+                "revision": current.revision + 1,
+            }
+        )
+        self._swap(current, nxt, actor)
+        return self._finish("confirm", nxt, actor)
+
     def seed(
         self,
         entries: Mapping[str, Any],

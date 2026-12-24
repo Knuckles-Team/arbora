@@ -211,6 +211,7 @@ async def _effective_op(
                 "executor_scopes": resolved.executor_scopes,
                 "secret_arguments": resolved.secret_arguments,
                 "fixed_values": resolved.fixed_values,
+                "definition": resolved.definition,
                 "built_in_rule": resolved.built_in_rule,
                 "only_a_person": resolved.only_a_person,
             }

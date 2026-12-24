@@ -37,7 +37,10 @@ __all__ = [
     "EVIDENCE",
     "PackEffects",
     "PackScopes",
+    "asks_no_more",
     "asks_until_proven",
+    "awaits_confirmation",
+    "confirmed_effects",
     "drop_changed_proof",
     "failed_proof",
     "is_proven",
@@ -57,6 +60,7 @@ __all__ = [
     "release_proofs",
     "fleet_faults",
     "release_fields",
+    "stated_effects",
     "release_refused",
     "unproven",
     "with_known_effect",
@@ -551,10 +555,49 @@ def recorded_scopes() -> PackScopes:
     }
 
 
+def confirmed_effects(server: str) -> Mapping[str, str]:
+    """The effects that an administrator confirmed for a connector without a proven pack.
+
+    They count for the address at which the connector was confirmed (R101.40).
+    """
+    view = configured_view()
+    found = view.get(server) if view is not None else None
+    if found is None or found.has_pack or not found.approved_by:
+        return {}
+    return found.effects
+
+
 def known_effect(effects: PackEffects, server: str, tool: str) -> str:
-    """The effect of a tool in the last proven pack; one it does not know asks."""
+    """The effect of a tool in the last proven pack, else the one that was confirmed.
+
+    A tool that neither names asks, whatever its connector says about it.
+    """
     pack = effects.get(server)
-    return "read" if pack is None else pack.get(tool, "destructive")
+    known = confirmed_effects(server) if pack is None else pack
+    return known.get(tool, "destructive")
+
+
+def stated_effects(server: str) -> dict[str, str]:
+    """The effect that each tool of a connector without a proof states now."""
+    view = configured_view()
+    return dict(view.live_effects.get(server, {})) if view is not None else {}
+
+
+def asks_no_more(server: str, tool: str, stated: str) -> bool:
+    """Whether the confirmed effect of a tool covers the one that it states now."""
+    confirmed = confirmed_effects(server).get(tool)
+    order = EFFECT_ORDER.index
+    return confirmed is not None and order(stated) <= order(confirmed)
+
+
+def awaits_confirmation(server: str) -> bool:
+    """Whether this connector has neither a proven release nor a proven pack."""
+    view = configured_view()
+    if view is None or not is_configured(server) or view.proven_evidence(server):
+        return False
+    found = view.get(server)
+    packed = server in view.pack_effects or (found is not None and found.has_pack)
+    return not packed
 
 
 def with_known_effect(item: CatalogItem, effects: PackEffects) -> CatalogItem:

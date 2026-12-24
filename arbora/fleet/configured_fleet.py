@@ -308,6 +308,7 @@ class ConfiguredView(ServerRegistryView):
         """Take what a person decided; that ends a failure and an old removal."""
         self._failed.pop(registration.name, None)
         self.gone -= {registration.name}
+        self.proof_mark = object()
         super().put(self._merged(registration))
 
     def put_seen(self, registration: ServerRegistration) -> None:
@@ -376,7 +377,17 @@ def _kept_effects(
     """The effects and scopes of the last proven pack, and who decided the state."""
     if named.kind != "connector":
         return {}
-    return stored.model_dump(include={"origin", "effects", "has_pack", "pack_scopes"})
+    pack = stored.model_dump(include={"origin", "effects", "has_pack", "pack_scopes"})
+    return pack | _confirmation(stored, named)
+
+
+def _confirmation(
+    stored: ServerRegistration, named: ServerRegistration
+) -> dict[str, Any]:
+    """Who confirmed the connector, at this address only (ARBORA-FLEET-R101.40)."""
+    if stored.endpoint_fields() != named.endpoint_fields():
+        return {}
+    return stored.model_dump(include={"approved", "approved_by"})
 
 
 def _desired(stored: ServerRegistration, named: ServerRegistration) -> str:

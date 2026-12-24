@@ -386,7 +386,16 @@ def _tool_hints(facts: Any) -> dict[str, bool] | None:
         for field_name, name in _TOOL_HINTS
         if isinstance(value := getattr(facts, field_name, None), bool)
     }
-    return hints or None
+    return _stricter(hints, facts) or None
+
+
+def _stricter(hints: dict[str, bool], facts: Any) -> dict[str, bool]:
+    """The hints without a read-only one that the recorded side effects contradict."""
+    named = getattr(facts, "side_effects", None)
+    named = str(getattr(named, "value", named))
+    if hints.get("readOnlyHint") and named in {"workspace_write", "external_write"}:
+        return {**hints, "readOnlyHint": False}
+    return hints
 
 
 def _qualified_digest(value: str) -> str:
