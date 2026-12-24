@@ -44,6 +44,8 @@ from arbora.security.session import GraphSession, use_session
 pytestmark = pytest.mark.spec("ARBORA-OPS-R918.27")
 
 TOGGLE = "fleet.tools.toggle"
+#: The same kind of change, which people are offered (the toggle is arbora's own now).
+ENABLE = "fleet.server.enable"
 
 
 def caller(**facts: Any) -> Any:
@@ -493,7 +495,7 @@ def test_a_free_inner_action_needs_no_page(monkeypatch: pytest.MonkeyPatch) -> N
 
 
 @pytest.mark.parametrize("way", ["client", "factor"])
-@pytest.mark.parametrize("inside", ["approvals.decide", TOGGLE])
+@pytest.mark.parametrize("inside", ["approvals.decide", ENABLE])
 def test_a_command_carries_no_approval_and_no_change_of_trust(
     monkeypatch: pytest.MonkeyPatch, way: str, inside: str
 ) -> None:
@@ -517,7 +519,7 @@ def test_a_command_carries_no_approval_and_no_change_of_trust(
     }
     host.runtime.bindings["now_ms"] = host.leases.clock
     deciding = inside == "approvals.decide"
-    arguments = decision if deciding else {"id": "shop:erase", "enabled": True}
+    arguments = decision if deciding else {"name": "shop"}
     now = host.leases.clock() if deciding else int(time.time() * 1000)
     came: dict[str, Any] = {"client": "page", "credential_kind": "bearer"}
     if way == "factor":

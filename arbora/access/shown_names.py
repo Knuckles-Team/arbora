@@ -105,7 +105,6 @@ _DEFINED = MappingProxyType(
         "ops.hooks.uninstall": "agents",
         "ops.maintenance.run": "ids delete evict_threshold half_life_ms",
         "ops.process.terminate": "run_id process_id evidence_digest",
-        "ops.restore": "backup_id target_shards",
         "project.mode.set": "repository mode reason",
         "secrets.sync": "service env_keys",
         # Released work.

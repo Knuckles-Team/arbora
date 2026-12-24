@@ -111,12 +111,12 @@ def _serve(monkeypatch: pytest.MonkeyPatch, *extra: str) -> None:
 
 def test_operations_declare_scopes_effects_and_keys() -> None:
     Registry(tuple(OPS.values()))
-    for op_id in (
-        "evolution.loops.status",
-        "evolution.schedules.list",
-        "evolution.proposals.list",
+    for op_id, scopes in (
+        ("evolution.loops.status", {"loops:read"}),
+        ("evolution.schedules.list", {"loops:read", "jobs:write"}),
+        ("evolution.proposals.list", {"loops:read"}),
     ):
-        assert OPS[op_id].scopes == {"loops:read"}
+        assert OPS[op_id].scopes == scopes
         assert OPS[op_id].effect is Effect.READ
     for op_id in ("evolution.loops.run", "evolution.loops.pause"):
         assert OPS[op_id].scopes == {"loops:control"}

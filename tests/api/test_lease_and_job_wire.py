@@ -151,6 +151,10 @@ async def _evolution(wire: _Wire) -> None:
     await evolution.handle_schedules_list(context, {"limit": 5}, op)
 
 
+def _of_a_schedule(op: Any) -> bool:
+    return str(op.id).startswith("schedules.")
+
+
 async def _schedules(wire: _Wire) -> None:
     timing = {
         "name": "n",
@@ -160,7 +164,9 @@ async def _schedules(wire: _Wire) -> None:
         "max_run_s": 30,
         "max_tokens": 1000,
     }
-    for op in schedules.operations():
+    job = {"job_id": "job-1"}
+    await schedules.handle_job_cancel(_context(wire), job, _op_named(id="jobs.cancel"))
+    for op in filter(_of_a_schedule, schedules.operations()):
         whole = op.id in ("schedules.create", "schedules.update")
         params = timing if whole else {"name": "n", "limit": 5}
         await schedules.handle_schedule(_context(wire), params, op)

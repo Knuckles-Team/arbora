@@ -226,3 +226,27 @@
   caller_surface: a2a
   policy: allow
   expected: true
+
+- name: host-only-rule-denies-an-undelegated-human
+  specs: [ARBORA-OPS-R931.3]
+  principal_rule: host_only
+  op_scopes: [ops:probe]
+  op_surfaces: [mcp]
+  caller_kind: human
+  caller_delegated: false
+  caller_scopes: [ops:probe]
+  caller_surface: mcp
+  policy: allow
+  expected: false
+
+- name: host-only-rule-allows-arbora-itself
+  specs: [ARBORA-OPS-R931.3]
+  principal_rule: host_only
+  op_scopes: [ops:probe]
+  op_surfaces: [mcp]
+  caller_kind: service
+  caller_delegated: false
+  caller_scopes: [ops:probe]
+  caller_surface: mcp
+  policy: allow
+  expected: true

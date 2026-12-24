@@ -105,4 +105,4 @@ async def test_explanation_and_notes_forward_engine_reads_and_refuse_stale_revis
     request = sent[-1][1]["request"]
     assert request["after_sequence"] == 0 and request["limit"] == 50
     for op in OPS.values():
-        assert op.scopes == {"kg:read"} and op.effect.name == "READ"
+        assert op.scopes == {"kg:read", "source:read"} and op.effect.name == "READ"

@@ -72,7 +72,8 @@ async def test_discovery_and_invoke_preserve_principal_rules(local_mode, rule):
     caller = caller_from_session(anonymous.session(), credential_kind="none")
     op = read_op(principals=rule)
     services, *_ = setup_services(op)
-    allowed = rule is PrincipalRule.ANY
+    # The local person of an installation without sign-in owns the engine.
+    allowed = rule in {PrincipalRule.ANY, PrincipalRule.HOST_ONLY}
     assert authorized(op, caller, policy=lambda *_: True) is allowed
     assert (
         bool(await visible_ops(services.registry, caller, services.policy_gate))

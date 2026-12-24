@@ -80,7 +80,10 @@ async def test_config_layers_forward_the_read(monkeypatch: pytest.MonkeyPatch) -
     layers = {"layers": [{"layer": "company", "scope": "c", "revision": 1}]}
     sent = _record(monkeypatch, config_layers, layers)
     reply = await config_layers.handle_config_layers(caller_context(), {}, NO_OP)
-    assert reply == {"value": layers} and sent[0][:2] == ("ConfigLayers", {})
+    assert reply == {"value": layers} and sent[0][:2] == (
+        "ConfigLayers",
+        {"request": {}},
+    )
 
 
 @pytest.mark.spec("ARBORA-OPS-R969")

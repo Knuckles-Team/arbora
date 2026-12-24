@@ -104,5 +104,8 @@ async def test_agents_are_path_discovered_with_admitted_sequence_and_artifacts_a
             context, {"artifact_ref": "blob:other"}, OPS["design.artifacts.get"]
         )
     assert absent.value.code == "NOT_FOUND"
-    for op in OPS.values():
-        assert op.scopes == {"fleet:read"} and op.effect.name == "READ"
+    assert {op.id: op.scopes for op in OPS.values()} == {
+        "design.agents.list": {"fleet:read"},
+        "design.artifacts.get": {"fleet:read", "source:read"},
+    }
+    assert all(op.effect.name == "READ" for op in OPS.values())

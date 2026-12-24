@@ -404,8 +404,13 @@ failure, not a warning to suppress.
 
 ### Back up and restore
 
-Backup and restore are work on the host; no operation and no tool does them. The
-command `arbora-production-ops` talks to the running engine with the settings of
+A restore is work on the host; no operation and no tool does it. A backup is made in one
+of two ways. An administrator asks for it with `ops.backup` and confirms it by a new
+sign-in on the console page. Or the host makes and tries it with a command. An engine of
+your own needs a private folder in `MEDULLA_BACKUP_ROOT`; without one `ops.backup` answers
+`engine_backup_folder_not_usable`.
+
+The command `arbora-production-ops` talks to the running engine with the settings of
 arbora: `GRAPH_SERVICE_ENDPOINTS`, `GRAPH_SERVICE_AUTH_SECRET`, `AUTH_JWT_AUDIENCE`,
 `KG_POLICY_VERSION` and `MEDULLA_BIN`. Two more name who asks: `ARBORA_BACKUP_PRINCIPAL`
 is the subject of arbora's own identity, and `ARBORA_BACKUP_TENANT` its tenant.

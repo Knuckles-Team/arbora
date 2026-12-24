@@ -72,7 +72,11 @@ def app(captured: Any, served: Any, monkeypatch: pytest.MonkeyPatch) -> Any:  # 
         client,
         {"SkillTelemetry": engine},
         monkeypatch,
-        {"fixture-verified": person("one", extra_scopes=("telemetry:read",))},
+        {
+            "fixture-verified": person(
+                "one", extra_scopes=("telemetry:read", "telemetry:write")
+            )
+        },
     )
     return app, engine, captured, monkeypatch
 
@@ -114,7 +118,7 @@ def test_measures_rank_find_peers_and_small_cohort_refusal(app: Any) -> None:
     ask = McpAsk(
         captured["invocation"],
         monkeypatch,
-        person("one", extra_scopes=("telemetry:read",)),
+        person("one", extra_scopes=("telemetry:read", "telemetry:write")),
     )
     answer = ask("ask", "skills.measures.read", {"skill_ref": "skill:a@1", **WINDOW})
     assert answer["ok"] is True, answer

@@ -22,12 +22,13 @@ from arbora.api.registry import (
     EgMethod,
     EgSchemaRef,
     Executor,
+    PrincipalRule,
     SubjectRef,
     SubjectSource,
     Verb,
 )
 from arbora.api.registry.eg_binding import EgContractError
-from arbora.api.registry.offer import NOT_SERVED_METHODS, not_offered_row
+from arbora.api.registry.offer import HOST_ONLY, NOT_SERVED_METHODS, not_offered_row
 from tests.api._catalog import method_row, scope_row
 from tests.api.test_eg_binding import _curated, _fixture
 
@@ -111,6 +112,21 @@ _ENGINE_METHODS = {
     "RegisterForeignSource",
 }
 
+_HOST_ONLY_METHODS = sorted(name for name in HOST_ONLY if name.startswith("eg."))
+
+
+def _host_only_rows() -> list[dict]:
+    parts = (name.split(".") for name in _HOST_ONLY_METHODS)
+    return [method_row(name, "kg:read", domain=domain) for _eg, domain, name in parts]
+
+
+def _host_only_names() -> list[str]:
+    return [row["id"] for row in _host_only_rows()]
+
+
+def _host_only(registry: Any) -> set[str]:
+    return {op.id for op in registry if op.principals is PrincipalRule.HOST_ONLY}
+
 
 def _engine_scope_rows(listed_rows: list[dict]) -> list[dict]:
     """The installed engine catalog's scopes the fixture does not already list.
@@ -147,6 +163,8 @@ def provider(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[dict, Pat
                         mutates=op.verb is not Verb.ASK,
                     )
                 )
+    # The raw methods of the host-only rule: the build stops when one of them is missing.
+    document["methods"].extend(_host_only_rows())
     monkeypatch.setattr(eg_binding, "_installed_catalog", lambda: document)
     monkeypatch.setattr(eg_binding, "_EXCLUSIONS", exclusions)
     return document, exclusions
@@ -207,9 +225,11 @@ def test_no_argument_factory_is_deterministic_and_complete(
     assert first.digest == second.digest
     served = _served_operations({row["scope"] for row in provider[0]["scopes"]})
     # A raw engine method that administers has no confirmation, so it is not offered.
-    generated = {"eg.query.Read", "eg.query.Service"}
+    generated = {"eg.query.Read", "eg.query.Service", *_HOST_ONLY_METHODS}
     assert {op.id for op in first} == served.keys() | generated
-    assert all(first[op_id] == op for op_id, op in served.items())
+    # What the engine gives to its administrator only is kept from signed-in people.
+    assert _host_only(first) == HOST_ONLY
+    assert all(first[op_id] == served[op_id] for op_id in served.keys() - HOST_ONLY)
     # An operation whose engine permission does not exist yet is not offered.
     assert "process.plan" not in served
     assert "process.plan" in {op.id for op in _declared_operations()}
@@ -232,7 +252,9 @@ def test_only_exact_curated_method_is_suppressed(
     bindings = [
         op.binding.service for op in registry if isinstance(op.binding, EgMethod)
     ]
-    assert sorted(bindings) == sorted(["Read", "Service", *sorted(_ENGINE_METHODS)])
+    assert sorted(bindings) == sorted(
+        ["Read", "Service", *_ENGINE_METHODS, *_host_only_names()]
+    )
     assert registry.get("eg.query.Read") is None
     curated = registry["query.read"].binding
     assert isinstance(curated, EgMethod)
