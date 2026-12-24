@@ -295,6 +295,7 @@ def operations() -> tuple[OpSpec, ...]:
             params=ScheduleRefParams,
             # The engine lets only the owner delete, so a preview is enough, but an agent
             # under the person's login can not do it.
+            effect=Effect.DESTRUCTIVE,
             confirm=Confirm.PLAN,
             principals=PrincipalRule.HUMAN_UNDELEGATED,
             surfaces=frozenset(

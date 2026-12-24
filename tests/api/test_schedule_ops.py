@@ -81,9 +81,9 @@ def test_operations_declare_scopes_effects_and_keys() -> None:
         assert OPS[op_id].scopes == {"loops:control"}
         assert OPS[op_id].effect is Effect.WRITE
         assert OPS[op_id].idempotency.name == "KEY_REQUIRED"
-    assert OPS["schedules.runs"].scopes == {"loops:read"}
+    assert OPS["schedules.runs"].scopes == {"loops:read", "jobs:write"}
     assert OPS["schedules.runs"].effect is Effect.READ
-    assert OPS["schedules.delete"].effect is Effect.WRITE
+    assert OPS["schedules.delete"].effect is Effect.DESTRUCTIVE
     assert Surface.CONSOLE in OPS["schedules.delete"].surfaces
 
 
@@ -136,7 +136,7 @@ async def test_delete_requires_a_preview_a_person_and_the_owner(
     _serve(monkeypatch)
     # The engine checks the owner, so the person needs a preview and no approval.
     assert OPS["schedules.delete"].confirm is Confirm.PLAN
-    assert OPS["schedules.delete"].effect is Effect.WRITE
+    assert OPS["schedules.delete"].effect is Effect.DESTRUCTIVE
     assert OPS["schedules.delete"].principals.name == "HUMAN_UNDELEGATED"
     assert Surface.CONSOLE in OPS["schedules.delete"].surfaces
     client = _Client(refuse="SCHEDULE_NOT_FOUND")
@@ -202,7 +202,7 @@ async def test_runs_returns_engine_tick_history_unchanged(
         context, {"name": "n", "limit": 5}, OPS["schedules.runs"]
     )
     assert answer == {"value": ticks}
-    assert OPS["schedules.runs"].scopes == {"loops:read"}
+    assert OPS["schedules.runs"].scopes == {"loops:read", "jobs:write"}
 
 
 @pytest.mark.spec("ARBORA-OPS-R022.2.11")
