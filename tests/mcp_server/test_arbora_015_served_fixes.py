@@ -10,6 +10,7 @@ import pytest
 
 from arbora.core.settings import RuntimeConfig
 from arbora.security.process_authority import ProcessAuthority
+from tests._eg_fakes import service_session
 
 # ── fleet.call: probe-primed schema and annotations ──────────────────────────
 
@@ -357,7 +358,7 @@ def test_the_a2a_run_uses_the_task_id_and_the_fleet_tools(
         auth.runs._run(
             object(),
             item_id="workitem:orchestrator:" + task_id,
-            session=SimpleNamespace(tenant="t"),
+            session=service_session("t", "g"),
             agent_name=agent_name,
             task="search",
             task_id=task_id,

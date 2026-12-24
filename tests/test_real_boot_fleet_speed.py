@@ -23,6 +23,7 @@ from typing import Any
 import httpx
 import pytest
 
+from arbora.semantic_provisioning import TENANT_GRAPH_TYPE
 from tests import test_real_boot as real_boot
 from tests._engine_watch import EngineWatch, peak_memory_gb
 from tests.test_real_boot import (  # noqa: F401
@@ -58,7 +59,7 @@ async def _create_tenant_graph(setup: dict[str, Any]) -> None:
     connection = real_boot._process_connection(setup["socket_path"], setup["secret"])
     client = await MedullaClient.connect(**connection)
     try:
-        await client.tenants.create(real_boot.TENANT_GRAPH)
+        await client.tenants.create(real_boot.TENANT_GRAPH, TENANT_GRAPH_TYPE)
     finally:
         await client.close()
 

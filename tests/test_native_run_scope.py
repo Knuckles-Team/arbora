@@ -16,22 +16,10 @@ from arbora.a2a.authority import WorkItemA2AAuthority
 from arbora.api.domain.agent_host.host_port_adapters import (
     HostPortsSlot,
 )
+from tests._eg_fakes import service_session
 
 pytestmark = pytest.mark.spec("ARBORA-OPS-R001")
-SESSION = SimpleNamespace(
-    tenant="tenant",
-    graph="graph",
-    engine_verified_context=lambda: {
-        "principal": "test-principal",
-        "tenant": "tenant",
-        "audience": "test-audience",
-        "agent_id": "test-principal",
-        "roles": [],
-        "scopes": ["kg:read", "kg:write"],
-        "policy_version": "test-policy",
-        "delegation": [],
-    },
-)
+SESSION = service_session("tenant", "graph")
 CLAIM = {
     "claimed": True,
     "tenant": "tenant",
