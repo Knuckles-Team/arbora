@@ -8,22 +8,31 @@ any wait reads again.
 
 from __future__ import annotations
 
+import logging
 import time
 from collections.abc import Awaitable, Callable, Iterable, Mapping, MutableMapping
 from dataclasses import dataclass
+from enum import StrEnum
+from types import MappingProxyType
 from typing import Any
 
 from .token_age import Cutoff
 
 __all__ = [
     "PersonReading",
+    "RIGHTS_EDGES",
+    "RIGHTS_TERMINALS",
     "PresentRights",
+    "RightsEvent",
+    "RightsState",
     "RightsWithdrawn",
     "keep_for_request",
     "require_present_rights",
+    "rights_transition",
     "take_for_request",
 ]
 
+logger = logging.getLogger(__name__)
 #: Where the request keeps it between its first door and the one that names the person.
 _KEY = "arbora.person_reading"
 #: A request that waited longer than this in between reads again.
@@ -66,8 +75,57 @@ def take_for_request(
     return None
 
 
+class RightsState(StrEnum):
+    """What is known of the rights with which a running request was admitted."""
+
+    HELD = "held"
+    UNKNOWN = "unknown"
+    ENDED = "ended"
+
+
+class RightsEvent(StrEnum):
+    """What a read of the person answered."""
+
+    CONFIRMED = "confirmed"
+    UNANSWERED = "unanswered"
+    LOST = "lost"
+
+
+_R, _RE = RightsState, RightsEvent
+RIGHTS_INITIAL = _R.HELD
+#: A right that comes back serves the next request, never the one that lost it.
+RIGHTS_TERMINALS = (_R.ENDED,)
+RIGHTS_EDGES: Mapping[tuple[RightsState, RightsEvent], RightsState] = MappingProxyType(
+    {
+        (_R.HELD, _RE.CONFIRMED): _R.HELD,
+        (_R.HELD, _RE.UNANSWERED): _R.UNKNOWN,
+        (_R.HELD, _RE.LOST): _R.ENDED,
+        (_R.UNKNOWN, _RE.CONFIRMED): _R.HELD,
+        (_R.UNKNOWN, _RE.UNANSWERED): _R.UNKNOWN,
+        (_R.UNKNOWN, _RE.LOST): _R.ENDED,
+    }
+)
+
+
 class RightsWithdrawn(PermissionError):
-    """The person of a running request lost a right of the request, or nobody can say."""
+    """The request goes no further: a right is gone, or nobody can say."""
+
+    code = "RIGHTS_WITHDRAWN"
+    machine = "request_rights"
+
+    def __init__(self, state: RightsState, event: RightsEvent) -> None:
+        self.from_state, self.event = state, event
+
+    def __str__(self) -> str:
+        return f"{self.code}: state {self.from_state.value}, event {self.event.value}"
+
+
+def rights_transition(state: RightsState, event: RightsEvent) -> RightsState:
+    """The one function that decides a move; an ended state accepts no event."""
+    try:
+        return RIGHTS_EDGES[(state, event)]
+    except KeyError:
+        raise RightsWithdrawn(state, event) from None
 
 
 class PresentRights:
@@ -75,6 +133,7 @@ class PresentRights:
 
     The request that named the person has it. What the request does later, for example a
     step of a plan, a call that waited in a queue or a batch of a sync, asks here first.
+    ``_fire`` is the only writer of ``state``.
     """
 
     def __init__(
@@ -83,28 +142,44 @@ class PresentRights:
         self._held = frozenset(held)
         self._read = read
         self._known_at = time.monotonic()
+        self.state = RIGHTS_INITIAL
 
     async def require(self) -> None:
-        """Return at once when the last read serves; else read.
+        """Return when the rights are held, by the last read if it serves, else by a new one.
 
         Raises:
-            RightsWithdrawn: a right that the request was admitted with is gone.
-            PersonRefused: the person is locked out, or the engine does not answer.
+            RightsWithdrawn: a right of the request is gone, or nobody can say.
         """
         began = time.monotonic()
-        if began - self._known_at <= RIGHT_AWAY_S:
+        if self._still_serves(began):
             return
-        if self._held - await self._now():
-            raise RightsWithdrawn("a right of this person was withdrawn")
+        self._go_on(await self._asked())
         self._known_at = began
 
-    async def _now(self) -> frozenset[str]:
+    def _still_serves(self, now: float) -> bool:
+        """Whether the last read is enough; an ended right asks nobody any more."""
+        if self.state in RIGHTS_TERMINALS:
+            raise RightsWithdrawn(self.state, _RE.LOST)
+        return self.state is _R.HELD and now - self._known_at <= RIGHT_AWAY_S
+
+    def _go_on(self, event: RightsEvent) -> None:
+        self._fire(event)
+        if event is not _RE.CONFIRMED:
+            raise RightsWithdrawn(self.state, event)
+
+    def _fire(self, event: RightsEvent) -> None:
+        self.state = rights_transition(self.state, event)
+
+    async def _asked(self) -> RightsEvent:
         try:
-            return frozenset(await self._read())
-        except PermissionError:
-            raise
-        except Exception as exc:
-            raise RightsWithdrawn("the rights of this person are unknown") from exc
+            now = frozenset(await self._read())
+        except PermissionError as refused:
+            unread = getattr(refused, "code", "") == "IDENTITY_UNAVAILABLE"
+            return _RE.UNANSWERED if unread else _RE.LOST
+        except Exception:
+            logger.warning("the rights of a person can not be read", exc_info=True)
+            return _RE.UNANSWERED
+        return _RE.LOST if self._held - now else _RE.CONFIRMED
 
 
 async def require_present_rights(session: Any) -> None:

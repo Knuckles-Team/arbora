@@ -33,7 +33,11 @@ from arbora.ingest.connector_sources import (
     FleetSourceSession,
 )
 from arbora.security.actor_context import ActorType
-from arbora.security.person_reading import RightsWithdrawn
+from arbora.security.person_reading import (
+    RightsEvent,
+    RightsState,
+    RightsWithdrawn,
+)
 from arbora.security.session import current_session
 
 DECLARATION = {
@@ -599,7 +603,7 @@ async def test_a_cancelled_sync_stops_before_its_next_batch(wired: Any) -> None:
 @pytest.mark.spec("ARBORA-IDENTITY-R009.8")
 async def test_a_sync_stops_when_its_person_lost_a_right(wired: Any) -> None:
     async def withdrawn() -> None:
-        raise RightsWithdrawn("a right of this person was withdrawn")
+        raise RightsWithdrawn(RightsState.HELD, RightsEvent.LOST)
 
     ada = _person("usr:ada")
     present: Any = SimpleNamespace(require=withdrawn)

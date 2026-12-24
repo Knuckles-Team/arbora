@@ -313,3 +313,86 @@ def test_a_locked_person_is_told_so_and_not_to_sign_in_again(
         with pytest.raises(PersonRefused) as refused:
             asyncio.run(_named(people, claims))
         assert refused.value.code == code
+
+
+_S, _V = person_reading.RightsState, person_reading.RightsEvent
+
+
+@pytest.mark.parametrize(
+    ("state", "event", "target"),
+    [
+        (_S.HELD, _V.CONFIRMED, _S.HELD),
+        (_S.HELD, _V.UNANSWERED, _S.UNKNOWN),
+        (_S.HELD, _V.LOST, _S.ENDED),
+        (_S.UNKNOWN, _V.CONFIRMED, _S.HELD),
+        (_S.UNKNOWN, _V.UNANSWERED, _S.UNKNOWN),
+        (_S.UNKNOWN, _V.LOST, _S.ENDED),
+    ],
+)
+def test_each_move_of_the_rights_of_a_request(
+    state: Any, event: Any, target: Any
+) -> None:
+    assert person_reading.rights_transition(state, event) is target
+    assert len(person_reading.RIGHTS_EDGES) == 6
+
+
+@pytest.mark.parametrize("event", list(_V))
+def test_an_ended_right_accepts_nothing(event: Any) -> None:
+    with pytest.raises(person_reading.RightsWithdrawn) as refused:
+        person_reading.rights_transition(_S.ENDED, event)
+    assert (refused.value.from_state, refused.value.event) == (_S.ENDED, event)
+    assert refused.value.code == "RIGHTS_WITHDRAWN"
+
+
+class _Reads:
+    """What the engine says of the person, one answer after the other."""
+
+    def __init__(self, *answers: Any) -> None:
+        self.left = list(answers)
+
+    async def __call__(self) -> tuple[str, ...]:
+        answer = self.left.pop(0)
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer
+
+
+def _present(*answers: Any) -> tuple[Any, _Reads]:
+    reads = _Reads(*answers)
+    return person_reading.PresentRights(("kg:write",), reads), reads
+
+
+def test_a_right_that_comes_back_does_not_revive_the_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _later(monkeypatch)
+    present, reads = _present((), ("kg:write",))
+
+    async def twice() -> None:
+        for _ in range(2):
+            with pytest.raises(person_reading.RightsWithdrawn):
+                await present.require()
+
+    asyncio.run(twice())
+    assert present.state is _S.ENDED
+    assert len(reads.left) == 1  # the end is final, so nobody asked again
+
+
+@pytest.mark.parametrize(
+    "fault", [OSError("no"), PersonRefused("IDENTITY_UNAVAILABLE")]
+)
+def test_a_request_goes_on_once_the_engine_answers_again(
+    monkeypatch: pytest.MonkeyPatch, fault: Exception
+) -> None:
+    present, _reads = _present(fault, ("kg:write",))
+
+    async def request() -> None:
+        with monkeypatch.context() as patch:
+            patch.setattr(person_reading, "RIGHT_AWAY_S", -1.0)
+            with pytest.raises(person_reading.RightsWithdrawn):
+                await present.require()
+        assert present.state is _S.UNKNOWN
+        await present.require()  # within the short time too: unknown is never enough
+
+    asyncio.run(request())
+    assert present.state is _S.HELD
