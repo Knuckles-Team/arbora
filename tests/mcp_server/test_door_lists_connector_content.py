@@ -156,6 +156,7 @@ class _Door:
             tenant="t",
             session=SimpleNamespace(actor=actor),
             request_id="r",
+            direct=True,
         )
 
     async def _invoke(

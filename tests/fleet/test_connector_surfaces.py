@@ -11,9 +11,11 @@ import pytest
 from arbora.access.action_policy import ActionPolicies
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.fleet import onboarding as _onboarding_module
+from arbora.fleet.asked_calls import AskedCalls
 from arbora.fleet.catalog_items import CatalogItem, FleetCatalog
 from arbora.fleet.declarations import Declarations
 from arbora.fleet.gateway_ops import ConfirmingTools, FleetGateway
+from arbora.fleet.listed_servers import DIRECT_CALL_REQUIRED
 from arbora.fleet.multiplexer_ops import MultiplexerOps
 from arbora.fleet.onboarding import FleetOnboarding, OnboardingReport, _onboard_all
 from arbora.fleet.onboarding_capture import FleetEndpoint
@@ -75,11 +77,17 @@ def _caller(*scopes: str) -> Any:
     actor = SimpleNamespace(authenticated=True, actor_id="p", tenant_id="t")
     session = SimpleNamespace(actor=actor)
     return SimpleNamespace(
-        effective_scopes=frozenset(scopes), principal="p", tenant="t", session=session
+        effective_scopes=frozenset(scopes),
+        principal="p",
+        tenant="t",
+        session=session,
+        direct=True,
     )
 
 
-def _gateway(*, hidden: frozenset[str] = frozenset()) -> tuple[FleetGateway, _Mux]:
+def _gateway(
+    *, hidden: frozenset[str] = frozenset(), level: str = ""
+) -> tuple[FleetGateway, _Mux]:
     async def source() -> tuple[CatalogItem, ...]:
         return _items()
 
@@ -117,6 +125,7 @@ def _gateway(*, hidden: frozenset[str] = frozenset()) -> tuple[FleetGateway, _Mu
         catalog_ops=ops,
         surface_mux=mux,
         confirming_tools=ConfirmingTools(),
+        asked_calls=AskedCalls(lambda _server: level, None),
     )
     return gateway, mux
 
@@ -340,3 +349,47 @@ def test_a_schema_that_is_not_projected_shows_with_its_sizes() -> None:
     assert "unprojected_schemas" not in pack_surface_report(
         SimpleNamespace(archive=archive, unprojected_schemas=())
     )
+
+
+async def _refused(gateway: FleetGateway, caller: Any) -> list[tuple[str, Any]]:
+    found = []
+    for call in (
+        gateway.prompts_get(caller, server=FULL, name="triage", arguments={"a": "b"}),
+        gateway.resources_read(caller, server=FULL, uri=SKILL_URI),
+    ):
+        with pytest.raises(OperationRefused) as refused:
+            await call
+        found.append((refused.value.code, refused.value.details.get("reason")))
+    return found
+
+
+@pytest.mark.spec("ARBORA-FLEET-R040.5")
+@pytest.mark.asyncio
+async def test_content_of_a_server_with_secrets_goes_only_to_the_person(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_delegation(monkeypatch)
+    gateway, mux = _gateway(level="all")
+    person = _caller("mcp:discover", "mcp:delegate")
+    inside = SimpleNamespace(**{**vars(person), "direct": False})
+    refused = await _refused(gateway, inside)
+    assert refused == [("POLICY_DENIED", DIRECT_CALL_REQUIRED)] * 2
+    assert mux.prompts == [] and mux.reads == []
+    await gateway.resources_read(person, server=FULL, uri=SKILL_URI)
+    assert mux.reads == [(FULL, SKILL_URI)]
+
+
+@pytest.mark.spec("ARBORA-FLEET-R040.5")
+@pytest.mark.asyncio
+async def test_a_connector_that_is_taken_out_serves_no_content(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_delegation(monkeypatch)
+    monkeypatch.setattr(
+        "arbora.fleet.gateway_ops.taken_out", lambda _server: "its proof was revoked"
+    )
+    gateway, mux = _gateway()
+    refused = await _refused(gateway, _caller("mcp:discover", "mcp:delegate"))
+    reason = "the connector is taken out, its proof was revoked"
+    assert refused == [("UNAVAILABLE", reason)] * 2
+    assert mux.prompts == [] and mux.reads == []

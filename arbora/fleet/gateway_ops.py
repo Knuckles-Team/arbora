@@ -819,6 +819,16 @@ class FleetGateway:
             caller, "resources", **params
         )
 
+    def _require_open(self, server: str, caller: Any) -> None:
+        """Hold a prompt or a resource to the rules of a call (ARBORA-FLEET-R040.5).
+
+        The connector is not taken out, and the content of a server with secrets goes only
+        to the person who asked.
+        """
+        self._asked_calls.require_direct(server, caller)
+        mark_connector_call(silent=self._asked_calls.holds_secrets(server))
+        _refuse_taken_out(server)
+
     def _relay_mux(self) -> Any:
         if self._surface_mux is None:
             raise RuntimeError("fleet surface relay is not bound")
@@ -834,6 +844,7 @@ class FleetGateway:
     ) -> Any:
         ops = self._catalog(caller, "mcp:delegate")
         mux = self._relay_mux()
+        self._require_open(server, caller)
         item = await ops.admitted_surface_item(caller, "prompts", server, name)
         supplied = dict(arguments or {})
         _require_prompt_arguments(item, supplied)
@@ -852,6 +863,7 @@ class FleetGateway:
     async def resources_read(self, caller: Any, *, server: str, uri: str) -> Any:
         ops = self._catalog(caller, "mcp:delegate")
         mux = self._relay_mux()
+        self._require_open(server, caller)
         await ops.admitted_surface_item(caller, "resources", server, uri)
         with _verified_delegation(caller):
             return await mux.read_server_resource(

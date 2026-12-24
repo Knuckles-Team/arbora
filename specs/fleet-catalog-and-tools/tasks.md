@@ -427,6 +427,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T155 ARBORA-FLEET-R039.5 Evidence.
 - [ ] T156 ARBORA-FLEET-R039.6 Hot-path proof.
 - [ ] T157 ARBORA-FLEET-R040 arbora serves and reports the prompts, skills and resources of each connector.
+- [ ] T9486 ARBORA-FLEET-R040.5 A prompt and a resource keep the rules of a call. Size: S, 1 PR, 2 hours.
 - [ ] T158 ARBORA-FLEET-R040.1 The served gateway forwards the relay ops.
 - [ ] T159 ARBORA-FLEET-R040.2 A relay read survives a child restart.
 - [ ] T270 ARBORA-FLEET-R040.3 One paged fleet census, and the per-server read agrees with it.

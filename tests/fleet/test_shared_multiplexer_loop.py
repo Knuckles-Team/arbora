@@ -128,10 +128,6 @@ def test_webui_helpers_use_one_owner_loop_for_inventory_call_and_resource() -> N
             self.calls.append(("list", threading.get_ident(), server))
             return [{"name": "search"}]
 
-        async def read_server_resource(self, **kwargs: Any) -> dict[str, str]:
-            self.calls.append(("read", threading.get_ident(), kwargs))
-            return {"uri": kwargs["uri"], "text": "<main />", "mimeType": "text/html"}
-
     mux = FakeMultiplexer()
     owner = _LoopOwner(mux)
     owner.start()
@@ -153,7 +149,15 @@ def test_webui_helpers_use_one_owner_loop_for_inventory_call_and_resource() -> N
             mux.calls.append(("call", threading.get_ident(), (op, params)))
             return answers[params["tool"]]
 
+        async def ask(*, op: str, params: dict[str, Any]) -> dict[str, Any]:
+            session = current_session()
+            assert session is not None and session.actor.actor_id == "owner-a"
+            mux.calls.append(("read", threading.get_ident(), (op, params)))
+            read = {"uri": params["uri"], "text": "<main />", "mimeType": "text/html"}
+            return {"ok": True, "result": {"value": read}, "meta": {}}
+
         tools_of_host.bind_verb("act", act)
+        tools_of_host.bind_verb("ask", ask)
         helpers = webui_mcp_delegation_helpers(tools_of_host)
 
         async def refused(tool: str) -> str:
@@ -196,6 +200,8 @@ def test_webui_helpers_use_one_owner_loop_for_inventory_call_and_resource() -> N
         params = {"server": "docs", "tool": "search", "arguments": {"q": "x"}}
         assert mux.calls[1][2] == ("fleet.call", params)
         assert resource["text"] == "<main />"
+        asked = {"server": "docs", "uri": "ui://docs/main"}
+        assert mux.calls[-1][2] == ("fleet.resources.read", asked)
         assert [call[0] for call in mux.calls] == [
             "list",
             "call",
