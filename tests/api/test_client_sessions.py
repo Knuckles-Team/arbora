@@ -9,6 +9,8 @@ from typing import Any
 import msgpack
 import pytest
 
+from arbora.api.errors import EngineRefusal
+from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import client_sessions
 from arbora.api.ops.identity import handle_clients_get, handle_clients_list
 from arbora.identity.client_session import session_node_id
@@ -21,6 +23,8 @@ pytestmark = pytest.mark.spec("ARBORA-IDENTITY-R026.2")
 
 #: The handlers do not read their own declaration.
 OP: Any = None
+#: A person who may read rows in the engine.
+READER = frozenset({"identity:self", "node:read"})
 
 
 @pytest.fixture
@@ -72,6 +76,7 @@ class TwoWriters:
     def __init__(self) -> None:
         self.process: dict[str, dict[str, Any]] = {}
         self.own: dict[str, dict[str, Any]] = {}
+        self.refuses = False
 
     def add(self, held: dict[str, dict[str, Any]], who: str, session_id: str) -> None:
         record = {"principal": who, "tenant": TENANT, "session_id": session_id}
@@ -86,8 +91,13 @@ class TwoWriters:
             nodes = sorted(n for n in held if n > after)[: params["limit"]]
         return [[n, msgpack.packb(held[n])] for n in nodes]
 
-    async def as_caller(self, _context: Any, method: str, params: Any) -> Any:
+    async def as_caller(self, context: Any, method: str, params: Any) -> Any:
+        self._admit(context.caller.effective_scopes)
         return self._answer(self.own, method, params)
+
+    def _admit(self, scopes: frozenset[str]) -> None:
+        if self.refuses or "node:read" not in scopes:
+            raise EngineRefusal("ACCESS_DENIED")
 
     async def as_process(
         self, _context: Any, method: str, params: Any, *, scope: str
@@ -122,7 +132,25 @@ def test_a_person_pages_through_their_own_records_of_both_writers(
         who = "usr:ada" if number % 3 == 0 else "usr:bob"
         records.add(records.process, who, f"s{number}")
     records.add(records.own, "usr:ada", "s2x")
-    assert _pages(caller("usr:ada"), 2) == [["s0", "s2x"], ["s3", "s6"]]
+    ada = caller("usr:ada", scopes=READER)
+    assert _pages(ada, 2) == [["s0", "s2x"], ["s3", "s6"]]
+
+
+def test_a_person_without_the_right_to_read_rows_sees_only_their_own_records(
+    records: TwoWriters,
+) -> None:
+    records.add(records.process, "usr:ada", "s1")
+    records.add(records.process, "usr:bob", "s2")
+    ada = caller("usr:ada", scopes=frozenset({"identity:self"}))
+    assert _pages(ada, 5) == [["s1"]]
+    with pytest.raises(OperationRefused, match="CLIENT_NOT_FOUND"):
+        asyncio.run(handle_clients_get(context(ada), {"session_id": "s2"}, OP))
+
+
+def test_a_refusal_of_the_engine_is_no_empty_list(records: TwoWriters) -> None:
+    records.refuses = True
+    with pytest.raises(EngineRefusal):
+        _pages(caller("usr:ada", scopes=READER), 5)
 
 
 def test_somebody_elses_record_is_as_absent_as_none(records: TwoWriters) -> None:

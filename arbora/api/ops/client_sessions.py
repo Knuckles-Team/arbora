@@ -35,12 +35,22 @@ def _rows(blob: Any) -> Rows:
 
 
 async def _both(context: Any, method: str, params: dict[str, Any]) -> tuple[Rows, Rows]:
-    """The rows that arbora's process sees, and the ones of the caller."""
+    """The rows that arbora's process sees, and the ones that the caller may read."""
     process = await engine_send_as_process(
         context, method, params, scope=PROCESS_READ_SCOPE
     )
-    own = await engine_send(context, method, params)
-    return _rows(decode(process)), _rows(decode(own))
+    return _rows(decode(process)), await _as_caller(context, method, params)
+
+
+async def _as_caller(context: Any, method: str, params: dict[str, Any]) -> Rows:
+    """The rows of the caller, who is asked only with the engine's right to read rows.
+
+    A person without it still sees their own records of the process. A refusal of the
+    engine stays one.
+    """
+    if PROCESS_READ_SCOPE not in context.caller.effective_scopes:
+        return {}
+    return _rows(decode(await engine_send(context, method, params)))
 
 
 async def session_record(
