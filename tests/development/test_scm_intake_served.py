@@ -126,7 +126,7 @@ def intake(
         fixture.normalizer.append((server, tool, arguments, context.caller.principal))
         return EVENT
 
-    monkeypatch.setattr(scm_intake, "_call_connector", normalize)
+    monkeypatch.setattr(scm_intake, "_read_connector", normalize)
     monkeypatch.setattr(scm_intake, "_system_clock_ms", lambda: NOW_MS)
     yield app, fixture, stack
     app.state.host.policy.ingress.bind(None)
@@ -385,7 +385,7 @@ def test_polling_reads_only_quiet_proposals_with_the_stored_cursor(
         listed.append((server, tool, arguments))
         return {"events": [EVENT], "next_cursor": "c2"}
 
-    monkeypatch.setattr(scm_intake, "_call_connector", list_events)
+    monkeypatch.setattr(scm_intake, "_read_connector", list_events)
     result = asyncio.run(
         scm_intake.handle_scm_poll(_poll_context(), {}, None)  # type: ignore[arg-type]
     )

@@ -834,14 +834,7 @@ async def _publish_and_execute_native_plan(
             proposal,
             eg,
         )
-        run = await execute_task_plan(
-            plan,
-            _plan_model(context),
-            run_id=admission.run_id,
-            fleet=_fleet_step_tools(context, parsed.fleet_tools, context.caller, plan),
-            screen=_screen(context),
-            ports=_host_ports(context),
-        )
+        run = await _execute_plan(context, parsed, plan, admission.run_id)
     return published_plan, run
 
 
@@ -883,6 +876,25 @@ async def handle_plan_run(
     if result["value"].get("run", {}).get("status") == "completed":
         await gate.settle(context, request)
     return result
+
+
+async def _execute_plan(
+    context: Any, parsed: PlanRunParams, plan: Mapping[str, Any], run_id: str
+) -> dict[str, Any]:
+    """Run the steps of one plan for the caller; the run itself decides no approval."""
+    from arbora.security.anonymous import without_approvals
+    from arbora.security.session import use_session
+
+    caller = context.caller
+    with use_session(without_approvals(caller.session)):
+        return await execute_task_plan(
+            plan,
+            _plan_model(context),
+            run_id=run_id,
+            fleet=_fleet_step_tools(context, parsed.fleet_tools, caller, plan),
+            screen=_screen(context),
+            ports=_host_ports(context),
+        )
 
 
 async def _run_task_plan(context: Any, parsed: PlanRunParams) -> dict[str, Any]:
@@ -957,14 +969,7 @@ async def _run_task_plan(context: Any, parsed: PlanRunParams) -> dict[str, Any]:
                     await engine.publish(request, request["idempotency_key"]),
                     lease,
                 )
-                run = await execute_task_plan(
-                    plan,
-                    _plan_model(context),
-                    run_id=lease.run_id,
-                    fleet=_fleet_step_tools(context, parsed.fleet_tools, caller, plan),
-                    screen=_screen(context),
-                    ports=_host_ports(context),
-                )
+                run = await _execute_plan(context, parsed, plan, lease.run_id)
         except asyncio.CancelledError:
             if native is not None:
                 await _settle_native_plan_run(
@@ -981,15 +986,7 @@ async def _run_task_plan(context: Any, parsed: PlanRunParams) -> dict[str, Any]:
         # The non-native compatibility path has no WorkItem idempotency
         # authority.  Keep its historical plan identity; native admission
         # always uses the caller-bound replay identity above.
-        run_id = _native_plan_run_id(plan)
-        run = await execute_task_plan(
-            plan,
-            _plan_model(context),
-            run_id=run_id,
-            fleet=_fleet_step_tools(context, parsed.fleet_tools, caller, plan),
-            screen=_screen(context),
-            ports=_host_ports(context),
-        )
+        run = await _execute_plan(context, parsed, plan, _native_plan_run_id(plan))
     if native is not None:
         status = run.get("status")
         outcome = (

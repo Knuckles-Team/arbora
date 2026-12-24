@@ -10,12 +10,16 @@ import pytest
 
 from arbora.core.settings import RuntimeConfig
 from arbora.fleet.catalog_composition import compose_multiplexer_ops
+from arbora.fleet.engine_standing import Standing
 from arbora.fleet.feeds import FEED_INTAKE, FeedEventRejected, FeedIntake
 
 
 class _Reader:
     async def read(self, *, fresh: bool = False) -> Any:
         return SimpleNamespace(servers=())
+
+    async def standing(self, _server: str, _part: Any) -> Standing:
+        return Standing(None, None)
 
 
 class _Mux:

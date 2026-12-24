@@ -147,9 +147,14 @@ def post(
     return asyncio.run(execute())
 
 
+def _states(audit: Any) -> set[str]:
+    return {event["result_status"] for event in audit.events}
+
+
 def assert_no_effect(runtime: Any, audit: Any, journal: Any) -> None:
     assert runtime.calls == []
-    assert audit.events == []
+    # A refused act leaves its entry and nothing else (ARBORA-OPS-R036.5).
+    assert _states(audit) <= {"REFUSED"}
     assert journal.rows == {}
 
 

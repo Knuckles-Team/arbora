@@ -41,6 +41,7 @@ from arbora.core.claims import claim_values
 from arbora.core.settings import RuntimeConfig
 from arbora.epistemic import ClientContext, EpistemicClientPool, VerifiedActor
 from arbora.security.anonymous import admitted_actor, session_context
+from arbora.security.person_reading import require_present_rights
 
 __all__ = [
     "SessionRequiredError",
@@ -107,6 +108,7 @@ async def verify_current_from_session(caller: RequestCaller) -> RequestCaller:
     actor = session.actor
     if actor.actor_id != caller.principal or session.tenant != caller.tenant:
         raise SessionRequiredError("verified session no longer matches this caller")
+    await require_present_rights(session)
     claims = session_context(session)
     return replace(caller, engine_claims=freeze_claims(claims))
 

@@ -187,16 +187,6 @@ tasks:
     op: meetings.transcript.subscribe
     params_match: {}
   budget: 3
-- id: messaging-alert
-  area: workstream
-  family: messaging.alert
-  prompt: 'Deliver a monitoring alert to the operator''s default channel. For example: send this alert
-    to the operator.'
-  expect:
-    kind: op_call
-    op: messaging.alert
-    params_match: {}
-  budget: 4
 - id: messaging-channels
   area: workstream
   family: messaging.channels

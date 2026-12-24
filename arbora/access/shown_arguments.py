@@ -36,6 +36,8 @@ __all__ = [
 ]
 
 NOT_SHOWN = "[NOT_SHOWN]"
+#: What the connector SDK puts in the place of a secret value.
+_MASK = "[REDACTED_SECRET]"
 #: Most arguments one approval item lists, and the longest text it shows of one.
 _MAX_SHOWN = 64
 _MAX_TEXT = 500
@@ -83,6 +85,33 @@ def shown_arguments(
     # By place first: a declared yes or no has no text that could be found again.
     masked = mask_values(mask_arguments(arguments, secret_paths, secrets), secrets)
     return dict(sanitize_tool_response(masked))
+
+
+def _kind(value: Any) -> str:
+    if isinstance(value, bool):
+        return "yes or no"
+    if isinstance(value, int | float):
+        return "number"
+    if isinstance(value, Mapping):
+        return "group of values"
+    if isinstance(value, list | tuple):
+        return "list"
+    return "empty" if value in (None, "") else "text"
+
+
+def _with_kinds(given: Any, shown: Any) -> Any:
+    """``shown`` with the kind of value beside each mask.
+
+    The connector says which values are secret. The kind lets an approver notice a masked
+    value that can be no credential, such as a yes or no or a list of recipients.
+    """
+    if shown == _MASK:
+        return f"{_MASK} {_kind(given)}"
+    if isinstance(given, Mapping) and isinstance(shown, Mapping):
+        return {k: _with_kinds(given.get(k, ""), v) for k, v in shown.items()}
+    if isinstance(given, list | tuple) and isinstance(shown, list | tuple):
+        return [_with_kinds(g, s) for g, s in zip(given, shown, strict=False)]
+    return shown
 
 
 def _part(name: str) -> str:
@@ -155,7 +184,7 @@ def _call_values(
         return plain | _undeclared_values(str(plain["tool"]), given, fixed)
     if not given:
         return plain | {"arguments": {}}
-    values = _leaves(shown_arguments(given, secret_paths))
+    values = _leaves(_with_kinds(given, shown_arguments(given, secret_paths)))
     return plain | {f"arguments.{name}": value for name, value in values}
 
 

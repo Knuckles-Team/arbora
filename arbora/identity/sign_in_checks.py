@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from arbora.core.settings import RuntimeConfig
@@ -116,7 +116,7 @@ async def check_registered_provider(
         SignInMisconfigured: the store belongs to another provider.
     """
     from .deployment_settings import provider_of
-    from .installation import issuer_of
+    from .installation import issuer_of, provider_in_use
 
     idp_id, issuer = provider_of(config)
     try:
@@ -125,9 +125,7 @@ async def check_registered_provider(
         if getattr(error, "code", "") != _NOT_INITIALIZED:
             raise
         rows = ()
-    held: Mapping[str, Any] | None = next(
-        (row for row in rows or () if row.get("idp_id") == idp_id), None
-    )
+    held = provider_in_use(rows, idp_id)
     if held is None:
         logger.warning(
             "People can not sign in yet: the provider is not set up. Run on this host: %s",
@@ -135,6 +133,13 @@ async def check_registered_provider(
         )
         return
     registered = issuer_of(held)
+    earlier_id = held.get("idp_id")
+    if earlier_id != idp_id and registered == issuer:
+        raise SignInMisconfigured(
+            f"This installation knows the provider {issuer} as {earlier_id}, and the "
+            f"settings now call it {idp_id}. Set the earlier name again, or everybody "
+            f"starts as a new person: {SETUP_COMMAND} --accept-change does that."
+        )
     if registered and registered != issuer:
         raise SignInMisconfigured(
             f"This installation was set up with the provider {registered}, and the settings "

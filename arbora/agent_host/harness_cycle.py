@@ -4,7 +4,7 @@
 under the host's one ``HostPorts`` record and reports the trace the harness checks.
 ``HostCycleProvider`` drives one propose-probe-compose-persist-reflect tick: it reads the
 improvement library through ``harness.components.list`` and writes the cycle envelopes through
-``eg.graph.AddNode``, both as the run's delegated principal and tenant over the host's
+``eg.graph.CreateNodeIfAbsent``, both as the run's delegated principal and tenant over the host's
 run-principal call (ARBORA-OPS-R890). Both providers hold no state across ticks and decide
 nothing; the engine owns every fact and refusal.
 """
@@ -27,7 +27,7 @@ __all__ = [
 ]
 
 COMPONENTS_OP = "harness.components.list"
-ENVELOPE_OP = "eg.graph.AddNode"
+ENVELOPE_OP = "eg.graph.CreateNodeIfAbsent"
 #: Most components one tick reads from the improvement library.
 LIBRARY_PAGE = 200
 

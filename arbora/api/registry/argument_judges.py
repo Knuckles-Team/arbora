@@ -7,11 +7,12 @@ as a removal, and so does every value that it does not know.
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import Callable, Mapping
 from typing import Any
 
 import msgpack
+
+from arbora.api.registry.closed_forms import inserts_only
 
 __all__ = [
     "UNREADABLE",
@@ -102,9 +103,10 @@ def inner(plain: str) -> Judge:
     return judge
 
 
-#: ``upsert_edge`` puts one edge in the place of every parallel edge.
+#: ``add_node`` replaces every field of a node that is there, and ``upsert_edge`` puts one
+#: edge in the place of every parallel edge.
 _ADDING = frozenset(
-    {"add_node", "upsert_node", "add_edge", "add_embedding", "declare_embedding_space"}
+    {"upsert_node", "add_edge", "add_embedding", "declare_embedding_space"}
 )
 
 
@@ -142,35 +144,9 @@ def _pair_removal(pair: Any) -> str:
     return _batch_removal(pair[1])
 
 
-_SPARQL_SKIPPED = re.compile(
-    r"""<[^<>"{}|^`\\\s]*>            # an address
-    |\"\"\"(?:"{0,2}(?:[^"\\]|\\.))*+\"\"\"
-    |'''(?:'{0,2}(?:[^'\\]|\\.))*+'''
-    |"(?:[^"\\\r\n]|\\.)*+"
-    |'(?:[^'\\\r\n]|\\.)*+'
-    |\#[^\r\n]*                       # a comment
-    |[?$]\w+                          # a variable
-    |[\w.-]*:[\w.:%-]*                # a prefixed name
-    """,
-    re.VERBOSE | re.DOTALL,
-)
-#: A quote that ends nowhere, or a letter written as its number.
-_SPARQL_UNREADABLE = re.compile(r"""["']|\\[uU]""")
-_SPARQL_WORD = re.compile(r"\w+")
-#: ``COPY`` and ``MOVE`` empty their target graph first.
-_SPARQL_REMOVES = frozenset({"DELETE", "CLEAR", "DROP", "COPY", "MOVE"})
-_SPARQL_ADDS = frozenset({"INSERT", "LOAD", "ADD", "CREATE"})
-
-
 def _update_removal(text: str) -> str:
-    """The first removing keyword of a SPARQL update, or empty."""
-    left = _SPARQL_SKIPPED.sub(" ", text)
-    words = [word.upper() for word in _SPARQL_WORD.findall(left)]
-    found = [word for word in words if word in _SPARQL_REMOVES]
-    if found:
-        return found[0]
-    judged = _SPARQL_UNREADABLE.search(left) is None and _SPARQL_ADDS & set(words)
-    return "" if judged else UNREADABLE
+    """Empty for one certain ``INSERT DATA``; every other SPARQL update may remove."""
+    return "" if inserts_only(text) else "sparql_update"
 
 
 def _graph_write_removal(text: str) -> str:

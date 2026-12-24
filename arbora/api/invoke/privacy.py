@@ -23,6 +23,8 @@ PERSISTED_FIELDS: Mapping[str, tuple[str, str]] = MappingProxyType(
         "eg.graph.AddEdge": ("properties_msgpack", "msgpack"),
         # ARBORA-OPS-R844.2: node writes and mutation batches from the web UI.
         "eg.graph.AddNode": ("properties_msgpack", "msgpack"),
+        "eg.graph.CreateNodeIfAbsent": ("properties_msgpack", "msgpack"),
+        "eg.graph.CompareAndSetNodeFields": ("updates_msgpack", "msgpack"),
         "eg.graph.ApplyMutation": ("query", "json"),
     }
 )

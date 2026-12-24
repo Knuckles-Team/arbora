@@ -43,7 +43,7 @@ def test_generate_config_profile_presets():
     assert not tiny.get("GRAPH_DB_CONNECTION_PROFILE_REF")  # zero-infra
     assert "GRAPH_DB_CONNECTION_PROFILE_REF" in snp
     assert snp["GRAPH_SERVICE_ENDPOINTS"] == "[]"
-    assert "STATE_DB_URI" in ent
+    assert "STATE_DB_URI" not in ent
     assert ent["TASK_QUEUE_BACKEND"] == "kafka"
     assert ent["GRAPH_SERVICE_ENDPOINTS"] == "[]"
     for production in (snp, ent):
@@ -445,7 +445,6 @@ def test_doctor_enterprise_flags_missing(tmp_path):
     # An enterprise config with the required DSN/auth blanked must be unhealthy.
     cfg = generate_config("enterprise")
     cfg["GRAPH_DB_CONNECTION_PROFILE_REF"] = ""
-    cfg["STATE_DB_URI"] = ""
     cfg["AUTH_JWT_JWKS_URI"] = ""
     out = tmp_path / "c.json"
     out.write_text(json.dumps(cfg))

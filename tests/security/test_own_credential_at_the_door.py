@@ -320,6 +320,24 @@ def test_the_process_credential_mints_the_process_and_opens_no_door(
     assert not asyncio.run(_operations_door(keys, _bearer(token)))
 
 
+@pytest.mark.spec("ARBORA-OPS-R931.3")
+def test_only_a_credential_of_this_process_is_arbora_itself(keys: JwksCache) -> None:
+    from arbora.security.request_identity import (
+        actor_from_claims,
+        mint_actor_from_token_sync,
+    )
+
+    def own(**changes: Any) -> bool:
+        claims = {"sub": "robot", "tenant_id": "t", "client_id": "robot-client"}
+        return actor_from_claims({**claims, **changes}, keys.config).own_process
+
+    assert mint_actor_from_token_sync(_own_token(), keys).own_process
+    assert own(azp=CLIENT, client_id=CLIENT)
+    # Another service account, and a person who came through the client of arbora.
+    assert not own() and not own(principal_kind="service")
+    assert not own(azp=CLIENT, client_id=CLIENT, email="ada@example.test")
+
+
 def test_a_person_who_signs_in_through_the_same_client_is_served(
     keys: JwksCache,
 ) -> None:

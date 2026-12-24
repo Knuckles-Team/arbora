@@ -88,6 +88,10 @@ class OwnProcess:
             noted = subject in self._subjects
         return noted or self._is_own_service(claims, subject)
 
+    def is_process(self, claims: Mapping[str, Any]) -> bool:
+        """Whether ``claims`` name arbora itself: a service, and one of its own."""
+        return not is_person(claims) and self.holds(claims)
+
     def _is_own_service(
         self, claims: Mapping[str, Any], subject: tuple[str, str]
     ) -> bool:

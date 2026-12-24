@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import re
 import ssl
-import sys
 import warnings
 from collections.abc import Callable, Mapping, MutableMapping
 from dataclasses import dataclass
@@ -48,6 +47,7 @@ from arbora.core.environment import (
     read_env,
     read_reference,
 )
+from arbora.core.own_python import python_command
 
 _LANGFUSE_DEFAULT_HOST = ""
 
@@ -1231,9 +1231,10 @@ def native_langfuse_mcp_config(
     # The serving extra installs the provider into this same environment.  Launch
     # that exact artifact so a self-contained Arbora never reaches the network,
     # resolves a different provider release, or depends on shell PATH ordering.
+    command, *arguments = python_command("-m", "langfuse_agent.mcp_server")
     config: dict[str, Any] = {
-        "command": sys.executable,
-        "args": ["-m", "langfuse_agent.mcp_server"],
+        "command": command,
+        "args": arguments,
     }
     config.update(
         {

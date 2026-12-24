@@ -546,8 +546,12 @@ class FleetProbe:
         ARBORA-FLEET-R040.2: a child that restarted no longer knows the session.
         That failure tears the generation down, waits a bounded time for the
         supervisor to reconnect, and retries the read once on the new session.
-        Any other failure, or a second dead session, propagates unchanged.
+        Any other failure, or a second dead session, propagates unchanged. The engine is
+        asked before each of the two reads: a mount and a reconnect take seconds.
         """
+        from arbora.fleet.gateway_ops import require_admission
+
+        await require_admission(server_name)
         session = self._live_primary_session(server_name)
         try:
             return await asyncio.wait_for(read(session), timeout=timeout)
@@ -560,6 +564,7 @@ class FleetProbe:
             logger.info(
                 "MCP child %s session re-established for a relay read", server_name
             )
+        await require_admission(server_name)
         session = self._live_primary_session(server_name)
         return await asyncio.wait_for(read(session), timeout=timeout)
 

@@ -313,15 +313,13 @@ def _effect(item: Any) -> tuple[str, str]:
 
 
 @pytest.mark.spec("ARBORA-FLEET-R101.27")
-async def test_a_connector_runs_with_its_declared_effects_before_its_proof(
-    tmp_path,
-) -> None:
+async def test_a_connector_is_served_and_asks_before_its_proof(tmp_path) -> None:
     _view(tmp_path, one=ONE).replace(())
     info = _info(_evidence())
     before = await _tool(info)
-    assert _effect(before) == ("read", "none")
+    assert _effect(before) == ("destructive", "plan")
     assert before.details["release"] == "unproven"
-    assert before.details["attended_only"] is False
+    assert before.details["attended_only"] is True
 
     recorder = _Recorder()
     await release_proof.prove(_gate(recorder), "one", info[release_proof.EVIDENCE])
@@ -612,12 +610,13 @@ async def test_a_corrected_effect_counts_before_the_catalog_is_read(
     source = catalog_sources.CombinedFleetSource(verified=verified, live=live, sdk=sdk)
     tools = {i.server: i for i in await source() if i.kind == "tool"}
     assert _effect(tools["one"])[0] == "destructive"
-    assert _effect(tools["two"])[0] == "read"  # it never had a pack
+    assert _effect(tools["two"])[0] == "destructive"  # nobody has confirmed it
     assert release_proof.asks_until_proven("one", item.name) is not proven
 
     snapshots.append(SimpleNamespace(servers=()))  # the engine holds no pack any more
     tools = {i.server: i for i in await source() if i.kind == "tool"}
-    assert _effect(tools["one"])[0] == "read"
+    left = {True: "read", False: "destructive"}  # nobody confirmed its tools
+    assert _effect(tools["one"])[0] == left[proven]
 
 
 @pytest.mark.parametrize("proven", [True, False])
@@ -702,7 +701,9 @@ async def test_the_scopes_of_a_pack_count_before_the_catalog_is_read(
 def _admitted(name: str) -> Any:
     """A connector in the engine catalog whose pack asks for no scope."""
     return SimpleNamespace(
-        component=SimpleNamespace(server_name=name, component_id=f"mcp:{name}"),
+        component=SimpleNamespace(
+            server_name=name, entry_revision=1, component_id=f"mcp:{name}"
+        ),
         registration=object(),
         content=SimpleNamespace(body=b"{}"),
         provides=[],
@@ -777,9 +778,7 @@ async def test_one_failed_read_of_the_evidence_drops_no_proof(tmp_path) -> None:
 async def test_a_failed_proof_takes_the_connector_out_and_names_it(
     tmp_path, monkeypatch
 ) -> None:
-    from arbora.api.invoke.pipeline import OperationRefused
     from arbora.fleet import release_gate
-    from arbora.fleet.gateway_ops import _refuse_taken_out
 
     engine = FakeEngine()
     view = _view(tmp_path, one=ONE, two=OTHER)
@@ -800,11 +799,8 @@ async def test_a_failed_proof_takes_the_connector_out_and_names_it(
         "reason": "RELEASE_DIGEST_MISMATCH",
     }
     assert release_proof.fleet_faults() == {"release_failed": "one"}
-    with pytest.raises(OperationRefused) as refused:
-        _refuse_taken_out("one")
-    assert refused.value.details["server"] == "one"
-    assert "RELEASE_DIGEST_MISMATCH" in refused.value.details["reason"]
-    _refuse_taken_out("two")
+    assert "RELEASE_DIGEST_MISMATCH" in release_proof.out_of_service("one")
+    assert release_proof.out_of_service("two") == ""
 
     registry.load()  # a new read of the records does not bring it back
     assert not policy_for("one").callable
@@ -932,9 +928,9 @@ async def test_a_path_without_an_approval_calls_no_asking_tool_of_an_unproven_co
     _view(tmp_path, one=ONE).replace(())
     assert call_needs_approval("one", "wipe")  # nothing is known about it yet
     with pytest.raises(FleetToolCallError, match="APPROVAL_REQUIRED"):
-        await call_fleet_tool(server="one", tool="wipe", params={})
+        await call_fleet_tool(read_only=False, server="one", tool="wipe", params={})
     await _tool(_info(_evidence()))  # the catalog holds it as a declared read
-    assert not call_needs_approval("one", "wipe")
+    assert call_needs_approval("one", "wipe")
     assert call_needs_approval("one", "another")
     await release_proof.prove(_gate(_Recorder()), "one", _evidence())
     assert not call_needs_approval("one", "another")
@@ -1104,3 +1100,19 @@ def test_a_list_that_always_fails_does_not_keep_the_others_unpinned(tmp_path) ->
     registry.remember_first_sight()
     seen = again.get("far")
     assert seen is not None and seen.approved["prompt:sum"] == "p"
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.43")
+def test_the_scopes_of_a_connector_that_is_out_are_known_from_its_record(
+    tmp_path,
+) -> None:
+    view = _view(tmp_path, one=ONE, two=OTHER)
+    one = view.get("one")
+    assert one is not None
+    assert release_proof.asked_scopes("one") == frozenset()  # it never had a pack
+    packed = {"has_pack": True, "pack_scopes": ("files:read",), "desired": "disabled"}
+    view.put(one.model_copy(update=packed))
+    assert release_proof.asked_scopes("one") == {"files:read"}
+    view.put(one.model_copy(update={"has_pack": True}))
+    assert release_proof.asked_scopes("one") is None  # nobody knows them yet
+    assert release_proof.asked_scopes("absent") is None

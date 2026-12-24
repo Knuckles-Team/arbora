@@ -66,6 +66,8 @@ class FleetCallDecision:
     secret_arguments: frozenset[str] | None = None
     #: The argument values that the tool's input schema fixes.
     fixed_values: frozenset[tuple[str, str]] = frozenset()
+    #: The digest of the tool's definition; a plan is bound to it (ARBORA-OPS-R918.54).
+    definition: str = ""
     #: The call asks a person also while no approval rule covers it (ARBORA-OPS-R918.28).
     built_in_rule: bool = False
     #: Only a person approves this call, also while the bypass is on (ARBORA-OPS-R918.29).
@@ -135,7 +137,6 @@ EXTERNAL_EFFECT_OPERATIONS: tuple[str, ...] = (
     "fleet.write_back.commit",
     "fleet.tools.pin",
     "fleet.tools.unpin",
-    "messaging.alert",
     "browser.request_call",
     "browser.desktop_action",
     "browser.observe",

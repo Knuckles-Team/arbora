@@ -38,7 +38,7 @@ from arbora.core.a2a_errors import (
 )
 from arbora.modality.models import ModalityRefused
 from arbora.security.key_cache import JwksCache
-from arbora.security.people import SENTENCES
+from arbora.security.people import SENTENCES, PersonRefused, directory_people
 
 from .agent_start import AgentStartRefused
 from .authority import (
@@ -59,6 +59,7 @@ from .faults import answered_with_code, frames_with_code
 from .push import PushRefused
 from .routing import A2AAssemblyUnavailable, A2AOperationBridgeUnavailable
 from .service import A2AService
+from .stream_standing import Admitted, stream_standing
 from .terminal_event import A2ATerminalEventUnavailable
 
 if TYPE_CHECKING:
@@ -314,16 +315,24 @@ def _sse_frame(payload: dict[str, Any], event_seq: int | None = None) -> bytes:
     return f"{prefix}data: {json.dumps(payload, separators=(',', ':'))}\n\n".encode()
 
 
+def _why(end: A2AEventGap | PersonRefused) -> dict[str, Any]:
+    """The error of the last frame of a stream that ends early."""
+    if isinstance(end, A2AEventGap):
+        return {"code": -32010, "message": str(end)}
+    return {"code": -32001, "message": end.sentence, "data": {"code": end.code}}
+
+
 async def _event_frames(
     first: Any,
     stream: A2AEventStream,
     caller: RequestCaller | None,
     request_id: Any,
+    admitted: Admitted,
 ) -> AsyncGenerator[bytes]:
     """Replay the durable events after the cursor, then follow live ones.
 
     Each batch is read inside the caller's session scope; the scope is never
-    held across a ``yield``.
+    held across a ``yield``. ``admitted`` is asked before each one.
     """
 
     def envelope(result: Any) -> dict[str, Any]:
@@ -333,6 +342,7 @@ async def _event_frames(
         if first is not None:
             yield _sse_frame(envelope(first.document()))
         while True:
+            await admitted()
             with caller_session_scope(caller):
                 records = await stream.batch()
             for record in records:
@@ -341,14 +351,8 @@ async def _event_frames(
                 return
             if not records:
                 await stream.wait()
-    except A2AEventGap as gap:
-        yield _sse_frame(
-            {
-                "jsonrpc": "2.0",
-                "id": request_id,
-                "error": {"code": -32010, "message": str(gap)},
-            }
-        )
+    except (A2AEventGap, PersonRefused) as end:
+        yield _sse_frame({"jsonrpc": "2.0", "id": request_id, "error": _why(end)})
     finally:
         stream.close()
 
@@ -382,8 +386,10 @@ async def _stream_response(
     stream = await streaming.resume_from_cursor(task_id, after_seq)
     if stream is None:
         return _error(request_id, -32001, "Task not found", 404)
+    admitted = stream_standing(directory_people(service.config), caller)
+    frames = _event_frames(first, stream, caller, request_id, admitted)
     return StreamingResponse(
-        frames_with_code(request_id, _event_frames(first, stream, caller, request_id)),
+        frames_with_code(request_id, frames),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
     )

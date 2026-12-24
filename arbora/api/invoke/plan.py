@@ -33,6 +33,7 @@ from arbora.api.invoke.approval_rules import OPERATOR_ROLE
 from arbora.api.invoke.gate_class import ASKING_SOURCES, GateResolution
 from arbora.api.invoke.inner_calls import (
     InnerPlan,
+    inner_definition,
     inner_effect_of,
     inner_text,
     needs_a_person,
@@ -80,6 +81,8 @@ PLAN_EDGES: Mapping[tuple[PlanState, PlanEvent], PlanState] = MappingProxyType(
 )
 #: A lease is issued first; every plan reference starts here.
 INITIAL = _P.ISSUED
+#: The kind of the engine lease that holds a plan.
+PLAN_LEASE_KIND = "arbora.plan"
 #: Done, Failed and Expired are real ends: the confirmed call finished, the confirmed call
 #: failed, or the lease lapsed unused. A spent lease is never reused; a new plan is issued.
 TERMINALS = (_P.DONE, _P.FAILED, _P.EXPIRED)
@@ -173,6 +176,8 @@ class PlanBinding:
     only_a_person: str = ""
     #: The WorkItem of the run that asked, or empty (ARBORA-OPS-R918.35).
     asked_by_run: str = ""
+    #: The digest of the called tool's definition, or empty (ARBORA-OPS-R918.54).
+    definition: str = ""
 
     def as_issued(self, grant: Mapping[str, Any]) -> PlanBinding:
         """This binding with the way in which the plan of ``grant`` was asked for."""
@@ -264,7 +269,33 @@ def bind_plan(
         asked_over(caller.session),
         _persons_only(op),
         asking_run_item(),
+        op.definition,
     )
+
+
+#: Why a plan is stale whose connector now serves the tool with another definition.
+TOOL_CHANGED = "the called tool has another definition than when the plan was made"
+
+
+def _another_tool(grant: Mapping[str, Any], binding: PlanBinding) -> bool:
+    """Whether the called tool, or the one of the inner call, changed since the plan."""
+    issued = (
+        str(grant.get("definition") or ""),
+        inner_definition(str(grant.get("inner") or "")),
+    )
+    return issued != (binding.definition, inner_definition(binding.inner))
+
+
+def _stale(grant: Mapping[str, Any], binding: PlanBinding) -> OpError | None:
+    """Why the plan no longer fits the operations, the policy or the called tool."""
+    if (
+        grant.get("registry_digest") != binding.registry_digest
+        or grant.get("policy_revision") != binding.policy_revision
+    ):
+        return OpError("PLAN_STALE")
+    if _another_tool(grant, binding):
+        return OpError("PLAN_STALE", {"reason": TOOL_CHANGED})
+    return None
 
 
 def _recorded_arguments(grant: Mapping[str, Any]) -> Any:
@@ -521,11 +552,8 @@ class EgPlanStore:
         grant = lease.get("grant")
         if not isinstance(grant, Mapping):
             return None, OpError("PLAN_MISMATCH")
-        if (
-            grant.get("registry_digest") != binding.registry_digest
-            or grant.get("policy_revision") != binding.policy_revision
-        ):
-            return None, OpError("PLAN_STALE")
+        if (stale := _stale(grant, binding)) is not None:
+            return None, stale
         # A person may confirm in another client than the one that asked.
         wanted = binding.as_issued(grant).as_grant()
         if any(grant.get(key) != value for key, value in wanted.items()):

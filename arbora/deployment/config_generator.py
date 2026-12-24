@@ -185,7 +185,6 @@ _PROFILE_PRESETS: Mapping[str, dict[str, Any]] = MappingProxyType(
             "MEDULLA_MAX_RESIDENT_GRAPHS": 1024,
             "MEDULLA_LAZY_OPEN_PAGE_SIZE": 4096,
             "MEDULLA_MAX_NODES_PER_GRAPH": 250000,
-            "STATE_DB_URI": "",
             "TASK_QUEUE_BACKEND": "kafka",
             "KAFKA_BOOTSTRAP_SERVERS": "redpanda:9092",
             # Identity authority is deployment-owned and required by doctor; no
@@ -227,7 +226,6 @@ _PROFILE_REQUIRED: Mapping[str, tuple[str, ...]] = MappingProxyType(
         "enterprise": (
             "GRAPH_DB_CONNECTION_PROFILE_REF",
             "GRAPH_SERVICE_ENDPOINTS",
-            "STATE_DB_URI",
             "AUTH_JWT_JWKS_URI",
             "AUTH_JWT_ISSUER",
             "AUTH_JWT_AUDIENCE",
@@ -245,7 +243,6 @@ _RESTART_REQUIRED: frozenset[str] = frozenset(
     {
         "GRAPH_MIRROR_TARGETS",
         "GRAPH_DB_CONNECTION_PROFILE_REF",
-        "STATE_DB_URI",
         "GRAPH_SERVICE_ENDPOINTS",
         "GRAPH_SERVICE_AUTH_SECRET",
         "MEDULLA_ENCRYPTION_KEY_REF",

@@ -25,8 +25,12 @@ from scion_sdk.runner.errors import ReleaseVerificationError
 from arbora.fleet.catalog_items import CatalogItem
 from arbora.fleet.configured_fleet import ConfiguredView, is_configured
 from arbora.fleet.release_gate import RELEASE_URI, ReleaseGate, release_view
-from arbora.fleet.server_class import ServerClass, policy_for
-from arbora.fleet.server_registry import registry_faults, registry_view
+from arbora.fleet.server_class import ServerClass, held_items, policy_for
+from arbora.fleet.server_registry import (
+    ServerRegistration,
+    registry_faults,
+    registry_view,
+)
 from arbora.observability.boot_phases import process_age_s
 from arbora.observability.gateway_metrics import publish_fleet_faults
 
@@ -37,7 +41,12 @@ __all__ = [
     "EVIDENCE",
     "PackEffects",
     "PackScopes",
+    "asked_scopes",
+    "asks_no_more",
     "asks_until_proven",
+    "awaits_confirmation",
+    "changed_tools",
+    "confirmed_effects",
     "drop_changed_proof",
     "failed_proof",
     "is_proven",
@@ -46,6 +55,7 @@ __all__ = [
     "note_catalog",
     "note_check",
     "note_live_effects",
+    "out_of_service",
     "pack_effects",
     "prove",
     "proven_evidence",
@@ -57,6 +67,7 @@ __all__ = [
     "release_proofs",
     "fleet_faults",
     "release_fields",
+    "stated_effects",
     "release_refused",
     "unproven",
     "with_known_effect",
@@ -173,14 +184,31 @@ def _note_proven(view: ConfiguredView, server: str, report: Mapping[str, Any]) -
         view.unrecorded[server] = ""
 
 
+def _was_checked(view: ConfiguredView | None, server: str) -> bool:
+    return view is not None and server in view.proof_notes
+
+
+async def _end_failure(
+    view: ConfiguredView, registration: ServerRegistration, *, again: bool
+) -> None:
+    """Record that a release fits now, where the record may say that it does not.
+
+    The first check of a start knows that from the records it has just read.
+    """
+    if again or registration.proof_failed:
+        await view.record_proof(registration.name)
+
+
 async def prove(gate: ReleaseGate, server: str, evidence: str) -> Mapping[str, Any]:
     """Check the evidence and keep the proof, or raise ``ReleaseVerificationError``."""
     view = configured_view()
     registration = view.get(server) if view is not None else None
+    again = _was_checked(view, server)
     report = await _checked(gate, server, evidence)
     if view is not None and registration is not None:
         view.keep_proof(registration, evidence)
         _note_proven(view, server, report)
+        await _end_failure(view, registration, again=again)
         publish_fleet_faults(fleet_faults())
     return report
 
@@ -370,6 +398,7 @@ async def release_refused(server: str, reason: str, took_s: float = 0.0) -> None
     if reason in _FAILED:
         logger.error("%s is taken out: its release does not fit: %s", server, reason)
         view.take_out(registration, reason)
+        await view.record_proof(server)
         if view.leave is not None:
             await view.leave(server)
     note_check(server, took_s, reason)
@@ -381,10 +410,39 @@ def failed_proof(server: str) -> str:
     return view.failed(server) if view is not None else ""
 
 
+def _failure(server: str) -> str:
+    """The failed check of this process, else the one that the connector's record names."""
+    view = registry_view()
+    found = view.get(server) if view is not None else None
+    recorded = found.proof_failed if found is not None else ""
+    return failed_proof(server) or recorded
+
+
+def asked_scopes(server: str) -> frozenset[str] | None:
+    """The scopes that a connector asks of a caller, also when it is not served now.
+
+    ``None`` when nobody knows them; then only an operator of the fleet learns why.
+    """
+    view = configured_view()
+    found = view.get(server) if view is not None else None
+    if view is None or found is None:
+        return None
+    if found.pack_scopes is not None:
+        return frozenset(found.pack_scopes)
+    known = view.pack_scopes.get(server)
+    return known if found.has_pack or server in view.pack_effects else frozenset()
+
+
+def out_of_service(server: str) -> str:
+    """Why this process refuses each use of a connector; empty when it does not."""
+    why = taken_out(server)
+    return f"the connector is taken out, {why}" if why else ""
+
+
 def taken_out(server: str) -> str:
     """Why a connector is served to nobody, in words; empty for every other server."""
     view = configured_view()
-    if failed := failed_proof(server):
+    if failed := _failure(server):
         return f"its release does not fit: {failed}"
     if view is not None and server in view.damaged:
         return "its record in the engine is damaged; import its pack again"
@@ -556,10 +614,66 @@ def recorded_scopes() -> PackScopes:
     }
 
 
+def confirmed_effects(server: str) -> Mapping[str, str]:
+    """The effects that an administrator confirmed for a connector without a proven pack.
+
+    They count for the address at which the connector was confirmed (R101.40).
+    """
+    found = _confirmation(server)
+    return found.effects if found is not None else {}
+
+
+def _confirmation(server: str) -> ServerRegistration | None:
+    view = configured_view()
+    found = view.get(server) if view is not None else None
+    given = found is not None and not found.has_pack and bool(found.approved_by)
+    return found if given else None
+
+
+def changed_tools(server: str, digests: Callable[[], Mapping[str, str]]) -> set[str]:
+    """The tools that say something else about themselves than when they were confirmed.
+
+    A person confirmed the description and the input schema that they saw. ``digests``
+    gives the present ones, and it is asked only for a confirmed connector (R101.40).
+    """
+    found = _confirmation(server)
+    if found is None:
+        return set()
+    held = held_items(found.approved, digests())
+    return {key.partition(":")[2] for key in held if key.startswith("tool:")}
+
+
 def known_effect(effects: PackEffects, server: str, tool: str) -> str:
-    """The effect of a tool in the last proven pack; one it does not know asks."""
+    """The effect of a tool in the last proven pack, else the one that was confirmed.
+
+    A tool that neither names asks, whatever its connector says about it.
+    """
     pack = effects.get(server)
-    return "read" if pack is None else pack.get(tool, "destructive")
+    known = confirmed_effects(server) if pack is None else pack
+    return known.get(tool, "destructive")
+
+
+def stated_effects(server: str) -> dict[str, str]:
+    """The effect that each tool of a connector without a proof states now."""
+    view = configured_view()
+    return dict(view.live_effects.get(server, {})) if view is not None else {}
+
+
+def asks_no_more(server: str, tool: str, stated: str) -> bool:
+    """Whether the confirmed effect of a tool covers the one that it states now."""
+    confirmed = confirmed_effects(server).get(tool)
+    order = EFFECT_ORDER.index
+    return confirmed is not None and order(stated) <= order(confirmed)
+
+
+def awaits_confirmation(server: str) -> bool:
+    """Whether this connector has neither a proven release nor a proven pack."""
+    view = configured_view()
+    if view is None or not is_configured(server) or view.proven_evidence(server):
+        return False
+    found = view.get(server)
+    packed = server in view.pack_effects or (found is not None and found.has_pack)
+    return not packed
 
 
 def with_known_effect(item: CatalogItem, effects: PackEffects) -> CatalogItem:

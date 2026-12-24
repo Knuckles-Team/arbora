@@ -231,11 +231,23 @@ def _method_idempotency(
     return Idempotency.NONE
 
 
+#: What arbora adds to the engine's own text of a method.
+_ADDED = MappingProxyType(
+    {
+        "ConnectorPack": (
+            " `unbind` ends who may publish the next pack of a connector."
+            " It does not stop calls; to stop them, retire the pack or switch the"
+            " connector off with `fleet.server.disable`."
+        )
+    }
+)
+
+
 def _method_summary(row: dict[str, Any], method_id: str) -> str:
     summary = row.get("note") or re.sub(r"(?<!^)(?=[A-Z])", " ", method_id)
     if not isinstance(summary, str) or not summary.strip():
         raise EgContractError(f"{method_id}: missing summary")
-    return summary.strip()
+    return summary.strip() + _ADDED.get(method_id, "")
 
 
 def _method_stability(row: dict[str, Any], method_id: str) -> Stability:

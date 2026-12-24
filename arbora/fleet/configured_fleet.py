@@ -39,7 +39,7 @@ from arbora.fleet.server_registry import (
     ServerRegistryView,
     _decode,
     _from_file_entry,
-    _node_id,
+    registration_node,
     registry_view,
 )
 from arbora.unique_records import create_record, create_records
@@ -50,12 +50,15 @@ __all__ = [
     "configured_registrations",
     "engine_decides",
     "is_configured",
+    "learn_registration",
 ]
 
 logger = logging.getLogger(__name__)
 
 #: What the history says when arbora records the effects of a pack.
 PACK_EFFECTS = "pack-effects"
+#: What it says when arbora records how the check of a release ended.
+RELEASE_CHECK = "release-check"
 
 #: Name endings that no public address has.
 _INSIDE = (
@@ -152,6 +155,10 @@ def configured_registrations(
     return found
 
 
+async def _nothing(_name: str) -> None:
+    """Nobody records the outcome of a check yet."""
+
+
 class ConfiguredView(ServerRegistryView):
     """The registry view of a deployment: its fleet file under the engine's records."""
 
@@ -169,6 +176,12 @@ class ConfiguredView(ServerRegistryView):
         self._failed: dict[str, tuple[tuple[Any, ...], str]] = {}
         #: Takes a server out of the running catalog; bound by the start of the fleet.
         self.leave: Callable[[str], Awaitable[Any]] | None = None
+        #: Writes how the last check of a connector's release ended into its record.
+        self.record_proof: Callable[[str], Awaitable[None]] = _nothing
+        #: The connectors where that is still to be written.
+        self.proof_unwritten: frozenset[str] = frozenset()
+        #: Makes the running catalog follow a switch that another process has set.
+        self.follow: Callable[[str], None] = lambda _name: None
         #: Called when a proof is dropped, so that nobody is served an older catalog.
         self.proof_dropped: Callable[[], None] = lambda: None
         #: The effects in the pack of each connector that the engine holds or its record
@@ -308,11 +321,38 @@ class ConfiguredView(ServerRegistryView):
         """Take what a person decided; that ends a failure and an old removal."""
         self._failed.pop(registration.name, None)
         self.gone -= {registration.name}
+        self.proof_mark = object()
         super().put(self._merged(registration))
 
     def put_seen(self, registration: ServerRegistration) -> None:
         """Take what arbora itself recorded; a connector that is out stays out."""
         super().put(self._without_failed(self._merged(registration)))
+
+    def learn(self, stored: ServerRegistration) -> bool:
+        """Take the engine's record of one server; whether its switch has moved.
+
+        Another process may have written it (ARBORA-FLEET-R101.42). A record that is not
+        newer changes nothing.
+        """
+        before = self._by_name.get(stored.name)
+        known = before.revision if before is not None else 0
+        if stored.revision <= known or self.left_the_file(stored):
+            return False
+        if not stored.proof_failed and stored.name not in self.proof_unwritten:
+            # This process wrote its failure; whoever wrote after it has ended that.
+            self._failed.pop(stored.name, None)
+        self.put_seen(stored)
+        self.proof_mark = object()
+        return before is None or self._by_name[stored.name].desired != before.desired
+
+    def bars(self, stored: ServerRegistration) -> str:
+        """Why this record allows no use of the connector; empty when it does."""
+        now = self._merged(stored)
+        if now.desired != "enabled":
+            return "an administrator has switched the connector off"
+        if now.proof_failed:
+            return f"its release does not fit: {now.proof_failed}"
+        return ""
 
     def _merged(self, stored: ServerRegistration) -> ServerRegistration:
         """The file decides address and class; the record decides whether it is served.
@@ -376,7 +416,17 @@ def _kept_effects(
     """The effects and scopes of the last proven pack, and who decided the state."""
     if named.kind != "connector":
         return {}
-    return stored.model_dump(include={"origin", "effects", "has_pack", "pack_scopes"})
+    pack = stored.model_dump(include={"origin", "effects", "has_pack", "pack_scopes"})
+    return pack | _confirmation(stored, named)
+
+
+def _confirmation(
+    stored: ServerRegistration, named: ServerRegistration
+) -> dict[str, Any]:
+    """Who confirmed it and how its release was found, at this address only (R101.40)."""
+    if stored.endpoint_fields() != named.endpoint_fields():
+        return {}
+    return stored.model_dump(include={"approved", "approved_by", "proof_failed"})
 
 
 def _desired(stored: ServerRegistration, named: ServerRegistration) -> str:
@@ -417,11 +467,15 @@ def _switched_off(
 
 def _names_of(row: Mapping[str, Any]) -> list[str]:
     """Every name that an unreadable record gives; without one the whole read failed."""
-    key = str(row.get("id") or "").removeprefix(_node_id(""))
+    key = str(row.get("id") or "").removeprefix(registration_node(""))
     names = [name for name in (key, row.get("name")) if name]
     if not names:
         raise ValueError("a server record without a name is unreadable")
     return [str(name) for name in names]
+
+
+#: How often one outcome is written against a record that others change meanwhile.
+_WRITE_TRIES = 5
 
 
 class ConfiguredRegistry(ServerRegistry):
@@ -485,6 +539,48 @@ class ConfiguredRegistry(ServerRegistry):
         for current, pack in self._first_records(list(self._lacking())):
             self._remember(current, PACK_EFFECTS, **pack)
 
+    def unwritten(self) -> frozenset[str]:
+        """The connectors whose last outcome the engine has not taken yet."""
+        return self._view.proof_unwritten
+
+    def remember_proofs(self) -> None:
+        """Try again to write the outcomes that the engine did not take."""
+        for name in sorted(self._view.proof_unwritten):
+            self.remember_proof(name)
+
+    def remember_proof(self, name: str) -> None:
+        """Record how the last check of a release ended (ARBORA-FLEET-R101.42)."""
+        self._view.proof_unwritten |= {name}
+        try:
+            self._write_or_reread(name)
+        except Exception:  # it is tried again after a minute
+            logger.warning("%s: the check is not recorded", name, exc_info=True)
+            return
+        self._view.proof_unwritten -= {name}
+
+    def _write_or_reread(self, name: str) -> None:
+        """Write the outcome; start anew at once when somebody else wrote meanwhile."""
+        for _ in range(_WRITE_TRIES - 1):
+            current = self._record(name)
+            try:
+                return self._write_proof(name, current)
+            except Exception:
+                now = self._record(name)
+                if now is None or current is None or now.revision == current.revision:
+                    raise
+        return self._write_proof(name, self._record(name))
+
+    def _write_proof(self, name: str, current: ServerRegistration | None) -> None:
+        reason = self._view.failed(name)
+        ended = bool(reason or self._view.proven_evidence(name))
+        if current is None or not ended or current.proof_failed == reason:
+            return
+        update = {"proof_failed": reason, "revision": current.revision + 1}
+        seen = current.model_copy(update=update)
+        self._swap(current, seen, RELEASE_CHECK)
+        self._view.put_seen(seen)
+        self._event(RELEASE_CHECK, seen, RELEASE_CHECK)
+
     def _lacking(self) -> Iterator[tuple[ServerRegistration, dict[str, Any]]]:
         """The proven connectors whose record lacks what their pack says."""
         for name, pack in self._proven_packs().items():
@@ -517,7 +613,9 @@ class ConfiguredRegistry(ServerRegistry):
             current.model_copy(update={**pack, "revision": current.revision + 1})
             for current, pack in due
         ]
-        rows = [(_node_id(s.name), self._props(s, PACK_EFFECTS)) for s in first]
+        rows = [
+            (registration_node(s.name), self._props(s, PACK_EFFECTS)) for s in first
+        ]
         try:
             created = create_records(self._engine, REGISTRATION_LABEL, rows)
         except Exception:  # then each record is written on its own
@@ -608,7 +706,7 @@ class ConfiguredRegistry(ServerRegistry):
             super()._swap(old, new, actor)
         elif not create_record(
             self._engine,
-            _node_id(new.name),
+            registration_node(new.name),
             REGISTRATION_LABEL,
             self._props(new, actor),
         ):
@@ -629,6 +727,20 @@ def note_first_sight(name: str, info: Mapping[str, Any]) -> None:
     view = registry_view()
     if isinstance(view, ConfiguredView):
         view.note_first_sight(name, info)
+
+
+def learn_registration(server: str, text: str) -> str:
+    """Take the engine's record of a connector; why it allows no use of it (R101.42)."""
+    view = registry_view()
+    if not isinstance(view, ConfiguredView):
+        return ""
+    try:
+        stored = _decode(text)
+    except ValueError:
+        return "its registration in the engine can not be read"
+    if view.learn(stored):
+        view.follow(server)
+    return "" if view.left_the_file(stored) else view.bars(stored)
 
 
 def is_configured(name: Any) -> bool:

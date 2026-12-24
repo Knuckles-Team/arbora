@@ -71,6 +71,8 @@ class _CallerFacts:
     by_person: bool = False
     #: The one held plan that the person confirmed with this request.
     confirmation: PlanConfirmation | None = None
+    #: Whether this is arbora itself, by the credentials that the process holds.
+    own_process: bool = False
     session: Any = field(default=None, compare=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -309,7 +311,7 @@ def _identity_fields_valid(caller: RequestCaller) -> bool:
 def principal_rule(op: Any, caller: RequestCaller) -> OpError | None:
     rule = op.principals
     if rule not in set(PrincipalRule) or not PrincipalRule(rule).admits(
-        caller.principal_kind, delegated=caller.delegated
+        caller.principal_kind, delegated=caller.delegated, host=caller.own_process
     ):
         return OpError("PRINCIPAL_NOT_ALLOWED")
     return None

@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
+from arbora.core.own_python import python_command
 from arbora.deployment.venv_backup import (
     _unlink_quietly,
 )
@@ -541,7 +542,7 @@ class ImportProbe:
         """Returns ``(completed, error)``; exactly one is falsy."""
         try:
             completed = subprocess.run(  # nosec B603 -- fixed Python executable/script
-                [str(python), "-c", script],
+                python_command("-c", script, python=str(python)),
                 cwd=str(workspace.root),
                 capture_output=True,
                 text=True,
@@ -649,7 +650,7 @@ class SdkFloorProbe:
         )
         try:
             completed = subprocess.run(  # nosec B603 -- fixed Python executable/script
-                [str(python), "-c", script],
+                python_command("-c", script, python=str(python)),
                 cwd=str(workspace.root),
                 capture_output=True,
                 text=True,

@@ -179,12 +179,16 @@ async def test_per_server_read_matches_the_catalog_snapshot(tmp_path) -> None:
 def _snapshot(schema: dict[str, Any]) -> Any:
     tool = SimpleNamespace(
         entry=SimpleNamespace(
-            kind="tool", server_name="craft", upstream_name="edit", summary="Edit"
+            entry_revision=1,
+            kind="tool",
+            server_name="craft",
+            upstream_name="edit",
+            summary="Edit",
         ),
         content=SimpleNamespace(body=json.dumps({"input_schema": schema}).encode()),
     )
     server = SimpleNamespace(
-        component=SimpleNamespace(server_name="craft"),
+        component=SimpleNamespace(entry_revision=1, server_name="craft"),
         registration=object(),
         content=SimpleNamespace(body=b"{}"),
         provides=(tool,),

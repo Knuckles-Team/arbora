@@ -141,7 +141,7 @@ def operations() -> tuple[OpSpec, ...]:
             summary="Send a message to a configured channel after a person approves it",
             examples=("send this message to the team channel",),
             params=MessageSendParams,
-            result=messaging.MessagingAlertResult,
+            result=messaging.DeliveredMessage,
             handler="arbora.api.ops.messaging_channels.handle_message_send",
             scope="kg:write",
         ),

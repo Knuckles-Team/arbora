@@ -211,7 +211,10 @@ async def test_a_pipeline_status_change_emits_one_ci_gate_event() -> None:
             return "receipt"
 
     last: dict[tuple[str, str, str], dict[str, str]] = {}
-    ingest = _ObservedIngest(Inner(), last, "tenant:one", ("everybody",))
+
+    async def hold() -> None: ...
+
+    ingest = _ObservedIngest(Inner(), last, "tenant:one", ("everybody",), hold)
     binding = SimpleNamespace(connector="ci", stream="runs")
     for entities in (
         [run("r1", "queued"), run("r2", "success")],
@@ -337,7 +340,7 @@ async def test_security_verdicts_and_refusals_emit_security_audit() -> None:
 async def test_process_remediation_emits_each_state_through_the_machine(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from arbora.api.invoke.pipeline import _emit_plan_rejection
+    from arbora.api.invoke.admission_events import emit_plan_rejection
     from arbora.api.ops import ops as ops_admin
     from arbora.security.operation_result import OpError
     from tests.api.test_ops_admin_ops import (
@@ -362,8 +365,8 @@ async def test_process_remediation_emits_each_state_through_the_machine(
         await ops_admin.handle_process_terminate(
             ctx, params, _OPS["ops.process.terminate"]
         )
-    _emit_plan_rejection("ops.process.terminate", params, OpError("PLAN_EXPIRED"))
-    _emit_plan_rejection("ops.process.terminate", params, OpError("PLAN_STALE"))
+    emit_plan_rejection("ops.process.terminate", params, OpError("PLAN_EXPIRED"))
+    emit_plan_rejection("ops.process.terminate", params, OpError("PLAN_STALE"))
     events = _drain()
     assert [e.state for e in events] == [
         "proposed",

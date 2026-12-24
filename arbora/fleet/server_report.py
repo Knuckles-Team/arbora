@@ -12,6 +12,12 @@ from functools import partial
 from typing import Any
 
 from arbora.fleet.catalog_sources import external_definitions
+from arbora.fleet.release_proof import (
+    asks_no_more,
+    awaits_confirmation,
+    changed_tools,
+    stated_effects,
+)
 from arbora.fleet.server_admin import admit_call, definitions_digest
 from arbora.fleet.server_class import held_items, stdio_notice
 from arbora.fleet.server_registry import registry_view
@@ -61,12 +67,44 @@ def class_row(name: str, probe: Mapping[str, Any] | None) -> dict[str, Any]:
     }
 
 
-def _connector_detail(registration: Any, _digests: Any) -> dict[str, Any]:
-    """Why a connector gets no service credential (ARBORA-FLEET-R101.21).
+def _all_confirmed(
+    name: str, stated: dict[str, str], definitions: Callable[[], dict[str, str]]
+) -> bool:
+    covered = all(asks_no_more(name, tool, effect) for tool, effect in stated.items())
+    return covered and not changed_tools(name, definitions)
 
-    A connector's row shows no definitions, so nothing computes their digests here: with
-    a hundred connectors that was a large part of every ``fleet.servers`` call.
+
+def _confirm_detail(
+    registration: Any, definitions: Callable[[], dict[str, str]]
+) -> dict[str, Any]:
+    """The call that confirms the tools of a connector without a proven pack (R101.40)."""
+    name = registration.name
+    stated = stated_effects(name)
+    if not stated or not awaits_confirmation(name):
+        return {}
+    if _all_confirmed(name, stated, definitions):
+        return {}
+    digests = definitions()
+    return {
+        "reason": "every tool that was not confirmed asks a person for each call",
+        "admit": admit_call(name, definitions_digest(digests), effects=stated),
+    }
+
+
+def _connector_detail(
+    registration: Any, definitions: Callable[[], dict[str, str]]
+) -> dict[str, Any]:
+    """What is open for a connector: its confirmation and its service credential.
+
+    The digests of the definitions are computed for a connector that a person has to
+    confirm, and for no other: with a hundred connectors that was a large part of every
+    ``fleet.servers`` call.
     """
+    return _confirm_detail(registration, definitions) | _credential_detail(registration)
+
+
+def _credential_detail(registration: Any) -> dict[str, Any]:
+    """Why a connector gets no service credential (ARBORA-FLEET-R101.21)."""
     from arbora.security.service_addresses import SETTING_HINT, named_by_deployment
 
     if not registration.url or named_by_deployment(registration.url):

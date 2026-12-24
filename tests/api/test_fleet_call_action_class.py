@@ -335,7 +335,7 @@ def test_a_rule_change_that_loosens_a_tool_is_gated_by_the_rule_it_replaces(
 
 
 def test_the_class_is_unambiguous_and_fits_the_engine_bound() -> None:
-    assert action_class("messaging.alert", _call()) == "messaging.alert"
+    assert action_class("memory.write", _call()) == "memory.write"
     assert action_class("fleet.call", _call()) == TRUSTED
     names = {
         action_class("fleet.call", _call("b:c", "a")),
@@ -378,4 +378,4 @@ def test_the_handler_binds_the_same_plan_that_was_approved() -> None:
     assert again == {name: grant[name] for name in again}
     shown = json.loads(again["arguments"])
     assert shown["arguments.label"] == "bug"
-    assert shown["arguments.pin_text"] == "[REDACTED_SECRET]"
+    assert shown["arguments.pin_text"] == "[REDACTED_SECRET] text"

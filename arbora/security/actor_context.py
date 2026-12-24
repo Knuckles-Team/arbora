@@ -19,6 +19,10 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from enum import StrEnum
 from types import MappingProxyType
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .person_reading import PresentRights
 
 
 class ActorType(StrEnum):
@@ -378,6 +382,9 @@ class ActorContext:
     # ``actor_type`` is provenance only and proves neither.
     delegated: bool = False
     verified_service: bool = False
+    # Whether the token is a credential of this arbora process itself, compared with those
+    # it holds (arbora.security.own_process); another service account never has it.
+    own_process: bool = False
     # The OAuth client that the verified bearer names; recorded, never an access gate.
     client: str = ""
     #: The client whose token opened this session. It says how a request was asked and never
@@ -392,6 +399,11 @@ class ActorContext:
     #: The person's sign-in at the provider, for records only: no right follows from it,
     #: and unlike ``session_ref`` the engine does not know it.
     person_sign_in: str = ""
+    #: Asks the engine whether the person still holds these rights, for whatever the
+    #: request does after a wait (ARBORA-IDENTITY-R009.8).
+    present_rights: PresentRights | None = field(
+        default=None, compare=False, repr=False
+    )
     credential_lease: CredentialLease | None = field(
         default=None,
         compare=False,

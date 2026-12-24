@@ -113,20 +113,30 @@ async def _call_connector_tool(
     (ARBORA-OPS-R918.30). A tool that asks a person is refused here: the page has no place
     to confirm it, and the plan waits with the person's approvals.
     """
+    assert_bounded_delegated_value(arguments)
+    params = {"server": server_name, "tool": tool_name, "arguments": arguments}
+    return await _served(tools, mux, "act", "fleet.call", params, timeout)
+
+
+async def _served(
+    tools: ToolTable,
+    mux: MCPMultiplexer,
+    verb: str,
+    op: str,
+    params: dict[str, Any],
+    timeout: float,
+) -> Any:
+    """The value of one served operation that the signed-in person runs."""
     from arbora.mcp_server import runtime
 
     require_fleet_capability("delegate", mux.fleet.config)
-    assert_bounded_delegated_value(arguments)
     if current_session() is None:
         raise ToolError("Verified caller session required")
-    act = tools.verbs.get("act")
-    if act is None:
+    ask = tools.verbs.get(verb)
+    if ask is None:
         raise ToolError("Connector calls are unavailable")
-    params = {"server": server_name, "tool": tool_name, "arguments": arguments}
     with runtime.verified_tool_session_scope(tools.authority):
-        envelope = await asyncio.wait_for(
-            act(op="fleet.call", params=params), timeout=timeout
-        )
+        envelope = await asyncio.wait_for(ask(op=op, params=params), timeout=timeout)
     value = _connector_value(envelope)
     assert_bounded_delegated_value(value)
     return value
@@ -165,12 +175,13 @@ async def _call_mcp_tool(
 
 
 async def _read_mcp_resource(
-    *, server_name: str, uri: str, timeout: float = 30.0
+    tools: ToolTable, *, server_name: str, uri: str, timeout: float = 30.0
 ) -> dict[str, str]:
+    """Read one resource as the signed-in person, through ``fleet.resources.read``."""
+    params = {"server": server_name, "uri": uri}
+
     async def read_resource(mux: MCPMultiplexer) -> dict[str, str]:
-        return await mux.read_server_resource(
-            server_name=server_name, uri=uri, timeout=timeout
-        )
+        return await _served(tools, mux, "ask", "fleet.resources.read", params, timeout)
 
     return await run_on_served_multiplexer(read_resource)
 
@@ -180,5 +191,5 @@ def webui_mcp_delegation_helpers(tools: ToolTable) -> WebUiMcpDelegation:
     return WebUiMcpDelegation(
         list_mcp_server_tools=partial(_list_mcp_server_tools, tools),
         call_mcp_tool=partial(_call_mcp_tool, tools),
-        read_mcp_resource=_read_mcp_resource,
+        read_mcp_resource=partial(_read_mcp_resource, tools),
     )

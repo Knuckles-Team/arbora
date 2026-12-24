@@ -22,6 +22,7 @@ from arbora.api.registry import (
     Registry,
     Surface,
 )
+from arbora.fleet.catalog_items import definition_digest
 from arbora.fleet.gateway_ops import (
     AdmittedTool,
     ConfirmingTools,
@@ -450,7 +451,11 @@ async def test_admitted_tool_adapter_rejects_target_or_metadata_drift() -> None:
     tool_for = tool_for_multiplexer_ops(ops)
     caller = object()
     assert await tool_for("s", "t", caller) == AdmittedTool(
-        {"readOnlyHint": True}, None, frozenset({"finance:read"}), "delegated"
+        {"readOnlyHint": True},
+        None,
+        frozenset({"finance:read"}),
+        "delegated",
+        definition=definition_digest(ops.item),
     )
     ops.item.name = "other"
     with pytest.raises(PermissionError, match="not admitted"):
@@ -482,6 +487,7 @@ async def test_service_child_requires_resolved_decision_and_owner(
         release: str = ""
         built_in_rule: bool = False
         only_a_person: bool = True
+        definition: str = ""
 
     invoke_module = ModuleType("arbora.api.invoke")
     vars(invoke_module).update(FleetCallDecision=Decision)

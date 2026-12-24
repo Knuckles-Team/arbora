@@ -427,6 +427,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T155 ARBORA-FLEET-R039.5 Evidence.
 - [ ] T156 ARBORA-FLEET-R039.6 Hot-path proof.
 - [ ] T157 ARBORA-FLEET-R040 arbora serves and reports the prompts, skills and resources of each connector.
+- [ ] T9486 ARBORA-FLEET-R040.5 A prompt and a resource keep the rules of a call. Size: S, 1 PR, 2 hours.
 - [ ] T158 ARBORA-FLEET-R040.1 The served gateway forwards the relay ops.
 - [ ] T159 ARBORA-FLEET-R040.2 A relay read survives a child restart.
 - [ ] T270 ARBORA-FLEET-R040.3 One paged fleet census, and the per-server read agrees with it.
@@ -630,6 +631,13 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T9195 [US1] ARBORA-FLEET-R101.32 A server whose entry left the fleet file is not served.
 - [ ] T9124 [US1] ARBORA-FLEET-R101.26 A running call goes on while its own admission holds.
 - [ ] T9125 [US1] ARBORA-FLEET-R101.27 A configured connector is served before its release is proven.
+- [ ] T9483 [US1] ARBORA-FLEET-R101.40 An administrator confirms the tools of a connector without a proven pack once. Size: S, 1 PR, 3 hours.
+- [ ] T9487 [US1] ARBORA-FLEET-R101.41 What the engine took away is refused at the next call. Size: S, 1 PR, 3 hours.
+- [ ] T9488 [US1] ARBORA-FLEET-R101.42 What one process takes from a connector counts in every process. Size: S, 1 PR, 3 hours.
+- [ ] T9489 [US1] ARBORA-FLEET-R101.43 Only who could use a tool learns why nobody can use it now. Size: S, 1 PR, 2 hours.
+- [ ] T9490 [US1] ARBORA-FLEET-R101.44 A Python child loads no module from the folder in which arbora runs. Size: S, 1 PR, 1 hour.
+- [ ] T9491 [US1] ARBORA-FLEET-R101.45 A running call ends when its connector is switched off. Size: M, 1 PR, 6 hours.
+- [ ] T9492 [US1] ARBORA-FLEET-R101.46 Calls of one person to one connector share a session. Size: M, 1 PR, 8 hours.
 - [ ] T9126 [US1] ARBORA-FLEET-R101.28 An external server of the fleet file is held at what it served first.
 - [ ] T621 [US1] ARBORA-FLEET-R101.18 An unread registry is reported, and the configured servers stay served.
 - [ ] T9180 [US1] ARBORA-FLEET-R101.21 The service credential of arbora goes only to an address that the deployment names.

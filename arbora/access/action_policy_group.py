@@ -8,6 +8,7 @@ the granted approvals are read once for the group (ARBORA-FLEET-R041.17.5).
 from __future__ import annotations
 
 import logging
+import math
 import uuid
 from collections.abc import Collection, Sequence
 from typing import Any
@@ -38,13 +39,29 @@ def decide_group(
     return [group._finish_decision(decision) for decision in decisions]
 
 
+#: The place of a ledger that the group has not read.
+_NOT_READ = (math.inf, None)
+
+
+def _with_spent(
+    stored: list[dict[str, Any]] | LedgerUnreadable, spent: list[dict[str, Any]]
+) -> list[dict[str, Any]] | LedgerUnreadable:
+    """The stored rows and those of the group itself; an unreadable ledger stays one."""
+    return stored if isinstance(stored, LedgerUnreadable) else [*stored, *spent]
+
+
 class _Group(ActionPolicy):
     """The policy of the host with the shared reads kept for one group."""
 
     def __init__(self, policy: ActionPolicy) -> None:
         self.__dict__.update(policy.__dict__)
         self._stored: StoredRules | None = None
-        self._ledgers: dict[str, list[dict[str, Any]] | LedgerUnreadable] = {}
+        #: Kind to the time that the read went back to, and what it found.
+        self._ledgers: dict[
+            str, tuple[float, list[dict[str, Any]] | LedgerUnreadable]
+        ] = {}
+        #: Kind to what the group itself admitted, which is not stored yet.
+        self._spent: dict[str, list[dict[str, Any]]] = {}
         self._granted: frozenset[str] | None = None
         self._audit_ids: dict[int, str | None] = {}
 
@@ -53,10 +70,12 @@ class _Group(ActionPolicy):
             self._stored = super().stored_rules()
         return self._stored
 
-    def _recent_decisions(self, kind: str) -> list[dict[str, Any]] | LedgerUnreadable:
-        if kind not in self._ledgers:
-            self._ledgers[kind] = super()._recent_decisions(kind)
-        return self._ledgers[kind]
+    def _recent_decisions(
+        self, kind: str, since: float = 0.0
+    ) -> list[dict[str, Any]] | LedgerUnreadable:
+        if since < self._ledgers.get(kind, _NOT_READ)[0]:
+            self._ledgers[kind] = (since, super()._recent_decisions(kind, since))
+        return _with_spent(self._ledgers[kind][1], self._spent.get(kind, []))
 
     def _granted_approval_id(
         self, request: ActionRequest, *, spend: bool = False
@@ -76,11 +95,11 @@ class _Group(ActionPolicy):
     def judge(self, request: ActionRequest) -> ActionDecision:
         """Judge one request; the next one of the group sees the budget it spent."""
         decision = self._judge(request)
-        ledger = self._ledgers.get(request.kind)
-        if isinstance(ledger, list):
-            row = action_decision_record(decision)
-            keys = ("target", "decision")
-            ledger.append({k: row[k] for k in keys} | {"ts": row["decided_unix"]})
+        row = action_decision_record(decision)
+        spent = {"target": row["target"], "decision": row["decision"]}
+        self._spent.setdefault(request.kind, []).append(
+            {**spent, "ts": row["decided_unix"]}
+        )
         return decision
 
     def record(self, decisions: Sequence[ActionDecision]) -> None:

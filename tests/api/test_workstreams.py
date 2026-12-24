@@ -28,7 +28,7 @@ class Graph:
         """The methods the graph answers, keyed by engine method id."""
         return {
             "GetNodePropertiesBatch": self._node_batch,
-            "AddNode": self._add_node,
+            "CreateNodeIfAbsent": self._add_node,
             "AddEdge": self._add_edge,
             "CompareAndSetNodeFields": self._compare_and_set,
             "GetPredecessors": self._predecessors,

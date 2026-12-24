@@ -55,6 +55,7 @@ __all__ = [
     "ServerRegistryView",
     "install_registry_view",
     "registration_digest",
+    "registration_node",
     "registry_view",
 ]
 
@@ -175,6 +176,10 @@ class ServerRegistration(_Closed):
     #: Who may read the records of this server's sources, as somebody set it. Empty: the
     #: default holds (ARBORA-OPS-R020.6.11).
     readers: tuple[str, ...] = ()
+    #: Why the release of this connector does not fit, as the last check at this address
+    #: found (ARBORA-FLEET-R101.42). No process serves it until a new check or a person
+    #: ends that.
+    proof_failed: str = Field(default="", max_length=128)
     #: The person who connected this server. A record from before names nobody.
     connected_by: str = Field(default="", max_length=512)
 
@@ -274,7 +279,8 @@ def registration_digest(registration: ServerRegistration) -> str:
     return canonical_digest(registration.model_dump(mode="json"))
 
 
-def _node_id(name: str) -> str:
+def registration_node(name: str) -> str:
+    """The engine's id of the registration of one server."""
     return f"fleet-server:{name}"
 
 
@@ -416,7 +422,7 @@ class ServerRegistry:
         if existing is None:
             if not create_record(
                 self._engine,
-                _node_id(fresh.name),
+                registration_node(fresh.name),
                 REGISTRATION_LABEL,
                 self._props(fresh, actor),
             ):
@@ -463,6 +469,7 @@ class ServerRegistry:
                 "desired": desired,
                 "revision": current.revision + 1,
                 "origin": "operator",
+                "proof_failed": _left_failure(current, desired),
             }
         )
         self._swap(current, nxt, actor)
@@ -521,6 +528,30 @@ class ServerRegistry:
         self._swap(current, nxt, actor)
         return self._finish("admit", nxt, actor)
 
+    def confirm_connector(
+        self,
+        name: str,
+        *,
+        approved: Mapping[str, str],
+        effects: Mapping[str, str],
+        actor: str,
+    ) -> ServerRegistration:
+        """Record the tools and effects a person confirmed for a connector without a pack."""
+        current = self._require(name)
+        if current.kind != "connector" or current.has_pack:
+            raise RegistryRefused("SERVER_CLASS_CONFLICT", name)
+        nxt = current.model_copy(
+            update={
+                "approved": dict(approved),
+                "effects": dict(effects),
+                "approved_by": actor,
+                "origin": "operator",
+                "revision": current.revision + 1,
+            }
+        )
+        self._swap(current, nxt, actor)
+        return self._finish("confirm", nxt, actor)
+
     def seed(
         self,
         entries: Mapping[str, Any],
@@ -558,7 +589,7 @@ class ServerRegistry:
         if current is None:
             created = create_record(
                 self._engine,
-                _node_id(fresh.name),
+                registration_node(fresh.name),
                 REGISTRATION_LABEL,
                 self._props(fresh, actor),
             )
@@ -619,7 +650,7 @@ class ServerRegistry:
     ) -> None:
         props = self._props(new, actor)
         applied = self._engine.compare_and_set_node(
-            _node_id(new.name),
+            registration_node(new.name),
             {"revision": old.revision},
             {k: v for k, v in props.items() if k != "name"},
             idempotency_key=f"arbora:fleet-server:{new.name}:{new.revision}",
@@ -693,6 +724,11 @@ def _check_references(registration: ServerRegistration, config: RuntimeConfig) -
     values = (registration.auth.secret_ref, *registration.env.values())
     if any(names_own_secret(value, config) for value in values if value):
         raise RegistryRefused("REGISTRATION_INVALID", "a secret of arbora itself")
+
+
+def _left_failure(current: ServerRegistration, desired: Desired) -> str:
+    """A person who enables a connector has its release checked again."""
+    return "" if desired == "enabled" else current.proof_failed
 
 
 def _still_refused(

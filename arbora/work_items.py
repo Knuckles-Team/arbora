@@ -269,9 +269,17 @@ def _submit_request(
     return str(result["work_item_id"]), bool(result["created"])
 
 
-def get_work_item(engine: Any, item_id: str) -> dict[str, Any] | None:
-    """Read the caller's view of one WorkItem (``GetWorkItem``)."""
-    return _work_items(engine).get(tenant=_tenant(), work_item_id=item_id)
+def get_work_item(
+    engine: Any, item_id: str, *, submitter: bool = False
+) -> dict[str, Any] | None:
+    """Read the caller's view of one WorkItem (``GetWorkItem``), with who submitted it."""
+    told = _given(include_submitter=submitter)
+    return _work_items(engine).get(tenant=_tenant(), work_item_id=item_id, **told)
+
+
+def _given(**asked: Any) -> dict[str, Any]:
+    """The fields of a request that say something; the others are left out."""
+    return {name: value for name, value in asked.items() if value}
 
 
 def claim_specific(
@@ -281,8 +289,12 @@ def claim_specific(
     token: str,
     lease_ttl_s: float,
     now: float | None = None,
+    submitter: str = "",
 ) -> dict[str, Any] | None:
-    """Lease one WorkItem (``ClaimWorkItem``); ``None`` when not granted."""
+    """Lease one WorkItem (``ClaimWorkItem``); ``None`` when not granted.
+
+    With ``submitter`` the engine refuses an item that somebody else submitted.
+    """
     tenant_id = _tenant()
     answer = _work_items(engine).claim(
         {
@@ -296,6 +308,7 @@ def claim_specific(
             "now_ms": _now_ms(now),
             "lease_ms": max(1, int(lease_ttl_s * 1000)),
             "max_tenant_in_flight": _MAX_TENANT_IN_FLIGHT,
+            **_given(expected_submitter=submitter),
         }
     )
     if not answer.get("claimed"):
@@ -316,13 +329,22 @@ def heartbeat(
     engine: Any, item_id: str, claim: Mapping[str, Any], *, lease_ttl_s: float
 ) -> bool:
     """Renew a held lease (``RenewWorkItemLease``)."""
+    return renewal(engine, item_id, claim, lease_ttl_s=lease_ttl_s) != "lost"
+
+
+def renewal(
+    engine: Any, item_id: str, claim: Mapping[str, Any], *, lease_ttl_s: float
+) -> str:
+    """Renew a held lease: ``held``, ``cancelled`` when somebody asked to stop, or ``lost``."""
     result = _work_items(engine).renew(
         work_item_id=item_id,
         now_ms=_now_ms(),
         lease_ms=max(1, int(lease_ttl_s * 1000)),
         **_fence(claim),
     )
-    return bool(result.get("renewed"))
+    if not result.get("renewed"):
+        return "lost"
+    return "cancelled" if result.get("cancel_requested") else "held"
 
 
 def mark_effect_started(
@@ -577,5 +599,6 @@ __all__ = [
     "get_work_item",
     "heartbeat",
     "native_owner_graph",
+    "renewal",
     "submit_work_item_atomic",
 ]

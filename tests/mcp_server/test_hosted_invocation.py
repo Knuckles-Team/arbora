@@ -101,6 +101,10 @@ def http_post(app):
     return asyncio.run(request())
 
 
+def _states(audit):
+    return {event["result_status"] for event in audit.events}
+
+
 @pytest.mark.parametrize("allowed", [True, False])
 def test_native_a2a_and_gateway_share_authority_and_effect_boundary(
     monkeypatch, allowed
@@ -122,7 +126,8 @@ def test_native_a2a_and_gateway_share_authority_and_effect_boundary(
     if allowed:
         assert {event["surface"] for event in audit.events} == {"a2a", "http"}
     else:
-        assert audit.events == [] and journal.rows == {}
+        # A refused act leaves its entry and nothing else (ARBORA-OPS-R036.5).
+        assert _states(audit) == {"REFUSED"} and journal.rows == {}
 
 
 def test_composed_gateway_refuses_dependency_replacement(monkeypatch):

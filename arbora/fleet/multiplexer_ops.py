@@ -9,6 +9,7 @@ import logging
 import re
 import time
 from collections.abc import Awaitable, Callable, Container, Iterable, Mapping, Sequence
+from functools import partial
 from types import MappingProxyType
 from typing import Any, cast
 
@@ -16,6 +17,7 @@ from arbora.api.domain.fleet.job_loads import JobLoadResult
 from arbora.core.action_names import is_destructive_action, is_read_name
 from arbora.core.fleet_errors import FleetServerNotFound, ToolNotCallable
 from arbora.fleet.catalog_items import CatalogItem, FleetCatalog, ItemKind
+from arbora.fleet.engine_standing import EngineStanding, Part, or_unasked
 from arbora.fleet.multiplexer_guards import (
     item_binding,
     load_cap_refusal,
@@ -23,7 +25,7 @@ from arbora.fleet.multiplexer_guards import (
 )
 from arbora.fleet.multiplexer_pins import PinOperations
 from arbora.fleet.pin_store import PinStore
-from arbora.fleet.release_proof import release_fields
+from arbora.fleet.release_proof import asked_scopes, out_of_service, release_fields
 from arbora.fleet.server_report import class_row, no_probe, registered_names
 from arbora.fleet.session_loads import LoadCapExceeded, SessionLoads
 
@@ -144,6 +146,12 @@ def _tool_verb(item: CatalogItem | None) -> str:
     return "ask" if any(is_read_name(t) for t in tokens[:2]) else "act"
 
 
+def _may_know(caller: Any, server: str) -> bool:
+    """Whether the caller could use a connector whose tools nobody lists now."""
+    scopes, asked = caller.effective_scopes, asked_scopes(server)
+    return "fleet:control" in scopes or (asked is not None and asked <= scopes)
+
+
 def _require_discover_scope(caller: Any) -> None:
     if "mcp:discover" not in caller.effective_scopes:
         raise PermissionError("mcp:discover is required")
@@ -197,6 +205,20 @@ def _surface_item_id(family: str, server: str, ident: str) -> str:
     return f"fleet:resource:{server}/{ident}"
 
 
+def _stored_part(item: CatalogItem) -> Part:
+    return item.part or (item.kind, item.name)
+
+
+def _part_of(family: str, ident: str, item: CatalogItem | None) -> Part:
+    """What of the pack is read: a file of a skill belongs to the skill.
+
+    Without an item the connector may be out; its record still says why.
+    """
+    if ident.startswith(_SKILL_SCHEME):
+        return "skill", ident[len(_SKILL_SCHEME) :].partition("/")[0]
+    return _stored_part(item) if item else (RELAY_KINDS[family][0], ident)
+
+
 class MultiplexerOps(PinOperations):
     """Discover, mount and track items under injected caller authority.
 
@@ -231,8 +253,10 @@ class MultiplexerOps(PinOperations):
         probe_for: Callable[[str], Mapping[str, Any] | None] = no_probe,
         tool_ranker: Callable[..., Awaitable[Sequence[str]]] | None = None,
         tool_recorder: ToolRecorder | None = None,
+        standing: EngineStanding | None = None,
     ) -> None:
         self.catalog = catalog
+        self._standing = or_unasked(standing, out_of_service)
         #: Called with the caller and the tools one load made visible, so the
         #: attached workstream keeps them (ARBORA-HARNESS-PLUGINS-R017.1).
         self._tool_recorder = tool_recorder
@@ -276,15 +300,22 @@ class MultiplexerOps(PinOperations):
         # target's live probe does. Without it a read-only tool resolves as
         # a write, and the caller never learns the tool's parameters.
         await self._prime((server,))
-        item = await self._tool_item(server, tool)
+        admit = partial(self._require_known, caller, server)
+        item = await self.held_tool(server, tool, admit=admit)
         if item is None and self._refresh is not None:
             # ARBORA-FLEET-R071: authority is the current catalog. A tool the
             # cached catalog does not hold is re-read from its server once
             # (throttled per server) before the call is refused.
             await self._refresh((server,))
-            item = await self._tool_item(server, tool)
+            item = await self.held_tool(server, tool, admit=admit)
         if item is None:
             raise ToolNotCallable("fleet tool is unavailable")
+        await self._require_callable(item, caller)
+        # A call is a use of the tool: the attached workstream keeps it (R017.1).
+        await self._record_loaded_tools(caller, [item])
+        return item
+
+    async def _require_callable(self, item: CatalogItem, caller: Any) -> None:
         if not item.required_scopes.issubset(caller.effective_scopes):
             raise ToolNotCallable("child scopes are required")
         if (
@@ -292,13 +323,26 @@ class MultiplexerOps(PinOperations):
             or await self._callable_item(item, caller) is not True
         ):
             raise ToolNotCallable("fleet call denied by policy")
-        # A call is a use of the tool: the attached workstream keeps it (R017.1).
-        await self._record_loaded_tools(caller, [item])
-        return item
+
+    async def _require_known(
+        self, caller: Any, server: str, item: CatalogItem | None
+    ) -> None:
+        """Only who could call the tool learns why nobody can now (R101.43)."""
+        if item is not None:
+            await self._require_callable(item, caller)
+        elif not _may_know(caller, server):
+            raise ToolNotCallable("fleet tool is unavailable")
 
     async def current_tool(self, server: str, tool: str) -> CatalogItem | None:
-        """The tool in the kept catalog; its server is not asked again."""
-        return await self._tool_item(server, tool)
+        """The tool as the engine holds it now; its server is not asked again."""
+        return await self.held_tool(server, tool, shared=False)
+
+    async def held_tool(
+        self, server: str, tool: str, **options: Any
+    ) -> CatalogItem | None:
+        """The tool of the catalog, once the engine says that it holds it (R101.41)."""
+        find = partial(self._tool_item, server, tool)
+        return await self._standing.current(server, ("tool", tool), find, **options)
 
     async def tool_status(self, caller: Any, server: str, tool: str) -> dict[str, str]:
         """One tool as the caller may load it now: ``ok`` with its digest, ``gone`` or ``denied``."""
@@ -364,11 +408,19 @@ class MultiplexerOps(PinOperations):
         """
         require_delegate_scope(caller)
         await self._prime((server,))
-        item = await self.catalog.get(_surface_item_id(family, server, ident), caller)
-        if item is not None and item.kind == "resource_template":
-            item = None
-        if item is None and family == "resources":
-            item = await self._template_for(caller, server, ident)
+        item = await self._held_surface(caller, family, server, ident)
+        return await self._require_readable(caller, family, server, item)
+
+    async def _require_shown(
+        self, caller: Any, family: str, server: str, item: CatalogItem | None
+    ) -> None:
+        """Only who could read the item learns why nobody can now (R101.43)."""
+        if item is not None or not _may_know(caller, server):
+            await self._require_readable(caller, family, server, item)
+
+    async def _require_readable(
+        self, caller: Any, family: str, server: str, item: CatalogItem | None
+    ) -> CatalogItem:
         if (
             item is None
             or item.kind not in RELAY_KINDS[family]
@@ -379,6 +431,42 @@ class MultiplexerOps(PinOperations):
             from arbora.api.invoke.pipeline import OperationRefused
 
             raise OperationRefused("NOT_FOUND", {"reason": "fleet item is unavailable"})
+        return item
+
+    async def server_refusal(self, server: str) -> str:
+        """Why no request goes to this connector now; empty when it may."""
+        return await self._standing.refusal_of(server)
+
+    async def still_shown(
+        self, caller: Any, family: str, server: str, ident: str
+    ) -> bool:
+        """Whether the engine holds the item directly before it is read."""
+        item = await self._held_surface(caller, family, server, ident, shared=False)
+        return item is not None
+
+    async def _held_surface(
+        self, caller: Any, family: str, server: str, ident: str, *, shared: bool = True
+    ) -> CatalogItem | None:
+        """The item that the caller sees, once the engine says that it holds it (R101.41)."""
+        find = partial(self._surface_item, caller, family, server, ident)
+        item = await find()
+        found: CatalogItem | None = await self._standing.current(
+            server,
+            _part_of(family, ident, item),
+            find,
+            shared=shared,
+            admit=partial(self._require_shown, caller, family, server),
+        )
+        return found
+
+    async def _surface_item(
+        self, caller: Any, family: str, server: str, ident: str
+    ) -> CatalogItem | None:
+        item = await self.catalog.get(_surface_item_id(family, server, ident), caller)
+        if item is not None and item.kind == "resource_template":
+            item = None
+        if item is None and family == "resources":
+            item = await self._template_for(caller, server, ident)
         return item
 
     async def _template_for(

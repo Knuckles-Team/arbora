@@ -62,7 +62,7 @@ class _WorkItems:
         }
         return {"work_item_id": item_id, "created": True}
 
-    def get(self, tenant: str, work_item_id: str) -> Any:
+    def get(self, tenant: str, work_item_id: str, **_: Any) -> Any:
         return self.items.get(work_item_id)
 
     def list(self, *, tenant: str, kind: str, cursor: Any, limit: int) -> Any:

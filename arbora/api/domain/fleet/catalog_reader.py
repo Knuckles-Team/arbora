@@ -382,6 +382,8 @@ class FleetCatalogReadPort(Protocol):
 
     async def reconciliation_receipt(self) -> ReconciliationReceipt | None: ...
 
+    async def standing(self, server: str, part: tuple[str, str], /) -> Any: ...
+
 
 class BodySource(Protocol):
     """Component bodies by their digest that need no read from the engine."""
@@ -619,6 +621,10 @@ class FleetCatalogReader:
             self._epoch += 1
             self._inflight.clear()
             self._snapshots.clear()
+
+    async def standing(self, server: str, part: tuple[str, str]) -> Any:
+        """What the engine holds of one part now; nothing kept answers (R101.41)."""
+        return await self._port.standing(server, part)
 
     async def save_bodies(self) -> None:
         """Keep the bodies of the last whole catalog for the next start (R067.2)."""
@@ -1252,6 +1258,11 @@ class DeferredFleetCatalogReader:
                 {"reason": "catalog warming", "retry_after_s": FLEET_RETRY_AFTER_S},
             )
         return await self._reader.read(kinds=kinds, fresh=fresh)
+
+    async def standing(self, server: str, part: tuple[str, str]) -> Any:
+        if self._reader is None:
+            raise RuntimeError("the engine's catalog is not bound yet")
+        return await self._reader.standing(server, part)
 
     def forget(self) -> None:
         if self._reader is not None:

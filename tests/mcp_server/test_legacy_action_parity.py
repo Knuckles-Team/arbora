@@ -157,7 +157,7 @@ def test_family_query_memory_mapped_and_resolvable() -> None:
     assert _operation("link", "graph_memory") == "memory.write"
     assert _operation("sql", "graph_query") == "query.sql"
     assert _operation("sparql", "graph_query") == "query.sparql"
-    assert _operation("add_node", "graph_write") == "eg.graph.AddNode"
+    assert _operation("add_node", "graph_write") == "eg.graph.CreateNodeIfAbsent"
 
 
 @pytest.mark.spec("ARBORA-HOST-R005.2.5")

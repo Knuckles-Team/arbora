@@ -301,9 +301,7 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         "",
         "ARBORA-OPS-R896.8",
         (
-            "arbora.api.ops.messaging",
             "arbora.api.ops.messaging_channels",
-            "arbora.messaging.alert_intake",
             "arbora.messaging.service",
         ),
         False,
@@ -314,9 +312,7 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         "telegram",
         "ARBORA-OPS-R896.8",
         (
-            "arbora.api.ops.messaging",
             "arbora.api.ops.messaging_channels",
-            "arbora.messaging.alert_intake",
             "arbora.messaging.service",
         ),
         False,
@@ -779,14 +775,6 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         "http://localhost:5820",
         "ARBORA-OPS-R039.3",
         ("arbora.observability.runtime_health",),
-        False,
-    ),
-    (
-        "STATE_DB_URI",
-        "string",
-        "",
-        "ARBORA-IDENTITY-R019.9",
-        ("arbora.gateway.fleet",),
         False,
     ),
     (

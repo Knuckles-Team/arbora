@@ -263,13 +263,14 @@ def test_drain_control_and_link_revocation_preview_first_and_pass_refusals_throu
     assert by_id["eg.coordination.SourceDrainStatus"].effect is Effect.READ
     # A method that changes state is not ``ask``, and preview-first applies:
     # an intent-resolved write is plan-gated before it runs.
-    for op_id in (
-        "eg.coordination.StartSourceDrain",
-        "eg.coordination.SourceDrainControl",
-        "eg.query.RevokeEntityLink",
+    # The table of removals does not know the last two, so each of their calls asks.
+    for op_id, effect in (
+        ("eg.coordination.StartSourceDrain", Effect.WRITE),
+        ("eg.coordination.SourceDrainControl", Effect.DESTRUCTIVE),
+        ("eg.query.RevokeEntityLink", Effect.DESTRUCTIVE),
     ):
         op = by_id[op_id]
-        assert op.verb is Verb.WRITE and op.effect is Effect.WRITE
+        assert op.verb is Verb.WRITE and op.effect is effect
         assert op.idempotency is Idempotency.KEY_REQUIRED
         assert _plan_gated(op, True, False) is True
 

@@ -28,6 +28,13 @@ from weakref import WeakValueDictionary
 from arbora.core.settings import RuntimeConfig
 
 from .actor_context import ActorContext, ActorType
+from .own_process import NO_REQUEST
+from .person_reading import (
+    PersonReading,
+    PresentRights,
+    keep_for_request,
+    take_for_request,
+)
 from .proposer import acts_for_another, is_service
 from .provider_claims import (
     EDITOR_CLAIM,
@@ -148,7 +155,7 @@ class Directory(Protocol):
         ...
 
     async def current(self, principal: str) -> Any:
-        """The ``Resolution`` of the principal at this moment."""
+        """The person at this moment: account, rights, and ``last_sign_in_ms``."""
         ...
 
     async def cutoff(self, principal: str) -> Cutoff:
@@ -157,10 +164,6 @@ class Directory(Protocol):
 
     async def end_tokens(self, principal: str, to: Cutoff) -> None:
         """Move that time forward; it never moves back."""
-        ...
-
-    async def signed_in_at(self, principal: str) -> int:
-        """When the engine last applied a sign-in to the person (epoch milliseconds)."""
         ...
 
     async def record(
@@ -276,6 +279,37 @@ class Arrival:
     roles: tuple[str, ...] = ()
 
 
+def _token_claims(claims: Mapping[str, Any]) -> dict[str, Any]:
+    return {name: value for name, value in claims.items() if name != "auth_type"}
+
+
+def _raise_first(refusals: list[BaseException | None]) -> None:
+    for refusal in filter(None, refusals):
+        raise refusal
+
+
+def _failure(answer: Any) -> BaseException | None:
+    return answer if isinstance(answer, BaseException) else None
+
+
+def _too_old(cutoff: Any, claims: Mapping[str, Any] | None) -> BaseException | None:
+    """Why a token of these claims does not count; ``None`` when it does."""
+    if claims is None or isinstance(cutoff, BaseException):
+        return _failure(cutoff)
+    return PersonRefused("TOKEN_SUPERSEDED") if cutoff.refuses(claims) else None
+
+
+def _without_wait(
+    turn: asyncio.Lock, reading: PersonReading | None
+) -> PersonReading | None:
+    """What was read before a wait for the turn may be old, so it is dropped."""
+    return None if turn.locked() else reading
+
+
+def _arrival_of(person: Any) -> Arrival:
+    return Arrival(person.principal_id, tuple(sorted(person.roles)))
+
+
 class DirectoryPeople:
     """Name the person of a verified provider token by their id in the engine."""
 
@@ -295,7 +329,7 @@ class DirectoryPeople:
         self._clients, self._clock = clients, clock
         self._own_issuer = own_issuer
         self._held: dict[str, tuple[str, float]] = {}
-        self._asking: dict[str, asyncio.Future[str]] = {}
+        self._asking: dict[str, asyncio.Future[tuple[str, bool]]] = {}
         self._new: deque[float] = deque()
         self._limiting: set[str] = set()
         self._old_rights_said = False
@@ -309,9 +343,15 @@ class DirectoryPeople:
         )
 
     async def name(
-        self, actor: ActorContext, claims: Mapping[str, Any]
+        self,
+        actor: ActorContext,
+        claims: Mapping[str, Any],
+        scope: Mapping[str, Any] = NO_REQUEST,
     ) -> ActorContext:
         """``actor`` under the person's own id and present rights.
+
+        One read of the person serves the whole decision. ``scope`` is the request that
+        presented the token; its first door may have made that read already.
 
         A service keeps its name. A token that shows neither a person nor a service is
         refused, and so is one of another issuer: otherwise its holder would keep the rights
@@ -331,12 +371,80 @@ class DirectoryPeople:
         if not (delegated or shows_a_person(claims, self._clients)):
             raise PersonRefused("CALLER_UNCLEAR")
         check_admitted(subject, claims, self._tenant())
-        principal = await self._principal(subject, claims, delegated=delegated)
+        reading = await self._read_for(subject, claims, scope, delegated=delegated)
         if not delegated:
-            await self._comes_in(principal, claims)
-        person = await self._current(principal)
-        await self._note_page_names(actor, claims, person)
-        return self._as_person(actor, claims, person)
+            self._comes_in(reading.principal, claims)
+        await self._note_page_names(actor, claims, reading.person)
+        named = self._as_person(actor, claims, reading.person)
+        return dataclasses.replace(
+            named, present_rights=self._present_rights(actor, claims, named)
+        )
+
+    def _present_rights(
+        self, actor: ActorContext, claims: Mapping[str, Any], named: ActorContext
+    ) -> PresentRights:
+        """What the request asks after a wait: the account, its sessions, its rights."""
+        started = int(self._clock())
+
+        async def now() -> tuple[str, ...]:
+            person = await self.standing_since(named.person_id, started)
+            return self._as_person(actor, claims, person).roles
+
+        return PresentRights(named.roles, now)
+
+    async def _read(
+        self,
+        principal: str,
+        claims: Mapping[str, Any] | None = None,
+        *,
+        account_first: bool = False,
+    ) -> PersonReading:
+        """Everything that a decision about the person needs, read together now.
+
+        ``claims`` are those of a token of the person's own, which has to be young enough.
+        A part that can not be read refuses. A token from before gets "sign in again";
+        with ``account_first`` a locked account is named instead, because a new token of
+        that person would be refused as well.
+        """
+        began, token = time.monotonic(), "" if claims is None else self._key(claims)
+        parts: tuple[Any, Any] = await asyncio.gather(
+            self._ask(self._directory.cutoff(principal)),
+            self._current(principal),
+            return_exceptions=True,
+        )
+        cutoff, person = parts
+        refusals = [_too_old(cutoff, claims), _failure(person)]
+        _raise_first(refusals[::-1] if account_first else refusals)
+        return PersonReading(principal, cutoff, person, token, self._tenant(), began)
+
+    async def _read_for(
+        self,
+        subject: str,
+        claims: Mapping[str, Any],
+        scope: Mapping[str, Any],
+        *,
+        delegated: bool,
+    ) -> PersonReading:
+        """The one read of a request, made anew when its sign-in changed something."""
+        if delegated:
+            # A token for acting in somebody's name never creates that somebody. A sign-out
+            # does not stop the agents that the person started.
+            found = await self.linked(subject)
+            if not found:
+                raise PersonRefused("PERSON_REFUSED")
+            return await self._read(found)
+        key = self._key(claims)
+        reading = take_for_request(scope, key, self._tenant())
+        held = self._held_principal(key)
+        if held:
+            if reading is not None and reading.principal == held:
+                return reading
+            return await self._read(held, claims)
+        principal, unchanged = await self._signed_in(key, subject, claims, reading)
+        self._remember(key, principal, claims.get("exp"))
+        if reading is not None and unchanged and reading.principal == principal:
+            return reading
+        return await self._read(principal, claims)
 
     # -- which person ---------------------------------------------------------------
 
@@ -346,35 +454,39 @@ class DirectoryPeople:
             raise PersonRefused("CALLER_UNCLEAR")
         return subject
 
-    async def _principal(
-        self, subject: str, claims: Mapping[str, Any], *, delegated: bool
-    ) -> str:
-        if delegated:
-            # A token for acting in somebody's name never creates that somebody.
-            found = await self.linked(subject)
-            if not found:
-                raise PersonRefused("PERSON_REFUSED")
-            return found
-        key = self._key(claims)
+    def _held_principal(self, key: str) -> str:
+        """The person of a token that signed in here before; it says nothing of rights."""
         held = self._held.get(key)
-        if held is not None and self._clock() < held[1]:
-            return held[0]
+        return held[0] if held is not None and self._clock() < held[1] else ""
+
+    async def _signed_in(
+        self,
+        key: str,
+        subject: str,
+        claims: Mapping[str, Any],
+        reading: PersonReading | None,
+    ) -> tuple[str, bool]:
+        """The person's id, and whether a read from before the sign-in still counts.
+
+        Requests with the same new token share its one sign-in. They never share a read.
+        """
         running = self._asking.get(key)
         if running is not None and running.get_loop() is asyncio.get_running_loop():
             return await asyncio.shield(running)
-        task = asyncio.ensure_future(self._sign_in_alone(subject, claims))
+        task = asyncio.ensure_future(self._sign_in_alone(subject, claims, reading))
         self._asking[key] = task
         try:
-            principal = await asyncio.shield(task)
+            return await asyncio.shield(task)
         finally:
             if self._asking.get(key) is task:
                 del self._asking[key]
-        self._remember(key, principal, claims.get("exp"))
-        return principal
 
     def _key(self, claims: Mapping[str, Any]) -> str:
-        """One token: every claim that names it, never its text."""
-        facts = sorted((str(name), repr(value)) for name, value in claims.items())
+        """One token: every claim that names it, never its text.
+
+        ``auth_type`` is a note of arbora's own beside the claims; not every door adds it.
+        """
+        facts = sorted((str(n), repr(v)) for n, v in _token_claims(claims).items())
         return hashlib.sha256(repr(facts).encode()).hexdigest()
 
     def _remember(self, key: str, principal: str, expires_at: Any) -> None:
@@ -386,51 +498,52 @@ class DirectoryPeople:
         if len(self._held) < _MAX_HELD:
             self._held[key] = (principal, float(expires_at))
 
-    async def _sign_in_alone(self, subject: str, claims: Mapping[str, Any]) -> str:
+    async def _sign_in_alone(
+        self, subject: str, claims: Mapping[str, Any], reading: PersonReading | None
+    ) -> tuple[str, bool]:
         """One sign-in of a person after the other, so the newest token has the last word."""
-        async with self._turn(subject):
-            return await self._sign_in(subject, claims)
+        turn = self._turn(subject)
+        reading = _without_wait(turn, reading)
+        async with turn:
+            return await self._sign_in(subject, claims, reading)
 
     def _turn(self, subject: str) -> asyncio.Lock:
         # The web interface has a loop of its own, and a lock belongs to one loop.
         here = (id(asyncio.get_running_loop()), subject)
         return self._one_at_a_time.setdefault(here, asyncio.Lock())
 
-    async def _comes_in(self, principal: str, claims: Mapping[str, Any]) -> None:
-        """Check the token's age; a sign-in after a revocation allows new runs again."""
-        await self._check_age(principal, claims)
+    def _comes_in(self, principal: str, claims: Mapping[str, Any]) -> None:
+        """A sign-in after a revocation allows new runs again."""
         CALLER_REVOCATIONS.signed_in(self._tenant(), principal, signed_in_at(claims))
 
-    async def _check_age(self, principal: str, claims: Mapping[str, Any]) -> Cutoff:
-        """Refuse a token from before the person signed out or lost a right.
-
-        A token for acting in somebody's name is left out: a sign-out does not stop the
-        agents that the person started. Their rights are read at each request anyway.
-        """
-        cutoff: Cutoff = await self._ask(self._directory.cutoff(principal))
-        if cutoff.refuses(claims):
-            raise PersonRefused("TOKEN_SUPERSEDED")
-        return cutoff
-
-    async def superseded(self, claims: Mapping[str, Any]) -> bool:
+    async def superseded(
+        self, claims: Mapping[str, Any], scope: Mapping[str, Any] = NO_REQUEST
+    ) -> bool:
         """Whether this is a person's token from before; for a door that says so early.
 
         The client then fetches a new token by itself. Everything unclear is ``False``
-        here, because :meth:`name` decides about the request.
+        here, because :meth:`name` decides about the request. The read of the person is
+        handed on to it inside the request of ``scope``.
         """
         if claims.get("iss") != self._issuer:
             return False
         if not shows_a_person(claims, self._clients):
             return False
         try:
-            known = await self.linked(str(claims.get("sub")))
-            if known:
-                await self._check_age(known, claims)
+            await self._read_early(claims, scope)
         except PersonRefused as refused:
             return refused.code == "TOKEN_SUPERSEDED"
         return False
 
-    async def _is_news(self, principal: str, claims: Mapping[str, Any]) -> bool:
+    async def _read_early(
+        self, claims: Mapping[str, Any], scope: Mapping[str, Any]
+    ) -> None:
+        held = self._held_principal(self._key(claims))
+        known = held or await self.linked(str(claims.get("sub")))
+        if known:
+            keep_for_request(scope, await self._read(known, claims))
+
+    def _is_news(self, person: Any, claims: Mapping[str, Any]) -> bool:
         """Whether the token was issued after the last one that set this person's roles.
 
         The engine keeps the time of the last sign-in, which is never before the issue of
@@ -440,52 +553,75 @@ class DirectoryPeople:
         issued = claims.get("iat")
         if type(issued) is not int:
             return False
-        last = await self._ask(self._directory.signed_in_at(principal))
-        ours = self._applied.get(principal)
+        last = person.last_sign_in_ms
+        ours = self._applied.get(person.principal_id)
         if ours is not None and ours[0] == last:
             return issued > ours[1]
         return issued * 1000 > last
 
-    async def _applied_now(self, principal: str, claims: Mapping[str, Any]) -> None:
+    def _applied_now(self, person: Any, claims: Mapping[str, Any]) -> None:
         issued = claims.get("iat")
         if type(issued) is int and len(self._applied) < _MAX_HELD:
-            last = await self._ask(self._directory.signed_in_at(principal))
-            self._applied[principal] = (last, issued)
+            self._applied[person.principal_id] = (person.last_sign_in_ms, issued)
 
     async def _stays_as_stored(
-        self, arrival: Arrival, claims: Mapping[str, Any], sets_roles: bool
-    ) -> bool:
-        """A known person for whom this token changes nothing."""
-        known = arrival.principal
-        if not known:
-            return False
-        cutoff = await self._check_age(known, claims)
-        sets_roles = sets_roles and cutoff.lets_set_roles(claims)
-        if sets_roles and await self._is_news(known, claims):
-            return False
-        if known in self._unrecorded:
-            await self.arrived(arrival, known)
-        return True
+        self, reading: PersonReading | None, claims: Mapping[str, Any], sets_roles: bool
+    ) -> str:
+        """The known person about whom this token changes nothing, or an empty text."""
+        if reading is None:
+            return ""
+        sets_roles = sets_roles and reading.cutoff.lets_set_roles(claims)
+        if sets_roles and self._is_news(reading.person, claims):
+            return ""
+        if reading.principal in self._unrecorded:
+            await self.arrived(_arrival_of(reading.person), reading.principal)
+        return reading.principal
 
-    async def _sign_in(self, subject: str, claims: Mapping[str, Any]) -> str:
+    async def _sign_in(
+        self, subject: str, claims: Mapping[str, Any], reading: PersonReading | None
+    ) -> tuple[str, bool]:
         """The person's id; only a listed client may change the roles they hold.
 
         A token without any role or group claim changes nothing either: some providers put
         them elsewhere, and only the browser sign-in reads the other places. A claim that is
         present and empty takes the roles away. A token that is older than the one applied
-        last signs the person in with the rights stored now.
+        last signs the person in with the rights stored now. The second value says whether
+        ``reading`` still counts, because nothing was changed.
         """
         self._report_old_rights(claims)
-        arrival = await self.admit(self._idp_id, subject)
+        known = await self._known(subject, claims, reading)
         sets_roles = self._sets_roles(claims) and states_roles(claims)
-        if await self._stays_as_stored(arrival, claims, sets_roles):
-            return arrival.principal
+        if unchanged := await self._stays_as_stored(known, claims, sets_roles):
+            return unchanged, reading is not None
+        return await self._apply(subject, claims, sets_roles, known), False
+
+    async def _apply(
+        self,
+        subject: str,
+        claims: Mapping[str, Any],
+        sets_roles: bool,
+        known: PersonReading | None,
+    ) -> str:
+        """Let the engine apply this sign-in, and record what it changed."""
         request = self._request(subject, claims, sets_roles)
         principal = _signed_in(await self._ask(self._directory.sign_in(request)))
-        await self.arrived(arrival, principal)
-        await self._applied_now(principal, claims if sets_roles else {"iat": 0})
+        arrival = Arrival() if known is None else _arrival_of(known.person)
+        person = await self.arrived(arrival, principal)
+        self._applied_now(person, claims if sets_roles else {"iat": 0})
         await self._still_count(subject, principal, claims, sets_roles)
         return principal
+
+    async def _known(
+        self, subject: str, claims: Mapping[str, Any], reading: PersonReading | None
+    ) -> PersonReading | None:
+        """The read of a known person; ``None`` for a new one who may come in now."""
+        if reading is not None:
+            return reading
+        found = await self.linked(subject)
+        if found:
+            return await self._read(found, claims, account_first=True)
+        self._let_in_new()
+        return None
 
     async def _still_count(
         self, subject: str, principal: str, claims: Mapping[str, Any], sets_roles: bool
@@ -535,15 +671,14 @@ class DirectoryPeople:
             raise PersonRefused("IDENTITY_UNAVAILABLE")  # a newer sign-in came first
         sets_roles = states_roles(claims)
         if arrival.principal:
-            cutoff = await self._check_age(arrival.principal, claims)
-            sets_roles = sets_roles and cutoff.lets_set_roles(claims)
+            known = await self._read(arrival.principal, claims)
+            sets_roles = sets_roles and known.cutoff.lets_set_roles(claims)
         request = self._request(subject, claims, sets_roles)
         secret = str(request["session_token"])
         try:
             answer = await self._ask(self._directory.open_session(request))
             principal = _signed_in(answer)
-            await self.arrived(arrival, principal)
-            await self._applied_now(principal, claims)
+            self._applied_now(await self.arrived(arrival, principal), claims)
             await self._still_count(subject, principal, claims, sets_roles)
             await self._current(principal)
         except PersonRefused:
@@ -591,18 +726,21 @@ class DirectoryPeople:
         """
         found = await self._ask(self._directory.linked(idp_id, subject))
         if found:
-            person = await self._current(str(found))
-            return Arrival(person.principal_id, tuple(sorted(person.roles)))
+            return _arrival_of(await self._current(str(found)))
+        self._let_in_new()
+        return Arrival()
+
+    def _let_in_new(self) -> None:
+        """Count a new person; too many within a minute are refused."""
         now = self._clock()
         while self._new and now - self._new[0] >= 60:
             self._new.popleft()
         if len(self._new) >= _NEW_PER_MINUTE:
             raise PersonRefused("RATE_LIMITED")
         self._new.append(now)
-        return Arrival()
 
-    async def arrived(self, arrival: Arrival, principal: str) -> None:
-        """Record what a sign-in changed; one that can not be recorded is refused.
+    async def arrived(self, arrival: Arrival, principal: str) -> Any:
+        """The person after a sign-in; a change that can not be recorded is refused.
 
         The engine has applied the change by then and keeps its own entry. So the person
         stays out at the next request too, until the readable entry is written.
@@ -612,12 +750,13 @@ class DirectoryPeople:
         before = self._unrecorded.get(principal, arrival.roles)
         if arrival.principal and before == roles:
             self._unrecorded.pop(principal, None)
-            return
+            return person
         self._unrecorded[principal] = before
         await self._ask(
             self._directory.record(principal, ",".join(before), ",".join(roles))
         )
         self._unrecorded.pop(principal, None)
+        return person
 
     def _sets_roles(self, claims: Mapping[str, Any]) -> bool:
         return client_of(claims) in self._clients
@@ -646,6 +785,17 @@ class DirectoryPeople:
         For work that goes on after its request. An engine that does not answer refuses.
         """
         return await self._current(principal)
+
+    async def standing_since(self, principal: str, started: int) -> Any:
+        """:meth:`standing` for work that began at ``started``, with one read.
+
+        Raises:
+            PersonRefused: also when an administrator ended all sessions since then.
+        """
+        reading = await self._read(principal)
+        if reading.cutoff.ends_run(started):
+            raise PersonRefused("TOKEN_SUPERSEDED")
+        return reading.person
 
     async def sessions_ended(self, principal: str, started: int) -> bool:
         """Whether all sessions of the person were ended after work began at ``started``.
@@ -764,16 +914,21 @@ class PeopleSlot:
         return self._people
 
     async def name(
-        self, actor: ActorContext, claims: Mapping[str, Any]
+        self,
+        actor: ActorContext,
+        claims: Mapping[str, Any],
+        scope: Mapping[str, Any] = NO_REQUEST,
     ) -> ActorContext:
         """The named person; without a directory the caller keeps a name without rights."""
         if self._people is None:
             return actor
-        return await self._people.name(actor, claims)
+        return await self._people.name(actor, claims, scope)
 
-    async def superseded(self, claims: Mapping[str, Any]) -> bool:
+    async def superseded(
+        self, claims: Mapping[str, Any], scope: Mapping[str, Any] = NO_REQUEST
+    ) -> bool:
         """:meth:`DirectoryPeople.superseded`; ``False`` without a directory."""
-        return self._people is not None and await self._people.superseded(claims)
+        return self._people is not None and await self._people.superseded(claims, scope)
 
     async def linked(self, subject: str) -> str | None:
         """The id that a provider's subject is linked to; creates nobody."""
@@ -782,6 +937,12 @@ class PeopleSlot:
     async def standing(self, principal: str) -> Any:
         """:meth:`DirectoryPeople.standing`, or ``None`` without a directory."""
         return None if self._people is None else await self._people.standing(principal)
+
+    async def standing_since(self, principal: str, started: int) -> Any:
+        """:meth:`DirectoryPeople.standing_since`, or ``None`` without a directory."""
+        if self._people is None:
+            return None
+        return await self._people.standing_since(principal, started)
 
     async def sessions_ended(self, principal: str, started: int) -> bool:
         """:meth:`DirectoryPeople.sessions_ended`; ``False`` without a directory."""

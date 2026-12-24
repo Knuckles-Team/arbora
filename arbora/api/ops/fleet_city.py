@@ -31,7 +31,7 @@ from arbora.core.sparql_terms import solutions
 #: write (ARBORA-FLEET-R087); arbora keeps no store of its own.
 NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
     {
-        "fleet.city.edit_layer.put": "medulla:AddNode/CompareAndSetNodeFields",
+        "fleet.city.edit_layer.put": "medulla:CreateNodeIfAbsent/CompareAndSetNodeFields",
     }
 )
 

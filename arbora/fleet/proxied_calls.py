@@ -118,6 +118,37 @@ def _marked(server_name: str, result: _typing.Any) -> _typing.Any:
     return result
 
 
+class _AdmissionChanged(Exception):
+    """What a call rests on changed before one of its sends."""
+
+
+def _refused_unsent(changed: str) -> MCPCallToolResult:
+    return _classified_child_error(
+        "UNAVAILABLE",
+        f"nothing was sent; changed since the call was admitted: {changed}",
+    )
+
+
+def _asked_at_each_send(
+    preflight: _typing.Callable[[_typing.Any], _typing.Awaitable[None]] | None,
+) -> _typing.Callable[[_typing.Any], _typing.Awaitable[None]]:
+    """Ask before every send, a repeated one too, whether the call is still allowed.
+
+    A connection can take seconds to come back, and an administrator may have switched
+    the connector off meanwhile (ARBORA-FLEET-R101.26).
+    """
+
+    async def ask(session: _typing.Any) -> None:
+        from arbora.fleet.gateway_ops import changed_since_admission
+
+        if preflight is not None:
+            await preflight(session)
+        if changed := await changed_since_admission():
+            raise _AdmissionChanged(changed)
+
+    return ask
+
+
 class ProxiedCalls:
     """Admits and sends one proxied tool call to its child: catalog and workflow admission, schema disclosure and the OAuth-gated session call."""
 
@@ -478,6 +509,15 @@ class ProxiedCalls:
         return preflight
 
     async def _dispatch_proxied_call(
+        self, *call: _typing.Any, **named: _typing.Any
+    ) -> MCPCallToolResult:
+        """:meth:`_send_proxied_call`, refused when its admission changed before a send."""
+        try:
+            return await self._send_proxied_call(*call, **named)
+        except _AdmissionChanged as changed:
+            return _refused_unsent(str(changed))
+
+    async def _send_proxied_call(
         self,
         prefixed_name: str,
         server_name: str,
@@ -520,7 +560,7 @@ class ProxiedCalls:
             ),
             generation_marker=generation_before,
             before_send=recheck_admission,
-            preflight=preflight,
+            preflight=_asked_at_each_send(preflight),
         )
         return await self._finalize_proxied_result(server_name, revision_before, result)
 
@@ -1026,10 +1066,7 @@ class ProxiedCalls:
             )
         changed = await changed_since_admission()
         if changed:
-            return _classified_child_error(
-                "UNAVAILABLE",
-                f"nothing was sent; changed since the call was admitted: {changed}",
-            )
+            return _refused_unsent(changed)
         before_oauth_provider_call()
         # ARBORA-FLEET-R077: a plan-confirmed call arms this dedicated session
         # to accept the connector's confirmation, as the pooled path does.

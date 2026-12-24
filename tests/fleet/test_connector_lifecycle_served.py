@@ -159,7 +159,7 @@ class Host:
     async def lookup(self, exclude: tuple[str, ...] = ()) -> tuple[str, str]:
         """One capability call: the server that answered and the tool dispatched."""
         binding, _ = await call_capability(
-            self.context(), CAPABILITY, {"query": "x"}, exclude=exclude
+            self.context(), CAPABILITY, {"query": "x"}, read_only=True, exclude=exclude
         )
         return binding.server, binding.tool
 

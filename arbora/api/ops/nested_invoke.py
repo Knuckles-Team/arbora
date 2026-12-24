@@ -166,7 +166,7 @@ async def call_connector(
     tool: str,
     arguments: Mapping[str, Any],
     *,
-    read_only: bool = False,
+    read_only: bool,
 ) -> Any:
     """One connector tool, called by a handler the way a caller of ``fleet.call`` does it.
 

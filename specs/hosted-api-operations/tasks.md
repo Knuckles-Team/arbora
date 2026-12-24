@@ -219,6 +219,7 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 ## Served source operations (R848)
 
 - [x] T172 ARBORA-OPS-R848.1 Serve the source reads: `source.tree`, `source.blob`, `source.history` and `source.blame` through the typed `SourceReader` port under the caller's engine scopes.
+- [ ] T9485 ARBORA-OPS-R036.5 A refused act is in the audit. Size: S, 1 PR, 2 hours.
 - [ ] T173 ARBORA-OPS-R848.2 Serve the source writes: `source.commit`, `source.land` and `source.revert` with destructive hints (pending the engine changeset substrate).
 - [ ] T174 ARBORA-OPS-R848.3 Serve the `source.diff` read.
 - [ ] T175 ARBORA-OPS-R849 Apply the server-side landing policy with fast and full gate phases.
@@ -509,6 +510,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T406 [US1] ARBORA-OPS-R904 Browser graph reads use existing engine-bound operations and query.uql; there is no graph.query and no Cypher text (rollup). Size: L, 4 PRs, 1 day.
 - [ ] T407 [US1] ARBORA-OPS-R904.1 Graph reads: result shape and degraded graphs. Size: M, 1 PR, 4 hours.
 - [ ] T408 [US1] ARBORA-OPS-R904.2 UQL equivalents of the three Cypher callers. Size: M, 1 PR, 4 hours.
+- [ ] T9482 [US1] ARBORA-OPS-R904.3 Refuse a Cypher text for a database outside. Size: S, 1 PR, 2 hours.
 - [ ] T410 [US1] ARBORA-OPS-R906 Specification documents and knowledge-base articles are read operations. Size: M, 2 PRs, 5 hours.
 - [ ] T411 [US1] ARBORA-OPS-R907 Settings write, model lists and configuration views. Size: M, 2 PRs, 5 hours.
 - [ ] T412 [US1] ARBORA-OPS-R908 Ontology object sets, actions and edits are served operations. Size: L, 4 PRs, 1.5 days.
@@ -679,6 +681,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T9202 [US1] ARBORA-OPS-R918.34 A stored action rule that cannot be read holds what it may cover. Bound to tests/access/test_action_rules_real_engine.py. Size: M, 1 PR, 6 hours.
 - [ ] T9204 [US1] ARBORA-OPS-R918.51 An approver reads exactly what they approve, and whether they can decide now. Bound to tests/api/test_approval_content.py. Size: S, 1 PR, 3 hours.
 - [x] T9241 [US1] ARBORA-OPS-R918.35 What a run asked for ends with a run that did not finish. Bound to tests/access/test_asking_run.py. Size: S, 1 PR, 3 hours.
+- [ ] T9484 [US1] ARBORA-OPS-R918.54 An approval counts for the tool as it was when the person was asked. Size: S, 1 PR, 2 hours.
 - [ ] T9195 [US1] ARBORA-OPS-R918.16 A governance record of a person's operation is written and read back by the process.
 - [ ] T9196 [US1] ARBORA-OPS-R918.17 The deployment's role list names each scope that the service identity works with.
 - [ ] T9105 [US1] ARBORA-OPS-R992 Store the approval rule state as data with one transition function. Size: M, 1 PR, 4 hours.
@@ -1366,6 +1369,9 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T9177 [US1] ARBORA-OPS-R022.2.18 Announce the end of a schedule delegation.
 - [ ] T9474 [US1] ARBORA-OPS-R022.2.19 Offer the cancel of a queued job to who queued it.
 - [ ] T9476 [US1] ARBORA-OPS-R020.6.13.1 Store a text in one plain call, private by default.
+- [ ] T9494 [US1] ARBORA-OPS-R020.6.15 Who sees less in a source never moves the common checkpoint. Size: S, 1 PR, 2 hours.
+- [ ] T9495 [US1] ARBORA-OPS-R036.7 A connector call that only reads needs no effect record. Size: S, 1 PR, 2 hours.
+- [ ] T9496 [US1] ARBORA-OPS-R036.8 The outcome of an effect and its end are one engine call. Size: S, 1 PR, 2 hours.
 - [ ] T9477 [US1] ARBORA-OPS-R020.6.13 Work on a submission instead of only storing it.
 - [ ] T9478 [US1] ARBORA-OPS-R009.4.1 Name the right that the engine misses.
 - [ ] T9479 [US1] ARBORA-OPS-R931.3 Offer operations with an administration grant to arbora and the local person only.

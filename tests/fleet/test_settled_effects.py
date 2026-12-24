@@ -43,6 +43,7 @@ def _pack(**effects: str) -> Any:
         SimpleNamespace(
             entry=SimpleNamespace(
                 kind="tool",
+                entry_revision=1,
                 server_name="one",
                 upstream_name=name,
                 summary=name,
@@ -53,7 +54,7 @@ def _pack(**effects: str) -> Any:
         for name, effect in effects.items()
     )
     server = SimpleNamespace(
-        component=SimpleNamespace(server_name="one"),
+        component=SimpleNamespace(entry_revision=1, server_name="one"),
         registration=object(),
         content=SimpleNamespace(body=b"{}"),
         provides=tools,
@@ -68,13 +69,15 @@ class _Door:
         self.pack = pack
         #: The server proved its release; the rows of its tools are in the engine.
         self.evidence = _evidence()
+        #: What the server listed when arbora last asked it.
+        self.listed: list[dict[str, Any]] = []
 
         async def verified() -> Any:
             return self.pack
 
         async def live() -> Any:
             info: dict[str, Any] = {
-                "tools": [],
+                "tools": self.listed,
                 "tool_count": 1,
                 "tools_digest": "rows",
             }
@@ -211,6 +214,17 @@ async def test_what_a_server_declares_counts_until_the_catalog_has_its_new_pack(
     door.pack = _pack(wipe="destructive")
     assert await door.effect() == "destructive"
     assert not view.live_effects  # the pack says it itself now
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.41")
+async def test_an_older_answer_of_the_server_makes_its_pack_no_milder(
+    tmp_path: Any,
+) -> None:
+    _proven(tmp_path)
+    settle_effects("one")
+    door = _Door(tmp_path, _pack(wipe="destructive"))
+    door.listed = [{"name": "wipe", "annotations": HINTS["read"]}]
+    assert await door.effect() == "destructive"
 
 
 @pytest.mark.spec("ARBORA-FLEET-R101.37")

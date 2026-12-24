@@ -45,7 +45,9 @@ def _policy(
     monkeypatch.setattr(
         policy, "_rule_inputs", lambda _source: (_defaults(document), StoredRules())
     )
-    monkeypatch.setattr(policy, "_recent_decisions", lambda _kind: list(ledger))
+    monkeypatch.setattr(
+        policy, "_recent_decisions", lambda _kind, _since=0.0: list(ledger)
+    )
     monkeypatch.setattr(policy, "_audit", partial(_audit, ledger))
     monkeypatch.setattr(policy, "_granted_approval_id", lambda _request, **_kw: None)
     monkeypatch.setattr(policy, "queue_approval", lambda _request, **_kw: "approval-1")

@@ -17,7 +17,7 @@ from pydantic import BaseModel
 
 from arbora.api.invoke.action_class import action_class
 from arbora.api.invoke.approval_rules import default_rules
-from arbora.api.invoke.hidden_removals import may_remove
+from arbora.api.invoke.hidden_removals import may_remove, milder_way
 from arbora.api.invoke.local_effect import local_effective_op
 from arbora.api.invoke.personal_acts import CARRIERS, content_refusal
 from arbora.api.ops.registry_factory import get_registry
@@ -66,6 +66,17 @@ def test_the_table_holds_every_changing_method_of_the_contract() -> None:
     assert is_removal("AMethodOfALaterEngine")
 
 
+def test_what_replaces_a_whole_node_names_the_way_that_does_not() -> None:
+    assert is_removal("AddNode") and is_removal("TxnAddNode")
+    assert not is_removal("CreateNodeIfAbsent")
+    said = milder_way("eg.graph.AddNode")["instead"]
+    assert {"CreateNodeIfAbsent", "CompareAndSetNodeFields"} <= set(
+        re.findall(r"\w+", said)
+    )
+    assert "upsert_node" in milder_way("eg.graph.BatchUpdate")["instead"]
+    assert milder_way("eg.graph.RemoveNode") == milder_way("fleet.call") == {}
+
+
 def test_every_entry_says_why() -> None:
     assert [name for name, entry in ENGINE_CHANGES.items() if not entry.reason] == []
 
@@ -79,8 +90,9 @@ def test_a_removal_needs_a_plan_and_has_an_approver_from_the_first_start() -> No
 
 def test_a_removal_that_could_only_time_out_is_not_offered() -> None:
     offered = {op.id for op in _registry()}
-    assert "eg.transactions.TxnAddNode" in offered
+    assert "eg.transactions.TxnAddEdge" in offered
     assert not offered & {
+        "eg.transactions.TxnAddNode",
         "eg.transactions.TxnRemoveNode",
         "eg.transactions.TxnRemoveEdge",
     }
@@ -116,6 +128,7 @@ def _values(annotation: Any) -> Iterator[str]:
 def _models(annotation: Any) -> Iterator[type[BaseModel]]:
     for part in _parts(annotation):
         if isinstance(part, type) and issubclass(part, BaseModel):
+            part.model_rebuild()  # else a field can hide behind an unresolved name
             yield part
 
 
@@ -191,7 +204,19 @@ def test_every_inner_action_of_the_contract_is_judged() -> None:
 
 #: Every place in a request whose name or value reads like a removal, and what judges it.
 READ_LIKE_ONE = {
+    "AccessRequestOpen": "the state of a request record; granting is another method",
     "AddTriples": "replace_named is judged",
+    "AgentGraph": "kind reads how a retirement ended; retire itself is judged",
+    "AgentTemplate": "kind reads how a retirement ended; retire itself is judged",
+    "Claims": "a retired claim keeps its evidence and its history",
+    "MeetingTranscriptRevision": "a new version; the earlier transcript stays",
+    "MineAnomaly": "clearance_labels bounds what is read",
+    "MineClassifyPredict": "clearance_labels bounds what is read",
+    "MineCluster": "clearance_labels bounds what is read",
+    "MineReduce": "clearance_labels bounds what is read",
+    "PublishCurrentPlan": "truncated tells that a context was cut",
+    "SubmitChangeset": "the source history keeps the earlier text",
+    "TxnPlanWriteback": "clearance_labels bounds what is read",
     "AgentComponent": "status reads how a retirement ended; the rest is a record",
     "AgentLibrary": "lifecycle filters a list",
     "ConnectorPack": "allow_mass_withdrawal is judged",
@@ -250,7 +275,7 @@ def _graph_write(**event: str) -> dict[str, Any]:
     return {"event_type": "rdf_graph_write", "query": json.dumps(event)}
 
 
-ADD = {"op": "add_node", "id": "a", "properties": {"op": "remove_node"}}
+ADD = {"op": "upsert_node", "id": "a", "properties": {"op": "remove_node"}}
 GONE = {"op": "remove_node", "id": "a"}
 JOINED = {"op": "upsert_edge", "source": "a", "target": "b", "properties": {}}
 #: Texts that remove: the keyword itself, and what hides it or can not be read.
@@ -264,6 +289,24 @@ REMOVING_UPDATES = [
     r"INSERT DATA {}; \u0044ELETE WHERE { ?s ?p ?o }",
     "SELECT * { ?s ?p ?o }",
     "",
+    *(
+        f"INSERT DATA{{<a:a><a:b><a:c>}}{more}"
+        for more in (
+            ";CLEARALL",
+            ";DROPALL",
+            ";DELETEWHERE{?s?p?o}",
+            ";DELETEDATA{<a:a><a:b><a:c>}",
+            ";MOVE<a:a>TO<a:b>",
+            ";MOVE:a TO:b",
+            ";DROPGRAPH:g",
+            ";INSERT DATA{<a:a><a:b><a:c>}",
+            ";",
+        )
+    ),
+    "INSERT { ?s <a:p> 1 } WHERE { ?s <a:p> ?o }",
+    "LOAD <a:x> INTO GRAPH <a:g>",
+    r'INSERT DATA { <a:s> <a:p> "\u0022 };CLEARALL#" }',
+    "INSERT DATA { <a:s> <a:p> '' } # \r;CLEARALL",
 ]
 REMOVING_CALLS: list[tuple[str, dict[str, Any]]] = [
     ("EdgeIndex", {"op": {"op": "drop"}}),
@@ -288,6 +331,10 @@ REMOVING_CALLS: list[tuple[str, dict[str, Any]]] = [
     ("IndexRepository", {"scope": {"refs": [{"status": "deleted"}]}}),
     ("BatchUpdate", _batch(ADD, GONE)),
     ("BatchUpdate", _batch(JOINED)),
+    ("BatchUpdate", _batch({"op": "add_node", "id": "a", "properties": {}})),
+    ("StartSourceDrain", {"connector": "c", "stream": "s", "mode": "full"}),
+    ("StartSourceDrain", {"connector": "c", "stream": "s", "mode": "reconcile"}),
+    ("StartSourceDrain", {}),
     ("BatchUpdate", _batch({"op": "an_operation_of_a_later_engine"})),
     ("BatchUpdate", {"operations_msgpack": [193]}),
     ("MultiGraphBatchUpdate", _graphs(msgpack.packb([ADD]), msgpack.packb([GONE]))),
@@ -312,8 +359,8 @@ def test_a_removal_inside_another_method_asks_like_a_named_one(
 
 ADDING_UPDATES = [
     "INSERT DATA { <a:DELETE> <a:p> 'DELETE; DROP ALL' }",
-    "# DELETE\nINSERT { ?delete <a:p> d:drop } WHERE { ?delete <a:p> ?o }",
-    r'LOAD <a:clear> INTO GRAPH <a:g>; INSERT DATA { <a:s> <a:p> "\u00e9" }',
+    "# DELETE\nPREFIX d: <a:drop#>\nBASE <a:x> insert data{d:clear a d:drop}# end",
+    "INSERT DATA { GRAPH <a:g> { <a:s> <a:p> \"a\\\"}\", 1.5 } . _:b <a:p> '''it's }'''@en }",
 ]
 
 
@@ -324,6 +371,7 @@ ADDING_UPDATES = [
         ("Maintain", {"delete": False}),
         ("AddTriples", {"turtle": "", "replace_named": None}),
         ("RdfStageCommit", {"mode": "merge"}),
+        ("StartSourceDrain", {"connector": "c", "stream": "s", "mode": "delta"}),
         ("SourceIngest", {"request": {"withdrawals": []}}),
         ("IndexRepository", {"scope": {"refs": [{"status": "live"}]}}),
         ("BatchUpdate", _batch(ADD)),
@@ -353,7 +401,7 @@ def _carried(carrier: str, method: str, params: dict[str, Any]) -> dict[str, Any
 NAMED = [("RemoveNode", {"node_id": "a"}), ("KvDelete", {"key": "a"})]
 #: One carrier in another one, which is refused whatever it holds.
 NESTED = [
-    (carrier.rpartition(".")[2], _carried(carrier, "AddNode", {}))
+    (carrier.rpartition(".")[2], _carried(carrier, "AddEdge", {}))
     for carrier in CARRIERS
 ]
 
@@ -385,6 +433,11 @@ def test_a_carrier_holds_an_ordinary_write(carrier: str) -> None:
         ("subscription { a }", "an operation of eg.graph"),
         ('{ a(x: "open) }', "an operation of eg.graph"),
         ("} mutation { a }", "an operation of eg.graph"),
+        ('# \r{\nmutation { deleteNode(id: "a") { id } }', "eg.graph.RemoveNode"),
+        ('query A { a(x: """ " ) } mutation { b } #""") }', "an operation of eg.graph"),
+        ("{ a } mutation{ b }", "an operation of eg.graph"),
+        ("query A ( ] { a }", "an operation of eg.graph"),
+        ("", "an operation of eg.graph"),
     ],
 )
 def test_graphql_only_reads(text: str, instead: str) -> None:
@@ -395,7 +448,12 @@ def test_graphql_only_reads(text: str, instead: str) -> None:
 
 @pytest.mark.parametrize(
     "text",
-    ['{ mutation(x: "mutation {") { id } }', "query mutations { deleteNode { id } }"],
+    [
+        '{ mutation(x: "mutation {") { id } }',
+        "query mutations { deleteNode { id } }",
+        "query A($n: Int = 1) @live(if: true) { a(first: $n) { ...f } }"
+        " fragment f on mutation { id }",
+    ],
 )
 def test_a_graphql_read_runs(text: str) -> None:
     given = {"query": text}

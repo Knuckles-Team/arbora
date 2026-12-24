@@ -29,13 +29,17 @@ ACTOR = ActorContext(
 def test_every_fleet_call_path_attaches_the_credential_or_refuses() -> None:
     server = Downstream("alpha")
     result = asyncio.run(
-        call_fleet_tool(tool="t", server="alpha", actor=ACTOR, client=server)
+        call_fleet_tool(
+            read_only=False, tool="t", server="alpha", actor=ACTOR, client=server
+        )
     )
     assert result == {"ok": 1} and server.accepts(server.bearers[0])
 
     silent = Downstream("alpha")
     with pytest.raises(ForwardRefused) as refused:
-        asyncio.run(call_fleet_tool(tool="t", server="alpha", client=silent))
+        asyncio.run(
+            call_fleet_tool(read_only=False, tool="t", server="alpha", client=silent)
+        )
     assert refused.value.code == "FORWARD_ACTOR_MISSING"
     assert not silent.opened  # refused before any network I/O
 

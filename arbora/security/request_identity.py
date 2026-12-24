@@ -758,20 +758,20 @@ def actor_from_claims(claims: dict[str, Any], config: RuntimeConfig) -> ActorCon
     * ``roles`` ← the *base capability set* = role claims (``roles`` /
       Keycloak ``realm_access.roles`` / ``resource_access.*.roles``) ∪
       ``scope``/``scp`` ∪ group-derived capabilities (Okta ``groups`` /
-      Keycloak group mapper, via the optional ``IDENTITY_GROUP_CAPABILITY_MAP``
-      config; a group defaults to a same-named capability). This is what ACL
-      checks read, so a group membership natively grants access with no
-      per-consumer change.
+      Keycloak group mapper, via the optional ``IDENTITY_GROUP_CAPABILITY_MAP``;
+      a group defaults to a same-named capability). ACL checks read this set.
     * ``groups`` ← the raw normalized group set (retained for k8s impersonation).
     * ``tenant_id`` ← ``tenant_id`` | ``tenant`` | ``org_id`` | ``tid`` | ``org``
     * ``actor_type`` ← HUMAN when an ``email`` claim is present, else
       AUTOMATED_SERVICE (provenance only — not used for access decisions).
     """
+    from arbora.security.own_process import own_process
     from arbora.security.settings import security_settings
 
-    return actor_from_claims_and_group_map(
+    actor = actor_from_claims_and_group_map(
         claims, security_settings(config).identity_group_capability_map
     )
+    return replace(actor, own_process=own_process(config).is_process(claims))
 
 
 def actor_from_claims_and_group_map(
@@ -891,19 +891,19 @@ async def actor_from_bearer_token(
         raise PermissionError("direct service bearer required")
     if own_process:
         return actor
-    return await named_person(actor, claims, keys.config)
+    return await named_person(actor, claims, keys.config, scope)
 
 
 async def named_person(
-    actor: ActorContext, claims: Mapping[str, Any], config: RuntimeConfig
+    actor: ActorContext,
+    claims: Mapping[str, Any],
+    config: RuntimeConfig,
+    scope: Mapping[str, Any] = NO_REQUEST,
 ) -> ActorContext:
-    """``actor`` as every door hands it on: a person by their id in the engine.
-
-    Each door calls this once, directly after the token was verified.
-    """
+    """A person by their id in the engine; once, directly after the token was verified."""
     from .people import directory_people
 
-    return await directory_people(config).name(actor, claims)
+    return await directory_people(config).name(actor, claims, scope)
 
 
 async def verify_local_bearer_token(

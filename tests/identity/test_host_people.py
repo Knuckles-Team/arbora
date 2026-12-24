@@ -54,6 +54,7 @@ def test_all_sessions_end_and_the_person_stays_active(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     code, detail, changes = _run(capsys, "end-sessions", "ada")
+    assert "session at the identity provider goes on" in detail.pop("note")
     assert (code, detail) == (0, {"person": "usr:1", "sessions": "ended"})
     assert changes == [("session", "revoke_all", {"id": "usr:1"})]
 

@@ -55,7 +55,9 @@ class Fleet:
     async def providers(self, capability: str) -> list[Any]:
         return await _declared.providers(self.servers, capability)
 
-    async def call(self, server: str, tool: str, arguments: dict[str, Any]) -> Any:
+    async def call(
+        self, server: str, tool: str, arguments: dict[str, Any], *, read_only: bool
+    ) -> Any:
         self.calls.append((server, tool, arguments))
         if tool == "tm_system_get_hardware":
             host = arguments["remote_host"]
@@ -145,7 +147,9 @@ async def test_unreachable_host_refuses_unless_allowed() -> None:
 @pytest.mark.asyncio
 async def test_invalid_payload_refuses_probe_shape_invalid() -> None:
     class Bad(Fleet):
-        async def call(self, server: str, tool: str, arguments: dict[str, Any]) -> Any:
+        async def call(
+            self, server: str, tool: str, arguments: dict[str, Any], *, read_only: bool
+        ) -> Any:
             return {
                 "schema": "inventory-probe-system/v1",
                 "reachable": True,

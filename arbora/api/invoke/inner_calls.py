@@ -59,6 +59,8 @@ class InnerPlan:
     #: Only a person approves the inner call, unless it is known otherwise
     #: (ARBORA-OPS-R918.29).
     only_a_person: bool = True
+    #: The digest of the called tool's definition (ARBORA-OPS-R918.54).
+    definition: str = ""
 
     @classmethod
     def of(cls, op: Any, judged: str, arguments: Mapping[str, Any]) -> InnerPlan:
@@ -72,6 +74,7 @@ class InnerPlan:
             str(arguments["tool"]) if called else "",
             op.built_in_rule,
             op.only_a_person,
+            op.definition,
         )
 
     def as_text(self) -> str:
@@ -92,10 +95,16 @@ class ApprovedInner:
     call: InnerPlan
 
     def covers(self, op: Any, arguments: Mapping[str, Any]) -> bool:
-        """Whether this is that call: operation, effect and arguments are the same."""
-        return (op.id, op.effect.value, params_digest(arguments)) == (
+        """Whether this is that call: operation, effect, tool and arguments are the same."""
+        return (
+            op.id,
+            op.effect.value,
+            op.definition,
+            params_digest(arguments),
+        ) == (
             self.call.op_id,
             self.call.effect,
+            self.call.definition,
             self.call.arguments_digest,
         )
 
@@ -139,6 +148,11 @@ def gate_key(op: Any, judged: str, inner: str) -> str:
 def inner_effect_of(text: str) -> str:
     """The effect named in ``PlanBinding.inner``, or empty."""
     return str(json.loads(text)["effect"]) if text else ""
+
+
+def inner_definition(text: str) -> str:
+    """The digest of the tool that ``PlanBinding.inner`` names, or empty."""
+    return str(json.loads(text).get("definition", "")) if text else ""
 
 
 def needs_a_person(inner: str) -> bool:

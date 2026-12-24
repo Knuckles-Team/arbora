@@ -870,7 +870,9 @@ def bind_server_registry(engine: Any, session: Any, multiplexer: Any) -> Any:
         view.faults[_REGISTRY] = _fault(exc)
         return None
     view.faults.pop(_REGISTRY, None)
-    install_server_admin(ServerAdmin(registry, multiplexer, session))
+    admin = ServerAdmin(registry, multiplexer, session)
+    view.record_proof, view.follow = admin.record_proof, admin.follow
+    install_server_admin(admin)
     return registry
 
 

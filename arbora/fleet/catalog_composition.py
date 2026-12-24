@@ -14,12 +14,15 @@ from collections.abc import (
     MutableMapping,
     Sequence,
 )
+from functools import partial
 from types import SimpleNamespace
 from typing import Any, Protocol, cast
 
 from arbora.api.domain.fleet.ranking import FLOOR_ONLY
 from arbora.fleet.catalog_items import CatalogItem, FleetCatalog
 from arbora.fleet.catalog_sources import CombinedFleetSource, SdkRead
+from arbora.fleet.configured_fleet import learn_registration
+from arbora.fleet.engine_standing import EngineStanding, Part, Standing
 from arbora.fleet.multiplexer_ops import (
     CoverageEndpoints,
     CoverageRegistry,
@@ -34,6 +37,7 @@ from arbora.fleet.multiplexer_ops import (
     UnadmittedServers,
 )
 from arbora.fleet.pin_store import PinStore
+from arbora.fleet.release_proof import out_of_service
 from arbora.fleet.server_report import serving_names
 from arbora.fleet.session_loads import SessionLoads
 
@@ -45,7 +49,9 @@ _NOTHING_READ = SimpleNamespace(servers=(), unread=True)
 
 
 class VerifiedReader(Protocol):
-    async def read(self) -> Any: ...
+    async def read(self, *, fresh: bool = False) -> Any: ...
+
+    async def standing(self, server: str, part: Part, /) -> Standing: ...
 
 
 class CachedProbe(Protocol):
@@ -332,6 +338,12 @@ def compose_multiplexer_ops(
 
     return MultiplexerOps(
         catalog=catalog,
+        standing=EngineStanding(
+            reader.standing,
+            partial(reader.read, fresh=True),
+            learn_registration,
+            out_of_service,
+        ),
         sessions=SessionLoads(
             cap=cap, pinned_cap=pinned_cap, idle_ttl_seconds=idle_ttl_seconds
         ),

@@ -57,7 +57,7 @@ class Nodes:
         self.keys.add(key)
         node = params["node_id"]
         self.writes.append((method, node))
-        if method == "AddNode":
+        if method == "CreateNodeIfAbsent":
             self.nodes[node] = msgpack.unpackb(params["properties_msgpack"], raw=False)
         elif method == "RemoveNode":
             del self.nodes[node]
@@ -108,8 +108,8 @@ def test_an_operator_sets_the_inventory_through_invoke_and_the_reader_sees_it(
 
     done = operator.value(operator.confirmed(OP, params, "inv-1"))
     assert done["authority_revision"] == 1 and done["added"] == 6
-    assert {method for method, _ in nodes.writes} == {"AddNode"}
-    assert nodes.writes[-1] == ("AddNode", inventory_writer.REVISION_NODE)
+    assert {method for method, _ in nodes.writes} == {"CreateNodeIfAbsent"}
+    assert nodes.writes[-1] == ("CreateNodeIfAbsent", inventory_writer.REVISION_NODE)
     seen = asyncio.run(graph_authority.GraphScaleAuthority().snapshot(object()))
     assert seen.authority_revision == 1
     assert {d.domain_id for d in seen.failure_domains} == {

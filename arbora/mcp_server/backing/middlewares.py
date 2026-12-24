@@ -225,10 +225,12 @@ class ActorContextMiddleware(Middleware):
 
     async def _person(self, claims: Any) -> Any:
         """The caller of verified claims, a person under their id in the engine."""
+        from arbora.mcp_server.backing.server_auth import request_scope
         from arbora.security.request_identity import actor_from_claims, named_person
 
         config = self._keys.config
-        return await named_person(actor_from_claims(claims, config), claims, config)
+        actor = actor_from_claims(claims, config)
+        return await named_person(actor, claims, config, request_scope())
 
     async def on_initialize(self, context: MiddlewareContext, call_next):
         """Record one ``ClientSession`` per verified session (ARBORA-IDENTITY-R026.2)."""

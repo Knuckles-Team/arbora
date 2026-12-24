@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import asyncio
 import inspect
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, cast
 
@@ -13,7 +14,11 @@ import pytest
 from medulla.client import MedullaClient
 
 import arbora
-from arbora.bound_client import BoundClaimsClient, UnboundClaimsError
+from arbora.bound_client import (
+    BoundClaimsClient,
+    UnboundClaimsError,
+    requiring_claims,
+)
 from arbora.epistemic import ClientContext, ConnectClient, EpistemicClientPool
 from arbora.mcp_server.served_invocation import PoolRuns
 
@@ -169,3 +174,73 @@ def test_only_the_named_places_take_a_client_without_claims() -> None:
         if (found := _takers(path.read_text(encoding="utf-8")))
     }
     assert takers == BINDERS
+
+
+async def test_another_way_to_connect_brings_no_client_that_speaks_for_somebody(
+    pool: EpistemicClientPool,
+) -> None:
+    async def wrapped(**asked: Any) -> Any:
+        return await MedullaClient.connect(**asked)
+
+    async def bound(**asked: Any) -> Any:
+        return await BoundClaimsClient.connect(**asked)
+
+    graph = {"graph_name": "g", "verified_context": person("anna").to_claims()}
+    with pytest.raises(UnboundClaimsError):
+        await requiring_claims(wrapped)(**graph)
+    assert isinstance(await requiring_claims(bound)(**graph), BoundClaimsClient)
+
+
+def test_a_forgotten_binding_is_a_fault_and_no_missing_right() -> None:
+    assert not issubclass(UnboundClaimsError, PermissionError)
+
+
+#: What a generator may hold while it hands out its parts: nothing that binds a caller.
+HELD_BY_GENERATORS = {"aclosing", "fdopen", "scanner", "stream"}
+
+
+def _own_nodes(node: ast.AST) -> Iterator[ast.AST]:
+    """The nodes of a function without those of the functions inside it."""
+    for child in ast.iter_child_nodes(node):
+        if not isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
+            yield child
+            yield from _own_nodes(child)
+
+
+def _name(node: ast.expr) -> str:
+    while isinstance(node, ast.Call):
+        node = node.func
+    return node.attr if isinstance(node, ast.Attribute) else getattr(node, "id", "?")
+
+
+def _is_generator(node: ast.AST) -> bool:
+    """A function that hands out parts; a context manager is none."""
+    if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+        return False
+    marks = {_name(mark) for mark in node.decorator_list}
+    return not {"contextmanager", "asynccontextmanager"} & marks
+
+
+def _yields(node: ast.AST) -> bool:
+    return any(isinstance(n, ast.Yield | ast.YieldFrom) for n in _own_nodes(node))
+
+
+def _held_across_a_yield(source: str) -> set[str]:
+    """What stays open while a generator waits for whoever reads it."""
+    functions = filter(_is_generator, ast.walk(ast.parse(source)))
+    nodes = [node for function in functions for node in _own_nodes(function)]
+    blocks = [n for n in nodes if isinstance(n, ast.With | ast.AsyncWith)]
+    items = [item for block in blocks if _yields(block) for item in block.items]
+    return {_name(item.context_expr) for item in items}
+
+
+def test_no_generator_hands_out_a_part_inside_a_binding() -> None:
+    """The reader of the part would go on with the claims that are bound there."""
+    held = {
+        name
+        for path in ROOT.rglob("*.py")
+        for name in _held_across_a_yield(path.read_text(encoding="utf-8"))
+    }
+    assert held == HELD_BY_GENERATORS
+    leaking = "async def f():\n  with client.use_verified_context(c):\n    yield 1\n"
+    assert _held_across_a_yield(leaking) == {"use_verified_context"}

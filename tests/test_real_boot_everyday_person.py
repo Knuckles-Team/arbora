@@ -150,8 +150,8 @@ def test_an_everyday_person_changes_things_and_the_entry_names_them() -> None:
 @pytest.mark.spec("ARBORA-HOST-R037.3")
 @pytest.mark.spec("ARBORA-OPS-R020.6.14")
 def test_a_person_syncs_a_source_that_nobody_opened_before() -> None:
-    """The host reads the release record and stores the job; the person holds neither right."""
-    source = {"source_id": f"{boot.INGEST_CONNECTOR}/items"}
+    """The person submits the job; the host reads the release record and works on the job."""
+    source = {"source_id": SOURCE}
     held: dict[str, Any] = {}
     with boot._booted_stack(
         before_serve=held.update, signer_grants=(f"tenant:{boot.TENANT}",)
@@ -173,6 +173,22 @@ def test_a_person_syncs_a_source_that_nobody_opened_before() -> None:
         _jobs_are_asked_for_by_each_person(stack, held["issuer"], editor, job)
 
 
+SOURCE = f"{boot.INGEST_CONNECTOR}/items"
+
+
+def _only_its_submitter_and_an_administrator_change_it(
+    administrator: Any, submitter: Any, other: Any, job: dict[str, str]
+) -> None:
+    for person in (submitter, administrator):
+        ended = boot._post_op_keyed(person, "ingest.jobs.cancel", job)
+        assert ended["result"]["value"]["applied"] is False
+    boot._post_op_keyed(submitter, "ingest.jobs.prioritize", {**job, "bucket": 1})
+    # Nobody else changes the job. A request that went out as the host would be admitted.
+    for change, more in (("cancel", {}), ("prioritize", {"bucket": 1})):
+        with pytest.raises(AssertionError, match="ACCESS_DENIED|NOT_FOUND"):
+            boot._post_op_keyed(other, f"ingest.jobs.{change}", {**job, **more})
+
+
 def _jobs_are_asked_for_by_each_person(
     stack: dict[str, Any], issuer: Any, rights: Any, job: dict[str, str]
 ) -> None:
@@ -180,18 +196,14 @@ def _jobs_are_asked_for_by_each_person(
     first, second = (
         {**stack, "token": issuer.token(person, roles=rights)} for person in PEOPLE
     )
-    for person in (second, first):
+    for person, source in ((second, None), (first, SOURCE), (stack, SOURCE)):
         seen = boot._post_op(person, "ingest.jobs.status", job)["result"]["value"]
         assert (seen["kind"], seen["state"]) == ("sync", "completed"), seen
+        # The engine shows what is in a job to its submitter and to an administrator.
+        assert seen.get("source_id") == source, seen
         listed = boot._post_op(person, "ingest.jobs.list", {})["result"]["value"]
         assert [row["job_id"] for row in listed["jobs"]] == [job["job_id"]]
-        # The first cancel of the second person is no repeat of the first one's.
-        ended = boot._post_op_keyed(person, "ingest.jobs.cancel", job)
-        assert ended["result"]["value"]["applied"] is False
-        # The host sent the job, and the engine lets only the sender change its metadata.
-        # A request that went out as the host would be admitted here.
-        with pytest.raises(AssertionError, match="ACCESS_DENIED"):
-            boot._post_op_keyed(person, "ingest.jobs.prioritize", {**job, "bucket": 1})
+    _only_its_submitter_and_an_administrator_change_it(stack, first, second, job)
     absent = {"job_id": "work-item:" + "0" * 64}
     with pytest.raises(AssertionError, match="NOT_FOUND"):
         boot._post_op(first, "ingest.jobs.status", absent)
@@ -220,7 +232,7 @@ def test_a_private_text_is_found_by_its_owner_only() -> None:
             }
             packed = list(msgpack.packb(row))
             node = {"node_id": f"doc:{scope}", "properties_msgpack": packed}
-            boot._post_op_keyed(owner, "eg.graph.AddNode", node)
+            boot._post_op_keyed(owner, "eg.graph.CreateNodeIfAbsent", node)
         assert _reads(owner, "private") == (True, True)
         assert _reads(owner, "org") == (True, True)
         assert _reads(other, "org") == (True, True)

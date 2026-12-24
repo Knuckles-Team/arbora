@@ -84,7 +84,7 @@ async def call_fleet_tool(
     actor: Any = None,
     exchange: Callable[[str], str] | None = None,
     config: Any = None,
-    read_only: bool = False,
+    read_only: bool,
 ) -> Any:
     """Call ``tool`` once on a fleet server and return the decoded result.
 

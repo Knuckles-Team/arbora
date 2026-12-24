@@ -15,8 +15,11 @@ from medulla.client import MedullaClient
 __all__ = ["BoundClaimsClient", "UnboundClaimsError", "requiring_claims"]
 
 
-class UnboundClaimsError(PermissionError):
-    """A request was sent on a shared client without the claims of its caller."""
+class UnboundClaimsError(RuntimeError):
+    """A request was sent on a shared client without the claims of its caller.
+
+    It is a fault of arbora and no refusal of the caller, whose rights play no part in it.
+    """
 
     def __init__(self) -> None:
         super().__init__("the shared engine client has no bound claims")
@@ -43,8 +46,21 @@ class BoundClaimsClient(MedullaClient):
 
 
 def requiring_claims(connect: Callable[..., Any]) -> Callable[..., Any]:
-    """The same connection, by a client that needs bound claims for each request."""
+    """The same connection, by a client that needs bound claims for each request.
+
+    Another way to connect is taken only when its client needs them too.
+    """
     engines_own = getattr(MedullaClient.connect, "__func__", None)
     if getattr(connect, "__func__", None) is engines_own:
         return BoundClaimsClient.connect
-    return connect
+
+    async def checked(*args: Any, **asked: Any) -> Any:
+        client = await connect(*args, **asked)
+        if isinstance(client, MedullaClient) and not isinstance(
+            client, BoundClaimsClient
+        ):
+            await client.close()
+            raise UnboundClaimsError
+        return client
+
+    return checked

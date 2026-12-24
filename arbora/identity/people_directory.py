@@ -167,14 +167,6 @@ class EngineDirectory:
     async def end_tokens(self, principal: str, to: Cutoff) -> None:
         await self._cutoffs.move(principal, to)
 
-    async def signed_in_at(self, principal: str) -> int:
-        op = {"family": "user", "op": "get", "request": {"id": principal}}
-        payload = await self._send(self._process(), op, READ_S)
-        value = payload.get("value") if isinstance(payload, Mapping) else None
-        if not isinstance(value, Mapping) or value.get("principal_id") != principal:
-            raise IdentityUnavailable("the answer names no person")
-        return int(value.get("last_login_at_ms") or 0)
-
     async def record(
         self, principal: str, before: str, after: str, note: str = ""
     ) -> None:

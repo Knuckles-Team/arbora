@@ -150,17 +150,15 @@ def run_poll_loop(
             await asyncio.sleep(0.25)
 
     tasks = [loop.create_task(_serve(engine, platforms, router_box))]
-    # Optional HTTP alert-intake (CONCEPT:MERISTEM-ECO.messaging.alert-intake): route external
-    # webhooks (uptime-kuma, Alertmanager, …) THROUGH the messaging stack so alerts inherit
-    # the one unified Telegram/Mattermost/… delivery instead of each tool wiring its own
-    # notifier. Opt-in via MESSAGING_ALERT_INTAKE_PORT; runs as an INDEPENDENT task so a
-    # failure here never affects the inbound listeners.
+    # Optional HTTP alert intake (ARBORA-MESSAGING-R008): it keeps each alert as an event and
+    # sends no message. It runs as an independent task, so a failure here never affects the
+    # inbound listeners.
 
     _intake_port = read_env("MESSAGING_ALERT_INTAKE_PORT", "")
     if _intake_port:
         from arbora.messaging.alert_intake import serve_alert_intake
 
-        tasks.append(loop.create_task(serve_alert_intake(engine, int(_intake_port))))
+        tasks.append(loop.create_task(serve_alert_intake(int(_intake_port))))
     logger.info(
         "[CONCEPT:MERISTEM-ECO.messaging.inbound-messaging-router-runs] messaging serving started."
     )

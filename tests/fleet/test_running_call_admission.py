@@ -247,3 +247,83 @@ async def test_a_dispatched_call_is_never_repeated(fleet, failure) -> None:
     assert fleet.sent == ["read"]
     expected = "TIMEOUT" if isinstance(failure, TimeoutError) else "UNAVAILABLE"
     assert refused.value.code == expected
+
+
+@pytest.mark.parametrize("off", [False, True])
+async def test_a_repeated_read_asks_again_before_its_second_send(off: bool) -> None:
+    from contextlib import AsyncExitStack
+
+    from arbora.api.domain.fleet.plan_confirmation import PlanConfirmations
+    from arbora.core.settings import RuntimeConfig
+    from arbora.fleet.child_resilience import ChildRuntime
+    from arbora.fleet.gateway_ops import _ADMISSION
+    from arbora.fleet.proxied_calls import _AdmissionChanged, _asked_at_each_send
+
+    sent: list[str] = []
+
+    class Session:
+        async def call_tool(self, name: str, _arguments: Any) -> str:
+            sent.append(name)
+            if len(sent) == 1:
+                raise ConnectionResetError("gone")
+            return "answer"
+
+    async def connect(_stack: AsyncExitStack) -> Any:
+        return [Session()], []
+
+    async def still_allowed() -> str:
+        return "the server" if off and sent else ""
+
+    runtime = ChildRuntime(
+        "one",
+        {},
+        connect=connect,
+        confirmations=PlanConfirmations(),
+        config=RuntimeConfig(),
+    )
+    await runtime.start()
+    token = _ADMISSION.set(still_allowed)
+    try:
+        with pytest.raises(_AdmissionChanged) if off else nullcontext():
+            await runtime.call_tool("read", {}, preflight=_asked_at_each_send(None))
+    finally:
+        _ADMISSION.reset(token)
+        await runtime.aclose()
+    assert sent == ["read"] * (1 if off else 2)
+
+
+@pytest.mark.parametrize("off", [False, True])
+async def test_a_repeated_task_request_asks_again_before_its_second_send(
+    off: bool,
+) -> None:
+    from fastmcp.exceptions import ToolError
+
+    from arbora.api.domain.fleet.plan_confirmation import PlanConfirmations
+    from arbora.core.settings import RuntimeConfig
+    from arbora.fleet.child_resilience import ChildRuntime
+
+    sent: list[Any] = []
+
+    class Session:
+        async def send_request(self, request: Any, _result: Any) -> str:
+            sent.append(request)
+            if len(sent) == 1:
+                raise ConnectionResetError("gone")
+            return "answer"
+
+    async def connect(_stack: Any) -> Any:
+        return [Session()], []
+
+    async def ask() -> None:
+        if off and sent:
+            raise ToolError("an administrator has switched the connector off")
+
+    options: Any = {"confirmations": PlanConfirmations(), "config": RuntimeConfig()}
+    runtime = ChildRuntime("one", {}, connect=connect, **options)
+    await runtime.start()
+    try:
+        with pytest.raises(ToolError) if off else nullcontext():
+            await runtime.call_request("tasks/get", str, ask=ask)
+    finally:
+        await runtime.aclose()
+    assert sent == ["tasks/get"] * (1 if off else 2)

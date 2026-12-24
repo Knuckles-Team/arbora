@@ -11,7 +11,9 @@ server concerned, with no restart.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import logging
+import threading
 from collections.abc import Mapping
 from typing import Any
 
@@ -20,11 +22,17 @@ from pydantic import ValidationError
 from arbora.api.domain.fleet.admission_models import canonical_digest
 from arbora.fleet.catalog_sources import external_definitions
 from arbora.fleet.configured_fleet import ConfiguredRegistry
+from arbora.fleet.release_proof import (
+    EFFECT_ORDER,
+    awaits_confirmation,
+    stated_effects,
+)
 from arbora.fleet.server_class import ServerClassConflict, stdio_notice
 from arbora.fleet.server_registry import (
     RegistryRefused,
     ServerRegistration,
     ServerRegistry,
+    registry_view,
 )
 
 __all__ = ["ServerAdmin", "admit_call", "install_server_admin", "server_admin"]
@@ -42,6 +50,9 @@ _FIELDS = (
     "allowed_private_hosts",
 )
 
+#: How long arbora waits before it tries again to record how a check ended.
+PROOF_RETRY_S = 60.0
+
 _installed: ServerAdmin | None = None
 
 logger = logging.getLogger("arbora.fleet.server_admin")
@@ -57,12 +68,10 @@ def server_admin() -> ServerAdmin | None:
     return _installed
 
 
-def admit_call(name: str, digest: str) -> dict[str, Any]:
-    """The exact operation call that admits ``name`` as an external server."""
-    return {
-        "op": "fleet.server.admit",
-        "params": {"name": name, "definitions_digest": digest},
-    }
+def admit_call(name: str, digest: str, **stated: Any) -> dict[str, Any]:
+    """The exact operation call that admits ``name``; ``effects`` for a connector."""
+    params = {"name": name, "definitions_digest": digest, **stated}
+    return {"op": "fleet.server.admit", "params": params}
 
 
 def definitions_digest(digests: Mapping[str, str]) -> str:
@@ -78,6 +87,10 @@ class ServerAdmin:
         self._registry = registry
         self._mux = multiplexer
         self._session = session
+        #: The steps of :meth:`follow` that still run.
+        self._following: set[asyncio.Task[None]] = set()
+        #: Waits to record the outcomes that the engine did not take.
+        self._late: threading.Timer | None = None
 
     def remember_first_sight(self) -> None:
         """Record what the outside servers of the fleet file served first."""
@@ -88,17 +101,82 @@ class ServerAdmin:
         """Record the effects in the packs of the proven connectors."""
         if isinstance(self._registry, ConfiguredRegistry):
             self._registry.remember_packs()
+            self._registry.remember_proofs()
 
-    async def _write(self, fn: Any, *args: Any, **kwargs: Any) -> Any:
+    async def record_proof(self, name: str) -> None:
+        """Record how the check of a connector's release ended, for every process."""
+        if isinstance(self._registry, ConfiguredRegistry):
+            await self._write(self._registry.remember_proof, name)
+            self._write_late(self._registry)
+
+    def _write_late(self, registry: ConfiguredRegistry) -> None:
+        """Try again after a minute until every outcome is recorded.
+
+        Until then only this process refuses a connector whose proof failed. The timer is
+        a thread, because the loop of the caller may end before.
+        """
+        waits = self._late is not None and self._late.is_alive()
+        if waits or not registry.unwritten():
+            return
+
+        def again() -> None:
+            self._late = None
+            self._as_process(registry.remember_proofs)
+            self._write_late(registry)
+
+        self._late = threading.Timer(PROOF_RETRY_S, again)
+        self._late.daemon = True
+        self._late.start()
+
+    def follow(self, name: str) -> None:
+        """Have the running multiplexer take over a switch that another process set.
+
+        The request that notices it only starts the step. The step runs under arbora's own
+        identity and sees nothing of that request: its handshake serves everybody.
+        """
+        task = asyncio.get_running_loop().create_task(
+            self._follow_as_process(name), context=contextvars.Context()
+        )
+        self._following.add(task)
+        task.add_done_callback(self._following.discard)
+
+    async def _follow_as_process(self, name: str) -> None:
         from arbora.security.actor_context import use_actor
         from arbora.security.session import use_session
 
-        def run() -> Any:
-            with use_actor(self._session.actor), use_session(self._session):
-                return fn(*args, **kwargs)
+        with use_actor(self._session.actor), use_session(self._session):
+            await self._follow(name)
 
+    async def _follow(self, name: str) -> None:
+        view = registry_view()
+        found = view.get(name) if view is not None else None
         try:
-            return await asyncio.to_thread(run)
+            if found is None or found.desired != "enabled":
+                await self._mux.apply_registration(name, None)
+            else:
+                await self._serve_again(found)
+        except Exception:  # each call still asks the engine
+            logger.warning("the catalog does not follow %s", name, exc_info=True)
+
+    async def _serve_again(self, registration: ServerRegistration) -> None:
+        """Serve it with a new handshake and a new check of its release."""
+        from arbora.fleet.fleet_start import settle_server
+
+        await self._apply(registration)
+        await self._mux.probe_server(registration.name, force=True)
+        await settle_server(self._mux, registration.name)
+
+    def _as_process(self, fn: Any, *args: Any, **kwargs: Any) -> Any:
+        """Run it under arbora's own identity."""
+        from arbora.security.actor_context import use_actor
+        from arbora.security.session import use_session
+
+        with use_actor(self._session.actor), use_session(self._session):
+            return fn(*args, **kwargs)
+
+    async def _write(self, fn: Any, *args: Any, **kwargs: Any) -> Any:
+        try:
+            return await asyncio.to_thread(self._as_process, fn, *args, **kwargs)
         except RegistryRefused:
             raise
         except (ValueError, ValidationError) as exc:
@@ -185,6 +263,9 @@ class ServerAdmin:
     async def admit(self, caller: Any, params: Mapping[str, Any]) -> dict[str, Any]:
         """Approve what the server serves now, and its effects, as an external server.
 
+        A configured connector without a proven pack stays a connector; its tools and
+        their effects are confirmed (ARBORA-FLEET-R101.40).
+
         ``definitions_digest`` is the digest the operator saw on the pending
         entry. A server that changed since refuses ``DEFINITIONS_CHANGED``: the
         operator approves what they saw, never what arrived afterwards.
@@ -192,16 +273,21 @@ class ServerAdmin:
         name = str(params["name"])
         items, digests = await self._observe(name)
         effects, unattended = _approval(params, name, items, digests)
+        decided = {"approved": digests, "effects": effects, "actor": _actor(caller)}
+        return self._report(await self._recorded(name, unattended, decided))
+
+    async def _recorded(
+        self, name: str, unattended: tuple[str, ...], decided: Mapping[str, Any]
+    ) -> ServerRegistration:
+        """Write the decision; a connector runs on, an external server starts anew."""
+        if awaits_confirmation(name):
+            _require_whole_list(name, decided["effects"], unattended)
+            return await self._write(self._registry.confirm_connector, name, **decided)
         admitted = await self._write(
-            self._registry.admit_external,
-            name,
-            approved=digests,
-            effects=effects,
-            unattended=unattended,
-            actor=_actor(caller),
+            self._registry.admit_external, name, unattended=unattended, **decided
         )
         await self._apply(admitted)
-        return self._report(admitted)
+        return admitted
 
     async def _observe(self, name: str) -> tuple[Any, dict[str, str]]:
         """Probe a pending server now: what it serves and the digest of each definition."""
@@ -209,7 +295,7 @@ class ServerAdmin:
         if current is None:
             raise RegistryRefused("SERVER_UNKNOWN", name)
         if current.kind == "connector":
-            raise ServerClassConflict(name, "registered as a connector")
+            _require_awaited(name)
         info = await self._mux.probe_server(name, force=True)
         if self._mux.transport.release_refusals.get(name) == ServerClassConflict.code:
             raise ServerClassConflict(name, "serves connector resources")
@@ -265,6 +351,24 @@ def _approval(
         raise RegistryRefused("TOOL_UNKNOWN", name)
     _check_effects(effects, unattended, name)
     return effects, unattended
+
+
+def _require_awaited(name: str) -> None:
+    """Only a connector without a proven pack takes a person's word (R101.40)."""
+    if not awaits_confirmation(name):
+        raise ServerClassConflict(name, "registered as a connector")
+
+
+def _require_whole_list(
+    name: str, effects: Mapping[str, str], unattended: tuple[str, ...]
+) -> None:
+    """A person confirms every tool of a connector, and none milder than it says itself."""
+    stated = stated_effects(name)
+    if unattended or effects.keys() != stated.keys():
+        raise RegistryRefused("REGISTRATION_INVALID", "name each tool with its effect")
+    order = EFFECT_ORDER.index
+    if any(order(effects[tool]) < order(stated[tool]) for tool in stated):
+        raise RegistryRefused("REGISTRATION_INVALID", "a tool states more than that")
 
 
 def _actor(caller: Any) -> str:

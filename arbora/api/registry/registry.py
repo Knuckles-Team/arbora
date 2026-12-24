@@ -24,6 +24,8 @@ class Caller(Protocol):
 
     @property
     def delegated(self) -> bool: ...
+    @property
+    def own_process(self) -> bool: ...
 
 
 PolicyDecision = Callable[[OpSpec, Caller], bool]
@@ -42,7 +44,9 @@ def authorized(op: OpSpec, caller: Caller, *, policy: PolicyDecision) -> bool:
     kind = caller.principal_kind
     if not _caller_admitted(caller, kind):
         return False
-    if not op.principals.admits(kind, delegated=caller.delegated):
+    if not op.principals.admits(
+        kind, delegated=caller.delegated, host=caller.own_process
+    ):
         return False
     if not op.scopes.issubset(with_own_work(caller.effective_scopes)):
         return False

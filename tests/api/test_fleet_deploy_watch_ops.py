@@ -31,6 +31,7 @@ class _FakeCaller:
 
     effective_scopes: frozenset[str]
     principal_kind: str = "human"
+    own_process: bool = False
     delegated: bool = False
 
 

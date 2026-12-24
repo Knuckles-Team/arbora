@@ -50,6 +50,20 @@
 
 ### Changed
 
+- A connector call that only reads and brings no idempotency key is written to the audit only. Sent twice, it reads twice. With a key it is answered from the first answer, as before.
+- Arbora reads a person's account, token times and rights once for each request instead of several times. After any wait it reads them again: at the use of a plan or an approval, before each step of a plan or run, before a call that waited for its connector, before each batch of a sync, and at each renewal of a stream.
+- Upgrade arbora in place: an older arbora can not read the stored registration of a server once this version has noted a failed release proof in it.
+- `access.leases.list` and `access.leases.get` show a plan or an approval without the request it is about. `identity.mode_transition` accepts only `external`. The directory sync leaves the emergency account alone and reports who is missing in the directory. A masked value on the approval page says what kind of value it hides. Ending the sessions of a person says that the session at the provider stays. A stream ends when its person may no longer come in.
+- Every tool of a configured connector asks a person for each call until its release is proven, or until an administrator has confirmed the connector's tools and effects once. `fleet.servers` shows the call that confirms them. A new tool asks again.
+- An approval of a connector call counts only for the tool as it was when the person was asked. A tool with another description or input schema makes the plan stale.
+- The audit records an operation that was refused, with the status `denied` and the reason. The observer calls a request `admitted` only when it ran or was reserved, and `held` when its plan waits for a person.
+- Each call of a connector tool asks the engine whether it still holds the tool. A withdrawn tool is refused at the next call, a newer pack counts at once, and without an answer of the engine the call is refused.
+- A connector that is switched off, fails its release check or is confirmed in one arbora process counts so in every other process on the same engine at the next use. Prompts and resources follow the same rule as tools.
+- The list of client sessions reads a fixed page of the engine, whatever page the caller asks for, and a limited number of pages for each request. Revoking a session record that arbora itself did not write stops no runs of another person.
+- Prompts and resources of a connector are refused where a call of its tools is refused: when the connector is taken out, and inside an agent run, a plan or a program when the operator lists the server as one with secrets.
+- An operation for arbora itself is refused to every other service account.
+- The audit entry of a connector call names a release that is not proven.
+- A sync job belongs to the person who asked for it: they see its source, change its priority and stop it. `ingest.jobs.cancel` also stops a running sync, before its next batch. An administrator sees and stops every job. `source_id` is left out for anybody else, and `ingest.sources.sync` also needs `work:submit`, which `kg:write` includes.
 - Arbora needs scion-sdk 0.18.0 or newer and does not start with an older one. The message names the installed version; `MCP_SDK_FLOOR_ENFORCE=warn` starts it anyway, but a connected source then writes no record.
 - `schedules.delete` needs a confirmed preview by the owner, and no longer a fresh sign-in on the console.
 - **Action needed for `ARBORA_AUTH_MODE=none`:** a request must now send the local secret or come from arbora's own page (`arbora open --port <port>`). A2A with the secret is refused, and the HTTP entry and hooks of a harness plugin get 401; use the local (stdio) entry.
@@ -108,6 +122,9 @@
 
 ### Removed
 
+- `messaging.alert` is gone, and the alert intake sends nothing to a chat. Arbora keeps each alert as an event. A later release lets an agent read the alerts first and tell a person what matters. Remove a row for `messaging.alert` from `standing_authorizations.json`: arbora does not start with a row for an operation it does not have.
+- `POST /api/fleet/pause` and `POST /api/fleet/kill` are gone. They changed the state of sessions without asking whose they are. Stop a run with `agents.tasks.cancel` or in the web interface.
+- `federation.sources.register` and query plans no longer take a Cypher text for a database outside. Reach a graph database through its connector with `fleet.call`, and another engine with UQL.
 - **Action needed: arbora writes no memory file to a disk any more.** Memory files were copied to the folder `MEMORY_FILES_ROOT`; the engine keeps every revision, and nothing read the copies. The setting has no effect now. Arbora does not delete the folder; look through it and remove it.
 - Sign-in with SAML. Use a provider with OpenID Connect; Keycloak can stand between.
 - `ingest.submissions.create` and `ingest.pipeline.run`. They stored a job that nothing worked on. Sync a source with `ingest.sources.sync`, or read a page and keep it with `research.web`.
@@ -128,6 +145,9 @@
 - A pack that the engine refuses because its ontology contradicts itself is not sent again until the pack changes.
 - A connector may declare classes in a namespace of its own that does not carry its name. It never declares a class of the engine or of another connector.
 - Two access contracts of a connector on one entity work together. Each class keeps a mapping with only its own fields, and each is approved alone.
+- A person who sees less in a source no longer makes later syncs of other people skip records. Where a connector is reached with the caller's own credential, each person has a checkpoint of their own; the first sync after the update reads such a source again.
+- A limit on the number of actions counts every action of its time window. When there are more than arbora can read, the limit counts as reached.
+- `ingest.jobs.cancel` answers `NOT_FOUND` for a job that is not yours to cancel. Before, it answered that nothing was applied.
 - Each request to the engine carries the identity of the one who asks. A request without an identity is refused before it is sent.
 - `ingest.jobs.*` ask the engine as the caller and answer `NOT_FOUND` for work that is no ingest job.
 - An approved step finds the record of its run again when a person confirms it.
@@ -201,17 +221,25 @@
 
 ### Security
 
+- A call that is repeated on a new connection, a read of a prompt or a resource and a request about a running task ask the engine directly before they are sent whether the connector is still allowed.
+- A confirmed tool of a connector without a proven release asks again when its description or its input schema changes.
+- The reason why a connector is out of service is shown only to who may use it. Everybody else gets the answer for an unknown tool.
+- A local server that arbora starts loads no Python module from the folder in which arbora runs (`PYTHONSAFEPATH=1`). A server that is started as a script and imports files beside it names their folder in `PYTHONPATH`.
+- `eg.graph.AddNode` needs a plan and an approval, because it replaces every field of a node that is there. To create a node call `eg.graph.CreateNodeIfAbsent`; to change single fields call `eg.graph.CompareAndSetNodeFields`, or `upsert_node` in a batch. `eg.transactions.TxnAddNode` is no longer offered. A source drain that also withdraws what is missing (`full`, `reconcile`) asks as well.
+- A SPARQL update runs without a question only when it is one `INSERT DATA`. Every other update needs a plan and an approval. A query plan in packed bytes is refused; send the plan itself with `eg.query.UnifiedQuery`.
 - A connector call that an operation makes passes the same confirmation, approval and audit as a direct `fleet.call`. A tool that asks a person is refused inside an operation; approve the operation or call the tool directly.
 - Engine methods that remove data or take a right away, for example `eg.graph.RemoveNode` or `eg.storage.KvDelete`, need a plan and an approval. The same holds for a removal inside another method: a batch, an inner action such as `drop`, a SPARQL update with `DELETE`, or a graph write that replaces. `PUT` and `DELETE` on `/sparql/graphs` answer with a plan first; send its reference in the header `arbora-plan-ref`.
 - `eg.graph.Reconcile`, `eg.transactions.TxnRemoveNode` and `eg.transactions.TxnRemoveEdge` are no longer offered. `eg.query.GraphQl` only reads; for a change, call the operation that the refusal names.
 - arbora's login is sent only to addresses that the deployment declares. Before you upgrade, make sure that the address of each connector that needs this login is the `url` of an entry under `mcpServers` in `mcp_config.json`. A connector at another address answers with `SERVICE_ADDRESS_UNDECLARED`.
 - A server gets a secret reference or a login provider only when its entry in `mcp_config.json` gives it. `fleet.server.register` and `fleet.server.update` refuse any other one, and a stored server that names one is not opened. Before you upgrade, add the header, environment and login provider of each such server to its entry. A pending server is opened without its header.
 - arbora's own service credential opens none of arbora's doors. A caller that uses the same client as arbora needs a client of its own.
+- Each Python that arbora starts for itself ignores files in the current folder. Before, a start inside a foreign project could load a module from there.
+- The start and `arbora-identity setup` ask before a provider with another name takes the place of the present one. Everybody would start as a new person.
 
 ### Known limits
 
 - Arbora can not ingest a single file or URL on request, except a web page through `research.web`. Everything else comes in through a connected source.
-- To hand arbora a text, store it as a `Document` with `eg.graph.AddNode`; `retrieval.search` finds the matching passage. Set `_shared_scope` to `private` to keep it to yourself: without it, everybody in the tenant can read the text. The skill `graph-modeling-and-mutation` shows the call.
+- To hand arbora a text, store it as a `Document` with `eg.graph.CreateNodeIfAbsent`; `retrieval.search` finds the matching passage. Set `_shared_scope` to `private` to keep it to yourself: without it, everybody in the tenant can read the text. The skill `graph-modeling-and-mutation` shows the call.
 - Some reads need the right to write: the runs and the list of schedules (`jobs:write`), the skill measures (`telemetry:write`) and dashboards (`dashboard:write`). A person with the basic role cannot make them; an editor can. The refusal names the right.
 - People who sign in, administrators too, are not offered some work on the engine: changes of policies (`policy.create`, `policy.update`, `policy.retire`, `policy.review.approve`, `policy.source.bind`), evaluation reports (`decisions.evaluations.read`, `skills.eval.report`), switches for single skills and tools (`fleet.skills.toggle`, `fleet.tools.toggle`) and grants of a finance delegation. The engine has only one right for all of its administration, and arbora does not give it to a person. The one local person of an installation without sign-in has these operations.
 - `ops.restore` is not offered. Restore on the host; `docs/deployment.md` shows it. An administrator makes a backup with `ops.backup` and confirms it by a new sign-in, or the host makes it with `arbora-production-ops`.

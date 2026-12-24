@@ -62,9 +62,9 @@ class FakeGraph:
     async def _GetNeighborsBatch(self, params: dict[str, Any]) -> Any:
         return [(n, self.neighbours.get(n, [])) for n in params["node_ids"]]
 
-    async def _AddNode(self, params: dict[str, Any]) -> Any:
+    async def _CreateNodeIfAbsent(self, params: dict[str, Any]) -> Any:
         props = msgpack.unpackb(params["properties_msgpack"], raw=False)
-        self.nodes[params["node_id"]] = props
+        return self.nodes.setdefault(params["node_id"], props) is props
 
     async def _CompareAndSetNodeFields(self, params: dict[str, Any]) -> Any:
         node = self.nodes[params["node_id"]]
@@ -253,7 +253,7 @@ def test_the_edit_layer_writes_versions_idempotently_and_refuses_conflicts(
 
     assert put(PUT)["value"] == {"version": 1, "actor": "person:one"}
     method, _params, idempotent = graph.sent[-1]
-    assert (method, idempotent) == ("AddNode", True)
+    assert (method, idempotent) == ("CreateNodeIfAbsent", True)
     second = put({"edits": [{"pin": "building:two", "cell": "3:3"}], "base_version": 1})
     assert second["value"]["version"] == 2
     method, _params, idempotent = graph.sent[-1]

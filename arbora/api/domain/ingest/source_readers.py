@@ -29,6 +29,7 @@ __all__ = [
     "checked_readers",
     "default_readers",
     "for_administrators",
+    "for_each_person",
     "owner_of",
     "readers_of_caller",
     "with_readers",
@@ -115,6 +116,11 @@ def _nothing(_name: str) -> None:
     """What an unbound lookup knows."""
 
 
+def for_each_person(_server: Any) -> bool:
+    """Until the fleet is bound, no server is known to answer everybody alike."""
+    return True
+
+
 class SourceReaders:
     """The readers of each server's sources, from what the running fleet knows of it.
 
@@ -125,10 +131,21 @@ class SourceReaders:
     def __init__(self) -> None:
         self._config_of: _Lookup = _nothing
         self._registration_of: _Lookup = _nothing
+        self._per_person: Callable[[Any], bool] = for_each_person
 
-    def bind(self, config_of: _Lookup, registration_of: _Lookup = _nothing) -> None:
+    def bind(
+        self,
+        config_of: _Lookup,
+        registration_of: _Lookup = _nothing,
+        per_person: Callable[[Any], bool] = for_each_person,
+    ) -> None:
         self._config_of = config_of
         self._registration_of = registration_of
+        self._per_person = per_person
+
+    def per_person(self, server: str) -> bool:
+        """Whether the server answers each person with what that person may see there."""
+        return self._per_person(self._config_of(server))
 
     def __call__(self, server: str) -> tuple[str, ...]:
         return self.of(server, self._registration_of(server))

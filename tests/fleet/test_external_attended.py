@@ -101,6 +101,7 @@ async def test_every_direct_path_refuses_a_write_tool_the_list_does_not_cover(
         # the direct call (agents' delegated tool call path)
         with pytest.raises(FleetToolCallError) as refusal:
             await call_fleet_tool(
+                read_only=False,
                 tool="wipe",
                 server="ext",
                 params={"text": "x"},
@@ -136,6 +137,7 @@ async def test_a_listed_write_tool_runs_unattended_and_ignoring_the_list_would_b
     with serve(app) as base:
         _admitted(registry, base, effects={"echo": "write"}, unattended=("echo",))
         result = await call_fleet_tool(
+            read_only=False,
             tool="echo",
             server="ext",
             params={"text": "go"},

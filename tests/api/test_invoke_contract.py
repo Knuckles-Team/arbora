@@ -220,6 +220,11 @@ async def engine_gate(_op_id, _tenant):
     }
 
 
+def only_refusals(audit):
+    """No entry, or the entry of an act that never began (ARBORA-OPS-R036.5)."""
+    return all(entry["result_status"] == "REFUSED" for entry in audit.events)
+
+
 def setup_services(op=None, **changes):
     runtime, audit, journal, leases = (
         FixtureRuntime(),
@@ -348,7 +353,7 @@ def test_invalid_or_insufficient_authority_has_no_effect(changes):
     services, runtime, audit, _, _ = setup_services()
     outcome = run(services, supplied=caller(**changes), idempotency_key="key")
     assert outcome.code in {"UNAUTHENTICATED", "SCOPE_REQUIRED"}
-    assert not runtime.calls and not audit.events
+    assert not runtime.calls and only_refusals(audit)
 
 
 def test_unknown_operation_and_forbidden_surface():
@@ -357,7 +362,7 @@ def test_unknown_operation_and_forbidden_surface():
     )
     assert run(services, op_id="unknown.op").code == "UNKNOWN_OP"
     assert run(services, surface=Surface.MCP).code == "SURFACE_NOT_ALLOWED"
-    assert not runtime.calls and not audit.events
+    assert not runtime.calls and only_refusals(audit)
 
 
 @pytest.mark.parametrize(
@@ -381,7 +386,7 @@ def test_policy_disabled_keeps_principal_restrictions(rule, kind, delegated):
 def test_enabled_pdp_unavailable_is_not_policy_disabled():
     services, runtime, audit, _, _ = setup_services(policy_gate=PolicyGate("remote"))
     assert run(services, idempotency_key="key").code == "POLICY_UNAVAILABLE"
-    assert not runtime.calls and not audit.events
+    assert not runtime.calls and only_refusals(audit)
 
 
 @pytest.mark.parametrize(
@@ -528,7 +533,7 @@ def test_service_subject_denial_and_caller_owner():
     services, runtime, audit, _, _ = setup_services(op)
     runtime.subject_allowed = False
     assert run(services, idempotency_key="key").code == "SUBJECT_ACCESS_DENIED"
-    assert not runtime.calls and not audit.events
+    assert not runtime.calls and only_refusals(audit)
     runtime.subject_allowed = True
     assert (
         run(

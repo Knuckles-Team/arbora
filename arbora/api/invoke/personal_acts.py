@@ -3,10 +3,11 @@
 An act is personal when somebody approves something with it, or changes which servers, tools,
 rights and policies arbora trusts. The engine methods are served as operations too, and some
 of them carry the real action inside. This module judges both, and it is the only place that
-does. An inner action that is not named as free counts as personal. Three things are refused
+does. An inner action that is not named as free counts as personal. Four things are refused
 for everybody by :func:`content_refusal`: a commit that states who approved it, because the
 approver is always the verified caller of the operation that approves; and an engine method
-that carries another one which is no ordinary call, or a GraphQL request that changes data.
+that carries another one which is no ordinary call, a GraphQL request that changes data, or a
+Cypher text for a database outside (``foreign_graph_queries``).
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from collections.abc import Iterable, Mapping
 from types import MappingProxyType
 from typing import Any
 
+from arbora.api.invoke.foreign_graph_queries import foreign_query_refusal
 from arbora.api.invoke.hidden_removals import GRAPHQL, graphql_change, removal_in
 from arbora.api.registry import Confirm, OpSpec, PrincipalRule
 from arbora.security.operation_result import OpError
@@ -261,6 +263,13 @@ def content_refusal(
     A method that needs a confirmation, a service or a person runs only when it is called
     itself, never inside another one. One that no operation serves is not carried either.
     """
+    foreign = foreign_query_refusal(op_id, params)
+    return foreign or _judged_content(op_id, params, registry)
+
+
+def _judged_content(
+    op_id: str, params: Any, registry: Iterable[OpSpec]
+) -> OpError | None:
     if op_id not in CARRIERS:
         return _said_openly(op_id, params)
     served = {

@@ -19,7 +19,7 @@ _FORBIDDEN_DRIVERS = (
 
 _PROBE = (
     "import json, os, sys\n"
-    "for key in ('GRAPH_DB_CONNECTION_PROFILE_REF', 'STATE_DB_URI',"
+    "for key in ('GRAPH_DB_CONNECTION_PROFILE_REF',"
     " 'KAFKA_BOOTSTRAP_SERVERS'):\n"
     "    os.environ.pop(key, None)\n"
     "import arbora.gateway.graph_api\n"

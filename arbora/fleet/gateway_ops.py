@@ -15,7 +15,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, fields, replace
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn
 
 from arbora.access.fixed_values import FixedValues, fixed_values
 from arbora.api.domain.fleet.approval_meta import approval_kwargs
@@ -26,13 +26,11 @@ from arbora.core.claims import claim_values
 from arbora.core.connector_calls import mark_connector_call
 from arbora.core.fleet_errors import ToolNotCallable
 from arbora.fleet.asked_calls import UNLISTED, AskedCalls, shown_target
-from arbora.fleet.release_proof import (
-    EFFECT_ORDER,
-    proven_evidence,
-    taken_out,
-)
+from arbora.fleet.catalog_items import definition_digest
+from arbora.fleet.release_proof import EFFECT_ORDER, proven_evidence
 from arbora.fleet.server_class import policy_for
 from arbora.security.anonymous import admitted_actor
+from arbora.security.person_reading import require_present_rights
 
 if TYPE_CHECKING:
     from arbora.api.invoke import FleetCallDecision
@@ -163,6 +161,43 @@ async def changed_since_admission() -> str:
     return await check() if check is not None else ""
 
 
+async def require_admission(server: str) -> None:
+    """Refuse a request when what it was admitted on has changed; ask at each send."""
+    if changed := await changed_since_admission():
+        _refuse_changed(server, changed)
+
+
+def _with_present_rights(caller: Any, check: AdmissionCheck) -> AdmissionCheck:
+    """``check``, after the question whether the person still holds their rights.
+
+    A call can wait for a free place of its server and for the server's start.
+    """
+
+    async def both() -> str:
+        try:
+            await require_present_rights(getattr(caller, "session", None))
+        except PermissionError:
+            return "the rights of the caller"
+        return await check()
+
+    return both
+
+
+@contextmanager
+def _asked_at_each_read(ops: Any, caller: Any, *item: Any) -> Iterator[None]:
+    """The transport asks for this prompt or resource again directly before each read."""
+
+    async def check() -> str:
+        shown = await ops.still_shown(caller, *item)
+        return "" if shown else "it is no longer served"
+
+    token = _ADMISSION.set(_with_present_rights(caller, check))
+    try:
+        yield
+    finally:
+        _ADMISSION.reset(token)
+
+
 def _child_error_code(result: Any) -> str:
     """Read only a structured child code; never infer one from free text."""
 
@@ -279,6 +314,8 @@ class AdmittedTool:
     secret_arguments: frozenset[str] | None = None
     #: The argument values that the tool's input schema fixes.
     fixed_values: FixedValues = frozenset()
+    #: The digest of what the tool says about itself (:func:`definition_digest`).
+    definition: str = ""
 
 
 #: What a changed field of an admitted tool means to the caller.
@@ -292,6 +329,7 @@ _CHANGED: Mapping[str, str] = MappingProxyType(
         "release": "its proven release",
         "secret_arguments": "the declared secret arguments",
         "fixed_values": "the input schema",
+        "definition": "the definition of the tool",
     }
 )
 
@@ -307,21 +345,12 @@ def _what_changed(admitted: AdmittedTool, now: AdmittedTool | None) -> str:
     )
 
 
-def _refuse_taken_out(server: str) -> None:
-    """Name a connector that is taken out, and the reason (R101.27, R051.3)."""
-    why = taken_out(server)
-    if not why:
-        return
+def _refuse_changed(server: str, changed: str) -> NoReturn:
+    """Refuse a call whose admission does not hold any more; nothing was sent (R101.26)."""
     from arbora.api.invoke.pipeline import OperationRefused
 
-    raise OperationRefused(
-        "UNAVAILABLE",
-        {
-            "server": server,
-            "retry_after_s": None,
-            "reason": f"the connector is taken out, {why}",
-        },
-    )
+    reason = f"nothing was sent; changed since the call was admitted: {changed}"
+    raise OperationRefused("UNAVAILABLE", {"server": server, "reason": reason})
 
 
 def _as_admitted(admitted: AdmittedTool, now: AdmittedTool) -> AdmittedTool:
@@ -333,6 +362,7 @@ def _as_admitted(admitted: AdmittedTool, now: AdmittedTool) -> AdmittedTool:
         required_scopes=now.required_scopes,
         secret_arguments=now.secret_arguments,
         fixed_values=now.fixed_values,
+        definition=now.definition,
     )
 
 
@@ -486,6 +516,7 @@ def _described(
         release=_release_mark(item),
         secret_arguments=getattr(item, "secret_arguments", None),
         fixed_values=fixed_values(getattr(item, "schema", None)),
+        definition=definition_digest(item),
     )
 
 
@@ -813,6 +844,14 @@ class FleetGateway:
             caller, "resources", **params
         )
 
+    def _require_open(self, server: str, caller: Any) -> None:
+        """Hold a prompt or a resource to the rules of a call (ARBORA-FLEET-R040.5).
+
+        The content of a server with secrets goes only to the person who asked.
+        """
+        self._asked_calls.require_direct(server, caller)
+        mark_connector_call(silent=self._asked_calls.holds_secrets(server))
+
     def _relay_mux(self) -> Any:
         if self._surface_mux is None:
             raise RuntimeError("fleet surface relay is not bound")
@@ -828,10 +867,12 @@ class FleetGateway:
     ) -> Any:
         ops = self._catalog(caller, "mcp:delegate")
         mux = self._relay_mux()
+        self._require_open(server, caller)
         item = await ops.admitted_surface_item(caller, "prompts", server, name)
         supplied = dict(arguments or {})
         _require_prompt_arguments(item, supplied)
-        with _verified_delegation(caller):
+        asked = _asked_at_each_read(ops, caller, "prompts", server, name)
+        with _verified_delegation(caller), asked:
             try:
                 rendered = await mux.get_server_prompt(
                     server_name=server,
@@ -846,8 +887,10 @@ class FleetGateway:
     async def resources_read(self, caller: Any, *, server: str, uri: str) -> Any:
         ops = self._catalog(caller, "mcp:delegate")
         mux = self._relay_mux()
+        self._require_open(server, caller)
         await ops.admitted_surface_item(caller, "resources", server, uri)
-        with _verified_delegation(caller):
+        asked = _asked_at_each_read(ops, caller, "resources", server, uri)
+        with _verified_delegation(caller), asked:
             return await mux.read_server_resource(
                 server_name=server, uri=uri, timeout=SURFACE_RELAY_TIMEOUT_S
             )
@@ -933,6 +976,7 @@ class FleetGateway:
             release=descriptor.release,
             secret_arguments=descriptor.secret_arguments,
             fixed_values=descriptor.fixed_values | target,
+            definition=descriptor.definition,
             built_in_rule=self._asked_calls.built_in(
                 server, tool, effect, params.get("arguments")
             ),
@@ -962,7 +1006,6 @@ class FleetGateway:
             raise PermissionError("mcp:delegate is required")
         if caller.session is None:
             raise PermissionError("verified fleet session is required")
-        _refuse_taken_out(server)
         descriptor = await self._tool_for(server, tool, caller)
         _require_descriptor_authority(descriptor)
         if not descriptor.required_scopes.issubset(caller.effective_scopes):
@@ -971,25 +1014,36 @@ class FleetGateway:
             raise ToolNotCallable("fleet call denied by policy")
         return descriptor
 
+    async def _check_service_call(
+        self, send: DelegatedCall, server: str, check: Callable[[], Awaitable[str]]
+    ) -> None:
+        """Check here; the transport of a delegated call asks when its session is open."""
+        if send is self._service_call and (changed := await check()):
+            _refuse_changed(server, changed)
+
     async def _send(
         self,
         send: DelegatedCall,
         admitted: AdmittedTool,
         server: str,
         tool: str,
+        arguments: Mapping[str, Any],
+        caller: Any,
         *args: Any,
         **options: Any,
     ) -> Any:
         """Send one admitted call; the transport checks the admission before dispatch."""
 
-        async def check() -> str:
+        async def unchanged() -> str:
             if self._current_tool is None:
                 return ""
             return _what_changed(admitted, await self._current_tool(server, tool))
 
+        check = _with_present_rights(caller, unchanged)
+        await self._check_service_call(send, server, check)
         token = _ADMISSION.set(check)
         try:
-            return await send(server, tool, *args, **options)
+            return await send(server, tool, arguments, caller, *args, **options)
         finally:
             _ADMISSION.reset(token)
 

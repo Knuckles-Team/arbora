@@ -132,15 +132,38 @@ async def _as_process(context: Any, scope: str) -> AsyncIterator[Any]:
         yield client
 
 
+def _without_request(lease: Mapping[str, Any]) -> Mapping[str, Any]:
+    """A lease of a plan or an approval without the request it is about.
+
+    Who may read the arguments of a request is decided by the approval operations alone
+    (ARBORA-OPS-R918.51).
+    """
+    from arbora.access.approval_leases import ACTION_APPROVAL_KIND, HUMAN_GRANT_KIND
+    from arbora.api.invoke.plan import PLAN_LEASE_KIND
+
+    if lease.get("kind") not in (
+        ACTION_APPROVAL_KIND,
+        PLAN_LEASE_KIND,
+        HUMAN_GRANT_KIND,
+    ):
+        return lease
+    return {name: value for name, value in lease.items() if name != "grant"}
+
+
+def _without_requests(page: Mapping[str, Any]) -> dict[str, Any]:
+    return {**page, "leases": [_without_request(lease) for lease in page["leases"]]}
+
+
 async def list_leases(context: Any, params: Mapping[str, Any], op: Any) -> Any:
     async with _as_process(context, "lease:read") as client:
-        return await client.control_leases.list(
+        page = await client.control_leases.list(
             tenant=context.caller.tenant,
             kind=params.get("kind"),
             status=params.get("status"),
             cursor=params.get("cursor"),
             limit=params.get("limit", 100),
         )
+    return _without_requests(page)
 
 
 async def get_lease(context: Any, params: Mapping[str, Any], op: Any) -> Any:
@@ -152,7 +175,7 @@ async def get_lease(context: Any, params: Mapping[str, Any], op: Any) -> Any:
         )
     if lease is None:
         raise OperationRefused("NOT_FOUND")
-    return lease
+    return _without_request(lease)
 
 
 async def _reads_graph(context: Any, graph: str) -> bool:

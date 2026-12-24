@@ -155,7 +155,7 @@ async def test_sync_requires_an_idempotency_key() -> None:
 def test_operation_declares_the_write_scope_and_audit_class() -> None:
     ops = {op.id: op for op in operations()}
     op = ops["ingest.sources.sync"]
-    assert op.scopes == frozenset({"ingest:write"})
+    assert op.scopes == frozenset({"ingest:write", "work:submit"})
     assert op.audit.value == "event"
     assert op.idempotency.value == "key_required"
 
@@ -289,7 +289,6 @@ async def test_job_status_reports_durable_job_state() -> None:
     assert result == {
         "value": {
             "job_id": "job-9",
-            "source_id": None,
             "kind": "sync",
             "state": "running",
             "created_at_ms": None,

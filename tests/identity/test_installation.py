@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -262,6 +263,25 @@ def test_another_issuer_starts_without_the_links_of_the_first(tmp_path: Path) ->
     assert store.links == {}
 
 
+@pytest.mark.parametrize("issuer", [ISSUER, "https://new.example"])
+def test_a_provider_with_another_name_is_asked_about(
+    tmp_path: Path, issuer: str
+) -> None:
+    """An equal subject is linked by the name of the provider, so it is a new person."""
+    store = Store()
+    _run(store, tmp_path, _plan())
+    store.links["primary-oidc", "ada"] = "usr:1"
+    renamed = replace(_plan(issuer), idp_id="second")
+    with pytest.raises(cli.CommandRefused) as refused:
+        _run(store, tmp_path, renamed)
+    assert refused.value.code == "SETUP_PROVIDER_DIFFERS"
+    assert "idp_id" in refused.value.detail and "second" not in store.idps
+    assert _run(store, tmp_path, renamed, accept_change=True)["provider"] == "changed"
+    # Nobody of the new provider has the link of an earlier person.
+    assert store.links == {("primary-oidc", "ada"): "usr:1"}
+    assert set(store.idps) == {"primary-oidc", "second"}
+
+
 def test_a_role_with_other_rights_is_never_overwritten(tmp_path: Path) -> None:
     store = Store()
     store.roles["person"] = {"role_id": "person", "scopes": ["kg:read"]}
@@ -363,14 +383,20 @@ def _registered(rows: Any) -> None:
 def test_the_start_compares_the_provider_with_the_store(
     settings: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    def row(issuer: str) -> dict[str, Any]:
+    def row(issuer: str, idp_id: str = "primary-oidc") -> dict[str, Any]:
         held = json.dumps({"issuer": issuer})
-        return {"idp_id": "primary-oidc", "config_json": held}
+        return {"idp_id": idp_id, "config_json": held}
 
     _registered([row(ISSUER)])
     assert caplog.text == ""
     with pytest.raises(SignInMisconfigured, match="different people"):
         _registered([row("https://earlier.example")])
+    with pytest.raises(SignInMisconfigured, match="different people"):
+        _registered([row("https://earlier.example", "first")])
+    with pytest.raises(SignInMisconfigured, match="starts as a new person"):
+        _registered([row(ISSUER, "first")])
+    # A change that somebody confirmed leaves the earlier provider in the store.
+    _registered([row("https://earlier.example", "first"), row(ISSUER)])
     empty: tuple[Any, ...] = ([], IdentityRefused("IDENTITY_NOT_INITIALIZED"))
     for nobody in empty:
         caplog.clear()

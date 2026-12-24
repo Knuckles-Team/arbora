@@ -279,6 +279,7 @@ def test_only_a_human_issues_and_only_a_service_spends() -> None:
         return SimpleNamespace(
             principal_kind=kind,
             delegated=delegated,
+            own_process=False,
             effective_scopes=op.scopes,
             principal="p",
             tenant="t",

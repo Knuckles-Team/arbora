@@ -29,7 +29,7 @@ from arbora.api.registry import Confirm, OpSpec, Verb
 #: EG replays each write by its idempotency key, so the engine owns replay.
 NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
     {
-        "workstream.attach": "medulla:AddNode/AddEdge",
+        "workstream.attach": "medulla:CreateNodeIfAbsent/AddEdge",
         "workstream.checkpoint": "medulla:CompareAndSetNodeFields",
         "workstream.detach": "medulla:CompareAndSetNodeFields",
         "workstream.tools.record": "medulla:CompareAndSetNodeFields",
@@ -334,7 +334,7 @@ async def handle_attach(
         }
         await engine_send(
             context,
-            "AddNode",
+            "CreateNodeIfAbsent",
             {
                 "node_id": key,
                 "properties_msgpack": pack({"labels": ["Workstream"], **workstream}),
@@ -371,7 +371,7 @@ async def handle_attach(
         code_graph = await code_graph_line(context)
         await engine_send(
             context,
-            "AddNode",
+            "CreateNodeIfAbsent",
             {
                 "node_id": session,
                 "properties_msgpack": pack(

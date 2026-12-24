@@ -362,5 +362,6 @@ def bind_fleet_gateway(
         policy_check=policy_check,
         always_ask=lambda server: always_ask(server, services.config),
     )
+    mux.tasks.refusal_of = ops.server_refusal
     late.bind(gateway, ops, reader)
     return gateway

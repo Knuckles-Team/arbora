@@ -318,13 +318,16 @@ def _engine_snapshot(*, hints: dict[str, bool] | None) -> SimpleNamespace:
     ).encode()
     entry = SimpleNamespace(
         kind="tool",
+        entry_revision=1,
         server_name="craft",
         upstream_name="photocraft_cmd_info",
         summary="read one document",
         tool_hints=hints,
     )
     provided = SimpleNamespace(entry=entry, content=SimpleNamespace(body=body))
-    return SimpleNamespace(servers=[SimpleNamespace(provides=[provided])])
+    record = SimpleNamespace(entry_revision=1)
+    server = SimpleNamespace(component=record, provides=[provided])
+    return SimpleNamespace(servers=[server])
 
 
 @pytest.mark.spec("ARBORA-FLEET-R072")

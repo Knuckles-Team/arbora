@@ -560,6 +560,22 @@ def test_node_and_batch_writes_mask_secret_bearing_properties() -> None:
     assert batch["event_type"] == "upsert"
 
 
+@pytest.mark.spec("ARBORA-OPS-R844.2")
+@pytest.mark.parametrize(
+    ("op_id", "name"),
+    [
+        ("eg.graph.CreateNodeIfAbsent", "properties_msgpack"),
+        ("eg.graph.CompareAndSetNodeFields", "updates_msgpack"),
+    ],
+)
+def test_the_writes_of_single_nodes_mask_their_own_field(op_id: str, name: str) -> None:
+    import msgpack
+
+    packed = list(msgpack.packb({"note": f"token {_SECRET}"}))
+    masked = mask_persisted_arguments(op_id, {name: packed})
+    assert masked is not None and _SECRET.encode() not in bytes(masked[name])
+
+
 class LoopBoundClient(FakeClient):
     """A fake engine client bound to the loop that connected it, as the real one is."""
 

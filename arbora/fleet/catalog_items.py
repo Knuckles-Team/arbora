@@ -59,6 +59,12 @@ class CatalogItem:
     #: The tenant a feed-event item belongs to (ARBORA-FLEET-R008.2); ``None``
     #: for fleet-wide items. A caller of another tenant never sees the item.
     tenant: str | None = field(default=None, repr=False)
+    #: The revisions of the engine's records of this tool and of its connector
+    #: (ARBORA-FLEET-R101.41); ``None`` when the engine holds no record of the tool.
+    #: A prompt or a resource has 0 for its own, because its connector's rules decide.
+    held: tuple[int, int] | None = field(default=None, repr=False)
+    #: The kind and the name of a resource in its pack, which are not those of its URI.
+    part: tuple[str, str] | None = field(default=None, repr=False, compare=False)
 
     def public(self) -> dict[str, Any]:
         result: dict[str, Any] = {
@@ -442,9 +448,12 @@ def items_of_server(server: Any) -> tuple[CatalogItem, ...]:
             description=entry.summary,
             server=entry.server_name,
             body=body,
+            held=(0, server.component.entry_revision),
         )
         items.append(
-            _with_engine_tool_contract(item, provided) if kind == "tool" else item
+            _with_engine_tool_contract(item, provided, server)
+            if kind == "tool"
+            else item
         )
     return tuple(items)
 
@@ -464,7 +473,9 @@ def _engine_input_schema(body: bytes) -> dict[str, Any]:
     return schema if isinstance(schema, dict) else {}
 
 
-def _with_engine_tool_contract(item: CatalogItem, provided: Any) -> CatalogItem:
+def _with_engine_tool_contract(
+    item: CatalogItem, provided: Any, server: Any
+) -> CatalogItem:
     """Fill a tool item's schema and hints from the engine (ARBORA-FLEET-R072).
 
     The engine holds the whole imported pack: each tool's content body carries
@@ -483,6 +494,7 @@ def _with_engine_tool_contract(item: CatalogItem, provided: Any) -> CatalogItem:
         secret_arguments=declared_secret_arguments(
             _engine_tool_body(provided.content.body), body=True
         ),
+        held=(provided.entry.entry_revision, server.component.entry_revision),
     )
 
 
@@ -499,6 +511,23 @@ def compute_schema_fingerprint(schema: Mapping[str, Any]) -> str:
         raise ValueError("cannot fingerprint an empty schema")
     canonical = json.dumps(dict(schema), sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+def definition_digest(item: Any) -> str:
+    """The digest of a tool's description and input schema (ARBORA-OPS-R918.54).
+
+    An approval counts for the tool as it was when the person was asked. The schema is read
+    in the one form of the connector contract, so the row of the engine and the answer of
+    the live connector give the same digest.
+    """
+    from scion_sdk.manifest.tool_schema import canonical_input_schema
+
+    schema = canonical_input_schema(
+        {"inputSchema": dict(getattr(item, "schema", None) or {})}
+    )
+    said = {"description": str(getattr(item, "description", "") or ""), "input": schema}
+    text = json.dumps(said, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(text.encode()).hexdigest()
 
 
 _PROBE_IDENTITY_KEYS: Mapping[str, tuple[str, ...]] = MappingProxyType(
@@ -582,6 +611,27 @@ def _live_declaration(row: Mapping[str, Any], kind: ItemKind) -> dict[str, Any]:
     }
 
 
+#: The kind under which a pack holds a resource, by the scheme of its URI.
+_PACK_KINDS: Mapping[str, str] = MappingProxyType(
+    {
+        "ontology": "ontology",
+        "shapes": "shapes",
+        "model-profile": "model_profile",
+        "a2a-card": "a2a_card",
+        "seed": "seed_part",
+    }
+)
+
+
+def _pack_part(kind: ItemKind, row: Mapping[str, Any]) -> tuple[str, str] | None:
+    """How a pack names this resource; it is read by its URI (ARBORA-FLEET-R101.41)."""
+    if kind != "resource":
+        return None
+    uri = str(row.get("uri") or "")
+    scheme = uri.partition("://")[0]
+    return _PACK_KINDS.get(scheme, kind), str(row.get("name") or uri)
+
+
 def _probed_item(
     server: str, kind: ItemKind, row: Mapping[str, Any]
 ) -> CatalogItem | None:
@@ -613,6 +663,7 @@ def _probed_item(
         group=_upstream_group(row),
         **_live_declaration(row, kind),
         details=details,
+        part=_pack_part(kind, row),
     )
 
 

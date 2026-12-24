@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import functools
 import hashlib
 import json
 import logging
@@ -25,6 +24,7 @@ from arbora.api.invoke.action_class import (
     DIRECT_CALL_REQUIRED,
     action_class,
 )
+from arbora.api.invoke.admission_events import mark_admitted, observed
 from arbora.api.invoke.agent_ref import bind_agent_ref
 from arbora.api.invoke.attended import (
     attended_refusal,
@@ -131,7 +131,7 @@ def _request_caller(
             return OpError("INVALID_ARGUMENT", {"field": "idempotency_key"})
         source = ("key", idempotency_key)
     elif op.effect == Effect.READ:
-        source = ("request", caller.request_id or secrets.token_hex(16))
+        source = ("read", secrets.token_hex(16))
     else:
         return OpError("INVALID_ARGUMENT", {"field": "idempotency_key"})
     raw = json.dumps(
@@ -211,6 +211,7 @@ async def _effective_op(
                 "executor_scopes": resolved.executor_scopes,
                 "secret_arguments": resolved.secret_arguments,
                 "fixed_values": resolved.fixed_values,
+                "definition": resolved.definition,
                 "built_in_rule": resolved.built_in_rule,
                 "only_a_person": resolved.only_a_person,
             }
@@ -367,6 +368,16 @@ class _Call:
         return self.plan_ref is not None or self.covered_by is not None
 
     @property
+    def reads_again(self) -> bool:
+        """A connector call that reads, asks nobody and names no key (ARBORA-OPS-R036.7).
+
+        It has no effect to settle and nothing to replay it by, so it is recorded in the
+        audit only.
+        """
+        keyless = self.idempotency_key is None and not self.plan_approved
+        return self.op.effect == Effect.READ and keyless and not self.needs_plan
+
+    @property
     def external_replay(self) -> bool:
         """Whether the effect journal settles this call's replay.
 
@@ -386,6 +397,11 @@ class _Call:
     @property
     def native_replay(self) -> bool:
         return self.op.id in self.services.native_idempotency and not self.needs_plan
+
+    @property
+    def reserves_effect(self) -> bool:
+        """Whether the effect journal holds the call, unless the engine replays it."""
+        return not (self.native_replay or self.reads_again)
 
     @property
     def governed(self) -> bool:
@@ -641,13 +657,19 @@ def _unattended(op_id: str, given: Mapping[str, Any], call: _Call) -> OpError | 
     return attended_refusal(op_id, given, call.caller, call.services.config)
 
 
+def _lacks_replay_owner(call: _Call) -> bool:
+    if not call.governed or call.reads_again:
+        return False
+    return not call.native_replay and not call.external_replay
+
+
 def _execution_refusal(call: _Call) -> OpError | None:
     gate = _person_gate(call)
     if gate is not None:
         return gate
     if _missing_idempotency_key(call):
         return OpError("INVALID_ARGUMENT", {"field": "idempotency_key"})
-    if call.governed and not call.native_replay and not call.external_replay:
+    if _lacks_replay_owner(call):
         # A governed write needs a replay owner: an ops module's
         # NATIVE_IDEMPOTENCY entry or the external effect journal.
         return OpError("UNAVAILABLE", {"reason": "durable effect owner unavailable"})
@@ -913,11 +935,13 @@ async def _plan_binding_changed(call: _Call) -> bool:
 async def _reserve_authorized_call(call: _Call) -> Reserved | OpResult | OpError:
     """Reserve audit, then acquire the effect or return its authorized replay."""
     if not call.governed:
+        mark_admitted()
         return "", None
     audit_ref = await _audit_preflight(call)
     if isinstance(audit_ref, OpError):
         return audit_ref
-    if call.native_replay:
+    mark_admitted()
+    if not call.reserves_effect:
         return audit_ref, None
     reservation = await _reserve_effect(call)
     if isinstance(reservation, OpError):
@@ -1187,117 +1211,6 @@ async def _input_hooks(
     return revalidated, outcome.records
 
 
-#: Codes that mean the operation was refused before any effect (the admission decision).
-_ADMISSION_REFUSALS = frozenset(
-    {
-        "UNAUTHENTICATED",
-        "UNKNOWN_OP",
-        "SURFACE_NOT_ALLOWED",
-        "PRINCIPAL_NOT_ALLOWED",
-        "SCOPE_REQUIRED",
-        "SUBJECT_ACCESS_DENIED",
-        "POLICY_DENIED",
-        "POLICY_UNAVAILABLE",
-    }
-)
-_THROTTLED = frozenset({"RATE_LIMITED", "CAPACITY_THROTTLED", "LOAD_CAP_EXCEEDED"})
-_SECURITY_REFUSALS = frozenset({"SCOPE_REQUIRED", "SUBJECT_ACCESS_DENIED"})
-#: Invocations decided and still running: the admission queue the events report.
-_in_flight = 0
-_OBSERVER_READ = "observer.events.list"
-
-
-def _emit_admission(
-    op_id: str,
-    verb: str,
-    caller: RequestCaller | None,
-    outcome: OpResult | OpError | None,
-    depth: int,
-) -> None:
-    """One ``admission`` event for the decision, and a ``security_audit`` deny for a scope refusal."""
-    if op_id == _OBSERVER_READ:
-        return  # reading the log must not write the log
-    from arbora.observer.emit import ObserverKind, emit
-
-    code = outcome.code if isinstance(outcome, OpError) else ""
-    state = (
-        "refused"
-        if code in _ADMISSION_REFUSALS
-        else "rate_limited"
-        if code in _THROTTLED
-        else "admitted"
-    )
-    tenant = str(caller.tenant) if caller is not None else None
-    subject = f"urn:arbora:op:{op_id}"
-    emit(
-        ObserverKind.ADMISSION,
-        subject,
-        state,
-        code if state != "admitted" else "",
-        {"op": op_id, "verb": verb, "queue_depth": str(depth)},
-        tenant=tenant,
-    )
-    if code in _SECURITY_REFUSALS:
-        emit(
-            ObserverKind.SECURITY_AUDIT,
-            subject,
-            "deny",
-            code,
-            {"action": "admission"},
-            tenant=tenant,
-        )
-
-
-def _emit_plan_rejection(
-    op_id: str, params: Mapping[str, Any], outcome: OpResult | OpError
-) -> None:
-    """An expired plan of ``ops.process.terminate`` rejects the remediation proposal."""
-    if (
-        op_id != "ops.process.terminate"
-        or not isinstance(outcome, OpError)
-        or outcome.code != "PLAN_EXPIRED"
-        or not isinstance(params.get("run_id"), str)
-    ):
-        return
-    from arbora.api.domain.agent_host.port_services import run_iri
-    from arbora.observer.machines import RemediationEvent, RemediationMachine
-
-    RemediationMachine(run_iri(params["run_id"])).apply(RemediationEvent.REJECT)
-
-
-def _observed(inner: Any) -> Any:
-    """Report each invocation's admission decision to the observer log (ARBORA-OPS-R960.3)."""
-
-    @functools.wraps(inner)
-    async def invoke(
-        op_id: str,
-        params: Mapping[str, Any],
-        caller: RequestCaller | None,
-        surface: Surface,
-        *,
-        services: InvokeServices,
-        **options: Any,
-    ) -> OpResult | OpError:
-        global _in_flight
-        _in_flight += 1
-        outcome: OpResult | OpError | None = None
-        try:
-            outcome = await inner(
-                op_id, params, caller, surface, services=services, **options
-            )
-            return outcome
-        finally:
-            depth = _in_flight - 1
-            _in_flight = depth
-            if outcome is not None:
-                op = services.registry.get(op_id)
-                verb = op.verb.value if op is not None else ""
-                _emit_admission(op_id, verb, caller, outcome, depth)
-                _emit_plan_rejection(op_id, params, outcome)
-
-    return invoke
-
-
 async def _prepared(
     op_id: str,
     params: Mapping[str, Any],
@@ -1435,7 +1348,7 @@ async def _own_gate(call: _Call) -> OpError | None:
 
 
 @names_the_fix
-@_observed
+@observed
 async def invoke(
     op_id: str,
     params: Mapping[str, Any],

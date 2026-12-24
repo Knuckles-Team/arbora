@@ -170,7 +170,7 @@ def test_a_record_that_a_person_writes_changes_no_answer(
         written = _write_as_person(
             stack,
             writer,
-            "eg.graph.AddNode",
+            "eg.graph.CreateNodeIfAbsent",
             {
                 "node_id": f"runevent:{task}:{writer}",
                 "properties_msgpack": list(msgpack.packb(row, use_bin_type=True)),

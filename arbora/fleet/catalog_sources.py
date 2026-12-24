@@ -8,6 +8,7 @@ import operator
 import sys
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
+from functools import partial
 from typing import Any, cast
 
 from arbora.fleet.catalog_items import (
@@ -28,6 +29,7 @@ from arbora.fleet.release_proof import (
     EVIDENCE,
     PackEffects,
     PackScopes,
+    changed_tools,
     is_proven,
     known_effect,
     live_effect,
@@ -62,6 +64,8 @@ class _ServerPolicy:
     executor_scopes: frozenset[str]
     credential_mode: CredentialMode
     fleet_effects: Mapping[str, str]
+    #: The revision of the engine's record of the connector.
+    revision: int = 0
 
 
 def _decode_manifest_config(body: bytes) -> dict[str, Any]:
@@ -165,6 +169,7 @@ def _read_server(server: Any) -> tuple[Any, _ServerPolicy, tuple[CatalogItem, ..
         isinstance(subject, str) and subject
     ):
         raise ValueError("service child lacks verified EG subject_id")
+    policy = replace(policy, revision=server.component.entry_revision)
     return subject, policy, items_of_server(server)
 
 
@@ -199,6 +204,11 @@ def _secret_arguments(pack: CatalogItem, live: CatalogItem) -> frozenset[str] | 
     return frozenset().union(*read) if read and not live.passed_on else None
 
 
+def _held(item: CatalogItem, policy: _ServerPolicy) -> tuple[int, int] | None:
+    """What a listed item outside the pack is held by; a tool there has no record."""
+    return None if item.kind == "tool" else (0, policy.revision)
+
+
 def _merge_probed_item(
     merged: dict[str, CatalogItem],
     item: CatalogItem,
@@ -215,6 +225,7 @@ def _merge_probed_item(
             executor_scopes=policy.executor_scopes,
             subject_id=subject_id,
             effect_override=policy.fleet_effects.get(item.name),
+            held=_held(item, policy),
         )
     elif item.kind == "prompt":
         # The listed prompt's role details and arguments (ARBORA-FLEET-R076).
@@ -437,14 +448,30 @@ def _mark_unproven(
     of the last merge: an unchanged item stays the same.
     """
     marked: dict[str, _Marked] = {}
-    for item_id, item in _items_without_proof(merged, probe).items():
-        pack = known_effect(effects, item.server or "", item.name)
+    waiting = _items_without_proof(merged, probe)
+    changed = _changed_since_confirmed(waiting.values(), probe)
+    for item_id, item in waiting.items():
+        pack = changed.get(item_id, known_effect(effects, item.server or "", item.name))
         live, last = _live_effect(item, probe), before.get(item_id)
         if last is None or last[:3] != (item, pack, live):
             last = (item, pack, live, unproven(item, pack, live=live))
         marked[item_id] = last
         merged[item_id] = last[3]
     return marked
+
+
+def _changed_since_confirmed(
+    items: Iterable[CatalogItem], probe: Mapping[str, Mapping[str, Any]]
+) -> dict[str, str]:
+    """The tools that count as not confirmed: they changed what they say (R101.40)."""
+
+    def now(server: str) -> dict[str, str]:
+        return external_definitions(server, probe.get(server, {}))[1]
+
+    tools = [item for item in items if item.kind == "tool"]
+    servers = {item.server or "" for item in tools}
+    changed = {name: changed_tools(name, partial(now, name)) for name in servers}
+    return {i.id: "destructive" for i in tools if i.name in changed[i.server or ""]}
 
 
 def _restore_packs(

@@ -2,24 +2,32 @@
 
 from __future__ import annotations
 
+import asyncio
 import itertools
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import AbstractContextManager
 from types import MappingProxyType
 from typing import Any, cast
 
+import msgpack
 from medulla.generated.agent_component import (
     AgentComponentContentRequest,
     AgentComponentEntry,
     AgentComponentKind,
+    AgentComponentOpCurrent,
     AgentComponentSearchRequest,
     ComponentProvenanceMcpServer,
     ComponentProvenanceNative,
 )
 from medulla.generated.cluster import send_list_registered_servers
+from medulla.generated.graph import (
+    decode_get_node_properties_batch,
+    send_get_node_properties_batch,
+)
 from medulla.generated.storage import (
     decode_kv_get,
     send_agent_component_content,
+    send_agent_component_current,
     send_agent_component_search,
     send_kv_get,
     send_kv_put,
@@ -44,6 +52,13 @@ from arbora.api.domain.fleet.catalog_reader import (
     ServerRegistration,
 )
 from arbora.api.domain.fleet.mcp_resource_reconciliation import receipt_from_engine
+from arbora.fleet.engine_standing import (
+    Component,
+    Part,
+    Standing,
+    component_of,
+)
+from arbora.fleet.server_registry import registration_node
 from arbora.fleet.stored_bodies import BODIES_KEY, BODIES_NAMESPACE
 
 _KINDS = MappingProxyType(
@@ -255,6 +270,42 @@ class GeneratedFleetCatalogPort:
             receipt=self._receipt(COMPONENT_CONTENT_SOURCE, self._context.tenant_id),
         )
 
+    async def standing(self, server: str, part: Part) -> Standing:
+        """What the engine holds of one part and its connector now (R101.41)."""
+        with self._bind_graph(self._tenant_graph):
+            held, connector, registration = await asyncio.gather(
+                self._component_now(component_of(server, part)),
+                self._component_now(component_of(server, ("mcp_server", server))),
+                self._registration_now(server),
+            )
+        return Standing(held, connector, registration)
+
+    async def _registration_now(self, server: str) -> str | None:
+        """The text of the connector's registration; ``None`` when there is none."""
+        node = registration_node(server)
+        answer = await send_get_node_properties_batch(
+            self._tenant, {"node_ids": [node]}, self._tenant_graph
+        )
+        for _node, packed in decode_get_node_properties_batch(answer):
+            if packed is not None:
+                # A record without its text is unreadable, not missing.
+                return str(msgpack.unpackb(packed, raw=False).get("body_json") or "")
+        return None
+
+    async def _component_now(self, component_id: str) -> Component | None:
+        entry = await send_agent_component_current(
+            self._tenant,
+            AgentComponentOpCurrent(
+                op="current",
+                tenant_id=self._context.tenant_id,
+                component_id=component_id,
+            ),
+            self._tenant_graph,
+        )
+        if entry is None:
+            return None
+        return Component(entry.lifecycle.value, entry.entry_revision)
+
     async def stored_bodies(self) -> bytes | None:
         """The record of the component bodies (ARBORA-FLEET-R067.2), if there is one."""
         with self._bind_graph(self._tenant_graph):
@@ -386,7 +437,16 @@ def _tool_hints(facts: Any) -> dict[str, bool] | None:
         for field_name, name in _TOOL_HINTS
         if isinstance(value := getattr(facts, field_name, None), bool)
     }
-    return hints or None
+    return _stricter(hints, facts) or None
+
+
+def _stricter(hints: dict[str, bool], facts: Any) -> dict[str, bool]:
+    """The hints without a read-only one that the recorded side effects contradict."""
+    named = getattr(facts, "side_effects", None)
+    named = str(getattr(named, "value", named))
+    if hints.get("readOnlyHint") and named in {"workspace_write", "external_write"}:
+        return {**hints, "readOnlyHint": False}
+    return hints
 
 
 def _qualified_digest(value: str) -> str:

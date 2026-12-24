@@ -21,11 +21,12 @@ from pydantic import BaseModel, ConfigDict, Field
 from arbora.api.errors import EngineRefusal
 from arbora.api.invoke.audit import recorded_effect
 from arbora.api.invoke.pipeline import OperationRefused
-from arbora.api.ops.client_sessions import session_page, session_record
+from arbora.api.ops.client_sessions import HeldRecord, session_page, session_record
 from arbora.api.ops.engine_calls import (
     engine_send_as_process,
     unavailable,
 )
+from arbora.api.ops.identity_mode import ONLY_EXTERNAL
 from arbora.api.ops.workstreams import pack
 from arbora.api.registry import (
     AuditClass,
@@ -42,6 +43,7 @@ from arbora.security.run_authority import CALLER_REVOCATIONS, CallerRevocations
 from arbora.security.session_revocation import (
     SessionNotOwned,
 )
+from arbora.security.token_age import PROVIDER_SESSION_STAYS
 
 #: The engine replays a session end by its node write key (ARBORA-IDENTITY-R029.5).
 NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
@@ -164,7 +166,7 @@ class PolicySet(_P):
 
 
 class ModeTransition(_P):
-    to: Literal["local", "external"]
+    to: Literal["external"] = Field(description=ONLY_EXTERNAL)
     expected_epoch: int = Field(ge=0)
     issuer_kid: str = Field(min_length=1, max_length=256)
     ack: str | None = Field(default=None, max_length=256)
@@ -307,9 +309,9 @@ async def handle_clients_get(
     """A foreign or unknown session answers the one ``CLIENT_NOT_FOUND`` denial."""
     node = session_node_id(str(context.caller.tenant), params["session_id"])
     held = await session_record(context, node)
-    if held is None or not _sees(context.caller)(held[0]):
+    if held is None or not _sees(context.caller)(held.props):
         raise OperationRefused("CLIENT_NOT_FOUND")
-    return {"value": {"client": {**held[0], "id": node}}}
+    return {"value": {"client": {**held.props, "id": node}}}
 
 
 async def revoke_session(
@@ -349,9 +351,19 @@ async def _held_session(
 ) -> tuple[str, Callable[..., Any]]:
     """Whose session of the tenant this is and how to change it, or the absent answer."""
     held = await session_record(context, node)
-    if held is None or held[0].get("tenant") != tenant:
+    if held is None or not _counts(held, context.caller, tenant):
         raise OperationRefused(SessionNotOwned.code)
-    return str(held[0].get("principal", "")), held[1]
+    return str(held.props.get("principal", "")), held.send
+
+
+def _counts(held: HeldRecord, caller: Any, tenant: str) -> bool:
+    """Whether a revocation may rest on this record.
+
+    A record that arbora's process did not write names whomever its writer chose. It counts
+    for the caller themselves only, or it could stop the runs of somebody else.
+    """
+    own = held.by_process or held.props.get("principal") == str(caller.principal)
+    return own and held.props.get("tenant") == tenant
 
 
 async def handle_sessions_revoke(
@@ -511,7 +523,7 @@ async def handle_users_force_logout(
     await _send(
         context, "session", "revoke_all", {"id": params["user_id"]}, expect="done"
     )
-    return {"value": {"revoked": live}}
+    return {"value": {"revoked": live, "note": PROVIDER_SESSION_STAYS}}
 
 
 async def handle_sessions_list(

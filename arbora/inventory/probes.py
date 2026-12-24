@@ -183,7 +183,9 @@ def payload_model(kind: str) -> type[BaseModel]:
 
 
 class Fleet(Protocol):
-    async def call(self, server: str, tool: str, arguments: dict[str, Any]) -> Any: ...
+    async def call(
+        self, server: str, tool: str, arguments: dict[str, Any], *, read_only: bool
+    ) -> Any: ...
 
     async def providers(self, capability: str) -> list[Binding]: ...
 
@@ -218,7 +220,9 @@ async def _probe(
     server, tool = binding.server, binding.tool
     try:
         payload = _data(
-            await fleet.call(server, tool, binding.call_arguments(arguments))
+            await fleet.call(
+                server, tool, binding.call_arguments(arguments), read_only=True
+            )
         )
     except Exception as failed:
         if isinstance(getattr(failed, "code", None), str):

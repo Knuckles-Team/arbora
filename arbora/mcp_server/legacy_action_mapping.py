@@ -326,7 +326,7 @@ def _query_memory_entries() -> tuple[ActionOperationMapping, ...]:
         ),
     )
     writes = (
-        _op("add_node", "eg.graph.AddNode"),
+        _op("add_node", "eg.graph.CreateNodeIfAbsent"),
         _op("add_edge", "eg.graph.AddEdge"),
         _op("delete_node", "eg.graph.RemoveNode"),
         _op("delete_edge", "eg.graph.RemoveEdge"),

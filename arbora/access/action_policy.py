@@ -76,6 +76,7 @@ from arbora.access.action_policy_limits import (
     cap_widens,
     counts_targets,
     is_rate,
+    longest_window,
     read_cap,
     rule_end,
 )
@@ -167,8 +168,9 @@ DECISION_UNAVAILABLE = "unavailable"
 
 _ALLOWING = frozenset({DECISION_ALLOW, DECISION_ALLOW_NOTIFY})
 
-# How many recent audit rows the durable rate/blast accounting scans.
-_LEDGER_SCAN_LIMIT = 500
+# How many admitted actions of one window the rate/blast accounting reads. A window with
+# more of them cannot be counted, and counts as spent.
+_LEDGER_SCAN_LIMIT = 5000
 #: How much of the parameters an approver sees; the digest covers all of them.
 _SHOWN_PARAMS = 2000
 
@@ -325,6 +327,15 @@ class ActionDecision:
         if self.decision in _ALLOWING:
             return PolicyDisposition.APPROVE
         return PolicyDisposition.DENY
+
+
+def _countable(kind: str, rows: Any) -> list[dict[str, Any]] | LedgerUnreadable:
+    """The rows of a window, unless the read may have left some out."""
+    found = [row for row in rows or [] if isinstance(row, dict)]
+    if len(found) < _LEDGER_SCAN_LIMIT:
+        return found
+    reason = f"ledger not countable: {len(found)} or more actions (kind {kind})"
+    return LedgerUnreadable(reason=reason)
 
 
 def action_decision_record(decision: ActionDecision) -> dict[str, Any]:
@@ -697,8 +708,13 @@ class ActionPolicy:
 
     # ── durable accounting (reads the ActionDecision ledger) ────────
 
-    def _recent_decisions(self, kind: str) -> list[dict[str, Any]] | LedgerUnreadable:
-        """Recent ``ActionDecision`` rows for ``kind``, or :class:`LedgerUnreadable`.
+    def _recent_decisions(
+        self, kind: str, since: float = 0.0
+    ) -> list[dict[str, Any]] | LedgerUnreadable:
+        """What was admitted for ``kind`` since then, or :class:`LedgerUnreadable`.
+
+        The engine filters by time, so older rows never take the place of a recent one.
+        More rows than are read cannot be counted, which is an unreadable ledger too.
 
         D-DST-6: an unreadable ledger is distinct from a genuinely empty one
         (``[]``) -- callers MUST fail CLOSED on it, never treat it as unused
@@ -726,9 +742,16 @@ class ActionPolicy:
                 )
             rows = self.engine.query_cypher(
                 "MATCH (d:ActionDecision {kind: $kind}) "
+                "WHERE d.decided_unix >= $since "
+                "AND (d.decision = $allowed OR d.decision = $notified) "
                 "RETURN d.id AS id, d.target AS target, d.decision AS decision, "
                 f"d.decided_unix AS ts LIMIT {_LEDGER_SCAN_LIMIT}",
-                {"kind": kind},
+                {
+                    "kind": kind,
+                    "since": since,
+                    "allowed": DECISION_ALLOW,
+                    "notified": DECISION_ALLOW_NOTIFY,
+                },
             )
         except Exception as e:  # ledger read failed; callers must fail CLOSED on None, never treat it as an empty (=clear) ledger
             logger.warning(
@@ -737,7 +760,7 @@ class ActionPolicy:
             return LedgerUnreadable(
                 reason=f"ledger unreadable: read failed ({type(e).__name__})"
             )
-        return [r for r in rows or [] if isinstance(r, dict)]
+        return _countable(kind, rows)
 
     def _rate_exceeded(
         self,
@@ -754,7 +777,7 @@ class ActionPolicy:
         if max_n <= 0:
             return False
         if recent is None:
-            recent = self._recent_decisions(request.kind)
+            recent = self._recent_decisions(request.kind, _now() - window_s)
         if isinstance(recent, LedgerUnreadable):
             return True  # ledger unreadable -- fail closed
         since = _now() - window_s
@@ -811,7 +834,7 @@ class ActionPolicy:
         if math.isinf(max_targets):
             return False
         if recent is None:
-            recent = self._recent_decisions(request.kind)
+            recent = self._recent_decisions(request.kind, _now() - window_s)
         if isinstance(recent, LedgerUnreadable):
             return True  # ledger unreadable -- fail closed
         since = _now() - window_s
@@ -1166,7 +1189,8 @@ class ActionPolicy:
             rate, blast = {}, {}
         recent: list[dict[str, Any]] | LedgerUnreadable = []
         if _budget_set(rate, "max") or counts_targets(blast):
-            recent = self._recent_decisions(request.kind)
+            since = max(0.0, _now() - longest_window(rate, blast))
+            recent = self._recent_decisions(request.kind, since)
         if isinstance(recent, LedgerUnreadable):
             # Fail closed, and say why: an unreadable ledger is not a spent budget.
             base.decision = DECISION_DENY

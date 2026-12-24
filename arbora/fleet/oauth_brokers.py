@@ -14,7 +14,7 @@ import threading
 from collections.abc import Mapping
 from typing import Any
 
-__all__ = ["RemoteOAuthBrokers", "oauth_gated"]
+__all__ = ["RemoteOAuthBrokers", "answers_per_person", "oauth_gated"]
 
 
 def oauth_gated(cfg: Mapping[str, Any]) -> bool:
@@ -26,6 +26,20 @@ def oauth_gated(cfg: Mapping[str, Any]) -> bool:
     fails closed on a bad admin config rather than silently ignoring it."""
     provider_cfg = cfg.get("oauth_provider")
     return isinstance(provider_cfg, dict) and bool(provider_cfg)
+
+
+#: Each of these makes a call carry something of the caller's own.
+_OF_THE_CALLER = ("requires_actor", "forward_credential", "credential_grant")
+
+
+def answers_per_person(cfg: Mapping[str, Any] | None) -> bool:
+    """Whether a server is called with the caller's credential, so people see different data.
+
+    An unknown server counts as one.
+    """
+    if cfg is None or oauth_gated(cfg):
+        return True
+    return any(bool(cfg.get(name)) for name in _OF_THE_CALLER)
 
 
 class RemoteOAuthBrokers:

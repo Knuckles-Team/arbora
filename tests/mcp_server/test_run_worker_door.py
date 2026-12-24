@@ -68,7 +68,9 @@ def test_a_person_reads_no_item_of_another_submitter() -> None:
         page = door.work_items.list(tenant=WHO[1])
     # The third row is a run of an older engine; the task authority compares its owner.
     assert page["items"] == [rows[0], rows[2]]
-    assert reads.asked == [{"tenant": WHO[1], "include_submitter": True}]
+    # The engine leaves the others out before it fills a page (ARBORA-OPS-R021.4.5.1.2.1).
+    asked = {"tenant": WHO[1], "include_submitter": True, "submitter": WHO[0]}
+    assert reads.asked == [asked]
     for row, seen in zip(rows, (True, False, True, False), strict=True):
         with use_session(PERSON):
             found = _door([row])[0].work_items.get(tenant=WHO[1], work_item_id="i")

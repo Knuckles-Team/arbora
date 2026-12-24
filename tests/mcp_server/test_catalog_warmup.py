@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import sys
 import time
 from collections.abc import Callable
@@ -289,13 +290,15 @@ async def test_a_build_process_gets_no_setting_of_this_process(
 
     program = tmp_path / "python"
     program.write_text(
-        f"#!{sys.executable}\nimport os, pickle, sys\n"
-        "sys.stdout.buffer.write(pickle.dumps(dict(os.environ)))\n"
+        f"#!{sys.executable}\nimport json, os\nfrom pathlib import Path\n"
+        f"Path({str(tmp_path / 'seen')!r}).write_text(json.dumps(dict(os.environ)))\n"
     )
     program.chmod(0o755)
-    monkeypatch.setattr(own_packs.sys, "executable", str(program))
+    monkeypatch.setattr(sys, "executable", str(program))
     monkeypatch.setenv("ARBORA_MARKER", "only for the parent")
-    seen = await own_packs._build_in_child("scion-sdk")
+    with pytest.raises(ValueError, match="validation error"):
+        await own_packs._build_in_child("scion-sdk")
+    seen = json.loads((tmp_path / "seen").read_text())
     assert "ARBORA_MARKER" not in seen and "PATH" in seen
     assert set(seen) <= {*own_packs.CHILD_ENVIRONMENT, "LC_CTYPE"}
 

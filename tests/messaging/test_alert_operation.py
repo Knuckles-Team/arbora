@@ -1,24 +1,22 @@
-"""The served alert intake and the channel gateway admission.
+"""Alerts that go to no chat, the delivery of a message, and the channel gateway admission.
 
-ARBORA-MESSAGING-R007 (served channel gateway) and ARBORA-MESSAGING-R008
-(alert intake operation): handler behavior, the served HTTP route, and the
-composition rule that lets the served network host own intake.
+ARBORA-MESSAGING-R007 (served channel gateway), ARBORA-MESSAGING-R008 (an alert is kept as
+an event) and ARBORA-MESSAGING-R010 (one approved message to one channel).
 """
 
 from __future__ import annotations
 
+import inspect
+import json
+import re
 from collections.abc import Iterator
-from operator import attrgetter
 from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
-from arbora.api.http.auth import HTTPAuthenticationError
 from arbora.api.invoke.pipeline import OperationRefused
-from arbora.api.ops import messaging as alert_ops
+from arbora.api.ops import messaging as messages
 from arbora.core.settings import RuntimeConfig
 from arbora.messaging.models import InboundEvent, SendResult
 from tests._eg_fakes import service_session
@@ -75,60 +73,73 @@ def _context(**services: Any) -> SimpleNamespace:
     )
 
 
-def _op() -> Any:
-    ops = alert_ops.operations()
-    return dict(zip(map(attrgetter("id"), ops), ops, strict=False))["messaging.alert"]
+def _alert_request(body: Any) -> Any:
+    async def answer() -> Any:
+        return body
+
+    return SimpleNamespace(
+        headers={"Authorization": "Bearer expected"},
+        app={"alert_intake_token": "expected"},
+        json=answer,
+    )
+
+
+def _drained(events: Any) -> list[Any]:
+    """What waits in the queue; other tests of the process leave events there."""
+    return [events.get_nowait() for _ in range(events.qsize())]
+
+
+ALERTS = {"alerts": [{"status": "firing", "labels": {"alertname": "NodeDown"}}]}
 
 
 @pytest.mark.spec("ARBORA-MESSAGING-R008")
-async def test_the_lgtm_text_shape_reaches_the_default_telegram_channel(
-    telegram: _Backend,
+@pytest.mark.parametrize("body", [ALERTS, {"text": "disk full"}, "disk full"])
+async def test_an_alert_is_kept_as_an_event_and_sent_to_no_chat(
+    telegram: _Backend, body: Any
 ) -> None:
-    result = await alert_ops.handle_messaging_alert(
-        _context(), {"text": "disk full on r820"}, _op()
+    from arbora.messaging.alert_intake import _handle
+    from arbora.observer import emit as observer
+
+    _drained(observer.events())
+    response = await _handle(_alert_request(body))
+    assert json.loads(response.text) == {"ok": True, "events": 1}
+    [kept] = _drained(observer.events())
+    assert kept.kind == observer.ObserverKind.ALERT
+    assert telegram.sent == []
+
+
+@pytest.mark.spec("ARBORA-MESSAGING-R008")
+def test_no_operation_and_no_intake_hands_an_alert_to_a_chat() -> None:
+    from arbora.api.ops import get_registry
+    from arbora.messaging import alert_intake
+
+    assert "messaging.alert" not in {op.id for op in get_registry()}
+    source = inspect.getsource(alert_intake)
+    assert not {"send_message", "MessagingService", "deliver("} & set(
+        re.findall(r"send_message|MessagingService|deliver\(", source)
     )
+
+
+async def _deliver(context: Any, platform: str, channel: str, text: str) -> Any:
+    return await messages.deliver(
+        context, platform, channel, text, source="test", reason="test"
+    )
+
+
+@pytest.mark.spec("ARBORA-MESSAGING-R010")
+async def test_a_message_reaches_the_telegram_channel(telegram: _Backend) -> None:
+    result = await _deliver(_context(), "telegram", "42", "the build is ready")
     assert result == {
         "delivered": True,
         "platform": "telegram",
         "channel_id": "42",
         "message_id": "7",
     }
-    assert telegram.sent == [("42", "disk full on r820")]
+    assert telegram.sent == [("42", "the build is ready")]
 
 
-@pytest.mark.spec("ARBORA-MESSAGING-R008")
-async def test_an_alertmanager_body_is_rendered_one_line_per_alert(
-    telegram: _Backend,
-) -> None:
-    body = {
-        "status": "firing",
-        "alerts": [
-            {"status": "firing", "annotations": {"summary": "node down"}},
-            {"status": "resolved", "labels": {"alertname": "HighLoad"}},
-        ],
-    }
-    await alert_ops.handle_messaging_alert(_context(), body, _op())
-    assert telegram.sent == [("42", "[firing] node down\n[resolved] HighLoad")]
-
-
-@pytest.mark.spec("ARBORA-MESSAGING-R008")
-async def test_refusals_are_typed_and_send_nothing(
-    telegram: _Backend, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    with pytest.raises(OperationRefused) as empty:
-        await alert_ops.handle_messaging_alert(_context(), {"status": "firing"}, _op())
-    assert empty.value.code == "INVALID_ARGUMENT"
-    monkeypatch.setenv("MESSAGING_DEFAULT_CHANNEL", "")
-    with pytest.raises(OperationRefused) as unset:
-        await alert_ops.handle_messaging_alert(_context(), {"text": "x"}, _op())
-    assert unset.value.code == "UNAVAILABLE"
-    assert telegram.sent == []
-
-
-@pytest.mark.spec("ARBORA-MESSAGING-R008")
-async def test_a_refused_send_is_a_refusal_not_a_delivery(
-    telegram: _Backend,
-) -> None:
+@pytest.mark.spec("ARBORA-MESSAGING-R010")
+async def test_a_refused_send_is_a_refusal_not_a_delivery(telegram: _Backend) -> None:
     from arbora.messaging.host_ports import bind_host_ports
 
     bind_host_ports(
@@ -137,7 +148,7 @@ async def test_a_refused_send_is_a_refusal_not_a_delivery(
         )
     )
     with pytest.raises(OperationRefused) as refused:
-        await alert_ops.handle_messaging_alert(_context(), {"text": "x"}, _op())
+        await _deliver(_context(), "telegram", "42", "x")
     assert refused.value.code == "UNAVAILABLE"
     assert telegram.sent == []
 
@@ -177,108 +188,29 @@ class _FleetGateway:
         return self.result
 
 
-@pytest.mark.spec("ARBORA-MESSAGING-R008")
-async def test_mattermost_alerts_go_through_the_fleet_connector(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("MESSAGING_DEFAULT_PLATFORM", "mattermost")
-    monkeypatch.setenv("MESSAGING_DEFAULT_CHANNEL", "chan-1")
-    gateway = _FleetGateway({"id": "post-9"})
-    result = await alert_ops.handle_messaging_alert(
-        with_fleet_door(
+@pytest.mark.spec("ARBORA-MESSAGING-R010")
+async def test_a_mattermost_message_goes_through_the_fleet_connector() -> None:
+    def door(gateway: _FleetGateway) -> Any:
+        return with_fleet_door(
             _context(fleet_gateway=gateway, fleet_declarations=_declared())
-        ),
-        {"text": "backup failed"},
-        _op(),
-    )
+        )
+
+    gateway = _FleetGateway({"id": "post-9"})
+    result = await _deliver(door(gateway), "mattermost", "chan-1", "backup done")
     assert result["message_id"] == "post-9"
     ((server, tool, arguments),) = gateway.calls
     assert (server, tool) == ("mattermost-mcp", "mattermost_create_post")
     # The live tool takes exactly these parameters (channel_id and message required).
-    assert arguments == {"channel_id": "chan-1", "message": "backup failed"}
+    assert arguments == {"channel_id": "chan-1", "message": "backup done"}
 
-    refused = _FleetGateway({"error": "Operation failed"})
     with pytest.raises(OperationRefused) as failure:
-        await alert_ops.handle_messaging_alert(
-            with_fleet_door(
-                _context(fleet_gateway=refused, fleet_declarations=_declared())
-            ),
-            {"text": "x"},
-            _op(),
+        await _deliver(
+            door(_FleetGateway({"error": "Operation failed"})), "mattermost", "c", "x"
         )
     assert failure.value.code == "UPSTREAM_FAILED"
     with pytest.raises(OperationRefused) as unbound:
-        await alert_ops.handle_messaging_alert(_context(), {"text": "x"}, _op())
+        await _deliver(_context(), "mattermost", "c", "x")
     assert unbound.value.code == "UNAVAILABLE"
-
-
-@pytest.mark.spec("ARBORA-MESSAGING-R008")
-def test_the_operation_is_registered_with_its_route_and_send_scope() -> None:
-    from arbora.api.ops import get_registry
-
-    op = next(op for op in get_registry() if op.id == "messaging.alert")
-    assert op.http is not None and op.http.path == "/api/v1/messaging/alert"
-    assert op.scopes == frozenset({"kg:write"})
-
-
-@pytest.mark.spec("ARBORA-MESSAGING-R008")
-def test_the_served_route_admits_a_bearer_and_refuses_anonymous(
-    telegram: _Backend,
-) -> None:
-    from arbora.api.http.app import create_api_application
-
-    op = _op()
-
-    class Registry:
-        digest = "digest"
-
-        def __iter__(self):
-            return iter((op,))
-
-        def find(self, caller, *, surface, policy):
-            return (op,)
-
-    class Auth:
-        async def authenticate(self, request):
-            if request.headers.get("authorization") != "Bearer good":
-                raise HTTPAuthenticationError("bearer required")
-            return SimpleNamespace(authenticated=True, request_id="r1")
-
-        def is_console_request(self, request, caller):
-            return False
-
-    async def invoke(op_id, params, caller, surface, **_: Any) -> Any:
-        validated = op.params.model_validate(params).model_dump(
-            by_alias=True, exclude_none=True
-        )
-        value = await alert_ops.handle_messaging_alert(_context(), validated, op)
-        return SimpleNamespace(code="OK", value=value)
-
-    async def visible(op: Any, caller: Any) -> bool:
-        return True
-
-    parent = FastAPI()
-    parent.mount(
-        "/api/v1",
-        create_api_application(
-            services=SimpleNamespace(registry=Registry()),
-            visibility=visible,
-            authenticator=Auth(),
-            invoke=invoke,
-            config=RuntimeConfig(),
-        ),
-    )
-    with TestClient(parent) as client:
-        anonymous = client.post("/api/v1/messaging/alert", json={"text": "x"})
-        assert anonymous.status_code == 401
-        admitted = client.post(
-            "/api/v1/messaging/alert",
-            json={"text": "lgtm says hi"},
-            headers={"Authorization": "Bearer good"},
-        )
-        assert admitted.status_code == 200, admitted.text
-        assert admitted.json()["result"]["delivered"] is True
-    assert telegram.sent == [("42", "lgtm says hi")]
 
 
 @pytest.mark.spec("ARBORA-MESSAGING-R007")

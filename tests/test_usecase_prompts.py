@@ -494,6 +494,7 @@ async def _run_phase(
     request: dict[str, Any], model: Any, pipeline: _Pipeline
 ) -> dict[str, Any]:
     from arbora.api.ops import plans
+    from tests._eg_fakes import service_session
     from tests.api.test_plan_run_ops import (
         FakeEngine,
         FakeGateway,
@@ -506,6 +507,7 @@ async def _run_phase(
     context.services["fleet_gateway"] = FakeGateway()
     context.services["plan_step_invoke"] = pipeline
     context.caller = SimpleNamespace(
+        session=service_session(TENANT, "graph"),
         principal="user:alice",
         tenant=TENANT,
         effective_scopes=frozenset(),

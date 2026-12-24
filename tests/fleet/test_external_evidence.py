@@ -105,6 +105,7 @@ def test_stale_evidence_refuses_the_connector_by_code_and_never_makes_it_externa
             )
             result = asyncio.run(
                 call_fleet_tool(
+                    read_only=False,
                     tool="echo",
                     server="ext",
                     params={"text": "beside"},

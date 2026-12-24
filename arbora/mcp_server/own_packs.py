@@ -10,12 +10,12 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-import pickle  # nosec B403 - only between this process and its own child
 import sys
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
 from arbora.core.environment import inherited_environment
+from arbora.core.own_python import installed_only, python_command
 from arbora.semantic_content import (
     ContentProvider,
     default_content_providers,
@@ -81,15 +81,26 @@ def build_own_pack(connector: str) -> Any:
     raise LookupError(f"{connector} declares no installed content")
 
 
+def _handed_over() -> Any:
+    """The form in which the child hands a pack over: JSON, which runs no code."""
+    from pydantic import ConfigDict, TypeAdapter, create_model
+    from scion_sdk.artifacts.pack import CapturedConnectorPack
+
+    as_text = ConfigDict(ser_json_bytes="base64", val_json_bytes="base64")
+    fields: Any = {"pack": (CapturedConnectorPack, ...)}
+    return TypeAdapter(create_model("HandedOver", __config__=as_text, **fields))
+
+
 def _child_environment() -> dict[str, str]:
     """What a build needs to start, and nothing else: no secret and no setting."""
     inherited = inherited_environment()
-    return {name: inherited[name] for name in CHILD_ENVIRONMENT if name in inherited}
+    kept = {name: inherited[name] for name in CHILD_ENVIRONMENT if name in inherited}
+    return installed_only(kept)
 
 
 async def _build_in_child(connector: str) -> Any:
     child = await asyncio.create_subprocess_exec(
-        *(sys.executable, "-m", "arbora.mcp_server.own_packs", connector),
+        *python_command("-m", "arbora.mcp_server.own_packs", connector),
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         env=_child_environment(),
@@ -102,7 +113,7 @@ async def _build_in_child(connector: str) -> Any:
             await child.wait()
     if child.returncode:
         raise RuntimeError(f"the pack of {connector} is not built, see the log")
-    return pickle.loads(built)  # noqa: S301  # nosec B301 - written by our own child
+    return _handed_over().validate_json(built).pack
 
 
 class _OwnPackBuilder:
@@ -191,7 +202,9 @@ def _build_for_parent(connector: str) -> None:
     """Hand the pack over on the standard output; everything else goes to the log."""
     with os.fdopen(os.dup(1), "wb") as parent:
         os.dup2(2, 1)
-        pickle.dump(build_own_pack(connector), parent)
+        handover = _handed_over()
+        pack = handover.validate_python({"pack": build_own_pack(connector)})
+        parent.write(handover.dump_json(pack, by_alias=True))
 
 
 if __name__ == "__main__":

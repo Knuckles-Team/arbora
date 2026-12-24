@@ -102,6 +102,7 @@ def _plan(arguments: dict[str, Any], secret: frozenset[str] | None) -> PlanBindi
         secret_arguments=secret,
         fixed_values=frozenset(),
         only_a_person=False,
+        definition="",
     )
     params = {"server": "mail", "tool": "drop", "arguments": arguments}
     return bind_plan(op, params, CALLER, "g")  # type: ignore[arg-type]
@@ -113,8 +114,8 @@ def test_a_plan_item_masks_what_the_tool_declares_and_what_the_name_says() -> No
     assert json.loads(plan.arguments) == {
         "server": "mail",
         "tool": "drop",
-        "arguments.pin_text": MASK,
-        "arguments.password": MASK,
+        "arguments.pin_text": f"{MASK} text",
+        "arguments.password": f"{MASK} text",
         "arguments.folders[0]": "in",
         "arguments.folders[1]": "out",
     }
@@ -215,6 +216,7 @@ async def test_the_stored_console_plan_is_sealed_and_reviewed_masked() -> None:
         secret_arguments=None,
         fixed_values=frozenset(),
         only_a_person=False,
+        definition="",
     )
     plan_ref = await store.issue(bind_plan(op, params, CALLER, "g"), params)  # type: ignore[arg-type]
     assert SECRET not in json.dumps(leases.rows, default=str)
@@ -236,6 +238,7 @@ async def test_a_plan_sealed_before_the_last_start_says_what_to_do() -> None:
         secret_arguments=None,
         fixed_values=frozenset(),
         only_a_person=False,
+        definition="",
     )
     plan_ref = await before.issue(bind_plan(op, {"a": 1}, CALLER, "g"), {"a": 1})  # type: ignore[arg-type]
     shown, refusal = await after.get_console_plan(plan_ref, CALLER, "g")  # type: ignore[arg-type]
@@ -496,3 +499,29 @@ def test_an_operation_that_needs_a_person_is_on_the_list() -> None:
     needed = {op.id for op in get_registry() if _needs_a_person(op)}
     unlisted = needed - SHOWN_NAMES.keys()
     assert {one for one in unlisted if not one.startswith("eg.")} == NAMES_ONLY
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.18")
+def test_a_masked_argument_shows_its_name_and_its_kind() -> None:
+    """A connector decides what is secret; the kind shows a value that is no credential."""
+    given = {
+        "force": True,
+        "amount": 12,
+        "to": ["a@example.com", "b@example.com"],
+        "options": {"x": 1},
+        "empty": "",
+        "rows": [{"key": "k-123456"}, {"key": 7}],
+    }
+    secret = frozenset({"force", "amount", "to", "options", "empty", "rows.key"})
+    plan = _plan(given, secret)
+    assert json.loads(plan.arguments) == {
+        "server": "mail",
+        "tool": "drop",
+        "arguments.force": f"{MASK} yes or no",
+        "arguments.amount": f"{MASK} number",
+        "arguments.to": f"{MASK} list",
+        "arguments.options": f"{MASK} group of values",
+        "arguments.empty": f"{MASK} empty",
+        "arguments.rows[0].key": f"{MASK} text",
+        "arguments.rows[1].key": f"{MASK} number",
+    }

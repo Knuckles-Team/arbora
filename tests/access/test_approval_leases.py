@@ -392,6 +392,7 @@ def test_only_the_known_modules_read_an_approval_item() -> None:
         "access/approval_decision.py",  # the check itself
         "access/approval_leases.py",  # the name of the kind
         "api/invoke/plan.py",  # files the item of a plan
+        "api/ops/access_service.py",  # takes the request out of the list of leases
         "api/ops/action_approvals.py",  # lists candidates, the check judges each
         "api/ops/approval_host.py",  # files and judges for every other caller
         "api/ops/approvals.py",  # the inbox

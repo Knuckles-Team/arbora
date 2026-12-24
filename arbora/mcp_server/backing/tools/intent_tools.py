@@ -19,10 +19,9 @@ The six verbs are arbora's whole MCP surface: each takes the ecosystem's
 condensed contract (:mod:`arbora.mcp_server.backing.intent_contract`) — ``action``
 (an operation id of the generated manifest, or ``describe``), ``params``,
 optional natural-language ``intent`` and ``execute``. ``find`` also reaches the
-fleet catalog and ``act`` also calls fleet tools — directly by
-``action='<server>.<tool>'`` (MERISTEM-CONTROL-R032) or indirectly via
-``action='fleet.call'`` — and the host's native operations, so no separate
-fleet meta-tool exists.
+fleet catalog and ``act`` the host's native operations. No verb here calls a fleet
+tool: the served operation ``fleet.call`` is the one way to a connector
+(ARBORA-OPS-R918.30).
 
 Outcome learning accepts only the observed result of an unpinned,
 unambiguous, policy-authorized execution. Caller-supplied feedback is rejected.
@@ -103,10 +102,8 @@ __all__ = [
 #: like the preview plans; a restart or expiry requires a fresh approval.
 
 
-#: ``act`` operation that calls one tool of another fleet MCP server.
-FLEET_CALL_ACTION = "fleet.call"
 #: ``manage`` operations that mount fleet servers/tools ahead of use and
-#: release them again (``fleet.call`` mounts on demand either way).
+#: release them again.
 FLEET_LOAD_ACTION = "fleet.load"
 FLEET_UNLOAD_ACTION = "fleet.unload"
 #: ``manage`` operation that approves one approval-required operation for the
@@ -126,7 +123,6 @@ _FLEET_LIST_LIMITS = MappingProxyType({"tools": 128, "servers": 32})
 _HOST_ACTIONS: Mapping[str, tuple[str, ...]] = MappingProxyType(
     {
         "find": FIND_ACTIONS,
-        "act": (FLEET_CALL_ACTION,),
         "manage": (
             APPROVE_ACTION,
             FLEET_LOAD_ACTION,
@@ -141,7 +137,7 @@ _VERB_SUMMARIES = MappingProxyType(
         "ask": "Read or answer from the Knowledge Graph.",
         "find": "Discover capabilities, operations, fleet tools and the fleet catalog.",
         "write": "Create or change graph data; previews first, then execute with plan_ref.",
-        "act": "Run work, an operation or a fleet tool; previews first, then execute with plan_ref.",
+        "act": "Run work or an operation; previews first, then execute with plan_ref.",
         "manage": "Configure and govern arbora and fleet loading; previews first, then execute with plan_ref.",
         "why": "Explain beliefs, decisions, provenance and changes.",
     }
@@ -380,70 +376,6 @@ async def _find(
     return mux.status_snapshot()
 
 
-async def _fleet_call(mcp: Any, params: dict[str, Any], execute: bool) -> Any:
-    """``act(action="fleet.call")``: call one fleet tool by its catalog name."""
-    tool = str(params.get("tool") or "")
-    arguments = params.get("arguments") or {}
-    if not tool or not isinstance(arguments, dict):
-        return {
-            "error": "fleet.call needs params {'tool': '<fleet tool>', 'arguments': {...}}."
-        }
-
-    async def _run() -> Any:
-        mux = _fleet_mux(mcp)
-        mux.require_capability("delegate")
-        await mux.resolve_and_mount(tools=[tool], servers=None)
-        if mux._authority_scope is None:
-            result = await mux.call_proxied_tool(tool, arguments)
-        else:
-            with mux._authority_scope():
-                result = await mux.call_proxied_tool(tool, arguments)
-        return result.model_dump(mode="json", by_alias=True, exclude_none=True)
-
-    return await _governed(
-        "act", FLEET_CALL_ACTION, {"tool": tool, **arguments}, params, execute, _run
-    )
-
-
-def _fleet_dotted_tool_name(mcp: Any, action: str) -> str | None:
-    """Resolve ``act(action='<server>.<tool>')`` to its fleet prefixed tool name
-    (MERISTEM-CONTROL-R032), or ``None`` when no catalog server matches the prefix.
-
-    The multiplexer's own internal join is ``<prefix>__<cleaned tool name>``
-    (:func:`~arbora.fleet.multiplexer.clean_tool_name`); this is the
-    single, deterministic translation from the dotted ``<server>.<tool>``
-    action id a caller types into that exact internal name, reusing the
-    multiplexer's own collision-free prefix/catalog lookup
-    (``server_for_prefixed``) — never a second guess at server naming. A dot
-    with no matching catalog server (a typo, or an unrelated dotted action
-    id) returns ``None`` so the caller falls through to the native manifest's
-    own "Unknown operation" error instead of a confusing fleet failure.
-    """
-    mux = getattr(mcp, "_fleet_mux", None)
-    if mux is None or "." not in action:
-        return None
-    prefixed = action.replace(".", "__", 1)
-    return prefixed if mux.mounts.server_for_prefixed(prefixed) is not None else None
-
-
-def _fleet_dispatch_params(tool: str, params: dict[str, Any]) -> dict[str, Any]:
-    """Build ``_fleet_call``'s ``{tool, arguments}`` params shape for a direct
-    ``act(action='<server>.<tool>')`` dispatch (MERISTEM-CONTROL-R032).
-
-    Mirrors native-operation ergonomics: ``params`` IS the argument dict
-    directly (no caller-visible ``arguments`` nesting), exactly like
-    ``act(action='<tool>.<op>', params={...})`` already works for a manifest
-    operation. ``plan_ref`` stays a top-level control field so the existing
-    preview → ``plan_ref`` → execute contract :func:`_governed` enforces is
-    unaffected.
-    """
-    arguments = {k: v for k, v in params.items() if k != "plan_ref"}
-    call_params: dict[str, Any] = {"tool": tool, "arguments": arguments}
-    if "plan_ref" in params:
-        call_params["plan_ref"] = params["plan_ref"]
-    return call_params
-
-
 async def _fleet_load(mcp: Any, params: dict[str, Any], execute: bool) -> Any:
     """``manage(action="fleet.load")``: mount fleet servers/tools ahead of use."""
     tools = _bounded_names(params, "tools")
@@ -557,26 +489,21 @@ def _find_result(candidate: CapabilityCandidate) -> dict[str, Any]:
 
 
 def _fleet_how_to_call(hit: dict[str, Any], server: str) -> str:
-    """The verb call that reaches one fleet discovery hit (MERISTEM-CONTROL-R031/R032)."""
-    prefixed = str(hit.get("prefixed_name") or "")
-    if prefixed:
-        # MERISTEM-CONTROL-R032: the dotted action id dispatches through the SAME
-        # fleet.call path as the indirect params form below.
-        dotted = prefixed.replace("__", ".", 1)
-        return (
-            f"act(action='{dotted}', params={{...}}) calls it directly, or "
-            f"act(action='{FLEET_CALL_ACTION}', params={{'tool': '{prefixed}', "
-            "'arguments': {...}}) previews the call; resubmit its plan_ref "
-            "with execute=true."
-        )
+    """Where one fleet discovery hit is called: the served operation ``fleet.call``."""
     if hit.get("uri"):
         return (
-            f"Read {hit['uri']} for the procedure; it names the fleet tools to "
-            f"call with act(action='{FLEET_CALL_ACTION}', ...)."
+            f"Read {hit['uri']} for the procedure; the fleet tools that it names are "
+            "called by the served operation fleet.call."
+        )
+    tool = str(hit.get("tool") or "")
+    if tool:
+        return (
+            f"The served operation fleet.call with params {{'server': '{server}', "
+            f"'tool': '{tool}', 'arguments': {{...}}}} calls it."
         )
     return (
         f"find(action='catalog', params={{'server': '{server}'}}) lists its tools; "
-        f"act(action='{FLEET_CALL_ACTION}', ...) calls one."
+        "the served operation fleet.call calls one."
     )
 
 
@@ -744,11 +671,9 @@ async def _host_dispatch(
     """Serve a verb's operation outside the manifest, or ``None`` if not one."""
     from arbora.mcp_server.backing.arbora_surface import (
         host_operations,
-        resolve_operation,
     )
 
     handlers: dict[tuple[str, str], Callable[..., Awaitable[Any]]] = {
-        ("act", FLEET_CALL_ACTION): _fleet_call,
         ("manage", APPROVE_ACTION): partial(_approve, caches.intent),
         ("manage", FLEET_LOAD_ACTION): _fleet_load,
         ("manage", FLEET_UNLOAD_ACTION): _fleet_unload,
@@ -761,18 +686,6 @@ async def _host_dispatch(
         return {"executed": True, "action": action, "status": status}
     if verb == "act" and action in host_operations(mcp):
         return await _host_operation(mcp, action, params, execute)
-    # MERISTEM-CONTROL-R032: act(action='<server>.<tool>') dispatches a fleet tool
-    # through the SAME fleet.call path, without the caller needing the
-    # indirect act(action='fleet.call', params={'tool': ..., 'arguments': {...}})
-    # wrapping. The native manifest (resolve_operation) always wins a real
-    # collision; this is reached only when `action` is not a recognized
-    # native operation.
-    if verb == "act" and action and resolve_operation(action) is None:
-        fleet_tool = _fleet_dotted_tool_name(mcp, action)
-        if fleet_tool is not None:
-            return await _fleet_call(
-                mcp, _fleet_dispatch_params(fleet_tool, params), execute
-            )
     return None
 
 

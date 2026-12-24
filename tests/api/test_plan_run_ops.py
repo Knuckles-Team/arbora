@@ -221,7 +221,10 @@ def _task(task_id: str, *deps: str) -> dict[str, Any]:
 def _context(engine: FakeEngine, model: RecordingModel) -> Any:
     return SimpleNamespace(
         caller=SimpleNamespace(
-            principal=PRINCIPAL, tenant=TENANT, request_id="request:test"
+            principal=PRINCIPAL,
+            tenant=TENANT,
+            request_id="request:test",
+            session=_native_session(),
         ),
         client=None,
         services={
@@ -287,6 +290,7 @@ async def test_invoke_thaws_frozen_plan_before_strict_engine_dto():
         principal=PRINCIPAL,
         tenant=TENANT,
         request_id="request:strict-plan",
+        session=_native_session(),
     )
     original = deepcopy(TRIAGE_DAG)
 
@@ -1002,6 +1006,7 @@ async def _serve_fleet(
     context.services["plan_step_invoke"] = invoke or FakeInvoke()
     context.caller = SimpleNamespace(
         principal=PRINCIPAL,
+        session=_native_session(),
         tenant=TENANT,
         effective_scopes=frozenset(),
         request_id=request_id,
@@ -1114,6 +1119,7 @@ async def test_an_unbound_invoke_pipeline_runs_no_effect():
     )
     context.caller = SimpleNamespace(
         principal=PRINCIPAL,
+        session=_native_session(),
         tenant=TENANT,
         effective_scopes=frozenset(),
         request_id=BOUND_REQUEST,
@@ -1295,6 +1301,7 @@ async def _serve_tools(
     )
     context.caller = SimpleNamespace(
         principal=PRINCIPAL,
+        session=_native_session(),
         tenant=TENANT,
         effective_scopes=frozenset(),
         request_id=request_id,
@@ -1415,6 +1422,7 @@ async def test_handle_plan_run_binds_the_governed_caller():
     )
     context.caller = SimpleNamespace(
         principal=PRINCIPAL,
+        session=_native_session(),
         tenant=TENANT,
         effective_scopes=frozenset(),
         request_id=BOUND_REQUEST,
@@ -1604,3 +1612,33 @@ async def test_reply_fills_audit_ref_from_the_invoke_result_for_steps_and_items(
 def _step_by_id(value, task_id):
     (step,) = [s for s in value["run"]["steps"] if s["task_id"] == task_id]
     return step
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R004.1")
+@pytest.mark.parametrize("fenced", [False, True])
+async def test_the_run_of_a_plan_holds_no_approval_scope(
+    monkeypatch: pytest.MonkeyPatch, fenced: bool
+) -> None:
+    """With and without a work item, the steps see a session that decides nothing."""
+    from arbora.security import anonymous
+    from arbora.security.session import current_session, use_session
+
+    monkeypatch.setattr(anonymous, "_ACTIVE_MODE", "none")
+    person = anonymous.person_session("page")
+    seen: list[Any] = []
+
+    async def execute(*_plan: Any, **_options: Any) -> dict[str, Any]:
+        seen.append(current_session())
+        return {"status": "completed", "tasks": {}}
+
+    monkeypatch.setattr(plans, "execute_task_plan", execute)
+    context = _context(FakeEngine(), RecordingModel())
+    context.caller.session = person
+    lease = {"run_id": "run-1", "worker_id": "w", "lease_epoch": 3, "fencing_token": 7}
+    extra = {"work_item": lease} if fenced else {}
+    with use_session(person):
+        (op,) = plans.operations()
+        await plans.handle_plan_run(context, {"plan": TRIAGE_DAG, **extra}, op)
+        assert current_session() is person
+    assert seen == [anonymous.without_approvals(person)]
+    assert "approvals:decide" in person.scopes - seen[0].scopes

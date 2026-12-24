@@ -63,7 +63,7 @@ def _ports_of_the_fixtures(fleet: Sequence[Sequence[str]], profile: Any) -> list
     assert len(set(ports)) == len(ports) and min(map(int, ports)) >= 1024
     assert [list(command) for command in fleet] == [
         [
-            sys.executable, "-m", "scion_sdk.fixtures.fleet",
+            sys.executable, "-P", "-m", "scion_sdk.fixtures.fleet",
             "serve", entry.profile, "--port", port,
         ]
         for entry, port in zip(profile.entries, ports, strict=True)
@@ -103,7 +103,7 @@ def test_up_onboards_every_profile_in_fixture_mode_and_covers_the_manifest_with_
         f"http://127.0.0.1:{port}/mcp" for port in ports
     ]
     # Provisioning, then the onboarding through the production operation, sandbox profile only.
-    assert [c[3] for c in ran] == ["provision-semantic-content", "onboard-fleet"]
+    assert [c[4] for c in ran] == ["provision-semantic-content", "onboard-fleet"]
     assert ran[1][-1] == "--sandbox"
     assert summary["fleet"] == sorted(profile.connectors, key=summary["fleet"].index)
     assert len(summary["fleet"]) == 35
@@ -159,7 +159,7 @@ def test_a_failed_onboarding_command_refuses_and_names_it(
     tmp_path: Path, engine: CompositionEngine
 ) -> None:
     probes = healthy_probes(
-        run=lambda command, env: 0 if "provision" in command[3] else 1
+        run=lambda command, env: 0 if "provision" in command[4] else 1
     )
     with pytest.raises(SandboxPrincipalRefusal, match="onboard-fleet failed"):
         sandbox.up(

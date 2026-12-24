@@ -51,7 +51,7 @@ NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
             "arbora.fleet.scaling.scaling_intent_reconciler:ScaleIntentLedger"
         ),
         # Every node write is keyed by the request key and the node, so the engine replays it.
-        "fleet.scale.inventory.set": "medulla:AddNode",
+        "fleet.scale.inventory.set": "medulla:CreateNodeIfAbsent",
     }
 )
 

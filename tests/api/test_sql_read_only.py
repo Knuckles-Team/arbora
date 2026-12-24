@@ -26,6 +26,7 @@ READS = [
     r"SELECT id FROM nodes WHERE lower(name) LIKE lower('%50\%_\\%') ESCAPE '\'",
     "SELECT updated_at, created_by FROM nodes\r\nWHERE id = $1",
     "SELECT name FROM nodes WHERE name LIKE'%x%'",
+    "SELECT 1e5, 1.5E-3, 2 AS n2 FROM nodes WHERE id=$1",
 ]
 CHANGES = [
     "INSERT INTO nodes (id) VALUES ('x')",
@@ -46,6 +47,11 @@ CHANGES = [
     "SELECT 1; DELETE FROM nodes",
     "SELECT 1; SELECT 2",
     "SELECT 1 INTO t",
+    "SELECT 1INTO t",
+    "SELECT 1e5INTO t",
+    "SELECT 1e-3INTO t",
+    "SELECT $1INTO t",
+    "SELECT .5INTO t",
     "SELECT 1; SELECT 2; UPDATE nodes SET name = 'x'",
     "SELECT 1;\n-- more\nDROP TABLE nodes;",
     "-- a read\n-- SELECT\nUPDATE nodes SET name = 'x'",

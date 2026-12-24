@@ -993,7 +993,11 @@ class ChildTransport:
         generation_secret: str | None,
         stack: contextlib.AsyncExitStack,
     ) -> dict[str, str]:
-        """The environment of the server's class: a connector's, or the closed one."""
+        """The environment of the server's class: a connector's, or the closed one.
+
+        A child inherits arbora's current folder. No Python child loads a module from it,
+        also not one that is started with ``-m`` (ARBORA-FLEET-R101.44).
+        """
         build = {
             True: lambda: self._build_local_child_environment(
                 cfg,
@@ -1006,7 +1010,7 @@ class ChildTransport:
                 cfg, configured_env, stack, self._fleet.config
             ),
         }[policy.server_class is ServerClass.CONNECTOR]
-        return build()
+        return build() | {"PYTHONSAFEPATH": "1"}
 
     @staticmethod
     def _build_external_environment(

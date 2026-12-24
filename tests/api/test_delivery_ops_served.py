@@ -173,8 +173,9 @@ def test_stop_and_answer_admit_only_a_human_principal() -> None:
     from arbora.api.invoke.steps import principal_rule
 
     ops = {op.id: op for op in delivery.operations()}
-    service = SimpleNamespace(principal_kind="service", delegated=False)
-    person_caller = SimpleNamespace(principal_kind="human", delegated=False)
+    own = {"delegated": False, "own_process": False}
+    service = SimpleNamespace(principal_kind="service", **own)
+    person_caller = SimpleNamespace(principal_kind="human", **own)
     for op_id in ("development.delivery.stop", "development.delivery.answer"):
         refusal = principal_rule(ops[op_id], service)  # type: ignore[arg-type]
         assert refusal is not None and refusal.code == "PRINCIPAL_NOT_ALLOWED"

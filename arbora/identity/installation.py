@@ -14,7 +14,7 @@ import hashlib
 import json
 import re
 import secrets
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
@@ -39,6 +39,7 @@ __all__ = [
     "SetupPlan",
     "configured_plan",
     "issuer_of",
+    "provider_in_use",
     "role_mark",
     "role_scopes",
     "set_up",
@@ -200,14 +201,22 @@ def issuer_of(provider: Mapping[str, Any]) -> str:
     return str(held.get("issuer") or "") if isinstance(held, dict) else ""
 
 
-async def _registered(env: Environment, idp_id: str) -> dict[str, Any] | None:
-    rows = await env.identity("idp", "list", None, "idps")
-    return next((dict(r) for r in rows or () if r.get("idp_id") == idp_id), None)
+def provider_in_use(
+    rows: Iterable[Mapping[str, Any]] | None, idp_id: str
+) -> Mapping[str, Any] | None:
+    """The registered provider of this id, else one that signed people in before it.
+
+    The engine links a person to the id of a provider and a subject. Under another id
+    everybody is a new person, also when the issuer is the same.
+    """
+    by_id = {str(row.get("idp_id")): row for row in rows or ()}
+    earlier = (row for row in by_id.values() if issuer_of(row))
+    return by_id.get(idp_id) or next(earlier, None)
 
 
 def _differences(held: Mapping[str, Any], wanted: Mapping[str, Any]) -> list[str]:
     """The names of what differs, never a value."""
-    compared = ("kind", "enabled", "jit_policy")
+    compared = ("idp_id", "kind", "enabled", "jit_policy")
     found = [name for name in compared if held.get(name) != wanted[name]]
     if issuer_of(held) != issuer_of(wanted):
         found.append("issuer")
@@ -290,7 +299,8 @@ async def _ensure_provider(
 ) -> str:
     """Register the provider; what became of it."""
     wanted = plan.provider()
-    held = await _registered(env, plan.idp_id)
+    rows = await env.identity("idp", "list", None, "idps")
+    held = provider_in_use(rows, plan.idp_id)
     if held is None:
         await env.identity("idp", "upsert", wanted, "done")
         return "registered"
@@ -299,8 +309,9 @@ async def _ensure_provider(
         return "present"
     if not accept_change:
         raise CommandRefused("SETUP_PROVIDER_DIFFERS", ", ".join(different))
-    if "issuer" in different:
+    if {"idp_id", "issuer"} & set(different) == {"issuer"}:
         # An equal subject of another issuer is another person: the links go first.
+        # Under another id the links of the earlier provider reach nobody.
         await env.identity("idp", "remove", {"id": plan.idp_id}, "done")
     await env.identity("idp", "upsert", wanted, "done")
     return "changed"

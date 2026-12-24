@@ -184,7 +184,10 @@ async def _drive_every_producer() -> None:
 
     stated = {"status": "failed", "name": "build", "repository": "r"}
     run_entity = Entity("run-1", "core:PipelineRun", stated)
-    await _ObservedIngest(Inner(), {}, "t", ("role:readers",)).submit(
+
+    async def hold() -> None: ...
+
+    await _ObservedIngest(Inner(), {}, "t", ("role:readers",), hold).submit(
         SimpleNamespace(connector="ci", stream="runs"),
         ChangeSet(entities=(run_entity,)),
     )  # ci_gate
