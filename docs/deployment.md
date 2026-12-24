@@ -406,7 +406,8 @@ failure, not a warning to suppress.
 confirms it on the console page. `ops.restore` prepares a copy of a backup beside the
 store. Stop the engine and put the copy in place to use it. An engine that arbora
 starts, and the chart, keep backups in a private folder beside the store. For an
-engine of your own, set `MEDULLA_BACKUP_ROOT` to a private folder that exists. Copy
+engine of your own, set `MEDULLA_BACKUP_ROOT` to a private folder that exists;
+without one `ops.backup` answers `engine_backup_folder_not_usable`. Copy
 backups to another disk: this folder is on the volume of the store.
 
 `arbora-production-ops` provides guarded backup and restore-validation

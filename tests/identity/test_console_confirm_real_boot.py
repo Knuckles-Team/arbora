@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import json
 import secrets
+import tempfile
 import time
 from collections.abc import Iterator
 from typing import Any
@@ -13,6 +14,7 @@ from typing import Any
 import httpx
 import pytest
 
+from tests import test_real_boot as real_boot
 from tests.identity.test_host_commands_real_boot import run_command
 from tests.identity.test_provider_sign_in_real_boot import (
     _api,
@@ -36,8 +38,21 @@ _SETTING = {"key": "FLEET_PINNED_CAP", "value": 7}
 
 
 @contextlib.contextmanager
+def _backup_folder() -> Iterator[None]:
+    """The engine's private folder for backups, as each deployment names one."""
+    allowed = real_boot._INHERITED_ENV | {"MEDULLA_BACKUP_ROOT"}
+    with tempfile.TemporaryDirectory() as folder, pytest.MonkeyPatch.context() as patch:
+        patch.setenv("MEDULLA_BACKUP_ROOT", folder)
+        patch.setattr(real_boot, "_INHERITED_ENV", allowed)
+        yield
+
+
+@contextlib.contextmanager
 def _root(**settings: str) -> Iterator[tuple[Any, ...]]:
-    with installation(**settings) as (stack, env, provider, browser):
+    with (
+        _backup_folder(),
+        installation(**settings) as (stack, env, provider, browser),
+    ):
         code, out = run_command(env, "setup")
         assert code == 0, out
         root = enter(provider, browser, "root", **IT)
@@ -112,9 +127,13 @@ def _person(person: Any, name: str) -> dict[str, Any]:
     return dict(found)
 
 
+def _backup_entries(stack: Any) -> list[str]:
+    return [line for line in asyncio.run(_entries(stack)) if "ops.backup" in line]
+
+
 def _asked_for_a_backup(stack: Any, who: dict[str, Any]) -> None:
     """Arbora's process asked the engine; the entries name the person who asked arbora."""
-    lines = [line for line in asyncio.run(_entries(stack)) if "ops.backup" in line]
+    lines = _backup_entries(stack)
     named = [line for line in lines if f"=actor={who['principal_id']};" in line]
     assert len(named) >= 2, lines
 
@@ -129,9 +148,9 @@ def test_an_administrator_confirms_changes_of_five_kinds() -> None:
         assert call(root, "ops.backup", elsewhere)[0] == 400
         _done(provider, root, "ops.config.set", _SETTING)
         ada = _person(root, "ada")
-        given = {"user_id": ada["principal_id"], "role_id": "approver"}
+        given = {"user_id": ada["principal_id"], "role_id": "administrator"}
         _done(provider, root, "identity.roles.assign", given)
-        assert "approver" in json.dumps(_person(root, "ada")), ada
+        assert "administrator" in json.dumps(_person(root, "ada")), ada
         server = {"name": "spare", "config": {"url": "https://spare.example/mcp"}}
         _done(provider, root, "fleet.servers.register", server)
         _done(provider, root, "fleet.servers.remove", {"name": "spare"})
@@ -211,7 +230,8 @@ def test_the_operator_demands_a_stronger_sign_in() -> None:
         assert _again(provider, root, plan_ref).status_code == 303
         status, answer = _confirm(root, plan_ref)
         assert status == 200, json.dumps(answer)
-        assert "amr=pwd otp" in json.dumps(stack["logs"]())
+        # The entry of the audit says how the person signed in.
+        assert "amr=pwd otp" in "\n".join(_backup_entries(stack))
 
 
 def test_a_confirmation_given_before_a_restart_still_counts_after_it() -> None:
