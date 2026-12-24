@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 from types import SimpleNamespace
 from typing import Any
 
@@ -431,11 +432,42 @@ async def test_an_unnamed_fault_is_found_with_few_requests(
     assert len(store.sent) + store.refusals <= 15
 
 
+@pytest.mark.parametrize("faulty", ["c-000", "c-064", "c-119"])
+@pytest.mark.parametrize(
+    ("hint", "refusals"),
+    [
+        ("operation {row}: a host path", 2),
+        ("a rule, value sha256 {digest}", 2),
+        ("operation 9999: a host path", 15),
+        ("operation 7: a host path", 15),  # a wrong guess fails nobody
+    ],
+)
+@pytest.mark.spec("ARBORA-FLEET-R041.17.4")
+async def test_a_refusal_that_only_points_at_a_connector_tries_that_one_alone(
+    hint: str, refusals: int, faulty: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = _Store(monkeypatch)
+    node = connector_iri(faulty)
+    row = 1 + [e.name for e in FLEET].index(faulty)  # after the node of the graph
+    digest = hashlib.sha256(f"<{node}>".encode()).hexdigest()
+    store.refuse, store.detail = node, hint.format(row=row, digest=digest)
+    ledger = CatalogLedger(object(), "g", "acme")
+    failed = await ledger.write([_catalog(e.name) for e in FLEET])
+    assert list(failed) == [faulty]
+    written = "".join(store.sent)
+    assert all(connector_iri(e.name) in written for e in FLEET if e.name != faulty)
+    if refusals == 2:
+        # The group, the guess, and what is left of the guess; the others share one.
+        assert store.refusals <= 4 and len(store.sent) <= 3
+    assert len(store.sent) + store.refusals <= refusals + 4
+
+
 @pytest.mark.parametrize("answer", ["CONFLICT", "WRITE_CONFLICT", "not applied"])
 @pytest.mark.spec("ARBORA-FLEET-R041.17.4")
 async def test_a_group_that_lost_to_another_writer_is_not_narrowed_down(
     answer: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(semantic_content, "REPEAT_PAUSES_S", (0.01, 0.01))
     store = _Store(monkeypatch)
     asked: list[Any] = []
 
@@ -450,7 +482,10 @@ async def test_a_group_that_lost_to_another_writer_is_not_narrowed_down(
     )
     ledger = CatalogLedger(object(), "g", "acme")
     failed = await ledger.write([_catalog(e.name) for e in FLEET])
-    assert len(asked) == 1 and len(failed) == len(FLEET)
+    # The same request three times in all, and never a part of the group.
+    assert len(asked) == 3
+    assert len(set(map(str, asked))) == 1
+    assert len(failed) == len(FLEET)
     codes = {getattr(fault, "code", None) for fault in failed.values()}
     assert codes <= fleet_import.PASSING_FAULTS  # the pass tries them again
     monkeypatch.setattr(

@@ -124,6 +124,10 @@
 
 ### Fixed
 
+- Many connectors come in faster at a first start. When the engine refuses the catalogs of a group, arbora tries only the connectors that the refusal points at alone, and writes the others at once. A write that lost to another writer is sent again after a short pause.
+- A pack that the engine refuses because its ontology contradicts itself is not sent again until the pack changes.
+- A connector may declare classes in a namespace of its own that does not carry its name. It never declares a class of the engine or of another connector.
+- Two access contracts of a connector on one entity work together. Each class keeps a mapping with only its own fields, and each is approved alone.
 - No run stays active for good after a restart or a crash of arbora.
 - One failed renewal no longer ends a run. Arbora renews its hold on a run every 40 seconds and tries once more before it gives up.
 - The directory sync takes roles away from people who are in no mapped group any more, and it can give a role to a person who already exists. A failed or incomplete answer of the directory changes nothing. One person whom the engine refuses no longer stops the sync, and the last administrator keeps the roles. The first run after somebody's first sign-in does not end their sessions.

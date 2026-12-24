@@ -10,10 +10,12 @@ the rows an envelope touches, so a write costs what it carries, however large th
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+import re
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import quote, unquote
@@ -45,6 +47,7 @@ from arbora.fleet.catalog_replay import (
     replay_deltas,
 )
 from arbora.security.material_policy import policy_proof
+from arbora.semantic_content import ImportTerms
 
 logger = logging.getLogger(__name__)
 
@@ -77,8 +80,9 @@ class CatalogWrite:
         *,
         version: str | None = None,
         receipts: Iterable[Triple] = (),
+        others: Collection[str] = (),
     ) -> CatalogWrite:
-        base = catalog_triples(connector, pack)
+        base = catalog_triples(connector, pack, others=others)
         extra = enrichment_triples(connector, pack, base, version=version)
         write = cls(connector, base + extra, list(receipts))
         # An unsafe name in the declaration refuses this connector, not its group.
@@ -138,6 +142,10 @@ def _owned_state(state: Mapping[str, dict[str, str]]) -> dict[str, dict[str, str
     return {node: items for node, items in owned.items() if items}
 
 
+def _connector_of(node: str) -> str:
+    return unquote(node.removeprefix("urn:arbora:connector:"))
+
+
 def _asset_prefix(node: str) -> str:
     """What the name of every asset of this connector starts with."""
     return node.replace("urn:arbora:connector:", "urn:arbora:asset:", 1) + ":"
@@ -149,7 +157,7 @@ def _owned(node: str, items: Mapping[str, str]) -> dict[str, str]:
     A receipt is an ordinary record, so one that names a foreign node counts for
     nothing: arbora would take that node out with its own rights.
     """
-    name = unquote(node.removeprefix("urn:arbora:connector:"))
+    name = _connector_of(node)
     ours = node == connector_iri(name)
     kept = {
         item: digest
@@ -180,11 +188,18 @@ class CatalogLedger:
         self._tenant = tenant
         self._known: _Known | None = None
         self._turn = turns_of(client).catalog
+        #: The connectors whose catalog the engine held at the last look.
+        self.names: frozenset[str] = frozenset()
 
     async def snapshot(self) -> None:
         """Read what the engine holds; call it before the first write of a pass."""
         async with in_turn(self._turn):
-            self._known = await _known(self._client, self._graph, self._tenant)
+            self._known = await self._read()
+
+    async def _read(self) -> _Known:
+        known = await _known(self._client, self._graph, self._tenant)
+        self.names = frozenset(map(_connector_of, known.state))
+        return known
 
     async def write(self, writes: Sequence[CatalogWrite]) -> dict[str, Exception]:
         """Write what changed; return the connectors whose catalog is not written.
@@ -193,7 +208,7 @@ class CatalogLedger:
         from being written.
         """
         async with in_turn(self._turn):
-            known = self._known or await _known(self._client, self._graph, self._tenant)
+            known = self._known or await self._read()
             self._known = (
                 None  # after a lost answer only the engine knows what is stored
             )
@@ -391,7 +406,33 @@ class _Store:
             self._fail(faulty, refusal)
             await self.write([write for write in group if write not in faulty])
             return
-        await self._by_halves(group, refusal)
+        await self._search(group, refusal)
+
+    async def _search(self, group: Sequence[CatalogWrite], refusal: Exception) -> None:
+        """The refusal names no connector: try whom it points at, else halves."""
+        suspects = _suspects(str(refusal), self.graph, group)
+        if suspects and len(suspects) < len(group):
+            await self._try_suspects(suspects, group, refusal)
+        else:
+            await self._by_halves(group, refusal)
+
+    async def _try_suspects(
+        self,
+        suspects: Sequence[CatalogWrite],
+        group: Sequence[CatalogWrite],
+        refusal: Exception,
+    ) -> None:
+        """Send the suspects alone: only a refusal of its own fails a connector.
+
+        When they get through, the guess was wrong and halves search the others.
+        """
+        rest = [write for write in group if write not in suspects]
+        stopped = len(self.failed)
+        await self.write(suspects)
+        if len(self.failed) == stopped and len(rest) > 1:
+            await self._by_halves(rest, refusal)
+        else:
+            await self.write(rest)
 
     async def _by_halves(
         self, group: Sequence[CatalogWrite], refusal: Exception
@@ -424,12 +465,32 @@ class _Store:
         parts = _chunks([*triples, *changes], batch_max_triples())
         bodies = [to_ntriples(part) for part in parts]
         removed = [t for w in group for t in self.outdated.get(w.connector, ())]
-        await _commit(self.client, self.graph, _envelope(self.graph, removed, bodies))
+        envelope = _envelope(self.graph, removed, bodies)
+        await _commit_again(self.client, self.graph, envelope)
         self.known = known
 
 
 #: The code of a commit that lost to another writer; the engine has then written nothing.
 _LOST = "WRITE_CONFLICT"
+
+
+async def _commit_again(client: Any, graph: str, envelope: dict[str, Any]) -> None:
+    """Commit the envelope; one that lost to another writer is sent again at once.
+
+    The engine compares only the version of the graph, so exactly this request fits as
+    soon as the other writer is through (ARBORA-FLEET-R041.17.8).
+    """
+    from medulla import EngineResponseError
+
+    terms = ImportTerms()
+    while True:
+        try:
+            return await _commit(client, graph, envelope)
+        except EngineResponseError as refusal:
+            pause = terms.next_pause() if refusal.code == _LOST else None
+            if pause is None:
+                raise
+        await asyncio.sleep(pause)
 
 
 async def _commit(client: Any, graph: str, envelope: dict[str, Any]) -> None:
@@ -449,6 +510,43 @@ async def _commit(client: Any, graph: str, envelope: dict[str, Any]) -> None:
     committed = payload.get("batch_id") if isinstance(payload, Mapping) else None
     if committed != envelope["mutation"]["batch_id"]:
         raise EngineResponseError(_LOST, "the catalog change is not committed")
+
+
+#: What a refusal says of the fault when it names no node: the digest of a term, or the
+#: place of a row among those that the engine made of the triples.
+_DIGEST = re.compile(r"\bsha256 ([0-9a-f]{64})\b")
+_ROW = re.compile(r"\boperation (\d+):")
+
+
+def _suspects(
+    refusal: str, graph: str, group: Sequence[CatalogWrite]
+) -> list[CatalogWrite]:
+    """The connectors that a refusal points at without naming them; a guess."""
+    digests = set(_DIGEST.findall(refusal))
+    if digests:
+        return [write for write in group if not digests.isdisjoint(_digests(write))]
+    row = _ROW.search(refusal)
+    return _around(int(row[1]), graph, group) if row else []
+
+
+def _digests(write: CatalogWrite) -> Iterator[str]:
+    for term in {t for triple in write.triples for t in triple if isinstance(t, str)}:
+        yield hashlib.sha256(f"<{term}>".encode()).hexdigest()
+
+
+def _around(row: int, graph: str, group: Sequence[CatalogWrite]) -> list[CatalogWrite]:
+    """Whose node is about at this row: the engine writes the nodes sorted by their name.
+
+    What it holds already has no row, so the place is not exact. The nodes of one
+    connector stand together, which makes the neighbours a good guess.
+    """
+    nodes = {f"__named_graph__:{graph}": ""}
+    for write in group:
+        for triple in (*write.receipts, *write.triples):
+            nodes.setdefault(triple[0], write.connector)
+    near = sorted(nodes)[max(row - 1, 0) : row + 2]
+    owners = {nodes[node] for node in near}
+    return [write for write in group if write.connector in owners]
 
 
 def _names(refusal: str, write: CatalogWrite) -> bool:
