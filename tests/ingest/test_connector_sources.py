@@ -49,6 +49,7 @@ DECLARATION = {
         }
     ],
 }
+SYNC = {"source_id": "fixture/items", "mode": "full"}
 ITEMS = [{"id": i, "updated": f"2026-01-0{i}"} for i in (1, 2, 3)]
 
 
@@ -113,10 +114,13 @@ class _Engine:
     def __init__(self) -> None:
         self.kv: dict[tuple[str, str, bool], tuple[bytes, int]] = {}
         self.items: dict[str, dict[str, Any]] = {}
+        self.claims: list[Mapping[str, Any]] = []
         self.work_items = SimpleNamespace(
             submit=self._submit,
-            get=lambda tenant, work_item_id: self.items.get(work_item_id),
+            cas_metadata=lambda **_: {"applied": True},
+            get=lambda tenant, work_item_id, **_: self.items.get(work_item_id),
             claim=self._claim,
+            renew=self._renew,
             commit_result=self._commit,
         )
 
@@ -138,12 +142,14 @@ class _Engine:
         item_id = f"wi-{len(self.items) + 1}"
         self.items[item_id] = {
             "kind": request["kind"],
+            "metadata": request["metadata"],
             "idempotency_key": request["idempotency_key"],
             "status": "ready",
         }
         return {"work_item_id": item_id, "created": True}
 
     def _claim(self, request: Mapping[str, Any]) -> dict[str, Any]:
+        self.claims.append(request)
         self.items[request["work_item_id"]]["status"] = "leased"
         return {
             "claimed": True,
@@ -151,6 +157,10 @@ class _Engine:
             "lease_epoch": 1,
             "fencing_token": 1,
         }
+
+    def _renew(self, *, work_item_id: str, **_: Any) -> dict[str, Any]:
+        asked = self.items[work_item_id].get("cancel_requested", False)
+        return {"renewed": True, "cancel_requested": asked}
 
     def _commit(self, *, work_item_id: str, outcome: str, **kw: Any) -> dict[str, Any]:
         self.items[work_item_id].update(status=outcome, error_ref=kw.get("error_ref"))
@@ -511,40 +521,113 @@ async def test_a_batch_the_accepted_pack_does_not_allow_names_the_gap(
     assert job.reason == "contract_not_accepted"
 
 
-@pytest.mark.spec("ARBORA-OPS-R020.6.2")
-async def test_the_host_stores_the_job_and_the_job_names_the_person(
-    wired: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The engine takes a job only from the identity that its context names."""
-    from arbora import work_items
+def _asked_by(runner: Any, caller: Any, key: str = "one") -> Any:
+    services = {"ingest_runner": runner}
+    return SimpleNamespace(caller=caller, services=services, idempotency_key=key)
+
+
+def _who() -> str:
+    session = current_session()
+    return "" if session is None else session.actor.actor_id
+
+
+@pytest.fixture
+def senders(wired: Any, monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
+    """Each step of a job with the identity that sent it."""
     from arbora.ingest import connector_sources
-    from tests._eg_fakes import service_session
 
-    host = service_session("tenant-a", "graph")
-    stored: list[tuple[Any, str]] = []
-    submit = work_items.submit_work_item_atomic
+    sent: list[tuple[str, str]] = []
 
-    def record(engine: Any, **job: Any) -> Any:
-        stored.append((current_session(), job["created_by"]))
-        return submit(engine, **job)
+    def noted(name: str, call: Any) -> Any:
+        def send(*args: Any, **asked: Any) -> Any:
+            sent.append((name, _who()))
+            return call(*args, **asked)
 
-    checkpointed: list[Any] = []
-    store = connector_sources.KvSourceCheckpoints.store
+        return send
 
-    async def note(self: Any, state: Any, version: int) -> int:
-        session = current_session()
-        assert session is not None
-        checkpointed.append(session.actor)
-        return await store(self, state, version)
+    calls = vars(wired.engine.work_items)
+    for name in ("submit", "claim", "renew", "commit_result", "cas_metadata"):
+        monkeypatch.setitem(calls, name, noted(name, calls[name]))
+    store = noted("checkpoint", connector_sources.KvSourceCheckpoints.store)
+    monkeypatch.setattr(connector_sources.KvSourceCheckpoints, "store", store)
+    return sent
 
-    monkeypatch.setattr(work_items, "submit_work_item_atomic", record)
-    monkeypatch.setattr(connector_sources.KvSourceCheckpoints, "store", note)
+
+@pytest.mark.spec("ARBORA-OPS-R020.6.2")
+async def test_the_person_submits_the_job_and_the_host_works_on_it(
+    wired: Any, senders: list[tuple[str, str]]
+) -> None:
+    host = _person("service:arbora").session
     runner = wired.build(_Fleet(), work_session=lambda: host)
-    params = {"source_id": "fixture/items", "mode": "full"}
-    await service.sync_source(_context(runner), params, None)
-    assert [(held.actor, by) for held, by in stored] == [(host.actor, "p")]
-    assert checkpointed and set(checkpointed) == {host.actor}
+    context = _asked_by(runner, _person("usr:ada"))
+    await service.sync_source(context, SYNC, None)
+    assert dict(senders) == {
+        "submit": "usr:ada",
+        **dict.fromkeys(
+            ("claim", "renew", "checkpoint", "commit_result"), "service:arbora"
+        ),
+    }
+    # The engine compares the person with the one who submitted the job.
+    (claim,) = wired.engine.claims
+    assert claim["expected_submitter"] == "usr:ada"
     assert current_session() is None
+
+
+@pytest.mark.spec("ARBORA-OPS-R020.6.2")
+async def test_the_same_key_of_two_people_is_two_jobs(wired: Any) -> None:
+    runner = wired.build(_Fleet())
+    for name in ("usr:ada", "usr:ben", "usr:ada"):
+        await service.sync_source(_asked_by(runner, _person(name)), SYNC, None)
+    assert len(wired.engine.items) == 2
+
+
+@pytest.mark.spec("ARBORA-OPS-R020.6.14")
+async def test_a_cancelled_sync_stops_before_its_next_batch(wired: Any) -> None:
+    class Cancelled(_Fleet):
+        async def call(self, *args: Any, **asked: Any) -> Any:
+            for item in wired.engine.items.values():
+                item["cancel_requested"] = True
+            return await super().call(*args, **asked)
+
+    context = _asked_by(wired.build(Cancelled()), _person("usr:ada"))
+    receipt = (await service.sync_source(context, SYNC, None))["value"]
+    assert (receipt["status"], receipt["reason"]) == ("failed", "cancelled")
+    assert wired.ingest.batches == []
+
+
+@pytest.mark.spec("ARBORA-OPS-R020.6.14")
+@pytest.mark.parametrize(
+    ("submitter", "sender"),
+    [("usr:ada", "service:arbora"), ("usr:ben", "usr:ada"), (None, "usr:ada")],
+)
+async def test_the_host_sets_the_priority_only_for_the_submitter(
+    wired: Any, senders: list[tuple[str, str]], submitter: str | None, sender: str
+) -> None:
+    """Anybody else asks the engine themselves, which admits an administrator."""
+    named = submitter and {"principal": submitter, "tenant": "tenant-a"}
+    held = {"kind": SOURCE_SYNC_KIND, "status": "ready", "submitter": named}
+    wired.engine.items["job"] = held
+    host = _person("service:arbora").session
+    runner = wired.build(_Fleet(), work_session=lambda: host)
+    asked = {"tenant": "tenant-a", "job_id": "job", "caller": _person("usr:ada")}
+    assert (await runner.prioritize_job(**asked, bucket=1)).applied is True
+    assert senders == [("cas_metadata", sender)]
+
+
+@pytest.mark.spec("ARBORA-OPS-R971")
+async def test_a_job_shows_its_source_or_leaves_the_field_out(wired: Any) -> None:
+    runner = wired.build(_Fleet())
+    ada = _asked_by(runner, _person("usr:ada"))
+    job = (await service.sync_source(ada, SYNC, None))["value"]["job_id"]
+    seen = (await service.get_job_status(ada, {"job_id": job}, None))["value"]
+    assert seen["source_id"] == "fixture/items"
+    # The engine keeps the metadata from everybody who neither sent it nor administers.
+    del wired.engine.items[job]["metadata"]
+    seen = (await service.get_job_status(ada, {"job_id": job}, None))["value"]
+    assert "source_id" not in seen
+    wired.engine.items[job]["status"] = "cancelled"
+    seen = (await service.get_job_status(ada, {"job_id": job}, None))["value"]
+    assert (seen["state"], seen["reason"]) == ("failed", "cancelled")
 
 
 @pytest.mark.spec("ARBORA-OPS-R020.6.2")

@@ -151,6 +151,7 @@ class IngestJobRecordValue(_Params):
     """One job as ``ingest.jobs.status`` and ``ingest.jobs.list`` serve it (ARBORA-OPS-R971)."""
 
     job_id: str = Field(min_length=1)
+    #: Left out when the reader is neither the submitter nor an administrator.
     source_id: str | None = None
     kind: Literal[
         "ingest",
@@ -358,7 +359,8 @@ def operations() -> tuple[OpSpec, ...]:
             params=IngestSourceSyncParams,
             result=IngestSyncResult,
             binding=Composite(handler="arbora.api.ops.ingest.sync_source"),
-            scopes=frozenset({"ingest:write"}),
+            # The job is a work item that the caller submits.
+            scopes=frozenset({"ingest:write", "work:submit"}),
             effect=Effect.WRITE,
             idempotency=Idempotency.KEY_REQUIRED,
             audit=AuditClass.EVENT,

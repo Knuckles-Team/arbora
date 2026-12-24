@@ -403,18 +403,21 @@ async def list_packs(context: Any, params: Mapping[str, Any], op: Any) -> Any:
 
 
 def job_value(record: IngestJobRecord) -> dict[str, Any]:
-    """The closed job record; times stay present as null, the failure cause only when set."""
+    """The closed job record; times stay present as null, the source and cause only when set.
+
+    The engine shows the source of a job to its submitter and to an administrator. For
+    anybody else ``source_id`` is left out.
+    """
     value: dict[str, Any] = {
         "job_id": record.job_id,
-        "source_id": record.source_id,
         "kind": record.kind,
         "state": record.status,
         "created_at_ms": record.created_at_ms,
         "finished_at_ms": record.finished_at_ms,
     }
-    for cause in ("reason", "engine_code"):
-        if getattr(record, cause) is not None:
-            value[cause] = getattr(record, cause)
+    for known in ("source_id", "reason", "engine_code"):
+        if getattr(record, known) is not None:
+            value[known] = getattr(record, known)
     return value
 
 

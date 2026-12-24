@@ -18,7 +18,7 @@ import inspect
 import logging
 import uuid
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from typing import Any, NamedTuple, cast
 
 from scion_sdk.ingest.service import KnowledgeIngest
@@ -122,6 +122,26 @@ def _caller_session(caller: Any) -> Iterator[None]:
         yield
 
 
+def _principal(caller: Any) -> str:
+    """Whom the engine records for a request of this caller; empty without a session."""
+    session = getattr(caller, "session", None)
+    if session is None:
+        return ""
+    from arbora.security.anonymous import session_context
+
+    return str(session_context(session)["principal"])
+
+
+def _submitted_by(item: Mapping[str, Any], caller: Any) -> bool:
+    """Whether the engine names this caller as the one who asked for the job."""
+    named = item.get("submitter") or {}
+    who = _principal(caller)
+    return bool(who) and (named.get("principal"), named.get("tenant")) == (
+        who,
+        caller.tenant,
+    )
+
+
 def _require_fleet_scopes(caller: Any) -> None:
     """Name the rights a caller lacks to read what the connectors declare."""
     held = getattr(caller, "effective_scopes", None)
@@ -208,7 +228,8 @@ class _ObservedIngest:
 
     The previous status map of each stream lives here, so one batch is compared with the
     batch before it (ARBORA-OPS-R960.5). Each record that brings no access list gets the
-    readers of its source (ARBORA-OPS-R020.6.10). Every other call passes through.
+    readers of its source (ARBORA-OPS-R020.6.10). ``hold`` stops the sync before a batch
+    when somebody cancelled its job. Every other call passes through.
     """
 
     def __init__(
@@ -217,7 +238,9 @@ class _ObservedIngest:
         last: dict[tuple[str, str, str], dict[str, str]],
         tenant: str,
         readers: Sequence[str],
+        hold: Callable[[], Awaitable[None]],
     ) -> None:
+        self._hold = hold
         self._inner = inner
         self._last = last
         self._tenant = tenant
@@ -227,6 +250,7 @@ class _ObservedIngest:
         return getattr(self._inner, name)
 
     async def submit(self, binding: Any, changes: Any) -> Any:
+        await self._hold()
         changes = with_readers(changes, self._readers)
         receipt = await self._inner.submit(binding, changes)
         key = (self._tenant, str(binding.connector), str(binding.stream))
@@ -289,6 +313,13 @@ def _job_kind_and_source(item: Mapping[str, Any]) -> tuple[IngestJobKind, str | 
     target = metadata.get("target")
     kind = str(metadata.get("submission_kind") or "ingest")
     return cast(IngestJobKind, kind), str(target) if target else None
+
+
+def _job_cause(item: Mapping[str, Any]) -> tuple[str | None, str | None]:
+    """Why a job failed, and the engine's code for it."""
+    if item.get("status") == "cancelled":
+        return "cancelled", None
+    return _parse_error_ref(item.get("error_ref"))
 
 
 def _job_times(item: Mapping[str, Any], status: str) -> tuple[int | None, int | None]:
@@ -491,30 +522,43 @@ class ConnectorIngestRunner:
         control: _SyncEngine,
         key: str,
         tenant: str,
-        caller: Any,
         metadata: dict[str, Any],
     ) -> tuple[str, bool]:
-        """Store the sync job as the host; it names the caller."""
+        """Store the sync job as the caller, whom the engine records as its submitter."""
         from arbora import work_items
 
-        return await self._of_host(
+        return await _seam(
             work_items.submit_work_item_atomic,
             control,
             kind=SOURCE_SYNC_KIND,
             idempotency_key=key,
             tenant=tenant,
             description=f"sync {metadata['source_id']}",
-            created_by=str(getattr(caller, "principal", "") or ""),
             metadata=metadata,
         )
+
+    def _holder(
+        self, control: _SyncEngine, item_id: str, claim: Mapping[str, Any]
+    ) -> Callable[[], Awaitable[None]]:
+        """Renews the lease of a running sync, and ends the sync when it may not go on."""
+        from arbora import work_items
+
+        async def hold() -> None:
+            state = await self._of_host(
+                work_items.renewal, control, item_id, claim, lease_ttl_s=_LEASE_S
+            )
+            if state != "held":
+                raise SourceSyncError(state, "the job of this sync does not go on")
+
+        return hold
 
     async def _of_host(
         self, call: Callable[..., Any], *args: Any, **kwargs: Any
     ) -> Any:
-        """One step of a sync job as the host, which stored the job and works on it.
+        """One step of a sync job as the host, which works on it for its submitter.
 
-        The engine takes a job, its claim and its result only from the identity that the
-        job's context names (ARBORA-OPS-R020.6.2). The records are sent as the person.
+        The claim names the submitter, and the engine compares. The records are sent as
+        the person (ARBORA-OPS-R020.6.2).
         """
         with self._as_host():
             return await _seam(call, *args, **kwargs)
@@ -534,14 +578,12 @@ class ConnectorIngestRunner:
         server = _split(source_id)[0]
         control = self._control()
         key = hashlib.sha256(
-            f"{source_id}|{mode}|{idempotency_key}".encode()
+            f"{source_id}|{mode}|{_principal(caller)}|{idempotency_key}".encode()
         ).hexdigest()
         metadata = {"source_id": source_id, "mode": mode}
-        item_id, created = await self._store_job(control, key, tenant, caller, metadata)
+        item_id, created = await self._store_job(control, key, tenant, metadata)
         if not created:
-            current = (
-                await self._of_host(work_items.get_work_item, control, item_id) or {}
-            )
+            current = await _seam(work_items.get_work_item, control, item_id) or {}
             return self._receipt(
                 item_id, source_id, tenant, mode, current.get("status")
             )
@@ -551,6 +593,7 @@ class ConnectorIngestRunner:
             item_id,
             token=f"arbora-ingest-{uuid.uuid4().hex}",
             lease_ttl_s=_LEASE_S,
+            submitter=_principal(caller),
         )
         if claim is None:
             return self._receipt(item_id, source_id, tenant, mode, "queued")
@@ -563,7 +606,11 @@ class ConnectorIngestRunner:
                 declaration,
                 spec,
                 ingest=_ObservedIngest(
-                    watch, self._last_runs, tenant, self._readers_of(server)
+                    watch,
+                    self._last_runs,
+                    tenant,
+                    self._readers_of(server),
+                    self._holder(control, item_id, claim),
                 ),
                 server=server,
                 session=FleetSourceSession(self._fleet, caller, server),
@@ -725,12 +772,13 @@ class ConnectorIngestRunner:
         mapped: dict[str, IngestJobStatus] = {
             "succeeded": "completed",
             "failed": "failed",
+            "cancelled": "failed",
             "leased": "running",
         }
         status = mapped.get(str(item.get("status")), "queued")
         kind, source = _job_kind_and_source(item)
         created, finished = _job_times(item, status)
-        reason, engine_code = _parse_error_ref(item.get("error_ref"))
+        reason, engine_code = _job_cause(item)
         return IngestJobRecord(
             job_id=job_id,
             tenant=tenant,
@@ -745,10 +793,7 @@ class ConnectorIngestRunner:
 
     @contextmanager
     def _as_host(self) -> Iterator[None]:
-        """Store a job or a checkpoint as the host; the job names the caller.
-
-        The engine takes a work item only from the identity that its context names.
-        """
+        """Send as the host: the work on a job, and the shared checkpoint of a source."""
         if self._work_session is None:
             yield
             return
@@ -765,7 +810,9 @@ class ConnectorIngestRunner:
         from arbora import work_items
 
         with _caller_session(caller):
-            item = await _seam(work_items.get_work_item, self._control(), job_id)
+            item = await _seam(
+                work_items.get_work_item, self._control(), job_id, submitter=True
+            )
         if item is None or item.get("kind") not in _JOB_KINDS:
             raise OperationRefused("NOT_FOUND", {"reason": "job is not known"})
         return item
@@ -844,19 +891,32 @@ class ConnectorIngestRunner:
         await self._ingest_job(job_id, caller)
         control = self._control()
         with _caller_session(caller):
-            applied = await _seam(work_items.cancel_work_item, control, job_id)
+            answer = await _seam(work_items.request_cancel, control, job_id)
+        # A running sync reads the request before its next batch.
+        applied = answer in ("cancelled", "in_flight")
         return IngestJobControlReceipt(
-            job_id=job_id, tenant=tenant, action="cancel", applied=bool(applied)
+            job_id=job_id, tenant=tenant, action="cancel", applied=applied
         )
+
+    def _who_prioritizes(
+        self, item: Mapping[str, Any], caller: Any
+    ) -> AbstractContextManager[None]:
+        """The host for the submitter of the job, else the caller.
+
+        The engine gives nobody a right on the records of the queue for an own job alone.
+        Anybody else needs that right, as an administrator has it.
+        """
+        own = _submitted_by(item, caller)
+        return self._as_host() if own else _caller_session(caller)
 
     async def prioritize_job(
         self, *, tenant: str, job_id: str, bucket: int, caller: Any = None
     ) -> IngestJobControlReceipt:
         from arbora import work_items
 
-        await self._ingest_job(job_id, caller)
+        item = await self._ingest_job(job_id, caller)
         control = self._control()
-        with _caller_session(caller):
+        with self._who_prioritizes(item, caller):
             applied = await _seam(
                 work_items.set_priority_bucket, control, job_id, bucket=bucket
             )

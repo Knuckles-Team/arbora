@@ -50,6 +50,7 @@
 
 ### Changed
 
+- A sync job belongs to the person who asked for it: they see its source, change its priority and stop it. `ingest.jobs.cancel` also stops a running sync, before its next batch. An administrator sees and stops every job. `source_id` is left out for anybody else, and `ingest.sources.sync` also needs `work:submit`, which `kg:write` includes.
 - Arbora needs scion-sdk 0.18.0 or newer and does not start with an older one. The message names the installed version; `MCP_SDK_FLOOR_ENFORCE=warn` starts it anyway, but a connected source then writes no record.
 - `schedules.delete` needs a confirmed preview by the owner, and no longer a fresh sign-in on the console.
 - **Action needed for `ARBORA_AUTH_MODE=none`:** a request must now send the local secret or come from arbora's own page (`arbora open --port <port>`). A2A with the secret is refused, and the HTTP entry and hooks of a harness plugin get 401; use the local (stdio) entry.
