@@ -63,6 +63,8 @@ class Prepared:
     terms: ImportTerms = field(default_factory=ImportTerms)
     #: What a failed projection leaves for a server that somebody added at run time.
     projection_failure: Exception | None = None
+    #: The tools that only its pack or only the running server has.
+    differences: Sequence[Any] = ()
     #: The digest of the pack that the engine holds of it.
     pack_digest: str = ""
     #: What the engine said it holds of it, before this pass changed anything.

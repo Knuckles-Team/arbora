@@ -478,7 +478,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [x] T203 ARBORA-FLEET-R041.17.1 RETIRED: the engine derives them from the pack.
 - [ ] T9113 ARBORA-FLEET-R041.17.2 A connector with a refused statement is not onboarded.
 - [ ] T9114 ARBORA-FLEET-R041.17.3 A source without a single class is named.
-- [ ] T9201 ARBORA-FLEET-R041.29 The statement names the tools in which server and pack differ.
+- [x] T9201 ARBORA-FLEET-R041.29 The statement names the tools in which server and pack differ.
 - [ ] T9290 ARBORA-FLEET-R041.17.10 Keep the engine's refusal with the digest of the refused content.
 - [ ] T9291 ARBORA-FLEET-R051.3 Judge damaged catalog records per connector and per tool.
 - [ ] T9292 ARBORA-FLEET-R051.4 Write a damaged record again from the proven release.
@@ -766,7 +766,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T9215 [US1] ARBORA-FLEET-R150.6 The precedence is proven through the served door
 - [ ] T9208 [US3] ARBORA-FLEET-R160 Prove the rollup through its child rows. Size: S, 1 PR, 1 hour.
 - [ ] T9200 [US3] ARBORA-FLEET-R160.1 The world record names the owner, the policy and the rights. Size: M, 1 PR, 4 hours.
-- [ ] T9201 [US3] ARBORA-FLEET-R160.2 The edit log is one ordered engine stream. Size: M, 1 PR, 6 hours.
+- [x] T9201 [US3] ARBORA-FLEET-R160.2 The edit log is one ordered engine stream. Size: M, 1 PR, 6 hours.
 - [ ] T9202 [US3] ARBORA-FLEET-R160.3 Snapshots and history keep the log short. Size: M, 1 PR, 6 hours.
 - [ ] T9203 [US3] ARBORA-FLEET-R160.4 One confirmed grant covers the edits of a session. Size: M, 1 PR, 6 hours.
 - [ ] T9204 [US3] ARBORA-FLEET-R160.5 A brush above 32 m has its own preview. Size: S, 1 PR, 3 hours.

@@ -247,6 +247,12 @@ async def _finished_or_read(
         return await build_served_pack(cast(Any, paced), connector=connector)
 
 
+async def served_tools(endpoint: FleetEndpoint, *, auth: Any = None) -> frozenset[str]:
+    """The names of the tools that the running server lists."""
+    async with open_release_session(endpoint, auth=auth) as session:
+        return frozenset(str(tool.name) for tool in await session.list_tools())
+
+
 @contextlib.asynccontextmanager
 async def open_release_session(
     endpoint: FleetEndpoint, *, auth: Any = None

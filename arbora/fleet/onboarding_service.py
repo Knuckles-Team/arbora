@@ -52,6 +52,7 @@ from arbora.fleet.release_gate import install_release_gate
 from arbora.fleet.release_record import ReleaseRecorder
 from arbora.fleet.server_registry import registry_faults, registry_view
 from arbora.fleet.smoke_sweep import FleetSmokeService
+from arbora.fleet.tool_rows import listed_digest
 from arbora.observability.boot_phases import boot_mark
 from arbora.security.error_surface import carry_errors
 
@@ -1030,6 +1031,7 @@ def start_fleet_onboarding(
             bodies=multiplexer.fleet.bodies,
             first_answer=getattr(fleet_start, "first_answer", None),
             later_answer=getattr(fleet_start, "later_answer", None),
+            listed_tools=lambda name: listed_digest(multiplexer.probed(name)),
         ),
         multiplexer=multiplexer,
         served_url=configured_served_url() if served_url is None else served_url,

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import dataclasses
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -9,11 +11,13 @@ from typing import Any
 
 import pytest
 
+from arbora.fleet import onboarding
 from arbora.fleet.catalog_composition import rejection_codes
 from arbora.fleet.catalog_graph import catalog_gaps, to_ntriples
 from arbora.fleet.fleet_import import Prepared
 from arbora.fleet.onboarding_steps import failure_state
 from arbora.fleet.pack_statement import evidence_digest
+from arbora.fleet.tool_rows import EngineToolRows, listed_digest
 from tests.fleet.test_fleet_onboarding import (
     ALPHA,
     BETA,
@@ -122,7 +126,71 @@ def test_a_group_is_stated_in_one_request() -> None:
         "connector": ALPHA.name,
         "pack_digest": DIGEST,
         "server_version": "2.0.0",
+        "differences": [],
     }
+
+
+def _with_tools(*names: str) -> SimpleNamespace:
+    entries = [
+        SimpleNamespace(
+            uri=f"tool://{name}",
+            kind="tool",
+            name=name,
+            body=json.dumps({"description": f"About {name}."}).encode(),
+        )
+        for name in names
+    ]
+    return SimpleNamespace(archive=SimpleNamespace(entries=entries, data=b""))
+
+
+def _listed(*names: str) -> dict[str, Any]:
+    return {"tools": [{"name": n, "description": f"About {n}."} for n in names]}
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.29")
+@pytest.mark.parametrize("slim", [True, False])
+def test_a_switched_off_tool_is_named(
+    slim: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[str] = []
+    probe = _listed("look", "extra")
+
+    async def served(endpoint: Any, *, auth: Any) -> frozenset[str]:
+        asked.append(endpoint.name)
+        return frozenset({"look", "extra"})
+
+    monkeypatch.setattr(onboarding, "served_tools", served)
+    if slim:
+        reader = EngineToolRows(None, tenant_id=TENANT, scope=contextlib.nullcontext)
+        probe = reader.resident(probe)
+    fleet = _onboarding(_Engine())
+    fleet = dataclasses.replace(fleet, listed_tools=lambda _name: listed_digest(probe))
+    fleet.surfaces[ALPHA.name] = {}
+    same = _run_in_session(
+        fleet._differences(ALPHA, _with_tools("extra", "look"), auth=None)
+    )
+    assert same == () and asked == []  # an equal list costs no request
+    found = _run_in_session(
+        fleet._differences(ALPHA, _with_tools("look", "wipe"), auth=None)
+    )
+    assert found == (
+        {"tool": "extra", "served": True},
+        {"tool": "wipe", "served": False},
+    )
+    assert fleet.surfaces[ALPHA.name]["differs_from_pack"] == ["extra", "wipe"]
+    engine = _Engine()
+    item = _item(ALPHA, held=_held(ALPHA.name), sent=False)
+    item.differences = found  # a changed switch is stated again
+    _describe(engine, item)
+    assert engine.stated[0]["statements"][0]["differences"] == list(found)
+
+
+def test_a_server_that_did_not_list_its_tools_differs_in_nothing() -> None:
+    assert [listed_digest(i) for i in (None, {}, _listed("a") | {"error": "x"})] == [
+        None,
+        None,
+        None,
+    ]
 
 
 @pytest.mark.spec("ARBORA-FLEET-R022")

@@ -9,10 +9,11 @@ connectors, and each has its own outcome.
 from __future__ import annotations
 
 import time
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any
 
 from arbora.api.domain.fleet.definitions import canonical_digest
+from arbora.fleet.catalog_graph import _body, _json, _kind, to_ntriples
 from arbora.fleet.definition_admission import receipt_triples, schema_changed
 from arbora.fleet.onboarding_steps import CATALOG_STEP, OnboardingStepRefused
 
@@ -21,13 +22,40 @@ __all__ = [
     "describe_packs",
     "evidence_digest",
     "is_described",
+    "pack_tools",
     "record_decisions",
     "statement_of",
+    "tool_differences",
 ]
 
 
+def pack_tools(pack: Any) -> list[dict[str, Any]]:
+    """The name and the description of each tool of a pack, as its server lists them."""
+    entries = [entry for entry in pack.archive.entries if _kind(entry) == "tool"]
+    return [
+        {
+            "name": entry.name,
+            "description": _json(_body(pack, entry)).get("description") or "",
+        }
+        for entry in entries
+    ]
+
+
+def tool_differences(pack: Any, served: Collection[str]) -> tuple[dict[str, Any], ...]:
+    """The tools that only the pack or only the running server has, by name."""
+    names = {tool["name"] for tool in pack_tools(pack)}
+    return tuple(
+        {"tool": name, "served": name in served}
+        for name in sorted(names.symmetric_difference(served))
+    )
+
+
 def evidence_digest(
-    tenant: str, connector: str, version: str, receipts: Iterable[Any]
+    tenant: str,
+    connector: str,
+    version: str,
+    receipts: Iterable[Any],
+    differences: Iterable[Mapping[str, Any]] = (),
 ) -> str:
     """The digest over what was admitted; the same content gives the same digest."""
     admitted = sorted(
@@ -39,6 +67,7 @@ def evidence_digest(
             "producer_id": connector,
             "server_version": version,
             "definitions": admitted,
+            "differences": list(differences),
         }
     )
 
@@ -58,7 +87,12 @@ def catalog_fault(held: Any) -> dict[str, str]:
 
 
 def statement_of(
-    connector: str, *, pack_digest: str, version: str, evidence: str
+    connector: str,
+    *,
+    pack_digest: str,
+    version: str,
+    evidence: str,
+    differences: Iterable[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
     """The statement about one connector.
 
@@ -69,6 +103,7 @@ def statement_of(
         "connector": connector,
         "pack_digest": pack_digest,
         "server_version": version,
+        "differences": list(differences),
         "receipt": {
             "receipt_id": f"urn:arbora:definition-admission:{evidence}",
             "evidence_digest": evidence,
@@ -111,8 +146,6 @@ async def describe_packs(
 async def record_decisions(client: Any, graph: str, receipts: Iterable[Any]) -> None:
     """Write the receipt of each definition that replaced another one (R002.7)."""
     from medulla.generated.graph import send_add_triples
-
-    from arbora.fleet.catalog_graph import to_ntriples
 
     triples = [t for r in receipts if schema_changed(r) for t in receipt_triples(r)]
     if triples:

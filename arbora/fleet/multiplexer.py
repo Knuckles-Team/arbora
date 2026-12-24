@@ -1398,6 +1398,10 @@ class MCPMultiplexer:
         catalog = self._fleet_catalog
         return [] if catalog is None else list(catalog.unadmitted)
 
+    def probed(self, server_name: str) -> _typing.Mapping[str, _typing.Any] | None:
+        """What the process keeps of the last probe of a server."""
+        return self._probe_cache.get(server_name)
+
     def status_snapshot(self) -> dict[str, _typing.Any]:
         """Fleet health surface: per-child state, limits, load, restarts.
 

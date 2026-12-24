@@ -62,6 +62,7 @@ from arbora.fleet.onboarding_capture import (
     open_release_session,
     pack_declaration,
     self_served_connectors,
+    served_tools,
 )
 from arbora.fleet.onboarding_steps import (
     CATALOG_STEP,
@@ -236,6 +237,8 @@ class FleetOnboarding:
     authority: Any = None
     #: Held while leases are renewed: a pass and a reconnect may both ask for it.
     renewing: threading.Lock = field(default_factory=threading.Lock)
+    #: The digest of the tools that a server listed in its handshake, if it is known.
+    listed_tools: Callable[[str], str | None] = lambda _connector: None
     #: What the engine holds of a compared pack, until its connector takes it.
     held: dict[str, Any] = field(default_factory=dict)
     #: The handshake pass record per connector (state, attempts, last error).
@@ -820,7 +823,27 @@ class FleetOnboarding:
             }
         receipts = await self._admit_definitions(endpoint, pack)
         evidence = proven_evidence(endpoint.name)
-        return Prepared(endpoint, pack, receipts, evidence=evidence)
+        item = Prepared(endpoint, pack, receipts, evidence=evidence)
+        item.differences = await self._differences(endpoint, pack, auth)
+        return item
+
+    async def _differences(
+        self, endpoint: FleetEndpoint, pack: Any, auth: Any
+    ) -> Sequence[Any]:
+        """The tools in which the running server and its pack differ (R041.29).
+
+        The handshake left the digest of what the server lists. Only when it is not the
+        one of the pack are the names read.
+        """
+        from arbora.fleet.pack_statement import pack_tools, tool_differences
+        from arbora.fleet.tool_rows import tools_digest
+
+        listed = self.listed_tools(endpoint.name)
+        if listed is None or listed == tools_digest(pack_tools(pack)):
+            return ()
+        found = tool_differences(pack, await served_tools(endpoint, auth=auth))
+        self.surfaces[endpoint.name]["differs_from_pack"] = [t["tool"] for t in found]
+        return found
 
     async def _captured(
         self, endpoint: FleetEndpoint, *, auth: Any
@@ -998,14 +1021,20 @@ class FleetOnboarding:
         )
 
         version = self._release_version(item.name) or "unreported"
-        evidence = evidence_digest(self._tenant(), item.name, version, item.receipts)
+        evidence = evidence_digest(
+            self._tenant(), item.name, version, item.receipts, item.differences
+        )
         report = self.surfaces.setdefault(item.name, {})
         report.update(catalog_gaps(item.pack))
         if not item.sent and is_described(item.held, evidence):
             report.update(catalog_fault(item.held))
             return None
         return statement_of(
-            item.name, pack_digest=item.pack_digest, version=version, evidence=evidence
+            item.name,
+            pack_digest=item.pack_digest,
+            version=version,
+            evidence=evidence,
+            differences=item.differences,
         )
 
     async def handshake_pass(
