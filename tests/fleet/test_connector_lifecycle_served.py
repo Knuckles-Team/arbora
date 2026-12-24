@@ -28,8 +28,10 @@ import pytest
 
 from arbora.api.domain.fleet.fleet_tool_call import call_capability
 from arbora.api.invoke.pipeline import OperationRefused
+from arbora.api.registry import Effect
 from arbora.fleet.declarations import Declarations
 from arbora.fleet.onboarding_capture import FleetEndpoint
+from tests._fleet_door import with_fleet_door
 from tests.fleet.test_connect_contract import RecordingOnboarding
 
 CAPABILITY = "web.extract"  # a defined read: a provider's priority may order it
@@ -134,7 +136,7 @@ class Host:
 
         class Gateway:
             async def effect(self, _op: Any, _params: Any, _caller: Any) -> Any:
-                return types.SimpleNamespace(effect="read")
+                return types.SimpleNamespace(effect=Effect.READ)
 
             async def call(
                 self, _caller: Any, server: str, tool: str, args: Any, **_k: Any
@@ -142,7 +144,7 @@ class Host:
                 host.dispatched.append((server, tool, dict(args)))
                 return {"served_by": server}
 
-        return types.SimpleNamespace(
+        context = types.SimpleNamespace(
             services={
                 "fleet_declarations": self.declarations,
                 "fleet_gateway": Gateway(),
@@ -152,6 +154,7 @@ class Host:
             owner=None,
             registry_digest="d",
         )
+        return with_fleet_door(context)
 
     async def lookup(self, exclude: tuple[str, ...] = ()) -> tuple[str, str]:
         """One capability call: the server that answered and the tool dispatched."""

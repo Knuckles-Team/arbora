@@ -430,6 +430,7 @@ def _deep_call_delegate(
                 params_style="args",
                 actor=current_actor_or_none(),
                 config=config,
+                read_only=True,
             )
         )
     except Exception as exc:

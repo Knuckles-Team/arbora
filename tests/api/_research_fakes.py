@@ -9,6 +9,7 @@ from typing import Any
 from arbora.api.ops import research
 from arbora.api.ops.ports import PORTS_BINDING, OperationPorts
 from arbora.api.registry import Effect
+from tests._fleet_door import with_fleet_door
 
 #: The three connectors the fake fleet plays. They are test data: product code
 #: reaches them only through the capabilities their declarations carry.
@@ -308,7 +309,7 @@ def build_research_context(
         registry_digest="d",
         idempotency_key=None,
     )
-    return context, ingest, engine
+    return with_fleet_door(context), ingest, engine
 
 
 def research_context(

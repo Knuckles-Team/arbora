@@ -15,6 +15,7 @@ import contextvars
 import json
 from collections.abc import Callable, Coroutine
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 from arbora.core.environment import read_env
@@ -83,6 +84,7 @@ async def call_fleet_tool(
     actor: Any = None,
     exchange: Callable[[str], str] | None = None,
     config: Any = None,
+    read_only: bool = False,
 ) -> Any:
     """Call ``tool`` once on a fleet server and return the decoded result.
 
@@ -92,11 +94,13 @@ async def call_fleet_tool(
     any network I/O (ARBORA-IDENTITY-R032.2). The class of the server is decided
     first (ARBORA-FLEET-R101.5): a pending server is refused, and an external
     server receives no arbora or caller credential. The call fails with
-    :class:`FleetToolCallError` and never echoes the arguments.
+    :class:`FleetToolCallError` and never echoes the arguments. ``read_only`` refuses a
+    tool that its server does not declare a read (ARBORA-OPS-R918.30).
     """
     policy = _class_of(server, url)
     arguments = _arguments(action, dict(params or {}), params_style)
     run = _runner_for(policy, client)
+    gate = _GATES[read_only]
     return await run(
         policy,
         tool,
@@ -104,8 +108,26 @@ async def call_fleet_tool(
         (server, url),
         timeout,
         client,
-        (actor, exchange, config),
+        (actor, exchange, config, gate),
     )
+
+
+async def _no_further_check(_client: Any, _tool: str) -> None:
+    """The unattended rule of the server is the whole check."""
+
+
+async def _require_read(client: Any, tool: str) -> None:
+    """This path carries no approval, so only a tool that declares itself a read runs."""
+    from arbora.api.registry import Effect
+    from arbora.fleet.gateway_ops import annotation_effect
+
+    declared = next((t for t in await client.list_tools() if t.name == tool), None)
+    if annotation_effect(getattr(declared, "annotations", None))[0] is not Effect.READ:
+        raise FleetToolCallError("APPROVAL_REQUIRED")
+
+
+#: The further check of a call, by its ``read_only``.
+_GATES = MappingProxyType({True: _require_read, False: _no_further_check})
 
 
 def _require_unattended(server: str, tool: str) -> None:
@@ -144,11 +166,11 @@ async def _call_connector(
     target: tuple[str, str],
     timeout: float,
     client: Any,
-    caller: tuple[Any, Any, Any],
+    caller: tuple[Any, Any, Any, Any],
 ) -> Any:
     """A connector call: audience-bound forward credential, then the release gate."""
     server, url = target
-    actor, exchange, config = caller
+    actor, exchange, config, gate = caller
     credential = _credential(actor, server, url, exchange, config)
     if client is None:
         from fastmcp import Client
@@ -158,7 +180,7 @@ async def _call_connector(
         # release-gate: covered by arbora.fleet_tool_call._gated_call
         client = Client(mounted, timeout=timeout)
     return await _gated_call(
-        client, tool, arguments, server or "fleet", timeout, credential, policy
+        client, tool, arguments, server or "fleet", timeout, credential, policy, gate
     )
 
 
@@ -169,7 +191,7 @@ async def _call_external(
     target: tuple[str, str],
     timeout: float,
     _client: Any,
-    caller: tuple[Any, Any, Any],
+    caller: tuple[Any, Any, Any, Any],
 ) -> Any:
     """An external call: only the declared credential, then the claim check."""
     from fastmcp import Client
@@ -183,7 +205,7 @@ async def _call_external(
         # release-gate: covered by arbora.fleet_tool_call._gated_call
         client = Client(transport, timeout=timeout)
         return await _gated_call(
-            client, tool, arguments, server or "fleet", timeout, None, policy
+            client, tool, arguments, server or "fleet", timeout, None, policy, caller[3]
         )
 
 
@@ -195,6 +217,7 @@ async def _gated_call(
     timeout: float,
     credential: ForwardCredential | None = None,
     policy: Any = _CONNECTOR,
+    gate: Callable[[Any, str], Coroutine[Any, Any, None]] = _no_further_check,
 ) -> Any:
     """Attach the credential, open ``client``, pass the one gate, call ``tool``.
 
@@ -211,9 +234,10 @@ async def _gated_call(
         async with asyncio.timeout(timeout), client as open_client:
             # The one gate, by class, before the tool call (ARBORA-HOST-R037.3).
             await admit_connection(open_client, label, policy)
+            await gate(open_client, tool)
             return decode_tool_result(await open_client.call_tool(tool, arguments))
-    except ReleaseVerificationError:
-        raise  # the typed release refusal keeps its code
+    except (ReleaseVerificationError, FleetToolCallError):
+        raise  # a typed refusal keeps its code
     except Exception as exc:
         raise FleetToolCallError(
             f"fleet tool call failed ({type(exc).__name__})"

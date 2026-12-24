@@ -32,9 +32,7 @@ def delegate(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
     """Capture the credential the real call path attaches, opening no connection."""
     seen: list[Any] = []
 
-    async def gated(
-        client, tool, arguments, label, timeout, credential=None, policy=None
-    ):
+    async def gated(client, tool, arguments, label, timeout, credential=None, *_):
         seen.append(credential)
         return {"result": {}}
 

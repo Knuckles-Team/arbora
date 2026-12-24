@@ -11,6 +11,7 @@ from typing import Any, cast
 from unittest.mock import AsyncMock
 
 import pytest
+from fastmcp.exceptions import ToolError
 
 from arbora.core.settings import RuntimeConfig
 from arbora.fleet.multiplexer import MCPMultiplexer
@@ -24,7 +25,9 @@ from arbora.fleet.shared_multiplexer import (
 )
 from arbora.mcp_server.host_caches import ToolTable
 from arbora.mcp_server.webui_mcp_delegation import webui_mcp_delegation_helpers
+from arbora.security.actor_context import ActorContext, ActorType, use_actor
 from arbora.security.process_authority import ProcessAuthority
+from arbora.security.session import GraphSession, current_session, use_session
 from tests.fleet.catalog_fixture import (
     attach_multiplexer_from_fixture,
     multiplexer_from_fixture,
@@ -118,15 +121,12 @@ async def test_lifespan_claims_owner_before_any_mcp_request(tmp_path: Any) -> No
 def test_webui_helpers_use_one_owner_loop_for_inventory_call_and_resource() -> None:
     class FakeMultiplexer:
         def __init__(self) -> None:
+            self.fleet = SimpleNamespace(config=RuntimeConfig())
             self.calls: list[tuple[str, int, Any]] = []
 
         async def delegated_server_tools(self, server: str) -> list[dict[str, Any]]:
             self.calls.append(("list", threading.get_ident(), server))
             return [{"name": "search"}]
-
-        async def delegate_server_tool(self, **kwargs: Any) -> dict[str, Any]:
-            self.calls.append(("call", threading.get_ident(), kwargs))
-            return {"ok": True}
 
         async def read_server_resource(self, **kwargs: Any) -> dict[str, str]:
             self.calls.append(("read", threading.get_ident(), kwargs))
@@ -136,25 +136,73 @@ def test_webui_helpers_use_one_owner_loop_for_inventory_call_and_resource() -> N
     owner = _LoopOwner(mux)
     owner.start()
     try:
-        helpers = webui_mcp_delegation_helpers(
-            ToolTable(ProcessAuthority(config=RuntimeConfig()))
-        )
+        tools_of_host = ToolTable(ProcessAuthority(config=RuntimeConfig()))
+        answers = {
+            "search": {"ok": True, "result": {"value": {"hits": 2}}, "meta": {}},
+            "delete": {
+                "ok": True,
+                "result": None,
+                "meta": {"plan": {"plan_ref": "plan:1"}},
+            },
+            "hidden": {"ok": False, "error": {"code": "SCOPE_REQUIRED"}},
+        }
+
+        async def act(*, op: str, params: dict[str, Any]) -> dict[str, Any]:
+            session = current_session()
+            assert session is not None and session.actor.actor_id == "owner-a"
+            mux.calls.append(("call", threading.get_ident(), (op, params)))
+            return answers[params["tool"]]
+
+        tools_of_host.bind_verb("act", act)
+        helpers = webui_mcp_delegation_helpers(tools_of_host)
+
+        async def refused(tool: str) -> str:
+            with pytest.raises(ToolError) as refusal:
+                await helpers["call_mcp_tool"](
+                    server_name="docs", tool_name=tool, arguments={}
+                )
+            return str(refusal.value)
 
         async def exercise() -> tuple[Any, Any, Any]:
             tools = await helpers["list_mcp_server_tools"](server_name="docs")
             result = await helpers["call_mcp_tool"](
                 server_name="docs", tool_name="search", arguments={"q": "x"}
             )
+            assert await refused("delete") == "CONFIRMATION_REQUIRED"
+            assert await refused("hidden") == "SCOPE_REQUIRED"
             resource = await helpers["read_mcp_resource"](
                 server_name="docs", uri="ui://docs/main"
             )
             return tools, result, resource
 
-        tools, result, resource = asyncio.run(exercise())
+        actor = ActorContext(
+            actor_id="owner-a",
+            actor_type=ActorType.HUMAN,
+            tenant_id="tenant-a",
+            roles=("mcp:delegate",),
+            authenticated=True,
+        )
+        session = GraphSession(
+            actor=actor,
+            tenant="tenant-a",
+            scopes=frozenset({"mcp:delegate"}),
+            policy_version="test",
+            audience="test",
+        )
+        with use_actor(actor), use_session(session):
+            tools, result, resource = asyncio.run(exercise())
         assert tools == [{"name": "search"}]
-        assert result == {"ok": True}
+        assert result == {"hits": 2}
+        params = {"server": "docs", "tool": "search", "arguments": {"q": "x"}}
+        assert mux.calls[1][2] == ("fleet.call", params)
         assert resource["text"] == "<main />"
-        assert [call[0] for call in mux.calls] == ["list", "call", "read"]
+        assert [call[0] for call in mux.calls] == [
+            "list",
+            "call",
+            "call",
+            "call",
+            "read",
+        ]
         assert {call[1] for call in mux.calls} == {owner.thread.ident}
     finally:
         owner.close()

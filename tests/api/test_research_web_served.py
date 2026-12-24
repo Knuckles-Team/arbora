@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from arbora.api.ops import research
+from tests._fleet_door import with_fleet_door
 from tests.api import _research_fakes as fakes
 from tests.api._research_fakes import FakeFleet, RecordingEngine, research_context
 from tests.api._served_pair import serve_both
@@ -39,6 +40,7 @@ async def _serve(
             effective_scopes=caller.effective_scopes,
             engine_claims=getattr(caller, "engine_claims", {"principal": "p"}),
         )
+        with_fleet_door(context)
         return await research.handle_research_web(context, arguments, operation)
 
     response, mcp, _caller = await serve_both(op, handler, params, scopes=SCOPES)

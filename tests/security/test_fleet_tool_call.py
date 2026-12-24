@@ -6,6 +6,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
+from mcp.types import ToolAnnotations
 
 from arbora.fleet_tool_call import (
     FleetToolCallError,
@@ -78,3 +79,45 @@ def test_unconfigured_server_refuses(monkeypatch: pytest.MonkeyPatch, tmp_path) 
     monkeypatch.setenv("MCP_CONFIG", str(config))
     with pytest.raises(FleetToolCallError):
         run_coroutine(call_fleet_tool(tool="t", server="missing", actor=_ACTOR))
+
+
+class _Listing(_Client):
+    tools: tuple[tuple[str, bool | None], ...] = ()
+
+    def offering(self, *tools: tuple[str, bool | None]) -> _Listing:
+        self.tools = tools
+        return self
+
+    async def list_tools(self) -> list[SimpleNamespace]:
+        return [
+            SimpleNamespace(
+                name=name,
+                annotations=None
+                if read is None
+                else ToolAnnotations(readOnlyHint=read),
+            )
+            for name, read in self.tools
+        ]
+
+
+def _read_only(client: _Client, tool: str) -> object:
+    return run_coroutine(
+        call_fleet_tool(
+            tool=tool, server="s", actor=_ACTOR, client=client, read_only=True
+        )
+    )
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.30")
+def test_a_read_only_call_takes_a_declared_read() -> None:
+    client = _Listing().offering(("forecast", True))
+    assert _read_only(client, "forecast") == {"ok": 1}
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.30")
+@pytest.mark.parametrize("tool", ["write", "silent", "unlisted"])
+def test_a_read_only_call_refuses_every_other_tool(tool: str) -> None:
+    client = _Listing().offering(("write", False), ("silent", None))
+    with pytest.raises(FleetToolCallError, match="APPROVAL_REQUIRED"):
+        _read_only(client, tool)
+    assert client.calls == []

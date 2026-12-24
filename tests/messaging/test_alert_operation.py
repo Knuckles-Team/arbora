@@ -22,6 +22,7 @@ from arbora.api.ops import messaging as alert_ops
 from arbora.core.settings import RuntimeConfig
 from arbora.messaging.models import InboundEvent, SendResult
 from tests._eg_fakes import service_session
+from tests._fleet_door import with_fleet_door
 
 
 class _Backend:
@@ -63,7 +64,7 @@ _SESSION = service_session("tenant-a", "tenant-a")
 def _context(**services: Any) -> SimpleNamespace:
     return SimpleNamespace(
         caller=SimpleNamespace(
-            effective_scopes=frozenset({"kg:write"}),
+            effective_scopes=frozenset({"kg:write", "mcp:delegate"}),
             session=_SESSION,
         ),
         services=services,
@@ -184,7 +185,9 @@ async def test_mattermost_alerts_go_through_the_fleet_connector(
     monkeypatch.setenv("MESSAGING_DEFAULT_CHANNEL", "chan-1")
     gateway = _FleetGateway({"id": "post-9"})
     result = await alert_ops.handle_messaging_alert(
-        _context(fleet_gateway=gateway, fleet_declarations=_declared()),
+        with_fleet_door(
+            _context(fleet_gateway=gateway, fleet_declarations=_declared())
+        ),
         {"text": "backup failed"},
         _op(),
     )
@@ -197,7 +200,9 @@ async def test_mattermost_alerts_go_through_the_fleet_connector(
     refused = _FleetGateway({"error": "Operation failed"})
     with pytest.raises(OperationRefused) as failure:
         await alert_ops.handle_messaging_alert(
-            _context(fleet_gateway=refused, fleet_declarations=_declared()),
+            with_fleet_door(
+                _context(fleet_gateway=refused, fleet_declarations=_declared())
+            ),
             {"text": "x"},
             _op(),
         )

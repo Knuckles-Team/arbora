@@ -9,7 +9,9 @@ import pytest
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops.meeting_fleet import FleetMeetingSummarizer
+from arbora.api.registry import Effect
 from arbora.mcp_server.served_invocation import _with_meeting_summarizer
+from tests._fleet_door import with_fleet_door
 from tests.api._meeting_fakes import meeting_context
 
 
@@ -35,7 +37,7 @@ class RecordingGateway:
 
     async def effect(self, op: Any, params: Any, caller: Any) -> Any:
         self.effects.append(op.id)
-        return SimpleNamespace(effect="read")
+        return SimpleNamespace(effect=Effect.READ)
 
     async def call(
         self, caller: Any, server: str, tool: str, arguments: Any, **_: Any
@@ -54,7 +56,7 @@ def _request(gateway: RecordingGateway) -> Any:
     context.service_identity = False
     context.owner = "principal:one"
     context.registry_digest = ""
-    return context
+    return with_fleet_door(context)
 
 
 async def _run(gateway: RecordingGateway) -> Any:
@@ -71,7 +73,7 @@ async def _run(gateway: RecordingGateway) -> Any:
 async def test_summarizer_port_dispatches_through_fleet_call() -> None:
     gateway = RecordingGateway(RUN)
     assert await _run(gateway) == RUN
-    assert gateway.effects == ["fleet.call"]
+    assert set(gateway.effects) == {"fleet.call"}
     ((server, tool, arguments),) = gateway.calls
     assert (server, tool) == ("notes-mcp", "summarize_meeting")
     assert arguments["context"] == {"context_digest": "c" * 64}

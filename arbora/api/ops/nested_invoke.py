@@ -8,17 +8,22 @@ name never grants what the target would refuse (ARBORA-OPS-R908, R913).
 
 from __future__ import annotations
 
+import logging
+import uuid
 from collections.abc import Callable, Mapping
 from typing import Any
 
 from arbora.api.domain.fleet.fleet_tool_call import capability_providers
+from arbora.api.errors import FleetRefusal
 from arbora.api.invoke.inner_calls import NestedCall, approved_inner, nested_key
 from arbora.api.invoke.pipeline import OperationRefused, invoke
 from arbora.api.ops.engine_calls import unavailable
-from arbora.api.registry import OpSpec, Surface
+from arbora.api.registry import Confirm, Effect, OpSpec, Surface
 from arbora.core.capability_binding import Binding
-from arbora.core.claims import claim_values
-from arbora.security.operation_result import OpError
+from arbora.core.claims import claim_values, params_digest
+from arbora.security.operation_result import OpError, OpResult
+
+logger = logging.getLogger(__name__)
 
 NOT_CONNECTED = "no connected server offers this tool"
 
@@ -101,24 +106,132 @@ async def invoke_registered(
     issued, a step-up it requires) refuses with its code; it is never returned
     as the target's value.
     """
+    outer = getattr(context, "idempotency_key", None)
+    result = await _nested(
+        context,
+        op_id,
+        arguments,
+        nested_key(outer, op_id, key_suffix),
+        # The pipeline compares the call with the approved one.
+        NestedCall(approved_inner(context, key_suffix)),
+        only,
+    )
+    if isinstance(result, OpError) or result.code != "OK":
+        raise OperationRefused(result.code, dict(result.details))
+    return result.value
+
+
+async def _nested(
+    context: Any,
+    op_id: str,
+    arguments: Mapping[str, Any],
+    key: str | None,
+    nested: NestedCall,
+    only: Callable[[OpSpec], bool] | None = None,
+) -> OpResult | OpError:
+    """One whole pass through the invoke pipeline as the caller of ``context``."""
     services = getattr(context, "operation_services", None)
     if services is None:
         raise unavailable("the operation registry is not composed")
     target = services.registry.get(op_id)
     if target is None or (only is not None and not only(target)):
         raise OperationRefused("NOT_FOUND")
-    outer = getattr(context, "idempotency_key", None)
-    result = await invoke(
+    return await invoke(
         op_id,
         # An operation's params are frozen, and the target validates plain values.
         claim_values(arguments),
         context.caller,
         Surface.HTTP,
         services=services,
-        idempotency_key=nested_key(outer, op_id, key_suffix),
-        # The pipeline compares the call with the approved one.
-        nested=NestedCall(approved_inner(context, key_suffix)),
+        idempotency_key=key,
+        nested=nested,
     )
+
+
+class ConnectorCallFailed(RuntimeError):
+    """The connector was asked and nobody knows how it ended."""
+
+    def __init__(self, server: str, tool: str, outcome: str) -> None:
+        self.outcome = outcome
+        super().__init__(f"{server} {tool}: {outcome}")
+
+
+#: What the pipeline answers when a call left and no certain answer came back.
+_UNKNOWN_OUTCOMES = frozenset({"INDETERMINATE", "TIMEOUT", "INTERNAL"})
+
+
+async def call_connector(
+    context: Any,
+    server: str,
+    tool: str,
+    arguments: Mapping[str, Any],
+    *,
+    read_only: bool = False,
+) -> Any:
+    """One connector tool, called by a handler the way a caller of ``fleet.call`` does it.
+
+    This is the only way from an operation to a connector (ARBORA-OPS-R918.30): the rights,
+    the confirmation, the rule of approval, the guard for money, the capacity and the audit
+    record are those of ``fleet.call``. A tool that a person has to approve refuses with
+    ``CONFIRMATION_REQUIRED``. ``read_only`` refuses each tool that is not a read before
+    anything is sent.
+    """
+    params = {"server": server, "tool": tool, "arguments": claim_values(arguments)}
+    reads = await _is_read(context, params)
+    if read_only and not reads:
+        raise OperationRefused(
+            "CONFIRMATION_REQUIRED",
+            {"reason": "only a tool that reads may be called here", "tool": tool},
+        )
+    # A repeated write is the same write; a repeated read has to be read again, because
+    # the journal keeps no answer of a connector.
+    suffix = uuid.uuid4().hex if reads else params_digest(params)
+    return await _asked(context, params, suffix, NestedCall())
+
+
+async def call_covered_connector(context: Any, call: Mapping[str, Any]) -> Any:
+    """The one connector call that the plan of the running operation covers.
+
+    The operation stands in ``inner_calls.INNER_CALLS``, so its approver read this call; the
+    pipeline compares both and refuses another one (ARBORA-OPS-R918.20).
+    """
+    return await _asked(context, call, None, NestedCall(approved_inner(context, None)))
+
+
+async def _asked(
+    context: Any, params: Mapping[str, Any], suffix: str | None, nested: NestedCall
+) -> Any:
+    """What the connector answered to one ``fleet.call``; anything else is raised."""
+    outer = getattr(context, "idempotency_key", None) or context.caller.request_id
+    key = nested_key(outer, "fleet.call", suffix)
+    result = await _nested(context, "fleet.call", params, key, nested)
     if isinstance(result, OpError) or result.code != "OK":
-        raise OperationRefused(result.code, dict(result.details))
-    return result.value
+        raise _connector_refusal(result, params["server"], params["tool"])
+    value = result.value
+    return value["value"] if isinstance(value, Mapping) and "value" in value else value
+
+
+async def _is_read(context: Any, params: Mapping[str, Any]) -> bool:
+    """Whether the pipeline will judge this call a read that asks nobody."""
+    services = getattr(context, "operation_services", None)
+    if services is None or services.fleet_effect is None:
+        raise unavailable("the operation registry is not composed")
+    try:
+        decision = await services.fleet_effect(
+            services.registry.get("fleet.call"), params, context.caller
+        )
+    except Exception:
+        # The pipeline judges the call again and answers with the closed refusal.
+        logger.debug("the effect of a connector call is not known yet", exc_info=True)
+        return False
+    return decision.effect is Effect.READ and decision.confirm is Confirm.NONE
+
+
+def _connector_refusal(result: Any, server: str, tool: str) -> Exception:
+    """The refusal of the inner call as its handler sees it; an unknown end is a failure."""
+    if result.code in _UNKNOWN_OUTCOMES:
+        return ConnectorCallFailed(server, tool, result.code)
+    if getattr(result, "source", "") == "fleet":
+        detail = result.details.get("detail")
+        return FleetRefusal(result.code, server, tool, detail=detail)
+    return OperationRefused(result.code, dict(result.details))

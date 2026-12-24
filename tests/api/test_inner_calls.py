@@ -17,9 +17,6 @@ from types import MappingProxyType, SimpleNamespace
 from typing import Any
 
 import pytest
-from test_approvals_served import Clock, _decide
-from test_invoke_contract import FixtureRuntime, run, setup_services
-from test_invoke_governance import fleet_decision
 
 from arbora.access.bypass import Bypass, read_bypass
 from arbora.access.bypass_approvals import BypassApprovals
@@ -35,6 +32,9 @@ from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import Confirm, Effect, Registry
 from tests.api._support import make_verified_caller, service_session
 from tests.api.approval_support import EngineLeases, approval_check, person_context
+from tests.api.test_approvals_served import Clock, _decide
+from tests.api.test_invoke_contract import FixtureRuntime, run, setup_services
+from tests.api.test_invoke_governance import fleet_decision
 
 pytestmark = pytest.mark.spec("ARBORA-OPS-R918.20")
 
@@ -449,8 +449,11 @@ def test_every_listed_operation_exists_and_every_nesting_module_is_known() -> No
     }
     assert nesting == {
         "api/domain/finance/fleet_read_port.py",
+        "api/domain/fleet/fleet_tool_call.py",
+        "api/ops/_common.py",
         "api/ops/atlas.py",
         "api/ops/composed_execution.py",
+        "api/ops/development_effects.py",
         "api/ops/ecosystem.py",
         "api/ops/finance.py",
         "api/ops/incident_source.py",
@@ -459,6 +462,7 @@ def test_every_listed_operation_exists_and_every_nesting_module_is_known() -> No
         "api/ops/market_detail.py",
         "api/ops/ontology_objects.py",
         "api/ops/operator_surface.py",
+        "api/ops/write_back.py",
         "fleet/scaling/fleet_actuator.py",
     }
     assert callable(finance.paper_order_call)

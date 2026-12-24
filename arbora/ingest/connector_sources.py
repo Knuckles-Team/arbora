@@ -54,6 +54,7 @@ from arbora.api.domain.ingest.source_readers import (
 )
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.core.work_item_errors import WorkItemBackendUnavailable
+from arbora.fleet.connector_read import read_connector
 from arbora.fleet.declarations import RESOURCES_URI, parse_declaration
 from arbora.ingest.accepted_contract import (
     ContractWatch,
@@ -260,15 +261,9 @@ class FleetSourceSession:
         return bool(name)
 
     async def call_tool(self, name: str, arguments: Mapping[str, Any]) -> Any:
-        from arbora.api.registry import Effect
-
         try:
-            result = await self._fleet.call(
-                self._caller,
-                self._server,
-                name,
-                dict(arguments),
-                expected_effect=Effect.READ,
+            result = await read_connector(
+                self._fleet, self._caller, self._server, name, arguments
             )
         except Exception as failure:
             # The SDK reports only that the tool failed; the closed refusal code

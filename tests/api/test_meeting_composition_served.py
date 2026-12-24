@@ -10,8 +10,9 @@ import pytest
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import meeting_engine, meetings
-from arbora.api.registry import Verb
+from arbora.api.registry import Effect, Verb
 from arbora.mcp_server.served_invocation import _with_meeting_summarizer
+from tests._fleet_door import with_fleet_door
 from tests.api._engine_double import EngineDouble
 from tests.api._engine_double import context as engine_context
 
@@ -63,7 +64,7 @@ class Gateway:
         self.calls: list[tuple[str, str, dict[str, Any]]] = []
 
     async def effect(self, op: Any, params: Any, caller: Any) -> Any:
-        return SimpleNamespace(effect="read")
+        return SimpleNamespace(effect=Effect.READ)
 
     async def call(self, caller: Any, server: str, tool: str, arguments: Any, **_: Any):
         self.calls.append((server, tool, arguments))
@@ -110,7 +111,7 @@ def _wired(
     bound = _with_meeting_summarizer({"fleet_gateway": gateway})
     assert bound is not None
     context.services = dict(bound)
-    return context, engine, gateway
+    return with_fleet_door(context), engine, gateway
 
 
 def _op() -> Any:

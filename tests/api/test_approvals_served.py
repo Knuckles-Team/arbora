@@ -9,11 +9,6 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from test_invoke_contract import (
-    operation,
-    run,
-    setup_services,
-)
 
 from arbora.access.approval_decision import ApprovalRefusal, principal_fingerprint
 from arbora.api.invoke.gate_class import GateResolution
@@ -23,6 +18,11 @@ from arbora.api.ops import approvals
 from arbora.api.registry import Effect, Registry
 from tests.api._support import make_verified_caller, service_session
 from tests.api.approval_support import EngineLeases, approval_check, person_context
+from tests.api.test_invoke_contract import (
+    operation,
+    run,
+    setup_services,
+)
 
 NOW = 5_000_000
 PUBLISHING = {

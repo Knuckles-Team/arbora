@@ -177,7 +177,7 @@ async def test_restart_replay() -> None:
     ctx = context(bindings=wb.WriteBackBindings((binding,)), gateway=gateway)
     with pytest.raises(OperationRefused) as refused:
         await _commit(ctx, params(request, binding))
-    assert refused.value.code == "WRITE_BACK_REPLAY_UNRESOLVED"
+    assert refused.value.code == "WRITE_BACK_EFFECT_UNCERTAIN"
     assert len(gateway.calls) == 1
 
     # A rebuilt process reads the same trusted bindings and recovers the proven

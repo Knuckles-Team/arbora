@@ -236,6 +236,7 @@ async def test_governed_call_hands_children_plain_json_for_nested_objects(
         return SimpleNamespace(
             annotations={},
             effect_override=Effect.WRITE,
+            attended_only=False,
             credential_mode="delegated",
         )
 

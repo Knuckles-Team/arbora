@@ -9,7 +9,6 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
-from test_invoke_contract import caller, operation, run, setup_services
 
 from arbora.api.errors import to_envelope
 from arbora.api.invoke import FleetCallDecision, OpError, OpResult, invoke
@@ -28,6 +27,7 @@ from arbora.api.registry import (
     Surface,
 )
 from arbora.core.settings import RuntimeConfig
+from tests.api.test_invoke_contract import caller, operation, run, setup_services
 
 
 def test_cross_surface_durable_replay_and_changed_params_conflict():

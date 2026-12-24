@@ -40,8 +40,9 @@ class FleetMeetingSummarizer:
             request,
             item.server,
             item.name,
+            # The connector reads the tenant from the credential of the call; no argument
+            # may name one.
             {
-                "tenant": tenant,
                 "model": admission["model"],
                 "admission_digest": admission["admission_digest"],
                 "context": dict(context),

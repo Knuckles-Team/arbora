@@ -506,6 +506,12 @@ def _attended_confirm(descriptor: Any, confirm: Confirm) -> Confirm:
     return {Confirm.NONE: Confirm.PLAN}.get(confirm, confirm)
 
 
+def _refuse_unasked(server: str, tool: str, confirm: Confirm, decision: Any) -> None:
+    """A call without the decision of ``fleet.call`` asked nobody, so it may need nobody."""
+    if decision is None and confirm is not Confirm.NONE:
+        raise FleetRefusal("CONFIRMATION_REQUIRED", server, tool)
+
+
 #: Most (server, tool) pairs remembered as asking for a confirmation.
 _MAX_CONFIRMING_TOOLS = 4_096
 
@@ -1013,9 +1019,11 @@ class FleetGateway:
             descriptor = await self._admitted_tool(caller, server, tool)
         except RuntimeError as exc:
             raise PermissionError("fleet authority changed before dispatch") from exc
-        current_effect, _, _ = self._judged(server, tool, descriptor, arguments)
-        if current_effect is not expected_effect:
+        judged = self._judged(server, tool, descriptor, arguments)
+        if judged[0] is not expected_effect:
             raise RuntimeError("fleet effect changed before dispatch")
+        confirm = _attended_confirm(descriptor, judged[1])
+        _refuse_unasked(server, tool, confirm, fleet_decision)
         arguments = _confirmed_arguments(tool, descriptor, arguments)
         # The proof binds the arguments exactly as they leave arbora.
         scope = scope_or_plain(approval_scope, approval_ref)
