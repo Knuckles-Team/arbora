@@ -891,6 +891,13 @@ def _typed_reason(details: Mapping[str, Any]) -> dict[str, str]:
     return typed
 
 
+def _retry_hint(details: Mapping[str, Any]) -> dict[str, int]:
+    """After how many seconds the same call is worth another try (ARBORA-FLEET-R062)."""
+    seconds = details.get("retry_after_s")
+    usable = type(seconds) is int and 0 < seconds <= 3600
+    return {"retry_after_s": seconds} if usable else {}
+
+
 def _coverage_details(details: Mapping[str, Any]) -> dict[str, Any]:
     """Only the named offenders a strict coverage refusal carries.
 
@@ -921,6 +928,7 @@ def _coverage_details(details: Mapping[str, Any]) -> dict[str, Any]:
     if zero_tools is not None:
         projected["zero_tools"] = zero_tools
     projected.update(_typed_reason(details))
+    projected.update(_retry_hint(details))
     projected.update(sandbox_details(details, short_names(details.get("layers"))))
     return projected
 

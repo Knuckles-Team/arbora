@@ -15,7 +15,11 @@ from typing import Any
 import pytest
 
 from arbora.access.action_policy import ActionPolicies
-from arbora.api.mcp.discovery import discovery_budget_s, find_visible
+from arbora.api.mcp.discovery import (
+    discovery_budget_s,
+    find_visible,
+    not_ready_detail,
+)
 from arbora.api.policy import PolicyGate
 from arbora.core.settings import RuntimeConfig
 from arbora.fleet.declarations import Declarations
@@ -236,3 +240,15 @@ def test_onboarding_failure_names_step_and_engine_code(caplog) -> None:
     )
     assert "engine-side classification gap" in failure
     assert "ConnectorPackStatus refused INTERNAL" in caplog.text
+
+
+@pytest.mark.spec("ARBORA-FLEET-R062")
+@pytest.mark.parametrize(
+    ("seconds", "said"), [(5, True), (0, False), ("5", False), (True, False)]
+)
+def test_the_public_answer_says_when_to_try_again(seconds: Any, said: bool) -> None:
+    from arbora.api.errors import _coverage_details
+
+    public = _coverage_details({**not_ready_detail(), "retry_after_s": seconds})
+    assert public["reason"] == "fleet_gateway_is_not_ready"
+    assert ("retry_after_s" in public) is said
