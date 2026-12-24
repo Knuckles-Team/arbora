@@ -50,12 +50,12 @@ def _host(client: Any) -> FastMCP:
     return mcp
 
 
-async def _post(mcp: FastMCP) -> httpx.Response:
+async def _post(mcp: FastMCP, headers: dict[str, str] = HEADERS) -> httpx.Response:
     app = mcp.http_app()
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url=ORIGIN
     ) as http:
-        return await http.post("/a2a", headers=HEADERS, json=BODY)
+        return await http.post("/a2a", headers=headers, json=BODY)
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R004.8.2")
@@ -80,3 +80,17 @@ async def test_without_native_support_the_anonymous_application_does_not_answer(
     served = await _post(_host(client))
     assert sent == []
     assert served.status_code in {401, 403}
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R004.8.2")
+@pytest.mark.asyncio
+async def test_a_request_that_is_not_marked_anonymous_reaches_the_verified_application(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """It is mounted beside the verified application and never answers in its place."""
+    monkeypatch.setattr(anonymous, "_ACTIVE_MODE", "none")
+    client, sent = _client(response())
+    unmarked = {key: HEADERS[key] for key in ("Origin", "Content-Type")}
+    served = await _post(_host(client), unmarked)
+    assert sent == []
+    assert served.json()["error"]["message"] == "A2A authority refused", served.text
