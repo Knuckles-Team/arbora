@@ -145,6 +145,7 @@
 
 - A call that is refused while the connectors still come up says after how many seconds to try again.
 - A person who sees less in a source no longer makes later syncs of other people skip records. Where a connector is reached with the caller's own credential, each person has a checkpoint of their own; the first sync after the update reads such a source again.
+- What an imported pack declares counts from its import on. Before, arbora took the revision and the declared effects of a new pack over only at the next pass.
 - A healthy connector is no longer called silent because arbora itself was busy during its start. One that does answer late is taken in at once, not after all others.
 - Many connectors come in faster at a first start. When the engine refuses the catalogs of a group, arbora tries only the connectors that the refusal points at alone, and writes the others at once. A write that lost to another writer is sent again after a short pause.
 - A pack that the engine refuses because its ontology contradicts itself is not sent again until the pack changes.

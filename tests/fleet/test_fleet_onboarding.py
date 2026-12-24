@@ -190,9 +190,8 @@ class _RecordingSink:
         del allow_mass_withdrawal
         binding, _context = await self._authority(pack.connector)
         _RecordingSink.imported.append((pack.connector, binding))
-        return SimpleNamespace(
-            result="imported", binding_revision=1, pack_digest="6" * 64
-        )
+        receipt = SimpleNamespace(binding_revision=1, pack_digest="6" * 64)
+        return SimpleNamespace(result="imported", receipt=receipt)
 
 
 def _session() -> GraphSession:
@@ -747,13 +746,16 @@ def test_service_pass_publishes_its_report_to_multiplexer_status(
         _onboarding_service, "configured_fleet_endpoints", lambda **_kwargs: (ALPHA,)
     )
     mux = _Mux({})
-    service = FleetOnboardingService(onboarding=_onboarding(eg), multiplexer=mux)
+    onboarding = _onboarding(eg)
+    service = FleetOnboardingService(onboarding=onboarding, multiplexer=mux)
 
     report = _run_in_session(service.run_pass())
 
     assert report.onboarded == ["alpha-mcp"]
     assert mux.refreshes == 1
     assert mux._fleet_onboarding == report.as_dict()
+    deployed = onboarding.declarations.deployed_pack("alpha-mcp")
+    assert getattr(deployed, "pack_digest", "") == "6" * 64
 
 
 @pytest.mark.spec("ARBORA-FLEET-R041.23")

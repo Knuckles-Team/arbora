@@ -534,11 +534,12 @@ class FleetOnboarding:
             self._note_contract(endpoint.name, exc)
             raise
         self._record_import_receipt(endpoint.name, result)
+        held = _head_of(result)
         self._remember_deployed(
             endpoint.name,
             pack,
-            getattr(result, "binding_revision", None),
-            str(getattr(result, "pack_digest", "")),
+            getattr(held, "binding_revision", None),
+            str(getattr(held, "pack_digest", "")),
         )
 
     def _note_contract(self, connector: str, refusal: Exception) -> None:
@@ -597,10 +598,11 @@ class FleetOnboarding:
         from arbora.semantic_provisioning import seed_content_digest
 
         contract = self.surfaces[connector]["contract"]
+        held = _head_of(result)
         contract["import_receipt"] = {
             "result": str(getattr(result, "result", "")),
-            "pack_digest": str(getattr(result, "pack_digest", "")),
-            "binding_revision": getattr(result, "binding_revision", None),
+            "pack_digest": str(getattr(held, "pack_digest", "")),
+            "binding_revision": getattr(held, "binding_revision", None),
         }
         engine_seed = seed_content_digest(result)
         if engine_seed:
@@ -1481,6 +1483,11 @@ def _report(
     surfaces = onboarding.surfaces.get(connector)
     if surfaces is not None:
         report.surfaces[connector] = surfaces
+
+
+def _head_of(result: Any) -> Any:
+    """A committed import states its head in the receipt, an unchanged one beside it."""
+    return getattr(result, "receipt", result)
 
 
 def _same_pack(status: Any, pack: Any) -> bool:
