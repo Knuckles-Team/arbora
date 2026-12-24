@@ -25,7 +25,7 @@ from arbora.fleet.multiplexer_guards import (
 )
 from arbora.fleet.multiplexer_pins import PinOperations
 from arbora.fleet.pin_store import PinStore
-from arbora.fleet.release_proof import asked_scopes, out_of_service, release_fields
+from arbora.fleet.release_proof import asked_scopes, known_facts, release_fields
 from arbora.fleet.server_report import class_row, no_probe, registered_names
 from arbora.fleet.session_loads import LoadCapExceeded, SessionLoads
 
@@ -256,7 +256,7 @@ class MultiplexerOps(PinOperations):
         standing: EngineStanding | None = None,
     ) -> None:
         self.catalog = catalog
-        self._standing = or_unasked(standing, out_of_service)
+        self._standing = or_unasked(standing, known_facts)
         #: Called with the caller and the tools one load made visible, so the
         #: attached workstream keeps them (ARBORA-HARNESS-PLUGINS-R017.1).
         self._tool_recorder = tool_recorder

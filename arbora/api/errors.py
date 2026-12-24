@@ -929,6 +929,7 @@ def _coverage_details(details: Mapping[str, Any]) -> dict[str, Any]:
     if zero_tools is not None:
         projected["zero_tools"] = zero_tools
     projected.update(_typed_reason(details))
+    projected.update(_texts(details, {"next_step": _SENTENCE}))
     projected.update(_retry_hint(details))
     projected.update(sandbox_details(details, short_names(details.get("layers"))))
     return projected

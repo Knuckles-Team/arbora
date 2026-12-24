@@ -875,7 +875,7 @@ class MCPMultiplexer:
         registered = {r.name: r for r in view.snapshot()}
         view.drop_unnamed(raw_catalog)
         for name, registration in registered.items():
-            if registration.desired != "enabled":
+            if not registration.wanted:
                 raw_catalog.pop(name, None)
             elif not engine_decides(registration, raw_catalog):
                 raw_catalog[name] = registration.child_config()

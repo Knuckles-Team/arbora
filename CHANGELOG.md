@@ -141,6 +141,7 @@
 
 ### Fixed
 
+- A refused connector says in one way why nobody can use it and what ends that, for example that an administrator removed it, switched it off, or that its release does not fit. `fleet.servers` shows the same under `admission`.
 - A server whose process has failed too often says how to try it again: `fleet.server.enable` gives it one new set of restarts, in every process of arbora.
 - A use-case run goes on after its approved step has run. Before, it waited for ever. A confirmed call whose process ended is shown as unknown, and `security.evaluate` is in the audit log.
 - A call that is refused while the connectors still come up says after how many seconds to try again.

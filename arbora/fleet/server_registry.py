@@ -35,6 +35,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from arbora.api.domain.fleet.admission_models import canonical_digest
 from arbora.core.settings import RuntimeConfig
+from arbora.fleet.admission import Facts
 from arbora.fleet.declared_addresses import (
     REFERENCE_HINT,
     declares,
@@ -207,6 +208,20 @@ class ServerRegistration(_Closed):
         ):
             check(self)
 
+    def facts(self) -> Facts:
+        """What this record says about the use of the server."""
+        return Facts(
+            removed=self.desired == "removed",
+            switched_off=self.desired == "disabled",
+            release=self.proof_failed,
+            missing=undeclared_inputs(self.child_config()),
+        )
+
+    @property
+    def wanted(self) -> bool:
+        """Whether arbora connects to the server at all, also to check its release."""
+        return self.desired == "enabled"
+
     def child_config(self) -> dict[str, Any]:
         """The declaration the child transport opens; it holds no secret value."""
         cfg: dict[str, Any] = {"name": self.name}
@@ -224,7 +239,7 @@ class ServerRegistration(_Closed):
                 cfg["headers"] = {self.auth.header: self.auth.secret_ref}
             if self.auth.kind == "oauth":
                 cfg["oauth_provider"] = dict(self.auth.oauth_provider or {})
-        if self.desired != "enabled":
+        if not self.wanted:
             cfg["disabled"] = True
         return cfg
 

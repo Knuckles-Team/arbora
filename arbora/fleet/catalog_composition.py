@@ -36,7 +36,7 @@ from arbora.fleet.multiplexer_ops import (
     UnadmittedServers,
 )
 from arbora.fleet.pin_store import PinStore
-from arbora.fleet.release_proof import out_of_service
+from arbora.fleet.release_proof import known_facts
 from arbora.fleet.server_report import serving_names
 from arbora.fleet.session_loads import SessionLoads
 
@@ -350,7 +350,7 @@ def compose_multiplexer_ops(
             reader.standing,
             reader.advance,
             learn_registration,
-            out_of_service,
+            known_facts,
         ),
         sessions=SessionLoads(
             cap=cap, pinned_cap=pinned_cap, idle_ttl_seconds=idle_ttl_seconds

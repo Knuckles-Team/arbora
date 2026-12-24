@@ -22,6 +22,7 @@ from typing import Any
 from scion_sdk.manifest.release_digest import read_release_evidence
 from scion_sdk.runner.errors import ReleaseVerificationError
 
+from arbora.fleet.admission import Facts, admission
 from arbora.fleet.catalog_items import CatalogItem
 from arbora.fleet.configured_fleet import ConfiguredView, is_configured
 from arbora.fleet.release_gate import RELEASE_URI, ReleaseGate, release_view
@@ -55,7 +56,7 @@ __all__ = [
     "note_catalog",
     "note_check",
     "note_live_effects",
-    "out_of_service",
+    "known_facts",
     "pack_effects",
     "prove",
     "proven_evidence",
@@ -157,7 +158,7 @@ def _enabled_at(name: str) -> str | None:
     """Where the registry has this connector now; ``None`` when it is not enabled."""
     view: Any = registry_view()
     found = view.get(name)
-    return found.url if found is not None and found.desired == "enabled" else None
+    return found.url if found is not None and found.wanted else None
 
 
 def require_as_read(name: str, url: str, evidence: str) -> None:
@@ -433,20 +434,18 @@ def asked_scopes(server: str) -> frozenset[str] | None:
     return known if found.has_pack or server in view.pack_effects else frozenset()
 
 
-def out_of_service(server: str) -> str:
-    """Why this process refuses each use of a connector; empty when it does not."""
-    why = taken_out(server)
-    return f"the connector is taken out, {why}" if why else ""
+def known_facts(server: str) -> Facts:
+    """What this process knows about the use of a server; nothing without a registry."""
+    view = registry_view()
+    found = view.get(server) if view is not None else None
+    if isinstance(view, ConfiguredView):
+        return view.known(server)
+    return found.facts() if found is not None else Facts()
 
 
 def taken_out(server: str) -> str:
     """Why a connector is served to nobody, in words; empty for every other server."""
-    view = configured_view()
-    if failed := _failure(server):
-        return f"its release does not fit: {failed}"
-    if view is not None and server in view.damaged:
-        return "its record in the engine is damaged; import its pack again"
-    return ""
+    return admission(known_facts(server)).why
 
 
 def note_repair(server: str) -> bool:

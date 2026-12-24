@@ -149,7 +149,7 @@ async def test_a_connector_with_a_damaged_server_record_is_out_by_name(
     caller.session, caller.direct = object(), True
     with pytest.raises(OperationRefused, match="UNAVAILABLE") as refused:
         await fleet.served.gateway._admitted_tool(caller, "one", "list")
-    assert "import its pack again" in str(refused.value.details)
+    assert "imports the pack of the connector again" in str(refused.value.details)
     # It comes back with the next good read, without a restart.
     assert len(await fleet.read(one, two)) == 4
     assert "not_served" not in release_proof.release_proofs()["one"]

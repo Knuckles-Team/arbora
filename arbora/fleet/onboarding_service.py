@@ -833,7 +833,7 @@ def registered_fleet_endpoints(
         FleetEndpoint(name=r.name, url=r.url)
         for r in view.snapshot()
         if r.kind == "connector"
-        and r.desired == "enabled"
+        and r.wanted
         and r.transport == "streamable-http"
         and r.name not in exclude
     )
@@ -920,7 +920,7 @@ def _changed_names(current: Mapping[str, Any], mounted: Mapping[str, Any]) -> li
 
 def _served_config(registration: Any) -> dict[str, Any] | None:
     """How to reach the server, or ``None`` when it is not to be served."""
-    enabled = registration is not None and registration.desired == "enabled"
+    enabled = registration is not None and registration.wanted
     return registration.child_config() if enabled else None
 
 

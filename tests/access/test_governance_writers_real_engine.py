@@ -163,7 +163,7 @@ async def _registry(host: Host) -> None:
         return None
 
     registry = ServerRegistry(host.engine, ServerRegistryView(), config=RuntimeConfig())
-    mux = SimpleNamespace(probe_server=nothing, _probe_cache={})
+    mux = SimpleNamespace(probe_server=nothing, _probe_cache={}, children={})
     admin = ServerAdmin(registry, mux, host.process)
     admin._apply = nothing  # type: ignore[method-assign]
     caller = SimpleNamespace(principal=OWNER)

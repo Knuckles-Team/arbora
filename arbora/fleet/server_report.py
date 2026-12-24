@@ -11,11 +11,13 @@ from collections.abc import Callable, Mapping
 from functools import partial
 from typing import Any
 
+from arbora.fleet.admission import admission
 from arbora.fleet.catalog_sources import external_definitions
 from arbora.fleet.release_proof import (
     asks_no_more,
     awaits_confirmation,
     changed_tools,
+    known_facts,
     stated_effects,
 )
 from arbora.fleet.server_admin import admit_call, definitions_digest
@@ -40,7 +42,7 @@ def serving_names() -> frozenset[str]:
     """The names of the registered servers an operator has enabled."""
     view = registry_view()
     rows = view.snapshot() if view and view.loaded else ()
-    return frozenset(r.name for r in rows if r.desired == "enabled")
+    return frozenset(r.name for r in rows if r.wanted)
 
 
 def class_row(name: str, probe: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -63,8 +65,20 @@ def class_row(name: str, probe: Mapping[str, Any] | None) -> dict[str, Any]:
         **row,
         **describe(registration, partial(_digests, name, probe)),
         **_refused_detail(registration),
+        **_admission_detail(name),
         **stdio_notice(registration),
     }
+
+
+def _admission_detail(name: str) -> dict[str, Any]:
+    """Why nobody can use the server now and what ends that; empty when it can be used."""
+    found = admission(known_facts(name))
+    shown = {
+        "state": found.state.value,
+        "reason": found.why,
+        "next_step": found.next_step,
+    }
+    return {} if found.admitted else {"admission": shown}
 
 
 def _all_confirmed(

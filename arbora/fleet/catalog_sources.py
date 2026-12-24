@@ -623,7 +623,7 @@ def _merge_external_server(
 ) -> bool:
     """An external server is served under its approved definitions and effects."""
     registration = policy.registration
-    if registration is None or registration.desired != "enabled":
+    if registration is None or not registration.wanted:
         return False
     hold = _merge_external_items(merged, registration, info)
     if held is not None and hold:

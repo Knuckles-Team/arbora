@@ -638,6 +638,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T9490 [US1] ARBORA-FLEET-R101.44 A Python child loads no module from the folder in which arbora runs. Size: S, 1 PR, 1 hour.
 - [ ] T9491 [US1] ARBORA-FLEET-R101.45 A running call ends when its connector is switched off. Size: M, 1 PR, 6 hours.
 - [ ] T9492 [US1] ARBORA-FLEET-R101.46 Calls of one person to one connector share a session. Size: M, 1 PR, 8 hours.
+- [ ] T9497 [US1] ARBORA-FLEET-R101.47 One table says whether a connector may be used now. Size: S, 1 PR, 4 hours.
 - [ ] T9126 [US1] ARBORA-FLEET-R101.28 An external server of the fleet file is held at what it served first.
 - [ ] T621 [US1] ARBORA-FLEET-R101.18 An unread registry is reported, and the configured servers stay served.
 - [ ] T9180 [US1] ARBORA-FLEET-R101.21 The service credential of arbora goes only to an address that the deployment names.
