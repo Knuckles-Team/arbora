@@ -262,7 +262,7 @@ _BY_ARGUMENT: Mapping[str, EngineChange] = MappingProxyType(
             _ACTIONS,
             first_of(
                 inner(
-                    "status import approve_source bind reproject reconcile_bodies"
+                    "status overview import approve_source bind describe reproject reconcile_bodies"
                     " reconcile_catalog attest_self_served_catalog catalog_authority_status"
                     " catalog_owner_principal catalog_binding_status"
                     " catalog_request_owner_principal catalog_reconciliation_receipt"

@@ -322,7 +322,7 @@ PERSONAL_INSIDE = {
     "eg.ingestion.Stewardship": "apply assign certify review revoke set_trust_flag",
     "eg.security.GovernedChange": "approve",
     "eg.security.RbacElevation": "approve",
-    "eg.storage.ConnectorPack": "approve_source attest_self_served_catalog bind",
+    "eg.storage.ConnectorPack": "approve_source attest_self_served_catalog bind describe",
 }
 #: The other methods with actions inside: none of these changes trust, rights, admission
 #: or an approval. A new action in one of them needs a decision here.

@@ -176,7 +176,7 @@ SENDERS = {
     "fleet/task_forwarding.py::TaskForwarding._send_task_request": "asks before each send",
     "fleet/proxied_calls.py::ProxiedCalls._preflight_openapi_schema": "the schema of an admitted call",
     "fleet/onboarding_capture.py::_PacedSession._read": "arbora reads the pack for its import",
-    "fleet/onboarding_capture.py::_PackResourceSession.read_resource": "arbora reads the pack for its import",
+    "fleet/handed_packs.py::_file": "arbora reads the finished pack for its import",
     "fleet/onboarding_service.py::served_catalog_digest": "arbora compares the pack at a handshake",
     "fleet/release_gate.py::ReleaseGate._served": "arbora reads the release evidence",
     "fleet/release_gate.py::_ReleaseView.read_resource": "arbora reads the release evidence",
