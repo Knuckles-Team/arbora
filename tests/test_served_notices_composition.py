@@ -212,11 +212,13 @@ def test_the_start_that_arbora_waits_for_publishes_nothing(
     from arbora.api.domain.agent_host import shipped_library
     from arbora.deployment import assembly_library
     from arbora.fleet.loop_worker import LoopWorkerRunner
+    from arbora.security.session import resolve_session
 
     published: list[str] = []
 
     def record(name: str) -> Any:
         async def publish(*_args: Any, **_kw: Any) -> Any:
+            resolve_session()  # a publication is approved for a bound session only
             published.append(name)
             return {"tenant:one": {}}
 

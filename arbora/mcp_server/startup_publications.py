@@ -126,7 +126,20 @@ def _with_startup_publications(
     session: Callable[[], Any],
     action_policies: ActionPolicies,
 ) -> tuple[Mapping[str, Any] | None, StartupPublications]:
-    """The three publishers of a served host, and what its readers ask them."""
+    """The three publishers of a served host, and what its readers ask them.
+
+    They run beside the server, where nothing has bound a session, so each try binds
+    the one of the process (ARBORA-HOST-R051).
+    """
+    from arbora.security.session import use_session
+
+    def bound_to_process(publish: Callable[[], Awaitable[Any]]) -> Any:
+        async def attempt() -> None:
+            with use_session(session()):
+                await publish()
+
+        return attempt
+
     publications = StartupPublications()
     if bindings is None:
         return None, publications
@@ -135,12 +148,15 @@ def _with_startup_publications(
     bound = dict(bindings or {})
     if publish_schemas is not None:
         publications.add(
-            SCHEMAS, publish_schemas, partial(_unpublished_schemas, bound, session)
+            SCHEMAS,
+            bound_to_process(publish_schemas),
+            partial(_unpublished_schemas, bound, session),
         )
     library = _deployment_library_startup(*process)
-    publications.add(LIBRARY, library.publish, library.owed)
+    publications.add(LIBRARY, bound_to_process(library.publish), library.owed)
     report = shipped.ShippedAgentsReport()
-    publications.add(AGENTS, _shipped_agents_startup(*process, report), report.owed)
+    agents = bound_to_process(_shipped_agents_startup(*process, report))
+    publications.add(AGENTS, agents, report.owed)
     bound["shipped_agents"] = report
     bound["publication_waits"] = publications.waits_for
     return bound, publications
