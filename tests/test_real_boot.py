@@ -36,7 +36,7 @@ import threading
 import time
 import uuid
 import zipfile
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from functools import partial
 from pathlib import Path
 from typing import Any, cast
@@ -560,7 +560,12 @@ class _Issuer:
         self._server.server_close()
 
 
-async def _admit_process_only(socket_path: Path, secret: str, signer_key: str) -> None:
+async def _admit_process_only(
+    socket_path: Path,
+    secret: str,
+    signer_key: str,
+    _operator_scopes: tuple[str, ...] = (),
+) -> None:
     from medulla import MedullaClient
 
     client = await MedullaClient.connect(
@@ -587,25 +592,44 @@ async def _admit_process_only(socket_path: Path, secret: str, signer_key: str) -
 
 
 async def _admit_process_identity(
-    socket_path: Path, secret: str, signer_key: str
+    socket_path: Path,
+    secret: str,
+    signer_key: str,
+    operator_scopes: tuple[str, ...] = (),
 ) -> None:
     """Admit the process and claim the tenant's identity store for it."""
     await _admit_process_only(socket_path, secret, signer_key)
-    await _initialize_tenant_identity(socket_path, secret)
+    await _initialize_tenant_identity(socket_path, secret, operator_scopes)
 
 
-def _caller_rule(rule_id: str, role: str) -> dict[str, str]:
-    """A person whose token has ``role`` becomes a caller of the tenant."""
+def _rights_of_a_person(scopes: Iterable[str]) -> list[str]:
+    """Those of ``scopes`` that the store lets a role give to a person.
+
+    It refuses a right that nobody serves, one that only services hold, and one that only
+    an approver group confers.
+    """
+    from arbora.security.scope_registry import scope_classes
+
+    known = scope_classes()
+    refused = {None, "service-only", "approver"}
+    return sorted(scope for scope in set(scopes) if known.get(scope) not in refused)
+
+
+def _role_rule(rule_id: str, role: str, target: str) -> dict[str, Any]:
+    """A person whose token has ``role`` gets the role ``target`` of the tenant."""
     return {
         "rule_id": rule_id,
         "claim_path": "roles",
         "match_kind": "equals",
         "value": role,
-        "target": "role:caller",
+        "target": f"role:{target}",
+        "privileged": target == "operator",  # it holds rights of an administrator
     }
 
 
-async def _initialize_tenant_identity(socket_path: Path, secret: str) -> None:
+async def _initialize_tenant_identity(
+    socket_path: Path, secret: str, operator_scopes: tuple[str, ...] = ()
+) -> None:
     """Claim the tenant's engine identity store, as an operator does on a new deployment.
 
     An agent run records its delegation in that store, and the engine refuses the
@@ -614,6 +638,9 @@ async def _initialize_tenant_identity(socket_path: Path, secret: str) -> None:
     ``IDP_ID`` with the create policy, so the first sign-in provisions the delegating
     user. Its role holds what a run needs and its tools' scopes, and not the other scopes
     of the caller's token: those must not stop a message.
+
+    A token opens no more than the store lets its person do (ARBORA-IDENTITY-R009.3), so
+    the operator's own role holds ``operator_scopes``, the rights of the stack's token.
     """
     from medulla import MedullaClient
 
@@ -673,6 +700,17 @@ async def _initialize_tenant_identity(socket_path: Path, secret: str) -> None:
             "done",
         )
         await send(
+            "access",
+            "upsert_role",
+            {
+                "role_id": "operator",
+                "name": "operator",
+                "scopes": _rights_of_a_person(operator_scopes),
+                "graph_grants": [],
+            },
+            "done",
+        )
+        await send(
             "idp",
             "upsert",
             {
@@ -687,8 +725,9 @@ async def _initialize_tenant_identity(socket_path: Path, secret: str) -> None:
                 "order": 0,
                 "rules": [
                     # The operator, and a person who may start agents and no more.
-                    _caller_rule("callers", ROLES[0]),
-                    _caller_rule("people", "mcp:delegate"),
+                    _role_rule("callers", ROLES[0], "caller"),
+                    _role_rule("operators", ROLES[0], "operator"),
+                    _role_rule("people", "mcp:delegate", "caller"),
                 ],
             },
             "done",
@@ -1058,7 +1097,8 @@ def _do_booted_stack(
         # arbora process principal as the system identity, signing as itself.
         if boot_stage is not None:
             boot_stage("native_system_bootstrap")
-        asyncio.run(_ADMIT[claim_tenant](socket_path, secret, signer_key))
+        token_roles = tuple(dict.fromkeys((*ROLES, *extra_token_roles)))
+        asyncio.run(_ADMIT[claim_tenant](socket_path, secret, signer_key, token_roles))
 
         model_port = _free_port()
         model_requests = root / "model-requests.jsonl"
@@ -1181,7 +1221,6 @@ def _do_booted_stack(
                 }
             )
         )
-        token_roles = tuple(dict.fromkeys((*ROLES, *extra_token_roles)))
         process_token = issuer.token(
             PROCESS_SUBJECT,
             ttl=7200,
@@ -1204,6 +1243,8 @@ def _do_booted_stack(
             "ARBORA_BOOT_PROCESS_TOKEN": process_token,
             "ARBORA_BOOT_BROKER_SECRET": broker_secret,
             "AUTH_APPROVAL_CLIENTS": json.dumps([PAGE_CLIENT]),
+            # The client people sign in with: only its tokens set the roles of a person.
+            "ARBORA_SIGN_IN_CLIENTS": PAGE_CLIENT,
             "IDENTITY_BROKER_CLIENT_ID": BROKER_SUBJECT,
             "IDENTITY_BROKER_CLIENT_SECRET_REF": "env://ARBORA_BOOT_BROKER_SECRET",
             "IDENTITY_BROKER_TOKEN_URL": issuer.token_url,
