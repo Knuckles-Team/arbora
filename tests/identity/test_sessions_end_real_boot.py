@@ -187,10 +187,10 @@ def test_the_end_of_all_sessions_ends_a_working_run_and_a_new_sign_in_works() ->
         assert REPLY in _ask(again, "Hello again.")[1]
 
 
-def _synced(env: dict[str, str], who: str, state: str) -> dict[str, Any]:
+def _synced(env: dict[str, str], *order: str) -> dict[str, Any]:
     """What one run of the directory sync did, and the roles the person has after it."""
     done = subprocess.run(
-        [sys.executable, "-m", "tests.identity._sync_once", who, state],
+        [sys.executable, "-m", "tests.identity._sync_once", *order],
         env={**env, "PYTHONPATH": os.pathsep.join(sys.path)},
         capture_output=True,
         text=True,
@@ -216,6 +216,9 @@ def test_a_role_that_the_directory_takes_is_not_brought_back_by_an_old_token() -
         # Somebody else administers, so the last administrator is not at stake.
         root = provider._token("root", {"groups": ["it"]})
         assert administers(root)
+        chosen = _synced(env, "ada", "in", "unstated")
+        assert "administrator" not in chosen["roles"], json.dumps(chosen)
+        assert (chosen["updated"], chosen["refused"]) == (0, 1), json.dumps(chosen)
         given = _synced(env, "ada", "in")
         assert "administrator" in given["roles"], json.dumps(given)
         assert {"user", "person"} <= set(given["roles"]), json.dumps(given)

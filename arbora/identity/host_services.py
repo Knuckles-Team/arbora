@@ -220,6 +220,10 @@ class DirectorySyncService:
             await self._clock.sleep(self._config.interval_seconds)
 
 
+def _is_on(value: Any) -> bool:
+    return str(value or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
 def directory_sync_service(
     read: Callable[..., Any],
     port: Any,
@@ -249,6 +253,7 @@ def directory_sync_service(
         "max_deprovision_fraction": float(
             str(read("ARBORA_LDAP_MAX_DEPROVISION_FRACTION", "0.2") or "0.2")
         ),
+        "same_names": _is_on(read("ARBORA_LDAP_SAME_NAMES_AS_PROVIDER", "")),
     }
     config = directory_sync_config({"identity": {"ldap": block}}, bind, mapping)
     return DirectorySyncService(port, directory_factory(), config, clock, emit=emit)

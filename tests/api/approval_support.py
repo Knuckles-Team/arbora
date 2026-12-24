@@ -113,6 +113,7 @@ def approval_check(
     gate: Callable[..., Any],
     plan_lease_kind: str = "arbora.plan",
     clients: frozenset[str] = frozenset(),
+    runs: Any = None,
 ) -> SimpleNamespace:
     """One host's approval check over ``leases`` and ``people``, with all its parts."""
     directory, records, expected = directory_of(people), Records(), Expected()
@@ -123,6 +124,7 @@ def approval_check(
         plan_lease_kind=plan_lease_kind,
         gate_reader=gate,
         expected=lambda _tenant: expected,  # type: ignore[arg-type,return-value]
+        runs=runs,
         clock_ms=leases.clock,
     )
     return SimpleNamespace(

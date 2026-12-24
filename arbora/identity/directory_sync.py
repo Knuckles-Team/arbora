@@ -2,13 +2,19 @@
 
 The job ``identity.directory_sync`` runs every ``identity.ldap.sync_interval_seconds``
 (default 900, range [60, 86400]). One run binds the directory, plans from the snapshot with
-:func:`~arbora.identity.ldap.plan_directory_sync` and applies create, update, then
-deprovision through the identity port. A directory that does not answer skips the run and
+:func:`~arbora.identity.ldap.plan_directory_sync` and applies update, then deprovision
+through the identity port. An account is made by its person's first sign-in and never here:
+the engine would give the person a second one. A directory that does not answer skips the run and
 keeps the prior state; a plan that takes something from more people than
 ``identity.ldap.max_deprovision_fraction`` (default 0.2, range [0, 1]) refuses before any
 write. The plan carries each mapped user's full intended role set. A known user in no mapped
 group loses the roles that the mapping gives, and keeps every other one. Nobody takes the
 last administrator away. Arbora keeps no account store.
+
+An account and an entry of the directory meet by the user name. The name of an account from
+a sign-in is what the provider's token said, so the sync leaves such an account alone until
+the operator states that the provider names people as the directory does
+(``ARBORA_LDAP_SAME_NAMES_AS_PROVIDER``, ARBORA-IDENTITY-R010.2.3.5).
 """
 
 from __future__ import annotations
@@ -44,6 +50,10 @@ _ADMIN_SCOPE = "identity:admin"
 #: The engine gives this role to everybody it registers; the directory never takes it away,
 #: because a lost role ends the person's sessions.
 _EVERYBODY = "user"
+#: Why an account stays as it is; the log names the setting that changes this.
+_NAME_OF_THE_PROVIDER = (
+    "the provider gave this name; see ARBORA_LDAP_SAME_NAMES_AS_PROVIDER"
+)
 INTERVAL_RANGE = (60, 86_400)
 FRACTION_RANGE = (0.0, 1.0)
 _PAGE = 500
@@ -69,6 +79,8 @@ class SyncConfig:
     mapping: Mapping[str, Collection[str]]
     interval_seconds: int = 900
     max_deprovision_fraction: float = 0.2
+    #: The provider's user names are the directory's, and nobody can change their own.
+    same_names: bool = False
 
     def __post_init__(self) -> None:
         low, high = INTERVAL_RANGE
@@ -83,9 +95,10 @@ class SyncConfig:
 
 @dataclass(frozen=True, slots=True)
 class SyncReport:
-    created: int
     updated: int
     deprovisioned: int
+    #: People in a mapped group who have not signed in to arbora yet.
+    waiting: int = 0
     #: People in no mapped group who lost the roles that the mapping gives.
     withdrawn: int = 0
     #: People whom the engine or the rule of the last administrator left as they were.
@@ -103,6 +116,7 @@ def directory_sync_config(
         mapping=mapping,
         interval_seconds=int(block.get("sync_interval_seconds", 900)),
         max_deprovision_fraction=float(block.get("max_deprovision_fraction", 0.2)),
+        same_names=block.get("same_names") is True,
     )
 
 
@@ -138,9 +152,10 @@ class _Changes:
         client: Any,
         claims: Mapping[str, Any],
         known: Mapping[str, Any],
+        same_names: bool,
     ) -> None:
         self._port, self._client, self._claims = port, client, claims
-        self.known = known
+        self.known, self._same_names = known, same_names
         #: The roles that administer arbora, once somebody may lose one.
         self._administering: frozenset[str] | None = None
 
@@ -156,6 +171,7 @@ class _Changes:
         refused = 0
         for name in names:
             try:
+                self._is_the_same_person(name)
                 await change(name)
             except IdentityRefused as error:
                 refused += 1
@@ -163,6 +179,12 @@ class _Changes:
                     "the directory sync left %r as they were (%s)", name, error.code
                 )
         return refused
+
+    def _is_the_same_person(self, name: str) -> None:
+        """Refuse an account whose name somebody may have chosen at the provider."""
+        source = str(self.known[name].get("source") or "")
+        if not (self._same_names or source == "local" or source.startswith("ldap:")):
+            raise IdentityRefused(_NAME_OF_THE_PROVIDER)
 
     async def _administering_roles(self) -> frozenset[str]:
         if self._administering is None:
@@ -202,10 +224,6 @@ class _Changes:
             await self._keep_an_administrator(name, take)
         for role in sorted(take):
             await self._change(name, role, "remove")
-
-    async def create(self, name: str, roles: Collection[str]) -> None:
-        entry = {"username": name, "roles": sorted(roles), "kind": "human"}
-        await self._send("user", "create", entry, "principal")
 
     async def disable(self, name: str) -> None:
         principal_id = self.known[name]["principal_id"]
@@ -260,7 +278,7 @@ async def run_sync(
     *,
     emit: Callable[[Mapping[str, str]], None] = lambda event: None,
 ) -> SyncReport:
-    """One sync run: bind, plan, then create, update, withdraw and deprovision."""
+    """One sync run: bind, plan, then update, withdraw and deprovision."""
 
     def refuse(code: str) -> SyncRefused:
         emit({"op": JOB_ID, "outcome": code})
@@ -283,7 +301,9 @@ async def run_sync(
     losers = _losers(plan, known, config.mapping)
     if code := _too_much(plan, losers, everybody, most):
         raise refuse(code)
-    return await _apply(_Changes(port, client, claims, known), plan, losers, emit)
+    return await _apply(
+        _Changes(port, client, claims, known, config.same_names), plan, losers, emit
+    )
 
 
 def _too_much(
@@ -306,7 +326,6 @@ async def _apply(
 ) -> SyncReport:
     known = changes.known
     wanted = plan.assignments
-    new = sorted(set(wanted) - set(known))
     change = _differences(known, wanted)
     gone = [name for name in plan.deprovision if name in known]
 
@@ -314,7 +333,6 @@ async def _apply(
         await changes.give_and_take(name, *change[name])
 
     left = (
-        await changes.each(lambda name: changes.create(name, wanted[name]), new),
         await changes.each(update, change),
         await changes.each(
             lambda name: changes.give_and_take(name, (), losers[name]), losers
@@ -322,10 +340,10 @@ async def _apply(
         await changes.each(changes.disable, gone),
     )
     report = SyncReport(
-        created=len(new) - left[0],
-        updated=len(change) - left[1],
-        withdrawn=len(losers) - left[2],
-        deprovisioned=len(gone) - left[3],
+        updated=len(change) - left[0],
+        withdrawn=len(losers) - left[1],
+        deprovisioned=len(gone) - left[2],
+        waiting=len(set(wanted) - set(known)),
         refused=sum(left),
     )
     counts = {name: str(count) for name, count in asdict(report).items()}

@@ -13,6 +13,13 @@ from contextvars import ContextVar
 
 _SUBSET: ContextVar[tuple[str, ...]] = ContextVar("arbora_run_tool_subset", default=())
 _INSIDE_RUN: ContextVar[bool] = ContextVar("arbora_inside_agent_run", default=False)
+#: The WorkItem of the durable run this call is made in; empty outside of one.
+_ITEM: ContextVar[str] = ContextVar("arbora_asking_run_item", default="")
+
+
+def asking_run_item() -> str:
+    """The WorkItem of the run that makes this call; empty for a call outside of one."""
+    return _ITEM.get()
 
 
 def run_tool_subset() -> tuple[str, ...]:
@@ -25,13 +32,22 @@ def inside_agent_run() -> bool:
     return _INSIDE_RUN.get()
 
 
+def _item_inside(item: str) -> str:
+    return item or _ITEM.get()
+
+
 @contextmanager
-def bind_run_tool_subset(subset: tuple[str, ...]) -> Iterator[None]:
-    """Make ``subset`` the one the door enforces for calls made inside the block."""
+def bind_run_tool_subset(subset: tuple[str, ...], item: str = "") -> Iterator[None]:
+    """Make ``subset`` the one the door enforces for calls made inside the block.
+
+    ``item`` names the WorkItem of the run; a block without one stays in the run around it.
+    """
     token = _SUBSET.set(tuple(subset))
     inside = _INSIDE_RUN.set(True)
+    held = _ITEM.set(_item_inside(item))
     try:
         yield
     finally:
+        _ITEM.reset(held)
         _INSIDE_RUN.reset(inside)
         _SUBSET.reset(token)

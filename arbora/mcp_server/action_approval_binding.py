@@ -55,7 +55,11 @@ def one_shot_action_policies(
     )
     from arbora.epistemic import ClientContext
     from arbora.identity.ports import engine_identity_admin
-    from arbora.mcp_server.served_invocation import PLAN_LEASE_KIND, PoolLeases
+    from arbora.mcp_server.served_invocation import (
+        PLAN_LEASE_KIND,
+        PoolLeases,
+        PoolRuns,
+    )
 
     graph = str(session.graph)
 
@@ -104,6 +108,7 @@ def one_shot_action_policies(
             plan_lease_kind=PLAN_LEASE_KIND,
             gate_reader=no_gate,
             expected=lambda tenant: ExpectedGrants.of(runtime, graph, tenant),
+            runs=PoolRuns(pool, context),
         )
         bind_action_approvals(
             policies,

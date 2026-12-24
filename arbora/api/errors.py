@@ -1008,6 +1008,7 @@ _DETAIL_PROJECTORS: Mapping[
         ArboraErrorCode.POLICY_DENIED: _policy_details,
         ArboraErrorCode.APPROVAL_REQUIRED: _approval_details,
         ArboraErrorCode.SELF_APPROVAL: _approval_details,
+        ArboraErrorCode.PLAN_EXPIRED: _approval_details,
         ArboraErrorCode.CAPABILITY_UNAVAILABLE: capability_details,
         ArboraErrorCode.AMBIGUOUS_PROVIDER: capability_details,
     }

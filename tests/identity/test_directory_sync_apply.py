@@ -45,7 +45,7 @@ class Port:
 
     def __init__(self, existing, administrators=(), chief="chief"):
         self.existing, self.calls = existing, []
-        self.provider = {}
+        self.provider, self.refuses = {}, set()
         self.chief = chief
         _give(existing, administrators, chief)
 
@@ -70,13 +70,14 @@ class Port:
         row = _by_id(self.existing)[principal]
         return {*row["roles"], *self.provider.get(principal, ())}
 
+    def _answers_for(self, principal_id):
+        if principal_id in self.refuses:
+            raise IdentityRefused("IDENTITY_INVALID_REQUEST")
+
     def _change_user_role(self, principal_id, role_id, change):
+        self._answers_for(principal_id)
         row = _by_id(self.existing)[principal_id]
         _CHANGES[change](row["roles"], role_id)
-
-    def _create(self, username, **_request):
-        if not username.isascii():
-            raise IdentityRefused("IDENTITY_INVALID_REQUEST")
 
     def changed(self):
         """The writes, each as person, role or state, and what happened to it."""
@@ -93,8 +94,22 @@ def _users(*names, disabled=()):
     return [DirectoryUser(n, ("cn=eng",), disabled=n in disabled) for n in names]
 
 
+def _row(name, *roles, **changes):
+    row = {"username": name, "principal_id": f"p-{name}", "roles": list(roles)}
+    return {
+        **row,
+        "kind": "human",
+        "source": "jit:provider",
+        "status": "active",
+        "is_bootstrap": False,
+        **changes,
+    }
+
+
 def _run(port, directory, **changes):
-    config = SyncConfig(bind=BIND, mapping=MAPPING, **changes)
+    config = SyncConfig(
+        **{"bind": BIND, "mapping": MAPPING, "same_names": True, **changes}
+    )
     events: list = []
     report = asyncio.run(
         run_sync(port, None, {}, directory, config, emit=events.append)
@@ -103,20 +118,65 @@ def _run(port, directory, **changes):
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R010.2.3.2")
-def test_apply_orders_create_update_then_deprovision() -> None:
-    existing = [
-        {"username": "bob", "principal_id": "p-bob", "roles": ["operator"]},
-        {"username": "eve", "principal_id": "p-eve", "roles": ["engineer"]},
-    ]
-    port = Port(existing)
+def test_apply_orders_update_then_deprovision() -> None:
+    port = Port([_row("bob", "operator"), _row("eve", "engineer")])
     directory = Directory(_users("ann", "bob", "eve", "zed", "yan", disabled=("eve",)))
     report, events = _run(port, directory, max_deprovision_fraction=0.5)
-    assert (report.created, report.updated, report.deprovisioned) == (3, 1, 1)
+    assert (report.waiting, report.updated, report.deprovisioned) == (3, 1, 1)
     ops = [(f, o) for f, o, _ in port.calls]
-    assert ops.index(("user", "create")) < ops.index(("access", "change_user_role"))
     assert ops.index(("access", "change_user_role")) < ops.index(("user", "set_status"))
     assert ops[-1] == ("session", "revoke_all")
     assert events[-1]["outcome"] == "ok"
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R010.2.3.5")
+def test_the_sync_makes_no_account_for_somebody_who_never_signed_in() -> None:
+    """The sign-in would find the name taken and give the person a second account."""
+    port = Port([])
+    report, events = _run(port, Directory(_users("ann", "bob")))
+    assert {op for _, op, _ in port.calls} == {"list"}
+    assert (report.waiting, events[-1]["waiting"]) == (2, "2")
+
+
+def _what_the_sync_does_to_mallory(**changes):
+    """mallory chose the name of an administrator and of a disabled person at the provider."""
+    names = ("boss", "gone", "left")
+    port = Port([_row(name, "operator", **changes.pop(name, {})) for name in names])
+    entries = [
+        *_others(20),
+        DirectoryUser("boss", ("cn=chiefs",)),
+        DirectoryUser("gone", ("cn=ops",), disabled=True),
+        DirectoryUser("left"),
+    ]
+    mapping = {**MAPPING, "cn=chiefs": ["chief"]}
+    report, events = _run(port, Directory(entries), mapping=mapping, **changes)
+    return port.changed(), report, events
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R010.2.3.5")
+def test_a_name_from_the_provider_gives_and_takes_nothing_until_it_is_vouched_for() -> (
+    None
+):
+    changed, report, events = _what_the_sync_does_to_mallory(same_names=False)
+    assert changed == []
+    assert (report.refused, events[-1]["outcome"]) == (3, "incomplete")
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R010.2.3.5")
+@pytest.mark.parametrize("source", ["local", "ldap:corp"])
+def test_an_account_of_arbora_or_of_the_directory_follows_it(source) -> None:
+    changed, report, _ = _what_the_sync_does_to_mallory(
+        same_names=False, boss={"source": source}
+    )
+    assert changed == [("p-boss", "chief", "add"), ("p-boss", "operator", "remove")]
+    assert (report.updated, report.refused) == (1, 2)
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R010.2.3.5")
+def test_with_the_statement_of_the_operator_every_account_follows() -> None:
+    changed, report, _ = _what_the_sync_does_to_mallory(same_names=True)
+    assert {name for name, _, _ in changed} == {"p-boss", "p-gone", "p-left"}
+    assert report.refused == 0
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R010.2.3.2")
@@ -135,17 +195,6 @@ def test_bind_failure_and_deprovision_fraction_write_nothing() -> None:
     assert (
         IdentityUnavailable is not None
     )  # an empty snapshot is refused by the plan itself
-
-
-def _row(name, *roles, **changes):
-    row = {"username": name, "principal_id": f"p-{name}", "roles": list(roles)}
-    return {
-        **row,
-        "kind": "human",
-        "status": "active",
-        "is_bootstrap": False,
-        **changes,
-    }
 
 
 def _others(count, group="cn=eng"):
@@ -240,14 +289,11 @@ def test_a_failed_answer_or_one_without_groups_takes_nothing() -> None:
 
 @pytest.mark.spec("ARBORA-IDENTITY-R010.2.3.3")
 def test_a_person_the_engine_refuses_does_not_stop_the_others() -> None:
-    port = Port([_row("eve", "engineer")])
-    people = [
-        *_others(8),
-        DirectoryUser("jos\u00e9", ("cn=eng",)),
-        DirectoryUser("eve"),
-    ]
-    report, _ = _run(port, Directory(people))
-    assert (report.created, report.withdrawn, report.refused) == (8, 1, 1)
+    port = Port([_row("bob"), _row("eve", "engineer")])
+    port.refuses = {"p-bob"}
+    bob = DirectoryUser("bob", ("cn=eng",))
+    report, _ = _run(port, Directory([*_others(8), bob, DirectoryUser("eve")]))
+    assert (report.updated, report.withdrawn, report.refused) == (0, 1, 1)
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R010.2.3.3")
@@ -259,7 +305,7 @@ def test_two_administrators_who_leave_together_do_not_leave_arbora_without_one()
     for row in port.existing:
         row["roles"].append("chief")
     people = [*_others(18), DirectoryUser("ann"), DirectoryUser("eve")]
-    sync = SyncConfig(bind=BIND, mapping=config)
+    sync = SyncConfig(bind=BIND, mapping=config, same_names=True)
     report = asyncio.run(run_sync(port, None, {}, Directory(people), sync))
     assert (report.withdrawn, report.refused) == (1, 1)
     assert {name for name, _, _ in port.changed()} == {"p-ann"}
@@ -271,7 +317,7 @@ def test_an_administrator_of_the_provider_is_another_one(provider, refused) -> N
     port = Port([_row("eve", "chief"), _row("bob")])
     port.provider = provider
     people = [*_others(8), DirectoryUser("eve"), DirectoryUser("bob")]
-    sync = SyncConfig(bind=BIND, mapping={"cn=eng": ["chief"]})
+    sync = SyncConfig(bind=BIND, mapping={"cn=eng": ["chief"]}, same_names=True)
     report = asyncio.run(run_sync(port, None, {}, Directory(people), sync))
     assert (report.withdrawn, report.refused) == (1 - refused, refused)
 
@@ -279,7 +325,11 @@ def test_an_administrator_of_the_provider_is_another_one(provider, refused) -> N
 @pytest.mark.spec("ARBORA-IDENTITY-R010.2.3.3")
 def test_the_only_administrator_can_lose_a_role_that_does_not_administer() -> None:
     port = Port([_row("eve", "chief", "engineer")])
-    sync = SyncConfig(bind=BIND, mapping={"cn=eng": ["chief"], "cn=ops": ["engineer"]})
+    sync = SyncConfig(
+        bind=BIND,
+        mapping={"cn=eng": ["chief"], "cn=ops": ["engineer"]},
+        same_names=True,
+    )
     people = [*_others(8), DirectoryUser("eve", ("cn=eng",))]
     report = asyncio.run(run_sync(port, None, {}, Directory(people), sync))
     assert (report.updated, report.refused) == (1, 0)

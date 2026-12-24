@@ -316,7 +316,7 @@ def native_run_scope(
     )
     token = NATIVE_RUN.set(scope)
     try:
-        with bind_run_tool_subset(tool_subset):
+        with bind_run_tool_subset(tool_subset, work_item_id):
             yield
     finally:
         # Context copies in child tasks share revocation, not an everlasting fence.

@@ -58,6 +58,16 @@ class _Admin:
         return {}
 
 
+def _member(name: str) -> dict[str, Any]:
+    """Somebody who signed in through the provider before."""
+    return {
+        "username": name,
+        "principal_id": f"p-{name}",
+        "roles": [],
+        "source": "jit:provider",
+    }
+
+
 class _Store:
     def __init__(self, value: str | None) -> None:
         self.value = value
@@ -161,8 +171,9 @@ def test_host_schedules_the_directory_sync_job(
     monkeypatch.setenv("ARBORA_LDAP_BIND_DN", "cn=svc")
     monkeypatch.setenv("ARBORA_LDAP_GROUP_ROLES", json.dumps({"cn=eng": ["engineer"]}))
     monkeypatch.setenv("ARBORA_LDAP_MAX_DEPROVISION_FRACTION", "0.6")
+    monkeypatch.setenv("ARBORA_LDAP_SAME_NAMES_AS_PROVIDER", "true")
     monkeypatch.setenv("ARBORA_CURATOR_TICK_S", "0")
-    admin = _Admin(existing=[{"username": "eve", "principal_id": "p-eve", "roles": []}])
+    admin = _Admin(existing=[_member("ann"), _member("eve")])
     directory = _Directory()
     invocation = _compose(
         monkeypatch,
@@ -189,7 +200,8 @@ def test_host_schedules_the_directory_sync_job(
 
     asyncio.run(scenario())
     kinds = [(family, op) for family, op, _ in admin.calls]
-    assert ("user", "create") in kinds and ("user", "set_status") in kinds
+    assert ("user", "create") not in kinds
+    assert ("access", "change_user_role") in kinds and ("user", "set_status") in kinds
     assert ("session", "revoke_all") in kinds
     assert directory.binds == 2
 
