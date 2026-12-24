@@ -16,6 +16,7 @@ from arbora.identity.browser_runtime import (
 from arbora.identity.engine import IdentityUnavailable, Resolution
 from arbora.identity.issuer import claims_for
 from arbora.identity.ports import SessionState
+from arbora.security import person_reading
 
 from .test_engine_session_authority import reply_value
 from .test_issuer import SETTINGS
@@ -107,6 +108,33 @@ def test_converter_refuses_changed_or_missing_authority(fault):
             await BrowserCallerResolver(authority, verify, graph="fixture-graph")(
                 "fixture-jwt", TOKEN
             )
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R009.8")
+@pytest.mark.parametrize("fault", ["right", "ended", "unavailable"])
+def test_what_a_request_does_after_a_wait_asks_for_the_session_again(
+    monkeypatch, fault
+):
+    monkeypatch.setattr(person_reading, "RIGHT_AWAY_S", -1.0)
+
+    async def scenario():
+        authority = Authority()
+        caller = await BrowserCallerResolver(
+            authority, authority.verify, graph="fixture-graph"
+        )("fixture-jwt", TOKEN)
+        await person_reading.require_present_rights(caller)
+        if fault == "right":
+            fewer = SimpleNamespace(roles=authority.resolution.roles, scopes=())
+            authority.state = SimpleNamespace(resolution=fewer)
+        else:
+            authority.error = {
+                "ended": PermissionError("revoked"),
+                "unavailable": IdentityUnavailable("fixture"),
+            }[fault]
+        with pytest.raises(PermissionError):
+            await person_reading.require_present_rights(caller)
 
     asyncio.run(scenario())
 

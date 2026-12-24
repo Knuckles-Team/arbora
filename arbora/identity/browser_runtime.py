@@ -7,6 +7,8 @@ from typing import Any
 
 from starlette.responses import JSONResponse, RedirectResponse
 
+from arbora.security.person_reading import PresentRights
+
 from .engine import IdentityUnavailable
 from .issuer import require_token_binding
 from .ports import SessionState
@@ -63,6 +65,7 @@ class BrowserCallerResolver:
                 tenant_id=context["tenant"],
                 authenticated=True,
                 credential_expires_at=expiry,
+                present_rights=self._present_rights(credential, resolution),
             ),
             tenant=context["tenant"],
             scopes=frozenset(resolution.scopes),
@@ -76,6 +79,19 @@ class BrowserCallerResolver:
 
         _require_caller(session, state)
         return session
+
+    def _present_rights(self, credential: str, resolution: Any) -> PresentRights:
+        """What the request asks after a wait: this session and its rights, as they are."""
+
+        async def now() -> frozenset[str]:
+            state = await self.authority.resolve_session(credential)
+            return _rights(state.resolution)
+
+        return PresentRights(_rights(resolution), now)
+
+
+def _rights(resolution: Any) -> frozenset[str]:
+    return frozenset((*resolution.roles, *resolution.scopes))
 
 
 class BrowserAuthApplication:

@@ -67,7 +67,7 @@ def take_for_request(
 
 
 class RightsWithdrawn(PermissionError):
-    """The person of a running request lost a right that the request was admitted with."""
+    """The person of a running request lost a right of the request, or nobody can say."""
 
 
 class PresentRights:
@@ -94,9 +94,17 @@ class PresentRights:
         began = time.monotonic()
         if began - self._known_at <= RIGHT_AWAY_S:
             return
-        if self._held - frozenset(await self._read()):
+        if self._held - await self._now():
             raise RightsWithdrawn("a right of this person was withdrawn")
         self._known_at = began
+
+    async def _now(self) -> frozenset[str]:
+        try:
+            return frozenset(await self._read())
+        except PermissionError:
+            raise
+        except Exception as exc:
+            raise RightsWithdrawn("the rights of this person are unknown") from exc
 
 
 async def require_present_rights(session: Any) -> None:

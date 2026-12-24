@@ -138,6 +138,10 @@ class Engine:
             await client._send("ConnectorPack", params, TENANT_GRAPH)
 
 
+def _own_key() -> dict[str, str]:
+    return {"Idempotency-Key": uuid.uuid4().hex}
+
+
 class Person:
     """A person who calls the connector, and the connector's own count of the calls."""
 
@@ -146,8 +150,11 @@ class Person:
 
     def call(self, tool: str) -> str:
         """What the call of a tool answers: its result, or the refusal with its reason."""
+        return self.call_with(tool, _own_key())
+
+    def call_with(self, tool: str, headers: Mapping[str, str]) -> str:
         params = {"server": CONNECTOR, "tool": tool, "arguments": {}}
-        return self.use("fleet.call", params, {"Idempotency-Key": uuid.uuid4().hex})
+        return self.use("fleet.call", params, headers)
 
     def read(self) -> str:
         return self.use("fleet.resources.read", {"server": CONNECTOR, "uri": PAGE})
@@ -286,15 +293,20 @@ def test_a_retired_tool_is_refused_at_once(booted: tuple[Person, Engine]) -> Non
 
 
 @pytest.mark.spec("ARBORA-FLEET-R101.41")
-def test_what_a_call_takes(booted: tuple[Person, Engine], record_property: Any) -> None:
+@pytest.mark.parametrize("headers", [_own_key, dict], ids=["with a key", "without"])
+def test_what_a_call_takes(
+    booted: tuple[Person, Engine], record_property: Any, headers: Any
+) -> None:
     person, _engine = booted
     took = []
     for _ in range(100):
         began = time.perf_counter()
-        assert "four:" in person.call("four")
+        assert "four:" in person.call_with("four", headers())
         took.append((time.perf_counter() - began) * 1000)
     cuts = statistics.quantiles(took, n=100)
-    print(f"fleet.call p50 {cuts[49]:.1f} ms, p99 {cuts[98]:.1f} ms")
+    print(
+        f"fleet.call, key {bool(headers())}: p50 {cuts[49]:.1f} ms, p99 {cuts[98]:.1f} ms"
+    )
     record_property("fleet_call_p50_ms", round(cuts[49], 1))
 
 
