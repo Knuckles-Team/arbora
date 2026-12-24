@@ -33,6 +33,12 @@ class PresentPerson:
     roles: tuple[str, ...]
     groups: tuple[str, ...]
     scopes: tuple[str, ...]
+    #: When the engine last applied a sign-in to the person (epoch milliseconds).
+    last_sign_in_ms: int = 0
+
+
+def _last_sign_in(user: Mapping[str, Any]) -> int:
+    return int(user.get("last_login_at_ms") or 0)
 
 
 def _rows(value: Any, key: str) -> dict[str, Mapping[str, Any]]:
@@ -105,4 +111,5 @@ def present_person(
         roles=tuple(held),
         groups=tuple(sorted(joined)),
         scopes=_scopes_of([known[name] for name in held]),
+        last_sign_in_ms=_last_sign_in(user),
     )

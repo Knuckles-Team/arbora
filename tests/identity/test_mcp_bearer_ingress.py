@@ -70,7 +70,7 @@ def test_a_list_a_resource_and_a_prompt_need_a_caller_who_may_come_in(
         if bad == "token":
             raise BearerRefused(BearerRefusal.TOO_LONG_LIVED)
 
-    async def named(actor: Any, _claims: Any, _config: Any) -> Any:
+    async def named(actor: Any, *_: Any) -> Any:
         if bad == "person":
             raise PersonRefused("PERSON_REFUSED")
         return actor

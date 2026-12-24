@@ -53,25 +53,26 @@ def _nbf_iat_claims_invalid(claims: dict, now: float) -> bool:
     return False
 
 
+def request_scope() -> Mapping[str, Any]:
+    """The request that presents the token; outside of one nothing can be proven."""
+    from fastmcp.server.dependencies import get_http_request
+
+    from arbora.security.own_process import NO_REQUEST
+
+    try:
+        return get_http_request().scope
+    except RuntimeError:
+        return NO_REQUEST
+
+
 def _is_returned_credential(
     config: RuntimeConfig, claims: dict[str, Any], token: str
 ) -> bool:
     """Whether arbora's own credential came back at the MCP door (ARBORA-IDENTITY-R017.9)."""
-    from fastmcp.server.dependencies import get_http_request
+    from arbora.security.own_process import OwnCredentialRefused, refuse_own_credential
 
-    from arbora.security.own_process import (
-        NO_REQUEST,
-        OwnCredentialRefused,
-        refuse_own_credential,
-    )
-
-    scope: Mapping[str, Any]
     try:
-        scope = get_http_request().scope
-    except RuntimeError:  # outside a request nothing can prove an own call
-        scope = NO_REQUEST
-    try:
-        refuse_own_credential(config, claims, token, scope)
+        refuse_own_credential(config, claims, token, request_scope())
     except OwnCredentialRefused:
         return True
     return False
@@ -98,7 +99,7 @@ async def _claims_count(
 
     if _claims_refused(config, claims, token):
         return False
-    return not await directory_people(config).superseded(claims)
+    return not await directory_people(config).superseded(claims, request_scope())
 
 
 def _hardened_jwt_verifier(config: RuntimeConfig, **kwargs: Any) -> Any:

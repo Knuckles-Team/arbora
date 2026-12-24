@@ -313,6 +313,7 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
 - [ ] T9238 ARBORA-IDENTITY-R049 A fresh sign-in at the provider proves one approval. Size: S, 1 PR, 4 hours.
 - [ ] T9471 [US1] ARBORA-IDENTITY-R050 The rights of each role are derived from the operations' own declarations. Size: S, 1 PR, 3 hours.
 - [ ] T9475 [US1] ARBORA-IDENTITY-R054 Whoever runs the host can lock a person out and let them in again. Size: S, 1 PR, 2 hours.
+- [ ] T9493 [US1] ARBORA-IDENTITY-R009.8 One read of the person serves one request. Size: S, 1 PR, 3 hours.
 - [ ] T9476 [US1] ARBORA-IDENTITY-R055 A sign-out, a lock-out and a lost right end the person's earlier tokens. Size: M, 1 PR, 4 hours.
   - Files: `arbora/security/role_rights.py`, `arbora/identity/installation.py` (`role_scopes`), `tests/security/test_role_rights.py`.
   - Types: `role_rights(operations, classes) -> dict[str, tuple[str, ...]]`; `refusal_reason(role, scope, classes) -> str`.

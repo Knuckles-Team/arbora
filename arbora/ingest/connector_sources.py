@@ -23,6 +23,7 @@ from typing import Any, NamedTuple, cast
 
 from scion_sdk.ingest.service import KnowledgeIngest
 from scion_sdk.ingest.source_sync import (
+    CHECKPOINT_NAMESPACE,
     ContractSource,
     KvSourceCheckpoints,
     SourceSyncError,
@@ -50,6 +51,7 @@ from arbora.api.domain.ingest.service import (
 from arbora.api.domain.ingest.source_readers import (
     ReadersOf,
     administrators_only,
+    for_each_person,
     with_readers,
 )
 from arbora.api.invoke.pipeline import OperationRefused
@@ -268,11 +270,26 @@ class _ObservedIngest:
         return receipt
 
 
-class _HostCheckpoints(KvSourceCheckpoints):
-    """Source checkpoints that the host writes; a person has no right to shared records."""
+def _checkpoint_namespace(person: str | None) -> str:
+    """Where the common checkpoints are, or those of one person's own reads."""
+    if person is None:
+        return CHECKPOINT_NAMESPACE
+    whose = hashlib.sha256(person.encode()).hexdigest()
+    return f"{CHECKPOINT_NAMESPACE}.person.{whose}"
 
-    def __init__(self, client: Any, as_host: Callable[[], Any]) -> None:
-        super().__init__(client)
+
+class _HostCheckpoints(KvSourceCheckpoints):
+    """Source checkpoints that the host writes; a person has no right to shared records.
+
+    A run with the connector's own credential moves the checkpoint of the source. A run
+    with a person's credential sees what that person sees, so it has a checkpoint of its
+    own: it would otherwise move the common one past records that it never saw.
+    """
+
+    def __init__(
+        self, client: Any, as_host: Callable[[], Any], person: str | None
+    ) -> None:
+        super().__init__(client, namespace=_checkpoint_namespace(person))
         self._as_host = as_host
 
     async def store(self, state: Any, version: int) -> int:
@@ -377,12 +394,15 @@ class ConnectorIngestRunner:
         | None = None,
         readers_of: ReadersOf = administrators_only,
         work_session: Callable[[], Any] | None = None,
+        per_person: Callable[[str], bool] = for_each_person,
     ) -> None:
         """``data`` and ``control`` are views of the tenant's two graphs.
 
         They send each request for the session around it, so the runner says for each
-        step whether the caller or the host asks.
+        step whether the caller or the host asks. ``per_person`` says whether a server
+        is called with the caller's credential; without it every server counts as one.
         """
+        self._per_person = per_person
         self._fleet = fleet
         self._readers_of = readers_of
         self._data = data
@@ -458,10 +478,15 @@ class ConnectorIngestRunner:
             raise OperationRefused("NOT_FOUND", {"reason": "source is not declared"})
         return declaration, spec
 
+    def _checkpoints(self, server: str, caller: Any) -> _HostCheckpoints:
+        """The checkpoints that a run of this caller at the server reads and moves."""
+        person = _principal(caller) if self._per_person(server) else None
+        return _HostCheckpoints(self._data, self._as_host, person)
+
     async def _record(
         self, tenant: str, server: str, declaration: Any, spec: Any, caller: Any
     ) -> IngestSourceRecord:
-        checkpoints = KvSourceCheckpoints(self._data)
+        checkpoints = self._checkpoints(server, caller)
         with _caller_session(caller):
             state, _ = await checkpoints.load(declaration.connector, spec.source_id)
         return IngestSourceRecord(
@@ -622,6 +647,7 @@ class ConnectorIngestRunner:
                 ),
                 server=server,
                 session=FleetSourceSession(self._fleet, caller, server),
+                checkpoints=self._checkpoints(server, caller),
                 mode=mode,
                 job_id=item_id,
             )
@@ -688,12 +714,12 @@ class ConnectorIngestRunner:
         ingest: Any,
         server: str,
         session: FleetSourceSession,
+        checkpoints: _HostCheckpoints,
         mode: str,
         job_id: str,
     ) -> SourceSyncReport:
         """Run one claimed sync, if the engine has accepted a pack to judge it by."""
         connector = declaration.connector
-        checkpoints = _HostCheckpoints(client, self._as_host)
         try:
             contract = await self._contract_for(client, tenant, connector)
         except SourceSyncError as exc:

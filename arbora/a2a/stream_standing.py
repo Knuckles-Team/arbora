@@ -31,8 +31,8 @@ def stream_standing(
     started, rights = int(clock()), set[str]()
 
     async def admitted() -> None:
-        now = set((await people.standing(person)).scopes)
-        if await people.sessions_ended(person, started) or rights - now:
+        now = set((await people.standing_since(person, started)).scopes)
+        if rights - now:
             raise PersonRefused("TOKEN_SUPERSEDED")
         rights.update(now if not rights else ())
 

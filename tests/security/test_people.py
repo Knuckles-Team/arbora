@@ -105,12 +105,8 @@ class Engine:
             roles=self.roles,
             groups=("staff",),
             scopes=self.scopes.get(principal, HELD),
+            last_sign_in_ms=self.signed_in,
         )
-
-    async def signed_in_at(self, _principal: str) -> int:
-        if self.fault:
-            raise self.fault
-        return self.signed_in
 
     async def record(
         self, principal: str, before: str, after: str, note: str = ""

@@ -472,3 +472,35 @@ def test_a_long_token_stops_working_when_its_person_is_disabled() -> None:
         assert _api(stack, tokens[59]).status_code == 401
         assert _mcp(stack, tokens[59]) != "ok"
         assert call(page, "agents.tasks.list", {})[0] in (401, 403)
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R009.8")
+def test_a_right_withdrawn_while_an_approval_waits_counts_at_its_use() -> None:
+    operation = "eg.graph.CreateNodeIfAbsent"
+
+    def body(name: str) -> dict[str, Any]:
+        return {"node_id": f"note:{name}", "properties": {"name": name}}
+
+    settings: dict[str, Any] = {"ARBORA_EDITOR_CLAIM": "groups=writers"}
+    with installation(**settings) as (_stack, env, provider, browser):
+        code, out = run_command(env, "setup")
+        assert code == 0, out
+        ada = enter(provider, browser, "ada", groups=["writers"])
+        kept = confirm(ada, operation, body("kept"))
+        assert kept[0] == 200, kept
+        status, waits = call(ada, operation, body("late"))
+        assert status == 428, waits
+        # The provider takes her out of the group; her next sign-in elsewhere says so.
+        again = enter(provider, browser, "ada", groups=["staff"])
+        plan = {"Arbora-Plan-Ref": waits["error"]["details"]["plan_ref"]}
+        found = {}
+        for name, person in (("earlier", ada), ("again", again)):
+            answer = person.send(
+                "POST",
+                f"/api/v1/ops/{operation}",
+                json=body("late"),
+                headers={"Idempotency-Key": secrets.token_hex(8), **plan},
+            )
+            found[name] = (answer.status_code, answer.text[:400])
+        assert {status for status, _ in found.values()} <= {401, 403}, found
+        assert call(again, "agents.tasks.list", {})[0] == 200

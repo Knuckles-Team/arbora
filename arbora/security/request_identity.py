@@ -891,19 +891,19 @@ async def actor_from_bearer_token(
         raise PermissionError("direct service bearer required")
     if own_process:
         return actor
-    return await named_person(actor, claims, keys.config)
+    return await named_person(actor, claims, keys.config, scope)
 
 
 async def named_person(
-    actor: ActorContext, claims: Mapping[str, Any], config: RuntimeConfig
+    actor: ActorContext,
+    claims: Mapping[str, Any],
+    config: RuntimeConfig,
+    scope: Mapping[str, Any] = NO_REQUEST,
 ) -> ActorContext:
-    """``actor`` as every door hands it on: a person by their id in the engine.
-
-    Each door calls this once, directly after the token was verified.
-    """
+    """A person by their id in the engine; once, directly after the token was verified."""
     from .people import directory_people
 
-    return await directory_people(config).name(actor, claims)
+    return await directory_people(config).name(actor, claims, scope)
 
 
 async def verify_local_bearer_token(

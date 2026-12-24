@@ -26,14 +26,13 @@ class People:
         self.disabled, self.ended_at = False, 0
         self.asked: list[str] = []
 
-    async def standing(self, principal: str) -> Any:
+    async def standing_since(self, principal: str, started: int) -> Any:
         self.asked.append(principal)
         if self.disabled:
             raise PersonRefused("PERSON_REFUSED")
+        if started <= self.ended_at:
+            raise PersonRefused("TOKEN_SUPERSEDED")
         return SimpleNamespace(scopes=tuple(self.scopes))
-
-    async def sessions_ended(self, _principal: str, started: int) -> bool:
-        return started <= self.ended_at
 
 
 class Stream:

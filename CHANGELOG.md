@@ -50,6 +50,7 @@
 
 ### Changed
 
+- Arbora reads a person's account, token times and rights once for each request instead of several times. After any wait it reads them again: at the use of a plan or an approval, before each step of a run, and at each renewal of a stream.
 - Upgrade arbora in place: an older arbora can not read the stored registration of a server once this version has noted a failed release proof in it.
 - `access.leases.list` and `access.leases.get` show a plan or an approval without the request it is about. `identity.mode_transition` accepts only `external`. The directory sync leaves the emergency account alone and reports who is missing in the directory. A masked value on the approval page says what kind of value it hides. Ending the sessions of a person says that the session at the provider stays. A stream ends when its person may no longer come in.
 - Every tool of a configured connector asks a person for each call until its release is proven, or until an administrator has confirmed the connector's tools and effects once. `fleet.servers` shows the call that confirms them. A new tool asks again.
@@ -139,6 +140,7 @@
 
 ### Fixed
 
+- A person who sees less in a source no longer makes later syncs of other people skip records. Where a connector is reached with the caller's own credential, each person has a checkpoint of their own; the first sync after the update reads such a source again.
 - A limit on the number of actions counts every action of its time window. When there are more than arbora can read, the limit counts as reached.
 - `ingest.jobs.cancel` answers `NOT_FOUND` for a job that is not yours to cancel. Before, it answered that nothing was applied.
 - Each request to the engine carries the identity of the one who asks. A request without an identity is refused before it is sent.
@@ -214,6 +216,10 @@
 
 ### Security
 
+- A call that is repeated on a new connection, a read of a prompt or a resource and a request about a running task ask the engine directly before they are sent whether the connector is still allowed.
+- A confirmed tool of a connector without a proven release asks again when its description or its input schema changes.
+- The reason why a connector is out of service is shown only to who may use it. Everybody else gets the answer for an unknown tool.
+- A local server that arbora starts loads no Python module from the folder in which arbora runs (`PYTHONSAFEPATH=1`). A server that is started as a script and imports files beside it names their folder in `PYTHONPATH`.
 - `eg.graph.AddNode` needs a plan and an approval, because it replaces every field of a node that is there. To create a node call `eg.graph.CreateNodeIfAbsent`; to change single fields call `eg.graph.CompareAndSetNodeFields`, or `upsert_node` in a batch. `eg.transactions.TxnAddNode` is no longer offered. A source drain that also withdraws what is missing (`full`, `reconcile`) asks as well.
 - A SPARQL update runs without a question only when it is one `INSERT DATA`. Every other update needs a plan and an approval. A query plan in packed bytes is refused; send the plan itself with `eg.query.UnifiedQuery`.
 - A connector call that an operation makes passes the same confirmation, approval and audit as a direct `fleet.call`. A tool that asks a person is refused inside an operation; approve the operation or call the tool directly.

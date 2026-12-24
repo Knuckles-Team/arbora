@@ -299,7 +299,9 @@ def _bind_source_readers(readers: Any, fleet_mux: Any) -> None:
     def config_of(name: str) -> Any:
         return getattr(fleet_mux.children.get(name), "cfg", None)
 
-    readers.bind(config_of, _registered_server)
+    from arbora.fleet.oauth_brokers import answers_per_person
+
+    readers.bind(config_of, _registered_server, answers_per_person)
 
 
 def _bind_served_fleet(

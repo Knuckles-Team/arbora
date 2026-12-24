@@ -136,7 +136,10 @@ def _with_ingest_runner(
     """
     if not bindings or "fleet_gateway" not in bindings or "ingest_runner" in bindings:
         return bindings
-    from arbora.api.domain.ingest.source_readers import administrators_only
+    from arbora.api.domain.ingest.source_readers import (
+        administrators_only,
+        for_each_person,
+    )
     from arbora.ingest.connector_sources import ConnectorIngestRunner
     from arbora.mcp_server.served_engine import SessionRoutedClient
     from arbora.semantic_provisioning import CONTROL_GRAPH
@@ -147,7 +150,8 @@ def _with_ingest_runner(
         # where the runner says so. Without a session it is refused.
         data=SessionRoutedClient(pool, graph),
         control=SessionRoutedClient(pool, CONTROL_GRAPH),
-        readers_of=bindings.get("source_readers", administrators_only),
+        readers_of=(readers := bindings.get("source_readers", administrators_only)),
+        per_person=getattr(readers, "per_person", for_each_person),
         work_session=work_session,
     )
     return {**bindings, "ingest_runner": runner}
