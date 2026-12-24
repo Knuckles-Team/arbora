@@ -27,15 +27,17 @@ from arbora.api.registry import (
 from arbora.core.agent_names import OWN_WORK_SCOPE
 from arbora.core.run_limit_fields import RUN_LIMIT_NOT_ENFORCED, named_run_limit
 
-_MESSAGE_EXAMPLE = {
-    "role": "user",
-    "messageId": "message-1",
-    "parts": [{"kind": "text", "text": "Which services are running?"}],
-}
-
 
 class AgentRunParams(Params):
-    message: dict[str, Any] = Field(examples=[_MESSAGE_EXAMPLE])
+    message: dict[str, Any] = Field(
+        examples=[
+            {
+                "role": "user",
+                "messageId": "message-1",
+                "parts": [{"kind": "text", "text": "Which services are running?"}],
+            }
+        ]
+    )
     context_budget_tokens: int | None = Field(default=None, ge=256, le=1_000_000)
     #: An assistant profile for the run (ARBORA-OPS-R897.6). Arbora forwards it
     #: in the message metadata and reads nothing of the profile: admission has

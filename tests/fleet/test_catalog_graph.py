@@ -11,8 +11,9 @@ from typing import Any
 from urllib.parse import quote
 
 import pytest
+from medulla import EngineResponseError
 
-from arbora.fleet import catalog_graph
+from arbora.fleet import catalog_graph, catalog_write
 from arbora.fleet import onboarding_capture as _onboarding_capture
 from arbora.fleet.catalog_composition import rejection_codes
 from arbora.fleet.catalog_graph import (
@@ -27,6 +28,11 @@ from arbora.fleet.catalog_graph import (
     task_iri,
     to_ntriples,
 )
+from arbora.fleet.catalog_replay import CatalogDeltaReceipt
+from arbora.fleet.catalog_write import CatalogLedger, CatalogWrite
+from arbora.fleet.kept_refusals import KeptRefusals
+from arbora.fleet.onboarding import OnboardingStepRefused
+from tests.engine_wire import applied
 
 
 def _entry(kind: str, name: str, uri: str, body: Any) -> SimpleNamespace:
@@ -136,9 +142,20 @@ def test_ntriples_escape_literals_and_dedupe() -> None:
     ]
 
 
+def _plain(term: str) -> str:
+    return json.loads(term) if term.startswith('"') else term[1:-1]
+
+
+def _item_of(triples: Any, subjects: set[str]) -> dict[str, str]:
+    """The catalog item that each node belongs to: itself, or what it assigns."""
+    assigned = {s: o[1:-1] for s, p, o in triples if p.endswith("assignedTo")}
+    owners = {s: item for s, item in assigned.items() if item in subjects}
+    return {s: s for s in subjects} | owners
+
+
 class _Graph:
-    """An in-memory stand-in for the engine graph behind ``AddTriples``,
-    ``RemoveTriples`` and ``Sparql`` (the three methods the catalog write uses)."""
+    """An in-memory stand-in for the engine graph behind the change envelope
+    and ``Sparql``, the two methods the catalog write uses."""
 
     LINE = re.compile(r'^<([^>]*)> <([^>]*)> (<[^>]*>|".*") \.$')
 
@@ -146,8 +163,11 @@ class _Graph:
         self.lines: set[str] = set()
         self.add_calls: list[int] = []
         self.removed: list[str] = []
-        monkeypatch.setattr("medulla.generated.graph.send_add_triples", self.add)
-        monkeypatch.setattr("medulla.generated.graph.send_remove_triples", self.remove)
+        self.envelopes: list[dict[str, Any]] = []
+        monkeypatch.setattr(
+            "medulla.generated.transactions.send_apply_change_envelope_draft",
+            self.commit,
+        )
         monkeypatch.setattr("medulla.generated.reasoning.send_sparql", self.sparql)
         monkeypatch.setattr(
             "arbora.semantic_provisioning.bind_session_graph",
@@ -159,11 +179,22 @@ class _Graph:
         self.add_calls.append(len(lines))
         self.lines |= set(lines)
 
-    async def remove(self, _client: Any, params: dict[str, Any], _graph: str) -> int:
-        lines = set(params["ntriples"].splitlines())
-        self.removed += sorted(lines)
-        self.lines -= lines
-        return len(lines)
+    async def commit(
+        self, client: Any, params: dict[str, Any], graph: str, *, idempotency_key: str
+    ) -> Any:
+        """One commit: nobody reads between its steps."""
+        draft = params["draft"]
+        assert idempotency_key == draft["envelope_id"]  # a repeat finds the first one
+        self.envelopes.append(draft)
+        for operation in draft["mutation"]["operations"]:
+            method = operation["method"]
+            if method["method"] == "AddTriples":
+                await self.add(client, method["params"], graph)
+                continue
+            lines = set(method["params"]["ntriples"].splitlines())
+            self.removed += sorted(lines)
+            self.lines -= lines
+        return SimpleNamespace(payload=applied(params))
 
     def triples(self) -> list[tuple[str, str, str]]:
         return [m.groups() for m in map(self.LINE.match, sorted(self.lines)) if m]  # type: ignore[misc]
@@ -177,23 +208,21 @@ class _Graph:
     def _receipt_rows(self, tenant: str) -> list[list[dict[str, str]]]:
         by_node: dict[str, dict[str, str]] = {}
         for s, p, o in self.triples():
-            by_node.setdefault(s, {})[p.rsplit("delta", 1)[-1]] = o[1:-1]
-        keys = ("Tenant", "Generation", "Sequence", "Item", "Op", "Digest")
+            by_node.setdefault(s, {})[p.rsplit("delta", 1)[-1]] = _plain(o)
+        keys = ("Tenant", "Generation", "Sequence", "Item", "Op", "Digest", "Items")
         return [
-            [self._term(f'"{n[k]}"') for k in keys]
+            [{"kind": "literal", "value": n[k]} for k in keys]
             for n in by_node.values()
             if n.get("Tenant") == tenant
         ]
 
     def _node_rows(self, subjects: set[str]) -> list[list[dict[str, str]]]:
         triples = self.triples()
-        owned = {
-            s for s, p, o in triples if p.endswith("assignedTo") and o[1:-1] in subjects
-        }
+        item_of = _item_of(triples, subjects)
         return [
-            [self._term(f"<{s}>"), self._term(f"<{p}>"), self._term(o)]
+            [self._term(f"<{term}>") for term in (item_of[s], s, p)] + [self._term(o)]
             for s, p, o in triples
-            if s in subjects | owned
+            if s in item_of
         ]
 
     async def sparql(self, _client: Any, params: dict[str, Any], _graph: str) -> Any:
@@ -213,8 +242,21 @@ def _fleet() -> SimpleNamespace:
         ),
         tenant_client=object(),
         surfaces={},
+        refusals=KeptRefusals(),
         _tenant=lambda: "acme",
+        catalog_ledger=lambda: CatalogLedger(object(), "tenant__homelab", "acme"),
     )
+
+
+async def _catalog_pass(fleet: Any, connector: str, pack: Any) -> None:
+    """The catalog step of a pass, for one connector; its refusal is raised."""
+    from arbora.fleet.fleet_import import Prepared
+    from arbora.fleet.onboarding import FleetOnboarding
+
+    endpoint = _onboarding_capture.FleetEndpoint(name=connector, url="http://c/mcp")
+    write = FleetOnboarding.catalog_of(fleet, Prepared(endpoint, pack))
+    for refusal in (await FleetOnboarding.write_catalogs(fleet, [write])).values():
+        raise refusal
 
 
 def _rich_pack(
@@ -249,14 +291,11 @@ def _rich_pack(
 
 
 async def _write(graph: _Graph, pack: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    from arbora.fleet import onboarding
-
     monkeypatch.setattr(
         "arbora.semantic_provisioning.catalog_content_digest",
         lambda _pack: "e" * 64,
     )
-    endpoint = _onboarding_capture.FleetEndpoint(name="c", url="http://c/mcp")
-    await onboarding.FleetOnboarding.write_catalog(_fleet(), endpoint, pack)  # type: ignore[arg-type]
+    await _catalog_pass(_fleet(), "c", pack)
 
 
 @pytest.mark.spec("ARBORA-FLEET-R041.17.2")
@@ -271,22 +310,19 @@ async def test_a_refused_catalog_write_fails_the_connector_with_its_code(
         "arbora.semantic_provisioning.catalog_content_digest",
         lambda _pack: "e" * 64,
     )
-    endpoint = _onboarding_capture.FleetEndpoint(
-        name="servicenow-mcp", url="http://sn/mcp"
-    )
-    await onboarding.FleetOnboarding.write_catalog(fleet, endpoint, _pack())  # type: ignore[arg-type]
+    await _catalog_pass(fleet, "servicenow-mcp", _pack())
     assert f"<{KG}systemPromptFor>" in "\n".join(graph.lines)
     assert fleet.surfaces["servicenow-mcp"]["catalog_triples"] > 10
 
-    class EngineRefusal(RuntimeError):
-        code = "SHACL_VIOLATION"
-
     async def refused(*_args: Any, **_kwargs: Any) -> None:
-        raise EngineRefusal("a data resource serves no class")
+        raise EngineResponseError("SHACL_VIOLATION", "a data resource serves no class")
 
-    monkeypatch.setattr(catalog_graph, "write_catalog", refused)
+    monkeypatch.setattr(
+        "medulla.generated.transactions.send_apply_change_envelope_draft", refused
+    )
+    graph.lines.clear()  # the engine holds nothing: everything is written again
     with pytest.raises(onboarding.OnboardingStepRefused) as refusal:
-        await onboarding.FleetOnboarding.write_catalog(fleet, endpoint, _pack())  # type: ignore[arg-type]
+        await _catalog_pass(fleet, "servicenow-mcp", _pack())
     report = fleet.surfaces["servicenow-mcp"]
     assert "SHACL_VIOLATION" in report["catalog_error"]
     # The state, and the code that the status, the metric and the page read.
@@ -308,15 +344,12 @@ async def test_onboarding_writes_owner_version_hops_and_schema_nodes(
     tool = asset_iri("c", "tool", "get_incidents")
     field = asset_iri("c", "field", "incidents.number")
     resource = asset_iri("c", "resource", "incidents")
-    flat = {(s, p, o) for s, p, o in triples}
 
     def has(s: str, p: str, o: str) -> bool:
-        return (s, p, o) in flat
+        return (s, p, o) in triples
 
-    # Owner missing: the importing principal holds the assignment, flagged.
-    steward = tool.replace("urn:arbora:asset:", "urn:arbora:steward:", 1)
-    assert has(steward, f"{CAT}assignedTo", f"<{tool}>")
-    assert has(steward, f"{CAT}principal", "<urn:arbora:principal:svc%3Aarbora>")
+    # No declared owner: the mark says so, and nobody is named as one.
+    assert not any("StewardshipAssignment" in line for line in graph.lines)
     assert has(tool, f"{CAT}flag", '"owner_missing"')
     assert has(tool, f"{CP}packVersion", '"' + "e" * 64 + '"')
     # One lineage edge plus the direct edge per hop.
@@ -326,6 +359,9 @@ async def test_onboarding_writes_owner_version_hops_and_schema_nodes(
         '"operation"',
     )
     assert has(tool, f"{CAT}lineageTo", f"<{resource}>")
+    # A lineage read that starts at the connector finds its tools by the direct edge.
+    assert has(connector_iri("c"), f"{CAT}lineageTo", f"<{tool}>")
+    assert not any("urn:arbora:lineage:connector:" in line for line in graph.lines)
     assert has(resource, f"{CAT}lineageTo", f"<{field}>")
     # Schema, key and field nodes; an unmapped field is flagged.
     assert has(asset_iri("c", "schema", "incidents"), RDF_TYPE, f"<{CAT}SchemaAsset>")
@@ -336,8 +372,13 @@ async def test_onboarding_writes_owner_version_hops_and_schema_nodes(
     assert catalog_gaps(_rich_pack(owner=None)) == {
         "unmapped_fields": {"incidents": ["note"]}
     }
-    assert not any(s == asset_iri("c", "field", "incidents.note") for s, _, _ in flat)
+    assert asset_iri("c", "field", "incidents.note") not in {s for s, _, _ in triples}
 
+
+@pytest.mark.spec("ARBORA-FLEET-R041.17.1")
+async def test_onboarding_writes_the_declared_owner(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     owned = _Graph(monkeypatch)
     await _write(owned, _rich_pack(owner="team:itsm"), monkeypatch)
     assert has_flag(owned, "owner_missing") is False
@@ -348,7 +389,7 @@ def has_flag(graph: _Graph, flag: str) -> bool:
     return any(f'"{flag}"' in line for line in graph.lines)
 
 
-OWN = "https://example.test/ontology/connector/notes#"
+OWN = "https://knuckles-team.github.io/ontology/connector/notes#"
 
 
 def _own_class_pack() -> SimpleNamespace:
@@ -387,12 +428,42 @@ def test_a_resource_serves_the_class_its_own_ontology_declares() -> None:
 
 
 @pytest.mark.spec("ARBORA-FLEET-R041.17.3")
+def test_the_catalog_says_of_an_own_class_that_it_is_a_class() -> None:
+    """The tenant graph does not hold the ontology of a connector."""
+    base = catalog_triples("notes", _own_class_pack())
+    typed = {s for s, p, o in base if p == RDF_TYPE and o == catalog_graph.OWL_CLASS}
+    assert typed == {f"{OWN}Note"}  # Incident is a class of the engine
+
+
+CONNECTORS = "https://knuckles-team.github.io/ontology/connector/"
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.17.3")
+@pytest.mark.parametrize(
+    ("iri", "own"),
+    [
+        (f"{CONNECTORS}notes-mcp#Note", True),
+        (f"{CONNECTORS}notes#Note", True),
+        (f"{CONNECTORS}not#Note", False),
+        (f"{CONNECTORS}notes-mcp-two#Note", False),
+        (f"{CONNECTORS}other#Note", False),
+        (f"{KG}Note", False),
+        (f"{CAT}Note", False),
+        ("https://example.test/connector/notes#Note", False),
+        ("urn:arbora:asset:other:tool:run", False),
+    ],
+)
+def test_a_pack_declares_classes_in_its_own_namespace_only(iri: str, own: bool) -> None:
+    typed = catalog_graph._own_class("notes-mcp", iri, {"Note": iri})
+    assert typed == ([(iri, RDF_TYPE, catalog_graph.OWL_CLASS)] if own else [])
+    assert catalog_graph._own_class("notes-mcp", iri, {}) == []
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.17.3")
 def test_a_source_without_a_class_is_no_data_resource_and_is_named() -> None:
     pack = _own_class_pack()
     base = catalog_triples("notes", pack)
-    extra = catalog_graph.enrichment_triples(
-        "notes", pack, base, importer="svc", version="1"
-    )
+    extra = catalog_graph.enrichment_triples("notes", pack, base, version="1")
     assert not any("changes" in str(term) for t in (*base, *extra) for term in t)
     assert catalog_gaps(pack) == {
         "unmapped_fields": {"notes": ["color"]},
@@ -436,9 +507,7 @@ def test_the_catalog_of_a_published_connector_names_only_known_terms(
 ) -> None:
     pack = _real_pack(connector)
     base = catalog_triples(connector, pack)
-    extra = catalog_graph.enrichment_triples(
-        connector, pack, base, importer="svc", version="1"
-    )
+    extra = catalog_graph.enrichment_triples(connector, pack, base, version="1")
     served = _served_classes(base)
     assert len(served) == resources
     # A class of the connector's own ontology is never written as a core class.
@@ -454,9 +523,11 @@ async def test_departed_nodes_are_removed_and_batches_are_split(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     graph = _Graph(monkeypatch)
-    monkeypatch.setattr(catalog_graph, "batch_max_triples", lambda: 7)
+    monkeypatch.setattr(catalog_write, "batch_max_triples", lambda: 20)
     await _write(graph, _rich_pack(owner=None, tools=("a", "b")), monkeypatch)
-    assert len(graph.add_calls) > 1 and max(graph.add_calls) <= 7
+    assert len(graph.add_calls) > 1 and max(graph.add_calls) <= 20
+    # A first write is one commit that replaces nothing.
+    assert (len(graph.envelopes), graph.removed) == (1, [])
     gone = asset_iri("c", "tool", "b")
     assert any(gone in line for line in graph.lines)
     await _write(graph, _rich_pack(owner=None, tools=("a",)), monkeypatch)
@@ -464,29 +535,115 @@ async def test_departed_nodes_are_removed_and_batches_are_split(
     assert any(line.startswith(f"<{gone}>") for line in graph.removed)
 
 
+@pytest.mark.spec("ARBORA-FLEET-R041.25")
+@pytest.mark.parametrize("size", [20, 50_000])
+async def test_a_renewed_item_changes_in_one_commit(
+    monkeypatch: pytest.MonkeyPatch, size: int
+) -> None:
+    graph = _Graph(monkeypatch)
+    monkeypatch.setattr(catalog_write, "batch_max_triples", lambda: size)
+    await _write(graph, _rich_pack(owner="urn:team:one"), monkeypatch)
+    tool = asset_iri("c", "tool", "get_incidents")
+    # Another connector's node, and a link that the engine wrote about this one.
+    foreign = {
+        f'<{asset_iri("other", "tool", "x")}> <{CP}digest> "f" .',
+        f"<{tool}> <{CAT}lineageTo> <{asset_iri('other', 'tool', 'x')}> .",
+    }
+    graph.lines |= foreign
+    before = set(graph.lines)
+    pack = _rich_pack(owner="urn:team:two")
+    pack.archive.entries[0] = _entry(
+        "tool", "get_incidents", "tool://c/get_incidents", {"description": "new text"}
+    )
+
+    async def refused(*_args: Any, **_kwargs: Any) -> Any:
+        return SimpleNamespace(payload={"error": "conflict"})
+
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            "medulla.generated.transactions.send_apply_change_envelope_draft", refused
+        )
+        with pytest.raises(OnboardingStepRefused, match="not committed"):
+            await _write(graph, pack, monkeypatch)
+    assert graph.lines == before  # a refused change leaves the old values
+
+    await _write(graph, pack, monkeypatch)
+    assert len(graph.envelopes) == 2  # the first write and this change
+    held: dict[tuple[str, str], list[str]] = {}
+    for s, p, o in graph.triples():
+        held.setdefault((s, p), []).append(o)
+    assert len(held[tool, f"{CP}digest"]) == 1
+    assert held[tool, "http://www.w3.org/2000/01/rdf-schema#comment"] == ['"new text"']
+    owners = [o for (_s, p), o in held.items() if p == f"{CAT}principal"]
+    assert owners and all(o == ["<urn:team:two>"] for o in owners)
+    assert foreign <= graph.lines
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.25")
+async def test_a_forged_receipt_or_link_removes_no_foreign_node(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Whoever may write triples can write a receipt; arbora must not delete for them."""
+    graph = _Graph(monkeypatch)
+    await _write(graph, _rich_pack(owner=None, tools=("a", "b")), monkeypatch)
+    victim, gone = asset_iri("other", "tool", "x"), asset_iri("c", "tool", "b")
+    plan = "urn:acme:plan"
+    foreign = {
+        f'<{victim}> <{CP}digest> "f" .',
+        f'<{plan}> <{CAT}title> "secret" .',
+        f"<{plan}> <{CAT}assignedTo> <{gone}> .",  # looks like an attachment
+    }
+    graph.lines |= foreign
+    for sequence, node in enumerate((connector_iri("c"), "urn:acme:nobody"), 2):
+        named = ((victim, "0"), (plan, "0"), (gone, "0"), ("urn:x> <urn:y", "0"))
+        forged = CatalogDeltaReceipt("acme", 1, sequence, node, "upsert", named)
+        graph.lines |= set(to_ntriples(forged.triples()).splitlines())
+    await _write(graph, _rich_pack(owner=None, tools=("a",)), monkeypatch)
+    assert foreign <= graph.lines
+    assert not any(line.startswith(f"<{gone}>") for line in graph.lines)
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.17.2")
+@pytest.mark.parametrize("field", ["owner", "property", "ontology_class"])
+def test_a_declaration_cannot_bring_a_triple_of_its_own(field: str) -> None:
+    bad = "urn:a> <urn:b> <urn:c> .\n<urn:victim"
+    pack = _rich_pack(owner=bad if field == "owner" else None)
+    if field != "owner":
+        entry = pack.archive.entries[-1]
+        declared = json.loads(entry.body)
+        mapping = declared["schema_mappings"]["Incident"]
+        if field == "property":
+            mapping["fields"]["number"]["property"] = bad
+        else:
+            mapping["ontology_class"] = bad
+        entry.body = json.dumps(declared).encode()
+    with pytest.raises(ValueError, match="not an IRI"):
+        CatalogWrite.of("c", pack)
+
+
 @pytest.mark.spec("ARBORA-FLEET-R022")
-async def test_write_catalog_records_one_receipt_per_change_and_replays(
+async def test_each_changed_connector_has_one_receipt_that_replays(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from arbora.fleet.catalog_replay import read_receipts, replay_deltas
 
     graph = _Graph(monkeypatch)
     await _write(graph, _rich_pack(owner=None), monkeypatch)
-    receipts = await read_receipts(object(), "g", "acme")
-    assert [r.sequence for r in receipts] == list(range(1, len(receipts) + 1))
-    assert {r.op for r in receipts} == {"upsert"}
-    first = len(receipts)
-    await _write(graph, _rich_pack(owner=None), monkeypatch)
-    assert (
-        len(await read_receipts(object(), "g", "acme")) == first
-    )  # no change, no receipt
+    await _write(graph, _rich_pack(owner=None), monkeypatch)  # no change, no receipt
+    (first,) = await read_receipts(object(), "g", "acme")
+    assert (first.sequence, first.op, first.item_id) == (
+        1,
+        "upsert",
+        connector_iri("c"),
+    )
+    assert asset_iri("c", "tool", "get_incidents") in dict(first.items)
     await _write(graph, _rich_pack(owner=None, tools=("other",)), monkeypatch)
     later = await read_receipts(object(), "g", "acme")
-    assert any(r.op == "remove" for r in later)
-    state: dict[str, str] = {}
-    replay_deltas(later, state=state, applied=set())
-    assert asset_iri("c", "tool", "other") in state
-    assert asset_iri("c", "tool", "get_incidents") not in state
+    state: dict[str, dict[str, str]] = {}
+    assert replay_deltas(later, state=state, applied=set()) == 2
+    items = state[connector_iri("c")]
+    assert asset_iri("c", "tool", "other") in items
+    assert asset_iri("c", "tool", "get_incidents") not in items
 
 
 @pytest.mark.spec("ARBORA-FLEET-R041.17")

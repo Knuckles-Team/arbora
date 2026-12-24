@@ -80,12 +80,17 @@ class ConnectionPolicy:
 
     @property
     def sends_arbora_credentials(self) -> bool:
-        """Only a connector receives an arbora credential."""
-        return self.server_class is ServerClass.CONNECTOR
+        """Only a connector that is switched on receives an arbora credential."""
+        return self._switched_on(ServerClass.CONNECTOR)
 
     @property
     def callable(self) -> bool:
-        return self.server_class is not ServerClass.PENDING
+        return self._switched_on(ServerClass.CONNECTOR, ServerClass.EXTERNAL)
+
+    def _switched_on(self, *classes: ServerClass) -> bool:
+        """One of these classes, and not switched off by a person or a missing record."""
+        desired = "enabled" if self.registration is None else self.registration.desired
+        return self.server_class in classes and desired == "enabled"
 
 
 def policy_for(server: str) -> ConnectionPolicy:
@@ -206,10 +211,16 @@ def tool_needs_approval(registration: ServerRegistration, tool: str) -> bool:
 
 
 def call_needs_approval(server: str, tool: str) -> bool:
-    """:func:`tool_needs_approval` for the server's current registration."""
+    """:func:`tool_needs_approval` for the server's current registration.
+
+    A tool of a connector whose release is not proven yet needs one when it is
+    destructive, admin or undeclared.
+    """
+    from arbora.fleet.release_proof import asks_until_proven
+
     registration = policy_for(server).registration
     if registration is None or registration.kind != "external":
-        return False
+        return asks_until_proven(server, tool)
     return tool_needs_approval(registration, tool)
 
 

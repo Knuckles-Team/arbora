@@ -513,6 +513,11 @@ def _class_evidence(call: _Call) -> dict[str, str]:
     return {} if judged == call.op.id else {"action_class": judged}
 
 
+def _release_evidence(decision: FleetCallDecision | None) -> dict[str, str]:
+    """The mark of a connector whose release is not proven (ARBORA-FLEET-R101.27)."""
+    return {"release": decision.release} if decision and decision.release else {}
+
+
 def _client_evidence(call: _Call) -> dict[str, str]:
     """The client of a person's own decision (ARBORA-OPS-R918.27)."""
     return {"client": call.caller.client} if call.caller.client else {}
@@ -520,8 +525,12 @@ def _client_evidence(call: _Call) -> dict[str, str]:
 
 def _evidence(call: _Call, extra: Mapping[str, str] | None) -> dict[str, str]:
     """Counts and identifiers only: screening fields and the hook decisions."""
-    named = {**_class_evidence(call), **_client_evidence(call)}
-    named |= confirmation_evidence(call.caller)
+    named = {
+        **_class_evidence(call),
+        **_client_evidence(call),
+        **_release_evidence(call.decision),
+        **confirmation_evidence(call.caller),
+    }
     merged = {**named, **call.admission_evidence, **(extra or {})}
     if call.hook_records and "hooks" not in merged:
         merged["hooks"] = json.dumps(

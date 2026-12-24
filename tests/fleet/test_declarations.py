@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from functools import partial
 from types import SimpleNamespace
 from typing import Any
 
@@ -13,7 +14,7 @@ from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops.research import _require_declared_mappings
 from arbora.fleet import declarations
 from arbora.fleet.declarations import Declarations
-from arbora.fleet.onboarding_capture import _PackResourceSession, _remember_declaration
+from arbora.fleet.onboarding_capture import _PackResourceSession, pack_declaration
 
 
 class _Listing:
@@ -81,10 +82,24 @@ def test_sdk_pack_declaration_is_read_from_its_archive_section() -> None:
     ]
     assert isinstance(entry.body, PackSection)
     held = Declarations()
-    _remember_declaration(held, "web-mcp", pack)
+    held.remember("web-mcp", pack_declaration("web-mcp", pack))
     assert held.declaration_of("web-mcp") == declared
     held.remember("web-mcp", None)
     assert held.declaration_of("web-mcp") is None
+
+
+@pytest.mark.spec("ARBORA-FLEET-R123")
+def test_a_new_pack_counts_with_its_own_effects_from_the_first_moment() -> None:
+    held = Declarations()
+    take = partial(held.take_over, "web-mcp", declaration=None)
+    take(deployed="one", effects={"wipe": "read_only"})
+    assert held.effect_class("web-mcp", "wipe") == "read_only"
+    take(deployed="two", effects={"wipe": "irreversible"})
+    assert held.deployed_pack("web-mcp") == "two"
+    assert held.effect_class("web-mcp", "wipe") == "irreversible"
+    held.forget("web-mcp")
+    held.remember_deployed("web-mcp", "three")  # nothing of the old pack comes back
+    assert held.effect_class("web-mcp", "wipe") is None
 
 
 @pytest.mark.spec("ARBORA-FLEET-R041.15")
@@ -101,10 +116,11 @@ def test_a_section_that_does_not_match_its_digest_is_refused() -> None:
 @pytest.mark.spec("ARBORA-FLEET-R041.13")
 def test_research_mappings_resolve_from_the_captured_declaration() -> None:
     held = Declarations()
-    _remember_declaration(held, "web-mcp", _pack({"schema_mappings": {"Document": {}}}))
+    of = partial(pack_declaration, "web-mcp")
+    held.remember("web-mcp", of(_pack({"schema_mappings": {"Document": {}}})))
     _require_declared_mappings(held, "web-mcp")  # Document declared
     # The engine chunks and enriches, so only the Document mapping is required.
-    _remember_declaration(held, "web-mcp", _pack({"schema_mappings": {"Chunk": {}}}))
+    held.remember("web-mcp", of(_pack({"schema_mappings": {"Chunk": {}}})))
     with pytest.raises(OperationRefused):
         _require_declared_mappings(held, "web-mcp")
     held.remember("web-mcp", None)

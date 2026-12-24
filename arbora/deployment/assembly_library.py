@@ -429,13 +429,31 @@ def _dependency(kind: str, component_id: str, digest: str) -> dict[str, str]:
 _VOLATILE = frozenset({"actor_scope", "purpose_id", "policy_digest"})
 
 
+def _body_of(value: Mapping[str, Any]) -> dict[str, Any]:
+    """``value`` without the context of its write; the base of a template has its own."""
+    body = {k: v for k, v in value.items() if k not in _VOLATILE}
+    if isinstance(body.get("base"), Mapping):
+        body["base"] = _body_of(body["base"])
+    return body
+
+
 def _same_body(entry: Any, *, draft: Mapping[str, Any]) -> bool:
     """The current entry already carries every body field of ``draft``."""
     if not isinstance(entry, Mapping):
         return False
-    return all(
-        entry.get(key) == value for key, value in draft.items() if key not in _VOLATILE
-    )
+    stored = _body_of(entry)
+    return all(stored.get(key) == value for key, value in _body_of(draft).items())
+
+
+#: The context of a draft that is only compared with the stored entry. A context for a
+#: write costs a policy decision, and an unchanged library needs none.
+_COMPARED_ONLY: Mapping[str, Any] = MappingProxyType(
+    {
+        "actor_scope": "action-scope:compared-only",
+        "purpose_id": PURPOSE_ID,
+        "policy_digest": "sha256:" + "0" * 64,
+    }
+)
 
 
 class _Writer:
@@ -491,7 +509,7 @@ async def publish_deployment_library(
     from medulla.generated.agent_component import AgentComponentDraft  # noqa: F401
 
     writer = _Writer(send, context_for, tenant)
-    probe = dict(await context_for(tenant, "deploy-library:probe"))
+    probe = _COMPARED_ONLY
     pins: dict[str, dict[str, str]] = {}
 
     async def component(draft: dict[str, Any]) -> None:

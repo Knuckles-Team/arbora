@@ -479,6 +479,7 @@ async def test_service_child_requires_resolved_decision_and_owner(
         resource_param: str | None = None
         secret_arguments: frozenset[str] | None = None
         fixed_values: frozenset[tuple[str, str]] = frozenset()
+        release: str = ""
         built_in_rule: bool = False
         only_a_person: bool = True
 

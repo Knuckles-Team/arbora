@@ -41,6 +41,9 @@ from arbora.semantic_content import default_content_providers
 
 logger = logging.getLogger(__name__)
 
+#: How long arbora's own packs wait for the first connectors.
+CONNECTORS_FIRST_S = 30.0
+
 
 def _changeset_seams(invocation: Any) -> Any:
     """The run ports' changeset seams, only when the host has the engine to stage through."""
@@ -423,6 +426,11 @@ def _after_pass(mcp: Any, usecase_prompts: Any, door: Any) -> Any:
     return after_pass
 
 
+async def _connectors_first(fleet: Any) -> None:
+    """Leave the engine to the first connectors, but not for ever (ARBORA-FLEET-R078)."""
+    await asyncio.to_thread(fleet.connectors_imported.wait, CONNECTORS_FIRST_S)
+
+
 def _start_catalog_warmup(
     slot: WarmupSlot,
     engine: Any,
@@ -434,10 +442,12 @@ def _start_catalog_warmup(
     gateway: Any,
     feature_schema: Any = None,
     after_pass: Any = None,
-    served_url: str = "",
+    *,
+    served_url: str,
     engine_address: str = "",
+    fleet_start: Any,
 ) -> Any:
-    """Compose the catalog authorities, then onboard the fleet, off boot.
+    """Compose the catalog authorities and onboard the fleet beside it, off boot.
 
     ``feature_schema`` is the served invocation's verified-pin lookup; the
     definition admission reads it at boot.
@@ -445,7 +455,10 @@ def _start_catalog_warmup(
     Both run under the process session on the warm-up thread, which does not
     inherit the boot thread's context (ARBORA-FLEET-R078).
     """
-    from arbora.mcp_server.catalog_composition import compose_catalog_authorities
+    from arbora.mcp_server.catalog_composition import (
+        compose_catalog_authorities,
+        install_catalog_authorities,
+    )
     from arbora.mcp_server.catalog_warmup import start_catalog_warmup
     from arbora.mcp_server.local_content import provision_local_content
     from arbora.security.actor_context import use_actor
@@ -459,21 +472,37 @@ def _start_catalog_warmup(
         # pool clients (the onboarding thread does the same, R041.18).
         with use_actor(session.actor), use_session(session):
             async with temporary_client_scope():
-                await provision_local_content(
-                    engine=engine,
-                    session=session,
-                    action_policies=action_policies,
-                    served_url=served_url,
-                )
-                boot_mark("catalog_compose_started")
-                await compose_catalog_authorities(
-                    gateway=gateway,
-                    engine=engine,
-                    session=session,
-                    deferred_fleet=reader,
-                    multiplexer=fleet_mux,
-                )
-                boot_mark("catalog_compose_done")
+                from arbora.mcp_server.own_packs import import_missing_own_packs
+
+                authorities = {
+                    "gateway": gateway,
+                    "engine": engine,
+                    "session": session,
+                    "deferred_fleet": reader,
+                    "multiplexer": fleet_mux,
+                }
+                try:
+                    await import_missing_own_packs(
+                        engine=engine,
+                        session=session,
+                        action_policies=action_policies,
+                        served_url=served_url,
+                        before=lambda: install_catalog_authorities(**authorities),
+                        connectors_first=lambda: _connectors_first(fleet_mux.fleet),
+                        keep=fleet_mux.fleet.bodies.keep,
+                    )
+                    # An older release of the own packs, in the mode without sign-in.
+                    await provision_local_content(
+                        engine=engine,
+                        session=session,
+                        action_policies=action_policies,
+                        served_url=served_url,
+                    )
+                    boot_mark("catalog_compose_started")
+                    await compose_catalog_authorities(**authorities)
+                    boot_mark("catalog_compose_done")
+                finally:
+                    fleet_mux.fleet.own_packs_tried.set()
 
     def onboard() -> None:
         # Register, attest and import each child catalog, then renew leases.
@@ -499,6 +528,9 @@ def _start_catalog_warmup(
                     session, lambda: _refresh_process_authority(authority, session)
                 ),
                 after_pass=after_pass,
+                # The packs go in meanwhile; only the read of the catalog waits.
+                catalog_ready=lambda: reader.installed,
+                fleet_start=fleet_start,
             )
 
     def reestablish() -> None:
@@ -510,7 +542,6 @@ def _start_catalog_warmup(
 
     async def renew_receipt() -> None:
         from arbora.epistemic import temporary_client_scope
-        from arbora.fleet.onboarding_service import configured_served_url
         from arbora.mcp_server.receipt_renewal import renew_receipt_from_own_content
 
         with use_actor(session.actor), use_session(session):
@@ -520,13 +551,13 @@ def _start_catalog_warmup(
                     session=session,
                     declarations=fleet_mux.fleet.declarations,
                     action_policies=action_policies,
-                    served_url=configured_served_url(),
+                    served_url=served_url,
                 )
 
     return start_catalog_warmup(
         slot,
         compose,
-        after=onboard,
+        beside=onboard,
         reestablish=reestablish,
         renew_receipt=renew_receipt,
     )
@@ -729,6 +760,16 @@ def mcp_server(
         health, bootstrap_session
     )
 
+    # ARBORA-FLEET-R101.30: every configured server is known from here on, and switched
+    # off until the engine has said what was changed at run time.
+    from arbora.fleet.fleet_start import (
+        FleetStart,
+        install_configured_fleet,
+        start_configured_fleet,
+    )
+
+    install_configured_fleet(fleet_mux)
+    fleet_start = FleetStart(fleet_mux)
     co_service_supervisor = None
     catalog_warmup = None
     background_host = None
@@ -790,6 +831,16 @@ def mcp_server(
             logger.info("Arbora base graphs ensured: %s", base_graphs)
             boot_mark("base_graphs_ensured")
 
+            # The records first, then the handshakes, beside the rest of the start
+            # (ARBORA-FLEET-R101.30): no switched-off server is ever contacted.
+            fleet_start = start_configured_fleet(
+                fleet_mux,
+                host_context.engine.served(),
+                bootstrap_session,
+                action_policies=host_context.policy.action_policies,
+            )
+            boot_mark("fleet_started")
+
             # A fresh store holds no approval rule, so every destructive, admin and
             # money plan would refuse for ever: seed the defaults once (R918.8).
             from arbora.mcp_server.action_rule_probe import action_rules_probe
@@ -822,7 +873,9 @@ def mcp_server(
             # ARBORA-FLEET-R078: the catalog authorities compose on a
             # background thread, so arbora binds and serves at once; a slow or
             # failing engine call is retried there and never exits the process.
-            # Fleet onboarding starts once the catalog is ready.
+            # Fleet onboarding runs beside it.
+            from arbora.mcp_server.own_packs import own_served_url
+
             catalog_warmup = _start_catalog_warmup(
                 host_context.caches.warmup,
                 host_context.engine.served(),
@@ -834,8 +887,9 @@ def mcp_server(
                 host_context.gateway,
                 getattr(invocation, "decision_feature_schema", None),
                 after_pass=_after_pass(mcp, usecase_prompts, door),
-                served_url=f"http://127.0.0.1:{port}/mcp",
+                served_url=own_served_url(host, port),
                 engine_address=served_engine_address(host_context.config),
+                fleet_start=fleet_start,
             )
 
             graph_compute = host_context.engine.served().graph_compute
@@ -889,7 +943,7 @@ def mcp_server(
 
         boot_mark("serving")
         if transport == "stdio":
-            mcp.run(transport="stdio")
+            mcp.run(transport="stdio", show_banner=False)
         elif transport == "streamable-http":
             if network_serving is None:
                 raise RuntimeError("network serving configuration is required")
@@ -897,6 +951,7 @@ def mcp_server(
 
             mcp.run(
                 transport="streamable-http",
+                show_banner=False,
                 host=host,
                 port=port,
                 **network_run_kwargs(
@@ -908,6 +963,7 @@ def mcp_server(
         else:
             raise ValueError("arbora transport must be 'stdio' or 'streamable-http'")
     finally:
+        fleet_start.stop()
         if catalog_warmup is not None:
             catalog_warmup.stop()
         if background_host is not None:

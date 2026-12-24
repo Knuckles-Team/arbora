@@ -17,6 +17,7 @@ from arbora.access.action_policy import (
 )
 from arbora.security.actor_context import ActorContext, ActorType
 from arbora.security.session import GraphSession
+from tests.engine_wire import applied
 
 
 class FakeEgEngine:
@@ -44,6 +45,10 @@ class FakeEgEngine:
     # state and one write. A test of a refused write overrides these.
     def _on_Sparql(self, _params: Any, _key: Any) -> dict[str, Any]:
         return {"rows": []}
+
+    def _on_ApplyChangeEnvelopeDraft(self, params: Any, _key: Any) -> dict[str, Any]:
+        """The catalog writer: the fake commits every change envelope."""
+        return applied(params)
 
     def _on_AddTriples(self, _params: Any, _key: Any) -> dict[str, Any]:
         return {}
@@ -96,3 +101,6 @@ class HeldActions:
 
     def granted(self, _action: Any, *, spend: bool) -> str | None:
         return None
+
+    def closed_digests(self) -> frozenset[str]:
+        return frozenset()

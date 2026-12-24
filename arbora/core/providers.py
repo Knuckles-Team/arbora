@@ -15,8 +15,12 @@ name are reported by name and the first connector in fleet-name order keeps it.
 
 from __future__ import annotations
 
+import functools
 import logging
+import os
 import re
+import sys
+from collections.abc import Callable
 from pathlib import Path
 
 from scion_sdk.connector import (
@@ -51,8 +55,32 @@ def own_content() -> ResolvedConnector:
 
 def content_connectors() -> list[ResolvedConnector]:
     """Arbora's own content and every installed package that declares content."""
-    declared = [r for r in installed_connectors() if r.name != OWN_PACKAGE]
+    installed = _resolved(installed_connectors, _installation())
+    declared = [r for r in installed if r.name != OWN_PACKAGE]
     return sorted([own_content(), *declared], key=lambda r: r.name)
+
+
+def _installation() -> tuple[tuple[str, int], ...]:
+    """The import path and when each of its directories changed.
+
+    An installed, upgraded or removed distribution changes the directory it is in.
+    """
+    found = []
+    for place in sys.path:
+        try:
+            found.append((place, os.stat(place or ".").st_mtime_ns))
+        except OSError:
+            continue
+    return tuple(found)
+
+
+@functools.lru_cache(maxsize=1)
+def _resolved(
+    read: Callable[[], list[ResolvedConnector]],
+    _installation: tuple[tuple[str, int], ...],
+) -> tuple[ResolvedConnector, ...]:
+    """What the installed packages declare, read once for each state of the installation."""
+    return tuple(read())
 
 
 def _skill_dirs(root: Path) -> list[Path]:

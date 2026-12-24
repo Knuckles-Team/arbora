@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass
+import random
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -22,6 +23,59 @@ logger = logging.getLogger(__name__)
 ContentProvider = Callable[[], ConnectorContent]
 type AttachPack[T] = Callable[[str], Awaitable[T]]
 type ReprojectPack[T] = Callable[[str], Awaitable[T]]
+
+
+#: How long to wait at most before each repetition of an import.
+REPEAT_PAUSES_S = (0.2, 0.5)
+#: The head of a pack that nobody has read yet.
+UNREAD: Any = object()
+
+
+class PackHeadMoved(RuntimeError):
+    """The engine holds another pack than the one that this import was judged against."""
+
+    code = "PACK_HEAD_CONFLICT"
+
+
+def head_key(head: Any) -> tuple[int, str] | None:
+    """What identifies the head of a pack; ``None`` when the engine holds none."""
+    if head is None:
+        return None
+    named = head if isinstance(head, Mapping) else vars(head)
+    return int(named["binding_revision"]), str(named["pack_digest"])
+
+
+@dataclass(slots=True)
+class ImportTerms:
+    """What one import was judged against, and how often it may still be repeated.
+
+    The repetitions are counted in one place for all layers (ARBORA-FLEET-R041.17.9).
+    """
+
+    #: The head that was read before the judgement (:func:`head_key`).
+    head: Any = UNREAD
+    pauses: list[float] = field(default_factory=lambda: list(REPEAT_PAUSES_S))
+
+    @classmethod
+    def or_new(cls, terms: ImportTerms | None) -> ImportTerms:
+        return terms if terms is not None else cls()
+
+    def next_pause(self) -> float | None:
+        """How long to wait before the next try; ``None`` when there is none."""
+        if not self.pauses:
+            return None
+        longest = self.pauses.pop(0)
+        return random.uniform(longest / 2, longest)  # nosec B311 - no secret
+
+    def close(self) -> None:
+        """No further try in this pass."""
+        self.pauses.clear()
+
+    def require_head(self, request: Mapping[str, Any]) -> None:
+        """Refuse a request that would replace another head than the judged one."""
+        named = request.get("expected_head")  # the wire leaves out an absent one
+        if self.head is not UNREAD and head_key(named) != self.head:
+            raise PackHeadMoved("the engine holds another pack than the one judged")
 
 
 class SemanticContentNotReadyError(RuntimeError):

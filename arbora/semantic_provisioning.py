@@ -18,19 +18,32 @@ safe to re-run on every deploy:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import secrets
+import threading
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import (
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Iterable,
+    Mapping,
+    Sequence,
+)
 from contextlib import AbstractContextManager
 from typing import Any
 
+from medulla import EngineResponseError
+
 from arbora.access.action_policy import ActionPolicies
+from arbora.core.turns import in_turn, turns_of
 from arbora.observability.boot_phases import boot_phase
 from arbora.security.anonymous import session_context
 from arbora.semantic_content import (
     ContentProvider,
+    ImportTerms,
     default_content_providers,
     read_pack_status,
     verify_semantic_content,
@@ -38,6 +51,8 @@ from arbora.semantic_content import (
 
 #: The pack index URI prefix of a seed part (``seed://identity``, ``seed://catalog``).
 SEED_URI_PREFIX = "seed://"
+#: How many servers are registered at the same time.
+REGISTRATIONS_AT_ONCE = 16
 COMMONS_GRAPH = "__commons__"
 COMMONS_GRAPH_TYPE = "Commons"
 #: The only type whose members the engine admits by their tenant role; it records the
@@ -197,62 +212,129 @@ async def registry_page(commons: Any) -> Any:
     return await send_list_registered_servers(commons, {"request": {}}, COMMONS_GRAPH)
 
 
+def _lasts(entry: Any, needed_until_ms: int) -> bool:
+    return entry is not None and not (
+        0 < needed_until_ms >= int(entry.lease_expires_at_ms)
+    )
+
+
+def _registration(name: str, url: str, entry: Any) -> dict[str, Any]:
+    """What to register: a listed server at the same address keeps all it says.
+
+    Somebody else may have registered it. Then arbora may renew it, but not change it.
+    """
+    said = {
+        "resources_json": "{}",
+        "transport": "streamable_http",
+        "desired": "enabled",
+    }
+    if entry is not None and entry.url == url:
+        said = {
+            "resources_json": json.dumps(entry.resources or {}, sort_keys=True),
+            "transport": entry.transport.value,
+            "desired": entry.desired.value,
+        }
+    return {"name": name, "url": url, "ttl_secs": REGISTRATION_TTL_SECS, **said}
+
+
+def _registration_key(name: str, url: str, renew_margin_ms: int, now: int) -> str:
+    """The idempotency key of one issue, never of a server.
+
+    The engine refuses a key whose receipt an earlier issue has committed
+    (IDEMPOTENCY_CONFLICT). Each renewal window therefore carries its own key, and
+    every other registration, also one after a lapsed lease, gets a fresh one.
+    """
+    issue = now // renew_margin_ms if renew_margin_ms else secrets.token_hex(8)
+    return f"arbora:register-server:{name}:{url}:{issue}"
+
+
+async def _register_all(
+    commons: Any,
+    due: Mapping[str, dict[str, Any]],
+    key_of: Callable[[str, str], str],
+) -> dict[str, Exception]:
+    """Register these servers side by side; the faults by server."""
+    from medulla.generated.cluster import send_register_server
+
+    slots = asyncio.Semaphore(REGISTRATIONS_AT_ONCE)
+
+    async def register(name: str, registration: dict[str, Any]) -> None:
+        async with slots:
+            await send_register_server(
+                commons,
+                registration,
+                COMMONS_GRAPH,
+                idempotency_key=key_of(name, registration["url"]),
+            )
+
+    answers = await asyncio.gather(
+        *(register(name, registration) for name, registration in due.items()),
+        return_exceptions=True,
+    )
+    return {
+        name: answer
+        for name, answer in zip(due, answers, strict=True)
+        if isinstance(answer, Exception)
+    }
+
+
+def _due(
+    entries: Iterable[Any],
+    endpoints: Mapping[str, str],
+    now_ms: int,
+    renew_margin_ms: int,
+) -> dict[str, dict[str, Any]]:
+    """The registrations to send: every endpoint whose lease does not last."""
+    listed = {entry.name: entry for entry in entries}
+    needed_until = now_ms + renew_margin_ms if renew_margin_ms else 0
+    return {
+        name: _registration(name, url, listed.get(name))
+        for name, url in endpoints.items()
+        if not _lasts(listed.get(name), needed_until)
+    }
+
+
+def _registered(
+    due: Iterable[str],
+    faults: dict[str, Exception],
+    refused: dict[str, Exception] | None,
+) -> tuple[str, ...]:
+    """The names without a fault. The faults go to ``refused``, or the first is raised."""
+    if refused is not None:
+        refused.update(faults)
+    elif faults:
+        raise next(iter(faults.values()))
+    return tuple(name for name in due if name not in faults)
+
+
 async def ensure_server_registrations(
     commons: Any,
     endpoints: Mapping[str, str],
     *,
     renew_margin_ms: int = 0,
     now_ms: int | None = None,
+    refused: dict[str, Exception] | None = None,
 ) -> tuple[str, ...]:
     """Register each ``name -> URL`` endpoint without a sufficiently live lease.
+
+    Returns the names that are registered now. With ``refused`` a server that the
+    engine does not register is noted there and the others go on; without it the first
+    such fault is raised.
 
     EG lists only live registrations. With ``renew_margin_ms`` zero, any
     listed registration is left untouched. A positive margin re-registers a
     lease that lapses within that window.
-
-    Idempotency keys are per-issue, never per-server: the engine re-derives
-    the lease server-side on every RegisterServer, and it refuses a key
-    whose receipt was already committed by an earlier issue
-    (IDEMPOTENCY_CONFLICT). Each renewal window therefore carries its own
-    key, and every other (re)registration gets a fresh one.
     """
 
-    from medulla.generated.cluster import send_register_server
-
     now = int(time.time() * 1000) if now_ms is None else now_ms
-    leases = {
-        entry.name: int(entry.lease_expires_at_ms)
-        for entry in (await registry_page(commons)).entries
-    }
-    registered: list[str] = []
-    for name, url in endpoints.items():
-        if name in leases and (
-            not renew_margin_ms or leases[name] > now + renew_margin_ms
-        ):
-            continue
-        if renew_margin_ms:
-            key = f"arbora:register-server:{name}:{url}:{now // renew_margin_ms}"
-        else:
-            # A fresh key per issue: reusing the key of an earlier, already
-            # committed issue is refused as IDEMPOTENCY_CONFLICT, and a
-            # first-start (re)registration after a lease lapse is a new
-            # operation, not a replay of the old receipt.
-            key = f"arbora:register-server:{name}:{url}:{secrets.token_hex(8)}"
-        await send_register_server(
-            commons,
-            {
-                "name": name,
-                "url": url,
-                "resources_json": "{}",
-                "ttl_secs": REGISTRATION_TTL_SECS,
-                "transport": "streamable_http",
-                "desired": "enabled",
-            },
-            COMMONS_GRAPH,
-            idempotency_key=key,
-        )
-        registered.append(name)
-    return tuple(registered)
+    entries = (await registry_page(commons)).entries
+    due = _due(entries, endpoints, now, renew_margin_ms)
+    faults = await _register_all(
+        commons,
+        due,
+        lambda name, url: _registration_key(name, url, renew_margin_ms, now),
+    )
+    return _registered(due, faults, refused)
 
 
 async def ensure_registrations(
@@ -269,18 +351,19 @@ async def ensure_registrations(
     )
 
 
-async def published_server_component(
+async def published_server_components(
     client: Any,
     *,
     tenant_id: str,
     graph: str,
-    connector: str,
     bind_graph: GraphBinder,
-) -> dict[str, Any] | None:
-    """The revision and digest of the connector's published server component.
+    connector: str | None = None,
+) -> dict[str, dict[str, Any]]:
+    """The revision and digest of each connector's published server component.
 
-    Read from the engine's component search (kind ``mcp_server``); ``None``
-    when none is published yet (ARBORA-FLEET-R041.21).
+    Read from the engine's component search (kind ``mcp_server``); a connector without
+    one is missing (ARBORA-FLEET-R041.21). One read serves a whole group, because the
+    engine looks at every component whether or not ``connector`` narrows the answer.
     """
 
     from medulla.generated.agent_component import (
@@ -289,25 +372,46 @@ async def published_server_component(
     )
     from medulla.generated.storage import send_agent_component_search
 
+    found: dict[str, dict[str, Any]] = {}
     cursor: str | None = None
     while True:
         request = AgentComponentSearchRequest(
             tenant_id=tenant_id,
             kinds=[AgentComponentKind.MCP_SERVER],
+            server_name=connector,
             limit=256,
             cursor=cursor,
         )
         with bind_graph(graph):
             page = await send_agent_component_search(client, request, graph)
         for entry in page.entries:
-            if (entry.attributes or {}).get("pack.connector") == connector:
-                return {
-                    "entry_revision": entry.entry_revision,
-                    "definition_digest": entry.definition_digest,
-                }
+            owner = (entry.attributes or {}).get("pack.connector")
+            if owner:
+                found.setdefault(
+                    str(owner),
+                    {
+                        "entry_revision": entry.entry_revision,
+                        "definition_digest": entry.definition_digest,
+                    },
+                )
         cursor = page.next_cursor
         if cursor is None:
-            return None
+            return found
+
+
+async def _published_component(
+    components: Mapping[str, Mapping[str, Any]] | None,
+    client: Any,
+    *,
+    connector: str,
+    **scope: Any,
+) -> Mapping[str, Any] | None:
+    """The published server component; an empty reading by the caller counts too."""
+    if components is None:
+        components = await published_server_components(
+            client, connector=connector, **scope
+        )
+    return components.get(connector)
 
 
 async def attest_self_served_catalog(
@@ -319,12 +423,14 @@ async def attest_self_served_catalog(
     pack: Any,
     bind_graph: GraphBinder,
     renews_receipt_issued_at_ms: int | None = None,
+    components: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> Any:
     """Ask EG for the binding of ``pack``'s catalog, fenced by the last generation.
 
     ``renews_receipt_issued_at_ms`` names the stale receipt this attest replaces. It
     joins the idempotency key, so an unchanged pack is attested again under a new
     key (and EG issues a new receipt) once per stale receipt, never once per call.
+    ``components`` are the published server components when the caller has read them.
     """
 
     from medulla.generated.connector_pack import (
@@ -366,7 +472,8 @@ async def attest_self_served_catalog(
             None if current is None else current.catalog_generation
         ),
     }
-    component = await published_server_component(
+    component = await _published_component(
+        components,
         client,
         tenant_id=tenant_id,
         graph=graph,
@@ -418,14 +525,40 @@ async def _owner_principal(
     return payload
 
 
+@contextlib.asynccontextmanager
+async def _in_turn(method: str, blobs: threading.Lock) -> AsyncIterator[None]:
+    """One blob write at a time; the threads of the start have loops of their own."""
+    if not method.startswith("Blob"):
+        yield
+        return
+    async with in_turn(blobs):
+        yield
+
+
+def _imports_a_pack(method: str, params: Any) -> bool:
+    if method != "ConnectorPack" or not isinstance(params, Mapping):
+        return False
+    op = params.get("op")
+    return isinstance(op, Mapping) and op.get("op") == "import"
+
+
 class _ImportResultRecorder:
     """The engine client, keeping the raw answer of the last pack import.
 
-    Every other attribute and call passes through unchanged."""
+    A refused import is sent only once. After a head conflict the SDK would read the new
+    head and import over it, and nobody has judged that one: the next pass does
+    (ARBORA-FLEET-R041.17.7). A commit that lost to another writer wrote nothing, so
+    exactly that request is sent again (ARBORA-FLEET-R041.17.8). The import names the
+    head that was judged, or it is not sent. Every other attribute and call passes
+    through unchanged.
+    """
 
-    def __init__(self, client: Any) -> None:
+    def __init__(self, client: Any, terms: ImportTerms | None = None) -> None:
         self._client = client
+        self._blobs = turns_of(client).blobs
+        self._terms = ImportTerms.or_new(terms)
         self.last_import: Any = None
+        self._refused: Exception | None = None
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._client, name)
@@ -433,15 +566,37 @@ class _ImportResultRecorder:
     async def _send(
         self, method: str, params: Any = None, *args: Any, **kwargs: Any
     ) -> Any:
-        payload = await self._client._send(method, params, *args, **kwargs)
-        op = params.get("op") if isinstance(params, Mapping) else None
-        if (
-            method == "ConnectorPack"
-            and isinstance(op, Mapping)
-            and op.get("op") == "import"
-        ):
-            self.last_import = payload
-        return payload
+        if not _imports_a_pack(method, params):
+            return await self._until_written(method, params, *args, **kwargs)
+        if self._refused is not None:
+            raise self._refused
+        try:
+            self._terms.require_head(params["op"]["request"])
+            self.last_import = await self._until_written(
+                method, params, *args, **kwargs
+            )
+        except Exception as refusal:
+            self._refused = refusal
+            raise
+        return self.last_import
+
+    async def _until_written(self, method: str, *args: Any, **kwargs: Any) -> Any:
+        while True:
+            try:
+                return await self._once(method, *args, **kwargs)
+            except EngineResponseError as refusal:
+                pause = self._pause_after(refusal)
+                if pause is None:
+                    raise
+            await asyncio.sleep(pause)
+
+    def _pause_after(self, refusal: EngineResponseError) -> float | None:
+        """How long to wait before the same request; ``None`` when it is not repeated."""
+        return self._terms.next_pause() if refusal.code == "WRITE_CONFLICT" else None
+
+    async def _once(self, method: str, *args: Any, **kwargs: Any) -> Any:
+        async with _in_turn(method, self._blobs):
+            return await self._client._send(method, *args, **kwargs)
 
 
 def _client_version() -> str:
@@ -524,6 +679,9 @@ async def import_attested_pack(
     pack_import_authority: Callable[..., Any],
     bind_graph: GraphBinder = bind_session_graph,
     allow_mass_withdrawal: bool = False,
+    decisions: Any = None,
+    components: Mapping[str, Mapping[str, Any]] | None = None,
+    terms: ImportTerms | None = None,
 ) -> Any:
     """Attest ``pack``'s catalog with EG, then import it under EG's binding.
 
@@ -538,6 +696,7 @@ async def import_attested_pack(
     ``allow_mass_withdrawal`` is the operator's decision to publish a pack
     that withdraws more than half of the published surface; EG then
     requires ``admin:connector-pack``.
+    ``terms`` names the head that the import was judged against.
     """
 
     from scion_sdk.sinks.medulla import MedullaSink
@@ -551,12 +710,13 @@ async def import_attested_pack(
         graph=graph,
         pack=pack,
         bind_graph=bind_graph,
+        components=components,
     )
     with bind_graph(graph):
         owner = await _owner_principal(
             client, tenant_id=tenant_id, graph=graph, connector=pack.connector
         )
-        recorder = _ImportResultRecorder(client)
+        recorder = _ImportResultRecorder(client, terms)
         sink = MedullaSink(
             recorder,
             pack_import_authority(
@@ -565,6 +725,7 @@ async def import_attested_pack(
                 action_policies=action_policies,
                 catalog_binding=lambda: binding,
                 serving_principal=lambda: owner,
+                decisions=decisions,
             ),
         )
         try:
@@ -588,7 +749,7 @@ async def import_attested_pack(
 #: How long one connector's automatic projection may take before provisioning
 #: re-projects it; the projection worker runs right after the import commits.
 PROJECTION_WAIT_SECS = 120.0
-_PROJECTION_POLL_SECS = 1.0
+_PROJECTION_POLL_SECS = 0.1
 
 
 async def _projection_state(
@@ -706,6 +867,37 @@ async def _attach_head(
         raise
 
 
+async def _build_here(content: Any) -> Any:
+    from scion_sdk.artifacts.pack import build_connector_content_pack
+
+    return await build_connector_content_pack(content)
+
+
+def _raise_first(ended: Iterable[BaseException | None]) -> None:
+    for fault in filter(None, ended):
+        raise fault
+
+
+async def _project_all(
+    client: Any,
+    connectors: Iterable[str],
+    *,
+    tenant_id: str,
+    graph: str,
+    bind_graph: GraphBinder,
+) -> None:
+    """Wait for the projections and attach the packs side by side; raise the first fault."""
+
+    async def one(connector: str) -> None:
+        with bind_graph(graph), boot_phase("pack_projection", connector=connector):
+            await _project_and_attach(
+                client, tenant_id=tenant_id, graph=graph, connector=connector
+            )
+
+    ended = await asyncio.gather(*map(one, connectors), return_exceptions=True)
+    _raise_first(ended)
+
+
 async def provision_semantic_content(
     *,
     engine: Any,
@@ -715,10 +907,14 @@ async def provision_semantic_content(
     pack_import_authority: Callable[..., Any],
     providers: Sequence[ContentProvider] | None = None,
     bind_graph: GraphBinder = bind_session_graph,
+    build: Callable[[Any], Awaitable[Any]] = _build_here,
+    decide: Callable[[Sequence[str]], Any] = lambda _connectors: None,
 ) -> dict[str, Any]:
-    """Run every provisioning step; raise unless the semantic content verifies."""
+    """Run every provisioning step; raise unless the semantic content verifies.
 
-    from scion_sdk.artifacts.pack import build_connector_content_pack
+    ``build`` makes the pack of one content; without it this process builds it.
+    ``decide`` judges all imports at once; without it each one is judged on its own.
+    """
 
     tenant_id = str(session_context(session)["tenant"])
     graph = str(session.graph)
@@ -736,10 +932,11 @@ async def provision_semantic_content(
     created, control_created = base[graph], base[CONTROL_GRAPH]
     with bind_graph(COMMONS_GRAPH), boot_phase("registrations"):
         registered = await ensure_registrations(commons, connectors, served_url)
-    imports: dict[str, str] = {}
-    for content in contents:
-        with boot_phase("pack_build", connector=content.connector):
-            pack = await build_connector_content_pack(content)
+    with boot_phase("pack_build"):
+        packs = await asyncio.gather(*map(build, contents))
+    decisions = decide(connectors)
+
+    async def bring_in(pack: Any) -> str:
         with boot_phase("pack_import", connector=pack.connector):
             result = await import_attested_pack(
                 engine,
@@ -750,12 +947,15 @@ async def provision_semantic_content(
                 action_policies=action_policies,
                 pack_import_authority=pack_import_authority,
                 bind_graph=bind_graph,
+                decisions=decisions,
             )
-        with bind_graph(graph), boot_phase("pack_projection", connector=pack.connector):
-            await _project_and_attach(
-                client, tenant_id=tenant_id, graph=graph, connector=pack.connector
-            )
-        imports[pack.connector] = str(getattr(result, "result", type(result).__name__))
+        return str(getattr(result, "result", type(result).__name__))
+
+    imported = await asyncio.gather(*map(bring_in, packs))
+    imports = {p.connector: r for p, r in zip(packs, imported, strict=True)}
+    await _project_all(
+        client, imports, tenant_id=tenant_id, graph=graph, bind_graph=bind_graph
+    )
     with bind_graph(graph), boot_phase("verify_semantic_content"):
         await verify_semantic_content(
             client=client, tenant_id=tenant_id, graph=graph, connectors=connectors
@@ -773,7 +973,7 @@ async def provision_semantic_content(
 __all__ = [
     "SemanticProvisioningError",
     "attest_self_served_catalog",
-    "published_server_component",
+    "published_server_components",
     "ensure_base_graphs",
     "catalog_content_digest",
     "ensure_registrations",

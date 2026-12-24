@@ -9,6 +9,7 @@ import logging
 import re
 import time
 import typing as _typing
+from functools import partial
 
 from mcp.client.session import ClientSession
 
@@ -31,11 +32,13 @@ from arbora.fleet.child_runtime_policy import (
 from arbora.fleet.child_transport import (
     _CURRENT_DISCOVERY_BINDING,
 )
+from arbora.fleet.configured_fleet import note_first_sight
 from arbora.fleet.local_skill_catalog import (
     build_local_skill_catalog,
     missing_core_pack_names,
 )
 from arbora.fleet.oauth_brokers import oauth_gated
+from arbora.fleet.release_proof import EVIDENCE, note_live_effects, read_evidence
 from arbora.security.log_redaction import redact_for_log
 
 logger = logging.getLogger("mcp_multiplexer")
@@ -104,6 +107,7 @@ async def _run_bounded_probe(
             skills,
             prompts,
             family_errors,
+            evidence,
             binding,
         ) = await asyncio.wait_for(probe(), timeout=probe_to)
     except TimeoutError:
@@ -144,6 +148,7 @@ async def _run_bounded_probe(
             "catalog_family_errors": family_errors,
             "skills": skills,
             "prompts": prompts,
+            EVIDENCE: evidence,
             "error": None,
         },
         binding,
@@ -294,27 +299,37 @@ class FleetProbe:
         info["probed_at"] = time.time()
         info.update(self.transport.instruction_fields(server_name))
         info.update(self._definition_fields(server_name, info))
+        note_first_sight(server_name, info)
         cfg = self._load_catalog().get(server_name)
         if cfg is not None and oauth_gated(cfg):
             return info
+        note_live_effects(server_name, info)
         self._probe_cache[server_name] = self._resident(server_name, info)
         return info
 
     def _resident(self, server_name: str, info: dict) -> dict:
         """What the process keeps of a probe.
 
-        The engine holds the rows of a connector, so the cache slims them. A server of
-        any other class has no engine rows, so its probe is kept whole: the catalog
+        The engine holds the rows of a connector whose pack it admitted, so the cache
+        slims them. A server of any other class, or without an admitted pack, has no
+        engine rows, so its probe is kept whole: the catalog
         serves an external server's approved tools from it (ARBORA-FLEET-R101.3), and
         a pending server's digest is taken from it (ARBORA-FLEET-R101.10).
         """
-        from arbora.fleet.server_class import ServerClass, policy_for
-
         slim = {
             True: self._tool_rows().resident,
             False: lambda kept: kept,
-        }[policy_for(server_name).server_class is ServerClass.CONNECTOR]
+        }[self._rows_in_engine(server_name)]
         return slim(info)
+
+    def _rows_in_engine(self, server_name: str) -> bool:
+        """Whether this is a connector whose pack the last engine catalog holds."""
+        from arbora.fleet.server_class import ServerClass, policy_for
+
+        servers = getattr(self._fleet_catalog(), "servers", ()) or ()
+        held = {s.registration.name for s in servers if s.registration is not None}
+        connector = policy_for(server_name).server_class is ServerClass.CONNECTOR
+        return connector and server_name in held
 
     def _record_discovery_binding(
         self, server_name: str, info: dict[str, _typing.Any], binding: _typing.Any
@@ -502,6 +517,7 @@ class FleetProbe:
             prompts,
             family_errors,
         ) = await self._probe_protocol_families(server_name, session)
+        evidence = await read_evidence(server_name, session)
         info: dict[str, _typing.Any] = {
             "tools": self._mounts()._live_tools_for_server(server_name),
             "resources": resources,
@@ -510,6 +526,7 @@ class FleetProbe:
             "catalog_family_errors": family_errors,
             "skills": skills,
             "prompts": prompts,
+            EVIDENCE: evidence,
             "error": None,
         }
         result = self._cache_probe(server_name, info)
@@ -595,6 +612,7 @@ class FleetProbe:
             list[dict],
             list[dict],
             dict[str, str],
+            str,
             _typing.Any | None,
         ]:
             # Enter AND exit the transports within this single coroutine so the
@@ -612,8 +630,10 @@ class FleetProbe:
                     session = await self.transport._open_one_session(
                         server_name, runtime_cfg, stack
                     )
-                    tools = await _list_all_tools(session)
-                    _bounded_tool_catalog(tools)
+                    tools, families, evidence = await self._ask_for_everything(
+                        server_name, session
+                    )
+                    bounded = _bounded_tool_catalog(tools)
                     if force:
                         # An explicit refresh also re-onboards a changed
                         # catalog into the engine (ARBORA-FLEET-R070).
@@ -626,6 +646,7 @@ class FleetProbe:
                             runtime_policy,
                             tools,
                         )
+                        bounded = _bounded_tool_catalog(tools)
                     (
                         resources,
                         templates,
@@ -633,21 +654,19 @@ class FleetProbe:
                         skills,
                         prompts,
                         family_errors,
-                    ) = await self._probe_protocol_families(
-                        server_name,
-                        session,
-                    )
+                    ) = families
                     discovery_binding = _CURRENT_DISCOVERY_BINDING.get()
                     if discovery_binding is None:
                         discovery_binding = _tenant_local_discovery_binding()
                     return (
-                        _bounded_tool_catalog(tools),
+                        bounded,
                         resources,
                         templates,
                         native_prompts,
                         skills,
                         prompts,
                         family_errors,
+                        evidence,
                         discovery_binding,
                     )
             finally:
@@ -670,6 +689,20 @@ class FleetProbe:
             for marker in ("method not found", "not supported", "no such method")
         )
 
+    async def _ask_for_everything(
+        self, server_name: str, session: _typing.Any
+    ) -> tuple[list[_typing.Any], _typing.Any, str]:
+        """The tools, the other lists and the release evidence, all asked for at once."""
+        families = asyncio.create_task(
+            self._probe_protocol_families(server_name, session)
+        )
+        evidence = asyncio.create_task(read_evidence(server_name, session))
+        try:
+            return await _list_all_tools(session), await families, await evidence
+        finally:
+            families.cancel()
+            evidence.cancel()
+
     async def _probe_protocol_families(
         self,
         server_name: str,
@@ -682,52 +715,57 @@ class FleetProbe:
         list[dict],
         dict[str, str],
     ]:
-        """Read all native discovery families once from one child generation."""
+        """Read all native discovery families once from one child generation.
+
+        The three lists are asked for together: a server that is slow to answer is
+        slow once, not three times.
+        """
         errors: dict[str, str] = {}
-        try:
-            raw_resources = await _list_all(session, "list_resources", "resources")
-        except Exception as exc:
-            logging.getLogger(__name__).debug("optional protocol method", exc_info=True)
-            if not self._optional_method_missing(exc):
-                errors["resources"] = type(exc).__name__
-            raw_resources = []
-        try:
-            resources = _bounded_descriptor_catalog(
-                raw_resources, key="uri", family="resource"
-            )
-            skills = _bounded_skill_catalog(raw_resources)
-            prompt_resources = _bounded_prompt_catalog(raw_resources)
-        except RuntimeError as exc:
-            errors["resources"] = type(exc).__name__
-            resources, skills, prompt_resources = [], [], []
 
-        try:
-            raw_templates = await _list_all(
-                session, "list_resource_templates", "resource_templates"
-            )
-            templates = _bounded_descriptor_catalog(
-                raw_templates,
-                key="uriTemplate",
-                family="resource-template",
-            )
-        except Exception as exc:
-            logging.getLogger(__name__).debug("optional protocol method", exc_info=True)
-            if not self._optional_method_missing(exc):
-                errors["resource_templates"] = type(exc).__name__
-            templates = []
+        async def listed(
+            family: str,
+            method: str,
+            bound: _typing.Callable[[list], _typing.Any],
+            empty: _typing.Any,
+        ) -> _typing.Any:
+            try:
+                return bound(await _list_all(session, method, family))
+            except Exception as exc:
+                logger.debug("optional protocol method", exc_info=True)
+                if not self._optional_method_missing(exc):
+                    errors[family] = type(exc).__name__
+                return empty
 
-        try:
-            native_prompts = _bounded_descriptor_catalog(
-                await _list_all(session, "list_prompts", "prompts"),
-                key="name",
-                family="prompt",
+        def resource_catalogs(raw: list) -> tuple[list[dict], list[dict], list[dict]]:
+            return (
+                _bounded_descriptor_catalog(raw, key="uri", family="resource"),
+                _bounded_skill_catalog(raw),
+                _bounded_prompt_catalog(raw),
             )
-        except Exception as exc:
-            logging.getLogger(__name__).debug("optional protocol method", exc_info=True)
-            if not self._optional_method_missing(exc):
-                errors["prompts"] = type(exc).__name__
-            native_prompts = []
 
+        (
+            (resources, skills, prompt_resources),
+            templates,
+            native_prompts,
+        ) = await asyncio.gather(
+            listed("resources", "list_resources", resource_catalogs, ([], [], [])),
+            listed(
+                "resource_templates",
+                "list_resource_templates",
+                partial(
+                    _bounded_descriptor_catalog,
+                    key="uriTemplate",
+                    family="resource-template",
+                ),
+                [],
+            ),
+            listed(
+                "prompts",
+                "list_prompts",
+                partial(_bounded_descriptor_catalog, key="name", family="prompt"),
+                [],
+            ),
+        )
         self._fill_bodies_from_local_catalog(skills, "instructions")
         self._fill_bodies_from_local_catalog(prompt_resources, "body")
         return resources, templates, native_prompts, skills, prompt_resources, errors

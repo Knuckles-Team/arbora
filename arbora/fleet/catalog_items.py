@@ -330,6 +330,14 @@ class FleetCatalog:
                     counts[item.server] += 1
         return counts
 
+    async def tool_names(self, caller: Any) -> dict[str, list[str]]:
+        """The tools that ``caller`` sees, by server, from one read of the catalog."""
+        matched = await self._matching_items(caller, "", ("tool",), ())
+        names: dict[str, list[str]] = {}
+        for _, item in sorted(matched.items()):
+            names.setdefault(str(item.server), []).append(item.name)
+        return names
+
     async def server_surfaces(
         self, caller: Any, servers: Iterable[str]
     ) -> dict[str, Any]:
@@ -403,6 +411,13 @@ class FleetCatalog:
 
 def items_from_eg_catalog(snapshot: Any) -> tuple[CatalogItem, ...]:
     """Project verified AgentComponent records without trusting probe metadata as authority."""
+    return tuple(
+        item for server in snapshot.servers for item in items_of_server(server)
+    )
+
+
+def items_of_server(server: Any) -> tuple[CatalogItem, ...]:
+    """The items of one verified server; a text that is not UTF-8 raises."""
     kinds: dict[str, ItemKind] = {
         "tool": "tool",
         "skill": "skill",
@@ -410,28 +425,27 @@ def items_from_eg_catalog(snapshot: Any) -> tuple[CatalogItem, ...]:
         "mcp_resource": "resource",
     }
     items: list[CatalogItem] = []
-    for server in snapshot.servers:
-        for provided in server.provides:
-            entry = provided.entry
-            kind = kinds.get(entry.kind)
-            if kind is None:
-                continue
-            body = (
-                provided.content.body.decode("utf-8")
-                if kind in {"skill", "prompt"}
-                else None
-            )
-            item = CatalogItem(
-                id=f"fleet:{kind}:{entry.server_name}/{entry.upstream_name}",
-                kind=kind,
-                name=entry.upstream_name,
-                description=entry.summary,
-                server=entry.server_name,
-                body=body,
-            )
-            items.append(
-                _with_engine_tool_contract(item, provided) if kind == "tool" else item
-            )
+    for provided in server.provides:
+        entry = provided.entry
+        kind = kinds.get(entry.kind)
+        if kind is None:
+            continue
+        body = (
+            provided.content.body.decode("utf-8")
+            if kind in {"skill", "prompt"}
+            else None
+        )
+        item = CatalogItem(
+            id=f"fleet:{kind}:{entry.server_name}/{entry.upstream_name}",
+            kind=kind,
+            name=entry.upstream_name,
+            description=entry.summary,
+            server=entry.server_name,
+            body=body,
+        )
+        items.append(
+            _with_engine_tool_contract(item, provided) if kind == "tool" else item
+        )
     return tuple(items)
 
 

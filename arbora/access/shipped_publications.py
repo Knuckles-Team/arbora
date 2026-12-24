@@ -10,7 +10,9 @@ another digest and keeps the approval hold.
 from __future__ import annotations
 
 import importlib
-from collections.abc import Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from types import MappingProxyType
 from typing import Any
 
@@ -31,6 +33,49 @@ BUILTIN_CONTENT_PACKS: tuple[str, ...] = (
 )
 
 
+def _none_configured(_target: Any) -> bool:
+    return False
+
+
+_configured: Callable[[Any], bool] = _none_configured
+
+
+def bind_configured_servers(check: Callable[[Any], bool]) -> None:
+    """Set how a server that the deployment's fleet file names is told.
+
+    The deployment named it, so the import of its proven pack asks nobody and spends no
+    budget (ARBORA-FLEET-R101.30). An approval is for a server that somebody added later.
+    """
+    global _configured
+    _configured = check
+
+
+#: The servers whose release the running onboarding pass has proven.
+_proven: ContextVar[frozenset[str]] = ContextVar("proven_import", default=frozenset())
+
+
+@contextmanager
+def proven_import(*servers: str) -> Iterator[None]:
+    """Mark the imports of the packs whose release this pass has proven."""
+    token = _proven.set(frozenset(servers))
+    try:
+        yield
+    finally:
+        _proven.reset(token)
+
+
+def is_configured_import(kind: Any, target: Any) -> bool:
+    """Whether this imports the proven pack of a server that the deployment names.
+
+    The name alone allows nothing: a pack decides scopes, identity and effects.
+    """
+    return kind == PACK_IMPORT_KIND and _imports_proven(target)
+
+
+def _imports_proven(target: Any) -> bool:
+    return bool(target) and target in _proven.get() and _configured(target)
+
+
 def shipped_rule_fields() -> dict[str, Any]:
     """The rule fields of a shipped publication: unattended and audited.
 
@@ -46,6 +91,12 @@ def shipped_rule_fields() -> dict[str, Any]:
     }
 
 
+def _is_deployed_pack(kind: Any, target: Any) -> bool:
+    """Whether this imports a built-in pack or the pack of a configured server."""
+    built_in = kind == PACK_IMPORT_KIND and target in BUILTIN_CONTENT_PACKS
+    return built_in or is_configured_import(kind, target)
+
+
 def spends_blast_budget(kind: Any, target: Any) -> bool:
     """Whether a decision for ``kind``/``target`` counts toward the target cap.
 
@@ -53,7 +104,7 @@ def spends_blast_budget(kind: Any, target: Any) -> bool:
     cap whole, whichever rule decided it: they are Arbora's own start-up content, so
     they must not crowd out the operator-authored targets the cap is meant for.
     """
-    if kind == PACK_IMPORT_KIND and target in BUILTIN_CONTENT_PACKS:
+    if _is_deployed_pack(kind, target):
         return False
     return not is_shipped_target(kind, target)
 
@@ -100,7 +151,14 @@ def is_shipped_target(kind: Any, target: Any) -> bool:
 
 
 def is_shipped_publication(request: Any) -> bool:
-    """Whether ``request`` publishes content Arbora ships, at its shipped digest."""
+    """Whether ``request`` publishes content Arbora ships, at its shipped digest.
+
+    The pack of a server that the deployment names counts as shipped with it.
+    """
+    return is_configured_import(request.kind, request.target) or _is_shipped(request)
+
+
+def _is_shipped(request: Any) -> bool:
     named = _SHIPPED_CHECKS.get(request.kind)
     if named is None:
         return False

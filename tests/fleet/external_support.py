@@ -46,7 +46,7 @@ class FakeEngine:
         self._same_create(node_id, dict(props))
         if node_id in self.nodes:
             return False
-        self.nodes[node_id] = {**props, "node_type": label}
+        self.nodes[node_id] = {**props, "id": node_id, "node_type": label}
         return True
 
     def compare_and_set_node(
@@ -69,7 +69,11 @@ class FakeEngine:
         rows = [n for n in self.nodes.values() if n.get("node_type") == label]
         if params and "name" in params:
             rows = [n for n in rows if n.get("name") == params["name"]]
-        return [{"body": n["body_json"]} for n in rows if "body_json" in n]
+        return [
+            {"id": n.get("id"), "name": n.get("name"), "body": n["body_json"]}
+            for n in rows
+            if "body_json" in n
+        ]
 
 
 def free_port() -> int:

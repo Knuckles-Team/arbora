@@ -209,14 +209,20 @@ def test_term_review_and_search(
     assert "NlQuery" in engine.names()
 
 
+@pytest.mark.parametrize(
+    ("stewards", "code"),
+    [(["person:other"], "SUBJECT_ACCESS_DENIED"), ([], "STEWARD_ROLE_MISSING")],
+)
 @pytest.mark.spec("ARBORA-OPS-R855.2")
 def test_a_non_steward_review_is_refused_with_zero_engine_writes(
     stack: Any,
     served: Any,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
+    stewards: list[str],
+    code: str,
 ) -> None:
     app, client = served
-    state = Glossary(stewards=["person:other"])
+    state = Glossary(stewards=stewards)
     engine = _serve(client, monkeypatch, state, _who("one", *WRITE))
     refused = _call(
         app,
@@ -225,6 +231,7 @@ def test_a_non_steward_review_is_refused_with_zero_engine_writes(
         **{"Idempotency-Key": "r2"},
     )
     assert refused.status_code == 403, refused.text
-    assert refused.json()["error"]["code"] == "SUBJECT_ACCESS_DENIED"
+    assert refused.json()["error"]["code"] == code
+    assert ("assign an owner first" in refused.text) == (not stewards)
     assert "Glossary" not in engine.names() and "Stewardship" not in engine.names()
     assert state.proposals[0]["state"] == "proposed"

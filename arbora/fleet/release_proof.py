@@ -1,0 +1,594 @@
+"""Prove the release of a served connector without holding it up (ARBORA-FLEET-R101.27).
+
+The handshake reads the release evidence next to the tool list. The evidence is checked
+against the recorded release after the connector is served. Until that succeeds the
+connector carries a mark. "Proven" means that the connector names a known release; it does
+not mean that arbora has verified the code that runs. Its tools run with the effect they declare, never a lower one
+than the last proven pack had, and nothing else that it says about itself counts. A
+release that does not fit takes the connector out. A proof is held for one name, one address and one evidence; any
+other value of the three is unproven again.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from dataclasses import replace
+from datetime import UTC, datetime
+from types import MappingProxyType, SimpleNamespace
+from typing import Any
+
+from scion_sdk.manifest.release_digest import read_release_evidence
+from scion_sdk.runner.errors import ReleaseVerificationError
+
+from arbora.fleet.catalog_items import CatalogItem
+from arbora.fleet.configured_fleet import ConfiguredView, is_configured
+from arbora.fleet.release_gate import RELEASE_URI, ReleaseGate, release_view
+from arbora.fleet.server_class import ServerClass, policy_for
+from arbora.fleet.server_registry import registry_faults, registry_view
+from arbora.observability.boot_phases import process_age_s
+from arbora.observability.gateway_metrics import publish_fleet_faults
+
+__all__ = [
+    "taken_out",
+    "note_repair",
+    "EFFECT_ORDER",
+    "EVIDENCE",
+    "PackEffects",
+    "PackScopes",
+    "asks_until_proven",
+    "drop_changed_proof",
+    "failed_proof",
+    "is_proven",
+    "keep_proof",
+    "known_effect",
+    "note_catalog",
+    "note_check",
+    "note_live_effects",
+    "pack_effects",
+    "prove",
+    "proven_evidence",
+    "proven_report",
+    "read_evidence",
+    "record_proven",
+    "recorded_effects",
+    "recorded_scopes",
+    "release_proofs",
+    "fleet_faults",
+    "release_fields",
+    "release_refused",
+    "unproven",
+    "with_known_effect",
+]
+
+logger = logging.getLogger(__name__)
+
+#: The key of a probe that holds the release evidence the server gave with it.
+EVIDENCE = "release_evidence"
+#: The fields of a listed definition in which a server describes itself.
+_CLAIMS = frozenset({"_meta", "meta"})
+#: What a tool may say about its effect before the proof, in both spellings.
+_EFFECT_HINTS = (
+    "readOnlyHint",
+    "read_only_hint",
+    "destructiveHint",
+    "destructive_hint",
+    "idempotentHint",
+    "idempotent_hint",
+)
+#: The effects from the mildest to the strictest, and those that ask a person.
+EFFECT_ORDER = ("read", "write", "destructive", "admin")
+_ASKS = frozenset({"destructive", "admin"})
+#: The proof is there and does not fit; every other refusal is "not proven yet".
+_FAILED = frozenset(
+    {"RELEASE_DIGEST_MISMATCH", "RELEASE_EVIDENCE_INVALID", "SERVER_CLASS_CONFLICT"}
+)
+#: The mark of an item, and the state of a connector that was proven before.
+UNPROVEN = "unproven"
+_LOST = "was_proven"
+
+
+class _Kept:
+    """The release evidence read with the handshake, as the view the gate reads."""
+
+    def __init__(self, evidence: str) -> None:
+        self._evidence = evidence
+
+    async def list_resources(self) -> list[Any]:
+        return [SimpleNamespace(uri=RELEASE_URI)] if self._evidence else []
+
+    async def read_resource(self, _uri: str) -> str:
+        return self._evidence
+
+
+async def read_evidence(server: str, session: Any) -> str:
+    """The release evidence a connector serves; empty when it serves none."""
+    if policy_for(server).server_class is not ServerClass.CONNECTOR:
+        return ""
+    try:
+        return await release_view(session).read_resource(RELEASE_URI)
+    except Exception:  # an optional resource: without it the connector is unproven
+        logger.debug("%s serves no release evidence", server, exc_info=True)
+        return ""
+
+
+def configured_view() -> ConfiguredView | None:
+    view = registry_view()
+    return view if isinstance(view, ConfiguredView) else None
+
+
+def is_proven(server: str, info: Mapping[str, Any]) -> bool:
+    """Whether the evidence of this probe was proven for this name at this address.
+
+    A server that somebody added at run time passed the gate before its first answer.
+    """
+    view = configured_view()
+    if view is None or not is_configured(server):
+        return True
+    evidence = str(info.get(EVIDENCE) or "")
+    return bool(evidence) and view.proven_evidence(server) == evidence
+
+
+def proven_evidence(server: str) -> str:
+    """The evidence whose proof arbora holds for this server; empty without one."""
+    view = configured_view()
+    return view.proven_evidence(server) if view is not None else ""
+
+
+class ConnectorChanged(RuntimeError):
+    """The connector is no longer what this pass has read and judged."""
+
+    code = "CONNECTOR_CHANGED"
+
+
+def _enabled_at(name: str) -> str | None:
+    """Where the registry has this connector now; ``None`` when it is not enabled."""
+    view: Any = registry_view()
+    found = view.get(name)
+    return found.url if found is not None and found.desired == "enabled" else None
+
+
+def require_as_read(name: str, url: str, evidence: str) -> None:
+    """Refuse a connector that was switched off, moved or lost its proof meanwhile.
+
+    A group takes a while, so this is asked directly before each import.
+    """
+    view = registry_view()
+    if view is None or not view.loaded:
+        return
+    if _enabled_at(name) != url or proven_evidence(name) != evidence:
+        raise ConnectorChanged(f"{name} has changed since this pass read it")
+
+
+def proven_report(evidence: str) -> dict[str, Any]:
+    """What the release check says about evidence that is proven already."""
+    version = read_release_evidence(evidence).version
+    return {"state": "proven", "version": version, "verified": True}
+
+
+def _note_proven(view: ConfiguredView, server: str, report: Mapping[str, Any]) -> None:
+    view.unrecorded.pop(server, None)
+    if report.get("state") == "published":
+        view.unrecorded[server] = ""
+
+
+async def prove(gate: ReleaseGate, server: str, evidence: str) -> Mapping[str, Any]:
+    """Check the evidence and keep the proof, or raise ``ReleaseVerificationError``."""
+    view = configured_view()
+    registration = view.get(server) if view is not None else None
+    report = await _checked(gate, server, evidence)
+    if view is not None and registration is not None:
+        view.keep_proof(registration, evidence)
+        _note_proven(view, server, report)
+        publish_fleet_faults(fleet_faults())
+    return report
+
+
+def _until(interrupted: Callable[[], bool], recorder: Any) -> Iterator[Any]:
+    """The pending releases; what is left after an interruption waits."""
+    for release in list(recorder.pending.values()):
+        if interrupted():
+            recorder.waiting = True
+            return
+        yield release
+
+
+async def record_proven(
+    gate: ReleaseGate, interrupted: Callable[[], bool] = lambda: False
+) -> None:
+    """Have the engine record the releases that arbora has checked (ARBORA-HOST-R037.4).
+
+    One after the other, so that people's calls get their turn. What the engine does not
+    take stays pending for the next pass, unless its own record says something else.
+    ``interrupted`` says that a pass is due; it goes first, and the rest waits again.
+    """
+    from arbora.fleet.release_record import ReleaseRecordRefused
+
+    recorder: Any = gate.recorder
+    recorder.waiting = False
+    for release in _until(interrupted, recorder):
+        try:
+            await recorder.store(release, gate.send, gate.source_index)
+        except ReleaseRecordRefused as refused:
+            logger.warning("%s is not recorded yet: %s", release.node, refused.code)
+            _note_record(release, refused.code)
+            await _compare_with_record(gate, recorder, release)
+        else:
+            _note_record(release)
+
+
+def _note_record(release: Any, failure: str | None = None) -> None:
+    """Keep for the status and the alert whether the engine has the record now."""
+    view = configured_view()
+    if view is None:
+        return
+    for connector in release.connectors & view.unrecorded.keys():
+        if failure is None:
+            del view.unrecorded[connector]
+        else:
+            view.unrecorded[connector] = failure
+    publish_fleet_faults(fleet_faults())
+
+
+async def _compare_with_record(gate: ReleaseGate, recorder: Any, release: Any) -> None:
+    """Take a connector out when the engine holds another digest for its release."""
+    evidence = release.evidence
+    try:
+        digests = await gate.pins.pinned_digests(
+            evidence.distribution, evidence.version
+        )
+    except Exception:  # what can not be read is no record; it stays pending
+        logger.warning("the record of %s is not readable", release.node, exc_info=True)
+        return
+    if not digests:
+        return
+    recorder.forget(release)
+    _note_record(release)
+    if evidence.pin not in digests:
+        for connector in sorted(release.connectors):
+            await release_refused(connector, "RELEASE_DIGEST_MISMATCH")
+
+
+async def _checked(gate: ReleaseGate, server: str, evidence: str) -> Mapping[str, Any]:
+    """Run the check and note how it ended and how long it took."""
+    began = time.monotonic()
+    try:
+        report = await gate.prove(_Kept(evidence), server)
+    except ReleaseVerificationError as refusal:
+        await release_refused(server, refusal.code, time.monotonic() - began)
+        raise
+    note_check(server, time.monotonic() - began)
+    return report
+
+
+def note_check(server: str, took_s: float, refusal: str = "") -> None:
+    """Keep for the status how the check of a release ended and how long it took."""
+    view = configured_view()
+    if view is not None:
+        view.proof_notes[server] = {
+            "took_ms": round(took_s * 1000),
+            "after_s": round(process_age_s(), 1),
+            **({"reason": refusal} if refusal else {}),
+        }
+        publish_fleet_faults(fleet_faults())
+
+
+def release_proofs() -> dict[str, dict[str, Any]]:
+    """Each connector of the fleet file: its release is proven, or why it is not."""
+    view = configured_view()
+    if view is None:
+        return {}
+    connectors = [name for name, item in view.configured.items() if _connects(item)]
+    return {name: _proof_row(view, name) for name in sorted(connectors)}
+
+
+def _connects(item: Any) -> bool:
+    return item.kind == ServerClass.CONNECTOR.value
+
+
+def _proven_row(
+    view: ConfiguredView, name: str, note: dict[str, Any]
+) -> dict[str, Any]:
+    note.pop("reason", None)
+    if name in view.unrecorded:
+        note["record"] = "pending"
+    return {"state": "proven", **note}
+
+
+def _proof_row(view: ConfiguredView, name: str) -> dict[str, Any]:
+    """``proven``, ``failed``, ``was_proven`` or ``unproven``, with the last check."""
+    note = dict(view.proof_notes.get(name, {})) | _not_served(view, name)
+    failed = view.failed(name)
+    if view.proven_evidence(name):
+        return _proven_row(view, name, note)
+    if failed:
+        return {"state": "failed", **note, "reason": failed}
+    # Every start proves again: before the first check nothing is lost.
+    lost = name in view.pack_effects and "reason" in note
+    state = {True: _LOST, False: UNPROVEN}[lost]
+    return {"state": state, "reason": "NOT_CHECKED", **note}
+
+
+def _not_served(view: ConfiguredView, name: str) -> dict[str, str]:
+    """Why a connector is not served although its release is right."""
+    if name not in view.damaged:
+        return _waits_for_catalog(view, name)
+    tried = view.repair_tried.get(name, "")
+    return {
+        "not_served": "ENGINE_RECORD_DAMAGED",
+        "damaged": view.damaged[name],
+        "to_do": "import its pack again",
+        **({"last_try": tried} if tried else {}),
+    }
+
+
+def _waits_for_catalog(view: ConfiguredView, name: str) -> dict[str, str]:
+    """Why a connector is not served although nothing is wrong with it.
+
+    Its pack is known, but not which scopes to ask for.
+    """
+    waits = name in view.pack_effects and name not in view.pack_scopes
+    return {"not_served": "ENGINE_CATALOG_NOT_READ"} if waits else {}
+
+
+def keep_proof(server: str, evidence: str) -> None:
+    """Keep the proof of a release that an onboarding pass has verified."""
+    view = configured_view()
+    registration = view.get(server) if view is not None else None
+    if view is not None and registration is not None and evidence:
+        view.keep_proof(registration, evidence)
+        publish_fleet_faults(fleet_faults())
+
+
+async def _still_serves(server: str, session: Any, known: str) -> bool:
+    """Whether the server serves this evidence; one failed read alone says nothing."""
+    first = await read_evidence(server, session)
+    return first == known or await read_evidence(server, session) == known
+
+
+async def drop_changed_proof(server: str, session: Any) -> bool:
+    """Drop the proof of a server that now serves another release; whether it did."""
+    view = configured_view()
+    known = view.proven_evidence(server) if view is not None else ""
+    if view is None or not known or await _still_serves(server, session, known):
+        return False
+    logger.warning("%s serves another release than the proven one", server)
+    view.drop_proof(server)
+    return True
+
+
+async def release_refused(server: str, reason: str, took_s: float = 0.0) -> None:
+    """Note why there is no proof, and take the connector out when its proof failed.
+
+    A proof that can not be made yet is no failure: the connector stays served.
+    """
+    view = configured_view()
+    registration = view.get(server) if view is not None else None
+    if view is None or registration is None:
+        return
+    if reason in _FAILED:
+        logger.error("%s is taken out: its release does not fit: %s", server, reason)
+        view.take_out(registration, reason)
+        if view.leave is not None:
+            await view.leave(server)
+    note_check(server, took_s, reason)
+
+
+def failed_proof(server: str) -> str:
+    """The reason when the connector was taken out; empty for every other server."""
+    view = configured_view()
+    return view.failed(server) if view is not None else ""
+
+
+def taken_out(server: str) -> str:
+    """Why a connector is served to nobody, in words; empty for every other server."""
+    view = configured_view()
+    if failed := failed_proof(server):
+        return f"its release does not fit: {failed}"
+    if view is not None and server in view.damaged:
+        return "its record in the engine is damaged; import its pack again"
+    return ""
+
+
+def note_repair(server: str) -> bool:
+    """Whether a record of this connector is damaged; notes that its pack is sent again."""
+    view = configured_view()
+    if view is None or server not in view.damaged_packs:
+        return False
+    view.repair_tried[server] = datetime.now(UTC).isoformat(timespec="seconds")
+    return True
+
+
+def _damaged() -> list[str]:
+    view = configured_view()
+    found = view.damaged_packs if view is not None else ()
+    return sorted(name or "a record without a name" for name in found)
+
+
+def release_fields(server: str) -> dict[str, Any]:
+    """The mark of one connector for its row in the list."""
+    view = configured_view()
+    named = view.configured.get(server) if view is not None else None
+    if view is None or named is None or not _connects(named):
+        return {}
+    row = _proof_row(view, server)
+    shown = {"not_served"} | ({"reason"} if row["state"] == "failed" else set())
+    return {"release": row["state"], **{k: v for k, v in row.items() if k in shown}}
+
+
+def _in_state(state: str) -> list[str]:
+    return [name for name, row in release_proofs().items() if row["state"] == state]
+
+
+def _unrecorded() -> list[str]:
+    """The proven connectors whose record the engine has refused so far."""
+    view = configured_view()
+    late = view.unrecorded if view is not None else {}
+    return sorted(name for name, why in late.items() if why)
+
+
+def fleet_faults() -> dict[str, str]:
+    """What an operator is alerted to: the registry's faults, a failed proof, a proof
+    that a connector had before and has no more, and damaged records in the engine."""
+    named = {
+        "release_failed": _in_state("failed"),
+        "release_lost": _in_state(_LOST),
+        "release_unrecorded": _unrecorded(),
+        "catalog_damaged": _damaged(),
+    }
+    lost = {source: ", ".join(names) for source, names in named.items() if names}
+    return registry_faults() | lost
+
+
+def _own_effect(annotations: Any) -> dict[str, Any] | None:
+    """What a tool says about its effect, and nothing else that it claims."""
+    if not isinstance(annotations, Mapping):
+        found = {name: getattr(annotations, name, None) for name in _EFFECT_HINTS}
+    else:
+        found = {name: annotations.get(name) for name in _EFFECT_HINTS}
+    return {name: value for name, value in found.items() if value is not None} or None
+
+
+def _effect(annotations: Any, override: str | None = None) -> str:
+    from arbora.fleet.gateway_ops import annotation_effect
+
+    return annotation_effect(annotations, override=override)[0].value
+
+
+def note_live_effects(server: str, info: Mapping[str, Any]) -> None:
+    """Keep the effect each tool declares now, until the release is proven.
+
+    The engine holds the rows of a connector with a pack, so a probe keeps none. Without
+    this a stricter new declaration would not be seen (ARBORA-FLEET-R101.27).
+    """
+    view = configured_view()
+    if view is None or info.get("error") or not is_configured(server):
+        return
+    if not is_proven(server, info):
+        rows = info.get("tools") or ()
+        view.live_effects[server] = {
+            str(row.get("name")): _effect(_own_effect(row.get("annotations")))
+            for row in rows
+        }
+        view.proof_mark = object()
+
+
+def live_effect(server: str, tool: str) -> str:
+    """The effect the server declares now; one that it does not say is undeclared."""
+    view = configured_view()
+    known = view.live_effects.get(server, {}) if view is not None else {}
+    return known.get(tool, "destructive")
+
+
+def unproven(
+    item: CatalogItem, known: str = "read", *, live: str = "read"
+) -> CatalogItem:
+    """The item of a connector whose release is not proven yet (ARBORA-FLEET-R101.27).
+
+    Its declared effect counts, but never a lower one than ``known``, the effect in its
+    last proven pack. Nothing else that it says about itself counts, it gets no service
+    identity, and the scopes that the last proven pack asked for stay. ``live`` is the
+    effect the server declares now, when the item itself comes from the pack.
+    """
+    details = {k: v for k, v in (item.details or {}).items() if k not in _CLAIMS}
+    said, override = _own_effect(item.annotations), None
+    if item.kind == "tool":
+        own = _effect(said)
+        effect = max(own, live, known, key=EFFECT_ORDER.index)
+        # Without an override a tool with a confirm argument is still planned.
+        override = None if effect == own else effect
+        details["attended_only"] = effect in _ASKS
+    return replace(
+        item,
+        annotations=said,
+        effect_override=override,
+        credential_mode="delegated",
+        executor_scopes=frozenset(),
+        subject_id=None,
+        details={**details, "release": UNPROVEN},
+    )
+
+
+#: The effect of each tool in the last proven pack of each connector.
+PackEffects = Mapping[str, Mapping[str, str]]
+#: The scopes that the last proven pack of each connector asks of a caller.
+PackScopes = Mapping[str, frozenset[str]]
+
+
+def pack_effects(
+    servers: Iterable[str], items: Iterable[CatalogItem]
+) -> dict[str, dict[str, str]]:
+    """The effects of the packs that the engine holds, one entry for each server."""
+    found: dict[str, dict[str, str]] = {server: {} for server in servers}
+    for item in items:
+        if item.kind == "tool":
+            effect = _effect(item.annotations, item.effect_override)
+            found[item.server or ""][item.name] = effect
+    return found
+
+
+def tool_effect(item: CatalogItem) -> str:
+    """The effect of one tool as the catalog states it."""
+    return _effect(item.annotations, item.effect_override)
+
+
+def recorded_effects() -> PackEffects:
+    """The effects that the connectors' records keep; they are read at every start."""
+    view = configured_view()
+    records = view.snapshot() if view is not None else ()
+    return {r.name: r.effects for r in records if r.has_pack}
+
+
+def recorded_scopes() -> PackScopes:
+    """The scopes that the connectors' records keep; one without them is left out."""
+    view = configured_view()
+    records = view.snapshot() if view is not None else ()
+    return {
+        r.name: frozenset(r.pack_scopes)
+        for r in records
+        if r.has_pack and r.pack_scopes is not None
+    }
+
+
+def known_effect(effects: PackEffects, server: str, tool: str) -> str:
+    """The effect of a tool in the last proven pack; one it does not know asks."""
+    pack = effects.get(server)
+    return "read" if pack is None else pack.get(tool, "destructive")
+
+
+def with_known_effect(item: CatalogItem, effects: PackEffects) -> CatalogItem:
+    """The item with the stricter of its declared and its recorded effect."""
+    own = _effect(item.annotations, item.effect_override)
+    known = known_effect(effects, item.server or "", item.name)
+    effect = max(own, known, key=EFFECT_ORDER.index)
+    return item if effect == own else replace(item, effect_override=effect)
+
+
+def note_catalog(
+    effects: PackEffects,
+    marked: Iterable[CatalogItem],
+    scopes: PackScopes = MappingProxyType({}),
+) -> None:
+    """Keep what a path without a catalog has to know about the unproven connectors."""
+    view = configured_view()
+    if view is None:
+        return
+    unasked: dict[str, set[str]] = {}
+    for item in filter(_runs_unasked, marked):
+        unasked.setdefault(item.server or "", set()).add(item.name)
+    view.pack_effects, view.pack_scopes = effects, scopes
+    view.unasked = {name: frozenset(tools) for name, tools in unasked.items()}
+
+
+def asks_until_proven(server: str, tool: str) -> bool:
+    """Whether a call of this tool asks a person because its release is unproven."""
+    view = configured_view()
+    if view is None or not is_configured(server) or view.proven_evidence(server):
+        return False
+    return tool not in view.unasked.get(server, ())
+
+
+def _runs_unasked(item: CatalogItem) -> bool:
+    """Whether a tool of an unproven connector runs without a question."""
+    return (item.details or {}).get("attended_only") is False

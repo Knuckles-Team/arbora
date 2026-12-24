@@ -1,11 +1,12 @@
 """An external write tool needs a person's approval per call unless the operator listed it.
 
 ARBORA-FLEET-R101.2 (approval per call), R101.3 (instructions in the digest), R101.7
-(nothing composed into a prompt) and R101.11 (a refused seed secret is reported).
+(nothing composed into a prompt) and R101.11 (a refused literal secret is reported).
 """
 
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 from typing import Any
 
@@ -15,6 +16,7 @@ from arbora.api.registry import Confirm
 from arbora.core.settings import RuntimeConfig
 from arbora.fleet.catalog_sources import CombinedFleetSource, external_definitions
 from arbora.fleet.client_toolsets import open_tool_client
+from arbora.fleet.configured_fleet import ConfiguredView, configured_registrations
 from arbora.fleet.gateway_ops import _attended_confirm
 from arbora.fleet.proxied_calls import _gate_state
 from arbora.fleet.server_class import (
@@ -262,22 +264,21 @@ async def test_changed_instructions_return_every_tool_of_the_server_to_pending()
 
 
 @pytest.mark.spec("ARBORA-FLEET-R101.11")
-def test_a_literal_secret_in_the_seed_is_reported_by_name_never_by_value(
-    registry, caplog
+def test_a_literal_secret_in_the_fleet_file_is_reported_by_name_never_by_value(
+    tmp_path, caplog
 ) -> None:
     secret = "s3cr3t-literal"  # sanitizer:ignore - synthetic sentinel the test proves never leaks
+    entry = {
+        "command": "npx",
+        "args": ["-y", "x"],
+        "env": {"API_TOKEN": secret, "MODE": "fast"},
+    }
+    path = tmp_path / "mcp_config.json"
+    path.write_text(json.dumps({"mcpServers": {"tool": entry}}))
     with caplog.at_level("WARNING"):
-        registry.seed(
-            {
-                "tool": {
-                    "command": "npx",
-                    "args": ["-y", "x"],
-                    "env": {"API_TOKEN": secret, "MODE": "fast"},
-                }
-            },
-            connectors=frozenset(),
-        )
-    got = registry.get("tool")
+        view = ConfiguredView(configured_registrations(path))
+    install_registry_view(view)
+    got = view.get("tool")
     assert got.env == {"MODE": "fast"}
     assert got.refused == ("env:API_TOKEN",)
     logged = " ".join(r.getMessage() for r in caplog.records)

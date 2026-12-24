@@ -27,7 +27,7 @@ import inspect
 import re
 import secrets
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 
 if TYPE_CHECKING:
@@ -46,16 +46,20 @@ if TYPE_CHECKING:
 
 from arbora.access.action_policy import (
     DENIAL_RATE_LIMITED,
+    ActionDecision,
     ActionPolicies,
     ActionRequest,
 )
+from arbora.access.action_policy_group import decide_group
 from arbora.access.shipped_publications import PACK_IMPORT_KIND
 from arbora.security.session import GraphSession, resolve_session
 
 __all__ = [
     "PackImportAuthorityResolver",
+    "PackImportDecisions",
     "ProvisioningAuthorityError",
     "ProvisioningRateLimited",
+    "decide_pack_imports",
     "pack_import_authority",
 ]
 
@@ -154,7 +158,17 @@ def _require_receipt(policy: _Policy, request: ActionRequest) -> tuple[Any, str]
     """Require an exact effect-authorizing receipt from AU's policy gate."""
 
     try:
-        decision = policy.decide(request)
+        return _checked_receipt(policy.decide(request), request)
+    except ProvisioningAuthorityError:
+        raise
+    except Exception as exc:  # policy errors deny authority
+        raise ProvisioningAuthorityError("provisioning policy is unavailable") from exc
+
+
+def _checked_receipt(decision: Any, request: ActionRequest) -> tuple[Any, str]:
+    """The receipt of a decision, when it authorizes exactly this request."""
+
+    try:
         receipt = decision.receipt
         allowed = bool(decision.allowed)
         reason = str(getattr(decision, "reason", "") or "")[:200]
@@ -183,6 +197,74 @@ def _require_receipt(policy: _Policy, request: ActionRequest) -> tuple[Any, str]
     return receipt, receipt_id
 
 
+def _import_request(session: GraphSession, connector_id: str) -> ActionRequest:
+    """The one action an import of this connector asks the policy about."""
+    return ActionRequest(
+        kind=_ACTION_KIND,
+        target=connector_id,
+        params={"tenant_id": session.tenant, "scope": _REQUIRED_SCOPE},
+        source="arbora",
+        reason="authorize semantic connector-pack provisioning",
+        actor_id=str(session.actor.actor_id),
+    )
+
+
+def _by_request(decisions: Sequence[ActionDecision]) -> dict[str, ActionDecision]:
+    """By request digest, never by position: nobody takes on another's verdict."""
+    return {decision.request.digest(): decision for decision in decisions}
+
+
+def _approved(decisions: Sequence[ActionDecision]) -> frozenset[str]:
+    return frozenset(d.request.target for d in decisions if d.approval_id)
+
+
+class PackImportDecisions:
+    """The policy's verdict on each connector of one group, each used once."""
+
+    def __init__(self, decisions: Sequence[ActionDecision]) -> None:
+        self._decisions = _by_request(decisions)
+        #: Whose verdict rests on an approval, which is good for one import.
+        self.approved = _approved(decisions)
+
+    def take(self, request: ActionRequest) -> ActionDecision:
+        decision = self._decisions.pop(request.digest(), None)
+        if decision is None:
+            raise ProvisioningAuthorityError("no policy decision for this connector")
+        return decision
+
+
+def decide_pack_imports(
+    engine: Any,
+    session: GraphSession,
+    connectors: Sequence[str],
+    *,
+    action_policies: ActionPolicies,
+) -> PackImportDecisions:
+    """Judge the import of several connectors at once (ARBORA-FLEET-R041.17.5)."""
+    verified = resolve_session(session, required_scope=_REQUIRED_SCOPE)
+    requests = [_import_request(verified, _connector_name(c)) for c in connectors]
+    policy = action_policies.for_engine(engine)
+    return PackImportDecisions(decide_group(policy, requests))
+
+
+def _import_receipt(
+    gate: _Policy, decisions: PackImportDecisions | None, request: ActionRequest
+) -> tuple[Any, str]:
+    """The receipt of the group's verdict on ``request``, or of a decision made now."""
+    if decisions is None:
+        return _require_receipt(gate, request)
+    return _checked_receipt(decisions.take(request), request)
+
+
+def _require_host_gate(
+    action_policies: Any, decisions: PackImportDecisions | None
+) -> None:
+    if not isinstance(action_policies, ActionPolicies):
+        raise TypeError("action_policies must be the host's ActionPolicies")
+    if not isinstance(decisions, PackImportDecisions | None):
+        raise TypeError("decisions must come from decide_pack_imports")
+
+
 def pack_import_authority(
     engine: Any,
     session: GraphSession,
@@ -190,6 +272,7 @@ def pack_import_authority(
     action_policies: ActionPolicies,
     catalog_binding: ProvisioningProvider[McpCatalogSnapshotBinding],
     serving_principal: ProvisioningProvider[str],
+    decisions: PackImportDecisions | None = None,
 ) -> PackImportAuthorityResolver:
     """Return a policy-gated resolver for connector-pack imports.
 
@@ -200,7 +283,8 @@ def pack_import_authority(
     providers are called only after the verified session and AU policy gate
     authorize the exact connector target.  The gate is resolved for
     ``engine`` from the host's own :class:`ActionPolicies`; a caller cannot
-    supply a gate of its own.
+    supply a gate of its own. ``decisions`` are the verdicts of that same gate
+    for a group, from :func:`decide_pack_imports`.
 
     The resolver revalidates the ambient session for every invocation because
     a long-lived SDK runner may outlive the session under which it was built.
@@ -210,8 +294,7 @@ def pack_import_authority(
         raise TypeError(
             "catalog_binding and serving_principal must be authoritative providers"
         )
-    if not isinstance(action_policies, ActionPolicies):
-        raise TypeError("action_policies must be the host's ActionPolicies")
+    _require_host_gate(action_policies, decisions)
     bound = resolve_session(session, required_scope=_REQUIRED_SCOPE)
     policy_gate: _Policy = action_policies.for_engine(engine)
 
@@ -225,15 +308,8 @@ def pack_import_authority(
 
         connector_id = _connector_name(connector)
         verified = resolve_session(bound, required_scope=_REQUIRED_SCOPE)
-        request = ActionRequest(
-            kind=_ACTION_KIND,
-            target=connector_id,
-            params={"tenant_id": verified.tenant, "scope": _REQUIRED_SCOPE},
-            source="arbora",
-            reason="authorize semantic connector-pack provisioning",
-            actor_id=str(verified.actor.actor_id),
-        )
-        receipt, receipt_id = _require_receipt(policy_gate, request)
+        request = _import_request(verified, connector_id)
+        receipt, receipt_id = _import_receipt(policy_gate, decisions, request)
 
         binding = await _resolve_provider(catalog_binding, label="catalog binding")
         owner_principal = await _resolve_provider(

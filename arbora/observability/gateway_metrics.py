@@ -675,10 +675,17 @@ MCP_SERVERS_DISPATCHABLE = _gauge(
 #: What the server registry could not read (ARBORA-FLEET-R101.18).
 FLEET_FAULT = _gauge(
     "arbora_fleet_fault",
-    "1 while the server registry, the fleet file or the manifest cannot be read.",
+    "1 while the server registry, the fleet file or the manifest cannot be read, or "
+    "while a connector's release proof failed or is gone.",
     ("source",),
 )
-FLEET_FAULT_SOURCES = ("server_registry", "fleet_file", "manifest")
+FLEET_FAULT_SOURCES = (
+    "server_registry",
+    "fleet_file",
+    "manifest",
+    "release_failed",
+    "release_lost",
+)
 
 # Runtime usage granularity (CONCEPT:MERISTEM-OS.observability.persist-this-graph-run): per-tool / per-skill / per-db
 # call counters, siblings of MCP_CHILD_CALLS. Emitted alongside the usage-store

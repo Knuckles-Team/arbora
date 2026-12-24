@@ -20,7 +20,7 @@ from __future__ import annotations
 import json
 import re
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from functools import partial
 from typing import Any, cast
@@ -39,6 +39,9 @@ __all__ = [
     "engine_unbound",
     "no_process_session",
 ]
+
+#: The most operations one served ``Batch`` takes.
+_BATCH_OPERATIONS = 64
 
 
 def no_process_session() -> None:
@@ -110,6 +113,10 @@ class SessionRoutedClient(SessionRouted):
     @property
     def graph_name(self) -> str:
         return self._graph
+
+    @property
+    def writer_turns(self) -> Any:
+        return getattr(self._pool, "turns", None)
 
     def under(self, claims: Mapping[str, Any]) -> SessionRoutedClient:
         """The same graph view, sending every request under ``claims``."""
@@ -856,6 +863,29 @@ class ServedEngine:
             )
 
         return bool(run_blocking(run))
+
+    def create_nodes(
+        self, label: str, rows: Sequence[tuple[str, Mapping[str, Any]]]
+    ) -> list[bool]:
+        """:meth:`create_node` for several nodes, up to the engine's batch bound at once."""
+        client = self._session_client()
+        operations = [
+            {
+                "op": "CreateNodeIfAbsent",
+                "node_id": node_id,
+                "properties": record_body(label, properties),
+            }
+            for node_id, properties in rows
+        ]
+
+        async def run() -> list[Any]:
+            answers: list[Any] = []
+            for start in range(0, len(operations), _BATCH_OPERATIONS):
+                some = operations[start : start + _BATCH_OPERATIONS]
+                answers += await client.nodes.batch(some)
+            return answers
+
+        return [bool(answer.get("created")) for answer in run_blocking(run)]
 
     def compare_and_set_node(
         self,

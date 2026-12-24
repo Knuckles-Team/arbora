@@ -18,9 +18,12 @@ over TLS and the record is create-only, so a version's pin cannot be replaced.
 
 from __future__ import annotations
 
+import asyncio
+import functools
 import hashlib
 import logging
 import re
+import ssl
 import tempfile
 import zipfile
 from collections.abc import Awaitable, Callable, Mapping
@@ -36,6 +39,7 @@ from scion_sdk.manifest.release_digest import (
     ReleaseEvidence,
     wheel_release_evidence,
 )
+from scion_sdk.ports.release_pins import ReleasePins
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +59,8 @@ __all__ = [
 PACKAGE_INDEX = "https://pypi.org/pypi"
 #: The largest wheel arbora downloads to hash.
 MAX_WHEEL_BYTES = 256 * 1024 * 1024
+#: How long a read waits for others to join it.
+GATHER_READS_S = 0.02
 _LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1"})
 _HEX = re.compile(r"[0-9a-f]{64}\Z")
 #: A git commit digest: 40 (SHA-1) or 64 (SHA-256) lowercase hex characters.
@@ -214,12 +220,21 @@ def parse_index_release(document: Mapping[str, Any]) -> PublishedRelease:
     )
 
 
+@functools.cache
+def _trust() -> ssl.SSLContext:
+    """The certificates of every index request; reading them costs more than a request."""
+    return httpx.create_ssl_context()
+
+
 @dataclass(frozen=True, slots=True)
 class PackageIndex:
     """The package index's JSON metadata and file downloads, over TLS."""
 
     base_url: str = PACKAGE_INDEX
     timeout_seconds: float = 30.0
+
+    def _http(self) -> httpx.AsyncClient:
+        return httpx.AsyncClient(timeout=self.timeout_seconds, verify=_trust())
 
     def _origin_allowed(self, url: str) -> bool:
         parts = urlsplit(url)
@@ -245,7 +260,7 @@ class PackageIndex:
             raise ReleaseRecordRefused("RELEASE_INDEX_UNAVAILABLE")
         url = f"{self.base_url.rstrip('/')}/{distribution}/{version}/json"
         try:
-            async with httpx.AsyncClient(timeout=self.timeout_seconds) as http:
+            async with self._http() as http:
                 response = await http.get(url)
                 response.raise_for_status()
                 document = response.json()
@@ -261,7 +276,7 @@ class PackageIndex:
             raise ReleaseRecordRefused("RELEASE_INDEX_INCOMPLETE")
         digest, size = hashlib.sha256(), 0
         try:
-            async with httpx.AsyncClient(timeout=self.timeout_seconds) as http:
+            async with self._http() as http:
                 async with http.stream("GET", release.wheel_url) as response:
                     response.raise_for_status()
                     with target.open("wb") as out:
@@ -301,9 +316,93 @@ def release_request(
     }
 
 
+class ReleaseReads:
+    """Reads the recorded releases that are asked for together in one request.
+
+    A start asks for the release of every connector at about the same time, and each
+    request costs the engine a view of the whole graph (ARBORA-HOST-R037.5).
+    """
+
+    def __init__(self) -> None:
+        self._open: dict[tuple[Any, str], tuple[set[str], asyncio.Task[Any]]] = {}
+
+    async def read(self, client: Any, graph: str, node_id: str) -> bytes | None:
+        """The stored properties of one node; ``None`` when the engine has no such node."""
+        key = (asyncio.get_running_loop(), graph)
+        if key not in self._open:
+            nodes: set[str] = set()
+            self._open[key] = (nodes, asyncio.create_task(self._send(client, key)))
+        nodes, answer = self._open[key]
+        nodes.add(node_id)
+        # A caller that gives up does not take the answer from the others.
+        found = await asyncio.shield(answer)
+        if node_id not in found:
+            raise ReleaseRecordRefused("RELEASE_RECORD_UNREADABLE")
+        return found[node_id]
+
+    async def _send(self, client: Any, key: tuple[Any, str]) -> dict[str, bytes | None]:
+        from medulla.generated.graph import (
+            decode_get_node_properties_batch,
+            send_get_node_properties_batch,
+        )
+
+        await asyncio.sleep(GATHER_READS_S)
+        nodes, _task = self._open.pop(key)
+        answer = await send_get_node_properties_batch(
+            client, {"node_ids": sorted(nodes)}, key[1]
+        )
+        return dict(decode_get_node_properties_batch(answer))
+
+
+class RecordedPins(ReleasePins):
+    """The digests the engine recorded for a release; no record is not a broken one.
+
+    Only a node that is not there reads as "no record". A node of another type or a
+    record that can not be read raises, so the proof refuses (ARBORA-HOST-R037.4).
+    """
+
+    def __init__(self, client: Any, graph: str, reads: ReleaseReads) -> None:
+        self._client = client
+        self._graph = graph
+        self._reads = reads
+
+    async def pinned_digests(self, distribution: str, version: str) -> frozenset[str]:
+        import msgpack
+        from scion_sdk.runner.release_pins import _digests, release_node_id
+
+        node_id = release_node_id(distribution, version)
+        stored = await self._reads.read(self._client, self._graph, node_id)
+        if stored is None:
+            return frozenset()
+        body: Any = msgpack.unpackb(stored, raw=False)
+        digests = (
+            _digests(body.get("release_record"))
+            if body.get("type") == "Release"
+            else None
+        )
+        if not digests:
+            raise ReleaseRecordRefused("RELEASE_RECORD_UNREADABLE")
+        return digests
+
+
 RecordSender = Callable[[dict[str, Any]], Awaitable[Any]]
 #: Indexes the source commit one wheel names before ``RecordRelease`` names it.
 SourceIndexer = Callable[[SourceCommit], Awaitable[Any]]
+
+
+@dataclass(slots=True)
+class CheckedRelease:
+    """A published release that arbora has read and the engine does not hold yet."""
+
+    evidence: ReleaseEvidence
+    source: SourceCommit
+    request: dict[str, Any]
+    #: The connectors whose proof rests on it.
+    connectors: set[str] = field(default_factory=set)
+
+    @property
+    def node(self) -> str:
+        return f"release:{self.evidence.distribution}:{self.evidence.version}"
 
 
 @dataclass(slots=True)
@@ -322,6 +421,60 @@ class ReleaseRecorder:
 
     index: PackageIndex = field(default_factory=PackageIndex)
     recorded: dict[tuple[str, str], str] = field(default_factory=dict)
+    #: Checked releases that the engine is still to record (ARBORA-HOST-R037.4).
+    pending: dict[tuple[str, str], CheckedRelease] = field(default_factory=dict)
+    #: Set when a release became pending since they were last recorded.
+    waiting: bool = False
+    reads: ReleaseReads = field(default_factory=ReleaseReads)
+
+    async def check(self, served: ReleaseEvidence, connector: str) -> frozenset[str]:
+        """The digests of the published release; none when it can not be recorded.
+
+        Nothing is written: the release stays pending until ``store``.
+        """
+        key = (_normalised(served.distribution), served.version)
+        try:
+            release = self.pending.get(key) or await self._published(served)
+        except ReleaseRecordRefused as refused:
+            _not_recorded(served, refused)
+            return frozenset()
+        release = self.pending.setdefault(key, release)
+        release.connectors.add(connector)
+        self.waiting = True
+        return frozenset(release.request["artifact_digests"])
+
+    async def store(
+        self, release: CheckedRelease, send: RecordSender, source_index: SourceIndexer
+    ) -> None:
+        """Write one checked release; the engine refuses with ``ReleaseRecordRefused``."""
+        await source_index(release.source)
+        await send(release.request)
+        served = release.evidence
+        self.recorded[_normalised(served.distribution), served.version] = release.node
+        self.forget(release)
+
+    def forget(self, release: CheckedRelease) -> None:
+        """The engine holds a record of this release; nothing is left to write."""
+        served = release.evidence
+        self.pending.pop((_normalised(served.distribution), served.version), None)
+
+    async def _published(self, served: ReleaseEvidence) -> CheckedRelease:
+        """Read the release from the package index and check its wheel."""
+        release = await self.index.release(served.distribution, served.version)
+        with tempfile.TemporaryDirectory(prefix="arbora-release-") as directory:
+            wheel = Path(directory) / "connector.whl"
+            await self.index.download_wheel(release, wheel)
+            try:
+                evidence = wheel_release_evidence(wheel)
+                source = source_commit(_wheel_metadata(wheel), release.published_at)
+            except ReleaseDigestError:
+                raise ReleaseRecordRefused("RELEASE_WHEEL_INVALID") from None
+        key = (_normalised(served.distribution), served.version)
+        if (_normalised(evidence.distribution), evidence.version) != key:
+            raise ReleaseRecordRefused("RELEASE_WHEEL_INVALID")
+        return CheckedRelease(
+            evidence, source, release_request(evidence, release, source)
+        )
 
     async def record(
         self, served: ReleaseEvidence, send: RecordSender, source_index: SourceIndexer
@@ -331,30 +484,18 @@ class ReleaseRecorder:
         if key in self.recorded:
             return {"state": "recorded", "release": self.recorded[key]}
         try:
-            release = await self.index.release(served.distribution, served.version)
-            with tempfile.TemporaryDirectory(prefix="arbora-release-") as directory:
-                wheel = Path(directory) / "connector.whl"
-                await self.index.download_wheel(release, wheel)
-                try:
-                    evidence = wheel_release_evidence(wheel)
-                    source = source_commit(
-                        _wheel_metadata(wheel),
-                        release.published_at,
-                    )
-                except ReleaseDigestError:
-                    raise ReleaseRecordRefused("RELEASE_WHEEL_INVALID") from None
-            if (_normalised(evidence.distribution), evidence.version) != key:
-                raise ReleaseRecordRefused("RELEASE_WHEEL_INVALID")
-            await source_index(source)
-            await send(release_request(evidence, release, source))
+            release = await self._published(served)
+            await self.store(release, send, source_index)
         except ReleaseRecordRefused as refused:
-            logger.warning(
-                "%s %s: release not recorded: %s",
-                served.distribution,
-                served.version,
-                refused.code,
-            )
+            _not_recorded(served, refused)
             return {"state": "not_recorded", "code": refused.code}
-        node = f"release:{evidence.distribution}:{evidence.version}"
-        self.recorded[key] = node
-        return {"state": "recorded", "release": node}
+        return {"state": "recorded", "release": release.node}
+
+
+def _not_recorded(served: ReleaseEvidence, refused: ReleaseRecordRefused) -> None:
+    logger.warning(
+        "%s %s: release not recorded: %s",
+        served.distribution,
+        served.version,
+        refused.code,
+    )

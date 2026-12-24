@@ -8,7 +8,7 @@ import json
 import logging
 import re
 import time
-from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Container, Iterable, Mapping, Sequence
 from types import MappingProxyType
 from typing import Any, cast
 
@@ -23,6 +23,7 @@ from arbora.fleet.multiplexer_guards import (
 )
 from arbora.fleet.multiplexer_pins import PinOperations
 from arbora.fleet.pin_store import PinStore
+from arbora.fleet.release_proof import release_fields
 from arbora.fleet.server_report import class_row, no_probe, registered_names
 from arbora.fleet.session_loads import LoadCapExceeded, SessionLoads
 
@@ -87,6 +88,20 @@ def _default_coverage_endpoints() -> tuple[Any, ...]:
     return configured_fleet_endpoints(exclude=self_served_connectors())
 
 
+def _nothing_compared(ok: bool | None, state: str, detail: str) -> dict[str, Any]:
+    """The coverage block without a registry; ``ok`` is ``None`` where that is normal."""
+    key = "state" if ok is None else "error"
+    return {
+        "ok": ok,
+        key: state,
+        "detail": detail,
+        "registered": [],
+        "covered": [],
+        "missing": [],
+        "zero_tools": [],
+    }
+
+
 async def _no_prime(_servers: Iterable[str]) -> None:
     return None
 
@@ -107,6 +122,8 @@ def _schema_digest(item: CatalogItem) -> str:
 PACK_SERVED = "served"
 PACK_REGISTERED_UNPUBLISHED = "registered_unpublished"
 PACK_NOT_IN_FLEET = "not_in_fleet"
+#: Arbora has not read the engine's catalog yet, so it does not know the status.
+PACK_NOT_READ = "not_read"
 
 
 def _one_line(text: str) -> str:
@@ -210,6 +227,7 @@ class MultiplexerOps(PinOperations):
         unadmitted_servers: UnadmittedServers | None = None,
         pack_rejections: Callable[[], Mapping[str, str]] | None = None,
         served_unadmitted: Callable[[], Iterable[str]] | None = None,
+        catalog_read: Callable[[], bool] = lambda: True,
         probe_for: Callable[[str], Mapping[str, Any] | None] = no_probe,
         tool_ranker: Callable[..., Awaitable[Sequence[str]]] | None = None,
         tool_recorder: ToolRecorder | None = None,
@@ -244,6 +262,8 @@ class MultiplexerOps(PinOperations):
         self._pack_rejections = pack_rejections or (lambda: {})
         #: Servers served from a live probe without an admitted pack (R096).
         self._served_unadmitted = served_unadmitted or (lambda: ())
+        #: Whether the engine's catalog was read at least once since the start.
+        self._catalog_read = catalog_read
         self._probe_for = probe_for
         #: The last registry failure logged, so a repeated status call does not
         #: repeat the warning (ARBORA-FLEET-R060.6).
@@ -275,6 +295,10 @@ class MultiplexerOps(PinOperations):
         # A call is a use of the tool: the attached workstream keeps it (R017.1).
         await self._record_loaded_tools(caller, [item])
         return item
+
+    async def current_tool(self, server: str, tool: str) -> CatalogItem | None:
+        """The tool in the kept catalog; its server is not asked again."""
+        return await self._tool_item(server, tool)
 
     async def tool_status(self, caller: Any, server: str, tool: str) -> dict[str, str]:
         """One tool as the caller may load it now: ``ok`` with its digest, ``gone`` or ``denied``."""
@@ -463,10 +487,28 @@ class MultiplexerOps(PinOperations):
             if name in admitted and name not in unadmitted:
                 statuses[name] = PACK_SERVED
             elif name in registered or name in endpoints:
-                statuses[name] = PACK_REGISTERED_UNPUBLISHED
+                statuses[name] = self._without_pack()
             else:
                 statuses[name] = PACK_NOT_IN_FLEET
         return names, statuses
+
+    def _shown_pack(
+        self,
+        name: str,
+        status: str,
+        rejected: Mapping[str, str],
+        unadmitted: Container[str],
+    ) -> str:
+        """The pack status in the words of ``fleet.servers`` (ARBORA-FLEET-R095)."""
+        if name in rejected:
+            return f"rejected/{rejected[name]}"
+        if name in unadmitted:
+            return "unadmitted" if self._catalog_read() else PACK_NOT_READ
+        return "admitted" if status == PACK_SERVED else status
+
+    def _without_pack(self) -> str:
+        """The status of a registered server that the catalog does not hold."""
+        return PACK_REGISTERED_UNPUBLISHED if self._catalog_read() else PACK_NOT_READ
 
     def _probe_error(self, server: str) -> str | None:
         child = self._health().get(server)
@@ -540,31 +582,26 @@ class MultiplexerOps(PinOperations):
             raise ValueError("limit must be in 1..100")
         names, statuses = await self._server_names_and_statuses()
         counts = await self.catalog.tool_counts()
+        seen = await self.catalog.tool_names(caller)
         rejected = dict(self._pack_rejections())
         unadmitted = set(self._served_unadmitted())
         checked = time.time()
         rows: builtins.list[dict[str, Any]] = []
         for name in names:
-            pack = statuses[name]
-            if pack == PACK_SERVED:
-                pack = "admitted"
-            if name in rejected:
-                pack = f"rejected/{rejected[name]}"
-            elif name in unadmitted:
-                pack = "unadmitted"
             error = self._probe_error(name)
             tools = counts.get(name, 0)
             row: dict[str, Any] = {
                 "name": name,
                 "reachable": error is None and tools > 0,
                 "tool_count": tools,
-                "pack": pack,
-                "description": await self._server_description(caller, name, tools),
+                "pack": self._shown_pack(name, statuses[name], rejected, unadmitted),
+                "description": self._server_description(tools, seen.get(name, ())),
                 "last_checked": checked,
             }
             if error is not None:
                 row["probe_error"] = error
             row.update(class_row(name, self._probe_for(name)))
+            row.update(release_fields(name))
             terms = query.lower().split()
             if terms and not any(
                 t in f"{name} {row['description']}".lower() for t in terms
@@ -591,18 +628,13 @@ class MultiplexerOps(PinOperations):
         """Every fleet server name and its pack status, registered servers included."""
         names, statuses = await self._pack_statuses()
         every = sorted({*names, *registered_names()})
-        return every, {
-            name: statuses.get(name, PACK_REGISTERED_UNPUBLISHED) for name in every
-        }
+        return every, {name: statuses.get(name, self._without_pack()) for name in every}
 
-    async def _server_description(self, caller: Any, server: str, tools: int) -> str:
+    @staticmethod
+    def _server_description(tools: int, seen: Sequence[str]) -> str:
         if not tools:
             return "no tools served"
-        result = await self.catalog.search(
-            caller, query="", kinds=("tool",), servers=(server,), browse=True, limit=3
-        )
-        names = ", ".join(str(row["name"]) for row in result.get("items", ()))
-        return f"{tools} tools, e.g. {names}"
+        return f"{tools} tools, e.g. {', '.join(seen[:3])}"
 
     async def tools(
         self,
@@ -702,31 +734,30 @@ class MultiplexerOps(PinOperations):
         require_delegate_scope(caller)
         return await self.unload_tools(caller, self._session_key(caller), **params)
 
+    def _without_registry(self, fault: Exception) -> dict[str, Any]:
+        """The block names the cause; an unreadable file is logged once per cause."""
+        from arbora.fleet.coverage import FleetRegistryAbsent
+
+        detail = str(fault)
+        if isinstance(fault, FleetRegistryAbsent):
+            return _nothing_compared(None, "registry_absent", detail)
+        if detail != self._registry_warned:
+            self._registry_warned = detail
+            logger.warning("fleet coverage registry is unreadable: %s", detail)
+        return _nothing_compared(False, "registry_unreadable", detail)
+
     async def _coverage_block(self) -> dict[str, Any]:
         """Every registered connector against the endpoints and catalog.
 
         A missing or unparsable registry fails closed only in strict mode;
-        the non-strict block names the unreadable state and no offenders."""
+        the non-strict block names the unreadable state and no offenders.
+        Without the file nothing is compared, which is no fault."""
         from arbora.fleet.coverage import FleetCoverageError, check_fleet_coverage
 
         try:
             registered = tuple(self._coverage_registry())
         except FleetCoverageError as exc:
-            # ARBORA-FLEET-R060.6: the cause is named in the block and logged
-            # once per distinct cause, never only the bare state.
-            detail = str(exc)
-            if detail != self._registry_warned:
-                self._registry_warned = detail
-                logger.warning("fleet coverage registry is unreadable: %s", detail)
-            return {
-                "ok": False,
-                "error": "registry_unreadable",
-                "detail": detail,
-                "registered": [],
-                "covered": [],
-                "missing": [],
-                "zero_tools": [],
-            }
+            return self._without_registry(exc)
         endpoints = tuple(self._coverage_endpoints())
         unadmitted = tuple(self._unadmitted_servers())
         tool_counts = await self.catalog.tool_counts()
@@ -804,9 +835,12 @@ class MultiplexerOps(PinOperations):
             snapshot["suspended"] = await self._suspended_pins(caller, key)
         snapshot["coverage"] = await self._coverage_block()
         # The registry imports the multiplexer catalog, so the import is local.
-        from arbora.fleet.server_registry import registry_faults
+        from arbora.fleet.release_proof import release_proofs
+        from arbora.fleet.server_registry import registry_faults, removed_servers
 
         snapshot["registry_faults"] = registry_faults()
+        snapshot["removed_from_configuration"] = list(removed_servers())
+        snapshot["release_proofs"] = release_proofs()
         return snapshot
 
     #: ``async (caller, query, role, context_budget_tokens) -> ordered item ids``: the

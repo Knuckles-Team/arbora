@@ -302,7 +302,7 @@ async def test_composition_binds_verified_reader_without_starting_probe() -> Non
     from arbora.fleet.catalog_composition import compose_multiplexer_ops
 
     class Reader:
-        async def read(self):
+        async def read(self, *, fresh: bool = False):
             return SimpleNamespace(servers=())
 
     class Mux:
@@ -514,9 +514,8 @@ async def test_service_tool_subject_and_executor_scopes_are_eg_derived() -> None
     assert item.effect_override == "admin"
     assert "subject_id" not in item.public()
     assert "executor_scopes" not in item.public()
-    server.component.component_id = ""
-    with pytest.raises(ValueError, match="verified EG subject_id"):
-        await CombinedFleetSource(verified=verified, live=live, sdk=sdk)()
+    server.component.component_id = ""  # nobody to call it as: it is not served at all
+    assert await CombinedFleetSource(verified=verified, live=live, sdk=sdk)() == ()
 
 
 @pytest.mark.spec("ARBORA-FLEET-R018")

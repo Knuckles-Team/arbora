@@ -23,6 +23,7 @@ from arbora.access.action_policy import (
     ActionPolicyPorts,
     ActionRequest,
 )
+from arbora.access.action_policy_group import decide_group
 from arbora.access.approval_leases import APPROVAL_LIFETIME_MS
 from arbora.api.errors import EngineRefusal
 from arbora.api.invoke.pipeline import OperationRefused
@@ -163,6 +164,22 @@ async def test_one_approval_allows_one_execution_of_exactly_that_action() -> Non
     replay = host.policy.decide(_held())
     assert replay.decision == DECISION_QUEUE
     assert replay.approval_id != held
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.17.5")
+@pytest.mark.spec("ARBORA-OPS-R918.15")
+async def test_in_a_group_an_approval_also_allows_one_execution_of_one_action() -> None:
+    host = _Host("ann", "bob")
+    held = str(host.policy.decide(_held()).approval_id)
+    denied = str(host.policy.decide(_held(2)).approval_id)
+    pending = str(host.policy.decide(_held(3)).approval_id)
+    await host.decide(held, "ann", "approved")
+    await host.decide(denied, "bob", "denied")
+    group = [_held(), _held(), _held(2), _held(3)]
+    first, again, no, waits = decide_group(host.policy, group)
+    assert (first.decision, first.approval_id) == (DECISION_ALLOW, held)
+    assert [d.decision for d in (again, no, waits)] == [DECISION_QUEUE] * 3
+    assert waits.approval_id == pending
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R019.8")

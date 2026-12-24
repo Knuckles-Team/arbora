@@ -71,8 +71,21 @@ class ActionApprovals:
         tenant = str(self._session().tenant)
         return run_blocking(lambda: self._granted(tenant, action, spend))
 
+    def closed_digests(self) -> frozenset[str]:
+        """The request digests of the approved items; only :meth:`granted` judges one."""
+        tenant = str(self._session().tenant)
+        found = run_blocking(lambda: self._listed(tenant, "consumed", None))
+        grants = (lease.get("grant") or {} for lease in found)
+        return frozenset(str(grant.get("request_digest") or "") for grant in grants)
+
     async def _items(
         self, tenant: str, action: Mapping[str, Any], status: str
+    ) -> list[Mapping[str, Any]]:
+        match = {"request_digest": action["request_digest"]}
+        return await self._listed(tenant, status, match)
+
+    async def _listed(
+        self, tenant: str, status: str, match: Mapping[str, Any] | None
     ) -> list[Mapping[str, Any]]:
         found: list[Mapping[str, Any]] = []
         cursor = None
@@ -81,7 +94,7 @@ class ActionApprovals:
                 tenant=tenant,
                 kind=ACTION_APPROVAL_KIND,
                 status=status,
-                grant_match={"request_digest": action["request_digest"]},
+                grant_match=match,
                 cursor=cursor,
                 limit=100,
             )

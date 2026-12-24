@@ -10,6 +10,7 @@ from arbora.api.errors import EngineRefusal
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import maintenance
 from tests.api._lane_double import EngineDouble, context
+from tests.engine_wire import applied
 
 _PARAMS = {
     "owner_authorization_ref": "auth-1",
@@ -104,9 +105,10 @@ async def test_admitted_purge_is_one_revision_guarded_write(
     ctx = _serve(monkeypatch, client)
     answer = await maintenance.handle_paper_shortfall_run(ctx, _PARAMS, None)  # type: ignore[arg-type]
     assert answer["value"]["purged"] == ["p1", "p2"] and answer["value"]["cost"] == 450
-    applied = [s for s in client.sent if s[0] == "ApplyChangeEnvelopeDraft"]
-    ((_, params, _, key),) = applied
+    sent = [s for s in client.sent if s[0] == "ApplyChangeEnvelopeDraft"]
+    ((_, params, _, key),) = sent
     mutation = params["draft"]["mutation"]
+    applied(params)  # the engine takes it: every object stands under a policy
     assert key == "key-1" and mutation["expected_graph_version"] == 3
     assert [o["method"]["params"]["node_id"] for o in mutation["operations"]] == [
         "p1",

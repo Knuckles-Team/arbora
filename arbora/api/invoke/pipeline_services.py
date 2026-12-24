@@ -60,6 +60,8 @@ class FleetCallDecision:
     #: The tool's resource declaration (``SCION-CONNECTOR-CONTROL-R911``), when it has one.
     resource_protocol: str | None = None
     resource_param: str | None = None
+    #: ``unproven`` while the release of the connector is not proven (R101.27).
+    release: str = ""
     #: The argument paths the tool declares as secret; ``None`` when none could be read.
     secret_arguments: frozenset[str] | None = None
     #: The argument values that the tool's input schema fixes.

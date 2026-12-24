@@ -38,6 +38,7 @@ __all__ = [
     "ReleaseRecording",
     "admit_release",
     "install_release_gate",
+    "installed_gate",
     "release_view",
 ]
 
@@ -46,6 +47,8 @@ RELEASE_URI = "connector://release"
 
 class ReleaseRecording(Protocol):
     """Records the release a connector serves (``ReleaseRecorder``)."""
+
+    async def check(self, served: Any, connector: str) -> frozenset[str]: ...
 
     async def record(
         self, served: Any, send: RecordSender, source_index: SourceIndexer
@@ -82,6 +85,16 @@ def release_view(session: Any) -> Any:
 
 
 @dataclass(frozen=True, slots=True)
+class _Published(ReleasePins):
+    """The digests of a release that arbora has just read from the package index."""
+
+    digests: frozenset[str]
+
+    async def pinned_digests(self, _distribution: str, _version: str) -> frozenset[str]:
+        return self.digests
+
+
+@dataclass(frozen=True, slots=True)
 class ReleaseGate:
     """Record, then verify, the release one connector session serves."""
 
@@ -89,6 +102,32 @@ class ReleaseGate:
     send: RecordSender
     source_index: SourceIndexer
     pins: ReleasePins
+
+    async def prove(self, session: Any, connector: str) -> Mapping[str, Any]:
+        """The check of a configured connector, which writes nothing (ARBORA-HOST-R037.4).
+
+        The recorded digest is asked first, and where there is one it alone decides. Only
+        a release that arbora meets for the first time is fetched from the package index
+        (ARBORA-FLEET-R101.27). The engine records that one after the onboarding pass.
+        """
+        view = release_view(session)
+        served = await self._served(view)
+        if served is not None:
+            refuse_other_package(connector, served.distribution)
+        try:
+            await verify_release(view, connector, self.pins)
+        except ReleaseVerificationError as refusal:
+            if refusal.code != "RELEASE_PIN_MISSING":
+                raise
+            digests = await self.recorder.check(served, connector)
+            await verify_release(view, connector, _Published(digests))
+            return self._report("published", served)
+        return self._report("recorded", served)
+
+    @staticmethod
+    def _report(state: str, served: Any) -> Mapping[str, Any]:
+        version = getattr(served, "version", "")
+        return {"state": state, "version": version, "verified": True}
 
     async def admit(self, session: Any, connector: str) -> Mapping[str, Any]:
         """Admit the connector behind ``session`` or raise ``ReleaseVerificationError``.
@@ -150,6 +189,11 @@ def install_release_gate(factory: Callable[[], ReleaseGate | None] | None) -> No
     _installed = factory
 
 
+def installed_gate() -> ReleaseGate | None:
+    """The process's gate, or ``None`` before one is installed."""
+    return _installed() if _installed is not None else None
+
+
 async def admit_release(
     session: Any, connector: str, *, gate: ReleaseGate | None | _Unset = _UNSET
 ) -> Mapping[str, Any]:
@@ -160,7 +204,7 @@ async def admit_release(
     ``RELEASE_PIN_UNAVAILABLE`` like an unreadable record; it never admits.
     """
     if isinstance(gate, _Unset):
-        gate = _installed() if _installed is not None else None
+        gate = installed_gate()
     resolved = gate
     if resolved is None:
         raise ReleaseVerificationError("RELEASE_PIN_UNAVAILABLE")
@@ -194,10 +238,30 @@ async def _admit_connector(session: Any, label: str, _policy: Any) -> Mapping[st
 async def admit_connection(session: Any, label: str, policy: Any) -> Mapping[str, Any]:
     """The one admission of a connection, by the server's class (ARBORA-FLEET-R101.1).
 
-    A connector passes the release gate and fails closed. An external server
-    passes the claim check instead; it never gains the connector class.
+    A connector that somebody added at run time passes the release gate and fails
+    closed. Another server passes the claim check instead; it never gains the
+    connector class. The deployment vouches for the servers it names: their release is
+    checked after they are served, and a fault is a note (ARBORA-FLEET-R101.30).
     """
-    admit = {True: _admit_connector, False: _admit_claim_free}[
-        policy.sends_arbora_credentials
-    ]
-    return await admit(session, label, policy)
+    return await _admission(policy)(session, label, policy)
+
+
+def _admission(policy: Any) -> Any:
+    """The check for one connection, by class and by who named the server."""
+    from arbora.fleet.configured_fleet import is_configured
+
+    if not policy.sends_arbora_credentials:
+        return _admit_claim_free
+    named = is_configured(getattr(policy.registration, "name", ""))
+    return _admit_configured if named else _admit_connector
+
+
+async def _admit_configured(
+    session: Any, _label: str, policy: Any
+) -> Mapping[str, Any]:
+    """A configured server is served without a proof; a changed one loses its proof."""
+    from arbora.fleet.release_proof import drop_changed_proof
+
+    states = {True: "changed", False: "configured"}
+    changed = await drop_changed_proof(policy.registration.name, session)
+    return {"state": states[changed], "verified": False}

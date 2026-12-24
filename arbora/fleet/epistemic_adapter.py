@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+import itertools
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import AbstractContextManager
 from types import MappingProxyType
 from typing import Any, cast
@@ -11,21 +12,23 @@ from medulla.generated.agent_component import (
     AgentComponentContentRequest,
     AgentComponentEntry,
     AgentComponentKind,
-    AgentComponentOpCurrent,
     AgentComponentSearchRequest,
     ComponentProvenanceMcpServer,
+    ComponentProvenanceNative,
 )
 from medulla.generated.cluster import send_list_registered_servers
 from medulla.generated.storage import (
+    decode_kv_get,
     send_agent_component_content,
-    send_agent_component_current,
     send_agent_component_search,
+    send_kv_get,
+    send_kv_put,
 )
 
+from arbora.api.domain.fleet.catalog_faults import FaultyRecord, SkippedComponent
 from arbora.api.domain.fleet.catalog_reader import (
     COMMONS_GRAPH,
     COMPONENT_CONTENT_SOURCE,
-    COMPONENT_CURRENT_SOURCE,
     COMPONENT_SEARCH_SOURCE,
     SERVER_QUERY_SOURCE,
     ComponentContent,
@@ -35,13 +38,13 @@ from arbora.api.domain.fleet.catalog_reader import (
     ComponentPin,
     ComponentRecord,
     ComponentSearchRequest,
-    CurrentComponent,
     ReadContext,
     ReadReceipt,
     ServerPage,
     ServerRegistration,
 )
 from arbora.api.domain.fleet.mcp_resource_reconciliation import receipt_from_engine
+from arbora.fleet.stored_bodies import BODIES_KEY, BODIES_NAMESPACE
 
 _KINDS = MappingProxyType(
     {
@@ -52,9 +55,75 @@ _KINDS = MappingProxyType(
         "mcp_resource": AgentComponentKind.MCP_RESOURCE,
     }
 )
+#: The kinds of a pack that the engine stores as another kind of component. An id names the
+#: kind of the pack; every kind that is not here has the same name in both places.
+_STORED_AS = MappingProxyType(
+    {
+        "prompt": "mcp_prompt",
+        "resource": "mcp_resource",
+        "resource_template": "mcp_resource",
+        "skill_file": "mcp_resource",
+        "crosswalk": "mcp_resource",
+        "concept_path": "mcp_resource",
+        "external_schema": "mcp_resource",
+        "seed_part": "mcp_resource",
+        "a2a_card": "a2a_agent_card",
+    }
+)
 
 
 GraphBinder = Callable[[str], AbstractContextManager[object]]
+
+
+def _connector(entry: AgentComponentEntry) -> str:
+    return str((entry.attributes or {}).get("pack.connector") or "")
+
+
+#: The start of every id that only a pack import can write.
+_PACK_ID = "mcp:"
+
+
+def _pack_id(component_id: str) -> tuple[str, str, str]:
+    """Connector, kind and name of ``mcp:<connector>/<kind>/<name>``; empty when not so."""
+    connector, _, rest = component_id.removeprefix(_PACK_ID).partition("/")
+    kind, _, name = rest.partition("/")
+    return connector if kind else "", kind, name
+
+
+def _own_part(entry: AgentComponentEntry) -> bool:
+    """A part of an agent of arbora or of a person: no fleet record and no fault.
+
+    It names no upstream source and carries nothing of a pack.
+    """
+    own = isinstance(entry.provenance, ComponentProvenanceNative)
+    marked = any(name.startswith("pack.") for name in entry.attributes or {})
+    in_pack = str(entry.component_id).startswith(_PACK_ID)
+    return own and not marked and not in_pack
+
+
+def _left_out(entry: AgentComponentEntry, reason: str) -> SkippedComponent:
+    """Name a record that is not served; its id says whose it is."""
+    component_id, kind = str(entry.component_id), str(entry.kind.value)
+    if not component_id.startswith(_PACK_ID):
+        return SkippedComponent(component_id, kind, "", reason, foreign=True)
+    connector, _kind, name = _pack_id(component_id)
+    return SkippedComponent(component_id, kind, connector, reason, name=name)
+
+
+def _require_identity(entry: AgentComponentEntry) -> None:
+    """The id, the kind and the attribute must name the same connector and kind.
+
+    Only the id says who wrote a record: the engine keeps ``mcp:`` for the packs.
+    """
+    if not str(entry.component_id).startswith(_PACK_ID):
+        raise FaultyRecord("not written by a connector pack")
+    connector, kind, _name = _pack_id(str(entry.component_id))
+    if not _connector(entry):
+        raise FaultyRecord("a connector pack wrote it without its connector")
+    if connector != _connector(entry):
+        raise FaultyRecord("its id names another connector")
+    if _STORED_AS.get(kind, kind) != entry.kind.value:
+        raise FaultyRecord("its id names another kind")
 
 
 def _search_filters(request: ComponentSearchRequest) -> dict[str, Any]:
@@ -153,29 +222,12 @@ class GeneratedFleetCatalogPort:
                 ),
                 self._tenant_graph,
             )
+        entries, skipped = self._records(page.entries)
         return ComponentPage(
-            entries=tuple(map(self._component, filter(_of_a_connector, page.entries))),
+            entries=entries,
+            skipped=skipped,
             next_cursor=page.next_cursor,
             receipt=self._receipt(COMPONENT_SEARCH_SOURCE, self._context.tenant_id),
-        )
-
-    async def current_component(
-        self, *, tenant_id: str, component_id: str
-    ) -> CurrentComponent:
-        if tenant_id != self._context.tenant_id:
-            raise ValueError("component current read crossed the verified tenant")
-        with self._bind_graph(self._tenant_graph):
-            result = await send_agent_component_current(
-                self._tenant,
-                AgentComponentOpCurrent(
-                    op="current", tenant_id=tenant_id, component_id=component_id
-                ),
-                self._tenant_graph,
-            )
-        entry = None if result is None else self._component(result)
-        return CurrentComponent(
-            entry=entry,
-            receipt=self._receipt(COMPONENT_CURRENT_SOURCE, self._context.tenant_id),
         )
 
     async def component_content(
@@ -202,6 +254,23 @@ class GeneratedFleetCatalogPort:
             body=result.body,
             receipt=self._receipt(COMPONENT_CONTENT_SOURCE, self._context.tenant_id),
         )
+
+    async def stored_bodies(self) -> bytes | None:
+        """The record of the component bodies (ARBORA-FLEET-R067.2), if there is one."""
+        with self._bind_graph(self._tenant_graph):
+            entry = decode_kv_get(
+                await send_kv_get(
+                    self._tenant, {"namespace": BODIES_NAMESPACE, "key": BODIES_KEY}
+                )
+            )
+        return None if entry is None else bytes(entry.value)
+
+    async def store_bodies(self, record: bytes) -> None:
+        with self._bind_graph(self._tenant_graph):
+            await send_kv_put(
+                self._tenant,
+                {"namespace": BODIES_NAMESPACE, "key": BODIES_KEY, "value": record},
+            )
 
     async def reconciliation_receipt(self) -> Any:
         """The engine's catalog reconciliation receipt for the verified tenant."""
@@ -238,14 +307,27 @@ class GeneratedFleetCatalogPort:
             lease_expires_at_ms=row.lease_expires_at_ms,
         )
 
+    @classmethod
+    def _records(
+        cls, page: Iterable[AgentComponentEntry]
+    ) -> tuple[tuple[ComponentRecord, ...], tuple[SkippedComponent, ...]]:
+        """The fleet records of ``page``, and those that could not be read."""
+        entries: list[ComponentRecord] = []
+        skipped: list[SkippedComponent] = []
+        for entry in itertools.filterfalse(_own_part, page):
+            try:
+                _require_identity(entry)
+                entries.append(cls._component(entry))
+            except FaultyRecord as fault:
+                skipped.append(_left_out(entry, fault.reason))
+        return tuple(entries), tuple(skipped)
+
     @staticmethod
     def _component(entry: AgentComponentEntry) -> ComponentRecord:
         kind = entry.kind.value
         if kind not in _KINDS:
-            raise RuntimeError("EG returned an unrequested fleet component kind")
-        connector = (entry.attributes or {}).get("pack.connector")
-        if not connector:
-            raise RuntimeError("pack-owned fleet component lacks connector identity")
+            raise FaultyRecord("the engine answered a kind that was not requested")
+        connector = _connector(entry)
         provenance = entry.provenance
         if isinstance(provenance, ComponentProvenanceMcpServer):
             upstream_name = provenance.upstream_name
@@ -270,20 +352,15 @@ class GeneratedFleetCatalogPort:
             lifecycle=ComponentLifecycle(entry.lifecycle.value),
             provenance_server=pin,
             tool_hints=_tool_hints(getattr(entry, "facts", None)),
+            media_type=str(
+                (entry.attributes or {}).get(
+                    "content.media_type", "application/octet-stream"
+                )
+            ),
         )
 
 
 __all__ = ["GeneratedFleetCatalogPort"]
-
-
-def _of_a_connector(entry: AgentComponentEntry) -> bool:
-    """Whether a pack brought this component.
-
-    Arbora publishes components of its own, and so can a person. They belong to no
-    connector and are no part of this catalog (ARBORA-FLEET-R162).
-    """
-    owner = (entry.attributes or {}).get("pack.connector")
-    return bool(owner) or getattr(entry.provenance, "origin", None) != "native"
 
 
 #: Engine tool-fact fields and the MCP annotation names they project to.

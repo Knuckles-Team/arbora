@@ -477,6 +477,10 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T203 ARBORA-FLEET-R041.17.1 Onboarding writes owner, version, term, lineage-hop and schema nodes with the asset set.
 - [ ] T9113 ARBORA-FLEET-R041.17.2 A connector with a refused catalog write is not onboarded.
 - [ ] T9114 ARBORA-FLEET-R041.17.3 A data resource serves the class that the connector declares.
+- [ ] T9290 ARBORA-FLEET-R041.17.10 Keep the engine's refusal with the digest of the refused content.
+- [ ] T9291 ARBORA-FLEET-R051.3 Judge damaged catalog records per connector and per tool.
+- [ ] T9292 ARBORA-FLEET-R051.4 Write a damaged record again from the proven release.
+  - Release: the first arbora release that runs on medulla 3.3.7.
 - [ ] T204 ARBORA-FLEET-R051.2.1 Convergence status is a served read.
 - [ ] T205 ARBORA-FLEET-R052.5 Serve the cross-source questions through the intent surface.
 - [x] T206 ARBORA-FLEET-R054 Onboarding sends the seed as SeedPart entries of the pack.
@@ -615,14 +619,19 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T337 [US1] ARBORA-FLEET-R101.8 Rule: a stdio external server sees only its declared environment.
 - [ ] T338 [US1] ARBORA-FLEET-R101.9 Behavior: fleet.servers reports class, reason and the admit call.
 - [ ] T339 [US1] ARBORA-FLEET-R101.10 Behavior: servers change at run time through a served operation.
-- [ ] T340 [US1] ARBORA-FLEET-R101.11 Rule: the file only seeds the registry.
+- [ ] T340 [US1] ARBORA-FLEET-R101.11 Rule: a literal secret of the fleet file is never taken.
 - [ ] T341 [US1] ARBORA-FLEET-R101.12 Wiring: the registry and operations are bound at boot.
 - [ ] T342 [US1] ARBORA-FLEET-R101.13 Hot-path proof: both classes side by side.
 - [ ] T343 [US1] ARBORA-FLEET-R101.14 Planned: an external stdio server runs in the sandbox.
 - [ ] T344 [US1] ARBORA-FLEET-R101.15 Planned: the registry record is a typed engine record.
 - [ ] T345 [US1] ARBORA-FLEET-R101.16 Planned: removal deletes the record through DeregisterServer.
-- [ ] T9111 [US1] ARBORA-FLEET-R101.17 The manifest makes a server a connector, also after an upgrade.
-- [ ] T621 [US1] ARBORA-FLEET-R101.18 A restart keeps the class of every server, and an unread registry is reported.
+- [ ] T9122 [US1] ARBORA-FLEET-R101.30 Every server that the deployment names is served as soon as its handshake succeeds.
+- [ ] T9123 [US1] ARBORA-FLEET-R101.31 The cost of one fleet call does not grow with the fleet.
+- [ ] T9195 [US1] ARBORA-FLEET-R101.32 A server whose entry left the fleet file is not served.
+- [ ] T9124 [US1] ARBORA-FLEET-R101.26 A running call goes on while its own admission holds.
+- [ ] T9125 [US1] ARBORA-FLEET-R101.27 A configured connector is served before its release is proven.
+- [ ] T9126 [US1] ARBORA-FLEET-R101.28 An external server of the fleet file is held at what it served first.
+- [ ] T621 [US1] ARBORA-FLEET-R101.18 An unread registry is reported, and the configured servers stay served.
 - [ ] T9180 [US1] ARBORA-FLEET-R101.21 The service credential of arbora goes only to an address that the deployment names.
 - [ ] T9181 [US1] ARBORA-FLEET-R101.22 Planned: a start of a local command by a person who is no administrator needs an approval.
 - [ ] T9182 [US1] ARBORA-FLEET-R101.23 Planned: each connector gets a login token of its own.

@@ -377,10 +377,10 @@ def test_onboarding_registers_after_import(fake_sdk, monkeypatch) -> None:
     import asyncio
 
     from arbora import semantic_provisioning
-    from arbora.fleet.onboarding import FleetOnboarding
     from arbora.fleet.onboarding_capture import FleetEndpoint
     from arbora.security.session import use_session
     from tests._eg_fakes import service_session
+    from tests.fleet.test_connect_contract import GroupedOnboarding
 
     async def fake_import(*args, **kwargs):
         return None
@@ -414,7 +414,7 @@ def test_onboarding_registers_after_import(fake_sdk, monkeypatch) -> None:
                 return types.SimpleNamespace(async_client=_StatusClient())
 
     session = service_session("t", "g")
-    onboarding = FleetOnboarding(
+    onboarding = GroupedOnboarding(
         engine=_Engine(),
         session=session,
         capture=capture,
@@ -493,10 +493,10 @@ def test_onboarding_passes_the_operator_mass_withdrawal_decision(
 
     from arbora import semantic_provisioning
     from arbora.deployment.production_ops import _parser, _server_names
-    from arbora.fleet.onboarding import FleetOnboarding
     from arbora.fleet.onboarding_capture import FleetEndpoint
     from arbora.security.session import use_session
     from tests._eg_fakes import service_session
+    from tests.fleet.test_connect_contract import GroupedOnboarding
 
     seen: list[bool] = []
 
@@ -529,7 +529,7 @@ def test_onboarding_passes_the_operator_mass_withdrawal_decision(
                 return types.SimpleNamespace(async_client=_StatusClient())
 
     session = service_session("t", "g")
-    onboarding = FleetOnboarding(
+    onboarding = GroupedOnboarding(
         engine=_Engine(),
         session=session,
         capture=capture,

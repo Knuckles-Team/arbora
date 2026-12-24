@@ -8,10 +8,10 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from medulla.generated.agent_component import ComponentProvenanceNative
 
 from arbora.api.domain.fleet.catalog_reader import (
     COMMONS_GRAPH,
-    COMPONENT_CURRENT_SOURCE,
     COMPONENT_SEARCH_SOURCE,
     SERVER_QUERY_SOURCE,
     ComponentSearchRequest,
@@ -132,7 +132,7 @@ async def test_component_reads_use_only_generated_contracts(
 ) -> None:
     calls: list[tuple[str, Any, str | None]] = []
     server = SimpleNamespace(
-        component_id="component:server",
+        component_id="mcp:github/mcp_server/github",
         kind=SimpleNamespace(value="mcp_server"),
         summary="GitHub MCP",
         tenant_id="tenant-a",
@@ -151,30 +151,23 @@ async def test_component_reads_use_only_generated_contracts(
         assert binder.active == graph
         return SimpleNamespace(entries=(server,), next_cursor=None)
 
-    async def current(client: Any, request: Any, graph: str | None) -> Any:
-        calls.append(("current", request, graph))
-        assert binder.active == graph
-        return server
-
     monkeypatch.setattr(adapter, "send_agent_component_search", search)
-    monkeypatch.setattr(adapter, "send_agent_component_current", current)
     port = make_port(binder=binder)
 
     page = await port.search_components(
         ComponentSearchRequest(tenant_id="tenant-a", kinds=("mcp_server",), limit=64)
     )
-    resolved = await port.current_component(
-        tenant_id="tenant-a", component_id="component:server"
-    )
 
     assert page.entries[0].server_name == "github"
     assert page.receipt.source == COMPONENT_SEARCH_SOURCE
-    assert resolved.entry == page.entries[0]
-    assert resolved.receipt.source == COMPONENT_CURRENT_SOURCE
-    assert [call[0] for call in calls] == ["search", "current"]
+    assert [call[0] for call in calls] == ["search"]
     assert all(call[2] == TENANT_GRAPH for call in calls)
-    assert binder.bound == [TENANT_GRAPH, TENANT_GRAPH]
+    assert binder.bound == [TENANT_GRAPH]
     assert page.receipt.graph == CONTEXT.tenant_id
+
+
+def _served(page: Any) -> list[str]:
+    return [entry.server_name for entry in page.entries]
 
 
 @pytest.mark.spec("ARBORA-FLEET-R162")
@@ -182,7 +175,7 @@ async def test_component_reads_use_only_generated_contracts(
 async def test_a_component_that_no_connector_owns_is_no_part_of_the_catalog(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def component(name: str, origin: str, connector: str | None) -> SimpleNamespace:
+    def component(name: str, provenance: Any, connector: str | None) -> SimpleNamespace:
         return SimpleNamespace(
             component_id=name,
             kind=SimpleNamespace(value="skill"),
@@ -193,11 +186,16 @@ async def test_a_component_that_no_connector_owns_is_no_part_of_the_catalog(
             content_digest="sha256:" + "c" * 64,
             lifecycle=SimpleNamespace(value="published"),
             attributes={"pack.connector": connector} if connector else {},
-            provenance=SimpleNamespace(origin=origin),
+            provenance=provenance,
         )
 
-    own = component("arbora:skill:working-in-a-run", "native", None)
-    packed = component("mcp:github/skill/review", "source_package", "github")
+    own = component(
+        "arbora:skill:working-in-a-run",
+        ComponentProvenanceNative(origin="native"),
+        None,
+    )
+    source = SimpleNamespace(origin="source_package")
+    packed = component("mcp:github/skill/review", source, "github")
     listed = [own, packed]
 
     async def search(_client: Any, _request: Any, _graph: str | None) -> Any:
@@ -208,12 +206,148 @@ async def test_a_component_that_no_connector_owns_is_no_part_of_the_catalog(
     request = ComponentSearchRequest(tenant_id="tenant-a", kinds=("skill",), limit=64)
 
     page = await port.search_components(request)
-    assert [entry.server_name for entry in page.entries] == ["github"]
+    assert _served(page) == ["github"]
 
-    # A pack that lost its connector is a fault and is not passed over.
-    listed.append(component("mcp:?/skill/x", "source_package", None))
-    with pytest.raises(RuntimeError, match="connector identity"):
-        await port.search_components(request)
+    assert page.skipped == ()
+
+    # A pack that lost its connector is a fault: it is named, and stops only itself.
+    listed.append(component("mcp:?/skill/x", source, None))
+    page = await port.search_components(request)
+    assert _served(page) == ["github"]
+    [lost] = page.skipped
+    assert lost.reason == "a connector pack wrote it without its connector"
+
+
+@pytest.mark.asyncio
+@pytest.mark.spec("ARBORA-FLEET-R051.1")
+async def test_a_builtin_part_is_no_fleet_record_and_a_faulty_one_stops_only_itself(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from medulla.generated.agent_component import AgentComponentEntry
+
+    from arbora.api.domain.fleet.catalog_faults import SkippedComponent
+
+    digest = "sha256:" + "d" * 64
+    #: A tool of an agent that arbora itself published: no connector pack wrote it.
+    builtin = {
+        "component_id": "arbora:tool:find",
+        "kind": "tool",
+        "provenance": {"origin": "native"},
+        "attributes": {},
+        "facts": {"facts": "opaque"},
+        "summary": "Find an operation.",
+        "tenant_id": "tenant-a",
+        "actor_scope": "principal:one",
+        "purpose_id": "agent-component:publish",
+        "policy_digest": digest,
+        "source_revision": "1",
+        "source_revision_digest": digest,
+        "version": "1",
+        "content_digest": digest,
+        "definition_digest": digest,
+        "entry_revision": 1,
+        "lifecycle": "published",
+        "schema_version": 1,
+        "created_at_ms": 1,
+        "updated_at_ms": 1,
+    }
+    good = {
+        **builtin,
+        "component_id": "mcp:github/mcp_server/github",
+        "kind": "mcp_server",
+        "provenance": {
+            "origin": "source_package",
+            "package_id": "github",
+            "package_version": "1",
+        },
+        "attributes": {"pack.connector": "github"},
+    }
+    faulty = {
+        **good,
+        "component_id": "mcp:github/mcp_server/broken",
+        "attributes": {"pack.entry_digest": "e" * 64},
+    }
+    entries = tuple(
+        AgentComponentEntry.model_validate(row) for row in (builtin, good, faulty)
+    )
+
+    async def search(client: Any, request: Any, graph: str | None) -> Any:
+        return SimpleNamespace(entries=entries, next_cursor=None)
+
+    monkeypatch.setattr(adapter, "send_agent_component_search", search)
+    page = await make_port().search_components(
+        ComponentSearchRequest(
+            tenant_id="tenant-a", kinds=("mcp_server", "tool"), limit=64
+        )
+    )
+
+    assert [entry.component_id for entry in page.entries] == [
+        "mcp:github/mcp_server/github"
+    ]
+    assert page.skipped == (
+        SkippedComponent(
+            "mcp:github/mcp_server/broken",
+            "mcp_server",
+            "github",
+            "a connector pack wrote it without its connector",
+            name="broken",
+        ),
+    )
+
+
+def _entry(component_id: str, kind: str, **attributes: str) -> Any:
+    return SimpleNamespace(
+        component_id=component_id,
+        kind=SimpleNamespace(value=kind),
+        summary="",
+        tenant_id="tenant-a",
+        entry_revision=1,
+        definition_digest="sha256:" + "b" * 64,
+        content_digest="sha256:" + "c" * 64,
+        lifecycle=SimpleNamespace(value="published"),
+        attributes=attributes,
+        provenance=SimpleNamespace(),
+    )
+
+
+@pytest.mark.spec("ARBORA-FLEET-R051.3")
+@pytest.mark.parametrize(
+    ("component_id", "kind", "says", "connector", "foreign"),
+    [
+        ("note:1", "mcp_server", "crm", "", True),
+        ("note:1", "tool", "crm", "", True),
+        ("arbora:skill:x", "skill", "crm", "", True),
+        ("mcp:crm/mcp_server/crm", "mcp_server", "", "crm", False),
+        ("mcp:crm/mcp_server/crm", "mcp_server", "mail", "crm", False),
+        ("mcp:crm-2/tool/a", "tool", "crm", "crm-2", False),
+        ("mcp:crm/tool/a", "mcp_server", "crm", "crm", False),
+        ("mcp:broken", "mcp_server", "crm", "", False),
+    ],
+)
+def test_only_the_id_says_whose_a_record_is(
+    component_id: str, kind: str, says: str, connector: str, foreign: bool
+) -> None:
+    attributes = {"pack.connector": says} if says else {"pack.entry_digest": "e"}
+    entry = _entry(component_id, kind, **attributes)
+    records, [skipped] = adapter.GeneratedFleetCatalogPort._records([entry])
+    assert records == ()
+    assert (skipped.connector, skipped.foreign) == (connector, foreign)
+    assert skipped.reason and says not in skipped.reason.split()
+
+
+@pytest.mark.spec("ARBORA-FLEET-R051.3")
+def test_the_id_writes_a_prompt_and_a_resource_in_its_own_way() -> None:
+    ids = {
+        "mcp_server": "mcp:crm/mcp_server/crm",
+        "tool": "mcp:crm/tool/a/b",
+        "skill": "mcp:crm/skill/s",
+        "mcp_prompt": "mcp:crm/prompt/p",
+        "mcp_resource": "mcp:crm/resource/crm://r",
+    }
+    page = [_entry(i, kind, **{"pack.connector": "crm"}) for kind, i in ids.items()]
+    records, skipped = adapter.GeneratedFleetCatalogPort._records(page)
+    assert [record.component_id for record in records] == list(ids.values())
+    assert skipped == ()
 
 
 @pytest.mark.asyncio
@@ -223,8 +357,10 @@ async def test_adapter_rejects_cross_tenant_and_non_commons_reads() -> None:
     with pytest.raises(ValueError, match="__commons__"):
         await port.query_registered_servers("tenant-a", 10, None)
     with pytest.raises(ValueError, match="verified tenant"):
-        await port.current_component(
-            tenant_id="tenant-b", component_id="component:server"
+        await port.component_content(
+            tenant_id="tenant-b",
+            component_id="mcp:github/mcp_server/github",
+            entry_revision=1,
         )
 
 

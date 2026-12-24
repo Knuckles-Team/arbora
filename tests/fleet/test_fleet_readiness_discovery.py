@@ -220,8 +220,6 @@ def test_onboarding_failure_names_step_and_engine_code(caplog) -> None:
     FleetOnboarding.pack_unchanged = refused  # type: ignore[method-assign]
     module_surface = module.pack_surface_report
     module.pack_surface_report = lambda pack: {}
-    module_remember = module._remember_declaration
-    module._remember_declaration = lambda declarations, name, pack: None  # type: ignore[assignment]
     module_auth = module._child_auth
     module._child_auth = lambda *_: None
     try:
@@ -230,7 +228,6 @@ def test_onboarding_failure_names_step_and_engine_code(caplog) -> None:
     finally:
         FleetOnboarding.pack_unchanged = original  # type: ignore[method-assign]
         module.pack_surface_report = module_surface
-        module._remember_declaration = module_remember
         module._child_auth = module_auth
 
     failure = report.failed["webarchiver-mcp"]

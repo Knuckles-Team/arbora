@@ -22,7 +22,7 @@ from arbora.observability.state import SubsystemWindows
 
 
 class _NeverRead:
-    async def read(self) -> Any:
+    async def read(self, *, fresh: bool = False) -> Any:
         raise AssertionError("this unit test did not compose an EG catalog")
 
 

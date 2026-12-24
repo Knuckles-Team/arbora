@@ -151,7 +151,7 @@ _ENGINE_CONFIG_FIELDS = frozenset(
 class _ProbeOnlyCatalogReader:
     """Fail-closed reader for one explicitly supplied, non-serving probe."""
 
-    async def read(self) -> _catalog_reader.FleetCatalog:
+    async def read(self, *, fresh: bool = False) -> _catalog_reader.FleetCatalog:
         raise RuntimeError("a probe-only multiplexer cannot refresh fleet authority")
 
 
@@ -750,45 +750,75 @@ class MCPMultiplexer:
             return
         await publish(catalog)
 
-    async def refresh_engine_catalog(self) -> dict[str, dict[str, _typing.Any]]:
-        """Read and publish the authoritative EG fleet catalog.
+    async def refresh_engine_catalog(
+        self, *, fresh: bool = True
+    ) -> dict[str, dict[str, _typing.Any]]:
+        """Install the verified EG fleet catalog and rebuild all state from it.
 
-        This is the asynchronous composition seam for arbora startup.  The
-        The first successful refresh installs the verified snapshot and all
-        prefix/discovery state is rebuilt from it.
+        Without ``fresh`` a kept snapshot is good enough: no pack has changed.
         """
         reader = self._fleet_catalog_reader
         self._catalog_event(_catalog_machine.load_event(self._catalog_state))
         try:
-            catalog = await reader.read()
-            if self.children or self.sessions:
-                raise RuntimeError(
-                    "the engine fleet catalog can only be refreshed before child startup"
-                )
+            catalog = await reader.read(fresh=fresh)
+            installed = self._installable(self._catalog_from_engine(catalog))
+            self._require_running_children(installed)
             await self._publish_reconciled(reader, catalog)
         except BaseException:
             self._catalog_event(_catalog_machine.CatalogEvent.READ_ERR)
             raise
         self._fleet_catalog = catalog
         self._fleet_catalog_loaded_at = time.time()
-        raw_catalog = self._catalog_from_engine(catalog)
+        self._install(installed)
+        self._catalog_event(_catalog_machine.CatalogEvent.READ_OK)
+        return installed
+
+    def install_registered(self) -> None:
+        """Serve the servers of the registry view before any engine read (ARBORA-FLEET-R101.30)."""
+        self._install(self._installable({}))
+
+    def _require_running_children(self, installed: _typing.Mapping[str, _typing.Any]):
+        """Refuse a catalog that would change a server whose sessions are open."""
+        current = self._catalog or {}
+        changed = [
+            name
+            for name in {*self.children, *self.sessions}
+            if installed.get(name) != current.get(name)
+        ]
+        if changed:
+            raise RuntimeError(
+                "the catalog changes a running server: " + ", ".join(sorted(changed))
+            )
+
+    def _install(self, installed: dict[str, dict[str, _typing.Any]]) -> None:
+        from arbora.fleet.configured_fleet import unchanged_entries
+
+        # An unchanged entry stays the same object: a new one would refuse the calls
+        # that are running on its server (ARBORA-FLEET-R101.26).
+        self._catalog = installed | unchanged_entries(self._catalog, installed)
+        self._prefix_map = None
+        self._prefix_reverse.clear()
+        if not self.children:
+            # An open session belongs to the epoch that it started in.
+            self._catalog_epoch += 1
+
+    def _installable(
+        self, raw_catalog: dict[str, dict[str, _typing.Any]]
+    ) -> dict[str, dict[str, _typing.Any]]:
+        """The mountable entries of the engine's catalog under the registry of record."""
+        self._overlay_registry(raw_catalog)
         for server_name, call_timeout in _operator_call_timeouts().items():
             if server_name in raw_catalog:
                 raw_catalog[server_name]["call_timeout"] = call_timeout
         skip = getattr(self, "_skip_servers", None) or {"mcp-multiplexer"}
-        self._overlay_registry(raw_catalog)
-        self._catalog = {}
+        installed = {}
         for server_name, config in raw_catalog.items():
             if not self._catalog_entry_admissible(server_name, config, skip):
                 continue
             admitted = self._admit_catalog_entry(server_name, config, False)
             if admitted is not None:
-                self._catalog[server_name] = admitted
-        self._prefix_map = None
-        self._prefix_reverse.clear()
-        self._catalog_epoch += 1
-        self._catalog_event(_catalog_machine.CatalogEvent.READ_OK)
-        return self._catalog
+                installed[server_name] = admitted
+        return installed
 
     async def apply_registration(
         self, server_name: str, config: dict[str, _typing.Any] | None
@@ -819,6 +849,7 @@ class MCPMultiplexer:
                 admitted = self._admit_catalog_entry(server_name, config, False)
         if admitted is None:
             catalog.pop(server_name, None)
+            _catalog_reader.forget_snapshots(self._fleet_catalog_reader)
         else:
             catalog[server_name] = admitted
         self._prefix_map = None
@@ -829,21 +860,24 @@ class MCPMultiplexer:
     def _overlay_registry(raw_catalog: dict[str, dict[str, _typing.Any]]) -> None:
         """Apply the registry of record over the engine's catalog (ARBORA-FLEET-R101.10).
 
-        A disabled or removed server leaves the catalog. A server the engine
-        catalog does not hold (external or pending, or a connector not yet
-        onboarded) is mountable from its registration. A connector the engine
-        holds keeps its pack config and gains its own approved private hosts.
+        A disabled, removed or no longer configured server leaves the catalog. One the
+        engine catalog does not hold is mountable from its registration, and so is every
+        server the deployment configures: its address comes from its file entry.
+        Another connector the engine holds keeps its pack config and gains its own
+        approved private hosts.
         """
+        from arbora.fleet.configured_fleet import engine_decides
         from arbora.fleet.server_registry import registry_view
 
         view = registry_view()
         if view is None or not view.loaded:
             return
         registered = {r.name: r for r in view.snapshot()}
+        view.drop_unnamed(raw_catalog)
         for name, registration in registered.items():
             if registration.desired != "enabled":
                 raw_catalog.pop(name, None)
-            elif name not in raw_catalog or registration.kind != "connector":
+            elif not engine_decides(registration, raw_catalog):
                 raw_catalog[name] = registration.child_config()
             elif registration.allowed_private_hosts:
                 raw_catalog[name]["allowed_private_hosts"] = list(

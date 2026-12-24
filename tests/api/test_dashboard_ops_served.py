@@ -160,14 +160,17 @@ def env(stack: Any, served: Any, monkeypatch: pytest.MonkeyPatch) -> Any:  # noq
         client,
         {"DashboardAsset": engine.dashboard, "CatalogRead": engine.catalog},
         monkeypatch,
-        {"one": person("one", **WRITER), "two": person("two", **WRITER)},
+        {
+            "one": person("one", extra_scopes=WRITER),
+            "two": person("two", extra_scopes=WRITER),
+        },
     )
     return app, engine, stack["invocation"], monkeypatch
 
 
 PLAN = "Arbora-Plan-Ref"
 #: The engine asks for this right for each dashboard call, also for a read.
-WRITER = {"extra_scopes": ("dashboard:write",)}
+WRITER = ("dashboard:write",)
 
 
 def _delete(app: Any, params: dict[str, Any], key: str, who=ONE) -> Any:
@@ -390,7 +393,7 @@ def test_hidden_and_absent_dashboards_answer_alike(env: Any) -> None:
 @pytest.mark.spec("ARBORA-OPS-R861", "ARBORA-OPS-R861.8", "ARBORA-OPS-R861.9")
 def test_save_share_list_conflict_delete_served(env: Any) -> None:
     app, engine, invocation, monkeypatch = env
-    ask = McpAsk(invocation, monkeypatch, person("one", **WRITER))
+    ask = McpAsk(invocation, monkeypatch, person("one", extra_scopes=WRITER))
     saved = ask(
         "act",
         "dashboard.save",

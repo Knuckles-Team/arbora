@@ -7,10 +7,51 @@ collision-free tool prefixes, and per-session dynamic loading/unloading.
 
 The catalog boundary is `FleetCatalogReader`, which joins EG's live
 `RegisterServer` rows with current `AgentComponent` records and checked
-content. A serving composition passes that reader to `attach_fleet_loader()`
-and awaits `MCPMultiplexer.refresh_engine_catalog()` before starting children.
-The reader refuses reads without a checked snapshot and never falls back to a
-static config file.
+content. A serving composition passes that reader to `attach_fleet_loader()`.
+The reader refuses reads without a checked snapshot.
+
+## The servers of a deployment
+
+`mcp_config.json` names the servers of a deployment, and Arbora serves each one
+as soon as its handshake succeeds. This needs no engine content, so it also works
+on an empty store.
+
+- Arbora first reads which servers are switched off. It contacts no server before
+  that. If the engine does not answer, `/health/ready` names the fault, and Arbora
+  tries again.
+- All handshakes then start at once, at most 32 at the same time. A server that is
+  dead or slow holds up no other one, and Arbora asks it again until it answers.
+- Arbora proves the release of a connector after it serves it. A proven connector names
+  a release that Arbora knows. This does not verify the code that runs. Until then the connector
+  is marked `unproven` in the list, in `fleet.status` and in the audit log, and its pack
+  is not imported. Its tools run with the effect they declare. If an earlier release was
+  proven, the stricter effect counts until the new one is proven too.
+- A release that does not fit its record takes the connector out. The list names it with
+  the reason, and `arbora_fleet_fault{source="release_failed"}` is 1. Repair the
+  connector, then use `fleet.server.enable`. After a restart Arbora serves it again with
+  the effects it declares, until the check has run once more.
+- A proof that Arbora can not make yet, for example because the package index does not
+  answer, is tried again. The connector stays served.
+- A missing release record, a refused pack or a failed projection is a note in
+  `fleet.status`. The tools stay callable. Only the features that read the pack wait
+  for it.
+- Arbora sends its own login to a server inside the cluster or the own network. An
+  address outside is an external server and gets no login. Write
+  `"kind": "connector"` or `"kind": "external"` in the entry to decide it yourself.
+- Change a configured server in the file. `fleet.server.disable`, `.enable` and
+  `.remove` work at run time and stay in force after a restart. `.enable` also brings
+  back a removed server of the file.
+- To take a server out, delete its entry from the file and restart Arbora. It is then not
+  served, not contacted and not started. `fleet.status` lists it under
+  `removed_from_configuration` until you use `fleet.server.remove`. To take it out
+  without a restart, use `fleet.server.disable` or `fleet.server.remove`.
+- A file that is missing, unreadable or without a usable entry removes nothing. The
+  recorded servers stay, and `fleet.status` shows the fault `fleet_file`. To take out the
+  last server of the file, use `fleet.server.remove`.
+- Arbora records what an external server serves first. A tool that changes later is
+  held until an operator approves it. The other tools stay callable.
+- A server that somebody adds at run time with `fleet.server.register`, and that is
+  not in the file, stays pending until an operator admits it.
 
 ## Served-loop ownership
 

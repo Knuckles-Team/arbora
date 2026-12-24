@@ -16,30 +16,35 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from medulla import EngineResponseError
 
 from arbora.access.action_policy import ActionPolicies
-from arbora.core.settings import RuntimeConfig
+from arbora.api.contracts.provisioning import _import_request
 from arbora.fleet import onboarding as _onboarding_module
 from arbora.fleet import onboarding_capture as _onboarding_capture
 from arbora.fleet import onboarding_service as _onboarding_service
+from arbora.fleet.catalog_refresh import refresh_serving_catalog
 from arbora.fleet.declarations import Declarations
 from arbora.fleet.onboarding import (
     RENEW_MARGIN_MS,
     FleetOnboarding,
     OnboardingReport,
     onboard_fleet,
-    refresh_serving_catalog,
 )
 from arbora.fleet.onboarding_capture import FleetEndpoint, fleet_endpoints
 from arbora.fleet.onboarding_service import (
     FleetOnboardingService,
     start_fleet_onboarding,
 )
+from arbora.fleet.state import FleetState
 from arbora.fleet.virtual_catalog import VirtualCatalog
 from arbora.gateway.state import GatewayState
 from arbora.mcp_server import production_ops_cli
 from arbora.security.session import GraphSession
-from arbora.semantic_provisioning import ensure_server_registrations
+from arbora.semantic_provisioning import (
+    REGISTRATIONS_AT_ONCE,
+    ensure_server_registrations,
+)
 from tests._eg_fakes import AllowPolicy, FakeEgEngine, service_session
 
 TENANT = "tenant-a"
@@ -60,6 +65,10 @@ class _Registry(FakeEgEngine):
         self.registers: list[tuple[dict[str, Any], str]] = []
         self.attested: list[str] = []
         self.list_error: Exception | None = None
+        #: The servers whose registration the engine refuses.
+        self.refuses: set[str] = set()
+        #: What somebody else registered: the fields of a listed server.
+        self.said: dict[str, dict[str, Any]] = {}
         #: connector -> (catalog binding dict, pack_digest hex) of its head.
         self.heads: dict[str, tuple[dict[str, Any], str]] = {}
 
@@ -78,6 +87,7 @@ class _Registry(FakeEgEngine):
                 "last_heartbeat_ms": 1,
                 "lease_expires_at_ms": lease,
             }
+            | self.said.get(name, {})
             for name, lease in sorted(self.leases.items())
         ]
         return {
@@ -90,7 +100,12 @@ class _Registry(FakeEgEngine):
             "registry_digest": "3" * 64,
         }
 
+    def _only_the_owner(self, name: str) -> None:
+        if name in self.refuses:
+            raise EngineResponseError("ACCESS_DENIED", "not the owner")
+
     def _on_RegisterServer(self, params: Any, key: Any) -> Any:
+        self._only_the_owner(params["name"])
         self.registers.append((params, key))
         self.leases[params["name"]] = NOW_MS + params["ttl_secs"] * 1000
         return "registered"
@@ -205,12 +220,20 @@ async def _served_pack(endpoint: FleetEndpoint, *, auth: Any = None) -> Any:
         )
 
 
+def _decide_each(policy: Any, requests: Any) -> list[Any]:
+    return [policy.decide(request) for request in requests]
+
+
 @pytest.fixture
 def eg(monkeypatch: pytest.MonkeyPatch) -> _Registry:
     registry = _Registry()
     monkeypatch.setattr(
         "arbora.access.action_policy.ActionPolicies.for_engine",
         lambda _self, _engine=None: AllowPolicy(),
+    )
+    monkeypatch.setattr(
+        "arbora.api.contracts.provisioning.decide_group",
+        _decide_each,
     )
     monkeypatch.setattr(
         "scion_sdk.sinks.medulla.MedullaSink",
@@ -308,6 +331,32 @@ def test_renewal_reregisters_only_lapsing_or_absent_leases() -> None:
         f"arbora:register-server:absent-mcp:http://absent/mcp:{window}",
     ]
     assert all(params["ttl_secs"] == 86_400 for params, _key in registry.registers)
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.17.4")
+def test_a_fleet_is_registered_at_once_and_within_the_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from medulla.generated import cluster
+
+    running: list[int] = [0, 0]  # now, most
+
+    async def slow_register(*_args: Any, **_named: Any) -> str:
+        running[0] += 1
+        running[1] = max(running)
+        await asyncio.sleep(0.01)
+        running[0] -= 1
+        return "registered"
+
+    monkeypatch.setattr(cluster, "send_register_server", slow_register)
+    endpoints = {f"server-{n}": f"http://server-{n}/mcp" for n in range(40)}
+
+    renewed = asyncio.run(
+        ensure_server_registrations(_Registry(leases={}), endpoints, now_ms=NOW_MS)
+    )
+
+    assert renewed == tuple(endpoints)
+    assert running == [0, REGISTRATIONS_AT_ONCE]
 
 
 @pytest.mark.spec("ARBORA-FLEET-R028")
@@ -553,6 +602,44 @@ def test_self_registrations_renew_at_their_live_url_without_a_served_url(
     assert eg.registers[0][0]["url"] == SELF_URL
 
 
+@pytest.mark.spec("ARBORA-FLEET-R028")
+def test_a_refused_registration_stops_that_server_alone(eg: _Registry) -> None:
+    eg.refuses = {"alpha-mcp"}
+
+    report = _run_in_session(
+        onboard_fleet(_onboarding(eg), (ALPHA, BETA), served_url=SELF_URL)
+    )
+
+    assert list(report.failed) == ["alpha-mcp"]
+    assert "ACCESS_DENIED" in report.failed["alpha-mcp"]
+    assert report.onboarded == ["beta-mcp"]
+    assert "alpha-mcp" not in report.renewed and "arbora" in report.renewed
+    assert [connector for connector, _ in _RecordingSink.imported] == ["beta-mcp"]
+
+    eg.refuses = set()
+    again = _run_in_session(
+        onboard_fleet(_onboarding(eg), (ALPHA, BETA), served_url=SELF_URL)
+    )
+    assert again.failed == {} and "alpha-mcp" in again.onboarded
+
+
+@pytest.mark.spec("ARBORA-FLEET-R028")
+def test_a_renewal_changes_nothing_that_somebody_else_registered() -> None:
+    registry = _Registry(leases={"alpha-mcp": 1, "moved-mcp": 1})
+    own = {"resources": {"api_token": "openbao://kv/alpha"}, "desired": "disabled"}
+    registry.said = {"alpha-mcp": {**own, "transport": "sse"}, "moved-mcp": own}
+    moved = {"alpha-mcp": "http://alpha-mcp/mcp", "moved-mcp": "http://elsewhere/mcp"}
+    asyncio.run(
+        ensure_server_registrations(
+            registry, moved, renew_margin_ms=RENEW_MARGIN_MS, now_ms=NOW_MS
+        )
+    )
+    same, new = (params for params, _key in registry.registers)
+    assert json.loads(same["resources_json"]) == own["resources"]
+    assert (same["transport"], same["desired"]) == ("sse", "disabled")
+    assert (new["resources_json"], new["desired"]) == ("{}", "enabled")
+
+
 def test_registry_outage_reports_and_captures_nothing(eg: _Registry) -> None:
     eg.list_error = ConnectionError("registry unavailable")
 
@@ -577,13 +664,14 @@ def test_missing_child_credential_reports_once(
 
 
 class _Mux:
-    fleet = SimpleNamespace(config=RuntimeConfig())
-
     def __init__(self, catalog: dict[str, Any], error: Exception | None = None):
+        self.fleet = FleetState()
         self.catalog = catalog
         self.admitted: Callable[[], frozenset[str]] = lambda: frozenset(self.catalog)
         self.error = error
         self.refreshes = 0
+        #: What a kept snapshot holds, with the proofs that came after it was read.
+        self.kept: dict[str, Any] = {}
         self._skip_servers = {"mcp-multiplexer", "arbora"}
         self._fleet_onboarding: dict[str, Any] | None = None
 
@@ -593,11 +681,34 @@ class _Mux:
     def admitted_connectors(self) -> frozenset[str]:
         return self.admitted()
 
-    async def refresh_engine_catalog(self) -> dict[str, Any]:
+    async def refresh_engine_catalog(self, *, fresh: bool = True) -> dict[str, Any]:
+        return {True: self._read, False: self._take_kept}[fresh]()
+
+    def _take_kept(self) -> dict[str, Any]:
+        self.catalog |= self.kept
+        return self.catalog
+
+    def _read(self) -> dict[str, Any]:
         self.refreshes += 1
         if self.error is not None:
             raise self.error
         return self.catalog
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.17.6")
+async def test_a_replaced_pack_of_a_served_connector_drops_the_kept_catalog() -> None:
+    dropped: list[str] = []
+    mux: Any = _Mux({"alpha-mcp": {}})
+    mux._fleet_catalog_reader = SimpleNamespace(forget=lambda: dropped.append("old"))
+    fleet = ["alpha-mcp", "beta-mcp"]
+    serving = _onboarding_service.ServingCatalog(mux, fleet, lambda: False)
+    report = OnboardingReport(changed={"beta-mcp"})
+    serving.follow(report)  # nobody was served the first pack of a connector before
+    assert dropped == []
+    report.changed.add("alpha-mcp")
+    serving.follow(report)
+    serving.follow(report)
+    assert dropped == ["old"]
 
 
 def test_refresh_runs_only_when_a_new_fleet_server_is_admissible() -> None:
@@ -611,6 +722,19 @@ def test_refresh_runs_only_when_a_new_fleet_server_is_admissible() -> None:
         is True
     )
     assert mux.refreshes == 1
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.17.7")
+@pytest.mark.parametrize(("replaced", "refreshes"), [((), 0), (("alpha-mcp",), 1)])
+async def test_the_engine_is_not_read_again_for_unchanged_packs(
+    replaced: tuple[str, ...], refreshes: int
+) -> None:
+    mux = _Mux({})
+    report = OnboardingReport(renewed=["alpha-mcp"])
+    mux.kept["alpha-mcp"] = {}
+    fleet = ["alpha-mcp"]
+    assert await refresh_serving_catalog(mux, report, fleet, replaced) is True
+    assert mux.refreshes == refreshes
 
 
 def test_refused_refresh_keeps_serving_the_prior_catalog() -> None:
@@ -820,3 +944,25 @@ def test_cli_runs_one_full_pass_and_fails_on_any_server(
     assert report["onboarded"] == ["alpha-mcp"]
     # Failure detail can carry an endpoint; the CLI prints only its type.
     assert report["failed"] == {"beta-mcp": "ConnectionError"}
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.17.5")
+def test_a_group_of_proven_configured_connectors_asks_nobody(monkeypatch) -> None:
+    from arbora.access import shipped_publications
+    from arbora.security.session import use_session
+    from tests.access.test_action_policy_group import _Engine
+
+    monkeypatch.setattr(
+        shipped_publications, "_configured", lambda name: name != "added-later"
+    )
+    onboarding = _onboarding(_Engine())  # type: ignore[arg-type]
+    names = ["one", "two", "added-later"]
+    with use_session(onboarding.session):
+        verdicts = onboarding.decide_imports(names)
+    requests = {name: _import_request(onboarding.session, name) for name in names}
+    allowed = {
+        name: verdicts.take(request).allowed for name, request in requests.items()
+    }
+    assert allowed == {"one": True, "two": True, "added-later": False}
+    # The mark ends with the group.
+    assert not shipped_publications.is_configured_import("connector_pack_import", "one")

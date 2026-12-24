@@ -129,6 +129,14 @@ class ActionApprovalPort(Protocol):
 
     def granted(self, action: Mapping[str, Any], *, spend: bool) -> str | None: ...
 
+    def closed_digests(self) -> frozenset[str]:
+        """The request digests of the items that somebody approved, spent or not.
+
+        It grants nothing: an action that is not here has no approval, and one that is
+        here still goes through :meth:`granted`.
+        """
+        ...
+
 
 @dataclass(frozen=True, slots=True)
 class ActionPolicyPorts:
@@ -972,22 +980,25 @@ class ActionPolicy:
         Never raises — an internal error denies (fail closed) with the error
         recorded as the reason.
         """
+        return self._finish_decision(self._judge(request))
+
+    def _judge(self, request: ActionRequest) -> ActionDecision:
+        """The decision before it is recorded; an error denies."""
         try:
-            decision = self._decide_inner(request)
+            return self._decide_inner(request)
         except Exception as e:  # the gate fails CLOSED
             logger.warning(
                 "action_policy: decision error for %s",
                 request.summary(),
                 exc_info=True,
             )
-            decision = ActionDecision(
+            return ActionDecision(
                 decision=DECISION_UNAVAILABLE,
                 tier=TIER_FORBIDDEN,
                 request=request,
                 reason=f"policy unavailable (fail closed): {e}",
                 rule_origin="unavailable",
             )
-        return self._finish_decision(decision)
 
     def decide_qualified(
         self, request: ActionRequest, *, expected_revision: str

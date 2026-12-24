@@ -1,0 +1,643 @@
+"""The servers the deployment names, served without the engine (ARBORA-FLEET-R101.30).
+
+``mcp_config.json`` is the authority for the servers it names: arbora reads it at the
+start, writes none of it to the engine and serves each server as soon as its handshake
+succeeds. The engine's records add what changed at run time: a server that somebody
+registered, and a configured server that somebody disabled, removed or admitted. They
+are read before the first contact; until then every configured server is switched off.
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import logging
+import re
+from collections.abc import (
+    Awaitable,
+    Callable,
+    Collection,
+    Iterable,
+    Iterator,
+    Mapping,
+)
+from contextlib import contextmanager
+from pathlib import Path
+from types import MappingProxyType
+from typing import Any
+from urllib.parse import urlsplit
+
+from arbora.fleet.mcp_catalog import parse_mcp_servers
+from arbora.fleet.server_class import INSTRUCTIONS_KEY
+from arbora.fleet.server_registry import (
+    _NAME,
+    EVENT_LABEL,
+    REGISTRATION_LABEL,
+    Desired,
+    RegistryRefused,
+    ServerRegistration,
+    ServerRegistry,
+    ServerRegistryView,
+    _decode,
+    _from_file_entry,
+    _node_id,
+    registry_view,
+)
+from arbora.unique_records import create_record, create_records
+
+__all__ = [
+    "ConfiguredRegistry",
+    "ConfiguredView",
+    "configured_registrations",
+    "engine_decides",
+    "is_configured",
+]
+
+logger = logging.getLogger(__name__)
+
+#: What the history says when arbora records the effects of a pack.
+PACK_EFFECTS = "pack-effects"
+
+#: Name endings that no public address has.
+_INSIDE = (
+    ".svc",
+    ".cluster.local",
+    ".local",
+    ".localhost",
+    ".internal",
+    ".lan",
+    ".home.arpa",
+    ".arpa",
+)
+
+
+#: A host that is only a number is an address in another notation, never a name.
+_NUMBER = re.compile(r"(?:0x[0-9a-f]*|[0-9]+)")
+
+
+def _inside(url: str, private_hosts: Collection[str]) -> bool:
+    """Whether the address is in the cluster or the own network, without a lookup."""
+    host = (urlsplit(url).hostname or "").lower()
+    try:
+        return not ipaddress.ip_address(host).is_global
+    except ValueError:
+        named = {item.lower() for item in private_hosts}
+        return _bare_name(host) or host in named or host.endswith(_INSIDE)
+
+
+def _bare_name(host: str) -> bool:
+    return "." not in host and not _NUMBER.fullmatch(host)
+
+
+def _kind(entry: Mapping[str, Any], private_hosts: Collection[str]) -> str:
+    """What the entry says it is; else a connector, except at an outside address.
+
+    Only a connector receives arbora's login. An address outside the own network gets
+    it only when the entry says ``"kind": "connector"``.
+    """
+    said = str(entry.get("kind") or "")
+    if said in ("connector", "external"):
+        return said
+    url = str(entry.get("url") or "")
+    return "connector" if not url or _inside(url, private_hosts) else "external"
+
+
+def _registration(
+    name: str, entry: Any, private_hosts: Collection[str]
+) -> ServerRegistration | None:
+    """One entry of the fleet file as a registration; ``None`` for an unusable one."""
+    usable = isinstance(entry, Mapping) and _NAME.fullmatch(name)
+    found = _from_file_entry(name, entry, frozenset()) if usable else None
+    if found is None:
+        logger.warning("the entry %r of the fleet file is not usable", name)
+        return None
+    package = entry.get("package")
+    return found.model_copy(
+        update={
+            "kind": _kind(entry, private_hosts),
+            "package": package if isinstance(package, str) else "",
+        }
+    )
+
+
+def _log_kept_back(found: Mapping[str, ServerRegistration]) -> None:
+    """Name what the file asked for and arbora does not do; never a value."""
+    for name, item in found.items():
+        if item.refused:
+            logger.warning(
+                "server %s: %s held a literal secret and was not taken; give it in the "
+                "fleet file as a reference (env://NAME, vault://PATH or secret://NAME)",
+                name,
+                ", ".join(item.refused),
+            )
+    outside = sorted(name for name, item in found.items() if item.kind == "external")
+    if outside:
+        logger.info(
+            "servers outside the own network are served without arbora's login: %s",
+            ", ".join(outside),
+        )
+
+
+def configured_registrations(
+    path: Path | None, private_hosts: Collection[str] = ()
+) -> dict[str, ServerRegistration]:
+    """The registration of each usable entry of the fleet file, by name."""
+    if path is None or not path.is_file():
+        return {}
+    read = (
+        _registration(str(name), entry, private_hosts)
+        for name, entry in parse_mcp_servers(path.read_bytes()).items()
+    )
+    found = {item.name: item for item in read if item is not None}
+    _log_kept_back(found)
+    return found
+
+
+class ConfiguredView(ServerRegistryView):
+    """The registry view of a deployment: its fleet file under the engine's records."""
+
+    def __init__(self, configured: Mapping[str, ServerRegistration]) -> None:
+        super().__init__()
+        self.configured = dict(configured)
+        #: Whether the engine's records were read; no server is contacted before.
+        self.recorded = False
+        self._proofs: dict[str, tuple[tuple[Any, ...], str]] = {}
+        #: Changes with every proof, so that a kept catalog is known to be old.
+        self.proof_mark: object = object()
+        #: What the status says about the last check of each connector's release.
+        self.proof_notes: dict[str, dict[str, Any]] = {}
+        #: Connectors whose proof failed, with their address and the reason.
+        self._failed: dict[str, tuple[tuple[Any, ...], str]] = {}
+        #: Takes a server out of the running catalog; bound by the start of the fleet.
+        self.leave: Callable[[str], Awaitable[Any]] | None = None
+        #: Called when a proof is dropped, so that nobody is served an older catalog.
+        self.proof_dropped: Callable[[], None] = lambda: None
+        #: The effects in the pack of each connector that the engine holds or its record
+        #: names. Only a proven release gets there.
+        self.pack_effects: Mapping[str, Mapping[str, str]] = {}
+        #: The connectors whose pack is through all its steps since this start, and the
+        #: effects of the pack before for one that is being replaced.
+        self.settled: set[str] = set()
+        self.held_effects: dict[str, Mapping[str, str]] = {}
+        #: The scopes that each of these packs asks of a caller, where they are known.
+        self.pack_scopes: Mapping[str, frozenset[str]] = {}
+        #: The connectors that are not served because of a damaged record, each with the
+        #: reason, and every connector with any damaged record (ARBORA-FLEET-R051.3).
+        self.damaged: Mapping[str, str] = {}
+        self.damaged_packs: frozenset[str] = frozenset()
+        #: When arbora last imported the pack of such a connector again.
+        self.repair_tried: dict[str, str] = {}
+        #: The effects each connector declared before its proof, by tool.
+        self.live_effects: dict[str, dict[str, str]] = {}
+        #: The tools of each unproven connector that run without a question.
+        self.unasked: Mapping[str, frozenset[str]] = {}
+        #: The proven connectors whose release the engine is still to record, each with
+        #: the reason why the last try failed.
+        self.unrecorded: dict[str, str] = {}
+        #: The definitions an outside server had when this process first saw them.
+        self.first_seen: dict[str, dict[str, str]] = {}
+        super().replace(_switched_off(self.configured.values()))
+
+    def replace(
+        self,
+        registrations: tuple[ServerRegistration, ...],
+        unreadable: Collection[str] = (),
+    ) -> None:
+        """Take the engine's records; an unreadable one switches its server off."""
+        kept = self._still_named(registrations)
+        merged = self.configured | _by_name(map(self._merged, kept))
+        merged |= _doubtful(merged, unreadable)
+        super().replace(tuple(map(self._without_failed, merged.values())))
+        self.recorded = True
+
+    def _still_named(
+        self, registrations: tuple[ServerRegistration, ...]
+    ) -> tuple[ServerRegistration, ...]:
+        """The records without those of servers that the fleet file names no longer.
+
+        A file without any usable entry does not say that every server was removed: the
+        recorded ones stay as they were, and the fault names the file.
+        """
+        gone = frozenset(r.name for r in registrations if self.left_the_file(r))
+        if gone and not self.configured:
+            self.faults.setdefault("fleet_file", "NO_USABLE_ENTRY")
+            gone = frozenset()
+        if gone - self.gone:
+            logger.warning(
+                "not served, removed from the configuration: %s",
+                ", ".join(sorted(gone)),
+            )
+        self.gone = gone
+        return tuple(r for r in registrations if r.name not in gone)
+
+    def left_the_file(self, stored: ServerRegistration) -> bool:
+        """Whether the record is of the fleet file and its entry is not there now."""
+        named = stored.name in self.configured
+        return stored.configured and not named and stored.desired != "removed"
+
+    def drop_unnamed(self, raw_catalog: dict[str, Any]) -> None:
+        """Take every server out of the engine's catalog that no record or entry names.
+
+        The engine keeps the pack of a connector whose entry was deleted; the pack alone
+        gives it no right to be contacted (ARBORA-FLEET-R101.32).
+        """
+        from arbora.fleet.onboarding_capture import self_served_connectors
+
+        named = {item.name for item in self.snapshot()} | set(self_served_connectors())
+        for name in raw_catalog.keys() - named:
+            del raw_catalog[name]
+
+    def proven_evidence(self, name: str) -> str:
+        """The release evidence proven for this name at its present address."""
+        endpoint, evidence = self._proofs.get(name, ((), ""))
+        found = self.get(name)
+        same = found is not None and found.endpoint_fields() == endpoint
+        return evidence if same else ""
+
+    def keep_proof(self, registration: ServerRegistration, evidence: str) -> None:
+        self._proofs[registration.name] = (registration.endpoint_fields(), evidence)
+        self.proof_mark = object()
+
+    def drop_proof(self, name: str) -> None:
+        self._proofs.pop(name, None)
+        self.proof_mark = object()
+        self.proof_dropped()
+
+    def take_out(self, registration: ServerRegistration, reason: str) -> None:
+        """Switch a connector off whose proof failed, until a person enables it."""
+        self._failed[registration.name] = (registration.endpoint_fields(), reason)
+        super().put(self._without_failed(registration))
+        self.drop_proof(registration.name)
+
+    def failed(self, name: str) -> str:
+        """Why the proof of this connector failed at its present address, or empty."""
+        found = self.get(name)
+        return self._reason(found) if found is not None else ""
+
+    def _reason(self, item: ServerRegistration) -> str:
+        endpoint, reason = self._failed.get(item.name, ((), ""))
+        return reason if item.endpoint_fields() == endpoint else ""
+
+    def _without_failed(self, item: ServerRegistration) -> ServerRegistration:
+        off = item.desired == "enabled" and bool(self._reason(item))
+        return item.model_copy(update={"desired": "disabled"}) if off else item
+
+    def first_sight(
+        self, name: str, unseen: Mapping[str, str] = MappingProxyType({})
+    ) -> Mapping[str, str]:
+        """What an outside server served first, now or at an earlier start."""
+        return self.first_seen.get(name) or self.recorded_sight(name) or unseen
+
+    def recorded_sight(self, name: str) -> dict[str, str]:
+        """What an earlier start recorded without a person's approval."""
+        found = self.get(name)
+        return {} if found is None or found.approved_by else dict(found.approved)
+
+    def note_first_sight(self, name: str, info: Mapping[str, Any]) -> None:
+        """Keep the digests of the first answer of each list of an outside server.
+
+        A list that failed is kept with its first answer. A server that lets one list
+        fail for ever still has its other lists pinned.
+        """
+        found = self.get(name)
+        if found is None or found.kind != "external" or info.get("error"):
+            return
+        known = self.first_sight(name)
+        self.first_seen[name] = {**known, **_first_answers(info, known)}
+
+    def put(self, registration: ServerRegistration) -> None:
+        """Take what a person decided; that ends a failure and an old removal."""
+        self._failed.pop(registration.name, None)
+        self.gone -= {registration.name}
+        super().put(self._merged(registration))
+
+    def put_seen(self, registration: ServerRegistration) -> None:
+        """Take what arbora itself recorded; a connector that is out stays out."""
+        super().put(self._without_failed(self._merged(registration)))
+
+    def _merged(self, stored: ServerRegistration) -> ServerRegistration:
+        """The file decides address and class; the record decides whether it is served.
+
+        A server that a person admitted as external keeps that admission at its address.
+        """
+        named = self.configured.get(stored.name)
+        if named is None:
+            return stored
+        desired = _desired(stored, named)
+        if _admitted_outside(stored, named):
+            return stored.model_copy(update={"desired": desired})
+        kept = {"desired": desired, "revision": stored.revision}
+        return named.model_copy(update=kept | _kept_effects(stored, named))
+
+
+#: Which list of a server brings each kind of definition; a kind without one always came.
+_LIST_OF = MappingProxyType(
+    {
+        "prompt": "prompts",
+        "resource": "resources",
+        "skill": "resources",
+        "resource_template": "resource_templates",
+    }
+)
+_KINDS = ("tool", *_LIST_OF)
+
+
+def _first_answers(info: Mapping[str, Any], known: Mapping[str, str]) -> dict[str, str]:
+    """The digests of the lists that answered now for the first time.
+
+    The entry ``<kind>:`` says that the list of this kind was seen, also an empty one.
+    """
+    failed = info.get("catalog_family_errors") or {}
+    new = {
+        f"{kind}:"
+        for kind in _KINDS
+        if _LIST_OF.get(kind) not in failed and f"{kind}:" not in known
+    }
+    digests = info.get("definition_digests") or {}
+    taken = {
+        key: digest
+        for key, digest in digests.items()
+        if f"{key.partition(':')[0]}:" in new or (key == INSTRUCTIONS_KEY and not known)
+    }
+    return dict.fromkeys(new, "seen") | taken
+
+
+def _doubtful(
+    merged: Mapping[str, ServerRegistration], unreadable: Collection[str]
+) -> dict[str, ServerRegistration]:
+    """The servers whose record is unreadable: a person may have switched them off."""
+    return _by_name(
+        _switched_off(merged[name] for name in unreadable if name in merged)
+    )
+
+
+def _kept_effects(
+    stored: ServerRegistration, named: ServerRegistration
+) -> dict[str, Any]:
+    """The effects and scopes of the last proven pack, and who decided the state."""
+    if named.kind != "connector":
+        return {}
+    return stored.model_dump(include={"origin", "effects", "has_pack", "pack_scopes"})
+
+
+def _desired(stored: ServerRegistration, named: ServerRegistration) -> str:
+    """The state a person set; a record that only copied the file says nothing."""
+    return named.desired if stored.origin == "seed" else stored.desired
+
+
+def _admitted_outside(stored: ServerRegistration, named: ServerRegistration) -> bool:
+    kinds = {stored.kind, named.kind}
+    return kinds == {"external"} and stored.endpoint_fields() == named.endpoint_fields()
+
+
+def _lacks_pack(current: ServerRegistration, pack: Mapping[str, Any]) -> bool:
+    """Whether the record of a connector still lacks what its pack says."""
+    known = all(getattr(current, field) == value for field, value in pack.items())
+    return current.kind == "connector" and not known
+
+
+def _takes_first_sight(current: ServerRegistration, digests: Mapping[str, str]) -> bool:
+    """Whether the record of an outside server still lacks what was seen first."""
+    open_record = current.kind == "external" and not current.approved_by
+    return open_record and dict(current.approved) != dict(digests)
+
+
+def _by_name(
+    registrations: Iterable[ServerRegistration],
+) -> dict[str, ServerRegistration]:
+    return {item.name: item for item in registrations}
+
+
+def _switched_off(
+    registrations: Iterable[ServerRegistration],
+) -> tuple[ServerRegistration, ...]:
+    return tuple(
+        item.model_copy(update={"desired": "disabled"}) for item in registrations
+    )
+
+
+def _names_of(row: Mapping[str, Any]) -> list[str]:
+    """Every name that an unreadable record gives; without one the whole read failed."""
+    key = str(row.get("id") or "").removeprefix(_node_id(""))
+    names = [name for name in (key, row.get("name")) if name]
+    if not names:
+        raise ValueError("a server record without a name is unreadable")
+    return [str(name) for name in names]
+
+
+class ConfiguredRegistry(ServerRegistry):
+    """The registry of record; a configured server gets a record with its first change."""
+
+    _view: ConfiguredView
+
+    def load(self) -> tuple[ServerRegistration, ...]:
+        """Read every record with one query and refresh the view."""
+        rows = self._engine.query_cypher(
+            f"MATCH (n:{REGISTRATION_LABEL}) "
+            "RETURN n.id AS id, n.name AS name, n.body_json AS body"
+        )
+        found: list[ServerRegistration] = []
+        unreadable: list[str] = []
+        for row in rows or ():
+            try:
+                found.append(_decode(row["body"]))
+            except (KeyError, TypeError, ValueError):
+                unreadable.extend(_names_of(row))
+        if unreadable:
+            logger.error(
+                "switched off, their records are unreadable: %s", ", ".join(unreadable)
+            )
+        self._view.replace(tuple(found), unreadable)
+        return self._view.snapshot()
+
+    def register(
+        self, registration: ServerRegistration, *, actor: str
+    ) -> ServerRegistration:
+        """Add a server; a configured name keeps the address of its file entry."""
+        self._refuse_configured(registration.name, "bring it back with enable")
+        return super().register(registration, actor=actor)
+
+    def _refuse_configured(self, name: str, hint: str) -> None:
+        if name in self._view.configured:
+            raise RegistryRefused("SERVER_CONFIGURED", hint)
+
+    def _require(self, name: str) -> ServerRegistration:
+        """The present registration; a removed configured server can be enabled again."""
+        found = self._record(name) if name in self._view.configured else None
+        return found if found is not None else super()._require(name)
+
+    def remember_first_sight(self) -> None:
+        """Record what each outside server served first; a later change is held.
+
+        Nobody approved it: its effects still ask, and the record names no approver.
+        """
+        for name, digests in dict(self._view.first_seen).items():
+            current = self._view.get(name)
+            if current is not None and _takes_first_sight(current, digests):
+                self._remember(current, "first-sight", approved=digests)
+
+    def remember_packs(self) -> None:
+        """Record the effects and the scopes of each proven connector's pack.
+
+        A start reads the records before it contacts a server, and the engine catalog
+        much later. A stricter effect and a scope of the pack count from the first call.
+        The first records of a fleet are written together (ARBORA-FLEET-R101.39).
+        """
+        for current, pack in self._first_records(list(self._lacking())):
+            self._remember(current, PACK_EFFECTS, **pack)
+
+    def _lacking(self) -> Iterator[tuple[ServerRegistration, dict[str, Any]]]:
+        """The proven connectors whose record lacks what their pack says."""
+        for name, pack in self._proven_packs().items():
+            current = self._view.get(name)
+            if current is not None and _lacks_pack(current, pack):
+                yield current, pack
+
+    def _proven_packs(self) -> dict[str, dict[str, Any]]:
+        """What a record keeps of each pack; never the effects without the scopes.
+
+        A read that met a damaged record of a pack says nothing about that pack.
+        """
+        effects, scopes = self._view.pack_effects, self._view.pack_scopes
+        whole = effects.keys() - self._view.damaged_packs
+        return {
+            name: {
+                "effects": dict(effects[name]),
+                "has_pack": True,
+                "pack_scopes": tuple(sorted(scopes[name])),
+            }
+            for name in whole & scopes.keys()
+            if self._view.proven_evidence(name)
+        }
+
+    def _first_records(
+        self, due: list[tuple[ServerRegistration, dict[str, Any]]]
+    ) -> list[tuple[ServerRegistration, dict[str, Any]]]:
+        """Create the records that the engine lacks; return what is left to change."""
+        first = [
+            current.model_copy(update={**pack, "revision": current.revision + 1})
+            for current, pack in due
+        ]
+        rows = [(_node_id(s.name), self._props(s, PACK_EFFECTS)) for s in first]
+        try:
+            created = create_records(self._engine, REGISTRATION_LABEL, rows)
+        except Exception:  # then each record is written on its own
+            logger.warning("the first records are not written together", exc_info=True)
+            return due
+        new = [seen for seen, done in zip(first, created, strict=True) if done]
+        for seen in new:
+            self._view.put_seen(seen)
+        self._events(PACK_EFFECTS, new, PACK_EFFECTS)
+        return [item for item, done in zip(due, created, strict=True) if not done]
+
+    def _events(
+        self, action: str, registrations: list[ServerRegistration], actor: str
+    ) -> None:
+        rows = [self._event_row(action, seen, actor) for seen in registrations]
+        try:
+            create_records(self._engine, EVENT_LABEL, rows)
+        except Exception:  # the records themselves are written
+            logger.warning("%s has no history entries", action, exc_info=True)
+
+    def _remember(
+        self, current: ServerRegistration, action: str, **update: Any
+    ) -> None:
+        """Write what arbora itself saw; the record keeps its state and its origin."""
+        update["revision"] = current.revision + 1
+        self._write_seen(current, current.model_copy(update=update), action)
+
+    def _write_seen(
+        self, current: ServerRegistration, seen: ServerRegistration, action: str
+    ) -> None:
+        """Write one record; a failure keeps no other from its own, and is retried."""
+        try:
+            self._swap(current, seen, action)
+            self._view.put_seen(seen)  # stored, so the next write starts from it
+            self._event(action, seen, action)
+        except Exception:  # each record on its own
+            logger.warning(
+                "%s: %s is not recorded", current.name, action, exc_info=True
+            )
+
+    def _props(self, registration: ServerRegistration, actor: str) -> dict[str, Any]:
+        """The record; it says when the fleet file names the server."""
+        if registration.name in self._view.configured:
+            registration = registration.model_copy(update={"configured": True})
+        return super()._props(registration, actor)
+
+    def _record(self, name: str) -> ServerRegistration | None:
+        stored = super()._record(name)
+        if stored is None:
+            return self._view.configured.get(name)
+        return self._present(stored)
+
+    def _present(self, stored: ServerRegistration) -> ServerRegistration:
+        """The record as it counts now; without its entry it gives no rights."""
+        if stored.name in self._view.gone:  # its name is free for a person
+            return stored.model_copy(update={"desired": "removed"})
+        return self._view._merged(stored)
+
+    def set_desired(
+        self, name: str, desired: Desired, *, actor: str
+    ) -> ServerRegistration:
+        """Record a person's decision; ``remove`` also ends the note of an old entry."""
+        with self._note_ends(name, desired):
+            return super().set_desired(name, desired, actor=actor)
+
+    @contextmanager
+    def _note_ends(self, name: str, desired: Desired) -> Iterator[None]:
+        """End the note of a server that left the file, unless its record can not be written."""
+        ends = self._view.gone & {"removed": {name}}.get(desired, set())
+        self._view.gone -= ends
+        try:
+            yield
+        except Exception:
+            self._view.gone |= ends
+            raise
+
+    def update(
+        self, name: str, changes: Mapping[str, Any], *, actor: str
+    ) -> ServerRegistration:
+        """Change a server of the registry; a configured one is changed in its file."""
+        self._refuse_configured(name, "change it in mcp_config.json")
+        return super().update(name, changes, actor=actor)
+
+    def _swap(
+        self, old: ServerRegistration, new: ServerRegistration, actor: str
+    ) -> None:
+        if super()._record(new.name) is not None:
+            super()._swap(old, new, actor)
+        elif not create_record(
+            self._engine,
+            _node_id(new.name),
+            REGISTRATION_LABEL,
+            self._props(new, actor),
+        ):
+            raise RegistryRefused("REGISTRATION_CONFLICT", new.name)
+
+
+def unchanged_entries(
+    current: dict[str, dict[str, Any]] | None,
+    installed: dict[str, dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    """The present entries that a new catalog holds with the same content."""
+    present = (current or {}).items()
+    return {name: config for name, config in present if installed.get(name) == config}
+
+
+def note_first_sight(name: str, info: Mapping[str, Any]) -> None:
+    """Keep what an outside server of the fleet file served first (R101.28)."""
+    view = registry_view()
+    if isinstance(view, ConfiguredView):
+        view.note_first_sight(name, info)
+
+
+def is_configured(name: Any) -> bool:
+    """Whether the deployment's fleet file names this server."""
+    view = registry_view()
+    return isinstance(view, ConfiguredView) and name in view.configured
+
+
+def engine_decides(registration: Any, raw_catalog: Mapping[str, Any]) -> bool:
+    """Whether the engine's pack, not the registration, says how a server is reached."""
+    name, connector = registration.name, registration.kind == "connector"
+    return connector and name in raw_catalog and not is_configured(name)

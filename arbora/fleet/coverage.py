@@ -27,6 +27,10 @@ class FleetCoverageError(Exception):
     """The org registry is missing or unparsable; the gate cannot run."""
 
 
+class FleetRegistryAbsent(FleetCoverageError):
+    """There is no ``workspace.yml``; only the gate needs one."""
+
+
 @dataclass(frozen=True, slots=True)
 class RegisteredConnector:
     """One ``workspace.yml`` ``connectors`` entry: repo plus server key."""
@@ -95,6 +99,15 @@ def _connectors_group(node: Any) -> Mapping[str, Any] | None:
     return None
 
 
+def _registry_text(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8")
+    except FileNotFoundError as exc:
+        raise FleetRegistryAbsent("there is no workspace.yml") from exc
+    except OSError as exc:
+        raise FleetCoverageError("workspace.yml is unreadable") from exc
+
+
 def registered_connectors(
     path: Path | None = None, exclude: Iterable[str] | None = None
 ) -> tuple[RegisteredConnector, ...]:
@@ -109,11 +122,7 @@ def registered_connectors(
         from arbora.core.settings import platform_config_file
 
         path = platform_config_file("workspace.yml")
-    target = path
-    try:
-        raw = target.read_text(encoding="utf-8")
-    except OSError as exc:
-        raise FleetCoverageError("workspace.yml is missing or unparsable") from exc
+    raw = _registry_text(path)
     try:
         document = yaml.safe_load(raw)
     except yaml.YAMLError as exc:

@@ -10,7 +10,7 @@ import pytest
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import operator_surface as surface
 from arbora.api.registry import Confirm, Effect
-from tests.api._engine_double import EngineDouble, context
+from tests.api._engine_double import EngineDouble, context, patch_process_send
 
 pytestmark = pytest.mark.spec("ARBORA-OPS-R913")
 
@@ -97,6 +97,35 @@ def test_register_server_needs_plan_confirmation_and_hides_secret_values(
     import asyncio
 
     asyncio.run(scenario())
+
+
+@pytest.mark.spec("ARBORA-FLEET-R028")
+@pytest.mark.parametrize("administers", [True, False])
+async def test_arbora_lends_its_registry_right_to_an_administrator_alone(
+    monkeypatch: pytest.MonkeyPatch, administers: bool
+) -> None:
+    lent: list[tuple[str, str]] = []
+    row = {"name": "x", "url": "u", "desired": "enabled", "ttl_secs": 60}
+
+    async def by_process(
+        _context: Any, method: str, _params: Any, *, scope: str, idempotent: bool
+    ) -> Any:
+        lent.append((method, scope))
+        return {"entries": [row], "next_cursor": None}
+
+    engine = EngineDouble(monkeypatch)
+    engine.serve("RegisterServer", lambda _params: {})
+    engine.serve("ListRegisteredServers", lambda _params: {"entries": [row]})
+    engine.install(surface)
+    patch_process_send(monkeypatch, by_process)
+    rights = {"fleet:control"} | ({"admin:fleet-catalog"} if administers else set())
+    await surface.handle_server(
+        context(scopes=frozenset(rights)), {"name": "x"}, _op("fleet.servers.remove")
+    )
+    asked = ["ListRegisteredServers", "RegisterServer"]
+    assert [method for method, _ in lent] == (asked if administers else [])
+    assert [method for method, _, _ in engine.sent] == ([] if administers else asked)
+    assert {scope for _, scope in lent} <= {"kg:admin"}
 
 
 async def test_schedule_maintenance_and_code_read_through_the_engine(

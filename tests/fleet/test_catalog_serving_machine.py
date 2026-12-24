@@ -56,7 +56,7 @@ def test_readiness_flags_are_functions_of_state(state: CatalogState) -> None:
 
 
 class _FailingReader:
-    async def read(self) -> FleetCatalog:
+    async def read(self, *, fresh: bool = False) -> FleetCatalog:
         raise ConnectionError("engine unavailable")
 
 

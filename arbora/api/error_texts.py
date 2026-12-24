@@ -25,6 +25,10 @@ CODE_MESSAGES: Mapping[str, str] = MappingProxyType(
         "PEER_CREDENTIAL_UNAVAILABLE": (
             "The credential of this peer hub can not be read: the operator checks its reference"
         ),
+        "STEWARD_ROLE_MISSING": (
+            "This needs an owner or a steward of the asset. When nobody governs it, "
+            "assign an owner first"
+        ),
         "FEDERATION_SCOPE_WIDER": "The peer hub may read more topics than you may",
         "TOPIC_NOT_IN_SCOPE": "You or the peer hub may not read this topic",
         "TRANSPORT_UNAVAILABLE": "This arbora has no connection to peer hubs",

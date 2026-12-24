@@ -232,8 +232,7 @@ async def test_the_gate_reads_the_pin_as_the_host_for_any_caller(
     eg: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A person may be the first to open a connector, and can not read the record."""
-    from scion_sdk.runner import release_pins
-
+    from arbora.fleet import release_record
     from arbora.security.session import current_session
 
     asked: list[Any] = []
@@ -242,8 +241,9 @@ async def test_the_gate_reads_the_pin_as_the_host_for_any_caller(
         asked.append(current_session())
         return frozenset({"sha256:a"})
 
-    monkeypatch.setattr(release_pins.MedullaReleasePins, "pinned_digests", digests)
-    onboarding = _onboarding(eg)
+    monkeypatch.setattr(release_record.RecordedPins, "pinned_digests", digests)
+    recorder = release_record.ReleaseRecorder()
+    onboarding = dataclasses.replace(_onboarding(eg), release_recorder=recorder)
     host = _session()
     actor = dataclasses.replace(host.actor, actor_id="person:one")
     person = dataclasses.replace(host, actor=actor)

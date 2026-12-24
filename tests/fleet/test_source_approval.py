@@ -19,6 +19,7 @@ from arbora.access.action_policy import ActionPolicies
 from arbora.fleet import access_contracts as ac
 from arbora.fleet.catalog_items import CatalogItem, FleetCatalog
 from arbora.fleet.declarations import Declarations
+from arbora.fleet.pack_projection import Projection
 from arbora.fleet.virtual_catalog import VirtualCatalog
 from tests.fleet.test_fleet_access_contracts import TTL, _Entry, _Pack
 
@@ -169,6 +170,7 @@ def _onboard(monkeypatch, engine: _Engine, catalog: VirtualCatalog) -> Any:
     from arbora.fleet.onboarding_capture import FleetEndpoint
     from arbora.security.session import use_session
     from tests._eg_fakes import service_session
+    from tests.fleet.test_connect_contract import GroupedOnboarding
 
     async def fake_import(*args, **kwargs):
         return None
@@ -182,13 +184,13 @@ def _onboard(monkeypatch, engine: _Engine, catalog: VirtualCatalog) -> Any:
     async def applied(self, connector):
         # The projection read is its own pass step; these tests hold the source
         # approval step, whose engine outage is the one under test.
-        return "applied", ""
+        return Projection("applied")
 
     monkeypatch.setattr(semantic_provisioning, "import_attested_pack", fake_import)
     monkeypatch.setattr(FleetOnboarding, "pack_unchanged", changed)
     monkeypatch.setattr(FleetOnboarding, "projection_state", applied)
     session = service_session("t", "g")
-    onboarding = FleetOnboarding(
+    onboarding = GroupedOnboarding(
         engine=engine,
         session=session,
         capture=capture,

@@ -24,6 +24,7 @@ import http.server
 import json
 import os
 import platform
+import random
 import re
 import secrets
 import shutil
@@ -36,6 +37,7 @@ import time
 import uuid
 import zipfile
 from collections.abc import Callable, Iterator
+from functools import partial
 from pathlib import Path
 from typing import Any, cast
 
@@ -144,24 +146,34 @@ def _listening(port: int) -> bool:
         return probe.connect_ex(("127.0.0.1", port)) == 0
 
 
+#: Below the ports that the system gives to outgoing connections (32768 and up). One of
+#: those could be taken by a connection before the fixture server listens on it.
+_FIXTURE_PORTS = range(20000, 30000)
+
+
+def _bound(taken: contextlib.ExitStack) -> int:
+    """A port that nobody listens on; it stays bound until ``taken`` closes."""
+    for port in random.sample(_FIXTURE_PORTS, len(_FIXTURE_PORTS)):
+        probe = taken.enter_context(socket.socket(socket.AF_INET, socket.SOCK_STREAM))
+        with contextlib.suppress(OSError):
+            probe.bind(("127.0.0.1", port))
+            return port
+    raise RuntimeError("no port is free")
+
+
 def _free_ports(count: int) -> tuple[int, ...]:
     """Choose distinct fixture ports while all allocation sockets remain bound."""
     with contextlib.ExitStack() as stack:
-        ports = []
-        for _ in range(count):
-            probe = stack.enter_context(
-                socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            )
-            probe.bind(("127.0.0.1", 0))
-            ports.append(int(probe.getsockname()[1]))
-        return tuple(ports)
+        return tuple(_bound(stack) for _ in range(count))
 
 
 def _free_port() -> int:
     return _free_ports(1)[0]
 
 
-def _build_fixture_wheels(root: Path) -> dict[str, Path]:
+def _build_fixture_wheels(
+    root: Path, fixtures: tuple[tuple[str, str, str], ...] = FIXTURES
+) -> dict[str, Path]:
     """One real wheel per fixture script: the module, its metadata and a RECORD.
 
     The RECORD carries every file's sha256, so the connector SDK computes one
@@ -173,7 +185,7 @@ def _build_fixture_wheels(root: Path) -> dict[str, Path]:
     directory = root / "wheels"
     directory.mkdir()
     wheels: dict[str, Path] = {}
-    for script, module, distribution in FIXTURES:
+    for script, module, distribution in fixtures:
         info = f"{module}-{FIXTURE_WHEEL_VERSION}.dist-info"
         commit = hashlib.sha256(
             f"{distribution}-{FIXTURE_WHEEL_VERSION}".encode()
@@ -357,6 +369,26 @@ async def _index_source_commit(client: Any, source: Any, graph: str) -> None:
         raise ReleaseRecordRefused(refusal_code(exc.code, exc.detail)) from exc
 
 
+def _process_connection(socket_path: Path | str, secret: str) -> dict[str, Any]:
+    """How the process principal connects to the tenant graph of the stack's engine."""
+    roles = [*ROLES, "lifecycle:write"]
+    return {
+        "socket_path": str(socket_path),
+        "auth_secret": secret,
+        "graph_name": TENANT_GRAPH,
+        "verified_context": {
+            "principal": PROCESS_SUBJECT,
+            "tenant": TENANT,
+            "audience": AUDIENCE,
+            "agent_id": PROCESS_SUBJECT,
+            "roles": roles,
+            "scopes": roles,
+            "policy_version": POLICY_VERSION,
+            "delegation": [],
+        },
+    }
+
+
 async def _record_fixture_releases(
     socket_path: Path, secret: str, wheels: dict[str, Path], index_url: str
 ) -> None:
@@ -375,21 +407,7 @@ async def _record_fixture_releases(
 
     from arbora.fleet.release_record import PackageIndex, ReleaseRecorder
 
-    client = await MedullaClient.connect(
-        socket_path=str(socket_path),
-        auth_secret=secret,
-        graph_name=TENANT_GRAPH,
-        verified_context={
-            "principal": PROCESS_SUBJECT,
-            "tenant": TENANT,
-            "audience": AUDIENCE,
-            "agent_id": PROCESS_SUBJECT,
-            "roles": [*ROLES, "lifecycle:write"],
-            "scopes": [*ROLES, "lifecycle:write"],
-            "policy_version": POLICY_VERSION,
-            "delegation": [],
-        },
-    )
+    client = await MedullaClient.connect(**_process_connection(socket_path, secret))
 
     async def send(request: dict[str, Any]) -> Any:
         return await _send_release_request(client, request)
@@ -831,6 +849,76 @@ def _heavy_engine_slot() -> Iterator[None]:
         os.close(fd)
 
 
+def _no_wait(*_args: Any, **_kwargs: Any) -> None:
+    """The caller of an empty store times the start itself."""
+
+
+def _wait_for_fixture(fixture_up: Callable[[], None], **_unused: Any) -> None:
+    """An empty store: nothing is provisioned, recorded or onboarded before the start."""
+    fixture_up()
+
+
+def _production_op(
+    name: str, *, bindir: str, served_url: str, env: Any, timeout: float
+) -> Any:
+    tool = shutil.which("arbora-production-ops", path=bindir) or "arbora-production-ops"
+    return subprocess.run(
+        [tool, name, "--served-url", served_url],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=False,
+    )
+
+
+def _record_from_index(socket_path: Path, secret: str, wheels: Any) -> None:
+    index = _FixtureIndex(wheels)
+    with index.serving():
+        asyncio.run(_record_fixture_releases(socket_path, secret, wheels, index.url))
+
+
+def _provision_and_onboard(
+    fixture_up: Callable[[], None],
+    *,
+    stage: Callable[[str], None],
+    bindir: str,
+    served_url: str,
+    env: Any,
+    record: Callable[[], None],
+) -> None:
+    """The operator's two documented steps on a fresh store, before the first serve.
+
+    Provision arbora's semantic packs under its own process identity, then onboard
+    the connectors. The fixture distributions are unpublished, so their releases are
+    recorded from the loopback index serving the very wheels the connectors run from
+    (ARBORA-HOST-R037.1/.2). The onboarding pass verifies the connectors' served
+    evidence against these engine records through the production gate.
+    """
+    run = partial(_production_op, bindir=bindir, served_url=served_url, env=env)
+    stage("semantic_provisioning")
+    try:
+        provision = run("provision-semantic-content", timeout=PROVISION_DEADLINE_S)
+    except subprocess.TimeoutExpired as exc:
+        raw: str | bytes = exc.stderr or ""
+        tail = raw.decode(errors="replace") if isinstance(raw, bytes) else raw
+        pytest.fail(
+            f"semantic provisioning did not finish in {PROVISION_DEADLINE_S:.0f} s: "
+            "the engine's pack projection and schema attach are CPU-bound "
+            f"(about 25 s and 2 GB per pack on an idle host)\n{tail[-2000:]}"
+        )
+    assert provision.returncode == 0, (
+        f"semantic provisioning failed\n{provision.stdout}\n{provision.stderr}"
+    )
+    fixture_up()
+    record()
+    stage("connector_onboarding")
+    onboard = run("onboard-fleet", timeout=300)
+    assert onboard.returncode == 0, (
+        f"fleet onboarding failed\n{onboard.stdout}\n{onboard.stderr}"
+    )
+
+
 @contextlib.contextmanager
 def _booted_stack(
     extra_config: dict[str, str] | None = None,
@@ -841,12 +929,15 @@ def _booted_stack(
     private_root: Path | None = None,
     before_serve: Any = None,
     boot_stage: Any = None,
+    empty_store: bool = False,
     claim_tenant: bool = True,
     signer_grants: tuple[str, ...] = (),
     issuer_type: type[_Issuer] = _Issuer,
 ) -> Iterator[dict[str, Any]]:
     """Boot a native stack while holding the single heavy-engine slot.
 
+    ``empty_store`` skips both provisioning steps and does not wait for readiness: the
+    first start of a deployment, timed by the caller.
     ``claim_tenant=False`` leaves the tenant's identity store unclaimed, for a caller
     that claims it itself with local accounts: the engine takes one first administrator.
     """
@@ -860,6 +951,7 @@ def _booted_stack(
             private_root=private_root,
             before_serve=before_serve,
             boot_stage=boot_stage,
+            empty_store=empty_store,
             claim_tenant=claim_tenant,
             signer_grants=signer_grants,
             issuer_type=issuer_type,
@@ -875,6 +967,7 @@ def _do_booted_stack(
     private_root: Path | None = None,
     before_serve: Any = None,
     boot_stage: Any = None,
+    empty_store: bool = False,
     claim_tenant: bool = True,
     signer_grants: tuple[str, ...] = (),
     issuer_type: type[_Issuer] = _Issuer,
@@ -1129,71 +1222,23 @@ def _do_booted_stack(
         }
         bindir = str(Path(sys.executable).parent)
         served_url = f"http://127.0.0.1:{port}/mcp"
-        # The documented operator step on a fresh store: provision Arbora's
-        # semantic packs under its own process identity before first serve.
-        if boot_stage is not None:
-            boot_stage("semantic_provisioning")
-        try:
-            provision = subprocess.run(
-                [
-                    shutil.which("arbora-production-ops", path=bindir)
-                    or "arbora-production-ops",
-                    "provision-semantic-content",
-                    "--served-url",
-                    served_url,
-                ],
-                env=gos_env,
-                capture_output=True,
-                text=True,
-                timeout=PROVISION_DEADLINE_S,
-                check=False,
-            )
-        except subprocess.TimeoutExpired as exc:
-            raw: str | bytes = exc.stderr or ""
-            tail = raw.decode(errors="replace") if isinstance(raw, bytes) else raw
-            pytest.fail(
-                f"semantic provisioning did not finish in {PROVISION_DEADLINE_S:.0f} s: "
-                "the engine's pack projection and schema attach are CPU-bound "
-                f"(about 25 s and 2 GB per pack on an idle host)\n{tail[-2000:]}"
-            )
-        assert provision.returncode == 0, (
-            f"semantic provisioning failed\n{provision.stdout}\n{provision.stderr}"
-        )
-        _wait(
+        fixture_up = partial(
+            _wait,
             lambda: _listening(connector_port) and _listening(ingest_port),
             timeout=60,
             what="the connector fixture",
             logs=lambda: gos_log_path.read_text(errors="replace"),
         )
-        # The fixture distributions are unpublished, so their releases are
-        # recorded from the loopback index serving the very wheels the
-        # connectors run from (ARBORA-HOST-R037.1/.2). The onboarding pass
-        # verifies the connectors' served evidence against these engine
-        # records through the production gate, like every other connector.
-        index = _FixtureIndex(wheels)
-        with index.serving():
-            asyncio.run(
-                _record_fixture_releases(socket_path, secret, wheels, index.url)
-            )
-        if boot_stage is not None:
-            boot_stage("connector_onboarding")
-        onboard = subprocess.run(
-            [
-                shutil.which("arbora-production-ops", path=bindir)
-                or "arbora-production-ops",
-                "onboard-fleet",
-                "--served-url",
-                served_url,
-            ],
+        prepare = {False: _provision_and_onboard, True: _wait_for_fixture}[empty_store]
+        prepare(
+            fixture_up,
+            stage=boot_stage or (lambda _name: None),
+            bindir=bindir,
+            served_url=served_url,
             env=gos_env,
-            capture_output=True,
-            text=True,
-            timeout=300,
-            check=False,
+            record=lambda: _record_from_index(socket_path, secret, wheels),
         )
-        assert onboard.returncode == 0, (
-            f"fleet onboarding failed\n{onboard.stdout}\n{onboard.stderr}"
-        )
+        wait_served = {False: _wait, True: _no_wait}[empty_store]
         if before_serve is not None:
             # Test-only private setup seam: no production authority override.
             before_serve(
@@ -1228,6 +1273,7 @@ def _do_booted_stack(
             "--token-audience",
             AUDIENCE,
         ]
+        started = {"at": time.time()}
         processes.append(
             subprocess.Popen(
                 arbora_command,
@@ -1261,7 +1307,9 @@ def _do_booted_stack(
             except httpx.HTTPError:
                 return False
 
-        _wait(ready, timeout=BOOT_TIMEOUT_S, what="arbora readiness", logs=gos_logs)
+        wait_served(
+            ready, timeout=BOOT_TIMEOUT_S, what="arbora readiness", logs=gos_logs
+        )
 
         def serving() -> bool:
             """Liveness is not service: the fleet gateway binds once the catalog warms."""
@@ -1274,7 +1322,9 @@ def _do_booted_stack(
             except httpx.HTTPError:
                 return False
 
-        _wait(serving, timeout=BOOT_TIMEOUT_S, what="arbora serving", logs=gos_logs)
+        wait_served(
+            serving, timeout=BOOT_TIMEOUT_S, what="arbora serving", logs=gos_logs
+        )
 
         def restart_engine() -> None:
             """Reopen this fixture's same durable store, without re-enrollment."""
@@ -1305,13 +1355,14 @@ def _do_booted_stack(
         def restart_arbora(stop: Callable[[Any], None] = _terminate) -> None:
             """Stop and start the arbora process on the same engine and port."""
             stop(processes[-1])
+            started["at"] = time.time()
             processes[-1] = subprocess.Popen(
                 arbora_command,
                 env=gos_env,
                 stdout=gos_log,
                 stderr=subprocess.STDOUT,
             )
-            _wait(
+            wait_served(
                 ready,
                 timeout=BOOT_TIMEOUT_S,
                 what="arbora readiness after restart",
@@ -1337,6 +1388,7 @@ def _do_booted_stack(
             "logs": gos_logs,
             "log_path": gos_log_path,
             "arbora_exit": lambda: processes[-1].poll(),
+            "arbora_started_at": lambda: started["at"],
         }
         # A served surface refuses an access token whose lifetime exceeds the
         # bearer profile's cap (ARBORA-IDENTITY-R017.3), and a module's tests
@@ -1375,7 +1427,9 @@ def stack() -> Iterator[dict[str, Any]]:
         yield booted
 
 
-def _post_op(stack: dict[str, Any], op_id: str, params: dict[str, Any]) -> Any:
+def _post_op(
+    stack: dict[str, Any], op_id: str, params: dict[str, Any], timeout: float = 30
+) -> Any:
     import httpx
 
     with stack["diagnostics"].phase("http_operation"):
@@ -1383,7 +1437,7 @@ def _post_op(stack: dict[str, Any], op_id: str, params: dict[str, Any]) -> Any:
             f"{stack['base_url']}/api/v1/ops/{op_id}",
             json=params,
             headers={"Authorization": f"Bearer {stack['token']}"},
-            timeout=30,
+            timeout=timeout,
         )
     assert response.status_code == 200, (
         f"{op_id} answered {response.status_code}: {response.text}\n{stack['logs']()}"

@@ -3,15 +3,17 @@
 
 from __future__ import annotations
 
-from typing import Any, cast
+from typing import Any
 
 import pytest
 
+from arbora.api.domain.fleet.conformance import DeployedPack
 from arbora.fleet import onboarding as onboarding_module
 from arbora.fleet import onboarding_service as _onboarding_service
 from arbora.fleet.onboarding import FleetOnboarding, OnboardingTrigger, onboard_fleet
 from arbora.fleet.onboarding_capture import FleetEndpoint
 from arbora.fleet.onboarding_service import FleetOnboardingService
+from arbora.fleet.pack_projection import SCHEMA_TOO_LARGE, Projection
 from tests.fleet.test_fleet_onboarding import (
     ALPHA,
     _Mux,
@@ -26,21 +28,20 @@ from tests.fleet.test_fleet_onboarding import (
 def test_every_trigger_reaches_the_one_onboard_function(
     eg: _Registry, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """``onboard_fleet``, ``run_pass`` and the handshake pass share one ``onboard``."""
+    """``onboard_fleet``, ``run_pass`` and the handshake pass share one ``prepare``."""
 
     calls: list[tuple[str, str]] = []
 
-    async def recording_onboard(
+    async def recording(
         _self: FleetOnboarding,
         endpoint: FleetEndpoint,
         *,
         auth: Any,
         trigger: OnboardingTrigger | None = None,
-    ) -> bool:
+    ) -> None:
         calls.append((endpoint.name, trigger.reason if trigger else "default"))
-        return False
 
-    monkeypatch.setattr(FleetOnboarding, "onboard", recording_onboard)
+    monkeypatch.setattr(FleetOnboarding, "prepare", recording)
     monkeypatch.setattr(
         _onboarding_service, "configured_fleet_endpoints", lambda **_kwargs: (ALPHA,)
     )
@@ -72,12 +73,14 @@ def test_every_trigger_reaches_the_one_onboard_function(
 
 import types  # noqa: E402
 
+from arbora.fleet.configured_fleet import ConfiguredView  # noqa: E402
 from arbora.fleet.onboarding import (  # noqa: E402
     OnboardingReport,
     PackSurfaceCounts,
     ProjectionFailed,
     _onboard_all,
 )
+from arbora.fleet.server_registry import ServerRegistration  # noqa: E402
 from arbora.fleet.surfaces import pack_surface_report  # noqa: E402
 from tests.fleet.test_connect_contract import (  # noqa: E402
     ENDPOINT,
@@ -87,11 +90,7 @@ from tests.fleet.test_connect_contract import (  # noqa: E402
 
 
 def _fake_report() -> OnboardingReport:
-    """The pass report, recording only what the test reads back."""
-    return cast(
-        OnboardingReport,
-        types.SimpleNamespace(failed={}, onboarded=[], renewed=[], surfaces={}),
-    )
+    return OnboardingReport()
 
 
 def _counted_pack(release: bytes = b"m1", prompts: int = 1):
@@ -182,7 +181,7 @@ async def test_registration_and_release_start_one_pass_each(monkeypatch) -> None
         async def renew_stale_receipt(self, pack):
             return False
 
-        async def renew(self, endpoints, *, now_ms=None):
+        async def renew(self, endpoints, *, now_ms=None, refused=None):
             renewed.extend(endpoints)
             return ()
 
@@ -245,7 +244,7 @@ class ProjectionOnboarding(RecordingOnboarding):
     reprojects: list[str]
 
     async def projection_state(self, connector):
-        return self.states.pop(0)
+        return Projection(*self.states.pop(0))
 
     async def reproject(self, connector):
         self.reprojects.append(connector)
@@ -287,6 +286,101 @@ async def test_commit_then_projection_failure_names_code_and_graph_and_reproject
     assert ProjectionOnboarding.reprojects == ["crm"]
 
 
+@pytest.mark.spec("ARBORA-FLEET-R041.19")
+@pytest.mark.asyncio
+async def test_a_failed_projection_is_a_note_for_a_server_the_deployment_names(
+    monkeypatch,
+) -> None:
+    base, _ = make_onboarding([_counted_pack()], monkeypatch)
+    fields = ("engine", "session", "declarations", "action_policies", "capture")
+    onboarding = ProjectionOnboarding(**{f: getattr(base, f) for f in fields})
+    ProjectionOnboarding.states = [("failed", "PROJECTION_BUDGET")] * 2
+    ProjectionOnboarding.reprojects = []
+    crm = {"name": "crm", "transport": "streamable-http", "url": ENDPOINT.url}
+    view = ConfiguredView({"crm": ServerRegistration.model_validate(crm)})
+    view.replace(())  # the engine holds no record yet
+    monkeypatch.setattr("arbora.fleet.server_registry._installed", view)
+    assert await onboarding.onboard(ENDPOINT, auth=None)
+    record = onboarding.surfaces["crm"]
+    assert record["onboarding_state"] == "imported_projection_failed"
+    assert record["projection"]["code"] == "PROJECTION_BUDGET"
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.19")
+@pytest.mark.parametrize("heals", [True, False])
+async def test_an_unchanged_pack_that_nobody_can_find_is_projected_once_and_named(
+    heals: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The next start meets the same pack: it is not onboarded while it is dark."""
+    base, imports = make_onboarding([_counted_pack()] * 2, monkeypatch)
+    dark = ("failed", "PROJECTION_BUDGET")
+
+    class Unchanged(ProjectionOnboarding):
+        async def pack_unchanged(self, endpoint: Any, pack: Any) -> bool:
+            self.projections[endpoint.name] = Projection(*dark)
+            self.declarations.remember_deployed(
+                endpoint.name, DeployedPack(3, "sha256:" + "b" * 64, {})
+            )
+            return True
+
+        async def renew_stale_receipt(self, pack: Any) -> bool:
+            return False
+
+    fields = ("engine", "session", "declarations", "action_policies", "capture")
+    onboarding = Unchanged(**{f: getattr(base, f) for f in fields})
+    ProjectionOnboarding.states = [("applied", "") if heals else dark]
+    ProjectionOnboarding.reprojects = []
+    crm = {"name": "crm", "transport": "streamable-http", "url": ENDPOINT.url}
+    view = ConfiguredView({"crm": ServerRegistration.model_validate(crm)})
+    monkeypatch.setattr("arbora.fleet.server_registry._installed", view)
+    assert await onboarding.onboard(ENDPOINT, auth=None) is False
+    record = onboarding.surfaces["crm"]
+    if heals:
+        assert record["onboarding_state"] == "onboarded"
+    else:
+        # A later pass names it again and does not project it again.
+        assert await onboarding.onboard(ENDPOINT, auth=None) is False
+        record = onboarding.surfaces["crm"]
+        assert record["onboarding_state"] == "imported_projection_failed"
+        assert record["projection"]["code"] == "PROJECTION_BUDGET"
+    assert ProjectionOnboarding.reprojects == ["crm"] and imports == []
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.19")
+@pytest.mark.parametrize("unchanged", [False, True])
+@pytest.mark.parametrize("code", sorted(SCHEMA_TOO_LARGE))
+async def test_a_schema_that_is_only_too_large_fails_no_server_and_names_the_gap(
+    code: str, unchanged: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Also a server added at run time goes on, and is not reported as onboarded."""
+    base, imports = make_onboarding([_counted_pack()], monkeypatch)
+    large = ("failed", code, "9 MiB, the limit is 8 MiB")
+
+    class Large(ProjectionOnboarding):
+        async def pack_unchanged(self, endpoint: Any, pack: Any) -> bool:
+            self.projections[endpoint.name] = Projection(*large)
+            return unchanged
+
+        async def renew_stale_receipt(self, pack: Any) -> bool:
+            return False
+
+    fields = ("engine", "session", "declarations", "action_policies", "capture")
+    onboarding = Large(**{f: getattr(base, f) for f in fields})
+    ProjectionOnboarding.states = [large, large]
+    ProjectionOnboarding.reprojects = []
+    assert await onboarding.onboard(ENDPOINT, auth=None) is not unchanged
+    record = onboarding.surfaces["crm"]
+    assert record["onboarding_state"] == "imported_without_schema"
+    assert record["projection"] == {
+        "connector": "crm",
+        "code": code,
+        "graph_name": "g",
+        "detail": large[2],
+        "missing": ["source mappings", "typed queries"],
+    }
+    assert len(imports) == (0 if unchanged else 1)
+
+
 @pytest.mark.spec("ARBORA-FLEET-R041.20")
 @pytest.mark.asyncio
 async def test_pass_longer_than_authority_lifetime_renews_between_imports(
@@ -315,14 +409,15 @@ async def test_pass_longer_than_authority_lifetime_renews_between_imports(
     monkeypatch.setattr(onboarding_module, "_child_auth", lambda *_: None)
     other = FleetEndpoint("other", "http://o/mcp")
 
-    original = onboarding_module.FleetOnboarding.onboard
+    original = onboarding_module.FleetOnboarding.import_prepared
+    monkeypatch.setattr("arbora.fleet.fleet_import.IMPORTS_AT_ONCE", 1)
 
-    async def aging(self, endpoint, **kw):
-        result = await original(self, endpoint, **kw)
-        authority.near = True  # the lifetime runs out during this import
-        return result
+    async def aging(self, item, decisions, components):
+        await original(self, item, decisions, components)
+        # The lifetime runs out during the first import.
+        authority.near = authority.renewals == 0
 
-    monkeypatch.setattr(RecordingOnboarding, "onboard", aging)
+    monkeypatch.setattr(RecordingOnboarding, "import_prepared", aging)
     await _onboard_all(onboarding, [ENDPOINT, other], report)
     assert authority.renewals == 1 and report.failed == {}
     assert len(imports) == 2

@@ -6,7 +6,7 @@ import asyncio
 import contextlib
 import logging
 import time
-from collections.abc import AsyncIterator, Collection
+from collections.abc import AsyncIterator, Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,10 +15,8 @@ from typing import Any, cast
 from arbora.core.settings import RuntimeConfig
 from arbora.fleet.declarations import (
     RESOURCES_URI,
-    Declarations,
     entry_bytes,
     parse_declaration,
-    tool_effects,
 )
 
 logger = logging.getLogger(__name__)
@@ -134,24 +132,28 @@ class _PackResourceSession:
         return await self._session.read_resource(uri)
 
 
-#: Seconds between capture requests to one connector. The connector SDK's
-#: default per-caller limit is 10 requests/s with a burst of 20, and a pack
-#: capture makes one request per skill, prompt and resource, so an unpaced
-#: capture of a large pack is throttled mid-way (ARBORA-FLEET-R041.12).
-CAPTURE_REQUEST_INTERVAL_S = 0.125
+#: The connector SDK allows each caller 20 requests at once and 10 a second after them.
+#: A capture stays below both, so no connector refuses it (ARBORA-FLEET-R041.12): the
+#: release check of the same session counts against the same limit.
+CAPTURE_BURST = 16
+CAPTURE_REQUEST_INTERVAL_S = 0.11
 
 
 class _PacedSession:
-    """Spaces the capture's MCP requests so a connector never throttles them."""
+    """Sends the requests of one capture at once, as far as its connector allows."""
 
     def __init__(
-        self, session: Any, interval_s: float = CAPTURE_REQUEST_INTERVAL_S
+        self,
+        session: Any,
+        interval_s: float = CAPTURE_REQUEST_INTERVAL_S,
+        burst: int = CAPTURE_BURST,
     ) -> None:
-
         self._session = session
         self._interval_s = interval_s
-        self._lock = asyncio.Lock()
-        self._last = float("-inf")
+        self._ahead_s = interval_s * (burst - 1)
+        self._due = float("-inf")
+        self._listed: tuple[Any, ...] | None = None
+        self._bodies: dict[str, asyncio.Task[str]] = {}
 
     def __getattr__(self, name: str) -> Any:
         import inspect
@@ -161,14 +163,54 @@ class _PacedSession:
             return target
 
         async def paced(*args: Any, **kwargs: Any) -> Any:
-            async with self._lock:
-                wait = self._last + self._interval_s - time.monotonic()
-                if wait > 0:
-                    await asyncio.sleep(wait)
-                self._last = time.monotonic()
+            await self._turn()
             return await target(*args, **kwargs)
 
         return paced
+
+    async def _turn(self) -> None:
+        now = time.monotonic()
+        wait = self._due - self._ahead_s - now
+        self._due = max(self._due, now) + self._interval_s
+        if wait > 0:
+            await asyncio.sleep(wait)
+
+    async def list_resources(self) -> tuple[Any, ...]:
+        """The resources, listed once; the bodies that a pack takes are read at once."""
+        if self._listed is None:
+            await self._turn()
+            self._listed = tuple(await self._session.list_resources())
+            for uri in filter(_in_pack, (str(r.uri) for r in self._listed)):
+                self._bodies.setdefault(uri, asyncio.create_task(self._read(uri)))
+        return self._listed
+
+    async def _read(self, uri: str) -> str:
+        await self._turn()
+        return str(await self._session.read_resource(uri))
+
+    async def read_resource(self, uri: str) -> str:
+        return await self._begun(uri)
+
+    def _begun(self, uri: str) -> asyncio.Task[str]:
+        if uri not in self._bodies:
+            self._bodies[uri] = asyncio.create_task(self._read(uri))
+        return self._bodies[uri]
+
+    async def aclose(self) -> None:
+        """End what a refused capture left open."""
+        for task in self._bodies.values():
+            task.cancel()
+        await asyncio.gather(*self._bodies.values(), return_exceptions=True)
+
+
+def _in_pack(uri: str) -> bool:
+    """Whether a capture reads this resource: one of the pack, or the file of a skill."""
+    from scion_sdk.artifacts.resources import _RESOURCE_SCHEMES
+
+    scheme, _, path = uri.partition("://")
+    if scheme == "skill":
+        return path.count("/") == 1 and path.endswith("/SKILL.md")
+    return scheme in _RESOURCE_SCHEMES or uri == RESOURCES_URI
 
 
 def _capture_kinds() -> tuple[Any, ...]:
@@ -191,21 +233,17 @@ def _capture_kinds() -> tuple[Any, ...]:
     )
 
 
-def _remember_declaration(
-    declarations: Declarations, connector: str, pack: Any
-) -> None:
-    """Keep the pack's ``connector://resources`` declaration; absent clears it."""
+def pack_declaration(connector: str, pack: Any) -> Mapping[str, Any] | None:
+    """The pack's ``connector://resources`` declaration, when it has a readable one."""
 
-    declaration = None
     for entry in pack.archive.entries:
         if str(getattr(entry, "uri", "")) == RESOURCES_URI:
             try:
-                declaration = parse_declaration(entry_bytes(pack.archive, entry))
+                return parse_declaration(entry_bytes(pack.archive, entry))
             except (ValueError, TypeError) as exc:
                 logger.warning("%s: unreadable %s: %s", connector, RESOURCES_URI, exc)
             break
-    declarations.remember(connector, declaration)
-    declarations.remember_tool_effects(connector, tool_effects(pack.archive.entries))
+    return None
 
 
 def _child_auth(config: RuntimeConfig) -> Any:
@@ -217,23 +255,40 @@ def _child_auth(config: RuntimeConfig) -> Any:
     return coerce_httpx2_auth(child_auth(None, config))
 
 
-async def capture_server_pack(endpoint: FleetEndpoint, *, auth: Any = None) -> Any:
-    """Capture one live fleet server's catalog as a ConnectorPack."""
+class OtherReleaseServed(RuntimeError):
+    """The session of a capture serves another release than the proven one."""
+
+
+async def _require_release(name: str, session: Any, evidence: str) -> None:
+    from arbora.fleet.release_proof import read_evidence
+
+    if evidence and await read_evidence(name, session) != evidence:
+        raise OtherReleaseServed(name)
+
+
+async def capture_server_pack(
+    endpoint: FleetEndpoint, *, auth: Any = None, evidence: str = ""
+) -> Any:
+    """Capture one live fleet server's catalog as a ConnectorPack.
+
+    ``evidence`` is the release evidence that is proven already. The session of the
+    capture must serve the same, else it raises :class:`OtherReleaseServed`.
+    """
 
     from scion_sdk.artifacts.pack import build_content_pack
     from scion_sdk.ports.session import TransportEndpoint
     from scion_sdk.transports.mcp import McpTransport
 
-    # release-gate: covered by arbora.fleet.onboarding.FleetOnboarding._onboard_pass
+    # release-gate: covered by arbora.fleet.onboarding.FleetOnboarding._captured
     transport_endpoint = TransportEndpoint(
         url=endpoint.url, timeout_seconds=CAPTURE_TIMEOUT_S, auth=auth
     )
     async with McpTransport().session(transport_endpoint) as session:
-        return await build_content_pack(
-            cast(Any, _PacedSession(session)),
-            connector=endpoint.name,
-            kinds=_capture_kinds(),
-        )
+        await _require_release(endpoint.name, session, evidence)
+        async with contextlib.aclosing(_PacedSession(session)) as paced:
+            return await build_content_pack(
+                cast(Any, paced), connector=endpoint.name, kinds=_capture_kinds()
+            )
 
 
 @contextlib.asynccontextmanager
@@ -246,7 +301,7 @@ async def open_release_session(
     the pack is captured (ARBORA-HOST-R037.3).
     """
 
-    # release-gate: covered by arbora.fleet.onboarding.FleetOnboarding._admit_release
+    # release-gate: covered by arbora.fleet.onboarding.FleetOnboarding._verified_release
 
     from scion_sdk.ports.session import TransportEndpoint
     from scion_sdk.transports.mcp import McpTransport

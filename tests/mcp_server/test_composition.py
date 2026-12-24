@@ -323,15 +323,18 @@ def test_arbora_runtime_shapes_use_connector_content_contract() -> None:
     assert sorted(str(r.uri) for r in mcp.resources) == [
         "connector://release",
         f"ontology://{own.name}/state_machines.ttl",
-        f"seed://{own.name}/seed.ttl",
+        f"seed://{own.name}/identity.ttl",
         f"shapes://{own.name}/runtime.shapes.ttl",
     ]
     assert mcp.live == ["connector://resources"]
     # The skills directory, plus the SDK data-resource provider that every
     # package shipping ontology files gets.
     skill_providers = [p for p in mcp.providers if type(p) is SkillsDirectoryProvider]
-    assert len(skill_providers) == 1 and len(mcp.providers) == 2
-    assert type(mcp.providers[1]).__name__ == "_DataResourceProvider"
+    assert len(skill_providers) == 1
+    assert [type(provider).__name__ for provider in mcp.providers[1:]] == [
+        "_DataResourceProvider",
+        "_DerivedOntologyProvider",
+    ]
     (provider,) = skill_providers
     skills_root = Path(arbora.skills.__file__).resolve().parent
     assert sorted(path.parent.name for path in skills_root.glob("*/SKILL.md")) == [
@@ -351,6 +354,7 @@ def test_arbora_runtime_shapes_use_connector_content_contract() -> None:
         "graph-runtime-and-governance",
         "meristem-source-integration",
         "using-arbora",
+        "working-in-a-run",
     ]
     skill_uris = sorted(
         str(resource.uri) for resource in anyio.run(provider.list_resources)
@@ -399,6 +403,8 @@ def test_arbora_runtime_shapes_use_connector_content_contract() -> None:
             "skill://meristem-source-integration/_manifest",
             "skill://using-arbora/SKILL.md",
             "skill://using-arbora/_manifest",
+            "skill://working-in-a-run/SKILL.md",
+            "skill://working-in-a-run/_manifest",
             *supporting,
         ]
     )
