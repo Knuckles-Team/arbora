@@ -24,11 +24,12 @@ import asyncio
 import logging
 import math
 import time
-from collections.abc import Awaitable, Callable, Iterable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping
 from types import MappingProxyType
 from typing import Any
 
 from arbora.api.domain.finance.money_operations import MONEY_OPERATIONS
+from arbora.api.invoke.hidden_removals import may_remove, removal_class
 from arbora.observability.boot_phases import boot_mark
 
 __all__ = [
@@ -96,28 +97,34 @@ def seed_marker(tenant: str, op_id: str) -> tuple[str, dict[str, Any]]:
     }
 
 
+def _kinds(op: Any) -> Iterator[tuple[str, str]]:
+    """The action classes of an operation that need a rule, each with its gate class."""
+    own = _gated(op)
+    if own is not None:
+        yield op.id, own
+    elif may_remove(op.id):
+        yield removal_class(op.id), "production_qa"
+
+
 def default_rules(
     tenant: str, operations: Iterable[Any]
 ) -> list[tuple[str, dict[str, Any]]]:
     """One ``(node id, properties)`` rule per gated operation, sorted by id."""
-    rules = []
-    for op in operations:
-        gate_class = _gated(op)
-        if gate_class is None:
-            continue
-        rules.append(
-            (
-                rule_node_id(tenant, op.id),
-                rule_properties(
-                    tenant,
-                    op.id,
-                    role=OPERATOR_ROLE,
-                    quorum=1,
-                    gate_class=gate_class,
-                    expiry_ms=_EXPIRY_MS,
-                ),
-            )
+    rules = [
+        (
+            rule_node_id(tenant, kind),
+            rule_properties(
+                tenant,
+                kind,
+                role=OPERATOR_ROLE,
+                quorum=1,
+                gate_class=gate_class,
+                expiry_ms=_EXPIRY_MS,
+            ),
         )
+        for op in operations
+        for kind, gate_class in _kinds(op)
+    ]
     return sorted(rules, key=lambda rule: rule[0])
 
 

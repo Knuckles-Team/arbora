@@ -20,7 +20,7 @@ from typing import Any
 
 import yaml
 
-from .removals import removes_data
+from .engine_changes import is_removal
 from .spec import (
     SOURCE_AUTHORITY,
     AuditClass,
@@ -213,7 +213,7 @@ def _method_effect(
     method_id: str, scope: str, scope_class: str, policy: dict[str, Any]
 ) -> tuple[bool, Effect]:
     is_admin = _administers(scope, scope_class, policy)
-    changes = _CHANGES[removes_data(method_id)]
+    changes = _CHANGES[is_removal(method_id)]
     effect = Effect.ADMIN if is_admin else changes if policy["mutates"] else Effect.READ
     return is_admin, effect
 

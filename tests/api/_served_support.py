@@ -69,8 +69,8 @@ def capture_invocation(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     return captured
 
 
-def confirmable_invocation(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-    """Capture the served invocation with in-memory plan leases and effect journal.
+def with_plans(invocation: Any) -> tuple[Any, Any]:
+    """``invocation`` with in-memory plan leases and effect journal, and the journal.
 
     The plan and the confirmed-replay owner are engine-backed in production;
     the double keeps the real invoke pipeline and replaces only those two.
@@ -78,36 +78,39 @@ def confirmable_invocation(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     import dataclasses
     from types import SimpleNamespace
 
-    monkeypatch.setenv("AUTH_APPROVAL_CLIENTS", f'["{PAGE}"]')
-    import tests.test_served_operation_api as harness
     from arbora.api.invoke.plan import EgPlanStore
     from tests.api.test_invoke_contract import (
         FixtureAuthority,
         FixtureJournal,
         FixtureLeases,
+        engine_gate,
     )
+
+    leases, journal = FixtureLeases(auto_approve=True), FixtureJournal()
+    services = dataclasses.replace(
+        invocation.services,
+        gate_reader=engine_gate,
+        plans=EgPlanStore(
+            SimpleNamespace(control_leases=leases),
+            lease_kind="fixture.plan",
+            seal_key=b"x" * 32,
+            authority=cast(Any, FixtureAuthority()),
+        ),
+        effects=journal,
+    )
+    return dataclasses.replace(invocation, services=services), journal
+
+
+def confirmable_invocation(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """Capture the served invocation, made by :func:`with_plans`."""
+    monkeypatch.setenv("AUTH_APPROVAL_CLIENTS", f'["{PAGE}"]')
+    import tests.test_served_operation_api as harness
 
     captured: dict[str, Any] = {}
     compose = harness.compose_served_invocation
 
     def capturing(**kwargs: Any) -> Any:
-        invocation = compose(**kwargs)
-        leases, journal = FixtureLeases(auto_approve=True), FixtureJournal()
-        from tests.api.test_invoke_contract import engine_gate
-
-        services = dataclasses.replace(
-            invocation.services,
-            gate_reader=engine_gate,
-            plans=EgPlanStore(
-                SimpleNamespace(control_leases=leases),
-                lease_kind="fixture.plan",
-                seal_key=b"x" * 32,
-                authority=cast(Any, FixtureAuthority()),
-            ),
-            effects=journal,
-        )
-        captured["invocation"] = dataclasses.replace(invocation, services=services)
-        captured["journal"] = journal
+        captured["invocation"], captured["journal"] = with_plans(compose(**kwargs))
         return captured["invocation"]
 
     monkeypatch.setattr(harness, "compose_served_invocation", capturing)

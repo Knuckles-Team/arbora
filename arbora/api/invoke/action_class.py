@@ -13,6 +13,8 @@ import json
 from collections.abc import Mapping
 from typing import Any, NamedTuple
 
+from arbora.api.invoke.hidden_removals import engine_class
+
 __all__ = [
     "CALLED_TOOL_OPERATION",
     "DIRECT_CALL_REQUIRED",
@@ -38,12 +40,15 @@ _DIGEST = "sha256"
 def action_class(op_id: str, params: Mapping[str, Any]) -> str:
     """``fleet.call:<server>:<tool>`` for a connector call, else the operation id.
 
+    An engine method that may remove data or not is ``<operation>:removal`` when it does
+    (ARBORA-OPS-R867.13).
+
     The form is unambiguous: a pair that would not fit, or that could read as another
     pair, is named ``fleet.call:sha256:<digest>`` over its canonical JSON array. A server
     called ``sha256`` is always named that way, so its tools never read as a digest.
     """
     if op_id != CALLED_TOOL_OPERATION:
-        return op_id
+        return engine_class(op_id, params)
     server, tool = str(params.get("server", "")), str(params.get("tool", ""))
     name = f"{_PREFIX}{server}:{tool}"
     if server not in ("", _DIGEST) and ":" not in server and _fits(name):
