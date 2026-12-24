@@ -73,7 +73,7 @@ def _not_judged(held: Mapping[str, Any]) -> str:
 _NEXT_STEP = MappingProxyType(
     {
         "Cypher": "call the graph database through its connector with fleet.call",
-        "RemoteEngine": "state the query of the other engine in `uql`",
+        "RemoteEngine": "state the query of the other engine in uql",
         _PACKED_PLAN: "send the plan itself with eg.query.UnifiedQuery",
     }
 )

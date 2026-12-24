@@ -17,7 +17,7 @@ from pydantic import BaseModel
 
 from arbora.api.invoke.action_class import action_class
 from arbora.api.invoke.approval_rules import default_rules
-from arbora.api.invoke.hidden_removals import may_remove
+from arbora.api.invoke.hidden_removals import may_remove, milder_way
 from arbora.api.invoke.local_effect import local_effective_op
 from arbora.api.invoke.personal_acts import CARRIERS, content_refusal
 from arbora.api.ops.registry_factory import get_registry
@@ -66,6 +66,17 @@ def test_the_table_holds_every_changing_method_of_the_contract() -> None:
     assert is_removal("AMethodOfALaterEngine")
 
 
+def test_what_replaces_a_whole_node_names_the_way_that_does_not() -> None:
+    assert is_removal("AddNode") and is_removal("TxnAddNode")
+    assert not is_removal("CreateNodeIfAbsent")
+    said = milder_way("eg.graph.AddNode")["instead"]
+    assert {"CreateNodeIfAbsent", "CompareAndSetNodeFields"} <= set(
+        re.findall(r"\w+", said)
+    )
+    assert "upsert_node" in milder_way("eg.graph.BatchUpdate")["instead"]
+    assert milder_way("eg.graph.RemoveNode") == milder_way("fleet.call") == {}
+
+
 def test_every_entry_says_why() -> None:
     assert [name for name, entry in ENGINE_CHANGES.items() if not entry.reason] == []
 
@@ -79,8 +90,9 @@ def test_a_removal_needs_a_plan_and_has_an_approver_from_the_first_start() -> No
 
 def test_a_removal_that_could_only_time_out_is_not_offered() -> None:
     offered = {op.id for op in _registry()}
-    assert "eg.transactions.TxnAddNode" in offered
+    assert "eg.transactions.TxnAddEdge" in offered
     assert not offered & {
+        "eg.transactions.TxnAddNode",
         "eg.transactions.TxnRemoveNode",
         "eg.transactions.TxnRemoveEdge",
     }
@@ -263,7 +275,7 @@ def _graph_write(**event: str) -> dict[str, Any]:
     return {"event_type": "rdf_graph_write", "query": json.dumps(event)}
 
 
-ADD = {"op": "add_node", "id": "a", "properties": {"op": "remove_node"}}
+ADD = {"op": "upsert_node", "id": "a", "properties": {"op": "remove_node"}}
 GONE = {"op": "remove_node", "id": "a"}
 JOINED = {"op": "upsert_edge", "source": "a", "target": "b", "properties": {}}
 #: Texts that remove: the keyword itself, and what hides it or can not be read.
@@ -319,6 +331,10 @@ REMOVING_CALLS: list[tuple[str, dict[str, Any]]] = [
     ("IndexRepository", {"scope": {"refs": [{"status": "deleted"}]}}),
     ("BatchUpdate", _batch(ADD, GONE)),
     ("BatchUpdate", _batch(JOINED)),
+    ("BatchUpdate", _batch({"op": "add_node", "id": "a", "properties": {}})),
+    ("StartSourceDrain", {"connector": "c", "stream": "s", "mode": "full"}),
+    ("StartSourceDrain", {"connector": "c", "stream": "s", "mode": "reconcile"}),
+    ("StartSourceDrain", {}),
     ("BatchUpdate", _batch({"op": "an_operation_of_a_later_engine"})),
     ("BatchUpdate", {"operations_msgpack": [193]}),
     ("MultiGraphBatchUpdate", _graphs(msgpack.packb([ADD]), msgpack.packb([GONE]))),
@@ -355,6 +371,7 @@ ADDING_UPDATES = [
         ("Maintain", {"delete": False}),
         ("AddTriples", {"turtle": "", "replace_named": None}),
         ("RdfStageCommit", {"mode": "merge"}),
+        ("StartSourceDrain", {"connector": "c", "stream": "s", "mode": "delta"}),
         ("SourceIngest", {"request": {"withdrawals": []}}),
         ("IndexRepository", {"scope": {"refs": [{"status": "live"}]}}),
         ("BatchUpdate", _batch(ADD)),
@@ -384,7 +401,7 @@ def _carried(carrier: str, method: str, params: dict[str, Any]) -> dict[str, Any
 NAMED = [("RemoveNode", {"node_id": "a"}), ("KvDelete", {"key": "a"})]
 #: One carrier in another one, which is refused whatever it holds.
 NESTED = [
-    (carrier.rpartition(".")[2], _carried(carrier, "AddNode", {}))
+    (carrier.rpartition(".")[2], _carried(carrier, "AddEdge", {}))
     for carrier in CARRIERS
 ]
 

@@ -97,10 +97,10 @@ def _effect_policy_entry() -> dict[str, str]:
     from arbora.api.invoke.privacy import mask_persisted_arguments
     from arbora.core.claims import freeze_claims, params_digest
 
-    masked = mask_persisted_arguments("eg.graph.AddNode", dict(WRITE_PARAMS))
+    masked = mask_persisted_arguments("eg.graph.CreateNodeIfAbsent", dict(WRITE_PARAMS))
     assert masked is not None, "the persisted properties must decode for masking"
     return {
-        "op_id": "eg.graph.AddNode",
+        "op_id": "eg.graph.CreateNodeIfAbsent",
         "target": NODE_ID,
         "action_digest": params_digest(freeze_claims(masked)),
     }
@@ -263,7 +263,7 @@ def _confirmed_write(
 def test_tiny_profile_names_why_an_unconfirmed_write_is_held(
     tiny_host: httpx.Client,
 ) -> None:
-    held = _op(tiny_host, "eg.graph.AddNode", WRITE_PARAMS)
+    held = _op(tiny_host, "eg.graph.CreateNodeIfAbsent", WRITE_PARAMS)
 
     assert held.status_code == 428, held.text
     details = held.json()["error"]["details"]
@@ -277,7 +277,7 @@ def test_tiny_profile_names_why_an_unconfirmed_write_is_held(
 
 
 def test_tiny_profile_writes_and_reads_one_node(tiny_host: httpx.Client) -> None:
-    written = _confirmed_write(tiny_host, "eg.graph.AddNode", WRITE_PARAMS)
+    written = _confirmed_write(tiny_host, "eg.graph.CreateNodeIfAbsent", WRITE_PARAMS)
     assert written.status_code == 200, written.text
     assert written.json()["ok"] is True, written.text
     read = _op(tiny_host, "eg.graph.GetNodeProperties", {"node_id": NODE_ID})

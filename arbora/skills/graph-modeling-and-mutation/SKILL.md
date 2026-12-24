@@ -34,15 +34,15 @@ exist: search with `find(intent="...")`.
 | Run a named action on objects | `ontology.actions.list`, `ontology.actions.apply` |
 | Preview a derived property | `ontology.derive` |
 | Keep a set of objects | `ontology.object_sets.save`, `ontology.object_sets.list` |
-| Low-level nodes and edges | `eg.graph.AddNode`, `eg.graph.AddEdge`, `eg.graph.CompareAndSetNodeFields` |
-| Remove a node or an edge (needs a plan and an approval) | `eg.graph.RemoveNode`, `eg.graph.RemoveEdge` |
+| Low-level nodes and edges | `eg.graph.CreateNodeIfAbsent`, `eg.graph.AddEdge`, `eg.graph.CompareAndSetNodeFields` |
+| Remove a node or an edge, or replace every field of a node (needs a plan and an approval) | `eg.graph.RemoveNode`, `eg.graph.RemoveEdge`, `eg.graph.AddNode` |
 | Remember something for the caller | `memory.write`, `memory.read`, `memory.list`, `memory.delete` |
 | Link two records of the same thing | `entity.approve_link` |
 | Raise or settle doubt about knowledge | `knowledge.flag.raise`, `knowledge.flag.resolve`, `curation.proposals.review` |
 
 ## Store a text
 
-Store it as a `Document` node with `eg.graph.AddNode`. `properties_msgpack` is the
+Store it as a `Document` node with `eg.graph.CreateNodeIfAbsent`. `properties_msgpack` is the
 packed properties as a list of byte values:
 
 ```python

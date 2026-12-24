@@ -4,9 +4,9 @@ A decision, an approval, a run event, a fleet event, an error detail, a
 runtime signal, a trace checkpoint, a configuration change and a mirrored
 message are each written once under an id that never names another record.
 That write is a create, not an upsert. The served engine sends it as EG
-``CreateNodeIfAbsent``, which is idempotent by id; ``AddNode`` is kept for
-records that are updated in place (an inbox row's status, a channel
-preference).
+``CreateNodeIfAbsent``, which is idempotent by id. A record that is updated in
+place (an inbox row's status, a channel preference) keeps the fields that the
+update does not name.
 
 On the live 0.1.5 engine ``AddNode`` on the session graph was refused
 (``INTERNAL: unclassified engine refusal``) while ``CreateNodeIfAbsent`` on

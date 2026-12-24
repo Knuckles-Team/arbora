@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import re
 import threading
+import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from functools import partial
@@ -749,26 +750,22 @@ class ServedEngine:
         label: str,
         properties: Mapping[str, Any] | None = None,
     ) -> str:
-        """Write one labelled node on the session graph through EG ``AddNode``."""
-        import msgpack
-        from medulla.generated.graph import send_add_node
+        """Create one labelled node, or set these fields of it and keep the others.
 
+        EG ``AddNode`` would replace every field of a node that is there already.
+        """
+        self._create_or_set(node_id, label, properties)
+        return node_id
+
+    def _create_or_set(
+        self, node_id: str, label: str, properties: Mapping[str, Any] | None
+    ) -> None:
+        key = f"arbora:add-node:{node_id}:{uuid.uuid4().hex}"
         client = self._session_client()
+        if self._create(client, node_id, label, properties, key=key):
+            return
         body = record_body(label, properties)
-        params = {
-            "node_id": node_id,
-            "properties_msgpack": msgpack.packb(body, use_bin_type=True),
-        }
-
-        async def run() -> Any:
-            return await send_add_node(
-                client,
-                params,
-                client.graph_name,
-                idempotency_key=f"arbora:add-node:{node_id}",
-            )
-
-        return str(run_blocking(run))
+        self.compare_and_set_node(node_id, {}, body, idempotency_key=f"{key}:set")
 
     def create_node(
         self,

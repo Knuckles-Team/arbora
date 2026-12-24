@@ -10,6 +10,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import Any
 
+import msgpack
 import pytest
 
 from arbora.unique_records import create_record, has_record_writer
@@ -116,6 +117,38 @@ def test_the_served_engine_create_sends_create_node_if_absent(monkeypatch) -> No
     monkeypatch.setattr(engine, "_session_client", lambda: view, raising=False)
     assert create_record(engine, "action_decision:1", "ActionDecision", {}) is True
     assert sent == ["action_decision:1"]
+
+
+@pytest.mark.spec("ARBORA-OPS-R867.13")
+@pytest.mark.parametrize("there", [False, True])
+def test_a_second_write_of_a_node_keeps_the_fields_that_it_does_not_name(
+    monkeypatch, there: bool
+) -> None:
+    from medulla.generated import graph as generated
+
+    from arbora.mcp_server import served_engine as served
+
+    sent: list[tuple[str, Any]] = []
+
+    async def create(client: Any, params: Any, graph: Any, *, idempotency_key: str):
+        sent.append((idempotency_key, "create"))
+        return not there
+
+    async def merge(client: Any, params: Any, graph: Any, *, idempotency_key: str):
+        sent.append((idempotency_key, msgpack.unpackb(params["updates_msgpack"])))
+        return True
+
+    monkeypatch.setattr(generated, "send_create_node_if_absent", create)
+    monkeypatch.setattr(generated, "send_compare_and_set_node_fields", merge)
+    monkeypatch.delattr(generated, "send_add_node")
+    engine = served.ServedEngine.__new__(served.ServedEngine)
+    view = SimpleNamespace(graph_name="tenant__t__g")
+    monkeypatch.setattr(engine, "_session_client", lambda: view, raising=False)
+    for _ in range(2):
+        assert engine.add_node("inbox:1", "InboundMessage", {"status": "answered"})
+    kinds = [what if what == "create" else what["status"] for _, what in sent]
+    assert kinds == (["create", "answered"] if there else ["create"]) * 2
+    assert len({key for key, _ in sent}) == len(sent)
 
 
 @pytest.mark.spec("ARBORA-HOST-R033")

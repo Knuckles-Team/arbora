@@ -22,6 +22,7 @@ __all__ = [
     "engine_class",
     "graphql_change",
     "may_remove",
+    "milder_way",
     "removal_class",
     "removal_in",
 ]
@@ -47,6 +48,12 @@ def removal_in(op_id: str, params: Any) -> str:
     return judged_removal(_method(op_id), params)
 
 
+def milder_way(op_id: str) -> dict[str, str]:
+    """What the preview of a removal says about an operation that loses nothing."""
+    known = ENGINE_CHANGES.get(_method(op_id))
+    return {"instead": known.instead} if known and known.instead else {}
+
+
 def removal_class(op_id: str) -> str:
     """The action class of such a call: an insert with the same method is another one."""
     return f"{op_id}:removal"
@@ -61,7 +68,7 @@ GRAPHQL = "eg.query.GraphQl"
 #: What to call in the place of each GraphQL change.
 _INSTEAD = MappingProxyType(
     {
-        "createNode": "eg.graph.AddNode",
+        "createNode": "eg.graph.CreateNodeIfAbsent",
         "updateNode": "eg.graph.CompareAndSetNodeFields",
         "deleteNode": "eg.graph.RemoveNode",
         "addEdge": "eg.graph.AddEdge",

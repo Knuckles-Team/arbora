@@ -4,7 +4,7 @@ The engine serves no spatial method: spatial facts are plain graph facts, and th
 layout is computed client-side. One port serves the four typed services the city
 handlers read (``city_layout``, ``city_chunk``, ``city_edit_layer`` and
 ``city_rules``) through the engine's existing methods, sent as the verified caller:
-``GetNodesByLabel``, ``GetNeighborsBatch``, ``GetNodePropertiesBatch``, ``AddNode``
+``GetNodesByLabel``, ``GetNeighborsBatch``, ``GetNodePropertiesBatch``, ``CreateNodeIfAbsent``
 and ``CompareAndSetNodeFields``. Arbora keeps no registry and stores nothing: the
 edit layer is one graph node per tenant, and its write replays under the engine's
 idempotency key.
@@ -215,10 +215,17 @@ async def _read_layer(context: Any, tenant: str) -> dict[str, Any]:
     }
 
 
+def _require_written(answer: Any) -> None:
+    """Refuse when somebody else wrote this version meanwhile."""
+    if answer is False:
+        raise OperationRefused("REVISION_CONFLICT", {"reason": "STALE_EDIT"})
+
+
 async def _write_first(context: Any, node: str, body: dict[str, Any]) -> None:
     props = _pack({"labels": [EDIT_LAYER_LABEL], **body})
     request = {"node_id": node, "properties_msgpack": props}
-    await engine_send(context, "AddNode", request, idempotent=True)
+    answer = await engine_send(context, "CreateNodeIfAbsent", request, idempotent=True)
+    _require_written(decode(answer))
 
 
 async def _write_next(
@@ -232,8 +239,7 @@ async def _write_next(
     swapped = decode(
         await engine_send(context, "CompareAndSetNodeFields", request, idempotent=True)
     )
-    if swapped is False:
-        raise OperationRefused("REVISION_CONFLICT", {"reason": "STALE_EDIT"})
+    _require_written(swapped)
 
 
 async def _put_layer(

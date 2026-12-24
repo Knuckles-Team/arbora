@@ -35,6 +35,8 @@ NOT_SERVED_METHODS: Mapping[str, str] = MappingProxyType(
         # It puts one image in the place of a whole graph; nothing brings the graph back.
         "Reconcile": "ARBORA-OPS-R867.13",
         # A removal waits for its approver, and an open transaction does not wait so long.
+        # ``TxnAddNode`` replaces a node that is there; ``eg.coordination.Batch`` creates.
+        "TxnAddNode": "ARBORA-OPS-R867.13",
         "TxnRemoveEdge": "ARBORA-OPS-R867.13",
         "TxnRemoveNode": "ARBORA-OPS-R867.13",
     }

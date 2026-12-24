@@ -762,7 +762,7 @@ def _projected_details(
 
         projected.update(project_fix(details))
     if code in _PLAN_CODES and projected:
-        projected.update(_expiry(details))
+        projected.update(_expiry(details) | _texts(details, {"instead": _SENTENCE}))
     return projected
 
 

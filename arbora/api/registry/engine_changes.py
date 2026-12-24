@@ -41,6 +41,8 @@ class EngineChange:
     reason: str
     removes: bool = False
     judge: Judge | None = None
+    #: What to call for the milder half of it; the preview of a plan says it.
+    instead: str = ""
 
 
 def _group(
@@ -50,15 +52,18 @@ def _group(
     return MappingProxyType(dict.fromkeys(names.split(), entry))
 
 
-def _judged(reason: str, judge: Judge) -> EngineChange:
-    return EngineChange(reason, judge=judge)
+def _judged(reason: str, judge: Judge, instead: str = "") -> EngineChange:
+    return EngineChange(reason, judge=judge, instead=instead)
+
+
+_UPSERT = "to add a node or change single fields of it, use upsert_node in the batch"
 
 
 _WRITES: Mapping[str, EngineChange] = MappingProxyType(
     {
         **_group(
             "adds a record, or merges fields into the one that is named",
-            "ActionRegister ActionSubmit AddEdge AddEmbedding AddNode AppendStep"
+            "ActionRegister ActionSubmit AddEdge AddEmbedding AppendStep"
             " ArgumentMapPut BeliefRevise ConnectorRunRecord Consolidate"
             " CreateNodeIfAbsent CreateSummaryNode DataPrepDeclare DataProductRegister"
             " DecisionCommit DeclareEmbeddingSpace DeployRecordPut EncodeDocument"
@@ -95,8 +100,11 @@ _WRITES: Mapping[str, EngineChange] = MappingProxyType(
         ),
         **_group(
             "projects a source that can be read again",
-            "IngestEnqueue SourceSync SqlSourceBatch StartSourceDrain",
+            "IngestEnqueue SqlSourceBatch",
         ),
+        # Followed to its end: it only sends upsert_node, which keeps every other field, and
+        # upsert_edge between the parts of the one record that the source owns.
+        **_group("merges the rows of a source into its own records", "SourceSync"),
         **_group(
             "imports beside what is there; an existing graph is refused or skipped",
             "BundleImport",
@@ -129,7 +137,7 @@ _WRITES: Mapping[str, EngineChange] = MappingProxyType(
         **_group(
             "stages data that a commit applies; no removal can be staged through arbora",
             "BeginTxn BlobBegin BlobChunkPut BlobCommit BlobRef Commit RdfStageChunk"
-            " Rollback TxnAddEdge TxnAddEmbedding TxnAddMeasurement TxnAddNode TxnAxiom"
+            " Rollback TxnAddEdge TxnAddEmbedding TxnAddMeasurement TxnAxiom"
             " TxnBlobRef TxnCas TxnConstruct TxnMaterializeBelief TxnPlanWriteback",
         ),
         **_group(
@@ -167,6 +175,12 @@ _CARRIERS = _group(
 
 _REMOVALS: Mapping[str, EngineChange] = MappingProxyType(
     {
+        "AddNode": EngineChange(
+            "replaces every field of a node that is there already",
+            removes=True,
+            instead="to create a node call eg.graph.CreateNodeIfAbsent, and to change"
+            " single fields call eg.graph.CompareAndSetNodeFields",
+        ),
         **_group(
             "deletes what is named, and nothing brings it back",
             "DeleteExchange DocumentDelete DropNamedGraph KvDelete MediaTombstone"
@@ -236,7 +250,7 @@ _BY_ARGUMENT: Mapping[str, EngineChange] = MappingProxyType(
                 " list_document_sets"
             ),
         ),
-        "BatchUpdate": _judged("the packed operations decide", batch),
+        "BatchUpdate": _judged("the packed operations decide", batch, _UPSERT),
         "Claims": _judged(
             _ACTIONS,
             inner("propose advance record_evidence compile_artifact proven_claims get"),
@@ -310,7 +324,9 @@ _BY_ARGUMENT: Mapping[str, EngineChange] = MappingProxyType(
             "marks the weak members as forgotten, or deletes them",
             chosen("delete", False),
         ),
-        "MultiGraphBatchUpdate": _judged("the packed operations decide", graph_batches),
+        "MultiGraphBatchUpdate": _judged(
+            "the packed operations decide", graph_batches, _UPSERT
+        ),
         "ObservationState": _judged(_ACTIONS, inner("put get")),
         "Participant": _judged(
             _ACTIONS,
@@ -326,6 +342,10 @@ _BY_ARGUMENT: Mapping[str, EngineChange] = MappingProxyType(
         "RbacElevation": _judged(_ACTIONS, inner("request approve list")),
         "RdfStageCommit": _judged(
             "adds to the graph, or replaces it", chosen("mode", "merge")
+        ),
+        # ``full`` and ``reconcile`` withdraw what the source does not name any more.
+        "StartSourceDrain": _judged(
+            "a drain of everything withdraws what is missing", chosen("mode", "delta")
         ),
         "SchemaProjections": _judged(_ACTIONS, inner("put list")),
         "SemanticEnrich": _judged(

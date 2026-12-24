@@ -103,9 +103,10 @@ def inner(plain: str) -> Judge:
     return judge
 
 
-#: ``upsert_edge`` puts one edge in the place of every parallel edge.
+#: ``add_node`` replaces every field of a node that is there, and ``upsert_edge`` puts one
+#: edge in the place of every parallel edge.
 _ADDING = frozenset(
-    {"add_node", "upsert_node", "add_edge", "add_embedding", "declare_embedding_space"}
+    {"upsert_node", "add_edge", "add_embedding", "declare_embedding_space"}
 )
 
 

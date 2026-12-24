@@ -26,7 +26,11 @@ _DELIVERED = {
         True,
     ),
     "knowledge_tools_write": (
-        ("eg.graph.AddNode", "eg.graph.AddEdge", "eg.graph.CompareAndSetNodeFields"),
+        (
+            "eg.graph.CreateNodeIfAbsent",
+            "eg.graph.AddEdge",
+            "eg.graph.CompareAndSetNodeFields",
+        ),
         False,
     ),
     "code_intelligence_tools": (

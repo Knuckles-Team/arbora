@@ -45,7 +45,7 @@ def test_two_harnesses_share_one_workstream(
             method: engine(method)
             for method in (
                 "GetNodePropertiesBatch",
-                "AddNode",
+                "CreateNodeIfAbsent",
                 "AddEdge",
                 "CompareAndSetNodeFields",
                 "GetPredecessors",
@@ -188,7 +188,7 @@ def test_first_attach_after_index_holds_the_code_line_and_a_repeat_does_not(
         method: engine(method)
         for method in (
             "GetNodePropertiesBatch",
-            "AddNode",
+            "CreateNodeIfAbsent",
             "AddEdge",
             "CompareAndSetNodeFields",
             "GetPredecessors",

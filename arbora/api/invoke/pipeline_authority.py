@@ -18,6 +18,7 @@ from arbora.api.invoke.gate_class import (
     current_gate,
     resolve_gate,
 )
+from arbora.api.invoke.hidden_removals import milder_way
 from arbora.api.invoke.inner_calls import InnerPlan, gate_key
 from arbora.api.invoke.pipeline_services import (
     _PLAN_GATED_CONFIRMS,
@@ -283,7 +284,7 @@ async def _issue_plan(
         "effect": op.effect.value,
     }
     details.update(_judged_class(gate))
-    details.update(_expiry(services, gate))
+    details.update(_expiry(services, gate) | milder_way(op.id))
     if op.confirm == Confirm.CONSOLE:
         details["console_url"] = f"/console/confirm/{reference}"
         return OpResult(code="STEP_UP_REQUIRED", details=details)

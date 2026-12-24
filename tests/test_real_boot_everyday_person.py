@@ -232,7 +232,7 @@ def test_a_private_text_is_found_by_its_owner_only() -> None:
             }
             packed = list(msgpack.packb(row))
             node = {"node_id": f"doc:{scope}", "properties_msgpack": packed}
-            boot._post_op_keyed(owner, "eg.graph.AddNode", node)
+            boot._post_op_keyed(owner, "eg.graph.CreateNodeIfAbsent", node)
         assert _reads(owner, "private") == (True, True)
         assert _reads(owner, "org") == (True, True)
         assert _reads(other, "org") == (True, True)

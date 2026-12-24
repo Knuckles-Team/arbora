@@ -85,6 +85,11 @@ async def current_revision(context: Any) -> int:
     return value
 
 
+def _require_new(node: str, made: Any) -> None:
+    if made is False:
+        raise OperationRefused("REVISION_CONFLICT", {"node": node})
+
+
 class _Writer:
     """Engine node writes as the verified caller, each keyed by request and node."""
 
@@ -108,7 +113,8 @@ class _Writer:
 
     async def add(self, node: str, label: str, props: Mapping[str, Any]) -> None:
         body = _pack({"labels": [label], **props})
-        await self.send("AddNode", node, {"properties_msgpack": body})
+        made = await self.send("CreateNodeIfAbsent", node, {"properties_msgpack": body})
+        _require_new(node, made)
 
     async def remove(self, node: str) -> None:
         await self.send("RemoveNode", node, {})

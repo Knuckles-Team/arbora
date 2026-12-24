@@ -214,6 +214,7 @@
 
 ### Security
 
+- `eg.graph.AddNode` needs a plan and an approval, because it replaces every field of a node that is there. To create a node call `eg.graph.CreateNodeIfAbsent`; to change single fields call `eg.graph.CompareAndSetNodeFields`, or `upsert_node` in a batch. `eg.transactions.TxnAddNode` is no longer offered. A source drain that also withdraws what is missing (`full`, `reconcile`) asks as well.
 - A SPARQL update runs without a question only when it is one `INSERT DATA`. Every other update needs a plan and an approval. A query plan in packed bytes is refused; send the plan itself with `eg.query.UnifiedQuery`.
 - A connector call that an operation makes passes the same confirmation, approval and audit as a direct `fleet.call`. A tool that asks a person is refused inside an operation; approve the operation or call the tool directly.
 - Engine methods that remove data or take a right away, for example `eg.graph.RemoveNode` or `eg.storage.KvDelete`, need a plan and an approval. The same holds for a removal inside another method: a batch, an inner action such as `drop`, a SPARQL update with `DELETE`, or a graph write that replaces. `PUT` and `DELETE` on `/sparql/graphs` answer with a plan first; send its reference in the header `arbora-plan-ref`.
@@ -227,7 +228,7 @@
 ### Known limits
 
 - Arbora can not ingest a single file or URL on request, except a web page through `research.web`. Everything else comes in through a connected source.
-- To hand arbora a text, store it as a `Document` with `eg.graph.AddNode`; `retrieval.search` finds the matching passage. Set `_shared_scope` to `private` to keep it to yourself: without it, everybody in the tenant can read the text. The skill `graph-modeling-and-mutation` shows the call.
+- To hand arbora a text, store it as a `Document` with `eg.graph.CreateNodeIfAbsent`; `retrieval.search` finds the matching passage. Set `_shared_scope` to `private` to keep it to yourself: without it, everybody in the tenant can read the text. The skill `graph-modeling-and-mutation` shows the call.
 - Some reads need the right to write: the runs and the list of schedules (`jobs:write`), the skill measures (`telemetry:write`) and dashboards (`dashboard:write`). A person with the basic role cannot make them; an editor can. The refusal names the right.
 - People who sign in, administrators too, are not offered some work on the engine: changes of policies (`policy.create`, `policy.update`, `policy.retire`, `policy.review.approve`, `policy.source.bind`), evaluation reports (`decisions.evaluations.read`, `skills.eval.report`), switches for single skills and tools (`fleet.skills.toggle`, `fleet.tools.toggle`) and grants of a finance delegation. The engine has only one right for all of its administration, and arbora does not give it to a person. The one local person of an installation without sign-in has these operations.
 - `ops.restore` is not offered. Restore on the host; `docs/deployment.md` shows it. An administrator makes a backup with `ops.backup` and confirms it by a new sign-in, or the host makes it with `arbora-production-ops`.
