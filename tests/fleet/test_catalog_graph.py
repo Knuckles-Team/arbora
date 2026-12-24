@@ -674,3 +674,32 @@ def test_a_resource_serves_the_class_its_records_land_as_not_the_raw_record_type
         if p == f"{CP}servesClass"
     }
     assert served == {f"{KG}Document"}
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.17")
+def test_what_is_stored_of_an_item_is_asked_for_without_the_rest_of_the_graph() -> None:
+    """The query runs on a standard engine: an item, its attachments and nothing else."""
+    from pyoxigraph import Literal, NamedNode, Quad, QuerySolutions, Store
+
+    from arbora.fleet.catalog_graph import CAT
+    from arbora.fleet.catalog_write import _stored_query
+
+    item, other, link, foreign = (
+        NamedNode(f"https://example.org/{name}")
+        for name in ("item", "other", "link", "foreign")
+    )
+    label = NamedNode("https://example.org/label")
+    assigned = NamedNode(f"{CAT}assignedTo")
+    store = Store()
+    for node in (item, other, link, foreign):
+        store.add(Quad(node, label, Literal(node.value)))
+    store.add(Quad(link, assigned, item))
+    store.add(Quad(foreign, assigned, other))
+    rows = store.query(_stored_query([item.value]))
+    assert isinstance(rows, QuerySolutions)
+    found = sorted((row["s"].value, row["n"].value, row["p"].value) for row in rows)
+    assert found == [
+        (item.value, item.value, label.value),
+        (item.value, link.value, label.value),
+        (item.value, link.value, assigned.value),
+    ]

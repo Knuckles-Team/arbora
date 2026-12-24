@@ -595,13 +595,18 @@ async def _select(client: Any, graph: str, query: str) -> list[list[Any]]:
 
 
 def _stored_query(subjects: list[str]) -> str:
+    """The triples of these items and of their attachments.
+
+    ``BIND`` stands behind the pattern. In front of it ``?n`` is free, and the engine
+    reads every triple of the graph for each call.
+    """
     values = " ".join(f"<{s}>" for s in subjects)
     links = " UNION ".join(
         f"{{ ?n <{CAT}{link}> ?s . ?n ?p ?o }}" for link in ("assignedTo", "from", "to")
     )
     return (
         f"SELECT ?s ?n ?p ?o WHERE {{ VALUES ?s {{ {values} }} "
-        f"{{ BIND(?s AS ?n) ?n ?p ?o }} UNION {links} }}"
+        f"{{ ?s ?p ?o BIND(?s AS ?n) }} UNION {links} }}"
     )
 
 
