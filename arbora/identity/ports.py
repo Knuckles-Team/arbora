@@ -370,12 +370,12 @@ def directory_sync_service(
 
 
 def scm_ingress_from_settings(
-    client: Any, graph: str, *, clock_ms: Callable[[], int]
+    as_process: Any, graph: str, *, clock_ms: Callable[[], int]
 ) -> Any:
     """The signed code-host ingress admitter when sources are configured, else ``None``."""
     from .signed_ingress import scm_ingress_from_settings as build
 
-    return build(client, graph, clock_ms=clock_ms)
+    return build(as_process, graph, clock_ms=clock_ms)
 
 
 def configured_scm_sources() -> dict[str, Any]:

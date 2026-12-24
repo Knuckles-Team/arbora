@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
+from collections.abc import AsyncIterator
 from typing import Any
 
 import pytest
@@ -37,11 +39,14 @@ def _start(
 ) -> _Engine:
     engine = _Engine(identity)
 
-    async def client() -> _Engine:
-        return engine
+    @contextlib.asynccontextmanager
+    async def as_process() -> AsyncIterator[_Engine]:
+        yield engine
 
     asyncio.run(
-        process_identity_startup(client, "proc-1", anonymous=anonymous, scopes=scopes)()
+        process_identity_startup(
+            as_process, "proc-1", anonymous=anonymous, scopes=scopes
+        )()
     )
     return engine
 

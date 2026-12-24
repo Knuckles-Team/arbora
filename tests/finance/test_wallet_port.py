@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+from collections.abc import AsyncIterator
 from types import SimpleNamespace
 from typing import Any
 
@@ -44,8 +46,9 @@ class Engine:
             return fresh
         return {}
 
-    async def client(self) -> Any:
-        return object()
+    @contextlib.asynccontextmanager
+    async def client(self) -> AsyncIterator[Any]:
+        yield object()
 
 
 def port(engine: Engine, provider: Any = None) -> EngineWalletOperations:

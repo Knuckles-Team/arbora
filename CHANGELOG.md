@@ -124,6 +124,9 @@
 
 ### Fixed
 
+- Each request to the engine carries the identity of the one who asks. A request without an identity is refused before it is sent.
+- `ingest.jobs.*` ask the engine as the caller and answer `NOT_FOUND` for work that is no ingest job.
+- An approved step finds the record of its run again when a person confirms it.
 - `identity.clients.list` and `identity.clients.get` work for a person who may only manage their own account. Before, they were refused with `ACCESS_DENIED`.
 - No run stays active for good after a restart or a crash of arbora.
 - One failed renewal no longer ends a run. Arbora renews its hold on a run every 40 seconds and tries once more before it gives up.

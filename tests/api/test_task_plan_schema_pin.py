@@ -12,6 +12,7 @@ import asyncio
 import contextlib
 import json
 import sys
+from collections.abc import AsyncIterator
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any
@@ -315,8 +316,9 @@ def test_startup_publisher_preserves_released_export_and_returned_definition(
     assert pins is not None
     engine = _Engine()
 
-    async def client_for(_tenant: str) -> Any:
-        return engine
+    @contextlib.asynccontextmanager
+    async def client_for(_tenant: str) -> AsyncIterator[Any]:
+        yield engine
 
     publisher = pins_module.engine_publish(client_for, _publication_context)
 
@@ -343,8 +345,9 @@ def test_engine_publish_sends_a_valid_request_and_reuses_a_current_entry(
     pin = _pin()
     engine = _Engine()
 
-    async def client_for(_tenant: str) -> Any:
-        return engine
+    @contextlib.asynccontextmanager
+    async def client_for(_tenant: str) -> AsyncIterator[Any]:
+        yield engine
 
     publish = pins_module.engine_publish(client_for, _publication_context)
     assert asyncio.run(publish("tenant-a", pin)) == DEFINITION
@@ -365,8 +368,9 @@ def test_engine_publish_sends_a_valid_request_and_reuses_a_current_entry(
     )
     reuse = _Engine(current=entry)
 
-    async def reuse_client(_tenant: str) -> Any:
-        return reuse
+    @contextlib.asynccontextmanager
+    async def reuse_client(_tenant: str) -> AsyncIterator[Any]:
+        yield reuse
 
     from medulla.generated import storage
 
@@ -387,8 +391,9 @@ def test_engine_publish_sends_a_valid_request_and_reuses_a_current_entry(
         )
     )
 
-    async def stale_client(_tenant: str) -> Any:
-        return stale
+    @contextlib.asynccontextmanager
+    async def stale_client(_tenant: str) -> AsyncIterator[Any]:
+        yield stale
 
     digest = asyncio.run(
         pins_module.engine_publish(stale_client, _publication_context)("t", pin)
@@ -414,9 +419,6 @@ def test_engine_publish_binds_concurrent_tenants_and_restores_after_failure(
         clients[kwargs["graph_name"]] = client
         return client
 
-    async def no_unbound_client(_tenant: str) -> Any:
-        raise AssertionError("publisher used the unbound client path")
-
     pool = EpistemicClientPool(connect, auth_secret="test-secret")
 
     def binder(graph: str):
@@ -428,16 +430,10 @@ def test_engine_publish_binds_concurrent_tenants_and_restores_after_failure(
         return bind
 
     publish_a = pins_module.engine_publish(
-        no_unbound_client,
-        _publication_context,
-        "tenant-a:graph",
-        bind_client=binder("tenant-a:graph"),
+        binder("tenant-a:graph"), _publication_context, "tenant-a:graph"
     )
     publish_b = pins_module.engine_publish(
-        no_unbound_client,
-        _publication_context,
-        "tenant-b:graph",
-        bind_client=binder("tenant-b:graph"),
+        binder("tenant-b:graph"), _publication_context, "tenant-b:graph"
     )
 
     async def scenario() -> None:

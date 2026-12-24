@@ -129,9 +129,6 @@ async def test_the_served_sync_names_the_readers_once_for_all_records(
     monkeypatch.setattr("arbora.work_items._session", lambda: session)
     engine, ingest, asked = _Engine(), _Ingest(), []
 
-    async def client(_tenant: str) -> Any:
-        return engine
-
     async def accepted(_client: Any, _tenant: str, _connector: str) -> Any:
         return ContractSource(digest="accepted-pack-digest", revision="1")
 
@@ -141,8 +138,8 @@ async def test_the_served_sync_names_the_readers_once_for_all_records(
 
     runner = ConnectorIngestRunner(
         fleet=_Fleet(),
-        data_client=client,
-        control_client=client,
+        data=engine,
+        control=engine,
         ingest_for=lambda _client, _tenant: ingest,
         contract_for=accepted,
         readers_of=readers_of,

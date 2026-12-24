@@ -203,9 +203,6 @@ def _task_plan_schema_publisher(
     from arbora.mcp_server.served_engine import ServedEngine
     from arbora.security.session import resolve_session, use_session
 
-    async def client_for(tenant: str) -> Any:
-        return await pool.connected_client(connect_context(tenant), graph)
-
     engine = ServedEngine(pool, session)
 
     async def context_for(tenant: str, pin: Mapping[str, Any]) -> dict[str, Any]:
@@ -221,7 +218,7 @@ def _task_plan_schema_publisher(
         async with pool.bind(connect_context(tenant), graph) as client:
             yield client
 
-    publisher = engine_publish(client_for, context_for, graph, bind_client=bind_client)
+    publisher = engine_publish(bind_client, context_for, graph)
 
     async def publish(tenant: str, pin: Mapping[str, Any]) -> str:
         with use_session(session()):

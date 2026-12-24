@@ -15,7 +15,8 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Callable, Mapping
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Protocol
@@ -218,29 +219,38 @@ class ScmSignedIngress:
 
 
 class _EngineReplay:
-    """Single-use registration over the engine's ``register_assertion`` on a lazily resolved client."""
+    """Single-use registration over the engine's ``register_assertion``, asked as the process."""
 
     def __init__(
-        self, client: Callable[[], Awaitable[Any]], graph: str, source: str
+        self,
+        as_process: Callable[[], AbstractAsyncContextManager[Any]],
+        graph: str,
+        source: str,
     ) -> None:
-        self._client, self._graph, self._source = client, graph, source
+        self._as_process, self._graph, self._source = as_process, graph, source
 
     async def register(self, assertion_id: str, expires_at: datetime) -> bool:
         from .federated import EngineSamlReplayStore
 
-        store = EngineSamlReplayStore(
-            await self._client(), self._graph, f"scm-ingress:{self._source}"
-        )
-        return await store.register(assertion_id, expires_at)
+        async with self._as_process() as client:
+            store = EngineSamlReplayStore(
+                client, self._graph, f"scm-ingress:{self._source}"
+            )
+            return await store.register(assertion_id, expires_at)
 
 
 def scm_ingress_from_settings(
-    client: Callable[[], Awaitable[Any]], graph: str, *, clock_ms: Callable[[], int]
+    as_process: Callable[[], AbstractAsyncContextManager[Any]],
+    graph: str,
+    *,
+    clock_ms: Callable[[], int],
 ) -> ScmSignedIngress | None:
     """An admitter when sources are configured, else ``None`` (every delivery stays unadmitted)."""
     sources = configured_sources()
     if not sources:
         return None
     return ScmSignedIngress(
-        sources, lambda source: _EngineReplay(client, graph, source), clock_ms=clock_ms
+        sources,
+        lambda source: _EngineReplay(as_process, graph, source),
+        clock_ms=clock_ms,
     )

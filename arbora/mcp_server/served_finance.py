@@ -67,10 +67,9 @@ def _delegated_subject_check(
 
         from arbora.api.ops.engine_calls import decode
 
-        client = await pool.connected_client(
-            connect_context(str(session().tenant)), graph
-        )
-        return decode(await send_by_id(client, method, params, graph))
+        process = connect_context(str(session().tenant))
+        async with pool.bind(process, graph) as client:
+            return decode(await send_by_id(client, method, params, graph))
 
     return DelegatedSubjectAccess(wire, deny_subject_access)
 
@@ -96,21 +95,20 @@ def _with_finance_change_ports(
         FleetFinanceChangePort,
     )
 
-    async def client() -> Any:
-        return await pool.connected_client(
-            connect_context(str(session().tenant)), graph
-        )
+    def as_process() -> Any:
+        return pool.bind(connect_context(str(session().tenant)), graph)
 
     async def wire(method: str, params: dict[str, Any]) -> Any:
         from medulla.generated import send_by_id
 
         from arbora.api.ops.engine_calls import decode
 
-        return decode(await send_by_id(await client(), method, params, graph))
+        async with as_process() as client:
+            return decode(await send_by_id(client, method, params, graph))
 
     return {
         "wallet_operations": EngineWalletOperations(
-            wire, client, clock_ms=lambda: time.time_ns() // 1_000_000
+            wire, as_process, clock_ms=lambda: time.time_ns() // 1_000_000
         ),
         "finance_change_port": FleetFinanceChangePort(),
         **bindings,
@@ -141,8 +139,8 @@ def _with_finance_schedule_host(
     async def send(method: str, params: dict[str, Any]) -> Any:
         from medulla.generated import send_by_id
 
-        client = await pool.connected_client(connect_context(tenant), graph)
-        return await send_by_id(client, method, params, graph)
+        async with pool.bind(connect_context(tenant), graph) as client:
+            return await send_by_id(client, method, params, graph)
 
     scheduler = str(session().actor.actor_id)
     # ARBORA-DATA-MARKET-R006: a paper fill is the one served paper order handler, run as

@@ -21,6 +21,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mappin
 from dataclasses import dataclass, replace
 from typing import Any, Protocol, Self
 
+from arbora.bound_client import requiring_claims
 from arbora.core.turns import WriterTurns
 from arbora.security.anonymous import client_scope
 
@@ -373,7 +374,7 @@ class EpistemicClientPool:
                     "with connect(auth_mode='none') support; upgrade the matching "
                     "client and server before selecting ARBORA_AUTH_MODE=none"
                 )
-        self._connect = connect
+        self._connect = requiring_claims(connect)
         self._connect_kwargs = dict(connect_kwargs)
         # A transport client is bound to the event loop that connected it and
         # is never driven from another loop. Each loop that uses a graph owns
@@ -471,12 +472,9 @@ class EpistemicClientPool:
     ) -> EpistemicClient:
         """Return the graph-bound transport client, connecting on first use.
 
-        Unlike :meth:`bind`, this does not also scope
-        ``use_verified_context``: a caller that applies that scoping itself
-        around each individual request (the invocation pipeline's
-        ``ClientFactory`` port, :mod:`arbora.api.invoke.executor`) can
-        reuse one long-lived client across many different callers' requests
-        instead of opening a connection per request.
+        ``context`` names the tenant of the connection and gives no authority: the
+        client refuses every request until its user binds the claims of a caller with
+        ``client_scope``. Use :meth:`bind` wherever the caller is known here.
         """
 
         return await self._client_for(context, graph)

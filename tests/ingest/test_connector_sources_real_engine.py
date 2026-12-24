@@ -24,8 +24,8 @@ pytestmark = [
 
 
 def test_a_connector_without_an_accepted_pack_reads_nothing() -> None:
-    from arbora.epistemic import ClientContext
     from arbora.ingest.connector_sources import ConnectorIngestRunner
+    from arbora.mcp_server.served_engine import SessionRoutedClient
     from arbora.security.session import use_session
     from arbora.semantic_provisioning import CONTROL_GRAPH, ensure_base_graphs
     from tests.a2a.test_tool_task_native import _session
@@ -33,23 +33,11 @@ def test_a_connector_without_an_accepted_pack_reads_nothing() -> None:
     async def exercise(stack: dict[str, Any]) -> None:
         engine, pool = _engine(stack)
         session: Any = _session().with_graph(TENANT_GRAPH)
-        context = ClientContext.from_actor(
-            session.actor,
-            tenant=TENANT,
-            audience=session.audience,
-            scopes=session.scopes,
-            policy_version=session.policy_version,
-        )
-
-        async def data(_tenant: str) -> Any:
-            return await pool.connected_client(context, TENANT_GRAPH)
-
-        async def control(_tenant: str) -> Any:
-            return await pool.connected_client(context, CONTROL_GRAPH)
-
         fleet = _Fleet()
         runner = ConnectorIngestRunner(
-            fleet=fleet, data_client=data, control_client=control
+            fleet=fleet,
+            data=SessionRoutedClient(pool, TENANT_GRAPH),
+            control=SessionRoutedClient(pool, CONTROL_GRAPH),
         )
         caller = SimpleNamespace(tenant=TENANT, session=session)
         with use_session(session):
