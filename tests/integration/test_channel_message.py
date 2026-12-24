@@ -7,6 +7,9 @@ API, so no message leaves the host.
 from __future__ import annotations
 
 import asyncio
+import http.server
+import json
+import threading
 import uuid
 from collections.abc import Iterator
 from typing import Any
@@ -23,22 +26,83 @@ from tests.access.test_approval_decision_real_engine import (
 from tests.test_real_boot import (
     TENANT,
     _booted_stack,
+    _free_port,
     pytestmark,
 )
 from tests.test_real_boot_governance import PERSON_ROLES, Door
-from tests.test_real_boot_messaging import (  # noqa: F401
-    BOT_TOKEN,
-    _FakeBotApi,
-    bot_api,
-)
 
 __all__ = ["pytestmark"]
 
 MESSAGE = {"platform": "telegram", "channel_id": "777", "text": "the build is ready"}
+BOT_TOKEN = "123456:boot-test-token"  # nosec B105 - a fake token for the double
+
+
+class _FakeBotApi(http.server.ThreadingHTTPServer):
+    """Answers the Bot API methods the adapter calls and records sends."""
+
+    def __init__(self, port: int) -> None:
+        self.sent: list[dict[str, Any]] = []
+        super().__init__(("127.0.0.1", port), _BotApiHandler)
+
+
+class _BotApiHandler(http.server.BaseHTTPRequestHandler):
+    server: _FakeBotApi
+
+    def log_message(self, *_: Any) -> None:
+        return
+
+    def do_POST(self) -> None:
+        length = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(length).decode() if length else ""
+        method = self.path.rsplit("/", 1)[-1]
+        if method == "getMe":
+            result: Any = {
+                "id": 123456,
+                "is_bot": True,
+                "first_name": "boot",
+                "username": "boot_bot",
+            }
+        elif method == "sendMessage":
+            fields = _form_or_json(raw, self.headers.get("Content-Type", ""))
+            self.server.sent.append(fields)
+            result = {
+                "message_id": len(self.server.sent),
+                "date": 0,
+                "chat": {"id": int(fields["chat_id"]), "type": "private"},
+                "text": fields.get("text", ""),
+            }
+        else:
+            result = True
+        body = json.dumps({"ok": True, "result": result}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def _form_or_json(raw: str, content_type: str) -> dict[str, Any]:
+    if "json" in content_type:
+        return dict(json.loads(raw or "{}"))
+    from urllib.parse import parse_qsl
+
+    return dict(parse_qsl(raw))
 
 
 @pytest.fixture(scope="module")
-def doors(bot_api: _FakeBotApi) -> Iterator[dict[str, Door]]:  # noqa: F811
+def bot_api() -> Iterator[_FakeBotApi]:
+    server = _FakeBotApi(_free_port())
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield server
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+@pytest.fixture(scope="module")
+def doors(bot_api: _FakeBotApi) -> Iterator[dict[str, Door]]:
     host, port = str(bot_api.server_address[0]), int(bot_api.server_address[1])
     held: dict[str, Any] = {}
 
@@ -77,7 +141,7 @@ def _once() -> dict[str, str]:
 @pytest.mark.spec("ARBORA-MESSAGING-R010")
 def test_one_approved_message_reaches_the_chosen_channel(
     doors: dict[str, Door],
-    bot_api: _FakeBotApi,  # noqa: F811
+    bot_api: _FakeBotApi,
 ) -> None:
     asks, decides = doors["asks"], doors["decides"]
     offered = asks.answer("messaging.channels.list", {})["channels"]

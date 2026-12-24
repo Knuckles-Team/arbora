@@ -33,11 +33,7 @@ async def _no_fleet_effect(op, params, caller):
 def _served():
     registry = get_registry()
     # The production external-effect coverage (served_invocation.py).
-    external = frozenset(
-        op_id
-        for op_id in ("fleet.call", "messaging.alert")
-        if registry.get(op_id) is not None
-    )
+    external = frozenset({"fleet.call"})
     services, runtime, _, journal, _ = setup_services(
         registry=registry,
         external_effect_operations=external,

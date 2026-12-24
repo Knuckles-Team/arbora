@@ -17,7 +17,7 @@ from arbora.api.invoke.standing_authorization import (
 from arbora.api.ops.registry_factory import get_registry
 from arbora.security.operation_result import OpError
 
-ROW = {"id": "monitoring-alert", "op": "messaging.alert", "principal": "svc-monitor"}
+ROW = {"id": "monitoring-alert", "op": "memory.write", "principal": "svc-monitor"}
 
 
 def _write(path: Path, rows: list[dict[str, Any]]) -> None:
@@ -30,7 +30,7 @@ def _destructive_op() -> str:
     return next(o.id for o in get_registry() if o.effect is Effect.DESTRUCTIVE)
 
 
-def _call(standing: Any, principal: str, op: str = "messaging.alert") -> Any:
+def _call(standing: Any, principal: str, op: str = "memory.write") -> Any:
     return SimpleNamespace(
         services=SimpleNamespace(standing=standing),
         op=SimpleNamespace(id=op),
@@ -81,7 +81,7 @@ def test_a_grant_clears_nothing_else(tmp_path: Path) -> None:
         {**ROW, "op": "no.such.operation"},
         {**ROW, "principal": "svc-*"},
         {**ROW, "principal": ""},
-        {"id": "x", "op": "messaging.alert"},
+        {"id": "x", "op": "memory.write"},
         {**ROW, "extra": "field"},
     ],
 )
@@ -112,10 +112,10 @@ def test_a_connector_call_cannot_be_granted(tmp_path: Path) -> None:
     # A row added while the host runs revokes every grant of the file.
     _write(path, [ROW])
     standing = load_standing_authorizations(get_registry(), path=path)
-    assert standing.grant_for("messaging.alert", "svc-monitor") is not None
+    assert standing.grant_for("memory.write", "svc-monitor") is not None
     _write(path, [ROW, {**ROW, "id": "every-tool", "op": "fleet.call"}])
     assert standing.grant_for("fleet.call", "svc-monitor") is None
-    assert standing.grant_for("messaging.alert", "svc-monitor") is None
+    assert standing.grant_for("memory.write", "svc-monitor") is None
 
 
 @pytest.mark.spec("ARBORA-OPS-R867.3")
@@ -123,7 +123,7 @@ def test_a_refusal_names_the_file_and_the_row_at_the_start_and_at_run_time(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     path = tmp_path / "standing.json"
-    _write(path, [ROW, {"op": "messaging.alert"}])
+    _write(path, [ROW, {"op": "memory.write"}])
     with pytest.raises(StandingAuthorizationError, match=r"row 2: ") as refused:
         load_standing_authorizations(get_registry(), path=path)
     assert str(path) in refused.value.detail
@@ -134,7 +134,7 @@ def test_a_refusal_names_the_file_and_the_row_at_the_start_and_at_run_time(
     _write(path, [ROW])
     standing = load_standing_authorizations(get_registry(), path=path)
     _write(path, [{**ROW, "id": "every-tool", "op": "fleet.call"}])
-    assert standing.grant_for("messaging.alert", "svc-monitor") is None
+    assert standing.grant_for("memory.write", "svc-monitor") is None
     assert str(path) in caplog.text
     assert "row 1 (every-tool)" in caplog.text
 
@@ -146,16 +146,16 @@ def test_removing_a_row_or_breaking_the_file_revokes_at_the_next_call(
     path = tmp_path / "standing.json"
     _write(path, [ROW])
     standing = load_standing_authorizations(get_registry(), path=path)
-    assert standing.grant_for("messaging.alert", "svc-monitor") is not None
+    assert standing.grant_for("memory.write", "svc-monitor") is not None
     _write(path, [])
-    assert standing.grant_for("messaging.alert", "svc-monitor") is None
+    assert standing.grant_for("memory.write", "svc-monitor") is None
     _write(path, [ROW])
-    assert standing.grant_for("messaging.alert", "svc-monitor") is not None
+    assert standing.grant_for("memory.write", "svc-monitor") is not None
     path.write_text("not json", encoding="utf-8")
-    assert standing.grant_for("messaging.alert", "svc-monitor") is None
+    assert standing.grant_for("memory.write", "svc-monitor") is None
 
 
 @pytest.mark.spec("ARBORA-OPS-R867.3")
 def test_no_file_grants_nothing(tmp_path: Path) -> None:
     standing = load_standing_authorizations(get_registry(), path=tmp_path / "none.json")
-    assert standing.grant_for("messaging.alert", "svc-monitor") is None
+    assert standing.grant_for("memory.write", "svc-monitor") is None

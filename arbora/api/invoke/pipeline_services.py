@@ -135,7 +135,6 @@ EXTERNAL_EFFECT_OPERATIONS: tuple[str, ...] = (
     "fleet.write_back.commit",
     "fleet.tools.pin",
     "fleet.tools.unpin",
-    "messaging.alert",
     "browser.request_call",
     "browser.desktop_action",
     "browser.observe",

@@ -33,7 +33,7 @@ exist: search with `find(intent="...")`.
 | Repeat work on a schedule | `schedules.create`, `evolution.schedules.list`, `schedules.runs`, `schedules.pause`, `schedules.resume`, `schedules.delete` |
 | Approvals | `approvals.list`, `approvals.get`, `approvals.decide` |
 | Hand work between sessions | `workstream.checkpoint`, `workstream.get`, `messaging.inbox.send`, `messaging.inbox.read` |
-| Alert the operator | `messaging.alert` |
+| Tell a person something | `messaging.channels.list`, `messaging.send`; a person approves the exact message |
 | Call a connector tool | `fleet.call`; discover with `fleet.tools` |
 | Drive an attended browser page | `browser.discover`, `browser.issue_lease`, `browser.request_call`, `browser.revoke_lease` |
 

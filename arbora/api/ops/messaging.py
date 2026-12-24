@@ -1,16 +1,14 @@
-"""Alert intake operation (ARBORA-MESSAGING-R008).
+"""Session inboxes, and the delivery of one approved message (ARBORA-MESSAGING-R008).
 
-``messaging.alert`` takes a monitoring webhook on Arbora's served API. It
-accepts the shapes monitoring sources send: ``{"text": ...}`` (and the
-``msg``/``message``/``content`` aliases) and an Alertmanager webhook body.
-Arbora admits the caller as for any other operation, then delivers the text
-to the configured default channel:
+:func:`deliver` sends one text to one channel for ``messaging.send``:
 
 * ``telegram`` (and every other installed channel adapter) goes through the
   governed messaging service, so the send scope check and the outbound
   mirror apply;
 * ``mattermost`` goes through the fleet to the mattermost connector, with the
   same admission ``fleet.call`` uses. Arbora makes no Mattermost API call.
+
+A monitoring alert is not sent to a chat (:mod:`arbora.messaging.alert_intake`).
 """
 
 from __future__ import annotations
@@ -23,50 +21,23 @@ from types import MappingProxyType
 from typing import Any
 
 import msgpack
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 
 from arbora.api.domain.fleet.fleet_tool_call import call_capability
 from arbora.api.invoke.audit import recorded_effect
 from arbora.api.ops._common import Params, build_read_op, build_write_op
 from arbora.api.ops.client_sessions import session_record
 from arbora.api.ops.engine_calls import engine_send
-from arbora.api.registry import AuditClass, Composite, Effect, HttpShape, OpSpec, Verb
-from arbora.core.environment import read_env
-from arbora.messaging.alert_intake import emit_alerts, extract_alert_text
+from arbora.api.registry import OpSpec, Verb
 
 logger = logging.getLogger(__name__)
 
 #: The capability whose provider posts a Mattermost message (ARBORA-FLEET-R121).
 MATTERMOST_POST_CAPABILITY = "messaging.post.mattermost"
-_MAX_TEXT = 4_000
-_MAX_ALERTS = 100
 
 
-class MessagingAlertParams(BaseModel):
-    """A monitoring webhook body: plain text or an Alertmanager notification."""
-
-    model_config = ConfigDict(extra="forbid", populate_by_name=True)
-
-    text: str | None = Field(default=None, max_length=_MAX_TEXT)
-    msg: str | None = Field(default=None, max_length=_MAX_TEXT)
-    message: str | None = Field(default=None, max_length=_MAX_TEXT)
-    content: str | None = Field(default=None, max_length=_MAX_TEXT)
-    alerts: list[dict[str, Any]] | None = Field(default=None, max_length=_MAX_ALERTS)
-    status: str | None = Field(default=None, max_length=64)
-    receiver: str | None = Field(default=None, max_length=256)
-    version: str | None = Field(default=None, max_length=16)
-    group_key: str | None = Field(default=None, alias="groupKey", max_length=1024)
-    truncated_alerts: int | None = Field(default=None, alias="truncatedAlerts")
-    group_labels: dict[str, str] | None = Field(default=None, alias="groupLabels")
-    common_labels: dict[str, str] | None = Field(default=None, alias="commonLabels")
-    common_annotations: dict[str, str] | None = Field(
-        default=None, alias="commonAnnotations"
-    )
-    external_url: str | None = Field(default=None, alias="externalURL", max_length=2048)
-
-
-class MessagingAlertResult(BaseModel):
-    """Where the alert went; never the channel credentials."""
+class DeliveredMessage(BaseModel):
+    """Where a message went; never the channel credentials."""
 
     delivered: bool
     platform: str
@@ -78,27 +49,6 @@ def refused(code: str, reason: str) -> Exception:
     from arbora.api.invoke.pipeline import OperationRefused
 
     return OperationRefused(code, {"reason": reason})
-
-
-def _alert_text(params: Mapping[str, Any]) -> str:
-    body = {key: value for key, value in params.items() if value is not None}
-    if not any(
-        body.get(key) for key in ("text", "msg", "message", "content", "alerts")
-    ):
-        raise refused("INVALID_ARGUMENT", "the alert carries no text")
-    return extract_alert_text(body)
-
-
-def _accept_alert(context: Any, params: Mapping[str, Any]) -> str:
-    """The alert text of an accepted alert; each accepted alert is reported to the observer log."""
-    from arbora.api.ops.ports import configured_connectors
-
-    text = _alert_text(params)
-    emit_alerts(
-        {key: value for key, value in params.items() if value is not None},
-        configured_connectors(context),
-    )
-    return text
 
 
 async def _post_to_mattermost(context: Any, channel: str, text: str) -> str:
@@ -116,26 +66,6 @@ async def _post_to_mattermost(context: Any, channel: str, text: str) -> str:
         raise refused("UPSTREAM_FAILED", "the mattermost connector refused the post")
     post_id = result.get("id", "") if isinstance(result, Mapping) else ""
     return str(post_id or "")
-
-
-async def handle_messaging_alert(
-    context: Any, params: Mapping[str, Any], op: OpSpec
-) -> dict[str, Any]:
-    """Deliver one alert to the configured default channel."""
-    del op
-    text = _accept_alert(context, params)
-    platform = str(read_env("MESSAGING_DEFAULT_PLATFORM") or "telegram")
-    channel = str(read_env("MESSAGING_DEFAULT_CHANNEL") or "")
-    if not channel:
-        raise refused("UNAVAILABLE", "alert destination is not configured")
-    return await deliver(
-        context,
-        platform,
-        channel,
-        text,
-        source="alert-intake",
-        reason="monitoring alert",
-    )
 
 
 @contextlib.contextmanager
@@ -157,7 +87,7 @@ async def deliver(
     """Send one text to one channel as the caller; a refused send raises."""
     if platform == "mattermost":
         message_id = await _post_to_mattermost(context, channel, text)
-        return MessagingAlertResult(
+        return DeliveredMessage(
             delivered=True, platform=platform, channel_id=channel, message_id=message_id
         ).model_dump()
 
@@ -171,7 +101,7 @@ async def deliver(
         # The adapter and gate report a reason without credentials or content.
         logger.warning("%s: delivery to %s failed: %s", source, platform, sent.error)
         raise refused("UNAVAILABLE", "the message was not delivered")
-    return MessagingAlertResult(
+    return DeliveredMessage(
         delivered=True,
         platform=platform,
         channel_id=channel,
@@ -419,21 +349,6 @@ def operations() -> tuple[OpSpec, ...]:
             handler="arbora.api.ops.messaging.handle_inbox_read",
             scope="bus:read",
         ),
-        OpSpec(
-            id="messaging.alert",
-            verb=Verb.ACT,
-            summary="Deliver a monitoring alert to the operator's default channel",
-            examples=("send this alert to the operator",),
-            params=MessagingAlertParams,
-            result=MessagingAlertResult,
-            binding=Composite(
-                handler="arbora.api.ops.messaging.handle_messaging_alert"
-            ),
-            scopes=frozenset({"kg:write"}),
-            http=HttpShape(method="POST", path="/api/v1/messaging/alert"),
-            effect=Effect.WRITE,
-            audit=AuditClass.EVENT,
-        ),
     )
 
 
@@ -441,9 +356,7 @@ specs = operations
 
 __all__ = [
     "NATIVE_IDEMPOTENCY",
-    "MessagingAlertParams",
-    "MessagingAlertResult",
-    "handle_messaging_alert",
+    "DeliveredMessage",
     "operations",
     "specs",
 ]

@@ -301,9 +301,7 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         "",
         "ARBORA-OPS-R896.8",
         (
-            "arbora.api.ops.messaging",
             "arbora.api.ops.messaging_channels",
-            "arbora.messaging.alert_intake",
             "arbora.messaging.service",
         ),
         False,
@@ -314,9 +312,7 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         "telegram",
         "ARBORA-OPS-R896.8",
         (
-            "arbora.api.ops.messaging",
             "arbora.api.ops.messaging_channels",
-            "arbora.messaging.alert_intake",
             "arbora.messaging.service",
         ),
         False,

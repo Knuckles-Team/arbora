@@ -25,9 +25,7 @@ def _served():
     registry = get_registry()
     services, runtime, _, _, _ = setup_services(
         registry=registry,
-        external_effect_operations=frozenset(
-            op for op in ("fleet.call", "messaging.alert") if registry.get(op)
-        ),
+        external_effect_operations=frozenset({"fleet.call"}),
         fleet_effect=_no_fleet_effect,
         schema_validate=validate_provider_schema,
     )
