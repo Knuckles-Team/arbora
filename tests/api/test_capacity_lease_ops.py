@@ -195,6 +195,18 @@ def test_holder_digest_comes_from_the_verified_caller(loopback: Loopback) -> Non
     assert loopback.engine_calls == []
 
 
+@pytest.mark.spec("ARBORA-CAPACITY-R754.2")
+def test_a_step_on_a_lease_that_does_not_exist_says_so(loopback: Loopback) -> None:
+    """The engine has no name for it; a lease of somebody else answers the same."""
+    release = next(v for v in VECTORS["methods"] if v["name"] == "ReleaseCapacity")
+    status = next(v for v in VECTORS["methods"] if v["name"] == "CapacityStatus")
+    fault = EngineRefusal("INTERNAL")
+    for found in ({**status["reply"], "leases": []}, status["reply"]):
+        _serve(loopback, {"ReleaseCapacity": fault, "CapacityStatus": found})
+        reply = _call(loopback, release)
+        assert reply.json()["error"]["code"] == "NOT_FOUND", reply.text
+
+
 def _lease_of(principal: str) -> dict[str, Any]:
     status = next(v for v in VECTORS["methods"] if v["name"] == "CapacityStatus")
     reply = json.loads(json.dumps(status["reply"]))

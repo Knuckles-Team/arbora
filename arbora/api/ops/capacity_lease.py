@@ -10,7 +10,8 @@ holder acting on another holder's lease; an engine refusal passes through with i
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Mapping
+from contextlib import asynccontextmanager
 from types import MappingProxyType
 from typing import Any
 
@@ -23,6 +24,7 @@ from arbora.api.contracts.capacity_lease import (
     LeaseStatusResult,
 )
 from arbora.api.contracts.provisioning import opaque_principal
+from arbora.api.errors import EngineRefusal
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import build_read_op, build_write_op
 from arbora.api.ops.ports import port_of
@@ -65,16 +67,34 @@ async def handle_capacity_lease_request(
     }
 
 
+@asynccontextmanager
+async def _of_a_known_lease(context: Any, lease_id: str) -> AsyncIterator[None]:
+    """A step on a lease that does not exist is ``NOT_FOUND``; the engine has no name for it."""
+    try:
+        yield
+    except EngineRefusal as refused:
+        if refused.code == "INTERNAL":
+            await _require_known(context, lease_id)
+        raise
+
+
+async def _require_known(context: Any, lease_id: str) -> None:
+    owner, tenant = _holder(context)
+    leases = port_of(context, "capacity_leases")
+    found = await leases.status(context, tenant=tenant, lease_id=lease_id)
+    _require_visible(context, owner, found["lease"])
+
+
 async def _mutate(
     context: Any, method: str, params: Mapping[str, Any]
 ) -> dict[str, Any]:
     owner, tenant = _holder(context)
     leases = port_of(context, "capacity_leases")
-    return {
-        "value": await leases.mutate(
+    async with _of_a_known_lease(context, params["lease_id"]):
+        changed = await leases.mutate(
             context, method, owner=owner, tenant=tenant, params=params
         )
-    }
+    return {"value": changed}
 
 
 async def handle_capacity_lease_start(

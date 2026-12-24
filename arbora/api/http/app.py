@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable, Iterable, Mapping
+from math import isfinite
 from secrets import token_hex
 from types import MappingProxyType
 from typing import Any
@@ -63,6 +64,17 @@ def _found_at(
     return tuple(found[op_id] for op_id in sorted(found))
 
 
+def _finite(value: Any) -> Any:
+    """``value`` with ``null`` for a number that JSON cannot carry, as a browser writes it."""
+    if isinstance(value, float):
+        return value if isfinite(value) else None
+    if isinstance(value, dict):
+        return {key: _finite(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_finite(item) for item in value]
+    return value
+
+
 def _outcome_response(
     outcome: Any, op: Any, *, digest: str, request_id: str
 ) -> JSONResponse:
@@ -85,7 +97,7 @@ def _outcome_response(
     if hasattr(outcome, "meta") and isinstance(outcome.meta, dict):
         meta.update(outcome.meta)
     return JSONResponse(
-        {"ok": True, "result": jsonable_encoder(value), "meta": meta},
+        {"ok": True, "result": _finite(jsonable_encoder(value)), "meta": meta},
         headers={"Cache-Control": "no-store"},
     )
 

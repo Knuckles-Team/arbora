@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import Callable
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -76,6 +78,20 @@ def _door(annotations: dict[str, bool], **changes: Any) -> tuple[Send, Any, list
         return client.post("/call", json=body, headers=keyed)
 
     return send, runtime, asked
+
+
+def test_a_number_that_json_cannot_carry_is_answered_as_null() -> None:
+    """The operation ran, so its answer has to arrive."""
+    value = {"rate": float("nan"), "limits": [float("inf"), 1.5], "steps": 2}
+    op = SimpleNamespace(id="x")
+    reply = _outcome_response(
+        SimpleNamespace(value=value), op, digest="d", request_id="r"
+    )
+    assert json.loads(bytes(reply.body))["result"] == {
+        "rate": None,
+        "limits": [None, 1.5],
+        "steps": 2,
+    }
 
 
 def test_a_tool_that_declares_a_read_runs_without_a_question() -> None:
