@@ -100,6 +100,7 @@ async def _started(engine: _Engine) -> KeptRefusals:
             False,
             False,
         ),
+        (IMPORT_STEP, "", "ONTOLOGY_INCONSISTENT:x:y", True, False),
         (IMPORT_STEP, "", "no list of parts", False, False),
         (IMPORT_STEP, "WRITE_CONFLICT", "another writer", False, False),
         (IMPORT_STEP, "ACCESS_DENIED", "no right", False, False),

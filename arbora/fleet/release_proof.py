@@ -417,10 +417,6 @@ def release_fields(server: str) -> dict[str, Any]:
     return {"release": row["state"], **{k: v for k, v in row.items() if k in shown}}
 
 
-def _in_state(state: str) -> list[str]:
-    return [name for name, row in release_proofs().items() if row["state"] == state]
-
-
 def _unrecorded() -> list[str]:
     """The proven connectors whose record the engine has refused so far."""
     view = configured_view()
@@ -428,12 +424,21 @@ def _unrecorded() -> list[str]:
     return sorted(name for name, why in late.items() if why)
 
 
+def _states() -> dict[str, str]:
+    return {name: row["state"] for name, row in release_proofs().items()}
+
+
+def _in_state(states: Mapping[str, str], state: str) -> list[str]:
+    return [name for name, found in states.items() if found == state]
+
+
 def fleet_faults() -> dict[str, str]:
     """What an operator is alerted to: the registry's faults, a failed proof, a proof
     that a connector had before and has no more, and damaged records in the engine."""
+    states = _states()
     named = {
-        "release_failed": _in_state("failed"),
-        "release_lost": _in_state(_LOST),
+        "release_failed": _in_state(states, "failed"),
+        "release_lost": _in_state(states, _LOST),
         "release_unrecorded": _unrecorded(),
         "catalog_damaged": _damaged(),
     }
