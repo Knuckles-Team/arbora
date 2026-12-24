@@ -236,12 +236,16 @@ class FleetCaller:
         capability: str,
         arguments: Mapping[str, Any],
         *,
+        read_only: bool,
         exclude: Sequence[str] = (),
     ) -> tuple[Binding, Any]:
         """Call the best provider of ``capability``; its binding comes back with the result."""
         binding = (await self.providers(capability, exclude=exclude))[0]
         return binding, await self.call(
-            binding.server, binding.tool, binding.call_arguments(arguments)
+            binding.server,
+            binding.tool,
+            binding.call_arguments(arguments),
+            read_only=read_only,
         )
 
     async def call(
@@ -250,7 +254,7 @@ class FleetCaller:
         tool: str,
         arguments: dict[str, Any],
         *,
-        read_only: bool = False,
+        read_only: bool,
     ) -> Any:
         """One call through the whole check of ``fleet.call`` (ARBORA-OPS-R918.30)."""
         from arbora.api.ops.nested_invoke import call_connector

@@ -116,6 +116,7 @@ def _values(annotation: Any) -> Iterator[str]:
 def _models(annotation: Any) -> Iterator[type[BaseModel]]:
     for part in _parts(annotation):
         if isinstance(part, type) and issubclass(part, BaseModel):
+            part.model_rebuild()  # else a field can hide behind an unresolved name
             yield part
 
 
@@ -191,7 +192,19 @@ def test_every_inner_action_of_the_contract_is_judged() -> None:
 
 #: Every place in a request whose name or value reads like a removal, and what judges it.
 READ_LIKE_ONE = {
+    "AccessRequestOpen": "the state of a request record; granting is another method",
     "AddTriples": "replace_named is judged",
+    "AgentGraph": "kind reads how a retirement ended; retire itself is judged",
+    "AgentTemplate": "kind reads how a retirement ended; retire itself is judged",
+    "Claims": "a retired claim keeps its evidence and its history",
+    "MeetingTranscriptRevision": "a new version; the earlier transcript stays",
+    "MineAnomaly": "clearance_labels bounds what is read",
+    "MineClassifyPredict": "clearance_labels bounds what is read",
+    "MineCluster": "clearance_labels bounds what is read",
+    "MineReduce": "clearance_labels bounds what is read",
+    "PublishCurrentPlan": "truncated tells that a context was cut",
+    "SubmitChangeset": "the source history keeps the earlier text",
+    "TxnPlanWriteback": "clearance_labels bounds what is read",
     "AgentComponent": "status reads how a retirement ended; the rest is a record",
     "AgentLibrary": "lifecycle filters a list",
     "ConnectorPack": "allow_mass_withdrawal is judged",

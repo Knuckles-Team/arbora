@@ -97,6 +97,7 @@ async def _segment_text(
         item.server,
         item.name,
         {"meeting_id": meeting_id, "finalization_digest": seal},
+        read_only=True,
     )
     return _segments_of(answer)
 

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import ast
+import inspect
 from collections.abc import Awaitable, Callable
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -11,13 +13,14 @@ from typing import Any
 import pytest
 
 import arbora
-from arbora.api.domain.fleet.fleet_tool_call import call_fleet_tool
+from arbora.api.domain.fleet.fleet_tool_call import call_capability, call_fleet_tool
 from arbora.api.errors import FleetRefusal
 from arbora.api.invoke.audit import EffectReservation, ReservationState
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import FleetCaller
 from arbora.api.ops.nested_invoke import ConnectorCallFailed, call_connector
 from arbora.api.registry import Confirm, Effect
+from arbora.fleet_tool_call import call_fleet_tool as direct_call
 from tests._execution_support import (
     FakeAuditServices,
     FakeGateway,
@@ -32,10 +35,14 @@ Call = Callable[[Any, str, str, dict[str, Any]], Awaitable[Any]]
 
 
 async def _by_the_caller(context: Any, server: str, tool: str, args: Any) -> Any:
-    return await FleetCaller(context).call(server, tool, args)
+    return await FleetCaller(context).call(server, tool, args, read_only=False)
 
 
-WAYS: tuple[Call, ...] = (call_connector, call_fleet_tool, _by_the_caller)
+WAYS: tuple[Call, ...] = (
+    partial(call_connector, read_only=False),
+    partial(call_fleet_tool, read_only=False),
+    _by_the_caller,
+)
 
 
 class _Journal:
@@ -103,10 +110,12 @@ async def test_a_repeated_write_is_one_write_and_a_repeated_read_reads_again() -
     gateway = FakeGateway(tools)
     context = _context(gateway)
     for _ in range(2):
-        await call_connector(context, "wiki", "edit", {"page": "one"})
-        read = await call_connector(context, "wiki", "read", {"page": "one"})
+        await call_connector(context, "wiki", "edit", {"page": "one"}, read_only=False)
+        read = await call_connector(
+            context, "wiki", "read", {"page": "one"}, read_only=False
+        )
         assert read == {"text": "hello"}
-    await call_connector(context, "wiki", "edit", {"page": "two"})
+    await call_connector(context, "wiki", "edit", {"page": "two"}, read_only=False)
     asked = [(tool, args["page"]) for _, tool, args, _ in gateway.calls]
     assert asked == [("edit", "one"), ("read", "one"), ("read", "one"), ("edit", "two")]
 
@@ -127,9 +136,9 @@ async def test_an_unknown_end_and_a_refusal_of_the_connector_stay_apart(
     gateway = FakeGateway({("wiki", "lost"): lost, ("wiki", "denied"): denied})
     context = _context(gateway)
     with pytest.raises(ConnectorCallFailed):
-        await call_connector(context, "wiki", "lost", {})
+        await call_connector(context, "wiki", "lost", {}, read_only=False)
     with pytest.raises(FleetRefusal) as refused:
-        await call_connector(context, "wiki", "denied", {})
+        await call_connector(context, "wiki", "denied", {}, read_only=False)
     assert refused.value.code == "RATE_LIMITED"
 
 
@@ -139,44 +148,139 @@ async def test_without_the_composed_operations_nothing_is_called() -> None:
         services={"fleet_gateway": gateway}, caller=execution_caller()
     )
     with pytest.raises(OperationRefused) as refused:
-        await call_connector(bare, "wiki", "edit", {})
+        await call_connector(bare, "wiki", "edit", {}, read_only=False)
     assert refused.value.code == "UNAVAILABLE" and gateway.calls == []
 
 
-#: Where a request leaves for a connector, and why that place may send one.
+#: The functions where a request leaves for a tool, and why each of them may send one.
 SENDERS = {
-    "api/ops/fleet.py": "fleet.call itself: the whole check is behind it",
-    "fleet/connector_read.py": "reads of a job; the gateway refuses every other tool",
-    "fleet/multiplexer.py": "the transport under the gateway and the doctor",
-    "deployment/doctor_observability.py": "two fixed reads of the operator's own check",
+    "api/ops/fleet.py::_forward": "fleet.call itself: the whole check is before it",
+    "fleet/connector_read.py::read_connector": "a job; the gateway refuses all but a read",
+    "api/ops/development_effects.py::_sent": "unpacked for FleetCaller.call, so fleet.call checks it",
+    "mcp_server/fleet_composition.py::LateFleetGateway.call": "the gateway itself, bound late",
+    "fleet/child_mounts.py::ChildMounts.__init__": "the transport under the gateway",
+    "fleet/child_mounts.py::ChildMounts.delegate_server_tool": "the transport under the gateway",
+    "fleet/child_resilience.py::ChildRuntime._send_tool.invoke": "the transport under the gateway",
+    "fleet/multiplexer.py::MCPMultiplexer.__init__": "the transport under the gateway",
+    "fleet/multiplexer.py::MCPMultiplexer.call_proxied_tool": "the transport under the gateway",
+    "fleet/multiplexer.py::MCPMultiplexer.delegate_server_tool": "the transport under the gateway",
+    "fleet/proxied_calls.py::ProxiedCalls._dispatch_proxied_call": "the transport under the gateway",
+    "fleet/proxied_calls.py::ProxiedCalls._invoke_oauth_tool": "the transport under the gateway",
+    "fleet_tool_call.py::_gated_call": "reads only, see the one caller in mining_tools",
+    "mcp_server/backing/tools/mining_tools.py::_deep_call_delegate": "asks for reads only",
+    "deployment/doctor_observability.py::_call_langfuse_child.call": "two fixed reads of the operator",
+    "fleet/client_toolsets.py::_HostToolClient.call_tool": "a port of the harness that no operation uses",
+    "mcp_server/webui_mcp_delegation.py::_call_native_tool": "arbora's own door, as the person",
+    "evals/adapters.py::McpDoor.call": "arbora's own door in a sandbox",
+    "deployment/acceptance/runner.py::Arbora.verb": "arbora's own door, as a caller",
+    "deployment/sandbox.py::_fixture_mode_of": "asks a sandbox fixture for its role",
+    "mcp_server/backing/connector_surface.py::run_operation": "tools of the own process",
+    "mcp_server/backing/tools/intent_tools.py::_host_operation._run": "tools of the own process",
 }
 
-
-def _calls_a_connector(node: ast.Call) -> bool:
-    """A ``.call(…, expected_effect=…)`` of the gateway, or the transport under it."""
-    if not isinstance(node.func, ast.Attribute):
-        return False
-    named = {keyword.arg for keyword in node.keywords}
-    return node.func.attr == "delegate_server_tool" or (
-        node.func.attr == "call" and "expected_effect" in named
-    )
+#: What hands a call to a tool. ``call_fleet_tool`` counts when it is the one of
+#: ``arbora.fleet_tool_call``, which opens an own connection beside the gateway.
+_TRANSPORT = frozenset({"delegate_server_tool", "call_proxied_tool", "call_tool"})
+_DIRECT = "arbora.fleet_tool_call"
 
 
-def _takes_the_transport(node: ast.AST) -> bool:
-    """The transport handed on without a call, as ``partial`` does."""
-    return isinstance(node, ast.Attribute) and node.attr == "delegate_server_tool"
+def _direct_names(tree: ast.Module) -> set[str]:
+    """The names of this file that mean the function with the own connection."""
+    return {
+        alias.asname or alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and node.module == _DIRECT
+        for alias in node.names
+        if alias.name == "call_fleet_tool"
+    }
 
 
-def test_no_other_place_sends_a_request_to_a_connector() -> None:
-    """``expected_effect`` is required by the gateway, so no call of it can hide."""
+def _sends(node: ast.AST, direct: set[str]) -> bool:
+    """A use of the transport, also one that is handed on, named in a text or unpacked."""
+    if isinstance(node, ast.Attribute):
+        return node.attr in _TRANSPORT
+    if isinstance(node, ast.Constant):
+        return node.value in (*_TRANSPORT, "expected_effect")
+    if isinstance(node, ast.Name):
+        return node.id in direct and isinstance(node.ctx, ast.Load)
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+        named = {keyword.arg for keyword in node.keywords}
+        # An unpacked mapping (``None``) can hold ``expected_effect`` unseen.
+        return node.func.attr == "call" and bool(named & {"expected_effect", None})
+    return False
+
+
+def _senders(node: ast.AST, direct: set[str], owner: str = "") -> set[str]:
+    """The outermost functions, or the methods, in which something is sent."""
+    found = {owner} if _sends(node, direct) else set()
+    for child in ast.iter_child_nodes(node):
+        inner = owner
+        if isinstance(child, ast.ClassDef):
+            inner = f"{owner}.{child.name}".lstrip(".")
+        elif isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef):
+            inner = f"{owner}.{child.name}".lstrip(".")
+        found |= _senders(child, direct, inner)
+    return found
+
+
+def _found_in(text: str) -> set[str]:
+    tree = ast.parse(text)
+    return _senders(tree, _direct_names(tree))
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "gateway.call(who, server, tool, {}, expected_effect=effect)",
+        "gateway.call(who, server, tool, {}, **options)",
+        "options = {'expected_effect': effect}",
+        "mux.delegate_server_tool(server, tool)",
+        "partial(mux.delegate_server_tool, server)",
+        "mux.call_proxied_tool(tool, {})",
+        "client.call_tool(tool, {})",
+        "getattr(client, 'call_tool')(tool, {})",
+        "call_fleet_tool(tool=tool, server=server, read_only=True)",
+        "other(tool=tool, server=server, read_only=True)",
+    ],
+)
+def test_every_form_of_a_request_is_seen(line: str) -> None:
+    names = "call_fleet_tool, call_fleet_tool as other"
+    text = f"from {_DIRECT} import {names}\nclass A:\n  def b(self):\n    {line}\n"
+    assert _found_in(text) == {"A.b"}
+
+
+def test_no_other_function_sends_a_request_to_a_connector() -> None:
     root = Path(arbora.__file__).parent
-    found = set()
-    for path in root.rglob("*.py"):
-        nodes = list(ast.walk(ast.parse(path.read_text(encoding="utf-8"))))
-        if any(
-            _takes_the_transport(node)
-            or (isinstance(node, ast.Call) and _calls_a_connector(node))
-            for node in nodes
-        ):
-            found.add(str(path.relative_to(root)))
+    found = {
+        f"{path.relative_to(root)}::{owner}"
+        for path in root.rglob("*.py")
+        for owner in _found_in(path.read_text(encoding="utf-8"))
+    }
     assert found == set(SENDERS)
+
+
+def test_every_place_says_whether_it_only_reads() -> None:
+    """The way to a connector has no default that would let a change through."""
+    ways = (call_connector, call_fleet_tool, FleetCaller.call, direct_call)
+    capabilities = (call_capability, FleetCaller.call_capability)
+    for way in (*ways, *capabilities):
+        flag = inspect.signature(way).parameters["read_only"]
+        assert flag.default is flag.empty and flag.kind is flag.KEYWORD_ONLY, way
+
+
+def test_only_reads_use_the_own_connection() -> None:
+    path = Path(arbora.__file__).parent / "mcp_server/backing/tools/mining_tools.py"
+    calls = [
+        node
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "call_fleet_tool"
+    ]
+    flags = [
+        ast.literal_eval(keyword.value)
+        for call in calls
+        for keyword in call.keywords
+        if keyword.arg == "read_only"
+    ]
+    assert flags == [True] * len(calls) and calls

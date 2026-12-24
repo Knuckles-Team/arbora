@@ -292,6 +292,7 @@ async def test_pending_server_receives_no_request_and_is_not_callable(registry) 
         registry.register(_reg(url=f"{base}/mcp"), actor="op")
         with pytest.raises(FleetToolCallError) as refusal:
             await call_fleet_tool(
+                read_only=False,
                 tool="echo",
                 server="ext",
                 params={"text": "x"},
@@ -332,6 +333,7 @@ async def test_external_server_gets_only_its_declared_credential_on_every_reques
         )
         actor = SimpleNamespace(actor_id="p", tenant_id="t")
         result = await call_fleet_tool(
+            read_only=False,
             tool="echo",
             server="ext",
             params={"text": "hi"},
@@ -361,6 +363,7 @@ async def test_auth_none_external_server_receives_no_credential_at_all(
             "ext", approved={}, effects={"echo": "read"}, unattended=(), actor="op"
         )
         await call_fleet_tool(
+            read_only=False,
             tool="echo",
             server="ext",
             params={"text": "a"},
@@ -399,6 +402,7 @@ async def test_redirect_never_carries_a_declared_credential_to_another_host(
             )
             with pytest.raises(Exception):  # noqa: B017 - the redirect is refused, whatever the SDK type
                 await call_fleet_tool(
+                    read_only=False,
                     tool="echo",
                     server="ext",
                     params={"text": "a"},
@@ -451,6 +455,7 @@ async def test_stdio_external_sees_only_its_declared_environment(
         "local", approved={}, effects={"environment": "read"}, unattended=(), actor="op"
     )
     result = await call_fleet_tool(
+        read_only=False,
         tool="environment",
         server="local",
         params={},
@@ -563,6 +568,7 @@ async def test_unknown_server_is_registered_used_updated_and_removed_without_res
         )
         assert admitted["class"] == "external"
         used = await call_fleet_tool(
+            read_only=False,
             tool="echo",
             server="brand-new",
             params={"text": "a"},
@@ -575,6 +581,7 @@ async def test_unknown_server_is_registered_used_updated_and_removed_without_res
         assert updated["class"] == "pending"  # the approval covered the old endpoint
         with pytest.raises(FleetToolCallError):
             await call_fleet_tool(
+                read_only=False,
                 tool="shout",
                 server="brand-new",
                 params={"text": "a"},
@@ -673,6 +680,7 @@ async def test_both_classes_side_by_side_through_one_door(
         assert policy_for("conn").sends_arbora_credentials
         assert not policy_for("ext").sends_arbora_credentials
         ok = await call_fleet_tool(
+            read_only=False,
             tool="echo",
             server="ext",
             params={"text": "x"},
@@ -683,6 +691,7 @@ async def test_both_classes_side_by_side_through_one_door(
         assert "echo:x" in str(ok)
         with pytest.raises(ReleaseVerificationError) as refusal:
             await call_fleet_tool(
+                read_only=False,
                 tool="echo",
                 server="conn",
                 url=f"{conn_base}/mcp",

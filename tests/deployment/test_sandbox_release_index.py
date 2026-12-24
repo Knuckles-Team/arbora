@@ -64,8 +64,8 @@ def test_up_hands_the_index_only_to_the_fleet_onboarding(
     )
 
     flags = ["--sandbox-release-index", LOCAL] if index else []
-    assert ran[0][3] == "provision-semantic-content" and LOCAL not in ran[0]
-    assert ran[1][3] == "onboard-fleet" and ran[1][6:] == ["--sandbox", *flags]
+    assert ran[0][4] == "provision-semantic-content" and LOCAL not in ran[0]
+    assert ran[1][4] == "onboard-fleet" and ran[1][7:] == ["--sandbox", *flags]
     # No child reads the address from its environment.
     assert children and not any(LOCAL in env.values() for env in children)
 

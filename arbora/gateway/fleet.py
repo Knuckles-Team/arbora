@@ -1,8 +1,7 @@
 """Native swarm supervisory plane (CONCEPT:MERISTEM-OS.safety.ontological-guardrail).
 
 CONCEPT:MERISTEM-OS.state.fleet-supervisory-plane-at — Fleet supervisory plane at scale — SQL
-aggregation, paginated and filtered session queries, and desired-state pause and kill
-reconciliation across hosts
+aggregation, paginated and filtered session queries
 
 A single pane of glass over the running fleet, exposed through the API gateway —
 no separate supervisor service. Everything here surfaces state the ecosystem
@@ -15,11 +14,6 @@ no separate supervisor service. Everything here surfaces state the ecosystem
   Aggregations run in SQL (``COUNT``/``GROUP BY``) and listings are paginated
   + status-filterable, so the handlers stay O(page), not O(fleet)
   (CONCEPT:MERISTEM-OS.state.fleet-supervisory-plane-at).
-* **pause / kill** — emergency containment as *desired-state writes*: targets
-  local to this gateway are cancelled in-process (fast path) and finalized;
-  sessions owned by another host get ``pause_requested``/``kill_requested``,
-  which the owning host's goal loop reconciles on its next tick
-  (CONCEPT:MERISTEM-OS.state.fleet-supervisory-plane-at).
 * **approvals** — pending mutation/risk approvals stored as engine ``action.approval`` control leases,
   read and decided through the parity-covered ``graph_query`` / ``graph_governance``
   tools.
@@ -31,7 +25,6 @@ These handlers are plain Starlette callables mounted by the gateway; the
 from __future__ import annotations
 
 import logging
-import time
 from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any
@@ -41,7 +34,6 @@ from starlette.responses import JSONResponse
 
 from arbora.api.domain.fleet.catalog_machine import CatalogState
 from arbora.api.errors import not_served
-from arbora.core.environment import read_env
 from arbora.fleet.health import (
     AuthorityNotServed,
     FleetAuthorities,
@@ -179,13 +171,6 @@ def _fetch_sessions(
         conn.close()
 
 
-def _multi_host_state() -> bool:
-    """True when sessions may be owned by other hosts (state externalized)."""
-
-    uri = str(read_env("STATE_DB_URI") or "")
-    return uri.startswith(("postgresql://", "postgres://"))
-
-
 def _fleet_authorities(gateway: GatewayState) -> FleetAuthorities:
     """The supervisory readers the gateway holds; unbound readers fail closed."""
     return gateway.fleet_authorities.get_or_build(FleetAuthorities)
@@ -277,106 +262,6 @@ def _group_sessions(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
             }
         )
     return domains
-
-
-def _cancel_session_tasks(session_id: str) -> bool:
-    """Arbora runs no in-process goal loops, so no local task is cancelled."""
-    del session_id
-    return False
-
-
-async def _set_fleet_status(request: Request, new_status: str) -> JSONResponse:
-    """Shared pause/kill: desired-state writes + local fast-path cancel (OS-5.18).
-
-    Body accepts either ``{"session_ids": [...]}`` or ``{"domain": "finance"}``
-    (whole-domain containment). Sessions whose goal loop runs in THIS process
-    are cancelled immediately and set to the final status. With durable state
-    externalized (``state_db_uri``), sessions owned by other hosts instead get
-    ``pause_requested``/``kill_requested``, which the owning host's session
-    loop reconciles (see ``core.sessions._desired_session_action``). Under the
-    single-host SQLite default every session is local, so the final status is
-    applied directly — unchanged behavior.
-    """
-    try:
-        body = await request.json()
-    except ValueError:
-        body = {}
-
-    gateway = gateway_of(request)
-    target_ids = _target_session_ids(gateway, body)
-
-    if not target_ids:
-        return JSONResponse(
-            {
-                "status": "error",
-                "message": "Provide session_ids or a domain to target.",
-            },
-            status_code=400,
-        )
-
-    multi_host = _multi_host_state()
-    requested_status = "pause_requested" if new_status == "paused" else "kill_requested"
-
-    affected, applied = _write_fleet_status(
-        gateway, target_ids, new_status, requested_status, multi_host
-    )
-
-    return JSONResponse(
-        {
-            "status": "success",
-            "action": new_status,
-            "affected": affected,
-            "applied": applied,
-            "count": len(affected),
-        }
-    )
-
-
-def _target_session_ids(gateway: GatewayState, body: dict[str, Any]) -> list[str]:
-    target_ids = list(body.get("session_ids") or [])
-    domain = body.get("domain")
-    if domain and not target_ids:
-        return [
-            session["id"]
-            for session in _fetch_sessions(gateway, domain=domain, limit=_MAX_PAGE)
-            if session.get("id")
-        ]
-    return target_ids
-
-
-def _write_fleet_status(
-    gateway: GatewayState,
-    target_ids: list[str],
-    new_status: str,
-    requested_status: str,
-    multi_host: bool,
-) -> tuple[list[str], dict[str, str]]:
-    applied: dict[str, str] = {}
-    conn = _connect(gateway)
-    try:
-        cur = conn.cursor()
-        for session_id in target_ids:
-            local = _cancel_session_tasks(session_id)
-            status = new_status if local or not multi_host else requested_status
-            cur.execute(
-                "UPDATE sessions SET status = ?, updated_at = ? WHERE id = ?",
-                (status, time.time(), session_id),
-            )
-            applied[session_id] = status
-        conn.commit()
-    finally:
-        conn.close()
-    return list(applied), applied
-
-
-async def fleet_pause(request: Request) -> JSONResponse:
-    """Pause sessions (by ids or whole domain) — sets status='paused', halts loops."""
-    return await _set_fleet_status(request, "paused")
-
-
-async def fleet_kill(request: Request) -> JSONResponse:
-    """Cancel sessions by id or domain for blast-radius containment."""
-    return await _set_fleet_status(request, "cancelled")
 
 
 #: The HTTP status of a refused approval call; any other refusal answers 403.
@@ -616,8 +501,6 @@ def mount_fleet_routes(app, prefix: str = "") -> None:
     route("/fleet/health", fleet_health, ["GET"])
     route("/fleet/events", fleet_events_receive, ["POST"])
     route("/fleet/topology", fleet_topology, ["GET"])
-    route("/fleet/pause", fleet_pause, ["POST"])
-    route("/fleet/kill", fleet_kill, ["POST"])
     route("/fleet/approvals", fleet_approvals, ["GET"])
     route("/fleet/approvals/grant", fleet_grant_approval, ["POST"])
     route("/fleet/actions/verify", fleet_verify_action, ["POST"])

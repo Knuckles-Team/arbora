@@ -155,7 +155,7 @@ async def _sent(context: Any, params: Mapping[str, Any], key: str, version: int)
     from arbora.api.ops.research import FleetCaller
 
     try:
-        return await FleetCaller(context).call(**effect_call(params))
+        return await FleetCaller(context).call(**effect_call(params), read_only=False)
     except ConnectorCallFailed:
         raise OperationRefused("EFFECT_UNCERTAIN", {}) from None
     except OperationRefused as refused:

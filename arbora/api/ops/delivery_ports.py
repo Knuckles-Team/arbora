@@ -238,7 +238,7 @@ class FleetDeliveryConnector:
         if source is None or not source.server:
             raise unavailable("no code-host connector is configured for the proposal")
         return await FleetCaller(self._context).call(
-            source.server, f"{source.id}_{tool}", dict(arguments)
+            source.server, f"{source.id}_{tool}", dict(arguments), read_only=False
         )
 
 

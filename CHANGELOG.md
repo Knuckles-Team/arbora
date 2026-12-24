@@ -109,6 +109,8 @@
 
 ### Removed
 
+- `POST /api/fleet/pause` and `POST /api/fleet/kill` are gone. They changed the state of sessions without asking whose they are. Stop a run with `agents.tasks.cancel` or in the web interface.
+- `federation.sources.register` and query plans no longer take a Cypher text for a database outside. Reach a graph database through its connector with `fleet.call`, and another engine with UQL.
 - **Action needed: arbora writes no memory file to a disk any more.** Memory files were copied to the folder `MEMORY_FILES_ROOT`; the engine keeps every revision, and nothing read the copies. The setting has no effect now. Arbora does not delete the folder; look through it and remove it.
 - Sign-in with SAML. Use a provider with OpenID Connect; Keycloak can stand between.
 - `ingest.submissions.create` and `ingest.pipeline.run`. They stored a job that nothing worked on. Sync a source with `ingest.sources.sync`, or read a page and keep it with `research.web`.
@@ -125,6 +127,8 @@
 
 ### Fixed
 
+- A limit on the number of actions counts every action of its time window. When there are more than arbora can read, the limit counts as reached.
+- `ingest.jobs.cancel` answers `NOT_FOUND` for a job that is not yours to cancel. Before, it answered that nothing was applied.
 - Each request to the engine carries the identity of the one who asks. A request without an identity is refused before it is sent.
 - `ingest.jobs.*` ask the engine as the caller and answer `NOT_FOUND` for work that is no ingest job.
 - An approved step finds the record of its run again when a person confirms it.

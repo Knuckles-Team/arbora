@@ -15,6 +15,7 @@ from arbora.api.ops import plan_execution as _plan_execution
 from arbora.api.ops import processes
 from arbora.api.ops.approvals import handle_approvals_decide
 from arbora.api.registry import Idempotency
+from tests._eg_fakes import service_session
 from tests.api._engine_double import context
 from tests.api.approval_support import EngineLeases, approval_check, person_context
 from tests.pin_lag.test_host_ports_pin_lag import main_shape  # noqa: F401
@@ -171,6 +172,7 @@ async def test_run_binds_ports_and_starts_admitted_plan(
         await handle_approvals_decide(person, decision, None)  # type: ignore[arg-type]
         approved.append(grant["step_id"])
 
+    ctx.caller.session = service_session("tenant:one", "graph")
     ctx.services.update(
         process_wait=wait,
         task_plan_model="model:one",

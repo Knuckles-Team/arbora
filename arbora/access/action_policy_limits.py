@@ -15,6 +15,7 @@ __all__ = [
     "cap_widens",
     "counts_targets",
     "is_rate",
+    "longest_window",
     "read_cap",
     "rule_end",
 ]
@@ -66,6 +67,14 @@ def is_rate(limit: Any) -> bool:
     except (AttributeError, KeyError, OverflowError, TypeError, ValueError):
         return False
     return count >= 0 and math.isfinite(window_s) and window_s > 0
+
+
+def longest_window(*limits: Any) -> float:
+    """The seconds that the decisions of these limits go back; all time if unreadable."""
+    try:
+        return max(float(limit.get("window_s", 3600)) for limit in limits)
+    except (AttributeError, OverflowError, TypeError, ValueError):
+        return math.inf
 
 
 def cap_widens(cap: Any, default: Any) -> bool:

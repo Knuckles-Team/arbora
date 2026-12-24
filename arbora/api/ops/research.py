@@ -286,7 +286,10 @@ async def _admitted_extract(fleet: FleetCaller, binding: Binding, url: str) -> A
 
     await require_current_evidence(fleet.context, binding.server)
     return await fleet.call(
-        binding.server, binding.tool, binding.call_arguments({"url": url})
+        binding.server,
+        binding.tool,
+        binding.call_arguments({"url": url}),
+        read_only=False,  # an archive keeps a copy of the page
     )
 
 
@@ -845,7 +848,9 @@ async def _candidates(
     """The given URLs, or the hits of the best ``web.search`` provider."""
     if params.get("urls"):
         return None, url_hits(params["urls"])
-    searched_by, raw = await fleet.call_capability(SEARCH_CAPABILITY, {"query": query})
+    searched_by, raw = await fleet.call_capability(
+        SEARCH_CAPABILITY, {"query": query}, read_only=True
+    )
     return searched_by, search_hits(raw)
 
 

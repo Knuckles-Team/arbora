@@ -48,6 +48,7 @@ class FleetMeetingSummarizer:
                 "context": dict(context),
                 "attempt": attempt,
             },
+            read_only=False,
         )
         if refused_result(answer) or not _is_run(answer):
             raise OperationRefused("PROVIDER_UNAVAILABLE", {"attempt": attempt})

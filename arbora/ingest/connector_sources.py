@@ -223,6 +223,14 @@ def _knowledge_ingest(client: Any, tenant: str) -> KnowledgeIngest:
     return KnowledgeIngest(MedullaIngestTransport(client, tenant_id=tenant))
 
 
+def _cancel_applied(answer: str) -> bool:
+    """Whether the engine took the cancel; a running sync reads it before its next batch."""
+    if answer == "missing":
+        # The engine's answer for a job that is not this caller's to cancel.
+        raise OperationRefused("NOT_FOUND", {"reason": "job is not yours to cancel"})
+    return answer in ("cancelled", "in_flight")
+
+
 class _ObservedIngest:
     """An ingest service that reports changed pipeline run statuses after each commit.
 
@@ -892,8 +900,7 @@ class ConnectorIngestRunner:
         control = self._control()
         with _caller_session(caller):
             answer = await _seam(work_items.request_cancel, control, job_id)
-        # A running sync reads the request before its next batch.
-        applied = answer in ("cancelled", "in_flight")
+        applied = _cancel_applied(answer)
         return IngestJobControlReceipt(
             job_id=job_id, tenant=tenant, action="cancel", applied=applied
         )

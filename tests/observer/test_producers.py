@@ -211,7 +211,10 @@ async def test_a_pipeline_status_change_emits_one_ci_gate_event() -> None:
             return "receipt"
 
     last: dict[tuple[str, str, str], dict[str, str]] = {}
-    ingest = _ObservedIngest(Inner(), last, "tenant:one", ("everybody",))
+
+    async def hold() -> None: ...
+
+    ingest = _ObservedIngest(Inner(), last, "tenant:one", ("everybody",), hold)
     binding = SimpleNamespace(connector="ci", stream="runs")
     for entities in (
         [run("r1", "queued"), run("r2", "success")],

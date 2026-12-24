@@ -107,7 +107,10 @@ async def _post_to_mattermost(context: Any, channel: str, text: str) -> str:
     if gateway is None:
         raise refused("UNAVAILABLE", "fleet gateway is not bound")
     _binding, result = await call_capability(
-        context, MATTERMOST_POST_CAPABILITY, {"channel": channel, "text": text}
+        context,
+        MATTERMOST_POST_CAPABILITY,
+        {"channel": channel, "text": text},
+        read_only=False,
     )
     if isinstance(result, Mapping) and (result.get("error") or result.get("isError")):
         raise refused("UPSTREAM_FAILED", "the mattermost connector refused the post")

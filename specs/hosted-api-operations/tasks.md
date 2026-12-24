@@ -509,6 +509,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T406 [US1] ARBORA-OPS-R904 Browser graph reads use existing engine-bound operations and query.uql; there is no graph.query and no Cypher text (rollup). Size: L, 4 PRs, 1 day.
 - [ ] T407 [US1] ARBORA-OPS-R904.1 Graph reads: result shape and degraded graphs. Size: M, 1 PR, 4 hours.
 - [ ] T408 [US1] ARBORA-OPS-R904.2 UQL equivalents of the three Cypher callers. Size: M, 1 PR, 4 hours.
+- [ ] T9241 [US1] ARBORA-OPS-R904.3 Refuse a Cypher text for a database outside. Size: S, 1 PR, 2 hours.
 - [ ] T410 [US1] ARBORA-OPS-R906 Specification documents and knowledge-base articles are read operations. Size: M, 2 PRs, 5 hours.
 - [ ] T411 [US1] ARBORA-OPS-R907 Settings write, model lists and configuration views. Size: M, 2 PRs, 5 hours.
 - [ ] T412 [US1] ARBORA-OPS-R908 Ontology object sets, actions and edits are served operations. Size: L, 4 PRs, 1.5 days.

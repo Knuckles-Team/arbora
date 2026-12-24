@@ -113,7 +113,7 @@ def test_delivery_runs_from_slice_to_merge_over_mcp(
         assert context.caller.principal == "svc:scm-github"
         return incoming.pop(0)
 
-    monkeypatch.setattr(scm_intake, "_call_connector", normalize)
+    monkeypatch.setattr(scm_intake, "_read_connector", normalize)
 
     # 1. MCP act: the run opens a delivery and its assignment starts on a reserved lane.
     ask = McpAsk(

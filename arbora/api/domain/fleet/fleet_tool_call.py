@@ -56,23 +56,33 @@ async def call_capability(
     capability: str,
     arguments: Mapping[str, Any],
     *,
+    read_only: bool,
     exclude: Sequence[str] = (),
 ) -> tuple[Binding, Any]:
     """Dispatch the best provider of ``capability``; its binding comes back with the result."""
     binding = (await capability_providers(context, capability, exclude=exclude))[0]
     result = await call_fleet_tool(
-        context, binding.server, binding.tool, binding.call_arguments(arguments)
+        context,
+        binding.server,
+        binding.tool,
+        binding.call_arguments(arguments),
+        read_only=read_only,
     )
     return binding, result
 
 
 async def call_fleet_tool(
-    context: Any, server: str, tool: str, arguments: Mapping[str, Any]
+    context: Any,
+    server: str,
+    tool: str,
+    arguments: Mapping[str, Any],
+    *,
+    read_only: bool,
 ) -> Any:
     """Call one connector tool as the request's caller, checked like ``fleet.call``."""
     from arbora.api.ops.nested_invoke import call_connector
 
-    return await call_connector(context, server, tool, arguments)
+    return await call_connector(context, server, tool, arguments, read_only=read_only)
 
 
 def refused_result(result: Any) -> bool:

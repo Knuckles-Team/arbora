@@ -105,6 +105,7 @@ def _keys(app: SpyApp) -> set[str | None]:
 
 async def _call() -> Any:
     return await call_fleet_tool(
+        read_only=False,
         tool="echo",
         server="ext",
         params={"text": "hi"},

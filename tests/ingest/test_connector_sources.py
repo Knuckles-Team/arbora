@@ -767,3 +767,17 @@ async def test_other_work_is_no_ingest_job(wired: Any) -> None:
             await operation(**asked, **more)
         assert refused.value.code == "NOT_FOUND"
     assert {call for call, _who in engine.asked} == {"get"}
+
+
+@pytest.mark.spec("ARBORA-OPS-R020.6.14")
+async def test_a_cancel_that_the_engine_does_not_admit_is_refused(wired: Any) -> None:
+    """The engine answers ``missing`` for a job that is not this person's to cancel."""
+    item = {"kind": SOURCE_SYNC_KIND, "status": "ready"}
+    runner, engine = await _over_one_connection(wired, item)
+    engine.work_items.cancel = engine._noted(
+        "cancel", lambda **_: {"outcome": "missing"}
+    )
+    asked = {"tenant": "tenant-a", "job_id": "job", "caller": _person("usr:bo")}
+    with pytest.raises(OperationRefused) as refused:
+        await runner.cancel_job(**asked)
+    assert refused.value.code == "NOT_FOUND"

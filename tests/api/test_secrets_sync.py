@@ -27,7 +27,15 @@ class _Store:
         self.writes: list[str] = []
         self.fail_reads = fail_reads
 
-    async def call(self, _context: Any, capability: str, arguments: dict[str, Any]):
+    async def call(
+        self,
+        _context: Any,
+        capability: str,
+        arguments: dict[str, Any],
+        *,
+        read_only: bool,
+    ):
+        assert read_only is (capability == "secrets.get")
         binding = next(c for c in store.CAPABILITIES if c["id"] == capability)
         # the call must fit the tool the connector serves, by the declaration's own mapping
         mapped = {

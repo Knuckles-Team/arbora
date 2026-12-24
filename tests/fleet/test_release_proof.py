@@ -932,7 +932,7 @@ async def test_a_path_without_an_approval_calls_no_asking_tool_of_an_unproven_co
     _view(tmp_path, one=ONE).replace(())
     assert call_needs_approval("one", "wipe")  # nothing is known about it yet
     with pytest.raises(FleetToolCallError, match="APPROVAL_REQUIRED"):
-        await call_fleet_tool(server="one", tool="wipe", params={})
+        await call_fleet_tool(read_only=False, server="one", tool="wipe", params={})
     await _tool(_info(_evidence()))  # the catalog holds it as a declared read
     assert not call_needs_approval("one", "wipe")
     assert call_needs_approval("one", "another")

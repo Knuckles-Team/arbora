@@ -168,7 +168,7 @@ def operations() -> tuple[OpSpec, ...]:
         OpSpec(
             id="federation.sources.register",
             verb=Verb.MANAGE,
-            summary="Register a foreign source with the engine (governed write)",
+            summary="Register a foreign source with the engine; a graph database is reached through its connector",
             examples=("register a federated source",),
             params=eg_method_ref("RegisterForeignSource", "request"),
             result=eg_method_ref("RegisterForeignSource", "result"),

@@ -129,12 +129,12 @@ async def admit_actor(
     return None
 
 
-async def _call_connector(
+async def _read_connector(
     context: Any, server: str, tool: str, arguments: dict[str, Any]
 ) -> Any:
     from arbora.api.ops._common import FleetCaller
 
-    return await FleetCaller(context).call(server, tool, arguments)
+    return await FleetCaller(context).call(server, tool, arguments, read_only=True)
 
 
 def _source(context: Any, connector: str) -> Any:
@@ -241,7 +241,7 @@ async def handle_scm_event(
     if caller.principal != source.principal or caller.tenant != source.tenant:
         raise OperationRefused("SCM_SIGNATURE_INVALID", {})
     answer = _tool_result(
-        await _call_connector(
+        await _read_connector(
             context,
             source.server,
             source.normalize_tool,
@@ -310,7 +310,7 @@ async def handle_scm_poll(
             continue
         source = _source(context, connector)
         page = _tool_result(
-            await _call_connector(
+            await _read_connector(
                 context,
                 source.server,
                 source.list_tool,

@@ -82,7 +82,9 @@ def _absent(result: Any) -> bool:
 
 async def _stored(context: Any, path: str) -> bool:
     """Whether ``path`` holds a secret; the value read is dropped here and never kept."""
-    _binding, result = await call_capability(context, GET, {"key": path})
+    _binding, result = await call_capability(
+        context, GET, {"key": path}, read_only=True
+    )
     if not refused_result(result):
         return True
     if _absent(result):
@@ -107,7 +109,7 @@ async def handle_secrets_sync(
             present.append(key)
         elif supplied.get(key):
             _binding, result = await call_capability(
-                context, SET, {"key": path, "value": supplied[key]}
+                context, SET, {"key": path, "value": supplied[key]}, read_only=False
             )
             if refused_result(result):
                 raise OperationRefused(

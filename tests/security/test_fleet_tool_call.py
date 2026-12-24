@@ -46,6 +46,7 @@ def test_arguments_and_decode(style: str, expected: dict) -> None:
     client = _Client()
     result = run_coroutine(
         call_fleet_tool(
+            read_only=False,
             tool="t",
             server="s",
             actor=_ACTOR,
@@ -63,6 +64,7 @@ def test_failure_is_typed_and_hides_arguments() -> None:
     with pytest.raises(FleetToolCallError) as info:
         run_coroutine(
             call_fleet_tool(
+                read_only=False,
                 tool="t",
                 server="s",
                 actor=_ACTOR,
@@ -78,7 +80,9 @@ def test_unconfigured_server_refuses(monkeypatch: pytest.MonkeyPatch, tmp_path) 
     config.write_text('{"mcpServers": {}}')
     monkeypatch.setenv("MCP_CONFIG", str(config))
     with pytest.raises(FleetToolCallError):
-        run_coroutine(call_fleet_tool(tool="t", server="missing", actor=_ACTOR))
+        run_coroutine(
+            call_fleet_tool(read_only=False, tool="t", server="missing", actor=_ACTOR)
+        )
 
 
 class _Listing(_Client):
@@ -103,7 +107,11 @@ class _Listing(_Client):
 def _read_only(client: _Client, tool: str) -> object:
     return run_coroutine(
         call_fleet_tool(
-            tool=tool, server="s", actor=_ACTOR, client=client, read_only=True
+            tool=tool,
+            server="s",
+            actor=_ACTOR,
+            client=client,
+            read_only=True,
         )
     )
 
