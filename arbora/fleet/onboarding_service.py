@@ -1029,6 +1029,7 @@ def start_fleet_onboarding(
             release_recorder=_release_recorder(fleet_start),
             authority=renew_authority,
             bodies=multiplexer.fleet.bodies,
+            handed=multiplexer.fleet.packs,
             first_answer=getattr(fleet_start, "first_answer", None),
             later_answer=getattr(fleet_start, "later_answer", None),
             listed_tools=lambda name: listed_digest(multiplexer.probed(name)),

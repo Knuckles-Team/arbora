@@ -18,6 +18,7 @@ from arbora.fleet.configured_fleet import (
     ConfiguredView,
     configured_registrations,
 )
+from arbora.fleet.handed_packs import HandedPacks
 from arbora.fleet.multiplexer import MCPMultiplexer
 from arbora.fleet.server_class import ServerClass, policy_for
 from arbora.fleet.server_registry import (
@@ -279,6 +280,7 @@ async def test_a_slow_server_is_asked_for_all_its_lists_at_once() -> None:
 
     session = SimpleNamespace(**{method: answer(method) for method in lists})
     probe = FleetProbe.__new__(FleetProbe)
+    probe._fleet = SimpleNamespace(packs=HandedPacks())
     async with asyncio.timeout(5):
         tools, families, evidence = await probe._ask_for_everything("one", session)
     assert evidence == "" and tools == [] and families[-1] == {}

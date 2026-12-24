@@ -37,6 +37,7 @@ from arbora.fleet.gateway_ops import (
     annotation_effect,
     tool_for_multiplexer_ops,
 )
+from arbora.fleet.handed_packs import HandedPacks
 from arbora.fleet.release_gate import ReleaseGate, admit_connection
 from arbora.fleet.release_record import (
     CheckedRelease,
@@ -174,6 +175,7 @@ class _Mux:
         self.fleet = SimpleNamespace(
             config=RuntimeConfig(),
             declarations=None,
+            packs=HandedPacks(),
         )
 
     def install_registered(self) -> None:

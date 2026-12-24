@@ -703,11 +703,16 @@ class FleetProbe:
             self._probe_protocol_families(server_name, session)
         )
         evidence = asyncio.create_task(read_evidence(server_name, session))
+        packs = self._fleet.packs
+        packed = asyncio.create_task(packs.ask(server_name, session))
         try:
-            return await _list_all_tools(session), await families, await evidence
+            tools = await _list_all_tools(session)
+            packs.keep(server_name, await evidence, await packed)
+            return tools, await families, await evidence
         finally:
             families.cancel()
             evidence.cancel()
+            packed.cancel()
 
     async def _probe_protocol_families(
         self,

@@ -20,6 +20,7 @@ from arbora.fleet.actor_exchange import ActorExchange
 from arbora.fleet.credential_reuse import CredentialReuse
 from arbora.fleet.declarations import Declarations, KnownBodies
 from arbora.fleet.gateway_ops import ConfirmingTools
+from arbora.fleet.handed_packs import HandedPacks
 from arbora.fleet.oauth_brokers import RemoteOAuthBrokers
 from arbora.fleet.virtual_catalog import VirtualCatalog
 
@@ -62,6 +63,8 @@ class FleetState:
     declarations: Declarations = field(default_factory=Declarations)
     #: What the packs of this process hold, for the catalog read.
     bodies: KnownBodies = field(default_factory=KnownBodies)
+    #: The finished packs that the first handshakes hand on to the onboarding.
+    packs: HandedPacks = field(default_factory=HandedPacks)
     #: One refresh of the served catalog at a time: the start and the passes both do it.
     catalog_turn: threading.Lock = field(default_factory=threading.Lock)
     #: Set once the packs of the connectors are in, or none is to come.

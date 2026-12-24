@@ -23,6 +23,7 @@ from arbora.fleet.configured_fleet import (
     configured_registrations,
     is_configured,
 )
+from arbora.fleet.handed_packs import HandedPacks
 from arbora.fleet.server_registry import install_registry_view, registry_view
 from arbora.observability.boot_phases import boot_mark
 from arbora.security.error_surface import carry_errors
@@ -72,6 +73,8 @@ class FleetStart:
         #: Set once arbora serves: the answers of a whole fleet take the interpreter
         #: from the start, and nobody can use a connector before arbora serves.
         self._serving = _event(at_once)
+        #: Where the first handshakes leave the finished packs for the onboarding.
+        self.packs = HandedPacks()
         self._read_records = read_records
         self._settle = settle
         self._remember = remember
@@ -220,6 +223,7 @@ class FleetStart:
         self._loop = asyncio.get_running_loop()
         names, began = list(self._mux.load_catalog()), time.monotonic()
         self._expect(names)
+        self.packs.wanted = True
         async with asyncio.TaskGroup() as tries:
 
             async def serve(name: str) -> str | None:
@@ -231,6 +235,7 @@ class FleetStart:
             tries.create_task(self._keep_records())
             asked = [tries.create_task(serve(name)) for name in names]
             left = [name for name in await asyncio.gather(*asked) if name]
+            self.packs.wanted = False
             boot_mark("fleet_asked")
             logger.log(
                 logging.WARNING if left else logging.INFO,
@@ -382,6 +387,7 @@ def start_configured_fleet(
         at_once=False,
     )
     start.release_recorder = onboarding.release_recorder
+    start.packs = multiplexer.fleet.packs
     start.start()
     return start
 

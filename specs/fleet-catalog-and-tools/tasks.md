@@ -478,7 +478,8 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [x] T203 ARBORA-FLEET-R041.17.1 RETIRED: the engine derives them from the pack.
 - [ ] T9113 ARBORA-FLEET-R041.17.2 A connector with a refused statement is not onboarded.
 - [ ] T9114 ARBORA-FLEET-R041.17.3 A source without a single class is named.
-- [x] T9201 ARBORA-FLEET-R041.29 The statement names the tools in which server and pack differ.
+- [x] T9490 ARBORA-FLEET-R041.29 The statement names the tools in which server and pack differ.
+- [x] T9491 ARBORA-FLEET-R041.30 The first handshake brings the finished pack along.
 - [ ] T9290 ARBORA-FLEET-R041.17.10 Keep the engine's refusal with the digest of the refused content.
 - [ ] T9291 ARBORA-FLEET-R051.3 Judge damaged catalog records per connector and per tool.
 - [ ] T9292 ARBORA-FLEET-R051.4 Write a damaged record again from the proven release.

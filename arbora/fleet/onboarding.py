@@ -53,6 +53,7 @@ from arbora.fleet.declarations import (
     tool_effects,
 )
 from arbora.fleet.fleet_import import GroupImport, Prepared, import_fleet
+from arbora.fleet.handed_packs import HandedPacks, HandedSession
 from arbora.fleet.kept_refusals import KeptRefusals, content_key
 from arbora.fleet.onboarding_capture import (
     FleetEndpoint,
@@ -67,6 +68,7 @@ from arbora.fleet.onboarding_capture import (
 from arbora.fleet.onboarding_steps import (
     CATALOG_STEP,
     IMPORT_STEP,
+    PACK_STEP,
     ProjectionFailed,
     failure_state,
     onboarding_step,
@@ -258,6 +260,8 @@ class FleetOnboarding:
     release_session: Any = None
     #: Keeps the bodies of the captured packs for the catalog read.
     bodies: KnownBodies = field(default_factory=KnownBodies)
+    #: The finished packs that the first handshakes of this start left.
+    handed: HandedPacks = field(default_factory=HandedPacks)
     #: What the engine refused before, so the same pack is not sent to it again.
     refusals: KeptRefusals = field(default_factory=KeptRefusals)
     #: Whether a server answered its first handshake of this start; ``None`` asks nobody.
@@ -859,7 +863,7 @@ class FleetOnboarding:
         if evidence and self.capture is None:
             try:
                 with onboarding_step("capture"):
-                    pack = await self._pack_of(endpoint, auth, evidence)
+                    pack = await self._proven_pack(endpoint, auth, evidence)
                 return proven_report(evidence), pack
             except OtherReleaseServed:
                 logger.info("%s serves another release; it is proven", endpoint.name)
@@ -871,6 +875,32 @@ class FleetOnboarding:
                 return release, await self.capture(endpoint, auth=auth)
             evidence = proven_evidence(endpoint.name)
             return release, await self._pack_of(endpoint, auth, evidence)
+
+    async def _proven_pack(
+        self, endpoint: FleetEndpoint, auth: Any, evidence: str
+    ) -> Any:
+        """The pack of the handshake, else the one that a session of its own gives."""
+        handed = await self._handed(endpoint, evidence)
+        return handed or await self._pack_of(endpoint, auth, evidence)
+
+    async def _handed(self, endpoint: FleetEndpoint, evidence: str) -> Any:
+        """The finished pack that the handshake of this start brought (R041.30).
+
+        ``None`` when it brought none, or when the release names no pack.
+        """
+        from arbora.fleet.delivered import delivered_pack
+
+        packed = self.handed.take(endpoint.name, evidence)
+        if packed is None:
+            return None
+        served = read_release_evidence(evidence)
+        with onboarding_step(PACK_STEP):
+            return await delivered_pack(
+                endpoint.name,
+                HandedSession(packed),
+                await self._release_digests(served),
+                partial(self._wheel_document, served),
+            )
 
     async def _pack_of(self, endpoint: FleetEndpoint, auth: Any, evidence: str) -> Any:
         """The finished pack of the proven release, else the one read from the server."""
