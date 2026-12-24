@@ -5,7 +5,7 @@ from __future__ import annotations
 import builtins
 import sys
 import types
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import pytest
 
@@ -13,7 +13,7 @@ from arbora.access.action_policy import ActionPolicies
 from arbora.fleet import access_contracts as ac
 from arbora.fleet.declarations import Declarations
 from arbora.fleet.state import FleetState
-from arbora.fleet.virtual_catalog import VirtualCatalog
+from arbora.fleet.virtual_catalog import VirtualCatalog, check_mapping
 
 CLS = "https://example.org/onto#Ticket"
 
@@ -118,6 +118,63 @@ def test_registers_unapproved_mappings(fake_sdk) -> None:
     assert connection.endpoint_ref == "fleet://tickets-mcp"
     assert [m.approved for m in catalog.mappings] == [False, False]
     assert catalog.mapping_for(CLS) is None
+
+
+PIPELINE = "https://example.org/onto#Pipeline"
+
+
+def _contracts_of(monkeypatch: pytest.MonkeyPatch, *contracts: _Contract) -> None:
+    module = types.ModuleType("scion_sdk.access_contract")
+    module.parse_access_contracts = lambda _text: contracts  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "scion_sdk.access_contract", module)
+
+
+@pytest.mark.spec("ARBORA-FLEET-R030")
+@pytest.mark.parametrize("bare_first", [True, False])
+def test_contracts_of_two_classes_share_an_entity_and_keep_their_own_fields(
+    bare_first: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bare = _Contract("urn:ac:bare", class_iri=PIPELINE, predicates=())
+    pair = (_Contract("urn:ac:1"), bare)
+    _contracts_of(monkeypatch, *(reversed(pair) if bare_first else pair))
+    catalog = VirtualCatalog()
+    ac.register_access_contracts(_pack(), connector="tickets-mcp", catalog=catalog)
+    [entity] = catalog.contracts["tickets"].entities
+    assert (entity.key, entity.operation) == ("id", "list_tickets")
+    assert entity.fields == ("title",)
+    # The class without fields gets none from the other, and nothing is approved.
+    shown = {m.mapping_id: (m.predicates, m.approved) for m in catalog.mappings}
+    assert shown == {
+        "urn:ac:1": (pair[0].predicates, False),
+        "urn:ac:bare": ((), False),
+    }
+
+
+@pytest.mark.spec("ARBORA-FLEET-R030")
+@pytest.mark.parametrize(
+    "other", [{"key_field": "iid"}, {"operation": "list_all_tickets"}]
+)
+def test_two_ways_to_read_one_entity_stay_apart(
+    other: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    second = _Contract(
+        "urn:ac:2",
+        class_iri=PIPELINE,
+        predicates=(("https://example.org/onto#state", "state"),),
+        **other,  # type: ignore[arg-type]
+    )
+    _contracts_of(monkeypatch, _Contract("urn:ac:1"), second)
+    catalog = VirtualCatalog()
+    ac.register_access_contracts(_pack(), connector="tickets-mcp", catalog=catalog)
+    contract = catalog.contracts["tickets"]
+    assert [entity.fields for entity in contract.entities] == [("title",), ("state",)]
+    assert [mapping.approved for mapping in catalog.mappings] == [False, False]
+    both = replace(
+        catalog.mappings[0],
+        predicates=(*catalog.mappings[0].predicates, *catalog.mappings[1].predicates),
+    )
+    with pytest.raises(ValueError, match="undiscovered fields"):
+        check_mapping(both, contract)  # no single read gives both fields
 
 
 @pytest.mark.asyncio

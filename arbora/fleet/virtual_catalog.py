@@ -57,6 +57,10 @@ class DiscoveredEntity:
     fields: tuple[str, ...]
     operation: str
 
+    def gives(self, mapping: VirtualMapping) -> bool:
+        """Whether this read gives every field that the mapping uses."""
+        return _fields(mapping) <= {self.key, *self.fields}
+
 
 @dataclass(frozen=True, slots=True)
 class MetadataContract:
@@ -66,8 +70,9 @@ class MetadataContract:
     schema_version: str
     entities: tuple[DiscoveredEntity, ...]
 
-    def entity(self, name: str) -> DiscoveredEntity | None:
-        return next((item for item in self.entities if item.name == name), None)
+    def named(self, name: str) -> tuple[DiscoveredEntity, ...]:
+        """The entities of this name: one for each key and operation that reads it."""
+        return tuple(item for item in self.entities if item.name == name)
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,16 +110,19 @@ class ApprovedSourceBinding:
     resource_uri: str
 
 
+def _fields(mapping: VirtualMapping) -> set[str]:
+    return {mapping.key_field, *(field for _, field in mapping.predicates)}
+
+
 def check_mapping(mapping: VirtualMapping, contract: MetadataContract) -> None:
     """Reject mappings that name metadata the connector never declared."""
 
     _require(mapping.source_id == contract.source_id, "mapping/source mismatch")
-    entity = contract.entity(mapping.entity)
-    _require(entity is not None, f"undiscovered entity {mapping.entity!r}")
-    known = {entity.key, *entity.fields} if entity is not None else set()
-    used = {mapping.key_field, *(field for _, field in mapping.predicates)}
-    unknown = sorted(used - known)
-    _require(not unknown, f"undiscovered fields {unknown}")
+    entities = contract.named(mapping.entity)
+    _require(bool(entities), f"undiscovered entity {mapping.entity!r}")
+    # One read must give every field; the fields of two reads never count together.
+    given = any(entity.gives(mapping) for entity in entities)
+    _require(given, f"undiscovered fields among {sorted(_fields(mapping))}")
 
 
 @dataclass(slots=True)
@@ -133,15 +141,20 @@ class OperationAdapter:
     ) -> Any:
         if mapping.source_id != self.connection.source_id:
             raise LookupError("mapping is not registered for this source")
-        entity = self.metadata.entity(mapping.entity)
-        if entity is None:
-            raise LookupError(f"mapping entity {mapping.entity!r} is not registered")
+        operation = self._read_of(mapping).operation
         arguments: dict[str, Any] = {}
         if field is not None:
             arguments["field"] = field
         if values is not None:
             arguments["values"] = tuple(values)
-        return await self.call(entity.operation, arguments)
+        return await self.call(operation, arguments)
+
+    def _read_of(self, mapping: VirtualMapping) -> DiscoveredEntity:
+        """The one read that gives every field of the mapping."""
+        reads = [e for e in self.metadata.named(mapping.entity) if e.gives(mapping)]
+        if len(reads) != 1:  # never a guess between two operations
+            raise LookupError(f"no single read of {mapping.entity!r} is registered")
+        return reads[0]
 
 
 @dataclass(slots=True)
