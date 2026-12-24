@@ -19,7 +19,7 @@ import hashlib
 import json
 import logging
 import re
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from typing import Any
 from urllib.parse import quote
 
@@ -41,6 +41,8 @@ RESOURCES_URI = "connector://resources"
 _CONNECTOR_CLASS = re.compile(
     re.escape(CAT.rsplit("/", 1)[0]) + r"/connector/([a-z0-9][a-z0-9-]*)#[^#/]+$"
 )
+#: The name of the namespace of a class: the last part before the class itself.
+_NAMESPACE = re.compile(r"https?://(?:[^#\s]*/)?([^/#\s]+)[#/][^#/\s]+$")
 _CLASS_NAME = re.compile(r"^[A-Z][A-Za-z0-9]*$")
 
 Triple = tuple[str, str, str | tuple[str]]
@@ -218,8 +220,13 @@ def _unmapped(fields: Any) -> list[str]:
     return sorted(str(n) for n, value in fields.items() if _property_iri(value) is None)
 
 
-def catalog_triples(connector: str, pack: Any) -> list[Triple]:
-    """The catalog triples for one captured pack, in a stable order."""
+def catalog_triples(
+    connector: str, pack: Any, *, others: Collection[str] = ()
+) -> list[Triple]:
+    """The catalog triples for one captured pack, in a stable order.
+
+    ``others`` are the names of the other connectors, whose classes it does not declare.
+    """
     triples: list[Triple] = []
     classes = pack_classes(pack)
     conn = connector_iri(connector)
@@ -262,7 +269,7 @@ def catalog_triples(connector: str, pack: Any) -> list[Triple]:
         elif kind == "skill":
             node = asset_iri(connector, "skill", name)
             triples += _asset(node, f"{CAT}SkillAsset", name, conn, digest)
-    triples += _data_resources(connector, conn, pack, tools, classes)
+    triples += _data_resources(connector, conn, pack, tools, classes, others)
     return triples
 
 
@@ -281,6 +288,7 @@ def _data_resources(
     pack: Any,
     tools: Mapping[str, str],
     classes: Mapping[str, str],
+    others: Collection[str],
 ) -> Iterator[Triple]:
     """One ``cat:DataResource`` per declared source of one class, with its lineage.
 
@@ -300,30 +308,48 @@ def _data_resources(
         if isinstance(description, str) and description.strip():
             yield (node, RDFS_COMMENT, (description.strip()[:500],))
         yield (node, f"{CP}servesClass", served)
-        yield from _own_class(connector, served, classes)
+        yield from _own_class(connector, served, classes, others)
         for tool in source.get("tools") or ():
             if tool in tools:
                 yield (tools[tool], f"{CAT}lineageTo", node)
 
 
-def _own_class(connector: str, served: str, classes: Mapping[str, str]) -> list[Triple]:
+def _own_class(
+    connector: str, served: str, classes: Mapping[str, str], others: Collection[str]
+) -> list[Triple]:
     """Say that a class of the connector's own ontology is a class.
 
     The engine keeps that ontology in a graph of its own, so the tenant graph knows the
     class only from here, and refuses a resource whose class it does not know. A pack
-    speaks for its own namespace alone: not for the engine, nor for another connector.
+    speaks for no class of the engine, nor for one of the ``others``.
     """
-    own = served in classes.values() and _in_own_namespace(connector, served)
+    own = served in classes.values() and _may_declare(connector, served, others)
     return [(served, RDF_TYPE, OWL_CLASS)] if own else []
 
 
-def _in_own_namespace(connector: str, iri: str) -> bool:
-    """Whether the class is under the connector's name, or under how that name begins.
+def _may_declare(connector: str, iri: str, others: Collection[str]) -> bool:
+    """Whether the namespace of the class is the connector's, or nobody's.
 
-    ``caddy-mcp`` may name its namespace ``caddy-mcp`` or ``caddy``.
+    A namespace belongs to the connectors whose name is its name or begins with it:
+    ``caddy-mcp`` may name its namespace ``caddy-mcp`` or ``caddy``. One with a name that
+    no connector has, such as ``ssh-tunnels`` of ``tunnel-manager-mcp``, is free. So is
+    one outside arbora's ontology, unless a connector has its name.
     """
-    found = _CONNECTOR_CLASS.match(iri)
-    return found is not None and f"{connector}-".startswith(f"{found[1]}-")
+    found = _NAMESPACE.match(iri)
+    if found is None or not _outside_the_core(iri):
+        return False
+    name = found[1].lower()
+    return _holds(connector, name) or not any(_holds(other, name) for other in others)
+
+
+def _outside_the_core(iri: str) -> bool:
+    """Whether the engine does not hold the class: only connectors write below its own."""
+    core = CAT.rsplit("/", 1)[0] + "/"
+    return not iri.startswith(core) or bool(_CONNECTOR_CLASS.match(iri))
+
+
+def _holds(connector: str, namespace: str) -> bool:
+    return f"{connector}-".startswith(f"{namespace}-")
 
 
 #: What an IRI never holds: with one of these it could end its place in a triple.

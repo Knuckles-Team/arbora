@@ -937,6 +937,7 @@ class FleetOnboarding:
         from arbora.fleet.catalog_graph import catalog_gaps
         from arbora.fleet.catalog_write import CatalogWrite
         from arbora.fleet.definition_admission import admission_triples
+        from arbora.fleet.server_registry import registered_names
         from arbora.semantic_provisioning import catalog_content_digest
 
         write = CatalogWrite.of(
@@ -944,6 +945,7 @@ class FleetOnboarding:
             item.pack,
             version=catalog_content_digest(item.pack),
             receipts=admission_triples(self._tenant(), item.name, item.receipts),
+            others=(registered_names() | self.catalog_ledger().names) - {item.name},
         )
         report = self.surfaces.setdefault(item.name, {})
         report.update(catalog_gaps(item.pack))

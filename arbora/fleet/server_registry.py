@@ -355,6 +355,12 @@ def registry_view() -> ServerRegistryView | None:
     return _installed
 
 
+def registered_names() -> frozenset[str]:
+    """Every server that the registry knows, also one that is switched off."""
+    view = registry_view()
+    return frozenset(item.name for item in view.snapshot()) if view else frozenset()
+
+
 class ServerRegistry:
     """The engine-backed registry: every write is a create or a compare-and-set."""
 

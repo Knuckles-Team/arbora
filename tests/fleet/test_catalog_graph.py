@@ -444,19 +444,27 @@ CONNECTORS = "https://knuckles-team.github.io/ontology/connector/"
     [
         (f"{CONNECTORS}notes-mcp#Note", True),
         (f"{CONNECTORS}notes#Note", True),
-        (f"{CONNECTORS}not#Note", False),
+        (f"{CONNECTORS}paper-notes#Note", True),  # no connector has this name
+        ("https://old.example.test/kg/notes#Note", True),
+        ("https://old.example.test/kg/paper/Note", True),
         (f"{CONNECTORS}notes-mcp-two#Note", False),
         (f"{CONNECTORS}other#Note", False),
+        (f"{CONNECTORS}other-mcp#Note", False),
+        ("https://old.example.test/kg/other#Note", False),
+        ("https://old.example.test/kg/Other/Note", False),
         (f"{KG}Note", False),
         (f"{CAT}Note", False),
-        ("https://example.test/connector/notes#Note", False),
+        (f"{CONNECTORS}Paper#Note", False),  # no name that a connector can have
         ("urn:arbora:asset:other:tool:run", False),
     ],
 )
-def test_a_pack_declares_classes_in_its_own_namespace_only(iri: str, own: bool) -> None:
-    typed = catalog_graph._own_class("notes-mcp", iri, {"Note": iri})
+def test_a_pack_declares_no_class_of_the_engine_or_of_another_connector(
+    iri: str, own: bool
+) -> None:
+    others = frozenset({"other-mcp", "notes-mcp-two"})
+    typed = catalog_graph._own_class("notes-mcp", iri, {"Note": iri}, others)
     assert typed == ([(iri, RDF_TYPE, catalog_graph.OWL_CLASS)] if own else [])
-    assert catalog_graph._own_class("notes-mcp", iri, {}) == []
+    assert catalog_graph._own_class("notes-mcp", iri, {}, others) == []
 
 
 @pytest.mark.spec("ARBORA-FLEET-R041.17.3")
