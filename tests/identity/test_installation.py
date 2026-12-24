@@ -371,7 +371,8 @@ def test_the_start_compares_the_provider_with_the_store(
     assert caplog.text == ""
     with pytest.raises(SignInMisconfigured, match="different people"):
         _registered([row("https://earlier.example")])
-    for nobody in ([], IdentityRefused("IDENTITY_NOT_INITIALIZED")):
+    empty: tuple[Any, ...] = ([], IdentityRefused("IDENTITY_NOT_INITIALIZED"))
+    for nobody in empty:
         caplog.clear()
         _registered(nobody)
         assert "arbora-identity setup" in caplog.text

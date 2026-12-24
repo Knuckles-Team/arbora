@@ -517,7 +517,7 @@ async def test_a_plan_that_somebody_else_must_approve_stays_open(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     door = await _door("ops.backup", "admin", people=TWO)
-    refused = await approval_wait(_held_call(door, monkeypatch, (ROLE,)))
+    refused: Any = await approval_wait(_held_call(door, monkeypatch, (ROLE,)))
     assert refused.details["reason"] == "another_approver_exists"
     alone = await _door("ops.backup", "admin")
     refused = await approval_wait(_held_call(alone, monkeypatch, ("viewer",)))

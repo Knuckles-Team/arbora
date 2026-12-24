@@ -61,7 +61,7 @@ class WorkedDoor(Door):
 class OwnDoor(WorkedDoor):
     """The one identity of a host without sign-in: the run needs no other worker."""
 
-    def run_worker(self, standing: Any) -> Any:
+    def run_worker(self, standing: Any, submitter: str = "bea") -> Any:
         return None
 
     @property

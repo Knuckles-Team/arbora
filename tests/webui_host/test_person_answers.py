@@ -53,7 +53,10 @@ def _doors(monkeypatch: pytest.MonkeyPatch, answer: ActorContext | Exception) ->
 
 
 def _ask() -> Any:
-    return asyncio.run(person_answers(KEYS)("token"))
+    async def ask() -> Any:
+        return await person_answers(KEYS)("token")
+
+    return asyncio.run(ask())
 
 
 # spec: ARBORA-IDENTITY-R009.3

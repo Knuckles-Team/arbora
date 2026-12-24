@@ -19,7 +19,8 @@ def _session(subject: str, person_id: str = "") -> Any:
 
 class _Links:
     def __init__(self, **linked: str) -> None:
-        self.linked, self.asked = linked, []
+        self.linked = linked
+        self.asked: list[str] = []
 
     async def __call__(self, subject: str) -> str | None:
         self.asked.append(subject)

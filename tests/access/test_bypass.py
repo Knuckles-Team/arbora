@@ -120,8 +120,9 @@ def test_any_other_content_is_off(folder: Path, content: str) -> None:
 def _host(folder: Path, *words: str, **ports: Any) -> int:
     from arbora.identity.bypass_cli import bypass_command
 
-    ports = {"owner": ME, "now_ms": lambda: NOW, "sudo": lambda _user: False} | ports
-    return bypass_command(words, folder=folder, **ports)
+    stated: dict[str, Any] = {"owner": ME, "now_ms": lambda: NOW}
+    stated |= {"sudo": lambda _user: False} | ports
+    return bypass_command(words, folder=folder, **stated)
 
 
 FOR_ED = ("on", "--tenant", "tenant:one", "--person", "person:ed", "--client", "editor")

@@ -221,6 +221,10 @@ def test_the_warmup_composes_inside_its_own_client_scope(monkeypatch) -> None:
     assert scoped == [True, True]
 
 
+def _own() -> Any:
+    return SimpleNamespace(connector="arbora")
+
+
 @pytest.mark.parametrize("head", [None, "sha256:held"])
 @pytest.mark.spec("ARBORA-FLEET-R078")
 async def test_a_start_imports_its_own_packs_only_when_the_store_lacks_them(
@@ -253,11 +257,12 @@ async def test_a_start_imports_its_own_packs_only_when_the_store_lacks_them(
         action_policies=None,
         served_url="http://127.0.0.1:1/mcp",
         before=lambda: before.append(list(imported)),
-        providers=[lambda: SimpleNamespace(connector="arbora")],
+        providers=[_own],
     )
     assert done == (() if head else ("arbora",))
     # Once, before the first of them goes in.
-    assert before == {None: [[]]}.get(head, [])
+    first: dict[str | None, list[Any]] = {None: [[]]}
+    assert before == first.get(head, [])
     assert imported == ([] if head else ["http://127.0.0.1:1/mcp"])
 
 
@@ -303,7 +308,7 @@ async def test_own_packs_leave_the_engine_to_the_connectors_first(
     from arbora.mcp_server import own_packs
 
     steps: list[str] = []
-    content = SimpleNamespace(connector="arbora")
+    content: Any = SimpleNamespace(connector="arbora")
 
     async def missing(*_args: Any) -> list[str]:
         return ["arbora"]

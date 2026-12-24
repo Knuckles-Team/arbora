@@ -49,7 +49,7 @@ TASK_PLAN = {
 
 
 @contextlib.contextmanager
-def _set_up(**settings: str) -> Iterator[tuple[Any, Any, Any, Any]]:
+def _set_up(**settings: Any) -> Iterator[tuple[Any, Any, Any, Any]]:
     with installation(**settings) as (stack, env, provider, browser):
         code, out = run_command(env, "setup")
         assert code == 0, out

@@ -419,7 +419,7 @@ def test_the_paper_order_keeps_the_venue_its_approver_read() -> None:
     from tests.finance import _venue_declared as venue
 
     held = venue.declarations()
-    bound = {"fleet_declarations": held, "tool_declarations": held}
+    bound: dict[str, Any] = {"fleet_declarations": held, "tool_declarations": held}
     host = _Host({"orders.paper_submit": RULE}, **bound)
     order = {"account_id": "acct-1", "symbol": "AAPL", "side": "buy", "qty": 2.0}
     ref = host.planned("orders.paper_submit", order)

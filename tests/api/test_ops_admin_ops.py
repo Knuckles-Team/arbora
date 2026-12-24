@@ -139,7 +139,9 @@ async def test_a_backup_gets_one_new_name_for_each_confirmed_call(engine_calls) 
     with pytest.raises(ValueError, match="Idempotency-Key"):
         await backup(idempotency_key=None)
     with pytest.raises(ValueError, match="destination"):
-        ops_admin.OpsBackupParams(label="nightly", destination="/srv/other")
+        ops_admin.OpsBackupParams.model_validate(
+            {"label": "nightly", "destination": "/srv/other"}
+        )
 
 
 @pytest.mark.spec("ARBORA-OPS-R024.5")

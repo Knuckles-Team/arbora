@@ -11,7 +11,7 @@ import json
 from dataclasses import replace
 from functools import partial
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from scion_sdk.manifest.release_digest import read_release_evidence
@@ -354,7 +354,7 @@ def test_an_unproven_tool_asks_unless_it_declares_a_harmless_effect(
     hints: Any, asks: bool
 ) -> None:
     item = replace(items_from_child_probe("one", _info())[0], annotations=hints)
-    taken = release_proof.unproven(item)
+    taken: Any = release_proof.unproven(item)
     assert taken.details["attended_only"] is asks
     assert (_effect(taken)[0] == "destructive") is asks
 
@@ -370,12 +370,13 @@ def test_an_unproven_connector_gets_no_identity_and_no_other_claim_counts() -> N
         subject_id="component:one",
         details={"_meta": {"consequences": []}, "title": "Wipe"},
     )
-    taken = release_proof.unproven(item)
+    taken: Any = release_proof.unproven(item)
     assert taken.required_scopes == {"mail:send"}
     assert (taken.credential_mode, taken.executor_scopes) == ("delegated", frozenset())
     assert taken.subject_id is None
     assert taken.annotations == CLAIMS  # no capability: arbora never chooses it
-    assert "_meta" not in taken.details and taken.details["title"] == "Wipe"
+    assert taken.details is not None and "_meta" not in taken.details
+    assert taken.details["title"] == "Wipe"
 
 
 @pytest.mark.parametrize(
@@ -676,7 +677,7 @@ async def test_the_scopes_of_a_pack_count_before_the_catalog_is_read(
         tool_for=tool_for_multiplexer_ops(ops),
         policy_check=_allows,
         delegated_call=_allows,
-        confirming_tools=None,
+        confirming_tools=cast(Any, None),
     )
     refused = SimpleNamespace(
         effective_scopes=frozenset({"mcp:delegate"}), session=object()
@@ -828,7 +829,7 @@ async def test_an_index_that_does_not_answer_leaves_the_connector_served(
     assert release_proof.fleet_faults() == {}
 
     # The same connector with a pack in the engine was proven before.
-    release_proof.note_catalog({"one"}, ())
+    release_proof.note_catalog({"one": {}}, ())
     assert release_proof.release_proofs()["one"]["state"] == "was_proven"
     assert release_proof.fleet_faults() == {"release_lost": "one"}
 
@@ -855,7 +856,9 @@ async def test_an_unproven_pack_is_neither_captured_nor_imported(tmp_path) -> No
     async def capture(*_args: Any, **_kwargs: Any) -> Any:
         raise AssertionError("the pack of an unproven release was read")
 
-    onboarding = SimpleNamespace(_admit_release=unproven, capture=capture, surfaces={})
+    onboarding: Any = SimpleNamespace(
+        _admit_release=unproven, capture=capture, surfaces={}
+    )
     onboarding._pack_waits = partial(FleetOnboarding._pack_waits, onboarding)
     endpoint = FleetEndpoint(name="one", url=ONE)
     onboarding._captured = partial(FleetOnboarding._captured, onboarding)
@@ -899,7 +902,7 @@ async def test_another_package_than_the_registered_one_is_refused(tmp_path) -> N
 
     with pytest.raises(ServerClassConflict):
         await FleetOnboarding._admit_release(
-            SimpleNamespace(_verified_release=other),
+            cast(Any, SimpleNamespace(_verified_release=other)),
             FleetEndpoint(name="one", url=ONE),
             auth=None,
         )
@@ -1001,6 +1004,13 @@ def _outside(*tools: tuple[str, str], instructions: str = "") -> dict[str, Any]:
     return info
 
 
+def _far() -> Any:
+    """What the registry holds of the outside server."""
+    found = policy_for("far").registration
+    assert found is not None
+    return found
+
+
 @pytest.mark.spec("ARBORA-FLEET-R101.28")
 def test_a_changed_tool_of_an_outside_server_is_held_also_after_a_restart(
     tmp_path,
@@ -1014,9 +1024,7 @@ def test_a_changed_tool_of_an_outside_server_is_held_also_after_a_restart(
 
     def served(info: dict[str, Any]) -> tuple[set[str], tuple[str, ...]]:
         merged: dict[str, Any] = {}
-        held = catalog_sources._merge_external_items(
-            merged, policy_for("far").registration, info
-        )
+        held = catalog_sources._merge_external_items(merged, _far(), info)
         return {item.name for item in merged.values()}, held
 
     view.note_first_sight("far", {**first, "catalog_family_errors": {"prompts": "E"}})
@@ -1027,13 +1035,13 @@ def test_a_changed_tool_of_an_outside_server_is_held_also_after_a_restart(
 
     registry.remember_first_sight()
     registry.remember_first_sight()  # once is enough
-    assert policy_for("far").registration.approved_by == ""
+    assert _far().approved_by == ""
     _registry(engine, _view(tmp_path, far=FAR)).load()
     assert served(changed) == ({"list"}, ("tool:read",))
 
     # The same name at another address is a new server.
     _registry(engine, _view(tmp_path, far=FAR + "/v2")).load()
-    assert policy_for("far").registration.approved == {}
+    assert _far().approved == {}
     assert INSTRUCTIONS_KEY not in definition_digests([], "")
 
 

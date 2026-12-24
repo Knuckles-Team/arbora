@@ -175,8 +175,8 @@ def test_nothing_made_with_a_stolen_key_is_accepted(store: KeyFiles) -> None:
 def test_arbora_and_the_provider_can_not_sign_for_each_other(store: KeyFiles) -> None:
     make_own_keys(store=store)
     ours, public = _active(store)["active"], published_keys(store)
-    claims = {"sub": "usr:1", "tenant_id": "tenant:one", "aud": PROFILE.audience}
-    claims |= {"iat": NOW, "exp": NOW + 60}
+    claims: dict[str, Any] = {"sub": "usr:1", "tenant_id": "tenant:one"}
+    claims |= {"aud": PROFILE.audience, "iat": NOW, "exp": NOW + 60}
 
     def signed(issuer: str) -> str:
         header = {"alg": "RS256", "kid": ours["kid"]}
@@ -224,9 +224,12 @@ def test_the_published_keys_are_read_once_in_a_while(
 
     reads: list[Any] = []
     monkeypatch.setattr(own_keys, "own_key_store", lambda: None)
-    monkeypatch.setattr(
-        own_keys, "published_keys", lambda store: reads.append(store) or {"keys": []}
-    )
+
+    def published(store: Any) -> dict[str, Any]:
+        reads.append(store)
+        return {"keys": []}
+
+    monkeypatch.setattr(own_keys, "published_keys", published)
     now = SimpleNamespace(monotonic=lambda: 5_000_001.0)
     monkeypatch.setattr(ports, "time", now)
     assert [ports.issuer_public_keys() for _ in range(9)] == [{"keys": []}] * 9

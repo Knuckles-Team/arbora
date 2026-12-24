@@ -20,7 +20,7 @@ from arbora.security.provider_claims import sign_in_clients
 from tests.identity._bearer_fixture import JWKS, NOW, PROFILE, mint
 
 
-def _refusal(token: str, **kwargs: object) -> BearerRefusal:
+def _refusal(token: str, **kwargs: Any) -> BearerRefusal:
     with pytest.raises(BearerRefused) as caught:
         verify_bearer(token, PROFILE, NOW, keys=kwargs.pop("keys", JWKS), **kwargs)
     return caught.value.refusal
@@ -105,7 +105,7 @@ def test_only_a_persons_token_may_live_longer(
         person_clients=sign_in_clients(),
     )
 
-    def lives(seconds: int, **changes: object) -> str:
+    def lives(seconds: int, **changes: Any) -> str:
         return mint(iat=NOW, exp=NOW + seconds, **changes)
 
     person = {"email": "ada@example.invalid", "azp": "web", "client_id": None}
@@ -138,8 +138,8 @@ def test_a_service_token_may_live_longer_only_by_its_own_setting(
     assert service_token_seconds() == 300
     monkeypatch.setenv("ARBORA_SERVICE_TOKEN_MINUTES", "60")
     longer = replace(PROFILE, service_lifetime_seconds=service_token_seconds())
-    service = {"sub": "reports", "azp": "reports", "client_id": None}
-    hour = {"iat": NOW, "exp": NOW + 3600}
+    service: dict[str, Any] = {"sub": "reports", "azp": "reports", "client_id": None}
+    hour: dict[str, Any] = {"iat": NOW, "exp": NOW + 3600}
     assert verify_bearer(mint(**hour, **service), longer, NOW, keys=JWKS)
     with pytest.raises(BearerRefused, match="TOO_LONG") as strict:
         verify_bearer(mint(**hour, **service), PROFILE, NOW, keys=JWKS)
@@ -151,8 +151,9 @@ def test_a_service_token_may_live_longer_only_by_its_own_setting(
         {"azp": "unlisted", "client_id": None},
     )
     for other in others:
+        stated: dict[str, Any] = {**hour, **other}
         with pytest.raises(BearerRefused, match="TOO_LONG"):
-            verify_bearer(mint(**hour, **other), longer, NOW, keys=JWKS)
+            verify_bearer(mint(**stated), longer, NOW, keys=JWKS)
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R009.3")

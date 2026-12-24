@@ -140,8 +140,12 @@ _WISH = {"value": {"theme": "dark"}}
 # spec: ARBORA-A2A-R001.2.2.4
 def test_what_a_run_asked_for_waits_for_its_person_across_a_restart() -> None:
     """The plan lies in the engine: the person confirms it afterwards, and it runs once."""
-    wish = {"op": "preferences.set", "params": _WISH, "idempotency_key": "wish-1"}
-    wish["require_plan"] = True
+    wish = {
+        "op": "preferences.set",
+        "params": _WISH,
+        "idempotency_key": "wish-1",
+        "require_plan": True,
+    }
     order = f"{TOOL_CALL_TRIGGER} {json.dumps({'tool': 'act', 'with': wish})}"
     with _set_up() as (stack, _env, provider, browser):
         ada = enter(provider, browser, "ada")

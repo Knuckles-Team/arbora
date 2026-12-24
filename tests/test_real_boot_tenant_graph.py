@@ -215,6 +215,6 @@ def test_the_graph_of_another_tenant_stays_closed(
             asyncio.run(boot._admit_process_only(*where))
             asyncio.run(_create_foreign_graph(stack))
         with _engine(root, boot.TENANT) as stack:
-            where = (Path(stack["socket_path"]), stack["secret"])
-            asyncio.run(boot._initialize_tenant_identity(*where))
+            socket, secret = Path(stack["socket_path"]), stack["secret"]
+            asyncio.run(boot._initialize_tenant_identity(socket, secret))
             asyncio.run(_check_foreign(stack))

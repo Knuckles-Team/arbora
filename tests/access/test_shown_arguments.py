@@ -37,7 +37,7 @@ pytestmark = pytest.mark.spec("ARBORA-OPS-R918.18")
 
 SECRET = "hunter2-correct-horse"  # sanitizer:ignore - synthetic
 MASK = "[REDACTED_SECRET]"
-CALLER = SimpleNamespace(
+CALLER: Any = SimpleNamespace(
     principal="p",
     tenant="t",
     policy_revision="r",

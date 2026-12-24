@@ -72,7 +72,8 @@ def test_an_opaque_token_is_named_as_such() -> None:
 
 class _Provider:
     def __init__(self, status: int) -> None:
-        self.status, self.asked = status, {}
+        self.status = status
+        self.asked: dict[str, Any] = {}
 
     async def __aenter__(self) -> _Provider:
         return self

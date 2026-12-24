@@ -203,9 +203,9 @@ async def test_what_a_server_declares_counts_until_the_catalog_has_its_new_pack(
     assert await door.effect() == "read"
     row = {"name": "wipe", "annotations": HINTS["destructive"]}
     changed = json.loads(_evidence("b"))
-    info = {"tools": [row], release_proof.EVIDENCE: json.dumps(changed)}
+    door.evidence = json.dumps(changed)
+    info = {"tools": [row], release_proof.EVIDENCE: door.evidence}
     release_proof.note_live_effects("one", info)
-    door.evidence = info[release_proof.EVIDENCE]
     release_proof.keep_proof("one", door.evidence)
     assert await door.effect() == "destructive"
     door.pack = _pack(wipe="destructive")

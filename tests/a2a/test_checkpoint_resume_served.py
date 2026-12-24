@@ -263,6 +263,7 @@ def test_a_run_that_a_restart_cut_off_ends_and_says_so(
             outcomes = await consumer.run_once()
             again = await consumer.run_once()
             item = await second.authority.owned_item(task_id)
+            assert item is not None
             task = second.authority.project_held(item, task_id=task_id)
             stream = await A2AEventStreams(
                 second.log, second.authority

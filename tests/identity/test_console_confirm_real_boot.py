@@ -48,7 +48,7 @@ def _backup_folder() -> Iterator[None]:
 
 
 @contextlib.contextmanager
-def _root(**settings: str) -> Iterator[tuple[Any, ...]]:
+def _root(**settings: Any) -> Iterator[tuple[Any, ...]]:
     with (
         _backup_folder(),
         installation(**settings) as (stack, env, provider, browser),

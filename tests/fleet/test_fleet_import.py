@@ -313,12 +313,12 @@ async def test_a_pack_is_taken_over_before_it_is_read_and_without_its_catalog() 
 
 @pytest.mark.spec("ARBORA-FLEET-R041.17.4")
 async def test_an_unreachable_engine_fails_the_group_and_finishes_nobody() -> None:
-    onboarding = _Onboarding()
+    onboarding: Any = _Onboarding()
 
     async def unreachable(_endpoints: Any, *, refused: Any) -> None:
         raise ConnectionError("engine")
 
-    onboarding.renew = unreachable  # type: ignore[method-assign]
+    onboarding.renew = unreachable
     results = await _run(onboarding, FLEET[:3])
     assert all(isinstance(fault, ConnectionError) for _, fault in results.values())
     assert not [c for c in onboarding.calls if c.startswith("finish")]

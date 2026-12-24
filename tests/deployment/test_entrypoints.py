@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import tomllib
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -64,7 +65,7 @@ def test_the_servers_modules_load_without_garbage_collection() -> None:
     try:
         with console._permanent_modules():
             assert not gc.isenabled()
-            loaded = [object() for _ in range(3)], {"kept": []}
+            loaded: Any = [object() for _ in range(3)], {"kept": []}
         assert gc.isenabled()
         assert gc.get_freeze_count() > before
         with pytest.raises(ImportError), console._permanent_modules():

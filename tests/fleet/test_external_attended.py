@@ -278,7 +278,7 @@ def test_a_literal_secret_in_the_fleet_file_is_reported_by_name_never_by_value(
     with caplog.at_level("WARNING"):
         view = ConfiguredView(configured_registrations(path))
     install_registry_view(view)
-    got = view.get("tool")
+    got: Any = view.get("tool")
     assert got.env == {"MODE": "fast"}
     assert got.refused == ("env:API_TOKEN",)
     logged = " ".join(r.getMessage() for r in caplog.records)

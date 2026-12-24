@@ -121,7 +121,7 @@ def test_a_server_added_at_run_time_is_still_pending(tmp_path) -> None:
 @pytest.mark.parametrize("desired", ["disabled", "removed"])
 @pytest.mark.spec("ARBORA-FLEET-R101.30")
 def test_what_a_person_switched_off_stays_off_after_a_restart(
-    tmp_path, desired: str
+    tmp_path, desired: Any
 ) -> None:
     engine = FakeEngine()
     registry = _registry(engine, _view(tmp_path, one=INSIDE, two=INSIDE))
@@ -157,6 +157,7 @@ def test_the_file_decides_over_a_record_of_an_earlier_start(tmp_path) -> None:
     _registry(engine, view).load()
     policy = policy_for("one")
     assert policy.server_class is ServerClass.CONNECTOR
+    assert policy.registration is not None
     assert policy.registration.url.endswith(":9000/mcp")
 
 
@@ -363,7 +364,7 @@ async def test_a_missing_release_record_is_a_note_for_a_configured_server(
     async def refused(_endpoint: Any, *, auth: Any) -> Any:
         raise ReleaseVerificationError("no record")
 
-    onboarding = SimpleNamespace(_verified_release=refused)
+    onboarding: Any = SimpleNamespace(_verified_release=refused)
     note = await FleetOnboarding._admit_release(
         onboarding, FleetEndpoint(name="one", url=INSIDE["url"]), auth=None
     )
@@ -373,7 +374,8 @@ async def test_a_missing_release_record_is_a_note_for_a_configured_server(
             onboarding, FleetEndpoint(name="late", url=INSIDE["url"]), auth=None
         )
     # No session is needed: the connection itself asks for no release at all.
-    admitted = await admit_connection("one", None, policy_for("one"))
+    no_session: Any = None
+    admitted = await admit_connection("one", no_session, policy_for("one"))
     assert admitted == {"state": "configured", "verified": False}
 
 

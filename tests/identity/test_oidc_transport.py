@@ -144,15 +144,15 @@ def test_a_provider_that_does_not_answer_is_unavailable(
 @pytest.mark.parametrize("place", ["id", "access", "userinfo"])
 def test_tenant_and_groups_are_found_in_each_of_the_three_places(place: str) -> None:
     facts = {"tenant_id": "acme", "groups": ["staff"]}
-    asked = {
+    each: dict[str, dict[str, Any]] = {
         "id": {"stated": facts, "access": "opaque"},
         "access": {"access": facts},
         "userinfo": {
             "access": "opaque",
             "userinfo": httpx.Response(200, json={"sub": "alice", **facts}),
         },
-    }[place]
-    transport, seen = _issuer(**asked)
+    }
+    transport, seen = _issuer(**each[place])
     claims = _exchange(transport).claims
     assert (claims["tenant_id"], claims["groups"]) == ("acme", ["staff"])
     assert claims["nonce"] == "n"

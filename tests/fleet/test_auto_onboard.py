@@ -240,7 +240,7 @@ async def test_status_reports_counts_digests_receipt_and_reason(monkeypatch) -> 
 
 
 class ProjectionOnboarding(RecordingOnboarding):
-    states: list[tuple[str, str]]
+    states: Any
     reprojects: list[str]
 
     async def projection_state(self, connector):

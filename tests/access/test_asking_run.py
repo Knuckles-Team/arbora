@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -24,7 +24,7 @@ pytestmark = pytest.mark.spec("ARBORA-OPS-R918.35")
 
 RUN = "item-1"
 PARAMS = {"theme": "dark"}
-OP = SimpleNamespace(
+OP: Any = SimpleNamespace(
     only_a_person=False,
     id="op",
     effect=SimpleNamespace(value="destructive"),
@@ -89,17 +89,17 @@ async def _asked_in_a_run(runs: Runs) -> tuple[EgPlanStore, str]:
     store = EgPlanStore(
         client,
         lease_kind="fixture.plan",
-        seal_key=b"x" * 32,  # type: ignore[arg-type]
+        seal_key=b"x" * 32,
     )
     # The agent's own block around its tool calls keeps the run.
     with bind_run_tool_subset((), RUN), bind_run_tool_subset(()):
-        binding = bind_plan(OP, PARAMS, CALLER, "g")  # type: ignore[arg-type]
+        binding = bind_plan(OP, PARAMS, CALLER, "g")
     return store, await store.issue(binding, PARAMS)
 
 
 async def test_a_plan_of_a_finished_run_can_still_be_confirmed() -> None:
     store, plan_ref = await _asked_in_a_run(Runs("succeeded"))
-    own = bind_plan(OP, PARAMS, CALLER, "g")  # type: ignore[arg-type]
+    own = bind_plan(OP, PARAMS, CALLER, "g")
     assert (await store.get_console_plan(plan_ref, CALLER, "g"))[1] is None
     assert (await store.validate(plan_ref, own))[1] is None
 
@@ -113,16 +113,17 @@ def _told(refusal: Any) -> dict[str, Any]:
 async def test_a_plan_of_a_run_that_was_cut_off_is_neither_shown_nor_used() -> None:
     runs = Runs("running")
     store, plan_ref = await _asked_in_a_run(runs)
-    own = bind_plan(OP, PARAMS, CALLER, "g")  # type: ignore[arg-type]
+    own = bind_plan(OP, PARAMS, CALLER, "g")
     assert (await store.validate(plan_ref, own))[1] is None
     runs.until = int(time.time() * 1000) - 1
     for held in ("running", "failed"):
         runs.status = held
-        for shown, refusal in (
+        answers: tuple[tuple[Any, Any], ...] = (
             await store.get_console_plan(plan_ref, CALLER, "g"),
             await store.validate(plan_ref, own),
             (None, await store.consume(plan_ref, own)),
-        ):
+        )
+        for shown, refusal in answers:
             assert shown is None and refusal is not None
             told = _told(refusal)
             assert (told["code"], told["details"]) == (
@@ -145,7 +146,7 @@ def _decided(policy: ActionPolicy) -> tuple[str, str | None]:
 
 async def _state(host: _Host, item: str) -> dict[str, Any]:
     context = person_context(host.leases, host.check.host, "ann", "operator")
-    answer = await handle_approvals_get(context, {"approval_id": item}, None)  # type: ignore[arg-type]
+    answer = await handle_approvals_get(context, {"approval_id": item}, cast(Any, None))
     return answer["item"]
 
 

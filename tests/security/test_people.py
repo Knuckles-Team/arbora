@@ -50,7 +50,7 @@ class Engine:
         self.fault: Exception | None = None
         self.records: list[tuple[str, str, str]] = []
         self.notes: list[str] = []
-        self.roles = ("person", "tenant:acme")
+        self.roles: tuple[str, ...] = ("person", "tenant:acme")
         self.signed_in = 0
         self.cut = ALWAYS
         self.sessions: dict[str, str] = {}
@@ -394,7 +394,7 @@ def test_a_new_person_and_a_changed_role_are_recorded_and_nothing_else(
 
     async def promoted(request: Any) -> dict[str, Any]:
         engine.roles = ("editor", "person", "tenant:acme")
-        return await asked(request)
+        return dict(await asked(request))
 
     monkeypatch.setattr(engine, "sign_in", promoted)
     _name(directory, _claims(iat=901, exp=2_002))
@@ -605,7 +605,7 @@ def test_a_sign_out_ends_the_session_and_the_earlier_tokens() -> None:
 
 @pytest.mark.spec("ARBORA-IDENTITY-R055")
 def test_an_unreadable_record_refuses() -> None:
-    engine = Engine()
+    engine: Any = Engine()
     directory = _people(engine)
     _name(directory, _claims())
 
@@ -618,7 +618,7 @@ def test_an_unreadable_record_refuses() -> None:
 
 @pytest.mark.spec("ARBORA-IDENTITY-R055")
 def test_a_right_taken_during_the_sign_in_stays_taken() -> None:
-    engine = Engine()
+    engine: Any = Engine()
     directory = _people(engine)
     apply = engine.sign_in
 

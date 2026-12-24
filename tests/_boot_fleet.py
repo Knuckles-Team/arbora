@@ -90,7 +90,6 @@ async def _serve(delay_s: float, connectors: list[str]) -> None:
             _late(app, delay_s), host="127.0.0.1", port=port, log_level="error"
         )
         server = uvicorn.Server(config)
-        server.install_signal_handlers = lambda: None  # type: ignore[method-assign]
         servers.append(server.serve())
     await asyncio.gather(*servers)
 

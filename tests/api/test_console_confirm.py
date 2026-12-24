@@ -146,7 +146,8 @@ class _Door:
     """The routes of the page over a caller, a provider and held plans of the test."""
 
     def __init__(self, required: RequiredMethods | None = None) -> None:
-        self.caller, self.calls = _person(), []
+        self.caller = _person()
+        self.calls: list[Any] = []
         self.now = float(int(time.time()))
         self.provider, self.plans = _Provider(), _Plans()
         client = FreshClient("corp", ISSUER, "web", PAGE, lambda: "minted")
@@ -157,8 +158,8 @@ class _Door:
             required=required,
             clock=lambda: self.now,
         )
-        auth = AmbientHTTPAuthenticator(console_origin=PAGE, web_client="web")
-        auth.authenticate = self._authenticate  # type: ignore[method-assign]
+        auth: Any = AmbientHTTPAuthenticator(console_origin=PAGE, web_client="web")
+        auth.authenticate = self._authenticate
         bindings = {PLAN_SIGN_IN: PlanSignIn(lambda: flow, "corp")}
         registry = SimpleNamespace(digest="g", get=lambda _op: None)
         services = SimpleNamespace(

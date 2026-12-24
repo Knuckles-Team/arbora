@@ -230,14 +230,19 @@ def test_a_memory_entry_without_a_scope_does_not_count() -> None:
 
 
 # spec: ARBORA-OPS-R867.11
+def _fields(name: str) -> Any:
+    op = get_registry().get(name)
+    assert op is not None and op.params is not None
+    return op.params.model_fields
+
+
 def test_the_target_is_never_a_choice_of_the_request() -> None:
     """The engine takes the owner from the verified identity; no argument names one."""
-    served = get_registry()
-    assert set(served.get("preferences.set").params.model_fields) == {
+    assert set(_fields("preferences.set")) == {
         "value",
         "expected_version",
     }
-    entry = served.get("memory.write").params.model_fields
+    entry = _fields("memory.write")
     assert set(entry) == {
         "key",
         "namespace",

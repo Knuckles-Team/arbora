@@ -56,7 +56,7 @@ class _Fleet:
         self.item: CatalogItem | None = READ
         self.sent: list[str] = []
         self.while_opening: Any = lambda: None
-        self.answer: Any = CallToolResult(content=[], isError=False)
+        self.answer: Any = CallToolResult(content=[], is_error=False)
         self.view = ConfiguredView({"one": _registration()})
         self.view.replace(())
         self.view.keep_proof(_registration(), "proof")
@@ -196,8 +196,9 @@ async def test_a_call_is_refused_when_its_own_admission_changed(
         await fleet.call()
     assert fleet.sent == []
     assert refused.value.code == "UNAVAILABLE"
-    assert "nothing was sent" in refused.value.detail
-    assert reason in refused.value.detail
+    detail = str(refused.value.detail)
+    assert "nothing was sent" in detail
+    assert reason in detail
 
 
 @pytest.mark.parametrize(

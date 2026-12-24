@@ -38,7 +38,8 @@ class _Client:
     """An engine client whose backup answers, refuses or runs out of time."""
 
     def __init__(self, outcome: Any) -> None:
-        self.outcome, self.asked = outcome, []
+        self.outcome = outcome
+        self.asked: list[Any] = []
         self.admin = SimpleNamespace(backup=self._backup)
 
     async def _backup(self, destination: str, label: str) -> Any:

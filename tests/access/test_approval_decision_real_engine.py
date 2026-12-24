@@ -9,7 +9,7 @@ import uuid
 from collections.abc import AsyncIterator
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import msgpack
 import pytest
@@ -394,7 +394,7 @@ async def _process_question(stack: dict[str, Any], _patch: pytest.MonkeyPatch) -
     from medulla.generated import send_by_id
 
     from arbora.api.invoke.approval_rules import rule_node_id, rule_properties
-    from arbora.epistemic import ClientContext, EpistemicClientPool
+    from arbora.epistemic import ClientContext, ConnectClient, EpistemicClientPool
     from arbora.mcp_server.process_send import process_sender
     from arbora.mcp_server.served_invocation import PoolLeases
 
@@ -407,7 +407,7 @@ async def _process_question(stack: dict[str, Any], _patch: pytest.MonkeyPatch) -
         return ClientContext(**{**claims, "roles": (), "delegation": ()})
 
     pool = EpistemicClientPool(
-        MedullaClient.connect,
+        cast(ConnectClient, MedullaClient.connect),
         socket_path=stack["socket_path"],
         auth_secret=stack["secret"],
     )
@@ -432,7 +432,7 @@ async def _process_question(stack: dict[str, Any], _patch: pytest.MonkeyPatch) -
             expiry_ms=600_000,
         )
         async with pool.bind(context(PROCESS_SUBJECT), TENANT_GRAPH) as client:
-            await client.nodes.add(rule_id, body)
+            await cast(Any, client).nodes.add(rule_id, body)
 
     leases = PoolLeases(lambda: pool.bind(context(PROCESS_SUBJECT), TENANT_GRAPH))
 

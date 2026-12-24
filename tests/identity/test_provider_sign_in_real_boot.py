@@ -231,7 +231,7 @@ def confirm(person: Any, operation: str, body: dict[str, Any]) -> tuple[int, Any
 
 @pytest.mark.spec("ARBORA-IDENTITY-R009.3")
 def test_a_person_of_the_provider_works_after_the_first_click() -> None:
-    settings = {
+    settings: dict[str, Any] = {
         "ARBORA_REQUIRED_CLAIM": "groups=staff",
         "ARBORA_EDITOR_CLAIM": "groups=writers",
         "ARBORA_ADMIN_CLAIM": "groups=it",
@@ -280,7 +280,7 @@ def test_arbora_starts_without_the_provider_and_signs_in_when_it_is_back() -> No
         grant = issuer.grant
         issuer.grant = lambda proof: (503, b"{}") if down["now"] else grant(proof)
 
-    settings = {"ARBORA_ADMIN_CLAIM": "groups=it"}
+    settings: dict[str, Any] = {"ARBORA_ADMIN_CLAIM": "groups=it"}
     with installation(prepare, **settings) as (stack, env, provider, browser):
         assert "arbora starts, but" in stack["logs"]()
         down["now"] = False
@@ -309,7 +309,7 @@ def test_arbora_starts_without_the_provider_and_signs_in_when_it_is_back() -> No
 
 @pytest.mark.spec("ARBORA-IDENTITY-R054")
 def test_a_person_who_is_locked_out_on_the_host_is_out_at_once() -> None:
-    settings = {"ARBORA_REQUIRED_CLAIM": "groups=staff"}
+    settings: dict[str, Any] = {"ARBORA_REQUIRED_CLAIM": "groups=staff"}
     with installation(**settings) as (_stack, env, provider, browser):
         code, out = run_command(env, "setup")
         assert code == 0, out

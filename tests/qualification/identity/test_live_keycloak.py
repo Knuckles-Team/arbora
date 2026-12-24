@@ -244,7 +244,7 @@ def _issuer_of(keycloak: Keycloak) -> type[_Issuer]:
             self.jwks_uri = f"{keycloak.issuer}/protocol/openid-connect/certs"
             self.token_url = f"{keycloak.issuer}/protocol/openid-connect/token"
 
-        def token(self, _subject: str, **_stated: Any) -> str:
+        def token(self, subject: str, **_stated: Any) -> str:
             """Only arbora's process needs one; people sign in at the realm."""
             secret = keycloak.secrets[PROCESS_SUBJECT]
             asked = {"client_id": PROCESS_SUBJECT, "client_secret": secret}

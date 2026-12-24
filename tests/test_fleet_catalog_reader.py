@@ -536,12 +536,12 @@ def test_a_kept_snapshot_serves_until_the_fresh_read_ends_and_no_longer() -> Non
 @pytest.mark.spec("ARBORA-FLEET-R041.17.6")
 def test_what_was_taken_away_is_not_served_from_a_kept_snapshot() -> None:
     """Also when the fresh read fails before it reads, or meets a read under way."""
-    port = GatedPort(server_pages=[server_page(SERVER) for _ in range(6)])
+    port: Any = GatedPort(server_pages=[server_page(SERVER) for _ in range(6)])
     port.gate.set()
     reader = FleetCatalogReader(port, snapshot_ttl_s=60.0)
     context = port.read_context
 
-    async def refuse() -> object:
+    async def refuse() -> Any:
         raise ConnectionError("engine")
 
     async def run() -> None:
@@ -549,10 +549,10 @@ def test_what_was_taken_away_is_not_served_from_a_kept_snapshot() -> None:
         reader.forget()
         second = await reader.read()
         assert second is not first
-        port.read_context = refuse  # type: ignore[method-assign]
+        port.read_context = refuse
         with pytest.raises(ConnectionError):
             await reader.read(fresh=True)
-        port.read_context = context  # type: ignore[method-assign]
+        port.read_context = context
         third = await reader.read()
         assert third is not second
         both = await asyncio.gather(reader.read(fresh=True), reader.read())
@@ -610,8 +610,8 @@ def test_a_stale_snapshot_is_served_while_one_refresh_runs() -> None:
         port.gate.set()
         first = await reader.read()
         key = next(iter(reader._snapshots))
-        stamp, *snap = reader._snapshots[key]
-        reader._snapshots[key] = (stamp - 61.0, *snap)
+        stamp, catalog, epoch = reader._snapshots[key]
+        reader._snapshots[key] = (stamp - 61.0, catalog, epoch)
         port.gate.clear()
         stale = await asyncio.wait_for(reader.read(), timeout=1.0)
         assert stale is first

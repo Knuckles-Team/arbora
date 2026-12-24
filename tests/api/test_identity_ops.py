@@ -349,7 +349,7 @@ async def test_own_api_keys_are_read_for_the_verified_caller_only(
         )
     ]
     # The operation takes no parameter and needs a person outside an agent run.
-    assert isinstance(op.params, type) and not op.params.model_fields
+    assert op.params is not None and not op.params.model_fields
     assert op.principals is PrincipalRule.HUMAN_UNDELEGATED
 
     async def malformed(*_a: Any, **_k: Any) -> Any:
