@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from arbora.api.invoke import bootstrap
 from arbora.security import person_reading
 from arbora.security.actor_context import ActorContext, ActorType
 from arbora.security.people import DirectoryPeople, PersonRefused
 from arbora.security.token_age import Cutoff
+from tests.api._support import make_verified_caller
 
 from .test_people import Engine, _claims, _people
 from .test_people import known_scopes as known_scopes
@@ -205,3 +208,108 @@ def test_work_that_goes_on_reads_the_person_at_each_step(
         assert (await people.standing_since("usr:1", 1_000)).scopes == ("kg:read",)
 
     asyncio.run(steps())
+
+
+def _later(monkeypatch: pytest.MonkeyPatch) -> None:
+    """From here on every decision comes after a wait."""
+    monkeypatch.setattr(person_reading, "RIGHT_AWAY_S", -1.0)
+
+
+def _caller(actor: Any) -> Any:
+    session = SimpleNamespace(actor=actor, tenant="acme")
+    make = make_verified_caller("kg:read")
+    return make(principal=actor.actor_id, tenant="acme", session=session)
+
+
+@pytest.fixture
+def current(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """The check that every operation makes directly before it acts."""
+    monkeypatch.setattr(bootstrap, "session_context", lambda _session: {})
+    return bootstrap.verify_current_from_session
+
+
+def test_a_decision_made_right_away_reads_nothing_more(
+    engine: Counted, people: DirectoryPeople, current: Any
+) -> None:
+    async def request() -> None:
+        caller = _caller(await _named(people, _claims()))
+        engine.reads.clear()
+        await current(caller)
+
+    asyncio.run(request())
+    assert engine.reads == []
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"scopes": {"usr:1": ("kg:read",)}},
+        {"status": "disabled"},
+        {"cut": Cutoff(everywhere=1_000)},
+        {"fault": OSError("no answer")},
+    ],
+    ids=["right", "locked", "sessions", "unreadable"],
+)
+def test_what_a_request_does_after_a_wait_is_decided_anew(
+    engine: Counted,
+    people: DirectoryPeople,
+    monkeypatch: pytest.MonkeyPatch,
+    current: Any,
+    change: dict[str, Any],
+) -> None:
+    async def request() -> None:
+        caller = _caller(await _named(people, _claims()))
+        _later(monkeypatch)
+        await current(caller)  # nothing changed: it goes on
+        vars(engine).update(change)
+        with pytest.raises(PermissionError):
+            await current(caller)
+
+    asyncio.run(request())
+
+
+def test_a_sign_out_of_the_person_ends_no_running_work(
+    engine: Counted,
+    people: DirectoryPeople,
+    monkeypatch: pytest.MonkeyPatch,
+    current: Any,
+) -> None:
+    async def request() -> None:
+        caller = _caller(await _named(people, _claims()))
+        _later(monkeypatch)
+        engine.cut = Cutoff(tokens=1_000)
+        await current(caller)
+
+    asyncio.run(request())
+
+
+def test_a_call_that_waited_for_its_connector_is_not_sent_without_the_right(
+    engine: Counted, people: DirectoryPeople, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from arbora.fleet.gateway_ops import _with_present_rights
+
+    async def unchanged() -> str:
+        return ""
+
+    async def request() -> tuple[str, str]:
+        caller = _caller(await _named(people, _claims()))
+        _later(monkeypatch)
+        check = _with_present_rights(caller, unchanged)
+        before = await check()
+        engine.scopes["usr:1"] = ("kg:read",)
+        return before, await check()
+
+    assert asyncio.run(request()) == ("", "the rights of the caller")
+
+
+def test_a_locked_person_is_told_so_and_not_to_sign_in_again(
+    engine: Counted, people: DirectoryPeople
+) -> None:
+    engine.status, engine.cut = "disabled", Cutoff(tokens=1_000)
+    for claims, code in (
+        (_claims(), "TOKEN_SUPERSEDED"),  # a token that was in use
+        (_claims(iat=1_000, exp=2_004), "PERSON_REFUSED"),  # a new one
+    ):
+        with pytest.raises(PersonRefused) as refused:
+            asyncio.run(_named(people, claims))
+        assert refused.value.code == code

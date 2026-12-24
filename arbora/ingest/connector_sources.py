@@ -65,6 +65,7 @@ from arbora.ingest.accepted_contract import (
     show_refused_sync,
 )
 from arbora.observer.ci_gate import changed_runs, emit_changes
+from arbora.security.person_reading import require_present_rights
 
 __all__ = [
     "SOURCE_SYNC_KIND",
@@ -276,6 +277,15 @@ def _checkpoint_namespace(person: str | None) -> str:
         return CHECKPOINT_NAMESPACE
     whose = hashlib.sha256(person.encode()).hexdigest()
     return f"{CHECKPOINT_NAMESPACE}.person.{whose}"
+
+
+async def _still_allowed(caller: Any) -> None:
+    """End a sync whose person lost a right since it began (ARBORA-IDENTITY-R009.8)."""
+    try:
+        await require_present_rights(getattr(caller, "session", None))
+    except PermissionError:
+        reason = "the person of this sync lost a right"
+        raise SourceSyncError("rights_withdrawn", reason) from None
 
 
 class _HostCheckpoints(KvSourceCheckpoints):
@@ -571,7 +581,7 @@ class ConnectorIngestRunner:
         )
 
     def _holder(
-        self, control: _SyncEngine, item_id: str, claim: Mapping[str, Any]
+        self, control: _SyncEngine, item_id: str, claim: Mapping[str, Any], caller: Any
     ) -> Callable[[], Awaitable[None]]:
         """Renews the lease of a running sync, and ends the sync when it may not go on."""
         from arbora import work_items
@@ -582,6 +592,7 @@ class ConnectorIngestRunner:
             )
             if state != "held":
                 raise SourceSyncError(state, "the job of this sync does not go on")
+            await _still_allowed(caller)
 
         return hold
 
@@ -643,7 +654,7 @@ class ConnectorIngestRunner:
                     self._last_runs,
                     tenant,
                     self._readers_of(server),
-                    self._holder(control, item_id, claim),
+                    self._holder(control, item_id, claim, caller),
                 ),
                 server=server,
                 session=FleetSourceSession(self._fleet, caller, server),

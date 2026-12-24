@@ -131,7 +131,7 @@ def _request_caller(
             return OpError("INVALID_ARGUMENT", {"field": "idempotency_key"})
         source = ("key", idempotency_key)
     elif op.effect == Effect.READ:
-        source = ("request", caller.request_id or secrets.token_hex(16))
+        source = ("read", secrets.token_hex(16))
     else:
         return OpError("INVALID_ARGUMENT", {"field": "idempotency_key"})
     raw = json.dumps(
@@ -368,6 +368,16 @@ class _Call:
         return self.plan_ref is not None or self.covered_by is not None
 
     @property
+    def reads_again(self) -> bool:
+        """A connector call that reads, asks nobody and names no key (ARBORA-OPS-R036.7).
+
+        It has no effect to settle and nothing to replay it by, so it is recorded in the
+        audit only.
+        """
+        keyless = self.idempotency_key is None and not self.plan_approved
+        return self.op.effect == Effect.READ and keyless and not self.needs_plan
+
+    @property
     def external_replay(self) -> bool:
         """Whether the effect journal settles this call's replay.
 
@@ -387,6 +397,11 @@ class _Call:
     @property
     def native_replay(self) -> bool:
         return self.op.id in self.services.native_idempotency and not self.needs_plan
+
+    @property
+    def reserves_effect(self) -> bool:
+        """Whether the effect journal holds the call, unless the engine replays it."""
+        return not (self.native_replay or self.reads_again)
 
     @property
     def governed(self) -> bool:
@@ -642,13 +657,19 @@ def _unattended(op_id: str, given: Mapping[str, Any], call: _Call) -> OpError | 
     return attended_refusal(op_id, given, call.caller, call.services.config)
 
 
+def _lacks_replay_owner(call: _Call) -> bool:
+    if not call.governed or call.reads_again:
+        return False
+    return not call.native_replay and not call.external_replay
+
+
 def _execution_refusal(call: _Call) -> OpError | None:
     gate = _person_gate(call)
     if gate is not None:
         return gate
     if _missing_idempotency_key(call):
         return OpError("INVALID_ARGUMENT", {"field": "idempotency_key"})
-    if call.governed and not call.native_replay and not call.external_replay:
+    if _lacks_replay_owner(call):
         # A governed write needs a replay owner: an ops module's
         # NATIVE_IDEMPOTENCY entry or the external effect journal.
         return OpError("UNAVAILABLE", {"reason": "durable effect owner unavailable"})
@@ -920,7 +941,7 @@ async def _reserve_authorized_call(call: _Call) -> Reserved | OpResult | OpError
     if isinstance(audit_ref, OpError):
         return audit_ref
     mark_admitted()
-    if call.native_replay:
+    if not call.reserves_effect:
         return audit_ref, None
     reservation = await _reserve_effect(call)
     if isinstance(reservation, OpError):

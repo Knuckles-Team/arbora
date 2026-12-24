@@ -9,13 +9,20 @@ any wait reads again.
 from __future__ import annotations
 
 import time
-from collections.abc import Mapping, MutableMapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping, MutableMapping
 from dataclasses import dataclass
 from typing import Any
 
 from .token_age import Cutoff
 
-__all__ = ["PersonReading", "keep_for_request", "take_for_request"]
+__all__ = [
+    "PersonReading",
+    "PresentRights",
+    "RightsWithdrawn",
+    "keep_for_request",
+    "require_present_rights",
+    "take_for_request",
+]
 
 #: Where the request keeps it between its first door and the one that names the person.
 _KEY = "arbora.person_reading"
@@ -57,3 +64,43 @@ def take_for_request(
     if isinstance(reading, PersonReading) and reading.serves(token, tenant):
         return reading
     return None
+
+
+class RightsWithdrawn(PermissionError):
+    """The person of a running request lost a right that the request was admitted with."""
+
+
+class PresentRights:
+    """Asks the engine again, after any wait, whether a person still holds their rights.
+
+    The request that named the person has it. What the request does later, for example a
+    step of a plan, a call that waited in a queue or a batch of a sync, asks here first.
+    """
+
+    def __init__(
+        self, held: Iterable[str], read: Callable[[], Awaitable[Iterable[str]]]
+    ) -> None:
+        self._held = frozenset(held)
+        self._read = read
+        self._known_at = time.monotonic()
+
+    async def require(self) -> None:
+        """Return at once when the last read serves; else read.
+
+        Raises:
+            RightsWithdrawn: a right that the request was admitted with is gone.
+            PersonRefused: the person is locked out, or the engine does not answer.
+        """
+        began = time.monotonic()
+        if began - self._known_at <= RIGHT_AWAY_S:
+            return
+        if self._held - frozenset(await self._read()):
+            raise RightsWithdrawn("a right of this person was withdrawn")
+        self._known_at = began
+
+
+async def require_present_rights(session: Any) -> None:
+    """:meth:`PresentRights.require` for the person of ``session``, if it has one."""
+    present = getattr(getattr(session, "actor", None), "present_rights", None)
+    if present is not None:
+        await present.require()

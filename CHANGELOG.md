@@ -50,7 +50,8 @@
 
 ### Changed
 
-- Arbora reads a person's account, token times and rights once for each request instead of several times. After any wait it reads them again: at the use of a plan or an approval, before each step of a run, and at each renewal of a stream.
+- A connector call that only reads and brings no idempotency key is written to the audit only. Sent twice, it reads twice. With a key it is answered from the first answer, as before.
+- Arbora reads a person's account, token times and rights once for each request instead of several times. After any wait it reads them again: at the use of a plan or an approval, before each step of a plan or run, before a call that waited for its connector, before each batch of a sync, and at each renewal of a stream.
 - Upgrade arbora in place: an older arbora can not read the stored registration of a server once this version has noted a failed release proof in it.
 - `access.leases.list` and `access.leases.get` show a plan or an approval without the request it is about. `identity.mode_transition` accepts only `external`. The directory sync leaves the emergency account alone and reports who is missing in the directory. A masked value on the approval page says what kind of value it hides. Ending the sessions of a person says that the session at the provider stays. A stream ends when its person may no longer come in.
 - Every tool of a configured connector asks a person for each call until its release is proven, or until an administrator has confirmed the connector's tools and effects once. `fleet.servers` shows the call that confirms them. A new tool asks again.

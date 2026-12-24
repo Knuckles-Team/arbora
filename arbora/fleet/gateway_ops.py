@@ -30,6 +30,7 @@ from arbora.fleet.catalog_items import definition_digest
 from arbora.fleet.release_proof import EFFECT_ORDER, proven_evidence
 from arbora.fleet.server_class import policy_for
 from arbora.security.anonymous import admitted_actor
+from arbora.security.person_reading import require_present_rights
 
 if TYPE_CHECKING:
     from arbora.api.invoke import FleetCallDecision
@@ -166,14 +167,31 @@ async def require_admission(server: str) -> None:
         _refuse_changed(server, changed)
 
 
+def _with_present_rights(caller: Any, check: AdmissionCheck) -> AdmissionCheck:
+    """``check``, after the question whether the person still holds their rights.
+
+    A call can wait for a free place of its server and for the server's start.
+    """
+
+    async def both() -> str:
+        try:
+            await require_present_rights(getattr(caller, "session", None))
+        except PermissionError:
+            return "the rights of the caller"
+        return await check()
+
+    return both
+
+
 @contextmanager
-def _asked_at_each_read(ops: Any, *item: Any) -> Iterator[None]:
+def _asked_at_each_read(ops: Any, caller: Any, *item: Any) -> Iterator[None]:
     """The transport asks for this prompt or resource again directly before each read."""
 
     async def check() -> str:
-        return "" if await ops.still_shown(*item) else "it is no longer served"
+        shown = await ops.still_shown(caller, *item)
+        return "" if shown else "it is no longer served"
 
-    token = _ADMISSION.set(check)
+    token = _ADMISSION.set(_with_present_rights(caller, check))
     try:
         yield
     finally:
@@ -1009,20 +1027,23 @@ class FleetGateway:
         admitted: AdmittedTool,
         server: str,
         tool: str,
+        arguments: Mapping[str, Any],
+        caller: Any,
         *args: Any,
         **options: Any,
     ) -> Any:
         """Send one admitted call; the transport checks the admission before dispatch."""
 
-        async def check() -> str:
+        async def unchanged() -> str:
             if self._current_tool is None:
                 return ""
             return _what_changed(admitted, await self._current_tool(server, tool))
 
+        check = _with_present_rights(caller, unchanged)
         await self._check_service_call(send, server, check)
         token = _ADMISSION.set(check)
         try:
-            return await send(server, tool, *args, **options)
+            return await send(server, tool, arguments, caller, *args, **options)
         finally:
             _ADMISSION.reset(token)
 

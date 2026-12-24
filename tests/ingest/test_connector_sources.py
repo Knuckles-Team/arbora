@@ -33,6 +33,7 @@ from arbora.ingest.connector_sources import (
     FleetSourceSession,
 )
 from arbora.security.actor_context import ActorType
+from arbora.security.person_reading import RightsWithdrawn
 from arbora.security.session import current_session
 
 DECLARATION = {
@@ -592,6 +593,21 @@ async def test_a_cancelled_sync_stops_before_its_next_batch(wired: Any) -> None:
     context = _asked_by(wired.build(Cancelled()), _person("usr:ada"))
     receipt = (await service.sync_source(context, SYNC, None))["value"]
     assert (receipt["status"], receipt["reason"]) == ("failed", "cancelled")
+    assert wired.ingest.batches == []
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R009.8")
+async def test_a_sync_stops_when_its_person_lost_a_right(wired: Any) -> None:
+    async def withdrawn() -> None:
+        raise RightsWithdrawn("a right of this person was withdrawn")
+
+    ada = _person("usr:ada")
+    present: Any = SimpleNamespace(require=withdrawn)
+    actor = replace(ada.session.actor, present_rights=present)
+    ada.session = replace(ada.session, actor=actor)
+    context = _asked_by(wired.build(_Fleet()), ada)
+    receipt = (await service.sync_source(context, SYNC, None))["value"]
+    assert (receipt["status"], receipt["reason"]) == ("failed", "rights_withdrawn")
     assert wired.ingest.batches == []
 
 

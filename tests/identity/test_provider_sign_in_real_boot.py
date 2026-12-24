@@ -16,6 +16,7 @@ from typing import Any
 from urllib.parse import parse_qs, parse_qsl, urlsplit
 
 import httpx
+import msgpack
 import pytest
 from fastmcp.exceptions import ToolError
 
@@ -479,7 +480,8 @@ def test_a_right_withdrawn_while_an_approval_waits_counts_at_its_use() -> None:
     operation = "eg.graph.CreateNodeIfAbsent"
 
     def body(name: str) -> dict[str, Any]:
-        return {"node_id": f"note:{name}", "properties": {"name": name}}
+        packed = list(msgpack.packb({"name": name}, use_bin_type=True))
+        return {"node_id": f"note:{name}", "properties_msgpack": packed}
 
     settings: dict[str, Any] = {"ARBORA_EDITOR_CLAIM": "groups=writers"}
     with installation(**settings) as (_stack, env, provider, browser):

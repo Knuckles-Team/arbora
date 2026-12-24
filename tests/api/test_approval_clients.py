@@ -654,13 +654,16 @@ def test_every_place_for_a_stated_approval_is_known() -> None:
 def _inside(op_id: str, method: Any) -> dict[str, Any]:
     if op_id == "eg.cluster.BranchWrite":
         return {"mutation": method}
-    envelope = {"mutation": {"operations": [ADD_NODE_STEP, {"method": method}]}}
+    envelope = {"mutation": {"operations": [NEW_NODE_STEP, {"method": method}]}}
     field = CARRIERS[op_id]
     return {field: [envelope] if field.endswith("s") else envelope}
 
 
-ADD_NODE = {"method": "AddNode", "params": {"node_id": "n1", "method": "a plain value"}}
-ADD_NODE_STEP = {"ordinal": 0, "method": ADD_NODE}
+NEW_NODE = {
+    "method": "CreateNodeIfAbsent",
+    "params": {"node_id": "n1", "method": "a plain value"},
+}
+NEW_NODE_STEP = {"ordinal": 0, "method": NEW_NODE}
 EVERY = tuple(get_registry())
 NOT_CARRIED: dict[str, Any] = {
     "an approval": {"method": "GovernedChange", "params": {"op": {"op": "approve"}}},
@@ -671,7 +674,8 @@ NOT_CARRIED: dict[str, Any] = {
     },
     "an administrator's call": {"method": "Backup", "params": {}},
     "a service's call": {"method": "RebalancePlan", "params": {}},
-    "another carrier": {"method": "BranchWrite", "params": {"mutation": ADD_NODE}},
+    "what replaces a node": {"method": "AddNode", "params": {"node_id": "n1"}},
+    "another carrier": {"method": "BranchWrite", "params": {"mutation": NEW_NODE}},
     "a method that is not served": {"method": "NoSuchMethod", "params": {}},
     "no name": {"params": {}},
     "text": "AddNode",
@@ -690,7 +694,7 @@ def test_an_engine_method_carries_only_ordinary_calls(op_id: str, method: Any) -
 
 @pytest.mark.parametrize("op_id", sorted(CARRIERS))
 def test_an_engine_method_carries_an_ordinary_call(op_id: str) -> None:
-    assert content_refusal(op_id, _inside(op_id, ADD_NODE), EVERY) is None
+    assert content_refusal(op_id, _inside(op_id, NEW_NODE), EVERY) is None
     assert content_refusal(op_id, {}, EVERY) is not None
 
 

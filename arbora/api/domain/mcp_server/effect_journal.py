@@ -119,6 +119,7 @@ class EgEffectJournal:
         client, claims = await self._items()
         tenant = str(claims["tenant"])
         item_id = effect_work_item_id(key)
+        written = {"binding": binding}
         with client_scope(client, dict(claims)):
             try:
                 submitted = await self._submit(client, claims, item_id, key, binding)
@@ -130,7 +131,7 @@ class EgEffectJournal:
                     raise
                 return await self._existing(client, tenant, item_id, binding)
             if submitted.get("created"):
-                return await self._acquire(client, tenant, item_id)
+                return await self._acquire(client, tenant, item_id, written)
             return await self._existing(client, tenant, item_id, binding)
 
     async def _submit(
@@ -165,7 +166,9 @@ class EgEffectJournal:
             }
         )
 
-    async def _acquire(self, client: Any, tenant: str, item_id: str) -> Any:
+    async def _acquire(
+        self, client: Any, tenant: str, item_id: str, written: Mapping[str, str]
+    ) -> Any:
         answer = await client.work_items.claim(
             {
                 "schema_version": "1",
@@ -189,6 +192,7 @@ class EgEffectJournal:
                 "worker_id": str(answer.get("lease_holder_ref", self._worker)),
                 "lease_epoch": int(answer.get("lease_epoch", 0)),
                 "fencing_token": int(answer.get("fencing_token", 0)),
+                "metadata": dict(written),
             },
             sort_keys=True,
         )
@@ -209,17 +213,15 @@ class EgEffectJournal:
 
     async def complete(self, reference: str, outcome: OpResult | OpError) -> None:
         fence = json.loads(reference)
+        metadata = fence.pop("metadata")
         client, claims = await self._items()
         now_ms = int(time.time() * 1000)
         with client_scope(client, dict(claims)):
-            item = await client.work_items.get(
-                tenant=fence["tenant"], work_item_id=fence["work_item_id"]
-            )
-            metadata = dict((item or {}).get("metadata") or {})
+            # The engine compares: this lease holds, and the item is as it was submitted.
             stored = await client.work_items.cas_metadata(
                 tenant=fence["tenant"],
                 work_item_id=fence["work_item_id"],
-                expected_status=[str((item or {}).get("status"))],
+                expected_status=["leased", "running"],
                 now_ms=now_ms,
                 expected_lease={
                     "worker_ref": fence["worker_id"],

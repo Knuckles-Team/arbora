@@ -29,7 +29,12 @@ from arbora.core.settings import RuntimeConfig
 
 from .actor_context import ActorContext, ActorType
 from .own_process import NO_REQUEST
-from .person_reading import PersonReading, keep_for_request, take_for_request
+from .person_reading import (
+    PersonReading,
+    PresentRights,
+    keep_for_request,
+    take_for_request,
+)
 from .proposer import acts_for_another, is_service
 from .provider_claims import (
     EDITOR_CLAIM,
@@ -278,6 +283,22 @@ def _token_claims(claims: Mapping[str, Any]) -> dict[str, Any]:
     return {name: value for name, value in claims.items() if name != "auth_type"}
 
 
+def _raise_first(refusals: list[BaseException | None]) -> None:
+    for refusal in filter(None, refusals):
+        raise refusal
+
+
+def _failure(answer: Any) -> BaseException | None:
+    return answer if isinstance(answer, BaseException) else None
+
+
+def _too_old(cutoff: Any, claims: Mapping[str, Any] | None) -> BaseException | None:
+    """Why a token of these claims does not count; ``None`` when it does."""
+    if claims is None or isinstance(cutoff, BaseException):
+        return _failure(cutoff)
+    return PersonRefused("TOKEN_SUPERSEDED") if cutoff.refuses(claims) else None
+
+
 def _without_wait(
     turn: asyncio.Lock, reading: PersonReading | None
 ) -> PersonReading | None:
@@ -354,15 +375,36 @@ class DirectoryPeople:
         if not delegated:
             self._comes_in(reading.principal, claims)
         await self._note_page_names(actor, claims, reading.person)
-        return self._as_person(actor, claims, reading.person)
+        named = self._as_person(actor, claims, reading.person)
+        return dataclasses.replace(
+            named, present_rights=self._present_rights(actor, claims, named)
+        )
+
+    def _present_rights(
+        self, actor: ActorContext, claims: Mapping[str, Any], named: ActorContext
+    ) -> PresentRights:
+        """What the request asks after a wait: the account, its sessions, its rights."""
+        started = int(self._clock())
+
+        async def now() -> tuple[str, ...]:
+            person = await self.standing_since(named.person_id, started)
+            return self._as_person(actor, claims, person).roles
+
+        return PresentRights(named.roles, now)
 
     async def _read(
-        self, principal: str, claims: Mapping[str, Any] | None = None
+        self,
+        principal: str,
+        claims: Mapping[str, Any] | None = None,
+        *,
+        account_first: bool = False,
     ) -> PersonReading:
         """Everything that a decision about the person needs, read together now.
 
         ``claims`` are those of a token of the person's own, which has to be young enough.
-        A part that can not be read refuses.
+        A part that can not be read refuses. A token from before gets "sign in again";
+        with ``account_first`` a locked account is named instead, because a new token of
+        that person would be refused as well.
         """
         began, token = time.monotonic(), "" if claims is None else self._key(claims)
         parts: tuple[Any, Any] = await asyncio.gather(
@@ -371,12 +413,8 @@ class DirectoryPeople:
             return_exceptions=True,
         )
         cutoff, person = parts
-        if isinstance(cutoff, BaseException):
-            raise cutoff
-        if claims is not None and cutoff.refuses(claims):
-            raise PersonRefused("TOKEN_SUPERSEDED")
-        if isinstance(person, BaseException):
-            raise person
+        refusals = [_too_old(cutoff, claims), _failure(person)]
+        _raise_first(refusals[::-1] if account_first else refusals)
         return PersonReading(principal, cutoff, person, token, self._tenant(), began)
 
     async def _read_for(
@@ -581,7 +619,7 @@ class DirectoryPeople:
             return reading
         found = await self.linked(subject)
         if found:
-            return await self._read(found, claims)
+            return await self._read(found, claims, account_first=True)
         self._let_in_new()
         return None
 
