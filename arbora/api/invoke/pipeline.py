@@ -76,6 +76,7 @@ from arbora.api.invoke.pipeline_services import (
     _valid_key,
 )
 from arbora.api.invoke.plan import bind_plan
+from arbora.api.invoke.plan_outcome import DISPATCH_TIMEOUT_SECONDS
 from arbora.api.invoke.privacy import mask_persisted_arguments
 from arbora.api.invoke.recommendation_gate import gate_result
 from arbora.api.invoke.refusal_fix import names_the_fix
@@ -108,8 +109,6 @@ from arbora.security.operation_result import OpError, OpResult
 
 _logger = logging.getLogger(__name__)
 
-DISPATCH_TIMEOUT_SECONDS = 320
-
 
 def _request_caller(
     op: Any,
@@ -134,12 +133,22 @@ def _request_caller(
         source = ("read", secrets.token_hex(16))
     else:
         return OpError("INVALID_ARGUMENT", {"field": "idempotency_key"})
+    return replace(
+        caller, request_id=effect_key(caller.tenant, caller.principal, op.id, *source)
+    )
+
+
+def effect_key(tenant: str, principal: str, op_id: str, *source: str) -> str:
+    """The journal key of one call; for a confirmed one ``source`` names its plan."""
     raw = json.dumps(
-        [caller.tenant, caller.principal, op.id, *source],
-        ensure_ascii=False,
-        separators=(",", ":"),
+        [tenant, principal, op_id, *source], ensure_ascii=False, separators=(",", ":")
     ).encode()
-    return replace(caller, request_id=hashlib.sha256(raw).hexdigest())
+    return hashlib.sha256(raw).hexdigest()
+
+
+def may_change(op: Any) -> bool:
+    """Whether the operation is no read by its declaration, or a connector call."""
+    return bool(op.effect != Effect.READ or op.id == "fleet.call")
 
 
 class OperationRefused(Exception):
@@ -409,7 +418,8 @@ class _Call:
 
     @property
     def governed(self) -> bool:
-        return self.op.effect != Effect.READ or self.op.id == "fleet.call"
+        """Audited and settled by its record; so is a read that a person confirmed."""
+        return may_change(self.op) or self.needs_plan
 
     async def effect(self, plan_ref: str | None) -> OpError | OpResult | None:
         return await _effect(

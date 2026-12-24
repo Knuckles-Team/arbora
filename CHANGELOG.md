@@ -141,6 +141,7 @@
 
 ### Fixed
 
+- A use-case run goes on after its approved step has run. Before, it waited for ever. A confirmed call whose process ended is shown as unknown, and `security.evaluate` is in the audit log.
 - A call that is refused while the connectors still come up says after how many seconds to try again.
 - A person who sees less in a source no longer makes later syncs of other people skip records. Where a connector is reached with the caller's own credential, each person has a checkpoint of their own; the first sync after the update reads such a source again.
 - A limit on the number of actions counts every action of its time window. When there are more than arbora can read, the limit counts as reached.

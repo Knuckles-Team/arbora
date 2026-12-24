@@ -280,6 +280,10 @@ class OpSpec(BaseModel):
         if self.effect is not Effect.READ and self.audit is AuditClass.NONE:
             raise ValueError("mutating operation requires an audit class")
 
+    def _check_confirmed_is_audited(self) -> None:
+        if self.confirm is not Confirm.NONE and self.audit is AuditClass.NONE:
+            raise ValueError("a confirmed operation requires an audit class")
+
     def _apply_default_confirm(self) -> None:
         if self.confirm is None:
             default = {Effect.DESTRUCTIVE: Confirm.PLAN, Effect.ADMIN: Confirm.CONSOLE}
@@ -292,4 +296,5 @@ class OpSpec(BaseModel):
         self._check_surfaces_and_audit()
         self._check_function_mark()
         self._apply_default_confirm()
+        self._check_confirmed_is_audited()
         return self

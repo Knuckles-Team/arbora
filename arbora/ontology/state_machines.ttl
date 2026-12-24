@@ -768,14 +768,15 @@ arbora:WorkstreamAttachmentMachine_attached-detach-detached a owl:Class ;
 arbora:PlanLeaseMachine a owl:Class, :StateMachine ;
     rdfs:subClassOf :StateMachine ;
     rdfs:label "Plan lease" ;
-    rdfs:comment "The confirmation lease of one previewed plan: issued, consumed once before its hard expiry, executed, then done or failed; an issued plan that reaches its hard expiry expires." ;
+    rdfs:comment "The confirmation lease of one previewed plan: issued, consumed once before its hard expiry, executed, then done or failed; an issued plan that reaches its hard expiry expires, and a call that was begun and left no outcome is unknown until its journal row ends." ;
     :initialState arbora:PlanIssued ;
     :hasState arbora:PlanIssued ,
         arbora:PlanConsumed ,
         arbora:PlanExecuting ,
         arbora:PlanDone ,
         arbora:PlanFailed ,
-        arbora:PlanExpired .
+        arbora:PlanExpired ,
+        arbora:PlanUnknown .
 
 arbora:PlanState a owl:Class ;
     rdfs:subClassOf :State ;
@@ -827,6 +828,10 @@ arbora:PlanExpired a owl:Class ;
     rdfs:subClassOf arbora:PlanTerminalState ;
     :storedForm "expired" .
 
+arbora:PlanUnknown a owl:Class ;
+    rdfs:subClassOf arbora:PlanState ;
+    :storedForm "unknown" .
+
 arbora:PlanLeaseMachine_Event_consume a owl:Class ;
     rdfs:subClassOf arbora:PlanEvent ;
     :storedForm "consume" .
@@ -846,6 +851,10 @@ arbora:PlanLeaseMachine_Event_finish_err a owl:Class ;
 arbora:PlanLeaseMachine_Event_expire a owl:Class ;
     rdfs:subClassOf arbora:PlanEvent ;
     :storedForm "expire" .
+
+arbora:PlanLeaseMachine_Event_lose a owl:Class ;
+    rdfs:subClassOf arbora:PlanEvent ;
+    :storedForm "lose" .
 
 arbora:PlanLeaseMachine_issued-consume-consumed a owl:Class ;
     rdfs:subClassOf arbora:PlanTransition ;
@@ -883,6 +892,30 @@ arbora:PlanLeaseMachine_issued-expire-expired a owl:Class ;
     :fromState arbora:PlanIssued ;
     :toState arbora:PlanExpired ;
     :firedBy arbora:PlanLeaseMachine_Event_expire .
+
+arbora:PlanLeaseMachine_consumed-lose-unknown a owl:Class ;
+    rdfs:subClassOf arbora:PlanTransition ;
+    :fromState arbora:PlanConsumed ;
+    :toState arbora:PlanUnknown ;
+    :firedBy arbora:PlanLeaseMachine_Event_lose .
+
+arbora:PlanLeaseMachine_executing-lose-unknown a owl:Class ;
+    rdfs:subClassOf arbora:PlanTransition ;
+    :fromState arbora:PlanExecuting ;
+    :toState arbora:PlanUnknown ;
+    :firedBy arbora:PlanLeaseMachine_Event_lose .
+
+arbora:PlanLeaseMachine_unknown-finish_ok-done a owl:Class ;
+    rdfs:subClassOf arbora:PlanTransition ;
+    :fromState arbora:PlanUnknown ;
+    :toState arbora:PlanDone ;
+    :firedBy arbora:PlanLeaseMachine_Event_finish_ok .
+
+arbora:PlanLeaseMachine_unknown-finish_err-failed a owl:Class ;
+    rdfs:subClassOf arbora:PlanTransition ;
+    :fromState arbora:PlanUnknown ;
+    :toState arbora:PlanFailed ;
+    :firedBy arbora:PlanLeaseMachine_Event_finish_err .
 
 # ---------------------------------------------------------------------------
 # Messaging intake lease (ARBORA-MESSAGING-R800.1003, R800.1005).

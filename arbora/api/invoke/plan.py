@@ -56,6 +56,8 @@ class PlanState(StrEnum):
     DONE = "done"
     FAILED = "failed"
     EXPIRED = "expired"
+    #: The call was begun, and nobody knows how it ended.
+    UNKNOWN = "unknown"
 
 
 class PlanEvent(StrEnum):
@@ -64,10 +66,12 @@ class PlanEvent(StrEnum):
     FINISH_OK = "finish_ok"
     FINISH_ERR = "finish_err"
     EXPIRE = "expire"
+    #: The process that made the call is gone, or it left no record of it.
+    LOSE = "lose"
 
 
 _P, _V = PlanState, PlanEvent
-#: The six legal edges of the plan lease machine (ARBORA-OPS-R901). ``consume``
+#: The legal edges of the plan lease machine (ARBORA-OPS-R901, R901.1). ``consume``
 #: also needs the guard ``before_hard_expiry``, decided by :func:`plan_state`.
 PLAN_EDGES: Mapping[tuple[PlanState, PlanEvent], PlanState] = MappingProxyType(
     {
@@ -77,6 +81,11 @@ PLAN_EDGES: Mapping[tuple[PlanState, PlanEvent], PlanState] = MappingProxyType(
         (_P.EXECUTING, _V.FINISH_ERR): _P.FAILED,
         (_P.CONSUMED, _V.FINISH_ERR): _P.FAILED,
         (_P.ISSUED, _V.EXPIRE): _P.EXPIRED,
+        (_P.CONSUMED, _V.LOSE): _P.UNKNOWN,
+        (_P.EXECUTING, _V.LOSE): _P.UNKNOWN,
+        # The journal may still learn how it ended.
+        (_P.UNKNOWN, _V.FINISH_OK): _P.DONE,
+        (_P.UNKNOWN, _V.FINISH_ERR): _P.FAILED,
     }
 )
 #: A lease is issued first; every plan reference starts here.
@@ -106,13 +115,12 @@ def transition(state: PlanState, event: PlanEvent) -> PlanState:
     return target
 
 
+#: The engine knows only whether the lease was used; how the call ended is in the effect
+#: journal (``plan_outcome``).
 _ENGINE_STATUS = MappingProxyType(
     {
         "active": PlanState.ISSUED,
         "consumed": PlanState.CONSUMED,
-        "executing": PlanState.EXECUTING,
-        "done": PlanState.DONE,
-        "failed": PlanState.FAILED,
     }
 )
 

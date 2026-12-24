@@ -69,7 +69,7 @@ def approval_scope(
         return plain_scope(approval_ref)
     if not proofs.covers(context.caller.tenant, connector):
         return plain_scope(approval_ref)
-    from arbora.api.invoke.pipeline import DISPATCH_TIMEOUT_SECONDS
+    from arbora.api.invoke.plan_outcome import DISPATCH_TIMEOUT_SECONDS
 
     plan = _approved_plan(context, params, op, approval_ref)
 
