@@ -53,7 +53,10 @@ def content_providers() -> tuple[ContentProvider, ...]:
     return tuple(
         (
             lambda r=resolved: ConnectorContent(
-                connector=r.name, package_root=r.dirs.root, package_version=r.version
+                connector=r.name,
+                package_root=r.dirs.root,
+                package_version=r.version,
+                distribution=r.distribution,
             )
         )
         for resolved in content_connectors()

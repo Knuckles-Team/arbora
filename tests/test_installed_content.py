@@ -99,6 +99,22 @@ def test_discovery_finds_content_only_package_and_arbora(installed: Path) -> Non
 
 
 @pytest.mark.spec("ARBORA-HOST-R001.10")
+def test_content_names_its_distribution_so_nothing_searches_the_installation(
+    installed: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import importlib.metadata
+
+    keep = tuple(p for p in content_providers() if p().connector.startswith("fixture-"))
+    assert {p().distribution for p in keep} == {"fixture_more", "fixture_skills"}
+
+    def search() -> None:
+        raise AssertionError("the whole installation was searched")
+
+    monkeypatch.setattr(importlib.metadata, "packages_distributions", search)
+    register_installed_content(FastMCP("t"), keep)
+
+
+@pytest.mark.spec("ARBORA-HOST-R001.10")
 def test_duplicate_skill_identity_keeps_first_and_reports(
     installed: Path, caplog: pytest.LogCaptureFixture
 ) -> None:

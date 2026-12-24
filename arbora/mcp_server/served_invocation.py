@@ -4,7 +4,7 @@ The served process exposes ``POST <prefix>/v1/ops/<op_id>`` and the hosted
 A2A operation bridge through one :class:`HostedInvocation`. This module joins
 the parts that already exist:
 
-* the generated operation registry (``registry_factory.get_registry``);
+* the generated operation registry (``registry_factory.served_registry``);
 * the caller and service EG client factories and the bound operation runtime
   (``arbora.api.invoke.bootstrap``) over one :class:`EpistemicClientPool`;
 * the EG control-lease plan store;
@@ -969,7 +969,7 @@ def compose_served_invocation(
     )
     from arbora.api.invoke.pipeline_services import EXTERNAL_EFFECT_OPERATIONS
     from arbora.api.invoke.plan import PLAN_LEASE_KIND, EgPlanStore
-    from arbora.api.ops.registry_factory import get_registry
+    from arbora.api.ops.registry_factory import served_registry
     from arbora.api.policy.eunomia import PolicyGate
     from arbora.epistemic import ClientContext
     from arbora.mcp_server.hosted_invocation import HostedInvocation
@@ -1169,7 +1169,7 @@ def compose_served_invocation(
     # make their engine ``Identity`` requests as the host service identity of this tenant.
     identity_port = _identity_port(bindings, runtime, service_claims, session)
 
-    registry = get_registry()
+    registry = served_registry()
     changes: dict[str, Any] = {"schema_validate": validate_provider_schema}
     if registry.get("fleet.call") is not None:
         if fleet_effect is None:

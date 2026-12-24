@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
+from functools import lru_cache
 from inspect import iscoroutinefunction
 from types import ModuleType
 
@@ -59,6 +60,19 @@ def _with_host_rule(ops: Iterable[OpSpec]) -> list[OpSpec]:
     if stale := HOST_ONLY - {op.id for op in ruled}:
         raise ValueError(f"host-only rule names no operation: {sorted(stale)}")
     return ruled
+
+
+@lru_cache(maxsize=1)
+def _composed(compose: Callable[[], Registry]) -> Registry:
+    return compose()
+
+
+def served_registry() -> Registry:
+    """The registry of this process, composed once (ARBORA-HOST-R046).
+
+    It is immutable and follows from the installed packages alone.
+    """
+    return _composed(get_registry)
 
 
 def get_registry() -> Registry:

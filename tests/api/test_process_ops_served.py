@@ -158,6 +158,9 @@ def stack(monkeypatch: pytest.MonkeyPatch) -> Any:
         "apply_pending_scopes",
         lambda curated, _s: (list(curated), []),
     )
+    # The served registry is composed once for each composer; this one is new.
+    compose = registry_factory.get_registry
+    monkeypatch.setattr(registry_factory, "get_registry", lambda: compose())
     from arbora.security import request_identity
 
     known = request_identity.session_scopes

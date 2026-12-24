@@ -880,13 +880,13 @@ def _build_server(
 
     import time
 
-    from arbora.api.ops.registry_factory import get_registry
+    from arbora.api.ops.registry_factory import served_registry
     from arbora.fleet.agent_surface import deployed_surface, register_agent_surface
 
     register_agent_surface(
         mcp,
         deployed_surface(
-            get_registry(),
+            served_registry(),
             clock_ms=lambda: int(time.time() * 1000),
             catalog=host.fleet.catalog_reader,
         ),
