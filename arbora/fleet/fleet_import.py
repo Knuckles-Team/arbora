@@ -2,9 +2,10 @@
 
 Connectors are read and checked at the same time. Two steps follow. The first takes every
 connector that is ready: it reads what they need, the policy judges all of their imports at
-once, and the packs are imported a few at a time. While it works, the next group gathers in
-front of it, so a slow connector delays nobody. The second takes every connector whose pack
-is in: their catalogs and receipts share one write, beside the import of the next group.
+once, and the packs are imported. The next connectors that are ready do not wait for it, so a
+slow connector delays nobody; all of them share the places for imports. The second takes
+every connector whose pack is in: their catalogs and receipts share one write, beside the
+imports.
 A connector that met a passing fault is tried again after a moment, three times in all.
 """
 
@@ -34,8 +35,8 @@ __all__ = ["GroupImport", "Prepared", "import_fleet"]
 
 #: How many connectors are read at the same time.
 READ_AT_ONCE = 32
-#: How many packs are imported at the same time; the engine commits one at a time.
-IMPORTS_AT_ONCE = 4
+#: How many packs a pass imports at the same time; the engine joins so many in one commit.
+IMPORTS_AT_ONCE = 16
 #: What a step lets gather before it starts with an incomplete group.
 GATHER_SECONDS = 0.2
 #: How long no connector was ready before the catalog is read with the imported ones.
@@ -65,6 +66,8 @@ class Prepared:
     projection_failure: Exception | None = None
     #: What the policy says about the source mappings of the pack.
     mappings: Sequence[Any] = ()
+    #: The places for imports; all connectors of a pass share them.
+    places: asyncio.Semaphore = field(default_factory=partial(asyncio.Semaphore, 1))
 
     @property
     def name(self) -> str:
@@ -158,11 +161,12 @@ class GroupImport:
             _try_approved_once(changed, getattr(decisions, "approved", ()))
 
             async def step(item: Prepared) -> None:
-                await self._ensure_authority()
-                item.sent = True
-                await self.onboarding.import_prepared(item, decisions, components)
+                async with item.places:
+                    await self._ensure_authority()
+                    item.sent = True
+                    await self.onboarding.import_prepared(item, decisions, components)
 
-            await self._each(changed, step, IMPORTS_AT_ONCE)
+            await self._each(changed, step, len(changed))
         await self._keep_receipt(kept)
         await self._each(kept, self.onboarding.keep_projection, READ_AT_ONCE)
         await self._each(self._left(), self.onboarding.take_over, READ_AT_ONCE)
@@ -219,8 +223,12 @@ class _FleetImport:
     #: The imported ones again, for the read of the catalog.
     shown: asyncio.Queue[Prepared | None] = field(default_factory=asyncio.Queue)
     done: asyncio.Queue[list[Outcome] | None] = field(default_factory=asyncio.Queue)
-    #: Set while the first step has nothing to import.
+    #: Set while no group is on its way through the first step.
     idle: asyncio.Event = field(default_factory=asyncio.Event)
+    importing: int = 0
+    places: asyncio.Semaphore = field(
+        default_factory=lambda: asyncio.Semaphore(IMPORTS_AT_ONCE)
+    )
     imports_over: bool = False
     #: The servers that did not answer at first, and set once only they are left.
     silent: set[str] = field(default_factory=set)
@@ -287,6 +295,7 @@ class _FleetImport:
 
     async def _import(self, group: list[Prepared]) -> list[Outcome]:
         """Import a group and hand it on; return the connectors that it stopped."""
+        self._share_places(group)
         failed = await self.onboarding.import_group(group) if group else {}
         self._hand_on([item for item in group if item.name not in failed])
         return [
@@ -322,19 +331,31 @@ class _FleetImport:
     async def _bring_in(self) -> None:
         await self._read_catalog()
         self.idle.set()
-        async for batch in _groups(self.ready, len(self.endpoints)):
-            self.idle.clear()
-            await self._take(batch)
-            self.idle.set()
+        async with asyncio.TaskGroup() as groups:
+            async for batch in _groups(self.ready, len(self.endpoints)):
+                self.idle.clear()
+                self.importing += 1
+                groups.create_task(self._take(batch))
         self.imports_over = True
         self.imported.put_nowait(None)
         self.shown.put_nowait(None)
 
     async def _take(self, batch: list[_Read]) -> None:
         stopped = [(e, False, fault) for e, item, fault in batch if item is None]
-        stopped += await self._import([item for _, item, _ in batch if item])
+        group = [item for _, item, _ in batch if item]
+        stopped += await self._import(group)
         self.done.put_nowait(stopped)
         self._settle(endpoint.name for endpoint, _, _ in stopped)
+        self._over()
+
+    def _share_places(self, group: list[Prepared]) -> None:
+        for item in group:
+            item.places = self.places
+
+    def _over(self) -> None:
+        self.importing -= 1
+        if not self.importing:
+            self.idle.set()
 
     async def _read_catalog(self) -> None:
         """Read the recorded catalogs before the first write makes that expensive."""

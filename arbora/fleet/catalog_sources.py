@@ -137,7 +137,7 @@ def _scopes(value: Any, field_name: str) -> frozenset[str]:
 
 
 def _admitted_servers(
-    snapshot: Any, damaged: DamagedRecords
+    snapshot: Any, damaged: DamagedRecords, read: Callable[[Any], _Stored]
 ) -> tuple[dict[str, _ServerPolicy], dict[str, Any], list[CatalogItem]]:
     """The policy and the subject of each registered server, and all their items.
 
@@ -151,7 +151,7 @@ def _admitted_servers(
             continue
         name = server.component.server_name
         try:
-            subject, policy, items = _read_server(server)
+            subject, policy, items = read(server)
         except UnicodeDecodeError:
             damaged.take_out(name, "a text of its pack is not UTF-8")
         except ValueError as fault:  # these name a field and never its value
@@ -162,7 +162,11 @@ def _admitted_servers(
     return admitted, subjects, stored
 
 
-def _read_server(server: Any) -> tuple[Any, _ServerPolicy, tuple[CatalogItem, ...]]:
+#: The subject and the policy of a stored server, and its items.
+_Stored = tuple[Any, _ServerPolicy, tuple[CatalogItem, ...]]
+
+
+def _read_server(server: Any) -> _Stored:
     subject = getattr(server.component, "component_id", None)
     policy = _verified_server_policy(server.content.body)
     if policy.credential_mode == "service" and not (
@@ -640,28 +644,48 @@ def _merge_sdk_items(
         merged[item.id] = item
 
 
-def _server_record_digests(snapshot: Any) -> dict[str, str]:
-    """One digest per server over its verified engine entries and bodies.
+def _server_record_digest(server: Any) -> str:
+    """One digest over the verified engine entries and bodies of a server.
 
     A connector redeploy republishes its pack, which changes this digest
     (ARBORA-FLEET-R040.3)."""
-    digests: dict[str, str] = {}
-    for server in getattr(snapshot, "servers", ()):
-        name = server.component.server_name
-        hasher = hashlib.sha256()
-        rows = sorted(
-            (
-                str(provided.entry.kind),
-                str(provided.entry.upstream_name),
-                bytes(getattr(getattr(provided, "content", None), "body", b"") or b""),
-            )
-            for provided in server.provides
+    hasher = hashlib.sha256()
+    rows = sorted(
+        (
+            str(provided.entry.kind),
+            str(provided.entry.upstream_name),
+            bytes(getattr(getattr(provided, "content", None), "body", b"") or b""),
         )
-        for kind, upstream, body in rows:
-            hasher.update(kind.encode() + b"\0" + upstream.encode() + b"\0")
-            hasher.update(hashlib.sha256(body).digest())
-        digests[name] = hasher.hexdigest()
-    return digests
+        for provided in server.provides
+    )
+    for kind, upstream, body in rows:
+        hasher.update(kind.encode() + b"\0" + upstream.encode() + b"\0")
+        hasher.update(hashlib.sha256(body).digest())
+    return hasher.hexdigest()
+
+
+class _OncePerServer[T]:
+    """What is made from a stored server, made once for each record object.
+
+    The records are immutable, and a changed one arrives as a new object. A fleet that
+    starts is merged after every answer of a server, and most of its records are the
+    same then (ARBORA-FLEET-R101.31).
+    """
+
+    def __init__(self, make: Callable[[Any], T]) -> None:
+        self._make = make
+        self._made: dict[str, tuple[Any, T]] = {}
+
+    def __call__(self, server: Any) -> T:
+        name = server.component.server_name
+        made = self._made.get(name)
+        if made is None or made[0] is not server:
+            made = self._made[name] = (server, self._make(server))
+        return made[1]
+
+    def each(self, snapshot: Any) -> dict[str, T]:
+        servers = getattr(snapshot, "servers", ())
+        return {server.component.server_name: self(server) for server in servers}
 
 
 #: The parts of a probe that its items are made from.
@@ -746,6 +770,8 @@ class CombinedFleetSource:
         self._on_redeploy = on_redeploy
         self._digests: dict[str, str] = {}
         self._probed = _ProbedItems()
+        self._stored = _OncePerServer(_read_server)
+        self._record_digest = _OncePerServer(_server_record_digest)
         self._marked: dict[str, _Marked] = {}
         #: What the last result was made from, and that result.
         self._last: tuple[tuple[Any, ...], list[Any], tuple[CatalogItem, ...]] | None
@@ -763,7 +789,7 @@ class CombinedFleetSource:
         Their cached live probe predates the redeploy: it is dropped through
         ``on_redeploy`` and left out of this merge, so the engine's current
         record is served until a fresh probe answers (ARBORA-FLEET-R040.3)."""
-        digests = _server_record_digests(snapshot)
+        digests = self._record_digest.each(snapshot)
         changed = {
             name
             for name, digest in digests.items()
@@ -822,7 +848,7 @@ class CombinedFleetSource:
     ) -> tuple[CatalogItem, ...]:
         snapshot, blind = self._with_names(snapshot)
         damaged = DamagedRecords.of(snapshot)
-        admitted, subjects, stored = _admitted_servers(snapshot, damaged)
+        admitted, subjects, stored = _admitted_servers(snapshot, damaged, self._stored)
         probe = _without(probe, damaged.out, admitted, blind=blind)
         merged = _eg_merged_items(stored, admitted, subjects)
         packs = pack_effects(admitted, merged.values()), _pack_scopes(admitted)

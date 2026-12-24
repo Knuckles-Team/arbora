@@ -349,6 +349,50 @@ async def test_the_catalog_is_merged_again_only_after_a_change(tmp_path) -> None
     assert await source() == ()
 
 
+@pytest.mark.spec("ARBORA-FLEET-R101.31")
+async def test_a_stored_server_is_read_once_however_often_the_fleet_is_merged(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from arbora.fleet import catalog_sources
+
+    _view(tmp_path, one=INSIDE)
+    policy = catalog_sources._ServerPolicy(
+        required_scopes=frozenset(),
+        credential_mode="user",
+        executor_scopes=frozenset(),
+        fleet_effects={},
+    )
+    read: list[Any] = []
+
+    def reading(server: Any) -> Any:
+        read.append(server)
+        return "subject", policy, ()
+
+    monkeypatch.setattr(catalog_sources, "_read_server", reading)
+
+    def stored(name: str) -> Any:
+        component = SimpleNamespace(server_name=name)
+        return SimpleNamespace(registration=object(), component=component, provides=())
+
+    kept, replaced = stored("two"), stored("three")
+    snapshots = [(kept, replaced), (kept, replaced), (kept, stored("three"))]
+    probes = [{"one": _info(text)} for text in ("a", "b", "c")]
+
+    async def verified() -> Any:
+        return SimpleNamespace(servers=snapshots.pop(0))
+
+    async def live() -> Any:
+        return probes.pop(0)
+
+    async def sdk() -> Any:
+        return []
+
+    source = CombinedFleetSource(verified=verified, live=live, sdk=sdk)
+    for text in ("a", "b", "c"):
+        assert [item.description for item in await source()] == [text]
+    assert read[:2] == [kept, replaced] and len(read) == 3
+
+
 @pytest.mark.spec("ARBORA-FLEET-R101.30")
 @pytest.mark.real_release_gate
 async def test_a_missing_release_record_is_a_note_for_a_configured_server(

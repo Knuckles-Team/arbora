@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+from functools import partial
 from types import SimpleNamespace
 from typing import Any
 
@@ -174,6 +175,34 @@ async def test_a_slow_connector_joins_a_later_group(
             assert not late & set(done)
             answer.set()  # only now they answer
     assert set(done[-len(late) :]) == late and len(done) == len(FLEET)
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.17.4")
+async def test_groups_import_side_by_side_and_share_the_places() -> None:
+    """An import that takes long holds one place and no other connector."""
+    onboarding, hang = _Onboarding(), asyncio.Event()
+    first, later = FLEET[0].name, FLEET[1].name
+    onboarding.slow[later] = asyncio.Event()
+    running: set[str] = set()
+    most: list[int] = []
+    begins = {first: onboarding.slow[later].set}
+    waits = {first: hang.wait}
+    beside: list[bool] = []
+    ends = {later: lambda: (beside.append(first in running), hang.set())}
+
+    async def importing(item: Prepared, _decisions: Any, _components: Any) -> None:
+        running.add(item.name)
+        most.append(len(running))
+        begins.get(item.name, lambda: None)()
+        await waits.get(item.name, partial(asyncio.sleep, 0.01))()
+        running.discard(item.name)
+        ends.get(item.name, lambda: None)()
+
+    onboarding.import_prepared = importing  # type: ignore[method-assign]
+    results = await asyncio.wait_for(_run(onboarding, FLEET[:60]), 20)
+    assert len(results) == 60 and set(results.values()) == {(True, None)}
+    assert beside == [True], "the second group did not wait for the first"
+    assert max(most) == fleet_import.IMPORTS_AT_ONCE
 
 
 @pytest.mark.spec("ARBORA-FLEET-R041.17.4")
