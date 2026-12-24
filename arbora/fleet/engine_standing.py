@@ -25,6 +25,7 @@ __all__ = [
     "Part",
     "Standing",
     "component_of",
+    "or_unasked",
 ]
 
 logger = logging.getLogger(__name__)
@@ -98,6 +99,10 @@ def _refuse(server: str, reason: str, retry_after_s: int | None = None) -> NoRet
     )
 
 
+async def _anybody(_item: Any) -> None:
+    """The caller has passed every check of rights already."""
+
+
 class EngineStanding:
     """Asks the engine about what is used, and reads a changed catalog again."""
 
@@ -106,10 +111,14 @@ class EngineStanding:
         ask: Callable[[str, Part], Awaitable[Standing]],
         read_again: Callable[[], Awaitable[Any]],
         learn: Callable[[str, str], str] = lambda _server, _registration: "",
+        out: Callable[[str], str] = lambda _server: "",
     ) -> None:
         self._ask = ask
         #: Takes the registration of a connector; answers why it allows no use.
         self._learn = learn
+        #: Why this process serves the connector to nobody. It is asked after the engine,
+        #: whose newer record may have ended the reason.
+        self._out = out
         self._read_again = read_again
         self._reading = asyncio.Lock()
         #: For each part the standing after which the catalog was last read again.
@@ -130,6 +139,16 @@ class EngineStanding:
             logger.debug("the question about %s failed", server, exc_info=True)
         _refuse(server, "the engine cannot be asked whether it still holds it", 5)
 
+    async def refusal_of(self, server: str) -> str:
+        """Why nothing goes to this connector now; empty when it may (R101.41)."""
+        from arbora.api.invoke.pipeline import OperationRefused
+
+        try:
+            now = await self._asked(server, ("mcp_server", server))
+        except OperationRefused as unknown:
+            return str(unknown.details["reason"])
+        return now.refusal() or self._out(server)
+
     async def current(
         self,
         server: str,
@@ -137,8 +156,13 @@ class EngineStanding:
         find: Callable[[], Awaitable[Any]],
         *,
         shared: bool = True,
+        admit: Callable[[Any], Awaitable[None]] = _anybody,
     ) -> Any:
         """The item that ``find`` gives, once it is what the engine holds now.
+
+        ``admit`` raises for a caller who may not use the item. It runs before a refusal
+        that gives a reason, so nobody learns from one what is hidden from them
+        (ARBORA-FLEET-R101.43).
 
         ``shared`` takes the answer that this invocation has already; the last check
         before the dispatch asks again.
@@ -148,8 +172,7 @@ class EngineStanding:
             return await self._asked(server, part)
 
         now = await (shared_fact(("standing", server, part), ask) if shared else ask())
-        if reason := now.refusal():
-            _refuse(server, reason)
+        await self._require_in(server, now, find, admit)
         item = await find()
         if item is None or now.shows(item):
             return item
@@ -157,7 +180,20 @@ class EngineStanding:
         if item is None or item.held is None or now.shows(item):
             # Without a pack in the catalog the use has the rules of a connector without one.
             return item
+        await admit(item)
         _refuse(server, "the pack of the connector is changing now", 5)
+
+    async def _require_in(
+        self,
+        server: str,
+        now: Standing,
+        find: Callable[[], Awaitable[Any]],
+        admit: Callable[[Any], Awaitable[None]],
+    ) -> None:
+        """Refuse a connector that is out, with the reason for who may know it."""
+        if reason := now.refusal() or self._out(server):
+            await admit(await find())
+            _refuse(server, reason)
 
     async def _after_reading(
         self,
@@ -177,3 +213,26 @@ class EngineStanding:
             await self._read_again()
             self._read_for[name] = now
             return await find()
+
+
+class _Unasked(Standing):
+    """No engine was asked, so no catalog is older than its answer."""
+
+    def shows(self, _item: Any) -> bool:
+        return True
+
+
+def or_unasked(
+    standing: EngineStanding | None, out: Callable[[str], str]
+) -> EngineStanding:
+    """``standing``, or for a host without the engine's catalog the process's memory."""
+    if standing is not None:
+        return standing
+
+    async def nothing(_server: str, _part: Part) -> Standing:
+        return _Unasked(None, None)
+
+    async def kept() -> None:
+        return None
+
+    return EngineStanding(nothing, kept, out=out)

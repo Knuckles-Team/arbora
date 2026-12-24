@@ -474,6 +474,10 @@ def _names_of(row: Mapping[str, Any]) -> list[str]:
     return [str(name) for name in names]
 
 
+#: How often one outcome is written against a record that others change meanwhile.
+_WRITE_TRIES = 5
+
+
 class ConfiguredRegistry(ServerRegistry):
     """The registry of record; a configured server gets a record with its first change."""
 
@@ -535,6 +539,10 @@ class ConfiguredRegistry(ServerRegistry):
         for current, pack in self._first_records(list(self._lacking())):
             self._remember(current, PACK_EFFECTS, **pack)
 
+    def unwritten(self) -> frozenset[str]:
+        """The connectors whose last outcome the engine has not taken yet."""
+        return self._view.proof_unwritten
+
     def remember_proofs(self) -> None:
         """Try again to write the outcomes that the engine did not take."""
         for name in sorted(self._view.proof_unwritten):
@@ -544,14 +552,26 @@ class ConfiguredRegistry(ServerRegistry):
         """Record how the last check of a release ended (ARBORA-FLEET-R101.42)."""
         self._view.proof_unwritten |= {name}
         try:
-            self._write_proof(name)
-        except Exception:  # the next pass tries again
+            self._write_or_reread(name)
+        except Exception:  # it is tried again after a minute
             logger.warning("%s: the check is not recorded", name, exc_info=True)
             return
         self._view.proof_unwritten -= {name}
 
-    def _write_proof(self, name: str) -> None:
-        reason, current = self._view.failed(name), self._record(name)
+    def _write_or_reread(self, name: str) -> None:
+        """Write the outcome; start anew at once when somebody else wrote meanwhile."""
+        for _ in range(_WRITE_TRIES - 1):
+            current = self._record(name)
+            try:
+                return self._write_proof(name, current)
+            except Exception:
+                now = self._record(name)
+                if now is None or current is None or now.revision == current.revision:
+                    raise
+        return self._write_proof(name, self._record(name))
+
+    def _write_proof(self, name: str, current: ServerRegistration | None) -> None:
+        reason = self._view.failed(name)
         ended = bool(reason or self._view.proven_evidence(name))
         if current is None or not ended or current.proof_failed == reason:
             return

@@ -14,6 +14,7 @@ from arbora.fleet import onboarding as _onboarding_module
 from arbora.fleet.asked_calls import AskedCalls
 from arbora.fleet.catalog_items import CatalogItem, FleetCatalog
 from arbora.fleet.declarations import Declarations
+from arbora.fleet.engine_standing import EngineStanding, Standing
 from arbora.fleet.gateway_ops import ConfirmingTools, FleetGateway
 from arbora.fleet.listed_servers import DIRECT_CALL_REQUIRED
 from arbora.fleet.multiplexer_ops import MultiplexerOps
@@ -351,6 +352,9 @@ def test_a_schema_that_is_not_projected_shows_with_its_sizes() -> None:
     )
 
 
+ITEM_IDS = tuple(item.id for item in _items())
+
+
 async def _refused(gateway: FleetGateway, caller: Any) -> list[tuple[str, Any]]:
     found = []
     for call in (
@@ -379,17 +383,89 @@ async def test_content_of_a_server_with_secrets_goes_only_to_the_person(
     assert mux.reads == [(FULL, SKILL_URI)]
 
 
+REVOKED = "the connector is taken out, its proof was revoked"
+
+
+def _taken_out(monkeypatch: pytest.MonkeyPatch, hidden: frozenset[str]) -> Any:
+    _patch_delegation(monkeypatch)
+    asked = frozenset({"files:read"})
+    monkeypatch.setattr(
+        "arbora.fleet.multiplexer_ops.asked_scopes", lambda _server: asked
+    )
+
+    async def held(_server: str, _part: Any) -> Standing:
+        return Standing(None, None)
+
+    async def nothing() -> None:
+        return None
+
+    gateway, mux = _gateway(hidden=hidden)
+    ops: Any = gateway._catalog_ops
+    ops._standing = EngineStanding(held, nothing, out=lambda _server: REVOKED)
+    return gateway, mux
+
+
 @pytest.mark.spec("ARBORA-FLEET-R040.5")
 @pytest.mark.asyncio
+@pytest.mark.parametrize("hidden", [frozenset(), frozenset(ITEM_IDS)])
 async def test_a_connector_that_is_taken_out_serves_no_content(
+    monkeypatch: pytest.MonkeyPatch, hidden: frozenset[str]
+) -> None:
+    gateway, mux = _taken_out(monkeypatch, hidden)
+    person = _caller("mcp:discover", "mcp:delegate", "files:read")
+    assert await _refused(gateway, person) == [("UNAVAILABLE", REVOKED)] * 2
+    assert mux.prompts == [] and mux.reads == []
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.43")
+@pytest.mark.asyncio
+async def test_the_reason_stays_hidden_from_who_could_not_read_it_anyway(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _patch_delegation(monkeypatch)
-    monkeypatch.setattr(
-        "arbora.fleet.gateway_ops.taken_out", lambda _server: "its proof was revoked"
-    )
-    gateway, mux = _gateway()
+    gateway, mux = _taken_out(monkeypatch, frozenset(ITEM_IDS))
     refused = await _refused(gateway, _caller("mcp:discover", "mcp:delegate"))
-    reason = "the connector is taken out, its proof was revoked"
-    assert refused == [("UNAVAILABLE", reason)] * 2
+    assert refused == [("NOT_FOUND", "fleet item is unavailable")] * 2
+    assert mux.prompts == [] and mux.reads == []
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.41")
+async def test_a_connector_switched_off_during_the_mount_is_not_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from arbora.fleet.gateway_ops import require_admission
+
+    _patch_delegation(monkeypatch)
+    gateway, mux = _gateway()
+    now = [Standing(None, None)]
+
+    async def held(_server: str, _part: Any) -> Standing:
+        return now[0]
+
+    async def nothing() -> None:
+        return None
+
+    ops: Any = gateway._catalog_ops
+    ops._standing = EngineStanding(held, nothing)
+    kept = mux.read_server_resource, mux.get_server_prompt
+
+    def slow(read: Any) -> Any:
+        async def mounted(**options: Any) -> Any:
+            now[0] = Standing(None, None, barred="an administrator switched it off")
+            await require_admission(FULL)  # as the relay does before each read
+            return await read(**options)
+
+        return mounted
+
+    mux.read_server_resource, mux.get_server_prompt = map(slow, kept)
+    person = _caller("mcp:discover", "mcp:delegate")
+    for call in (
+        lambda: gateway.resources_read(person, server=FULL, uri=SKILL_URI),
+        lambda: gateway.prompts_get(
+            person, server=FULL, name="triage", arguments={"a": "b"}
+        ),
+    ):
+        now[0] = Standing(None, None)
+        with pytest.raises(OperationRefused) as refused:
+            await call()
+        assert "switched it off" in str(refused.value.details["reason"])
     assert mux.prompts == [] and mux.reads == []

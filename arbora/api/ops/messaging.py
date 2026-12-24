@@ -211,14 +211,22 @@ def _inbox_topic(tenant: str, session_id: str) -> str:
     return f"inbox/{tenant}/{session_id}"
 
 
+def _of_the_process(held: Any) -> Mapping[str, Any] | None:
+    return held.props if held.by_process else None
+
+
 async def _session_props(context: Any, session_id: str) -> Mapping[str, Any] | None:
-    """The ``ClientSession`` node of the caller's tenant, or ``None``."""
+    """The ``ClientSession`` node of the caller's tenant, or ``None``.
+
+    Only a record of arbora's process counts. One that a person wrote names any principal
+    it likes, so it proves no owner (ARBORA-OPS-R844.3).
+    """
     from arbora.identity.client_session import session_node_id
 
     held = await session_record(
         context, session_node_id(str(context.caller.tenant), session_id)
     )
-    return held.props if held else None
+    return _of_the_process(held) if held else None
 
 
 async def handle_inbox_send(

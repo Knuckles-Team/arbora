@@ -778,9 +778,7 @@ async def test_one_failed_read_of_the_evidence_drops_no_proof(tmp_path) -> None:
 async def test_a_failed_proof_takes_the_connector_out_and_names_it(
     tmp_path, monkeypatch
 ) -> None:
-    from arbora.api.invoke.pipeline import OperationRefused
     from arbora.fleet import release_gate
-    from arbora.fleet.gateway_ops import _refuse_taken_out
 
     engine = FakeEngine()
     view = _view(tmp_path, one=ONE, two=OTHER)
@@ -801,11 +799,8 @@ async def test_a_failed_proof_takes_the_connector_out_and_names_it(
         "reason": "RELEASE_DIGEST_MISMATCH",
     }
     assert release_proof.fleet_faults() == {"release_failed": "one"}
-    with pytest.raises(OperationRefused) as refused:
-        _refuse_taken_out("one")
-    assert refused.value.details["server"] == "one"
-    assert "RELEASE_DIGEST_MISMATCH" in refused.value.details["reason"]
-    _refuse_taken_out("two")
+    assert "RELEASE_DIGEST_MISMATCH" in release_proof.out_of_service("one")
+    assert release_proof.out_of_service("two") == ""
 
     registry.load()  # a new read of the records does not bring it back
     assert not policy_for("one").callable
@@ -1105,3 +1100,19 @@ def test_a_list_that_always_fails_does_not_keep_the_others_unpinned(tmp_path) ->
     registry.remember_first_sight()
     seen = again.get("far")
     assert seen is not None and seen.approved["prompt:sum"] == "p"
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.43")
+def test_the_scopes_of_a_connector_that_is_out_are_known_from_its_record(
+    tmp_path,
+) -> None:
+    view = _view(tmp_path, one=ONE, two=OTHER)
+    one = view.get("one")
+    assert one is not None
+    assert release_proof.asked_scopes("one") == frozenset()  # it never had a pack
+    packed = {"has_pack": True, "pack_scopes": ("files:read",), "desired": "disabled"}
+    view.put(one.model_copy(update=packed))
+    assert release_proof.asked_scopes("one") == {"files:read"}
+    view.put(one.model_copy(update={"has_pack": True}))
+    assert release_proof.asked_scopes("one") is None  # nobody knows them yet
+    assert release_proof.asked_scopes("absent") is None

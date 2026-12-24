@@ -164,8 +164,25 @@ SENDERS = {
     "fleet/multiplexer.py::MCPMultiplexer.__init__": "the transport under the gateway",
     "fleet/multiplexer.py::MCPMultiplexer.call_proxied_tool": "the transport under the gateway",
     "fleet/multiplexer.py::MCPMultiplexer.delegate_server_tool": "the transport under the gateway",
-    "fleet/proxied_calls.py::ProxiedCalls._dispatch_proxied_call": "the transport under the gateway",
+    "fleet/proxied_calls.py::ProxiedCalls._send_proxied_call": "the transport under the gateway",
     "fleet/proxied_calls.py::ProxiedCalls._invoke_oauth_tool": "the transport under the gateway",
+    "fleet/gateway_ops.py::FleetGateway.prompts_get": "asks the engine, then at each read",
+    "fleet/gateway_ops.py::FleetGateway.resources_read": "asks the engine, then at each read",
+    "fleet/child_mounts.py::ChildMounts.get_server_prompt": "the transport under the gateway",
+    "fleet/child_mounts.py::ChildMounts.read_server_resource": "the transport under the gateway",
+    "fleet/multiplexer.py::MCPMultiplexer.get_server_prompt": "the transport under the gateway",
+    "fleet/multiplexer.py::MCPMultiplexer.read_server_resource": "the transport under the gateway",
+    "fleet/child_resilience.py::ChildRuntime._send_request.asked_and_sent": "asks before each send",
+    "fleet/task_forwarding.py::TaskForwarding._send_task_request": "asks before each send",
+    "fleet/proxied_calls.py::ProxiedCalls._preflight_openapi_schema": "the schema of an admitted call",
+    "fleet/onboarding_capture.py::_PacedSession._read": "arbora reads the pack for its import",
+    "fleet/onboarding_capture.py::_PackResourceSession.read_resource": "arbora reads the pack for its import",
+    "fleet/onboarding_service.py::served_catalog_digest": "arbora compares the pack at a handshake",
+    "fleet/release_gate.py::ReleaseGate._served": "arbora reads the release evidence",
+    "fleet/release_gate.py::_ReleaseView.read_resource": "arbora reads the release evidence",
+    "fleet/release_proof.py::read_evidence": "arbora reads the release evidence",
+    "fleet/client_toolsets.py::_HostToolClient.read_resource": "a port of the harness that no operation uses",
+    "mcp_server/backing/eunomia_principal.py::JwtPrincipalEunomiaMiddleware.on_get_prompt": "the prompt list of the own process",
     "fleet_tool_call.py::_gated_call": "reads only, see the one caller in mining_tools",
     "mcp_server/backing/tools/mining_tools.py::_deep_call_delegate": "asks for reads only",
     "deployment/doctor_observability.py::_call_langfuse_child.call": "two fixed reads of the operator",
@@ -180,7 +197,19 @@ SENDERS = {
 
 #: What hands a call to a tool. ``call_fleet_tool`` counts when it is the one of
 #: ``arbora.fleet_tool_call``, which opens an own connection beside the gateway.
-_TRANSPORT = frozenset({"delegate_server_tool", "call_proxied_tool", "call_tool"})
+_TRANSPORT = frozenset(
+    {
+        "delegate_server_tool",
+        "call_proxied_tool",
+        "call_tool",
+        "send_request",
+        "read_resource",
+        "get_prompt",
+        "get_server_prompt",
+        "read_server_resource",
+        "call_request",
+    }
+)
 _DIRECT = "arbora.fleet_tool_call"
 
 

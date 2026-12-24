@@ -8,6 +8,7 @@ import operator
 import sys
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
+from functools import partial
 from typing import Any, cast
 
 from arbora.fleet.catalog_items import (
@@ -28,6 +29,7 @@ from arbora.fleet.release_proof import (
     EVIDENCE,
     PackEffects,
     PackScopes,
+    changed_tools,
     is_proven,
     known_effect,
     live_effect,
@@ -446,14 +448,30 @@ def _mark_unproven(
     of the last merge: an unchanged item stays the same.
     """
     marked: dict[str, _Marked] = {}
-    for item_id, item in _items_without_proof(merged, probe).items():
-        pack = known_effect(effects, item.server or "", item.name)
+    waiting = _items_without_proof(merged, probe)
+    changed = _changed_since_confirmed(waiting.values(), probe)
+    for item_id, item in waiting.items():
+        pack = changed.get(item_id, known_effect(effects, item.server or "", item.name))
         live, last = _live_effect(item, probe), before.get(item_id)
         if last is None or last[:3] != (item, pack, live):
             last = (item, pack, live, unproven(item, pack, live=live))
         marked[item_id] = last
         merged[item_id] = last[3]
     return marked
+
+
+def _changed_since_confirmed(
+    items: Iterable[CatalogItem], probe: Mapping[str, Mapping[str, Any]]
+) -> dict[str, str]:
+    """The tools that count as not confirmed: they changed what they say (R101.40)."""
+
+    def now(server: str) -> dict[str, str]:
+        return external_definitions(server, probe.get(server, {}))[1]
+
+    tools = [item for item in items if item.kind == "tool"]
+    servers = {item.server or "" for item in tools}
+    changed = {name: changed_tools(name, partial(now, name)) for name in servers}
+    return {i.id: "destructive" for i in tools if i.name in changed[i.server or ""]}
 
 
 def _restore_packs(

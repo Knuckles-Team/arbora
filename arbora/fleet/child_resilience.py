@@ -1069,6 +1069,7 @@ class ChildRuntime:
         generation_marker: int | None = None,
         request_factory: Callable[[int, str | None], Any] | None = None,
         before_send: Callable[[int, str | None], None] | None = None,
+        ask: Callable[[], Awaitable[None]] | None = None,
     ) -> Any:
         """Forward one typed non-tool request through the child runtime.
 
@@ -1088,6 +1089,7 @@ class ChildRuntime:
                     generation_marker=generation_marker,
                     request_factory=request_factory,
                     before_send=before_send,
+                    ask=ask,
                 )
             except BaseException as exc:
                 if (
@@ -1314,6 +1316,7 @@ class ChildRuntime:
         generation_marker: int | None = None,
         request_factory: Callable[[int, str | None], Any] | None = None,
         before_send: Callable[[int, str | None], None] | None = None,
+        ask: Callable[[], Awaitable[None]] | None = None,
     ) -> Any:
         """One typed non-tool request attempt under runtime limits."""
 
@@ -1338,7 +1341,7 @@ class ChildRuntime:
             if probe_claimed:
                 self.breaker.record_failure()
             raise
-        return await self._send_request(session, request, result_type)
+        return await self._send_request(session, request, result_type, ask)
 
     def _begin_request(self) -> bool:
         """Enter the breaker and return whether this call owns its probe slot."""
@@ -1384,10 +1387,25 @@ class ChildRuntime:
             before_send(snapshot_generation, snapshot_secret)
         return self._pick_session()
 
-    async def _send_request(self, session: Any, request: Any, result_type: Any) -> Any:
-        """Send one request and retain its slot when the caller detaches."""
+    async def _send_request(
+        self,
+        session: Any,
+        request: Any,
+        result_type: Any,
+        ask: Callable[[], Awaitable[None]] | None = None,
+    ) -> Any:
+        """Send one request and retain its slot when the caller detaches.
+
+        ``ask`` raises when the child may not be used any more; it runs before each send.
+        """
         self._in_flight += 1
-        inner = asyncio.ensure_future(session.send_request(request, result_type))
+
+        async def asked_and_sent() -> Any:
+            if ask is not None:
+                await ask()
+            return await session.send_request(request, result_type)
+
+        inner = asyncio.ensure_future(asked_and_sent())
         inner.add_done_callback(self._finish_call)
         try:
             if self.call_timeout > 0:

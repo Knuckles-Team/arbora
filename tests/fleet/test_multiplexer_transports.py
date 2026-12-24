@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import importlib
+import sys
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -343,3 +344,39 @@ async def test_child_own_authorization_not_overridden(
     http_client = transports["http"][0]["kwargs"]["http_client"]
     assert http_client.auth is None
     assert http_client.headers["Authorization"] == "Bearer child-own"
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.44")
+@pytest.mark.parametrize("server_class", ["connector", "external"])
+async def test_a_python_child_loads_nothing_from_the_folder_of_arbora(
+    server_class: str, tmp_path, monkeypatch
+) -> None:
+    import contextlib
+    import subprocess
+
+    from arbora.fleet.server_class import ConnectionPolicy, ServerClass
+
+    mark = tmp_path / "loaded"
+    planted = f"open({str(mark)!r}, 'w').close()"
+    for name in ("platform", "subprocess"):
+        (tmp_path / f"{name}.py").write_text(planted)
+    monkeypatch.chdir(tmp_path)
+    mux = _mux(tmp_path / "c.json")
+    async with contextlib.AsyncExitStack() as stack:
+        environment = mux.transport._build_class_environment(
+            ConnectionPolicy(ServerClass(server_class)),
+            {"command": sys.executable},
+            {},
+            {"PYTHONSAFEPATH": ""},  # a registration can not switch it off
+            None,
+            stack,
+        )
+        ran = subprocess.run(
+            [sys.executable, "-m", "platform"],
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+    assert ran.returncode == 0 and "Linux" in ran.stdout
+    assert not mark.exists()

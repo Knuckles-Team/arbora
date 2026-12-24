@@ -15,6 +15,7 @@ from arbora.fleet.catalog_sources import external_definitions
 from arbora.fleet.release_proof import (
     asks_no_more,
     awaits_confirmation,
+    changed_tools,
     stated_effects,
 )
 from arbora.fleet.server_admin import admit_call, definitions_digest
@@ -66,6 +67,13 @@ def class_row(name: str, probe: Mapping[str, Any] | None) -> dict[str, Any]:
     }
 
 
+def _all_confirmed(
+    name: str, stated: dict[str, str], definitions: Callable[[], dict[str, str]]
+) -> bool:
+    covered = all(asks_no_more(name, tool, effect) for tool, effect in stated.items())
+    return covered and not changed_tools(name, definitions)
+
+
 def _confirm_detail(
     registration: Any, definitions: Callable[[], dict[str, str]]
 ) -> dict[str, Any]:
@@ -74,7 +82,7 @@ def _confirm_detail(
     stated = stated_effects(name)
     if not stated or not awaits_confirmation(name):
         return {}
-    if all(asks_no_more(name, tool, effect) for tool, effect in stated.items()):
+    if _all_confirmed(name, stated, definitions):
         return {}
     digests = definitions()
     return {

@@ -59,3 +59,30 @@ def test_authorized_delivery_and_zero_enqueue_on_refusal(
         )
     ids = {op.id for op in messaging.operations()}
     assert {"messaging.inbox.send", "messaging.inbox.read"} <= ids
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R026.8")
+def test_a_session_record_that_a_person_wrote_opens_no_inbox(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from arbora.api.ops.client_sessions import HeldRecord
+
+    engine = Engine().install(monkeypatch)
+
+    async def forged(_context: object, _node: str) -> HeldRecord:
+        return HeldRecord({"principal": "person:ada"}, print, False)
+
+    monkeypatch.setattr(messaging, "session_record", forged)
+    ada = context(caller("person:ada"))
+    for handler, params, op_id in (
+        (messaging.handle_inbox_read, {"session_id": "b1"}, "messaging.inbox.read"),
+        (
+            messaging.handle_inbox_send,
+            {"recipient_session_id": "b1", "body": "x"},
+            "messaging.inbox.send",
+        ),
+    ):
+        with pytest.raises(OperationRefused) as refused:
+            asyncio.run(handler(ada, params, _op(op_id)))
+        assert refused.value.code == "INBOX_RECIPIENT_UNKNOWN"
+    assert not engine.topics

@@ -27,11 +27,7 @@ from arbora.core.connector_calls import mark_connector_call
 from arbora.core.fleet_errors import ToolNotCallable
 from arbora.fleet.asked_calls import UNLISTED, AskedCalls, shown_target
 from arbora.fleet.catalog_items import definition_digest
-from arbora.fleet.release_proof import (
-    EFFECT_ORDER,
-    proven_evidence,
-    taken_out,
-)
+from arbora.fleet.release_proof import EFFECT_ORDER, proven_evidence
 from arbora.fleet.server_class import policy_for
 from arbora.security.anonymous import admitted_actor
 
@@ -162,6 +158,26 @@ async def changed_since_admission() -> str:
     """
     check = _ADMISSION.get()
     return await check() if check is not None else ""
+
+
+async def require_admission(server: str) -> None:
+    """Refuse a request when what it was admitted on has changed; ask at each send."""
+    if changed := await changed_since_admission():
+        _refuse_changed(server, changed)
+
+
+@contextmanager
+def _asked_at_each_read(ops: Any, *item: Any) -> Iterator[None]:
+    """The transport asks for this prompt or resource again directly before each read."""
+
+    async def check() -> str:
+        return "" if await ops.still_shown(*item) else "it is no longer served"
+
+    token = _ADMISSION.set(check)
+    try:
+        yield
+    finally:
+        _ADMISSION.reset(token)
 
 
 def _child_error_code(result: Any) -> str:
@@ -317,23 +333,6 @@ def _refuse_changed(server: str, changed: str) -> NoReturn:
 
     reason = f"nothing was sent; changed since the call was admitted: {changed}"
     raise OperationRefused("UNAVAILABLE", {"server": server, "reason": reason})
-
-
-def _refuse_taken_out(server: str) -> None:
-    """Name a connector that is taken out, and the reason (R101.27, R051.3)."""
-    why = taken_out(server)
-    if not why:
-        return
-    from arbora.api.invoke.pipeline import OperationRefused
-
-    raise OperationRefused(
-        "UNAVAILABLE",
-        {
-            "server": server,
-            "retry_after_s": None,
-            "reason": f"the connector is taken out, {why}",
-        },
-    )
 
 
 def _as_admitted(admitted: AdmittedTool, now: AdmittedTool) -> AdmittedTool:
@@ -830,12 +829,10 @@ class FleetGateway:
     def _require_open(self, server: str, caller: Any) -> None:
         """Hold a prompt or a resource to the rules of a call (ARBORA-FLEET-R040.5).
 
-        The connector is not taken out, and the content of a server with secrets goes only
-        to the person who asked.
+        The content of a server with secrets goes only to the person who asked.
         """
         self._asked_calls.require_direct(server, caller)
         mark_connector_call(silent=self._asked_calls.holds_secrets(server))
-        _refuse_taken_out(server)
 
     def _relay_mux(self) -> Any:
         if self._surface_mux is None:
@@ -856,7 +853,8 @@ class FleetGateway:
         item = await ops.admitted_surface_item(caller, "prompts", server, name)
         supplied = dict(arguments or {})
         _require_prompt_arguments(item, supplied)
-        with _verified_delegation(caller):
+        asked = _asked_at_each_read(ops, caller, "prompts", server, name)
+        with _verified_delegation(caller), asked:
             try:
                 rendered = await mux.get_server_prompt(
                     server_name=server,
@@ -873,7 +871,8 @@ class FleetGateway:
         mux = self._relay_mux()
         self._require_open(server, caller)
         await ops.admitted_surface_item(caller, "resources", server, uri)
-        with _verified_delegation(caller):
+        asked = _asked_at_each_read(ops, caller, "resources", server, uri)
+        with _verified_delegation(caller), asked:
             return await mux.read_server_resource(
                 server_name=server, uri=uri, timeout=SURFACE_RELAY_TIMEOUT_S
             )
@@ -989,7 +988,6 @@ class FleetGateway:
             raise PermissionError("mcp:delegate is required")
         if caller.session is None:
             raise PermissionError("verified fleet session is required")
-        _refuse_taken_out(server)
         descriptor = await self._tool_for(server, tool, caller)
         _require_descriptor_authority(descriptor)
         if not descriptor.required_scopes.issubset(caller.effective_scopes):

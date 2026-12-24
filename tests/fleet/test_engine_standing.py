@@ -10,6 +10,7 @@ import pytest
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.core.call_facts import call_facts
+from arbora.core.fleet_errors import ToolNotCallable
 from arbora.fleet.catalog_items import CatalogItem
 from arbora.fleet.engine_standing import Component, EngineStanding, Standing
 
@@ -26,7 +27,10 @@ class Engine:
         self.item: CatalogItem | None = ITEM
         self.newer: CatalogItem | None = ITEM
         self.asked = self.reads = 0
-        self.standing = EngineStanding(self._ask, self._read_again)
+        self.out = ""
+        self.standing = EngineStanding(
+            self._ask, self._read_again, out=lambda _server: self.out
+        )
 
     async def _ask(self, _server: str, _part: Any) -> Standing:
         self.asked += 1
@@ -111,3 +115,40 @@ async def test_one_invocation_asks_once_and_again_before_the_dispatch() -> None:
             await engine.call(shared=False)
     with call_facts():
         assert "no longer holds the pack" in await engine.refused()
+
+
+async def _hidden(_item: Any) -> None:
+    raise ToolNotCallable("hidden")
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.43")
+@pytest.mark.parametrize(
+    ("now", "out"),
+    [
+        (replace(HELD, part=Component("withdrawn", 4)), ""),
+        (replace(HELD, server=Component("withdrawn", 3)), ""),
+        (replace(HELD, barred="an administrator has switched the connector off"), ""),
+        (replace(HELD, server=Component("published", 9)), ""),
+        (HELD, "the connector is taken out"),
+    ],
+    ids=["tool", "pack", "switch", "changing", "this process"],
+)
+async def test_a_reason_is_given_only_to_who_may_use_it(now: Any, out: str) -> None:
+    engine = Engine()
+    engine.now, engine.out = now, out
+    assert await engine.refused()
+    with pytest.raises(ToolNotCallable):
+        await engine.call(admit=_hidden)
+
+
+async def test_the_engine_is_asked_before_the_memory_of_this_process() -> None:
+    engine = Engine()
+    engine.out = "the connector is taken out"
+    assert "taken out" in await engine.refused() and engine.asked == 1
+
+    async def ended(_server: str, _part: Any) -> Standing:
+        engine.out = ""  # the newer record of the engine ends it
+        return HELD
+
+    standing = EngineStanding(ended, engine._read_again, out=lambda _name: engine.out)
+    assert await standing.current("one", ("tool", "list"), engine._find) is ITEM

@@ -6,6 +6,9 @@ has recorded from the answer that each call gets from the engine, and from nothi
 
 from __future__ import annotations
 
+import asyncio
+from contextvars import ContextVar
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -18,8 +21,10 @@ from arbora.fleet.release_proof import (
     release_refused,
     taken_out,
 )
+from arbora.fleet.server_admin import ServerAdmin
 from arbora.fleet.server_registry import install_registry_view, registration_node
 from tests.fleet.external_support import FakeEngine
+from tests.fleet.test_fleet_onboarding import _session
 from tests.fleet.test_release_proof import ONE, _evidence, _registry, _view
 
 pytestmark = pytest.mark.spec("ARBORA-FLEET-R101.42")
@@ -147,3 +152,68 @@ def test_an_older_record_changes_nothing_and_an_unreadable_one_refuses(
     assert here.view.get("one").desired == "disabled"
     assert learn_registration("one", old) == ""  # what the engine says now counts
     assert "can not be read" in learn_registration("one", "{")
+
+
+async def test_a_record_that_changes_meanwhile_is_read_again_at_once(
+    pair: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    here, there = pair
+    first = here.registry._swap
+
+    def beaten(*args: Any) -> None:
+        monkeypatch.setattr(here.registry, "_swap", first)
+        there.switch("enabled")  # another process writes the record in between
+        first(*args)
+
+    monkeypatch.setattr(here.registry, "_swap", beaten)
+    await here.fail()
+    assert here.view.proof_unwritten == frozenset()
+    assert MISMATCH in there.call()
+
+
+async def test_a_failure_that_can_not_be_written_is_tried_again_soon(
+    pair: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    here, there = pair
+    admin = ServerAdmin(here.registry, SimpleNamespace(), _session())
+    here.view.record_proof = admin.record_proof
+    monkeypatch.setattr("arbora.fleet.server_admin.PROOF_RETRY_S", 0.02)
+    kept, tries = here.registry._swap, []
+
+    def away(*args: Any) -> None:
+        tries.append(args)
+        if len(tries) < 3:
+            raise OSError("the engine is away")
+        kept(*args)
+
+    monkeypatch.setattr(here.registry, "_swap", away)
+    await here.fail()
+    assert here.view.proof_unwritten == {"one"}
+    for _ in range(200):
+        if not here.view.proof_unwritten:
+            break
+        await asyncio.sleep(0.02)
+    assert len(tries) == 3 and MISMATCH in there.call()
+    assert admin._late is None or not admin._late.is_alive()
+
+
+async def test_a_switch_is_followed_as_the_process_and_not_as_the_person(
+    pair: Any,
+) -> None:
+    from arbora.security.actor_context import ActorContext, current_actor, use_actor
+
+    here, _there = pair
+    seen: list[str] = []
+    asked: ContextVar[str] = ContextVar("asked", default="nothing of the request")
+
+    async def follows(_name: str, _config: Any) -> None:
+        seen.extend((current_actor().actor_id, asked.get()))
+
+    process, mux = _session(), SimpleNamespace(apply_registration=follows)
+    admin = ServerAdmin(here.registry, mux, process)
+    here.switch("disabled")
+    with use_actor(ActorContext(actor_id="usr:ada")):
+        asked.set("the request of ada")
+        admin.follow("one")
+    await asyncio.gather(*admin._following)
+    assert seen == [process.actor.actor_id, "nothing of the request"]

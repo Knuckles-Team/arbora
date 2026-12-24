@@ -25,7 +25,7 @@ from scion_sdk.runner.errors import ReleaseVerificationError
 from arbora.fleet.catalog_items import CatalogItem
 from arbora.fleet.configured_fleet import ConfiguredView, is_configured
 from arbora.fleet.release_gate import RELEASE_URI, ReleaseGate, release_view
-from arbora.fleet.server_class import ServerClass, policy_for
+from arbora.fleet.server_class import ServerClass, held_items, policy_for
 from arbora.fleet.server_registry import (
     ServerRegistration,
     registry_faults,
@@ -41,9 +41,11 @@ __all__ = [
     "EVIDENCE",
     "PackEffects",
     "PackScopes",
+    "asked_scopes",
     "asks_no_more",
     "asks_until_proven",
     "awaits_confirmation",
+    "changed_tools",
     "confirmed_effects",
     "drop_changed_proof",
     "failed_proof",
@@ -53,6 +55,7 @@ __all__ = [
     "note_catalog",
     "note_check",
     "note_live_effects",
+    "out_of_service",
     "pack_effects",
     "prove",
     "proven_evidence",
@@ -415,6 +418,27 @@ def _failure(server: str) -> str:
     return failed_proof(server) or recorded
 
 
+def asked_scopes(server: str) -> frozenset[str] | None:
+    """The scopes that a connector asks of a caller, also when it is not served now.
+
+    ``None`` when nobody knows them; then only an operator of the fleet learns why.
+    """
+    view = configured_view()
+    found = view.get(server) if view is not None else None
+    if view is None or found is None:
+        return None
+    if found.pack_scopes is not None:
+        return frozenset(found.pack_scopes)
+    known = view.pack_scopes.get(server)
+    return known if found.has_pack or server in view.pack_effects else frozenset()
+
+
+def out_of_service(server: str) -> str:
+    """Why this process refuses each use of a connector; empty when it does not."""
+    why = taken_out(server)
+    return f"the connector is taken out, {why}" if why else ""
+
+
 def taken_out(server: str) -> str:
     """Why a connector is served to nobody, in words; empty for every other server."""
     view = configured_view()
@@ -590,11 +614,28 @@ def confirmed_effects(server: str) -> Mapping[str, str]:
 
     They count for the address at which the connector was confirmed (R101.40).
     """
+    found = _confirmation(server)
+    return found.effects if found is not None else {}
+
+
+def _confirmation(server: str) -> ServerRegistration | None:
     view = configured_view()
     found = view.get(server) if view is not None else None
-    if found is None or found.has_pack or not found.approved_by:
-        return {}
-    return found.effects
+    given = found is not None and not found.has_pack and bool(found.approved_by)
+    return found if given else None
+
+
+def changed_tools(server: str, digests: Callable[[], Mapping[str, str]]) -> set[str]:
+    """The tools that say something else about themselves than when they were confirmed.
+
+    A person confirmed the description and the input schema that they saw. ``digests``
+    gives the present ones, and it is asked only for a confirmed connector (R101.40).
+    """
+    found = _confirmation(server)
+    if found is None:
+        return set()
+    held = held_items(found.approved, digests())
+    return {key.partition(":")[2] for key in held if key.startswith("tool:")}
 
 
 def known_effect(effects: PackEffects, server: str, tool: str) -> str:

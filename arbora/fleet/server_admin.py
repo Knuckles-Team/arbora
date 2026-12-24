@@ -11,7 +11,9 @@ server concerned, with no restart.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import logging
+import threading
 from collections.abc import Mapping
 from typing import Any
 
@@ -47,6 +49,9 @@ _FIELDS = (
     "auth",
     "allowed_private_hosts",
 )
+
+#: How long arbora waits before it tries again to record how a check ended.
+PROOF_RETRY_S = 60.0
 
 _installed: ServerAdmin | None = None
 
@@ -84,6 +89,8 @@ class ServerAdmin:
         self._session = session
         #: The steps of :meth:`follow` that still run.
         self._following: set[asyncio.Task[None]] = set()
+        #: Waits to record the outcomes that the engine did not take.
+        self._late: threading.Timer | None = None
 
     def remember_first_sight(self) -> None:
         """Record what the outside servers of the fleet file served first."""
@@ -100,12 +107,45 @@ class ServerAdmin:
         """Record how the check of a connector's release ended, for every process."""
         if isinstance(self._registry, ConfiguredRegistry):
             await self._write(self._registry.remember_proof, name)
+            self._write_late(self._registry)
+
+    def _write_late(self, registry: ConfiguredRegistry) -> None:
+        """Try again after a minute until every outcome is recorded.
+
+        Until then only this process refuses a connector whose proof failed. The timer is
+        a thread, because the loop of the caller may end before.
+        """
+        waits = self._late is not None and self._late.is_alive()
+        if waits or not registry.unwritten():
+            return
+
+        def again() -> None:
+            self._late = None
+            self._as_process(registry.remember_proofs)
+            self._write_late(registry)
+
+        self._late = threading.Timer(PROOF_RETRY_S, again)
+        self._late.daemon = True
+        self._late.start()
 
     def follow(self, name: str) -> None:
-        """Have the running multiplexer take over a switch that another process set."""
-        task = asyncio.get_running_loop().create_task(self._follow(name))
+        """Have the running multiplexer take over a switch that another process set.
+
+        The request that notices it only starts the step. The step runs under arbora's own
+        identity and sees nothing of that request: its handshake serves everybody.
+        """
+        task = asyncio.get_running_loop().create_task(
+            self._follow_as_process(name), context=contextvars.Context()
+        )
         self._following.add(task)
         task.add_done_callback(self._following.discard)
+
+    async def _follow_as_process(self, name: str) -> None:
+        from arbora.security.actor_context import use_actor
+        from arbora.security.session import use_session
+
+        with use_actor(self._session.actor), use_session(self._session):
+            await self._follow(name)
 
     async def _follow(self, name: str) -> None:
         view = registry_view()
@@ -126,16 +166,17 @@ class ServerAdmin:
         await self._mux.probe_server(registration.name, force=True)
         await settle_server(self._mux, registration.name)
 
-    async def _write(self, fn: Any, *args: Any, **kwargs: Any) -> Any:
+    def _as_process(self, fn: Any, *args: Any, **kwargs: Any) -> Any:
+        """Run it under arbora's own identity."""
         from arbora.security.actor_context import use_actor
         from arbora.security.session import use_session
 
-        def run() -> Any:
-            with use_actor(self._session.actor), use_session(self._session):
-                return fn(*args, **kwargs)
+        with use_actor(self._session.actor), use_session(self._session):
+            return fn(*args, **kwargs)
 
+    async def _write(self, fn: Any, *args: Any, **kwargs: Any) -> Any:
         try:
-            return await asyncio.to_thread(run)
+            return await asyncio.to_thread(self._as_process, fn, *args, **kwargs)
         except RegistryRefused:
             raise
         except (ValueError, ValidationError) as exc:

@@ -5,6 +5,8 @@ from __future__ import annotations
 import collections.abc as _collections_abc
 import logging
 import typing as _typing
+from collections.abc import Awaitable, Callable
+from functools import partial
 
 import fastmcp.exceptions as _fastmcp_exceptions
 
@@ -244,6 +246,10 @@ def _assert_task_mutation_fence(
         )
 
 
+async def _no_records(_server: str) -> str:
+    return ""
+
+
 class TaskForwarding:
     """Routes one task method to its owning child: capability checks, owner admission, route building and the request send."""
 
@@ -263,6 +269,9 @@ class TaskForwarding:
         self._catalog_epoch = catalog_epoch
         self.load_catalog = load_catalog
         self.mount_child = mount_child
+        #: Why nothing goes to a server now, asked of the engine. The host binds it with
+        #: the gateway; a process without one has no records to ask for.
+        self.refusal_of: Callable[[str], Awaitable[str]] = _no_records
 
     def _task_route_retired(self, route: _TaskRoute, runtime: _typing.Any) -> bool:
         """True when the child pool this route was admitted against is gone.
@@ -445,6 +454,13 @@ class TaskForwarding:
             else {},
         }
 
+    async def _require_served(self, server: str) -> None:
+        """Ask the engine directly before each send whether the owner is still served."""
+        if reason := await self.refusal_of(server):
+            raise _fastmcp_exceptions.ToolError(
+                f"Tasks owning server is not available now: {reason}"
+            )
+
     async def _send_task_request(
         self,
         params: _collections_abc.Mapping[str, _typing.Any],
@@ -485,6 +501,7 @@ class TaskForwarding:
             generation_marker=route["runtime_generation"] if mutation else None,
             request_factory=None if mutation else _factory,
             before_send=_before_send,
+            ask=partial(self._require_served, route["server"]),
         )
         if not isinstance(result, route["result_type"]):
             result = route["result_type"].model_validate(result)
