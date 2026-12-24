@@ -778,14 +778,6 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         False,
     ),
     (
-        "STATE_DB_URI",
-        "string",
-        "",
-        "ARBORA-IDENTITY-R019.9",
-        ("arbora.gateway.fleet",),
-        False,
-    ),
-    (
         "SUDO_USER",
         "string",
         "",

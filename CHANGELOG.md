@@ -52,6 +52,7 @@
 
 - Every tool of a configured connector asks a person for each call until its release is proven, or until an administrator has confirmed the connector's tools and effects once. `fleet.servers` shows the call that confirms them. A new tool asks again.
 - An approval of a connector call counts only for the tool as it was when the person was asked. A tool with another description or input schema makes the plan stale.
+- The audit records an operation that was refused, with the status `denied` and the reason. The observer calls a request `admitted` only when it ran or was reserved, and `held` when its plan waits for a person.
 - An operation for arbora itself is refused to every other service account.
 - The audit entry of a connector call names a release that is not proven.
 - A sync job belongs to the person who asked for it: they see its source, change its priority and stop it. `ingest.jobs.cancel` also stops a running sync, before its next batch. An administrator sees and stops every job. `source_id` is left out for anybody else, and `ingest.sources.sync` also needs `work:submit`, which `kg:write` includes.

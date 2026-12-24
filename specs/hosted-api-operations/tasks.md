@@ -219,6 +219,7 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 ## Served source operations (R848)
 
 - [x] T172 ARBORA-OPS-R848.1 Serve the source reads: `source.tree`, `source.blob`, `source.history` and `source.blame` through the typed `SourceReader` port under the caller's engine scopes.
+- [ ] T9485 ARBORA-OPS-R036.5 A refused act is in the audit. Size: S, 1 PR, 2 hours.
 - [ ] T173 ARBORA-OPS-R848.2 Serve the source writes: `source.commit`, `source.land` and `source.revert` with destructive hints (pending the engine changeset substrate).
 - [ ] T174 ARBORA-OPS-R848.3 Serve the `source.diff` read.
 - [ ] T175 ARBORA-OPS-R849 Apply the server-side landing policy with fast and full gate phases.

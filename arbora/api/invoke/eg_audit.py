@@ -11,7 +11,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
 
-from arbora.api.invoke.audit_evidence import RESULT_KEYS
+from arbora.api.invoke.audit_evidence import REFUSED, RESULT_KEYS
 from arbora.api.invoke.executor import ClientFactory
 from arbora.api.invoke.steps import RequestCaller
 from arbora.api.registry import AuditClass
@@ -154,6 +154,8 @@ class EgAuditAdapter:
         "confirmation",
         #: The mark of a connector whose release is not proven (ARBORA-FLEET-R101.27).
         "release",
+        #: Why an act was refused that never began (ARBORA-OPS-R036.5).
+        "refusal",
     )
     #: What an event holds beside its evidence: the fields of the entry itself, and what
     #: other records keep. Any other key refuses the entry, so no evidence is lost unseen.
@@ -279,6 +281,7 @@ _DENIED_CODES = frozenset(
         "PRINCIPAL_NOT_ALLOWED",
         "UNAUTHENTICATED",
         "SCOPE_REQUIRED",
+        REFUSED,
     }
 )
 

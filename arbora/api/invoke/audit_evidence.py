@@ -14,6 +14,9 @@ from collections.abc import Callable, Mapping
 from types import MappingProxyType
 from typing import Any
 
+#: The result of an audit entry about an act that never began (ARBORA-OPS-R036.5).
+REFUSED = "REFUSED"
+
 Builder = Callable[[Mapping[str, Any], Any], dict[str, str]]
 CallerBuilder = Callable[[Mapping[str, Any], Any, Any], dict[str, str]]
 

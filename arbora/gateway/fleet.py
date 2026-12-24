@@ -8,8 +8,7 @@ no separate supervisor service. Everything here surfaces state the ecosystem
 *already* maintains:
 
 * **topology / health** — the durable session registry and goal registry in
-  :mod:`meristem.core.sessions` (per-host SQLite by default, the shared
-  Postgres state store when ``state_db_uri`` is set —
+  :mod:`meristem.core.sessions` (per-host SQLite;
   CONCEPT:MERISTEM-OS.state.unified-durable-state-externalization).
   Aggregations run in SQL (``COUNT``/``GROUP BY``) and listings are paginated
   + status-filterable, so the handlers stay O(page), not O(fleet)
