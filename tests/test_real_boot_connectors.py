@@ -198,7 +198,7 @@ def stack(fleet: _Fleet) -> Iterator[dict[str, Any]]:
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(real_boot, "BOOT_TIMEOUT_S", 480.0)
         with _booted_stack(
-            extra_token_roles=("fleet:control",),
+            extra_token_roles=("fleet:control", "mcp:discover"),
             private_root=_boot_root(),
             before_serve=fleet.before_serve,
         ) as booted:
