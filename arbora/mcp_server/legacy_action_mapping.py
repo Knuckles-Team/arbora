@@ -155,7 +155,7 @@ def _analyze_entries() -> tuple[ActionOperationMapping, ...]:
         ),
         _op("explain", "query.nl"),
         _op("inspect", "ontology.inspect"),
-        _op("security_scan", "security.posture.read"),
+        _retired("security_scan", "ARBORA-OPS-R024.2", "security.posture.read"),
         _op("readiness", "ops.doctor"),
         _op("process_writeback", "eg.storage.WriteBack"),
         _retired("executable_rag", "MEDULLA-FEDERATED-QUERY-R008"),
@@ -239,11 +239,8 @@ def _configure_entries() -> tuple[ActionOperationMapping, ...]:
 def _ingest_entries() -> tuple[ActionOperationMapping, ...]:
     """Ingest family (R005.2.3.x): submissions, jobs, sources and retired owners."""
     return (
-        *(
-            _op(a, "ingest.submissions.create", kind=a)
-            for a in INGEST_SUBMISSION_ACTIONS
-        ),
-        _op("import_pack", "ingest.submissions.create", kind="ingest_knowledge_pack"),
+        *(_retired(a, "ARBORA-OPS-R020.6.13") for a in INGEST_SUBMISSION_ACTIONS),
+        _retired("import_pack", "ARBORA-OPS-R020.6.13"),
         _op("corpus", "ingest.sources.list"),
         _retired("corpus_build", _INGEST_WORKER, "knowledge_graph.kb.corpus"),
         _op("jobs", "ingest.jobs.list"),
@@ -252,14 +249,14 @@ def _ingest_entries() -> tuple[ActionOperationMapping, ...]:
         _op("cancel", "ingest.jobs.cancel"),
         _op("prioritize", "ingest.jobs.prioritize"),
         _retired("clear", _INGEST_WORKER, "knowledge_graph.ingest.queue"),
-        _op("rebuild_indexes", "ingest.repositories.index"),
-        _op("observe", "telemetry.read"),
+        _retired("rebuild_indexes", "ARBORA-OPS-R020.2"),
+        _retired("observe", "ARBORA-OPS-R024.1", "telemetry.read"),
         _op("sync", "ingest.sources.sync"),
         _op("materialize", "ingest.sources.sync", mode="full"),
         _op("materialize_source", "ingest.sources.sync", mode="full"),
         _retired("reflect", _CHOICE, "knowledge_graph.core.reflection"),
         _op("agent_toolkit", "fleet.catalog.list"),
-        _op("profile", "telemetry.read"),
+        _retired("profile", "ARBORA-OPS-R024.1", "telemetry.read"),
         _op("curate_wiki", "knowledge.curation.propose"),
         _retired("sync_second_brain", _INGEST_WORKER),
         _retired("skill_workflows", "MEDULLA-DECISION-ENGINE-R166"),
@@ -374,8 +371,8 @@ def _orchestrate_entries() -> tuple[ActionOperationMapping, ...]:
         *_tool(
             "graph_loops",
             (
-                _op("run", "loops.run"),
-                _op("state", "loops.status"),
+                _retired("run", "ARBORA-OPS-R876"),
+                _retired("state", "ARBORA-OPS-R876"),
                 *(
                     _retired(a, _CHOICE)
                     for a in (
@@ -521,7 +518,7 @@ def _governance_entries() -> tuple[ActionOperationMapping, ...]:
         *_tool(
             "graph_compliance",
             (
-                _op("posture", "security.posture.read"),
+                _retired("posture", "ARBORA-OPS-R024.2", "security.posture.read"),
                 _op("export", "identity.audit.export"),
             ),
         ),
@@ -536,9 +533,9 @@ def _governance_entries() -> tuple[ActionOperationMapping, ...]:
                         "roster",
                         "send",
                         "receive",
-                        "dispatch",
                     )
                 ),
+                _retired("dispatch", "ARBORA-OPS-R882"),
                 *(
                     _retired(a, _CHOICE)
                     for a in ("subscribe", "unsubscribe", "leave", "status")

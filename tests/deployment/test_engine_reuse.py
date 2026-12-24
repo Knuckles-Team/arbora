@@ -68,12 +68,12 @@ def test_two_hosts_reuse_one_engine_and_unavailable_reuse_starts_zero(
 @pytest.mark.spec("ARBORA-DEPLOY-R018.8")
 def test_reused_engine_stays_reachable_after_both_clients_stop(
     independent_engine: Callable[[], int],
-    start_child: Callable[[int], object],
+    start_child: Callable[..., object],
 ) -> None:
     port = independent_engine()
     endpoint = EngineEndpoint("tcp", f"127.0.0.1:{port}")
-    first = start_child(port)
-    second = start_child(port)
+    first = start_child(port, "reuse")
+    second = start_child(port, "reuse")
     assert first.report["spawned"] == 0  # type: ignore[attr-defined]
     assert second.report["spawned"] == 0  # type: ignore[attr-defined]
     assert not engine_lock.engine_marker_path(endpoint.address).exists()

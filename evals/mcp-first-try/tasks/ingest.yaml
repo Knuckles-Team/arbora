@@ -1,11 +1,11 @@
 tasks:
   - id: ingest-fixture-document
     area: ingest
-    family: ingest.pipeline
-    prompt: Run the ingestion pipeline for the fixture documents source.
+    family: ingest.sources
+    prompt: Sync the source fixture-documents now.
     expect:
       kind: op_call
-      op: ingest.pipeline.run
+      op: ingest.sources.sync
       params_match:
-        source: fixture-documents
+        source_id: fixture-documents
     budget: 4

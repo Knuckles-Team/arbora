@@ -98,7 +98,7 @@ async def test_agents_are_path_discovered_with_admitted_sequence_and_artifacts_a
         )
     )["value"]
     assert got == ARTIFACT
-    assert sent[-1][1]["request"]["tenant"] == "tenant-a"
+    assert sent[-1][1]["request"] == {"artifact_ref": "blob:art-1"}
     with pytest.raises(OperationRefused) as absent:
         await design.handle_design_artifacts_get(
             context, {"artifact_ref": "blob:other"}, OPS["design.artifacts.get"]

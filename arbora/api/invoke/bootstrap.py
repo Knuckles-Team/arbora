@@ -289,8 +289,8 @@ async def dispatch_eg_method(
             raise OperationRefused(
                 "UNAVAILABLE",
                 {
-                    "reason": "the engine has no NL planner configured; "
-                    "retrieval.search finds text without one"
+                    "reason": "the engine has no NL planner: MEDULLA_NL_ENDPOINT is "
+                    "not set; retrieval.search finds text without one"
                 },
             ) from exc
         raise

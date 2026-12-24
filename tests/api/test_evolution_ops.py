@@ -82,15 +82,21 @@ def engine_proposal_row(proposal_id: str, **over: Any) -> dict[str, Any]:
     }
 
 
-def _schedule_row(name: str, next_run_ms: int, **over: Any) -> dict[str, Any]:
+def _schedule_row(name: str, **over: Any) -> dict[str, Any]:
+    """One row with every field of the engine's ``ScheduleView``."""
     return {
         "name": name,
-        "state": "active",
-        "expression": "0 * * * *",
-        "next_run_ms": next_run_ms,
-        "agent_id": None,
-        "budget_seconds": None,
-        "budget_tokens": None,
+        "owner": "alice",
+        "tenant": "acme",
+        "spec": {"cron": {"minute": "0", "hour": "*"}},
+        "task_kind": "association.refresh",
+        "state": "enabled",
+        "resumed_ms": 0,
+        "max_run_s": 3600,
+        "max_tokens": 0,
+        "period_s": 86_400,
+        "exclusion_group": None,
+        "min_spacing_s": 0,
         **over,
     }
 
@@ -162,22 +168,18 @@ async def test_schedules_list_reaches_runner_with_tenant_and_fails_closed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _serve(monkeypatch)
-    rows = [
-        _schedule_row("b", 20),
-        _schedule_row("a", 20),
-        _schedule_row("z", 10),
-    ]
+    rows = [_schedule_row("z"), _schedule_row("b"), _schedule_row("a")]
     client = _Client({"AnalyticsJob": {"schedules": rows}})
     context = _context(client, monkeypatch)
     op = OPS["evolution.schedules.list"]
     first = await evolution.handle_schedules_list(context, {"limit": 2}, op)
-    assert [row["name"] for row in first["value"]["items"]] == ["z", "a"]
+    assert [row["name"] for row in first["value"]["items"]] == ["a", "b"]
     assert client.sent[0][1] == {"op": {"ScheduleList": {"graph": "tenant-content"}}}
     cursor = first["value"]["next_cursor"]
     second = await evolution.handle_schedules_list(
         context, {"limit": 2, "cursor": cursor}, op
     )
-    assert [row["name"] for row in second["value"]["items"]] == ["b"]
+    assert [row["name"] for row in second["value"]["items"]] == ["z"]
     assert second["value"]["next_cursor"] is None
     with pytest.raises(OperationRefused) as bad:
         await evolution.handle_schedules_list(context, {"limit": 2, "cursor": "!!"}, op)
@@ -352,33 +354,32 @@ async def test_schedules_list_items_carry_agent_state_and_budgets(
     rows = [
         _schedule_row(
             "nightly",
-            5,
-            agent_id="agent:one",
-            budget_seconds=600,
-            budget_tokens=20_000,
-            expression="@every 1h",
+            owner="agent:one",
+            max_run_s=600,
+            max_tokens=20_000,
+            spec={"interval": {"start_ms": 0, "every_ms": 3_600_000}},
         ),
-        _schedule_row("loop-only", 6, state="paused"),
+        _schedule_row("waiting", state="paused"),
     ]
     context = _context(_Client({"AnalyticsJob": {"schedules": rows}}), monkeypatch)
     op = OPS["evolution.schedules.list"]
     answer = await evolution.handle_schedules_list(context, {"limit": 10}, op)
-    nightly, loop_only = answer["value"]["items"]
+    nightly, waiting = answer["value"]["items"]
     assert nightly == {
         "id": "nightly",
         "name": "nightly",
         "agent_id": "agent:one",
         "state": "active",
-        "expression": "@every 1h",
-        "next_run_ms": 5,
+        "expression": '{"interval":{"every_ms":3600000,"start_ms":0}}',
+        "next_run_ms": None,
         "budget_seconds": 600,
         "budget_tokens": 20_000,
     }
-    assert loop_only["agent_id"] is None and loop_only["state"] == "paused"
-    assert loop_only["budget_seconds"] is None and loop_only["budget_tokens"] is None
-    for bad in ({"state": "running"}, {"budget_tokens": "many"}, {"expression": None}):
+    assert waiting["agent_id"] == "alice" and waiting["state"] == "paused"
+    assert waiting["expression"] == '{"cron":{"hour":"*","minute":"0"}}'
+    for bad in ({"state": "running"}, {"max_tokens": "many"}, {"spec": None}):
         broken = _context(
-            _Client({"AnalyticsJob": {"schedules": [_schedule_row("x", 1, **bad)]}}),
+            _Client({"AnalyticsJob": {"schedules": [_schedule_row("x", **bad)]}}),
             monkeypatch,
         )
         with pytest.raises(OperationRefused) as refused:

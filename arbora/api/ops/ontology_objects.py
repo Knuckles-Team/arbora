@@ -34,6 +34,7 @@ from arbora.api.ops.knowledge import EngineReply
 from arbora.api.ops.memory import _decode, _encode, _payload, _send
 from arbora.api.ops.nested_invoke import invoke_registered
 from arbora.api.registry import Effect, OpSpec, Verb
+from arbora.api.registry.offer import not_offered
 
 #: Writes replay under the engine method or record that holds the effect.
 NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
@@ -589,6 +590,7 @@ async def handle_actions_apply(
     return {"value": {"results": results}}
 
 
+@not_offered("ARBORA-OPS-R908.1")
 async def handle_document_process(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:

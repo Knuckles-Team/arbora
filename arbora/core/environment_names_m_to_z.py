@@ -240,14 +240,6 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         False,
     ),
     (
-        "MEDULLA_RESTORE_BIN",
-        "string",
-        "restore",
-        "ARBORA-FLEET-R002",
-        ("arbora.deployment.production_ops",),
-        False,
-    ),
-    (
         "MEDULLA_SIGNER_KEYS_JSON",
         "string",
         "",
@@ -703,14 +695,6 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         "",
         "ARBORA-HOST-R007.3",
         ("arbora.observability.langfuse_trust",),
-        False,
-    ),
-    (
-        "RESTORE_VALIDATION_PORT",
-        "int",
-        "19100",
-        "ARBORA-FLEET-R002",
-        ("arbora.deployment.production_ops",),
         False,
     ),
     (

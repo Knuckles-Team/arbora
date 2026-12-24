@@ -63,8 +63,8 @@ class Fleet:
         return {"value": _RESULTS[(server, tool)]}
 
 
-class Catalog:
-    async def get(self, item_id: str, _caller: Any) -> Any:
+class Gateway:
+    async def catalog_item(self, _caller: Any, item_id: str) -> Any:
         server, name = item_id.split("/")
         hints = next(h for n, _r, h in _PACKS[server] if n == name)
         return SimpleNamespace(annotations=hints or None)
@@ -85,7 +85,7 @@ _ROWS = ecosystem.LastRows()
 def _ctx(tenant: str = "tenant:one") -> Any:
     base = context(tenant)
     base.services = {
-        "fleet_gateway": SimpleNamespace(catalog=Catalog()),
+        "fleet_gateway": Gateway(),
         "widget_rows": _ROWS,
     }
     return base

@@ -13,6 +13,7 @@ from typing import Any, Protocol, runtime_checkable
 
 from arbora.api.ops import _common
 from arbora.api.registry import OpSpec
+from arbora.api.registry.offer import not_offered
 
 SwarmTopologyReadParams, SwarmTopologyReadResult = _common.read_op_models(
     "SwarmTopologyRead"
@@ -32,6 +33,7 @@ class SwarmTopologyReader(Protocol):
     async def read(self, *, tenant: str) -> SwarmTopology: ...
 
 
+@not_offered("ARBORA-OPS-R021.3")
 async def handle_swarm_topology_read(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:

@@ -111,35 +111,21 @@ def test_absent_runner_fails_closed(loopback: Loopback) -> None:
     assert RUNNER.records == {}
 
 
-@pytest.mark.spec("ARBORA-OPS-R020.4")
-def test_drift_repair_previews_then_applies_with_approval(loopback: Loopback) -> None:
+@pytest.mark.spec("ARBORA-OPS-R020.4", "ARBORA-OPS-R020.5")
+@pytest.mark.parametrize(
+    ("op_id", "params"),
+    [
+        ("ingest.drift.repair_propose", {"drift_id": "d1"}),
+        ("ingest.drift.repair_approve", {"repair_id": "r1", "approval_ref": "appr-1"}),
+        ("ingest.embedding.admit", {"model": "embed-1", "dimension": 8}),
+        ("ingest.embedding.reembed", {"source_id": "wiki", "model": "embed-1"}),
+    ],
+)
+def test_what_no_runner_can_do_is_not_served(
+    op_id: str, params: dict[str, Any], loopback: Loopback
+) -> None:
+    """Even a runner that has the method is not reached before the row is delivered."""
     loopback.serve({}, "ingest:write")
-    early = loopback.call(
-        "ingest.drift.repair_approve",
-        {"repair_id": "r1", "approval_ref": "appr-1"},
-        "ap-0",
-    )
-    assert early.status_code >= 400 and RUNNER.applied == []
-    proposed = Loopback.value(
-        loopback.call("ingest.drift.repair_propose", {"drift_id": "d1"}, "pr-1")
-    )
-    assert proposed["preview"] == {"changes": 2}
-    assert RUNNER.applied == []
-    done = Loopback.value(
-        loopback.call(
-            "ingest.drift.repair_approve",
-            {"repair_id": "r1", "approval_ref": "appr-1"},
-            "ap-1",
-        )
-    )
-    assert done["applied"] is True and RUNNER.applied == ["appr-1"]
-
-
-@pytest.mark.spec("ARBORA-OPS-R020.5")
-def test_reembed_creates_one_durable_job_per_key(loopback: Loopback) -> None:
-    loopback.serve({}, "ingest:write")
-    params = {"source_id": "wiki", "model": "embed-1"}
-    one = Loopback.value(loopback.call("ingest.embedding.reembed", params, "re-1"))
-    same = Loopback.value(loopback.call("ingest.embedding.reembed", params, "re-1"))
-    other = Loopback.value(loopback.call("ingest.embedding.reembed", params, "re-2"))
-    assert one["job_id"] == same["job_id"] != other["job_id"]
+    reply = loopback.call(op_id, params, "key-1")
+    assert reply.status_code == 405, reply.text
+    assert RUNNER.applied == [] and RUNNER.records == {} and not RUNNER.proposed

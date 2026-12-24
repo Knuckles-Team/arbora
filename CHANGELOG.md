@@ -10,6 +10,10 @@
 - `arbora-identity disable --person <name>` locks a person out from the host, and `arbora-identity enable` lets them in again. `arbora-identity end-sessions` ends all sign-ins and running agents of a person who may sign in again. None of them needs the web interface or the provider.
 - Arbora makes the key that signs its own tokens and the key of the sign-in cookie at the first start and keeps them. `arbora-identity rotate` replaces the signing key; `rotate --stolen` also refuses everything made with the old keys.
 - The names of the role and group claims are settings, and arbora also reads them from the access token and the userinfo endpoint. A refused sign-in says why, and names a missing claim.
+- `ingest.sources.list` and `ingest.packs.list` name in `unavailable` the connected servers that did not answer, and show the rest. Before, one silent server failed the whole list.
+- A refusal for a missing right at the engine names that right in `missing_scopes`. Before, it was a bare `ACCESS_DENIED`.
+- Arbora does not use an engine that holds the data of another installation. It stops with `ENGINE_STORE_DIFFERS` and names the two settings that solve it.
+- `jobs.cancel` cancels a job that your schedule or `program.optimize` queued.
 - Arbora fetches the token of the identity broker itself and renews it before it ends. Set `IDENTITY_BROKER_CLIENT_ID` and `IDENTITY_BROKER_CLIENT_SECRET_REF`; `IDENTITY_BROKER_TOKEN_URL` is needed only when the broker uses another token endpoint. While the identity provider does not answer, arbora keeps serving and `/health/ready` reports `sign_in` as unavailable.
 - One function decides whether an approval counts. It names the person, reads the approver group at the moment of use, compares the whole request, and needs an engine that reserves the decision record for its System identity.
 - `agents.tasks.list` and `agents.tasks.get` name the run of a task in `run_id`, for the `runs.*` reads. It is set before the run starts; `state` says whether the task runs.
@@ -46,6 +50,8 @@
 
 ### Changed
 
+- Arbora needs scion-sdk 0.18.0 or newer and does not start with an older one. The message names the installed version; `MCP_SDK_FLOOR_ENFORCE=warn` starts it anyway, but a connected source then writes no record.
+- `schedules.delete` needs a confirmed preview by the owner, and no longer a fresh sign-in on the console.
 - **Action needed for `ARBORA_AUTH_MODE=none`:** a request must now send the local secret or come from arbora's own page (`arbora open --port <port>`). A2A with the secret is refused, and the HTTP entry and hooks of a harness plugin get 401; use the local (stdio) entry.
 - Everybody who may sign in can start agents, go on with their own chats and stop their own tasks. `agents.run` and the operations on one's own tasks ask for `work:write` instead of `kg:write`; whoever holds `kg:write` keeps them. An agent changes shared data only when its person may.
 - A harness plugin holds no agent files, and the `agents` list of its install record is not read. Run a registered agent through `act` with `agents.run`.
@@ -76,7 +82,6 @@
 - **Arbora offers one tool surface: `find`, `ask`, `why`, `write`, `act` and `manage`.** The same six tools are served with and without `GRAPH_SERVICE_ENDPOINTS`. The older action tools (`graph_*`, `engine_*` and others) and their REST routes are no longer offered.
 - An engine that arbora starts itself is used like one that you name in `GRAPH_SERVICE_ENDPOINTS`. When arbora cannot start it, the message names that setting and `MEDULLA_BIN`.
 - `ops.doctor`, `ops.config` and `policy.read` answer with the checks, the settings and the policy of the running arbora. They needed parts before that no start of arbora built. An agent run can not read them.
-- `ops.backup` copies the whole store of the engine while it runs, and `ops.restore` prepares a copy beside it. Both need the permission `admin:backup` and a folder that the engine owns, named in `MEDULLA_BACKUP_ROOT`. An engine without this folder answers with the name of the setting.
 - The methods with which an operator administers the engine are no longer offered one by one, because every call to them was refused. The operations `ops.*`, `policy.*` and `identity.*` do this work.
 - A refusal says its reason more often. Short reasons that arbora writes itself were kept back in the log.
 - Arbora starts without a secret store. Only a connector that reuses a person's credential then refuses.
@@ -105,19 +110,54 @@
 
 - **Action needed: arbora writes no memory file to a disk any more.** Memory files were copied to the folder `MEMORY_FILES_ROOT`; the engine keeps every revision, and nothing read the copies. The setting has no effect now. Arbora does not delete the folder; look through it and remove it.
 - Sign-in with SAML. Use a provider with OpenID Connect; Keycloak can stand between.
+- `ingest.submissions.create` and `ingest.pipeline.run`. They stored a job that nothing worked on. Sync a source with `ingest.sources.sync`, or read a page and keep it with `research.web`.
+- `browser.desktop_action`, `bus.dispatch`, `ingest.repositories.index` and `market.forecast.sample`. Each lacks a part that this version does not have, so every call was refused. `bus.send` sends a message to a participant.
+- `evolution.loops.status`, `evolution.loops.run` and `evolution.loops.pause`. Nobody could stop a run that they had started, and nothing in arbora creates a loop that can run. Use a schedule: `schedules.create`, `evolution.schedules.list`, `schedules.pause`, `schedules.resume` and `schedules.delete`.
 - The setup code and its web route. The command `arbora-identity claim --username <name>` creates the first administrator.
 - A SAML sign-in that starts at the provider. SAML starts at `/auth/saml/login?provider=<provider id>`, and each entry of `ARBORA_IDENTITY_SAML_PROVIDERS` needs `sso_url`.
+- `arbora-production-ops backup` works with the current engine. `--archive-root` must be the backup root of the engine.
+  - A backup that takes longer than one request goes on; the command waits for the finished bundle up to `ARBORA_BACKUP_WAIT_SECONDS` (3600).
+  - A bundle that fails the check of arbora is kept. It was deleted before.
+  - The report lists the stores that the bundle does not hold.
+- `restore-validate` starts the restore tool of the engine from `MEDULLA_BIN`; `MEDULLA_RESTORE_BIN` is gone. A refused restore shows the reason of the engine.
+- `restore-validate` starts its engine on a private socket. The setting `RESTORE_VALIDATION_PORT` is gone.
 
 ### Fixed
 
 - No run stays active for good after a restart or a crash of arbora.
 - One failed renewal no longer ends a run. Arbora renews its hold on a run every 40 seconds and tries once more before it gives up.
 - The directory sync takes roles away from people who are in no mapped group any more, and it can give a role to a person who already exists. A failed or incomplete answer of the directory changes nothing. One person whom the engine refuses no longer stops the sync, and the last administrator keeps the roles. The first run after somebody's first sign-in does not end their sessions.
+- Without sign-in, `fleet.servers`, `fleet.tools` and the catalog answered with an error. Arbora's own skill and tools stopped the catalog, and so could a component that a person published.
+- `setup-config doctor` works in an installation without sign-in.
+- The log names the error code of an engine refusal again.
+- A signed-in person can sync a source with `ingest.sources.sync`. Only arbora's own identity could before.
+- A connector opens for the first person who calls it. Until arbora itself had opened it, it was refused with `RELEASE_PIN_UNAVAILABLE`.
+- `ingest.sources.*` names the missing right (`mcp:discover` or `mcp:delegate`). It answered `INTERNAL` before.
+- `a2a.federation.forward` names why it refused, for example `PEER_UNKNOWN` or `TOPIC_NOT_IN_SCOPE`. It answered `INTERNAL` before.
+- A `PLAN_MISMATCH` says what changed when the operation knows it, for example `the_record_changed`.
+- `evolution.schedules.list` answers when a schedule exists. Before, the first schedule of a tenant made every call fail. The items are ordered by name, and `next_run_ms` is null.
 - A fresh reading of the connector catalog is no longer refused when the engine confirms it within the same moment.
+- arbora ends in order when it is told to stop while it still starts. In a container that signal was lost, and the start went on until the container was killed. An engine that arbora started is stopped too.
 - Every refusal code of the engine now reaches the caller with a fitting HTTP status. Before, about 600 codes were answered as `INTERNAL`, which hid the reason.
 - A graph that is still opening answers HTTP 503 with `Retry-After` and `retryable: true`; it was an HTTP 400 that looked final. Other refusals that end by themselves, for example a full queue, carry `Retry-After` too. A graph whose stored data can not be read says that trying again does not help.
 - **The records of a connected source can be read by a person.** Before, a record that brought no access list was visible to arbora's own process only, also for an administrator. The administrators read it now, or the person whose own credential fetched it. A list of the source stays as it is.
 - **Action needed: the chart, Compose and Swarm files set `ARBORA_AUTH_MODE` to `external`.** They set `local`, which arbora refuses at start. The chart's `identity.mode` no longer takes `local`. The chart does not render, and the Compose and Swarm files do not deploy, until the settings of your identity provider are there; the message names each missing one. The chart also refuses an identity provider address without https and a client secret in clear. Swarm needs two more secrets, `arbora_client_secret` and `arbora_broker_client_secret`, and Compose needs the file `arbora.env`.
+- These operations failed at each call because arbora sent a request that the engine cannot read. They work now: `code.explanations.get`, `code.explanations.notes`, `config.layers.get`, `design.artifacts.get`, `spec.status`, `source.revert`, `evolution.proposals.decide`, `report.supply_chain_impact` and `audit.operator.read`.
+- `defect.file`, `defect.transition` and `runs.metrics` list the values that the engine knows. Another value is refused as `INVALID_ARGUMENT`.
+- When the engine cannot read a request body that you wrote yourself, for example for `skills.canary.decide`, `decide.commit` or `agents.certify`, the answer is `INVALID_ARGUMENT` and names the field. Before, it was `INTERNAL`.
+- `loops.status`, `loops.run`, `loops.pause`, `defect.triage`, `revision.promote` and `revision.rollback` are no longer listed. They refused every call. Use the `evolution.loops.*` operations for the evolution loop.
+- `work.items.list`, `work.items.get`, `work.offers.create`, `review.changeset`, `workbench.compatibility.get` and `workbench.extensions.admit` are not offered. Nothing in arbora could carry them out.
+- `identity.mode_transition` and `ops.process.terminate` work. They refused every call. A person confirms them at the console, like every administrative operation.
+- `runs.metrics`, `usage.index.query`, `evolution.proposals.metrics` and `development.delivery.list` read the answer of the engine. They answered `INTERNAL` or `UNAVAILABLE` at each call.
+- A call of a tool that no connected server offers, or that you may not call, answers `UNKNOWN_TOOL` with HTTP 404. Before, it was `UNAVAILABLE` with a reason that named an internal part.
+- A plan or an approval that is stored while the graph is busy is stored at the second try. Before, the operation answered that the plan store was unavailable.
+- `ingest.drift.list`, `ingest.drift.get`, `ingest.drift.repair_propose`, `ingest.drift.repair_approve`, `ingest.embedding.admit` and `ingest.embedding.reembed` are not offered. Nothing in arbora could carry them out.
+- `fleet.city.layout`, `meetings.providers.list` and the ecosystem widget answer again. They read the connector catalog in a way that the served gateway did not know.
+- `agents.tasks.get` with an unknown or an invalid task id answers `NOT_FOUND`. Before, an invalid id was `INTERNAL`.
+- `policy.bundle.validate` and `policy.bundle.bind` answer `INVALID_ARGUMENT` for a malformed file and `NOT_FOUND` for a missing one. The code `POLICY_BUNDLE_INVALID` was never declared.
+- A preview of a call that only reads is refused with a reason: it has no plan, call it again without `require_plan`.
+- `query.nl` on an engine without a planner names the missing engine setting `MEDULLA_NL_ENDPOINT`.
+- `schedules.resume` takes the schedule as it was read (`seen`). If somebody changed it since, the engine refuses with `CONFLICT`.
 - `a2a.federation.forward` sends a message at most once to a peer that may have received it. After a time-out it was sent up to three times, and each time could start a run on the peer. A lost answer is now `INDETERMINATE` with the message id; only a send that never reached the peer is repeated. A second call with the same idempotency key forwards nothing. When the peer answered but the reply could not be written to the topic, the error says so.
 - An A2A task no longer has `null` fields, for example `artifacts` before the run has ended. The field is absent now. The A2A client of scion-sdk refused such a task and never read the reply. The metadata is unchanged, and the last page of a history or a list still says `null` for its cursor.
 - People can read their own identity record and their own sessions. `identity.self.get` and `identity.self.sessions.list` answered 400 to everybody without administrator rights.
@@ -158,6 +198,17 @@
 
 ### Known limits
 
+- Arbora can not ingest a single file or URL on request, except a web page through `research.web`. Everything else comes in through a connected source.
+- To hand arbora a text, store it as a `Document` with `eg.graph.AddNode`; `retrieval.search` finds the matching passage. Set `_shared_scope` to `private` to keep it to yourself: without it, everybody in the tenant can read the text. The skill `graph-modeling-and-mutation` shows the call.
+- Some reads need the right to write: the runs and the list of schedules (`jobs:write`), the skill measures (`telemetry:write`) and dashboards (`dashboard:write`). A person with the basic role cannot make them; an editor can. The refusal names the right.
+- People who sign in, administrators too, are not offered some work on the engine: changes of policies (`policy.create`, `policy.update`, `policy.retire`, `policy.review.approve`, `policy.source.bind`), evaluation reports (`decisions.evaluations.read`, `skills.eval.report`), switches for single skills and tools (`fleet.skills.toggle`, `fleet.tools.toggle`) and grants of a finance delegation. The engine has only one right for all of its administration, and arbora does not give it to a person. The one local person of an installation without sign-in has these operations.
+- `ops.restore` is not offered. Restore on the host; `docs/deployment.md` shows it. An administrator makes a backup with `ops.backup` and confirms it by a new sign-in, or the host makes it with `arbora-production-ops`.
+- A backup does not hold stored files, time series, state machines and analytics jobs. A copy of the store folder is no backup: the engine refuses a store file that was copied.
+- An installation without sign-in can not make a backup in this version.
+- Without sign-in, another user of the same computer can reach the engine that arbora starts, because it asks for no secret. Use this mode only on a computer that you do not share.
+- Arbora does not split a document into pieces on request. `ontology.document.process` and `eg.ingestion.EnrichDocument` are not offered, because only arbora itself could read the pieces. The same holds for the pieces of a page that `research.web` saves; the page itself can be found and read.
+- Arbora can not index a source code repository on request, sample a forecast, or act on a native desktop.
+- There is no loop that a person can start and stop. A schedule repeats work and can be paused and deleted; a job that a schedule has already started runs to its end.
 - A person can not enrol a second factor in arbora in this version. The operations `identity.self.mfa.*` and the routes `/auth/mfa/totp/enroll` and `/auth/mfa/totp/confirm` are not offered. A factor enrolled earlier still works at sign-in and can be removed with `/auth/mfa/totp/disable`. Demand the second factor at your identity provider. Before the upgrade, remove the demand for one from each group of arbora's own accounts: a member without a factor can not sign in and can not enrol.
 - No agent runs from a chat channel. A message in a channel never decides an approval.
 - Stored messages without an answer are not retried.
@@ -166,6 +217,7 @@
 - The records of a run belong to arbora's process. A person reads them with `agents.tasks.get` and `runs.events`, not with a free graph query. Runs of an older version keep their history.
 - A restart of arbora ends the runs that it works on. Each ends as failed with `RUN_INTERRUPTED` within about two minutes after arbora serves again, and its last message says so. Arbora repeats nothing and does not take the run up again: look at what it may already have done, then start it again. An approval that was asked or given for the run has no further effect.
 - A conversation turn that `participant.turn.append` stores is private to the account that stored it. The other participants do not read it, not even when `participant.scope.put` names them in `shared_with`.
+- Arbora does not draw conclusions from conversations yet, so the operations that would read them, `participant.ask`, `participant.card` and `participant.derivation.status`, are not offered.
 - Sharing through arbora is not available yet; it comes with the next engine version.
 - When arbora cannot record who is affected by ending a session or by a message to another session, the call answers INDETERMINATE although nothing happened.
 

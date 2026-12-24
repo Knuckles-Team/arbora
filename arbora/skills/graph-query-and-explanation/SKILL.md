@@ -34,7 +34,7 @@ exist: search with `find(intent="...")`.
 | Knowledge-base articles | `kb.articles.read` |
 | What a source table means | `schema.context`; the graph's own classes with `ontology.schema.classes` |
 | Places and tracks | `world.nearby`, `world.bbox`, `world.track`, `world.timeline` |
-| Trends of agent runs, tenant telemetry | `runs.metrics`, `telemetry.read` |
+| Trends of agent runs | `runs.metrics` |
 | Saved shared queries | `query.workspace.list`, `query.workspace.get` |
 
 UQL is the engine's own query language: one text pipeline over one snapshot.

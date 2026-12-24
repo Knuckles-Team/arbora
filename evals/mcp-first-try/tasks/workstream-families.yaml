@@ -1,14 +1,4 @@
 tasks:
-- id: browser-desktop-action
-  area: workstream
-  family: browser.desktop_action
-  prompt: 'Click, type or verify on a granted native desktop target. For example: click the granted desktop
-    button.'
-  expect:
-    kind: op_call
-    op: browser.desktop_action
-    params_match: {}
-  budget: 4
 - id: browser-discover
   area: workstream
   family: browser.discover
@@ -27,15 +17,6 @@ tasks:
   expect:
     kind: op_call
     op: browser.request_call
-    params_match: {}
-  budget: 4
-- id: bus-dispatch
-  area: workstream
-  family: bus.dispatch
-  prompt: 'Dispatch an objective to an agent as a work item. For example: give that agent this task.'
-  expect:
-    kind: op_call
-    op: bus.dispatch
     params_match: {}
   budget: 4
 - id: bus-heartbeat
@@ -272,42 +253,6 @@ tasks:
   expect:
     kind: op_call
     op: sessions.search
-    params_match: {}
-  budget: 3
-- id: work-items
-  area: workstream
-  family: work.items
-  prompt: 'Get one owned work item. For example: show this work item.'
-  expect:
-    kind: op_call
-    op: work.items.get
-    params_match: {}
-  budget: 3
-- id: work-offers
-  area: workstream
-  family: work.offers
-  prompt: 'Create an offer against an owned work item. For example: offer to take this work item.'
-  expect:
-    kind: op_call
-    op: work.offers.create
-    params_match: {}
-  budget: 4
-- id: workbench-compatibility
-  area: workstream
-  family: workbench.compatibility
-  prompt: 'Read the remote workbench compatibility manifest. For example: what does my workbench support.'
-  expect:
-    kind: op_call
-    op: workbench.compatibility.get
-    params_match: {}
-  budget: 3
-- id: workbench-extensions
-  area: workstream
-  family: workbench.extensions
-  prompt: 'Admit or refuse one workbench extension version. For example: can my workbench load this extension.'
-  expect:
-    kind: op_call
-    op: workbench.extensions.admit
     params_match: {}
   budget: 3
 - id: workstream-checkpoint

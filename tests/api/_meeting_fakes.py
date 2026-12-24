@@ -79,7 +79,7 @@ class Catalog:
 def gateway(*entries: tuple[str, dict[str, Any]]) -> Any:
     from types import SimpleNamespace
 
-    return SimpleNamespace(catalog=Catalog(*entries))
+    return SimpleNamespace(with_capability=Catalog(*entries).with_capability)
 
 
 def provider(execution_class: str = "hosted", model_id: str = "mod") -> dict[str, Any]:

@@ -290,7 +290,8 @@ class _AccountingEvidence(_common.Params):
     observation_interval: _Interval
     index_watermark_ms: int | None = Field(strict=True)
     source_coverage: _Coverage
-    next_cursor: str | None
+    #: The engine leaves it out on the last page.
+    next_cursor: str | None = None
 
 
 def _valid_metrics_answer(answer: Any) -> bool:

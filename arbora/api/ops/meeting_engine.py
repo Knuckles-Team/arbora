@@ -65,7 +65,7 @@ async def _text_tool(request: Any) -> Any:
     gateway = request.services.get("fleet_gateway")
     if gateway is None:
         raise unavailable("the fleet gateway is not bound")
-    items = await gateway.catalog.with_capability(request.caller, TEXT_CAPABILITY)
+    items = await gateway.with_capability(request.caller, TEXT_CAPABILITY)
     item = next(iter(sorted(items, key=lambda i: i.id)), None)
     if item is None or not item.server:
         raise unavailable("no fleet tool serves the meeting segment text")
@@ -239,7 +239,7 @@ class FleetPolicyAdmission:
             raise OperationRefused(
                 "UNAVAILABLE", {"reason": "the fleet catalog is not composed"}
             )
-        items = await gateway.catalog.with_capability(request.caller, "meeting_summary")
+        items = await gateway.with_capability(request.caller, "meeting_summary")
         for item in items:
             if item.id == provider:
                 return item.annotations or {}

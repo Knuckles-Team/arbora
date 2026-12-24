@@ -42,7 +42,7 @@ def test_models_build_the_engine_shapes() -> None:
             session_id="s", speaker="p", text="", timestamp_ms=1
         )
     with pytest.raises(ValidationError):
-        participants.ParticipantAskParams(subject="p", question="q", extra=1)  # type: ignore[call-arg]
+        participants.ParticipantGetParams(participant_id="p", extra=1)  # type: ignore[call-arg]
 
 
 @pytest.mark.spec("ARBORA-OPS-R897.2")
@@ -123,7 +123,7 @@ async def test_scope_and_observation_round_trip_with_refusals(
 
 
 @pytest.mark.spec("ARBORA-OPS-R897.4")
-async def test_turn_append_commits_and_enqueues(
+async def test_turn_append_commits_and_promises_no_conclusion(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     sent = _record(monkeypatch)
@@ -133,7 +133,7 @@ async def test_turn_append_commits_and_enqueues(
     first = await participants.handle_turn_append(context, turn, NO_OP)
     again = await participants.handle_turn_append(context, turn, NO_OP)
     assert first == again and first["turn_committed"] is True
-    assert first["derive"] == "enqueued"
+    assert set(first) == {"turn_committed", "memory_id"}
     method, params, idempotent = sent[0]
     record = params["request"]["record"]
     assert (method, idempotent) == ("MemoryRemember", True)
@@ -153,7 +153,10 @@ async def test_backlog_refusal_keeps_the_turn(monkeypatch: pytest.MonkeyPatch) -
         {"session_id": "s", "speaker": "ada", "text": "hi", "timestamp_ms": 1},
         NO_OP,
     )
-    assert result["turn_committed"] is True and result["derive"] == "deferred"
+    assert result["turn_committed"] is True and set(result) == {
+        "turn_committed",
+        "memory_id",
+    }
     _record(monkeypatch, EngineRefusal("PARTICIPANT_NOT_VISIBLE"))
     with pytest.raises(EngineRefusal):
         await participants.handle_turn_append(
@@ -163,40 +166,13 @@ async def test_backlog_refusal_keeps_the_turn(monkeypatch: pytest.MonkeyPatch) -
         )
 
 
-@pytest.mark.spec("ARBORA-OPS-R897.5")
-async def test_ask_and_card_return_citations_or_typed_refusals(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    answer = {"text": "t", "citations": [{"claim_id": "c", "turn_ids": ["t1"]}]}
-    sent = _record(monkeypatch, answer)
-    context = caller_context()
-    ask = await participants.handle_participant_ask(
-        context,
-        {"subject": "ada", "question": "q", "observer": "bob", "memory_scope": "sc"},
-        NO_OP,
-    )
-    assert ask == {"value": answer}
-    question = sent[0][1]["op"]["question"]
-    assert question["observer"] == {"participant": "bob"}
-    assert question["memory_scope"] == {"scope_id": "sc"}
-    await participants.handle_participant_card(context, {"subject": "ada"}, NO_OP)
-    assert sent[1][1]["op"]["observer"] == "system"
-    for code in ("NO_GROUNDED_CLAIMS", "CARD_ABSENT", "PARTICIPANT_NOT_VISIBLE"):
-        _record(monkeypatch, EngineRefusal(code))
-        with pytest.raises(EngineRefusal) as refused:
-            await participants.handle_participant_card(
-                context, {"subject": "ada"}, NO_OP
-            )
-        assert refused.value.code == code
-
-
 def test_participant_operations_refuse_a_caller_without_the_scope(
     served: Any,  # noqa: F811
 ) -> None:
     app, _client = served
     for op_id, params in (
         ("participant.list", {}),
-        ("participant.ask", {"subject": "ada", "question": "q"}),
+        ("participant.get", {"participant_id": "ada"}),
     ):
         reply = _call(app, op_id, params)
         assert reply.status_code == 403, reply.text
@@ -227,14 +203,11 @@ class _Loopback:
         if op["op"] == "add_member":
             self.members.append((op["session_id"], op["participant_id"]))
             return {"members": len(self.members)}
-        if op["op"] in ("ask", "card"):
-            subject = op.get("subject") or op["question"]["subject"]
-            if (tenant, subject) not in self.participants:
-                # A participant of another tenant answers like an absent one.
-                raise EngineResponseError(
-                    "NO_GROUNDED_CLAIMS" if op["op"] == "ask" else "CARD_ABSENT", None
-                )
-            return {"citations": [{"claim": "likes tea"}], "subject": subject}
+        if op["op"] == "get":
+            found = self.participants.get((tenant, op["participant_id"]))
+            if found is None:  # one of another tenant answers like an absent one
+                raise EngineResponseError("PARTICIPANT_NOT_VISIBLE", None)
+            return found
         raise AssertionError(op)
 
     def read(self, params: dict[str, Any], principal: str) -> Any:
@@ -379,13 +352,6 @@ def test_participant_memory_journey(
         "ada",
         "grace",
     ]
-    asked = _value(
-        _call(app, "participant.ask", {"subject": "ada", "question": "tea?"})
-    )
-    assert asked["citations"] == [{"claim": "likes tea"}]
-    assert (
-        _value(_call(app, "participant.card", {"subject": "ada"}))["subject"] == "ada"
-    )
     saved = _call(
         app,
         "assistant.profile.put",
@@ -421,61 +387,22 @@ def test_participant_memory_journey(
     )
     assert ran.status_code == 200, ran.text
     ask = McpAsk(held["invocation"], monkeypatch, one)
-    answered = ask("ask", "participant.ask", {"subject": "grace", "question": "tea?"})
-    assert answered["result"]["value"]["citations"] == [{"claim": "likes tea"}], (
-        answered
-    )
-    card = ask("ask", "participant.card", {"subject": "ada"})
-    assert card["result"]["value"]["subject"] == "ada", card
+    read = ask("ask", "participant.get", {"participant_id": "ada"})
+    assert read["result"]["value"]["participant_id"] == "ada", read
     assert [m["metadata"]["assistant_profile_ref"] for m in runs.messages] == ["p1"]
     assert len(engine.turns) == 2 and engine.members == [
         ("s1", "ada"),
         ("s1", "grace"),
     ]
 
-    # The same ask as the second tenant answers exactly like an absent subject.
+    # The same read as the second tenant answers exactly like an absent subject.
     foreign = _call(
         app,
-        "participant.ask",
-        {"subject": "ada", "question": "tea?"},
+        "participant.get",
+        {"participant_id": "ada"},
         Authorization="Bearer two",
     )
-    absent = _call(app, "participant.ask", {"subject": "nobody", "question": "tea?"})
-    assert foreign.status_code == absent.status_code, foreign.text
+    absent = _call(app, "participant.get", {"participant_id": "nobody"})
+    assert foreign.status_code == absent.status_code == 403, foreign.text
     assert foreign.json()["error"]["code"] == absent.json()["error"]["code"]
     assert "ada" not in json.dumps(foreign.json()["error"].get("details"))
-
-
-@pytest.mark.spec("ARBORA-OPS-R024.6")
-async def test_derivation_status_reaches_the_engine(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    rows = [
-        {
-            "scope_id": "sc",
-            "session_id": "s1",
-            "subject": "ada",
-            "pending": 3,
-            "oldest_pending_age_ms": 1200,
-        }
-    ]
-    sent = _record(monkeypatch, {"rows": rows})
-    context = caller_context()
-    answer = await participants.handle_derivation_status(
-        context, {"scope_id": "sc"}, NO_OP
-    )
-    assert answer == {"value": {"rows": rows}}  # the engine rows, unchanged
-    method, params, idempotent = sent[0]
-    assert (method, idempotent) == ("ParticipantRead", False)
-    assert params == {"op": {"op": "status", "memory_scope": {"scope_id": "sc"}}}
-    await participants.handle_derivation_status(context, {}, NO_OP)
-    assert sent[1][1] == {"op": {"op": "status"}}
-    # The engine answers a scope the caller may not see exactly like an absent one.
-    _record(monkeypatch, EngineRefusal("PARTICIPANT_NOT_VISIBLE"))
-    with pytest.raises(EngineRefusal) as refused:
-        await participants.handle_derivation_status(context, {}, NO_OP)
-    assert refused.value.code == "PARTICIPANT_NOT_VISIBLE"
-    op = next(
-        o for o in participants.operations() if o.id == "participant.derivation.status"
-    )
-    assert op.scopes == {"participant:read"} and op.effect.name == "READ"

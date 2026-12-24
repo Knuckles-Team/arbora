@@ -27,7 +27,7 @@ exist: search with `find(intent="...")`.
 |---|---|
 | See the model | `ontology.schema.list`, `ontology.schema.graph`, `ontology.schema.classes`, `ontology.interfaces.list` |
 | Check data against its shapes | `ontology.validate` |
-| Move a model in or out | `ontology.portable.export`, `ontology.portable.import` |
+| Move a model out | `ontology.portable.export` |
 | Import an approved ontology | `deploy.ontology.import` |
 | Find and read objects | `ontology.objects.search`, `ontology.objects.get`, `ontology.objects.aggregate`, `ontology.objects.pivot` |
 | Edit one object, or take the edit back | `ontology.objects.edit`, `ontology.objects.revert` |
@@ -38,6 +38,28 @@ exist: search with `find(intent="...")`.
 | Remember something for the caller | `memory.write`, `memory.read`, `memory.list`, `memory.delete` |
 | Link two records of the same thing | `entity.approve_link` |
 | Raise or settle doubt about knowledge | `knowledge.flag.raise`, `knowledge.flag.resolve`, `curation.proposals.review` |
+
+## Store a text
+
+Store it as a `Document` node with `eg.graph.AddNode`. `properties_msgpack` is the
+packed properties as a list of byte values:
+
+```python
+properties = {
+    "type": "Document",
+    "title": "Harbour notes",
+    "text": text,
+    "_shared_scope": "private",
+}
+params = {
+    "node_id": "doc:harbour-notes",
+    "properties_msgpack": list(msgpack.packb(properties)),
+}
+```
+
+`retrieval.search` finds the passage that matches. Always set `_shared_scope`:
+`private` keeps the text to its owner, `org` opens it to the tenant. Without it,
+everybody in the tenant can read the text.
 
 ## Derived facts
 

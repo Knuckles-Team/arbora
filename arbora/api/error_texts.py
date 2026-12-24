@@ -1,0 +1,44 @@
+"""The fixed public texts of refusals; no text here holds a value of a call (ARBORA-OPS-R009)."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from types import MappingProxyType
+
+INDETERMINATE_MESSAGE = (
+    "Outcome unknown: the request may or may not have taken effect; "
+    "verify the target before retrying, using the audit reference"
+)
+EFFECT_APPLIED_MESSAGE = (
+    "The request took effect, but its outcome could not be recorded: do not repeat it; "
+    "verify the target, using the audit reference"
+)
+
+
+CODE_MESSAGES: Mapping[str, str] = MappingProxyType(
+    {
+        "PEER_UNREACHABLE": (
+            "The peer received nothing: it is safe to send the request again, with a "
+            "new idempotency key"
+        ),
+        "PEER_UNKNOWN": "No peer hub of this name is registered for your tenant",
+        "PEER_CREDENTIAL_UNAVAILABLE": (
+            "The credential of this peer hub can not be read: the operator checks its reference"
+        ),
+        "FEDERATION_SCOPE_WIDER": "The peer hub may read more topics than you may",
+        "TOPIC_NOT_IN_SCOPE": "You or the peer hub may not read this topic",
+        "TRANSPORT_UNAVAILABLE": "This arbora has no connection to peer hubs",
+        "MESSAGE_NOT_TEXT": "A message of this topic is not text, so it can not be forwarded",
+        "UNKNOWN_TOOL": "No connected server offers this tool to you",
+        # The engine's own two answers about a graph (ARBORA-OPS-R009.13).
+        "PARTIAL_MATERIALIZATION": "The graph is still opening, try again",
+        "GRAPH_UNREADABLE": (
+            "The stored data of this graph can not be read: trying again does not help; "
+            "tell the operator, the engine's log names the graph"
+        ),
+    }
+)
+REPLY_NOT_STORED_MESSAGE = (
+    "The peer answered, but its reply could not be written to the topic: do not forward "
+    "the message again; ask the peer for the reply, using the message id"
+)

@@ -38,8 +38,8 @@ def _context(port: _Port) -> SimpleNamespace:
 def test_transition_round_trip_over_http_and_mcp() -> None:
     (spec,) = identity_mode.operations()
     assert (
-        spec.effect is Effect.ADMIN and spec.confirm is Confirm.PLAN
-    )  # preview, approval
+        spec.effect is Effect.ADMIN and spec.confirm is Confirm.CONSOLE
+    )  # a person decides at the console
     assert {s.value for s in spec.surfaces} >= {"http", "mcp"}
     port = _Port()
     done = asyncio.run(

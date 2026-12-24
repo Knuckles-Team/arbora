@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from arbora.a2a.authority import TaskOutputs
+from arbora.a2a.authority import TaskOutputs, WorkItemA2AAuthority
 from arbora.a2a.task_projection import TaskProjection
 from arbora.api.domain.a2a.models import (
     A2AListResult,
@@ -16,6 +16,7 @@ from arbora.api.domain.a2a.models import (
     A2ATaskState,
     A2ATaskStatus,
 )
+from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import agents
 from tests.a2a.test_operation_bridge import session
 
@@ -146,3 +147,19 @@ def test_the_run_id_is_the_stored_one_or_the_task_id_before_the_run_starts(
     )
     record = agents.task_record(task)
     assert (record["state"], record["run_id"]) == ("queued", named)
+
+
+@pytest.mark.spec("ARBORA-OPS-R967")
+async def test_a_text_that_is_no_task_id_is_a_task_that_does_not_exist() -> None:
+    class _Authority(_Service):
+        async def get_task(self, task_id: str) -> A2ATask | None:
+            WorkItemA2AAuthority._work_item_id(task_id)
+            return None
+
+    ops = {op.id: op for op in agents.operations()}
+    for service in (_Authority([]), _Service([])):
+        with pytest.raises(OperationRefused) as refused:
+            await agents.handle_agent(
+                _context(service), {"task_id": "no-task"}, ops["agents.tasks.get"]
+            )
+        assert refused.value.code == "NOT_FOUND"

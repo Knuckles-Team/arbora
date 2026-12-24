@@ -327,7 +327,7 @@ async def test_process_remediation_requires_run_bound_approval(monkeypatch) -> N
     op = _OPS["ops.process.terminate"]
     assert op.scopes == frozenset({"ops:admin"}) and op.effect.value == "admin"
     assert op.confirm is not None
-    assert op.confirm.value == "plan"
+    assert op.confirm.value == "console"
     digest = ops_admin.liveness_digest(_process_params())
     params = _process_params(evidence_digest=digest)
     terminator = _Terminator()

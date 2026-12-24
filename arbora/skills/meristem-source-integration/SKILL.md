@@ -63,8 +63,8 @@ is not a success.
 
 ### 4. Keep in step
 
-Run a delta twice; the second one must find almost nothing. `ingest.drift.list` shows
-where the graph and the source differ. Set up a repetition with `schedules.create`.
+Run a delta twice; the second one must find almost nothing. `ingest.sources.sync.preview`
+shows what a sync would still change. Set up a repetition with `schedules.create`.
 
 ### 5. Write back
 

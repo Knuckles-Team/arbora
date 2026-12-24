@@ -1,4 +1,4 @@
-"""Remote workbench compatibility and admission (ARBORA-HOST-R032)."""
+"""Remote workbench compatibility and admission (ARBORA-OPS-R946.6)."""
 
 from __future__ import annotations
 
@@ -48,14 +48,17 @@ def _context(port: Port | None = None, *, tenant: str = "tenant-a") -> Any:
     )
 
 
+OPS = {op.id: op for op in workbench.operations()}
+
+
 def _op(op_id: str) -> Any:
-    return get_registry()[op_id]
+    return OPS[op_id]
 
 
 SCOPE = {"workspace_id": "ws-1", "session_id": "sess-1"}
 
 
-@pytest.mark.spec("ARBORA-HOST-R032")
+@pytest.mark.spec("ARBORA-OPS-R946.6")
 @pytest.mark.asyncio
 async def test_compatibility_admission_and_cross_workspace_refusal() -> None:
     port = Port()
@@ -118,7 +121,7 @@ async def test_compatibility_admission_and_cross_workspace_refusal() -> None:
     assert refused.value.code == workbench.WORKBENCH_WORKSPACE_FORBIDDEN
 
 
-@pytest.mark.spec("ARBORA-HOST-R032")
+@pytest.mark.spec("ARBORA-OPS-R946.6")
 @pytest.mark.asyncio
 async def test_an_uncomposed_workbench_is_unavailable_not_defaulted() -> None:
     with pytest.raises(OperationRefused) as refused:
@@ -128,11 +131,11 @@ async def test_an_uncomposed_workbench_is_unavailable_not_defaulted() -> None:
     assert refused.value.code == "UNAVAILABLE"
 
 
-@pytest.mark.spec("ARBORA-HOST-R032")
-def test_both_operations_are_registered_read_only_with_closed_models() -> None:
-    registry = get_registry()
+@pytest.mark.spec("ARBORA-OPS-R946.6")
+def test_both_operations_read_only_and_are_not_offered_without_a_manifest() -> None:
+    assert not OPS.keys() & {op.id for op in get_registry()}
     for op_id in ("workbench.compatibility.get", "workbench.extensions.admit"):
-        assert registry[op_id].effect.value == "read"
+        assert OPS[op_id].effect.value == "read"
     with pytest.raises(ValueError):
         workbench.WorkbenchCompatibility.model_validate({**MANIFEST, "extra": 1})
     with pytest.raises(ValueError):

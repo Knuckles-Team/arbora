@@ -21,6 +21,7 @@ from typing import Any
 import httpx
 import pytest
 
+from arbora.api.ops import development_delivery
 from arbora.api.ops import development_scm as scm_intake
 from arbora.identity.signed_ingress import ScmSignedIngress, scm_sources
 from arbora.pin_lag.unavailable import PinLagUnavailable
@@ -308,6 +309,18 @@ def test_only_principals_with_source_write_are_stamped() -> None:
     assert run({**quoted, "actor": "guest"}, **ports) is None
 
 
+#: An ended delivery is never read; the live one follows two proposals.
+_DELIVERIES: dict[str, Any] = {
+    "DeliveryList": {"deliveries": [{"id": "d0", "ended": "landed"}, {"id": "d1"}]},
+    "DeliveryStatus": {
+        "proposals": [
+            {"id": "github:org/repo#1", "state": "open"},
+            {"id": "github:org/repo#2", "state": "open"},
+        ]
+    },
+}
+
+
 class PolledEngine:
     def __init__(self) -> None:
         self.calls: list[tuple[str, dict[str, Any]]] = []
@@ -324,16 +337,8 @@ class PolledEngine:
         self, context: Any, method: str, params: dict[str, Any], **_: Any
     ) -> Any:
         self.calls.append((method, params))
-        if method == "DeliveryList":
-            return [
-                {
-                    "id": "d1",
-                    "proposals": [
-                        {"id": "github:org/repo#1", "state": "open"},
-                        {"id": "github:org/repo#2", "state": "open"},
-                    ],
-                }
-            ]
+        if method in _DELIVERIES:
+            return _DELIVERIES[method]
         if method == "KvGet":
             value = self.kv.get(params["key"])
             return {"value": value} if value is not None else None
@@ -371,6 +376,7 @@ def test_polling_reads_only_quiet_proposals_with_the_stored_cursor(
     monkeypatch.setenv("ARBORA_DEVELOPMENT_SCM_SOURCES", SOURCES)
     engine = PolledEngine()
     monkeypatch.setattr(scm_intake, "engine_send", engine)
+    monkeypatch.setattr(development_delivery, "engine_send", engine)
     listed: list[tuple[str, str, dict[str, Any]]] = []
 
     async def list_events(
@@ -384,6 +390,10 @@ def test_polling_reads_only_quiet_proposals_with_the_stored_cursor(
         scm_intake.handle_scm_poll(_poll_context(), {}, None)  # type: ignore[arg-type]
     )
     assert result == {"polled": 1, "delivered": 1}
+    assert engine.calls[:2] == [
+        ("DeliveryList", {"request": {}}),
+        ("DeliveryStatus", {"request": {"delivery_id": "d1"}}),
+    ]
     assert listed == [
         (
             "github",

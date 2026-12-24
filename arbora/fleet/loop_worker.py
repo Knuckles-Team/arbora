@@ -1,6 +1,6 @@
 """The worker that runs a loop body after the run-now receipt (ARBORA-OPS-R022.2.13).
 
-``evolution.loops.run`` (ARBORA-OPS-R022.2.4) claims the ``Loops`` lease and
+The loop run handler (ARBORA-OPS-R022.2.4, not offered yet) claims the ``Loops`` lease and
 enqueues one engine task on the ``loop_run`` queue. The engine hosts no loop
 body and calls no model, so this worker, a replica of the serving process,
 claims that task, runs the body through one :class:`LoopBody` port and
@@ -40,7 +40,7 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
-#: The engine queue and lane of the loop run tasks (``evolution.loops.run``).
+#: The engine queue and lane of the loop run tasks.
 LOOP_RUN_QUEUE = "loop_run"
 #: The engine methods a tick uses, in the order it first needs them.
 TASK_METHODS: tuple[str, ...] = (

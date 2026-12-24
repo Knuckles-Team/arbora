@@ -147,7 +147,10 @@ def test_bundle_ops_send_the_file_unchanged_and_decide_the_same_on_http_and_mcp(
     before = len(world.engine.sent)
     with pytest.raises(OperationRefused) as invalid:
         _bind(world, "bad")
-    assert invalid.value.code == "POLICY_BUNDLE_INVALID"
+    assert invalid.value.code == "INVALID_ARGUMENT"
+    with pytest.raises(OperationRefused) as missing:
+        _bind(world, "nowhere")
+    assert missing.value.code == "NOT_FOUND"
     assert len(world.engine.sent) == before
 
 

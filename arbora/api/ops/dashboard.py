@@ -40,6 +40,8 @@ NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
 )
 READ_SCOPE = "kg:read"
 WRITE_SCOPE = "kg:write"
+#: The engine asks for this one, also to read a dashboard.
+ENGINE_RIGHT = "dashboard:write"
 #: The catalog kind the engine gives a dashboard asset.
 DASHBOARD_KIND = "DashboardAsset"
 #: Largest document Arbora forwards; the engine knob may refuse a smaller one.
@@ -486,6 +488,7 @@ def operations() -> tuple[OpSpec, ...]:
             result=DashboardSaveResult,
             handler=f"{module}.handle_dashboard_save",
             scope=WRITE_SCOPE,
+            engine_rights=(ENGINE_RIGHT,),
         ),
         build_read_op(
             op_id="dashboard.get",
@@ -495,6 +498,7 @@ def operations() -> tuple[OpSpec, ...]:
             result=DashboardGetResult,
             handler=f"{module}.handle_dashboard_get",
             scope=READ_SCOPE,
+            engine_rights=(ENGINE_RIGHT,),
         ),
         build_read_op(
             op_id="dashboard.list",
@@ -514,6 +518,7 @@ def operations() -> tuple[OpSpec, ...]:
             result=DashboardDeleteResult,
             handler=f"{module}.handle_dashboard_delete",
             scope=WRITE_SCOPE,
+            engine_rights=(ENGINE_RIGHT,),
         ),
         build_write_op(
             op_id="dashboard.share",
@@ -523,6 +528,7 @@ def operations() -> tuple[OpSpec, ...]:
             result=DashboardShareResult,
             handler=f"{module}.handle_dashboard_share",
             scope=WRITE_SCOPE,
+            engine_rights=(ENGINE_RIGHT,),
         ),
         build_read_op(
             op_id="dashboard.access.get",
@@ -532,6 +538,7 @@ def operations() -> tuple[OpSpec, ...]:
             result=DashboardAccessResult,
             handler=f"{module}.handle_dashboard_access_get",
             scope=READ_SCOPE,
+            engine_rights=(ENGINE_RIGHT,),
         ),
     )
 

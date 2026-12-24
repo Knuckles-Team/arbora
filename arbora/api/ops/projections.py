@@ -119,7 +119,9 @@ async def handle_query_projections(
     )
     listed = await reader.list(context)
     if not listed:
-        raise OperationRefused("UNAVAILABLE", {"reason": "no schema boundaries"})
+        raise OperationRefused(
+            "UNAVAILABLE", {"reason": "no data source is mapped to a table yet"}
+        )
     grants = context.caller.effective_scopes
     covered = tuple(item for item in listed if scope_covers(grants, item))
     await _record_withheld(context, withheld=len(listed) - len(covered))

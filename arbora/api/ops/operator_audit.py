@@ -81,7 +81,7 @@ class EngineOperatorAudit:
         answer = await engine_send(
             context,
             "AuditList",
-            {"chain": "operator", "request_id": request_id, "limit": 1},
+            {"chain": "graph", "request_id": request_id, "limit": 1},
         )
         if hasattr(answer, "model_dump"):
             answer = answer.model_dump(mode="json")

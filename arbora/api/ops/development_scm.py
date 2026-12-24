@@ -27,6 +27,7 @@ from pydantic import Field
 from arbora.api.errors import EngineRefusal
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_write_op
+from arbora.api.ops.development_delivery import delivery_rows
 from arbora.api.ops.engine_calls import engine_send, unavailable
 from arbora.api.registry import OpSpec, Surface
 from arbora.core.environment import read_env
@@ -271,23 +272,23 @@ def _proposal_ref(proposal: Any) -> tuple[str, str, str] | None:
     return str(proposal.get("connector") or provider), repository, number
 
 
-def _open_proposals(row: Any) -> list[tuple[str, str, str]]:
-    """The open proposals one live delivery follows."""
+async def _open_proposals(context: Any, row: Any) -> list[tuple[str, str, str]]:
+    """The open proposals one live delivery follows, read from its own status."""
     if not isinstance(row, Mapping) or row.get("ended"):
         return []
-    refs = (_proposal_ref(proposal) for proposal in row.get("proposals") or ())
+    status = await engine_send(
+        context, "DeliveryStatus", {"request": {"delivery_id": row["id"]}}
+    )
+    refs = (_proposal_ref(proposal) for proposal in status.get("proposals") or ())
     return [ref for ref in refs if ref is not None]
 
 
 async def followed_proposals(context: Any) -> list[tuple[str, str, str]]:
     """Every open proposal a live delivery follows."""
-    rows = await engine_send(context, "DeliveryList", {"request": {}})
-    return [
-        found
-        for row in rows
-        if isinstance(rows, list)
-        for found in _open_proposals(row)
-    ]
+    found: list[tuple[str, str, str]] = []
+    for row in await delivery_rows(context, {}):
+        found.extend(await _open_proposals(context, row))
+    return found
 
 
 async def handle_scm_poll(

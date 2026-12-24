@@ -14,7 +14,7 @@ from typing import Any, cast
 
 from arbora.api.domain.fleet.job_loads import JobLoadResult
 from arbora.core.action_names import is_destructive_action, is_read_name
-from arbora.core.fleet_errors import FleetServerNotFound
+from arbora.core.fleet_errors import FleetServerNotFound, ToolNotCallable
 from arbora.fleet.catalog_items import CatalogItem, FleetCatalog, ItemKind
 from arbora.fleet.multiplexer_guards import (
     item_binding,
@@ -264,14 +264,14 @@ class MultiplexerOps(PinOperations):
             await self._refresh((server,))
             item = await self._tool_item(server, tool)
         if item is None:
-            raise PermissionError("fleet tool is unavailable")
+            raise ToolNotCallable("fleet tool is unavailable")
         if not item.required_scopes.issubset(caller.effective_scopes):
-            raise PermissionError("child scopes are required")
+            raise ToolNotCallable("child scopes are required")
         if (
             self._callable_item is None
             or await self._callable_item(item, caller) is not True
         ):
-            raise PermissionError("fleet call denied by policy")
+            raise ToolNotCallable("fleet call denied by policy")
         # A call is a use of the tool: the attached workstream keeps it (R017.1).
         await self._record_loaded_tools(caller, [item])
         return item
@@ -427,6 +427,16 @@ class MultiplexerOps(PinOperations):
         """The connector group of each named server in one catalog read (ARBORA-FLEET-R086)."""
         _require_discover_scope(caller)
         return await self.catalog.server_groups(caller, servers)
+
+    async def with_capability(self, caller: Any, capability: str) -> Any:
+        """The caller-visible tools that declare ``capability`` (ARBORA-OPS-R065.3)."""
+        _require_discover_scope(caller)
+        return await self.catalog.with_capability(caller, capability)
+
+    async def catalog_item(self, caller: Any, item_id: str) -> Any:
+        """One caller-visible catalog item, or ``None``."""
+        _require_discover_scope(caller)
+        return await self.catalog.get(item_id, caller)
 
     def _fleet_names(self) -> tuple[set[str], set[str]]:
         """(registered connectors, configured endpoints), each by server name.

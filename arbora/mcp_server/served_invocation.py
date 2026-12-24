@@ -115,6 +115,7 @@ def _with_ingest_runner(
     pool: Any,
     graph: str,
     connect_context: Callable[[str], Any],
+    work_session: Callable[[], Any] | None = None,
 ) -> Mapping[str, Any] | None:
     """Bind the connector-source ``ingest_runner`` over the fleet gateway.
 
@@ -138,6 +139,7 @@ def _with_ingest_runner(
         data_client=data_client,
         control_client=control_client,
         readers_of=bindings.get("source_readers", administrators_only),
+        work_session=work_session,
     )
     return {**bindings, "ingest_runner": runner}
 
@@ -978,7 +980,7 @@ def compose_served_invocation(
     minted = session()
     bindings = _with_host_config(bindings, config)
     bindings = _with_host_owned_state(bindings)
-    bindings = _with_ingest_runner(bindings, pool, graph, connect_context)
+    bindings = _with_ingest_runner(bindings, pool, graph, connect_context, session)
     bindings = _with_fleet_source_executor(bindings, pool, graph, process_session)
     bindings = _with_nl_federation_planner(bindings)
     bindings = _with_projection_reader(bindings)

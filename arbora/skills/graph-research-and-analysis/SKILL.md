@@ -24,7 +24,6 @@ exist: search with `find(intent="...")`.
 | Need | Operation |
 |---|---|
 | Gather from the graph and the web | `retrieval.search`, `retrieval.space`, `research.web`, `query.uql` |
-| Compare retrieval methods | `retrieval.evaluation.compare` |
 | One report across sources | `query.cross_source_report` |
 | Structure and influence in the graph | `eg.compute.PageRank`, `eg.compute.BetweennessCentrality` |
 | Effect of an intervention, or a what-if | `eg.query.CausalEstimate`, `eg.query.CausalCounterfactual` |
@@ -35,7 +34,7 @@ exist: search with `find(intent="...")`.
 | Market studies | `market.backtest_run`, `market.distribution_shift`, `market.performance` |
 | Give feedback on a retrieved document | `retrieval.feedback` |
 | Report a wrong or missing fact | `knowledge.flag.raise` |
-| Improve the platform from findings | `evolution.proposals.list`, `evolution.proposals.decide`, `evolution.loops.run` |
+| Improve the platform from findings | `evolution.proposals.list`, `evolution.proposals.decide` |
 
 ## Workflow
 

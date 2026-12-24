@@ -18,6 +18,7 @@ from pydantic import BaseModel
 from arbora.access.person_clients import person_clients
 from arbora.api.domain.fleet.admission_models import AdmissionRefused
 from arbora.api.engine_refusals import UNSETTLED_REFUSALS
+from arbora.api.engine_rights import engine_answer
 from arbora.api.errors import EngineRefusal, FleetRefusal
 from arbora.api.invoke.action_class import (
     CALLED_TOOL_OPERATION,
@@ -99,6 +100,7 @@ from arbora.api.registry import (
 )
 from arbora.core.claims import claim_values, params_digest
 from arbora.core.connector_calls import connector_asked, connector_mark
+from arbora.core.fleet_errors import ToolNotCallable
 from arbora.security.audit_event import audit_event
 from arbora.security.operation_result import OpError, OpResult
 
@@ -169,6 +171,13 @@ def _refused_effect(exc: OperationRefused, not_ready: Mapping[str, Any]) -> OpEr
     return OpError("UNAVAILABLE", {"reason": "fleet effect authority unavailable"})
 
 
+def _unresolved_effect(exc: Exception) -> OpError:
+    """The refusal of a fleet call whose effect could not be decided."""
+    if isinstance(exc, ToolNotCallable):
+        return OpError("UNKNOWN_TOOL")
+    return OpError("UNAVAILABLE", {"reason": "fleet effect authority unavailable"})
+
+
 async def _effective_op(
     op: Any,
     params: Mapping[str, Any],
@@ -199,7 +208,7 @@ async def _effective_op(
             type(exc).__name__,
             exc_info=True,
         )
-        return OpError("UNAVAILABLE", {"reason": "fleet effect authority unavailable"})
+        return _unresolved_effect(exc)
     if isinstance(resolved, FleetCallDecision):
         if not _valid_fleet_decision(op, resolved):
             return OpError("UNAVAILABLE", {"reason": "invalid fleet authority"})
@@ -578,13 +587,20 @@ def _reference_refusal(call: _Call) -> OpError | None:
     return None
 
 
+_READ_HAS_NO_PLAN = (
+    "this call only reads, so there is no plan; call it again without require_plan"
+)
+
+
 def _request_refusal(call: _Call) -> OpError | None:
     refused = _reference_refusal(call)
     if refused is not None:
         return refused
     if call.require_plan and call.op.effect == Effect.READ:
         # A plan has no effect to confirm on a read (ARBORA-OPS-R007.3).
-        return OpError("INVALID_ARGUMENT", {"field": "require_plan"})
+        return OpError(
+            "INVALID_ARGUMENT", {"field": "require_plan", "reason": _READ_HAS_NO_PLAN}
+        )
     if call.plans_itself and not call.external_replay:
         # OperationIdentity replays only by resubmitting the mutation. It cannot
         # prove whether a consumed confirmation already reached that owner. A
@@ -1038,7 +1054,7 @@ def _typed_refusal(exc: OperationRefused | EngineRefusal | FleetRefusal) -> OpEr
     if isinstance(exc, EngineRefusal):
         # Error envelope validates against canonical generated evidence. No
         # handwritten code table or import-time generated metadata fallback.
-        return OpError(exc.code, dict(exc.details), source="engine")
+        return engine_answer(exc)
     details = {"server": exc.server, "tool": exc.tool}
     if exc.detail is not None:
         details["detail"] = exc.detail

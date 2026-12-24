@@ -26,6 +26,7 @@ from pydantic import Field
 
 from arbora.api.ops._common import Params, build_read_op, build_write_op
 from arbora.api.registry import OpSpec, Verb
+from arbora.api.registry.offer import not_offered
 
 
 class WorkItemsListParams(Params):
@@ -53,6 +54,7 @@ def _bound_runner(context: Any) -> Any:
     return runner
 
 
+@not_offered("ARBORA-OPS-R022.1")
 async def handle_work(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:

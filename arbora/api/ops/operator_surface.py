@@ -33,11 +33,12 @@ from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_read_op, build_write_op
 from arbora.api.ops.engine_calls import engine_send
 from arbora.api.ops.knowledge import EngineReply
-from arbora.api.ops.nested_invoke import invoke_registered
+from arbora.api.ops.nested_invoke import connector_answer, invoke_registered
 from arbora.api.registry import Effect, OpSpec, Verb
 from arbora.core.agent_names import with_own_work
 
 _Name = (str, Field(min_length=1, max_length=256))
+_Command = (str, Field(min_length=1, max_length=256, examples=["ops.doctor"]))
 _OptName = (str | None, Field(default=None, min_length=1, max_length=256))
 _Obj: tuple[Any, Any] = (dict[str, Any], Field(default_factory=dict))
 _Limit = (int, Field(default=50, ge=1, le=200))
@@ -527,16 +528,9 @@ class Alias:
     arguments: Callable[[Mapping[str, Any]], dict[str, Any]]
 
 
-def _submit(params: Mapping[str, Any]) -> dict[str, Any]:
-    if not params.get("source"):
-        raise OperationRefused("INVALID_ARGUMENT", {"field": "source"})
-    return {"kind": "ingest_url", "target": params["source"], "options": {}}
-
-
 _ALIAS: Mapping[str, Alias] = MappingProxyType(
     {
         "ingest.pipeline.status": Alias(lambda p: "ingest.jobs.list", lambda p: {}),
-        "ingest.pipeline.run": Alias(lambda p: "ingest.submissions.create", _submit),
         "roles.instances.retire": Alias(
             lambda p: "agents.library.delete", lambda p: {"id": p["instance_id"]}
         ),
@@ -685,16 +679,7 @@ async def handle_workflow(
         if starter is not None:
             starter.start(run_id, context.caller.session)
         return {"value": {"run_id": run_id}}
-    reply = await invoke_registered(context, "fleet.call", workflow_call(op.id, params))
-    value = reply.get("value", reply) if isinstance(reply, Mapping) else reply
-    if isinstance(value, Mapping) and set(value) == {"error"}:
-        # The fleet has no such server or tool: refuse, never fabricate an answer.
-        raise OperationRefused(
-            "UNAVAILABLE",
-            {
-                "reason": f"the fleet does not serve {WORKFLOW_SERVER} {_WORKFLOW_TOOL[op.id]}"
-            },
-        )
+    value = await connector_answer(context, workflow_call(op.id, params))
     return {"value": value}
 
 
@@ -792,14 +777,6 @@ _TABLE: Mapping[str, tuple[str, Verb, Effect, str, dict[str, Any], str]] = (
                 {},
                 "handle_alias",
             ),
-            "ingest.pipeline.run": (
-                "Run the ingest pipeline",
-                Verb.WRITE,
-                Effect.WRITE,
-                "ingest:write",
-                {"source": _OptName},
-                "handle_alias",
-            ),
             "workflows.list": (
                 "List workflows",
                 Verb.FIND,
@@ -837,7 +814,7 @@ _TABLE: Mapping[str, tuple[str, Verb, Effect, str, dict[str, Any], str]] = (
                 Verb.WRITE,
                 Effect.WRITE,
                 "registry:read",
-                {"command": _Name, "args": _Obj},
+                {"command": _Command, "args": _Obj},
                 "handle_commands_execute",
             ),
             "commands.autocomplete": (

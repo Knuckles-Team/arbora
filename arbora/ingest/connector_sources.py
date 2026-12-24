@@ -19,7 +19,7 @@ import logging
 import uuid
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from typing import Any, cast
+from typing import Any, NamedTuple, cast
 
 from scion_sdk.ingest.service import KnowledgeIngest
 from scion_sdk.ingest.source_sync import (
@@ -94,10 +94,13 @@ def _parse_error_ref(value: Any) -> tuple[str | None, str | None]:
 SOURCE_SYNC_KIND = "arbora.ingest.source_sync"
 #: The engine WorkItem kind of one queued ingest submission; a worker leases it.
 SUBMISSION_KIND = "arbora.ingest.submission"
+#: The rights that reading ``connector://resources`` through the fleet needs.
+_DECLARATION_SCOPES = frozenset({"mcp:discover", "mcp:delegate"})
 _LEASE_S = 600.0
 _SEAM_TIMEOUT_S = 60.0
 #: The fleet catalog page size (its maximum) and page bound for one listing.
 _CATALOG_PAGE = 100
+_READS_AT_ONCE = 8
 _MAX_CATALOG_PAGES = 50
 
 ClientFactory = Callable[[str], Awaitable[Any]]
@@ -116,6 +119,14 @@ def _caller_session(caller: Any) -> Iterator[None]:
 
     with use_session(session):
         yield
+
+
+def _require_fleet_scopes(caller: Any) -> None:
+    """Name the rights a caller lacks to read what the connectors declare."""
+    held = getattr(caller, "effective_scopes", None)
+    missing = [] if held is None else sorted(_DECLARATION_SCOPES - set(held))
+    if missing:
+        raise OperationRefused("SCOPE_REQUIRED", {"missing_scopes": missing})
 
 
 class _LoopBoundNamespace:
@@ -224,6 +235,18 @@ class _ObservedIngest:
         return receipt
 
 
+class _HostCheckpoints(KvSourceCheckpoints):
+    """Source checkpoints that the host writes; a person has no right to shared records."""
+
+    def __init__(self, client: Any, as_host: Callable[[], Any]) -> None:
+        super().__init__(client)
+        self._as_host = as_host
+
+    async def store(self, state: Any, version: int) -> int:
+        with self._as_host():
+            return await super().store(state, version)
+
+
 class FleetSourceSession:
     """An SDK :class:`SourceSession` over the governed fleet gateway call path."""
 
@@ -285,6 +308,20 @@ def _job_times(item: Mapping[str, Any], status: str) -> tuple[int | None, int | 
     )
 
 
+class _Declarations(NamedTuple):
+    """What the connected servers declare, and which of them did not say it."""
+
+    of: dict[str, IngestSourceDeclaration]
+    unavailable: tuple[str, ...]
+
+    def get(self, server: str) -> IngestSourceDeclaration | None:
+        """What this server declares; a refusal when it did not answer."""
+        if server in self.unavailable:
+            reason = "the connector does not answer"
+            raise OperationRefused("UNAVAILABLE", {"reason": reason, "server": server})
+        return self.of.get(server)
+
+
 class ConnectorIngestRunner:
     """The ``ingest_runner`` service for declared connector sources.
 
@@ -305,17 +342,19 @@ class ConnectorIngestRunner:
         contract_for: Callable[[Any, str, str], Awaitable[ContractSource]]
         | None = None,
         readers_of: ReadersOf = administrators_only,
+        work_session: Callable[[], Any] | None = None,
     ) -> None:
         self._fleet = fleet
         self._readers_of = readers_of
         self._data_client = data_client
         self._control_client = control_client
+        self._work_session = work_session
         self._ingest_for = ingest_for or _knowledge_ingest
         self._contract_for = contract_for or accepted_contract_source
         self._last_runs: dict[tuple[str, str, str], dict[str, str]] = {}
 
-    async def _declarations(self, caller: Any) -> dict[str, IngestSourceDeclaration]:
-        """Each fleet server's declaration, read from ``connector://resources``."""
+    async def _declaring_servers(self, caller: Any) -> list[str]:
+        """The connected servers that offer a declaration."""
         items: list[Mapping[str, Any]] = []
         cursor: str | None = None
         for _ in range(_MAX_CATALOG_PAGES):
@@ -327,34 +366,50 @@ class ConnectorIngestRunner:
             cursor = found.get("next_cursor")
             if not cursor:
                 break
-        servers = sorted(
+        return sorted(
             {
                 str(item.get("server"))
                 for item in items
                 if item.get("uri") == RESOURCES_URI and item.get("server")
             }
         )
-        declarations: dict[str, IngestSourceDeclaration] = {}
-        for server in servers:
-            read = await self._fleet.resources_read(
-                caller, server=server, uri=RESOURCES_URI
-            )
-            payload = parse_declaration(str(_payload(read).get("text") or "{}"))
-            declarations[server] = IngestSourceDeclaration.model_validate(payload)
-        return declarations
 
-    async def sources_of(self, caller: Any, server: str) -> list[str]:
-        """The ids of the sources that one server declares; none when it does not answer."""
+    async def _declarations(self, caller: Any) -> _Declarations:
+        """Each fleet server's declaration, read from ``connector://resources``."""
+        _require_fleet_scopes(caller)
+        servers = await self._declaring_servers(caller)
+        # At once: several silent servers then cost one time limit, not one each.
+        slots = asyncio.Semaphore(_READS_AT_ONCE)
+
+        async def read(server: str) -> IngestSourceDeclaration | None:
+            async with slots:
+                return await self._declaration_of(caller, server)
+
+        answers = await asyncio.gather(*(read(server) for server in servers))
+        read_of = dict(zip(servers, answers, strict=True))
+        return _Declarations(
+            {server: found for server, found in read_of.items() if found is not None},
+            tuple(server for server, found in read_of.items() if found is None),
+        )
+
+    async def _declaration_of(
+        self, caller: Any, server: str
+    ) -> IngestSourceDeclaration | None:
+        """What one server declares; ``None`` when it does not answer or cannot be read."""
         try:
             read = await self._fleet.resources_read(
                 caller, server=server, uri=RESOURCES_URI
             )
             payload = parse_declaration(str(_payload(read).get("text") or "{}"))
-            declared = IngestSourceDeclaration.model_validate(payload)
+            return IngestSourceDeclaration.model_validate(payload)
         except Exception:
             logger.warning("the sources of %s are not known", server, exc_info=True)
-            return []
-        return [spec.source_id for spec in declared.sources]
+            return None
+
+    async def sources_of(self, caller: Any, server: str) -> list[str]:
+        """The ids of the sources that one server declares; none when it does not answer."""
+        declared = await self._declaration_of(caller, server)
+        return [] if declared is None else [spec.source_id for spec in declared.sources]
 
     async def _declared(self, caller: Any, source_id: str) -> tuple[Any, Any]:
         server, source = _split(source_id)
@@ -394,10 +449,12 @@ class ConnectorIngestRunner:
         declarations = await self._declarations(caller)
         records = [
             await self._record(tenant, server, declaration, spec)
-            for server, declaration in sorted(declarations.items())
+            for server, declaration in sorted(declarations.of.items())
             for spec in declaration.sources
         ]
-        return IngestSourceInventory(sources=tuple(records))
+        return IngestSourceInventory(
+            sources=tuple(records), unavailable=declarations.unavailable
+        )
 
     async def get_source_status(
         self, *, tenant: str, source_id: str, caller: Any = None
@@ -426,6 +483,29 @@ class ConnectorIngestRunner:
         except WorkItemBackendUnavailable as exc:
             raise OperationRefused("UNAVAILABLE", {"reason": str(exc)}) from exc
 
+    async def _store_job(
+        self,
+        control: _SyncEngine,
+        key: str,
+        tenant: str,
+        caller: Any,
+        metadata: dict[str, Any],
+    ) -> tuple[str, bool]:
+        """Store the sync job as the host; it names the caller."""
+        from arbora import work_items
+
+        with self._as_host():
+            return await _seam(
+                work_items.submit_work_item_atomic,
+                control,
+                kind=SOURCE_SYNC_KIND,
+                idempotency_key=key,
+                tenant=tenant,
+                description=f"sync {metadata['source_id']}",
+                created_by=str(getattr(caller, "principal", "") or ""),
+                metadata=metadata,
+            )
+
     async def _run(
         self,
         declaration: Any,
@@ -445,15 +525,8 @@ class ConnectorIngestRunner:
         key = hashlib.sha256(
             f"{source_id}|{mode}|{idempotency_key}".encode()
         ).hexdigest()
-        item_id, created = await _seam(
-            work_items.submit_work_item_atomic,
-            control,
-            kind=SOURCE_SYNC_KIND,
-            idempotency_key=key,
-            tenant=tenant,
-            description=f"sync {source_id}",
-            metadata={"source_id": source_id, "mode": mode},
-        )
+        metadata = {"source_id": source_id, "mode": mode}
+        item_id, created = await self._store_job(control, key, tenant, caller, metadata)
         if not created:
             current = await _seam(work_items.get_work_item, control, item_id) or {}
             return self._receipt(
@@ -552,7 +625,7 @@ class ConnectorIngestRunner:
     ) -> SourceSyncReport:
         """Run one claimed sync, if the engine has accepted a pack to judge it by."""
         connector = declaration.connector
-        checkpoints = KvSourceCheckpoints(client)
+        checkpoints = _HostCheckpoints(client, self._as_host)
         try:
             contract = await self._contract_for(client, tenant, connector)
         except SourceSyncError as exc:
@@ -612,7 +685,7 @@ class ConnectorIngestRunner:
         """
         declarations = await self._declarations(caller)
         packs = []
-        for server, declaration in sorted(declarations.items()):
+        for server, declaration in sorted(declarations.of.items()):
             records = [
                 await self._record(tenant, server, declaration, spec)
                 for spec in declaration.sources
@@ -627,7 +700,9 @@ class ConnectorIngestRunner:
                     ),
                 )
             )
-        return IngestPackInventory(packs=tuple(packs))
+        return IngestPackInventory(
+            packs=tuple(packs), unavailable=declarations.unavailable
+        )
 
     @staticmethod
     def _job_record(
@@ -654,6 +729,20 @@ class ConnectorIngestRunner:
             reason=reason,
             engine_code=engine_code,
         )
+
+    @contextmanager
+    def _as_host(self) -> Iterator[None]:
+        """Store a job or a checkpoint as the host; the job names the caller.
+
+        The engine takes a work item only from the identity that its context names.
+        """
+        if self._work_session is None:
+            yield
+            return
+        from arbora.security.session import use_session
+
+        with use_session(self._work_session()):
+            yield
 
     async def _control(self, tenant: str) -> _SyncEngine:
         return _SyncEngine(

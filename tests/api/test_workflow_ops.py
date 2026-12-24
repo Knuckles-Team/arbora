@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from arbora.api.invoke.pipeline import OperationRefused
+from arbora.api.ops import nested_invoke
 from arbora.api.ops import operator_surface as surface
 from tests.api._engine_double import EngineDouble, context
 
@@ -67,7 +68,7 @@ async def test_list_and_create_pass_the_connector_answer_through(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     fleet = Fleet({"list": {"workflows": [{"id": "w"}]}, "create": {"id": "w2"}})
-    monkeypatch.setattr(surface, "invoke_registered", fleet)
+    monkeypatch.setattr(nested_invoke, "invoke_registered", fleet)
     listed = await surface.handle_workflow(
         context(), {"limit": 5, "cursor": None}, _OPS["workflows.list"]
     )
@@ -85,7 +86,7 @@ async def test_a_fleet_without_the_connector_tool_refuses_unavailable(
     async def absent(_ctx: Any, _op_id: str, arguments: dict[str, Any]) -> Any:
         return {"value": {"error": f"'{arguments['server']}' is not in the catalog"}}
 
-    monkeypatch.setattr(surface, "invoke_registered", absent)
+    monkeypatch.setattr(nested_invoke, "invoke_registered", absent)
     for op_id, params in (
         ("workflows.list", {"limit": 5, "cursor": None}),
         ("workflows.create", {"definition": {}}),
@@ -93,7 +94,7 @@ async def test_a_fleet_without_the_connector_tool_refuses_unavailable(
         with pytest.raises(OperationRefused) as refused:
             await surface.handle_workflow(context(), params, _OPS[op_id])
         assert refused.value.code == "UNAVAILABLE"
-        assert surface.WORKFLOW_SERVER in refused.value.details["reason"]
+        assert refused.value.details["reason"] == nested_invoke.NOT_CONNECTED
 
 
 class _Fleet:

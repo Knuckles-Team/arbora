@@ -129,6 +129,65 @@ def test_absent_starts_once_and_writes_marker_present_starts_nothing(
         peer.wait()
 
 
+@pytest.mark.spec("ARBORA-DEPLOY-R018.4")
+def test_an_engine_with_the_store_of_another_installation_is_refused(
+    fake_engine: tuple[str, Path],
+    runtime_dir: Path,
+    tmp_path: Path,
+    attachments: EngineAttachments,
+    free_port: Callable[[], int],
+) -> None:
+    config = _config(fake_engine[0], tmp_path, free_port())
+    endpoint = ensure_local_engine(config, attachments)
+    second = EngineAttachments()
+    with pytest.raises(EngineRefusal) as refused:
+        ensure_local_engine(replace(config, persist_dir=tmp_path / "other"), second)
+    assert refused.value.code == "ENGINE_STORE_DIFFERS"
+    assert "ENGINE_LOCAL_PORT" in refused.value.detail
+    assert not second.attached
+    assert not (tmp_path / "other").exists()
+
+    # The same store, and a marker of a release that did not write the store, attach.
+    assert ensure_local_engine(config, second) == endpoint
+    assert stand_down_engine(endpoint, second) is False
+    marker = engine_lock.engine_marker_path(endpoint.address)
+    marked = json.loads(marker.read_text())
+    assert str(tmp_path) not in marker.read_text()
+    marker.write_text(json.dumps({"pid": marked["pid"]}))
+    assert ensure_local_engine(config, second) == endpoint
+    assert stand_down_engine(endpoint, second) is False
+    assert stand_down_engine(endpoint, attachments) is True
+
+
+@pytest.mark.spec("ARBORA-DEPLOY-R018.4")
+@pytest.mark.parametrize("marker", [None, "not json", '{"pid": 2000000000}'])
+def test_without_sign_in_an_engine_that_nothing_proves_is_refused(
+    fake_engine: tuple[str, Path],
+    runtime_dir: Path,
+    tmp_path: Path,
+    attachments: EngineAttachments,
+    free_port: Callable[[], int],
+    marker: str | None,
+) -> None:
+    """The engine of another user of this computer has no marker of this user."""
+    config = _config(fake_engine[0], tmp_path, free_port())
+    endpoint = ensure_local_engine(config, attachments)
+    path = engine_lock.engine_marker_path(endpoint.address)
+    own = path.read_text()
+    path.unlink()
+    if marker is not None:
+        path.write_text(marker)
+    local = replace(config, extra_args=("--auth-mode", "none"))
+    second = EngineAttachments()
+    with pytest.raises(EngineRefusal) as refused:
+        ensure_local_engine(local, second)
+    assert refused.value.code == "ENGINE_STORE_DIFFERS"
+    path.write_text(own)
+    assert ensure_local_engine(local, second) == endpoint
+    assert stand_down_engine(endpoint, second) is False
+    assert stand_down_engine(endpoint, attachments) is True
+
+
 @pytest.mark.spec("ARBORA-DEPLOY-R018.3")
 def test_missing_binary_and_old_launch_contract_are_typed_refusals(
     runtime_dir: Path,

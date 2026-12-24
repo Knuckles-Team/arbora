@@ -21,6 +21,7 @@ from typing import Any, Literal, Protocol, runtime_checkable
 from pydantic import BaseModel, ConfigDict, Field
 
 from arbora.api.invoke.pipeline import OperationRefused
+from arbora.api.registry.offer import not_offered
 
 IngestSyncMode = Literal["full", "incremental"]
 IngestJobStatus = Literal["queued", "running", "completed", "failed"]
@@ -89,6 +90,8 @@ class IngestSourceInventory(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     sources: tuple[IngestSourceRecord, ...]
+    #: Connected servers that did not say which sources they have.
+    unavailable: tuple[str, ...] = ()
 
 
 class IngestPackRecord(BaseModel):
@@ -107,6 +110,8 @@ class IngestPackInventory(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     packs: tuple[IngestPackRecord, ...]
+    #: Connected servers that did not say which sources they have.
+    unavailable: tuple[str, ...] = ()
 
 
 IngestJobKind = Literal[
@@ -334,6 +339,7 @@ async def resource_grant_bytes(context: Any) -> int:
     return min(host, int(knob)) if knob else host
 
 
+@not_offered("ARBORA-OPS-R020.2")
 async def index_repository(context: Any, params: Mapping[str, Any], op: Any) -> Any:
     """Request a durable repository index through the composed ingestion runner."""
     if not context.idempotency_key:
@@ -428,6 +434,7 @@ async def get_job_status(context: Any, params: Mapping[str, Any], op: Any) -> An
     return {"value": job_value(record)}
 
 
+@not_offered("ARBORA-OPS-R020.6.13")
 async def submit_ingest(context: Any, params: Mapping[str, Any], op: Any) -> Any:
     """Submit one ingest, URL, pack, fact-extract or distill job (ARBORA-HOST-R005.2.3.2)."""
     if not context.idempotency_key:
@@ -558,6 +565,7 @@ _QUARANTINE_KEYS = MappingProxyType(
 )
 
 
+@not_offered("ARBORA-OPS-R020.4")
 async def list_drift(context: Any, params: Mapping[str, Any], op: Any) -> Any:
     """List this tenant's detected source drift through the composed runner."""
     runner = _bound_runner(context)
@@ -568,6 +576,7 @@ async def list_drift(context: Any, params: Mapping[str, Any], op: Any) -> Any:
     return {"value": {"drift": _shaped_rows(DriftRecord, rows, _DRIFT_KEYS)}}
 
 
+@not_offered("ARBORA-OPS-R020.4")
 async def get_drift(context: Any, params: Mapping[str, Any], op: Any) -> Any:
     """Show one drift record through the composed runner."""
     runner = _bound_runner(context)
@@ -600,6 +609,7 @@ async def list_quarantine(context: Any, params: Mapping[str, Any], op: Any) -> A
     }
 
 
+@not_offered("ARBORA-OPS-R020.4")
 async def propose_repair(context: Any, params: Mapping[str, Any], op: Any) -> Any:
     """Record a repair proposal with its preview; nothing is applied."""
     key = _require_key(context)
@@ -612,6 +622,7 @@ async def propose_repair(context: Any, params: Mapping[str, Any], op: Any) -> An
     return {"value": dict(proposal)}
 
 
+@not_offered("ARBORA-OPS-R020.4")
 async def approve_repair(context: Any, params: Mapping[str, Any], op: Any) -> Any:
     """Apply a previewed repair, but only against an approval reference."""
     key = _require_key(context)
@@ -634,6 +645,7 @@ async def approve_repair(context: Any, params: Mapping[str, Any], op: Any) -> An
     return {"value": dict(applied)}
 
 
+@not_offered("ARBORA-OPS-R020.5")
 async def admit_embedding(context: Any, params: Mapping[str, Any], op: Any) -> Any:
     """Admit an embedding model/dimension through the composed runner."""
     key = _require_key(context)
@@ -647,6 +659,7 @@ async def admit_embedding(context: Any, params: Mapping[str, Any], op: Any) -> A
     return {"value": dict(receipt)}
 
 
+@not_offered("ARBORA-OPS-R020.5")
 async def reembed(context: Any, params: Mapping[str, Any], op: Any) -> Any:
     """Request a durable re-embedding job through the composed runner."""
     key = _require_key(context)

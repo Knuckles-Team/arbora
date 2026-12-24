@@ -9,7 +9,7 @@ from pydantic import ValidationError
 
 from arbora.api.errors import EngineRefusal
 from arbora.api.invoke.pipeline import OperationRefused
-from arbora.api.ops import atlas
+from arbora.api.ops import atlas, nested_invoke
 from arbora.api.ops.atlas import AtlasRunState
 from arbora.api.registry import Effect, Verb
 from tests.api._engine_double import EngineDouble, context
@@ -86,7 +86,7 @@ class Atlas:
         }.items():
             self.engine.serve(method, handler)
         self.engine.install(atlas)
-        monkeypatch.setattr(atlas, "invoke_registered", self._fleet)
+        monkeypatch.setattr(nested_invoke, "invoke_registered", self._fleet)
 
     def _get(self, p: dict[str, Any]) -> Any:
         return self.connections.get(p["connection_id"], {})
@@ -335,10 +335,10 @@ async def test_a_fleet_without_the_atlas_tool_refuses_unavailable(
     async def absent(_ctx: Any, _op_id: str, arguments: dict[str, Any]) -> Any:
         return {"value": {"error": f"'{arguments['server']}' is not in the catalog"}}
 
-    monkeypatch.setattr(atlas, "invoke_registered", absent)
+    monkeypatch.setattr(nested_invoke, "invoke_registered", absent)
     with pytest.raises(OperationRefused) as refused:
         await atlas.handle_providers_list(
             context(), {}, _OPS["ingest.sources.providers.list"]
         )
     assert refused.value.code == "UNAVAILABLE"
-    assert atlas.ATLAS_SERVER in refused.value.details["reason"]
+    assert refused.value.details["reason"] == nested_invoke.NOT_CONNECTED

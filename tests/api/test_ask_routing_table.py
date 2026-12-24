@@ -111,7 +111,7 @@ def test_validation_question_routes_to_the_engine_planner(
     [
         ("show my fleet multiplexer status", "fleet.status"),
         ("list my agent tasks", "agents.tasks.list"),
-        ("show the current security posture", "security.posture.read"),
+        ("show the pipeline status", "pipeline.status"),
         ("show usage for this tenant", "usage.read"),
     ],
 )

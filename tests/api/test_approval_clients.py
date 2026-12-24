@@ -234,7 +234,6 @@ NOT_ATTENDED = {
     "fleet.reconcile.run": DEPLOY,
     "fleet.city.edit_layer.put": NAME_ONLY,
     "harness.evolution.adopt": "only a service may call it, never a person's login",
-    "ingest.embedding.admit": NAME_ONLY,
     "inventory.endpoints.transition": DEPLOY,
     "market.order.confirm": MONEY,
     "order.proposal.confirm": MONEY,

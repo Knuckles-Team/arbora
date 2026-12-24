@@ -27,11 +27,13 @@ from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_read_op, build_write_op
 from arbora.api.ops.agent_library import current_entry
 from arbora.api.ops.engine_calls import engine_send
-from arbora.api.registry import Effect, OpSpec
+from arbora.api.registry import Confirm, Effect, OpSpec, PrincipalRule, Surface
 from arbora.core.run_limit_fields import RUN_LIMIT_NOT_ENFORCED
 
 READ_SCOPE = "loops:read"
 CONTROL_SCOPE = "loops:control"
+#: The engine's own right for a job; a schedule and ``program.optimize`` both queue one.
+JOB_SCOPE = "jobs:write"
 #: The engine job op each operation sends, in the ``AnalyticsJob`` op envelope.
 _ENGINE_OPS = MappingProxyType(
     {
@@ -114,6 +116,16 @@ def schedule_spec(spec: Any) -> Any:
     return spec
 
 
+class ScheduleResumeParams(ScheduleRefParams):
+    seen: dict[str, Any] | None = Field(
+        default=None,
+        description=(
+            "The whole schedule as it was read, unchanged. If somebody has changed it "
+            "since, the engine refuses with CONFLICT; read it again and show it."
+        ),
+    )
+
+
 class ScheduleWriteParams(Params):
     name: str = _NAME
     task_kind: str = Field(min_length=1, max_length=128)
@@ -126,6 +138,17 @@ class ScheduleWriteParams(Params):
     min_spacing_s: int | None = Field(default=None, ge=0, le=604_800)
 
 
+class JobCancelParams(Params):
+    job_id: str = Field(
+        min_length=1,
+        max_length=512,
+        description=(
+            "The job to cancel: work_item_id of a run in schedules.runs, or job_id "
+            "from program.optimize."
+        ),
+    )
+
+
 class ScheduleRunsParams(ScheduleRefParams):
     limit: int = Field(default=50, ge=1, le=100)
 
@@ -134,13 +157,19 @@ class ScheduleResult(Params):
     value: dict[str, Any]
 
 
+def _with_seen(body: dict[str, Any], params: Mapping[str, Any]) -> dict[str, Any]:
+    """The body with the schedule that the person saw, when the caller sent it."""
+    seen = params.get("seen")
+    return body if seen is None else {**body, "seen": seen}
+
+
 def _body(op_id: str, params: Mapping[str, Any]) -> dict[str, Any]:
     if op_id in ("schedules.create", "schedules.update"):
         return {key: value for key, value in params.items() if value is not None}
     body: dict[str, Any] = {"name": params["name"]}
     if op_id == "schedules.runs":
         body["limit"] = params["limit"]
-    return body
+    return _with_seen(body, params)
 
 
 ROLE_TARGET = "roles.run"
@@ -223,6 +252,20 @@ async def handle_schedule(
     }
 
 
+async def handle_job_cancel(
+    context: Any, params: Mapping[str, Any], op: OpSpec
+) -> dict[str, Any]:
+    """Cancel one queued or running job; the engine serves only who queued it."""
+    answer = await engine_send(
+        context,
+        "AnalyticsJob",
+        {"op": {"Cancel": {"job_id": params["job_id"]}}},
+        idempotent=True,
+    )
+    state = answer.get("state") if isinstance(answer, Mapping) else None
+    return {"value": {"job_id": params["job_id"], "state": state}}
+
+
 def operations() -> tuple[OpSpec, ...]:
     handler = "arbora.api.ops.schedules.handle_schedule"
     common: dict[str, Any] = {
@@ -250,7 +293,13 @@ def operations() -> tuple[OpSpec, ...]:
             summary="Delete one owned schedule",
             examples=("delete this schedule",),
             params=ScheduleRefParams,
-            effect=Effect.ADMIN,
+            # The engine lets only the owner delete, so a preview is enough, but an agent
+            # under the person's login can not do it.
+            confirm=Confirm.PLAN,
+            principals=PrincipalRule.HUMAN_UNDELEGATED,
+            surfaces=frozenset(
+                {Surface.MCP, Surface.HTTP, Surface.A2A, Surface.CONSOLE}
+            ),
             **common,
         ),
         build_write_op(
@@ -264,8 +313,17 @@ def operations() -> tuple[OpSpec, ...]:
             op_id="schedules.resume",
             summary="Resume one owned schedule",
             examples=("resume this schedule",),
-            params=ScheduleRefParams,
+            params=ScheduleResumeParams,
             **common,
+        ),
+        build_write_op(
+            op_id="jobs.cancel",
+            summary="Cancel one job that your schedule or program.optimize queued",
+            examples=("stop this scheduled job",),
+            params=JobCancelParams,
+            result=ScheduleResult,
+            handler="arbora.api.ops.schedules.handle_job_cancel",
+            scope=JOB_SCOPE,
         ),
         build_read_op(
             op_id="schedules.runs",
@@ -275,6 +333,7 @@ def operations() -> tuple[OpSpec, ...]:
             result=ScheduleResult,
             handler=handler,
             scope=READ_SCOPE,
+            engine_rights=(JOB_SCOPE,),
         ),
     )
 
@@ -282,10 +341,12 @@ def operations() -> tuple[OpSpec, ...]:
 specs = operations
 
 __all__ = [
+    "JobCancelParams",
     "ScheduleRefParams",
     "ScheduleResult",
     "ScheduleRunsParams",
     "ScheduleWriteParams",
+    "handle_job_cancel",
     "handle_schedule",
     "operations",
     "specs",

@@ -102,7 +102,7 @@ _AGENTS: dict[str, tuple[str, set[str], tuple[str, ...]]] = {
         (
             "you never write it",
             "Write, edit, commit, push or open a change",
-            "ingest.repositories.index",
+            "can not index a repository on request",
             "name match",
         ),
     ),

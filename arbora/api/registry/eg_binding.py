@@ -311,6 +311,15 @@ def _check_exclusion_rot(
                 raise EgContractError(f"{method_id}: absent superseding op {expected}")
 
 
+def _require_same_policy(op: OpSpec, method_id: str, policy: dict[str, Any]) -> None:
+    """The right of the engine method, and never a read over one that changes data."""
+    scopes = frozenset({policy["authz_action"]})
+    if op.executor is not Executor.CALLER or op.scopes != scopes:
+        raise EgContractError(f"{op.id}: curated EG authority differs from {method_id}")
+    if op.effect is Effect.READ and policy["mutates"]:
+        raise EgContractError(f"{op.id}: a read bound to {method_id}, which mutates")
+
+
 def _bind_curated_op(
     op: OpSpec,
     binding: EgMethod,
@@ -325,8 +334,7 @@ def _bind_curated_op(
     if method_id in direct or method_id in exclusions:
         raise EgContractError(f"{method_id}: duplicate EG binding or exclusion")
     method_scope = methods[method_id]["policy"]["authz_action"]
-    if op.executor is not Executor.CALLER or op.scopes != frozenset({method_scope}):
-        raise EgContractError(f"{op.id}: curated EG authority differs from {method_id}")
+    _require_same_policy(op, method_id, methods[method_id]["policy"])
     if (
         scopes[method_scope] == "service-only"
         and op.principals is not PrincipalRule.SERVICE_ONLY

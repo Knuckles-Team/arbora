@@ -355,6 +355,20 @@ def _source_floor_reconciliation(
     return shadow_requirement, divergence
 
 
+def _connector_sdk_problems(distribution: str) -> list[str]:
+    """Whether the installed scion-sdk is too old for this arbora.
+
+    An older one refuses each record of a connected source, because it does not know the
+    readers that arbora puts on it.
+    """
+    requirement = _declared_runtime_floor(distribution, "scion-sdk")
+    try:
+        installed: str | None = importlib.metadata.version("scion-sdk")
+    except importlib.metadata.PackageNotFoundError:
+        installed = None
+    return _requirement_problems("scion-sdk", installed, requirement)
+
+
 def check_mcp_sdk_floor(distribution: str = "arbora") -> dict[str, Any]:
     """Compare installed MCP packages against Arbora runtime requirements.
 
@@ -404,6 +418,7 @@ def check_mcp_sdk_floor(distribution: str = "arbora") -> dict[str, Any]:
         installed_mcp = None
     mcp_requirement = _mcp_requirement()
     problems.extend(_requirement_problems("mcp", installed_mcp, mcp_requirement))
+    problems.extend(_connector_sdk_problems(distribution))
 
     summary = (
         f"fastmcp={installed_fastmcp} (floor {fastmcp_requirement.specifier}), "

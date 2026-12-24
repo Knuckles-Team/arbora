@@ -97,7 +97,7 @@ def _serve(monkeypatch, *, authenticated: bool = True):
         [
             _operation("ingest.sources.list"),
             _operation("ontology.inspect"),
-            _operation("ingest.submissions.create", Effect.WRITE),
+            _operation("ingest.sources.sync", Effect.WRITE),
         ]
     )
     services = InvokeServices(
@@ -113,7 +113,7 @@ def _serve(monkeypatch, *, authenticated: bool = True):
         audit_preflight=preflight,
         audit_write=write,
         effects=_FixtureJournal(),
-        external_effect_operations=frozenset({"ingest.submissions.create"}),
+        external_effect_operations=frozenset({"ingest.sources.sync"}),
     )
     caller = make_verified_caller("example:ask")
     projection = MCPProjection(
@@ -157,16 +157,15 @@ async def test_mapped_and_retired_actions_over_mcp(monkeypatch) -> None:
     async with Client(server) as client:
         written = await client.call_tool(
             "graph_ingest",
-            {"action": "ingest", "target_path": "/repo"},
+            {"action": "sync", "target_path": "/repo"},
             raise_on_error=False,
         )
     assert json.loads(_text(written))["ok"] is True, _text(written)
-    assert served.calls[1][0] == "ingest.submissions.create"
-    assert served.calls[1][1]["kind"] == "ingest"
+    assert served.calls[1][0] == "ingest.sources.sync"
     assert served.calls[1][1]["target_path"] == "/repo"
     assert audit == [
-        ("preflight", "ingest.submissions.create"),
-        ("write", "ingest.submissions.create"),
+        ("preflight", "ingest.sources.sync"),
+        ("write", "ingest.sources.sync"),
     ]
     # A retired action is refused at the gate, before any operation runs.
     body = json.loads(_text(retired))

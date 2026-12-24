@@ -16,6 +16,7 @@ from pydantic import Field
 from arbora.api.ops._common import Params, bound_service, build_read_op
 from arbora.api.ops._decide import decide_record, record_digest
 from arbora.api.registry import OpSpec, Verb
+from arbora.api.registry.offer import not_offered
 
 
 class ReviewChangesetParams(Params):
@@ -28,6 +29,7 @@ class ReviewChangesetResult(Params):
     value: dict[str, Any]
 
 
+@not_offered("ARBORA-OPS-R870")
 async def handle_review_changeset(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:

@@ -310,7 +310,7 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [x] T238 ARBORA-OPS-R897.2 Participant and membership operations. Deliver as written in requirements.md.
 - [x] T239 ARBORA-OPS-R897.3 Scope and observation operations. Deliver as written in requirements.md.
 - [x] T240 ARBORA-OPS-R897.4 Turn append operation. Deliver as written in requirements.md.
-- [x] T241 ARBORA-OPS-R897.5 Ask and card operations. Deliver as written in requirements.md.
+- [ ] T241 ARBORA-OPS-R897.5 Ask and card operations. Deliver as written in requirements.md.
 - [x] T242 ARBORA-OPS-R897.6 Assistant profile and document set operations. Deliver as written in requirements.md.
 - [x] T243 ARBORA-OPS-R897.7 Registration and error mapping. Deliver as written in requirements.md.
 - [x] T244 ARBORA-OPS-R897.8 Hot-path proof. Deliver as written in requirements.md.
@@ -692,6 +692,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T9114 [US1] ARBORA-OPS-R996 Make the schema-context route use the operation's sender. Size: S, 1 PR, 4 hours.
 - [ ] T9116 [US1] ARBORA-OPS-R931 Offer no operation that would refuse every call. Size: S, 1 PR, 4 hours.
 - [ ] T9120 [US1] ARBORA-OPS-R931.1 Refuse the engine's placement to people and agent runs. Size: XS, 1 PR, 1 hour.
+- [ ] T9232 [US1] ARBORA-OPS-R931.2 arbora sends only bodies that the engine's client can read. Size: S, 1 PR
 - [ ] T9115 [US1] ARBORA-OPS-R997 Bind the share and process operations to scopes the engine registers. Size: S, 1 PR, 4 hours.
 - [ ] T818 [US6] ARBORA-OPS-R897.9 Memory, supersession and as-of reads are intent operations
   - Files: new: `arbora/api/ops/memory_intent.py`, new: `arbora/api/ops/facts.py`, `arbora/api/ops/registry_factory.py` (edit), `arbora/api/errors.py` (edit: four members), new: `tests/api/test_memory_intent_ops_served.py`, new: `tests/api/test_memory_intent_ops_bench.py`, `docs/interfaces.md` (edit).
@@ -1362,6 +1363,14 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Release: the release after medulla 3.3.7.
   - Accept: `pytest tests/api/test_scheduled_agent_run_served.py::test_three_ticks_give_three_runs_as_the_person -q`.
 - [ ] T9177 [US1] ARBORA-OPS-R022.2.18 Announce the end of a schedule delegation.
+- [ ] T9474 [US1] ARBORA-OPS-R022.2.19 Offer the cancel of a queued job to who queued it.
+- [ ] T9476 [US1] ARBORA-OPS-R020.6.13.1 Store a text in one plain call, private by default.
+- [ ] T9477 [US1] ARBORA-OPS-R020.6.13 Work on a submission instead of only storing it.
+- [ ] T9478 [US1] ARBORA-OPS-R009.4.1 Name the right that the engine misses.
+- [ ] T9479 [US1] ARBORA-OPS-R931.3 Offer operations with an administration grant to arbora and the local person only.
+- [ ] T9480 [US1] ARBORA-OPS-R931.4 Let an administrator do this work with a narrow right.
+- [ ] T9481 [US1] ARBORA-OPS-R913.1 Do not use a skill or tool that is switched off.
+- [ ] T9475 [US1] ARBORA-OPS-R908.1 Offer the processing of a document when its pieces have its readers.
   - Files: new: `tests/api/test_schedule_delegation_notice.py`.
   - Outcome: The test must read 15 days and 14 days before the end, with a restart between them.
   - Refusal triggers: n/a: the row states no refusal.
@@ -1418,3 +1427,13 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Outcome: Both views reach the engine as reads of the caller, with the tenant of the caller and the given cursor.
   - Refusal triggers: SCOPE_REQUIRED, INVALID_ARGUMENT, UNAVAILABLE.
   - Accept: `pytest tests/api/test_decision_evaluations_served.py::test_receipts_and_timeline_are_read_as_the_caller -q`.
+- [ ] T9239 [US1] ARBORA-OPS-R897.11 Draw conclusions from stored turns.
+  - Files: new: `arbora/fleet/turn_conclusions.py`, `arbora/mcp_server/served_background.py`, `arbora/api/ops/participants.py`, new: `tests/api/test_turn_conclusions_real_engine.py`.
+  - Outcome: The test must store a turn, find a conclusion that cites it, and show it to nobody who may not read the turn.
+  - Refusal triggers: DERIVE_CONCLUSION_LIMIT, DERIVE_ORDER_HELD.
+  - Accept: `pytest tests/api/test_turn_conclusions_real_engine.py -q`.
+- [ ] T9240 [US1] ARBORA-OPS-R897.12 Share a turn with the readers its writer named.
+  - Files: `arbora/api/ops/participants.py`, new: `tests/api/test_shared_turns_real_engine.py`.
+  - Outcome: The test must let a named reader recall the turn, and refuse it to an unnamed member, to one who added themselves and, for new turns, to one whose name was taken off.
+  - Refusal triggers: none of its own.
+  - Accept: `pytest tests/api/test_shared_turns_real_engine.py -q`.

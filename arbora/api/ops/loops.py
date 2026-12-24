@@ -18,6 +18,7 @@ from arbora.api.ops._common import Params, build_read_op, build_write_op
 from arbora.api.ops._decide import record_of
 from arbora.api.ops.engine_calls import engine_send
 from arbora.api.registry import OpSpec, Verb
+from arbora.api.registry.offer import not_offered
 
 
 class LoopParams(Params):
@@ -44,18 +45,21 @@ async def _continuation(context: Any, loop_id: str) -> dict[str, Any]:
     }
 
 
+@not_offered("ARBORA-OPS-R876")
 async def handle_loops_status(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     return {"value": await _continuation(context, params["loop_id"])}
 
 
+@not_offered("ARBORA-OPS-R876")
 async def handle_loops_run(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     return {"value": await _continuation(context, params["loop_id"])}
 
 
+@not_offered("ARBORA-OPS-R876")
 async def handle_loops_pause(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:

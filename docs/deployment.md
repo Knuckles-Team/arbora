@@ -402,26 +402,58 @@ failure, not a warning to suppress.
 
 ## Production operations
 
-`ops.backup` copies the whole engine store while the engine runs; a signed-in person
-confirms it on the console page. `ops.restore` prepares a copy of a backup beside the
-store. Stop the engine and put the copy in place to use it. An engine that arbora
-starts, and the chart, keep backups in a private folder beside the store. For an
-engine of your own, set `MEDULLA_BACKUP_ROOT` to a private folder that exists. Copy
-backups to another disk: this folder is on the volume of the store.
+### Back up and restore
 
-`arbora-production-ops` provides guarded backup and restore-validation
-commands. They require the deployment's workload identity, graph coordinator,
-encryption, and mounted storage policy. Review the command help in the exact
-candidate environment before use:
+Backup and restore are work on the host; no operation and no tool does them. The
+command `arbora-production-ops` talks to the running engine with the settings of
+arbora: `GRAPH_SERVICE_ENDPOINTS`, `GRAPH_SERVICE_AUTH_SECRET`, `AUTH_JWT_AUDIENCE`,
+`KG_POLICY_VERSION` and `MEDULLA_BIN`. Two more name who asks: `ARBORA_BACKUP_PRINCIPAL`
+is the subject of arbora's own identity, and `ARBORA_BACKUP_TENANT` its tenant.
+
+The engine writes each bundle into its own backup root, `MEDULLA_BACKUP_ROOT`. An engine
+that arbora starts, and the chart, have this folder beside the store. For an engine of
+your own, name a private folder that exists. Give the same folder to the command:
 
 ```bash
-arbora-production-ops --help
+arbora-production-ops backup --archive-root "$MEDULLA_BACKUP_ROOT"
+arbora-production-ops restore-validate \
+  --archive-root "$MEDULLA_BACKUP_ROOT" --scratch-root /var/tmp/arbora-restore
 ```
 
-Production operations emit opaque digests and aggregate counts rather than
-endpoints, principals, storage paths, credentials, or graph contents. Backup
-and restore validation are operational changes; run them through the normal
-change-control and recovery procedure for the target deployment.
+The first command ends when the bundle is complete and prints its name. The engine is not
+ready while it writes. The second one restores the newest bundle into an empty folder,
+starts an engine of its own on it, asks that engine and removes both. The served store is
+not touched. Copy the bundle to another disk afterwards: the backup root is on the volume
+of the store.
+
+To go back to a bundle, stop arbora and the engine first. Then restore into an empty
+folder and put it in the place of the store. `--shards` is the `shard_count` in the
+`MANIFEST.json` of the bundle:
+
+```bash
+mkdir "$STORE.restored"
+medulla-server restore --bundle "$MEDULLA_BACKUP_ROOT/<bundle>" \
+  --persist-dir "$STORE.restored" --shards <shard_count>
+mv "$STORE" "$STORE.before"
+mv "$STORE.restored" "$STORE"
+```
+
+Start the engine and arbora. The first start reads the whole store and takes longer.
+Remove `$STORE.before` only after you have read your data. Both folders must be on the same
+disk, because the engine refuses a store file that was copied. For the same reason a copy
+of the store folder is no backup.
+
+A bundle holds the graph, the key-value entries, the SQL tables, the agent library and the
+rights. It does not hold stored files, time series, state machines and analytics jobs, and
+the engine has no command that backs them up. The report names every store that is left
+out in `stores_not_in_bundle`.
+
+These commands need the secret of the engine. An installation without sign-in has none, so
+it can not make a backup in this version.
+
+The commands print digests, counts and the names of bundles, and no address, person,
+credential or content. The backup and the way back are proven on a real engine: a person
+reads the same records from arbora before the loss and after the restore.
 
 ## Release model
 

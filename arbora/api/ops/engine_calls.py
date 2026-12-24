@@ -8,9 +8,11 @@ both read the engine's own vocabulary and never a message Arbora wrote.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
-from collections.abc import AsyncIterator, Mapping
-from contextlib import asynccontextmanager
+import logging
+from collections.abc import AsyncIterator, Iterator, Mapping
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
@@ -18,12 +20,15 @@ from typing import Any
 import msgpack
 
 from arbora.api.engine_errors import ENGINE_ERRORS
+from arbora.api.engine_rights import lacked_right
 from arbora.api.errors import EngineRefusal
 from arbora.api.invoke.bootstrap import caller_dispatch_graph
 from arbora.api.invoke.executor import ExecutionContext
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.core.claims import claim_values
 from arbora.security.anonymous import client_scope
+
+logger = logging.getLogger(__name__)
 
 
 def refusal_code(code: str, detail: str | None) -> str:
@@ -80,6 +85,29 @@ async def engine_send(
     key = context.idempotency_key if idempotent else None
     with client_scope(context.client, claim_values(context.caller.engine_claims)):
         return await send_on_client(context.client, method, params, graph, key=key)
+
+
+#: How the engine's client starts its refusal of a body that it cannot read.
+_UNREADABLE_BODY = "is not a valid engine request"
+
+
+@contextmanager
+def caller_body() -> Iterator[None]:
+    """Mark an engine call whose request body the caller wrote.
+
+    The engine's client reads the body before it sends it. A body that it cannot
+    read is the caller's mistake here, so the refusal is ``INVALID_ARGUMENT`` with
+    the client's reason. In every other call the body is arbora's own and the same
+    failure stays a fault of arbora. Nothing was sent in either case.
+    """
+    try:
+        yield
+    except ValueError as exc:
+        text = str(exc)
+        if _UNREADABLE_BODY not in text:
+            raise
+        reason = text.rsplit("typed Request: ", 1)[-1][:300]
+        raise OperationRefused("INVALID_ARGUMENT", {"reason": reason}) from exc
 
 
 #: The scope the engine asks of the process identity for the records it writes.
@@ -177,6 +205,30 @@ def _require_method(method: str) -> None:
         raise unavailable(f"the installed engine does not serve {method}")
 
 
+#: How often a swap is sent while other writes move the graph under it.
+_SWAP_ATTEMPTS = 5
+
+
+async def _sent(
+    send: Any, client: Any, method: str, params: Any, graph: str, key: str | None
+) -> Any:
+    """Send once; a ``KvCas`` that another write overtook has stored nothing: again.
+
+    The engine answers a changed value with ``swapped: false``. ``WRITE_CONFLICT``
+    only says that some other write moved the graph between its read and its commit.
+    """
+    from medulla import EngineResponseError
+
+    for attempt in range(1, _SWAP_ATTEMPTS):
+        try:
+            return await send(client, method, params, graph, idempotency_key=key)
+        except EngineResponseError as exc:
+            if method != "KvCas" or exc.code != "WRITE_CONFLICT":
+                raise
+            await asyncio.sleep(0.01 * 2**attempt)
+    return await send(client, method, params, graph, idempotency_key=key)
+
+
 async def send_on_client(
     client: Any, method: str, params: dict[str, Any], graph: str, *, key: str | None
 ) -> Any:
@@ -186,20 +238,26 @@ async def send_on_client(
 
     _require_method(method)
     try:
-        payload = await send_by_id(client, method, params, graph, idempotency_key=key)
+        payload = await _sent(send_by_id, client, method, params, graph, key)
     except EngineResponseError as exc:
-        code = refusal_code(exc.code, exc.detail)
-        raise EngineRefusal(code, details=_refusal_details(code, exc.detail)) from exc
+        raise _refusal(method, exc.code, exc.detail) from exc
     return decode(payload)
 
 
+def _refusal(method: str, code: str, detail: str | None) -> EngineRefusal:
+    """The refusal for the caller, who gets the code only; the log keeps the reason."""
+    logger.warning("engine refused %s: %s %s", method, code, (detail or "")[:300])
+    named = refusal_code(code, detail)
+    return EngineRefusal(named, details=_refusal_details(named, detail))
+
+
 def _refusal_details(code: str, detail: str | None) -> dict[str, Any]:
-    """The one engine detail a refusal is allowed to carry: the first retained cursor."""
+    """What of the engine's detail a refusal carries: the first retained cursor or a right."""
     if code == "CURSOR_EXPIRED":
         digits = "".join(ch if ch.isdigit() else " " for ch in detail or "").split()
         if digits:
             return {"first_retained_seq": int(digits[0])}
-    return {}
+    return lacked_right(code, detail)
 
 
 async def engine_graph_op(

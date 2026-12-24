@@ -39,6 +39,7 @@ from arbora.api.ops.finance import _authority, _one
 from arbora.api.ops.market_compute import READ_SCOPE, _tool_value
 from arbora.api.ops.nested_invoke import invoke_capability, invoke_registered
 from arbora.api.registry import OpSpec
+from arbora.api.registry.offer import not_offered
 
 _LISTING = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
 
@@ -104,6 +105,7 @@ NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
 )
 
 
+@not_offered("ARBORA-DATA-MARKET-R008")
 async def handle_market_forecast_sample(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:

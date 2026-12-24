@@ -22,7 +22,11 @@ from arbora.api.domain.a2a.models import (
     A2ATaskState,
     A2ATextPart,
 )
-from arbora.core.a2a_errors import A2ADelegationUnavailable, A2AIdempotencyConflict
+from arbora.core.a2a_errors import (
+    A2ADelegationUnavailable,
+    A2AIdempotencyConflict,
+    A2ATaskIdInvalid,
+)
 from arbora.core.agent_names import OWN_WORK_SCOPE
 from arbora.core.settings import RuntimeConfig
 from arbora.core.work_item_errors import NativeWorkItemRequired
@@ -369,9 +373,9 @@ class WorkItemA2AAuthority:
                 return task_id
         suffix = task_id.removeprefix(_TASK_PREFIX)
         if not task_id.startswith(_TASK_PREFIX) or len(suffix) != 64:
-            raise ValueError("A2A task id is invalid")
+            raise A2ATaskIdInvalid("A2A task id is invalid")
         if any(character not in "0123456789abcdef" for character in suffix):
-            raise ValueError("A2A task id is invalid")
+            raise A2ATaskIdInvalid("A2A task id is invalid")
         return f"{_WORK_ITEM_PREFIX}{task_id}"
 
     @staticmethod

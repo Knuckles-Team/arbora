@@ -133,14 +133,10 @@ def _resource(item: PolicyItem) -> schemas.ResourceCheck:
 
 
 def _principal_matches_rule(item: PolicyItem, caller: Any, kind: str) -> bool:
-    if item.principal_rule == "service_only" and kind != "service":
-        return False
-    if item.principal_rule in {"human", "human_undelegated"} and kind != "human":
-        return False
-    return not (
-        item.principal_rule == "human_undelegated"
-        and _caller_value(caller, "delegated", False)
-    )
+    from arbora.api.registry.spec import PrincipalRule
+
+    delegated = bool(_caller_value(caller, "delegated", False))
+    return PrincipalRule(item.principal_rule).admits(kind, delegated=delegated)
 
 
 def _required_scopes(item: PolicyItem, action: str) -> frozenset[str]:

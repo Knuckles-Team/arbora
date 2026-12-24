@@ -144,12 +144,14 @@ async def list_leases(context: Any, params: Mapping[str, Any], op: Any) -> Any:
 
 
 async def get_lease(context: Any, params: Mapping[str, Any], op: Any) -> Any:
+    from arbora.api.invoke.pipeline import OperationRefused
+
     async with _as_process(context, "lease:read") as client:
         lease = await client.control_leases.get(
             tenant=context.caller.tenant, lease_id=params["lease_id"]
         )
     if lease is None:
-        raise LookupError("control lease is unavailable")
+        raise OperationRefused("NOT_FOUND")
     return lease
 
 
@@ -184,8 +186,22 @@ async def check_access(context: Any, params: Mapping[str, Any], op: Any) -> Any:
     return {"allowed": await _asked_as_process(context, params)}
 
 
+async def _explained(context: Any, plan: Any) -> Any:
+    from pydantic import ValidationError
+
+    from arbora.api.invoke.pipeline import OperationRefused
+
+    try:
+        return await context.client.query.explain_policy(plan)
+    except ValidationError:
+        # The client refuses a plan whose steps are not the engine's own.
+        raise OperationRefused(
+            "INVALID_ARGUMENT", {"field": "plan", "reason": "request_invalid"}
+        ) from None
+
+
 async def explain_policy(context: Any, params: Mapping[str, Any], op: Any) -> Any:
-    return await context.client.query.explain_policy(params["plan"])
+    return await _explained(context, params["plan"])
 
 
 async def _rbac_admin(context: Any, op: Mapping[str, Any]) -> Any:

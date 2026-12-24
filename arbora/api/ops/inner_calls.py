@@ -106,7 +106,6 @@ INNER_CALLS: Mapping[str, Derive] = MappingProxyType(
         "commands.execute": _command,
         "fleet.deploy_watch.dispatch": _rollback,
         "fleet.reconcile.run": _scale,
-        "ingest.pipeline.run": _aliased("ingest.pipeline.run"),
         "ingest.sources.discover": _discover,
         "ingest.sources.mapping.propose": _mapping,
         "orders.change": _order_change,

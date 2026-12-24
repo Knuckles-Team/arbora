@@ -3,8 +3,8 @@
 Arbora has no finance scheduler of its own. A finance schedule entry is an engine
 schedule whose run reaches the same path every Loops run takes: the engine schedule
 fires, arbora holds the ``Loops`` lease and enqueues a ``TaskQueueEnqueue`` task
-(``evolution.loops.run``), and an arbora worker claims the task and runs this body
-(``arbora.fleet.loop_worker.LoopBody``). The body computes the occurrences due since
+(ARBORA-OPS-R022.2.4, not offered yet), and an arbora worker claims the task and
+runs this body (``arbora.fleet.loop_worker.LoopBody``). The body computes the occurrences due since
 the entry's ``last_run``, claims each by key in the engine receipt (kind
 ``schedule_run``) so a replay or a daylight-saving repeat runs it once, runs the job
 for the entry ``action`` and records ``last_run``. A lost owner grant refuses

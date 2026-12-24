@@ -165,6 +165,7 @@ def operations() -> tuple[OpSpec, ...]:
             result=SkillMeasures,
             handler="arbora.api.ops.skills_discovery.handle_skill_measures",
             scope=TELEMETRY_READ_SCOPE,
+            engine_rights=("telemetry:write",),
         ),
         build_read_op(
             op_id="skills.rank",
@@ -174,6 +175,7 @@ def operations() -> tuple[OpSpec, ...]:
             result=RankResult,
             handler="arbora.api.ops.skills_discovery.handle_skill_rank",
             scope=TELEMETRY_READ_SCOPE,
+            engine_rights=("telemetry:write",),
         ),
         build_read_op(
             op_id="skills.peers.recommend",
@@ -183,6 +185,7 @@ def operations() -> tuple[OpSpec, ...]:
             result=PeersResult,
             handler="arbora.api.ops.skills_discovery.handle_skill_peers",
             scope=TELEMETRY_READ_SCOPE,
+            engine_rights=("telemetry:write",),
         ),
         build_read_op(
             op_id="skills.traces.by_eval",
@@ -192,6 +195,7 @@ def operations() -> tuple[OpSpec, ...]:
             result=TracesResult,
             handler="arbora.api.ops.skills_discovery.handle_skill_traces",
             scope=TELEMETRY_READ_SCOPE,
+            engine_rights=("telemetry:write",),
         ),
     )
 

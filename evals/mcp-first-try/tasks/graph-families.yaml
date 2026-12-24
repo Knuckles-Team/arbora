@@ -311,15 +311,6 @@ tasks:
     op: ontology.derive
     params_match: {}
   budget: 3
-- id: ontology-document
-  area: graph
-  family: ontology.document
-  prompt: 'Chunk and embed one document node. For example: process this document.'
-  expect:
-    kind: op_call
-    op: ontology.document.process
-    params_match: {}
-  budget: 4
 - id: ontology-functions
   area: graph
   family: ontology.functions

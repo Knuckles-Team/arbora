@@ -28,6 +28,7 @@ from arbora.api.invoke.bootstrap import caller_dispatch_graph
 from arbora.api.ops._common import Params, build_write_op
 from arbora.api.ops.engine_calls import engine_send
 from arbora.api.registry import AuditClass, Confirm, Effect, OpSpec, Verb
+from arbora.api.registry.offer import not_offered
 
 OPTIMIZE_SCOPE = "jobs:write"
 REVISION_SCOPE = "kg:admin"
@@ -116,6 +117,7 @@ async def handle_program_optimize(
     return {"value": {"job_id": answer.get("job_id")}}
 
 
+@not_offered("ARBORA-OPS-R860")
 async def handle_revision_promote(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
@@ -168,6 +170,7 @@ async def handle_revision_promote(
     }
 
 
+@not_offered("ARBORA-OPS-R860")
 async def handle_revision_rollback(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:

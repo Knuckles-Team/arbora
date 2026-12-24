@@ -27,6 +27,7 @@ from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_read_op, build_write_op
 from arbora.api.ops.engine_calls import engine_send
 from arbora.api.registry import Confirm, OpSpec
+from arbora.api.registry.offer import not_offered
 
 __all__ = [
     "handle_loops_pause",
@@ -69,6 +70,7 @@ class EvolutionResult(Params):
     value: dict[str, Any]
 
 
+@not_offered("ARBORA-OPS-R022.2.1")
 async def handle_loops_status(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
@@ -98,6 +100,7 @@ async def handle_loops_status(
 LOOP_RUN_QUEUE = "loop_run"
 
 
+@not_offered("ARBORA-OPS-R022.2.4")
 async def handle_loops_run(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
@@ -132,6 +135,7 @@ async def handle_loops_run(
     return {"value": {"task_id": task_id}}
 
 
+@not_offered("ARBORA-OPS-R022.2.5")
 async def handle_loops_pause(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
@@ -153,11 +157,6 @@ def _mapping(answer: Any, keys: tuple[str, ...]) -> dict[str, Any]:
     return {key: answer[key] for key in keys}
 
 
-def _next_run(item: Mapping[str, Any]) -> int:
-    value = item.get("next_run_ms", item.get("next_run_after_ms"))
-    return value if isinstance(value, int) and not isinstance(value, bool) else 0
-
-
 def _identity(item: Mapping[str, Any]) -> str:
     return str(item.get("id", item.get("name", "")))
 
@@ -173,7 +172,7 @@ def _decode_cursor(cursor: str | None) -> tuple[int, str] | None:
 
 
 def _encode_cursor(item: Mapping[str, Any]) -> str:
-    raw = json.dumps([_next_run(item), _identity(item)]).encode()
+    raw = json.dumps([0, _identity(item)]).encode()
     return base64.urlsafe_b64encode(raw).decode()
 
 
@@ -190,20 +189,30 @@ class ScheduleItem(Params):
     budget_tokens: int | None = Field(default=None, ge=0, strict=True)
 
 
+#: The engine's schedule states as ``evolution.schedules.list`` names them.
+_SCHEDULE_STATES = MappingProxyType({"enabled": "active", "paused": "paused"})
+
+
+def _expression(spec: Any) -> str | None:
+    """The stored timing as text: one of interval, cron and one_shot with its fields."""
+    if not isinstance(spec, Mapping) or not spec:
+        return None
+    return json.dumps(spec, sort_keys=True, separators=(",", ":"))
+
+
 def _schedule_item(row: Mapping[str, Any]) -> dict[str, Any]:
     """One engine schedule row as a closed item; a missing or malformed field is refused."""
-    name = row.get("name", row.get("id"))
     try:
         item = ScheduleItem.model_validate(
             {
-                "id": row.get("id", name),
-                "name": name,
-                "agent_id": row.get("agent_id"),
-                "state": row.get("state"),
-                "expression": row.get("expression"),
-                "next_run_ms": row.get("next_run_ms", row.get("next_run_after_ms")),
-                "budget_seconds": row.get("budget_seconds"),
-                "budget_tokens": row.get("budget_tokens"),
+                "id": row.get("name"),
+                "name": row.get("name"),
+                "agent_id": row.get("owner"),
+                "state": _SCHEDULE_STATES.get(str(row.get("state"))),
+                "expression": _expression(row.get("spec")),
+                "next_run_ms": None,
+                "budget_seconds": row.get("max_run_s"),
+                "budget_tokens": row.get("max_tokens"),
             }
         )
     except ValidationError:
@@ -216,7 +225,7 @@ def _schedule_item(row: Mapping[str, Any]) -> dict[str, Any]:
 async def handle_schedules_list(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
-    """This tenant's loop schedules ordered by next run then id, paged by cursor."""
+    """This tenant's schedules ordered by name, paged by cursor."""
     graph = await caller_dispatch_graph(context)
     answer = await engine_send(
         context, "AnalyticsJob", {"op": {"ScheduleList": {"graph": graph}}}
@@ -228,10 +237,11 @@ async def handle_schedules_list(
     )
     if not isinstance(rows, list) or not all(isinstance(row, Mapping) for row in rows):
         raise OperationRefused("UNAVAILABLE", {"reason": "unexpected engine answer"})
-    ordered = sorted(rows, key=lambda row: (_next_run(row), _identity(row)))
+    # The engine serves no next run in this list, so the name alone orders it.
+    ordered = sorted(rows, key=_identity)
     after = _decode_cursor(params.get("cursor"))
     if after is not None:
-        ordered = [row for row in ordered if (_next_run(row), _identity(row)) > after]
+        ordered = [row for row in ordered if (0, _identity(row)) > after]
     page = ordered[: params["limit"]]
     more = len(ordered) > len(page)
     return {
@@ -366,10 +376,13 @@ async def handle_proposals_decide(
             {
                 "op": {
                     "op": "review",
-                    "revision_id": params["proposal_id"],
-                    "decision": params["decision"],
-                    "digest": params["proposal_digest"],
-                    "reason": params["reason"],
+                    "tenant_id": str(context.caller.tenant),
+                    "review": {
+                        "revision_id": params["proposal_id"],
+                        "decision": params["decision"],
+                        "digest": params["proposal_digest"],
+                        "reason": params["reason"],
+                    },
                 }
             },
             idempotent=True,
@@ -421,12 +434,13 @@ def operations() -> tuple[OpSpec, ...]:
         ),
         build_read_op(
             op_id="evolution.schedules.list",
-            summary="List this tenant's loop schedules by next run",
+            summary="List this tenant's schedules",
             examples=("list the loop schedules",),
             params=EvolutionPageParams,
             result=EvolutionResult,
             handler=f"{module}.handle_schedules_list",
             scope=READ_SCOPE,
+            engine_rights=("jobs:write",),
         ),
         build_read_op(
             op_id="evolution.proposals.list",

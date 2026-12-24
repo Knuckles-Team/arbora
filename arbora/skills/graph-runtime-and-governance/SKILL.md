@@ -28,21 +28,20 @@ exist: search with `find(intent="...")`.
 
 | Need | Operation |
 |---|---|
-| Is it healthy | `ops.doctor`, `fleet.status`, `telemetry.read` |
+| Is it healthy | `ops.doctor`, `fleet.status` |
 | Settings of this arbora and what differs from the default | `ops.config`, `config.layers.get`, `ops.config.set` |
 | Runs and their failures | `runs.metrics`, `runs.events`, `runs.execution_graph` |
 | Harness sessions and their cost | `sessions.browse`, `sessions.search`, `sessions.costs`, `usage.read` |
 | Audit trail and whether it is intact | `identity.audit.list`, `identity.audit.verify`, `identity.audit.export` |
-| Security posture | `security.posture.read` |
 | May this caller do this | `access.check`, `access.explain_policy` |
 | Temporary rights | `access.elevation.request`, `access.elevation.list`, `access.elevation.revoke` |
 | Policies | `policy.read`, `policy.bundle.validate`, `policy.bundle.bind` |
 | Approvals and their rules | `approvals.list`, `approvals.decide`, `approvals.rules.set` |
 | Connected servers and tools | `fleet.servers`, `fleet.tools`, `fleet.catalog.search`, `fleet.servers.register` |
 | Seed missing secrets of a service | `secrets.sync` |
-| Maintenance and backup | `ops.maintenance.status`, `ops.maintenance.run`, `ops.backup`, `ops.restore` |
+| Maintenance | `ops.maintenance.status`, `ops.maintenance.run` |
 
-`ops.config.set`, `ops.backup` and `ops.restore` need a confirmation by a signed-in
+`ops.config.set` needs a confirmation by a signed-in
 person on the console page, with a fresh second factor. When people sign in only through
 an identity provider that sends no second factor, nobody can confirm them: change the
 setting or make the backup on the host, and look for no way around it. A setting belongs to the whole process; the answer says

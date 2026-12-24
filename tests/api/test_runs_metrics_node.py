@@ -221,8 +221,8 @@ async def test_metrics_calls_the_engine_with_the_callers_claims(monkeypatch) -> 
     )
     assert seen["method"] == "RunMetrics"
     assert seen["graph"] == "tenant-content"
-    assert seen["params"]["tenant"] == scoped.caller.tenant
-    assert seen["params"]["group_by"] == "agent"
+    assert seen["params"]["request"]["tenant"] == scoped.caller.tenant
+    assert seen["params"]["request"]["group_by"] == "agent"
     assert seen["claims"]["principal"] == scoped.caller.principal
     assert answer["abstained"] == "NO_SOLVED_RUNS"
 

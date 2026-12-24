@@ -20,6 +20,8 @@ from arbora.core.capability_binding import Binding
 from arbora.core.claims import claim_values
 from arbora.security.operation_result import OpError
 
+NOT_CONNECTED = "no connected server offers this tool"
+
 
 async def invoke_capability(
     context: Any,
@@ -58,6 +60,21 @@ async def capability_call(
         "tool": binding.tool,
         "arguments": binding.call_arguments(arguments),
     }
+
+
+async def connector_answer(context: Any, call: Mapping[str, Any]) -> Any:
+    """What one connector tool answered; a tool that nobody serves is ``UNAVAILABLE``."""
+    try:
+        reply = await invoke_registered(context, "fleet.call", call)
+    except OperationRefused as refused:
+        if refused.code != "UNKNOWN_TOOL":
+            raise
+        raise unavailable(NOT_CONNECTED) from None
+    value = reply.get("value", reply) if isinstance(reply, Mapping) else reply
+    if isinstance(value, Mapping) and set(value) == {"error"}:
+        # The fleet has no such server or tool: refuse, never fabricate an answer.
+        raise unavailable(NOT_CONNECTED)
+    return value
 
 
 def registered(context: Any, op_id: str) -> OpSpec | None:

@@ -15,7 +15,7 @@ from arbora.api.invoke import OpResult, invoke
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import engine_calls as _engine
 from arbora.api.ops import schedules
-from arbora.api.registry import Effect, Registry, Surface
+from arbora.api.registry import Confirm, Effect, Registry, Surface
 from tests.api._support import bound_runtime, make_verified_caller
 from tests.api.test_invoke_contract import setup_services
 
@@ -83,7 +83,7 @@ def test_operations_declare_scopes_effects_and_keys() -> None:
         assert OPS[op_id].idempotency.name == "KEY_REQUIRED"
     assert OPS["schedules.runs"].scopes == {"loops:read"}
     assert OPS["schedules.runs"].effect is Effect.READ
-    assert OPS["schedules.delete"].effect is Effect.ADMIN
+    assert OPS["schedules.delete"].effect is Effect.WRITE
     assert Surface.CONSOLE in OPS["schedules.delete"].surfaces
 
 
@@ -130,11 +130,13 @@ async def test_absent_engine_method_fails_closed_with_unavailable(
 
 @pytest.mark.spec("ARBORA-OPS-R022.2.7")
 @pytest.mark.asyncio
-async def test_delete_requires_step_up_and_owner(
+async def test_delete_requires_a_preview_a_person_and_the_owner(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _serve(monkeypatch)
-    assert OPS["schedules.delete"].effect is Effect.ADMIN
+    # The engine checks the owner, so the person needs a preview and no approval.
+    assert OPS["schedules.delete"].confirm is Confirm.PLAN
+    assert OPS["schedules.delete"].effect is Effect.WRITE
     assert OPS["schedules.delete"].principals.name == "HUMAN_UNDELEGATED"
     assert Surface.CONSOLE in OPS["schedules.delete"].surfaces
     client = _Client(refuse="SCHEDULE_NOT_FOUND")
@@ -168,6 +170,23 @@ async def test_pause_and_resume_are_scoped_and_idempotent(
         assert client.sent[-1][1] == {
             "op": {engine_op: {"name": "n", "graph": "tenant-content"}}
         }
+
+
+@pytest.mark.spec("ARBORA-OPS-R022.2.8")
+async def test_a_resume_passes_the_schedule_that_the_person_saw(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _serve(monkeypatch)
+    client = _Client()
+    seen = {"name": "n", "state": "paused", "resumed_ms": 1}
+    params = schedules.ScheduleResumeParams(name="n", seen=seen).model_dump()
+    context = _context(client, monkeypatch)
+    await schedules.handle_schedule(context, params, OPS["schedules.resume"])
+    assert client.sent[-1][1]["op"]["ScheduleResume"] == {
+        "name": "n",
+        "seen": seen,
+        "graph": "tenant-content",
+    }
 
 
 @pytest.mark.spec("ARBORA-OPS-R022.2.9")
@@ -424,3 +443,37 @@ async def test_a_scheduled_agent_run_is_refused_before_the_engine(op_id: str) ->
         "field": "task_kind",
         "reason": "scheduled agent runs come with the next version",
     }
+
+
+@pytest.mark.spec("ARBORA-OPS-R022.2.19")
+@pytest.mark.asyncio
+async def test_a_queued_job_is_cancelled_as_the_caller(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _serve(monkeypatch)
+    client = _Client(answer={"job_id": "job-1", "state": {"Cancelled": {}}})
+    context = _context(client, monkeypatch)
+    answer = await schedules.handle_job_cancel(
+        context, {"job_id": "job-1"}, OPS["jobs.cancel"]
+    )
+    assert answer == {"value": {"job_id": "job-1", "state": {"Cancelled": {}}}}
+    assert client.sent[0][:2] == (
+        "AnalyticsJob",
+        {"op": {"Cancel": {"job_id": "job-1"}}},
+    )
+    assert client.claims == [{"principal": "alice"}]
+    assert OPS["jobs.cancel"].scopes == {"jobs:write"}
+
+
+@pytest.mark.spec("ARBORA-OPS-R022.2.19")
+@pytest.mark.asyncio
+async def test_a_foreign_job_keeps_the_engine_refusal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _serve(monkeypatch)
+    context = _context(_Client(refuse="JOB_NOT_FOUND"), monkeypatch)
+    with pytest.raises(EngineRefusal) as refused:
+        await schedules.handle_job_cancel(
+            context, {"job_id": "job-1"}, OPS["jobs.cancel"]
+        )
+    assert refused.value.code == "JOB_NOT_FOUND"

@@ -11,8 +11,13 @@ import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+import httpx
+import msgpack
 import pytest
 
+from arbora.api.ops.registry_factory import get_registry
+from arbora.security.role_rights import EDITOR, PERSON, role_rights
+from arbora.security.scope_registry import scope_classes
 from tests import test_real_boot as boot
 
 pytestmark = boot.pytestmark
@@ -61,18 +66,34 @@ async def _as(
         await client.close()
 
 
-async def _enroll(stack: dict[str, Any], signer_key: str) -> None:
+async def _enroll(
+    stack: dict[str, Any],
+    signer_key: str,
+    people: tuple[str, ...] = PEOPLE,
+    roles: tuple[str, ...] = (),
+) -> None:
+    """Let these people into the tenant; the engine refuses everybody else each call."""
+
     async def register(client: Any) -> None:
-        for person in PEOPLE:
+        for person in people:
             await client.consensus.register_identity(
                 person,
                 "Agent",
                 [],
-                [f"tenant:{boot.TENANT}"],
+                [f"tenant:{boot.TENANT}", *roles],
                 signer_id=boot.PROCESS_SUBJECT,
                 signer_key=signer_key,
             )
 
+    async def open_graph(client: Any) -> None:
+        # A person of the identity store gets this from the role of their tenant alone. Here
+        # the engine knows the person only from its older register, so the role needs a grant.
+        for access in ("Read", "Write"):
+            await client.rbac.add_grant(
+                f"tenant:{boot.TENANT}", {"Graph": boot.TENANT_GRAPH}, access
+            )
+
+    await _as(stack, boot.PROCESS_SUBJECT, ("kg:admin", "kg:write"), open_graph)
     await _as(stack, boot.PROCESS_SUBJECT, ("security:admin",), register)
 
 
@@ -121,3 +142,119 @@ def test_an_everyday_person_changes_things_and_the_entry_names_them() -> None:
         # The person has no way to such an entry of their own.
         with pytest.raises(Exception, match="ACCESS_DENIED|PERMISSION|SCOPE"):
             asyncio.run(_as(stack, PEOPLE[0], EVERYDAY, _forge))
+
+
+# spec: ARBORA-OPS-R020.6.2, ARBORA-HOST-R037.3
+@pytest.mark.spec("ARBORA-OPS-R020.6.2")
+@pytest.mark.spec("ARBORA-HOST-R037.3")
+def test_a_person_syncs_a_source_that_nobody_opened_before() -> None:
+    """The host reads the release record and stores the job; the person holds neither right."""
+    source = {"source_id": f"{boot.INGEST_CONNECTOR}/items"}
+    held: dict[str, Any] = {}
+    with boot._booted_stack(
+        before_serve=held.update, signer_grants=(f"tenant:{boot.TENANT}",)
+    ) as stack:
+        asyncio.run(_enroll(stack, held["signer_key"]))
+        editor = role_rights(list(get_registry()), scope_classes())[EDITOR]
+        token = held["issuer"].token(PEOPLE[0], roles=editor)
+        person = {**stack, "token": token}
+        listed = boot._post_op(person, "ingest.sources.list", {})
+        assert source["source_id"] in json.dumps(listed), listed
+        synced = boot._post_op_keyed(
+            person, "ingest.sources.sync", {**source, "mode": "full"}
+        )
+        receipt = synced["result"]["value"]
+        assert receipt["status"] == "completed", (receipt, stack["logs"]())
+        job = {"job_id": receipt["job_id"]}
+        seen = boot._post_op(person, "ingest.jobs.status", job)["result"]["value"]
+        assert seen["state"] == "completed", seen
+
+
+# spec: ARBORA-OPS-R908.1
+@pytest.mark.spec("ARBORA-OPS-R908.1")
+def test_a_private_text_is_found_by_its_owner_only() -> None:
+    """The way to hand arbora a text: store it as a document, then search."""
+    held: dict[str, Any] = {}
+    with boot._booted_stack(
+        before_serve=held.update, signer_grants=(f"tenant:{boot.TENANT}",)
+    ) as stack:
+        asyncio.run(_enroll(stack, held["signer_key"]))
+        editor = role_rights(list(get_registry()), scope_classes())[EDITOR]
+        owner, other = (
+            {**stack, "token": held["issuer"].token(person, roles=editor)}
+            for person in PEOPLE
+        )
+        for scope in ("private", "org"):
+            row = {
+                "type": "Document",
+                "title": f"Harbour {scope}",
+                "text": f"A walrus{scope} sleeps on the lower rocks around noon.",
+                "_shared_scope": scope,
+            }
+            packed = list(msgpack.packb(row))
+            node = {"node_id": f"doc:{scope}", "properties_msgpack": packed}
+            boot._post_op_keyed(owner, "eg.graph.AddNode", node)
+        assert _reads(owner, "private") == (True, True)
+        assert _reads(owner, "org") == (True, True)
+        assert _reads(other, "org") == (True, True)
+        assert _reads(other, "private") == (False, False)
+
+
+def _reads(caller: dict[str, Any], scope: str) -> tuple[bool, bool]:
+    """Whether this caller finds the text by search, and reads it by its id."""
+    query = {"query": f"walrus{scope}"}
+    found = boot._post_op(caller, "retrieval.search", query)["result"]["value"]["hits"]
+    node = {"node_id": f"doc:{scope}"}
+    read = boot._post_op(caller, "eg.graph.GetNodeProperties", node)["result"]
+    return any(f"walrus{scope}" in hit["text"] for hit in found), bool(read)
+
+
+# spec: ARBORA-HOST-R047.6
+@pytest.mark.spec("ARBORA-HOST-R047.6")
+def test_a_person_with_the_basic_role_finds_writes_and_reads() -> None:
+    """What the fresh installation proves for its only caller, as a separate person."""
+    from fastmcp import Client
+
+    async def over_mcp(stack: dict[str, Any], *calls: tuple[str, dict]) -> list[Any]:
+        async with Client(f"{stack['base_url']}/mcp", auth=stack["token"]) as client:
+            asked = [await client.call_tool(tool, params) for tool, params in calls]
+            return [answer.structured_content for answer in asked]
+
+    held: dict[str, Any] = {}
+    with boot._booted_stack(
+        before_serve=held.update, signer_grants=(f"tenant:{boot.TENANT}",)
+    ) as stack:
+        asyncio.run(_enroll(stack, held["signer_key"]))
+        rights = role_rights(list(get_registry()), scope_classes())[PERSON]
+        ada, bert = (
+            {**stack, "token": held["issuer"].token(person, roles=rights)}
+            for person in PEOPLE
+        )
+        note = {"namespace": "first", "key": "note"}
+        entry = {**note, "value": {"text": "sent by ada"}}
+        found = boot._post_op(ada, "retrieval.search", {"query": "remember a note"})
+        assert found["ok"] is True, found
+        boot._post_op_keyed(ada, "memory.write", entry)
+        assert "sent by ada" in json.dumps(boot._post_op(ada, "memory.read", note))
+
+        entry = {"namespace": "first", "key": "mcp", "value": {"text": "over mcp"}}
+        write = {"op": "memory.write", "params": entry, "require_plan": True}
+        found, preview = asyncio.run(
+            over_mcp(ada, ("find", {"intent": "remember a note"}), ("act", write))
+        )
+        assert found["ok"] is True, found
+        plan = {"plan_ref": preview["meta"]["plan"]["plan_ref"]}
+        ask = {"op": "memory.read", "params": {"namespace": "first", "key": "mcp"}}
+        written, read = asyncio.run(
+            over_mcp(ada, ("act", {**write, **plan}), ("ask", ask))
+        )
+        assert written["ok"] is True and "over mcp" in json.dumps(read), (written, read)
+        # The entry belongs to its writer.
+        for own in ({**note}, ask["params"]):
+            other = httpx.post(
+                f"{bert['base_url']}/api/v1/ops/memory.read",
+                json=own,
+                headers={"Authorization": f"Bearer {bert['token']}"},
+                timeout=30,
+            )
+            assert "sent by ada" not in other.text and "over mcp" not in other.text

@@ -253,40 +253,17 @@ async def handle_federation(
     return await _HANDLERS[op.id](context, params, op)
 
 
-async def connected_sources(tenant: str, *, catalog: Any) -> tuple[str, ...]:
-    """The tenant's admitted connectors, from the verified fleet catalog.
-
-    ``catalog`` is the verified snapshot of ``FleetCatalogReader.read``. A
-    snapshot bound to another tenant is never read (ARBORA-FLEET-R052.2).
-    """
-    if getattr(catalog.context, "tenant_id", None) != tenant:
-        raise PermissionError("fleet catalog belongs to another tenant")
-    return tuple(sorted({server.component.server_name for server in catalog.servers}))
-
-
 async def handle_supply_chain_impact(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     """Serve the engine's supply-chain impact report through one operation.
 
-    Arbora passes the connected connectors in the request and the engine's
-    report back unchanged; abstentions (an authoritative source with no
-    connected connector comes back as ``Unconnected``) stay the engine's.
+    The engine takes the connected sources from its own source authority rows;
+    an abstention (an authoritative source with no connected connector comes back
+    as ``Unconnected``) stays the engine's.
     """
-    gateway = bound_service(
-        context, "fleet_gateway", reason="fleet catalog is not composed"
-    )
-    tenant = str(context.caller.tenant)
-    sources = await connected_sources(
-        tenant, catalog=await gateway.read_catalog(context.caller)
-    )
     report = await engine_send(
-        context,
-        "SupplyChainImpact",
-        {
-            "class_roots": list(params["class_roots"]),
-            "connected_sources": list(sources),
-        },
+        context, "SupplyChainImpact", {"roots": list(params["class_roots"])}
     )
     if not isinstance(report, Mapping):
         raise unavailable("engine result malformed")

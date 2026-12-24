@@ -32,7 +32,8 @@ from arbora.api.ops.engine_calls import (
     engine_send,
     engine_send_as_process,
 )
-from arbora.api.registry import Confirm, Effect, OpSpec
+from arbora.api.registry import Effect, OpSpec
+from arbora.api.registry.offer import not_offered
 from arbora.observability.state import HealthState
 
 
@@ -315,6 +316,7 @@ async def handle_ops_backup(
     return {"value": receipt.model_dump(mode="json")}
 
 
+@not_offered("ARBORA-OPS-R931.3")
 async def handle_ops_restore(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
@@ -630,7 +632,6 @@ def operations() -> tuple[OpSpec, ...]:
             handler="arbora.api.ops.ops.handle_process_terminate",
             scope="ops:admin",
             effect=Effect.ADMIN,
-            confirm=Confirm.PLAN,
         ),
         build_write_op(
             op_id="ops.hooks.install",
