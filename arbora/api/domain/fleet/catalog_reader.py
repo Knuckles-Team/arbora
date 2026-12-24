@@ -13,7 +13,6 @@ composition-root adapter.
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import logging
 import threading
@@ -29,8 +28,10 @@ from collections.abc import (
 )
 from dataclasses import dataclass, replace
 from enum import StrEnum
+from functools import partial
 from typing import Any, Final, Literal, Protocol, cast
 
+from arbora.api.domain.fleet.catalog_copy import CatalogCopy
 from arbora.api.domain.fleet.catalog_faults import (
     FaultyRecord,
     FleetCatalogIntegrityError,
@@ -404,12 +405,9 @@ class FleetCatalogSource(Protocol):
 
 
 _MAX_CACHED_SNAPSHOTS: Final = 64
+#: Whose authority a snapshot was read under, and which kinds it holds.
+type _CopyKey = tuple[ReadContext, tuple[ComponentKind, ...]]
 _MAX_CACHED_CONTENTS: Final = 50_000
-
-
-#: A snapshot older than its TTL is still served, while one refresh runs, up
-#: to this many TTLs old; past that a caller waits for the fresh read.
-_STALE_SERVE_FACTOR: Final = 3.0
 
 
 class _NoBodies:
@@ -436,14 +434,6 @@ def forget_snapshots(source: Any) -> None:
     forget = getattr(source, "forget", None)
     if forget is not None:
         forget()
-
-
-def _log_refresh_failure(task: asyncio.Task[Any]) -> None:
-    if task.cancelled():
-        return
-    exc = task.exception()
-    if exc is not None:
-        logger.warning("fleet catalog refresh failed: %s", type(exc).__name__)
 
 
 def _bodies_of(catalog: FleetCatalog) -> dict[str, bytes]:
@@ -489,15 +479,10 @@ class FleetCatalogReader:
         # for ``snapshot_ttl_s``; content is reused per immutable revision.
         self._snapshot_ttl_s = float(snapshot_ttl_s)
         self._cache_lock = threading.Lock()
-        #: When each snapshot was read, the snapshot, and the epoch its read began in.
-        self._snapshots: dict[tuple[Any, ...], tuple[float, FleetCatalog, int]] = {}
+        # One copy per context and set of kinds, each renewed by one read at a time that
+        # belongs to the reader and to no caller (ARBORA-FLEET-R067.3).
+        self._copies: dict[_CopyKey, CatalogCopy[FleetCatalog]] = {}
         self._contents: dict[tuple[Any, ...], ComponentContent] = {}
-        # One full read per key at a time, owned by the reader and shielded
-        # from its callers (ARBORA-FLEET-R067): a caller whose own deadline
-        # passes never cancels the read, so the snapshot always lands.
-        self._inflight: dict[tuple[Any, ...], asyncio.Task[FleetCatalog]] = {}
-        # Counts the calls for a fresh read; a read that began before one is not kept.
-        self._epoch = 0
         # The one published generation (ARBORA-FLEET-R051.2): replaced only by
         # ``publish_generation``, whole, so a read never sees two generations.
         self._replica = replica
@@ -600,27 +585,69 @@ class FleetCatalogReader:
     ) -> FleetCatalog:
         """Return a fully verified, deterministic live fleet snapshot.
 
-        ``fresh`` always reads the engine, which holds a connector that no kept snapshot
-        has (ARBORA-FLEET-R041.17.6). Other callers keep their snapshot until that read
-        ends; then every older one is dropped, also when the read failed.
+        ``fresh`` gives a catalog whose read began after this call, so it holds a
+        connector that no kept snapshot has (ARBORA-FLEET-R041.17.6). Other callers keep
+        their snapshot until that read ends; then every older one is dropped, also when
+        the read failed.
         """
-        if not fresh:
-            return await self._read(kinds)
-        with self._cache_lock:
-            self._epoch += 1
-            self._inflight.clear()
-            epoch = self._epoch
+        selected_kinds = self._validated_kinds(kinds)
+        context = await (self._context_after_change() if fresh else self._context())
+        return await self._snapshot((context, selected_kinds), fresh)
+
+    async def _snapshot(self, key: _CopyKey, fresh: bool) -> FleetCatalog:
+        if self._snapshot_ttl_s <= 0:
+            return await self._read_full(*key)
+        copy = self._copy(key)
+        return await (copy.newer() if fresh else copy.take(self._snapshot_ttl_s))
+
+    async def _context_after_change(self) -> ReadContext:
+        """The context; without it nothing newer can be read, so no old one is served."""
         try:
-            return await self._read(kinds, fresh=True)
-        finally:
-            self._drop_before(epoch)
+            return await self._context()
+        except Exception:
+            self.forget()
+            raise
+
+    async def advance(self, *, again: bool = False) -> bool:
+        """Wait until one more read is over; whether it began after this call.
+
+        See :meth:`CatalogCopy.advance` (ARBORA-FLEET-R067.3).
+        """
+        if self._snapshot_ttl_s <= 0:
+            return True
+        return await (await self._fleet_copy()).advance(again=again)
+
+    async def kept(self) -> FleetCatalog | None:
+        """The snapshot at hand, however old; it waits for no read."""
+        return (await self._fleet_copy()).kept
+
+    async def _fleet_copy(self) -> CatalogCopy[FleetCatalog]:
+        kinds = self._validated_kinds(FLEET_COMPONENT_KINDS)
+        return self._copy((await self._context(), kinds))
+
+    async def _context(self) -> ReadContext:
+        context = await self._port.read_context()
+        self._validate_context(context)
+        return context
+
+    def _copy(self, key: _CopyKey) -> CatalogCopy[FleetCatalog]:
+        with self._cache_lock:
+            if key not in self._copies and len(self._copies) >= _MAX_CACHED_SNAPSHOTS:
+                busy = {k: copy for k, copy in self._copies.items() if not copy.idle}
+                self._copies = busy
+            read = partial(self._read_full, *key)
+            return self._copies.setdefault(key, CatalogCopy(read, self._forget_others))
 
     def forget(self) -> None:
         """Drop every snapshot now: something that one of them shows was taken away."""
+        self._forget_others(None)
+
+    def _forget_others(self, renewed: CatalogCopy[FleetCatalog] | None) -> None:
+        """Drop every snapshot but the one that was read just now, because of a change."""
         with self._cache_lock:
-            self._epoch += 1
-            self._inflight.clear()
-            self._snapshots.clear()
+            others = [copy for copy in self._copies.values() if copy is not renewed]
+        for copy in others:
+            copy.forget()
 
     async def standing(self, server: str, part: tuple[str, str]) -> Any:
         """What the engine holds of one part now; nothing kept answers (R101.41)."""
@@ -629,84 +656,6 @@ class FleetCatalogReader:
     async def save_bodies(self) -> None:
         """Keep the bodies of the last whole catalog for the next start (R067.2)."""
         await self._bodies.save()
-
-    def _drop_before(self, epoch: int) -> None:
-        with self._cache_lock:
-            old = [key for key, kept in self._snapshots.items() if kept[2] < epoch]
-            for key in old:
-                del self._snapshots[key]
-
-    async def _read(
-        self, kinds: Sequence[ComponentKind], *, fresh: bool = False
-    ) -> FleetCatalog:
-        selected_kinds = self._validated_kinds(kinds)
-        context = await self._port.read_context()
-        self._validate_context(context)
-        key = (context, selected_kinds)
-        if self._snapshot_ttl_s <= 0:
-            return await self._read_full(context, selected_kinds)
-        if fresh:
-            return await asyncio.shield(self._refresh(key, context, selected_kinds))
-        with self._cache_lock:
-            cached = self._snapshots.get(key)
-        age = None if cached is None else time.monotonic() - cached[0]
-        if cached is not None and age is not None and age < self._snapshot_ttl_s:
-            return cached[1]
-        refresh = self._refresh(key, context, selected_kinds)
-        if (
-            cached is not None
-            and age is not None
-            and age < self._snapshot_ttl_s * _STALE_SERVE_FACTOR
-        ):
-            # Serve the last verified snapshot while one refresh runs: a full
-            # read outlasts every interactive deadline on a real fleet.
-            return cached[1]
-        return await asyncio.shield(refresh)
-
-    def _keep_snapshot(
-        self, key: tuple[Any, ...], catalog: FleetCatalog, epoch: int
-    ) -> None:
-        """Keep a full read, unless the snapshots were dropped while it ran."""
-        with self._cache_lock:
-            if epoch != self._epoch:
-                return
-            if len(self._snapshots) >= _MAX_CACHED_SNAPSHOTS:
-                self._snapshots.clear()
-            self._snapshots[key] = (time.monotonic(), catalog, epoch)
-
-    def _refresh(
-        self,
-        key: tuple[Any, ...],
-        context: ReadContext,
-        kinds: tuple[ComponentKind, ...],
-    ) -> asyncio.Task[FleetCatalog]:
-        """Start (or join) the one full read for ``key``; it caches on success."""
-
-        task = self._inflight.get(key)
-        if (
-            task is not None
-            and not task.done()
-            and task.get_loop() is asyncio.get_running_loop()
-        ):
-            return task
-
-        epoch = self._epoch
-
-        async def run() -> FleetCatalog:
-            try:
-                catalog = await self._read_full(context, kinds)
-                self._keep_snapshot(key, catalog, epoch)
-                return catalog
-            finally:
-                if self._inflight.get(key) is task_ref[0]:
-                    self._inflight.pop(key, None)
-
-        task_ref: list[asyncio.Task[FleetCatalog]] = []
-        task = asyncio.get_running_loop().create_task(run())
-        task_ref.append(task)
-        task.add_done_callback(_log_refresh_failure)
-        self._inflight[key] = task
-        return task
 
     async def _join_unmoved(
         self,
@@ -1263,6 +1212,14 @@ class DeferredFleetCatalogReader:
         if self._reader is None:
             raise RuntimeError("the engine's catalog is not bound yet")
         return await self._reader.standing(server, part)
+
+    async def advance(self, *, again: bool = False) -> bool:
+        if self._reader is None:
+            raise RuntimeError("the engine's catalog is not bound yet")
+        return await self._reader.advance(again=again)
+
+    async def kept(self) -> FleetCatalog | None:
+        return None if self._reader is None else await self._reader.kept()
 
     def forget(self) -> None:
         if self._reader is not None:

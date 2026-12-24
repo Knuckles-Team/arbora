@@ -8,6 +8,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from arbora.api.mcp.examples import execute_example, fleet_example, minimal_example
+from arbora.core.call_facts import waited_for
 
 FleetSearch = Callable[..., Awaitable[Sequence[Mapping[str, Any]]]]
 FleetCatalog = Callable[..., Awaitable[Mapping[str, Any]]]
@@ -23,6 +24,12 @@ def not_ready_detail() -> dict[str, Any]:
         "reason": "fleet gateway is not ready",
         "retry_after_s": FLEET_RETRY_AFTER_S,
     }
+
+
+def out_of_time_detail() -> dict[str, Any]:
+    """The refusal of a call whose budget ended; it names what the call waited for."""
+    waited = waited_for()
+    return not_ready_detail() | ({"reason": waited} if waited else {})
 
 
 #: The find op that browses one fleet server's catalog (ARBORA-FLEET-R063).

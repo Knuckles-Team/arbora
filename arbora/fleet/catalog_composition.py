@@ -14,7 +14,6 @@ from collections.abc import (
     MutableMapping,
     Sequence,
 )
-from functools import partial
 from types import SimpleNamespace
 from typing import Any, Protocol, cast
 
@@ -48,8 +47,17 @@ logger = logging.getLogger(__name__)
 _NOTHING_READ = SimpleNamespace(servers=(), unread=True)
 
 
+async def _first_catalog(reader: VerifiedReader) -> Any:
+    """What the first read brought, or nothing while it still runs."""
+    return await reader.kept() or _NOTHING_READ
+
+
 class VerifiedReader(Protocol):
     async def read(self, *, fresh: bool = False) -> Any: ...
+
+    async def advance(self, *, again: bool = False) -> bool: ...
+
+    async def kept(self) -> Any: ...
 
     async def standing(self, server: str, part: Part, /) -> Standing: ...
 
@@ -302,7 +310,7 @@ def compose_multiplexer_ops(
         """
         last = getattr(mux, "_fleet_catalog", None)
         if last is None and getattr(mux, "_catalog", None) is not None:
-            return _NOTHING_READ
+            return await _first_catalog(reader)
         try:
             return await reader.read()
         except Exception as exc:
@@ -340,7 +348,7 @@ def compose_multiplexer_ops(
         catalog=catalog,
         standing=EngineStanding(
             reader.standing,
-            partial(reader.read, fresh=True),
+            reader.advance,
             learn_registration,
             out_of_service,
         ),

@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any
 
-__all__ = ["call_facts", "shared_fact"]
+__all__ = ["call_facts", "shared_fact", "waited_for", "waiting_for"]
 
 _facts: ContextVar[dict[Any, Any] | None] = ContextVar(
     "arbora_call_facts", default=None
@@ -36,3 +36,24 @@ async def shared_fact(key: Any, read: Callable[[], Awaitable[Any]]) -> Any:
     if key not in facts:
         facts[key] = await read()
     return facts[key]
+
+
+#: The fact that names what the invocation waits for.
+_WAITS = "waits for"
+
+
+@contextmanager
+def waiting_for(what: str) -> Iterator[None]:
+    """Note what this invocation waits for; the note stays when its time runs out there."""
+    facts = _facts.get()
+    if facts is None:
+        yield
+        return
+    facts[_WAITS] = what
+    yield
+    facts.pop(_WAITS, None)
+
+
+def waited_for() -> str:
+    """What the invocation waited for when its time ran out; empty when nothing is noted."""
+    return str((_facts.get() or {}).get(_WAITS, ""))

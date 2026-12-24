@@ -28,8 +28,9 @@ class Engine:
         self.newer: CatalogItem | None = ITEM
         self.asked = self.reads = 0
         self.out = ""
+        self._running: asyncio.Task[None] | None = None
         self.standing = EngineStanding(
-            self._ask, self._read_again, out=lambda _server: self.out
+            self._ask, self._advance, out=lambda _server: self.out
         )
 
     async def _ask(self, _server: str, _part: Any) -> Standing:
@@ -38,10 +39,19 @@ class Engine:
             raise self.now
         return self.now
 
-    async def _read_again(self) -> None:
+    async def _advance(self, **_again: Any) -> bool:
+        """One read for everybody who waits, as the reader has it."""
+        began_after = self._running is None
+        if self._running is None:
+            self._running = asyncio.create_task(self._read())
+        await asyncio.shield(self._running)
+        return began_after
+
+    async def _read(self) -> None:
         self.reads += 1
         await asyncio.sleep(0)
         self.item = self.newer
+        self._running = None
 
     async def _find(self) -> CatalogItem | None:
         return self.item
@@ -150,5 +160,5 @@ async def test_the_engine_is_asked_before_the_memory_of_this_process() -> None:
         engine.out = ""  # the newer record of the engine ends it
         return HELD
 
-    standing = EngineStanding(ended, engine._read_again, out=lambda _name: engine.out)
+    standing = EngineStanding(ended, engine._advance, out=lambda _name: engine.out)
     assert await standing.current("one", ("tool", "list"), engine._find) is ITEM

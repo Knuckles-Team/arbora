@@ -18,6 +18,12 @@ class _Reader:
     async def read(self, *, fresh: bool = False) -> Any:
         return SimpleNamespace(servers=())
 
+    async def advance(self, *, again: bool = False) -> bool:
+        return True
+
+    async def kept(self) -> Any:
+        return None
+
     async def standing(self, _server: str, _part: Any) -> Standing:
         return Standing(None, None)
 

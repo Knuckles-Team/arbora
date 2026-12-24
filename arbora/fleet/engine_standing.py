@@ -17,7 +17,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any, NoReturn
 from urllib.parse import quote
 
-from arbora.core.call_facts import shared_fact
+from arbora.core.call_facts import shared_fact, waiting_for
 
 __all__ = [
     "EngineStanding",
@@ -28,6 +28,8 @@ __all__ = [
     "or_unasked",
 ]
 
+#: What a call says when its time ran out while the catalog was being read.
+CATALOG_READ = "the fleet catalog is being read"
 logger = logging.getLogger(__name__)
 #: How long one question to the engine may take; a call never waits longer for it.
 ASK_TIMEOUT_S = 10.0
@@ -109,7 +111,7 @@ class EngineStanding:
     def __init__(
         self,
         ask: Callable[[str, Part], Awaitable[Standing]],
-        read_again: Callable[[], Awaitable[Any]],
+        advance: Callable[..., Awaitable[bool]],
         learn: Callable[[str, str], str] = lambda _server, _registration: "",
         out: Callable[[str], str] = lambda _server: "",
     ) -> None:
@@ -119,8 +121,8 @@ class EngineStanding:
         #: Why this process serves the connector to nobody. It is asked after the engine,
         #: whose newer record may have ended the reason.
         self._out = out
-        self._read_again = read_again
-        self._reading = asyncio.Lock()
+        #: Waits until one more read of the catalog is over; whether it began afterwards.
+        self._advance = advance
         #: For each part the standing after which the catalog was last read again.
         self._read_for: dict[tuple[str, Part], Standing] = {}
 
@@ -201,18 +203,34 @@ class EngineStanding:
         now: Standing,
         find: Callable[[], Awaitable[Any]],
     ) -> Any:
-        """The item of a new read; calls that wait for the same read share it."""
-        async with self._reading:
-            item = await find()
-            if (
-                item is None
-                or now.shows(item)
-                or (item.held is None and self._read_for.get(name) == now)
-            ):
-                return item
-            await self._read_again()
-            self._read_for[name] = now
-            return await find()
+        """The item of a newer read; calls that wait share the read (R067.3).
+
+        A read that runs already may be enough. When it began before the change that the
+        engine tells of, one more read follows for everybody who waited.
+        """
+        item = await find()
+        if not _outdated(item, now) or self._has_no_pack(name, now, item):
+            return item
+        with waiting_for(CATALOG_READ):
+            item = await self._newer(now, find)
+        self._read_for[name] = now
+        return item
+
+    async def _newer(self, now: Standing, find: Callable[[], Awaitable[Any]]) -> Any:
+        began_after = await self._advance()
+        item = await find()
+        if began_after or not _outdated(item, now):
+            return item
+        await self._advance(again=True)
+        return await find()
+
+    def _has_no_pack(self, name: tuple[str, Part], now: Standing, item: Any) -> bool:
+        """Whether a read after this very answer found the connector without a pack."""
+        return item.held is None and self._read_for.get(name) == now
+
+
+def _outdated(item: Any, now: Standing) -> bool:
+    return item is not None and not now.shows(item)
 
 
 class _Unasked(Standing):
@@ -232,7 +250,7 @@ def or_unasked(
     async def nothing(_server: str, _part: Part) -> Standing:
         return _Unasked(None, None)
 
-    async def kept() -> None:
-        return None
+    async def kept(**_again: Any) -> bool:
+        return True
 
     return EngineStanding(nothing, kept, out=out)

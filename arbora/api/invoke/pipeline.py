@@ -179,7 +179,11 @@ async def _effective_op(
         return OpError("UNAVAILABLE", {"reason": "fleet effect authority unavailable"})
     import asyncio
 
-    from arbora.api.mcp.discovery import discovery_budget_s, not_ready_detail
+    from arbora.api.mcp.discovery import (
+        discovery_budget_s,
+        not_ready_detail,
+        out_of_time_detail,
+    )
 
     try:
         resolved = await asyncio.wait_for(
@@ -188,7 +192,7 @@ async def _effective_op(
         )
     except TimeoutError:
         # A fleet still coming up answers fast and typed (ARBORA-FLEET-R062).
-        return OpError("UNAVAILABLE", not_ready_detail())
+        return OpError("UNAVAILABLE", out_of_time_detail())
     except OperationRefused as exc:
         return _refused_effect(exc, not_ready_detail())
     except Exception as exc:  # refused closed; the cause is logged

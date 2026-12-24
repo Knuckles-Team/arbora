@@ -311,6 +311,12 @@ async def test_composition_binds_verified_reader_without_starting_probe() -> Non
         async def read(self, *, fresh: bool = False):
             return SimpleNamespace(servers=())
 
+        async def advance(self, *, again: bool = False) -> bool:
+            return True
+
+        async def kept(self) -> Any:
+            return None
+
         async def standing(self, _server: str, _part: Any) -> Standing:
             return Standing(None, None)
 

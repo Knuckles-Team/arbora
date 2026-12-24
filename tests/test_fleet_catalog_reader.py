@@ -191,6 +191,9 @@ class FakeFleetCatalogPort:
     async def reconciliation_receipt(self) -> ReconciliationReceipt | None:
         return None
 
+    async def standing(self, server: str, part: tuple[str, str], /) -> Any:
+        raise AssertionError("the reader asks about no single part here")
+
 
 def reconciled_reader(port: FakeFleetCatalogPort) -> FleetCatalogReader:
     """A reader whose engine receipt acknowledges the generation it just read."""
@@ -609,15 +612,15 @@ def test_a_stale_snapshot_is_served_while_one_refresh_runs() -> None:
     async def scenario() -> None:
         port.gate.set()
         first = await reader.read()
-        key = next(iter(reader._snapshots))
-        stamp, catalog, epoch = reader._snapshots[key]
-        reader._snapshots[key] = (stamp - 61.0, catalog, epoch)
+        (copy,) = reader._copies.values()
+        assert copy._kept is not None
+        copy._kept = (copy._kept[0] - 61.0, copy._kept[1])
         port.gate.clear()
         stale = await asyncio.wait_for(reader.read(), timeout=1.0)
         assert stale is first
         assert await asyncio.wait_for(reader.read(), timeout=1.0) is first
         port.gate.set()
-        await reader._inflight[key]
+        assert await reader.advance() is False  # the refresh that runs already
         fresh = await reader.read()
         assert fresh is not first
 
