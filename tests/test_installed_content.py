@@ -112,6 +112,26 @@ def test_duplicate_skill_identity_keeps_first_and_reports(
     assert "duplicate skill 'alpha'" in caplog.text
 
 
+@pytest.mark.spec("ARBORA-HOST-R001.10")
+@pytest.mark.asyncio
+async def test_a_seed_that_is_not_built_is_named_and_stops_nothing(
+    installed: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    broken = installed / "fixture_skills" / "seed" / "catalog"
+    broken.mkdir(parents=True)
+    (broken / "facts.ttl").write_text("this is no turtle")
+    keep = tuple(p for p in content_providers() if p().connector.startswith("fixture-"))
+    mcp = FastMCP("t")
+    with caplog.at_level("ERROR", logger="arbora.content"):
+        registered = register_installed_content(mcp, keep)
+    assert set(registered.connectors) == {"fixture-more", "fixture-skills"}
+    assert set(registered.seed_failures) == {"fixture-skills"}
+    assert "fixture-skills serves no seed" in caplog.text
+    async with Client(mcp) as client:
+        served = {str(r.uri) for r in await client.list_resources()}
+    assert "skill://alpha/SKILL.md" in served
+
+
 @pytest.mark.spec("ARBORA-FLEET-R025")
 def test_catalog_includes_package_skills(installed: Path) -> None:
     entries, problems = build_local_skill_catalog()

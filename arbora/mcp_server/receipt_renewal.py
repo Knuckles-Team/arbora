@@ -9,6 +9,7 @@ attest of a pack it already holds unchanged; arbora's own content needs no child
 from __future__ import annotations
 
 import logging
+from collections.abc import AsyncIterator
 from typing import Any
 
 from arbora.semantic_content import default_content_providers
@@ -16,6 +17,23 @@ from arbora.semantic_content import default_content_providers
 logger = logging.getLogger(__name__)
 
 __all__ = ["renew_receipt_from_own_content"]
+
+
+async def _own_packs() -> AsyncIterator[Any]:
+    """The packs of arbora's own contents, without one that cannot be built.
+
+    The engine keeps the pack that it holds, and another own content renews the receipt.
+    """
+    from scion_sdk.artifacts.pack import build_connector_content_pack
+    from scion_sdk.ports.errors import MalformedArtifactError
+
+    for provider in default_content_providers():
+        try:
+            pack = await build_connector_content_pack(provider())
+        except MalformedArtifactError as refused:
+            logger.error("an own pack is not built, the stored one stays: %s", refused)
+        else:
+            yield pack
 
 
 async def renew_receipt_from_own_content(
@@ -31,8 +49,6 @@ async def renew_receipt_from_own_content(
     Content that differs from the engine's head is an upgrade that was not provisioned.
     It is never attested here, so an unprovisioned release cannot publish a catalog.
     """
-    from scion_sdk.artifacts.pack import build_connector_content_pack
-
     from arbora.fleet.onboarding import FleetOnboarding
     from arbora.fleet.onboarding_capture import FleetEndpoint
 
@@ -42,8 +58,7 @@ async def renew_receipt_from_own_content(
         declarations=declarations,
         action_policies=action_policies,
     )
-    for provider in default_content_providers():
-        pack = await build_connector_content_pack(provider())
+    async for pack in _own_packs():
         endpoint = FleetEndpoint(name=pack.connector, url=served_url)
         if not await onboarding.pack_unchanged(endpoint, pack):
             continue

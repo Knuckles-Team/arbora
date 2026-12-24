@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 from types import SimpleNamespace
 from typing import Any, cast
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -91,14 +92,21 @@ def test_no_receipt_is_attested(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.parametrize("unchanged", [True, False])
 @pytest.mark.spec("ARBORA-FLEET-R027.11")
 def test_only_unchanged_own_content_renews_the_receipt_at_start(
-    monkeypatch: pytest.MonkeyPatch, unchanged: bool
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, unchanged: bool
 ) -> None:
+    from scion_sdk.ports.errors import MalformedArtifactError
+
     from arbora.mcp_server import receipt_renewal
 
     _, attests = _onboarding(monkeypatch, None)
 
-    async def build(content: Any) -> Any:
-        return SimpleNamespace(connector=content)
+    # The seed of own-a is not built, and that stops only own-a.
+    build = AsyncMock(
+        side_effect=[
+            MalformedArtifactError("own-a: seed not built"),
+            SimpleNamespace(connector="own-b"),
+        ]
+    )
 
     async def is_unchanged(_self: Any, endpoint: Any, _pack: Any) -> bool:
         return unchanged and endpoint.name == "own-b"
@@ -137,5 +145,6 @@ def test_only_unchanged_own_content_renews_the_receipt_at_start(
             )
 
     assert asyncio.run(go()) is unchanged
+    assert "own-a: seed not built" in caplog.text
     assert leases == ([{"own-b": "http://127.0.0.1:9/mcp"}] if unchanged else [])
     assert [a["pack"].connector for a in attests] == (["own-b"] if unchanged else [])

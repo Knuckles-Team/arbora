@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from importlib import resources
 from pathlib import Path
 from typing import Any
@@ -31,6 +31,7 @@ from pydantic import AnyUrl
 from scion_sdk.mcp.content import (
     ConnectorContent,
     ContentRegistration,
+    finish_seed,
     register_connector_content,
 )
 
@@ -99,6 +100,17 @@ class InstalledContentRegistration:
 
     connectors: dict[str, ContentRegistration]
     core_ontology_resources: int
+    #: Why a connector serves no seed, by its name; a served seed has no entry.
+    seed_failures: dict[str, str] = field(default_factory=dict)
+
+
+def _seed_failure(mcp: Any, connector: str) -> dict[str, str]:
+    """The reason why the content of ``connector`` serves no seed, or nothing."""
+    reason = finish_seed(mcp)
+    if reason is None:
+        return {}
+    logger.error("%s serves no seed: %s", connector, reason)
+    return {connector: reason}
 
 
 def register_installed_content(
@@ -107,16 +119,21 @@ def register_installed_content(
     """Serve every installed package's content and the engine core ontology.
 
     Duplicate skill identities across packages are reported by name when the
-    skill catalog is built (``arbora.core.providers``).
+    skill catalog is built (``arbora.core.providers``). A seed that cannot be built
+    stops nothing: the log and ``seed_failures`` name the connector and the reason, and
+    no pack is built from that content (ARBORA-HOST-R001.10).
     """
     registered: dict[str, ContentRegistration] = {}
+    failures: dict[str, str] = {}
     for provider in providers if providers is not None else content_providers():
         content = provider()
         registered[content.connector] = register_connector_content(mcp, content)
+        # A server holds the seed of one content, so each is finished on its own.
+        failures |= _seed_failure(mcp, content.connector)
     core = eg_core_ontology_resources()
     for resource in core:
         mcp.add_resource(resource)
-    return InstalledContentRegistration(registered, len(core))
+    return InstalledContentRegistration(registered, len(core), failures)
 
 
 __all__ = [
