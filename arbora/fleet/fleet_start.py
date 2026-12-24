@@ -66,8 +66,12 @@ class FleetStart:
         read_records: Callable[[], bool] = lambda: True,
         settle: Callable[[str], Awaitable[bool]] | None = None,
         remember: Callable[[], None] | None = None,
+        at_once: bool = True,
     ) -> None:
         self._mux = multiplexer
+        #: Set once arbora serves: the answers of a whole fleet take the interpreter
+        #: from the start, and nobody can use a connector before arbora serves.
+        self._serving = _event(at_once)
         self._read_records = read_records
         self._settle = settle
         self._remember = remember
@@ -134,9 +138,14 @@ class FleetStart:
         if _open(late):
             late.set_result(False)
 
+    def arbora_serves(self) -> None:
+        """Let the handshakes begin; the records are read before that."""
+        self._serving.set()
+
     def stop(self) -> None:
         """End the handshakes; safe from another thread."""
         self._ended.set()
+        self._serving.set()
         if self._loop is not None and not self._loop.is_closed():
             self._loop.call_soon_threadsafe(self._stopped.set)
 
@@ -240,8 +249,14 @@ class FleetStart:
                 return False
         return True
 
+    def _may_ask(self) -> bool:
+        """Wait for the records and until arbora serves; ``False`` when it stops before."""
+        read = self._wait_for_records()
+        self._serving.wait()
+        return read and not self._ended.is_set()
+
     def _serve_recorded(self) -> None:
-        if self._wait_for_records():
+        if self._may_ask():
             asyncio.run(self._run_scoped())
 
     async def _run_scoped(self) -> None:
@@ -262,6 +277,13 @@ class FleetStart:
         threading.Thread(
             target=carry_errors(run), name="fleet-start", daemon=True
         ).start()
+
+
+def _event(is_set: bool) -> threading.Event:
+    event = threading.Event()
+    if is_set:
+        event.set()
+    return event
 
 
 def _open(answer: Future[bool] | None) -> TypeGuard[Future[bool]]:
@@ -315,6 +337,8 @@ def start_configured_fleet(
 ) -> FleetStart:
     """Read the records, then shake hands with every server; all of it on a thread.
 
+    The handshakes begin when the caller says :meth:`FleetStart.arbora_serves`.
+
     The release gate is there from the first handshake, so a proof needs no wait for
     the onboarding service.
     """
@@ -351,7 +375,11 @@ def start_configured_fleet(
                 admin.remember_packs()
 
     start = FleetStart(
-        multiplexer, read_records=read_records, settle=settle, remember=remember
+        multiplexer,
+        read_records=read_records,
+        settle=settle,
+        remember=remember,
+        at_once=False,
     )
     start.release_recorder = onboarding.release_recorder
     start.start()

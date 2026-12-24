@@ -45,6 +45,9 @@ ContentProvider = Callable[[], ConnectorContent]
 EG_PACKAGE = "medulla"
 EG_ONTOLOGY_DIR = "ontology"
 EG_CONNECTOR = "medulla"
+#: Notes how a skill writes its metadata, one line for each skill of every package. They
+#: help the author of a skill; the log of a start only gets longer and slower.
+_SKILL_NOTES = "fastmcp.skills._snapshot"
 _SHAPES_SUFFIX = ".shapes.ttl"
 
 
@@ -126,6 +129,7 @@ def register_installed_content(
     stops nothing: the log and ``seed_failures`` name the connector and the reason, and
     no pack is built from that content (ARBORA-HOST-R001.10).
     """
+    logging.getLogger(_SKILL_NOTES).setLevel(logging.WARNING)
     registered: dict[str, ContentRegistration] = {}
     failures: dict[str, str] = {}
     for provider in providers if providers is not None else content_providers():

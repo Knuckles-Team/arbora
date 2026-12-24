@@ -115,6 +115,20 @@ def test_content_names_its_distribution_so_nothing_searches_the_installation(
 
 
 @pytest.mark.spec("ARBORA-HOST-R001.10")
+def test_the_log_has_no_line_for_each_skill(
+    installed: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    skill = installed / "fixture_more" / "skills" / "gamma" / "SKILL.md"
+    skill.write_text(
+        "---\nname: gamma\ndescription: gamma\nmetadata:\n  tags: [a]\n---\n# g\n"
+    )
+    keep = tuple(p for p in content_providers() if p().connector.startswith("fixture-"))
+    with caplog.at_level("INFO"):
+        register_installed_content(FastMCP("t"), keep)
+    assert "metadata" not in caplog.text
+
+
+@pytest.mark.spec("ARBORA-HOST-R001.10")
 def test_duplicate_skill_identity_keeps_first_and_reports(
     installed: Path, caplog: pytest.LogCaptureFixture
 ) -> None:

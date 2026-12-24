@@ -944,6 +944,7 @@ def mcp_server(
             boot_mark("composed_services_started")
 
         boot_mark("serving")
+        fleet_start.arbora_serves()
         if transport == "stdio":
             mcp.run(transport="stdio", show_banner=False)
         elif transport == "streamable-http":

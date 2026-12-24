@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 from types import SimpleNamespace
 from typing import Any
 
@@ -299,6 +300,27 @@ async def test_retries_of_silent_servers_never_take_the_place_of_a_first_try() -
         assert await start._first("good") is None
     release.set()
     assert await again
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.30")
+@pytest.mark.parametrize("serves", [True, False])
+def test_the_handshakes_wait_until_arbora_serves_or_stops(serves: bool) -> None:
+    read = threading.Event()
+    mux = _Mux(good=_answer)
+    start = fleet_start.FleetStart(
+        mux, read_records=lambda: read.set() or True, at_once=False
+    )
+    start.start()
+    assert read.wait(5)  # the records are read beside the start
+    assert mux.asked == []
+    if serves:
+        start.arbora_serves()
+        assert asyncio.run(asyncio.wait_for(start.first_answer("good"), 5))
+        start.stop()
+    else:
+        start.stop()
+        asyncio.run(asyncio.wait_for(start.first_answer("good"), 5))
+    assert mux.asked == (["good"] if serves else [])
 
 
 @pytest.mark.spec("ARBORA-FLEET-R101.30")
