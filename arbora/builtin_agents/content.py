@@ -13,7 +13,7 @@ import hashlib
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from functools import cache
+from functools import cache, lru_cache
 from importlib import resources
 from pathlib import Path
 from types import MappingProxyType
@@ -45,6 +45,12 @@ def sha256(data: bytes) -> str:
     return "sha256:" + hashlib.sha256(data).hexdigest()
 
 
+@lru_cache(maxsize=256)
+def _part_digest(content: bytes) -> str:
+    """The digest of a part; its bytes do not change while the process runs."""
+    return sha256(content)
+
+
 @dataclass(frozen=True, slots=True)
 class Part:
     """One part of an agent: its kind, its name and the bytes the digest covers."""
@@ -56,7 +62,7 @@ class Part:
 
     @property
     def digest(self) -> str:
-        return sha256(self.content)
+        return _part_digest(self.content)
 
     @property
     def component_id(self) -> str:

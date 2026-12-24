@@ -645,22 +645,22 @@ def _merge_sdk_items(
 
 
 def _server_record_digest(server: Any) -> str:
-    """One digest over the verified engine entries and bodies of a server.
+    """One digest over the verified engine entries of a server and the digests of their bodies.
 
     A connector redeploy republishes its pack, which changes this digest
-    (ARBORA-FLEET-R040.3)."""
+    (ARBORA-FLEET-R040.3). The engine's digest names each body, and the reader
+    refuses a body whose digest is not the one of its entry."""
     hasher = hashlib.sha256()
     rows = sorted(
         (
             str(provided.entry.kind),
             str(provided.entry.upstream_name),
-            bytes(getattr(getattr(provided, "content", None), "body", b"") or b""),
+            str(getattr(getattr(provided, "content", None), "content_digest", "")),
         )
         for provided in server.provides
     )
-    for kind, upstream, body in rows:
-        hasher.update(kind.encode() + b"\0" + upstream.encode() + b"\0")
-        hasher.update(hashlib.sha256(body).digest())
+    for row in rows:
+        hasher.update("\0".join((*row, "")).encode())
     return hasher.hexdigest()
 
 
