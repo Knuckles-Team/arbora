@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from arbora.core.environment import read_env
+from arbora.core.own_python import installed_only, python_command
 from arbora.deployment.sandbox_fleet import (
     FixtureEntry,
     SandboxFleetProfile,
@@ -116,10 +117,8 @@ CHILD_ENVIRONMENT_ALLOWED = (
 def child_environment(rendered: Mapping[str, str]) -> dict[str, str]:
     """The complete environment of a sandbox child: the allow-list, then the profile."""
     allowed = {name: read_env(name) for name in CHILD_ENVIRONMENT_ALLOWED}
-    return {
-        **{name: str(value) for name, value in allowed.items() if value},
-        **rendered,
-    }
+    present = {name: str(value) for name, value in allowed.items() if value}
+    return {**installed_only(present), **rendered}
 
 
 def _launch(command: Sequence[str], environment: Mapping[str, str]) -> int:
@@ -140,8 +139,7 @@ def _terminate(pid: int) -> None:
 
 def serving_command(serving_port: int) -> list[str]:
     """The serving process, bound to loopback. The web UI is its co-service."""
-    return [
-        sys.executable,
+    return python_command(
         "-c",
         "from arbora.console import main; main()",
         "--transport",
@@ -150,7 +148,7 @@ def serving_command(serving_port: int) -> list[str]:
         LOOPBACK,
         "--port",
         str(serving_port),
-    ]
+    )
 
 
 def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
@@ -493,15 +491,14 @@ def _listens_on(port: int, probes: StackProbes) -> bool:
 
 def fixture_fleet_command(entry: FixtureEntry) -> list[str]:
     """One fixture connector, served from its bundled profile on its own loopback port."""
-    return [
-        sys.executable,
+    return python_command(
         "-m",
         FIXTURE_FLEET_MODULE,
         "serve",
         entry.profile,
         "--port",
         str(entry.port),
-    ]
+    )
 
 
 def _write_mcp_config(config_dir: Path, profile: SandboxFleetProfile) -> None:
@@ -585,15 +582,14 @@ def start_fixture_fleet(
 
 def onboard_command(operation: str, serving_url: str, *flags: str) -> list[str]:
     """One ``arbora-production-ops`` operation against the sandbox Arbora."""
-    return [
-        sys.executable,
+    return python_command(
         "-m",
         "arbora.mcp_server.production_ops_cli",
         operation,
         "--served-url",
         f"{serving_url}/mcp",
         *flags,
-    ]
+    )
 
 
 def _census_or_none(serving_url: str, probes: StackProbes) -> Mapping[str, int] | None:
@@ -765,7 +761,7 @@ def _serve_and_onboard(
     for command in _onboarding_commands(serving_url, release_index):
         if probes.run(command, environment) != 0:
             raise SandboxPrincipalRefusal(
-                "SANDBOX_FLEET_INCOMPLETE", f"{command[3]} failed; see its output"
+                "SANDBOX_FLEET_INCOMPLETE", f"{command[4]} failed; see its output"
             )
     prove_fixture_fleet(profile, manifest, serving_url, probes)
     start_web_ui(webui_port, probes)

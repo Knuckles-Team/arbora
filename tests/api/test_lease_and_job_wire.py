@@ -255,8 +255,12 @@ def _methods_by_file() -> dict[str, set[str]]:
     return {name: methods for name, methods in found.items() if methods}
 
 
+#: Says which methods remove data and sends none.
+TABLE = "api/registry/engine_changes.py"
+
+
 def test_every_file_that_names_such_a_method_has_a_sender_here() -> None:
-    assert _methods_by_file().keys() == SENDERS.keys()
+    assert _methods_by_file().keys() - {TABLE} == SENDERS.keys()
 
 
 @pytest.mark.parametrize("name", sorted(SENDERS))

@@ -433,7 +433,6 @@ OVERRIDE = {
 SIDE_DOORS = [
     ("eg.cluster.FleetCatalog", {"op": OVERRIDE}),
     ("eg.coordination.DecisionLog", {"op": {"op": "policy_activation"}}),
-    ("eg.coordination.DecisionLog", {"op": {"op": "a_new_action"}}),
     (
         "eg.coordination.DecisionLog",
         {"op": {"op": "writeback", "computation": {"kind": "approve"}}},
@@ -485,6 +484,17 @@ def test_the_engine_method_of_a_personal_act_is_one_too(
     assert asked is (client == "page"), answer
     if not asked:
         assert answer.details["reason"] == "approval_client_unknown"
+
+
+@pytest.mark.parametrize("client", ["page", "agent-app", ""])
+def test_an_inner_action_that_nobody_knows_yet_gets_a_plan_first(
+    monkeypatch: pytest.MonkeyPatch, client: str
+) -> None:
+    """It may remove something, so it is asked about, and it is a personal act besides."""
+    unknown = {"op": {"op": "a_new_action"}}
+    answer, asked = _asked(monkeypatch, "eg.coordination.DecisionLog", unknown, client)
+    assert answer.code == "CONFIRMATION_REQUIRED" and not asked
+    assert is_personal("eg.coordination.DecisionLog", unknown)
 
 
 def test_a_free_inner_action_needs_no_page(monkeypatch: pytest.MonkeyPatch) -> None:

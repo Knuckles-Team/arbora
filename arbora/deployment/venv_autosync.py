@@ -68,6 +68,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Protocol, runtime_checkable
 
+from arbora.core.own_python import python_command
 from arbora.deployment.venv_plan import VenvSyncError, Workspace, redact_path_for_log
 from arbora.deployment.venv_sync import (
     ALLOW,
@@ -379,7 +380,7 @@ def write_trigger_script(workspace: Workspace) -> Path:
         entry = (
             f"PYTHONPATH={shlex.quote(str(checkout))}"
             '"${PYTHONPATH:+:$PYTHONPATH}" '
-            '"$PY" -m arbora.deployment.venv_sync'
+            '"$PY" -P -m arbora.deployment.venv_sync'
         )
     interpreters = [
         str(workspace.venv / "bin" / "python"),
@@ -682,13 +683,7 @@ def _spawn_reconciler(workspace: Workspace) -> int | None:
     argv = (
         [str(script), "drain"]
         if os.access(script, os.X_OK)
-        else [
-            sys.executable,
-            "-m",
-            "arbora.deployment.venv_sync",
-            "autosync",
-            "drain",
-        ]
+        else python_command("-m", "arbora.deployment.venv_sync", "autosync", "drain")
     )
     log = workspace.state_dir / "reconciler.log"
     log.parent.mkdir(parents=True, exist_ok=True)

@@ -203,6 +203,8 @@
 - arbora's login is sent only to addresses that the deployment declares. Before you upgrade, make sure that the address of each connector that needs this login is the `url` of an entry under `mcpServers` in `mcp_config.json`. A connector at another address answers with `SERVICE_ADDRESS_UNDECLARED`.
 - A server gets a secret reference or a login provider only when its entry in `mcp_config.json` gives it. `fleet.server.register` and `fleet.server.update` refuse any other one, and a stored server that names one is not opened. Before you upgrade, add the header, environment and login provider of each such server to its entry. A pending server is opened without its header.
 - arbora's own service credential opens none of arbora's doors. A caller that uses the same client as arbora needs a client of its own.
+- Each Python that arbora starts for itself ignores files in the current folder. Before, a start inside a foreign project could load a module from there.
+- The start and `arbora-identity setup` ask before a provider with another name takes the place of the present one. Everybody would start as a new person.
 
 ### Known limits
 

@@ -269,7 +269,8 @@ def test_drain_control_and_link_revocation_preview_first_and_pass_refusals_throu
         "eg.query.RevokeEntityLink",
     ):
         op = by_id[op_id]
-        assert op.verb is Verb.WRITE and op.effect is Effect.WRITE
+        # The table of removals knows none of these new methods, so each one asks.
+        assert op.verb is Verb.WRITE and op.effect is Effect.DESTRUCTIVE
         assert op.idempotency is Idempotency.KEY_REQUIRED
         assert _plan_gated(op, True, False) is True
 

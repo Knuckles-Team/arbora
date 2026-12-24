@@ -223,7 +223,8 @@ def tui_interpreter(config: AcceptanceConfig, writer: ResultWriter) -> None:
         return
     try:
         done = subprocess.run(  # nosec B603 -- fixed argv from the operator's own file
-            [config.tui_python, "-c", "import sys; print(sys.version_info[:2])"],
+            # Isolated, because an older interpreter does not know ``-P``.
+            [config.tui_python, "-I", "-c", "import sys; print(sys.version_info[:2])"],
             capture_output=True,
             text=True,
             timeout=30,
