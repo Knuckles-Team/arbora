@@ -19,6 +19,7 @@ from arbora.access.approval_decision import (
     ApprovalAuthority,
     ApprovalRefusal,
     Approved,
+    is_directory_id,
 )
 from arbora.access.bypass import DAY_MS, Bypass, read_bypass
 from arbora.security.proposer import HUMAN, proposer_of
@@ -56,7 +57,9 @@ class BypassApprovals:
         if found is None or not _own_session(session, found):
             return None
         subject, _kind = proposer_of(session)
-        person = await self._authority.person_of(found.tenant, subject)
+        person = await self._authority.person_of(
+            found.tenant, subject, here=is_directory_id(session, subject)
+        )
         return (found, subject) if person == found.person else None
 
     async def of(self, session: Any) -> Bypass | None:
@@ -134,7 +137,9 @@ class BypassApprovals:
         """The newest executions of the person of ``session``."""
         tenant = str(session.tenant)
         subject, _kind = proposer_of(session)
-        person = await self._authority.person_of(tenant, subject)
+        person = await self._authority.person_of(
+            tenant, subject, here=is_directory_id(session, subject)
+        )
         return await self.executions(tenant, person, limit=limit) if person else []
 
 

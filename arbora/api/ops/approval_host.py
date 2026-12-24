@@ -20,6 +20,7 @@ from arbora.access.approval_decision import (
     Gate,
     Way,
     grant_refusal,
+    is_directory_id,
 )
 from arbora.access.approval_leases import ACTION_APPROVAL_KIND
 from arbora.access.asking_run import RUN_ENDED, RUN_UNFINISHED, run_did_not_finish
@@ -132,6 +133,13 @@ def _ended_at(plan: Mapping[str, Any]) -> int | None:
     if plan.get("status") in {"active", "revoked"}:
         return None
     return int(plan.get("updated_at_ms") or 0) or None
+
+
+def _known_here(caller: Any) -> bool:
+    """Whether arbora itself named this person: its own session, or the lookup at the door."""
+    if caller.credential_kind == "session":
+        return True
+    return is_directory_id(caller.session, caller.principal)
 
 
 class Approvals:
@@ -378,7 +386,6 @@ class Approvals:
             raise ApprovalRefusal("APPROVAL_REQUIRED", "approval_not_verifiable")
         if caller.principal_kind != "human" or caller.delegated:
             raise ApprovalRefusal("APPROVAL_REQUIRED", "decider_not_a_person")
-        in_person = caller.credential_kind == "session"
         try:
             return await step(
                 lease,
@@ -389,7 +396,7 @@ class Approvals:
                 expected=request.grant,
                 way=Way(
                     client=caller.client,
-                    here=in_person,
+                    here=_known_here(caller),
                     mfa_at_ms=own_factor(caller),
                 ),
                 now_ms=self._clock_ms(),

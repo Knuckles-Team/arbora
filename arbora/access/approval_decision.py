@@ -37,6 +37,7 @@ __all__ = [
     "Gate",
     "IdentityReader",
     "Way",
+    "is_directory_id",
     "SERVICE_PROPOSER",
     "lease_refusal",
     "length_delimited_digest",
@@ -125,7 +126,8 @@ class Way:
 
     #: The client of the token, or empty for a session of arbora's own sign-in.
     client: str = ""
-    #: Arbora's own sign-in: the subject is a person of the directory, not of a provider.
+    #: The subject is an id of the directory: arbora's own sign-in, or a door that looked up
+    #: the person of a provider's token (:func:`is_directory_id`). Never read from its text.
     here: bool = False
     mfa_at_ms: int | None = None
 
@@ -423,10 +425,9 @@ class ApprovalAuthority:
         if not await self._approvers(tenant, roles, directory.people):
             raise ApprovalRefusal("APPROVAL_REQUIRED", "approver_absent", _ADD)
 
-    async def person_of(self, tenant: str, subject: str) -> str | None:
-        """The active directory person whom exactly one provider links to ``subject``."""
-        links = await self._linked(tenant, subject)
-        who = links.get(self._provider, "") if len(links) == 1 else ""
+    async def person_of(self, tenant: str, subject: str, *, here: bool) -> str | None:
+        """The active person that ``subject`` names, by the rule for who decides."""
+        who = await self._entry(tenant, subject, here)
         return who if who in (await self._directory(tenant)).people else None
 
     # -- what arbora approves in a person's place (ARBORA-OPS-R918.29) ----------------
@@ -660,6 +661,16 @@ class ApprovalAuthority:
         if principal_fingerprint(str(found.get("subject"))) != decided_by:
             raise ApprovalRefusal("APPROVAL_REQUIRED", "decider_unknown")
         return found
+
+
+def is_directory_id(session: Any, subject: str) -> bool:
+    """Whether the door that verified ``session`` looked ``subject`` up in the directory.
+
+    Only that lookup sets ``person_id`` (ARBORA-IDENTITY-R009.3). A provider's subject that
+    merely looks like an id has none.
+    """
+    found = getattr(getattr(session, "actor", None), "person_id", "")
+    return bool(found) and found == subject
 
 
 def _way_of(record: Mapping[str, Any]) -> Way:

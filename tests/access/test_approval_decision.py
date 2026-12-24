@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -12,10 +13,12 @@ from arbora.access.approval_decision import (
     ApprovalRefusal,
     Gate,
     Way,
+    is_directory_id,
     length_delimited_digest,
     principal_fingerprint,
 )
 from arbora.api.ops.approval_ports import ExpectedGrants
+from arbora.security.actor_context import ActorContext
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.spec("ARBORA-OPS-R918.15")]
 
@@ -244,6 +247,40 @@ async def test_only_an_active_person_counts(change: dict[str, Any]) -> None:
     await case.approve()
     case.directory.users[0] |= change
     assert await case.reason() == "decider_not_linked"
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R009.3")
+async def test_a_person_whom_the_door_looked_up_approves_by_their_id() -> None:
+    case = Case(clients={"page"})
+    await case.approve("usr:ann", client="page", mfa=None, here=True)
+    assert (await case.verify()).person == "usr:ann"
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R009.3")
+@pytest.mark.parametrize(
+    ("name", "reason"),
+    [("usr:nobody", "decider_not_linked"), ("usr:bob", "decider_not_approver")],
+)
+async def test_an_id_alone_makes_nobody_an_approver(name: str, reason: str) -> None:
+    case = Case(clients={"page"})
+    with pytest.raises(ApprovalRefusal) as refused:
+        await case.record(name, client="page", here=True)
+    assert refused.value.reason == reason
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R009.3")
+async def test_only_the_lookup_at_the_door_makes_a_name_a_directory_id() -> None:
+    def session(**facts: Any) -> Any:
+        return SimpleNamespace(actor=ActorContext(actor_id="usr:ann", **facts))
+
+    assert is_directory_id(session(person_id="usr:ann"), "usr:ann")
+    assert not is_directory_id(session(), "usr:ann")
+    assert not is_directory_id(session(person_id="usr:ann"), "usr:bob")
+    assert not is_directory_id(None, "")
+    authority = Case().authority
+    assert await authority.person_of(T, "usr:ann", here=True) == "usr:ann"
+    assert await authority.person_of(T, "usr:ann", here=False) is None
+    assert await authority.person_of(T, "usr:nobody", here=True) is None
 
 
 async def test_a_link_moved_after_the_decision_refuses() -> None:

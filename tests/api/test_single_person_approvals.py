@@ -536,6 +536,7 @@ def _caller(**changes: Any) -> Any:
         "credential_kind": "session",
         "mfa_at_ms": 1,
         "confirmation": None,
+        "session": None,
     }
     return SimpleNamespace(**{**facts, **changes})
 
@@ -578,6 +579,33 @@ async def _refusal(door: Door, who: str = "person:one", **facts: Any) -> str:
         await approvals.handle_approvals_decide(ctx, params, None)  # type: ignore[arg-type]
     assert door.item["status"] == "active"
     return refused.value.code
+
+
+@pytest.mark.asyncio
+@pytest.mark.spec("ARBORA-IDENTITY-R009.3", "ARBORA-OPS-R918.27")
+async def test_a_page_client_approves_only_for_the_person_whom_the_door_looked_up(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    door = await _door(people=TWO)
+    monkeypatch.setattr(door.check.authority, "_provider", "idp")
+    monkeypatch.setattr(door.check.authority, "_clients", frozenset({"page"}))
+    page = {"credential_kind": "bearer", "client": "page", "mfa_at_ms": None}
+
+    def session(person_id: str) -> Any:
+        return SimpleNamespace(actor=SimpleNamespace(person_id=person_id))
+
+    # The name alone proves nothing: a provider could write it into a token.
+    for held in (None, session(""), session("person:one")):
+        refused = await _refusal(door, "person:two", session=held, **page)
+        assert refused == "APPROVAL_REQUIRED"
+    known = {**page, "session": session("person:two")}
+    ctx = person_context(
+        door.leases, door.check.host, "person:two", ROLE, tenant="t1", **known
+    )
+    params = {"approval_id": approval_id_for(door.ref), "decision": "approved"}
+    params |= {"plan_digest": "d", "reason": "ok"}
+    await approvals.handle_approvals_decide(ctx, params, None)  # type: ignore[arg-type]
+    assert await door.confirm() is None
 
 
 @pytest.mark.asyncio

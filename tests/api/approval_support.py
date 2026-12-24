@@ -155,6 +155,7 @@ def person_context(
         "client": "",
         "own_request": True,
         "mfa_at_ms": leases.clock(),
+        "session": None,
     }
     return SimpleNamespace(
         caller=SimpleNamespace(**{**caller, **facts}),
