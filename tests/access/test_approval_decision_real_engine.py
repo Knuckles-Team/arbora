@@ -132,7 +132,10 @@ async def _make_an_approver(runtime: Runtime, subject: str = OWNER) -> None:
         async def send(family: str, op: str, request: dict[str, Any]) -> None:
             await admin.identity(client, claims, family, op, request, expect="done")
 
-        roles = {"operator": [], "action-approvers": ["approvals:decide"]}
+        roles = {
+            "operator": [],
+            "action-approvers": ["approvals:decide", "approvals:read"],
+        }
         for role, scopes in roles.items():
             request = {"role_id": role, "name": role, "graph_grants": []}
             await send("access", "upsert_role", {**request, "scopes": scopes})
@@ -144,9 +147,10 @@ async def _make_an_approver(runtime: Runtime, subject: str = OWNER) -> None:
         await send("access", "change_membership", member)
 
 
-#: What the directory lets each of the entered people do.
+#: What the directory lets each of the entered people do. A right to approve comes only
+#: from the group of the approvers.
 COLLEAGUE = (
-    "approvals:read", "kg:read", "kg:write", "kv:write", "mcp:delegate", "mcp:discover",
+    "kg:read", "kg:write", "kv:write", "mcp:delegate", "mcp:discover",
     "registry:read", "work:write",
 )  # fmt: skip
 
