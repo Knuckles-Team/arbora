@@ -75,6 +75,11 @@ def _texts(messages: list[dict], role: str) -> list[str]:
     return [c if isinstance(c, str) else "".join(p["text"] for p in c) for c in said]
 
 
+def _with_tools(request: dict) -> list[dict]:
+    """The messages of a request that offers tools; one for a plan offers none."""
+    return request.get("messages", []) if request.get("tools") else []
+
+
 def _tool_call(messages: list[dict]) -> dict | None:
     """The call that a person's text orders, until a tool has answered."""
     asked = [t for t in _texts(messages, "user") if TOOL_CALL_TRIGGER in t]
@@ -96,7 +101,7 @@ def _as_tool_call(answer: dict, call: dict) -> dict:
 
 def _ordered(request: dict, answers: list[dict]) -> list[dict]:
     """The answers, with a tool call when the request orders one."""
-    call = _tool_call(request.get("messages", []))
+    call = _tool_call(_with_tools(request))
     if call is None:
         return answers
     first = _as_tool_call(answers[0], call)

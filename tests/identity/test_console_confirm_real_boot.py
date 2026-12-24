@@ -127,6 +127,12 @@ def _person(person: Any, name: str) -> dict[str, Any]:
     return dict(found)
 
 
+def _schedules(person: Any) -> str:
+    status, answer = call(person, "evolution.schedules.list", {})
+    assert status == 200, answer
+    return json.dumps(answer)
+
+
 def _backup_entries(stack: Any) -> list[str]:
     return [line for line in asyncio.run(_entries(stack)) if "ops.backup" in line]
 
@@ -157,9 +163,9 @@ def test_an_administrator_confirms_changes_of_five_kinds() -> None:
         interval = {"interval": {"every_ms": 3_600_000, "start_ms": 0}}
         plan = {"name": "hourly", "task_kind": "association.refresh", "spec": interval}
         _planned(root, "schedules.create", plan)
-        assert "hourly" in json.dumps(call(root, "schedules.list", {})[1])
+        assert "hourly" in _schedules(root)
         _planned(root, "schedules.delete", {"name": "hourly"})
-        assert "hourly" not in json.dumps(call(root, "schedules.list", {})[1])
+        assert "hourly" not in _schedules(root)
 
 
 def test_nothing_but_the_person_who_signs_in_again_confirms() -> None:
