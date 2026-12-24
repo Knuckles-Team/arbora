@@ -13,9 +13,8 @@ the receipt holds digests and ids, never a body.
 from __future__ import annotations
 
 import hashlib
-import json
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -149,40 +148,12 @@ def receipt_triples(receipt: DefinitionAdmissionReceipt) -> list[tuple[Any, ...]
     return triples
 
 
-def admission_triples(
-    tenant: str, connector: str, receipts: Sequence[DefinitionAdmissionReceipt]
-) -> list[tuple[Any, ...]]:
-    """What one admission leaves in the tenant graph (ARBORA-FLEET-R002.7).
-
-    One receipt names every admitted definition of the connector with its version and
-    schema digest. A definition whose schema changed, or that the engine decided about,
-    has a receipt of its own with the old and the new version.
-    """
-    if not receipts:
-        return []
-    admitted = sorted(
-        (r.definition_key, r.new_version, r.new_schema_digest) for r in receipts
+def schema_changed(receipt: DefinitionAdmissionReceipt) -> bool:
+    """Whether the definition replaced another one, or the engine decided about it."""
+    return receipt.decision_id is not None or receipt.old_schema_digest not in (
+        None,
+        receipt.new_schema_digest,
     )
-    whole = {
-        "tenant": tenant,
-        "producer_id": connector,
-        "generation": max(r.generation for r in receipts),
-        "definitions_digest": canonical_digest(admitted),
-        "definitions": json.dumps(admitted, separators=(",", ":")),
-    }
-    node = f"urn:arbora:definition-admission:{canonical_digest(whole)}"
-    triples: list[tuple[Any, ...]] = [
-        (node, RDF_TYPE, f"{KG}DefinitionAdmissionReceipt")
-    ]
-    triples += [(node, f"{KG}{name}", (str(value),)) for name, value in whole.items()]
-    for receipt in receipts:
-        if receipt.decision_id is not None or _schema_changed(receipt):
-            triples += receipt_triples(receipt)
-    return triples
-
-
-def _schema_changed(receipt: DefinitionAdmissionReceipt) -> bool:
-    return receipt.old_schema_digest not in (None, receipt.new_schema_digest)
 
 
 @dataclass

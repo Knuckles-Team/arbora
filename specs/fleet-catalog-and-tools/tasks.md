@@ -475,9 +475,10 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T200 ARBORA-FLEET-R044.3 Engine core ontology.
 - [ ] T201 ARBORA-FLEET-R044.4 arbora's own prompts.
 - [ ] T202 ARBORA-FLEET-R044.5 Package content onboards like connector content.
-- [ ] T203 ARBORA-FLEET-R041.17.1 Onboarding writes owner, version, term, lineage-hop and schema nodes with the asset set.
-- [ ] T9113 ARBORA-FLEET-R041.17.2 A connector with a refused catalog write is not onboarded.
-- [ ] T9114 ARBORA-FLEET-R041.17.3 A data resource serves the class that the connector declares.
+- [x] T203 ARBORA-FLEET-R041.17.1 RETIRED: the engine derives them from the pack.
+- [ ] T9113 ARBORA-FLEET-R041.17.2 A connector with a refused statement is not onboarded.
+- [ ] T9114 ARBORA-FLEET-R041.17.3 A source without a single class is named.
+- [ ] T9201 ARBORA-FLEET-R041.29 The statement names the tools in which server and pack differ.
 - [ ] T9290 ARBORA-FLEET-R041.17.10 Keep the engine's refusal with the digest of the refused content.
 - [ ] T9291 ARBORA-FLEET-R051.3 Judge damaged catalog records per connector and per tool.
 - [ ] T9292 ARBORA-FLEET-R051.4 Write a damaged record again from the proven release.
@@ -779,12 +780,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
   - Refusal triggers: n/a: the row states no refusal.
   - Release: the release after the current one, or earlier.
   - Accept: `pytest tests/fleet/test_fleet_start_time_served.py::test_a_hundred_and_twenty_connectors_answer_in_time -q`.
-- [ ] T9217 [US1] ARBORA-FLEET-R041.25 Replace changed catalog nodes in one atomic change.
-  - Files: `arbora/fleet/catalog_graph.py`, `arbora/host/specialists.py`, new: `tests/fleet/test_catalog_replace_served.py`.
-  - Outcome: A renewed node must not keep an old version, digest, owner or label.
-  - Refusal triggers: n/a: the row states no refusal.
-  - Release: the first arbora release that runs on medulla 3.3.7, or earlier.
-  - Accept: `pytest tests/fleet/test_catalog_replace_served.py::test_a_renewed_item_answers_one_digest -q`.
+- [x] T9217 [US1] ARBORA-FLEET-R041.25 RETIRED: the engine replaces the catalog of a pack in one commit.
 - [ ] T9218 [US1] ARBORA-FLEET-R141 Add the case for joining and leaving.
   - Files: new: `arbora/usecase/person_lifecycle.py`, new: `tests/fleet/test_person_lifecycle.py`.
   - Outcome: The test must run the case against recorded connectors, approve each phase and compare the check with the profiles.

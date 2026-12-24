@@ -224,6 +224,7 @@ def _start(engine: Any, mux: _Mux, monkeypatch: Any) -> None:
     start = fleet_start.start_configured_fleet(
         mux, engine, session, action_policies=None
     )
+    start.arbora_serves()
     try:
         _wait_for_first_answers(start)
     finally:

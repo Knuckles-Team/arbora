@@ -118,7 +118,7 @@ class _Pass(_Onboarding):
         settle_effects(item.name)
 
     async def once(self, *, refused: bool) -> None:
-        self.refused = {"one": "catalogs"} if refused else {}
+        self.refused = {"one": "describe"} if refused else {}
         await _run(self, [SimpleNamespace(name="one", url=ONE)])
 
 
@@ -244,13 +244,13 @@ async def test_the_onboarding_holds_the_effects_until_the_catalog_is_stored(
         held_at["import"] = dict(view.held_effects)
         await step(*args)
 
-    async def refuse(writes: Any) -> dict[str, Exception]:
+    async def refuse(group: Any) -> dict[str, Exception]:
         held_at["catalog"] = dict(view.held_effects)
         return {"crm": ValueError("refused")}
 
     monkeypatch.setattr(onboarding, "_import_pack", import_pack)
     with monkeypatch.context() as refused:
-        refused.setattr(onboarding, "write_catalogs", refuse)
+        refused.setattr(onboarding, "describe", refuse)
         with pytest.raises(ValueError, match="refused"):
             await onboarding.onboard(ENDPOINT, auth=None)
     present = {"crm": {"wipe": "destructive"}}

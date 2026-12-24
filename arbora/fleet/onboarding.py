@@ -70,7 +70,6 @@ from arbora.fleet.onboarding_steps import (
     failure_state,
     onboarding_step,
     run_time_failure,
-    step_refusal,
 )
 from arbora.fleet.pack_overview import PackOverview
 from arbora.fleet.pack_projection import (
@@ -237,8 +236,8 @@ class FleetOnboarding:
     authority: Any = None
     #: Held while leases are renewed: a pass and a reconnect may both ask for it.
     renewing: threading.Lock = field(default_factory=threading.Lock)
-    #: The recorded catalog per graph.
-    ledgers: dict[str, Any] = field(default_factory=dict)
+    #: What the engine holds of a compared pack, until its connector takes it.
+    held: dict[str, Any] = field(default_factory=dict)
     #: The handshake pass record per connector (state, attempts, last error).
     handshake: dict[str, dict[str, Any]] = field(default_factory=dict)
     #: Local policy decisions and native EG receipts, keyed by connector.
@@ -511,8 +510,11 @@ class FleetOnboarding:
         decisions: Any = None,
         components: Mapping[str, Any] | None = None,
         terms: ImportTerms | None = None,
-    ) -> None:
-        """Import one pack; an engine contract refusal marks the connector."""
+    ) -> str:
+        """Import one pack and return the digest that the engine gave it.
+
+        An engine contract refusal marks the connector.
+        """
         from arbora.api.contracts import pack_import_authority
         from arbora.semantic_provisioning import import_attested_pack
 
@@ -535,12 +537,11 @@ class FleetOnboarding:
             raise
         self._record_import_receipt(endpoint.name, result)
         held = _head_of(result)
+        digest = str(getattr(held, "pack_digest", ""))
         self._remember_deployed(
-            endpoint.name,
-            pack,
-            getattr(held, "binding_revision", None),
-            str(getattr(held, "pack_digest", "")),
+            endpoint.name, pack, getattr(held, "binding_revision", None), digest
         )
+        return digest
 
     def _note_contract(self, connector: str, refusal: Exception) -> None:
         """An engine contract refusal marks the connector's report."""
@@ -879,6 +880,10 @@ class FleetOnboarding:
         with onboarding_step("ConnectorPackStatus"):
             same = await self.pack_unchanged(item.endpoint, item.pack)
         item.terms.head = self.heads.pop(item.name, None)
+        item.held = self.held.pop(item.name, None)
+        item.pack_digest = str(
+            getattr(getattr(item.held, "head", None), "pack_digest", "")
+        )
         self._judge_head(item, same)
 
     def decide_imports(self, connectors: Sequence[str]) -> Any:
@@ -914,7 +919,7 @@ class FleetOnboarding:
         noted = self.refusals.noting(item.name, partial(content_key, item.pack))
         with noted, onboarding_step(IMPORT_STEP), proven_import(item.name):
             require_as_read(item.name, item.endpoint.url, item.evidence)
-            await self._import_pack(
+            item.pack_digest = await self._import_pack(
                 item.endpoint, item.pack, decisions, components, item.terms
             )
         item.projection_failure = await self._check_projection(
@@ -956,53 +961,52 @@ class FleetOnboarding:
             PackSurfaceCounts.build(report, report.get("contract", {}))
         )
 
-    def catalog_ledger(self) -> Any:
-        """The recorded catalog of this tenant, one for the whole process."""
-        from arbora.fleet.catalog_write import CatalogLedger
+    async def describe(self, group: Sequence[Prepared]) -> dict[str, Exception]:
+        """State what the engine needs beside the packs to derive their catalogs.
 
-        key = str(self.session.graph)
-        if key not in self.ledgers:
-            self.ledgers[key] = CatalogLedger(self.tenant_client, key, self._tenant())
-        return self.ledgers[key]
+        A connector of which the engine has this statement sends nothing. A refused
+        statement fails its connector only, which is then not onboarded; its report
+        keeps the engine's code (ARBORA-FLEET-R041.17.2).
+        """
+        from arbora.fleet.pack_statement import describe_packs, record_decisions
+        from arbora.semantic_provisioning import bind_session_graph
 
-    def catalog_of(self, item: Prepared) -> Any:
-        """The pack's agent-library catalog, with the receipt of its definitions.
+        graph = str(self.session.graph)
+        due = [found for item in group if (found := self._statement(item)) is not None]
+        with bind_session_graph(graph), onboarding_step(CATALOG_STEP):
+            await record_decisions(
+                self.tenant_client, graph, (r for item in group for r in item.receipts)
+            )
+            refused = await describe_packs(
+                self.tenant_client, tenant=self._tenant(), graph=graph, statements=due
+            )
+        for connector, cause in refused.items():
+            self.surfaces[connector]["catalog_error"] = _failure(cause)
+        return refused
+
+    def _statement(self, item: Prepared) -> dict[str, Any] | None:
+        """The statement about this connector; ``None`` when the engine has it.
 
         The surface report names what the catalog cannot hold.
         """
         from arbora.fleet.catalog_graph import catalog_gaps
-        from arbora.fleet.catalog_write import CatalogWrite
-        from arbora.fleet.definition_admission import admission_triples
-        from arbora.fleet.server_registry import registered_names
-        from arbora.semantic_provisioning import catalog_content_digest
-
-        write = CatalogWrite.of(
-            item.name,
-            item.pack,
-            version=catalog_content_digest(item.pack),
-            receipts=admission_triples(self._tenant(), item.name, item.receipts),
-            others=(registered_names() | self.catalog_ledger().names) - {item.name},
+        from arbora.fleet.pack_statement import (
+            catalog_fault,
+            evidence_digest,
+            is_described,
+            statement_of,
         )
+
+        version = self._release_version(item.name) or "unreported"
+        evidence = evidence_digest(self._tenant(), item.name, version, item.receipts)
         report = self.surfaces.setdefault(item.name, {})
         report.update(catalog_gaps(item.pack))
-        report["catalog_triples"] = len(write.triples)
-        return write
-
-    async def write_catalogs(self, writes: Sequence[Any]) -> dict[str, Exception]:
-        """Write the catalogs together; a refused one fails its connector only.
-
-        That connector is not onboarded, and its report keeps the engine's code
-        (ARBORA-FLEET-R041.17.2).
-        """
-        from arbora.semantic_provisioning import bind_session_graph
-
-        with bind_session_graph(str(self.session.graph)):
-            refused = await self.refusals.write(writes, self.catalog_ledger().write)
-        failed: dict[str, Exception] = {}
-        for connector, cause in refused.items():
-            self.surfaces[connector]["catalog_error"] = _failure(cause)
-            failed[connector] = step_refusal(CATALOG_STEP, cause) or cause
-        return failed
+        if not item.sent and is_described(item.held, evidence):
+            report.update(catalog_fault(item.held))
+            return None
+        return statement_of(
+            item.name, pack_digest=item.pack_digest, version=version, evidence=evidence
+        )
 
     async def handshake_pass(
         self,
@@ -1088,6 +1092,7 @@ class FleetOnboarding:
         """
         status = await self._held_pack(endpoint.name)
         head = status.head
+        self.held[endpoint.name] = status
         self.heads[endpoint.name] = head_key(head)
         if head is None:
             return False

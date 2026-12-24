@@ -216,14 +216,6 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         False,
     ),
     (
-        "ARBORA_CATALOG_ONBOARD_BATCH_MAX_TRIPLES",
-        "int",
-        "50000",
-        "ARBORA-FLEET-R041.17.1",
-        ("arbora.fleet.catalog_graph",),
-        False,
-    ),
-    (
         "ARBORA_CLIENT_REGISTRAR",
         "string",
         "realm_admin",

@@ -4,8 +4,8 @@ Connectors are read and checked at the same time. Two steps follow. The first ta
 connector that is ready: it reads what they need, the policy judges all of their imports at
 once, and the packs are imported. The next connectors that are ready do not wait for it, so a
 slow connector delays nobody; all of them share the places for imports. The second takes
-every connector whose pack is in: their catalogs and receipts share one write, beside the
-imports.
+every connector whose pack is in: one request states to the engine what it needs beside the
+packs to derive their catalogs, while other packs are imported.
 A connector that met a passing fault is tried again after a moment, three times in all.
 """
 
@@ -25,7 +25,6 @@ from dataclasses import dataclass, field
 from functools import partial
 from typing import Any
 
-from arbora.fleet.catalog_write import CatalogWrite
 from arbora.fleet.onboarding_steps import ServerNotAnswering
 from arbora.semantic_content import ImportTerms, PackHeadMoved
 
@@ -64,6 +63,10 @@ class Prepared:
     terms: ImportTerms = field(default_factory=ImportTerms)
     #: What a failed projection leaves for a server that somebody added at run time.
     projection_failure: Exception | None = None
+    #: The digest of the pack that the engine holds of it.
+    pack_digest: str = ""
+    #: What the engine said it holds of it, before this pass changed anything.
+    held: Any = None
     #: What the policy says about the source mappings of the pack.
     mappings: Sequence[Any] = ()
     #: The places for imports; all connectors of a pass share them.
@@ -89,8 +92,8 @@ class GroupImport:
         return await self._run(self._read, self._register, self._import)
 
     async def store(self) -> dict[str, Exception]:
-        """Write the catalogs and take the packs over; return those that failed."""
-        await self._run(self._write_catalogs)
+        """State the packs and take them over; return those that failed."""
+        await self._run(self._describe)
         await self._each(self._left(), self.onboarding.finish, READ_AT_ONCE)
         return self.failed
 
@@ -183,17 +186,10 @@ class GroupImport:
         async with self.renewing:
             await self.onboarding.ensure_authority()
 
-    async def _write_catalogs(self) -> None:
-        """Catalogs and admission receipts, stored together (ARBORA-FLEET-R041.17)."""
+    async def _describe(self) -> None:
+        """What the packs can not say, for all of them at once (ARBORA-FLEET-R041.17)."""
         await self._ensure_authority()
-        writes: list[CatalogWrite] = []
-
-        async def build(item: Prepared) -> None:
-            writes.append(self.onboarding.catalog_of(item))
-
-        await self._each(self._left(), build, 1)
-        refused = await self.onboarding.write_catalogs(writes)
-        self.failed |= refused
+        self.failed |= await self.onboarding.describe(self._left())
 
 
 def _try_approved_once(items: Iterable[Prepared], approved: Collection[str]) -> None:
@@ -329,7 +325,6 @@ class _FleetImport:
         return True
 
     async def _bring_in(self) -> None:
-        await self._read_catalog()
         self.idle.set()
         async with asyncio.TaskGroup() as groups:
             async for batch in _groups(self.ready, len(self.endpoints)):
@@ -356,13 +351,6 @@ class _FleetImport:
         self.importing -= 1
         if not self.importing:
             self.idle.set()
-
-    async def _read_catalog(self) -> None:
-        """Read the recorded catalogs before the first write makes that expensive."""
-        try:
-            await self.onboarding.catalog_ledger().snapshot()
-        except Exception:  # the first write reads them itself, or says why not
-            logger.warning("the recorded catalogs are not read yet", exc_info=True)
 
     async def _quiet(self) -> None:
         """Wait until nothing was there to import for a while."""

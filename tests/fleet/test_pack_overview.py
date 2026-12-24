@@ -33,9 +33,15 @@ def _row(name: str, digest: str, **more: Any) -> dict[str, Any]:
         "pack_digest": "7" * 64,  # covers the binding, so no pack states it
         "content_digest": digest,
         "approved": True,
-        "projection": {"projection": "applied"},
+        "projection": {"projection": "applied", "graph": "g", "graph_version": 1},
+        "catalog": "written",
+        "server_package_version": "1.0.0",
     }
     return {"connector": name, "held": held | more}
+
+
+def _page(*rows: Any, **more: Any) -> dict[str, Any]:
+    return {"schema_version": 1, "tenant_id": "t", "connectors": list(rows)} | more
 
 
 class _Client:
@@ -52,8 +58,8 @@ class _Client:
 
 async def test_the_pages_are_read_once_and_each_row_is_used_once() -> None:
     client = _Client(
-        {"connectors": [_row("a", "1" * 64)], "next": "a"},
-        {"connectors": [{"connector": "b"}, _row("c", "2" * 64, approved=False)]},
+        _page(_row("a", "1" * 64), next="a"),
+        _page({"connector": "b"}, _row("c", "2" * 64, approved=False)),
     )
     overview = PackOverview()
     assert await overview.take("a") is None  # nobody asked yet
@@ -90,7 +96,7 @@ def test_an_unchanged_fleet_is_compared_with_one_read(
         asked.append("overview")
         rows = [_row(ALPHA.name, digests[ALPHA.name], approved=approved)]
         rows.append(_row(BETA.name, digests[BETA.name]))
-        return {"connectors": rows}
+        return _page(*rows)
 
     status = engine._on_status
 

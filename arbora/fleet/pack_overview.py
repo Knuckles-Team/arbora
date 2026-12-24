@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator
 from types import SimpleNamespace
 from typing import Any
 
@@ -18,16 +18,19 @@ logger = logging.getLogger(__name__)
 
 
 async def _pages(client: Any, tenant_id: str, graph: str) -> AsyncIterator[Any]:
-    request: dict[str, Any] | None = {"tenant_id": tenant_id}
-    while request is not None:
-        op = {"op": {"op": "overview", "request": request}}
-        page = await client._send("ConnectorPack", op, graph)
+    from medulla.generated.connector_pack import ConnectorPackOverviewRequest
+    from medulla.generated.storage import send_connector_pack_overview
+
+    after, more = None, True
+    while more:
+        request = ConnectorPackOverviewRequest(tenant_id=tenant_id, after=after)
+        page = await send_connector_pack_overview(client, request, graph)
         yield page
-        after = page.get("next")
-        request = {"tenant_id": tenant_id, "after": after} if after else None
+        after = page.next
+        more = after is not None
 
 
-def _status(held: Mapping[str, Any] | None) -> Any:
+def _status(held: Any) -> Any:
     """What the engine holds of one pack, in the form of a single status read.
 
     One that the engine can not read counts as absent, so it is imported again.
@@ -36,12 +39,15 @@ def _status(held: Mapping[str, Any] | None) -> Any:
         return SimpleNamespace(head=None, projection=SimpleNamespace(), approved=False)
     return SimpleNamespace(
         head=SimpleNamespace(
-            binding_revision=int(held["binding_revision"]),
-            pack_digest=str(held["pack_digest"]),
-            content_digest=str(held["content_digest"]),
+            binding_revision=held.binding_revision,
+            pack_digest=str(held.pack_digest),
+            content_digest=str(held.content_digest),
         ),
-        projection=SimpleNamespace(**held["projection"]),
-        approved=bool(held["approved"]),
+        projection=held.projection,
+        approved=held.approved,
+        catalog=str(held.catalog.value),
+        failed_attempt=held.failed_attempt,
+        evidence_digest=held.evidence_digest,
     )
 
 
@@ -49,10 +55,7 @@ async def read_overview(client: Any, tenant_id: str, graph: str) -> dict[str, An
     """The state of every pack by connector."""
     found: dict[str, Any] = {}
     async for page in _pages(client, tenant_id, graph):
-        found |= {
-            str(row["connector"]): _status(row.get("held"))
-            for row in page["connectors"]
-        }
+        found |= {row.connector: _status(row.held) for row in page.connectors}
     return found
 
 

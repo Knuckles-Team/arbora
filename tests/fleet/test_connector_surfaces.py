@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock
 
 import pytest
 
@@ -226,13 +225,7 @@ async def test_onboarding_record_carries_surfaces_for_changed_and_unchanged(
         async def published_components(self) -> dict[str, Any]:
             return {}
 
-        def catalog_ledger(self) -> Any:
-            return AsyncMock()
-
-        def catalog_of(self, item: Any) -> Any:
-            return item
-
-        async def write_catalogs(self, writes: Any) -> dict[str, Exception]:
+        async def describe(self, group: Any) -> dict[str, Exception]:
             return {}
 
     onboarding = Onboarding(

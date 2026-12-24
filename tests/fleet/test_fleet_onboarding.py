@@ -147,6 +147,22 @@ class _Registry(FakeEgEngine):
     def _on_catalog_request_owner_principal(self, _params: Any, _key: Any) -> Any:
         return OWNER
 
+    def _on_describe(self, params: Any, _key: Any) -> Any:
+        request = params["op"]["request"]
+        return {
+            "schema_version": 1,
+            "tenant_id": TENANT,
+            "outcomes": [
+                {
+                    "outcome": "accepted",
+                    "connector": row["connector"],
+                    "pack_digest": row["pack_digest"],
+                    "agreement": "matches",
+                }
+                for row in request["statements"]
+            ],
+        }
+
     def _on_status(self, params: Any, _key: Any) -> Any:
         request = params["op"]["request"]
         connector = request["connector"]
