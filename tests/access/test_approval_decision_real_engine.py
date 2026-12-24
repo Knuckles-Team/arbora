@@ -181,6 +181,22 @@ async def enter_people(runtime: Runtime, *subjects: str) -> None:
             await send("access", "change_user_role", given)
 
 
+async def restore_operators(runtime: Runtime) -> None:
+    """Give the role of an operator back what the booted stack gave it."""
+    from arbora.identity.installation import ROLE_GRANTS
+    from tests.test_real_boot import _rights_of_an_operator
+
+    admin = EngineIdentityAdmin(graph=TENANT_GRAPH)
+    claims = runtime.claims(PROCESS_SUBJECT, ["identity:admin"])
+    grants = [dict(grant) for grant in ROLE_GRANTS["administrator"]]
+    role = {"role_id": "operator", "name": "operator", "graph_grants": grants}
+    request = {**role, "scopes": _rights_of_an_operator()}
+    async with runtime.as_principal(PROCESS_SUBJECT, "identity:admin") as client:
+        await admin.identity(
+            client, claims, "access", "upsert_role", request, expect="done"
+        )
+
+
 async def _item(runtime: Runtime) -> tuple[str, dict[str, Any]]:
     now = int(time.time() * 1000)
     lease_id = f"action_approval:{uuid.uuid4().hex}"

@@ -32,6 +32,7 @@ from tests.test_real_boot import (
 pytestmark = [*real_boot.pytestmark, pytest.mark.spec("ARBORA-DEPLOY-R615")]
 
 NODES = 250
+PRIVATE_NOTE = "private:0"
 
 
 class _Door:
@@ -67,15 +68,18 @@ class _Door:
         try:
             await ensure_tenant_graph(client, TENANT_GRAPH)
             for index in range(NODES):
-                await client.nodes.add(f"note:{index}", {"type": "Note", "n": index})
+                note = {"type": "Note", "n": index, "_shared_scope": "org"}
+                await client.nodes.add(f"note:{index}", note)
+            # Nobody but its writer, the process, may ever read this one.
+            await client.nodes.add(PRIVATE_NOTE, {"type": "PrivateNote", "n": 0})
         finally:
             await client.close()
 
-    async def counted(self) -> int:
+    async def counted(self, label: str = "Note") -> int:
         client = await self._client()
         try:
             rows = await client.query.cypher_read(
-                "MATCH (n) WHERE n.type = 'Note' RETURN count(n) AS notes"
+                f"MATCH (n) WHERE n.type = '{label}' RETURN count(n) AS notes"
             )
         finally:
             await client.close()
@@ -291,9 +295,9 @@ def _ready(stack: dict[str, Any]) -> bool:
     return answer.status_code == 200
 
 
-def _served_notes(stack: dict[str, Any]) -> list[Any]:
-    """Every note as a person reads it through arbora."""
-    params = {"label": "Note", "limit": 2 * NODES}
+def _served_notes(stack: dict[str, Any], label: str = "Note") -> list[Any]:
+    """Every note of the label as a person reads it through arbora."""
+    params = {"label": label, "limit": 2 * NODES}
     answer = real_boot._post_op(stack, "eg.graph.GetNodesByLabel", params)
     assert answer["ok"] is True, answer
     return sorted(answer["result"], key=lambda row: json.dumps(row, sort_keys=True))
@@ -315,6 +319,8 @@ def test_arbora_starts_on_the_restored_store_and_answers_from_it(
         asyncio.run(engine.write())
         before = _served_notes(stack)
         assert len(before) == NODES
+        assert _served_notes(stack, "PrivateNote") == []
+        assert asyncio.run(engine.counted("PrivateNote")) == 1
 
         command = _Command(engine, tmp_path)
         code, report, errors = command.run("backup", "--archive-root", str(archive))
@@ -337,4 +343,7 @@ def test_arbora_starts_on_the_restored_store_and_answers_from_it(
             what="arbora serving on the restored store",
             logs=stack["logs"],
         )
+        # Each reads exactly what it read before: the person no private row, its writer all.
         assert _served_notes(stack) == before
+        assert _served_notes(stack, "PrivateNote") == []
+        assert asyncio.run(engine.counted("PrivateNote")) == 1

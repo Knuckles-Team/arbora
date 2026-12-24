@@ -31,10 +31,11 @@ FIRED, PAUSED, OVERLAP = ("fired", ""), ("skipped", "paused"), ("skipped", "over
 def stack() -> Iterator[dict[str, Any]]:
     """A booted stack whose operator token holds the schedule scopes.
 
-    ``schedules.create`` needs ``loops:control`` and ``schedules.runs`` needs
-    ``loops:read``; the shared stack's token carries neither.
+    ``schedules.create`` needs ``loops:control``; ``schedules.runs`` needs ``loops:read``,
+    and ``jobs:write`` because the engine asks for it. The shared stack's token has none.
     """
-    with _booted_stack(extra_token_roles=("loops:read", "loops:control")) as booted:
+    scopes = ("loops:read", "loops:control", "jobs:write")
+    with _booted_stack(extra_token_roles=scopes) as booted:
         yield booted
 
 
@@ -42,8 +43,8 @@ async def _ticks(client: Any, name: str) -> list[dict[str, Any]]:
     answer = _structured(
         await _paced_native_read(client, "schedules.runs", {"name": name, "limit": 20})
     )
-    value = answer.get("result", answer).get("value", {})
-    return list(value.get("ticks", []))
+    assert answer.get("ok") is True, answer  # a refusal is no empty history
+    return list(answer["result"]["value"]["ticks"])
 
 
 def _later(ticks: list[dict[str, Any]], after: int) -> list[dict[str, Any]]:

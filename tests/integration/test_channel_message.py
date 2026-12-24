@@ -18,6 +18,7 @@ from tests.access.test_approval_decision_real_engine import (
     OWNER,
     Runtime,
     _prepare,
+    enter_people,
 )
 from tests.test_real_boot import (
     TENANT,
@@ -41,9 +42,14 @@ def doors(bot_api: _FakeBotApi) -> Iterator[dict[str, Door]]:  # noqa: F811
     host, port = str(bot_api.server_address[0]), int(bot_api.server_address[1])
     held: dict[str, Any] = {}
 
+    async def prepare(value: dict[str, Any]) -> None:
+        runtime = Runtime(value)
+        await _prepare(runtime, value["signer_key"])
+        await enter_people(runtime, OWNER)
+
     def two_people(value: dict[str, Any]) -> None:
         held["issuer"] = value["issuer"]
-        asyncio.run(_prepare(Runtime(value), value["signer_key"]))
+        asyncio.run(prepare(value))
 
     with _booted_stack(
         before_serve=two_people,
