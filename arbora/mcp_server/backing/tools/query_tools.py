@@ -11,14 +11,12 @@ import logging
 from collections.abc import Callable
 from typing import Any
 
+from arbora.api.ops.sql_read_only import change_in
 from arbora.mcp_server.backing.tools.catalog_query_tools import (
     register_catalog_query_tools,
 )
 from arbora.mcp_server.backing.tools.evidence_tools import register_evidence_tools
 from arbora.mcp_server.backing.tools.graph_query_tools import register_graph_query_tools
-from arbora.mcp_server.backing.tools.query_execution import (
-    _reject_unsafe_table_sql,
-)
 from arbora.mcp_server.backing.tools.uql_tools import register_uql_tools
 from arbora.mcp_server.host_caches import ToolTable
 
@@ -158,7 +156,7 @@ def _graph_table_query_checked(engine: Any, sql: str) -> str:
     """The statement-shape-gated execute step (WD10-A-BACKEND security
     review) — split from :func:`_graph_table_query` so that pre-existing
     name's own complexity does not regress (`verify_both.py`)."""
-    rejection = _reject_unsafe_table_sql(str(sql))
+    rejection = change_in(str(sql))
     if rejection is not None:
         return json.dumps({"error": rejection})
     return json.dumps(engine.sql(str(sql)), default=str)

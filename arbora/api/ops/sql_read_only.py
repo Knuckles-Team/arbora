@@ -43,6 +43,19 @@ def _bare(text: str) -> str | None:
     return None if _UNSURE.search(bare) else bare
 
 
+#: A letter outside ASCII, or a number that a word follows without a space (``1INTO``).
+_UNCLEAR_WORD = re.compile(
+    r"[^\x00-\x7f]|(?<![\w$])\d+(?![eE]\d+(?!\w)|[eE][-+]\d)[^\W\d]|\$\d+[^\W\d]",
+)
+
+
+def _words(statement: str) -> list[str]:
+    """The words of a statement; none when another reader could split them otherwise."""
+    if _UNCLEAR_WORD.search(statement):
+        return []
+    return [word.upper() for word in re.findall(r"\w+", statement)]
+
+
 def change_in(text: str) -> str | None:
     """Why ``text`` is not one certain read, or None when it is."""
     bare = _bare(text.replace("\r\n", "\n"))
@@ -51,8 +64,11 @@ def change_in(text: str) -> str | None:
     statement = bare.strip().removesuffix(";")
     if ";" in statement:
         return "only one statement is admitted"
-    words = [word.upper() for word in re.findall(r"\w+", statement)]
+    words = _words(statement)
     if not words or words[0] not in _STARTS:
-        return "a read starts with SELECT, WITH, VALUES or EXPLAIN"
+        return (
+            "a read starts with SELECT, WITH, VALUES or EXPLAIN; quote a name with other"
+            " letters than a to z, and put a space after a number"
+        )
     found = sorted((_CHANGES | _WRITERS).intersection(words))
     return f"{found[0]} is not a read; quote it if it is a name" if found else None

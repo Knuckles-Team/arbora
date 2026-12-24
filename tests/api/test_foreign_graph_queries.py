@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
@@ -41,6 +42,30 @@ def test_a_cypher_text_for_elsewhere_is_refused_with_the_way_to_take(
     assert refused is not None and refused.code == "POLICY_DENIED"
     assert refused.details["reason"] == "foreign_cypher"
     assert refused.details["source"] in source and refused.details["next_step"]
+
+
+def _as_text(source: Any) -> str:
+    return json.dumps({"ops": [{"ForeignScan": {"source": source}}]})
+
+
+@pytest.mark.parametrize("source", [GRAPH, ENGINE])
+def test_a_source_inside_a_text_or_without_its_field_names_is_found(
+    source: Any,
+) -> None:
+    ((kind, body),) = source.items()
+    twice = _as_text(source).replace(f'"{kind}"', f'"{kind}": 1, "{kind}"')
+    by_place = {kind: list(body.values())}
+    for held in (_as_text(source), twice, json.dumps([twice]), by_place):
+        refused = content_refusal("eg.query.Uql", {"text": held}, get_registry())
+        assert refused is not None and refused.details["source"] == kind
+
+
+def test_a_packed_plan_is_refused_with_the_way_to_take() -> None:
+    query = {"Unified": {"plan_msgpack": [145, 1]}}
+    params = {"spec": {"kind": {"AnalyticalQuery": {"query": query}}}}
+    refused = content_refusal("eg.jobs.Submit", params, get_registry())
+    assert refused is not None and refused.details["reason"] == "packed_plan"
+    assert "UnifiedQuery" in refused.details["next_step"]
 
 
 @pytest.mark.parametrize("place", [_registered, _planned])

@@ -214,6 +214,7 @@
 
 ### Security
 
+- A SPARQL update runs without a question only when it is one `INSERT DATA`. Every other update needs a plan and an approval. A query plan in packed bytes is refused; send the plan itself with `eg.query.UnifiedQuery`.
 - A connector call that an operation makes passes the same confirmation, approval and audit as a direct `fleet.call`. A tool that asks a person is refused inside an operation; approve the operation or call the tool directly.
 - Engine methods that remove data or take a right away, for example `eg.graph.RemoveNode` or `eg.storage.KvDelete`, need a plan and an approval. The same holds for a removal inside another method: a batch, an inner action such as `drop`, a SPARQL update with `DELETE`, or a graph write that replaces. `PUT` and `DELETE` on `/sparql/graphs` answer with a plan first; send its reference in the header `arbora-plan-ref`.
 - `eg.graph.Reconcile`, `eg.transactions.TxnRemoveNode` and `eg.transactions.TxnRemoveEdge` are no longer offered. `eg.query.GraphQl` only reads; for a change, call the operation that the refusal names.

@@ -277,6 +277,24 @@ REMOVING_UPDATES = [
     r"INSERT DATA {}; \u0044ELETE WHERE { ?s ?p ?o }",
     "SELECT * { ?s ?p ?o }",
     "",
+    *(
+        f"INSERT DATA{{<a:a><a:b><a:c>}}{more}"
+        for more in (
+            ";CLEARALL",
+            ";DROPALL",
+            ";DELETEWHERE{?s?p?o}",
+            ";DELETEDATA{<a:a><a:b><a:c>}",
+            ";MOVE<a:a>TO<a:b>",
+            ";MOVE:a TO:b",
+            ";DROPGRAPH:g",
+            ";INSERT DATA{<a:a><a:b><a:c>}",
+            ";",
+        )
+    ),
+    "INSERT { ?s <a:p> 1 } WHERE { ?s <a:p> ?o }",
+    "LOAD <a:x> INTO GRAPH <a:g>",
+    r'INSERT DATA { <a:s> <a:p> "\u0022 };CLEARALL#" }',
+    "INSERT DATA { <a:s> <a:p> '' } # \r;CLEARALL",
 ]
 REMOVING_CALLS: list[tuple[str, dict[str, Any]]] = [
     ("EdgeIndex", {"op": {"op": "drop"}}),
@@ -325,8 +343,8 @@ def test_a_removal_inside_another_method_asks_like_a_named_one(
 
 ADDING_UPDATES = [
     "INSERT DATA { <a:DELETE> <a:p> 'DELETE; DROP ALL' }",
-    "# DELETE\nINSERT { ?delete <a:p> d:drop } WHERE { ?delete <a:p> ?o }",
-    r'LOAD <a:clear> INTO GRAPH <a:g>; INSERT DATA { <a:s> <a:p> "\u00e9" }',
+    "# DELETE\nPREFIX d: <a:drop#>\nBASE <a:x> insert data{d:clear a d:drop}# end",
+    "INSERT DATA { GRAPH <a:g> { <a:s> <a:p> \"a\\\"}\", 1.5 } . _:b <a:p> '''it's }'''@en }",
 ]
 
 
@@ -398,6 +416,11 @@ def test_a_carrier_holds_an_ordinary_write(carrier: str) -> None:
         ("subscription { a }", "an operation of eg.graph"),
         ('{ a(x: "open) }', "an operation of eg.graph"),
         ("} mutation { a }", "an operation of eg.graph"),
+        ('# \r{\nmutation { deleteNode(id: "a") { id } }', "eg.graph.RemoveNode"),
+        ('query A { a(x: """ " ) } mutation { b } #""") }', "an operation of eg.graph"),
+        ("{ a } mutation{ b }", "an operation of eg.graph"),
+        ("query A ( ] { a }", "an operation of eg.graph"),
+        ("", "an operation of eg.graph"),
     ],
 )
 def test_graphql_only_reads(text: str, instead: str) -> None:
@@ -408,7 +431,12 @@ def test_graphql_only_reads(text: str, instead: str) -> None:
 
 @pytest.mark.parametrize(
     "text",
-    ['{ mutation(x: "mutation {") { id } }', "query mutations { deleteNode { id } }"],
+    [
+        '{ mutation(x: "mutation {") { id } }',
+        "query mutations { deleteNode { id } }",
+        "query A($n: Int = 1) @live(if: true) { a(first: $n) { ...f } }"
+        " fragment f on mutation { id }",
+    ],
 )
 def test_a_graphql_read_runs(text: str) -> None:
     given = {"query": text}

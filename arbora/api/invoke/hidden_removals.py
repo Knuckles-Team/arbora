@@ -9,11 +9,12 @@ reads through arbora: :func:`graphql_change` finds the change that is refused.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any
 
 from arbora.api.registry.argument_judges import UNREADABLE
+from arbora.api.registry.closed_forms import reads_only
 from arbora.api.registry.engine_changes import ENGINE_CHANGES, judged_removal
 
 __all__ = [
@@ -67,22 +68,7 @@ _INSTEAD = MappingProxyType(
         "removeEdge": "eg.graph.RemoveEdge",
     }
 )
-_GRAPHQL_SKIPPED = re.compile(
-    r'"""(?:"{0,2}(?:[^"\\]|\\.))*+"""|"(?:[^"\\\r\n]|\\.)*+"|#[^\r\n]*', re.DOTALL
-)
-_GRAPHQL_TOKEN = re.compile(r'[$@]?\w+|[{}()"]')
-_DEPTH = MappingProxyType({"{": 1, "(": 1, "}": -1, ")": -1})
-
-
-def _outer_words(tokens: list[str]) -> Iterator[str]:
-    """The words outside every bracket; a stray quote or bracket counts as one."""
-    depth = 0
-    for token in tokens:
-        depth += _DEPTH.get(token, 0)
-        if token == '"' or depth < 0:
-            yield UNREADABLE
-        elif depth == 0 and token not in _DEPTH:
-            yield token
+_GRAPHQL_NAME = re.compile(r"\w+")
 
 
 def graphql_change(params: Any) -> str:
@@ -90,8 +76,7 @@ def graphql_change(params: Any) -> str:
     text = params.get("query") if isinstance(params, Mapping) else None
     if not isinstance(text, str):
         return UNREADABLE
-    tokens = _GRAPHQL_TOKEN.findall(_GRAPHQL_SKIPPED.sub(" ", text))
-    if not {"mutation", "subscription", UNREADABLE} & set(_outer_words(tokens)):
+    if reads_only(text):
         return ""
-    named = [_INSTEAD[token] for token in tokens if token in _INSTEAD]
+    named = [_INSTEAD[name] for name in _GRAPHQL_NAME.findall(text) if name in _INSTEAD]
     return ", ".join(dict.fromkeys(named)) or "an operation of eg.graph"

@@ -10,12 +10,12 @@ from typing import Any
 import pytest
 
 from arbora.a2a.chain_composition import (
-    LEASE_KIND,
     acknowledge,
     audit_sink,
     compose_approval_chain,
     run_plan_binding,
 )
+from arbora.access.approval_leases import HUMAN_GRANT_KIND
 from arbora.api.domain.a2a.tool_action_admission import ToolActionAdmitter
 from arbora.api.invoke.plan import PlanBinding
 from arbora.core.claims import params_digest
@@ -63,7 +63,7 @@ def test_production_chain_is_built_from_the_engine_alone() -> None:
         current_session=lambda: None,
         tool_decider=Decider(),
     )
-    assert chain.grants._kind == LEASE_KIND
+    assert chain.grants._kind == HUMAN_GRANT_KIND
     assert isinstance(chain.tool_actions, ToolActionAdmitter)
     # Without an engine decider the held-item branch is closed, never defaulted.
     assert chain.held_items is None

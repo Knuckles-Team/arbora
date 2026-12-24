@@ -13,6 +13,7 @@ from pydantic.fields import FieldInfo
 
 from arbora.api.domain.mcp_server.backing import engine_routing
 from arbora.api.evidence import EvidenceBundle
+from arbora.api.ops.sql_read_only import change_in
 from arbora.security.error_surface import public_error_json
 
 logger = logging.getLogger(__name__)
@@ -120,7 +121,7 @@ def _run_graph_query_sql(
             code="invalid_request",
             context={"tool": "graph_query", "scope": "sql"},
         )
-    rejection = _reject_unsafe_table_sql(str(sql or ""))
+    rejection = change_in(str(sql or ""))
     if rejection is not None:
         return public_error_json(ValueError(rejection))
     return _run_graph_query_sql_engine(sql, connection, graph)
@@ -1106,89 +1107,6 @@ def _run_graph_query_fanout(
     return _run_graph_query_fanout_response(
         results, fan_errors, errors, connection, graph, union_read
     )
-
-
-# ══════════════════════════════════════════════════════════════════
-# WD10-A-BACKEND security review (plans/semantic-indexing/DESIGN-embedding-
-# bindings.md §4): defense-in-depth statement-shape gate in FRONT of every
-# raw-SQL call site this file owns (`graph_table` action='query' and
-# `graph_query` scope='sql'). `QueryMixin.sql()`
-# (meristem/knowledge_graph/orchestration/engine_query.py — owned by a
-# sibling lane this wave, NOT this file) already rejects anything whose first
-# 8 characters are not SELECT/WITH/EXPLAIN, but that is a HEAD-TOKEN check
-# only: it does not parse the statement. Probed empirically (see the
-# WD10-A-BACKEND lane report) — all of the following reach that guard's
-# ADMIT branch unexamined:
-#   * a writable CTE: "WITH x AS (INSERT ... RETURNING id) SELECT * FROM x"
-#   * a ';'-stacked second statement: "SELECT 1; DROP TABLE nodes;"
-#   * "EXPLAIN ANALYZE <mutation>" (ANALYZE mode EXECUTES the wrapped
-#     statement in every SQL engine that implements it)
-# This gate is additive and strictly narrower than the engine-side one — it
-# never admits anything the engine-side guard would reject, only rejects
-# more. It does NOT and cannot defend against a side-effecting/volatile
-# function called from an otherwise-legal SELECT list (e.g.
-# "SELECT pg_read_file(...)"-class builtins) — that requires a function
-# ALLOWLIST enforced by the engine's own SQL executor (eg repo, out of this
-# lane's ownership this wave); filed as a finding in the lane report rather
-# than reached into.
-_TABLE_QUERY_HEAD_RE = re.compile(r"^\s*(SELECT|WITH|EXPLAIN)\b", re.IGNORECASE)
-
-
-_TABLE_QUERY_EXPLAIN_ANALYZE_RE = re.compile(r"^\s*EXPLAIN\s+ANALYZE\b", re.IGNORECASE)
-
-
-_TABLE_QUERY_TOKEN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-
-
-_TABLE_QUERY_WRITE_TOKENS = frozenset(
-    {
-        "insert",
-        "update",
-        "delete",
-        "drop",
-        "alter",
-        "truncate",
-        "create",
-        "grant",
-        "revoke",
-        "copy",
-        "merge",
-        "call",
-        "exec",
-        "execute",
-        "vacuum",
-        "reindex",
-        "attach",
-        "detach",
-        "pragma",
-        "analyze",
-    }
-)
-
-
-def _table_query_statements(sql: str) -> list[str]:
-    """Split on top-level ``;`` — a stacked second statement is the classic
-    defeat of a head-token-only guard (a trailing ``;`` alone is harmless)."""
-    return [part.strip() for part in sql.split(";") if part.strip()]
-
-
-def _reject_unsafe_table_sql(sql: str) -> str | None:
-    """Return an error string when ``sql`` fails this gate's stricter shape
-    check, else ``None``. See the module comment above for what this closes
-    and what it deliberately does NOT (function-call side effects)."""
-    statements = _table_query_statements(sql)
-    if len(statements) != 1:
-        return "query must be a single statement (no ';'-stacked statements)"
-    statement = statements[0]
-    if not _TABLE_QUERY_HEAD_RE.match(statement):
-        return "query must start with SELECT, WITH, or EXPLAIN"
-    if _TABLE_QUERY_EXPLAIN_ANALYZE_RE.match(statement):
-        return "EXPLAIN ANALYZE executes the wrapped statement; use plain EXPLAIN"
-    tokens = {t.lower() for t in _TABLE_QUERY_TOKEN_RE.findall(statement)}
-    banned = sorted(tokens & _TABLE_QUERY_WRITE_TOKENS)
-    if banned:
-        return f"query contains a disallowed keyword: {banned[0]}"
-    return None
 
 
 _NODE_LINK_SOURCE_KEYS: tuple[str, ...] = ("source", "start", "_start", "from")
