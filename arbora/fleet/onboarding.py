@@ -64,7 +64,6 @@ from arbora.fleet.onboarding_steps import (
     CATALOG_STEP,
     IMPORT_STEP,
     ProjectionFailed,
-    ServerNotAnswering,
     failure_state,
     onboarding_step,
     run_time_failure,
@@ -255,6 +254,8 @@ class FleetOnboarding:
     refusals: KeptRefusals = field(default_factory=KeptRefusals)
     #: Whether a server answered its first handshake of this start; ``None`` asks nobody.
     first_answer: Callable[[str], Awaitable[bool]] | None = None
+    #: Waits for a server that did not answer at first; ``False`` when none comes.
+    later_answer: Callable[[str], Awaitable[bool]] | None = None
     #: Seconds since the epoch; replaced in tests.
     clock: Callable[[], float] = time.time
 
@@ -701,10 +702,13 @@ class FleetOnboarding:
         for fault in (await step([prepared])).values():
             raise fault
 
-    async def answered(self, endpoint: FleetEndpoint) -> None:
-        """Wait for the first answer of a server that this start is still asking."""
-        if self.first_answer is not None and not await self.first_answer(endpoint.name):
-            raise ServerNotAnswering(endpoint.name)
+    async def answered(self, endpoint: FleetEndpoint) -> bool:
+        """Whether the server has answered, once this start has asked it."""
+        return self.first_answer is None or await self.first_answer(endpoint.name)
+
+    async def answers_later(self, endpoint: FleetEndpoint) -> bool:
+        """Wait for a server that did not answer at first; it is asked again and again."""
+        return self.later_answer is not None and await self.later_answer(endpoint.name)
 
     async def import_group(self, group: list[Prepared]) -> dict[str, Exception]:
         """Import several prepared packs together; return the connectors that failed."""

@@ -17,6 +17,7 @@ if _typing.TYPE_CHECKING:
     pass
 import arbora.core.priority as _resource_priority
 import arbora.fleet.child_resilience as _child_resilience
+from arbora.fleet.answer_time import within_own_time
 from arbora.fleet.child_payload_bounds import (
     _bounded_descriptor_catalog,
     _bounded_prompt_catalog,
@@ -109,7 +110,7 @@ async def _run_bounded_probe(
             family_errors,
             evidence,
             binding,
-        ) = await asyncio.wait_for(probe(), timeout=probe_to)
+        ) = await within_own_time(probe(), probe_to)
     except TimeoutError:
         return (
             {

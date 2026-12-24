@@ -14,7 +14,7 @@ import time
 from collections.abc import Awaitable, Callable
 from concurrent.futures import Future
 from functools import partial
-from typing import Any
+from typing import Any, TypeGuard
 
 from arbora.access.shipped_publications import bind_configured_servers
 from arbora.api.domain.fleet.catalog_reader import forget_snapshots
@@ -79,6 +79,8 @@ class FleetStart:
         self._loop: asyncio.AbstractEventLoop | None = None
         #: Per server whether it answered its first handshake; set after its proof.
         self._firsts: dict[str, Future[bool]] = {}
+        #: The same for the servers that did not answer at first.
+        self._lates: dict[str, Future[bool]] = {}
         self._listed = threading.Event()
         #: Called when a server answers that did not at first.
         self.late_answer: Callable[[], None] = lambda: None
@@ -86,14 +88,21 @@ class FleetStart:
         self.release_recorder: Any = None
 
     async def first_answer(self, name: str) -> bool:
-        """Whether this server answered at first; waits until that is known.
+        """Whether this server has answered; waits until its first try is over.
 
         Safe on any thread. A server that this start does not ask counts as answering.
         """
         while not self._listed.is_set():
             await asyncio.sleep(LISTED_PAUSE_S)
-        first = self._firsts.get(name)
-        return first is None or await asyncio.shield(asyncio.wrap_future(first))
+        answered = await _known(self._firsts.get(name), unasked=True)
+        return answered or _said_yes(self._lates.get(name))
+
+    async def later_answer(self, name: str) -> bool:
+        """Waits for a server that did not answer at first; ``False`` when none comes.
+
+        It is told once the server is proven. Safe on any thread.
+        """
+        return await _known(self._lates.get(name), unasked=False)
 
     def _expect(self, names: list[str]) -> None:
         self._firsts = {name: Future() for name in names}
@@ -103,11 +112,27 @@ class FleetStart:
         self._listed.set()
         for name in list(self._firsts):
             self._told(name, False)
+            self._no_longer_asked(name)
 
     def _told(self, name: str, answered: bool) -> None:
+        """Tell those that wait; the first answer counts, and later the late one."""
         first = self._firsts.get(name)
-        if first is not None and not first.done():
+        if _open(first):
+            self._lates[name] = Future()  # before anybody can ask for it
             first.set_result(answered)
+        elif answered:
+            self._told_late(name)
+
+    def _told_late(self, name: str) -> None:
+        late = self._lates.get(name)
+        if _open(late):
+            late.set_result(True)
+            self.late_answer()
+
+    def _no_longer_asked(self, name: str) -> None:
+        late = self._lates.get(name)
+        if _open(late):
+            late.set_result(False)
 
     def stop(self) -> None:
         """End the handshakes; safe from another thread."""
@@ -151,12 +176,11 @@ class FleetStart:
         ):
             if await self._answers(name, LATER_LIMIT_S, self._later_slots):
                 logger.info("the configured server %s answered", name)
-                self._firsts[name] = Future()  # known again after the proof
-                self.late_answer()
                 await self._settled(name)
                 return
             pause_s = min(pause_s * 2, LAST_PAUSE_S)
-        self._firsts.pop(name, None)  # not asked any more
+        self._no_longer_asked(name)
+        self._firsts.pop(name, None)
 
     async def _stops_within(self, seconds: float) -> bool:
         try:
@@ -238,6 +262,21 @@ class FleetStart:
         threading.Thread(
             target=carry_errors(run), name="fleet-start", daemon=True
         ).start()
+
+
+def _open(answer: Future[bool] | None) -> TypeGuard[Future[bool]]:
+    return answer is not None and not answer.done()
+
+
+def _said_yes(answer: Future[bool] | None) -> bool:
+    return answer is not None and answer.done() and answer.result()
+
+
+async def _known(answer: Future[bool] | None, *, unasked: bool) -> bool:
+    """What an answer says, once it is there; ``unasked`` for a server without one."""
+    if answer is None:
+        return unasked
+    return await asyncio.shield(asyncio.wrap_future(answer))
 
 
 def install_configured_fleet(multiplexer: Any) -> ConfiguredView:

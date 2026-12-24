@@ -164,9 +164,14 @@ class FleetOnboardingService:
             )
             progress(report)
         self.multiplexer.fleet.connectors_imported.set()
-        self._unfinished = set(report.failed)
+        self._end_pass(set(report.failed))
         logger.info("fleet onboarding pass: %s", report.as_dict())
         return report
+
+    def _end_pass(self, unfinished: set[str]) -> None:
+        self._unfinished = unfinished
+        if not unfinished:  # who answered late was taken along by this pass
+            self.wake.clear()
 
     def _publish(self, report: OnboardingReport) -> None:
         """Show how far the pass is; a finished connector needs no other one."""
@@ -1015,6 +1020,7 @@ def start_fleet_onboarding(
             authority=renew_authority,
             bodies=multiplexer.fleet.bodies,
             first_answer=getattr(fleet_start, "first_answer", None),
+            later_answer=getattr(fleet_start, "later_answer", None),
         ),
         multiplexer=multiplexer,
         served_url=configured_served_url() if served_url is None else served_url,

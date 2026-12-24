@@ -25,6 +25,7 @@ from functools import partial
 from typing import Any
 
 from arbora.fleet.catalog_write import CatalogWrite
+from arbora.fleet.onboarding_steps import ServerNotAnswering
 from arbora.semantic_content import ImportTerms, PackHeadMoved
 
 logger = logging.getLogger(__name__)
@@ -221,6 +222,9 @@ class _FleetImport:
     #: Set while the first step has nothing to import.
     idle: asyncio.Event = field(default_factory=asyncio.Event)
     imports_over: bool = False
+    #: The servers that did not answer at first, and set once only they are left.
+    silent: set[str] = field(default_factory=set)
+    others_over: asyncio.Event = field(default_factory=asyncio.Event)
     #: The connectors that are neither imported nor stopped yet.
     open: set[str] = field(init=False)
 
@@ -248,13 +252,38 @@ class _FleetImport:
         item, fault = None, None
         try:
             # Not in a slot: servers that do not answer would hold up the others.
-            await self.onboarding.answered(endpoint)
+            await self._answer_of(endpoint)
             async with slots:
                 item = await self.onboarding.prepare(endpoint, auth=self.auth)
         except Exception as refusal:  # one connector must not stop the others
             logger.debug("%s is not ready", endpoint.name, exc_info=True)
             fault = refusal
         self.ready.put_nowait((endpoint, item, fault))
+
+    async def _answer_of(self, endpoint: Any) -> None:
+        """Wait for a server as long as this pass has others to work on.
+
+        A server that answers late joins this pass. One that is still silent when the
+        others are through gets a pass of its own as soon as it answers.
+        """
+        if await self.onboarding.answered(endpoint):
+            return
+        self.silent.add(str(endpoint.name))
+        self._see_who_is_left()
+        late = asyncio.create_task(self.onboarding.answers_later(endpoint))
+        over = asyncio.create_task(self.others_over.wait())
+        try:
+            await asyncio.wait({late, over}, return_when=asyncio.FIRST_COMPLETED)
+            if not late.done() or not late.result():
+                raise ServerNotAnswering(endpoint.name)
+            self.silent.discard(str(endpoint.name))
+        finally:
+            late.cancel()
+            over.cancel()
+
+    def _see_who_is_left(self) -> None:
+        if self.open <= self.silent:
+            self.others_over.set()
 
     async def _import(self, group: list[Prepared]) -> list[Outcome]:
         """Import a group and hand it on; return the connectors that it stopped."""
@@ -277,6 +306,7 @@ class _FleetImport:
         """These connectors are imported or stopped; after the last one nothing comes."""
         left = bool(self.open)
         self.open.difference_update(names)
+        self._see_who_is_left()
         if left and not self.open:
             self.ready.put_nowait(None)
 

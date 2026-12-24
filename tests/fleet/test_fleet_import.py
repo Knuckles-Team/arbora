@@ -16,6 +16,7 @@ from arbora.fleet.catalog_graph import RDF_TYPE, connector_iri
 from arbora.fleet.catalog_replay import CatalogDeltaReceipt
 from arbora.fleet.catalog_write import CatalogLedger, CatalogWrite
 from arbora.fleet.fleet_import import Prepared, import_fleet
+from arbora.fleet.onboarding_steps import ServerNotAnswering
 from tests.engine_wire import applied
 
 FLEET = [
@@ -41,16 +42,23 @@ class _Onboarding:
         #: Called when a connector is imported.
         self.on_import: Any = lambda _name: None
         self.unchanged: set[str] = set()
+        #: Servers that do not answer at first, and when they answer after all.
+        self.late: dict[str, asyncio.Event] = {}
 
     def _step(self, name: str, step: str) -> None:
         self.calls.append(step)
         if self.refused.get(name) == step:
             raise ValueError(f"{name}: {step}")
 
-    async def answered(self, endpoint: Any) -> None:
+    async def answered(self, endpoint: Any) -> bool:
         if endpoint.name in self.slow:
             await self.slow[endpoint.name].wait()
         self._step(endpoint.name, "answered")
+        return endpoint.name not in self.late
+
+    async def answers_later(self, endpoint: Any) -> bool:
+        await self.late[endpoint.name].wait()
+        return True
 
     async def prepare(self, endpoint: Any, *, auth: Any) -> Prepared:
         self._step(endpoint.name, "prepare")
@@ -166,6 +174,31 @@ async def test_a_slow_connector_joins_a_later_group(
             assert not late & set(done)
             answer.set()  # only now they answer
     assert set(done[-len(late) :]) == late and len(done) == len(FLEET)
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.17.4")
+async def test_a_server_that_answers_late_joins_the_pass_that_still_runs() -> None:
+    onboarding = _Onboarding()
+    slow, late, silent = (FLEET[n].name for n in range(3))
+    onboarding.slow[slow] = asyncio.Event()
+    onboarding.late = {late: asyncio.Event(), silent: asyncio.Event()}
+    seen: list[str] = []
+
+    def imported(name: str) -> None:
+        seen.append(name)
+        if len(seen) == len(FLEET) - 3:  # the others waited for none of the three
+            onboarding.late[late].set()
+        if name == late:
+            onboarding.slow[slow].set()
+
+    onboarding.on_import = imported
+    async with asyncio.timeout(20):
+        results = await _run(onboarding)
+    assert seen[-2:] == [late, slow]
+    assert results[late] == (True, None)
+    changed, fault = results[silent]
+    assert not changed and isinstance(fault, ServerNotAnswering)
+    assert all(r == (True, None) for n, r in results.items() if n != silent)
 
 
 @pytest.mark.spec("ARBORA-FLEET-R041.17.4")
