@@ -197,9 +197,18 @@ def _current_artifact_digest(context: Any, target: str) -> str:
         return ""
 
 
+def _require_library(context: Any) -> None:
+    """Refuse while the host still publishes the library a graph is made from."""
+    waits = context.services.get("publication_waits")
+    if waits is not None and waits("deployment_library"):
+        raise refuse_unavailable("library")
+
+
 async def _assemble(
     context: Any, tenant: str, target: str, components: list[str]
 ) -> Mapping[str, Any]:
+    _require_library(context)
+
     async def assemble(body: dict[str, Any]) -> Any:
         return await engine_send(context, "AgentAssemble", body)
 

@@ -647,6 +647,34 @@ def _check_code_step(cfg: Any) -> dict[str, Any]:
     return _bound_probe(cfg.health, "code_step", mandatory=False)
 
 
+def _check_startup_publications(cfg: Any) -> dict[str, Any]:
+    """What arbora still publishes of its own, with the count (ARBORA-HOST-R051)."""
+    return _bound_probe(cfg.health, "startup_publications", mandatory=False)
+
+
+def _check_shipped_agents(cfg: Any) -> dict[str, Any]:
+    """The shipped agents that can not run, with the reason (ARBORA-BUILTIN-R003)."""
+    return _bound_probe(cfg.health, "shipped_agents", mandatory=False)
+
+
+def pending_publications(report: Mapping[str, Any]) -> int:
+    """How many components of its own the host has still to publish."""
+    for check in report.get("checks") or ():
+        if isinstance(check, Mapping) and check.get("name") == "startup_publications":
+            detail = check.get("detail")
+            pending = detail.get("pending") if isinstance(detail, Mapping) else 0
+            return pending if isinstance(pending, int) else 0
+    return 0
+
+
+def publications_field(report: Mapping[str, Any]) -> dict[str, Any]:
+    """What ``/health/ready`` says about them: a count while one is open, else nothing."""
+    pending = pending_publications(report)
+    if not pending:
+        return {}
+    return {"publications": {"status": "pending", "pending": pending}}
+
+
 def run_bound_probe(health: HealthState, name: str) -> dict[str, Any] | None:
     """One host-bound probe's result, or ``None`` when the host bound none."""
     if health.probes.get(name) is None:
@@ -681,6 +709,8 @@ _CHECKS: tuple[tuple[str, Callable[[Any], dict[str, Any]]], ...] = (
     ("kg_mirrors", _check_kg_mirrors),
     ("embedding_endpoint", _check_embedding_endpoint),
     ("ranking", _check_ranking),
+    ("startup_publications", _check_startup_publications),
+    ("shipped_agents", _check_shipped_agents),
     ("code_step", _check_code_step),
 )
 

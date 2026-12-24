@@ -26,7 +26,7 @@ TEMPLATE_PREFIX = "deployment:"
 
 Send = Callable[[dict[str, Any]], Awaitable[Any]]
 
-UnavailableCause = Literal["decide", "placement_kind", "confirm"]
+UnavailableCause = Literal["decide", "placement_kind", "confirm", "library"]
 
 _UNAVAILABLE: Mapping[str, tuple[str, str]] = MappingProxyType(
     {
@@ -41,6 +41,10 @@ _UNAVAILABLE: Mapping[str, tuple[str, str]] = MappingProxyType(
         "confirm": (
             "CONFIRM_UNAVAILABLE",
             "the plan confirmation service is not bound",
+        ),
+        "library": (
+            "DEPLOYMENT_LIBRARY_PENDING",
+            "the deployment library is not yet published try again soon",
         ),
     }
 )

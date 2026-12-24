@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 from collections.abc import Iterator, Mapping
+from types import MappingProxyType
 from typing import Any, Final
 
 #: The step that imports a connector's pack.
@@ -13,7 +14,9 @@ CATALOG_STEP: Final = "catalog"
 #: The step that takes the finished pack of a release.
 PACK_STEP: Final = "delivered pack"
 #: The steps whose refusal has a state of its own.
-_REFUSED_AT: Final = {CATALOG_STEP: "catalog_refused", PACK_STEP: "pack_refused"}
+_REFUSED_AT: Final = MappingProxyType(
+    {CATALOG_STEP: "catalog_refused", PACK_STEP: "pack_refused"}
+)
 
 #: The engine's own detail when it could not classify a refusal.
 _UNCLASSIFIED = "unclassified engine refusal"

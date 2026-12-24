@@ -495,6 +495,11 @@ class _Writer:
         return digest
 
 
+def configured_targets(bindings: Mapping[tuple[str, str], ToolBinding]) -> list[str]:
+    """The targets with a tool for every step; only these can be published."""
+    return [t for t in TARGETS if all((role, t) in bindings for role in ROLES)]
+
+
 async def publish_deployment_library(
     send: Send,
     context_for: ContextFor,
@@ -554,7 +559,7 @@ async def publish_deployment_library(
                     target,
                 )
     published = {target: False for target in TARGETS}
-    ready = [t for t, roles in configured.items() if len(roles) == len(ROLES)]
+    ready = configured_targets(bindings)
     if not ready:
         return published
     for draft in base_components(tenant, probe):
@@ -643,6 +648,7 @@ __all__ = [
     "TARGETS",
     "TEMPLATE_ID",
     "ToolBinding",
+    "configured_targets",
     "base_components",
     "graph_draft",
     "is_shipped_library",

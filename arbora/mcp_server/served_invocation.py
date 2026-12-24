@@ -28,7 +28,6 @@ from functools import partial
 from typing import Any
 
 from arbora.access.action_policy import ActionPolicies
-from arbora.api.domain.agent_host.shipped_library import ShippedAgentsReport
 from arbora.core.environment import read_env
 from arbora.core.settings import RuntimeConfig
 from arbora.identity.ports import BrowserBoundaryFactory, web_page
@@ -53,12 +52,12 @@ from arbora.mcp_server.served_finance import (
     _with_world_port,
 )
 from arbora.mcp_server.served_schema import (
-    _deployment_library_startup,
     _rank_schema_lookup,
-    _shipped_agents_probe,
-    _shipped_agents_startup,
-    _with_task_plan_schema,
     validate_provider_schema,
+)
+from arbora.mcp_server.startup_publications import (
+    _publication_probes,
+    _with_startup_publications,
 )
 from arbora.security.key_cache import JwksCache
 
@@ -1018,28 +1017,14 @@ def compose_served_invocation(
     bindings = _with_security_evaluation(bindings)
     bindings = _with_host_adapters(bindings)
     bindings = _with_retriever(bindings)
-    bindings, process_startup = _with_task_plan_schema(
+    bindings, publications = _with_startup_publications(
         bindings, pool, graph, connect_context, session, action_policies
     )
+    process_startup: Callable[[], Coroutine[Any, Any, Any]] | None = None
     # A runner that owns a thread (and so its own event loop) starts after every
     # awaited start-up step: one loop drives the engine client at a time
     # (ARBORA-HOST-R042).
     thread_starters: list[Callable[[], Coroutine[Any, Any, Any]]] = []
-    if bindings is not None:
-        process_startup = _chained_startup(
-            process_startup,
-            _deployment_library_startup(
-                pool, graph, connect_context, session, action_policies
-            ),
-        )
-        shipped_agents = ShippedAgentsReport()
-        bindings = {**bindings, "shipped_agents": shipped_agents}
-        process_startup = _chained_startup(
-            process_startup,
-            _shipped_agents_startup(
-                pool, graph, connect_context, session, action_policies, shipped_agents
-            ),
-        )
     if bindings is not None:
         bindings, outbox_startup = _with_approval_notices(
             bindings, pool, graph, connect_context, session
@@ -1345,7 +1330,7 @@ def compose_served_invocation(
             return caller
 
         services.hooks.bind(host_hook_invoker(services, hook_caller))
-    health_probes = _shipped_agents_probe(bindings)
+    health_probes = _publication_probes(bindings, publications)
     outbox_runner = (bindings or {}).get("outbox_runner")
     if outbox_runner is not None:
         health_probes["outbox_consumers"] = outbox_runner.probe
@@ -1362,8 +1347,10 @@ def compose_served_invocation(
         task_plan_config=task_plan_config,
         process_startup=process_startup,
         health_probes=health_probes,
+        publication_waits=publications.waits_for,
         signed_ingress=_scm_ingress(bind_process, graph),
-        background_services=_background_services(
+        background_services=publications.services()
+        + _background_services(
             services,
             runtime,
             graph,

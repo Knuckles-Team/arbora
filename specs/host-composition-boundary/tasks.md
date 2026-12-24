@@ -257,3 +257,6 @@
 - [ ] T9134 [US1] ARBORA-HOST-R049 Write the engine's model settings from arbora's own.
   - Files: `arbora/deployment/config_generator.py`, `arbora/deployment/doctor.py`.
   - Release: the release after the current one.
+- [ ] T9200 [US1] ARBORA-HOST-R051 Serve before the start-up publications.
+  - Files: `arbora/mcp_server/startup_publications.py`, `arbora/mcp_server/served_invocation.py`.
+  - Docs: n/a: the refusals and the health checks are documented by these rows

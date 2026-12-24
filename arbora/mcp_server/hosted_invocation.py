@@ -43,6 +43,8 @@ class HostedInvocation:
     #: Host-owned schedulers (``async run(should_stop)``), started with the
     #: process on :class:`~arbora.mcp_server.background.BackgroundHost`.
     background_services: tuple[Any, ...] = ()
+    #: Whether the host still publishes the named components of its own.
+    publication_waits: Callable[[str], bool] = lambda _name: False
     #: ``(method, params, tenant)`` to the decoded engine answer as the host service
     #: identity; the host's run ports stage blobs through it.
     engine_send: Any = None
