@@ -153,6 +153,11 @@
 - A pack that the engine refuses because its ontology contradicts itself is not sent again until the pack changes.
 - A connector may declare classes in a namespace of its own that does not carry its name. It never declares a class of the engine or of another connector.
 - Two access contracts of a connector on one entity work together. Each class keeps a mapping with only its own fields, and each is approved alone.
+- Many connectors come in faster at a first start. When the engine refuses the catalogs of a group, arbora tries only the connectors that the refusal points at alone, and writes the others at once. A write that lost to another writer is sent again after a short pause.
+- A pack that the engine refuses because its ontology contradicts itself is not sent again until the pack changes.
+- A connector may declare classes in a namespace of its own that does not carry its name. It never declares a class of the engine or of another connector.
+- Two access contracts of a connector on one entity work together. Each class keeps a mapping with only its own fields, and each is approved alone.
+- `identity.clients.list` and `identity.clients.get` work for a person who may only manage their own account. Before, they were refused with `ACCESS_DENIED`.
 - No run stays active for good after a restart or a crash of arbora.
 - One failed renewal no longer ends a run. Arbora renews its hold on a run every 40 seconds and tries once more before it gives up.
 - The directory sync takes roles away from people who are in no mapped group any more, and it can give a role to a person who already exists. A failed or incomplete answer of the directory changes nothing. One person whom the engine refuses no longer stops the sync, and the last administrator keeps the roles. The first run after somebody's first sign-in does not end their sessions.
@@ -236,11 +241,15 @@
 - arbora's own service credential opens none of arbora's doors. A caller that uses the same client as arbora needs a client of its own.
 - Each Python that arbora starts for itself ignores files in the current folder. Before, a start inside a foreign project could load a module from there.
 - The start and `arbora-identity setup` ask before a provider with another name takes the place of the present one. Everybody would start as a new person.
+- arbora's login is sent only to addresses that the deployment declares. Before you upgrade, make sure that the address of each connector that needs this login is the `url` of an entry under `mcpServers` in `mcp_config.json`. A connector at another address answers with `SERVICE_ADDRESS_UNDECLARED`.
+- A server gets a secret reference or a login provider only when its entry in `mcp_config.json` gives it. `fleet.server.register` and `fleet.server.update` refuse any other one, and a stored server that names one is not opened. Before you upgrade, add the header, environment and login provider of each such server to its entry. A pending server is opened without its header.
+- arbora's own service credential opens none of arbora's doors. A caller that uses the same client as arbora needs a client of its own.
 
 ### Known limits
 
 - Arbora can not ingest a single file or URL on request, except a web page through `research.web`. Everything else comes in through a connected source.
 - To hand arbora a text, store it as a `Document` with `eg.graph.CreateNodeIfAbsent`; `retrieval.search` finds the matching passage. Set `_shared_scope` to `private` to keep it to yourself: without it, everybody in the tenant can read the text. The skill `graph-modeling-and-mutation` shows the call.
+- To hand arbora a text, store it as a `Document` with `eg.graph.AddNode`; `retrieval.search` finds the matching passage. Set `_shared_scope` to `private` to keep it to yourself: without it, everybody in the tenant can read the text. The skill `graph-modeling-and-mutation` shows the call.
 - Some reads need the right to write: the runs and the list of schedules (`jobs:write`), the skill measures (`telemetry:write`) and dashboards (`dashboard:write`). A person with the basic role cannot make them; an editor can. The refusal names the right.
 - People who sign in, administrators too, are not offered some work on the engine: changes of policies (`policy.create`, `policy.update`, `policy.retire`, `policy.review.approve`, `policy.source.bind`), evaluation reports (`decisions.evaluations.read`, `skills.eval.report`), switches for single skills and tools (`fleet.skills.toggle`, `fleet.tools.toggle`) and grants of a finance delegation. The engine has only one right for all of its administration, and arbora does not give it to a person. The one local person of an installation without sign-in has these operations.
 - `ops.restore` is not offered. Restore on the host; `docs/deployment.md` shows it. An administrator makes a backup with `ops.backup` and confirms it by a new sign-in, or the host makes it with `arbora-production-ops`.
