@@ -18,6 +18,7 @@ from uuid import uuid4
 from arbora.api.invoke.audit_evidence import REFUSED
 from arbora.api.invoke.steps import RequestCaller, authenticate
 from arbora.api.registry import AuditClass, Effect, Surface
+from arbora.core.call_facts import call_facts
 from arbora.security.audit_event import audit_event
 from arbora.security.operation_result import OpError, OpResult
 
@@ -181,9 +182,10 @@ def observed(inner: Any) -> Any:
         admission = _Admission()
         token = _ADMISSION.set(admission)
         try:
-            outcome: OpResult | OpError = await inner(
-                op_id, params, caller, surface, services=services, **options
-            )
+            with call_facts():
+                outcome: OpResult | OpError = await inner(
+                    op_id, params, caller, surface, services=services, **options
+                )
         finally:
             _ADMISSION.reset(token)
             _in_flight -= 1

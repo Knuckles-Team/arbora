@@ -55,7 +55,12 @@ def _clean() -> Iterator[None]:
 
 def _component(kind: str, server: str, name: str, body: bytes, **more: Any) -> Any:
     entry = SimpleNamespace(
-        kind=kind, server_name=server, upstream_name=name, summary=name, **more
+        entry_revision=1,
+        kind=kind,
+        server_name=server,
+        upstream_name=name,
+        summary=name,
+        **more,
     )
     return SimpleNamespace(entry=entry, content=SimpleNamespace(body=body))
 
@@ -65,7 +70,9 @@ def _server(name: str, *tools: str, body: bytes = _POLICY, more: Any = ()) -> An
     hints = HINTS["read"]
     rows = [_component("tool", name, t, schema, tool_hints=hints) for t in tools]
     return SimpleNamespace(
-        component=SimpleNamespace(server_name=name, component_id=f"id-{name}"),
+        component=SimpleNamespace(
+            entry_revision=1, server_name=name, component_id=f"id-{name}"
+        ),
         registration=object(),
         content=SimpleNamespace(body=body),
         provides=(*rows, *more),

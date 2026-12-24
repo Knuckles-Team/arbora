@@ -9,6 +9,7 @@ import logging
 import re
 import time
 from collections.abc import Awaitable, Callable, Container, Iterable, Mapping, Sequence
+from functools import partial
 from types import MappingProxyType
 from typing import Any, cast
 
@@ -16,6 +17,7 @@ from arbora.api.domain.fleet.job_loads import JobLoadResult
 from arbora.core.action_names import is_destructive_action, is_read_name
 from arbora.core.fleet_errors import FleetServerNotFound, ToolNotCallable
 from arbora.fleet.catalog_items import CatalogItem, FleetCatalog, ItemKind
+from arbora.fleet.engine_standing import EngineStanding
 from arbora.fleet.multiplexer_guards import (
     item_binding,
     load_cap_refusal,
@@ -231,8 +233,10 @@ class MultiplexerOps(PinOperations):
         probe_for: Callable[[str], Mapping[str, Any] | None] = no_probe,
         tool_ranker: Callable[..., Awaitable[Sequence[str]]] | None = None,
         tool_recorder: ToolRecorder | None = None,
+        standing: EngineStanding | None = None,
     ) -> None:
         self.catalog = catalog
+        self._standing = standing
         #: Called with the caller and the tools one load made visible, so the
         #: attached workstream keeps them (ARBORA-HARNESS-PLUGINS-R017.1).
         self._tool_recorder = tool_recorder
@@ -276,13 +280,13 @@ class MultiplexerOps(PinOperations):
         # target's live probe does. Without it a read-only tool resolves as
         # a write, and the caller never learns the tool's parameters.
         await self._prime((server,))
-        item = await self._tool_item(server, tool)
+        item = await self.held_tool(server, tool)
         if item is None and self._refresh is not None:
             # ARBORA-FLEET-R071: authority is the current catalog. A tool the
             # cached catalog does not hold is re-read from its server once
             # (throttled per server) before the call is refused.
             await self._refresh((server,))
-            item = await self._tool_item(server, tool)
+            item = await self.held_tool(server, tool)
         if item is None:
             raise ToolNotCallable("fleet tool is unavailable")
         if not item.required_scopes.issubset(caller.effective_scopes):
@@ -297,8 +301,17 @@ class MultiplexerOps(PinOperations):
         return item
 
     async def current_tool(self, server: str, tool: str) -> CatalogItem | None:
-        """The tool in the kept catalog; its server is not asked again."""
-        return await self._tool_item(server, tool)
+        """The tool as the engine holds it now; its server is not asked again."""
+        return await self.held_tool(server, tool, shared=False)
+
+    async def held_tool(
+        self, server: str, tool: str, *, shared: bool = True
+    ) -> CatalogItem | None:
+        """The tool of the catalog, once the engine says that it holds it (R101.41)."""
+        find = partial(self._tool_item, server, tool)
+        if self._standing is None:
+            return await find()
+        return await self._standing.current(server, tool, find, shared=shared)
 
     async def tool_status(self, caller: Any, server: str, tool: str) -> dict[str, str]:
         """One tool as the caller may load it now: ``ok`` with its digest, ``gone`` or ``denied``."""

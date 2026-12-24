@@ -19,6 +19,16 @@ def _audit_events(state) -> list[dict[str, str]]:
     return [call.args[0] for call in state.services.audit_write.await_args_list]
 
 
+def _began(
+    events: list[dict[str, str]], op: str, *, refused_to: list[str]
+) -> list[dict[str, str]]:
+    """The entries of acts that began; exactly these persons were refused."""
+    own = [event for event in events if event["op"] == op]
+    refused = [event for event in own if event["result_status"] == "REFUSED"]
+    assert [event["principal"] for event in refused] == refused_to
+    return [event for event in own if event not in refused]
+
+
 @pytest.mark.asyncio
 @pytest.mark.spec("ARBORA-FLEET-R059.8")
 async def test_pin_audit_and_tenant_scoped_admin_view() -> None:
@@ -43,7 +53,7 @@ async def test_pin_audit_and_tenant_scoped_admin_view() -> None:
     )
     assert outcome.code == "OK"
     events = _audit_events(state)
-    pin_events = [event for event in events if event["op"] == "fleet.tools.pin"]
+    pin_events = _began(events, "fleet.tools.pin", refused_to=["carol"])
     unpin_events = [event for event in events if event["op"] == "fleet.tools.unpin"]
     assert len(pin_events) == 2
     assert len(unpin_events) == 1

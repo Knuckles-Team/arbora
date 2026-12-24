@@ -59,6 +59,9 @@ class CatalogItem:
     #: The tenant a feed-event item belongs to (ARBORA-FLEET-R008.2); ``None``
     #: for fleet-wide items. A caller of another tenant never sees the item.
     tenant: str | None = field(default=None, repr=False)
+    #: The revisions of the engine's records of this tool and of its connector
+    #: (ARBORA-FLEET-R101.41); ``None`` when the engine holds no record of the tool.
+    held: tuple[int, int] | None = field(default=None, repr=False)
 
     def public(self) -> dict[str, Any]:
         result: dict[str, Any] = {
@@ -444,7 +447,9 @@ def items_of_server(server: Any) -> tuple[CatalogItem, ...]:
             body=body,
         )
         items.append(
-            _with_engine_tool_contract(item, provided) if kind == "tool" else item
+            _with_engine_tool_contract(item, provided, server)
+            if kind == "tool"
+            else item
         )
     return tuple(items)
 
@@ -464,7 +469,9 @@ def _engine_input_schema(body: bytes) -> dict[str, Any]:
     return schema if isinstance(schema, dict) else {}
 
 
-def _with_engine_tool_contract(item: CatalogItem, provided: Any) -> CatalogItem:
+def _with_engine_tool_contract(
+    item: CatalogItem, provided: Any, server: Any
+) -> CatalogItem:
     """Fill a tool item's schema and hints from the engine (ARBORA-FLEET-R072).
 
     The engine holds the whole imported pack: each tool's content body carries
@@ -483,6 +490,7 @@ def _with_engine_tool_contract(item: CatalogItem, provided: Any) -> CatalogItem:
         secret_arguments=declared_secret_arguments(
             _engine_tool_body(provided.content.body), body=True
         ),
+        held=(provided.entry.entry_revision, server.component.entry_revision),
     )
 
 

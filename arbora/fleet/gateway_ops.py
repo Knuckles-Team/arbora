@@ -15,7 +15,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, fields, replace
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn
 
 from arbora.access.fixed_values import FixedValues, fixed_values
 from arbora.api.domain.fleet.approval_meta import approval_kwargs
@@ -309,6 +309,14 @@ def _what_changed(admitted: AdmittedTool, now: AdmittedTool | None) -> str:
     return ", ".join(
         dict.fromkeys(_CHANGED.get(n, "the credential rule") for n in changed)
     )
+
+
+def _refuse_changed(server: str, changed: str) -> NoReturn:
+    """Refuse a call whose admission does not hold any more; nothing was sent (R101.26)."""
+    from arbora.api.invoke.pipeline import OperationRefused
+
+    reason = f"nothing was sent; changed since the call was admitted: {changed}"
+    raise OperationRefused("UNAVAILABLE", {"server": server, "reason": reason})
 
 
 def _refuse_taken_out(server: str) -> None:
@@ -990,6 +998,13 @@ class FleetGateway:
             raise ToolNotCallable("fleet call denied by policy")
         return descriptor
 
+    async def _check_service_call(
+        self, send: DelegatedCall, server: str, check: Callable[[], Awaitable[str]]
+    ) -> None:
+        """Check here; the transport of a delegated call asks when its session is open."""
+        if send is self._service_call and (changed := await check()):
+            _refuse_changed(server, changed)
+
     async def _send(
         self,
         send: DelegatedCall,
@@ -1006,6 +1021,7 @@ class FleetGateway:
                 return ""
             return _what_changed(admitted, await self._current_tool(server, tool))
 
+        await self._check_service_call(send, server, check)
         token = _ADMISSION.set(check)
         try:
             return await send(server, tool, *args, **options)

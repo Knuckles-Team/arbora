@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import itertools
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import AbstractContextManager
@@ -12,6 +13,7 @@ from medulla.generated.agent_component import (
     AgentComponentContentRequest,
     AgentComponentEntry,
     AgentComponentKind,
+    AgentComponentOpCurrent,
     AgentComponentSearchRequest,
     ComponentProvenanceMcpServer,
     ComponentProvenanceNative,
@@ -20,6 +22,7 @@ from medulla.generated.cluster import send_list_registered_servers
 from medulla.generated.storage import (
     decode_kv_get,
     send_agent_component_content,
+    send_agent_component_current,
     send_agent_component_search,
     send_kv_get,
     send_kv_put,
@@ -44,6 +47,12 @@ from arbora.api.domain.fleet.catalog_reader import (
     ServerRegistration,
 )
 from arbora.api.domain.fleet.mcp_resource_reconciliation import receipt_from_engine
+from arbora.fleet.engine_standing import (
+    Component,
+    ToolStanding,
+    server_component,
+    tool_component,
+)
 from arbora.fleet.stored_bodies import BODIES_KEY, BODIES_NAMESPACE
 
 _KINDS = MappingProxyType(
@@ -254,6 +263,29 @@ class GeneratedFleetCatalogPort:
             body=result.body,
             receipt=self._receipt(COMPONENT_CONTENT_SOURCE, self._context.tenant_id),
         )
+
+    async def tool_standing(self, server: str, tool: str) -> ToolStanding:
+        """What the engine holds of one tool and its connector now (R101.41)."""
+        with self._bind_graph(self._tenant_graph):
+            held, connector = await asyncio.gather(
+                self._component_now(tool_component(server, tool)),
+                self._component_now(server_component(server)),
+            )
+        return ToolStanding(held, connector)
+
+    async def _component_now(self, component_id: str) -> Component | None:
+        entry = await send_agent_component_current(
+            self._tenant,
+            AgentComponentOpCurrent(
+                op="current",
+                tenant_id=self._context.tenant_id,
+                component_id=component_id,
+            ),
+            self._tenant_graph,
+        )
+        if entry is None:
+            return None
+        return Component(entry.lifecycle.value, entry.entry_revision)
 
     async def stored_bodies(self) -> bytes | None:
         """The record of the component bodies (ARBORA-FLEET-R067.2), if there is one."""

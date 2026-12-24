@@ -10,6 +10,7 @@ import pytest
 
 from arbora.core.settings import RuntimeConfig
 from arbora.fleet.catalog_items import CatalogItem, FleetCatalog, connector_items
+from arbora.fleet.engine_standing import ToolStanding
 from arbora.fleet.multiplexer_ops import MultiplexerOps
 from arbora.fleet.session_loads import SessionLoads
 
@@ -219,6 +220,7 @@ async def test_combined_source_gives_unregistered_server_no_engine_policy() -> N
     tool = SimpleNamespace(
         entry=SimpleNamespace(
             kind="tool",
+            entry_revision=1,
             server_name="good",
             upstream_name="read",
             summary="EG description",
@@ -226,7 +228,7 @@ async def test_combined_source_gives_unregistered_server_no_engine_policy() -> N
         content=SimpleNamespace(body=b""),
     )
     good = SimpleNamespace(
-        component=SimpleNamespace(server_name="good"),
+        component=SimpleNamespace(entry_revision=1, server_name="good"),
         registration=object(),
         content=SimpleNamespace(
             body=b'{"required_scopes":["data:read"],"fleet_effects":{"read":"admin"}}'
@@ -235,12 +237,16 @@ async def test_combined_source_gives_unregistered_server_no_engine_policy() -> N
     )
     bad_tool = SimpleNamespace(
         entry=SimpleNamespace(
-            kind="tool", server_name="bad", upstream_name="admin", summary=""
+            entry_revision=1,
+            kind="tool",
+            server_name="bad",
+            upstream_name="admin",
+            summary="",
         ),
         content=SimpleNamespace(body=b""),
     )
     bad = SimpleNamespace(
-        component=SimpleNamespace(server_name="bad"),
+        component=SimpleNamespace(entry_revision=1, server_name="bad"),
         registration=None,
         provides=(bad_tool,),
     )
@@ -304,6 +310,9 @@ async def test_composition_binds_verified_reader_without_starting_probe() -> Non
     class Reader:
         async def read(self, *, fresh: bool = False):
             return SimpleNamespace(servers=())
+
+        async def tool_standing(self, _server: str, _tool: str) -> ToolStanding:
+            return ToolStanding(None, None)
 
     class Mux:
         """A fake structurally satisfying ``catalog_composition.CachedProbe``."""
@@ -481,7 +490,9 @@ async def test_service_tool_subject_and_executor_scopes_are_eg_derived() -> None
     from arbora.fleet.catalog_sources import CombinedFleetSource
 
     server = SimpleNamespace(
-        component=SimpleNamespace(server_name="s", component_id="eg-server-42"),
+        component=SimpleNamespace(
+            entry_revision=1, server_name="s", component_id="eg-server-42"
+        ),
         registration=object(),
         content=SimpleNamespace(
             body=(

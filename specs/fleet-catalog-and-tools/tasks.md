@@ -632,6 +632,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T9124 [US1] ARBORA-FLEET-R101.26 A running call goes on while its own admission holds.
 - [ ] T9125 [US1] ARBORA-FLEET-R101.27 A configured connector is served before its release is proven.
 - [ ] T9483 [US1] ARBORA-FLEET-R101.40 An administrator confirms the tools of a connector without a proven pack once. Size: S, 1 PR, 3 hours.
+- [ ] T9487 [US1] ARBORA-FLEET-R101.41 What the engine took away is refused at the next call. Size: S, 1 PR, 3 hours.
 - [ ] T9126 [US1] ARBORA-FLEET-R101.28 An external server of the fleet file is held at what it served first.
 - [ ] T621 [US1] ARBORA-FLEET-R101.18 An unread registry is reported, and the configured servers stay served.
 - [ ] T9180 [US1] ARBORA-FLEET-R101.21 The service credential of arbora goes only to an address that the deployment names.

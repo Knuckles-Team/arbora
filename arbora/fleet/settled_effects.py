@@ -64,7 +64,8 @@ def with_settled_effects(
         name: _strictest(effects, _floor(view, name, before))
         for name, effects in packs.items()
     }
-    _apply(merged, {name: known[name] for name in known if known[name] != packs[name]})
+    # A kept answer of the server can be older than the pack, so it never makes it milder.
+    _apply(merged, known)
     _apply(merged, _declared(view, known))
     return known
 

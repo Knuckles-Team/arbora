@@ -53,6 +53,7 @@
 - Every tool of a configured connector asks a person for each call until its release is proven, or until an administrator has confirmed the connector's tools and effects once. `fleet.servers` shows the call that confirms them. A new tool asks again.
 - An approval of a connector call counts only for the tool as it was when the person was asked. A tool with another description or input schema makes the plan stale.
 - The audit records an operation that was refused, with the status `denied` and the reason. The observer calls a request `admitted` only when it ran or was reserved, and `held` when its plan waits for a person.
+- Each call of a connector tool asks the engine whether it still holds the tool. A withdrawn tool is refused at the next call, a newer pack counts at once, and without an answer of the engine the call is refused.
 - Prompts and resources of a connector are refused where a call of its tools is refused: when the connector is taken out, and inside an agent run, a plan or a program when the operator lists the server as one with secrets.
 - An operation for arbora itself is refused to every other service account.
 - The audit entry of a connector call names a release that is not proven.
