@@ -11,7 +11,6 @@ import contextlib
 import hashlib
 import json
 import logging
-import re
 from collections.abc import (
     Awaitable,
     Callable,
@@ -32,11 +31,7 @@ from arbora.fleet.onboarding_steps import (
     step_refusal,
 )
 from arbora.fleet.stored_bodies import BODIES_NAMESPACE
-from arbora.semantic_provisioning import (
-    ConnectorPackRejected,
-    bind_session_graph,
-    catalog_content_digest,
-)
+from arbora.semantic_provisioning import bind_session_graph, catalog_content_digest
 from arbora.version import __version__
 
 if TYPE_CHECKING:
@@ -78,8 +73,6 @@ OF_THE_CONTENT: Final = frozenset(
 #: Refusals that another pack can lift, so they count until another one is imported. Every
 #: refused catalog is one too: it is judged beside what the other packs declare.
 OF_THE_FLEET: Final = frozenset({"UNRESOLVED_REFERENCE"})
-#: The code at the head of each violation of a rejected pack.
-_VIOLATION = re.compile(r"(?:^|: |; )([A-Z][A-Z0-9_]+):")
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,6 +86,8 @@ class Refusal:
     detail: str
     #: Whether another pack can lift it.
     of_the_fleet: bool = False
+    #: The engine's code of each violation of a rejected pack.
+    violations: tuple[str, ...] = ()
 
 
 def content_key(pack: Any) -> str:
@@ -116,14 +111,14 @@ def kept_form(
     seen = step_refusal(step, fault)
     if seen is None:
         return None
-    codes = {seen.code}
-    if seen.code == ConnectorPackRejected.code:
-        # The step's own text is cut off; its cause names every violation.
-        codes = set(_VIOLATION.findall(str(fault.__cause__ or fault)))
-    if not codes or not codes <= OF_THE_CONTENT | OF_THE_FLEET:
+    # A rejected pack without a list of violations keeps its own code, which is not listed.
+    codes = set(seen.violations or (seen.code,))
+    if not codes <= OF_THE_CONTENT | OF_THE_FLEET:
         return None
     alone = step == IMPORT_STEP and codes <= OF_THE_CONTENT
-    return Refusal(content(), step, seen.code, seen.detail, of_the_fleet=not alone)
+    return Refusal(
+        content(), step, seen.code, seen.detail, not alone, tuple(seen.violations)
+    )
 
 
 @dataclass(slots=True)
@@ -157,7 +152,9 @@ class KeptRefusals:
         kept = self._kept.get(f"{step}:{connector}")
         if kept is None or kept.content != content():
             return None
-        return OnboardingStepRefused(kept.step, kept.code, kept.detail)
+        refusal = OnboardingStepRefused(kept.step, kept.code, kept.detail)
+        refusal.violations = kept.violations
+        return refusal
 
     async def write(self, writes: Sequence[CatalogWrite], send: SendCatalogs) -> Faults:
         """Send the catalogs that this engine did not refuse before; name every refusal."""
@@ -246,4 +243,9 @@ async def _stored(client: Any, graph: str, engine: str) -> dict[str, Refusal]:
 
 
 def _refusals(rows: Iterable[tuple[str, Any]]) -> Iterable[tuple[str, Refusal]]:
-    return ((key, Refusal(**row)) for key, row in rows)
+    return ((key, _refusal(**row)) for key, row in rows)
+
+
+def _refusal(*, violations: Iterable[str] = (), **row: Any) -> Refusal:
+    """One stored refusal; the record holds its violations as a list."""
+    return Refusal(**row, violations=tuple(violations))

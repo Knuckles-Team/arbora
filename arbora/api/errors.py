@@ -894,8 +894,9 @@ def _typed_reason(details: Mapping[str, Any]) -> dict[str, str]:
 def _retry_hint(details: Mapping[str, Any]) -> dict[str, int]:
     """After how many seconds the same call is worth another try (ARBORA-FLEET-R062)."""
     seconds = details.get("retry_after_s")
-    usable = type(seconds) is int and 0 < seconds <= 3600
-    return {"retry_after_s": seconds} if usable else {}
+    if type(seconds) is int and 0 < seconds <= 3600:
+        return {"retry_after_s": seconds}
+    return {}
 
 
 def _coverage_details(details: Mapping[str, Any]) -> dict[str, Any]:

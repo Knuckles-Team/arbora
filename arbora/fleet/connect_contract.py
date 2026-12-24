@@ -200,8 +200,6 @@ def check_resource_sizes(pack: Any, max_bytes: int | None = None) -> None:
 
 def contract_rejection_code(error: BaseException) -> str | None:
     """The engine contract code named in one import refusal, if any."""
-    text = str(error)
-    for code in ("SEED_SHACL_VIOLATION", "SHACL_VIOLATION", "ONTOLOGY_INVALID"):
-        if code in text:
-            return code
-    return None
+    named = {getattr(error, "code", ""), *getattr(error, "violations", ())}
+    contract = ("SEED_SHACL_VIOLATION", "SHACL_VIOLATION", "ONTOLOGY_INVALID")
+    return next(filter(named.__contains__, contract), None)

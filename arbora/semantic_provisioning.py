@@ -33,6 +33,7 @@ from collections.abc import (
     Sequence,
 )
 from contextlib import AbstractContextManager
+from operator import attrgetter, methodcaller
 from typing import Any
 
 from medulla import EngineResponseError
@@ -79,6 +80,11 @@ class ConnectorPackRejected(SemanticProvisioningError):
 
     #: With a stable code the one-shot command prints the message (ARBORA-DEPLOY-R019.4).
     code = "CONNECTOR_PACK_REJECTED"
+
+    def __init__(self, message: str, violations: Iterable[Any] = ()) -> None:
+        self.args = (message,)
+        #: The engine's code of each violation; who decides reads these, not the message.
+        self.violations = tuple(map(str, violations))
 
 
 def bind_session_graph(graph: str) -> AbstractContextManager[object]:
@@ -619,27 +625,34 @@ def _undecodable_rejection(
     raw = payload.get("violations")
     if not isinstance(raw, (list, tuple)):
         return None
+    named = _mappings(raw)
     violations = [
         f"{item.get('code', '')}:{item.get('uri') or ''}:{item.get('detail', '')}"
-        for item in raw
-        if isinstance(item, Mapping)
+        for item in named
     ]
     return ConnectorPackRejected(
         f"ConnectorPack import of {connector!r} was rejected "
         f"(engine_contract_mismatch: medulla client {_client_version()} "
-        "cannot decode the engine's result): " + "; ".join(violations)
+        "cannot decode the engine's result): " + "; ".join(violations),
+        map(methodcaller("get", "code", ""), named),
     )
+
+
+def _mappings(raw: Iterable[Any]) -> list[Mapping[str, Any]]:
+    return [item for item in raw if isinstance(item, Mapping)]
 
 
 def _rejection(result: Any, connector: str) -> SemanticProvisioningError | None:
     if getattr(result, "result", None) != "rejected":
         return None
+    found = tuple(getattr(result, "violations", ()))
     violations = [
         f"{violation.code.value}:{violation.uri or ''}:{violation.detail}"
-        for violation in getattr(result, "violations", ())
+        for violation in found
     ]
     return ConnectorPackRejected(
-        f"ConnectorPack import of {connector!r} was rejected: " + "; ".join(violations)
+        f"ConnectorPack import of {connector!r} was rejected: " + "; ".join(violations),
+        map(attrgetter("code.value"), found),
     )
 
 

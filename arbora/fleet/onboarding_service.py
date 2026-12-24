@@ -96,6 +96,11 @@ _JOINABLE = frozenset({OnboardingState.DEBOUNCING, OnboardingState.RUNNING})
 MASS_WITHDRAWAL_CODE = "PACK_MASS_WITHDRAWAL"
 
 
+def _awaits_approval(fault: Exception) -> bool:
+    """Whether an approval lifts everything that stopped the pack."""
+    return set(getattr(fault, "violations", ())) == {MASS_WITHDRAWAL_CODE}
+
+
 @dataclass(slots=True)
 class FleetOnboardingService:
     """The boot-time background pass and its periodic renewal."""
@@ -736,9 +741,7 @@ class HandshakeOnboarder:
             with use_actor(session.actor), use_session(session):
                 outcome = asyncio.run(self._pass(endpoint, info, trigger))
         except Exception as exc:
-            if getattr(
-                exc, "code", None
-            ) == MASS_WITHDRAWAL_CODE or MASS_WITHDRAWAL_CODE in str(exc):
+            if _awaits_approval(exc):
                 logger.warning(
                     "%s: handshake pass awaits mass-withdrawal approval", endpoint.name
                 )

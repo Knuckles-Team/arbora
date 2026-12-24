@@ -99,7 +99,7 @@ def _counted_pack(release: bytes = b"m1", prompts: int = 1):
     from medulla.connector_pack import PackAnnotations
     from medulla.generated.connector_pack import PackEntryKind, PackSection
 
-    from tests.fleet.test_connect_contract import contract_pack
+    from tests.fleet.test_connect_contract import PackEntry, contract_pack
 
     def _section(body: bytes) -> PackSection:
         return PackSection(
@@ -120,7 +120,7 @@ def _counted_pack(release: bytes = b"m1", prompts: int = 1):
     for kind, name in kinds:
         kind_enum = PackEntryKind.TOOL if kind == "tool" else PackEntryKind.PROMPT
         entries.append(
-            types.SimpleNamespace(
+            PackEntry(
                 kind=kind_enum,
                 name=name,
                 uri="",
@@ -201,11 +201,12 @@ async def test_registration_and_release_start_one_pass_each(monkeypatch) -> None
 async def test_orphan_refusal_marks_contract_rejected_and_admits_no_tools(
     monkeypatch,
 ) -> None:
-    from arbora.semantic_provisioning import SemanticProvisioningError
+    from arbora.fleet.onboarding_steps import OnboardingStepRefused
+    from arbora.semantic_provisioning import ConnectorPackRejected
 
-    failure = SemanticProvisioningError("rejected: ONTOLOGY_INVALID:u:ONTOLOGY_ORPHAN")
+    failure = ConnectorPackRejected("rejected", ("ONTOLOGY_INVALID",))
     onboarding, _ = make_onboarding([_counted_pack()], monkeypatch, error=failure)
-    with pytest.raises(SemanticProvisioningError):
+    with pytest.raises(OnboardingStepRefused):
         await onboarding.onboard(ENDPOINT, auth=None)
     record = onboarding.surfaces["crm"]
     assert record["onboarding_state"] == "contract_rejected"

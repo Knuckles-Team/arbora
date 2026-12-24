@@ -445,6 +445,31 @@ def test_large_shrink_on_handshake_waits_for_mass_withdrawal_approval(
     assert isinstance(onboarder.onboarding, FleetOnboarding)
 
 
+# spec: ARBORA-FLEET-R041.10
+@pytest.mark.parametrize(
+    "codes", [("MALFORMED_BODY",), ("MALFORMED_BODY", "PACK_MASS_WITHDRAWAL")]
+)
+def test_only_the_code_of_the_engine_asks_for_an_approval(
+    codes: tuple[str, ...], eg: _Registry, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A text that names the code holds nothing, nor does a fault no approval lifts."""
+
+    async def rejected(self: Any, pack: Any, **_options: Any) -> Any:
+        found = [
+            SimpleNamespace(
+                code=SimpleNamespace(value=code), uri="", detail="PACK_MASS_WITHDRAWAL"
+            )
+            for code in codes
+        ]
+        return SimpleNamespace(result="rejected", violations=found)
+
+    monkeypatch.setattr(_RecordingSink, "import_pack", rejected)
+    onboarder, mux, clock = _setup(eg)
+    _handshake(mux, tools=_tools("lookup"))
+    _run(onboarder, clock)
+    assert _record(mux)["state"] != "awaiting_approval"
+
+
 # spec: ARBORA-FLEET-R041.18
 def test_handshake_pass_scopes_its_loop_transports(
     eg: _Registry, monkeypatch: pytest.MonkeyPatch

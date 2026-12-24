@@ -22,6 +22,8 @@ class OnboardingStepRefused(Exception):
         self.step = step
         self.code = code
         self.detail = detail
+        #: The engine's code of each violation of a rejected pack.
+        self.violations: tuple[str, ...] = ()
         hint = " (engine-side classification gap)" if _UNCLASSIFIED in detail else ""
         super().__init__(f"{step} refused {code}: {detail}{hint}")
 
@@ -34,7 +36,9 @@ def step_refusal(step: str, exc: Exception) -> OnboardingStepRefused | None:
     detail = str(getattr(exc, "detail", None) or getattr(exc, "message", "") or "")
     if not detail:
         detail = str(exc).removeprefix(f"{code}: ")
-    return OnboardingStepRefused(step, code, detail[:400])
+    refusal = OnboardingStepRefused(step, code, detail[:400])
+    refusal.violations = tuple(getattr(exc, "violations", ()))
+    return refusal
 
 
 @contextlib.contextmanager

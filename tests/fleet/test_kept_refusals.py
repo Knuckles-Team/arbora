@@ -40,6 +40,12 @@ pytestmark = pytest.mark.spec("ARBORA-FLEET-R041.17.10")
 SEED = "ConnectorPack import of 'c' was rejected: SEED_INVALID:seed://catalog:no"
 
 
+def _rejected(detail: str) -> ConnectorPackRejected:
+    """The rejection with the codes that the engine gave beside the text."""
+    codes = ("SEED_INVALID", "UNRESOLVED_REFERENCE", "CLASS_IN_USE")
+    return ConnectorPackRejected(detail, filter(detail.__contains__, codes))
+
+
 class _Engine:
     """The three engine methods behind the record."""
 
@@ -110,9 +116,7 @@ async def _started(engine: _Engine) -> KeptRefusals:
 def test_only_a_refusal_that_lasts_is_kept(
     step: str, code: str, detail: str, kept: bool, of_the_fleet: bool
 ) -> None:
-    refusal = (
-        EngineResponseError(code, detail) if code else ConnectorPackRejected(detail)
-    )
+    refusal = EngineResponseError(code, detail) if code else _rejected(detail)
     form = kept_form(lambda: "content", step, refusal)
     assert (form is not None) is kept
     assert getattr(form, "of_the_fleet", False) is of_the_fleet
@@ -121,7 +125,7 @@ def test_only_a_refusal_that_lasts_is_kept(
 def test_a_violation_beyond_the_cut_off_text_counts_too() -> None:
     long = f"{SEED}{'o' * 500}; CLASS_IN_USE:x:y"
     with pytest.raises(OnboardingStepRefused) as refused, onboarding_step(IMPORT_STEP):
-        raise ConnectorPackRejected(long)
+        raise _rejected(long)
     assert "CLASS_IN_USE" not in refused.value.detail
     assert kept_form(lambda: "content", IMPORT_STEP, refused.value) is None
 
@@ -131,7 +135,7 @@ async def test_the_record_counts_for_the_same_content_and_the_same_engine(
 ) -> None:
     engine = _Engine(monkeypatch)
     first = await _started(engine)
-    first.note(IMPORT_STEP, "c", lambda: "one", ConnectorPackRejected(SEED))
+    first.note(IMPORT_STEP, "c", lambda: "one", _rejected(SEED))
     await first.save(lambda: (engine, "g"))
     second = await _started(engine)
     assert _said(second.of(IMPORT_STEP, "c", lambda: "one")) == SEED
@@ -149,7 +153,7 @@ async def test_an_imported_pack_lifts_what_waited_for_the_others(
     refusals = await _started(_Engine(monkeypatch))
     no_class = EngineResponseError("SHACL_VIOLATION", "no class")
     refusals.note(CATALOG_STEP, "a", lambda: "x", no_class)
-    refusals.note(IMPORT_STEP, "b", lambda: "y", ConnectorPackRejected(SEED))
+    refusals.note(IMPORT_STEP, "b", lambda: "y", _rejected(SEED))
     refusals.note(CATALOG_STEP, "c", lambda: "z", None)
     assert _said(refusals.of(CATALOG_STEP, "a", lambda: "x")) == "no class"
     refusals.note(IMPORT_STEP, "c", lambda: "z", None)
@@ -182,7 +186,7 @@ def test_a_refused_pack_is_sent_once_and_again_when_something_changed(
     async def import_pack(_sink: Any, pack: Any, **_options: Any) -> Any:
         sent.append(pack.connector)
         if pack.connector == ALPHA.name:
-            raise ConnectorPackRejected(SEED)
+            raise _rejected(SEED)
         return SimpleNamespace(result="imported")
 
     monkeypatch.setattr(_RecordingSink, "import_pack", import_pack)

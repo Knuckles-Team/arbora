@@ -120,6 +120,13 @@ class _GraphSession:
         return self
 
 
+class PackEntry(types.SimpleNamespace):
+    """One entry; its content is what a kept refusal takes the digest of."""
+
+    def model_dump(self, mode: str) -> dict[str, str]:
+        return {"uri": self.uri, "name": self.name, "body": self.body.sha256}
+
+
 def contract_pack(seed: bytes | None = b"seed-v1", manifest: bytes = b"m1"):
     import hashlib
 
@@ -136,7 +143,7 @@ def contract_pack(seed: bytes | None = b"seed-v1", manifest: bytes = b"m1"):
     _annotations = PackAnnotations()
 
     entries = [
-        types.SimpleNamespace(
+        PackEntry(
             kind=PackEntryKind.RESOURCE,
             name="n",
             uri="connector://resources",
@@ -147,7 +154,7 @@ def contract_pack(seed: bytes | None = b"seed-v1", manifest: bytes = b"m1"):
             annotations=_annotations,
             references=[],
         ),
-        types.SimpleNamespace(
+        PackEntry(
             kind=PackEntryKind.RESOURCE,
             name="n",
             uri="ontology:crm",
@@ -161,7 +168,7 @@ def contract_pack(seed: bytes | None = b"seed-v1", manifest: bytes = b"m1"):
     ]
     if seed is not None:
         entries.append(
-            types.SimpleNamespace(
+            PackEntry(
                 kind=PackEntryKind.RESOURCE,
                 name="n",
                 uri="seed://identity",
@@ -277,7 +284,8 @@ async def test_list_changed_reaches_onboard(monkeypatch) -> None:
 @pytest.mark.spec("ARBORA-FLEET-R036.4")
 @pytest.mark.asyncio
 async def test_contract_refusals(monkeypatch) -> None:
-    from arbora.semantic_provisioning import SemanticProvisioningError
+    from arbora.fleet.onboarding_steps import OnboardingStepRefused
+    from arbora.semantic_provisioning import ConnectorPackRejected
 
     onboarding, imports = make_onboarding([contract_pack(seed=None)], monkeypatch)
     await onboarding.onboard(ENDPOINT, auth=None)
@@ -296,9 +304,9 @@ async def test_contract_refusals(monkeypatch) -> None:
     assert onboarding.surfaces["crm"]["contract"]["outcome"] == "contract_rejected"
 
     for code in ("ONTOLOGY_INVALID", "SHACL_VIOLATION", "SEED_SHACL_VIOLATION"):
-        failure = SemanticProvisioningError(f"import was rejected: {code}:u:d")
+        failure = ConnectorPackRejected("import was rejected", (code,))
         onboarding, _ = make_onboarding([contract_pack()], monkeypatch, error=failure)
-        with pytest.raises(SemanticProvisioningError):
+        with pytest.raises(OnboardingStepRefused):
             await onboarding.onboard(ENDPOINT, auth=None)
         contract = onboarding.surfaces["crm"]["contract"]
         assert contract["outcome"] == "contract_rejected" and contract["reason"] == code
@@ -340,14 +348,14 @@ def _seeded_pack() -> types.SimpleNamespace:
     from medulla.generated.connector_pack import PackEntryKind
 
     entries = [
-        types.SimpleNamespace(
+        PackEntry(
             kind=PackEntryKind.RESOURCE,
             name="n",
             uri="connector://resources",
             body=b"m1",
         ),
         *(
-            types.SimpleNamespace(
+            PackEntry(
                 kind="seed_part", name=key, uri=f"seed://{key}", body=b"<s> <p> <o> .\n"
             )
             for key in ("identity", "catalog", "references")
