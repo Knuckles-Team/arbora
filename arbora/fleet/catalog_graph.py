@@ -20,6 +20,7 @@ import json
 import logging
 import re
 from collections.abc import Collection, Iterable, Iterator, Mapping
+from types import MappingProxyType
 from typing import Any
 from urllib.parse import quote
 
@@ -115,14 +116,26 @@ def prompt_targets(definition: Mapping[str, Any]) -> list[str]:
     return list(dict.fromkeys(targets))
 
 
-def _tool_action(definition: Mapping[str, Any]) -> str:
-    annotations = definition.get("annotations") or {}
-    if isinstance(annotations, Mapping):
-        if annotations.get("readOnlyHint") or annotations.get("read_only_hint"):
-            return f"{SCHEMA}SearchAction"
-        if annotations.get("destructiveHint") or annotations.get("destructive_hint"):
-            return f"{SCHEMA}DeleteAction"
-    return f"{SCHEMA}UpdateAction"
+#: What ``side_effects`` says about reading; a network call alone says nothing.
+_READS_WITH = MappingProxyType(
+    {"none": True, "workspace_write": False, "external_write": False}
+)
+_READS = ({True}, {True, None})
+
+
+def _tool_action(entry: Any) -> str:
+    """The kind of action of a tool, from its entry in the pack's index.
+
+    When the statements of the entry contradict each other, the stricter one counts. A
+    tool counts as reading only when the entry says so.
+    """
+    stated = getattr(entry, "annotations", None)
+    if getattr(stated, "destructive_hint", None) is True:
+        return f"{SCHEMA}DeleteAction"
+    effects = getattr(stated, "side_effects", None)
+    hint = getattr(stated, "read_only_hint", None)
+    said = {hint, _READS_WITH.get(getattr(effects, "value", effects))}
+    return f"{SCHEMA}{'SearchAction' if said in _READS else 'UpdateAction'}"
 
 
 def pack_classes(pack: Any) -> dict[str, str]:
@@ -241,7 +254,7 @@ def catalog_triples(
             tools[name] = node
             document = _json(body)
             triples += _asset(node, f"{CAT}ToolAsset", name, conn, digest)
-            triples.append((node, f"{CAT}actionType", _tool_action(document)))
+            triples.append((node, f"{CAT}actionType", _tool_action(entry)))
             description = document.get("description")
             if isinstance(description, str) and description.strip():
                 triples.append((node, RDFS_COMMENT, (description.strip()[:500],)))

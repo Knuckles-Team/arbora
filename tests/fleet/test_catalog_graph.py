@@ -12,6 +12,7 @@ from urllib.parse import quote
 
 import pytest
 from medulla import EngineResponseError
+from medulla.connector_pack import PackAnnotations
 
 from arbora.fleet import catalog_graph, catalog_write
 from arbora.fleet import onboarding_capture as _onboarding_capture
@@ -34,11 +35,19 @@ from arbora.fleet.kept_refusals import KeptRefusals
 from arbora.fleet.onboarding_steps import OnboardingStepRefused
 from tests.engine_wire import applied
 
+SAYS_NOTHING = PackAnnotations()
 
-def _entry(kind: str, name: str, uri: str, body: Any) -> SimpleNamespace:
+
+def _entry(
+    kind: str, name: str, uri: str, body: Any, stated: PackAnnotations = SAYS_NOTHING
+) -> SimpleNamespace:
     data = body if isinstance(body, bytes) else json.dumps(body).encode("utf-8")
     return SimpleNamespace(
-        kind=SimpleNamespace(value=kind), name=name, uri=uri, body=data
+        kind=SimpleNamespace(value=kind),
+        name=name,
+        uri=uri,
+        body=data,
+        annotations=stated,
     )
 
 
@@ -62,7 +71,8 @@ def _pack() -> SimpleNamespace:
             "tool",
             "servicenow_get_incidents",
             "tool://servicenow-mcp/servicenow_get_incidents",
-            {"description": "List incidents", "annotations": {"readOnlyHint": True}},
+            {"description": "List incidents"},
+            PackAnnotations(read_only_hint=True, side_effects="network"),
         ),
         _entry(
             "prompt",
@@ -703,3 +713,31 @@ def test_what_is_stored_of_an_item_is_asked_for_without_the_rest_of_the_graph() 
         (item.value, link.value, label.value),
         (item.value, link.value, assigned.value),
     ]
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.17")
+@pytest.mark.parametrize(
+    ("stated", "action"),
+    [
+        ({"read_only_hint": True, "side_effects": "network"}, "SearchAction"),
+        ({"side_effects": "none"}, "SearchAction"),
+        ({"read_only_hint": False, "side_effects": "external_write"}, "UpdateAction"),
+        ({"destructive_hint": True}, "DeleteAction"),
+        # Nothing said, or not enough.
+        ({}, "UpdateAction"),
+        ({"side_effects": "network"}, "UpdateAction"),
+        # Contradictions: the stricter statement counts.
+        ({"read_only_hint": True, "side_effects": "workspace_write"}, "UpdateAction"),
+        ({"read_only_hint": False, "side_effects": "none"}, "UpdateAction"),
+        ({"read_only_hint": True, "destructive_hint": True}, "DeleteAction"),
+    ],
+)
+def test_the_kind_of_a_tool_comes_from_its_entry_in_the_index(
+    stated: dict[str, Any], action: str
+) -> None:
+    # What the text of the tool claims about itself does not count.
+    body = {"description": "x", "annotations": {"readOnlyHint": True}}
+    entry = _entry("tool", "t", "tool://c/t", body, PackAnnotations(**stated))
+    pack = SimpleNamespace(archive=SimpleNamespace(entries=[entry]))
+    kinds = [o for _, p, o in catalog_triples("c", pack) if p == f"{CAT}actionType"]
+    assert kinds == [f"http://schema.org/{action}"]
