@@ -758,10 +758,8 @@ def actor_from_claims(claims: dict[str, Any], config: RuntimeConfig) -> ActorCon
     * ``roles`` ← the *base capability set* = role claims (``roles`` /
       Keycloak ``realm_access.roles`` / ``resource_access.*.roles``) ∪
       ``scope``/``scp`` ∪ group-derived capabilities (Okta ``groups`` /
-      Keycloak group mapper, via the optional ``IDENTITY_GROUP_CAPABILITY_MAP``
-      config; a group defaults to a same-named capability). This is what ACL
-      checks read, so a group membership natively grants access with no
-      per-consumer change.
+      Keycloak group mapper, via the optional ``IDENTITY_GROUP_CAPABILITY_MAP``;
+      a group defaults to a same-named capability). ACL checks read this set.
     * ``groups`` ← the raw normalized group set (retained for k8s impersonation).
     * ``tenant_id`` ← ``tenant_id`` | ``tenant`` | ``org_id`` | ``tid`` | ``org``
     * ``actor_type`` ← HUMAN when an ``email`` claim is present, else

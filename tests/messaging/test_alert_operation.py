@@ -84,6 +84,11 @@ def _alert_request(body: Any) -> Any:
     )
 
 
+def _drained(events: Any) -> list[Any]:
+    """What waits in the queue; other tests of the process leave events there."""
+    return [events.get_nowait() for _ in range(events.qsize())]
+
+
 ALERTS = {"alerts": [{"status": "firing", "labels": {"alertname": "NodeDown"}}]}
 
 
@@ -95,11 +100,11 @@ async def test_an_alert_is_kept_as_an_event_and_sent_to_no_chat(
     from arbora.messaging.alert_intake import _handle
     from arbora.observer import emit as observer
 
-    before = observer.events().qsize()
+    _drained(observer.events())
     response = await _handle(_alert_request(body))
     assert json.loads(response.text) == {"ok": True, "events": 1}
-    assert observer.events().qsize() == before + 1
-    assert observer.events().get_nowait().kind == observer.ObserverKind.ALERT
+    [kept] = _drained(observer.events())
+    assert kept.kind == observer.ObserverKind.ALERT
     assert telegram.sent == []
 
 

@@ -12,7 +12,11 @@ import pytest
 from arbora.api.errors import EngineRefusal
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import client_sessions
-from arbora.api.ops.identity import handle_clients_get, handle_clients_list
+from arbora.api.ops.identity import (
+    handle_clients_get,
+    handle_clients_list,
+    handle_sessions_revoke,
+)
 from arbora.identity.client_session import session_node_id
 from arbora.mcp_server.served_engine import ServedEngine
 from arbora.security.actor_context import ActorContext, ActorType
@@ -77,6 +81,8 @@ class TwoWriters:
         self.process: dict[str, dict[str, Any]] = {}
         self.own: dict[str, dict[str, Any]] = {}
         self.refuses = False
+        self.asked: list[str] = []
+        self.changed: list[str] = []
 
     def add(self, held: dict[str, dict[str, Any]], who: str, session_id: str) -> None:
         record = {"principal": who, "tenant": TENANT, "session_id": session_id}
@@ -103,6 +109,7 @@ class TwoWriters:
         self, _context: Any, method: str, params: Any, *, scope: str
     ) -> Any:
         assert scope == "node:read"
+        self.asked.append(method)
         return self._answer(self.process, method, params)
 
 
@@ -160,3 +167,74 @@ def test_somebody_elses_record_is_as_absent_as_none(records: TwoWriters) -> None
     assert shown["value"]["client"]["principal"] == "usr:bob"
     with pytest.raises(Exception, match="CLIENT_NOT_FOUND"):
         asyncio.run(handle_clients_get(context(caller("usr:ada")), ask, OP))
+
+
+def test_the_asked_page_does_not_set_the_number_of_questions(
+    records: TwoWriters,
+) -> None:
+    for number in range(300):
+        records.add(records.process, "usr:bob", f"s{number:03}")
+    records.add(records.process, "usr:ada", "t1")
+    records.add(records.process, "usr:ada", "t2")
+    ada = caller("usr:ada", scopes=frozenset({"identity:self"}))
+    params = {"limit": 1, "cursor": None}
+    answer: Any = asyncio.run(handle_clients_list(context(ada), params, OP))
+    assert [row["session_id"] for row in answer["value"]["clients"]] == ["t1"]
+    assert answer["value"]["next_cursor"] == session_node_id(TENANT, "t1")
+    assert records.asked == ["GetNodesByLabel"]
+
+
+def test_one_request_reads_a_limited_number_of_pages(
+    records: TwoWriters, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(client_sessions, "_PAGE", 2)
+    monkeypatch.setattr(client_sessions, "_PAGES", 3)
+    records.add(records.process, "usr:ada", "a1")
+    for number in range(20):
+        records.add(records.process, "usr:bob", f"s{number:02}")
+    ada = context(caller("usr:ada", scopes=frozenset({"identity:self"})))
+    params: dict[str, Any] = {"limit": 5, "cursor": None}
+    first: Any = asyncio.run(handle_clients_list(ada, params, OP))
+    # There may be more, so the answer does not look complete.
+    params["cursor"] = first["value"]["next_cursor"]
+    assert params["cursor"] == session_node_id(TENANT, "a1")
+    assert len(records.asked) == 3
+    with pytest.raises(OperationRefused) as refused:
+        asyncio.run(handle_clients_list(ada, params, OP))
+    assert refused.value.code == "UNAVAILABLE"
+    assert "s0" not in str(refused.value.details)
+    assert len(records.asked) == 6
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R029.5")
+def test_a_record_of_another_writer_stops_nobody_elses_runs(
+    records: TwoWriters, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stopped: list[str] = []
+    registry = SimpleNamespace(
+        revoke_caller=lambda _tenant, who, _reason: stopped.append(who) or 1
+    )
+    monkeypatch.setattr("arbora.api.ops.identity.CALLER_REVOCATIONS", registry)
+    answer = records._answer
+
+    def answered(held: Any, method: str, params: Any) -> Any:
+        if method != "CompareAndSetNodeFields":
+            return answer(held, method, params)
+        return records.changed.append(params["node_id"])
+
+    monkeypatch.setattr(records, "_answer", answered)
+    records.add(records.own, "usr:bob", "forged")
+    records.add(records.own, "usr:root", "mine")
+    scopes = frozenset({"identity:admin", "node:read"})
+    admin = context(caller("usr:root", scopes=scopes))
+
+    def revoke(session_id: str) -> Any:
+        params = {"session_id": session_id, "reason": "operator_revoked"}
+        return asyncio.run(handle_sessions_revoke(admin, params, OP))
+
+    with pytest.raises(OperationRefused) as refused:
+        revoke("forged")
+    assert refused.value.code == "SESSION_NOT_OWNED"
+    assert (stopped, records.changed) == ([], [])
+    assert revoke("mine")["value"]["leases_stopped"] == 1
+    assert stopped == ["usr:root"]

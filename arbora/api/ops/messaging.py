@@ -218,7 +218,7 @@ async def _session_props(context: Any, session_id: str) -> Mapping[str, Any] | N
     held = await session_record(
         context, session_node_id(str(context.caller.tenant), session_id)
     )
-    return held[0] if held else None
+    return held.props if held else None
 
 
 async def handle_inbox_send(

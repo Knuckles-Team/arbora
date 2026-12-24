@@ -161,7 +161,7 @@ def test_run_start_reaches_the_lane_and_a_signed_event_is_stamped_with_productio
     ) -> Any:
         return EVENT
 
-    monkeypatch.setattr(scm_intake, "_call_connector", normalize)
+    monkeypatch.setattr(scm_intake, "_read_connector", normalize)
     ask = McpAsk(
         invocation, monkeypatch, person("one", extra_scopes=("lifecycle:write",))
     )

@@ -55,6 +55,7 @@
 - The audit records an operation that was refused, with the status `denied` and the reason. The observer calls a request `admitted` only when it ran or was reserved, and `held` when its plan waits for a person.
 - Each call of a connector tool asks the engine whether it still holds the tool. A withdrawn tool is refused at the next call, a newer pack counts at once, and without an answer of the engine the call is refused.
 - A connector that is switched off, fails its release check or is confirmed in one arbora process counts so in every other process on the same engine at the next use. Prompts and resources follow the same rule as tools.
+- The list of client sessions reads a fixed page of the engine, whatever page the caller asks for, and a limited number of pages for each request. Revoking a session record that arbora itself did not write stops no runs of another person.
 - Prompts and resources of a connector are refused where a call of its tools is refused: when the connector is taken out, and inside an agent run, a plan or a program when the operator lists the server as one with secrets.
 - An operation for arbora itself is refused to every other service account.
 - The audit entry of a connector call names a release that is not proven.
