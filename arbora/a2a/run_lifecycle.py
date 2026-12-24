@@ -55,15 +55,13 @@ def _acting_scope(session: Any, acting_session: Any) -> tuple[Any, Any]:
     """The session a run executes under and the scope that binds it.
 
     A reclaimed run carries the host session with its delegation; any other run keeps
-    the session it was admitted under and binds nothing new.
+    the session it was admitted under. Either has lost what decides an approval, so it is
+    bound here: the engine refuses a session that differs from the ambient one.
     """
-    from contextlib import nullcontext
-
     from arbora.security.session import use_session
 
-    if acting_session is None:
-        return session, nullcontext()
-    return acting_session, use_session(acting_session)
+    acting = session if acting_session is None else acting_session
+    return acting, use_session(acting)
 
 
 def _refusal_reason(failed: Exception) -> str | None:

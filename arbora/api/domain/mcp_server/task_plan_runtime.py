@@ -167,6 +167,15 @@ async def _publish(
         return _verified_readback(stored, owner.run_id, snapshot["task_plan"], receipt)
 
 
+def _is_plan(stored: BaseModel | None, plan: Any) -> bool:
+    """Whether the engine holds exactly ``plan``.
+
+    The engine's reader names every field of its contract, also those that the plan leaves
+    out, so both sides are compared as that contract reads them.
+    """
+    return stored is not None and stored == type(stored).model_validate(plan)
+
+
 def _publication_revision(existing: Any, run_id: str, plan: Any) -> Any:
     """Advance scaffolds, but never reconstruct an immutable publication retry."""
     if existing is None:
@@ -175,7 +184,7 @@ def _publication_revision(existing: Any, run_id: str, plan: Any) -> Any:
     if previous["run_id"] != run_id:
         raise OperationRefused("INVALID_TASK_PLAN_RECEIPT")
     if previous.get("task_plan") is not None:
-        if previous["task_plan"] != plan:
+        if not _is_plan(existing.task_plan, plan):
             raise OperationRefused("TASK_PLAN_CONFLICT")
         raise OperationRefused("TASK_PLAN_RETRY_REQUIRES_ORIGINAL_PUBLICATION")
     return previous["revision"] + 1
@@ -185,14 +194,13 @@ def _verified_readback(stored: Any, run_id: str, plan: Any, receipt: Any) -> Any
     """Execution requires the published content at or beyond its receipt revision."""
     if stored is None:
         raise OperationRefused("INVALID_TASK_PLAN_RECEIPT")
-    content = stored.model_dump(mode="json")
     if (
-        content["run_id"] != run_id
-        or content["task_plan"] != plan
-        or content["revision"] < receipt.revision
+        stored.run_id != run_id
+        or stored.revision < receipt.revision
+        or not _is_plan(stored.task_plan, plan)
     ):
         raise OperationRefused("INVALID_TASK_PLAN_RECEIPT")
-    return content["task_plan"]
+    return plan
 
 
 def _unique_proposal_fields(pairs: list[tuple[str, Any]]) -> dict[str, Any]:

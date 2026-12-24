@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from medulla.generated.models import CurrentPlanSnapshot
 from meristem.graph import RunRequest
 from meristem.host_ports import HostPorts
 from pydantic_ai.messages import ModelResponse, TextPart
@@ -34,6 +35,17 @@ from tests.mcp_server import test_task_plan as fixtures
 from tests.test_native_run_scope import CLAIM, SESSION
 
 PROPOSAL = fixtures.PROPOSAL
+#: A plan as the engine seals it: it leaves out what the proposal does not use.
+CANONICAL = {
+    **PROPOSAL,
+    "max_concurrency": 2,
+    "max_steps": 4,
+    "plan_digest": "digest",
+    "input_digest": "input",
+    "policy_digest": "policy",
+    "policy_revision": "1",
+    "total_tasks": 1,
+}
 
 
 def chain_ports(**extra):
@@ -80,21 +92,11 @@ def chain(bridge, monkeypatch):
         task_plan_config=config,
         services=replace(host.services, registry=registry),
     )
-    canonical = {
-        **PROPOSAL,
-        "max_concurrency": 2,
-        "max_steps": 4,
-        "plan_digest": "digest",
-        "input_digest": "input",
-        "policy_digest": "policy",
-        "policy_revision": "1",
-        "total_tasks": 1,
-    }
     original = task_plan._contract()
     monkeypatch.setattr(
         task_plan,
         "_contract",
-        lambda: (original[0], lambda *a, **kw: canonical, original[2], original[3]),
+        lambda: (original[0], lambda *a, **kw: CANONICAL, original[2], original[3]),
     )
     monkeypatch.setattr(
         task_plan_runtime, "caller_from_session", lambda *a, **k: principal
@@ -132,7 +134,7 @@ def chain(bridge, monkeypatch):
         return (
             None
             if state["snapshot"] is None
-            else SimpleNamespace(model_dump=lambda **k: state["snapshot"])
+            else CurrentPlanSnapshot.model_validate(state["snapshot"])
         )
 
     eg = SimpleNamespace(
@@ -312,9 +314,7 @@ async def test_native_plan_publication_caps_expiry_at_claim_lease(chain, monkeyp
     )
     monkeypatch.setattr(task_plan_runtime.time, "time", lambda: 1.0)
 
-    await task_plan_runtime._publish(
-        host, principal, owner, {"plan_digest": "digest"}, PROPOSAL, eg
-    )
+    await task_plan_runtime._publish(host, principal, owner, CANONICAL, PROPOSAL, eg)
 
     assert state["published"][0]["snapshot"]["observed_at_ms"] == 1_000
     assert state["published"][0]["snapshot"]["expires_at_ms"] == 1_200
@@ -414,8 +414,9 @@ async def test_readback_mismatch_starts_no_dependency_task(chain):
     async def corrupt(*args):
         response = await read(*args)
         if response is not None:
-            return SimpleNamespace(
-                model_dump=lambda **k: {**state["snapshot"], "task_plan": {}}
+            other = {**state["snapshot"]["task_plan"], "plan_digest": "another"}
+            return CurrentPlanSnapshot.model_validate(
+                {**state["snapshot"], "task_plan": other}
             )
         return response
 
@@ -662,12 +663,13 @@ async def test_cancellation_revokes_scope_without_dispatching_children(chain, ph
 @pytest.mark.asyncio
 async def test_latest_scaffold_is_not_an_original_publication_retry(chain):
     host, state, calls = chain
-    canonical = {"plan_digest": "digest"}
     state["snapshot"] = {
         "run_id": "run",
         "revision": 9,
+        "observed_at_ms": 1,
+        "expires_at_ms": 2,
         "items": [{"text": "advanced", "status": "done"}],
-        "task_plan": canonical,
+        "task_plan": CANONICAL,
     }
     _, eg = task_plan_runtime._contracts()
     owner = SimpleNamespace(run_id="run", claim=CLAIM, owner_graph="owner-graph")
@@ -679,6 +681,6 @@ async def test_latest_scaffold_is_not_an_original_publication_retry(chain):
         match="TASK_PLAN_RETRY_REQUIRES_ORIGINAL_PUBLICATION",
     ):
         await task_plan_runtime._publish(
-            host, principal, owner, canonical, PROPOSAL, eg
+            host, principal, owner, CANONICAL, PROPOSAL, eg
         )
     assert state["published"] == []

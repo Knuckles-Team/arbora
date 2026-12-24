@@ -223,6 +223,16 @@ def _separately_admitted_child(
     return False
 
 
+def _observer_of(scope: Any, owner: NativeRunContext) -> Any:
+    """Who watches the text of the run; nobody when it follows a plan that the engine holds.
+
+    The harness executes such a plan and streams only a run without one, so the answer
+    comes whole when the run ends.
+    """
+    plan = getattr(owner.hosted_invocation, "task_plan_config", None)
+    return scope.observer if plan is None else None
+
+
 def _bind_native_stream(
     request: AgentExecutionRequest,
     session: GraphSession,
@@ -242,7 +252,7 @@ def _bind_native_stream(
     ):
         raise RuntimeError("native stream requires one matching admitted run")
     scope.run_id = owner.run_id
-    observer = scope.observer
+    observer = _observer_of(scope, owner)
     if observer is None:
         return None
 

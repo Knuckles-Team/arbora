@@ -7,14 +7,27 @@ import contextlib
 import contextvars
 import hashlib
 import json
+import logging
 import time
 from collections.abc import AsyncIterator, Iterator, Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, cast
 
 from arbora.security.anonymous import client_scope, session_context
 from arbora.security.session import SessionRouted, use_session
 from arbora.semantic_provisioning import CONTROL_GRAPH
+
+logger = logging.getLogger(__name__)
+
+
+@contextlib.contextmanager
+def _cause_in_the_log(what: str) -> Iterator[None]:
+    """The harness reports only that a step failed, so its cause is written down here."""
+    try:
+        yield
+    except Exception:
+        logger.warning(what, exc_info=True)
+        raise
 
 
 @dataclass
@@ -27,6 +40,9 @@ class _Binding:
     hosted_invocation: Any
     owner_graph: str = CONTROL_GRAPH
     revision_offset: int | None = None
+    #: The harness's own number of the first revision it published. A run that starts with
+    #: a received plan has already counted that one.
+    first_revision: int | None = None
     publication_lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
     initialization_lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
     active: bool = True
@@ -49,13 +65,21 @@ class _Binding:
 
     async def publish(self, revision: int, items: tuple[Any, ...]) -> None:
         async with self.publication_lock:
-            await self._publish(revision, items)
+            with _cause_in_the_log("current-plan revision not published"):
+                await self._publish(revision, items)
+
+    def _native_first(self, revision: int) -> int:
+        """The engine's number of the first revision; ``revision`` is the harness's own."""
+        if self.revision_offset is None:
+            raise RuntimeError("current-plan publication was not initialized")
+        if self.first_revision is None:
+            self.first_revision = revision
+        return self.revision_offset
 
     async def _publish(self, revision: int, items: tuple[Any, ...]) -> None:
         self.require_active()
-        if self.revision_offset is None:
-            raise RuntimeError("current-plan publication was not initialized")
-        revision += self.revision_offset
+        first = self._native_first(revision)
+        revision += first - cast(int, self.first_revision)
         now = time.time_ns() // 1_000_000
         expiry = self.lease_expires_at_ms
         rendered = [item.model_dump(mode="json") for item in items]
@@ -70,7 +94,7 @@ class _Binding:
                 raise ValueError("current-plan revision conflict")
         else:
             expected = (
-                self.revision_offset
+                first
                 if self.payload is None
                 else self.payload["snapshot"]["revision"] + 1
             )
@@ -229,7 +253,8 @@ async def publication_scope(request: Any) -> AsyncIterator[_Binding | None]:
     binding.require_active()
     async with binding.initialization_lock:
         if binding.revision_offset is None:
-            await _initialize(binding)
+            with _cause_in_the_log("current-plan publication not started"):
+                await _initialize(binding)
     yield binding
 
 

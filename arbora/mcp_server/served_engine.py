@@ -455,6 +455,11 @@ class _TaskWorkItemEngine:
         return self._engine.work_item_graph
 
     @property
+    def graph_compute(self) -> _GraphCompute:
+        """The graphs under the caller's own session, for the plan that a run publishes."""
+        return self._engine.graph_compute
+
+    @property
     def work_items(self) -> _ScopedTaskWorkItems:
         """EG WorkItems: reads over the process-scoped view, writes under the caller."""
         graph = self._engine.work_item_graph

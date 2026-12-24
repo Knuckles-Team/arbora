@@ -62,6 +62,14 @@ def _tasks(person: Any) -> dict[str, dict[str, Any]]:
     return {row["task_id"]: row for row in answer["result"]["value"]["items"]}
 
 
+def _events_of_the_one_run(person: Any) -> list[str]:
+    [(task, row)] = _tasks(person).items()
+    params = {"run_id": row["run_id"], "task_id": task}
+    status, answer = call(person, "runs.events", params)
+    assert status == 200, answer
+    return [event["type"] for event in answer["result"]["value"]["events"]]
+
+
 def _states(person: Any) -> list[str]:
     return sorted(row["state"] for row in _tasks(person).values())
 
@@ -242,12 +250,9 @@ def test_the_run_of_a_person_with_a_stored_plan_ends_with_an_answer() -> None:
         status, text = _ask(ada, "Hello.")
         shown = f"{status} {text[-3000:]}\n{json.dumps(_tasks(ada))[-3000:]}"
         assert REPLY in text, f"{shown}\n{stack['logs']()[-15000:]}"
-        [task] = _tasks(ada)
-        read = call(ada, "runs.get", {"run_id": task})
-        assert read[0] == 200, read
-        assert read[1]["result"]["value"]["task_plan"] != {
-            "availability": "unavailable"
-        }, read
+        kinds = _events_of_the_one_run(ada)
+        # Only a run that follows a stored plan starts tasks of its own.
+        assert {"task_started", "graph_complete"} <= set(kinds), kinds
 
 
 @pytest.mark.spec("ARBORA-OPS-R021.4.5.1.2.1")

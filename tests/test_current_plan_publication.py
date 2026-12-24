@@ -110,6 +110,30 @@ def engine() -> Any:
 
 
 @pytest.mark.asyncio
+async def test_a_run_that_starts_with_a_received_plan_publishes_without_a_gap(
+    transport: Any,
+) -> None:
+    """The harness has counted the received plan before the first publication."""
+    session, state = Session(), PlanState()
+    request = SimpleNamespace(run_id="run", metadata={"session": session})
+    state.replace_received([PlanItem(text="first", status="pending")])
+    with publication.bind_admitted_claim(
+        engine(),
+        hosted_invocation=object(),
+        session=session,
+        run_id="run",
+        work_item_id="work-item:one",
+        claim=claim(),
+    ):
+        async with scaffold_scope(request, state) as publisher:
+            assert publisher is not None
+            await publisher.publish(
+                *state.replace_received([PlanItem(text="first", status="done")])
+            )
+    assert [p["snapshot"]["revision"] for p in transport] == [0, 1]
+
+
+@pytest.mark.asyncio
 async def test_actual_au_revisions_use_exact_claim_and_close(transport: Any) -> None:
     session = Session()
     request = SimpleNamespace(run_id="run", metadata={"session": session})

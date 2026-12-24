@@ -26,7 +26,7 @@ def identity(name):
 
 
 @contextmanager
-def admitted(session, run_id):
+def admitted(session, run_id, **host):
     with agent_runs.native_run_scope(
         run_id=run_id,
         task_id=f"task:{run_id}",
@@ -41,6 +41,7 @@ def admitted(session, run_id):
             "fencing_token": 1,
         },
         definition=checked_agent("helper", ("find",)),
+        **host,
     ):
         yield
 
@@ -90,6 +91,27 @@ async def test_concurrent_observers_keep_exact_native_request_and_identity():
     for callback in executor.observers:
         with pytest.raises(RuntimeError, match="closed"):
             await callback({"private": "after close"})
+
+
+@pytest.mark.spec("ARBORA-HOST-R001.2.1.2")
+async def test_a_run_with_a_stored_plan_starts_and_is_not_streamed():
+    """The harness refuses to stream such a run, so it must not be asked to."""
+    executor, session = Executor(), identity("alice")
+    port = agent_runs.AgentRunPort(
+        executor, origins=RunOriginRegistry(), config=RuntimeConfig()
+    )
+    request = AgentExecutionRequest(
+        agent_name="helper", task="prompt", run_id="alice", allowed_tools=("find",)
+    )
+
+    async def observer(event):
+        raise AssertionError(event)
+
+    host = SimpleNamespace(task_plan_config=object())
+    with use_session(session), agent_runs.native_stream_scope(session, observer):
+        with admitted(session, "alice", hosted_invocation=host, owner_graph="g"):
+            result = await port.execute_agent(request, session=session)
+    assert result.output == "answer" and executor.observers == []
 
 
 @pytest.mark.parametrize("case", ["unadmitted", "foreign", "reused"])
