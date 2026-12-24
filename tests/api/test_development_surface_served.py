@@ -390,9 +390,13 @@ class TaskPlanDouble:
 @pytest.fixture
 def run_start_offered(monkeypatch: pytest.MonkeyPatch) -> None:
     """Offer the withdrawn operation, so its code stays tested until ARBORA-OPS-R896.14."""
+    from arbora.api.ops import registry_factory
     from arbora.api.ops.development_delivery import handle_run_start
 
     monkeypatch.delattr(handle_run_start, offer._MARK)
+    # A process composes its operations once; this one has another set of them.
+    compose = registry_factory.get_registry
+    monkeypatch.setattr(registry_factory, "get_registry", lambda: compose())
 
 
 @pytest.fixture
