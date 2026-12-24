@@ -182,6 +182,8 @@ class ConfiguredView(ServerRegistryView):
         self.proof_unwritten: frozenset[str] = frozenset()
         #: Makes the running catalog follow a switch that another process has set.
         self.follow: Callable[[str], None] = lambda _name: None
+        #: Tries a server again that failed here; a person did so in another process.
+        self.try_again: Callable[[str], None] = lambda _name: None
         #: Called when a proof is dropped, so that nobody is served an older catalog.
         self.proof_dropped: Callable[[], None] = lambda: None
         #: The effects in the pack of each connector that the engine holds or its record
@@ -335,8 +337,9 @@ class ConfiguredView(ServerRegistryView):
         newer changes nothing.
         """
         before = self._by_name.get(stored.name)
-        known = before.revision if before is not None else 0
-        if stored.revision <= known or self.left_the_file(stored):
+        if stored.revision <= self.revision_of(stored.name) or self.left_the_file(
+            stored
+        ):
             return False
         if not stored.proof_failed and stored.name not in self.proof_unwritten:
             # This process wrote its failure; whoever wrote after it has ended that.
@@ -344,6 +347,10 @@ class ConfiguredView(ServerRegistryView):
         self.put_seen(stored)
         self.proof_mark = object()
         return before is None or self._by_name[stored.name].desired != before.desired
+
+    def revision_of(self, name: str) -> int:
+        found = self._by_name.get(name)
+        return found.revision if found is not None else 0
 
     def bars(self, stored: ServerRegistration) -> str:
         """Why this record allows no use of the connector; empty when it does."""
@@ -729,6 +736,15 @@ def note_first_sight(name: str, info: Mapping[str, Any]) -> None:
         view.note_first_sight(name, info)
 
 
+def _follow(view: ConfiguredView, stored: ServerRegistration) -> None:
+    """Take a newer record over, and do here what a person did in another process."""
+    newer = stored.revision > view.revision_of(stored.name)
+    if view.learn(stored):
+        view.follow(stored.name)
+    elif newer and stored.origin == "operator":
+        view.try_again(stored.name)
+
+
 def learn_registration(server: str, text: str) -> str:
     """Take the engine's record of a connector; why it allows no use of it (R101.42)."""
     view = registry_view()
@@ -738,8 +754,7 @@ def learn_registration(server: str, text: str) -> str:
         stored = _decode(text)
     except ValueError:
         return "its registration in the engine can not be read"
-    if view.learn(stored):
-        view.follow(server)
+    _follow(view, stored)
     return "" if view.left_the_file(stored) else view.bars(stored)
 
 

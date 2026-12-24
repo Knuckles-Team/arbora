@@ -217,3 +217,42 @@ async def test_a_switch_is_followed_as_the_process_and_not_as_the_person(
         admin.follow("one")
     await asyncio.gather(*admin._following)
     assert seen == [process.actor.actor_id, "nothing of the request"]
+
+
+@pytest.mark.spec("ARBORA-FLEET-R091")
+async def test_a_failed_server_is_tried_again_in_every_process(pair: Any) -> None:
+    """Who may switch it on presses it once; the others read the newer record."""
+    from arbora.security.actor_context import current_actor
+
+    applied: list[str] = []
+    tried: list[str] = []
+
+    class Failed:
+        def __init__(self, where: str) -> None:
+            self.where, self.failed = where, True
+
+        def retry(self) -> bool:
+            tried.append(f"{self.where} as {current_actor().actor_id}")
+            was, self.failed = self.failed, False
+            return was
+
+    async def follows(name: str, _config: Any) -> None:
+        applied.append(name)
+
+    session = _session()
+    admins = []
+    for where, process in zip(("here", "there"), pair, strict=True):
+        children = {"one": Failed(where)}
+        mux = SimpleNamespace(children=children, apply_registration=follows)
+        admins.append(ServerAdmin(process.registry, mux, session))
+        process.view.try_again = admins[-1].try_again
+    here, there = pair
+    install_registry_view(here.view)
+    person = SimpleNamespace(principal="person:admin")
+    await admins[0].set_desired(person, {"name": "one"}, "enabled")
+    assert there.call() == "" == there.call()  # the second call reads the same record
+    actor = session.actor.actor_id
+    assert tried == [f"here as {actor}", f"there as {actor}"] and applied == []
+
+    await admins[0].set_desired(person, {"name": "one"}, "enabled")
+    assert applied == ["one"]  # it runs; enabling connects it anew, as before

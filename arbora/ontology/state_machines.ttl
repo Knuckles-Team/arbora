@@ -2739,6 +2739,16 @@ arbora:ChildRuntimeMachine_Event_close a owl:Class ;
     rdfs:subClassOf arbora:ChildRuntimeEvent ;
     :storedForm "close" .
 
+arbora:ChildRuntimeMachine_Event_retry a owl:Class ;
+    rdfs:subClassOf arbora:ChildRuntimeEvent ;
+    :storedForm "retry" .
+
+arbora:ChildRuntimeMachine_failed-retry-restarting a owl:Class ;
+    rdfs:subClassOf arbora:ChildRuntimeTransition ;
+    :fromState arbora:ChildRuntimeFailed ;
+    :toState arbora:ChildRuntimeRestarting ;
+    :firedBy arbora:ChildRuntimeMachine_Event_retry .
+
 arbora:ChildRuntimeMachine_starting-connect-up a owl:Class ;
     rdfs:subClassOf arbora:ChildRuntimeTransition ;
     :fromState arbora:ChildRuntimeStarting ;

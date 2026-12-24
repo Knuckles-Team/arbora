@@ -244,8 +244,31 @@ class ServerAdmin:
         changed = await self._write(
             self._registry.set_desired, params["name"], desired, actor=_actor(caller)
         )
-        await self._apply(changed)
+        await self._switch(changed)
         return self._report(changed)
+
+    async def _switch(self, registration: ServerRegistration) -> None:
+        """Try a failed server again, or connect or leave the server as recorded."""
+        if not self._tried_again(registration):
+            await self._apply(registration)
+
+    def try_again(self, name: str) -> None:
+        """Try a failed server again here, because a person did so in another process."""
+        view = registry_view()
+        found = view.get(name) if view is not None else None
+        if found is not None:
+            self._tried_again(found)
+
+    def _tried_again(self, registration: ServerRegistration) -> bool:
+        """Whether this server had failed and now gets one more restart budget.
+
+        The connection belongs to arbora: it takes nothing of the request that asked.
+        """
+        runtime = self._mux.children.get(registration.name)
+        if runtime is None or registration.desired != "enabled":
+            return False
+        context = contextvars.Context()
+        return bool(context.run(self._as_process, runtime.retry))
 
     async def set_readers(
         self, caller: Any, name: str, readers: tuple[str, ...], *, revision: int
