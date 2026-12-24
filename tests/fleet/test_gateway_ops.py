@@ -10,7 +10,7 @@ import pytest
 
 from arbora.core.settings import RuntimeConfig
 from arbora.fleet.catalog_items import CatalogItem, FleetCatalog, connector_items
-from arbora.fleet.engine_standing import ToolStanding
+from arbora.fleet.engine_standing import Standing
 from arbora.fleet.multiplexer_ops import MultiplexerOps
 from arbora.fleet.session_loads import SessionLoads
 
@@ -311,8 +311,8 @@ async def test_composition_binds_verified_reader_without_starting_probe() -> Non
         async def read(self, *, fresh: bool = False):
             return SimpleNamespace(servers=())
 
-        async def tool_standing(self, _server: str, _tool: str) -> ToolStanding:
-            return ToolStanding(None, None)
+        async def standing(self, _server: str, _part: Any) -> Standing:
+            return Standing(None, None)
 
     class Mux:
         """A fake structurally satisfying ``catalog_composition.CachedProbe``."""

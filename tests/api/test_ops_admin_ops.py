@@ -199,7 +199,7 @@ def test_ops_admin_operations_declare_distinct_read_and_admin_scopes() -> None:
 def test_backup_restore_require_step_up_and_audit() -> None:
     import time
 
-    from test_invoke_contract import caller, run, setup_services
+    from test_invoke_contract import caller, only_refusals, run, setup_services
 
     from arbora.api.registry import Surface
 
@@ -238,7 +238,8 @@ def test_backup_restore_require_step_up_and_audit() -> None:
             idempotency_key="k1",
         )
         assert refused.code == "PRINCIPAL_NOT_ALLOWED"
-        assert not runtime.calls and not audit.events
+        assert not runtime.calls and only_refusals(audit)
+        audit.events.clear()
         done = run(
             services,
             op_id=op_id,

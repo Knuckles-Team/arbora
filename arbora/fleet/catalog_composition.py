@@ -21,7 +21,8 @@ from typing import Any, Protocol, cast
 from arbora.api.domain.fleet.ranking import FLOOR_ONLY
 from arbora.fleet.catalog_items import CatalogItem, FleetCatalog
 from arbora.fleet.catalog_sources import CombinedFleetSource, SdkRead
-from arbora.fleet.engine_standing import EngineStanding, ToolStanding
+from arbora.fleet.configured_fleet import learn_registration
+from arbora.fleet.engine_standing import EngineStanding, Part, Standing
 from arbora.fleet.multiplexer_ops import (
     CoverageEndpoints,
     CoverageRegistry,
@@ -49,7 +50,7 @@ _NOTHING_READ = SimpleNamespace(servers=(), unread=True)
 class VerifiedReader(Protocol):
     async def read(self, *, fresh: bool = False) -> Any: ...
 
-    async def tool_standing(self, server: str, tool: str, /) -> ToolStanding: ...
+    async def standing(self, server: str, part: Part, /) -> Standing: ...
 
 
 class CachedProbe(Protocol):
@@ -336,7 +337,9 @@ def compose_multiplexer_ops(
 
     return MultiplexerOps(
         catalog=catalog,
-        standing=EngineStanding(reader.tool_standing, partial(reader.read, fresh=True)),
+        standing=EngineStanding(
+            reader.standing, partial(reader.read, fresh=True), learn_registration
+        ),
         sessions=SessionLoads(
             cap=cap, pinned_cap=pinned_cap, idle_ttl_seconds=idle_ttl_seconds
         ),

@@ -26,7 +26,11 @@ from arbora.fleet.catalog_items import CatalogItem
 from arbora.fleet.configured_fleet import ConfiguredView, is_configured
 from arbora.fleet.release_gate import RELEASE_URI, ReleaseGate, release_view
 from arbora.fleet.server_class import ServerClass, policy_for
-from arbora.fleet.server_registry import registry_faults, registry_view
+from arbora.fleet.server_registry import (
+    ServerRegistration,
+    registry_faults,
+    registry_view,
+)
 from arbora.observability.boot_phases import process_age_s
 from arbora.observability.gateway_metrics import publish_fleet_faults
 
@@ -177,14 +181,31 @@ def _note_proven(view: ConfiguredView, server: str, report: Mapping[str, Any]) -
         view.unrecorded[server] = ""
 
 
+def _was_checked(view: ConfiguredView | None, server: str) -> bool:
+    return view is not None and server in view.proof_notes
+
+
+async def _end_failure(
+    view: ConfiguredView, registration: ServerRegistration, *, again: bool
+) -> None:
+    """Record that a release fits now, where the record may say that it does not.
+
+    The first check of a start knows that from the records it has just read.
+    """
+    if again or registration.proof_failed:
+        await view.record_proof(registration.name)
+
+
 async def prove(gate: ReleaseGate, server: str, evidence: str) -> Mapping[str, Any]:
     """Check the evidence and keep the proof, or raise ``ReleaseVerificationError``."""
     view = configured_view()
     registration = view.get(server) if view is not None else None
+    again = _was_checked(view, server)
     report = await _checked(gate, server, evidence)
     if view is not None and registration is not None:
         view.keep_proof(registration, evidence)
         _note_proven(view, server, report)
+        await _end_failure(view, registration, again=again)
         publish_fleet_faults(fleet_faults())
     return report
 
@@ -374,6 +395,7 @@ async def release_refused(server: str, reason: str, took_s: float = 0.0) -> None
     if reason in _FAILED:
         logger.error("%s is taken out: its release does not fit: %s", server, reason)
         view.take_out(registration, reason)
+        await view.record_proof(server)
         if view.leave is not None:
             await view.leave(server)
     note_check(server, took_s, reason)
@@ -385,10 +407,18 @@ def failed_proof(server: str) -> str:
     return view.failed(server) if view is not None else ""
 
 
+def _failure(server: str) -> str:
+    """The failed check of this process, else the one that the connector's record names."""
+    view = registry_view()
+    found = view.get(server) if view is not None else None
+    recorded = found.proof_failed if found is not None else ""
+    return failed_proof(server) or recorded
+
+
 def taken_out(server: str) -> str:
     """Why a connector is served to nobody, in words; empty for every other server."""
     view = configured_view()
-    if failed := failed_proof(server):
+    if failed := _failure(server):
         return f"its release does not fit: {failed}"
     if view is not None and server in view.damaged:
         return "its record in the engine is damaged; import its pack again"

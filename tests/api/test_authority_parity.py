@@ -55,6 +55,7 @@ class _FakeCaller:
     effective_scopes: frozenset[str]
     principal_kind: str
     delegated: bool = False
+    own_process: bool = False
 
 
 def _allow(_op: OpSpec, _caller: Any) -> bool:
@@ -102,6 +103,7 @@ def test_authority_matrix_row_matches_expected_outcome(case: dict[str, Any]) -> 
         effective_scopes=frozenset(case["caller_scopes"]),
         principal_kind=case["caller_kind"],
         delegated=case["caller_delegated"],
+        own_process=case.get("caller_own_process", False),
     )
     surface = Surface(case["caller_surface"])
     policy = _POLICIES[case["policy"]]

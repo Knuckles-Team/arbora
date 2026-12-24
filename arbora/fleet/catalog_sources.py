@@ -62,6 +62,8 @@ class _ServerPolicy:
     executor_scopes: frozenset[str]
     credential_mode: CredentialMode
     fleet_effects: Mapping[str, str]
+    #: The revision of the engine's record of the connector.
+    revision: int = 0
 
 
 def _decode_manifest_config(body: bytes) -> dict[str, Any]:
@@ -165,6 +167,7 @@ def _read_server(server: Any) -> tuple[Any, _ServerPolicy, tuple[CatalogItem, ..
         isinstance(subject, str) and subject
     ):
         raise ValueError("service child lacks verified EG subject_id")
+    policy = replace(policy, revision=server.component.entry_revision)
     return subject, policy, items_of_server(server)
 
 
@@ -199,6 +202,11 @@ def _secret_arguments(pack: CatalogItem, live: CatalogItem) -> frozenset[str] | 
     return frozenset().union(*read) if read and not live.passed_on else None
 
 
+def _held(item: CatalogItem, policy: _ServerPolicy) -> tuple[int, int] | None:
+    """What a listed item outside the pack is held by; a tool there has no record."""
+    return None if item.kind == "tool" else (0, policy.revision)
+
+
 def _merge_probed_item(
     merged: dict[str, CatalogItem],
     item: CatalogItem,
@@ -215,6 +223,7 @@ def _merge_probed_item(
             executor_scopes=policy.executor_scopes,
             subject_id=subject_id,
             effect_override=policy.fleet_effects.get(item.name),
+            held=_held(item, policy),
         )
     elif item.kind == "prompt":
         # The listed prompt's role details and arguments (ARBORA-FLEET-R076).

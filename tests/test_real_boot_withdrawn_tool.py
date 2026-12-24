@@ -12,11 +12,15 @@ import asyncio
 import contextlib
 import json
 import statistics
+import subprocess
+import sys
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
+from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 from fastmcp import Client
 
@@ -29,15 +33,18 @@ from arbora.semantic_provisioning import (
 )
 from tests import _boot_counted_connector as counted
 from tests import test_real_boot
+from tests._boot_counted_connector import PAGE
 from tests.access.test_approval_decision_real_engine import (
     AGENT,
     OWNER,
     Runtime,
     _prepare,
     enter_people,
+    restore_operators,
 )
 from tests.fleet.external_support import mcp_app, serve
 from tests.test_real_boot import (
+    AUDIENCE,
     CONNECTOR,
     FIXTURES,
     POLICY_VERSION,
@@ -46,6 +53,7 @@ from tests.test_real_boot import (
     TENANT,
     TENANT_GRAPH,
     _booted_stack,
+    _free_port,
     pytestmark,
 )
 from tests.test_real_boot_governance import PERSON_ROLES, Door
@@ -107,8 +115,8 @@ class Engine:
             result = await MedullaSink(client, authority).import_pack(pack)
         assert str(getattr(result, "result", "")) == "imported", result
 
-    async def retire(self, *tools: str) -> None:
-        """Withdraw these tools for good; the head of the pack stays."""
+    async def retire(self, *uris: str) -> None:
+        """Withdraw these parts for good; the head of the pack stays."""
         from medulla.generated.connector_pack import (
             ConnectorPackOpRetire,
             ConnectorPackRetireRequest,
@@ -117,7 +125,7 @@ class Engine:
         page = {
             "position": 0,
             "previous_page_digest": "0" * 64,
-            "entries": [f"tool://{CONNECTOR}/{tool}" for tool in tools],
+            "entries": sorted(uris),
         }
         request = ConnectorPackRetireRequest(
             connector=CONNECTOR,
@@ -139,8 +147,18 @@ class Person:
     def call(self, tool: str) -> str:
         """What the call of a tool answers: its result, or the refusal with its reason."""
         params = {"server": CONNECTOR, "tool": tool, "arguments": {}}
-        once = {"Idempotency-Key": uuid.uuid4().hex}
-        response = self._door.post("fleet.call", params, **once)
+        return self.use("fleet.call", params, {"Idempotency-Key": uuid.uuid4().hex})
+
+    def read(self) -> str:
+        return self.use("fleet.resources.read", {"server": CONNECTOR, "uri": PAGE})
+
+    def prompt(self) -> str:
+        return self.use("fleet.prompts.get", {"server": CONNECTOR, "name": "hello"})
+
+    def use(
+        self, op: str, params: dict[str, Any], once: Mapping[str, str] | None = None
+    ) -> str:
+        response = self._door.post(op, params, **(once or {}))
         if response.status_code == 200:
             return str(response.json()["result"])
         error = response.json()["error"]
@@ -157,26 +175,80 @@ class Person:
 
 
 @pytest.fixture(scope="module")
-def booted() -> Iterator[tuple[Person, Engine]]:
+def stack() -> Iterator[dict[str, Any]]:
     held: dict[str, Any] = {}
 
     def people(value: dict[str, Any]) -> None:
         held.update(value)
         asyncio.run(_prepare(Runtime(value), value["signer_key"]))
         asyncio.run(enter_people(Runtime(value), OWNER, AGENT))
+        asyncio.run(restore_operators(Runtime(value)))
 
     with pytest.MonkeyPatch.context() as patched:
         patched.setattr(test_real_boot, "FIXTURES", (COUNTED, *FIXTURES[1:]))
         with _booted_stack(
-            before_serve=people, signer_grants=(f"tenant:{TENANT}",)
-        ) as stack:
-            fleet = json.loads((held["config_dir"] / "mcp_config.json").read_text())
+            before_serve=people,
+            signer_grants=(f"tenant:{TENANT}",),
+        ) as served:
+            yield held | served
 
-            def token() -> str:
-                return str(held["issuer"].token(AGENT, roles=PERSON_ROLES))
 
-            url = fleet["mcpServers"][CONNECTOR]["url"]
-            yield Person(Door(stack, token), url), Engine(stack)
+def _door(stack: dict[str, Any], person: str, *more: str) -> Door:
+    roles = (*PERSON_ROLES, *more)
+    return Door(stack, lambda: stack["issuer"].token(person, roles=roles))
+
+
+def _person(stack: dict[str, Any]) -> Person:
+    fleet = json.loads((stack["config_dir"] / "mcp_config.json").read_text())
+    return Person(_door(stack, AGENT), fleet["mcpServers"][CONNECTOR]["url"])
+
+
+@pytest.fixture(scope="module")
+def booted(stack: dict[str, Any]) -> tuple[Person, Engine]:
+    return _person(stack), Engine(stack)
+
+
+@pytest.fixture(scope="module")
+def second(stack: dict[str, Any]) -> Iterator[Person]:
+    """A second arbora process over the same engine, with a memory of its own."""
+    port = _free_port()
+    env = stack["env"] | {
+        name: f"{path}-second"
+        for name, path in stack["env"].items()
+        if name.startswith("XDG_")
+    }
+    command = [str(Path(sys.executable).with_name("arbora"))]
+    settings = {
+        "transport": "streamable-http",
+        "host": "127.0.0.1",
+        "port": str(port),
+        "auth-type": "jwt",
+        "token-jwks-uri": stack["issuer"].jwks_uri,
+        "token-issuer": stack["issuer"].name,
+        "token-audience": AUDIENCE,
+    }
+    for name, value in settings.items():
+        command += [f"--{name}", value]
+    log = stack["root"] / "second.log"
+    base_url = f"http://127.0.0.1:{port}"
+
+    def serves() -> bool:
+        with contextlib.suppress(httpx.HTTPError):
+            return httpx.get(f"{base_url}/health/ready", timeout=5).status_code == 200
+        return False
+
+    with log.open("wb") as out:
+        process = subprocess.Popen(command, env=env, stdout=out, stderr=out)
+    try:
+        test_real_boot._wait(
+            serves,
+            timeout=test_real_boot.BOOT_TIMEOUT_S,
+            what="the second arbora",
+            logs=lambda: log.read_text(errors="replace")[-8000:],
+        )
+        yield _person(stack | {"base_url": base_url})
+    finally:
+        test_real_boot._terminate(process)
 
 
 @pytest.mark.spec("ARBORA-FLEET-R101.41")
@@ -200,17 +272,17 @@ def test_a_tool_that_a_newer_pack_leaves_out_is_refused_at_once(
     asyncio.run(engine.publish(names=names, grave=("one",)))
     refused = person.call("two")
     assert person.reached("two") == 1, refused
-    assert "the engine no longer holds the tool" in refused
+    assert "the engine no longer holds it" in refused
     assert "three:2" in person.call("three")
 
 
 @pytest.mark.spec("ARBORA-FLEET-R101.41")
 def test_a_retired_tool_is_refused_at_once(booted: tuple[Person, Engine]) -> None:
     person, engine = booted
-    asyncio.run(engine.retire("three"))
+    asyncio.run(engine.retire(f"tool://{CONNECTOR}/three"))
     refused = person.call("three")
     assert person.reached("three") == 2, refused
-    assert "the engine no longer holds the tool" in refused
+    assert "the engine no longer holds it" in refused
 
 
 @pytest.mark.spec("ARBORA-FLEET-R101.41")
@@ -224,3 +296,45 @@ def test_what_a_call_takes(booted: tuple[Person, Engine], record_property: Any) 
     cuts = statistics.quantiles(took, n=100)
     print(f"fleet.call p50 {cuts[49]:.1f} ms, p99 {cuts[98]:.1f} ms")
     record_property("fleet_call_p50_ms", round(cuts[49], 1))
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.41")
+def test_a_retired_prompt_and_resource_are_refused_at_once(
+    booted: tuple[Person, Engine],
+) -> None:
+    person, engine = booted
+    assert "hello:1" in person.prompt() and "page:" in person.read()
+    pages = person.reached("page")  # an import reads it too
+    asyncio.run(engine.retire(f"prompt://{CONNECTOR}/hello", PAGE))
+    refused = person.prompt(), person.read()
+    assert all("the engine no longer holds it" in answer for answer in refused), refused
+    assert (person.reached("hello"), person.reached("page")) == (1, pages)
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.42")
+def test_a_connector_switched_off_in_one_process_is_refused_in_the_other(
+    stack: dict[str, Any], second: Person
+) -> None:
+    operator = _door(stack, OWNER, "fleet:control")
+
+    def switch(action: str) -> None:
+        op, name = f"fleet.server.{action}", {"name": CONNECTOR}
+        once = {"Idempotency-Key": uuid.uuid4().hex}
+        asked = operator.post(op, name, **once)
+        assert asked.status_code == 428, asked.text
+        plan = {"Arbora-Plan-Ref": asked.json()["error"]["details"]["plan_ref"]}
+        operator.answer(op, name, **once, **plan)
+
+    assert "five:1" in second.call("five")
+    switch("disable")
+    refused = second.call("five")
+    assert second.reached("five") == 1, refused
+    assert "switched the connector off" in refused
+    switch("enable")
+    # Its new handshake runs beside the first calls; until then the tool asks.
+    test_real_boot._wait(
+        lambda: "five:2" in second.call("five"),
+        timeout=30,
+        what="the connector in the other process",
+        logs=lambda: second.call("five"),
+    )

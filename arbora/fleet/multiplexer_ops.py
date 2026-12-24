@@ -17,7 +17,7 @@ from arbora.api.domain.fleet.job_loads import JobLoadResult
 from arbora.core.action_names import is_destructive_action, is_read_name
 from arbora.core.fleet_errors import FleetServerNotFound, ToolNotCallable
 from arbora.fleet.catalog_items import CatalogItem, FleetCatalog, ItemKind
-from arbora.fleet.engine_standing import EngineStanding
+from arbora.fleet.engine_standing import EngineStanding, Part
 from arbora.fleet.multiplexer_guards import (
     item_binding,
     load_cap_refusal,
@@ -199,6 +199,13 @@ def _surface_item_id(family: str, server: str, ident: str) -> str:
     return f"fleet:resource:{server}/{ident}"
 
 
+def _part_of(item: CatalogItem, ident: str) -> Part:
+    """What of the pack is read: a file of a skill belongs to the skill."""
+    if ident.startswith(_SKILL_SCHEME):
+        return "skill", ident[len(_SKILL_SCHEME) :].partition("/")[0]
+    return item.part or (item.kind, item.name)
+
+
 class MultiplexerOps(PinOperations):
     """Discover, mount and track items under injected caller authority.
 
@@ -311,7 +318,7 @@ class MultiplexerOps(PinOperations):
         find = partial(self._tool_item, server, tool)
         if self._standing is None:
             return await find()
-        return await self._standing.current(server, tool, find, shared=shared)
+        return await self._standing.current(server, ("tool", tool), find, shared=shared)
 
     async def tool_status(self, caller: Any, server: str, tool: str) -> dict[str, str]:
         """One tool as the caller may load it now: ``ok`` with its digest, ``gone`` or ``denied``."""
@@ -377,11 +384,7 @@ class MultiplexerOps(PinOperations):
         """
         require_delegate_scope(caller)
         await self._prime((server,))
-        item = await self.catalog.get(_surface_item_id(family, server, ident), caller)
-        if item is not None and item.kind == "resource_template":
-            item = None
-        if item is None and family == "resources":
-            item = await self._template_for(caller, server, ident)
+        item = await self._held_surface(caller, family, server, ident)
         if (
             item is None
             or item.kind not in RELAY_KINDS[family]
@@ -392,6 +395,29 @@ class MultiplexerOps(PinOperations):
             from arbora.api.invoke.pipeline import OperationRefused
 
             raise OperationRefused("NOT_FOUND", {"reason": "fleet item is unavailable"})
+        return item
+
+    async def _held_surface(
+        self, caller: Any, family: str, server: str, ident: str
+    ) -> CatalogItem | None:
+        """The item that the caller sees, once the engine says that it holds it (R101.41)."""
+        find = partial(self._surface_item, caller, family, server, ident)
+        item = await find()
+        if item is None or self._standing is None:
+            return item
+        found: CatalogItem | None = await self._standing.current(
+            server, _part_of(item, ident), find
+        )
+        return found
+
+    async def _surface_item(
+        self, caller: Any, family: str, server: str, ident: str
+    ) -> CatalogItem | None:
+        item = await self.catalog.get(_surface_item_id(family, server, ident), caller)
+        if item is not None and item.kind == "resource_template":
+            item = None
+        if item is None and family == "resources":
+            item = await self._template_for(caller, server, ident)
         return item
 
     async def _template_for(

@@ -45,6 +45,7 @@ class _FakeCaller:
     effective_scopes: frozenset[str]
     principal_kind: str = "human"
     delegated: bool = False
+    own_process: bool = False
 
 
 def _allow_all(_op: object, _caller: object) -> bool:

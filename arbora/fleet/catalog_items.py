@@ -61,7 +61,10 @@ class CatalogItem:
     tenant: str | None = field(default=None, repr=False)
     #: The revisions of the engine's records of this tool and of its connector
     #: (ARBORA-FLEET-R101.41); ``None`` when the engine holds no record of the tool.
+    #: A prompt or a resource has 0 for its own, because its connector's rules decide.
     held: tuple[int, int] | None = field(default=None, repr=False)
+    #: The kind and the name of a resource in its pack, which are not those of its URI.
+    part: tuple[str, str] | None = field(default=None, repr=False, compare=False)
 
     def public(self) -> dict[str, Any]:
         result: dict[str, Any] = {
@@ -445,6 +448,7 @@ def items_of_server(server: Any) -> tuple[CatalogItem, ...]:
             description=entry.summary,
             server=entry.server_name,
             body=body,
+            held=(0, server.component.entry_revision),
         )
         items.append(
             _with_engine_tool_contract(item, provided, server)
@@ -607,6 +611,27 @@ def _live_declaration(row: Mapping[str, Any], kind: ItemKind) -> dict[str, Any]:
     }
 
 
+#: The kind under which a pack holds a resource, by the scheme of its URI.
+_PACK_KINDS: Mapping[str, str] = MappingProxyType(
+    {
+        "ontology": "ontology",
+        "shapes": "shapes",
+        "model-profile": "model_profile",
+        "a2a-card": "a2a_card",
+        "seed": "seed_part",
+    }
+)
+
+
+def _pack_part(kind: ItemKind, row: Mapping[str, Any]) -> tuple[str, str] | None:
+    """How a pack names this resource; it is read by its URI (ARBORA-FLEET-R101.41)."""
+    if kind != "resource":
+        return None
+    uri = str(row.get("uri") or "")
+    scheme = uri.partition("://")[0]
+    return _PACK_KINDS.get(scheme, kind), str(row.get("name") or uri)
+
+
 def _probed_item(
     server: str, kind: ItemKind, row: Mapping[str, Any]
 ) -> CatalogItem | None:
@@ -638,6 +663,7 @@ def _probed_item(
         group=_upstream_group(row),
         **_live_declaration(row, kind),
         details=details,
+        part=_pack_part(kind, row),
     )
 
 

@@ -30,6 +30,7 @@ from arbora.fleet.server_registry import (
     RegistryRefused,
     ServerRegistration,
     ServerRegistry,
+    registry_view,
 )
 
 __all__ = ["ServerAdmin", "admit_call", "install_server_admin", "server_admin"]
@@ -81,6 +82,8 @@ class ServerAdmin:
         self._registry = registry
         self._mux = multiplexer
         self._session = session
+        #: The steps of :meth:`follow` that still run.
+        self._following: set[asyncio.Task[None]] = set()
 
     def remember_first_sight(self) -> None:
         """Record what the outside servers of the fleet file served first."""
@@ -91,6 +94,37 @@ class ServerAdmin:
         """Record the effects in the packs of the proven connectors."""
         if isinstance(self._registry, ConfiguredRegistry):
             self._registry.remember_packs()
+            self._registry.remember_proofs()
+
+    async def record_proof(self, name: str) -> None:
+        """Record how the check of a connector's release ended, for every process."""
+        if isinstance(self._registry, ConfiguredRegistry):
+            await self._write(self._registry.remember_proof, name)
+
+    def follow(self, name: str) -> None:
+        """Have the running multiplexer take over a switch that another process set."""
+        task = asyncio.get_running_loop().create_task(self._follow(name))
+        self._following.add(task)
+        task.add_done_callback(self._following.discard)
+
+    async def _follow(self, name: str) -> None:
+        view = registry_view()
+        found = view.get(name) if view is not None else None
+        try:
+            if found is None or found.desired != "enabled":
+                await self._mux.apply_registration(name, None)
+            else:
+                await self._serve_again(found)
+        except Exception:  # each call still asks the engine
+            logger.warning("the catalog does not follow %s", name, exc_info=True)
+
+    async def _serve_again(self, registration: ServerRegistration) -> None:
+        """Serve it with a new handshake and a new check of its release."""
+        from arbora.fleet.fleet_start import settle_server
+
+        await self._apply(registration)
+        await self._mux.probe_server(registration.name, force=True)
+        await settle_server(self._mux, registration.name)
 
     async def _write(self, fn: Any, *args: Any, **kwargs: Any) -> Any:
         from arbora.security.actor_context import use_actor

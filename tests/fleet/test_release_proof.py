@@ -701,7 +701,9 @@ async def test_the_scopes_of_a_pack_count_before_the_catalog_is_read(
 def _admitted(name: str) -> Any:
     """A connector in the engine catalog whose pack asks for no scope."""
     return SimpleNamespace(
-        component=SimpleNamespace(server_name=name, component_id=f"mcp:{name}"),
+        component=SimpleNamespace(
+            server_name=name, entry_revision=1, component_id=f"mcp:{name}"
+        ),
         registration=object(),
         content=SimpleNamespace(body=b"{}"),
         provides=[],

@@ -41,6 +41,7 @@ EVENT = {
     "confirmation": "at=1; amr=otp",
     "release": "unproven",
     "hooks": "pre:allow;post:allow|x" + "y" * 300,
+    "refusal": "POLICY_DENIED",
 }
 
 
@@ -86,8 +87,8 @@ def test_evidence_is_forwarded_in_the_engine_bounds() -> None:
     )
     hooks = evidence["hooks"]
     assert "|" not in hooks and ";" not in hooks and len(hooks.encode()) <= 256
-    # Two of the sets never meet in one entry, and the engine takes sixteen keys.
-    alone = {"standing_authorization"}, {"subject", "subject_session"}
+    # These sets never meet in one entry, and the engine takes sixteen keys.
+    alone = {"standing_authorization"}, {"subject", "subject_session"}, {"refusal"}
     assert len(evidence) - sum(map(len, alone)) <= 16
 
 

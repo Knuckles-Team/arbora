@@ -1,0 +1,149 @@
+"""What one process takes from a connector counts in every other (ARBORA-FLEET-R101.42).
+
+Two views over one engine stand for two processes. The second one learns what the first
+has recorded from the answer that each call gets from the engine, and from nothing else.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from arbora.fleet.configured_fleet import ConfiguredRegistry, learn_registration
+from arbora.fleet.release_proof import (
+    confirmed_effects,
+    keep_proof,
+    prove,
+    release_refused,
+    taken_out,
+)
+from arbora.fleet.server_registry import install_registry_view, registration_node
+from tests.fleet.external_support import FakeEngine
+from tests.fleet.test_release_proof import ONE, _evidence, _registry, _view
+
+pytestmark = pytest.mark.spec("ARBORA-FLEET-R101.42")
+MISMATCH = "RELEASE_DIGEST_MISMATCH"
+
+
+class Process:
+    """One arbora with its own memory, over the engine that all of them share."""
+
+    def __init__(self, engine: FakeEngine, tmp_path: Any) -> None:
+        self.engine = engine
+        self.view = _view(tmp_path, one=ONE)
+        self.registry: ConfiguredRegistry = _registry(engine, self.view)
+        self.registry.load()
+        self.followed: list[str] = []
+        self.view.follow = self.followed.append
+        self.view.record_proof = self._record
+
+    async def _record(self, name: str) -> None:
+        self.registry.remember_proof(name)
+
+    def call(self) -> str:
+        """Why a call that starts here now is refused; empty when it is not."""
+        install_registry_view(self.view)
+        node = self.engine.nodes.get(registration_node("one"))
+        return learn_registration("one", node["body_json"]) if node else ""
+
+    def switch(self, desired: Any) -> None:
+        self.registry.set_desired("one", desired, actor="person:admin")
+
+    async def fail(self) -> None:
+        install_registry_view(self.view)
+        await release_refused("one", MISMATCH)
+
+
+@pytest.fixture
+def pair(tmp_path: Any) -> Any:
+    engine = FakeEngine()
+    yield Process(engine, tmp_path), Process(engine, tmp_path)
+    install_registry_view(None)
+
+
+@pytest.mark.parametrize("off", ["disabled", "removed"])
+def test_a_switch_set_in_one_process_counts_in_the_other(pair: Any, off: str) -> None:
+    here, there = pair
+    assert there.call() == ""
+    here.switch(off)
+    assert "switched the connector off" in there.call()
+    assert there.followed == ["one"]
+    here.switch("enabled")
+    assert there.call() == "" and there.followed == ["one", "one"]
+
+
+async def test_a_failed_proof_counts_in_the_other_until_a_person_ends_it(
+    pair: Any,
+) -> None:
+    here, there = pair
+    await here.fail()
+    assert MISMATCH in there.call() and MISMATCH in taken_out("one")
+    assert MISMATCH in here.call()
+    # The record names the failure; it does not say that a person switched it off.
+    assert there.view.get("one").desired == "enabled"
+
+    there.switch("enabled")
+    assert there.call() == "" == here.call()
+    assert here.view.get("one").desired == "enabled" and here.followed == ["one"]
+
+
+async def test_a_new_check_that_succeeds_ends_the_failure(pair: Any) -> None:
+    here, there = pair
+    await here.fail()
+    assert there.call()
+
+    class Gate:
+        async def prove(self, _session: Any, _server: str) -> dict[str, Any]:
+            return {"state": "proven"}
+
+    gate: Any = Gate()
+    await prove(gate, "one", _evidence())
+    assert there.call() == "" == here.call()
+
+
+async def test_an_older_proof_does_not_end_a_failure(pair: Any) -> None:
+    here, there = pair
+    install_registry_view(there.view)
+    keep_proof("one", _evidence())
+    await here.fail()
+    there.registry.remember_proofs()
+    assert MISMATCH in there.call()
+
+
+async def test_a_failure_that_was_not_written_is_written_later(
+    pair: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    here, there = pair
+    with monkeypatch.context() as broken:
+        broken.setattr(here.registry, "_swap", lambda *_args: 1 / 0)
+        await here.fail()
+    assert here.view.proof_unwritten == {"one"} and there.call() == ""
+    here.registry.remember_proofs()
+    assert MISMATCH in there.call() and not here.view.proof_unwritten
+
+
+def test_a_confirmation_counts_in_the_other(pair: Any) -> None:
+    here, there = pair
+    here.registry.confirm_connector(
+        "one", approved={}, effects={"list": "read"}, actor="person:admin"
+    )
+    mark = there.view.proof_mark
+    assert there.call() == ""
+    assert confirmed_effects("one") == {"list": "read"}
+    assert there.view.proof_mark is not mark
+
+
+def test_an_older_record_changes_nothing_and_an_unreadable_one_refuses(
+    pair: Any,
+) -> None:
+    here, _there = pair
+    here.switch("enabled")
+    old = here.engine.nodes[registration_node("one")]["body_json"]
+    here.switch("disabled")
+    assert here.view.learn(here.view.get("one").model_copy(update={"revision": 1})) is (
+        False
+    )
+    assert here.view.get("one").desired == "disabled"
+    assert learn_registration("one", old) == ""  # what the engine says now counts
+    assert "can not be read" in learn_registration("one", "{")

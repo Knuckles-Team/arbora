@@ -382,7 +382,7 @@ class FleetCatalogReadPort(Protocol):
 
     async def reconciliation_receipt(self) -> ReconciliationReceipt | None: ...
 
-    async def tool_standing(self, server: str, tool: str, /) -> Any: ...
+    async def standing(self, server: str, part: tuple[str, str], /) -> Any: ...
 
 
 class BodySource(Protocol):
@@ -622,9 +622,9 @@ class FleetCatalogReader:
             self._inflight.clear()
             self._snapshots.clear()
 
-    async def tool_standing(self, server: str, tool: str) -> Any:
-        """What the engine holds of one tool now; nothing kept answers (R101.41)."""
-        return await self._port.tool_standing(server, tool)
+    async def standing(self, server: str, part: tuple[str, str]) -> Any:
+        """What the engine holds of one part now; nothing kept answers (R101.41)."""
+        return await self._port.standing(server, part)
 
     async def save_bodies(self) -> None:
         """Keep the bodies of the last whole catalog for the next start (R067.2)."""
@@ -1259,10 +1259,10 @@ class DeferredFleetCatalogReader:
             )
         return await self._reader.read(kinds=kinds, fresh=fresh)
 
-    async def tool_standing(self, server: str, tool: str) -> Any:
+    async def standing(self, server: str, part: tuple[str, str]) -> Any:
         if self._reader is None:
             raise RuntimeError("the engine's catalog is not bound yet")
-        return await self._reader.tool_standing(server, tool)
+        return await self._reader.standing(server, part)
 
     def forget(self) -> None:
         if self._reader is not None:

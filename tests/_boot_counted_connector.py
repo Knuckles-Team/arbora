@@ -1,7 +1,8 @@
 """A fixture connector whose tools say how often each of them has run (ARBORA-FLEET-R101.41).
 
 ``one`` to ``five`` only read. ``asked`` answers the runs of all of them, so a test can ask
-the connector itself, past arbora, whether a call has reached it.
+the connector itself, past arbora, whether a call has reached it. The prompt ``hello`` and
+the resource ``PAGE`` count too.
 """
 
 from __future__ import annotations
@@ -14,9 +15,25 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 from fastmcp import FastMCP
+from scion_sdk.manifest.prompt_source import BLUEPRINT_META_KEY
 from scion_sdk.mcp.content import ConnectorContent, register_release_resource
 from scion_sdk.mcp.versioning import tool_version
 
+PAGE = "ui://boot-echo/page"
+#: A pack holds a prompt only with its blueprint.
+BLUEPRINT = {
+    BLUEPRINT_META_KEY: json.dumps(
+        {
+            "schema_version": "1.0",
+            "type": "prompt",
+            "task": "hello",
+            "source": "boot-echo",
+            "instructions": {"core_directive": "Say hello."},
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+}
 NAMES = ("one", "two", "three", "four", "five")
 
 
@@ -35,6 +52,11 @@ def server(names: tuple[str, ...] = NAMES, grave: tuple[str, ...] = ()) -> FastM
         hints = {"readOnlyHint": name not in grave, "destructiveHint": name in grave}
         run = tool_version("1.0.0")(counted(name, runs))
         connector.tool(name=name, description=f"Read {name}.", annotations=hints)(run)
+
+    connector.prompt(name="hello", description="Say hello.", meta=BLUEPRINT)(
+        counted("hello", runs)
+    )
+    connector.resource(PAGE, name="page", mime_type="text/html")(counted("page", runs))
 
     @connector.tool(annotations={"readOnlyHint": True})
     @tool_version("1.0.0")

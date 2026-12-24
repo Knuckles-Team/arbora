@@ -11,10 +11,10 @@ import pytest
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.core.call_facts import call_facts
 from arbora.fleet.catalog_items import CatalogItem
-from arbora.fleet.engine_standing import Component, EngineStanding, ToolStanding
+from arbora.fleet.engine_standing import Component, EngineStanding, Standing
 
 pytestmark = [pytest.mark.spec("ARBORA-FLEET-R101.41"), pytest.mark.asyncio]
-HELD = ToolStanding(Component("published", 3), Component("published", 2))
+HELD = Standing(Component("published", 3), Component("published", 2))
 ITEM = CatalogItem("fleet:tool:one/list", "tool", "list", server="one", held=(3, 2))
 
 
@@ -22,13 +22,13 @@ class Engine:
     """An engine whose records change, and a catalog that was read before."""
 
     def __init__(self) -> None:
-        self.now: ToolStanding | Exception = HELD
+        self.now: Standing | Exception = HELD
         self.item: CatalogItem | None = ITEM
         self.newer: CatalogItem | None = ITEM
         self.asked = self.reads = 0
         self.standing = EngineStanding(self._ask, self._read_again)
 
-    async def _ask(self, _server: str, _tool: str) -> ToolStanding:
+    async def _ask(self, _server: str, _part: Any) -> Standing:
         self.asked += 1
         if isinstance(self.now, Exception):
             raise self.now
@@ -43,7 +43,9 @@ class Engine:
         return self.item
 
     async def call(self, **options: Any) -> CatalogItem | None:
-        return await self.standing.current("one", "list", self._find, **options)
+        return await self.standing.current(
+            "one", ("tool", "list"), self._find, **options
+        )
 
     async def refused(self) -> str:
         with pytest.raises(OperationRefused) as refusal:
@@ -55,8 +57,8 @@ class Engine:
 @pytest.mark.parametrize(
     ("now", "reason"),
     [
-        (replace(HELD, tool=Component("withdrawn", 4)), "no longer holds the tool"),
-        (replace(HELD, tool=Component("retired", 4)), "no longer holds the tool"),
+        (replace(HELD, part=Component("withdrawn", 4)), "no longer holds it"),
+        (replace(HELD, part=Component("retired", 4)), "no longer holds it"),
         (replace(HELD, server=Component("withdrawn", 3)), "no longer holds the pack"),
         (OSError("engine away"), "the engine cannot be asked"),
     ],
@@ -73,7 +75,7 @@ async def test_a_kept_catalog_admits_no_call_of_what_the_engine_took_away(
 
 async def test_a_newer_pack_is_read_once_before_the_calls_are_judged() -> None:
     engine = Engine()
-    engine.now = replace(HELD, tool=Component("published", 4))
+    engine.now = replace(HELD, part=Component("published", 4))
     engine.newer = replace(ITEM, held=(4, 2), effect_override="destructive")
     found = await asyncio.gather(*(engine.call() for _ in range(5)))
     assert found == [engine.newer] * 5 and engine.reads == 1
@@ -88,7 +90,7 @@ async def test_a_pack_that_changes_during_the_read_refuses_the_call() -> None:
 
 async def test_a_tool_without_a_pack_keeps_its_own_rules() -> None:
     engine = Engine()
-    engine.now = ToolStanding(None, None)
+    engine.now = Standing(None, None)
     engine.item = plain = replace(ITEM, held=None)
     assert await engine.call() is plain and engine.reads == 0
 

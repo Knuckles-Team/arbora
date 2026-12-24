@@ -27,7 +27,13 @@ from arbora.api.registry import (
     Surface,
 )
 from arbora.core.settings import RuntimeConfig
-from tests.api.test_invoke_contract import caller, operation, run, setup_services
+from tests.api.test_invoke_contract import (
+    caller,
+    only_refusals,
+    operation,
+    run,
+    setup_services,
+)
 
 
 def test_cross_surface_durable_replay_and_changed_params_conflict():
@@ -688,7 +694,7 @@ def test_native_planned_effect_without_coordinator_is_unavailable_before_consump
     reference = asyncio.run(services.plans.issue(binding, params))
     assert run(services, plan_ref=reference).code == "UNAVAILABLE"
     assert run(services, plan_ref=reference).code == "UNAVAILABLE"
-    assert not runtime.calls and not audit.events and leases.transitions == 0
+    assert not runtime.calls and only_refusals(audit) and leases.transitions == 0
     # An already-consumed plan does not prove the old mutation completed.
     leases.rows[reference]["status"] = "consumed"
     assert run(services, plan_ref=reference).code == "UNAVAILABLE"

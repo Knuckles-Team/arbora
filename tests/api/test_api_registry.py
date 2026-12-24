@@ -44,6 +44,7 @@ class _FakeCaller:
     effective_scopes: frozenset[str]
     principal_kind: str = "human"
     delegated: bool = False
+    own_process: bool = False
 
 
 def make_op(op_id: str = "identity.users.disable", **changes: Any) -> OpSpec:

@@ -9,6 +9,7 @@ from contextlib import AbstractContextManager
 from types import MappingProxyType
 from typing import Any, cast
 
+import msgpack
 from medulla.generated.agent_component import (
     AgentComponentContentRequest,
     AgentComponentEntry,
@@ -19,6 +20,10 @@ from medulla.generated.agent_component import (
     ComponentProvenanceNative,
 )
 from medulla.generated.cluster import send_list_registered_servers
+from medulla.generated.graph import (
+    decode_get_node_properties_batch,
+    send_get_node_properties_batch,
+)
 from medulla.generated.storage import (
     decode_kv_get,
     send_agent_component_content,
@@ -49,10 +54,11 @@ from arbora.api.domain.fleet.catalog_reader import (
 from arbora.api.domain.fleet.mcp_resource_reconciliation import receipt_from_engine
 from arbora.fleet.engine_standing import (
     Component,
-    ToolStanding,
-    server_component,
-    tool_component,
+    Part,
+    Standing,
+    component_of,
 )
+from arbora.fleet.server_registry import registration_node
 from arbora.fleet.stored_bodies import BODIES_KEY, BODIES_NAMESPACE
 
 _KINDS = MappingProxyType(
@@ -264,14 +270,27 @@ class GeneratedFleetCatalogPort:
             receipt=self._receipt(COMPONENT_CONTENT_SOURCE, self._context.tenant_id),
         )
 
-    async def tool_standing(self, server: str, tool: str) -> ToolStanding:
-        """What the engine holds of one tool and its connector now (R101.41)."""
+    async def standing(self, server: str, part: Part) -> Standing:
+        """What the engine holds of one part and its connector now (R101.41)."""
         with self._bind_graph(self._tenant_graph):
-            held, connector = await asyncio.gather(
-                self._component_now(tool_component(server, tool)),
-                self._component_now(server_component(server)),
+            held, connector, registration = await asyncio.gather(
+                self._component_now(component_of(server, part)),
+                self._component_now(component_of(server, ("mcp_server", server))),
+                self._registration_now(server),
             )
-        return ToolStanding(held, connector)
+        return Standing(held, connector, registration)
+
+    async def _registration_now(self, server: str) -> str | None:
+        """The text of the connector's registration; ``None`` when there is none."""
+        node = registration_node(server)
+        answer = await send_get_node_properties_batch(
+            self._tenant, {"node_ids": [node]}, self._tenant_graph
+        )
+        for _node, packed in decode_get_node_properties_batch(answer):
+            if packed is not None:
+                # A record without its text is unreadable, not missing.
+                return str(msgpack.unpackb(packed, raw=False).get("body_json") or "")
+        return None
 
     async def _component_now(self, component_id: str) -> Component | None:
         entry = await send_agent_component_current(
