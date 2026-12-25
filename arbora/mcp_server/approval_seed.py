@@ -35,11 +35,13 @@ _STATUS: Mapping[SeedState, str] = MappingProxyType(
 )
 
 
-_UNSEEDED = {
-    "reason": "default approval rules are not seeded; what needs one is refused"
-}
+_UNSEEDED: Mapping[str, str] = MappingProxyType(
+    {"reason": "default approval rules are not seeded; what needs one is refused"}
+)
 #: A healthy check gives no reason.
-_REASON: Mapping[str, Mapping[str, str]] = {"ok": {}}
+_REASON: Mapping[str, Mapping[str, str]] = MappingProxyType(
+    {"ok": MappingProxyType({})}
+)
 
 
 def add_approval_rules(
