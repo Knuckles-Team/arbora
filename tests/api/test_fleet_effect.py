@@ -482,6 +482,7 @@ async def test_service_child_requires_resolved_decision_and_owner(
         credential_mode: str
         resource_protocol: str | None = None
         resource_param: str | None = None
+        address: str = ""
         secret_arguments: frozenset[str] | None = None
         fixed_values: frozenset[tuple[str, str]] = frozenset()
         release: str = ""
