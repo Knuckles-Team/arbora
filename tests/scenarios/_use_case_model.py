@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import http.server
 import json
+import os
 import re
 import sys
 import time
@@ -18,6 +19,8 @@ from typing import Any
 MODEL = "steered"
 #: The word in a message of the person that names the part of a case.
 PART = "use-case-part:"
+#: The words with which this model tells its next run how far it came.
+DONE = "steps done: "
 
 
 def _text(message: dict[str, Any]) -> str:
@@ -38,7 +41,11 @@ def _calls(messages: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
 
 def _open_plan(told: str) -> str | None:
     """The plan of a call that still waits for a person."""
-    waits = "APPROVAL_REQUIRED" in told or "CONFIRMATION_REQUIRED" in told
+    # The question comes as a plan with the id of its approval, or as a refusal.
+    waits = any(
+        word in told
+        for word in ("approval_id", "APPROVAL_REQUIRED", "CONFIRMATION_REQUIRED")
+    )
     found = re.search(r'"plan_ref"\s*:\s*"([^"]+)"', told.replace('\\"', '"'))
     return found.group(1) if waits and found else None
 
@@ -60,33 +67,55 @@ def _asked(order: dict[str, Any]) -> dict[str, Any]:
     return {"op": "fleet.call", "params": order, "execute": True}
 
 
+def _done_before(messages: list[dict[str, Any]]) -> int:
+    """How many steps the earlier runs of this conversation did, as they said it."""
+    said = " ".join(_text(m) for m in messages if m.get("role") == "assistant")
+    return max(map(int, re.findall(re.escape(DONE) + r"(\d+)", said)), default=0)
+
+
+def _approved(messages: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The approved call that arbora offers in the last answer and that nobody sent yet."""
+    earlier = [_text(m) for m in messages if m.get("role") == "assistant" and _text(m)]
+    sent = {call.get("plan_ref") for call in _calls(messages).values()}
+    offered = re.findall(r"call act with (\{.*\})\. The plan", " \n".join(earlier[-1:]))
+    calls = [json.loads(one) for one in offered]
+    return next((call for call in calls if call["plan_ref"] not in sent), None)
+
+
 def _next(messages: list[dict[str, Any]], part: list[dict[str, Any]]) -> Any:
-    """The next call as arguments of ``act``, or the text that ends this turn."""
+    """The next call as arguments of ``act``, or the text that ends this run."""
     told = _told(messages)
-    done = sum(plan is None for _, _, plan in told)
+    done = _done_before(messages) + sum(plan is None for _, _, plan in told)
     if told and told[-1][2]:
-        asked_at, call, plan = told[-1]
-        if any(m.get("role") == "user" for m in messages[asked_at:]):
-            return {**call, "plan_ref": plan, "execute": True}
-        return "This call waits for your approval."
+        return f"This call waits for your approval. {DONE}{done}"
+    if approved := _approved(messages):
+        return approved
     if done < len(part):
         return _asked(part[done])
-    return " ".join(_text(m) for m in messages if m.get("role") == "tool")
+    heard = " ".join(_text(m) for m in messages if m.get("role") == "tool")
+    return f"{heard} {DONE}{done}"
 
 
 def _answer(request: dict[str, Any], cases: dict[str, Any]) -> dict[str, Any]:
     messages = request["messages"]
     said = " ".join(_text(m) for m in messages if m.get("role") == "user")
-    named = re.search(re.escape(PART) + r"([\w/-]+)", said)
+    named = re.findall(re.escape(PART) + r"([\w/-]+)", said)
     step: Any = "Nothing to do."
     if named and request.get("tools"):
-        step = _next(messages, cases[named.group(1)])
+        step = _next(messages, cases[named[-1]])
     if isinstance(step, str):
         return {"role": "assistant", "content": step}
     verb = step.pop("verb", "act")
     function = {"name": verb, "arguments": json.dumps(step)}
     call = {"id": f"call-{len(messages)}", "type": "function", "function": function}
     return {"role": "assistant", "content": None, "tool_calls": [call]}
+
+
+def _keep(request: dict[str, Any]) -> None:
+    """Write the request down where ``USE_CASE_MODEL_LOG`` says, if it does."""
+    if kept := os.environ.get("USE_CASE_MODEL_LOG"):
+        with Path(kept).open("a") as log:
+            log.write(json.dumps(request) + "\n")
 
 
 class _Handler(http.server.BaseHTTPRequestHandler):
@@ -101,6 +130,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
     def do_POST(self) -> None:  # noqa: N802 - http.server API
         length = int(self.headers.get("Content-Length") or 0)
         request = json.loads(self.rfile.read(length))
+        _keep(request)
         said = _answer(request, json.loads(self.orders.read_text()))
         ends = "tool_calls" if said.get("tool_calls") else "stop"
         head = {"id": "steered", "created": int(time.time()), "model": MODEL}

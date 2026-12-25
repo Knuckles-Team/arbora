@@ -47,7 +47,7 @@ Each entry names the test that proves the row Outcome.
   - Asserts: the answer rows include the recipe id named in `question.json`; `meta.answer_ref` is present; the explanation has at least one rule id with an allowed prefix and one source of kind `virtual_row`; every `write` and `manage` call went through preview then execute.
   - Negative: a fixture file altered by one byte fails with SCENARIO_FIXTURE_DIGEST_MISMATCH before any call, and so does an altered `digests.json`; with the schema detached the answer is empty and the scenario fails.
 
-- `ARBORA-ACCEPTANCE-R007`: `tests/scenarios/test_use_cases.py` (L5) proves the Outcome. Each act step first waits at its question. The time of each call shows that it reached its system only after the approval, and once.
+- `ARBORA-ACCEPTANCE-R007`: `tests/scenarios/test_use_cases.py` (L5) proves the Outcome. `tests/scenarios/test_use_case_judge.py` (L1) proves that the judge fails each invented run without the facts, and `tests/scenarios/test_use_case_catalogue.py` (L1) proves the same for the steps of every case. Each act step first waits at its question. The time of each call shows that it reached its system only after the approval, and once.
 
 ## Failure modes
 

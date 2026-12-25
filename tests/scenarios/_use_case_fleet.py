@@ -12,6 +12,8 @@ import shutil
 import subprocess
 import sys
 import zipfile
+from collections.abc import Iterator
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -29,7 +31,7 @@ SERVED_AS = {
     "erpnext-agent": "erpnext-mcp",
     "github-agent": "github-mcp",
     "keycloak-agent": "keycloak-mcp",
-    "langfuse-agent": "langfuse",
+    "langfuse-agent": "langfuse-mcp",
     "listmonk-api": "listmonk-mcp",
     "nextcloud-agent": "nextcloud-mcp",
     "plane-agent": "plane-mcp",
@@ -44,6 +46,7 @@ def server_of(connector: str) -> str:
     return SERVED_AS.get(connector, connector)
 
 
+@lru_cache(maxsize=64)
 def pack_index(path: Path) -> dict[tuple[str, str], Any]:
     """Every entry of a pack by kind and name, with its body as JSON where it is JSON."""
     index, _, held = gzip.decompress(path.read_bytes()).partition(b"\n")
@@ -56,15 +59,48 @@ def pack_index(path: Path) -> dict[tuple[str, str], Any]:
     return found
 
 
-def _wheel(directory: Path, name: str, pack: Path) -> Path:
+def _places(value: Any) -> Iterator[dict[str, Any]]:
+    """Every section of the archive that the index of a pack names."""
+    if isinstance(value, list):
+        for each in value:
+            yield from _places(each)
+    elif isinstance(value, dict):
+        if "offset" in value:
+            yield value
+        yield from _places(list(value.values()))
+
+
+def with_agent(pack: Path, prompt: str, agent: dict[str, Any], into: Path) -> None:
+    """A copy of ``pack`` in which ``prompt`` declares ``agent`` with these changes."""
+    head, _, held = gzip.decompress(pack.read_bytes()).partition(b"\n")
+    index = json.loads(head)
+    entries = index["pack"]["archive"]["entries"]
+    [place] = [
+        e["body"] for e in entries if (e["kind"], e["name"]) == ("prompt", prompt)
+    ]
+    start, end = place["offset"], place["offset"] + place["length"]
+    body = json.loads(held[start:end])
+    body["agent"] |= agent
+    data = json.dumps(body, sort_keys=True, separators=(",", ":")).encode()
+    for other in _places(index):
+        if other["offset"] >= end:
+            other["offset"] += len(data) - place["length"]
+    place |= {"length": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+    head = json.dumps(index, sort_keys=True, separators=(",", ":")).encode()
+    into.write_bytes(
+        gzip.compress(head + b"\n" + held[:start] + data + held[end:], mtime=0)
+    )
+
+
+def _wheel(directory: Path, name: str, pack: Path, version: str = "1.0.0") -> Path:
     """The wheel of one captured connector: the server, its pack and the release record."""
     module = f"{name}_captured".replace("-", "_")
-    info, source = f"{module}-1.0.0.dist-info", "https://github.com/acme/captured"
-    commit = hashlib.sha256(name.encode()).hexdigest()
+    info, source = f"{module}-{version}.dist-info", "https://github.com/acme/captured"
+    commit = hashlib.sha256(f"{name} {version}".encode()).hexdigest()
     lines = [
         "Metadata-Version: 2.1",
         f"Name: {name}-captured",
-        "Version: 1.0.0",
+        f"Version: {version}",
         f"Project-URL: Source, {source}",
         f"Project-URL: Commit, {source}/commit/{commit}",
         "",
@@ -84,11 +120,22 @@ def _wheel(directory: Path, name: str, pack: Path) -> Path:
 
     rows = [row(path, data) for path, data in files.items()]
     files[f"{info}/RECORD"] = "\n".join([*rows, f"{info}/RECORD,,", ""]).encode()
-    wheel = directory / f"{name}-captured-1.0.0-py3-none-any.whl"
+    wheel = directory / f"{name}-captured-{version}-py3-none-any.whl"
     with zipfile.ZipFile(wheel, "w") as archive:
         for path, data in files.items():
             archive.writestr(path, data)
     return wheel
+
+
+async def _with_tenant_graph(setup: dict[str, Any]) -> None:
+    """The graph of the tenant; the grants of the signer may have made it already."""
+    from medulla.client import EngineResponseError
+
+    try:
+        await _create_tenant_graph(setup)
+    except EngineResponseError as error:
+        if "already exists" not in str(error):
+            raise
 
 
 class CapturedFleet:
@@ -97,28 +144,48 @@ class CapturedFleet:
     def __init__(self, names: list[str], packs: Path, room: Path) -> None:
         self.names, self._packs, self.room = names, packs, room
         self._running: list[subprocess.Popen[Any]] = []
+        self._setup: dict[str, Any] = {}
+        self._ports: tuple[int, ...] = ()
 
     def before_serve(self, setup: dict[str, Any]) -> None:
-        root = setup["root"] / "captured"
-        site, wheels = root / "site", root / "wheels"
+        self._setup, self._ports = setup, real_boot._free_ports(len(self.names))
+        self._release("1.0.0")
+        self._serve(setup["config_dir"] / "mcp_config.json")
+
+    def replace(self, packs: Path, version: str) -> None:
+        """Serve every connector anew, at its address, as the release ``version``."""
+        self.stop()
+        self._packs = packs
+        self._release(version)
+        self._serve(self._setup["config_dir"] / "mcp_config.json")
+
+    @property
+    def _site(self) -> Path:
+        return Path(self._setup["root"]) / "captured" / "site"
+
+    def _release(self, version: str) -> None:
+        setup, site = self._setup, self._site
+        wheels = site.with_name(f"wheels-{version}")
+        shutil.rmtree(site, ignore_errors=True)
         site.mkdir(parents=True)
         wheels.mkdir()
         made = {
-            f"{name}-captured": _wheel(wheels, name, self._packs / f"{name}.gz")
+            f"{name}-captured": _wheel(
+                wheels, name, self._packs / f"{name}.gz", version
+            )
             for name in self.names
         }
         real_boot._install_fixture_wheels(made, site)
         shutil.copy(_HERE / "_use_case_systems.py", site / "use_case_systems.py")
-        asyncio.run(_create_tenant_graph(setup))
+        asyncio.run(_with_tenant_graph(setup))
         real_boot._record_from_index(Path(setup["socket_path"]), setup["secret"], made)
-        self._serve(setup["config_dir"] / "mcp_config.json", site)
 
-    def _serve(self, config: Path, site: Path) -> None:
-        ports = real_boot._free_ports(len(self.names))
+    def _serve(self, config: Path) -> None:
+        ports = self._ports
         places = [f"{p}:{n}" for p, n in zip(ports, self.names, strict=True)]
         environment = {
             **os.environ,
-            "PYTHONPATH": str(site),
+            "PYTHONPATH": str(self._site),
             "USE_CASE_PACKS": str(self._packs.resolve()),
             "USE_CASE_ROOM": str(self.room),
         }
@@ -149,3 +216,4 @@ class CapturedFleet:
     def stop(self) -> None:
         for process in self._running:
             real_boot._kill(process)
+        self._running.clear()

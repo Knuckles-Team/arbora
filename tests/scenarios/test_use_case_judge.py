@@ -8,40 +8,68 @@ from typing import Any
 import pytest
 
 from arbora.usecase.catalogue import CaseStep, UsecaseCase
+from tests.scenarios._use_case_judge import Asked, Decider, Ran, judge
 from tests.scenarios._use_case_model import PART, _answer
-from tests.scenarios._use_case_parts import Asked, Part, _reach, judge
+from tests.scenarios._use_case_parts import Part, _reach
 from tests.scenarios._use_case_places import Courtesy, OthersWait, counters
+from tests.scenarios._use_case_report import lacks
 
 pytestmark = pytest.mark.spec("ARBORA-ACCEPTANCE-R007")
 
-_STEPS = (
-    CaseStep(id="look", kind="read", tool="look_up"),
-    CaseStep(id="think", kind="reason", after=("look",)),
-    CaseStep(id="do", kind="act", tool="change", after=("think",)),
-)
+_LOOK = CaseStep(id="look", kind="read", connector="shop", tool="look_up")
+_AGAIN = CaseStep(id="again", kind="read", connector="shop", tool="look_up")
+_THINK = CaseStep(id="think", kind="reason", after=("look", "again"))
+_THINK_ONCE = CaseStep(id="think", kind="reason", after=("look",))
+_DO = CaseStep(id="do", kind="act", connector="shop", tool="change", after=("think",))
+_STEPS = (_LOOK, _AGAIN, _THINK, _DO)
 _CASE = UsecaseCase.model_construct(id="a-case", question="Which one?", steps=_STEPS)
 _PART = Part(_CASE, "shop/clerk", _STEPS)
 
 
-def _call(tool: str, ok: bool = True) -> dict[str, Any]:
-    return {"tool": tool, "ok": ok}
+def _order(arguments: Any) -> bool:
+    return arguments.get("order") == "ORD-4711"
+
+
+def _every(_arguments: Any) -> bool:
+    return True
+
+
+_NEEDS: dict[str, Any] = {"look": [_every], "again": [_every], "do": [_order]}
+
+
+def _call(tool: str, outcome: str = "ok") -> dict[str, Any]:
+    return {"tool": tool, "server": "shop", "outcome": outcome, "at_ms": 0}
+
+
+def _row(tool: str, at: float, order: str = "ORD-4711") -> dict[str, Any]:
+    answer = {"id": "ORD-4711"} if tool == "look_up" else {}
+    return {"tool": tool, "at": at, "arguments": {"order": order}, "answer": answer}
+
+
+_READS = [_call("look_up"), _call("look_up")]
+_CAME = [_row("look_up", 1.0), _row("look_up", 2.0)]
+_GOOD = [*_CAME, _row("change", 6.0)]
 
 
 def _asked(**changed: Any) -> Asked:
     usual: dict[str, Any] = {
-        "calls": [_call("look_up"), _call("change", ok=False), _call("change")],
+        "calls": [*_READS, _call("change", "asked"), _call("change")],
         "questions": ["change"],
         "approved": {"change": [5.0]},
         "answers": ["Order ORD-4711 is late."],
-        "states": ["completed"],
+        "states": ["open_questions", "done"],
     }
     return Asked(**{**usual, **changed})
 
 
-def _judge(asked: Asked, acted_at: tuple[float, ...] = (6.0,)) -> Any:
-    reached = [{"tool": "look_up", "at": 1.0, "answer": {"id": "ORD-4711"}}]
-    reached += [{"tool": "change", "at": at, "answer": {}} for at in acted_at]
-    return judge([(_PART, asked)], "Which one?", reached, ["ORD-4711"])
+def _changes(tool: str) -> bool:
+    return tool != "look_up"
+
+
+def _judge(asked: Asked, reached: Any = None, **changed: Any) -> Any:
+    usual: dict[str, Any] = {"needs": _NEEDS, "values": ["ORD-4711"], "told": "Which?"}
+    ran = Ran(_CASE, [(_PART, asked)], **{**usual, **changed})
+    return judge([ran], _GOOD if reached is None else reached, _changes)["a-case"]
 
 
 def test_a_run_by_its_steps_passes() -> None:
@@ -52,52 +80,154 @@ def test_a_run_by_its_steps_passes() -> None:
 @pytest.mark.parametrize(
     ("changed", "failure"),
     [
-        ({"calls": [_call("change")]}, "step look: look_up was not called"),
-        ({"calls": [_call("change"), _call("look_up")]}, "step do came before look"),
-        ({"questions": []}, "change acted and asked nobody"),
+        ({"questions": [], "approved": {}}, "step do: change came without approval"),
         ({"answers": ["It is late."]}, "the answer lacks ORD-4711"),
         ({"answers": ["ORD-4711 and ORD-9999"]}, "no tool gave ORD-9999"),
         ({"states": ["REQUEST_LIMIT"]}, "the run ended as REQUEST_LIMIT"),
+        ({"states": ["open_questions"]}, "the run ended as open_questions"),
+        ({"states": []}, "no run ended"),
         ({"error": "no end"}, "no end"),
+        ({"refused": ["change: twice"]}, "a person refused change: twice"),
     ],
 )
 def test_each_missing_fact_is_a_failure(changed: dict[str, Any], failure: str) -> None:
     assert failure in _judge(_asked(**changed)).failures
 
 
-def test_a_read_that_asks_is_a_finding_and_no_failure() -> None:
-    found = _judge(_asked(questions=["look_up", "change"]))
-    assert found.failures == []
-    assert found.findings == ["a read asked a person: look_up"]
+@pytest.mark.parametrize(
+    ("reached", "failure"),
+    [
+        (_CAME, "step do: change did not reach its system"),
+        ([_CAME[0], _GOOD[-1]], "step again: look_up has no call of its own"),
+        (
+            [*_CAME, _row("change", 6.0, "ORD-1")],
+            "step do: change reached its system with other arguments",
+        ),
+        (
+            [*_CAME, _row("change", 1.5)],
+            "step do: change came before a step that it waits for",
+        ),
+        ([*_CAME, _row("change", 4.0)], "step do: change came without approval"),
+        ([*_GOOD, _row("change", 7.0)], "change changed something for no step"),
+        ([*_GOOD, _row("delete_all", 7.0)], "delete_all changed something for no step"),
+    ],
+)
+def test_a_record_alone_proves_nothing(reached: Any, failure: str) -> None:
+    """The invented runs of a reviewer: each of them once passed the judge."""
+    assert failure in _judge(_asked(), reached).failures
 
 
-@pytest.mark.parametrize("acted_at", [(4.0,), (6.0, 7.0)])
-def test_an_effect_needs_an_approval_of_its_own(acted_at: tuple[float, ...]) -> None:
-    failures = _judge(_asked(), acted_at).failures
-    assert failures == ["change reached its system without an approval"]
+@pytest.mark.parametrize(
+    ("more", "failure"),
+    [
+        ("change", "change changed something 2 times, the case says 1"),
+        ("delete_all", "delete_all changed something 1 times, the case says 0"),
+    ],
+)
+def test_nothing_is_changed_beside_the_steps(more: str, failure: str) -> None:
+    calls = [*_asked().calls, _call(more)]
+    approved = {"change": [5.0, 6.5]}
+    found = _judge(_asked(calls=calls, approved=approved), [*_GOOD, _row(more, 7.0)])
+    assert failure in found.failures
+
+
+def test_a_case_without_a_value_or_a_target_does_not_pass() -> None:
+    lacks = "the case names no value that its answer must hold"
+    assert lacks in _judge(_asked(), values=[]).failures
+    held = {**_NEEDS, "look": []}
+    assert (
+        "step look: the case names no target" in _judge(_asked(), needs=held).failures
+    )
+
+
+def test_what_is_no_step_is_a_finding_when_it_only_reads() -> None:
+    steps = (_LOOK, _THINK_ONCE, _DO)
+    case = UsecaseCase.model_construct(id="a-case", question="?", steps=steps)
+    ran = Ran(case, [(Part(case, None, steps), _asked())], _NEEDS, ["ORD-4711"])
+    held = judge([ran], [*_GOOD, _row("look_up", 9.0)], _changes)["a-case"]
+    assert held.failures == []
+    questions = _judge(_asked(questions=["look_up", "change"]))
+    assert questions.failures == []
+    assert questions.findings == ["a read asked a person: look_up"]
+
+
+def test_two_cases_do_not_share_a_change() -> None:
+    other = UsecaseCase.model_construct(id="b-case", question="?", steps=_STEPS)
+    rans = [
+        Ran(c, [(Part(c, "shop/clerk", _STEPS), _asked())], _NEEDS, ["ORD-4711"])
+        for c in (_CASE, other)
+    ]
+    found = judge(rans, _GOOD, _changes)
+    assert "step do: change has no call of its own" in found["b-case"].failures
+    said = "look_up: 4 calls are recorded and 2 came"
+    assert all(said in judged.failures for judged in found.values())
+
+
+def _question(tool: str = "change", target: str = "shop", **arguments: Any) -> Any:
+    return {"name": tool, "target": target, "arguments": arguments}
+
+
+def test_the_person_approves_the_target_of_the_case_once() -> None:
+    held, person = Asked(), Decider(_CASE, _NEEDS)
+    assert not person.approves(_question(order="ORD-1"), held)
+    assert not person.approves(_question("delete_all"), held)
+    assert not person.approves(_question(target="other", order="ORD-4711"), held)
+    assert person.approves(_question("look_up"), held)
+    assert held.unread == []
+    assert person.approves(_question(order="ORD-4711"), held)
+    assert not person.approves(_question(order="ORD-4711"), held)
+    assert len(held.refused) == 4
+
+
+def test_a_target_that_the_person_can_not_read_is_reported() -> None:
+    held, person = Asked(), Decider(_CASE, _NEEDS)
+    assert person.approves(_question(order="[NOT_SHOWN]"), held)
+    assert held.unread == ["change"]
+    found = _judge(_asked(unread=held.unread))
+    assert found.findings == ["the target could not be read: change"]
+
+
+def test_a_question_shows_lists_and_objects_by_their_paths() -> None:
+    fix = CaseStep(id="fix", kind="act", connector="shop", tool="file")
+    case = UsecaseCase.model_construct(id="file", question="?", steps=(fix,))
+    wanted = {"documents": [7], "parameters": {"tag": 3}}
+    person = Decider(case, {"fix": [lambda given: given == wanted]})
+    rows: dict[str, Any] = {"documents[0]": 7, "parameters.tag": 3}
+    assert person.approves(_question("file", **rows), Asked())
 
 
 def test_an_agent_goes_as_far_as_it_gets_without_the_others() -> None:
     left = {step.id: step for step in _STEPS}
-    owners = {"look": "a", "think": None, "do": "a"}
-    assert [step.id for step in _reach(left, owners, "a")] == ["look"]
+    owners = {"look": "a", "again": "a", "think": None, "do": "a"}
+    assert [step.id for step in _reach(left, owners, "a")] == ["look", "again"]
     assert _reach(left, owners, None) == []
 
 
-def test_the_steered_model_calls_waits_and_repeats_with_the_plan() -> None:
+def test_the_steered_model_asks_and_then_sends_the_approved_plan_once() -> None:
     orders = {"a-case/0": [{"server": "s", "tool": "change", "arguments": {}}]}
     ask = {"role": "user", "content": f"Do it. ({PART}a-case/0)"}
     request: dict[str, Any] = {"messages": [ask], "tools": [{}]}
     first = _answer(request, orders)["tool_calls"][0]
     asked = json.loads(first["function"]["arguments"])
     assert (asked["op"], asked["params"]["tool"]) == ("fleet.call", "change")
-    waits = json.dumps({"code": "APPROVAL_REQUIRED", "details": {"plan_ref": "p-1"}})
-    told = {"role": "tool", "tool_call_id": first["id"], "content": waits}
+    waits = {"plan": {"plan_ref": "p-1", "approval_id": "a-1"}}
+    told = {"role": "tool", "tool_call_id": first["id"], "content": json.dumps(waits)}
     request["messages"] += [{"role": "assistant", "tool_calls": [first]}, told]
-    assert "waits" in _answer(request, orders)["content"]
-    request["messages"].append({"role": "user", "content": "Go on."})
+    ended = _answer(request, orders)["content"]
+    assert "waits" in ended
+
+    send = json.dumps({"op": "fleet.call", "plan_ref": "p-1", "execute": True})
+    line = f"{ended}\nTo send it, call act with {send}. The plan holds the rest."
+    request["messages"] = [
+        ask,
+        {"role": "assistant", "content": line},
+        {"role": "user", "content": "Go on."},
+    ]
     [again] = _answer(request, orders)["tool_calls"]
     assert json.loads(again["function"]["arguments"])["plan_ref"] == "p-1"
+    done = {"role": "tool", "tool_call_id": again["id"], "content": "sent"}
+    request["messages"] += [{"role": "assistant", "tool_calls": [again]}, done]
+    assert "tool_calls" not in _answer(request, orders)
 
 
 def _counted(running: int, waiting: int) -> str:
@@ -126,3 +256,20 @@ def test_no_run_goes_on_while_another_client_waits() -> None:
     room.look()
     with pytest.raises(OthersWait), room.turn():
         pass
+
+
+def test_a_run_for_a_release_names_what_it_ran_with() -> None:
+    known = {"version": "1.0.0", "wheel_sha256": "ab"}
+    packages = dict.fromkeys(("medulla", "meristem", "scion-sdk"), known)
+    run = {"arbora": {"commit": "c1", "changed": False}, **packages}
+    names = ("PACKS", "CATALOGUE", "MODELS", "METRICS", "REPORT")
+    given = {f"USE_CASE_{name}": "x" for name in names}
+    assert lacks(given, run, 18) == []
+    run["medulla"] = {"version": "1.0.0", "wheel_sha256": None}
+    run["arbora"] = {"commit": "c1", "changed": True}
+    assert lacks({**given, "USE_CASE_MODELS": ""}, run, 0) == [
+        "USE_CASE_MODELS is not given",
+        "no use case ran",
+        "arbora did not run from a commit",
+        "medulla: wheel_sha256 is unknown",
+    ]

@@ -12,11 +12,35 @@ from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-__all__ = ["ANSWERS", "Systems"]
+__all__ = ["ANSWERS", "Systems", "changes"]
 
 Answer = Callable[["Systems", Mapping[str, Any]], Any]
 #: What each tool answers; a tool that is not here says that it holds nothing.
 ANSWERS: dict[str, Answer] = {}
+
+#: The tools of those that change something; what nobody knows here counts as one too.
+_CHANGES = frozenset(
+    {
+        "erpnext_create_document",
+        "erpnext_submit_document",
+        "github_create_issue",
+        "github_merge_pull_request",
+        "github_remove_organization_member",
+        "keycloak_delete_user",
+        "lgtm_create_silence",
+        "listmonk_create_campaign",
+        "listmonk_start_campaign",
+        "mattermost_create_post",
+        "paperless_ngx_bulk_edit_documents",
+        "sm_service_restart_service",
+        "vaultwarden_maintenance_apply_deduplication",
+    }
+)
+
+
+def changes(tool: str) -> bool:
+    """Whether a tool changes something; yes for a tool without an invented answer."""
+    return tool in _CHANGES or tool not in ANSWERS
 
 
 def _answers(tool: str) -> Callable[[Answer], Answer]:
@@ -379,8 +403,14 @@ def _(s: Systems, a: Any) -> Any:
     ]
     sales[0]["outstanding_amount"] = s.amount
     owed = [
-        {"name": k, "supplier": "Oak Mill", "due_date": s.day(5), "status": "Unpaid"}
-        for k in s.owed
+        {
+            "name": key,
+            "supplier": "Oak Mill",
+            "posting_date": s.day(-age),
+            "due_date": s.day(30 - age),
+            "status": "Unpaid",
+        }
+        for key, age in zip(s.owed, (28, 11), strict=True)
     ]
     stock = [
         {"item_code": "OAK-BOARD", "actual_qty": 0, "warehouse": "Main"},
