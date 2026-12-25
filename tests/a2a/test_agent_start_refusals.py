@@ -97,6 +97,21 @@ def test_a_workflow_named_at_the_a2a_door_starts_nothing(
     assert engine.work_items.outcomes == []
 
 
+def test_an_agent_that_is_being_set_up_says_at_the_a2a_door_when_to_come_again() -> (
+    None
+):
+    from arbora.a2a.agent_start import AgentStartRefused
+    from arbora.a2a.application import _application_error
+
+    answer = _application_error("1", AgentStartRefused("agent_being_set_up"))
+    said = json.loads(answer.body)["error"]["data"]
+    assert (answer.status_code, answer.headers["Retry-After"]) == (503, "1")
+    assert (said["reason"], said["retry_after_s"]) == ("agent_being_set_up", 1)
+    assert "Try again in a moment" in said["message"]
+    denied = _application_error("1", AgentStartRefused("agent_removed"))
+    assert denied.status_code == 403 and "Retry-After" not in denied.headers
+
+
 async def test_agents_run_takes_no_workflow_identity_from_a_caller() -> None:
     message = {"metadata": {"workflow_identity": {"workflow_id": "nightly"}}}
     with pytest.raises(AgentStartRefused) as refused:

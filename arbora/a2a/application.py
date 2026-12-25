@@ -547,6 +547,16 @@ def _run_limited(request_id: Any, error: A2ARunLimitReached) -> JSONResponse:
     return answer
 
 
+def _comes_again(request_id: Any, details: Mapping[str, Any]) -> JSONResponse:
+    """What arbora can not serve now: the reason, its text and when to come again."""
+    named = ("reason", "message", "next_step", "retry_after_s")
+    said = {name: details[name] for name in named if details.get(name)}
+    answer = _error(request_id, -32003, "UNAVAILABLE", 503, {"reason": "", **said})
+    if "retry_after_s" in said:
+        answer.headers["Retry-After"] = str(said["retry_after_s"])
+    return answer
+
+
 def _refused_operation(request_id: Any, error: Exception) -> JSONResponse | None:
     """The answer to an operation that arbora itself could not serve."""
     from arbora.api.invoke.pipeline import OperationRefused
@@ -556,8 +566,7 @@ def _refused_operation(request_id: Any, error: Exception) -> JSONResponse | None
     if error.code == "UPGRADE_REQUIRED":
         return _error(request_id, -32013, "UPGRADE_REQUIRED: native run ownership", 501)
     if error.code == "UNAVAILABLE":
-        reason = {"reason": str(error.details.get("reason") or "")}
-        return _error(request_id, -32003, "UNAVAILABLE", 503, reason)
+        return _comes_again(request_id, error.details)
     return None
 
 
