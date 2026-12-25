@@ -70,9 +70,9 @@ MAX_WHEEL_BYTES = 256 * 1024 * 1024
 GATHER_READS_S = 0.02
 _LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1"})
 _HEX = re.compile(r"[0-9a-f]{64}\Z")
-#: A git commit digest: 40 (SHA-1) or 64 (SHA-256) lowercase hex characters.
 #: The words of a refusal can hold names out of a wheel.
 _MAX_DETAIL = 300
+#: A git commit digest: 40 (SHA-1) or 64 (SHA-256) lowercase hex characters.
 _COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 #: One ``Project-URL: <label>, <value>`` line of a wheel's METADATA.
 _PROJECT_URL = re.compile(r"^Project-URL:[ \t]*([^,]+),[ \t]*(.+)$", re.MULTILINE)

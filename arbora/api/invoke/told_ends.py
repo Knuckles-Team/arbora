@@ -15,6 +15,7 @@ from typing import Any
 from arbora.api.invoke.action_class import DIRECT_CALL_REQUIRED
 from arbora.api.invoke.hooks import HookOutcome
 from arbora.api.invoke.raised_refusals import OperationRefused, typed_refusal
+from arbora.core.call_ending import CallEnding, ending_of
 from arbora.core.fleet_errors import ToolNotCallable
 from arbora.security.operation_result import OpError, OpResult
 
@@ -93,9 +94,22 @@ def with_handle(refusal: OpError, audit_ref: str) -> OpError:
     return replace(refusal, details={**refusal.details, "audit_ref": audit_ref})
 
 
+def _may_have_run(refusal: OpResult | OpError) -> bool:
+    """Whether a refusal says that the call ran, or that nobody knows."""
+    if not isinstance(refusal, OpError):
+        return False
+    told = {
+        "code": refusal.code,
+        "details": dict(refusal.details),
+        "source": refusal.source,
+    }
+    ending, _question = ending_of({"error": told})
+    return ending in (CallEnding.UNKNOWN, CallEnding.WITHHELD)
+
+
 def hooked(result: OpResult | OpError, outcome: HookOutcome) -> OpResult | OpError:
     """What the caller reads after the hooks have seen the result."""
-    if result.code in LOST:
+    if _may_have_run(result):
         # The hook has seen it, but nobody may read "nothing was done" in its place.
         return result
     if outcome.error is not None:

@@ -15,11 +15,13 @@ from arbora.api.invoke.hooks import (
     OPERATOR_HOOK_TIMEOUT_S,
     HookChain,
     HookConfigError,
+    HookOutcome,
     HookPoint,
     HookSpec,
     host_hook_invoker,
     load_hooks,
 )
+from arbora.api.invoke.told_ends import hooked as told_after_hooks
 from arbora.api.registry import (
     AuditClass,
     Composite,
@@ -260,6 +262,27 @@ def test_an_error_result_passes_an_output_hook_only_with_include_errors() -> Non
         result = call(services, key="x")
         assert isinstance(result, OpError)
         assert len(runtime.seen.get("hooks.one", [])) == calls
+
+
+@pytest.mark.spec("ARBORA-OPS-R009.8")
+@pytest.mark.parametrize(
+    ("ended", "kept"),
+    [
+        (OpError("INDETERMINATE"), True),
+        (OpError("TIMEOUT"), True),
+        (OpError("EFFECT_UNCERTAIN"), True),
+        (OpError("CONTENT_QUARANTINED", {"effect_applied": True}), True),
+        (OpError("CONTENT_QUARANTINED"), False),
+        (OpError("INVALID_ARGUMENT"), False),
+    ],
+)
+def test_no_hook_turns_a_call_that_may_have_run_into_a_refusal(
+    ended: OpError, kept: bool
+) -> None:
+    refusal = OpError("POLICY_DENIED", {"hook": "one-out"})
+    found = told_after_hooks(ended, HookOutcome(None, refusal, ()))
+    assert (found == ended) is kept
+    assert kept or found.code == "POLICY_DENIED"
 
 
 @pytest.mark.spec("ARBORA-OPS-R009.9")
