@@ -61,6 +61,12 @@ _PAIRS = (
             "usdt crypto subscription subscriptions license licenses licence licences"
         ),
     ),
+    (_set("bridge"), _set("token tokens")),
+    (_set("accept"), _set("quote quotes offer offers")),
+    (_set("sign"), _set("contract contracts")),
+    (_set("open"), _set("position positions")),
+    (_set("approve"), _set("allowance allowances")),
+    (_set("reserve"), _set("instance instances")),
     (_set("upgrade"), _set("account accounts plan plans tier status membership")),
     (
         _set(
@@ -84,7 +90,10 @@ _GENERAL_PHRASE = re.compile(
     r"(?:tools?|method|function|operation|api|service|query|code|python|workflow|playbook)"
     r"|(?:query|sql) (?:\w+ )?(?:db|database)"
     r"|(?:api|https?|rest) (?:request|call|send)|https? (?:get|post|put|patch|delete)"
-    r"|send (?:\w+ )?request|terraform apply|playbook (?:apply|run))\b"
+    r"|send (?:\w+ )?request|terraform (?:apply|destroy)|playbook (?:apply|run)"
+    r"|(?:run|trigger) (?:\w+ )?(?:jobs?|pipelines?)|start pipelines?"
+    r"|helm (?:install|upgrade)|docker run|lambda invoke|sparql update"
+    r"|fetch (?:\w+ )?urls?|type text)\b"
 )
 #: One call for many things. It is general only when those are other calls.
 _BATCH = _set("batch bulk composite")
@@ -96,7 +105,8 @@ _ANY_CALL = _set(
 #: Arguments that carry other calls.
 _CARRIES = _set(
     "requests subrequests restrequests batchrequests compositerequest operations methods "
-    "urls tools toolnames calls commands queries steps"
+    "urls url uri path paths endpoint endpoints tools toolnames calls commands queries steps "
+    "actions statements mutations"
 )
 #: Arguments with which one tool chooses among several operations.
 _CHOOSES = _set(
@@ -153,7 +163,6 @@ _OTHER_SENSE = frozenset(
         "home_assistant_subscribe_trigger",
         "jira_reorder_custom_field_options",
         "jira_reorder_issue_types_in_issue_type_scheme",
-        "k8s_update_resource_quota",
         "kafka_subscribe_consumer",
         "lidarr_put_delayprofile_reorder_id",
         "mattermost_reload_config",
@@ -293,13 +302,21 @@ def is_open_batch(tool: str, connector: str, arguments: Any) -> bool:
     left = _words(tool) - _BATCH - _ANY_CALL
     things = left - _words(connector)
     alone = things == left and len(left) == 1
-    return not things or alone or _carries_calls(arguments)
+    return not things or alone or _holds_calls(arguments, False)
 
 
-def _carries_calls(value: Any) -> bool:
-    """Whether an argument holds requests, operations, addresses or names of tools."""
+def _holds_calls(value: Any, listed: bool) -> bool:
+    """Whether an argument holds requests, operations, addresses or names of tools.
+
+    Inside a list each entry that chooses an operation is a call of its own.
+    """
+    within = any((listed, isinstance(value, (list, tuple))))
     return any(
-        re.sub(r"[^a-z]", "", key.lower()) in _CARRIES
-        or _carries_calls(_read(key, item))
+        _is_call(key, within) or _holds_calls(_read(key, item), within)
         for key, item in _parts(value)
     )
+
+
+def _is_call(key: str, listed: bool) -> bool:
+    name = re.sub(r"[^a-z]", "", key.lower())
+    return any((name in _CARRIES, all((listed, _is_choice(key)))))

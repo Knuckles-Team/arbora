@@ -15,8 +15,8 @@
 - While a connector call that `arbora-identity bypass` covers still runs, the next call of the same tool is refused with `CAPACITY_THROTTLED` and can be sent again later. The bypass covers a tool only while arbora holds the proof of the release that declares it.
 - Without sign-in the local person reads the pages and prompts of a connector. Before, `fleet.resources.read` and `fleet.prompts.get` answered `INTERNAL`.
 - A reviewed stop of an order or payment tool runs at once, also while the release of its connector is not proven.
-- After a restart a destructive connector call is refused with `UNAVAILABLE` until arbora has read the connector again. It files no approval.
-- A server whose address arbora may not reach is refused with `ADDRESS_NOT_ALLOWED` and the setting that opens it: at its registration, in its status and at each call. Before, a call ended in a time-out or as an unknown tool.
+- After a restart a destructive connector call is refused with `UNAVAILABLE` until arbora has read the connector again, for ten minutes at most. It files no approval.
+- A server whose address arbora may not reach is refused with `ADDRESS_NOT_ALLOWED` and the setting that opens it: at its registration, in its status and at each call. A name that leads to a private address counts as one. Before, a call ended in a time-out or as an unknown tool.
 - `fleet.servers` shows under `tools_not_served` which tools a connector leaves out because they move money and would ask nobody.
 - Arbora hands a task to a connector again that names its task support only when it is asked for it.
 - A connector tool that writes and is named after spending, such as `buy_credits`, asks for a confirmation also when its connector does not call it destructive.

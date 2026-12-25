@@ -28,6 +28,9 @@ SPENDING: tuple[tuple[str, dict[str, Any]], ...] = (
         "raise_spending_limit", "sendUSDC", "cancel_and_rebuy", "sell", "execute_trade", "sign_tx",
         "send_tx", "fund_wallet", "add_funds", "upgrade_account", "status_upgrade",
         "acquire_license", "autopay", "payroll_run", "bridge_assets", "mint_nft",
+        "accept_quote", "accept_offer", "sign_contract", "open_position",
+        "approve_allowance", "reserve_instance", "bridge_tokens",
+        "k8s_update_resource_quota",
     )),
     ("account", {"op": "buy_credits"}),
     ("account", {"command": "purchase"}),
@@ -82,6 +85,15 @@ def test_a_tool_or_operation_named_after_spending_is_known(
         "navigate",
         "multicall",
         "runWorkflow",
+        "run_job",
+        "trigger_pipeline",
+        "helm_install",
+        "docker_run",
+        "lambda_invoke",
+        "sparql_update",
+        "terraform_destroy",
+        "fetch_url",
+        "type_text",
     ],  # fmt: skip
 )
 def test_a_tool_that_does_what_its_arguments_say_is_known(tool: str) -> None:
@@ -109,7 +121,15 @@ def test_other_work_asks_nobody_because_of_a_word(tool: str, arguments: Any) -> 
 
 @pytest.mark.parametrize(
     "tool",
-    ["cancel_workflow_run", "send_message", "clickup_create_task", "get_api_key"],
+    [
+        "cancel_workflow_run",
+        "send_message",
+        "clickup_create_task",
+        "get_api_key",
+        "get_job_run",
+        "start_print_job",
+        "create_pipeline",
+    ],
 )
 def test_a_tool_with_such_a_word_in_another_place_is_not_general(tool: str) -> None:
     assert not named_as_general(tool)

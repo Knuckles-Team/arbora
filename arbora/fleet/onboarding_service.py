@@ -8,6 +8,7 @@ import json
 import logging
 import random
 import threading
+import time
 from collections.abc import (
     Awaitable,
     Callable,
@@ -303,6 +304,10 @@ class FleetOnboardingService:
         return thread
 
 
+#: How long a call may be told that its connector is still being read.
+_READING_LIMIT_S = 600.0
+
+
 class ConnectorsInHand:
     """What the running pass still works on; a handshake starts no second import of it.
 
@@ -310,20 +315,27 @@ class ConnectorsInHand:
     surfaces meanwhile is told to ``again`` when the pass is through with it.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
         self._lock = threading.Lock()
         self._names: set[str] = set()
         self._began = False
+        self._clock, self._since = clock, clock()
         self._served: dict[str, dict[str, Callable[[], None]]] = {}
 
     def take(self, names: Iterable[str]) -> None:
         with self._lock:
             self._names, self._began = set(names), True
+            self._since = self._clock()
 
     def works_on(self, connector: str) -> bool:
-        """Whether the connector still has its turn; before the first pass each one has."""
+        """Whether the connector still has its turn; before the first pass each one has.
+
+        A pass that hangs says so for ten minutes only. Then a person decides about a call
+        that would otherwise wait for a restart of arbora.
+        """
         with self._lock:
-            return not self._began or connector in self._names
+            waits = not self._began or connector in self._names
+            return all((waits, self._clock() - self._since < _READING_LIMIT_S))
 
     def holds(self, connector: str, digest: str, again: Callable[[], None]) -> bool:
         """Whether the pass has this connector; then the handshake is only noted."""

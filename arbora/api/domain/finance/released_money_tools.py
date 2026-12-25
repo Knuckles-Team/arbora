@@ -13,7 +13,6 @@ from types import MappingProxyType
 from typing import Any
 
 from arbora.core.tool_names import row_of
-from arbora.core.tool_words import choices_in
 
 __all__ = ["asks_as_money", "is_stop", "moves_nothing", "refused_as_money"]
 
@@ -85,6 +84,11 @@ _BRAKES = frozenset(
 )
 
 
+#: What a stop may say, by the signatures of the released connectors. Any other argument
+#: could be read as an order by a later release, so with it the call is an ordinary one.
+_OF_A_BRAKE = frozenset({"reason", "idempotency_key", "order_id", "symbol"})
+
+
 def _moves(row: _Tool, arguments: Any) -> bool:
     action = arguments.get("action") if isinstance(arguments, Mapping) else None
     return not _is_one_of(action, row.free)
@@ -110,15 +114,24 @@ def asks_as_money(tool: str, arguments: Any) -> bool:
 def is_stop(tool: str, arguments: Any) -> bool:
     """Whether the call is one of the reviewed stops, and can be nothing else.
 
-    It has to be the very name of a brake, or exactly a stopping action of a reviewed tool.
-    Another argument that chooses an operation makes it an ordinary call.
+    It has to be the very name of a brake, or exactly a stopping action of a reviewed tool,
+    with arguments from a fixed list and nothing else.
     """
     name = tool.lower().replace("-", "_")
+    given = arguments if isinstance(arguments, Mapping) else {}
     if name in _BRAKES:
-        return choices_in(arguments) == 0
+        return _says_only(arguments, _OF_A_BRAKE)
     stops = _RELEASED.get(name, _ASKS).stops
-    action = arguments.get("action") if isinstance(arguments, Mapping) else None
-    return _is_one_of(action, stops) and choices_in(arguments) == 1
+    chosen = _is_one_of(given.get("action"), stops)
+    return chosen and _says_only(arguments, _OF_A_BRAKE | {"action"})
+
+
+def _says_only(arguments: Any, allowed: frozenset[str]) -> bool:
+    """Only plain texts and numbers, under the allowed names."""
+    if not isinstance(arguments, Mapping):
+        return arguments is None
+    plain = (isinstance(value, (str, int, type(None))) for value in arguments.values())
+    return allowed.issuperset(arguments) and all(plain)
 
 
 def moves_nothing(tool: str, arguments: Any) -> bool:

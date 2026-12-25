@@ -22,7 +22,11 @@ from typing import Any
 from arbora.core.environment import read_env
 from arbora.core.settings import RuntimeConfig
 from arbora.fleet.listener_key import key_refusal, keyed_auth
-from arbora.fleet.reachable_address import AddressRefused, require_reachable
+from arbora.fleet.reachable_address import (
+    AddressRefused,
+    require_reachable,
+    require_resolved,
+)
 from arbora.fleet.server_class import ConnectionPolicy, ServerClass
 from arbora.security.forward_credential import (
     ForwardCredential,
@@ -198,12 +202,14 @@ def _host_config(config: RuntimeConfig | None) -> RuntimeConfig:
     return config
 
 
-def _require_address(policy: Any, url: str, config: RuntimeConfig) -> None:
+async def _require_address(policy: Any, url: str, config: RuntimeConfig) -> None:
     """Refuse an address that arbora may not reach, before the client opens."""
     held = policy.registration
     hosts = config.mcp_http_allowed_private_hosts
     own = held.allowed_private_hosts if held is not None else ()
-    require_reachable(url or getattr(held, "url", ""), (*hosts, *own))
+    address, named = url or getattr(held, "url", ""), (*hosts, *own)
+    require_reachable(address, named)
+    await require_resolved(address, named)
 
 
 async def _call_connector(
@@ -222,7 +228,7 @@ async def _call_connector(
     if client is None:
         _require_unattended(_registered(policy, server), tool)
         host = _host_config(config)
-        _require_address(policy, url, host)
+        await _require_address(policy, url, host)
         client = _connector_client(server, url, timeout, host)
     return await _gated_call(
         client, tool, arguments, server or "fleet", timeout, credential, policy, gate

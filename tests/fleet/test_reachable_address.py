@@ -2,22 +2,30 @@
 
 from __future__ import annotations
 
+import asyncio
+import socket
 import time
 from collections.abc import Iterator
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import pytest
 from fastmcp.exceptions import ToolError
+from scion_sdk.http.egress_policy import PinnedEgressViolation
 
 from arbora.core import settings
 from arbora.core.settings import RuntimeConfig
+from arbora.core.transport import create_async_http_client, create_http_client
 from arbora.fleet import fleet_start
 from arbora.fleet.admission import Admission, admission
 from arbora.fleet.reachable_address import (
     ADDRESS_NOT_ALLOWED,
     ALLOW_HOST,
+    AddressRefused,
     address_fault,
+    require_resolved,
 )
 from arbora.fleet.release_proof import fleet_faults, known_facts
 from arbora.fleet.server_registry import (
@@ -63,6 +71,63 @@ def test_a_private_address_is_reachable_only_when_it_is_named(
     url: str, hosts: Any, refused: bool
 ) -> None:
     assert bool(address_fault(url, hosts)) is refused
+
+
+@pytest.mark.parametrize(
+    ("url", "leads_to", "refused"),
+    [
+        ("https://127.1/mcp", "", True),
+        ("https://2130706433/mcp", "", True),
+        ("https://notes.example/mcp", "10.0.0.7", True),
+        ("https://notes.example/mcp", "169.254.169.254", True),
+        ("https://notes.example/mcp", "93.184.215.14", False),
+    ],
+)
+async def test_a_name_that_leads_to_a_private_address_is_refused(
+    url: str, leads_to: str, refused: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The address is judged after the name is resolved, before anything is sent."""
+    asked = socket.getaddrinfo
+    monkeypatch.setattr(
+        socket, "getaddrinfo", lambda host, *a, **k: asked(leads_to or host, *a, **k)
+    )
+    assert address_fault(url, ()) == ""  # the text alone does not show it
+    expected = [nullcontext(), pytest.raises(AddressRefused)][refused]
+    with expected:
+        await require_resolved(url, ())
+    await require_resolved(
+        url, (urlsplit(url).hostname or "",)
+    )  # the operator named it
+
+
+@pytest.mark.parametrize("address", ["127.1", "2130706433", "notes.example"])
+async def test_the_outbound_client_sends_nothing_to_a_private_address(
+    connector: tuple[str, SpyApp], address: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The client judges each request again, so a name that changes meanwhile helps nobody."""
+    asked = socket.getaddrinfo
+    leads: dict[Any, str] = {
+        "notes.example": "127.0.0.1",
+        b"notes.example": "127.0.0.1",
+    }
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda host, *a, **k: asked(leads.get(host, host), *a, **k),
+    )
+    # A path without an open stream, so that the server ends with the test.
+    url = connector[0].replace("127.0.0.1", address) + "/none"
+    async with create_async_http_client(pin_egress=True) as client:
+        with pytest.raises(PinnedEgressViolation):
+            await client.get(url)
+    with create_http_client(pin_egress=True) as blocking:
+        with pytest.raises(PinnedEgressViolation):
+            await asyncio.to_thread(blocking.get, url)
+    assert connector[1].requests == []
+    named = create_async_http_client(pin_egress=True, allowed_private_hosts=[address])
+    async with named as client:
+        await client.get(url)
+    assert len(connector[1].requests) == 1
 
 
 def _server(url: str, **more: Any) -> ServerRegistration:

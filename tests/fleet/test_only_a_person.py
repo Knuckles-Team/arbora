@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from arbora.api.domain.finance.released_money_tools import is_stop
 from arbora.api.registry import Confirm, Effect, FreeInRun, PrincipalRule
 from arbora.fleet import asked_calls, release_proof
 from arbora.fleet.asked_calls import AskedCalls
@@ -263,7 +264,7 @@ STOPS = [
     ("emerald_orders", {"action": "halt"}),
     ("emerald_orders", {"action": "cancel", "order_id": "7"}),
     ("emerald_orders_halt", {"reason": "buy signal was wrong"}),
-    ("emerald_orders_cancel", {"order_id": "7", "side": "buy"}),
+    ("emerald_orders_cancel", {"order_id": "7", "symbol": None}),
     ("emerald_payments_halt", {}),
     ("emerald_xrpl_halt", {}),
 ]
@@ -286,6 +287,37 @@ def test_a_reviewed_stop_runs_at_once_also_without_a_proof(
     assert calls.judged(OWN, tool, declared, more) != PLAIN
     assert _asks(tool, held=held, destroys=True, arguments=more) is True
     assert calls.free_in_run(OWN, tool, more) is None
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [
+        *(
+            ("emerald_orders", {"action": "cancel", **more})
+            for more in (
+                {"then": "submit"},
+                {"sub_action": "submit"},
+                {"replace": {"side": "buy"}},
+                {"data": '{"action":"submit"}'},
+                {"side": "buy"},
+                {"order_id": {"side": "buy"}},
+                {"order_id": ["7", "8"]},
+            )
+        ),
+        ("emerald_orders_halt", {"resume": True}),
+        ("emerald_orders_halt", {"action": "halt"}),
+        ("emerald_orders_halt", ["resume"]),
+        ("emerald_orders", {"action": ["cancel"]}),
+        ("emerald_orders", None),
+    ],
+    ids=str,
+)
+def test_a_stop_that_says_anything_else_is_an_ordinary_call(
+    tool: str, arguments: Any
+) -> None:
+    calls = AskedCalls(lambda _: "", _declared(effects={tool: "irreversible"}))
+    assert calls.free_in_run(OWN, tool, arguments) is None
+    assert is_stop(tool, arguments) is False
 
 
 @pytest.mark.parametrize(("tool", "arguments"), STOPS)
@@ -354,6 +386,12 @@ def test_a_false_hit_is_known_only_with_a_proven_pack_without_money(
         ("notes_bulk_delete_users", {"body": {"operations": []}}, True),
         ("notes_bulk_delete_users", {"payload": '{"urls": ["x"]}'}, True),
         ("notes_bulk_run_command", {}, True),
+        ("notes_bulk_update_items", {"items": [{"method": "POST"}]}, True),
+        ("notes_bulk_update_items", {"items": [{"path": "/v1/billing"}]}, True),
+        ("notes_bulk_update_items", {"data": {"a": [{"b": {"op": "x"}}]}}, True),
+        ("notes_bulk_update_items", {"url": "https://example.org"}, True),
+        ("notes_bulk_update_items", {"mutations": []}, True),
+        ("notes_bulk_update_items", {"items": [{"id": 1, "name": "a"}]}, False),
     ],
 )
 def test_a_batch_is_general_only_when_it_holds_other_calls(
@@ -402,6 +440,21 @@ def test_a_connector_is_being_read_until_the_pass_is_through_with_it() -> None:
     assert (hand.works_on(OWN), hand.works_on("other")) == (False, True)
     hand.take(())  # a pass that failed
     assert not hand.works_on("other")
+
+
+def test_a_reading_that_hangs_asks_a_person_after_ten_minutes() -> None:
+    from arbora.fleet.onboarding_service import ConnectorsInHand
+
+    now = [0.0]
+    hand = ConnectorsInHand(clock=lambda: now[0])
+    now[0] = 599.0
+    assert hand.works_on(OWN), "the start still reads"
+    now[0] = 600.0
+    assert not hand.works_on(OWN), "the start hangs"
+    hand.take([OWN])
+    assert hand.works_on(OWN)
+    now[0] = 1200.0
+    assert not hand.works_on(OWN), "the import hangs"
 
 
 @pytest.mark.parametrize("missing", ["pack", "proof", "own"])

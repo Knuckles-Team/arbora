@@ -8,6 +8,7 @@ a server is registered, when arbora starts, and before a connection opens.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Collection
 from typing import Any, Final
 from urllib.parse import urlsplit
@@ -17,6 +18,7 @@ from scion_sdk.http.egress_policy import (
     EgressPolicyError,
     check_egress_destination,
 )
+from scion_sdk.http.egress_validation import validate_base_url_resolved
 
 __all__ = [
     "ADDRESS_NOT_ALLOWED",
@@ -25,6 +27,7 @@ __all__ = [
     "address_fault",
     "refused_address",
     "require_reachable",
+    "require_resolved",
 ]
 
 ADDRESS_NOT_ALLOWED: Final = "ADDRESS_NOT_ALLOWED"
@@ -33,6 +36,8 @@ ALLOW_HOST: Final = (
     "name its host in MCP_HTTP_ALLOWED_PRIVATE_HOSTS or in allowed_private_hosts of its "
     "entry, or use https for a public host"
 )
+#: The words of the SDK for a name that leads to a private address.
+_BLOCKED: Final = "resolves to blocked address"
 _LOOPBACK = frozenset({"localhost", "127.0.0.1", "::1"})
 
 
@@ -89,4 +94,20 @@ def refused_address(view: Any, registration: Any) -> str:
 def require_reachable(url: str, hosts: Collection[str]) -> None:
     """Refuse the address before anything is sent to it."""
     if address_fault(url, hosts):
+        raise AddressRefused
+
+
+async def require_resolved(url: str, hosts: Collection[str]) -> None:
+    """The same for the address that the name of an unnamed host resolves to.
+
+    ``127.1`` and a public name can lead to a private address. A name that does not resolve
+    now is no refusal; the connection then says so itself.
+    """
+    host = (urlsplit(url).hostname or "").lower()
+    if not host or "${" in url or host in {item.lower() for item in hosts}:
+        return
+    found = await asyncio.to_thread(
+        validate_base_url_resolved, url, allow_loopback=False
+    )
+    if found.reason == _BLOCKED:
         raise AddressRefused

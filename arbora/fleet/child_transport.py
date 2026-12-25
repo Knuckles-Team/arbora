@@ -25,7 +25,7 @@ from arbora.fleet.approval_voucher import new_key, with_child_key
 from arbora.fleet.client_log import keep_messages_out_of_the_log
 from arbora.fleet.listener_key import ListenerKeyAuth, names_key_refusal
 from arbora.fleet.protocol_compat import mcp_types_module
-from arbora.fleet.reachable_address import require_reachable
+from arbora.fleet.reachable_address import require_reachable, require_resolved
 from arbora.fleet.withheld_tools import note_withheld_tools
 
 if _typing.TYPE_CHECKING:
@@ -765,6 +765,8 @@ class ChildTransport:
         policy: ConnectionPolicy = _CONNECTOR_POLICY,
     ) -> tuple[_typing.Any, _typing.Any]:
         from arbora.core.transport import create_async_http_client
+
+        await require_resolved(url, allowed_private_hosts)
 
         # release-gate: covered by arbora.fleet.child_transport.ChildTransport._open_one_session
 

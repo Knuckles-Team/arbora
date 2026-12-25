@@ -3,7 +3,8 @@
 Every outbound client Arbora builds comes from this module. A client sends a
 Arbora ``User-Agent``, ignores proxy variables from the environment, refuses
 disabled certificate verification and an unbounded timeout, and, when asked,
-checks each destination against the SDK egress policy before it sends.
+checks each destination against the SDK egress policy before it sends, also the address
+that its name resolves to.
 TLS profiles resolve through :func:`scion_sdk.tls.resolve_tls_profile`.
 """
 
@@ -16,7 +17,12 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
-from scion_sdk.http.egress import EgressOptions, check_egress_destination
+from scion_sdk.http.egress import (
+    AsyncDnsPinnedEgressTransport,
+    DnsPinnedEgressTransport,
+    EgressOptions,
+    check_egress_destination,
+)
 from scion_sdk.tls.resolve import (
     resolve_tls_profile as _sdk_resolve_tls_profile,
 )
@@ -114,27 +120,51 @@ def _egress(
     )
 
 
+def _is_named(host: str, options: EgressOptions) -> bool:
+    """Whether the operator named this very host; it is then dialled as it is."""
+    named = {item.lower().rstrip(".") for item in options.allowed_private_hosts}
+    return host.lower().rstrip(".") in named
+
+
 class _CheckedTransport(httpx.BaseTransport):
+    """Checks the host of each request, and of an unnamed one the address it resolves to.
+
+    A public name can point to a private address, and ``127.1`` is a loopback address that
+    does not look like one. So the name is resolved once, judged, and only that address is
+    dialled (ARBORA-FLEET-R101.49).
+    """
+
     def __init__(self, inner: httpx.BaseTransport, options: EgressOptions) -> None:
         self._inner = inner
         self._options = options
+        self._pinned = DnsPinnedEgressTransport(
+            inner, allow_loopback=options.allow_loopback
+        )
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
         check_egress_destination(request.url.host, self._options)
-        return self._inner.handle_request(request)
+        named = _is_named(request.url.host, self._options)
+        return {True: self._inner, False: self._pinned}[named].handle_request(request)
 
     def close(self) -> None:
         self._inner.close()
 
 
 class _AsyncCheckedTransport(httpx.AsyncBaseTransport):
+    """The asynchronous :class:`_CheckedTransport`."""
+
     def __init__(self, inner: httpx.AsyncBaseTransport, options: EgressOptions) -> None:
         self._inner = inner
         self._options = options
+        self._pinned = AsyncDnsPinnedEgressTransport(
+            inner, allow_loopback=options.allow_loopback
+        )
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         check_egress_destination(request.url.host, self._options)
-        return await self._inner.handle_async_request(request)
+        named = _is_named(request.url.host, self._options)
+        way = {True: self._inner, False: self._pinned}[named]
+        return await way.handle_async_request(request)
 
     async def aclose(self) -> None:
         await self._inner.aclose()
