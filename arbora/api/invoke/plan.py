@@ -44,6 +44,7 @@ from arbora.api.invoke.run_questions import RunQuestions
 from arbora.api.invoke.steps import RequestCaller
 from arbora.core.claims import claim_values, params_digest
 from arbora.run_origin import AGENT_RUN, asked_over, current_run_id
+from arbora.security.anonymous import how_to_decide, page_port
 from arbora.security.operation_result import OpError
 from arbora.security.proposer import UNKNOWN, proposer_of
 from arbora.security.run_tool_subset import asking_run_item
@@ -190,6 +191,9 @@ class PlanBinding:
     asked_by_run: str = ""
     #: The digest of the called tool's definition, or empty (ARBORA-OPS-R918.54).
     definition: str = ""
+    #: The port of the page of the arbora that asked, without sign-in only
+    #: (ARBORA-IDENTITY-R004.6.2).
+    asked_at: str = ""
 
     def as_issued(self, grant: Mapping[str, Any]) -> PlanBinding:
         """This binding with the way in which the plan of ``grant`` was asked for."""
@@ -197,6 +201,7 @@ class PlanBinding:
             self,
             asked_over=str(grant.get("asked_over") or ""),
             asked_by_run=str(grant.get("asked_by_run", "")),
+            asked_at=str(grant.get("asked_at", "")),
         )
 
     def as_grant(self) -> dict[str, str]:
@@ -212,7 +217,7 @@ class PersonStanding(StrEnum):
     #: (ARBORA-IDENTITY-R004.6).
     LOCAL = "local"
     #: A program with the local secret, or one that the person started over stdio. It can
-    #: be an agent, so it confirms only what can be undone.
+    #: be an agent, so it confirms only a write that no rule asks a person about.
     PROGRAM = "program"
     #: Signed in, in a program in which people write themselves. It answers what a run of theirs asked for in an
     #: ordinary write, and nothing else (ARBORA-OPS-R867.14).
@@ -242,6 +247,7 @@ def approval_grant(
         "proposer_kind": binding.principal_kind,
         "asked_over": binding.asked_over,
         "asked_by_run": binding.asked_by_run,
+        "asked_at": binding.asked_at,
         "arguments": binding.arguments,
         **gate.as_grant(),
     }
@@ -299,6 +305,7 @@ def bind_plan(
         _persons_only(op),
         asking_run_item(),
         op.definition,
+        page_port(),
     )
 
 
@@ -1021,16 +1028,12 @@ def _local_may_approve(
     return _waiting(item) and _asked_directly(binding, gate)
 
 
-def _program_may_approve(
-    binding: PlanBinding, gate: GateResolution, item: Any, person: ConfirmingPerson
-) -> bool:
-    """The same for a program of theirs: never what destroys or administers something."""
-    undoable = not _needs_approval(binding)
-    return undoable and _local_may_approve(binding, gate, item, person)
-
-
 def _may_not_approve(*_asked: Any) -> bool:
-    """What a person sends from the web page approves nothing; see :func:`_answers_run`."""
+    """Nothing that a program without sign-in sends approves; it can be an agent.
+
+    What a signed-in person sends from the web page does not either; see
+    :func:`_answers_run`.
+    """
     return False
 
 
@@ -1038,7 +1041,7 @@ _MAY_APPROVE = MappingProxyType(
     {
         PersonStanding.CONSOLE: _role_may_approve,
         PersonStanding.LOCAL: _local_may_approve,
-        PersonStanding.PROGRAM: _program_may_approve,
+        PersonStanding.PROGRAM: _may_not_approve,
         PersonStanding.SESSION: _may_not_approve,
     }
 )
@@ -1140,22 +1143,14 @@ def _with_approvers(
     )
 
 
-#: What the person does who has to decide themselves, and what the program does then.
-_DECIDE_HERE = (
-    "the person decides on arbora's own page, which arbora open shows on this computer. "
-    "Then send the same call again with the same plan"
-)
-
-
 def _with_page(refused: OpError, person: ConfirmingPerson | None) -> OpError:
     """The refusal of a program's own confirmation, with the page that counts."""
     program = person is not None and person.standing is PersonStanding.PROGRAM
     details = refused.details or {}
     if not program or details.get("reason") != "approval_pending":
         return refused
-    page = f"/console/approve/{details['approval_id']}"
-    shown = {**details, "console_url": page, "next_step": _DECIDE_HERE}
-    return OpError(refused.code, shown)
+    page = how_to_decide(str(details["approval_id"]))
+    return OpError(refused.code, {**details, **page})
 
 
 #: What a person can do about a call without a rule, and about a money operation.

@@ -40,6 +40,8 @@ from __future__ import annotations
 import logging
 import threading
 from collections.abc import Mapping
+from contextlib import AbstractContextManager, nullcontext
+from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING, Any, cast
 
@@ -50,7 +52,12 @@ if TYPE_CHECKING:
 from arbora.core.environment import default_env, read_env
 from arbora.security.local_access import DEFAULT_WEB_UI_PORT, WEB_UI_PORT_ENV
 
-__all__ = ["compose_web_application", "run_web_ui"]
+__all__ = [
+    "WebParts",
+    "build_web_application",
+    "compose_web_application",
+    "run_web_ui",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -84,12 +91,13 @@ def compose_web_application(app: Any, host: Any) -> None:
     register_graph_routes(app, host)
 
 
-def _admit_local_page(port: int) -> None:
+def _local_page(port: int) -> AbstractContextManager[None]:
     """Without sign-in the page's listener takes the same codes and sessions."""
     from arbora.security import anonymous
 
-    if anonymous.enabled():
-        anonymous.serve_page(port)
+    if not anonymous.enabled():
+        return nullcontext()
+    return anonymous.page_served(port, full=True)
 
 
 async def _serve_until_stopped(
@@ -114,6 +122,143 @@ async def _serve_until_stopped(
         finally:
             if browser_control_service is not None:
                 browser.unregister(browser_control_service)
+
+
+@dataclass(frozen=True)
+class WebParts:
+    """What the web interface needs of the arbora that serves it."""
+
+    action_policies: ActionPolicies
+    engine: Any
+    verbs: Mapping[str, Any]
+    mcp_delegation: Mapping[str, Any]
+    browser: BrowserState
+    telemetry: Telemetry
+    host_context: Any
+    session_boundary: Any = None
+
+
+def build_web_application(
+    parts: WebParts, bind_host: str, bind_port: int, auth_mode: str
+) -> tuple[Any, Any]:
+    """The packaged web interface, and its browser control where it has one."""
+    # Import here, not at module import: arbora must start normally when the
+    # `ag-ui` extra is absent, and only a deployment that asked for the WebUI
+    # should ever pay this import.
+    from overstory.api_extensions import (
+        get_engine_bounded,
+        invoke_governed_helper,
+    )
+    from overstory.browser_control import revalidate_browser_control_session
+    from overstory.orchestrator_model import build_orchestrator_model
+    from overstory.server import create_agent_web_app
+
+    # Assemble exactly what overstory's own entrypoint assembles.
+    #
+    # NOT `server.app.build_agent_app`: that constructs au's ENTIRE server
+    # application -- skills, ontology, A2A, embedding writes -- and mounts the
+    # dashboard as one part of it. Measured in the live pod, that path had not
+    # finished building after 32 minutes against a contended engine (16s
+    # commits), so the listener never bound and the co-service looked hung. The
+    # dashboard is a frontend facade over routes composed below; it needs the
+    # orchestrator-model agent and the delegation helpers, nothing more. Same
+    # measurement, this path: 11 seconds to a built app.
+    from pydantic_ai import Agent
+
+    from arbora.browser_control.browser_control_service import (
+        browser_control_factory_kwargs,
+    )
+    from arbora.webui_host.contact_governance import (
+        contact_delivery_factory_kwargs,
+    )
+    from arbora.webui_host.voice_delegation import (
+        webui_voice_delegation_helpers,
+    )
+
+    agent = Agent(build_orchestrator_model(get_engine_bounded))
+    helpers = {
+        **parts.mcp_delegation,
+        **webui_voice_delegation_helpers(lambda: parts.engine, parts.verbs),
+    }
+    contact_kwargs = contact_delivery_factory_kwargs(
+        create_agent_web_app,
+        lambda operation: invoke_governed_helper(operation, deadline=10.0),
+    )
+    browser_control_kwargs = browser_control_factory_kwargs(
+        create_agent_web_app,
+        parts.engine,
+        lambda operation: invoke_governed_helper(operation, deadline=10.0),
+        browser=parts.browser,
+        telemetry=parts.telemetry,
+        action_policy=parts.action_policies.for_engine(parts.engine),
+        session_revalidator=revalidate_browser_control_session,
+    )
+    from arbora.webui_host.person_answers import person_factory_kwargs
+    from arbora.webui_host.session_boundary import identity_factory_kwargs
+
+    identity_kwargs = identity_factory_kwargs(
+        auth_mode,
+        parts.session_boundary,
+        factory=create_agent_web_app,
+        listener_host=bind_host,
+    )
+    app = create_agent_web_app(
+        agent,
+        workspace_helpers=helpers,
+        listener_host=bind_host,
+        # The qualified EG boundary already owns /auth and /api/v1. Adding
+        # legacy REST here installs a second app-wide bearer gate that blocks
+        # the public sign-in shell. Other identity modes keep their composer.
+        application_composer=None
+        if identity_kwargs.get("auth_mode") == "eg"
+        else partial(compose_web_application, host=parts.host_context),
+        **identity_kwargs,
+        **person_factory_kwargs(
+            create_agent_web_app,
+            auth_mode,
+            parts.host_context.caches.jwks,
+            port=bind_port,
+        ),
+        **contact_kwargs,
+        **browser_control_kwargs,
+    )
+
+    return app, browser_control_kwargs.get("browser_control")
+
+
+def _serve_web_ui(
+    parts: WebParts, bind_host: str, bind_port: int, stop_event: threading.Event
+) -> None:
+    import asyncio
+
+    import uvicorn
+
+    mode = parts.host_context.config.webui_auth_mode
+    app, browser_control_service = build_web_application(
+        parts, bind_host, bind_port, mode
+    )
+
+    # Uvicorn access records include the raw query string, which can carry user
+    # searches and graph symbols — same redaction posture as overstory's own
+    # standalone entrypoint.
+    server = uvicorn.Server(
+        uvicorn.Config(app, host=bind_host, port=bind_port, access_log=False)
+    )
+    # Signal handlers may only be installed from the main thread, and the
+    # supervisor owns shutdown through ``stop_event`` regardless.
+    cast(Any, server).install_signal_handlers = lambda: None
+
+    logger.info(
+        "overstory co-service serving in-process on %s:%s", bind_host, bind_port
+    )
+    asyncio.run(
+        _serve_until_stopped(
+            server,
+            stop_event,
+            browser_control_service,
+            parts.browser,
+        )
+    )
 
 
 def run_web_ui(
@@ -142,10 +287,6 @@ def run_web_ui(
             ``ENABLE_WEB_UI`` asked for this, and silently serving nothing is
             the failure mode this whole change exists to remove.
     """
-
-    import asyncio
-
-    import uvicorn
 
     config = host_context.config
     bind_host = host or str(getattr(config, "host", None) or DEFAULT_WEB_UI_HOST)
@@ -176,115 +317,16 @@ def run_web_ui(
     # makes. `setdefault`, so an operator may select `redacted` instead and
     # supply a redacting access logger.
     default_env(ACCESS_LOG_POLICY_ENV, "disabled")
-    _admit_local_page(bind_port)
 
-    # Import here, not at module import: arbora must start normally when the
-    # `ag-ui` extra is absent, and only a deployment that asked for the WebUI
-    # should ever pay this import.
-    from overstory.api_extensions import (
-        get_engine_bounded,
-        invoke_governed_helper,
-    )
-    from overstory.browser_control import (
-        BrowserControlPort,
-        revalidate_browser_control_session,
-    )
-    from overstory.orchestrator_model import build_orchestrator_model
-    from overstory.server import create_agent_web_app
-
-    # Assemble exactly what overstory's own entrypoint assembles.
-    #
-    # NOT `server.app.build_agent_app`: that constructs au's ENTIRE server
-    # application -- skills, ontology, A2A, embedding writes -- and mounts the
-    # dashboard as one part of it. Measured in the live pod, that path had not
-    # finished building after 32 minutes against a contended engine (16s
-    # commits), so the listener never bound and the co-service looked hung. The
-    # dashboard is a frontend facade over routes composed below; it needs the
-    # orchestrator-model agent and the delegation helpers, nothing more. Same
-    # measurement, this path: 11 seconds to a built app.
-    from pydantic_ai import Agent
-
-    from arbora.browser_control.browser_control_service import (
-        browser_control_factory_kwargs,
-    )
-    from arbora.webui_host.contact_governance import (
-        contact_delivery_factory_kwargs,
-    )
-    from arbora.webui_host.voice_delegation import (
-        webui_voice_delegation_helpers,
-    )
-
-    agent = Agent(build_orchestrator_model(get_engine_bounded))
-    helpers = {
-        **mcp_delegation,
-        **webui_voice_delegation_helpers(lambda: engine, verbs),
-    }
-    contact_kwargs = contact_delivery_factory_kwargs(
-        create_agent_web_app,
-        lambda operation: invoke_governed_helper(operation, deadline=10.0),
-    )
-    browser_control_kwargs = browser_control_factory_kwargs(
-        create_agent_web_app,
+    parts = WebParts(
+        action_policies,
         engine,
-        lambda operation: invoke_governed_helper(operation, deadline=10.0),
-        browser=browser,
-        telemetry=telemetry,
-        action_policy=action_policies.for_engine(engine),
-        session_revalidator=revalidate_browser_control_session,
-    )
-    from arbora.webui_host.person_answers import person_factory_kwargs
-    from arbora.webui_host.session_boundary import identity_factory_kwargs
-
-    identity_kwargs = identity_factory_kwargs(
-        config.webui_auth_mode,
+        verbs,
+        mcp_delegation,
+        browser,
+        telemetry,
+        host_context,
         session_boundary,
-        factory=create_agent_web_app,
-        listener_host=bind_host,
     )
-    app = create_agent_web_app(
-        agent,
-        workspace_helpers=helpers,
-        listener_host=bind_host,
-        # The qualified EG boundary already owns /auth and /api/v1. Adding
-        # legacy REST here installs a second app-wide bearer gate that blocks
-        # the public sign-in shell. Other identity modes keep their composer.
-        application_composer=None
-        if identity_kwargs.get("auth_mode") == "eg"
-        else partial(compose_web_application, host=host_context),
-        **identity_kwargs,
-        **person_factory_kwargs(
-            create_agent_web_app,
-            config.webui_auth_mode,
-            host_context.caches.jwks,
-            port=bind_port,
-        ),
-        **contact_kwargs,
-        **browser_control_kwargs,
-    )
-
-    # Uvicorn access records include the raw query string, which can carry user
-    # searches and graph symbols — same redaction posture as overstory's own
-    # standalone entrypoint.
-    server = uvicorn.Server(
-        uvicorn.Config(app, host=bind_host, port=bind_port, access_log=False)
-    )
-    # Signal handlers may only be installed from the main thread, and the
-    # supervisor owns shutdown through ``stop_event`` regardless.
-    cast(Any, server).install_signal_handlers = lambda: None
-
-    browser_control_service = cast(
-        BrowserControlPort | None,
-        browser_control_kwargs.get("browser_control"),
-    )
-
-    logger.info(
-        "overstory co-service serving in-process on %s:%s", bind_host, bind_port
-    )
-    asyncio.run(
-        _serve_until_stopped(
-            server,
-            stop_event,
-            browser_control_service,
-            browser,
-        )
-    )
+    with _local_page(bind_port):
+        _serve_web_ui(parts, bind_host, bind_port, stop_event)

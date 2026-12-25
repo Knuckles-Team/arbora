@@ -10,28 +10,42 @@ import json
 import sys
 import time
 import webbrowser
+from urllib.parse import quote
 
 from arbora.security.local_access import (
     CODE_TTL_S,
-    DEFAULT_WEB_UI_PORT,
-    WEB_UI_PORT_ENV,
+    ServedPage,
     access_dir,
+    client_ports,
     code_unused,
     forward_page,
     issue_code,
-    serving,
+    served_pages,
     stored_secret,
 )
 
 
-def _port_of(given: int | None) -> int:
-    """The given port, else the web page's while one serves, else arbora's own."""
-    from arbora.core.environment import read_env
+def _open_address(page: ServedPage) -> str:
+    return f"arbora open --port {page.port}"
 
-    if given is not None:
-        return given
-    page = int(str(read_env(WEB_UI_PORT_ENV, "") or "") or DEFAULT_WEB_UI_PORT)
-    return page if serving(page) else 8000
+
+def _page_of(given: int | None) -> ServedPage:
+    """The page of the arbora that serves ``given``, else of the only one that runs."""
+    pages = [page for page in served_pages() if given in {None, *page.ports}]
+    found = [page for page in pages if page.full] or pages
+    if len(found) == 1:
+        return found[0]
+    if found:
+        each = ", ".join(map(_open_address, found))
+        raise LookupError(f"Several arboras run here. Name one: {each}")
+    where = f" with port {given}" if given is not None else ""
+    raise LookupError(f"No arbora{where} serves a page on this computer. {_START}")
+
+
+_START = (
+    "Start arbora first; the page needs the web interface: "
+    "pip install 'arbora[overstory]'"
+)
 
 
 #: How long the forwarding page waits for the browser to use the code.
@@ -50,12 +64,19 @@ def _browse(port: int, code: str, url: str) -> None:
         page.unlink(missing_ok=True)
 
 
-def _show(port: int, code: str) -> None:
+def _path_of(page: ServedPage, approval: str | None) -> str:
+    """The one request, else all that wait where nothing but decisions is served."""
+    if approval is not None:
+        return f"console/approve/{quote(approval, safe=':')}"
+    return "" if page.full else "approvals"
+
+
+def _show(port: int, code: str, path: str = "") -> None:
     """Print the address; in a terminal open it in the browser too.
 
     A browser that can not read the private folder still has the printed address.
     """
-    url = f"http://127.0.0.1:{port}/#code={code}"
+    url = f"http://127.0.0.1:{port}/{path}#code={code}"
     sys.stdout.write(
         f"{url}\nThe address works once, for {CODE_TTL_S // 60} minutes.\n"
     )
@@ -100,26 +121,41 @@ def _client_lines(port: int) -> str:
     )
 
 
-def _open_page(given: int | None) -> None:
-    port = _port_of(given)
-    _show(port, issue_code(port))
+def _open_page(given: int | None, approval: str | None) -> None:
+    page = _page_of(given)
+    _show(page.port, issue_code(page.port), _path_of(page, approval))
+
+
+def _client_port(given: int | None) -> int:
+    ports = client_ports()
+    if given is None and len(ports) > 1:
+        each = ", ".join(map(str, ports))
+        raise LookupError(f"Several arboras run here. Name one with --port: {each}")
+    return given or next(iter(ports), 8000)
+
+
+def _told(refused: Exception) -> str:
+    """What the person does next; a page that was looked for says it already."""
+    known = isinstance(refused, LookupError)
+    return f"{refused}\n" if known else f"{refused}; start it first\n"
 
 
 def _answer(args: argparse.Namespace) -> None:
     if args.client:
-        sys.stdout.write(_client_lines(args.port or 8000))
+        sys.stdout.write(_client_lines(_client_port(args.port)))
     else:
-        _open_page(args.port)
+        _open_page(args.port, args.approval)
 
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="arbora open")
     parser.add_argument("--port", type=int)
+    parser.add_argument("--approval", help="open the page at this waiting request")
     parser.add_argument("--client", action="store_true")
     args = parser.parse_args(argv)
     try:
         _answer(args)
-    except (FileNotFoundError, PermissionError) as exc:
-        sys.stderr.write(f"{exc}; start it first\n")
+    except (LookupError, FileNotFoundError, PermissionError) as exc:
+        sys.stderr.write(_told(exc))
         return 1
     return 0

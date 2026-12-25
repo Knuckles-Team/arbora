@@ -257,7 +257,8 @@ def test_a_program_never_confirms_what_can_not_be_undone(
 
     for _ in range(2):
         held = json.dumps(again())
-        assert "APPROVAL_REQUIRED" in held and "arbora open" in held, held
+        assert "APPROVAL_REQUIRED" in held and "arbora open --port" in held, held
+        assert "/console/approve/action_approval:" in held, held
         assert local.wiped() == before
     item = re.search(r"action_approval:[A-Za-z0-9:_-]+", held)
     assert item is not None, held

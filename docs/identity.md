@@ -31,6 +31,9 @@ a container.
 `UNSECURED local anonymous mode: no credentials, loopback access only` to the log, and a
 client that connects sees the tools `find`, `ask`, `why`, `write`, `act` and `manage`.
 
+**How you decide:** `arbora open` shows the page of the arbora that runs. There you confirm what
+can not be undone. It needs the web interface: `pip install 'arbora[overstory]'`.
+
 **Change later:** set `ARBORA_AUTH_MODE=external` and configure a provider as below. The
 data of this mode lives in its own store and is not moved over.
 
@@ -449,12 +452,21 @@ preview, and sending the same request with its plan carries it out once.
 
 What can not be undone needs your own click on the page, whoever asks for it. An assistant that
 you connect with the local secret looks like you, so its word is not enough. Arbora then answers
-that the call waits and names the page. Run `arbora open`, decide there, and let the assistant
+that the call waits and gives you the command that shows it, for example
+`arbora open --port 41873 --approval action_approval:…`. Decide there, and let the assistant
 send the same call with the same plan again. A changed call asks anew. What an agent run asks for
 waits on the page as well. Payments keep their own rules.
 
 The page needs a code that only `arbora open` makes, never the local secret. A program that can
-run commands under your own account can also run that one; arbora can not prevent it.
+run commands or write files under your own account can get past this; arbora can not prevent it.
+After an hour without use you open the page again.
+
+Each arbora has its own page, also one that an assistant starts over stdio, and only this page
+decides about its calls. The page is on this computer only. Without `ENABLE_WEB_UI=true` it shows
+nothing but decisions. `arbora open` finds the arbora that runs; where several run it lists them
+and you name one with `--port`. The page comes with the web interface:
+`pip install 'arbora[overstory]'`. Without it arbora runs, but nobody can confirm what can not be
+undone, and the answer says so.
 
 **The directory sync** (`ARBORA_LDAP_HOST`) follows the groups of an LDAP directory.
 `ARBORA_LDAP_GROUP_ROLES` says which group gives which roles. Who is in no such group any more

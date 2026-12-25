@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
 
+from arbora.access import local_approval
 from arbora.access.approval_decision import ApprovalRefusal, Gate
 from arbora.access.local_approval import LocalApprovalAuthority
+from arbora.security import anonymous
+from arbora.security.local_access import LocalAccess
 from tests.access.test_approval_decision import GATE, NOW, Case, T
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.spec("ARBORA-IDENTITY-R004.6")]
@@ -102,3 +106,34 @@ async def test_what_arbora_approves_by_itself_is_marked_too() -> None:
     [row] = case.records.rows.values()
     _forged(row)
     assert await case.authority.auto_of(T, "plan") is None
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R004.6.2")
+async def test_only_a_page_that_another_process_serves_now_is_another_one(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """After a restart the new process decides what the old one asked."""
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    own, other = LocalAccess(18765), LocalAccess(40002)
+    own.also_serve(40001)
+    own.note_page(40001, full=False)
+    other.note_page(40002, full=False)
+    monkeypatch.setattr(anonymous, "_ACCESS", own)
+    assert anonymous.page_port() == "40001"
+    asked = {port: anonymous.another_page(port) for port in ("", "40001", "40002")}
+    assert asked == {"": False, "40001": False, "40002": True}
+    other.close()
+    assert not anonymous.another_page("40002")
+    own.close()
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R004.6.2")
+async def test_what_another_arbora_asked_is_not_decided_here(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(local_approval, "another_page", "40002".__eq__)
+    case = _case()
+    assert case.expected is not None
+    case.expected["asked_at"] = "40002"
+    case.lease["grant"] = dict(case.expected)
+    assert await _reason(case) == "asked_by_another_arbora"

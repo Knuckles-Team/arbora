@@ -35,7 +35,7 @@ def test_webui_host_import_is_lazy() -> None:
     assert package.__all__ == ["compose_web_application", "run_web_ui"]
     assert package.compose_web_application is module.compose_web_application
     assert package.run_web_ui is module.run_web_ui
-    assert module.__all__ == ["compose_web_application", "run_web_ui"]
+    assert {"compose_web_application", "run_web_ui"} <= set(module.__all__)
     assert callable(module.compose_web_application)
     assert callable(module.run_web_ui)
 

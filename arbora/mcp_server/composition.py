@@ -20,6 +20,7 @@ import threading
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from enum import StrEnum
+from functools import partial
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Literal
@@ -40,6 +41,8 @@ from arbora.messaging.memory_webhooks import start_memory_webhook_pump
 from arbora.observability.state import Telemetry
 from arbora.security.error_surface import carry_errors
 from arbora.webui_host import run_web_ui
+from arbora.webui_host.confirm_page import can_serve_page, run_confirm_page
+from arbora.webui_host.webui_co_service import WebParts
 
 logger = logging.getLogger(__name__)
 
@@ -1340,32 +1343,48 @@ def start_composed_services(
 
     if _explicitly_true(read_env("MEMORY_WEBHOOKS_ENABLED")):
         start_memory_webhook_pump(supervisor, engine, session)
-    if plan.web_ui_enabled:
-        from functools import partial
-
-        runner = (
-            partial(
-                run_web_ui,
-                action_policies=action_policies,
-                engine=engine,
-                verbs=tools.verbs,
-                mcp_delegation=webui_mcp_delegation_helpers(tools),
-                browser=browser,
-                telemetry=telemetry,
-                host_context=host,
-                session_boundary=session_boundary,
-            )
-            if session_boundary is not None
-            else partial(
-                run_web_ui,
-                action_policies=action_policies,
-                engine=engine,
-                verbs=tools.verbs,
-                mcp_delegation=webui_mcp_delegation_helpers(tools),
-                browser=browser,
-                telemetry=telemetry,
-                host_context=host,
-            )
-        )
-        supervisor.start_service("overstory", runner, session)
+    parts: dict[str, Any] = {
+        "action_policies": action_policies,
+        "engine": engine,
+        "verbs": tools.verbs,
+        "browser": browser,
+        "telemetry": telemetry,
+        "host_context": host,
+    }
+    start = _start_web_ui if plan.web_ui_enabled else _start_decisions_page
+    start(supervisor, tools, session, parts, session_boundary)
     return supervisor
+
+
+def _start_web_ui(
+    supervisor: CoServiceSupervisor,
+    tools: ToolTable,
+    session: Any,
+    parts: dict[str, Any],
+    boundary: Any,
+) -> None:
+    if boundary is not None:
+        parts["session_boundary"] = boundary
+    delegation = webui_mcp_delegation_helpers(tools)
+    runner = partial(run_web_ui, mcp_delegation=delegation, **parts)
+    supervisor.start_service("overstory", runner, session)
+
+
+def _start_decisions_page(
+    supervisor: CoServiceSupervisor,
+    tools: ToolTable,
+    session: Any,
+    parts: dict[str, Any],
+    _boundary: Any = None,
+) -> None:
+    """Without sign-in a person decides on a page, also beside stdio (IDENTITY-R004.6)."""
+    from arbora.security import anonymous
+
+    if not anonymous.enabled():
+        return
+    if not can_serve_page():
+        logger.warning("no web interface with a page for decisions is installed")
+        return
+    page = WebParts(mcp_delegation=webui_mcp_delegation_helpers(tools), **parts)
+    runner = partial(run_confirm_page, parts=page)
+    supervisor.start_service("decisions-page", runner, session)

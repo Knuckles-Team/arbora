@@ -11,11 +11,13 @@ from __future__ import annotations
 
 import hashlib
 import ipaddress
+import json
 import os
 import secrets
 import stat
 import time
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -25,12 +27,15 @@ from filelock import FileLock, Timeout
 __all__ = [
     "LocalAccess",
     "LocalSecretRequired",
+    "ServedPage",
     "access_dir",
+    "client_ports",
     "bearer_for",
     "code_unused",
     "forward_page",
     "issue_code",
     "secret_for",
+    "served_pages",
     "serving",
     "stored_secret",
 ]
@@ -40,6 +45,9 @@ PAGE_HEADER = "x-arbora-page-session"
 CODE_TTL_S = 300
 _MAX_CODES = 3
 _MAX_PAGES = 16
+#: A page that nobody used for this long has to be opened again. The engine ends the
+#: session of a signed-in person with the same rights after the same time.
+PAGE_IDLE_S = 60 * 60
 
 
 class LocalSecretRequired(PermissionError):
@@ -109,6 +117,55 @@ def serving(port: int, directory: Path | None = None) -> bool:
         return True
     probe.release()
     return False
+
+
+@dataclass(frozen=True, slots=True)
+class ServedPage:
+    """The page of one running arbora, as that process wrote it down."""
+
+    port: int
+    #: Every port of the process; the client's port is one of them, where there is one.
+    ports: tuple[int, ...]
+    #: Whether it is the whole web interface, and not only the page for decisions.
+    full: bool
+
+
+def _read_page(path: Path) -> ServedPage | None:
+    try:
+        said = json.loads(stored_secret(path) or "null")
+        return ServedPage(int(said["port"]), tuple(said["ports"]), bool(said["full"]))
+    except (OSError, TypeError, KeyError, ValueError):
+        return None
+
+
+def served_pages(directory: Path | None = None) -> list[ServedPage]:
+    """The page of each arbora of this user that runs now."""
+    directory = directory or access_dir()
+    found = map(_read_page, sorted(directory.glob("page-*")))
+    return [page for page in found if page and serving(page.port, directory)]
+
+
+def _remove_port(directory: Path, port: int) -> None:
+    """Nobody comes back to a port that was free by chance: keep nothing of it."""
+    codes = _codes(directory, port)
+    for left in codes.iterdir():
+        left.unlink(missing_ok=True)
+    codes.rmdir()
+    for kind in ("secret", "page", "lock"):
+        (directory / f"{kind}-{port}").unlink(missing_ok=True)
+
+
+def _remove_page(directory: Path, page: ServedPage | None) -> None:
+    if page is not None and not page.full:
+        _remove_port(directory, page.port)
+
+
+def client_ports(directory: Path | None = None) -> list[int]:
+    """The ports of this user's running arboras that take a client, without the pages."""
+    directory = directory or access_dir()
+    known = {int(path.name.partition("-")[2]) for path in directory.glob("secret-*")}
+    pages = {page.port for page in served_pages(directory)}
+    return sorted(port for port in known - pages if serving(port, directory))
 
 
 def _digest(value: str) -> str:
@@ -190,7 +247,9 @@ class LocalAccess:
         self._directory = directory or access_dir()
         self._ports = [port]
         self._secret = ""
-        self._pages: dict[str, None] = {}
+        #: Each page session, with the moment it was last used.
+        self._pages: dict[str, float] = {}
+        self._page: ServedPage | None = None
         self._locks: list[FileLock] = []
         _private_dir(self._directory)
         self._claim(port)
@@ -204,6 +263,35 @@ class LocalAccess:
         if port not in self._ports:
             self._claim(port)
             self._ports.append(port)
+
+    def serves(self, port: int) -> bool:
+        return port in self._ports
+
+    @property
+    def page(self) -> ServedPage | None:
+        """The page on which the person decides, once it takes requests."""
+        return self._page
+
+    def note_page(self, port: int, *, full: bool) -> None:
+        """Write down where the page is, so that ``arbora open`` finds it."""
+        self.forget_page()
+        self._sweep()
+        self._page = page = ServedPage(port, tuple(self._ports), full)
+        said = {"port": port, "ports": page.ports, "full": full}
+        _write_private(self._directory / f"page-{port}", json.dumps(said))
+
+    def forget_page(self) -> None:
+        """The page takes no requests any more."""
+        if self._page is not None:
+            (self._directory / f"page-{self._page.port}").unlink(missing_ok=True)
+        self._page = None
+
+    def _sweep(self) -> None:
+        """Remove what a killed process left of a page that had a port for one run."""
+        for left in self._directory.glob("page-*"):
+            page = _read_page(left)
+            if page and not page.full and not serving(page.port, self._directory):
+                _remove_port(self._directory, page.port)
 
     def _claim(self, port: int) -> None:
         """Take ``port``, unless another process serves it, and keep its secret.
@@ -220,6 +308,7 @@ class LocalAccess:
                 f"Another arbora already serves port {port}"
             ) from None
         self._locks.append(lock)
+        (self._directory / f"page-{port}").unlink(missing_ok=True)
         for old in _codes(self._directory, port).iterdir():
             old.unlink(missing_ok=True)
         self._keep_secret(self._directory / f"secret-{port}")
@@ -234,9 +323,12 @@ class LocalAccess:
 
     def close(self) -> None:
         """Stop serving: release the ports; the secret stays for the next start."""
+        page = self._page
+        self.forget_page()
         for lock in self._locks:
             lock.release()
         self._locks.clear()
+        _remove_page(self._directory, page)
 
     def _take_code(self, code: str) -> float:
         """Use up the code of any of this process's listeners; return its age."""
@@ -255,7 +347,7 @@ class LocalAccess:
         if self._take_code(code) > CODE_TTL_S:
             raise LocalSecretRequired("The code has expired")
         value = secrets.token_urlsafe(32)
-        self._pages[value] = None
+        self._pages[value] = time.monotonic()
         while len(self._pages) > _MAX_PAGES:
             del self._pages[next(iter(self._pages))]
         return value
@@ -268,9 +360,18 @@ class LocalAccess:
         ):
             return "secret"
         page = headers.get(PAGE_HEADER, "")
-        if not presented and any(
-            secrets.compare_digest(page.encode(), known.encode())
-            for known in self._pages
-        ):
+        if not presented and self._knows(page):
             return "page"
         raise LocalSecretRequired("The local secret is required")
+
+    def _knows(self, page: str) -> bool:
+        """Whether this is a page session in use; using it keeps it for another while."""
+        now = time.monotonic()
+        for known, used in list(self._pages.items()):
+            if now - used >= PAGE_IDLE_S:
+                del self._pages[known]
+        for known in self._pages:
+            if secrets.compare_digest(page.encode(), known.encode()):
+                self._pages[known] = now
+                return True
+        return False

@@ -23,6 +23,7 @@ from arbora.api.error_texts import (
     INDETERMINATE_MESSAGE,
     REPLY_NOT_STORED_MESSAGE,
 )
+from arbora.api.refusal_shapes import APPROVAL_TEXTS, ROLE, SENTENCE
 from arbora.api.sandbox_details import sandbox_details
 from arbora.security.people import SENTENCES
 
@@ -762,7 +763,7 @@ def _projected_details(
 
         projected.update(project_fix(details))
     if code in _PLAN_CODES and projected:
-        projected.update(_expiry(details) | _texts(details, {"instead": _SENTENCE}))
+        projected.update(_expiry(details) | _texts(details, {"instead": SENTENCE}))
     return projected
 
 
@@ -807,22 +808,8 @@ def _policy_details(details: Mapping[str, Any]) -> dict[str, Any]:
         connector = details.get("connector")
         if isinstance(connector, str) and 0 < len(connector) <= 128:
             projected["connector"] = connector
-        projected.update(_texts(details, {"next_step": _SENTENCE}))
+        projected.update(_texts(details, {"next_step": SENTENCE}))
     return projected
-
-
-#: A sentence that arbora wrote: letters and plain signs, so no address and no number.
-_SENTENCE = re.compile(r"[A-Za-z][A-Za-z ,.:_'-]{0,239}")
-_ROLE = re.compile(r"[A-Za-z][A-Za-z0-9_.:-]{0,63}")
-_APPROVAL_TEXTS = MappingProxyType(
-    {
-        "reason": re.compile(r"[a-z][a-z0-9_]{0,63}|[a-z]{2,16}( [a-z]{2,16}){1,7}"),
-        "approval_id": re.compile(r"action_approval:[A-Za-z0-9:_-]{1,128}"),
-        "action_class": re.compile(r"[\x21-\x7e]{1,512}"),
-        "where": _SENTENCE,
-        "next_step": _SENTENCE,
-    }
-)
 
 
 def _texts(
@@ -838,10 +825,10 @@ def _approval_details(details: Mapping[str, Any]) -> dict[str, Any]:
 
     ARBORA-OPS-R918.27: names and sentences of arbora only, never a value of an argument.
     """
-    projected = _texts(details, _APPROVAL_TEXTS)
+    projected = _texts(details, APPROVAL_TEXTS)
     roles = details.get("approver_roles")
     if isinstance(roles, (list, tuple)) and 0 < len(roles) <= 16:
-        named = [role for role in roles if matching_text(role, _ROLE)]
+        named = [role for role in roles if matching_text(role, ROLE)]
         projected.update({"approver_roles": named} if named else {})
     return projected
 
@@ -929,7 +916,7 @@ def _coverage_details(details: Mapping[str, Any]) -> dict[str, Any]:
     if zero_tools is not None:
         projected["zero_tools"] = zero_tools
     projected.update(_typed_reason(details))
-    projected.update(_texts(details, {"next_step": _SENTENCE}))
+    projected.update(_texts(details, {"next_step": SENTENCE}))
     projected.update(_retry_hint(details))
     projected.update(sandbox_details(details, short_names(details.get("layers"))))
     return projected

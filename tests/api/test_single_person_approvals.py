@@ -20,6 +20,7 @@ import pytest
 
 from arbora.access.approval_decision import principal_fingerprint
 from arbora.access.local_approval import LocalApprovalAuthority
+from arbora.api.errors import _approval_details
 from arbora.api.invoke import pipeline_authority
 from arbora.api.invoke.approval_rules import default_rules, seed_default_rules
 from arbora.api.invoke.inner_calls import InnerPlan
@@ -35,6 +36,8 @@ from arbora.api.invoke.plan import (
 from arbora.api.ops import approvals
 from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import PrincipalRule, Surface
+from arbora.security import anonymous
+from arbora.security.local_access import ServedPage
 from tests.api.approval_support import EngineLeases, approval_check, person_context
 
 NOW = 1_000_000
@@ -539,21 +542,18 @@ async def test_a_plan_that_somebody_else_must_approve_stays_open(
 @pytest.mark.spec("ARBORA-IDENTITY-R004.6")
 @pytest.mark.parametrize("way", ["page", "secret", "stdio"])
 @pytest.mark.parametrize(
-    ("effect", "inner", "undoable"),
-    [
-        ("write", "", True),
-        ("destructive", "", False),
-        ("admin", "", False),
-        ("write", "destructive", False),
-    ],
+    ("effect", "inner"),
+    [("write", ""), ("destructive", ""), ("admin", ""), ("write", "destructive")],
 )
-async def test_without_sign_in_only_the_page_confirms_what_can_not_be_undone(
+async def test_without_sign_in_only_the_page_confirms_what_asks_for_a_person(
     monkeypatch: pytest.MonkeyPatch,
     way: str,
     effect: str,
     inner: str,
-    undoable: bool,
 ) -> None:
+    """Also an ordinary write, which comes here only because a stored rule asks."""
+    running = SimpleNamespace(page=ServedPage(4711, (4711,), full=False))
+    monkeypatch.setattr(anonymous, "_ACCESS", running)
     door = Door("fleet.call", effect, _gate(), {"anonymous": ()})
     covered = InnerPlan(
         "fleet.call", "t", inner, "d", "files", "wipe", only_a_person=False
@@ -574,14 +574,16 @@ async def test_without_sign_in_only_the_page_confirms_what_can_not_be_undone(
     held = SimpleNamespace(**{**vars(call.caller), **vars(caller)})
     call = SimpleNamespace(**{**vars(call), "caller": held})
     refused = await approval_wait(call)
-    if undoable or way == "page":
+    if way == "page":
         assert refused is None
         return
     assert refused is not None and refused.code == "APPROVAL_REQUIRED"
     assert refused.details["reason"] == "approval_pending"
-    assert "arbora open" in refused.details["next_step"]
-    page = f"/console/approve/{approval_id_for(door.ref)}"
-    assert refused.details["console_url"] == page
+    waits = approval_id_for(door.ref)
+    shown = _approval_details(refused.details)
+    assert shown["open_command"] == f"arbora open --port 4711 --approval {waits}"
+    assert shown["console_url"] == f"/console/approve/{waits}"
+    assert "the page of this arbora" in shown["next_step"]
     assert door.item["status"] == "active" and not records.rows
 
 
