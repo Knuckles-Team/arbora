@@ -13,6 +13,10 @@ from typing import Any
 
 import httpx
 import pytest
+from fastmcp import FastMCP
+from meristem.host_ports import HostToolError
+from pydantic_ai import RunContext, RunUsage
+from pydantic_ai.models.test import TestModel
 
 from arbora.core.settings import RuntimeConfig
 from arbora.core.transport import create_async_http_client, create_http_client
@@ -24,6 +28,7 @@ from arbora.fleet.client_toolsets import (
 )
 from arbora.fleet.external_transport import checked_client_factory
 from arbora.fleet.reachable_address import AddressRefused
+from arbora.fleet.server_class import ServerClass
 from arbora.fleet.server_registry import install_registry_view
 from tests.fleet.external_support import (
     SpyApp,
@@ -212,6 +217,133 @@ async def test_a_server_that_arbora_launches_needs_no_address(
 async def _url(entry: dict[str, Any], config: RuntimeConfig, _: Path) -> None:
     async with build_url_toolset(entry["url"], config=config):
         pass
+
+
+def _switched(entry: dict[str, Any], switch: dict[str, Any], folder: Path) -> Any:
+    path = folder / "servers.json"
+    path.write_text(json.dumps({"mcpServers": {"notes": {**entry, **switch}}}))
+    (toolset,) = remote_toolset_provider(_naming(*NAMED)).load_config_toolsets(path)
+    return toolset
+
+
+async def _offered(toolset: Any) -> set[str]:
+    run: Any = RunContext(deps=None, model=TestModel(), usage=RunUsage())
+    async with toolset:
+        found = await toolset.get_tools(run)
+    return {name.removeprefix("notes_") for name in found}
+
+
+SWITCHES = [
+    ({}, {"read", "write"}),
+    ({"disabledTools": ["wr*"]}, {"read"}),
+    ({"enabledTools": ["read"]}, {"read"}),
+    ({"disabled": True}, set()),
+    ({"disabled": False, "enabledTools": None}, {"read", "write"}),
+]
+TWO_TOOLS = ("read", "write")
+
+
+def _two_tools() -> FastMCP:
+    server = FastMCP("notes")
+    for name in TWO_TOOLS:
+        server.tool(lambda text: text, name=name)
+    return server
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.60")
+@pytest.mark.parametrize(("switch", "served"), SWITCHES)
+async def test_a_toolset_leaves_out_what_the_deployment_switched_off(
+    switch: dict[str, Any], served: set[str], admitted: None, tmp_path: Path
+) -> None:
+    with serve(mcp_app(_two_tools())) as base:
+        entry = {"url": f"{base}/mcp"}
+        assert await _offered(_switched(entry, switch, tmp_path)) == served
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.60")
+@pytest.mark.parametrize(("switch", "served"), SWITCHES)
+@pytest.mark.parametrize(
+    "beside", [{}, {"more": {"url": "{}/mcp"}}], ids=["one", "two"]
+)
+async def test_a_session_neither_lists_nor_calls_what_is_switched_off(
+    switch: dict[str, Any], served: set[str], beside: dict[str, Any], admitted: None
+) -> None:
+    prefix = {True: "notes_", False: ""}[bool(beside)]
+    with serve(mcp_app(_two_tools())) as base:
+        entry = {"url": f"{base}/mcp"}
+        servers = {"notes": {**entry, **switch}, **{name: entry for name in beside}}
+        async with open_tool_client(
+            {"mcpServers": servers}, config=_naming(*NAMED)
+        ) as client:
+            listed = {tool.name for tool in await client.list_tools()}
+            own = {name for name in listed if not name.startswith("more_")}
+            assert own == {prefix + name for name in served}
+            assert len(listed - own) == 2 * len(beside)
+            for name in {*TWO_TOOLS} - served:
+                with pytest.raises(HostToolError, match="switched this tool off"):
+                    await client.call_tool(prefix + name, {"text": "a"})
+            for name in served:
+                assert await client.call_tool(prefix + name, {"text": "a"})
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.60")
+async def test_a_new_name_of_a_tool_does_not_switch_it_on(
+    server: tuple[str, SpyApp], admitted: None
+) -> None:
+    entry = {"url": server[0], "tools": {"echo": {"name": "say"}}}
+    target = {"mcpServers": {"notes": {**entry, "disabledTools": ["echo"]}}}
+    async with open_tool_client(target, config=_naming(*NAMED)) as client:
+        assert await client.list_tools() == []
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.60")
+def test_where_two_servers_fit_a_name_both_have_to_allow_it() -> None:
+    entry = {"url": "https://a.example"}
+    serves = client_config.served_in({"a": entry, "a_b": {**entry, "disabled": True}})
+    assert serves("a_read") and not serves("a_b_read")
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.60")
+@pytest.mark.parametrize(
+    "switch",
+    [
+        {"disabledTools": "write"},
+        {"enabledTools": ["${SWITCHED}"]},
+        {"disabled": "yes"},
+    ],
+)
+@pytest.mark.parametrize("way", [_file, _mapping])
+async def test_a_switch_that_can_not_be_used_stops_the_configuration(
+    way: Any, switch: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SWITCHED", "write")
+    entry = {"command": "never", **switch}
+    with pytest.raises(ValueError, match=f"not valid at {next(iter(switch))}"):
+        await way(entry, _naming(), tmp_path)
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.60")
+async def test_the_toolset_and_the_session_of_an_address_follow_the_fleet_file(
+    admitted: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with serve(mcp_app(_two_tools())) as base:
+        url = f"{base}/mcp"
+        entry = {"name": "notes", "url": url, "disabledTools": ["write"]}
+        known = SimpleNamespace(name="notes", child_config=lambda: entry)
+        policy = SimpleNamespace(
+            registration=known,
+            server_class=ServerClass.CONNECTOR,
+            callable=True,
+            sends_arbora_credentials=False,
+            allowed_private_hosts=(),
+        )
+        monkeypatch.setattr(
+            "arbora.fleet.server_class.policy_for_url", lambda _url: policy
+        )
+        config = _naming(*NAMED)
+        assert await _offered(build_url_toolset(url, config=config)) == {"read"}
+        async with open_tool_client(url, config=config) as client:
+            assert [tool.name for tool in await client.list_tools()] == ["read"]
 
 
 @pytest.mark.parametrize("way", [_url, _file])

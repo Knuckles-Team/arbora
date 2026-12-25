@@ -120,6 +120,7 @@ def test_the_record_binds_remote_toolsets_and_tool_clients(monkeypatch, tmp_path
     ports = _ports(build_host_context())
 
     config = tmp_path / "mcp_config.json"
+    config.write_text('{"mcpServers": {}}')
     assert ports.load_config_toolsets(config) == []
     assert loaded == [config]
     assert ports.tool_client.func is client_toolsets.open_tool_client

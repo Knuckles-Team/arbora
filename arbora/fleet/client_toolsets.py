@@ -133,9 +133,33 @@ def build_url_toolset(
             if toolset_id
             else MCPToolset(transport, process_tool_call=_asked_call)
         )
-        return force_legacy_protocol_mode(toolset)
+        return _served_by_the_fleet(force_legacy_protocol_mode(toolset), policy)
     finally:
         trust.cleanup()
+
+
+def _served_by_the_fleet(toolset: Any, policy: Any) -> Any:
+    """``toolset`` without the tools that the fleet file switches off for this server."""
+    from arbora.fleet.client_config import only_served
+
+    if policy.registration is None:
+        return toolset
+    return only_served(toolset, _fleet_rule(policy))
+
+
+def _fleet_rule(policy: Any) -> Any:
+    """What the fleet file says of the tools behind a URL; all of an unregistered one."""
+    from arbora.fleet.client_config import served_in
+
+    known = policy.registration
+    return served_in({} if known is None else {known.name: known.child_config()})
+
+
+def _session_rule(target: Any, policy: Any) -> Any:
+    """What the configuration that names the session's servers says of their tools."""
+    from arbora.fleet.client_config import served_in
+
+    return served_in(target) if isinstance(target, dict) else _fleet_rule(policy)
 
 
 def _asking(toolsets: list[Any]) -> list[Any]:
@@ -149,13 +173,14 @@ def load_config_toolsets(config_path: Path, *, config: RuntimeConfig) -> list[An
     """The toolsets a client configuration file (``mcpServers``) declares."""
     from pydantic_ai.mcp import load_mcp_toolsets
 
-    from arbora.fleet.client_config import unquoted
+    from arbora.fleet.client_config import served_of_file, unquoted, without_the_off
     from arbora.fleet.protocol_compat import force_legacy_protocol_mode
 
     with unquoted():
         declared = load_mcp_toolsets(Path(config_path))
     loaded = list(force_legacy_protocol_mode(declared))
-    return _asking(_judged_toolsets(loaded, config))
+    rules = served_of_file(Path(config_path).read_bytes())
+    return without_the_off(_asking(_judged_toolsets(loaded, config)), rules)
 
 
 def _judged_toolsets(toolsets: list[Any], config: RuntimeConfig) -> list[Any]:
@@ -197,12 +222,14 @@ def _ask_first(toolset: Any) -> None:
 class _HostToolClient:
     """A fastmcp client session that reports tool errors as ``HostToolError``."""
 
-    def __init__(self, client: Any, server: str = "") -> None:
+    def __init__(self, client: Any, server: str = "", serves: Any = bool) -> None:
         self._client = client
         self._server = server
+        self._serves = serves
 
     async def list_tools(self) -> list[Any]:
-        return list(await self._client.list_tools())
+        listed = await self._client.list_tools()
+        return list(filter(lambda tool: self._serves(tool.name), listed))
 
     async def call_tool(
         self, name: str, arguments: dict[str, Any] | None = None, **kwargs: Any
@@ -210,6 +237,7 @@ class _HostToolClient:
         from fastmcp.exceptions import ToolError
         from meristem.host_ports import HostToolError
 
+        self._require_served(name, HostToolError)
         self._require_unattended(name, HostToolError)
         from arbora.agent_runs import require_run_effect
 
@@ -218,6 +246,11 @@ class _HostToolClient:
             return await self._client.call_tool(name, arguments or {}, **kwargs)
         except ToolError as exc:
             raise HostToolError(str(exc)) from exc
+
+    def _require_served(self, name: str, refusal: type[Exception]) -> None:
+        """Refuse a tool that the deployment switched off."""
+        if not self._serves(name):
+            raise refusal("the deployment switched this tool off")
 
     def _require_unattended(self, name: str, refusal: type[Exception]) -> None:
         """A direct toolset call carries no approval, so an attended-only tool refuses."""
@@ -380,8 +413,9 @@ async def open_tool_client(
     the registry holds it as a connector or it is arbora's own door.
     """
     policy = _target_policy(target)
+    serves = _session_rule(target, policy)
     async with _client_for(target, policy, config, timeout) as client:
-        yield _HostToolClient(client, _registered_name(policy))
+        yield _HostToolClient(client, _registered_name(policy), serves)
 
 
 def remote_toolset_provider(config: RuntimeConfig) -> Any:
