@@ -41,6 +41,7 @@ def test_late_gateway_serves_every_method_the_fleet_ops_call() -> None:
         ("prompts_list", {"query": "triage"}),
         ("prompts_get", {"server": "s-mcp", "name": "p", "arguments": {}}),
         ("resources_list", {"query": ""}),
+        ("declarations", {}),
         ("resources_read", {"server": "s-mcp", "uri": "skill://x"}),
     ],
 )

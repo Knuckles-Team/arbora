@@ -189,6 +189,11 @@ class LateFleetGateway:
         with _caller_session(caller):
             return await self._bound().resources_list(caller, **params)
 
+    async def declarations(self, caller: Any) -> dict[str, str | None]:
+        with _caller_session(caller):
+            found: dict[str, str | None] = await self._bound().declarations(caller)
+            return found
+
     async def resources_read(self, caller: Any, **params: Any) -> Any:
         with _caller_session(caller):
             return await self._bound().resources_read(caller, **params)

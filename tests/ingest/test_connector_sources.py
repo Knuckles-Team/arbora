@@ -27,6 +27,7 @@ from arbora.api.domain.ingest import service
 from arbora.api.domain.ingest.service import IngestSourceRecord, IngestSourceState
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.epistemic import EpistemicClientPool
+from arbora.ingest import connector_sources
 from arbora.ingest.connector_sources import (
     SOURCE_SYNC_KIND,
     ConnectorIngestRunner,
@@ -63,29 +64,13 @@ class _Fleet:
         self.calls: list[tuple[str, str, Any]] = []
         self.reads: list[tuple[str, str]] = []
         self.fail_tool = fail_tool
+        #: What the admitted pack of each server declares; None without such a pack.
+        self.held: dict[str, str | None] = {"fixture": json.dumps(DECLARATION)}
+        self.looks = 0
 
-    async def list(self, caller: Any, **params: Any) -> dict[str, Any]:
-        return {
-            "items": [
-                {
-                    "kind": "resource",
-                    "server": "fixture",
-                    "name": "connector://resources",
-                    "uri": "connector://resources",
-                },
-                {
-                    "kind": "resource",
-                    "server": "other",
-                    "name": "ontology",
-                    "uri": "ontology://other",
-                },
-            ]
-        }
-
-    async def resources_list(self, caller: Any, **params: Any) -> dict[str, Any]:
-        # The relay fixes ``kinds`` itself; a caller-passed ``kinds`` is a TypeError.
-        assert "kinds" not in params
-        return await self.list(caller, **params)
+    async def declarations(self, caller: Any) -> dict[str, str | None]:
+        self.looks += 1
+        return dict(self.held)
 
     async def resources_read(
         self, caller: Any, *, server: str, uri: str
@@ -120,6 +105,8 @@ class _Engine:
         self.kv: dict[tuple[str, str, bool], tuple[bytes, int]] = {}
         self.items: dict[str, dict[str, Any]] = {}
         self.claims: list[Mapping[str, Any]] = []
+        self.asked: list[str] = []
+        self.page = 1000
         self.work_items = SimpleNamespace(
             submit=self._submit,
             cas_metadata=lambda **_: {"applied": True},
@@ -130,6 +117,10 @@ class _Engine:
         )
 
     async def _send(self, method: str, params: Any, graph: Any, **_: Any) -> Any:
+        self.asked.append(method)
+        return self._scan(params) if method == "KvScan" else self._one(method, params)
+
+    def _one(self, method: str, params: Any) -> Any:
         key = (params["namespace"], params["key"], bool(params.get("shared")))
         if method == "KvGet":
             row = self.kv.get(key)
@@ -139,6 +130,19 @@ class _Engine:
             return {"swapped": False, "version": version}
         self.kv[key] = (params["new"], version + 1)
         return {"swapped": True, "version": version + 1}
+
+    def _scan(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        """One page of the rows after the cursor, as the engine bounds it."""
+        assert 1 <= params["limit"] <= 1000
+        rows = [
+            {"key": key, "value": value, "version": version}
+            for (space, key, shared), (value, version) in sorted(self.kv.items())
+            if (space, shared) == (params["namespace"], bool(params.get("shared")))
+            and key.startswith(params["prefix"])
+            and key > params.get("cursor", "")
+        ]
+        more = rows[self.page - 1]["key"] if len(rows) > self.page else None
+        return {"entries": rows[: self.page], "next_cursor": more}
 
     def _submit(self, request: Mapping[str, Any]) -> dict[str, Any]:
         for item_id, item in self.items.items():
@@ -169,7 +173,7 @@ class _Engine:
 
     def _commit(self, *, work_item_id: str, outcome: str, **kw: Any) -> dict[str, Any]:
         self.items[work_item_id].update(status=outcome, error_ref=kw.get("error_ref"))
-        return {"status": outcome}
+        return {"outcome": outcome}
 
 
 class _Ingest:
@@ -244,7 +248,7 @@ async def test_list_sync_status_compose_runner(wired: Any) -> None:
     from arbora.api.registry import Effect
 
     assert all(effect is Effect.READ for _, _, effect in fleet.calls)
-    assert set(fleet.reads) == {("fixture", "connector://resources")}
+    assert fleet.reads == []  # the admitted pack says it, no connector is asked
     status = (
         await service.get_source_status(
             _context(runner), {"source_id": "fixture/items"}, None
@@ -354,12 +358,7 @@ async def test_for_each_fan_out_passes_through_the_declaration(wired: Any) -> No
         ],
     }
     fleet = _Fleet()
-    declarations_read = json.dumps(declaration)
-
-    async def read(caller: Any, *, server: str, uri: str) -> dict[str, Any]:
-        return {"uri": uri, "text": declarations_read, "mimeType": "application/json"}
-
-    fleet.resources_read = read  # type: ignore[method-assign]
+    fleet.held["fixture"] = json.dumps(declaration)
     runner = wired.build(fleet)
     parsed = (await runner._declarations(None)).of["fixture"]
     child = parsed.source("details")
@@ -663,12 +662,6 @@ async def test_a_person_without_the_fleet_rights_is_told_which(wired: Any) -> No
 @pytest.mark.spec("ARBORA-OPS-R020.6.2")
 async def test_a_silent_connector_is_named_and_the_rest_is_shown(wired: Any) -> None:
     class Partly(_Fleet):
-        async def resources_list(self, caller: Any, **params: Any) -> dict[str, Any]:
-            listed = await super().resources_list(caller, **params)
-            uri = {"kind": "resource", "uri": "connector://resources"}
-            listed["items"] += [{**uri, "server": s} for s in ("silent", "broken")]
-            return listed
-
         async def resources_read(
             self, caller: Any, *, server: str, uri: str
         ) -> dict[str, Any]:
@@ -678,7 +671,9 @@ async def test_a_silent_connector_is_named_and_the_rest_is_shown(wired: Any) -> 
                 return {"uri": uri, "text": "not a declaration"}
             return await super().resources_read(caller, server=server, uri=uri)
 
-    context = _context(wired.build(Partly()))
+    fleet = Partly()
+    fleet.held |= {"silent": None, "broken": None}
+    context = _context(wired.build(fleet))
     sources = (await service.list_sources(context, {}, None))["value"]
     assert [s["source_id"] for s in sources["sources"]] == ["fixture/items"]
     assert sources["unavailable"] == ["broken", "silent"]
@@ -693,6 +688,82 @@ async def test_a_silent_connector_is_named_and_the_rest_is_shown(wired: Any) -> 
         await service.get_source_status(context, {"source_id": "silent/items"}, None)
     assert silent.value.code == "UNAVAILABLE"
     assert silent.value.details["server"] == "silent"
+
+
+def _large_fleet(count: int) -> _Fleet:
+    fleet = _Fleet()
+    fleet.held = {
+        f"s{n:03}": json.dumps({**DECLARATION, "connector": f"c{n:03}"})
+        for n in range(count)
+    }
+    return fleet
+
+
+def _stored(engine: _Engine, connector: str, person: str = "", **state: Any) -> None:
+    from scion_sdk.ingest.source_sync import SourceCheckpointState, checkpoint_key
+
+    held = SourceCheckpointState(connector=connector, source_id="items", **state)
+    space = connector_sources._checkpoint_namespace(person or None)
+    key = (space, checkpoint_key(connector, "items"), True)
+    engine.kv[key] = (held.model_dump_json().encode(), 1)
+
+
+@pytest.mark.spec("ARBORA-OPS-R020.6.16")
+async def test_a_list_of_the_whole_fleet_is_one_look_and_one_question(
+    wired: Any,
+) -> None:
+    fleet = _large_fleet(120)
+    runner = wired.build(fleet, per_person=lambda _name: False)
+    _stored(wired.engine, "c007", state="completed", records=7)
+    _stored(wired.engine, "c100", state="failed")
+    listed = (await service.list_sources(_context(runner), {}, None))["value"]
+    assert (fleet.looks, fleet.reads, wired.engine.asked) == (1, [], ["KvScan"])
+    by_id = {source["source_id"]: source for source in listed["sources"]}
+    assert len(by_id) == 120 and by_id["s007/items"]["records"] == 7
+    assert by_id["s100/items"]["state"] == "error"
+    assert by_id["s008/items"]["sync_state"] == "never"
+    wired.engine.asked.clear()
+    packs = (await service.list_packs(_context(runner), {}, None))["value"]["packs"]
+    assert [p["pack_id"] for p in packs if p["state"] == "error"] == ["s100"]
+    assert (fleet.looks, wired.engine.asked) == (2, ["KvScan"])
+
+
+@pytest.mark.spec("ARBORA-OPS-R020.6.16")
+async def test_a_list_reads_on_until_the_last_checkpoint(wired: Any) -> None:
+    runner = wired.build(_large_fleet(7), per_person=lambda _name: False)
+    wired.engine.page = 3
+    for n in range(7):
+        _stored(wired.engine, f"c{n:03}", state="completed", records=n)
+    listed = (await service.list_sources(_context(runner), {}, None))["value"]
+    assert [source["records"] for source in listed["sources"]] == list(range(7))
+    assert wired.engine.asked == ["KvScan"] * 3
+
+
+@pytest.mark.spec("ARBORA-OPS-R020.6.16")
+async def test_a_list_keeps_own_and_common_checkpoints_apart(
+    wired: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(connector_sources, "_principal", lambda one: one.principal)
+    runner = wired.build(_large_fleet(4), per_person=lambda name: name < "s002")
+    for n in range(4):
+        _stored(wired.engine, f"c{n:03}", state="completed", records=10)
+        _stored(wired.engine, f"c{n:03}", "p", state="completed", records=1)
+        _stored(wired.engine, f"c{n:03}", "other", state="completed", records=5)
+    listed = (await service.list_sources(_context(runner), {}, None))["value"]
+    assert [source["records"] for source in listed["sources"]] == [1, 1, 10, 10]
+    assert wired.engine.asked == ["KvScan"] * 2
+
+
+@pytest.mark.spec("ARBORA-OPS-R020.6.16")
+async def test_one_source_asks_only_its_own_server(wired: Any) -> None:
+    fleet = _Fleet()
+    fleet.held = {"fixture": None, "silent": None}
+    runner = wired.build(fleet)
+    params = {"source_id": "fixture/items"}
+    await service.get_source_status(_context(runner), params, None)
+    assert await runner.sources_of(None, "fixture") == ["items"]
+    assert await runner.sources_of(None, "gone") == []
+    assert {server for server, _ in fleet.reads} == {"fixture"}
 
 
 class _Connection:

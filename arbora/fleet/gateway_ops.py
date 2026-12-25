@@ -884,6 +884,17 @@ class FleetGateway:
                 raise _prompt_refusal(exc, server, name) from exc
         return _with_listed_details(rendered, getattr(item, "details", None))
 
+    async def declarations(self, caller: Any) -> dict[str, str | None]:
+        """The declaration of each connector for this caller, without a call to any.
+
+        A server that holds secrets is left to :meth:`resources_read`, which decides
+        who may read its content (ARBORA-FLEET-R040.5).
+        """
+        with _verified_delegation(caller):
+            found = await self._catalog(caller, "mcp:delegate").declarations(caller)
+        secret = self._asked_calls.holds_secrets
+        return {name: None if secret(name) else text for name, text in found.items()}
+
     async def resources_read(self, caller: Any, *, server: str, uri: str) -> Any:
         ops = self._catalog(caller, "mcp:delegate")
         mux = self._relay_mux()

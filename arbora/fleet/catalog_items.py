@@ -12,6 +12,7 @@ from typing import Any, Literal
 
 from arbora.access.shown_arguments import declared_secret_arguments
 from arbora.api.domain.fleet.ranking import FLOOR_ONLY, RankCandidate, RankingPort
+from arbora.fleet.declarations import RESOURCES_URI
 from arbora.fleet.surfaces import count_items, surface_report
 
 ItemKind = Literal[
@@ -67,6 +68,9 @@ class CatalogItem:
     proof: str = field(default="", repr=False, compare=False)
     #: The kind and the name of a resource in its pack, which are not those of its URI.
     part: tuple[str, str] | None = field(default=None, repr=False, compare=False)
+    #: What the connector declares at ``connector://resources``, out of the pack that the
+    #: engine admitted; ``None`` for every other item and without such a pack.
+    declaration: str | None = field(default=None, repr=False)
 
     def public(self) -> dict[str, Any]:
         result: dict[str, Any] = {
@@ -272,6 +276,18 @@ class FleetCatalog:
                     matched[item.id] = item
         return tuple(sorted(matched.values(), key=lambda item: item.id))
 
+    async def declaring(self, caller: Any) -> tuple[CatalogItem, ...]:
+        """The declaration resource of each server that shows it to the caller."""
+        matched = {
+            item.id: item
+            for source in self._sources
+            for item in await source()
+            if item.kind == "resource"
+            and item.name == RESOURCES_URI
+            and await self._authorized(item, caller)
+        }
+        return tuple(sorted(matched.values(), key=lambda item: item.id))
+
     async def group_items(
         self, caller: Any, groups: Iterable[str]
     ) -> tuple[CatalogItem, ...]:
@@ -424,6 +440,12 @@ def items_from_eg_catalog(snapshot: Any) -> tuple[CatalogItem, ...]:
     )
 
 
+def _declaration(kind: ItemKind, provided: Any) -> str | None:
+    if kind != "resource" or provided.entry.upstream_name != RESOURCES_URI:
+        return None
+    return str(provided.content.body.decode("utf-8"))
+
+
 def items_of_server(server: Any) -> tuple[CatalogItem, ...]:
     """The items of one verified server; a text that is not UTF-8 raises."""
     kinds: dict[str, ItemKind] = {
@@ -451,6 +473,7 @@ def items_of_server(server: Any) -> tuple[CatalogItem, ...]:
             server=entry.server_name,
             body=body,
             held=(0, server.component.entry_revision),
+            declaration=_declaration(kind, provided),
         )
         items.append(
             _with_engine_tool_contract(item, provided, server)

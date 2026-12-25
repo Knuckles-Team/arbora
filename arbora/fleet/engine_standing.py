@@ -161,6 +161,10 @@ class EngineStanding:
             logger.debug("the question about %s failed", server, exc_info=True)
         _refuse(server, "the engine cannot be asked whether it still holds it", 5)
 
+    def out(self, server: str) -> bool:
+        """Whether this process serves the connector to nobody, as far as it knows."""
+        return bool(self._out(server))
+
     async def refusal_of(self, server: str) -> str:
         """Why nothing goes to this connector now; empty when it may (R101.41)."""
         from arbora.api.invoke.pipeline import OperationRefused

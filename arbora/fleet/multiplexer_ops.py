@@ -417,6 +417,23 @@ class MultiplexerOps(PinOperations):
         item = await self._held_surface(caller, family, server, ident)
         return await self._require_readable(caller, family, server, item)
 
+    async def declarations(self, caller: Any) -> dict[str, str | None]:
+        """What each connector declares that the caller may read, by server.
+
+        The text comes from the pack that the engine admitted, in one look at the catalog.
+        ``None`` stands for a server without such a pack and for one that is taken out:
+        only a read of the server itself says what holds for it.
+        """
+        _require_discover_scope(caller)
+        require_delegate_scope(caller)
+        return {
+            str(item.server): (
+                None if self._standing.out(str(item.server)) else item.declaration
+            )
+            for item in await self.catalog.declaring(caller)
+            if await self._loadable(item, caller)
+        }
+
     async def _require_shown(
         self, caller: Any, family: str, server: str, item: CatalogItem | None
     ) -> None:
