@@ -237,7 +237,8 @@ holds the same key in the connector's entry:
 
 The reference can also be `vault://PATH` or `secret://NAME`. Arbora sends the key to this
 address only. When the key is missing or wrong, only this connector is refused, and
-`fleet.servers` says so. Correct the key, then use `fleet.server.enable`. The key is no
+`fleet.servers` says so. Correct the key: arbora notices a new value in a secret store within
+a minute, or use `fleet.server.enable`. The key is no
 sign-in: who may use the connector is decided as without it.
 
 `tests/test_real_boot.py` runs these steps against a real engine.

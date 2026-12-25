@@ -339,6 +339,8 @@ class ServerRegistryView:
         self.faults: dict[str, str] = {}
         #: The servers whose listener key is refused or missing, with the code.
         self.listener_keys: dict[str, str] = {}
+        #: The digest of each refused key, to notice when it was replaced.
+        self.refused_keys: dict[str, bytes] = {}
         #: The recorded servers of the fleet file that it names no longer.
         self.gone: frozenset[str] = frozenset()
 

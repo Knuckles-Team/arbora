@@ -7,13 +7,15 @@ opens a connection and puts it into the header of the requests to that address, 
 other. The key is no identity: sign-in, scopes, confirmation and approval stay as they are.
 
 The value stays in the object of the one connection. A refused key is noted for the server
-and nothing more is sent to it, until an administrator enables the server again.
+and nothing more is sent to it, until the setting holds another key or an administrator
+enables the server again.
 """
 
 from __future__ import annotations
 
 import asyncio
 import functools
+import hashlib
 import logging
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from typing import Any, Final
@@ -35,6 +37,7 @@ __all__ = [
     "keyed_auth",
     "names_key_refusal",
     "require_key_accepted",
+    "take_replaced_key",
 ]
 
 logger = logging.getLogger(__name__)
@@ -68,6 +71,36 @@ def _note(server: str, code: str) -> ListenerKeyRefused:
         view.listener_keys[server] = code
         logger.error("%s: the listener key is missing or wrong (%s)", server, code)
     return ListenerKeyRefused(server, code)
+
+
+def _digest(key: str) -> bytes:
+    return hashlib.sha256(key.encode()).digest()
+
+
+def _note_refused(server: str, key: str) -> None:
+    """Note the refusal with the digest of the key that was sent, never the key."""
+    _note(server, LISTENER_KEY_REFUSED)
+    view = registry_view()
+    if view is not None:
+        view.refused_keys[server] = _digest(key)
+
+
+def take_replaced_key(server: str, config: RuntimeConfig) -> bool:
+    """Whether the setting holds another key than the refused one; the server may be
+    asked once more then. It reads the setting, which may be a remote store."""
+    view = registry_view()
+    found = view.get(server) if view is not None else None
+    if view is None or found is None or not found.listener_key_ref:
+        return False
+    try:
+        now = _digest(_read_key(found, config))
+    except Exception:  # still no new key
+        logger.debug("%s: the listener key is not readable", server, exc_info=True)
+        return False
+    if now == view.refused_keys.get(server):
+        return False
+    view.listener_keys.pop(server, None)
+    return True
 
 
 def key_refusal(server: str) -> str:
@@ -193,7 +226,7 @@ class ListenerKeyAuth(httpx.Auth):
             while True:
                 response = yield outgoing
                 if found is not None and await _is_key_refusal(response):
-                    _note(found.name, LISTENER_KEY_REFUSED)
+                    _note_refused(found.name, self._keys.get(found.name, ""))
                     return  # a new login changes nothing
                 outgoing = await flow.asend(response)
         except StopAsyncIteration:  # the login has nothing more to send

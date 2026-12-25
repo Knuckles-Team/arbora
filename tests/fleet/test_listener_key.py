@@ -296,3 +296,39 @@ async def test_the_start_asks_a_server_that_refused_the_key_only_once(
     async with asyncio.timeout(5):
         await fleet_start.FleetStart(Mux()).run()
     assert asked == ["guarded"]
+
+
+async def test_a_replaced_key_is_tried_once_by_itself(
+    fleet: Any, door: tuple[str, SpyApp], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(fleet_start, "PAUSE_S", 0.001)
+    monkeypatch.setattr(fleet_start, "KEY_PAUSE_S", 0.02)
+    first, second = "w" * 40, "v" * 40
+    monkeypatch.setenv("GUARDED_LISTENER", first)
+    start = fleet_start.FleetStart(fleet, remember=lambda: None)
+    running = asyncio.create_task(start.run())
+
+    async def asked_with(key: str) -> list[str | None]:
+        async with asyncio.timeout(20):
+            while key not in _sent(door[1]) or not key_refused("guarded"):
+                await asyncio.sleep(0.01)
+        await asyncio.sleep(0.3)  # many looks at the setting; the server hears nothing
+        return [request.get(HEADER) for request in door[1].requests]
+
+    once = await asked_with(first)
+    monkeypatch.setenv("GUARDED_LISTENER", second)
+    twice = await asked_with(second)
+    assert twice == once + [second] * len(once)
+
+    monkeypatch.setenv("GUARDED_LISTENER", KEY)
+    async with asyncio.timeout(20):
+        while (
+            KEY not in _sent(door[1]) or not admission(known_facts("guarded")).admitted
+        ):
+            await asyncio.sleep(0.01)
+    view = registry_view()
+    assert view is not None
+    held = str(vars(view))
+    assert first not in held and second not in held and KEY not in held
+    start.stop()
+    await running

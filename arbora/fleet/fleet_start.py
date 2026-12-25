@@ -23,7 +23,7 @@ from arbora.fleet.configured_fleet import (
     configured_registrations,
     is_configured,
 )
-from arbora.fleet.listener_key import key_refused
+from arbora.fleet.listener_key import key_refused, take_replaced_key
 from arbora.fleet.server_registry import install_registry_view, registry_view
 from arbora.observability.boot_phases import boot_mark
 from arbora.security.error_surface import carry_errors
@@ -45,9 +45,11 @@ LAST_PAUSE_S = 300.0
 RECORDS_PAUSE_S = 2.0
 #: The wait of an onboarding pass for the names of the servers that are asked.
 LISTED_PAUSE_S = 0.05
-#: The waits before each try of what follows a served server.
+#: How often the setting of a refused listener key is read again.
+KEY_PAUSE_S = 60.0
 #: How often what the packs say is compared with the records; equal ones cost nothing.
 REMEMBER_PAUSE_S = 5.0
+#: The waits before each try of what follows a served server.
 SETTLE_PAUSES_S = (0.0, 1.0, 2.0, 5.0, 15.0, 60.0)
 
 
@@ -176,6 +178,25 @@ class FleetStart:
             except Exception:  # tried again after the next pause
                 logger.warning("a pack's effects are not recorded", exc_info=True)
 
+    async def _watch_keys(self, tries: asyncio.TaskGroup) -> None:
+        """Ask a server again whose refused listener key was replaced, once for each key."""
+        # A start that keeps no records ends after its handshakes.
+        while self._remember and not await self._stops_within(KEY_PAUSE_S):
+            view = registry_view()
+            for name in filter(key_refused, tuple(view.listener_keys) if view else ()):
+                if await self._new_key_for(name):
+                    tries.create_task(self._again(name))
+
+    async def _new_key_for(self, name: str) -> bool:
+        config = self._mux.fleet.config
+        if not await asyncio.to_thread(take_replaced_key, name, config):
+            return False
+        logger.info("%s: the listener key was replaced", name)
+        view = registry_view()
+        if isinstance(view, ConfiguredView):
+            view.try_again(name)
+        return True
+
     async def _first(self, name: str) -> str | None:
         """The first try; the name when a later one is needed."""
         try:
@@ -199,6 +220,7 @@ class FleetStart:
                 return missing
 
             tries.create_task(self._keep_records())
+            tries.create_task(self._watch_keys(tries))
             asked = [tries.create_task(serve(name)) for name in names]
             left = [name for name in await asyncio.gather(*asked) if name]
             boot_mark("fleet_asked")
