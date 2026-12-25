@@ -42,6 +42,7 @@ from arbora.api.invoke.autonomy import (
     require_autonomy_clearance,
 )
 from arbora.api.invoke.call_keys import derived_fleet_key, own_key, usable_key
+from arbora.api.invoke.changed_connector import ask_which_release
 from arbora.api.invoke.executor import (
     execution_context,
 )
@@ -740,7 +741,8 @@ async def _plan_not_usable(call: _Call) -> OpError | None:
     waits = await approval_wait(call)
     if waits is not None:
         return waits
-    return _before_use(await _live_plan_refusal(call))
+    refused = _before_use(await _live_plan_refusal(call))
+    return await ask_which_release(refused, call.arguments, call.inner)
 
 
 def _before_use(refused: OpError | None) -> OpError | None:

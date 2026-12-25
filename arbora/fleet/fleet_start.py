@@ -286,16 +286,25 @@ def install_configured_fleet(multiplexer: Any) -> ConfiguredView:
     return view
 
 
-def _bind_leave(multiplexer: Any) -> None:
+def _bind_leave(multiplexer: Any, onboarded: dict[str, Any]) -> None:
     """How a connector whose proof failed or is lost leaves what is served."""
+    from arbora.api.invoke.changed_connector import bind_release_question
+    from arbora.fleet.release_proof import learned_by_asking
+
     view = registry_view()
     if isinstance(view, ConfiguredView):
         view.leave = partial(multiplexer.apply_registration, config=None)
-        view.proof_dropped = partial(_forget_what_it_said, multiplexer)
+        view.proof_dropped = partial(_forget_what_it_said, multiplexer, onboarded)
+        view.ask_again = partial(multiplexer.probe_server, force=True)
+        bind_release_question(learned_by_asking)
 
 
-def _forget_what_it_said(multiplexer: Any, name: str) -> None:
-    """The list and the pack of the release before; both are read again when needed."""
+def _forget_what_it_said(multiplexer: Any, seen: dict[str, Any], name: str) -> None:
+    """The list and the pack of the release before; both are read again when needed.
+
+    A release that comes back is proven again, so it does not count as onboarded.
+    """
+    seen.pop(name, None)
     multiplexer._probe_cache.pop(name, None)
     forget_snapshots(getattr(multiplexer, "_fleet_catalog_reader", None))
 
@@ -324,7 +333,7 @@ def start_configured_fleet(
         release_recorder=ReleaseRecorder(),
     )
     install_release_gate(onboarding.release_gate)
-    _bind_leave(multiplexer)
+    _bind_leave(multiplexer, onboarding.seen)
 
     def read_records() -> bool:
         with use_actor(session.actor), use_session(session):

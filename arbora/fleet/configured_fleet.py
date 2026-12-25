@@ -196,6 +196,10 @@ class ConfiguredView(ServerRegistryView):
         self.replaced: dict[str, tuple[str, ...]] = {}
         #: Counts, for each connector, what was learned about its release.
         self.release_seen: dict[str, int] = {}
+        #: The replaced connectors whose present release carries no evidence.
+        self.unsaid: set[str] = set()
+        #: Asks a connector again which release it serves; bound with the multiplexer.
+        self.ask_again: Callable[[str], Awaitable[Any]] | None = None
         #: The evidence in the last answer of each connector, proven or not.
         self.served: dict[str, str] = {}
         #: The effects in the pack of each connector that the engine holds or its record
@@ -284,6 +288,7 @@ class ConfiguredView(ServerRegistryView):
 
     def keep_proof(self, registration: ServerRegistration, evidence: str) -> None:
         self.served[registration.name] = evidence
+        self.unsaid.discard(registration.name)
         self._count_release(
             registration.name,
             self.proven_evidence(registration.name) != evidence,
@@ -297,11 +302,18 @@ class ConfiguredView(ServerRegistryView):
     def _replaced_but(self, name: str, evidence: str) -> tuple[str, ...]:
         return tuple(e for e in self.replaced.get(name, ()) if e != evidence)
 
+    def former_releases(self, name: str) -> frozenset[str]:
+        """What an answer names that is of a release before; empty means none named."""
+        before = self.replaced.get(name, ())
+        silent = ("",) if before and name not in self.unsaid else ()
+        return frozenset((*before, *silent))
+
     def note_replaced(self, name: str, evidence: str, now: str) -> None:
         """The connector was seen to serve ``now`` instead of ``evidence`` (R101.52).
 
         A connector that went back to a former release serves that one again.
         """
+        self.unsaid.discard(name)
         older = (*self._replaced_but(name, evidence), evidence)
         kept = tuple(e for e in older if e and e != now)
         self.replaced[name] = kept[-_REPLACED_KEPT:]
