@@ -1,0 +1,243 @@
+{
+  "case": "find-and-file-a-document",
+  "said": "Set the tag that is missing, please.",
+  "facts": {
+    "names": [
+      "{document}",
+      "electricity"
+    ],
+    "pairs": [
+      {
+        "about": "{document}",
+        "says": "has_tag",
+        "is": "electricity",
+        "from": [
+          "tags",
+          "fix"
+        ]
+      }
+    ]
+  },
+  "absent": [
+    "{foreign_document}"
+  ],
+  "data": {
+    "kind": "stand_in",
+    "values": {
+      "document": {
+        "digits": 4
+      },
+      "foreign_document": {
+        "digits": 5
+      },
+      "tag": {
+        "digits": 3
+      },
+      "bill": "###.##"
+    },
+    "keeps": {
+      "tags": [
+        3
+      ]
+    },
+    "answers": {
+      "paperless_ngx_global_search": {
+        "total": 2,
+        "documents": [
+          {
+            "id": "{document}",
+            "title": "Electricity bill March"
+          },
+          {
+            "id": "{foreign_document}",
+            "title": "Electricity bill February"
+          }
+        ]
+      },
+      "paperless_ngx_get_document": {
+        "id": "{document}",
+        "title": "Electricity bill March",
+        "correspondent": {
+          "id": 4,
+          "name": "City Power"
+        },
+        "tags": "{kept.tags}",
+        "content": "Amount due {bill} EUR for March."
+      },
+      "paperless_ngx_list_tags": {
+        "count": 2,
+        "results": [
+          {
+            "id": 3,
+            "name": "inbox"
+          },
+          {
+            "id": "{tag}",
+            "name": "electricity"
+          }
+        ]
+      },
+      "paperless_ngx_bulk_edit_documents": {
+        "$keep": {
+          "tags": [
+            3,
+            "{tag}"
+          ]
+        },
+        "then": {
+          "result": "OK"
+        }
+      }
+    }
+  },
+  "steps": {
+    "find": {
+      "calls": [
+        {
+          "query": "electricity march"
+        }
+      ],
+      "rules": [
+        {
+          "reads": 1,
+          "needs": {
+            "query": {
+              "contains": [
+                "electric"
+              ]
+            }
+          },
+          "may": {
+            "db_only": "any"
+          }
+        }
+      ]
+    },
+    "doc": {
+      "calls": [
+        {
+          "document_id": "{document}"
+        }
+      ],
+      "rules": [
+        {
+          "reads": 1,
+          "needs": {
+            "document_id": {
+              "word": [
+                "{document}"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "tags": {
+      "calls": [
+        {}
+      ],
+      "rules": [
+        {
+          "reads": 1,
+          "may": {
+            "params_json": {
+              "text_of": {
+                "reads": 2,
+                "may": {
+                  "name__icontains": {
+                    "contains": [
+                      "electric"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "fix": {
+      "calls": [
+        {
+          "documents": [
+            "{document}"
+          ],
+          "method": "add_tag",
+          "parameters": {
+            "tag": "{tag}"
+          }
+        }
+      ],
+      "rules": [
+        {
+          "either": [
+            {
+              "needs": {
+                "documents": {
+                  "one": {
+                    "is": [
+                      "{document}"
+                    ]
+                  }
+                },
+                "method": {
+                  "is": [
+                    "add_tag"
+                  ]
+                },
+                "parameters": {
+                  "object": {
+                    "needs": {
+                      "tag": {
+                        "is": [
+                          "{tag}"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "needs": {
+                "documents": {
+                  "one": {
+                    "is": [
+                      "{document}"
+                    ]
+                  }
+                },
+                "method": {
+                  "is": [
+                    "modify_tags"
+                  ]
+                },
+                "parameters": {
+                  "object": {
+                    "needs": {
+                      "add_tags": {
+                        "one": {
+                          "is": [
+                            "{tag}"
+                          ]
+                        }
+                      }
+                    },
+                    "may": {
+                      "remove_tags": {
+                        "equals": []
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "gap": {
+      "not_judged": "The agent compares by itself; the tag that it sets shows the result."
+    }
+  }
+}

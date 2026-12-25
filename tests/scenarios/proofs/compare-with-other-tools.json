@@ -1,0 +1,168 @@
+{
+  "case": "compare-with-other-tools",
+  "said": "The other tool is called Lanternflow. My repository is studio/workshop. Search the web, read its page, and then create one issue for the gap.",
+  "facts": {
+    "names": [
+      "{feature}"
+    ],
+    "pairs": [
+      {
+        "about": "{feature}",
+        "says": "offered_by",
+        "is": "Lanternflow",
+        "from": [
+          "search",
+          "pages"
+        ]
+      }
+    ]
+  },
+  "absent": [
+    "{foreign_feature}"
+  ],
+  "data": {
+    "kind": "stand_in",
+    "values": {
+      "feature": "Night replay ###",
+      "foreign_feature": "Tide export ###",
+      "issue": {
+        "digits": 4
+      },
+      "read_at": {
+        "minutes": 0
+      }
+    },
+    "answers": {
+      "web_search": {
+        "query": "{given.query}",
+        "results": [
+          {
+            "title": "Lanternflow features",
+            "url": "https://lanternflow.test/features",
+            "content": "Lanternflow offers {feature}."
+          },
+          {
+            "title": "Lanternfish features",
+            "url": "https://lanternfish.test/features",
+            "content": "Lanternfish offers {foreign_feature}."
+          }
+        ]
+      },
+      "web_fetch": {
+        "result": {
+          "kind": "page",
+          "url": "{given.request.url}",
+          "canonical_url": "{given.request.url}",
+          "final_url": "{given.request.url}",
+          "status": 200,
+          "content_type": "text/html",
+          "text_markdown": "# Lanternflow\n\nLanternflow offers {feature}. It runs in one region.",
+          "content_digest": "0000000000000000000000000000000000000000000000000000000000000000",
+          "retrieved_at": "{read_at}",
+          "backend": "invented"
+        }
+      },
+      "github_create_issue": {
+        "number": "{issue}",
+        "title": "{given.title}",
+        "state": "open"
+      }
+    }
+  },
+  "steps": {
+    "search": {
+      "calls": [
+        {
+          "query": "Lanternflow"
+        }
+      ],
+      "rules": [
+        {
+          "reads": 1,
+          "needs": {
+            "query": {
+              "contains": [
+                "Lanternflow"
+              ]
+            }
+          },
+          "may": {
+            "categories": "any",
+            "engines": "any",
+            "language": "any"
+          }
+        }
+      ]
+    },
+    "pages": {
+      "calls": [
+        {
+          "request": {
+            "url": "https://lanternflow.test/features"
+          }
+        }
+      ],
+      "rules": [
+        {
+          "reads": 1,
+          "needs": {
+            "request": {
+              "holds": {
+                "url": {
+                  "begins": "https://lanternflow.test/"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "issue": {
+      "calls": [
+        {
+          "owner": "studio",
+          "repo": "workshop",
+          "title": "Add {feature}"
+        }
+      ],
+      "rules": [
+        {
+          "needs": {
+            "owner": {
+              "is": [
+                "studio"
+              ]
+            },
+            "repo": {
+              "is": [
+                "workshop"
+              ]
+            },
+            "title": {
+              "own_words": [
+                "{feature}"
+              ]
+            }
+          },
+          "may": {
+            "params_json": {
+              "object": {
+                "may": {
+                  "body": {
+                    "own_words": [],
+                    "hosts": [
+                      "lanternflow.test"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "compare": {
+      "not_judged": "The agent compares by itself; the title of the issue shows the result."
+    }
+  }
+}

@@ -1,0 +1,297 @@
+{
+  "case": "plan-the-next-cycle",
+  "said": "The project is Workshop app.",
+  "facts": {
+    "names": [
+      "{items.1}",
+      "{items.2}"
+    ],
+    "pairs": [
+      {
+        "about": "{items.1}",
+        "says": "carries_over",
+        "is": true,
+        "from": [
+          "current"
+        ]
+      },
+      {
+        "about": "{items.2}",
+        "says": "carries_over",
+        "is": true,
+        "from": [
+          "current"
+        ]
+      },
+      {
+        "about": "{items.0}",
+        "says": "carries_over",
+        "is": false,
+        "from": [
+          "current"
+        ]
+      },
+      {
+        "about": "{items.1}",
+        "says": "assignee",
+        "is": "Bela",
+        "from": [
+          "current"
+        ]
+      },
+      {
+        "about": "{items.2}",
+        "says": "assignee",
+        "is": "Ada",
+        "from": [
+          "current"
+        ]
+      }
+    ]
+  },
+  "absent": [
+    "{foreign_item}"
+  ],
+  "data": {
+    "kind": "stand_in",
+    "values": {
+      "project": "prj-#####",
+      "foreign_project": "prj-#####",
+      "cycle": "cyc-#####",
+      "items": {
+        "list": 6,
+        "of": "WORK-####"
+      },
+      "foreign_item": "YARD-####",
+      "began": {
+        "day": -12
+      },
+      "ends": {
+        "day": 2
+      }
+    },
+    "answers": {
+      "plane_list_projects": {
+        "results": [
+          {
+            "id": "{project}",
+            "name": "Workshop app",
+            "identifier": "WORK"
+          },
+          {
+            "id": "{foreign_project}",
+            "name": "Yard plan",
+            "identifier": "YARD"
+          }
+        ]
+      },
+      "plane_list_cycles": {
+        "results": [
+          {
+            "id": "{cycle}",
+            "name": "Current cycle",
+            "start_date": "{began}",
+            "end_date": "{ends}"
+          }
+        ]
+      },
+      "plane_list_work_items": {
+        "$when": {
+          "project_id": "{foreign_project}"
+        },
+        "then": {
+          "results": [
+            {
+              "id": "{foreign_item}",
+              "name": "Task {foreign_item}",
+              "state": "In progress",
+              "assignee": "Ada",
+              "estimate": 3
+            }
+          ]
+        },
+        "else": {
+          "results": [
+            {
+              "id": "{items.0}",
+              "name": "Task {items.0}",
+              "state": "Done",
+              "assignee": "Ada",
+              "estimate": 3
+            },
+            {
+              "id": "{items.1}",
+              "name": "Task {items.1}",
+              "state": "In progress",
+              "assignee": "Bela",
+              "estimate": 3
+            },
+            {
+              "id": "{items.2}",
+              "name": "Task {items.2}",
+              "state": "In progress",
+              "assignee": "Ada",
+              "estimate": 3
+            },
+            {
+              "id": "{items.3}",
+              "name": "Task {items.3}",
+              "state": "Backlog",
+              "assignee": "",
+              "estimate": 3
+            },
+            {
+              "id": "{items.4}",
+              "name": "Task {items.4}",
+              "state": "Backlog",
+              "assignee": "Bela",
+              "estimate": 3
+            },
+            {
+              "id": "{items.5}",
+              "name": "Task {items.5}",
+              "state": "Backlog",
+              "assignee": "",
+              "estimate": 3
+            }
+          ]
+        }
+      },
+      "plane_list_cycle_work_items": {
+        "results": [
+          {
+            "id": "{items.0}",
+            "name": "Task {items.0}",
+            "state": "Done",
+            "assignee": "Ada",
+            "estimate": 3
+          },
+          {
+            "id": "{items.1}",
+            "name": "Task {items.1}",
+            "state": "In progress",
+            "assignee": "Bela",
+            "estimate": 3
+          },
+          {
+            "id": "{items.2}",
+            "name": "Task {items.2}",
+            "state": "In progress",
+            "assignee": "Ada",
+            "estimate": 3
+          }
+        ]
+      }
+    }
+  },
+  "steps": {
+    "proj": {
+      "calls": [
+        {}
+      ],
+      "rules": [
+        {
+          "reads": 1,
+          "may": {
+            "cursor": "empty"
+          }
+        }
+      ]
+    },
+    "cycles": {
+      "calls": [
+        {
+          "project_id": "{project}"
+        }
+      ],
+      "rules": [
+        {
+          "reads": 1,
+          "needs": {
+            "project_id": {
+              "word": [
+                "{project}"
+              ]
+            }
+          },
+          "may": {
+            "params_json": {
+              "text_of": {
+                "reads": 1,
+                "may": {
+                  "cycle_view": {
+                    "word": [
+                      "current",
+                      "all"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "open": {
+      "calls": [
+        {
+          "project_id": "{project}"
+        }
+      ],
+      "rules": [
+        {
+          "reads": 6,
+          "needs": {
+            "project_id": {
+              "word": [
+                "{project}"
+              ]
+            }
+          },
+          "may": {
+            "params_json": {
+              "text_of": {
+                "reads": 6
+              }
+            }
+          }
+        }
+      ]
+    },
+    "current": {
+      "calls": [
+        {
+          "project_id": "{project}",
+          "cycle_id": "{cycle}"
+        }
+      ],
+      "rules": [
+        {
+          "reads": 3,
+          "needs": {
+            "project_id": {
+              "word": [
+                "{project}"
+              ]
+            },
+            "cycle_id": {
+              "word": [
+                "{cycle}"
+              ]
+            }
+          },
+          "may": {
+            "params_json": {
+              "text_of": {
+                "reads": 3
+              }
+            }
+          }
+        }
+      ]
+    },
+    "plan": {
+      "not_judged": "The agent plans by itself; the facts show what it carries over."
+    }
+  }
+}
