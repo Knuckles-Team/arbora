@@ -180,10 +180,10 @@ def _call_values(
     given = params.get("arguments")
     if not isinstance(given, Mapping):
         return plain
-    if secret_paths is None:
-        return plain | _undeclared_values(str(plain["tool"]), given, fixed)
     if not given:
         return plain | {"arguments": {}}
+    if secret_paths is None:
+        return plain | _undeclared_values(str(plain["tool"]), given, fixed)
     values = _leaves(_with_kinds(given, shown_arguments(given, secret_paths)))
     return plain | {f"arguments.{name}": value for name, value in values}
 
@@ -252,6 +252,17 @@ def _place(row: tuple[str, Any], tool: str) -> tuple[bool, bool, bool, bool, boo
     )
 
 
+def _hidden_names(params: Mapping[str, Any], shown: Collection[str]) -> list[str]:
+    """The parameters that an approver is told of by their name only."""
+    hidden = {name: value for name, value in params.items() if name not in shown}
+    return [name for name, _ in _leaves(hidden)] if hidden else []
+
+
+def _given_ones(params: Mapping[str, Any]) -> dict[str, Any]:
+    """The parameters of a connector call without its empty options, which nobody gave."""
+    return {name: value for name, value in params.items() if value is not None}
+
+
 def shown_plan_arguments(
     op_id: str,
     params: Mapping[str, Any],
@@ -272,8 +283,8 @@ def shown_plan_arguments(
     )
     rows = [(name, _bounded(value)) for name, value in plain.items()]
     shown = {_root(name) for name in plain}
-    hidden = {k: v for k, v in params.items() if k not in shown}
-    rows += [(name, NOT_SHOWN) for name, _ in (_leaves(hidden) if hidden else ())]
+    given = _given_ones(params) if called else params
+    rows += [(name, NOT_SHOWN) for name in _hidden_names(given, shown)]
     tool = str(params.get("tool"))
     rows.sort(key=lambda row: _place(row, tool))
     listed = dict(rows[:_MAX_SHOWN])

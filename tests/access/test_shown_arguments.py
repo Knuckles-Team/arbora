@@ -138,6 +138,23 @@ def test_without_a_readable_declaration_no_value_of_the_call_is_shown() -> None:
 
 
 @pytest.mark.spec("ARBORA-OPS-R918.18")
+def test_an_approver_reads_no_argument_that_nobody_gave() -> None:
+    """The empty options of ``fleet.call`` looked like hidden arguments of the tool."""
+    empty = {"playbook_step_id": None, "decision_record_digest": None}
+    call = {"server": "shop", "tool": "restart", "arguments": {"name": "till"}, **empty}
+    text = shown_plan_arguments("fleet.call", call, None)
+    assert json.loads(text).keys() == {"note", "server", "tool", "arguments.name"}
+    given = shown_plan_arguments("fleet.call", {**call, "playbook_step_id": "s"}, None)
+    assert json.loads(given)["playbook_step_id"] == "[NOT_SHOWN]"
+    for declared in (None, ()):
+        bare = shown_plan_arguments("fleet.call", {**call, "arguments": {}}, declared)
+        assert json.loads(bare) == {
+            "server": "shop",
+            "tool": "restart",
+            "arguments": {},
+        }
+
+
 def test_the_order_of_the_arguments_does_not_change_the_plan() -> None:
     given = {"title": "a", "body": {"text": "b", "tags": ["x", "y"]}}
     turned = {"body": {"tags": ["x", "y"], "text": "b"}, "title": "a"}
