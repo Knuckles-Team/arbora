@@ -94,7 +94,7 @@ def _changes(operation: object) -> list[tuple[str, object]]:
         return [(path, value)]
     if not isinstance(value, Mapping):
         raise ScimUserInvalid("an operation without a path needs an object")
-    return [(_attribute(key), one) for key, one in value.items()]
+    return _named(value)
 
 
 def _single(value: object) -> object:
@@ -117,7 +117,20 @@ def _truth(value: object) -> bool:
 
 def _lower(payload: Mapping[str, object]) -> dict[str, object]:
     """The attributes by their name in lower case; the standard reads each case alike."""
-    return {_attribute(key): value for key, value in payload.items()}
+    return dict(_named(payload))
+
+
+def _named(payload: Mapping[str, object]) -> list[tuple[str, object]]:
+    """The attributes in their order; what disables stands last, so that it counts."""
+    named = [(_attribute(key), value) for key, value in payload.items()]
+    return sorted(named, key=lambda one: one[0] == "active" and _says_no(one[1]))
+
+
+def _says_no(value: object) -> bool:
+    try:
+        return not _truth(value)
+    except ScimUserInvalid:
+        return False
 
 
 def _operations(payload: Mapping[str, object]) -> list[object]:
@@ -166,10 +179,7 @@ def patched_active(
 
 def _disables(payload: Mapping[str, object]) -> bool:
     """Whether a sent user is to go out, however the rest of it reads."""
-    try:
-        return not _truth(_lower(payload).get("active"))
-    except ScimUserInvalid:
-        return False
+    return _says_no(_lower(payload).get("active"))
 
 
 def page_of(start: str, count: str) -> tuple[int, int]:

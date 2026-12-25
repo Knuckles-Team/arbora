@@ -13,6 +13,20 @@ from arbora.identity.scim_engine import EngineScimIdentity
 from arbora.identity.scim_people import ScimPeople
 from arbora.identity.scim_routes import ScimPorts
 
+#: The states that the engine lets an administrator set from each state.
+_EDGES = {
+    "active": {"disabled", "pending_reset", "deprovisioned"},
+    "disabled": {"active", "pending_reset", "deprovisioned"},
+    "pending_reset": {"disabled", "deprovisioned"},
+    "pending_verification": {"disabled", "deprovisioned"},
+    "deprovisioned": set(),
+}
+
+
+def _require_edge(now: str, status: str) -> None:
+    if status != now and status not in _EDGES[now]:
+        raise IdentityRefused("IDENTITY_PRECONDITION_FAILED")
+
 
 class Records:
     """The process's records with the versions of the engine."""
@@ -97,7 +111,7 @@ class Engine:
         return {"principal_id": principal_id}
 
     def set_status(self, principal_id: str, status: str) -> dict[str, Any]:
-        self.get(principal_id)
+        _require_edge(self.get(principal_id)["status"], status)
         self.status[principal_id] = status
         return {}
 

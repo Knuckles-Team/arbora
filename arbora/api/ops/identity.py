@@ -73,6 +73,14 @@ class UserRef(_P):
     user_id: str = Field(min_length=1, max_length=256)
 
 
+class UserEnable(UserRef):
+    directory_too: bool = Field(
+        default=False,
+        description="Also end what the directory of this person said. Only for a "
+        "directory that is gone; one that still runs should enable them itself.",
+    )
+
+
 class PageParams(_P):
     cursor: str | None = Field(default=None, max_length=256)
     limit: int = Field(default=_PAGE, ge=1, le=500)
@@ -437,12 +445,14 @@ async def handle_service_accounts_create(
     return await _create(context, request, "service")
 
 
-async def _set_status(context: Any, principal_id: str, status: str) -> Any:
+async def _set_status(
+    context: Any, principal_id: str, status: str, **more: bool
+) -> Any:
     done = await _send(
         context,
         "user",
         "set_status",
-        {"principal_id": principal_id, "status": status},
+        {"principal_id": principal_id, "status": status, **more},
         expect="done",
         refusals={
             "IDENTITY_NOT_FOUND": "USER_NOT_FOUND",
@@ -461,7 +471,8 @@ async def handle_users_disable(
 async def handle_users_enable(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> Any:
-    return await _set_status(context, params["user_id"], "active")
+    too = params.get("directory_too", False)
+    return await _set_status(context, params["user_id"], "active", directory_too=too)
 
 
 async def handle_users_deprovision(
@@ -877,7 +888,7 @@ _TABLE: tuple[tuple[str, str, type[_P], str, str], ...] = (
     ("identity.users.get", "handle_users_get", UserRef, "Read one user", "read"),
     ("identity.users.create", "handle_users_create", UserCreate, "Create a user", "admin"),
     ("identity.users.disable", "handle_users_disable", UserRef, "Disable a user and end their sessions", "admin"),
-    ("identity.users.enable", "handle_users_enable", UserRef, "Enable a disabled user", "admin"),
+    ("identity.users.enable", "handle_users_enable", UserEnable, "Enable a disabled user", "admin"),
     ("identity.users.unlock", "handle_users_unlock", UserRef, "Clear a user's sign-in lock", "admin"),
     ("identity.users.force_logout", "handle_users_force_logout", UserRef, "End every session of a user", "admin"),
     ("identity.users.deprovision", "handle_users_deprovision", UserRef, "Remove a user's access and keep the audit trail", "admin"),

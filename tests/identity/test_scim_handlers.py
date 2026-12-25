@@ -97,6 +97,7 @@ async def test_invalid_payload_refused_before_port(payload: dict[str, Any]) -> N
         {"op": "replace", "path": f"{SCIM_USER_SCHEMA}:active", "value": False},
         {"op": "add", "path": "Active", "value": "false"},
         {"op": "Replace", "path": "active", "value": [{"value": "False"}]},
+        {"op": "replace", "value": {"active": False, "Active": True}},
     ],
 )
 async def test_a_patch_disables_in_each_form_that_directories_send(
@@ -108,7 +109,15 @@ async def test_a_patch_disables_in_each_form_that_directories_send(
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R011.3")
-@pytest.mark.parametrize("said", [{"Active": False}, {"active": "False"}])
+@pytest.mark.parametrize(
+    "said",
+    [
+        {"Active": False},
+        {"active": "False"},
+        {"active": False, "Active": True},
+        {"Active": True, "active": "false"},
+    ],
+)
 @pytest.mark.parametrize("name", ["ada", None])
 async def test_a_put_disables_in_each_form_and_before_it_is_refused(
     said: dict[str, Any], name: str | None
