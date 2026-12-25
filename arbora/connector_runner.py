@@ -112,6 +112,7 @@ class ConnectorRunnerComposition:
             )
         self._config = config
         self._pack_import_authority = pack_import_authority
+        # release-gate: only kept here; ``services`` calls it with the verified client
         self._services_factory = services_factory
         self._pool = EpistemicClientPool(
             connect,
