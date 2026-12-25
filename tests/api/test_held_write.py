@@ -18,8 +18,11 @@ from arbora.api.http.app import _outcome_response
 from arbora.api.http.held_write import MAX_OPEN_PLANS, NEXT_STEP, OpenPlans
 from arbora.api.http.routes import make_endpoint
 from arbora.api.invoke import OpResult, invoke
-from arbora.api.invoke.autonomy import Verdict
+from arbora.api.invoke.autonomy import Verdict, require_autonomy_clearance
+from arbora.api.invoke.pipeline_authority import _plan_gated
 from arbora.api.invoke.plan import PLAN_TTL_MS
+from arbora.api.ops.registry_factory import get_registry
+from arbora.api.registry import Effect
 from arbora.fleet.gateway_ops import annotation_effect
 
 pytestmark = pytest.mark.spec("ARBORA-OPS-R867.12")
@@ -128,12 +131,13 @@ def test_the_plan_of_a_held_write_still_says_why_it_waits() -> None:
     )
 
 
-def test_a_plan_that_can_not_be_made_leaves_the_refusal_as_it_is() -> None:
+def test_a_refusal_without_a_plan_names_the_call_that_makes_one() -> None:
     send, runtime, _ = _door(WRITES, plans=_NoPlans())
     refused = send()
     assert refused.status_code == 428, refused.text
     details = refused.json()["error"]["details"]
-    assert "plan_ref" not in details and "next_step" not in details
+    assert "plan_ref" not in details
+    assert "require_plan set to true" in details["next_step"]
     assert details["hint"] == "preview_with_require_plan"
     assert not runtime.calls
 
@@ -167,6 +171,56 @@ def test_one_caller_has_few_open_plans_and_blocks_nobody_else() -> None:
     assert details["hint"] == "preview_with_require_plan"
     assert _open(runtime) == MAX_OPEN_PLANS
     assert _plan(send(**{"x-who": "person:two"}))
+
+
+def test_beyond_the_limit_the_named_call_makes_the_plan() -> None:
+    send, runtime, _ = _door(WRITES)
+    held = [send(**{"Idempotency-Key": f"k{n}"}) for n in range(MAX_OPEN_PLANS + 1)]
+    details = held[-1].json()["error"]["details"]
+    assert "plan_ref" not in details
+    assert "require_plan set to true" in details["next_step"]
+    # Exactly what the sentence says makes a plan, and it runs the call.
+    asked, last = {**CALL, "require_plan": True}, {"Idempotency-Key": "last"}
+    done = send(asked, **last, **_plan(send(asked, **last)))
+    assert done.status_code == 200 and len(runtime.calls) == 1, done.text
+
+
+def test_confirmed_calls_use_no_place_of_the_open_ones() -> None:
+    """A person who confirms each call can make as many as they want."""
+    send, runtime, _ = _door(WRITES)
+    first = _plan(send(**{"Idempotency-Key": "k0"}))
+    for number in range(2 * MAX_OPEN_PLANS + 3):
+        key = {"Idempotency-Key": f"k{number}"}
+        assert send(**key, **_plan(send(**key))).status_code == 200
+        assert len(runtime.calls) == number + 1
+    # The oldest used plans are forgotten: a repeat gets a new one, never none.
+    assert _plan(send(**{"Idempotency-Key": "k0"})) != first
+
+
+_HOLDABLE = [op for op in get_registry() if op.effect is not Effect.READ]
+
+
+@pytest.mark.parametrize("op", _HOLDABLE, ids=lambda op: op.id)
+async def test_every_operation_that_can_be_held_names_the_way_to_its_plan(
+    op: Any,
+) -> None:
+    async def verdict(_name: str, _tenant: str, _irreversible: bool) -> str:
+        return Verdict("require_confirmation", "uncalibrated")
+
+    refused = await require_autonomy_clearance(
+        verdict,
+        op_id=op.id,
+        tenant="t",
+        is_read=False,
+        plan_approved=False,
+        irreversible=op.effect is Effect.DESTRUCTIVE,
+    )
+    answer = _outcome_response(refused, op, digest="d", request_id="r")
+    assert answer.status_code == 428
+    details = json.loads(bytes(answer.body))["error"]["details"]
+    assert "require_plan set to true" in details["next_step"]
+    # That call is a planned one for every operation, whatever its own rule says.
+    assert _plan_gated(op, False, True)
 
 
 def test_a_plan_comes_back_only_for_its_own_call_and_caller() -> None:

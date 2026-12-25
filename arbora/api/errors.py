@@ -1026,6 +1026,13 @@ def _audit_reference(value: object) -> str | None:
     return f"arbora_audit:{digest}:{sequence}"
 
 
+#: What to do after a refusal that has no plan; without it the caller could not go on.
+_ASK_FOR_PLAN = (
+    "Nothing has run. Send exactly this call by itself with require_plan set to true. "
+    "The answer has the plan that confirms it."
+)
+
+
 def _confirmation_details(
     code: ArboraErrorCode, details: Mapping[str, Any]
 ) -> dict[str, Any]:
@@ -1035,8 +1042,8 @@ def _confirmation_details(
     op = details.get("op")
     effect = details.get("effect")
     if plan_ref is None:
-        # No plan exists yet: say why a plan is needed and how to get one.
-        return _typed_reason(details)
+        # No plan exists yet: say why one is needed and exactly which call makes it.
+        return {**_typed_reason(details), "next_step": _ASK_FOR_PLAN}
     if (
         not isinstance(plan_ref, str)
         or re.fullmatch(r"arbora_plan:[0-9a-f]{48}", plan_ref) is None

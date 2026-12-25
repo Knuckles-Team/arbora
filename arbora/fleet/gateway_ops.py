@@ -633,7 +633,13 @@ def _attended_confirm(descriptor: Any, confirm: Confirm, stops: Any = None) -> C
 def _refuse_unasked(server: str, tool: str, confirm: Confirm, decision: Any) -> None:
     """A call without the decision of ``fleet.call`` asked nobody, so it may need nobody."""
     if decision is None and confirm is not Confirm.NONE:
-        raise FleetRefusal("CONFIRMATION_REQUIRED", server, tool)
+        raise FleetRefusal(
+            "CONFIRMATION_REQUIRED",
+            server,
+            tool,
+            detail="nothing has run; call act(op='fleet.call') for this tool without "
+            "execute to get the plan that confirms it",
+        )
 
 
 #: Most (server, tool) pairs remembered as asking for a confirmation.

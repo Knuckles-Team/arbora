@@ -39,7 +39,8 @@ NEXT_STEP = (
 )
 _HELD = "CONFIRMATION_REQUIRED"
 _HINT_RESUBMIT = "resubmit_with_plan_ref"
-#: How many plans of held calls one caller can have open in one process.
+#: How many plans of held calls one caller can have open in one process, and how many used
+#: ones arbora remembers for a request that comes again.
 MAX_OPEN_PLANS = 32
 #: A plan is not handed out again in its last minute.
 _MARGIN_S = 60
@@ -55,6 +56,8 @@ class _Open(NamedTuple):
     #: The plan, or that one is being made.
     plan: asyncio.Future[Any]
     ends: float
+    #: Its call was made, so it is open no longer.
+    used: bool = False
 
 
 def _details(outcome: Any, code: str) -> dict[str, Any] | None:
@@ -62,6 +65,13 @@ def _details(outcome: Any, code: str) -> dict[str, Any] | None:
     if getattr(outcome, "code", None) != code:
         return None
     return dict(getattr(outcome, "details", None) or {})
+
+
+def _was_made(outcome: Any) -> bool:
+    """Whether the planned call ran, also when it is unknown how it ended."""
+    code = getattr(outcome, "code", None)
+    applied = (getattr(outcome, "details", None) or {}).get("effect_applied") is True
+    return applied or code in {"OK", "INDETERMINATE"}
 
 
 def planned_call(asked: bool, plan_ref: str | None) -> bool:
@@ -74,12 +84,16 @@ def _drop_ended(rows: dict[_Request, _Open], now: float) -> None:
         del rows[request]
 
 
+def _open_ones(rows: Mapping[_Request, _Open]) -> int:
+    return sum(not held.used for held in rows.values())
+
+
 class OpenPlans:
     """The plans that arbora made for held calls and that nobody has confirmed yet.
 
     The same request gets the same plan again, so a client that keeps trying fills no
     store. Each caller has a small number of them; beyond it a held call answers without
-    a plan. The memory is this process's own and is no authority: the plan store judges
+    a plan and says how to ask for one. A plan whose call was made counts no longer. The memory is this process's own and is no authority: the plan store judges
     each plan that comes back.
     """
 
@@ -115,7 +129,7 @@ class OpenPlans:
         rows = self._of(caller)
         if request in rows:
             return await asyncio.shield(rows[request].plan)
-        if len(rows) >= MAX_OPEN_PLANS:
+        if _open_ones(rows) >= MAX_OPEN_PLANS:
             return None
         return await self._make(rows, request, preview)
 
@@ -154,6 +168,32 @@ class OpenPlans:
         if held.plan.result().details["plan_ref"] == plan_ref:
             rows[f"{request} {plan_ref}"] = rows.pop(request)
 
+    def came_with(self, caller: _Caller, request: _Request, ref: str, end: Any) -> None:
+        """Note how the call ended that came with the plan ``ref``."""
+        if getattr(end, "code", None) in _ENDED:
+            self.came_back(caller, request, ref)
+        elif _was_made(end):
+            self.was_used(caller, ref)
+
+    def was_used(self, caller: _Caller, plan_ref: str | None) -> None:
+        """The call of ``plan_ref`` was made: its place is free for the next call.
+
+        The same request still gets this plan again, so a lost answer can be asked for.
+        """
+        rows = self._held.get(caller, {})
+        for request, held in rows.items():
+            if _is_plan(held, plan_ref):
+                rows[request] = held._replace(used=True)
+        used = [request for request, held in rows.items() if held.used]
+        for request in used[:-MAX_OPEN_PLANS]:
+            del rows[request]
+
+
+def _is_plan(held: _Open, plan_ref: str | None) -> bool:
+    if not held.plan.done() or held.plan.result() is None:
+        return False
+    return bool(held.plan.result().details["plan_ref"] == plan_ref)
+
 
 async def with_plan(
     outcome: Any,
@@ -166,8 +206,8 @@ async def with_plan(
 
     ``plan_ref`` is the plan that the request sent back. Without a plan the refusal stays as it is: it says how to ask for one.
     """
-    if getattr(outcome, "code", None) in _ENDED:
-        open_plans.came_back(*named(), plan_ref)
+    if plan_ref is not None:
+        open_plans.came_with(*named(), plan_ref, outcome)
     held = _details(outcome, _HELD)
     if held is None or held.get("hint") != HINT_PREVIEW:
         return outcome
