@@ -98,9 +98,14 @@ class Approved:
     way: str = "person"
 
     @property
+    def standing(self) -> bool:
+        """Whether the person approved such calls beforehand and looked at none."""
+        return self.way == "bypass"
+
+    @property
     def own_request(self) -> bool:
         """Whether nobody but the one who asked stands behind the approval."""
-        return self.sole_approver or self.way == "bypass"
+        return self.sole_approver or self.standing
 
 
 @dataclass(frozen=True, slots=True)

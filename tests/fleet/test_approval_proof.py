@@ -97,7 +97,7 @@ class Host:
             person="person-7",
             subject="usr:ada",
             sole_approver=False,
-            own_request=False,
+            standing=False,
         )
         self.checked: list[ApprovedPlan] = []
         self.now_ms = 1_800_000_000_000
@@ -168,6 +168,7 @@ async def test_a_connector_learns_who_approved_exactly_once() -> None:
             "person": "person-7",
             "own_approval": False,
             "sole_approver_in_person": False,
+            "standing_approval": False,
         }
         assert host.engine.proof()["status"] == "consumed"
         await _refused(host, _request(reference))
@@ -296,7 +297,7 @@ async def test_a_plan_without_the_approval_of_a_person_gives_no_yes() -> None:
     async with host.opened() as reference:
         await _refused(host, _request(reference))
         host.approval = SimpleNamespace(
-            person="p", subject="s", sole_approver=True, own_request=True
+            person="p", subject="s", sole_approver=True, standing=False
         )
         await _refused(host, _request(reference))
 

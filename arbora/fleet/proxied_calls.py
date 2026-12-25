@@ -787,7 +787,7 @@ class ProxiedCalls:
             logger.warning(
                 "_call_service_child_once failed", exc_info=error_text_logged()
             )
-            return _child_failure_result(server_name, original_name, e)
+            return self._failed_call(server_name, original_name, e)
 
     async def _admitted_ephemeral_call(
         self,
@@ -892,7 +892,17 @@ class ProxiedCalls:
             )
         except Exception as e:
             logger.warning("call_oauth_gated_tool failed", exc_info=error_text_logged())
-            return _child_failure_result(server_name, original_name, e)
+            return self._failed_call(server_name, original_name, e)
+
+    def _failed_call(
+        self, server_name: str, original_name: str, exc: Exception
+    ) -> _typing.Any:
+        """The answer; a connector that wants a person gets one from the next call on."""
+        from arbora.fleet.child_outcome import wants_a_person
+
+        if wants_a_person(server_name, exc):
+            self._fleet.declarations.refuse_standing(server_name, original_name)
+        return _child_failure_result(server_name, original_name, exc)
 
     async def _assert_oauth_tool_admitted(
         self,

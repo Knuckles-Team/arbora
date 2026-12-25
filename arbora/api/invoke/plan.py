@@ -833,7 +833,11 @@ class EgPlanStore:
         )
 
     async def approval_of(
-        self, plan_ref: str, binding: PlanBinding, gate: GateResolution
+        self,
+        plan_ref: str,
+        binding: PlanBinding,
+        gate: GateResolution,
+        session: Any = None,
     ) -> Approved:
         """The person who approved a consumed plan, judged now (R918.15).
 
@@ -841,13 +845,22 @@ class EgPlanStore:
             ApprovalRefusal: nobody's approval of this plan counts.
         """
         plan = await self._leases.get(tenant=binding.tenant, lease_id=plan_ref)
-        auto = await self._bypass.approved(
-            binding.tenant, plan_ref, binding.params_digest
-        )
-        return (
-            auto
-            if auto and _used_at(plan)
-            else await self._approval_of(plan, plan_ref, binding, gate)
+        auto = await self._stood_in(plan, binding, gate, session)
+        return auto or await self._approval_of(plan, plan_ref, binding, gate)
+
+    async def _stood_in(
+        self, plan: Any, binding: PlanBinding, gate: GateResolution, session: Any
+    ) -> Approved | None:
+        """Arbora's own approval of the used plan, by the switch and the rule of now.
+
+        ``session`` is the caller's: the connector believes what arbora says of the
+        person, so who asks, for whom and through what is judged here again.
+        """
+        _used_at(plan)
+        if gate.two_person or not await self._covered(session, plan):
+            return None
+        return await self._bypass.approved(
+            binding.tenant, str(plan["lease_id"]), binding.params_digest
         )
 
     async def _approval_of(
@@ -1216,5 +1229,9 @@ class PlanStore(Protocol):
     ) -> OpError | None: ...
 
     async def approval_of(
-        self, plan_ref: str, binding: PlanBinding, gate: GateResolution
+        self,
+        plan_ref: str,
+        binding: PlanBinding,
+        gate: GateResolution,
+        session: Any = None,
     ) -> Approved: ...

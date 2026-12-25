@@ -99,6 +99,8 @@ FIXTURES: tuple[tuple[str, str, str], ...] = (
 )
 #: Further entries of the fleet file; a boot that wants some replaces this.
 MORE_SERVERS: Mapping[str, Any] = {}
+#: What starts arbora; a boot that needs another start script replaces this.
+ARBORA_ENTRY: tuple[str, ...] = ()
 FIXTURE_WHEEL_VERSION = "0.1.0"
 PROCESS_SUBJECT = "arbora-process"
 #: Graph administration plus the exact capabilities Arbora needs to provision
@@ -173,6 +175,12 @@ def _free_ports(count: int) -> tuple[int, ...]:
 
 def _free_port() -> int:
     return _free_ports(1)[0]
+
+
+def _arbora_entry(bindir: str) -> tuple[str, ...]:
+    entry = shutil.which("arbora", path=bindir)
+    installed = (entry,) if entry else (sys.executable, "-m", "arbora.mcp_server")
+    return ARBORA_ENTRY or installed
 
 
 def _build_fixture_wheels(
@@ -1314,10 +1322,8 @@ def _do_booted_stack(
                     "base_url": f"http://127.0.0.1:{port}",
                 }
             )
-        entry = shutil.which("arbora", path=bindir)
-        command = [entry] if entry else [sys.executable, "-m", "arbora.mcp_server"]
         arbora_command = [
-            *command,
+            *_arbora_entry(bindir),
             "--transport",
             "streamable-http",
             "--host",

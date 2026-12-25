@@ -63,6 +63,7 @@ async def test_the_connector_of_the_call_gets_one_answer(host: Host) -> None:
         "person": "person-7",
         "own_approval": False,
         "sole_approver_in_person": False,
+        "standing_approval": False,
     }
     assert again.json()["error"]["code"] == "APPROVAL_REQUIRED"
 

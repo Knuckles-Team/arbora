@@ -17,6 +17,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from scion_sdk.mcp.call_context import RECEIPT_META_KEY
 
 from arbora.api.domain.fleet.approval_proof_models import ApprovedPlan
 from arbora.api.domain.fleet.plan_confirmation import confirmed_plan_call
@@ -57,7 +58,7 @@ class Host:
             tmp_path / "c.json", mcp_http_allowed_private_hosts=("127.0.0.1",)
         )
         self.approval: Any = SimpleNamespace(
-            person="person-7", subject="usr:ada", sole_approver=False, own_request=False
+            person="person-7", subject="usr:ada", sole_approver=False, standing=False
         )
         self.vouchers = ApprovalVouchers(
             leases=self.engine, registration=self._registration, approved=self._approved
@@ -233,6 +234,46 @@ async def test_the_voucher_stands_in_no_log_and_no_record(
         nonce = json.loads(voucher.split(".", 2)[2])["nonce"]
         for secret in (signature, nonce):
             assert secret not in told + kept + caplog.text
+
+
+def _basis(result: Any) -> str:
+    """What the connector's own receipt says that the approval rests on."""
+    return str((result.meta or {})[RECEIPT_META_KEY]["approval_basis"])
+
+
+@pytest.mark.spec("ARBORA-FLEET-R103.7")
+async def test_the_connector_records_what_arbora_said_of_the_approval(
+    host: Host,
+) -> None:
+    """An own approval is the person's in person, or one that was given beforehand."""
+    assert _basis(await host.call(plan=1)) == "another_person"
+    host.approval.subject, host.approval.sole_approver = "usr:bob", True
+    assert _basis(await host.call(plan=2)) == "sole_approver_in_person"
+    host.approval.sole_approver, host.approval.standing = False, True
+    assert _basis(await host.call(plan=3)) == "standing_approval"
+    assert host.done() == ["/file-1", "/file-2", "/file-3"]
+
+
+@pytest.mark.spec("ARBORA-FLEET-R103.7")
+async def test_a_connector_that_wants_a_person_gets_one_from_then_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    strict = _child(tmp_path, CONNECTOR_APPROVAL_ACCEPT_STANDING="false")
+    host = await Host(tmp_path, monkeypatch, {"wiper": strict}).start()
+    held = host.mux.fleet.declarations
+    assert held.takes_standing("wiper", "wipe")
+    host.approval.standing = True
+    refused = await host.call(plan=1)
+    assert _code(refused) == "CHILD_NOT_EXECUTED"
+    assert "then a person decides it" in str(refused.structured_content)
+    assert not held.takes_standing("wiper", "wipe")
+    assert held.takes_standing("wiper", "wipe_twice")
+    host.approval.standing = False
+    assert _code(await host.call(plan=2)) == ""
+    assert host.done() == ["/file-2"]
+    held.forget("wiper")
+    assert held.takes_standing("wiper", "wipe")
+    install_registry_view(None)
 
 
 async def test_a_run_is_not_the_person_who_approved_it(host: Host) -> None:

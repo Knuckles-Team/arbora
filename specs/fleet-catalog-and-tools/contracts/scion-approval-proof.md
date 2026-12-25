@@ -15,6 +15,8 @@ A connector that shares a key with arbora gets a voucher in the metadata key `ar
 
 A refusal before the call began carries `stage: before_effect` in its error data. Arbora answers it with `CHILD_NOT_EXECUTED`.
 
+The answer to a proof and the voucher carry `standing_approval`. It is true where arbora approved in the place of a person, and then `own_approval` and `sole_approver_in_person` are false. A connector refuses it with `approval_standing_not_accepted` or `approval_standing_moves_money`.
+
 ## Refusal codes
 
 - `UNAUTHENTICATED`: the token names no deployed connector.

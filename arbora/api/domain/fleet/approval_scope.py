@@ -9,7 +9,7 @@ arbora itself used up when it consumed the plan (ARBORA-OPS-R009.5).
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from contextlib import AbstractAsyncContextManager
 from typing import Any
 
@@ -71,7 +71,22 @@ def _approved_plan(
         binding=binding,
         action_class=judged,
         by_local_person=_approved_here(context, covering),
+        session=context.caller.session,
+        left_to_arbora=_left_to_arbora(context, params, op),
     )
+
+
+def _left_to_arbora(
+    context: Any, params: Mapping[str, Any], op: Any
+) -> Callable[[], Awaitable[bool]]:
+    """Ask the gateway again what only a person may approve (ARBORA-OPS-R918.29)."""
+
+    async def asked() -> bool:
+        gateway = context.services["fleet_gateway"]
+        now = await gateway.effect(op, params, context.caller)
+        return now.only_a_person is False and now.definition == op.definition
+
+    return asked
 
 
 def _approved_here(context: Any, covering: Any) -> bool:

@@ -342,12 +342,15 @@ def _told_outcome(server_name: str, leaves: list[BaseException]) -> _typing.Any:
         NOT_EXECUTED,
         UNKNOWN,
         AnswerLost,
+        in_words,
         not_executed,
     )
 
     reason = not_executed(server_name, leaves)
     if reason:
-        return _classified_child_error(NOT_EXECUTED, f"nothing was done: {reason}")
+        return _classified_child_error(
+            NOT_EXECUTED, f"nothing was done: {in_words(reason)}"
+        )
     lost = next((leaf for leaf in leaves if isinstance(leaf, AnswerLost)), None)
     return None if lost is None else _classified_child_error(UNKNOWN, str(lost))
 

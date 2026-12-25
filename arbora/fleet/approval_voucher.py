@@ -191,6 +191,7 @@ def _verdict(answer: Redeemed) -> ApprovalVerdict:
         person=answer.person,
         own_approval=answer.own_approval,
         sole_approver_in_person=answer.sole_approver_in_person,
+        standing_approval=answer.standing_approval,
     )
 
 

@@ -49,7 +49,7 @@ class Approval(Protocol):
     sole_approver: bool
 
     @property
-    def own_request(self) -> bool: ...
+    def standing(self) -> bool: ...
 
 
 class Leases(Protocol):
@@ -156,10 +156,10 @@ class ApprovalUse:
             redemption_id=redemption_id,
             approver=approval.subject,
             person=approval.person,
-            # A person approves an own request only as the one who may approve; where
-            # arbora approved in their place, no person looked at it.
-            own_approval=approval.own_request,
+            # A person approves an own request only as the one who may approve.
+            own_approval=approval.sole_approver,
             sole_approver_in_person=approval.sole_approver,
+            standing_approval=approval.standing,
         )
 
     async def _own_record(self, found: _Open) -> Mapping[str, Any]:

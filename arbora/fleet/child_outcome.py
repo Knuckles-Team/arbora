@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 from collections.abc import Iterable, Iterator, Mapping
+from types import MappingProxyType
 from typing import Any
 
 from arbora.api.registry import Effect
@@ -65,6 +66,30 @@ def answer_expected(descriptor: Any) -> Iterator[None]:
                 "the connector did not answer; the call may have run"
             ) from exc
         raise
+
+
+#: The connector wants a person to look at the call; arbora had approved it by itself.
+_WANTS_A_PERSON = frozenset(
+    {"approval_standing_not_accepted", "approval_standing_moves_money"}
+)
+_SAID = MappingProxyType(
+    dict.fromkeys(
+        _WANTS_A_PERSON,
+        "this connector takes no approval that was given beforehand; "
+        "ask for the call again, then a person decides it",
+    )
+)
+
+
+def wants_a_person(server: str, exc: BaseException) -> bool:
+    """Whether the connector refused because nobody had looked at the call."""
+    return not_executed(server, child_resilience._exc_leaves(exc)) in _WANTS_A_PERSON
+
+
+def in_words(reason: str) -> str:
+    """What the caller reads for the connector's own refusal code."""
+    said = _SAID.get(reason)
+    return f"{reason}: {said}" if said else reason
 
 
 def not_executed(server: str, leaves: Iterable[BaseException]) -> str:
