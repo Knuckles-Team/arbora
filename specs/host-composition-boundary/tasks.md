@@ -134,7 +134,7 @@
 - [ ] T134 ARBORA-HOST-R011 Arbora serves the messaging channel and routing layer.
 - [ ] T136 ARBORA-HOST-R015 Layered agent capability model with a harness abstraction.
 - [x] T137 ARBORA-HOST-R017 Browser inventory lists native Arbora tools.
-- [x] T138 ARBORA-HOST-R018 Browser catalog reads run under the process authority.
+- [x] T138 ARBORA-HOST-R018 The browser catalog shows a caller what the caller may see.
 - [ ] T139 ARBORA-HOST-R024 Serve the Arbora intent surface from serving start through the Arbora registration path.
 - [ ] T140 ARBORA-HOST-R010.7.1 Check injected startup admission.
 - [ ] T141 ARBORA-HOST-R010.7.2.1 Bind actual declarative startup inputs.

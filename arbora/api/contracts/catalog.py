@@ -17,11 +17,14 @@ have exactly the same authorization and projection behavior.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Mapping, Sequence
+import logging
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol, runtime_checkable
 
-from arbora.security.session import GraphSession, resolve_session
+from arbora.security.session import resolve_session
+
+logger = logging.getLogger(__name__)
 
 CatalogStatus = Literal["active", "retired", "withdrawn"]
 
@@ -73,7 +76,7 @@ class AgentCatalogReadPort(Protocol):
 
 _AGENT_CATALOG_QUERY = """
 MATCH (a:Agent)
-OPTIONAL MATCH (a)-[:USES|USES_TOOL]->(t)
+OPTIONAL MATCH (a)-[:usesTool]->(t)
 RETURN a.id AS id,
        a.agent_id AS agent_id,
        a.name AS name,
@@ -199,7 +202,7 @@ def _agent_row_projection(raw_row: Any) -> _AgentRowProjection | None:
     agent_id = explicit_id or fallback_id
     if not agent_id:
         raise CatalogReadError("agent catalog row has no agent identity")
-    name = _text(row.get("name"), field="name", identity=agent_id, required=True)
+    name = _text(row.get("name"), field="name", identity=agent_id) or agent_id
     description = _text(row.get("description"), field="description", identity=agent_id)
     prompt_value = row.get("system_prompt")
     if prompt_value is None:
@@ -211,21 +214,18 @@ def _agent_row_projection(raw_row: Any) -> _AgentRowProjection | None:
 
     tool_id = _text(row.get("tool_id"), field="tool_id", identity=agent_id)
     tool_name = _text(row.get("tool_name"), field="tool_name", identity=agent_id)
-    if tool_id and not tool_name:
-        raise CatalogReadError(
-            f"{agent_id} catalog row references a tool without a name"
-        )
     return _AgentRowProjection(
         agent_id=agent_id,
         name=name,
         description=description,
         system_prompt=system_prompt,
-        tool_name=tool_name,
+        tool_name=tool_name or tool_id,
     )
 
 
-def _merge_agent_row(records: dict[str, _AgentAccumulator], raw_row: Any) -> None:
-    projection = _agent_row_projection(raw_row)
+def _merge_agent_row(
+    records: dict[str, _AgentAccumulator], projection: _AgentRowProjection | None
+) -> None:
     if projection is None:
         return
     existing = records.get(projection.agent_id)
@@ -243,9 +243,8 @@ def _merge_agent_row(records: dict[str, _AgentAccumulator], raw_row: Any) -> Non
         or existing.description != projection.description
         or existing.system_prompt != projection.system_prompt
     ):
-        raise CatalogReadError(
-            f"agent catalog returned conflicting rows for {projection.agent_id!r}"
-        )
+        logger.warning("two agents have the id %s", projection.agent_id)
+        return
     if projection.tool_name:
         existing.tools.add(projection.tool_name)
 
@@ -260,10 +259,50 @@ def _agent_record(accumulator: _AgentAccumulator) -> AgentCatalogRecord:
     )
 
 
+def _readable[Row](rows: Any, read: Callable[[Any], Row]) -> Iterator[Row]:
+    """What ``read`` makes of each row; an odd row is left out and named in the log."""
+    for raw_row in rows:
+        try:
+            yield read(raw_row)
+        except CatalogReadError as odd:
+            logger.warning("the catalog leaves a row out: %s", odd)
+
+
+def _workflow_record(raw_row: Any) -> WorkflowCatalogRecord:
+    row = _row_dict(raw_row, kind="workflow")
+    workflow_id = _text(row.get("id"), field="id", identity="workflow")
+    if not workflow_id:
+        raise CatalogReadError("workflow catalog row has no workflow identity")
+    digest = _digest_text(row.get("content_hash"), identity=workflow_id)
+    if digest is None:
+        raise CatalogReadError(
+            f"{workflow_id} catalog row has no workflow definition digest"
+        )
+    return WorkflowCatalogRecord(
+        workflow_id=workflow_id,
+        name=_text(row.get("name"), field="name", identity=workflow_id) or workflow_id,
+        description=_text(
+            row.get("description"), field="description", identity=workflow_id
+        ),
+        status=_status(row.get("status"), identity=workflow_id),
+        revision=_revision(row, identity=workflow_id),
+        definition_digest=digest,
+    )
+
+
+def _merge_workflow(
+    records: dict[str, WorkflowCatalogRecord], record: WorkflowCatalogRecord
+) -> None:
+    """The first of two rows with one id stays; what they differ in is in the log."""
+    kept = records.setdefault(record.workflow_id, record)
+    if kept != record:
+        logger.warning("two workflows have the id %s", record.workflow_id)
+
+
 def _project_agent_rows(rows: Any) -> tuple[AgentCatalogRecord, ...]:
     records: dict[str, _AgentAccumulator] = {}
-    for raw_row in rows:
-        _merge_agent_row(records, raw_row)
+    for projection in _readable(rows, _agent_row_projection):
+        _merge_agent_row(records, projection)
     return tuple(
         _agent_record(record)
         for record in sorted(
@@ -277,24 +316,23 @@ class CatalogReadAuthority(AgentCatalogReadPort, WorkflowCatalogReadPort):
 
     The constructor accepts the existing AU graph engine only.  It deliberately
     does not accept tenant, actor, or a backend: those are supplied by the
-    verified ambient ``GraphSession`` and enforced by ``query_cypher``.  A
+    caller's verified ambient ``GraphSession``, under which ``query_cypher`` runs.  A
     missing/expired session, missing ``kg:read`` scope, unavailable backend, or
     row-policy failure therefore propagates as a denial/error instead of being
     converted into an empty catalog.
     """
 
-    def __init__(self, engine: Any, *, session: GraphSession | None = None) -> None:
+    def __init__(self, engine: Any) -> None:
         query = getattr(engine, "query_cypher", None)
         if not callable(query):
             raise TypeError("catalog authority requires an AU graph query engine")
         self._engine = engine
-        self._session = session
 
     def list_authorized_agents_sync(self) -> tuple[AgentCatalogRecord, ...]:
         """Return the caller-authorized current agents under ``kg:read``."""
 
-        session = resolve_session(self._session, required_scope="kg:read")
-        rows = self._engine.query_cypher(_AGENT_CATALOG_QUERY, session=session)
+        resolve_session(required_scope="kg:read")
+        rows = self._engine.query_cypher(_AGENT_CATALOG_QUERY)
         if rows is None:
             raise CatalogReadError("agent catalog authority returned no result")
         return _project_agent_rows(rows)
@@ -307,45 +345,14 @@ class CatalogReadAuthority(AgentCatalogReadPort, WorkflowCatalogReadPort):
     def list_current_workflows_sync(self) -> tuple[WorkflowCatalogRecord, ...]:
         """Return current workflow definitions under ``kg:read``."""
 
-        session = resolve_session(self._session, required_scope="kg:read")
-        rows = self._engine.query_cypher(_WORKFLOW_CATALOG_QUERY, session=session)
+        resolve_session(required_scope="kg:read")
+        rows = self._engine.query_cypher(_WORKFLOW_CATALOG_QUERY)
         if rows is None:
             raise CatalogReadError("workflow catalog authority returned no result")
 
         records: dict[str, WorkflowCatalogRecord] = {}
-        for raw_row in rows:
-            row = _row_dict(raw_row, kind="workflow")
-            graph_id = _text(row.get("id"), field="id", identity="workflow")
-            if not graph_id:
-                raise CatalogReadError("workflow catalog row has no workflow identity")
-            workflow_id = graph_id
-            name = _text(
-                row.get("name"), field="name", identity=workflow_id, required=True
-            )
-            description = _text(
-                row.get("description"), field="description", identity=workflow_id
-            )
-            status = _status(row.get("status"), identity=workflow_id)
-            revision = _revision(row, identity=workflow_id)
-            digest = _digest_text(row.get("content_hash"), identity=workflow_id)
-            if digest is None:
-                raise CatalogReadError(
-                    f"{workflow_id} catalog row has no workflow definition digest"
-                )
-            record = WorkflowCatalogRecord(
-                workflow_id=workflow_id,
-                name=name,
-                description=description,
-                status=status,
-                revision=revision,
-                definition_digest=digest,
-            )
-            existing = records.get(workflow_id)
-            if existing is not None and existing != record:
-                raise CatalogReadError(
-                    f"workflow catalog returned conflicting rows for {workflow_id!r}"
-                )
-            records[workflow_id] = record
+        for record in _readable(rows, _workflow_record):
+            _merge_workflow(records, record)
 
         return tuple(
             sorted(
@@ -361,18 +368,17 @@ class CatalogReadAuthority(AgentCatalogReadPort, WorkflowCatalogReadPort):
 
 
 def catalog_read_ports(
-    engine: Any, session: GraphSession
+    engine: Any,
 ) -> tuple[WorkflowCatalogReadPort, AgentCatalogReadPort]:
-    """Bind AU's two catalog read ports to one engine and session.
+    """Bind AU's two catalog read ports to one engine.
 
     The returned tuple is ordered ``(workflows, agents)`` for Arbora's
     composition root.  Both entries intentionally share one authority object;
-    this is a tuple of views over one AU owner, not two stores.  The bound
-    session is still checked against the verified ambient session on every
-    read, so composition cannot widen or retarget authority.
+    this is a tuple of views over one AU owner, not two stores.  Each read
+    runs as the caller of the request, never as the process.
     """
 
-    authority = CatalogReadAuthority(engine, session=session)
+    authority = CatalogReadAuthority(engine)
     return authority, authority
 
 

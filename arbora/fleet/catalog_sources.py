@@ -162,6 +162,24 @@ def _admitted_servers(
     return admitted, subjects, stored
 
 
+def servers_for_scopes(servers: Iterable[Any], scopes: frozenset[str]) -> list[Any]:
+    """The servers of a verified snapshot that a caller with ``scopes`` may find.
+
+    One whose stored policy can not be read is left out (ARBORA-FLEET-R051.3).
+    """
+    if "mcp:discover" not in scopes:
+        return []
+    return [server for server in servers if _asks_at_most(server, scopes)]
+
+
+def _asks_at_most(server: Any, scopes: frozenset[str]) -> bool:
+    try:
+        asked = _verified_server_policy(server.content.body).required_scopes
+    except ValueError:  # a text that is not UTF-8 is one too
+        return False
+    return asked <= scopes
+
+
 def _read_server(server: Any) -> tuple[Any, _ServerPolicy, tuple[CatalogItem, ...]]:
     subject = getattr(server.component, "component_id", None)
     policy = _verified_server_policy(server.content.body)

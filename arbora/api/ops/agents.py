@@ -440,6 +440,24 @@ async def _task_or_none(service: Any, task_id: str) -> Any:
         return None
 
 
+async def _cancel_task(service: Any, task_id: str) -> Any:
+    """The task after its cancel; one that had ended is answered as it is.
+
+    A call that never reached the queue says why (ARBORA-OPS-R989.2).
+    """
+    from arbora.api.invoke.pipeline import OperationRefused
+    from arbora.core.a2a_errors import A2ATaskEnded, A2ATaskIdInvalid, A2ATaskUnknown
+
+    try:
+        return await service.cancel_task(task_id)
+    except A2ATaskIdInvalid:
+        raise OperationRefused("INVALID_ARGUMENT", {"field": "task_id"}) from None
+    except A2ATaskUnknown:
+        raise OperationRefused("NOT_FOUND") from None
+    except A2ATaskEnded:
+        return await service.get_task(task_id)
+
+
 async def _read_task(service: Any, params: Mapping[str, Any]) -> dict[str, Any]:
     from arbora.api.invoke.pipeline import OperationRefused
 
@@ -540,7 +558,7 @@ async def handle_agent(
                 raise OperationRefused("IDEMPOTENCY_CONFLICT", {}) from None
             return {"value": receipt}
         elif op.id == "agents.tasks.cancel":
-            result = await service.cancel_task(params["task_id"])
+            result = await _cancel_task(service, params["task_id"])
         else:
             raise ValueError("unknown agent operation")
     return {"value": result.model_dump(mode="json", by_alias=True)}

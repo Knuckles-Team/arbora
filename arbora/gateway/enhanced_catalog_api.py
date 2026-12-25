@@ -9,8 +9,9 @@ probing, synthetic counts, or a compatibility payload.
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from contextlib import AbstractContextManager, nullcontext
+from dataclasses import replace
 from enum import StrEnum
 from typing import Literal, cast
 
@@ -32,6 +33,7 @@ from arbora.api.domain.fleet.catalog_reader import (
     FleetCatalogReader,
 )
 from arbora.gateway.state import GatewayState, gateway_of
+from arbora.security.session import resolve_session
 
 CatalogEntryKind = Literal["tool", "skill", "workflow"]
 
@@ -166,8 +168,19 @@ def _project_workflow(workflow: WorkflowCatalogRecord) -> CatalogEntry:
     )
 
 
+AuthorityScope = Callable[[], AbstractContextManager[object]]
+#: The servers of a snapshot that a caller with these scopes may find.
+ShownServers = Callable[
+    [Iterable[FleetCatalogServer], frozenset[str]], Iterable[FleetCatalogServer]
+]
+
+
 class EnhancedCatalogAuthority:
-    """Join complete, verified catalog snapshots from their owning domains."""
+    """Join complete, verified catalog snapshots from their owning domains.
+
+    ``fleet_scope`` binds the process for the read of the fleet: its receipts name the
+    process, and a caller's own session holds no grant on the ``__commons__`` registry.
+    """
 
     def __init__(
         self,
@@ -175,13 +188,26 @@ class EnhancedCatalogAuthority:
         fleet: FleetCatalogReader,
         workflows: WorkflowCatalogReadPort,
         agents: AgentCatalogReadPort,
+        shown: ShownServers,
+        fleet_scope: AuthorityScope = nullcontext,
     ) -> None:
         self._fleet = fleet
+        self._shown = shown
+        self._fleet_scope = fleet_scope
         self._workflows = workflows
         self._agents = agents
 
     async def read(self) -> tuple[EnhancedCatalog, WorkflowCapabilities]:
-        fleet = await self._fleet.read(kinds=("mcp_server", "tool", "skill"))
+        """What the caller of the request may see (ARBORA-HOST-R018).
+
+        The fleet's rows belong to the process, so the process reads them and the
+        caller's scopes decide which are shown. Workflows and agents are read as the
+        caller: an agent's prompt is its owner's.
+        """
+        scopes = frozenset(resolve_session(required_scope="kg:read").scopes)
+        with self._fleet_scope():
+            fleet = await self._fleet.read(kinds=("mcp_server", "tool", "skill"))
+        fleet = replace(fleet, servers=tuple(self._shown(fleet.servers, scopes)))
         workflows = tuple(await self._workflows.list_current_workflows())
         agents = tuple(await self._agents.list_authorized_agents())
         catalog = self._catalog(fleet, workflows)
@@ -250,29 +276,14 @@ class EnhancedCatalogAuthority:
 
 
 CatalogReader = Callable[[], Awaitable[tuple[EnhancedCatalog, WorkflowCapabilities]]]
-AuthorityScope = Callable[[], AbstractContextManager[object]]
 logger = logging.getLogger(__name__)
 
 
 def configure_enhanced_catalog(
-    gateway: GatewayState,
-    authority: EnhancedCatalogAuthority,
-    *,
-    authority_scope: AuthorityScope = nullcontext,
+    gateway: GatewayState, authority: EnhancedCatalogAuthority
 ) -> None:
-    """Install the authority once at the Arbora composition root.
-
-    ``authority_scope`` binds the Arbora process authority for each read.
-    The reader stamps receipts with the process read context, so the engine
-    reads must run as that same principal. A browser caller's own session
-    holds no ``__commons__`` registry grant and is refused there.
-    """
-
-    async def read() -> tuple[EnhancedCatalog, WorkflowCapabilities]:
-        with authority_scope():
-            return await authority.read()
-
-    gateway.catalog_reader.set(read)
+    """Install the authority once at the Arbora composition root."""
+    gateway.catalog_reader.set(authority.read)
 
 
 async def _read_catalog(

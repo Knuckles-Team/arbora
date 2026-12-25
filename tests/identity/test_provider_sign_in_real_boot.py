@@ -362,6 +362,12 @@ def _ask(person: Any, text: str) -> tuple[int, str]:
     return answer.status_code, answer.text
 
 
+def _catalog_statuses(person: Any) -> list[int]:
+    """The three catalog routes of the page, read as the person (ARBORA-HOST-R018)."""
+    routes = ("tools", "skills", "workflows/capabilities")
+    return [person.send("GET", f"/api/enhanced/{path}").status_code for path in routes]
+
+
 @pytest.mark.spec("ARBORA-OPS-R867.11")
 @pytest.mark.spec("ARBORA-OPS-R021.4.5.1.2.1")
 def test_ordinary_people_chat_and_save_at_once_and_only_in_our_own_page() -> None:
@@ -379,6 +385,7 @@ def test_ordinary_people_chat_and_save_at_once_and_only_in_our_own_page() -> Non
             "bob_reads": call(bob, "preferences.get", {}),
             "ada_tasks": call(ada, "agents.tasks.list", {}),
             "bob_tasks": call(bob, "agents.tasks.list", {}),
+            "catalog": _catalog_statuses(ada),
         }
         tool = provider._token("ada", {"azp": "tool"})
         body = {"value": {"theme": "light"}}
@@ -391,6 +398,8 @@ def test_ordinary_people_chat_and_save_at_once_and_only_in_our_own_page() -> Non
         assert found["saves"][0] == 200, shown
         assert "dark" in json.dumps(found["reads"][1]), shown
         assert "dark" not in json.dumps(found["bob_reads"][1]), shown
+        # The page itself keeps the workflows for an administrator.
+        assert found["catalog"] == [200, 200, 403], shown
         assert elsewhere.status_code == 428, shown
         assert "CONFIRMATION_REQUIRED" in elsewhere.text, shown
         mine = {

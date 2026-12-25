@@ -29,12 +29,15 @@ class GatewayApplicationPort(Protocol):
         *,
         request: Any,
         idempotency_key: str | None = None,
+        plan_ref: str | None = None,
     ) -> Any:
         """Invoke one served operation as the verified caller of ``request``.
 
         The call runs through the one invoke pipeline, so authority, effect and
         audit are decided exactly as for any other surface (ARBORA-OPS-R039.7).
         A refusal raises ``OperationRefused``; success returns the result value.
+        A call that waits for a confirmation is refused with its plan, and ``plan_ref``
+        is the plan that came back with it.
         """
 
     def engine(self) -> Any:

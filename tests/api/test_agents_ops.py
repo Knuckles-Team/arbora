@@ -165,3 +165,57 @@ async def test_a_text_that_is_no_task_id_is_a_task_that_does_not_exist() -> None
                 _context(service), {"task_id": "no-task"}, ops["agents.tasks.get"]
             )
         assert refused.value.code == "NOT_FOUND"
+
+
+@pytest.mark.spec("ARBORA-OPS-R989.2")
+@pytest.mark.parametrize(
+    ("asked", "stored", "code"),
+    [
+        ("no-task", None, "INVALID_ARGUMENT"),
+        (_TASK_ID, None, "NOT_FOUND"),
+    ],
+)
+async def test_a_cancel_that_never_left_says_why(
+    monkeypatch: pytest.MonkeyPatch, asked: str, stored: Any, code: str
+) -> None:
+    """It is no lost answer: nothing was asked of the queue."""
+    refused = await _cancelled(monkeypatch, asked, stored)
+    assert isinstance(refused, OperationRefused)
+    assert refused.code == code
+
+
+@pytest.mark.spec("ARBORA-OPS-R989.2")
+async def test_a_cancel_of_an_ended_task_answers_the_task(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    answer = await _cancelled(monkeypatch, _TASK_ID, {"status": "succeeded"})
+    assert answer["value"]["status"]["state"] == "completed"
+
+
+async def _cancelled(monkeypatch: pytest.MonkeyPatch, asked: str, stored: Any) -> Any:
+    """What the operation answers over the real authority and one stored work item."""
+    from arbora import work_items
+
+    def never(*_args: Any) -> str:
+        raise AssertionError("the queue was asked")
+
+    item = stored and {**stored, "metadata": {"a2a_run_id": "run-one"}}
+    monkeypatch.setattr(work_items, "get_work_item", lambda *_args: item)
+    monkeypatch.setattr(work_items, "request_cancel", never)
+    monkeypatch.setattr(WorkItemA2AAuthority, "_owned", lambda *_args: bool(item))
+    authority = object.__new__(WorkItemA2AAuthority)
+    monkeypatch.setattr(authority, "_engine", lambda: (None, None))
+    monkeypatch.setattr(authority, "_session", lambda _scope: session())
+
+    class _Real(_Service):
+        async def cancel_task(self, task_id: str) -> A2ATask:
+            return await authority.cancel(task_id)
+
+    ended = _task(0, A2ATaskState.COMPLETED).model_copy(update={"id": _TASK_ID})
+    ops = {op.id: op for op in agents.operations()}
+    try:
+        return await agents.handle_agent(
+            _context(_Real([ended])), {"task_id": asked}, ops["agents.tasks.cancel"]
+        )
+    except OperationRefused as refused:
+        return refused

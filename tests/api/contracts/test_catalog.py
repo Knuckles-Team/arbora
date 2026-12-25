@@ -11,15 +11,16 @@ import pytest
 from arbora.api.contracts.catalog import (
     AgentCatalogRecord,
     CatalogReadAuthority,
-    CatalogReadError,
     WorkflowCatalogRecord,
     catalog_read_ports,
 )
+from arbora.mcp_server.served_engine import ServedEngine
 from arbora.security.actor_context import ActorContext, ActorType
 from arbora.security.session import (
     GraphSession,
     ScopeError,
     SessionRequiredError,
+    current_session,
     use_session,
 )
 
@@ -41,24 +42,33 @@ def _session() -> GraphSession:
     )
 
 
-class _Engine:
-    def __init__(self, agents: list[dict[str, Any]], workflows: list[dict[str, Any]]):
-        self.agents = agents
-        self.workflows = workflows
-        self.calls: list[tuple[str, GraphSession]] = []
+class _Engine(ServedEngine):
+    """The served engine itself; only what its client would answer is given here."""
 
-    def query_cypher(
-        self, query: str, *, session: GraphSession
-    ) -> list[dict[str, Any]]:
-        self.calls.append((query, session))
+    agents: list[dict[str, Any]]
+    workflows: list[dict[str, Any]]
+    calls: list[tuple[str, GraphSession]]
+
+    def _session_client(self) -> Any:
+        """The caller under whom the real client would send the query."""
+        return current_session()
+
+    def _cypher_rows(self, client: Any, query: str, params: Any) -> list[Any]:  # type: ignore[override]
+        self.calls.append((query, client))
         if "WorkflowDefinition" in query:
             return self.workflows
         return self.agents
 
 
+def _engine(agents: list[dict[str, Any]], workflows: list[dict[str, Any]]) -> _Engine:
+    engine = _Engine(None)
+    engine.agents, engine.workflows, engine.calls = agents, workflows, []
+    return engine
+
+
 def test_factory_exposes_one_authority_with_typed_async_and_sync_ports() -> None:
     workflow_digest = hashlib.sha256(b"workflow").hexdigest()
-    engine = _Engine(
+    engine = _engine(
         agents=[
             {
                 "id": "agent:beta",
@@ -123,7 +133,7 @@ def test_factory_exposes_one_authority_with_typed_async_and_sync_ports() -> None
     session = _session()
 
     with use_session(session):
-        workflows, agents = catalog_read_ports(engine, session)
+        workflows, agents = catalog_read_ports(engine)
         workflow_authority = cast(CatalogReadAuthority, workflows)
         agent_authority = cast(CatalogReadAuthority, agents)
         assert workflows is agents
@@ -175,7 +185,7 @@ def test_factory_exposes_one_authority_with_typed_async_and_sync_ports() -> None
 
 
 def test_reads_require_verified_ambient_session_and_never_fallback_to_empty() -> None:
-    engine = _Engine([], [])
+    engine = _engine([], [])
     authority = CatalogReadAuthority(engine)
 
     from arbora.security.session import suspend_session
@@ -202,67 +212,61 @@ def test_reads_require_the_kg_read_scope() -> None:
         policy_version="policy-a",
     )
     with use_session(session), pytest.raises(ScopeError):
-        CatalogReadAuthority(_Engine([], [])).list_authorized_agents_sync()
+        CatalogReadAuthority(_engine([], [])).list_authorized_agents_sync()
 
 
 def test_authoritative_query_failure_is_propagated() -> None:
-    class BrokenEngine:
-        def query_cypher(self, *_args: Any, **_kwargs: Any) -> list[dict[str, Any]]:
+    class BrokenEngine(_Engine):
+        def _cypher_rows(self, *_args: Any) -> list[Any]:
             raise RuntimeError("backend unavailable")
 
     session = _session()
     with use_session(session):
-        authority = CatalogReadAuthority(BrokenEngine())
+        authority = CatalogReadAuthority(BrokenEngine([], []))
         with pytest.raises(RuntimeError, match="backend unavailable"):
             authority.list_current_workflows_sync()
 
 
-def test_malformed_workflow_state_fails_closed() -> None:
-    engine = _Engine(
-        [],
-        [
-            {
-                "id": "workflow:bad",
-                "name": "Bad",
-                "description": "bad",
-                "status": "mystery",
-                "version": 1,
-            }
-        ],
-    )
-    session = _session()
-    with use_session(session):
-        with pytest.raises(CatalogReadError, match="unsupported status"):
-            CatalogReadAuthority(engine).list_current_workflows_sync()
+_WORKFLOW = {
+    "id": "workflow:good",
+    "name": "Good",
+    "description": "",
+    "status": "active",
+    "version": 1,
+    "content_hash": "a" * 64,
+}
 
 
-def test_missing_authoritative_workflow_revision_or_digest_fails_closed() -> None:
-    engine = _Engine(
-        [],
-        [
-            {
-                "id": "workflow:incomplete",
-                "name": "Incomplete",
-                "description": "missing version and content hash",
-                "status": "active",
-            }
-        ],
-    )
-    session = _session()
-    with use_session(session), pytest.raises(CatalogReadError, match="no revision"):
-        CatalogReadAuthority(engine).list_current_workflows_sync()
+@pytest.mark.spec("ARBORA-HOST-R018")
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        ({"status": "mystery"}, "unsupported status"),
+        ({"version": None}, "no revision"),
+        ({"content_hash": None}, "no workflow definition digest"),
+        ({"id": ""}, "no workflow identity"),
+    ],
+)
+def test_an_odd_workflow_is_left_out_and_the_others_show(
+    change: dict[str, Any], reason: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    odd = {**_WORKFLOW, "id": "workflow:odd", **change}
+    with use_session(_session()):
+        found = CatalogReadAuthority(
+            _engine([], [odd, _WORKFLOW])
+        ).list_current_workflows_sync()
+    assert [row.workflow_id for row in found] == ["workflow:good"]
+    assert reason in caplog.text
 
-    engine.workflows = [
-        {
-            "id": "workflow:incomplete",
-            "name": "Incomplete",
-            "description": "missing content hash",
-            "status": "active",
-            "version": 1,
-        }
-    ]
-    with (
-        use_session(session),
-        pytest.raises(CatalogReadError, match="no workflow definition digest"),
-    ):
-        CatalogReadAuthority(engine).list_current_workflows_sync()
+
+@pytest.mark.spec("ARBORA-HOST-R018")
+def test_an_agent_a_tool_and_a_workflow_without_a_name_show_their_id() -> None:
+    nameless = {"id": "agent:one", "tool_id": "tool:one"}
+    odd = {"id": "agent:two", "name": 5}
+    engine = _engine([nameless, odd], [{**_WORKFLOW, "name": None}])
+    with use_session(_session()):
+        authority = CatalogReadAuthority(engine)
+        (agent,) = authority.list_authorized_agents_sync()
+        (workflow,) = authority.list_current_workflows_sync()
+    assert (agent.name, agent.tools) == ("agent:one", ("tool:one",))
+    assert workflow.name == "workflow:good"

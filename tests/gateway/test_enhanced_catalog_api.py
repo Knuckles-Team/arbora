@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import hashlib
+import json
+from collections.abc import Iterable
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -23,8 +27,11 @@ from arbora.api.domain.fleet.catalog_reader import (
 from arbora.api.domain.fleet.catalog_reader import (
     CatalogServer as FleetServer,
 )
+from arbora.fleet.catalog_sources import servers_for_scopes
 from arbora.gateway import enhanced_catalog_api as api
 from arbora.gateway.state import GatewayState
+from arbora.security.actor_context import ActorContext, ActorType
+from arbora.security.session import GraphSession, current_session, use_session
 
 CONTEXT = ReadContext(
     tenant_id="tenant-a",
@@ -82,7 +89,7 @@ def _entry(
 
 
 class FleetReader:
-    def __init__(self, *, live: bool = True) -> None:
+    def __init__(self, *, live: bool = True, body: bytes = b"{}") -> None:
         server = _entry("component:server", "mcp_server", "source-a", None)
         tool = _entry("component:tool", "tool", "query", server)
         skill = _entry("component:skill", "skill", "triage", server)
@@ -104,7 +111,7 @@ class FleetReader:
                         else None
                     ),
                     component=server,
-                    content=_content(server),
+                    content=replace(_content(server), body=body),
                     provides=(
                         CatalogComponent(entry=tool, content=_content(tool)),
                         CatalogComponent(entry=skill, content=_content(skill)),
@@ -144,15 +151,44 @@ class Agents:
         )
 
 
+def _session(who: str, scopes: Iterable[str] = ("mcp:discover",)) -> GraphSession:
+    actor = ActorContext(
+        actor_id=who,
+        actor_type=ActorType.HUMAN,
+        tenant_id=CONTEXT.tenant_id,
+        authenticated=True,
+    )
+    return GraphSession(
+        actor=actor,
+        tenant=CONTEXT.tenant_id,
+        scopes=frozenset({"kg:read", *scopes}),
+        graph=CONTEXT.tenant_id,
+        audience="arbora",
+        policy_version="policy-a",
+    )
+
+
+def _served(reader: Any, scopes: Iterable[str] = ("mcp:discover",)) -> TestClient:
+    """The routes behind a door that bound the session of ``person``."""
+    app = _host_app(reader)
+
+    @app.middleware("http")
+    async def bound(request: Any, call_next: Any) -> Any:
+        with use_session(_session("person", scopes)):
+            return await call_next(request)
+
+    api.register_enhanced_catalog_routes(app)
+    return TestClient(app)
+
+
 def _app(monkeypatch: Any) -> TestClient:
     authority = api.EnhancedCatalogAuthority(
         fleet=FleetReader(),  # type: ignore[arg-type]
         workflows=Workflows(),
         agents=Agents(),
+        shown=servers_for_scopes,
     )
-    app = _host_app(authority.read)
-    api.register_enhanced_catalog_routes(app)
-    return TestClient(app)
+    return _served(authority.read)
 
 
 def _host_app(reader: Any) -> FastAPI:
@@ -250,11 +286,9 @@ def test_current_component_without_live_registration_is_explicitly_unavailable(
         fleet=FleetReader(live=False),  # type: ignore[arg-type]
         workflows=Workflows(),
         agents=Agents(),
+        shown=servers_for_scopes,
     )
-    app = _host_app(authority.read)
-    api.register_enhanced_catalog_routes(app)
-
-    response = TestClient(app).get("/api/enhanced/tools")
+    response = _served(authority.read).get("/api/enhanced/tools")
 
     assert response.status_code == 200
     assert response.json()["servers"] == [
@@ -297,45 +331,70 @@ def test_route_module_has_no_webui_or_au_gateway_fallback() -> None:
     assert "meristem.gateway" not in text
 
 
-# spec: ARBORA-HOST-R018
-def test_catalog_reads_run_under_the_configured_process_authority(
-    monkeypatch: Any,
-) -> None:
-    """ARBORA-HOST-R018: browser catalog reads bind the process authority."""
-    from contextlib import contextmanager
+@pytest.mark.spec("ARBORA-HOST-R018")
+def test_only_the_fleet_is_read_as_the_process() -> None:
+    """Workflows and agents are read as the caller; an agent's prompt is its owner's."""
+    readers: dict[str, str] = {}
 
-    bound: list[str] = []
-    seen: list[list[str]] = []
+    def reads(name: str) -> None:
+        session = current_session()
+        assert session is not None
+        readers[name] = session.actor.actor_id
 
-    @contextmanager
-    def process_scope() -> Any:
-        bound.append("process")
-        try:
-            yield
-        finally:
-            bound.pop()
+    class Fleet(FleetReader):
+        async def read(self, *, kinds: Any) -> FleetCatalog:
+            reads("fleet")
+            return await super().read(kinds=kinds)
 
-    class ScopedFleet(FleetReader):
-        async def read(self, **kwargs: Any) -> FleetCatalog:
-            seen.append(list(bound))
-            return await super().read(**kwargs)
+    class OwnWorkflows(Workflows):
+        async def list_current_workflows(self) -> tuple[Any, ...]:
+            reads("workflows")
+            return await super().list_current_workflows()
 
-    app = FastAPI()
-    app.state.host = SimpleNamespace(gateway=GatewayState())
-    api.configure_enhanced_catalog(
-        app.state.host.gateway,
-        api.EnhancedCatalogAuthority(
-            fleet=ScopedFleet(),  # type: ignore[arg-type]
-            workflows=Workflows(),
-            agents=Agents(),
-        ),
-        authority_scope=process_scope,
+    class OwnAgents(Agents):
+        async def list_authorized_agents(self) -> tuple[Any, ...]:
+            reads("agents")
+            return await super().list_authorized_agents()
+
+    authority = api.EnhancedCatalogAuthority(
+        fleet=Fleet(),  # type: ignore[arg-type]
+        workflows=OwnWorkflows(),
+        agents=OwnAgents(),
+        shown=servers_for_scopes,
+        fleet_scope=lambda: use_session(_session("arbora")),
     )
-    api.register_enhanced_catalog_routes(app)
-    response = TestClient(app).get("/api/enhanced/tools")
-    assert response.status_code == 200
-    assert seen == [["process"]]
-    assert bound == []
+    assert _served(authority.read).get("/api/enhanced/tools").status_code == 200
+    assert readers == {"fleet": "arbora", "workflows": "person", "agents": "person"}
+
+
+@pytest.mark.spec("ARBORA-HOST-R018")
+@pytest.mark.parametrize(
+    ("scopes", "asked", "names"),
+    [
+        ({"mcp:discover"}, [], ["source-a"]),
+        ({"mcp:discover"}, ["mail:read"], []),
+        ({"mcp:discover", "mail:read"}, ["mail:read"], ["source-a"]),
+        (set(), [], []),
+    ],
+)
+def test_the_page_shows_a_connector_to_whom_the_fleet_shows_it(
+    scopes: set[str], asked: list[str], names: list[str]
+) -> None:
+    fleet = FleetReader(body=json.dumps({"required_scopes": asked}).encode())
+    authority = api.EnhancedCatalogAuthority(
+        fleet=fleet,  # type: ignore[arg-type]
+        workflows=Workflows(),
+        agents=Agents(),
+        shown=servers_for_scopes,
+    )
+    body = _served(authority.read, scopes).get("/api/enhanced/tools").json()
+    assert [server["name"] for server in body["servers"]] == names
+    assert body["counts"]["tools"] == len(names)
+
+
+def test_a_connector_whose_policy_can_not_be_read_is_not_shown() -> None:
+    servers = FleetReader(body=b"\xff").catalog.servers
+    assert servers_for_scopes(servers, frozenset({"mcp:discover"})) == []
 
 
 def test_failed_catalog_read_logs_its_cause(monkeypatch: Any, caplog: Any) -> None:

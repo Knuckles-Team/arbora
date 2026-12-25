@@ -8,6 +8,7 @@ No live engine or services: the aggregator and daemon are replaced by fakes.
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Mapping, Sequence
 from types import SimpleNamespace
 from typing import Any
@@ -86,6 +87,7 @@ class _ServedApplication(_UnservedPort):
         *,
         request: Any,
         idempotency_key: str | None = None,
+        plan_ref: str | None = None,
     ) -> Any:
         from arbora.api.invoke.pipeline import OperationRefused
 
@@ -393,6 +395,7 @@ class _App(_UnservedPort):
         *,
         request: Any,
         idempotency_key: str | None = None,
+        plan_ref: str | None = None,
     ) -> Any:
         raise AssertionError("this fake serves no operations")
 
@@ -510,6 +513,69 @@ def test_hydration_routes_call_served_ingest_and_keep_refusal_codes(
     _GATEWAY.application_slot.set(None)
     assert client.post("/api/dashboard/hydrate/github").status_code == 500
     assert client.post("/api/dashboard/hydrate/bad%20source").status_code == 422
+
+
+class _HeldApplication(_ServedApplication):
+    """Each sync waits for a confirmation until its own plan comes back."""
+
+    async def invoke_operation(
+        self, op_id: str, params: Mapping[str, Any], /, **kw: Any
+    ) -> Any:
+        from arbora.api.invoke.pipeline import OperationRefused
+
+        plan = _plan_of(str(params.get("source_id")))
+        if op_id == "ingest.sources.sync" and kw["plan_ref"] != plan:
+            raise OperationRefused(
+                "CONFIRMATION_REQUIRED",
+                {"plan_ref": plan, "op": op_id, "effect": "write"},
+            )
+        return await super().invoke_operation(op_id, params, **_without_plan(kw))
+
+
+def _plan_of(source: str) -> str:
+    return f"arbora_plan:{hashlib.sha256(source.encode()).hexdigest()[:48]}"
+
+
+def _without_plan(kw: dict[str, Any]) -> dict[str, Any]:
+    return {name: value for name, value in kw.items() if name != "plan_ref"}
+
+
+@pytest.mark.spec("ARBORA-OPS-R039.7")
+def test_a_sync_that_waits_shows_its_plan_and_runs_with_it(client: TestClient) -> None:
+    application = _HeldApplication()
+    _GATEWAY.application_slot.set(application)
+    held = client.post("/api/dashboard/hydrate/github")
+    assert held.status_code == 428, held.text
+    error = held.json()["error"]
+    assert error["code"] == "CONFIRMATION_REQUIRED"
+    assert error["details"]["plan_ref"] == _plan_of("github")
+    assert "Arbora-Plan-Ref" in error["details"]["next_step"]
+    assert application.calls == []
+
+    every = client.post("/api/dashboard/hydrate").json()
+    assert {
+        source: answer["error"]["details"]["plan_ref"]
+        for source, answer in every.items()
+    } == {"a/x": _plan_of("a/x"), "b/y": _plan_of("b/y")}
+
+    done = client.post(
+        "/api/dashboard/hydrate/github",
+        headers={"Arbora-Plan-Ref": _plan_of("github")},
+    )
+    assert done.status_code == 200
+    assert done.json() == {"job_id": "job-1", "source_id": "github"}
+
+
+@pytest.mark.spec("ARBORA-OPS-R039.5")
+def test_nothing_is_started_from_the_page(client: TestClient) -> None:
+    from arbora.core.environment import read_env
+
+    before = read_env("KG_DAEMON_ROLE", "auto")
+    answer = client.post("/api/dashboard/daemon/start")
+    assert answer.status_code == 503
+    assert answer.json()["detail"]["code"] == "UNAVAILABLE"
+    assert "Nothing is started from here" in answer.json()["detail"]["message"]
+    assert read_env("KG_DAEMON_ROLE", "auto") == before
 
 
 class _CensusApplication(_ServedApplication):

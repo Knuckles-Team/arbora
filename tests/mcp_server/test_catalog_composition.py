@@ -68,9 +68,7 @@ async def test_startup_injects_generated_clients_and_public_catalog_ports(
     monkeypatch.setattr(
         composition,
         "configure_enhanced_catalog",
-        lambda gateway, authority, *, authority_scope: installed.append(
-            (authority, authority_scope)
-        ),
+        lambda gateway, authority: installed.append(authority),
     )
     verified: list[dict[str, Any]] = []
 
@@ -97,7 +95,7 @@ async def test_startup_injects_generated_clients_and_public_catalog_ports(
         session=Session(),
         deferred_fleet=deferred,
         multiplexer=mux,
-        catalog_ports_factory=lambda received_engine, received_session: cast(
+        catalog_ports_factory=lambda received_engine: cast(
             Any,
             (workflows, agents),
         ),
@@ -116,13 +114,13 @@ async def test_startup_injects_generated_clients_and_public_catalog_ports(
             "connectors": ("arbora", "meristem"),
         }
     ]
-    authority, authority_scope = installed[0]
+    authority = installed[0]
     assert authority._fleet is reader
     assert authority._workflows is workflows
     assert authority._agents is agents
     process_sessions: list[Any] = []
     monkeypatch.setattr(composition, "_use_process_session", process_sessions.append)
-    authority_scope()
+    authority._fleet_scope()
     assert len(process_sessions) == 1
     assert isinstance(process_sessions[0], Session)
     assert deferred._reader is reader
@@ -161,9 +159,7 @@ async def test_failed_initial_refresh_aborts_startup_without_static_fallback(
             session=Session(),
             deferred_fleet=deferred,
             multiplexer=Multiplexer(fail=True),
-            catalog_ports_factory=lambda engine, session: cast(
-                Any, (object(), object())
-            ),
+            catalog_ports_factory=lambda engine: cast(Any, (object(), object())),
             bind_graph=lambda graph: contextlib.nullcontext(),
         )
 
@@ -221,7 +217,7 @@ async def test_fleet_catalog_reads_bind_the_process_session_not_the_caller(
         session=process,
         deferred_fleet=deferred,
         multiplexer=Multiplexer(),
-        catalog_ports_factory=lambda engine, session: cast(Any, (object(), object())),
+        catalog_ports_factory=lambda engine: cast(Any, (object(), object())),
     )
     port: Any = cast(Any, deferred._reader)._port
     with port._bind_graph("__commons__"):

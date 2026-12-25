@@ -217,6 +217,10 @@ Arbora reaches a server on loopback or on a private address only when
 needs https. Set it in the Arbora configuration when connectors run on this machine or on
 private or cluster hosts. Otherwise arbora refuses the server with `ADDRESS_NOT_ALLOWED`:
 at `fleet.server.register`, in the status of the server, and in the log of its start.
+The same holds for an `https` host whose name leads to a private address, for example a
+service name of a cluster. **Name every such host before you upgrade:** earlier versions
+reached it without the setting. After a start, `address_refused` in `fleet.status` and one
+line of the log name all servers that the setting shuts out.
 
 | Arbora setting | Value |
 |---|---|

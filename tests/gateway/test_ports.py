@@ -103,3 +103,53 @@ async def test_invoke_operation_runs_the_invoke_pipeline_as_the_request_caller(
     )
     with pytest.raises(pipeline.OperationRefused):
         await bare.invoke_operation("x", {}, request="req")
+
+
+@pytest.mark.spec("ARBORA-OPS-R039.7")
+@pytest.mark.asyncio
+async def test_a_held_operation_is_refused_with_the_plan_of_exactly_this_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The gate holds the call; its preview makes the plan, once for the same call."""
+    from types import SimpleNamespace
+
+    from arbora.api.invoke import pipeline
+    from arbora.api.invoke.autonomy import HINT_PREVIEW
+    from arbora.mcp_server.composition import NativeGatewayApplication
+    from arbora.security.operation_result import OpError, OpResult
+
+    caller = SimpleNamespace(tenant="t", principal="person")
+    asked: list[tuple[bool, str | None]] = []
+    details = {
+        False: {"hint": HINT_PREVIEW},
+        True: {"plan_ref": "arbora_plan:1", "expires_at_ms": 1_900_000_000_000},
+    }
+
+    async def gate(*_call: Any, **kw: Any) -> Any:
+        asked.append((kw["require_plan"], kw["plan_ref"]))
+        held = OpError("CONFIRMATION_REQUIRED", details[kw["require_plan"]])
+        return {None: held}.get(kw["plan_ref"], OpResult(value="done"))
+
+    class Authenticator:
+        async def authenticate(self, request: Any) -> Any:
+            return caller
+
+    monkeypatch.setattr(pipeline, "invoke", gate)
+    application = NativeGatewayApplication(
+        SimpleNamespace(authenticator=Authenticator(), services="services"),  # type: ignore[arg-type]
+        fleet=None,  # type: ignore[arg-type]
+        engine_provider=lambda: None,
+        caches=build_host_caches(RuntimeConfig()),
+    )
+
+    async def sync(key: str, plan: str | None = None) -> Any:
+        return await application.invoke_operation(
+            "x", {}, request="req", idempotency_key=key, plan_ref=plan
+        )
+
+    for key in ("first", "second"):
+        with pytest.raises(pipeline.OperationRefused) as refused:
+            await sync(key)
+        assert refused.value.details["plan_ref"] == "arbora_plan:1"
+    assert asked == [(False, None), (True, None), (False, None)]
+    assert await sync("third", "arbora_plan:1") == "done"

@@ -188,6 +188,30 @@ def test_a_write_needs_only_its_confirmation(local: _Local, page: bool) -> None:
     assert any("status=ok" in entry for entry in entries), entries
 
 
+@pytest.mark.spec("ARBORA-HOST-R018")
+def test_the_page_reads_the_catalog(local: _Local) -> None:
+    """The three routes of the catalog, over the real engine and as the local person."""
+    answers = {
+        path: local.page.get(f"/api/enhanced/{path}")
+        for path in ("tools", "skills", "workflows/capabilities")
+    }
+    assert {path: answer.status_code for path, answer in answers.items()} == (
+        dict.fromkeys(answers, 200)
+    ), local.logs()
+    catalog = answers["tools"].json()
+    # It shows accepted packs; the two connectors of this file have none.
+    assert catalog["counts"]["skills"] == len(answers["skills"].json()) > 0, catalog
+
+
+@pytest.mark.spec("ARBORA-OPS-R039.5", "ARBORA-OPS-R989.2")
+def test_the_page_hears_what_never_ran(local: _Local) -> None:
+    started = local.page.post("/api/dashboard/daemon/start")
+    assert started.status_code == 503, started.text
+    assert "Nothing is started from here" in started.text
+    cancelled = local.ask("agents.tasks.cancel", {"task_id": "no-task"})
+    assert cancelled["error"]["code"] == "INVALID_ARGUMENT", cancelled
+
+
 @pytest.mark.spec("ARBORA-FLEET-R103.5")
 @pytest.mark.parametrize("page", [True, False], ids=["page", "secret"])
 def test_a_connector_believes_the_approval_of_the_local_person(

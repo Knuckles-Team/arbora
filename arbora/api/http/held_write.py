@@ -14,6 +14,7 @@ import math
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import replace
+from functools import partial
 from typing import Any, NamedTuple
 
 from arbora.api.invoke.autonomy import HINT_PREVIEW
@@ -22,8 +23,9 @@ from arbora.api.invoke.plan import PLAN_TTL_MS
 __all__ = [
     "MAX_OPEN_PLANS",
     "NEXT_STEP",
-    "OpenPlans",
     "PLAN_HEADER",
+    "ask_or_plan",
+    "OpenPlans",
     "planned_call",
     "request_name",
     "say_next_step",
@@ -173,6 +175,21 @@ async def with_plan(
     if planned is None:
         return outcome
     return replace(planned, details={**held, **planned.details, "hint": _HINT_RESUBMIT})
+
+
+async def ask_or_plan(
+    call: Callable[[bool], Awaitable[Any]],
+    open_plans: OpenPlans,
+    named: Callable[[], tuple[_Caller, _Request]],
+    asked: bool,
+    plan_ref: str | None,
+) -> Any:
+    """The outcome of ``call``; a call that the engine only holds answers with its plan.
+
+    ``call`` gets whether it is a planned one.
+    """
+    outcome = await call(planned_call(asked, plan_ref))
+    return await with_plan(outcome, open_plans, named, partial(call, True), plan_ref)
 
 
 def request_name(

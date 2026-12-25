@@ -24,7 +24,7 @@ from arbora.fleet.configured_fleet import (
     is_configured,
 )
 from arbora.fleet.listener_key import key_refused, take_replaced_key
-from arbora.fleet.reachable_address import ALLOW_HOST
+from arbora.fleet.reachable_address import ALLOW_HOST, server_refusal
 from arbora.fleet.release_proof import fleet_faults, known_facts
 from arbora.fleet.server_registry import install_registry_view, registry_view
 from arbora.observability.boot_phases import boot_mark
@@ -138,6 +138,14 @@ class FleetStart:
             logger.warning("%s is served; a later step failed", name, exc_info=True)
             return False
 
+    async def _is_reached(
+        self, name: str, limit_s: float, slots: asyncio.Semaphore
+    ) -> bool:
+        """Whether the server answers at an address that arbora may reach."""
+        if await _leads_inside(name, limit_s):
+            return False
+        return await self._answers(name, limit_s, slots)
+
     async def _answers(
         self, name: str, limit_s: float, slots: asyncio.Semaphore
     ) -> bool:
@@ -156,7 +164,7 @@ class FleetStart:
         self._told(name, False)
         pause_s = PAUSE_S
         while not await self._stops_within(pause_s) and self._may_try(name):
-            if await self._answers(name, LATER_LIMIT_S, self._later_slots):
+            if await self._is_reached(name, LATER_LIMIT_S, self._later_slots):
                 logger.info("the configured server %s answered", name)
                 self._firsts[name] = Future()  # known again after the proof
                 self.late_answer()
@@ -181,13 +189,23 @@ class FleetStart:
                 logger.warning("a pack's effects are not recorded", exc_info=True)
 
     async def _watch_keys(self, tries: asyncio.TaskGroup) -> None:
-        """Ask a server again whose refused listener key was replaced, once for each key."""
+        """Ask a server again whose refused listener key was replaced, once for each key,
+        and one whose name does not lead to a private address any more."""
         # A start that keeps no records ends after its handshakes.
         while self._remember and not await self._stops_within(KEY_PAUSE_S):
-            view = registry_view()
-            for name in filter(key_refused, tuple(view.listener_keys) if view else ()):
-                if await self._new_key_for(name):
-                    tries.create_task(self._again(name))
+            for name in await self._opened(registry_view()):
+                tries.create_task(self._again(name))
+
+    async def _opened(self, view: Any) -> list[str]:
+        """The servers whose key was replaced, or whose name leads to an open address."""
+        if not view:
+            return []
+        closed = filter(key_refused, tuple(view.listener_keys))
+        opened = [name for name in closed if await self._new_key_for(name)]
+        for name in tuple(view.leads_inside):
+            if not await _leads_inside(name, FIRST_LIMIT_S):
+                opened.append(name)
+        return opened
 
     async def _new_key_for(self, name: str) -> bool:
         config = self._mux.fleet.config
@@ -202,7 +220,7 @@ class FleetStart:
     async def _first(self, name: str) -> str | None:
         """The first try; the name when a later one is needed."""
         try:
-            answered = await self._answers(name, FIRST_LIMIT_S, self._slots)
+            answered = await self._is_reached(name, FIRST_LIMIT_S, self._slots)
             return None if answered else name
         except Exception:  # one server never ends the start of the others
             logger.warning("the handshake with %s failed", name, exc_info=True)
@@ -269,6 +287,22 @@ class FleetStart:
 
 def _needs_a_person(name: str) -> bool:
     return key_refused(name) or bool(known_facts(name).address)
+
+
+async def _leads_inside(name: str, limit_s: float) -> bool:
+    """Whether arbora may not reach the server by what its name resolves to now.
+
+    A name service that does not answer in time is no refusal; the connection says so.
+    """
+    known = bool(known_facts(name).address)
+    try:
+        async with asyncio.timeout(limit_s):
+            refused = bool(await server_refusal(name))
+    except TimeoutError:
+        return known
+    if refused and not known:
+        _name_refused_addresses()
+    return refused
 
 
 def _name_refused_addresses() -> None:

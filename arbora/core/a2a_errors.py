@@ -12,12 +12,27 @@ __all__ = [
     "A2AIdempotencyConflict",
     "A2ARunLimitNotEnforced",
     "A2ARunLimitReached",
+    "A2ATaskEnded",
     "A2ATaskIdInvalid",
+    "A2ATaskNotCancelable",
+    "A2ATaskUnknown",
 ]
 
 
 class A2ATaskIdInvalid(ValueError):
     """The text is no id of an A2A task, so no task can have it."""
+
+
+class A2ATaskNotCancelable(RuntimeError):
+    """A task is unknown, terminal, or held by a non-cancelable authority."""
+
+
+class A2ATaskUnknown(A2ATaskNotCancelable):
+    """The caller has no such task; nothing was asked of the engine's queue."""
+
+
+class A2ATaskEnded(A2ATaskNotCancelable):
+    """The task had ended before; nothing was asked of the engine's queue."""
 
 
 class A2AIdempotencyConflict(RuntimeError):

@@ -25,7 +25,10 @@ from arbora.api.domain.a2a.models import (
 from arbora.core.a2a_errors import (
     A2ADelegationUnavailable,
     A2AIdempotencyConflict,
+    A2ATaskEnded,
     A2ATaskIdInvalid,
+    A2ATaskNotCancelable,
+    A2ATaskUnknown,
 )
 from arbora.core.agent_names import OWN_WORK_SCOPE
 from arbora.core.settings import RuntimeConfig
@@ -119,10 +122,6 @@ class TaskOutputs:
 
 class A2AContextUnavailable(RuntimeError):
     """The durable context ownership reader could not supply a bounded answer."""
-
-
-class A2ATaskNotCancelable(RuntimeError):
-    """A task is unknown, terminal, or held by a non-cancelable authority."""
 
 
 class A2AStreamingUnavailable(RuntimeError):
@@ -1360,13 +1359,13 @@ class WorkItemA2AAuthority:
         cancellation_session = self._session(OWN_WORK_SCOPE)
         item = await asyncio.to_thread(self._authorized_item, task_id, OWN_WORK_SCOPE)
         if item is None:
-            raise A2ATaskNotCancelable("A2A task is not cancelable")
+            raise A2ATaskUnknown("A2A task is not cancelable")
         run_id = str(item["metadata"].get("a2a_run_id") or task_id)
         if item.get("status") == "cancelled":
             self._origins.revoke(cancellation_session, run_id)
             return self.project_held(item, task_id=task_id)
         if item.get("status") in _TERMINAL:
-            raise A2ATaskNotCancelable("A2A task is not cancelable")
+            raise A2ATaskEnded("A2A task is not cancelable")
         from arbora import work_items
 
         _engine, work_engine = self._engine()

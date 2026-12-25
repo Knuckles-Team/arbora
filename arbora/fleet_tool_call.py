@@ -13,7 +13,7 @@ import asyncio
 import concurrent.futures
 import contextvars
 import json
-from collections.abc import Callable, Coroutine, Iterator
+from collections.abc import Callable, Collection, Coroutine, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from types import MappingProxyType
@@ -21,7 +21,7 @@ from typing import Any
 
 from arbora.core.environment import read_env
 from arbora.core.settings import RuntimeConfig
-from arbora.fleet.listener_key import key_refusal, keyed_auth
+from arbora.fleet.listener_key import key_refusal
 from arbora.fleet.reachable_address import (
     AddressRefused,
     require_reachable,
@@ -54,10 +54,9 @@ def _server_entry(server: str) -> dict[str, Any]:
     return entry
 
 
-def _with_key(server: str, auth: Any) -> dict[str, Any]:
-    """The entry of a server; one with a url gets the auth that adds its listener key."""
-    entry = _server_entry(server)
-    return {"auth": auth, **entry} if entry.get("url") else entry
+def _target_entry(server: str, url: str) -> dict[str, Any]:
+    """What to connect to: the given address, else the configured entry."""
+    return {"url": url} if url else _server_entry(server)
 
 
 def _arguments(action: str, params: dict[str, Any], params_style: str) -> dict:
@@ -184,15 +183,36 @@ def _runner_for(policy: Any, client: Any) -> Callable[..., Any]:
 
 
 def _connector_client(
-    server: str, url: str, timeout: float, config: RuntimeConfig
+    server: str,
+    entry: Mapping[str, Any],
+    timeout: float,
+    hosts: Collection[str],
+    config: RuntimeConfig,
 ) -> Any:
-    """The client of a connector; its requests carry the listener key."""
+    """The client of a connector; its requests carry the listener key.
+
+    A remote one is reached only at an address that was judged for that very request.
+    """
     from fastmcp import Client
 
-    auth = keyed_auth(None, config)
-    mounted: Any = url or {"mcpServers": {server: _with_key(server, auth)}}
+    from arbora.fleet.external_transport import checked_http_transport
+
+    address = str(entry.get("url") or "")
+    mounted: Any = {"mcpServers": {server: dict(entry)}}
+    if address:
+        mounted = checked_http_transport(
+            address,
+            sse=_speaks_sse(address, entry),
+            headers=entry.get("headers"),
+            hosts=hosts,
+            config=config,
+        )
     # release-gate: covered by arbora.fleet_tool_call._gated_call
-    return Client(mounted, timeout=timeout, auth=auth if url else None)
+    return Client(mounted, timeout=timeout)
+
+
+def _speaks_sse(address: str, entry: Mapping[str, Any]) -> bool:
+    return entry.get("transport") == "sse" or address.rstrip("/").endswith("/sse")
 
 
 def _host_config(config: RuntimeConfig | None) -> RuntimeConfig:
@@ -202,14 +222,20 @@ def _host_config(config: RuntimeConfig | None) -> RuntimeConfig:
     return config
 
 
-async def _require_address(policy: Any, url: str, config: RuntimeConfig) -> None:
+def _named_hosts(
+    policy: Any, entry: Mapping[str, Any], config: RuntimeConfig
+) -> tuple[str, ...]:
+    """The private hosts that the operator named: for all connectors, and for this one."""
+    held = getattr(policy.registration, "allowed_private_hosts", ())
+    own = entry.get("allowed_private_hosts") or ()
+    return (*config.mcp_http_allowed_private_hosts, *held, *own)
+
+
+async def _require_address(entry: Mapping[str, Any], hosts: Collection[str]) -> None:
     """Refuse an address that arbora may not reach, before the client opens."""
-    held = policy.registration
-    hosts = config.mcp_http_allowed_private_hosts
-    own = held.allowed_private_hosts if held is not None else ()
-    address, named = url or getattr(held, "url", ""), (*hosts, *own)
-    require_reachable(address, named)
-    await require_resolved(address, named)
+    address = str(entry.get("url") or "")
+    require_reachable(address, hosts)
+    await require_resolved(address, hosts)
 
 
 async def _call_connector(
@@ -228,8 +254,10 @@ async def _call_connector(
     if client is None:
         _require_unattended(_registered(policy, server), tool)
         host = _host_config(config)
-        await _require_address(policy, url, host)
-        client = _connector_client(server, url, timeout, host)
+        entry = _target_entry(server, url)
+        named = _named_hosts(policy, entry, host)
+        await _require_address(entry, named)
+        client = _connector_client(server, entry, timeout, named, host)
     return await _gated_call(
         client, tool, arguments, server or "fleet", timeout, credential, policy, gate
     )

@@ -11,7 +11,7 @@ process-wide setting.
 from __future__ import annotations
 
 import contextlib
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Collection, Mapping
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -20,7 +20,7 @@ from arbora.fleet.reachable_address import require_reachable, require_resolved
 from arbora.fleet.server_class import closed_environment
 from arbora.fleet.server_registry import ServerRegistration
 
-__all__ = ["declared_headers", "external_transport"]
+__all__ = ["checked_http_transport", "declared_headers", "external_transport"]
 
 
 def declared_headers(registration: ServerRegistration, config: Any) -> dict[str, str]:
@@ -58,10 +58,8 @@ def _timeout(value: Any) -> Any:
     )
 
 
-def _client_factory(registration: ServerRegistration) -> Any:
+def _client_factory(hosts: Collection[str]) -> Any:
     from arbora.core.transport import create_async_http_client
-
-    hosts = list(registration.allowed_private_hosts)
 
     def factory(
         headers: dict[str, str] | None = None,
@@ -87,11 +85,7 @@ async def external_transport(
     registration: ServerRegistration, *, config: Any
 ) -> AsyncIterator[Any]:
     """A fastmcp transport for one external server; closes its private home on exit."""
-    from fastmcp.client.transports import (
-        SSETransport,
-        StdioTransport,
-        StreamableHttpTransport,
-    )
+    from fastmcp.client.transports import StdioTransport
 
     if registration.transport == "stdio":
         from arbora.core.environment import inherited_environment
@@ -118,16 +112,39 @@ async def external_transport(
                 keep_alive=False,
             )
         return
-    require_reachable(registration.url, registration.allowed_private_hosts)
-    await require_resolved(registration.url, registration.allowed_private_hosts)
+    hosts = registration.allowed_private_hosts
+    require_reachable(registration.url, hosts)
+    await require_resolved(registration.url, hosts)
     headers = declared_headers(registration, config)
-    factory = _client_factory(registration)
+    yield checked_http_transport(
+        registration.url,
+        sse=registration.transport == "sse",
+        headers=headers,
+        hosts=hosts,
+        config=config,
+    )
+
+
+def checked_http_transport(
+    url: str,
+    *,
+    sse: bool,
+    headers: Mapping[str, str] | None,
+    hosts: Collection[str],
+    config: Any,
+) -> Any:
+    """A fastmcp transport whose every request goes only to an address that was judged.
+
+    ``hosts`` are the private hosts that the operator named (ARBORA-FLEET-R101.49).
+    """
+    from fastmcp.client.transports import SSETransport, StreamableHttpTransport
+
     # The client of the factory is of the local HTTP library, and so is its auth.
     auth: Any = ListenerKeyAuth(None, config)
-    cls = SSETransport if registration.transport == "sse" else StreamableHttpTransport
-    yield cls(
-        registration.url,
-        headers=headers or None,
+    cls = SSETransport if sse else StreamableHttpTransport
+    return cls(
+        url,
+        headers=dict(headers or {}),
         auth=auth,
-        httpx_client_factory=factory,
+        httpx_client_factory=_client_factory(hosts),
     )

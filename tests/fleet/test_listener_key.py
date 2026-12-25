@@ -172,7 +172,9 @@ async def test_the_path_of_a_connector_carries_the_key_too(
     assert door[1].requests and _sent(door[1]) == {KEY}
 
     door[1].requests.clear()
-    async with open_tool_client(door[0], config=RuntimeConfig()) as client:
+    config = RuntimeConfig()
+    config.mcp_http_allowed_private_hosts = ["127.0.0.1"]
+    async with open_tool_client(door[0], config=config) as client:
         assert client
     assert door[1].requests and _sent(door[1]) == {KEY}
 

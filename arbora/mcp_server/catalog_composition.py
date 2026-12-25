@@ -13,6 +13,7 @@ from arbora.api.domain.fleet.catalog_reader import (
 )
 from arbora.core.environment import read_env
 from arbora.core.turns import in_turn
+from arbora.fleet.catalog_sources import servers_for_scopes
 from arbora.fleet.epistemic_adapter import GeneratedFleetCatalogPort, GraphBinder
 from arbora.fleet.stored_bodies import StoredBodies
 from arbora.fleet.tool_rows import tool_row_reader
@@ -29,18 +30,18 @@ from arbora.semantic_content import (
 )
 
 CatalogPortsFactory = Callable[
-    [Any, Any], tuple[WorkflowCatalogReadPort, AgentCatalogReadPort]
+    [Any], tuple[WorkflowCatalogReadPort, AgentCatalogReadPort]
 ]
 
 
 def _public_au_catalog_ports(
-    engine: Any, session: Any
+    engine: Any,
 ) -> tuple[WorkflowCatalogReadPort, AgentCatalogReadPort]:
     """Resolve only AU's public execution/control-plane application seam."""
 
     from arbora.api.contracts import catalog_read_ports
 
-    return catalog_read_ports(engine, session)
+    return catalog_read_ports(engine)
 
 
 #: How long one verified fleet snapshot is reused (seconds). A full read of a
@@ -60,7 +61,7 @@ def _catalog_snapshot_ttl_s() -> float:
 
 
 def _use_process_session(session: Any) -> AbstractContextManager[object]:
-    """Bind the Arbora process session for one browser catalog read."""
+    """Bind the Arbora process session for one read of the fleet."""
 
     from arbora.security.session import use_session
 
@@ -141,15 +142,16 @@ def install_catalog_authorities(
             scope=lambda: _use_process_session(session),
         )
     )
-    workflows, agents = catalog_ports_factory(engine, session)
+    workflows, agents = catalog_ports_factory(engine)
     configure_enhanced_catalog(
         gateway,
         EnhancedCatalogAuthority(
             fleet=reader,
             workflows=workflows,
             agents=agents,
+            shown=servers_for_scopes,
+            fleet_scope=lambda: _use_process_session(session),
         ),
-        authority_scope=lambda: _use_process_session(session),
     )
     deferred_fleet.install(reader)
     return reader

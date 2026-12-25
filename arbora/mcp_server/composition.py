@@ -1202,6 +1202,9 @@ class NativeGatewayApplication:
         engine_provider: Callable[[], Any],
         caches: HostCaches,
     ) -> None:
+        from arbora.api.http.held_write import OpenPlans
+
+        self._open_plans = OpenPlans()
         self._engine_provider = engine_provider
         self._invocation = invocation
         self._fleet = fleet
@@ -1218,21 +1221,33 @@ class NativeGatewayApplication:
         *,
         request: Any,
         idempotency_key: str | None = None,
+        plan_ref: str | None = None,
     ) -> Any:
+        from arbora.api.http.held_write import ask_or_plan, request_name
         from arbora.api.invoke.pipeline import OperationRefused, invoke
         from arbora.api.registry import Surface
         from arbora.security.operation_result import OpError
 
-        if self._invocation is None:
+        hosted = self._invocation
+        if hosted is None:
             raise OperationRefused("UNAVAILABLE", {"capability": "invoke"})
-        caller = await self._invocation.authenticator.authenticate(request)
-        result = await invoke(
-            op_id,
-            params,
-            caller,
-            Surface.HTTP,
-            services=self._invocation.services,
-            idempotency_key=idempotency_key,
+        caller = await hosted.authenticator.authenticate(request)
+        # The key is not part of the name: a route of the page makes a new one each time.
+        result = await ask_or_plan(
+            lambda planned: invoke(
+                op_id,
+                params,
+                caller,
+                Surface.HTTP,
+                services=hosted.services,
+                idempotency_key=idempotency_key,
+                plan_ref=plan_ref,
+                require_plan=planned,
+            ),
+            self._open_plans,
+            lambda: request_name(caller, op_id, params, None),
+            False,
+            plan_ref,
         )
         if isinstance(result, OpError):
             raise OperationRefused(result.code, result.details)

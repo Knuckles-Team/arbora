@@ -37,8 +37,20 @@ def _service_auth(config: RuntimeConfig) -> Any:
     return ListenerKeyAuth(child_auth(None, config), config)
 
 
-def _http_client_factory(trust: Any, default_timeout: float) -> Any:
-    """An httpx client factory closing over the resolved TLS policy and timeout."""
+def _named_hosts(policy: Any, config: RuntimeConfig) -> tuple[str, ...]:
+    """The private hosts that the operator named for this server (ARBORA-FLEET-R101.49)."""
+    own = getattr(policy.registration, "allowed_private_hosts", ())
+    return (*config.mcp_http_allowed_private_hosts, *own)
+
+
+def _http_client_factory(
+    trust: Any, default_timeout: float, hosts: tuple[str, ...]
+) -> Any:
+    """An httpx client factory closing over the resolved TLS policy and timeout.
+
+    Each request goes only to an address that was judged for it; ``hosts`` are the named
+    private ones.
+    """
     from arbora.core.transport import create_async_http_client
 
     def factory(
@@ -53,6 +65,8 @@ def _http_client_factory(trust: Any, default_timeout: float) -> Any:
             auth=auth,
             timeout=_local_timeout(timeout, default_timeout),
             follow_redirects=follow_redirects,
+            pin_egress=True,
+            allowed_private_hosts=hosts,
             **trust.httpx_kwargs(),
         )
 
@@ -91,24 +105,26 @@ def build_url_toolset(
     """
     from pydantic_ai.mcp import MCPToolset, SSETransport, StreamableHttpTransport
 
-    from arbora.core.httpx_boundary import coerce_httpx2_auth
     from arbora.core.transport import resolve_configured_tls_profile
     from arbora.fleet.protocol_compat import force_legacy_protocol_mode
+    from arbora.fleet.server_class import policy_for_url
 
     trust = resolve_configured_tls_profile("mcp")
     try:
-        auth = _toolset_auth(url, config)
+        policy = policy_for_url(url)
+        auth = _toolset_auth(policy, config)
+        client = _http_client_factory(trust, timeout, _named_hosts(policy, config))
         if str(url).rstrip("/").lower().endswith("/sse"):
             transport: Any = SSETransport(
                 url,
-                auth=coerce_httpx2_auth(auth),
-                httpx_client_factory=_http_client_factory(trust, timeout),
+                auth=auth,
+                httpx_client_factory=client,
             )
         else:
             transport = StreamableHttpTransport(
                 url,
                 auth=auth,
-                httpx_client_factory=_http_client_factory(trust, timeout),
+                httpx_client_factory=client,
             )
         toolset = (
             MCPToolset(transport, id=toolset_id, process_tool_call=_asked_call)
@@ -197,15 +213,12 @@ def _refuse_external_toolset(policy: Any) -> None:
         )
 
 
-def _toolset_auth(url: str, config: RuntimeConfig) -> Any:
+def _toolset_auth(policy: Any, config: RuntimeConfig) -> Any:
     """The service credential of a toolset URL.
 
     It goes only to arbora's own door or a registered connector; any other URL
     gets none (ARBORA-FLEET-R101.5).
     """
-    from arbora.fleet.server_class import policy_for_url
-
-    policy = policy_for_url(url)
     _refuse_external_toolset(policy)
     return {True: _service_auth, False: _no_auth}[policy.sends_arbora_credentials](
         config
@@ -219,8 +232,7 @@ def _target_policy(target: Any) -> Any:
     """
     from arbora.fleet.server_class import ServerClassConflict, policy_for_url
 
-    url = isinstance(target, str) and target.startswith(("http://", "https://"))
-    policy = {True: policy_for_url, False: _launched_policy}[url](target)
+    policy = {True: policy_for_url, False: _launched_policy}[_is_url(target)](target)
     if not policy.callable:
         raise ServerClassConflict("toolset", "a pending server is not callable")
     return policy
@@ -255,10 +267,8 @@ def _no_auth(*_ignored: Any) -> Any:
 
 
 def _http_service_auth(target: str, config: RuntimeConfig) -> Any:
-    from arbora.core.httpx_boundary import coerce_httpx2_auth
-
-    http = target.startswith(("http://", "https://"))
-    return coerce_httpx2_auth(_service_auth(config)) if http else None
+    # The client of a URL is of the local HTTP library, and so is its auth.
+    return _service_auth(config) if _is_url(target) else None
 
 
 @contextlib.asynccontextmanager
@@ -273,9 +283,9 @@ async def _client_for(
     registration = (
         policy.registration if policy.server_class.value == "external" else None
     )
-    scope = {True: external_transport, False: _plain_transport}[
-        registration is not None
-    ]
+    judged = functools.partial(_judged_transport, hosts=_named_hosts(policy, config))
+    own: Any = {True: judged, False: _plain_transport}[_is_url(target)]
+    scope: Any = {True: external_transport, False: own}[registration is not None]
     async with scope(registration or target, config=config) as transport:
         auth = _service_credential(target, policy, config)
         async with Client(transport, timeout=timeout, auth=auth) as client:
@@ -287,6 +297,25 @@ async def _client_for(
 @contextlib.asynccontextmanager
 async def _plain_transport(target: Any, *, config: RuntimeConfig) -> AsyncIterator[Any]:
     yield target
+
+
+@contextlib.asynccontextmanager
+async def _judged_transport(
+    target: str, *, config: RuntimeConfig, hosts: tuple[str, ...]
+) -> AsyncIterator[Any]:
+    """A URL over the client that judges the address of each request."""
+    from arbora.fleet.external_transport import checked_http_transport
+    from arbora.fleet.reachable_address import require_resolved
+
+    await require_resolved(target, hosts)
+    sse = target.rstrip("/").lower().endswith("/sse")
+    yield checked_http_transport(
+        target, sse=sse, headers=None, hosts=hosts, config=config
+    )
+
+
+def _is_url(target: Any) -> bool:
+    return isinstance(target, str) and target.startswith(("http://", "https://"))
 
 
 @contextlib.asynccontextmanager

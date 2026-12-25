@@ -126,6 +126,21 @@ def _is_named(host: str, options: EgressOptions) -> bool:
     return host.lower().rstrip(".") in named
 
 
+def _copy(request: httpx.Request) -> httpx.Request:
+    """The request for the pinned transport, which writes the dialled address into it.
+
+    The caller builds a redirect, or the next try after a new login, from its own request,
+    so that one keeps the address by its name.
+    """
+    return httpx.Request(
+        request.method,
+        request.url,
+        headers=request.headers,
+        stream=request.stream,
+        extensions=dict(request.extensions),
+    )
+
+
 class _CheckedTransport(httpx.BaseTransport):
     """Checks the host of each request, and of an unnamed one the address it resolves to.
 
@@ -143,8 +158,15 @@ class _CheckedTransport(httpx.BaseTransport):
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
         check_egress_destination(request.url.host, self._options)
-        named = _is_named(request.url.host, self._options)
-        return {True: self._inner, False: self._pinned}[named].handle_request(request)
+        way, sent = self._way_for(request)
+        return way.handle_request(sent)
+
+    def _way_for(
+        self, request: httpx.Request
+    ) -> tuple[httpx.BaseTransport, httpx.Request]:
+        if _is_named(request.url.host, self._options):
+            return self._inner, request
+        return self._pinned, _copy(request)
 
     def close(self) -> None:
         self._inner.close()
@@ -162,9 +184,15 @@ class _AsyncCheckedTransport(httpx.AsyncBaseTransport):
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         check_egress_destination(request.url.host, self._options)
-        named = _is_named(request.url.host, self._options)
-        way = {True: self._inner, False: self._pinned}[named]
-        return await way.handle_async_request(request)
+        way, sent = self._way_for(request)
+        return await way.handle_async_request(sent)
+
+    def _way_for(
+        self, request: httpx.Request
+    ) -> tuple[httpx.AsyncBaseTransport, httpx.Request]:
+        if _is_named(request.url.host, self._options):
+            return self._inner, request
+        return self._pinned, _copy(request)
 
     async def aclose(self) -> None:
         await self._inner.aclose()

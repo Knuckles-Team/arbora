@@ -40,7 +40,10 @@ def delegate(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
     monkeypatch.setattr(
         fleet_tool_call,
         "_server_entry",
-        lambda server: {"url": "http://127.0.0.1:9/mcp"},
+        lambda server: {
+            "url": "http://127.0.0.1:9/mcp",
+            "allowed_private_hosts": ["127.0.0.1"],
+        },
     )
     return seen
 

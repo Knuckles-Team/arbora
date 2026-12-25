@@ -56,6 +56,7 @@ _SERVICE_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\Z")
 _HYDRATION_SOURCE_RE = re.compile(r"[A-Za-z0-9_.-]{1,128}")
 #: Bound on how many widget ids one ``subscribe`` message may name.
 _MAX_SUBSCRIBE_WIDGET_IDS = 256
+_SYNC = "ingest.sources.sync"
 #: Bound on census pages read to list the widgets.
 _CENSUS_PAGES = 20
 #: Push cadence after the initial snapshot. Matches the aggregator read cache.
@@ -332,15 +333,24 @@ async def daemon_shards(request: Request) -> dict[str, Any]:
 
 
 @route("POST", "/daemon/start")
-async def daemon_start(request: Request) -> dict[str, Any]:
-    """Ensure the consolidated KG host daemon runs in this process."""
+async def daemon_start(request: Request) -> JSONResponse:
+    """Say that nothing is started from here: the engine runs the background work."""
     _require_dashboard_write(request)
-    from arbora.gateway.daemon import daemon_status as _status
-    from arbora.gateway.daemon import start_host_daemon
+    return JSONResponse({"detail": dict(_NOTHING_TO_START)}, status_code=503)
 
-    start_host_daemon(request.app.state.host.authority.signer)
-    return _status(_gateway_engine_or_none(request))
 
+_NOTHING_TO_START = MappingProxyType(
+    {
+        "code": "UNAVAILABLE",
+        "message": (
+            "Nothing is started from here. The engine runs the background work itself; "
+            "GET /api/dashboard/daemon/status shows its state."
+        ),
+    }
+)
+
+#: The refusals that carry the plan of the call for the person to confirm.
+_QUESTIONS = frozenset({"CONFIRMATION_REQUIRED", "STEP_UP_REQUIRED"})
 
 #: Refusal codes of a served operation, mapped to the dashboard's HTTP statuses.
 _REFUSAL_STATUS = MappingProxyType(
@@ -359,15 +369,15 @@ async def _served(
     request: Request,
     op_id: str,
     params: dict[str, Any],
-    *,
-    idempotency_key: str | None = None,
+    **sent: str | None,
 ) -> Any:
     """Call one served operation as the dashboard caller (ARBORA-OPS-R039.7).
 
     The call goes through the one invoke pipeline under the caller's own
     verified identity. Refusals keep the dashboard's status codes: 400 for an
     invalid or unknown source, 401/403 for authority, and 500 for the rest,
-    including a gateway that has no application composed.
+    including a gateway that has no application composed. A call that waits for a
+    confirmation raises its refusal, with the plan.
     """
     from arbora.api.http.auth import HTTPAuthenticationError
     from arbora.api.invoke.pipeline import OperationRefused
@@ -376,15 +386,14 @@ async def _served(
         value = (
             await gateway_of(request)
             .application()
-            .invoke_operation(
-                op_id, params, request=request, idempotency_key=idempotency_key
-            )
+            .invoke_operation(op_id, params, request=request, **sent)
         )
     except HTTPAuthenticationError as exc:
         raise HTTPException(
             status_code=401, detail=public_error_payload(exc, logger=logger)
         ) from None
     except OperationRefused as exc:
+        _let_a_question_through(exc)
         status = _REFUSAL_STATUS.get(exc.code, 500)
         raise HTTPException(
             status_code=status,
@@ -409,6 +418,23 @@ async def _served(
     return value
 
 
+def _let_a_question_through(refused: Any) -> None:
+    if refused.code in _QUESTIONS:
+        raise refused
+
+
+def _question(op_id: str, refused: Any) -> tuple[int, dict[str, Any]]:
+    """The answer of the operation API to a held call, with the plan and the next step."""
+    from arbora.api.errors import to_envelope
+    from arbora.api.http.held_write import say_next_step
+
+    status, envelope = to_envelope(
+        refused, op=op_id, request_id=uuid.uuid4().hex, registry_digest="unknown"
+    )
+    # These routes know no registry, so the answer has no ``meta``.
+    return status, say_next_step({"ok": False, "error": envelope["error"]})
+
+
 def _reader(request: Any) -> WidgetReader:
     """``ecosystem.widgets.read`` as the caller of ``request`` (ARBORA-OPS-R914)."""
 
@@ -418,14 +444,23 @@ def _reader(request: Any) -> WidgetReader:
     return read
 
 
-async def _sync_source(request: Request, source_id: str) -> dict[str, Any]:
-    receipt = await _served(
-        request,
-        "ingest.sources.sync",
-        {"source_id": source_id, "mode": "incremental"},
-        idempotency_key=f"dashboard-hydrate-{uuid.uuid4().hex}",
-    )
-    return dict(receipt)
+async def _synced_or_asked(
+    request: Request, source_id: str, plan_ref: str | None = None
+) -> tuple[int, dict[str, Any]]:
+    """The status and the receipt of one sync, or the question with its plan."""
+    from arbora.api.invoke.pipeline import OperationRefused
+
+    try:
+        receipt = await _served(
+            request,
+            _SYNC,
+            {"source_id": source_id, "mode": "incremental"},
+            idempotency_key=f"dashboard-hydrate-{uuid.uuid4().hex}",
+            plan_ref=plan_ref,
+        )
+    except OperationRefused as held:
+        return _question(_SYNC, held)
+    return 200, dict(receipt)
 
 
 async def _source_ids(request: Request) -> list[str]:
@@ -434,20 +469,33 @@ async def _source_ids(request: Request) -> list[str]:
 
 
 @route("POST", "/hydrate/{source}")
-async def trigger_hydration(source: str, request: Request) -> dict[str, Any]:
-    """Trigger hydration for one external source through served ingest."""
+async def trigger_hydration(source: str, request: Request) -> JSONResponse:
+    """Trigger hydration for one external source through served ingest.
+
+    A call that waits for a confirmation answers with its plan, as the operation API
+    does; the same request with ``Arbora-Plan-Ref`` confirms it.
+    """
+    from arbora.api.http.held_write import PLAN_HEADER
+
     _require_dashboard_write(request)
     if not _HYDRATION_SOURCE_RE.fullmatch(source):
         raise HTTPException(status_code=422, detail="invalid hydration source")
-    return await _sync_source(request, source)
+    status, body = await _synced_or_asked(
+        request, source, request.headers.get(PLAN_HEADER)
+    )
+    return JSONResponse(body, status_code=status)
 
 
 @route("POST", "/hydrate")
 async def trigger_all_hydration(request: Request) -> dict[str, Any]:
-    """Trigger hydration for every configured source in sequence."""
+    """Trigger hydration for every configured source in sequence.
+
+    Each source has its own answer. One that waits for a confirmation carries its plan,
+    which is sent back to ``/hydrate/{source}``.
+    """
     _require_dashboard_write(request)
     return {
-        source_id: await _sync_source(request, source_id)
+        source_id: (await _synced_or_asked(request, source_id))[1]
         for source_id in await _source_ids(request)
     }
 

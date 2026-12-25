@@ -41,7 +41,7 @@ from arbora.fleet.declared_addresses import (
     declares,
     undeclared_inputs,
 )
-from arbora.fleet.reachable_address import ALLOW_HOST, address_fault
+from arbora.fleet.reachable_address import ALLOW_HOST, resolved_fault
 from arbora.security.own_secrets import names_own_secret
 from arbora.security.service_addresses import bind_address_rule
 from arbora.unique_records import create_record
@@ -356,6 +356,9 @@ class ServerRegistryView:
         #: The private hosts that the deployment lets arbora reach; ``None``: not known,
         #: so no address is judged before the connection (ARBORA-FLEET-R101.49).
         self.private_hosts: tuple[str, ...] | None = None
+        #: The servers whose name led to a private address when arbora looked last, each
+        #: with the address and the named hosts that this counts for (R101.49).
+        self.leads_inside: dict[str, tuple[str, tuple[str, ...]]] = {}
         #: The recorded servers of the fleet file that it names no longer.
         self.gone: frozenset[str] = frozenset()
 
@@ -789,7 +792,7 @@ def _check_address(registration: ServerRegistration, config: RuntimeConfig) -> N
         *config.mcp_http_allowed_private_hosts,
         *registration.allowed_private_hosts,
     )
-    code = address_fault(registration.url, hosts)
+    code = resolved_fault(registration.url, hosts)
     if code:
         raise RegistryRefused(code, ALLOW_HOST)
 
