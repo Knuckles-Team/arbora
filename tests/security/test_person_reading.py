@@ -177,15 +177,18 @@ def test_a_part_that_took_longer_makes_the_older_one_be_read_again(
     monkeypatch.setattr(person_reading, "ONE_MOMENT_S", 0.05)
     real = engine.cutoff
 
+    waits = iter((0.15, 0))
+
     async def slow(principal: str) -> Cutoff:
-        await asyncio.sleep(0.15)
+        await asyncio.sleep(next(waits))
         engine.scopes["usr:1"] = ("kg:read",)
         return await real(principal)
 
     monkeypatch.setattr(engine, "cutoff", slow)
     actor = asyncio.run(_named(people, _claims()))
     assert "work:write" not in actor.roles
-    assert engine.reads == ["current", "cutoff", "current"]
+    # The slow one is read again too: nobody knows from which moment its answer is.
+    assert sorted(engine.reads) == ["current", "current", "cutoff", "cutoff"]
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R063")
@@ -199,7 +202,35 @@ def test_parts_that_stay_apart_are_no_reading(monkeypatch: pytest.MonkeyPatch) -
         return "read"
 
     found = asyncio.run(person_reading.at_one_moment(answer, answer))
-    assert sorted(type(one).__name__ for one in found) == ["RuntimeError", "str"]
+    assert [type(one) for one in found] == [RuntimeError, RuntimeError]
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R063")
+@pytest.mark.parametrize("slow", [0, 1], ids=["the first", "the second"])
+def test_an_answer_from_before_the_moment_is_read_again(
+    monkeypatch: pytest.MonkeyPatch, slow: int
+) -> None:
+    """Both reads end together, but one of them holds the state from long before."""
+    monkeypatch.setattr(person_reading, "ONE_MOMENT_S", 0.05)
+    held = {"rights": "all"}
+    began: list[int] = []
+
+    def read(number: int) -> Any:
+        async def answer() -> str:
+            began.append(number)
+            seen = held["rights"]
+            if began.count(number) == 1 and number == slow:
+                await asyncio.sleep(0.1)
+            elif began.count(number) == 1:
+                await asyncio.sleep(0.09)
+                held["rights"] = seen = "none"
+            return seen
+
+        return answer
+
+    found = asyncio.run(person_reading.at_one_moment(read(0), read(1)))
+    assert found == ["none", "none"]
+    assert sorted(began) == [0, 0, 1, 1]
 
 
 def test_a_sign_in_that_changes_the_roles_reads_again(

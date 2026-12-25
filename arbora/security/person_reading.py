@@ -46,7 +46,7 @@ logger = logging.getLogger(__name__)
 _KEY = "arbora.person_reading"
 #: A request that waited longer than this in between reads again.
 RIGHT_AWAY_S = 1.0
-#: Parts of one person that ended further apart than this are not one reading.
+#: From the start of the first part to the end of the last one, at most.
 ONE_MOMENT_S = 1.0
 #: How often the parts of one person are read until they are from one moment.
 _TOGETHER_TRIES = 3
@@ -74,9 +74,10 @@ class PersonReading:
 async def at_one_moment(*reads: Callable[[], Awaitable[Any]]) -> list[Any]:
     """The answers of ``reads``, or their faults, all from about the same moment.
 
-    A read that is repeated after a fault ends later than the others. What was read
-    before it can be old by then, and a right that was taken meanwhile would be missed.
-    So the older ones are read again; when that does not help, they count as unread.
+    An answer tells the state at some moment after its read began. A slow or repeated read
+    can therefore be old when the last one ends, and a right that was taken meanwhile would
+    be missed. So each read that began too long before that end is made again; when that
+    does not help, it counts as unread.
     """
     parts = _Parts(reads)
     older = list(range(len(reads)))
@@ -91,22 +92,24 @@ async def at_one_moment(*reads: Callable[[], Awaitable[Any]]) -> list[Any]:
 
 
 class _Parts:
-    """What each read of one person answered, and when it ended."""
+    """What each read of one person answered, when it began and when it ended."""
 
     def __init__(self, reads: Sequence[Callable[[], Awaitable[Any]]]) -> None:
         self._reads = reads
+        self._began = [0.0] * len(reads)
         self._ended = [0.0] * len(reads)
         self.answers: list[Any] = [None] * len(reads)
 
     async def ask(self, number: int) -> None:
+        self._began[number] = time.monotonic()
         asked = (self._reads[number](),)
         (self.answers[number],) = await asyncio.gather(*asked, return_exceptions=True)
         self._ended[number] = time.monotonic()
 
     def older(self) -> list[int]:
-        """The reads that ended too long before the last one."""
+        """The reads that began too long before the last one ended."""
         first = max(self._ended) - ONE_MOMENT_S
-        return [number for number, end in enumerate(self._ended) if end < first]
+        return [number for number, began in enumerate(self._began) if began < first]
 
     def has_fault(self) -> bool:
         return any(isinstance(answer, BaseException) for answer in self.answers)
