@@ -15,14 +15,10 @@ from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
 from arbora.access.credential_use import (
-    AuthorizationChallenge,
-    CredentialUseGrant,
     CredentialUseRequest,
-    RefreshLocks,
 )
 from arbora.access.resource_gate import ResourceGate, declared_enforcers
 from arbora.access.resource_grants import ResourceAccessRequest
-from arbora.pin_lag.unavailable import PinLagUnavailable
 
 __all__ = [
     "CREDENTIAL_DECISION_KIND",
@@ -99,107 +95,48 @@ def resource_gate_for_host(
 class CredentialPorts:
     """The host's :class:`~arbora.access.credential_use.CredentialUse` ports.
 
-    The engine decision, the host vault and token standing are composed here. The PKCE
-    ceremony (``challenge``, ``complete``) and ``refresh`` belong to the remote OAuth
-    broker; until the broker is bound a missing credential answers ``INTERACTION_REQUIRED``
-    and an expired one refuses, never a shared credential.
+    The engine decides; ``accounts`` gives the connected account of the owner.
     """
 
     def __init__(
         self,
         ask: Any,
-        vault: Any,
+        accounts: Callable[[CredentialUseRequest], Awaitable[Mapping[str, Any]]],
         *,
-        broker: Any = None,
         clock: Callable[[], float] = time.time,
         emit: Callable[[Mapping[str, str]], None] = _emit,
     ) -> None:
         self._ask = ask
-        self._vault = vault
-        self._broker = broker
-        self.refresh_locks = RefreshLocks()
+        self.account = accounts
         self.clock = clock
         self.emit = emit
 
     async def decide(self, request: CredentialUseRequest) -> Mapping[str, Any]:
         """The engine ``credential_reuse`` verdict as the allow answer the resolver reads.
 
-        Only an ``admit`` verdict allows; deny and abstain refuse. The vault reference is
-        Arbora's own path of the owner's credential for this provider.
+        Only an ``admit`` verdict allows; deny and abstain refuse.
         """
         from arbora.access.credential_reuse_decider import EngineCredentialReuseDecider
 
         verdict = await EngineCredentialReuseDecider(self._ask).decide(
             request, tenant=request.tenant
         )
-        return _reuse_answer(verdict, request, self.clock())
-
-    async def vault_get(self, ref: str) -> Mapping[str, Any] | None:
-        import asyncio
-        import json
-
-        raw = await asyncio.to_thread(self._vault.get, ref)
-        return json.loads(raw) if raw else None
-
-    async def vault_put(self, ref: str, record: Mapping[str, Any]) -> str:
-        import asyncio
-        import json
-
-        await asyncio.to_thread(self._vault.set, ref, json.dumps(dict(record)))
-        return f"vault:{ref}"
-
-    async def validate(
-        self, record: Mapping[str, Any], grant: CredentialUseGrant
-    ) -> str:
-        expiry = record.get("expires_at")
-        if record.get("revoked"):
-            return "revoked"
-        if isinstance(expiry, (int, float)) and expiry <= self.clock():
-            return "expired"
-        return "valid"
-
-    async def refresh(
-        self, record: Mapping[str, Any], grant: CredentialUseGrant
-    ) -> Mapping[str, Any]:
-        if self._broker is None:
-            raise PinLagUnavailable("RemoteOAuthBroker.refresh")
-        return await self._broker.refresh(record, grant)
-
-    async def challenge(
-        self, request: CredentialUseRequest, attempt: int
-    ) -> AuthorizationChallenge | None:
-        if self._broker is None:
-            return None
-        return await self._broker.challenge(request, attempt)
-
-    async def complete(
-        self, challenge: AuthorizationChallenge, deadline: float
-    ) -> Mapping[str, Any]:
-        if self._broker is None:
-            raise PinLagUnavailable("RemoteOAuthBroker.complete")
-        return await self._broker.complete(challenge, deadline)
+        return _reuse_answer(verdict, self.clock())
 
 
-def _reuse_answer(
-    verdict: Mapping[str, Any] | None, request: CredentialUseRequest, now: float
-) -> Mapping[str, Any]:
+def _reuse_answer(verdict: Mapping[str, Any] | None, now: float) -> Mapping[str, Any]:
     """The resolver's allow answer of an ``admit`` verdict; deny and abstain allow nothing."""
     if verdict is None or verdict.get("verdict") != "admit":
         return {"allow": False}
     return {
         "allow": True,
         "decision_ref": verdict.get("decision_ref") or "decision:unnamed",
-        "vault_ref": (
-            f"credentials/{request.tenant}/{request.owner_principal}/{request.provider}"
-        ),
         "expires_at": int(now) + DECISION_TTL_SECONDS,
         "revocation_revision": 0,
         "token_profile": _REUSE_PROFILE,
     }
 
 
-def credential_ports_for_host(
-    ask: Any, vault: Any, *, broker: Any = None
-) -> CredentialPorts:
+def credential_ports_for_host(ask: Any, accounts: Any) -> CredentialPorts:
     """The host's credential ports: ``ask`` is the engine ``Decide`` seam of the host."""
-    return CredentialPorts(ask, vault, broker=broker)
+    return CredentialPorts(ask, accounts)

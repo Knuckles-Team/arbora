@@ -18,7 +18,7 @@ import socket
 import subprocess  # nosec B404 - the one place that starts the local engine
 import threading
 import time
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping
 from enum import StrEnum
 from functools import partial
 from pathlib import Path
@@ -1303,9 +1303,6 @@ class NativeGatewayApplication:
         # Gateway callers already pass their /api prefix; an empty prefix uses
         # the public API root rather than mounting versioned routes at /v1.
         app.mount((prefix.rstrip("/") or "/api") + "/v1", child)
-
-    def remote_oauth_grant_bindings(self, actor: Any) -> Sequence[Any]:
-        return self._fleet.oauth_brokers.grant_bindings(actor)
 
 
 def install_gateway_application(

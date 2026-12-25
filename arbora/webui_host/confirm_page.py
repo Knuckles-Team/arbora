@@ -24,6 +24,7 @@ from arbora.core.environment import default_env, read_env
 from arbora.security import anonymous
 from arbora.security.local_access import WEB_UI_PORT_ENV
 from arbora.security.local_exchange import is_page_read
+from arbora.webui_host.connect_shell import ConnectShell
 from arbora.webui_host.webui_co_service import (
     ACCESS_LOG_POLICY_ENV,
     WebParts,
@@ -49,6 +50,7 @@ _ASKS = re.compile(
     r"/local/session"
     r"|/api/v1/ops/approvals\.(list|get|decide|bypass\.get)"
     r"|/api/v1/console/approvals/[^/]+(/confirm)?"
+    r"|/api/v1/console/connect/(begin|finish|state|end)"
 )
 
 
@@ -140,8 +142,8 @@ def run_confirm_page(stop_event: threading.Event, *, parts: WebParts) -> None:
     default_env(ACCESS_LOG_POLICY_ENV, "disabled")
     listener = listen()
     port = listener.getsockname()[1]
-    app = DecisionsOnly(
-        lambda: build_web_application(parts, _LOOPBACK, port, "none")[0]
+    app = ConnectShell(
+        DecisionsOnly(lambda: build_web_application(parts, _LOOPBACK, port, "none")[0])
     )
     server = uvicorn.Server(uvicorn.Config(app, access_log=False, lifespan="off"))
     # The supervisor owns the shutdown, and this is not the main thread.

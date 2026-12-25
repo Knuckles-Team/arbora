@@ -12,6 +12,7 @@ import os
 import re
 import tempfile
 import typing as _typing
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlsplit
@@ -33,6 +34,7 @@ if _typing.TYPE_CHECKING:
 from mcp.client.sse import sse_client
 from mcp.client.streamable_http import streamable_http_client
 
+from arbora.fleet.child_outcome import running_call
 from arbora.fleet.child_payload_bounds import (
     _MAX_DELEGATED_VALUE_BYTES,
     _bounded_tool_catalog,
@@ -49,6 +51,7 @@ from arbora.fleet.child_runtime_policy import (
     _selected_child_provider_profile,
     _sensitive_config_key,
 )
+from arbora.fleet.connected_account import AccountAuth, SignedIn
 from arbora.fleet.connection_stack import connection_stack
 from arbora.fleet.declared_addresses import REFERENCE_HINT, undeclared_inputs
 from arbora.fleet.oauth_brokers import answers_per_person, oauth_gated
@@ -68,14 +71,14 @@ _CONNECTOR_POLICY = ConnectionPolicy(ServerClass.CONNECTOR)
 
 
 def _without_service_credential(
-    oauth_bearer_headers: dict[str, str] | None, policy: ConnectionPolicy
+    login: AccountAuth | None, policy: ConnectionPolicy
 ) -> bool:
     """Whether the connection carries no arbora service credential.
 
     An OAuth-gated child carries its own grant; an external or pending server
     never receives arbora's credential, on any request including the first.
     """
-    return oauth_bearer_headers is not None or not policy.sends_arbora_credentials
+    return login is not None or not policy.sends_arbora_credentials
 
 
 # The SOLE handle on the MCP protocol types in this module, for two reasons that
@@ -272,28 +275,13 @@ def _child_transport_values(
 
 
 # ---------------------------------------------------------------------------
-# NE-008 (GOC-85 Deliverable 3): per-principal remote-OAuth wiring.
+# The account of a person at a server (ARBORA-IDENTITY-R059).
 #
-# A catalog entry opts into per-user delegated authorization by declaring an
-# admin-configured ``oauth_provider`` block (the exact shape
-# ``arbora.fleet.remote_oauth_broker.ProviderDescriptor`` accepts) on
-# its config -- the SAME "administrator-populated, never caller-supplied"
-# catalog these config dicts already are (headers/env/tls_profile/
-# allowed_private_hosts all come from here today). Such a server is
-# structurally excluded from the fleet-global, principal-agnostic pool
-# (``_start_child`` skips it, see below) and from the shared probe-result
-# cache (``_probe_cache_hit``/``_cache_probe``, see below) -- it is served
-# EXCLUSIVELY through ephemeral, per-request sessions
-# (``_open_one_session``, already used this way by ``probe_server`` for any
-# un-pooled server), each one bound to the CURRENT caller's own delegated
-# grant. This deliberately reuses the broker's own reserved seam
-# (``bearer_headers_for``) and this repo's existing verified-actor primitive
-# (``brain_context.current_actor``) rather than any of the specific outbound
-# delegated-identity primitive names the U-44/U-45 canary in
-# ``tests/unit/mcp/test_remote_oauth_fail_closed.py`` fences (see that test's
-# own module docstring for the list) -- those would mean a per-user token
-# reached the ONE shared session-per-server pool every other caller also
-# uses, which this wiring never does.
+# A catalog entry declares the provider of its server in an ``oauth_provider`` block
+# (``arbora.fleet.remote_oauth_tokens.ProviderDescriptor``). An administrator writes it, a
+# caller never does. Such a server is kept out of the shared sessions (``_start_child``) and
+# out of the shared probe results (``_probe_cache_hit``, ``_cache_probe``). Each call opens a
+# session of its own (``_open_one_session``) with the token of the person who calls.
 # ---------------------------------------------------------------------------
 #: The instructions that a server gave during one probe, apart from all others.
 _PROBED_INSTRUCTIONS: contextvars.ContextVar[dict[str, str] | None] = (
@@ -648,24 +636,51 @@ class ChildTransport:
         attach_forward_credential(carrier, credential)
         return dict(carrier.transport.headers)
 
-    async def _reused_credential_headers(self, cfg: dict, url: str) -> dict[str, str]:
+    async def _reused_account(
+        self, cfg: dict, url: str, refused_revision: str | None
+    ) -> SignedIn:
         """The one production caller of scoped credential reuse (ARBORA-IDENTITY-R023.2).
 
-        The verified caller reuses the declared owner's provider credential only under an
-        engine grant for this agent, connector and purpose; a refusal opens no session.
+        The verified caller reuses the declared owner's account only under an engine grant
+        for this agent, connector and purpose; a refusal opens no session.
         """
+        from arbora.fleet.remote_oauth_tokens import ProviderDescriptor
         from arbora.security.actor_context import current_actor
 
         actor = current_actor()
         caller = SimpleNamespace(
-            tenant=actor.tenant_id,
-            principal=actor.actor_id,
-            client=actor.actor_id,
+            tenant=actor.tenant_id, principal=actor.actor_id, client=actor.actor_id
         )
-        from arbora.fleet.remote_oauth_tokens import ProviderDescriptor
-
         descriptor = ProviderDescriptor(**cfg["oauth_provider"])
-        return await self._fleet.credentials.bearer(caller, cfg, url, descriptor)
+        found = await self._fleet.credentials.account(
+            caller, cfg, url, descriptor, refused_revision=refused_revision
+        )
+        return SignedIn(found["headers"], found["revision"])
+
+    async def _own_account(
+        self, cfg: dict, url: str, refused_revision: str | None
+    ) -> SignedIn:
+        """The account of the caller; the secret store is asked in a thread.
+
+        It raises when there is none that can be used: no shared credential stands in.
+        """
+        headers, binding = await asyncio.to_thread(
+            partial(
+                self._fleet.oauth_brokers.grant,
+                cfg,
+                url,
+                refused_revision=refused_revision,
+            )
+        )
+        _CURRENT_DISCOVERY_BINDING.set(binding)
+        return SignedIn(headers, binding.grant_revision)
+
+    async def _sign_in(self, cfg: dict, url: str, *, reuses: bool) -> AccountAuth:
+        """What signs the requests of this one call in, with a token that is good now."""
+        account = {True: self._reused_account, False: self._own_account}[reuses]
+        renew = partial(account, cfg, url)
+        first = await renew(None)
+        return AccountAuth(str(cfg.get("name", "")), first, renew, running_call())
 
     async def _apply_remote_child_oauth_grant(
         self,
@@ -673,8 +688,8 @@ class ChildTransport:
         url: str,
         headers: dict[str, str] | None,
         policy: ConnectionPolicy = _CONNECTOR_POLICY,
-    ) -> tuple[dict[str, str] | None, dict[str, str] | None]:
-        """The grant of the server's class: a connector's, or the one an external server declares."""
+    ) -> tuple[dict[str, str] | None, AccountAuth | None]:
+        """The login of the server's class: a connector's, or what an external one declares."""
         grant = {
             True: self._apply_connector_oauth_grant,
             False: self._apply_declared_oauth_grant,
@@ -687,12 +702,11 @@ class ChildTransport:
         url: str,
         headers: dict[str, str] | None,
         _policy: ConnectionPolicy,
-    ) -> tuple[dict[str, str] | None, dict[str, str] | None]:
-        """A reused credential of a declared owner, else the caller's own grant."""
+    ) -> tuple[dict[str, str] | None, AccountAuth | None]:
+        """A reused account of a declared owner, else the caller's own."""
         if not (cfg.get("credential_owner") and oauth_gated(cfg)):
             return await self._apply_caller_oauth_grant(cfg, url, headers)
-        reused = await self._reused_credential_headers(cfg, url)
-        return {**(headers or {}), **reused}, reused
+        return headers, await self._sign_in(cfg, url, reuses=True)
 
     async def _apply_declared_oauth_grant(
         self,
@@ -700,43 +714,27 @@ class ChildTransport:
         url: str,
         headers: dict[str, str] | None,
         policy: ConnectionPolicy,
-    ) -> tuple[dict[str, str] | None, dict[str, str] | None]:
-        """The one credential an external server may get: the OAuth grant it declares.
+    ) -> tuple[dict[str, str] | None, AccountAuth | None]:
+        """The one credential an external server may get: the caller's account there.
 
         A pending server gets none. No actor exchange, forward credential or
         reused owner credential is minted: those are arbora credentials.
         """
         if policy.server_class is not ServerClass.EXTERNAL or not oauth_gated(cfg):
             return headers, None
-        grant = await asyncio.to_thread(self._fleet.oauth_brokers.grant, cfg, url)
-        if grant is None:
-            return headers, None
-        oauth_bearer_headers, discovery_binding = grant
-        _CURRENT_DISCOVERY_BINDING.set(discovery_binding)
-        return {**(headers or {}), **oauth_bearer_headers}, oauth_bearer_headers
+        return headers, await self._sign_in(cfg, url, reuses=False)
 
     async def _apply_caller_oauth_grant(
         self, cfg: dict, url: str, headers: dict[str, str] | None
-    ) -> tuple[dict[str, str] | None, dict[str, str] | None]:
-        # NE-008 (GOC-85 Deliverable 3): per-principal remote-OAuth bearer,
-        # for a child catalog entry that declares ``oauth_provider``.
-        # ``None`` for every other (unchanged) child. Offloaded to a thread
-        # -- secrets-backend I/O is synchronous. Raises fail-closed
-        # (missing/expired/revoked grant) rather than falling back to any
-        # shared/service credential; the caller sees that failure as this
-        # session never opening, exactly like any other connect failure.
+    ) -> tuple[dict[str, str] | None, AccountAuth | None]:
+        """What a connector gets of the caller, and the caller's account where it has one."""
         actor_headers = await self._resolve_actor_exchange_bearer(cfg)
         if actor_headers is not None:
             headers = {**(headers or {}), **actor_headers}
         headers = self._with_forward(headers, cfg)
-        oauth_grant = await asyncio.to_thread(self._fleet.oauth_brokers.grant, cfg, url)
-        if oauth_grant is not None:
-            oauth_bearer_headers, discovery_binding = oauth_grant
-            _CURRENT_DISCOVERY_BINDING.set(discovery_binding)
-            headers = {**(headers or {}), **oauth_bearer_headers}
-        else:
-            oauth_bearer_headers = None
-        return headers, oauth_bearer_headers
+        if not oauth_gated(cfg):
+            return headers, None
+        return headers, await self._sign_in(cfg, url, reuses=False)
 
     @staticmethod
     def _resolve_remote_child_tls_trust(
@@ -764,7 +762,7 @@ class ChildTransport:
         url: str,
         explicit_transport: str,
         headers: dict[str, str] | None,
-        oauth_bearer_headers: dict[str, str] | None,
+        login: AccountAuth | None,
         trust: _typing.Any,
         allowed_private_hosts: list[str],
         stack: contextlib.AsyncExitStack,
@@ -801,14 +799,12 @@ class ChildTransport:
         # expire mid-session and wedge calls on a 401 (CONCEPT:MERISTEM-OS.identity.so-jwt-protected-children).
         #
         # NE-008: an oauth-gated child's authorization model IS the
-        # caller's own per-principal delegated grant (just placed into
-        # ``headers`` above) -- Arbora's own service-to-child credential
+        # caller's own account at its provider (``login``) -- Arbora's own service-to-child credential
         # is deliberately NOT also computed for it, so the two credential
         # lifetimes (service <-> child, and user <-> provider) are never
         # merged onto the same outbound request.
-        if _without_service_credential(oauth_bearer_headers, policy):
-            _svc_auth = None
-        else:
+        _svc_auth: _typing.Any = login
+        if not _without_service_credential(login, policy):
             from arbora.security.client_credentials import child_auth
 
             _svc_auth = child_auth(headers, self._fleet.config)
@@ -865,7 +861,7 @@ class ChildTransport:
             cfg, parsed_url, url, self._fleet.config
         )
         headers = self._validate_remote_child_headers(cfg, self._fleet.config)
-        headers, oauth_bearer_headers = await self._apply_remote_child_oauth_grant(
+        headers, login = await self._apply_remote_child_oauth_grant(
             cfg, url, headers, policy
         )
         trust = self._resolve_remote_child_tls_trust(cfg, stack, self._fleet.config)
@@ -873,7 +869,7 @@ class ChildTransport:
             url,
             explicit_transport,
             headers,
-            oauth_bearer_headers,
+            login,
             trust,
             allowed_private_hosts,
             stack,

@@ -15,6 +15,7 @@ from typing import Any, cast
 
 from arbora.api.domain.fleet.job_loads import JobLoadResult
 from arbora.core.action_names import is_destructive_action, is_read_name
+from arbora.core.call_facts import asked_once, shared_fact
 from arbora.core.fleet_errors import FleetServerNotFound, ToolNotCallable
 from arbora.fleet.catalog_items import CatalogItem, FleetCatalog, ItemKind
 from arbora.fleet.engine_standing import EngineStanding, Part, or_unasked
@@ -24,6 +25,7 @@ from arbora.fleet.multiplexer_guards import (
     require_delegate_scope,
 )
 from arbora.fleet.multiplexer_pins import PinOperations
+from arbora.fleet.person_questions import refuse_unanswered
 from arbora.fleet.pin_store import PinStore
 from arbora.fleet.release_proof import (
     as_declared_to,
@@ -121,6 +123,11 @@ OwnEffects = Callable[[str], Awaitable[Mapping[str, str] | None]]
 async def _same_for_everybody(_server: str) -> None:
     return None
 
+
+#: What a server without a pack tells the person who asks now, by the id of the item.
+#: ``None`` when it tells everybody the same.
+OwnTools = Mapping[str, CatalogItem] | None
+OwnItems = Callable[[str], Awaitable[OwnTools]]
 
 ToolRecorder = Callable[[Any, list[dict[str, str]]], Awaitable[None]]
 
@@ -242,6 +249,10 @@ def _part_of(family: str, ident: str, item: CatalogItem | None) -> Part:
     return _stored_part(item) if item else (RELAY_KINDS[family][0], ident)
 
 
+async def _nothing_of_its_own(_server: str) -> None:
+    """The server tells everybody the same, so the shared catalog has it all."""
+
+
 class MultiplexerOps(PinOperations):
     """Discover, mount and track items under injected caller authority.
 
@@ -279,8 +290,10 @@ class MultiplexerOps(PinOperations):
         tool_recorder: ToolRecorder | None = None,
         standing: EngineStanding | None = None,
         own_effects: OwnEffects = _same_for_everybody,
+        own_items: OwnItems = _nothing_of_its_own,
     ) -> None:
         self.catalog = catalog
+        self._own_items = own_items
         self._own_effects = own_effects
         self._standing = or_unasked(standing, known_facts)
         #: Called with the caller and the tools one load made visible, so the
@@ -330,12 +343,8 @@ class MultiplexerOps(PinOperations):
         await self._prime((server,))
         admit = partial(self._require_known, caller, server)
         item = await self.held_tool(server, tool, admit=admit)
-        if item is None and self._refresh is not None:
-            # ARBORA-FLEET-R071: authority is the current catalog. A tool the
-            # cached catalog does not hold is re-read from its server once
-            # (throttled per server) before the call is refused.
-            await self._refresh((server,))
-            item = await self.held_tool(server, tool, admit=admit)
+        if item is None:
+            item = await self._read_again(caller, server, tool, admit=admit)
         if item is None:
             raise ToolNotCallable("fleet tool is unavailable")
         await self._require_callable(item, caller)
@@ -381,12 +390,49 @@ class MultiplexerOps(PinOperations):
         effects = await self._own_effects(item.server or "")
         return item if effects is None else as_declared_to(item, effects)
 
+    async def _read_again(
+        self, caller: Any, server: str, tool: str, **options: Any
+    ) -> CatalogItem | None:
+        """The tool after its server was asked once more (ARBORA-FLEET-R071).
+
+        Authority is the current catalog. A tool that the cached one does not hold is read
+        from its server once (throttled per server) before the call is refused.
+        """
+        if self._refresh is None:
+            return None
+        told = await self._refresh((server,))
+        item = await self.held_tool(server, tool, **options)
+        if item is None and _may_know(caller, server):
+            listed = await self._tool_item(server, tool)
+            refuse_unanswered(server, tool, told, listed=listed is not None)
+        return item
+
     async def held_tool(
-        self, server: str, tool: str, **options: Any
+        self, server: str, tool: str, *, shared: bool = True, **options: Any
     ) -> CatalogItem | None:
         """The tool of the catalog, once the engine says that it holds it (R101.41)."""
-        find = partial(self._tool_item, server, tool)
-        return await self._standing.current(server, ("tool", tool), find, **options)
+        alone = asked_once(partial(self._own_items, server))
+        together = partial(shared_fact, ("own tools", server), alone)
+        ways: dict[bool, Callable[[], Awaitable[OwnTools]]]
+        ways = {True: together, False: alone}
+        find = partial(self._tool_or_own, server, tool, ways[shared])
+        part = ("tool", tool)
+        return await self._standing.current(
+            server, part, find, shared=shared, **options
+        )
+
+    async def _tool_or_own(
+        self, server: str, tool: str, own: Callable[[], Awaitable[OwnTools]]
+    ) -> CatalogItem | None:
+        """The tool as the server tells it the caller alone, else as the catalog has it.
+
+        The catalog can show such a tool because an administrator confirmed it. A call
+        goes by what the server tells the caller now, compared with that.
+        """
+        told = await own()
+        if told is None:
+            return await self._tool_item(server, tool)
+        return told.get(f"fleet:tool:{server}/{tool}")
 
     async def tool_status(self, caller: Any, server: str, tool: str) -> dict[str, str]:
         """One tool as the caller may load it now: ``ok`` with its digest, ``gone`` or ``denied``."""

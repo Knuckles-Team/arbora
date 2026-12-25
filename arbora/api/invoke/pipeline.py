@@ -174,6 +174,15 @@ def _unresolved_effect(exc: Exception) -> OpError:
     return OpError("UNAVAILABLE", {"reason": "fleet effect authority unavailable"})
 
 
+def _refused_by_authority(exc: OperationRefused | FleetRefusal) -> OpError:
+    """The answer to a refusal; a fleet one: the caller's own account there is missing."""
+    from arbora.api.mcp.discovery import not_ready_detail
+
+    if isinstance(exc, FleetRefusal):
+        return typed_refusal(exc)
+    return _refused_effect(exc, not_ready_detail())
+
+
 async def _effective_op(
     op: Any,
     params: Mapping[str, Any],
@@ -188,7 +197,6 @@ async def _effective_op(
 
     from arbora.api.mcp.discovery import (
         discovery_budget_s,
-        not_ready_detail,
         out_of_time_detail,
     )
 
@@ -200,8 +208,8 @@ async def _effective_op(
     except TimeoutError:
         # A fleet still coming up answers fast and typed (ARBORA-FLEET-R062).
         return OpError("UNAVAILABLE", out_of_time_detail())
-    except OperationRefused as exc:
-        return _refused_effect(exc, not_ready_detail())
+    except (OperationRefused, FleetRefusal) as exc:
+        return _refused_by_authority(exc)
     except Exception as exc:  # refused closed; the cause is logged
         _logger.warning(
             "fleet effect authority refused fleet.call: %s",

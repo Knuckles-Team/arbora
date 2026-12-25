@@ -876,14 +876,14 @@ class ProxiedCalls:
         it), precisely because that sharing is unsafe for a per-user grant.
         This method is its call path instead: open a dedicated, ephemeral
         session bound to the CURRENT caller's own delegated grant
-        (:meth:`RemoteOAuthBrokers.bearer`, inside
+        (:meth:`RemoteOAuthBrokers.grant`, inside
         :meth:`_open_one_session`), make exactly one tool call over it, and
         tear the session down — never joining the shared pool, never caching
         anything keyed only by server name. A caller without a valid grant for
         this provider gets a fail-closed error before any tool call is
         attempted (the connect step inside :meth:`_open_one_session` raises,
-        because :meth:`~arbora.fleet.remote_oauth_broker.RemoteOAuthBroker.bearer_headers_for`
-        does).
+        because :meth:`~arbora.fleet.remote_oauth_broker.RemoteOAuthBroker.grant`
+        does), and the error says where the person connects the account.
 
         Fleet-global discoverability (this call reachable through
         :meth:`call_proxied_tool`'s prefixed-name aggregation, or surfaced by

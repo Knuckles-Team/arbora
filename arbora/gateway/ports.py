@@ -8,7 +8,7 @@ implementations by transport modules.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from typing import Any, Protocol, runtime_checkable
 
 __all__ = ["GatewayApplicationPort"]
@@ -48,6 +48,3 @@ class GatewayApplicationPort(Protocol):
 
     def mount_rest_routes(self, app: Any, *, prefix: str) -> None:
         """Mount the canonical action-routed REST surface."""
-
-    def remote_oauth_grant_bindings(self, actor: Any) -> Sequence[Any]:
-        """Return current fleet OAuth bindings from the fleet authority."""

@@ -65,7 +65,7 @@ def access_dir() -> Path:
     return Path(platformdirs.user_data_dir("arbora")) / "access"
 
 
-def _private_dir(path: Path) -> Path:
+def private_dir(path: Path) -> Path:
     """``path`` owned by this user with no rights for anybody else, or a refusal."""
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
     if os.name == "posix":
@@ -178,7 +178,7 @@ def forward_page(port: int, url: str) -> Path:
     A browser is started with this file's name, so a code never stands on a command
     line, which other users of the computer can read.
     """
-    path = _private_dir(access_dir()) / f"open-{port}.html"
+    path = private_dir(access_dir()) / f"open-{port}.html"
     _write_private(
         path, f'<!doctype html><meta http-equiv="refresh" content="0;url={url}">\n'
     )
@@ -186,7 +186,7 @@ def forward_page(port: int, url: str) -> Path:
 
 
 def _codes(directory: Path, port: int) -> Path:
-    return _private_dir(_private_dir(directory) / f"codes-{port}")
+    return private_dir(private_dir(directory) / f"codes-{port}")
 
 
 def issue_code(port: int, directory: Path | None = None) -> str:
@@ -251,7 +251,7 @@ class LocalAccess:
         self._pages: dict[str, float] = {}
         self._page: ServedPage | None = None
         self._locks: list[FileLock] = []
-        _private_dir(self._directory)
+        private_dir(self._directory)
         self._claim(port)
 
     @property

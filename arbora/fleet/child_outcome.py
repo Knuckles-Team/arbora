@@ -90,12 +90,14 @@ class ChildCallTransitionIllegal(RuntimeError):
 class ChildCall:
     """One call to a connector, from the open session to its answer."""
 
-    __slots__ = ("reads_only", "state")
+    __slots__ = ("reads_only", "sign_in", "state")
 
     def __init__(self) -> None:
         self.state = CallState.PREPARED
         #: A repeated read does no harm, so its lost answer is an ordinary failure.
         self.reads_only = False
+        #: Why the caller's account signs nothing in, when the call failed for that.
+        self.sign_in: Exception | None = None
 
     def fire(self, event: CallEvent) -> None:
         """The one place where the state changes.
@@ -112,6 +114,15 @@ class ChildCall:
         """The next line sends the call of the tool that ``descriptor`` describes."""
         self.reads_only = _only_reads(descriptor)
         self.fire(CallEvent.SEND)
+
+    def refuse_sign_in(self, why: Exception, *, on_call: bool) -> None:
+        """The server took no account of the caller for one request.
+
+        Once the call is sent, only the refusal of that very request says that it did not
+        run; another stream of the same session can end in the same way.
+        """
+        if self.state is CallState.PREPARED or on_call:
+            self.sign_in = why
 
     def failed(self, server: str, leaves: Iterable[BaseException]) -> bool:
         """Settle a call that raised; whether it may have changed something."""

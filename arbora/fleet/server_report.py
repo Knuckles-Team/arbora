@@ -12,11 +12,14 @@ from functools import partial
 from typing import Any
 
 from arbora.fleet.admission import admission
+from arbora.fleet.admitted_lists import serves_tool
 from arbora.fleet.catalog_sources import external_definitions
 from arbora.fleet.release_proof import (
     asks_no_more,
     awaits_confirmation,
     changed_tools,
+    confirmed_effects,
+    declared_effects,
     known_facts,
     stated_effects,
 )
@@ -24,7 +27,13 @@ from arbora.fleet.server_admin import admit_call, definitions_digest
 from arbora.fleet.server_class import held_items, stdio_notice
 from arbora.fleet.server_registry import registry_view
 
-__all__ = ["class_row", "no_probe", "registered_names"]
+__all__ = ["class_row", "no_probe", "registered_names", "what_to_confirm"]
+
+_ALONE = "the server tells its tools only to a person with an account there"
+_HOW_TO_CONFIRM = (
+    "connect the account, then call fleet.catalog.refresh for {}: its answer has the "
+    "call that confirms the tools"
+)
 
 
 def no_probe(_server: str) -> None:
@@ -92,8 +101,14 @@ def _confirm_detail(
     registration: Any, definitions: Callable[[], dict[str, str]]
 ) -> dict[str, Any]:
     """The call that confirms the tools of a connector without a proven pack (R101.40)."""
-    name = registration.name
-    stated = stated_effects(name)
+    return _confirmation_call(
+        registration.name, stated_effects(registration.name), definitions
+    )
+
+
+def _confirmation_call(
+    name: str, stated: dict[str, str], definitions: Callable[[], dict[str, str]]
+) -> dict[str, Any]:
     if not stated or not awaits_confirmation(name):
         return {}
     if _all_confirmed(name, stated, definitions):
@@ -105,6 +120,43 @@ def _confirm_detail(
     }
 
 
+def what_to_confirm(name: str, info: Mapping[str, Any]) -> dict[str, Any]:
+    """What a person can confirm of the answer that the server gave to them alone.
+
+    The status shows no list of such a server, so the call that confirms its tools goes
+    to the person who asked for them (ARBORA-IDENTITY-R059.8).
+    """
+    view = registry_view()
+    found = view.get(name) if view is not None else None
+    if found is None or info.get("error"):
+        return {}
+    definitions = partial(_taken_digests, name, info)
+    if found.kind == "external" and not found.approved_by:
+        digest = definitions_digest(definitions())
+        effects = dict.fromkeys(_served_effects(found, info), "write")
+        return {"admit": admit_call(name, digest, effects=effects)}
+    if found.kind == "external":
+        return _external_detail(found, definitions)
+    return _confirmation_call(name, _served_effects(found, info), definitions)
+
+
+def _served_effects(registration: Any, info: Mapping[str, Any]) -> dict[str, str]:
+    """What each tool says of itself, without those that the deployment switched off."""
+    served = partial(serves_tool, registration.child_config())
+    return {t: effect for t, effect in declared_effects(info).items() if served(t)}
+
+
+def _shown_to_each_alone(registration: Any) -> dict[str, Any]:
+    """Where the tools of a server stand that tells them only to a person."""
+    from arbora.fleet.oauth_brokers import oauth_gated
+
+    name = registration.name
+    gated = oauth_gated(registration.child_config())
+    if not gated or confirmed_effects(name) or not awaits_confirmation(name):
+        return {}
+    return {"reason": _ALONE, "next_step": _HOW_TO_CONFIRM.format(name)}
+
+
 def _connector_detail(
     registration: Any, definitions: Callable[[], dict[str, str]]
 ) -> dict[str, Any]:
@@ -114,7 +166,11 @@ def _connector_detail(
     confirm, and for no other: with a hundred connectors that was a large part of every
     ``fleet.servers`` call.
     """
-    return _confirm_detail(registration, definitions) | _credential_detail(registration)
+    return (
+        _confirm_detail(registration, definitions)
+        | _shown_to_each_alone(registration)
+        | _credential_detail(registration)
+    )
 
 
 def _credential_detail(registration: Any) -> dict[str, Any]:

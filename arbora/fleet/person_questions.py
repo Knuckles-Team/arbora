@@ -14,12 +14,13 @@ import time
 from collections import OrderedDict
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Any
 
 from arbora.security.actor_context import ActorType
 from arbora.security.session import current_session
 
-__all__ = ["LIVE_QUESTION_S", "PersonQuestions", "Told"]
+__all__ = ["LIVE_QUESTION_S", "PersonQuestions", "Told", "refuse_unanswered"]
 
 #: One connector's time for an answer. It is shorter than the time of a whole page, so a
 #: connector that hangs gives its place to the next one.
@@ -38,6 +39,10 @@ OF_A_PERSON_TO_ONE = 2
 Question = Callable[[], Awaitable[dict[str, Any]]]
 
 
+#: The field of an answer that says which account is missing.
+SIGN_IN = "sign_in"
+
+
 @dataclass(frozen=True, slots=True)
 class Told:
     """What stays of an answer for a minute: no list, no text."""
@@ -49,6 +54,10 @@ class Told:
     effects: Mapping[str, str]
     #: The address and the release that gave the answer.
     of: tuple[Any, ...]
+    #: The code of the refusal and its sentence, when an account of the person is missing.
+    sign_in: tuple[str, str] | None = None
+    #: What an administrator can confirm of the answer; digests and effects, no text.
+    open: Mapping[str, Any] = MappingProxyType({})
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,6 +103,49 @@ class _Places:
 class _Running:
     task: asyncio.Task[dict[str, Any]]
     waiting: int = 0
+
+
+async def noting_a_sign_in(
+    server: str, probe: Callable[[], Awaitable[Any]], needed: dict[str, Any]
+) -> Any:
+    """Run ``probe``; when the person's account ends it, ``needed`` says so."""
+    from arbora.fleet.child_outcome import followed
+    from arbora.fleet.child_resilience import _exc_leaves
+    from arbora.fleet.connected_account import missing_sign_in
+
+    with followed() as call:
+        try:
+            return await probe()
+        except Exception as exc:
+            said = missing_sign_in(server, _exc_leaves(exc), call)
+            needed.update({} if said is None else {SIGN_IN: said})
+            raise
+
+
+def refuse_unanswered(
+    server: str, tool: str, told: Mapping[str, Any] | None, *, listed: bool
+) -> None:
+    """Say why a tool can not be found now, to somebody who could use its server.
+
+    Raises:
+        FleetRefusal: the person has to connect the account, or the server of a ``listed``
+            tool gave them no answer; then the same call can work later.
+    """
+    from arbora.api.errors import FleetRefusal
+
+    said = (told or {}).get(server) or {}
+    if SIGN_IN in said:
+        raise FleetRefusal(said[SIGN_IN], server, tool, detail=said["error"])
+    if listed and said.get("error"):
+        raise FleetRefusal(
+            "UNAVAILABLE", server, tool, retryable=True, detail=str(said["error"])
+        )
+
+
+def _to_confirm(server: str, info: Mapping[str, Any]) -> Mapping[str, Any]:
+    from arbora.fleet.server_report import what_to_confirm
+
+    return what_to_confirm(server, info)
 
 
 class PersonQuestions:
@@ -147,7 +199,8 @@ class PersonQuestions:
         """What came of the last question within a minute, else of a new one.
 
         So a change that a connector makes without a new release is seen after a minute.
-        Another address or another release ends the minute at once.
+        Another address or another release ends the minute at once. A missing account
+        counts for no minute: the person connects it and calls again.
         """
         asker = _asker()
         if asker is None:
@@ -160,7 +213,8 @@ class PersonQuestions:
 
     def _counts(self, server: str, told: Told) -> bool:
         recent = self._clock() - told.at < TOLD_S
-        return recent and told.of == self._present(server)
+        same = told.of == self._present(server)
+        return all((recent, same, told.sign_in is None))
 
     def _start(self, asker: _Asker, server: str, question: Question) -> _Running:
         async def run() -> dict[str, Any]:
@@ -200,7 +254,13 @@ class PersonQuestions:
         effects = {} if error else self._effects_of(server, info)
         self._told.pop((asker, server), None)
         self._told[asker, server] = Told(
-            now, tools, error, effects, (address, *self._present(server)[1:])
+            now,
+            tools,
+            error,
+            effects,
+            (address, *self._present(server)[1:]),
+            info.get(SIGN_IN),
+            _to_confirm(server, info),
         )
         oldest = next(iter(self._told.values()))
         while len(self._told) > MAX_TOLD or now - oldest.at >= TOLD_S:

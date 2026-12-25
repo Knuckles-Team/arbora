@@ -354,6 +354,11 @@ def create_api_application(
         app, services=services, auth=auth, invoke=invoke, respond=respond
     )
 
+    # A person connects their account at a connector's provider (ARBORA-IDENTITY-R059.2).
+    from .connect_page import mount_connect_page
+
+    mount_connect_page(app, services=services, auth=auth)
+
     # A signed code-host delivery is admitted by the identity middleware and served
     # through the same invoke chokepoint (ARBORA-OPS-R896.8).
     mount_scm_events_route(

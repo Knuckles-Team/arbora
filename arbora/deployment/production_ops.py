@@ -17,7 +17,7 @@ import secrets
 import shutil
 import sys
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import AbstractContextManager, redirect_stdout
 from operator import attrgetter
 from pathlib import Path
@@ -471,10 +471,27 @@ async def _onboard_fleet(
             served_url=served_url,
         )
     # Failure detail can name endpoints; the CLI prints only each error type.
+    told = report.as_dict(private=True)
     return {
         "operation": "onboard-fleet",
-        "ok": onboarding_ok(report.failed, profile),
-        **report.as_dict(private=True),
+        **told,
+        **_of_people(told.get("failed", {}), endpoints),
+        "ok": onboarding_ok(_of_people(report.failed, endpoints)["failed"], profile),
+    }
+
+
+def _of_people(
+    failed: Mapping[str, Any], endpoints: Iterable[Any]
+) -> dict[str, dict[str, Any]]:
+    """``failed`` without the servers that only a person can read (ARBORA-IDENTITY-R059).
+
+    Such a server answers with the account of the person who asks. Arbora has none, so
+    it can not read the pack, and that is no fault of the deployment.
+    """
+    theirs = {item.name for item in endpoints if item.of_a_person}
+    return {
+        "failed": {k: v for k, v in failed.items() if k not in theirs},
+        "read_only_by_a_person": {k: v for k, v in failed.items() if k in theirs},
     }
 
 

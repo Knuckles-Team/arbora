@@ -86,6 +86,7 @@ from arbora.fleet.child_transport import (
     ChildTransport,
     _child_launch_shape,
 )
+from arbora.fleet.entry_fields import CONNECTION_FIELDS
 from arbora.fleet.fleet_capabilities import (
     require_fleet_capability,
 )
@@ -110,34 +111,17 @@ from arbora.security.run_token import RunTokenSigner
 
 logger = logging.getLogger("mcp_multiplexer")
 _CONFIG_MAX_BYTES = 4 * 1024 * 1024
-_ENGINE_CONFIG_FIELDS = frozenset(
-    {
-        "transport",
-        "headers",
-        "oauth_provider",
-        "tls_profile",
-        "allowed_private_hosts",
-        "timeout",
-        "call_timeout",
-        "max_concurrency",
-        "queue_timeout",
-        "pool_size",
-        "enabledTools",
-        "disabledTools",
-        # Declares a child tool's owner-stamped service-credential path
-        # (ARBORA-FLEET-R015/R021; see arbora.fleet.gateway_ops and
-        # arbora.api.domain.fleet.service_child) instead of the caller's own
-        # delegated credential. Absent or any other value means "delegated".
-        "credential_mode",
-        # An operator-declared actor-required connector and the client id its
-        # exchanged token is addressed to (ARBORA-IDENTITY-R028.3).
-        "requires_actor",
-        "client_id",
-        # The principal whose provider credential this connector reuses under an engine
-        # grant for the calling agent (ARBORA-IDENTITY-R023.2).
-        "credential_owner",
-    }
-)
+#: What the record of a connector in the engine says about its connection; the fields are
+#: those of the fleet file (:mod:`arbora.fleet.entry_fields`).
+_ENGINE_CONFIG_FIELDS = CONNECTION_FIELDS.keys() | {
+    "transport",
+    "headers",
+    "oauth_provider",
+    "allowed_private_hosts",
+    # Only the engine's record says it: the owner-stamped service credential of a server
+    # (ARBORA-FLEET-R015/R021) in the place of the caller's own delegated one.
+    "credential_mode",
+}
 
 
 class _ProbeOnlyCatalogReader:

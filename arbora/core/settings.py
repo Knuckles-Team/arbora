@@ -949,16 +949,6 @@ class ArboraConfig(BaseModel):
         description="Deployment-owned, reference-only external provider profiles. Provider packages select a neutral profile and resolve it at their runtime boundary. The durable document never contains endpoint values, credentials, certificate material, personalized paths, or customized provider schemas.",
     )
     reactions: str = Field(default="1", alias="REACTIONS", description="")
-    remote_oauth_providers: Any = Field(
-        default=None,
-        alias="REMOTE_OAUTH_PROVIDERS_JSON",
-        description="Administrator-approved remote-MCP OAuth provider descriptors. The value is a JSON list in the process environment or XDG configuration; each entry is validated by ``ProviderDescriptor`` when the broker is built. No request or caller can add providers at runtime. Malformed JSON or non-object...",
-    )
-    remote_oauth_success_redirect_url: str | None = Field(
-        default=None,
-        alias="REMOTE_OAUTH_SUCCESS_REDIRECT_URL",
-        description="Fixed administrator-configured URL used after a successful OAuth flow.",
-    )
     role_routing: Any = Field(
         default_factory=lambda: {},
         alias="MODEL_ROLE_ROUTING",

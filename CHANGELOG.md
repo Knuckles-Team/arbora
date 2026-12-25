@@ -4,6 +4,11 @@
 
 ### Added
 
+- You connect your own account at a server that asks for one, with and without sign-in at arbora. A refused call names the page, and `arbora open --connect <server>` opens it on this computer. Arbora renews the token, keeps it for you alone, and deletes it when you disconnect. Without sign-in and without a secret store it lies in a sealed file that a program under your user can read. `docs/fleet.md` says how to declare such a server.
+- You call the tools of a server that asks for your own account, also when it brings no pack of arbora. An administrator confirms them once with `fleet.server.admit`; `fleet.catalog.refresh` shows the call for it. From then on everybody who may use the server finds these tools, and each person calls them with an own account. What nobody confirmed, and what the server changed since, asks at each call.
+- Every field of a server in `mcp_config.json` counts: the tools that `disabledTools` switches off are in no list and can not be called, `required_scopes` and `requires_actor` are demanded, and the limits hold. Arbora does not serve an entry with an unknown field or a value of the wrong kind; the log and `fleet.status` name the server and the field, and the other servers run on. A flag is `true` or `false`, not a text. `docs/fleet.md` lists the fields.
+- `fleet.server.register` answers `SIGN_IN_BEFORE_ADMISSION` for a server with a login provider that `mcp_config.json` does not name, and says why a server that answers only after a sign-in stays pending. No account of a person is used at an address that nobody approved.
+- An administrator can admit an outside server that `mcp_config.json` names. The admission holds after a restart.
 - The health report says in `compute_capacity` how many processor cores arbora may use and what sets the limit: the processor affinity or the quota of the container.
 - Arbora serves while it still publishes its decision schemas, deployment library and built-in agents. `/health/ready` names in `publications` how many are open. What needs one of them says that it is not ready yet. A failed publication is tried again until it succeeds.
 - Arbora also serves before it has compared the default approval rules. `/health/ready` names the state in `approval_seed` (`not_attempted`, `seeding`, `seeded`, `retry`). A plan that needs a rule waits for them; while they are missing it cannot be confirmed, and an approval rule cannot be changed. `retry` keeps the host not ready, as before.
@@ -174,6 +179,7 @@
 
 ### Removed
 
+- **Action needed for servers with a provider of their own:** the settings `REMOTE_OAUTH_PROVIDERS_JSON` and `REMOTE_OAUTH_SUCCESS_REDIRECT_URL`, the field `redirect_uri` of a provider and the routes `/api/providers/*` and `/api/oauth/callback` are gone. Declare the provider in the entry of its server, register `<web interface>/auth/connect/callback` at the provider, and connect each account again.
 - `resources.list` and `resources.spawn` are gone. They were other names for `capacity.throttle.status` and `agents.run`, and the first always answered `INVALID_ARGUMENT`. Call the two operations by their own names.
 - `GET /api/fleet/approvals` and `POST /api/fleet/approvals/grant` are gone. Use the operations `approvals.list` and `approvals.decide`. The desktop app still calls the two until its own next release: decide in the web interface until then.
 - `messaging.alert` is gone, and the alert intake sends nothing to a chat. Arbora keeps each alert as an event. A later release lets an agent read the alerts first and tell a person what matters. Remove a row for `messaging.alert` from `standing_authorizations.json`: arbora does not start with a row for an operation it does not have.

@@ -14,6 +14,7 @@ from typing import Any, cast
 from arbora.core.settings import RuntimeConfig
 from arbora.fleet.declarations import RESOURCES_URI
 from arbora.fleet.delivered import WheelDocument, delivered_pack
+from arbora.fleet.oauth_brokers import oauth_gated
 from arbora.fleet.onboarding_steps import PACK_STEP, onboarding_step
 
 logger = logging.getLogger(__name__)
@@ -32,6 +33,8 @@ class FleetEndpoint:
 
     name: str
     url: str
+    #: The server takes the account of a person, so arbora itself may read nothing there.
+    of_a_person: bool = False
 
 
 def _endpoint(name: object, spec: object) -> FleetEndpoint | None:
@@ -45,7 +48,7 @@ def _endpoint(name: object, spec: object) -> FleetEndpoint | None:
         return None
     if transport.replace("_", "-") not in _HTTP_TRANSPORTS:
         return None
-    return FleetEndpoint(name=name, url=url)
+    return FleetEndpoint(name=name, url=url, of_a_person=oauth_gated(spec))
 
 
 def fleet_endpoints(

@@ -23,6 +23,13 @@ class _Memory(SecretsBackend):
     def list_keys(self) -> list[str]:
         return sorted(self.data)
 
+    def compare_and_set(
+        self, key: str, expected: str, value: str, **metadata: object
+    ) -> bool:
+        same = self.data.get(key) == expected
+        self.data |= {key: value} if same else {}
+        return same
+
 
 @pytest.fixture
 def client() -> SecretsClient:

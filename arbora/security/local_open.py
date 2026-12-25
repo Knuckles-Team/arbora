@@ -64,6 +64,13 @@ def _browse(port: int, code: str, url: str) -> None:
         page.unlink(missing_ok=True)
 
 
+def _page_path(page: ServedPage, approval: str | None, server: str | None) -> str:
+    """The page to connect the account at ``server``, else the page of the requests."""
+    if server is not None:
+        return f"auth/connect?server={quote(server, safe='')}"
+    return _path_of(page, approval)
+
+
 def _path_of(page: ServedPage, approval: str | None) -> str:
     """The one request, else all that wait where nothing but decisions is served."""
     if approval is not None:
@@ -121,9 +128,11 @@ def _client_lines(port: int) -> str:
     )
 
 
-def _open_page(given: int | None, approval: str | None) -> None:
+def _open_page(
+    given: int | None, approval: str | None, server: str | None = None
+) -> None:
     page = _page_of(given)
-    _show(page.port, issue_code(page.port), _path_of(page, approval))
+    _show(page.port, issue_code(page.port), _page_path(page, approval, server))
 
 
 def _client_port(given: int | None) -> int:
@@ -144,13 +153,18 @@ def _answer(args: argparse.Namespace) -> None:
     if args.client:
         sys.stdout.write(_client_lines(_client_port(args.port)))
     else:
-        _open_page(args.port, args.approval)
+        _open_page(args.port, args.approval, args.connect)
 
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="arbora open")
     parser.add_argument("--port", type=int)
     parser.add_argument("--approval", help="open the page at this waiting request")
+    parser.add_argument(
+        "--connect",
+        metavar="SERVER",
+        help="open the page to connect your account there",
+    )
     parser.add_argument("--client", action="store_true")
     args = parser.parse_args(argv)
     try:

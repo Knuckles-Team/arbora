@@ -1,22 +1,9 @@
-"""Multiplexer wiring for the remote-OAuth broker (NE-008 Deliverable 3).
+"""A server with accounts of its own is opened with the account of the person who asks.
 
-Proves the per-principal path added to
-``arbora.fleet.multiplexer`` -- ``RemoteOAuthBrokers.bearer``
-(the seam invoked from ``_open_one_session``), the pool-exclusion guard in
-``_start_child``, and the probe-cache exclusion in ``_cache_probe``/
-``_probe_cache_hit`` -- without re-deriving the attack matrix already proven
-directly against the broker in ``test_remote_oauth_broker.py``. What THIS
-file is responsible for:
-
-* a missing/expired/revoked grant fails closed at the multiplexer boundary
-  (no tools discoverable, no call possible) -- never a shared/service
-  credential fallback;
-* a token is only ever released for the EXACT registered resource endpoint,
-  never a rebound one;
-* an OAuth-gated server is never pool-mounted and its probe result is never
-  written into (or served from) the shared, principal-agnostic probe cache;
-* the U-44/U-45 canary in ``test_remote_oauth_fail_closed.py`` still passes
-  (asserted indirectly here too, by never importing the fenced names).
+The accounts themselves are tested in ``test_connected_account_store.py``. This file holds
+what the fleet adds (ARBORA-IDENTITY-R059.4, ARBORA-FLEET-R101): without an account nothing is
+opened and no other credential stands in, a token goes to the registered address only, and
+what one person sees of such a server is never kept for another.
 """
 
 from __future__ import annotations
@@ -26,22 +13,19 @@ import json
 import time
 from unittest.mock import MagicMock
 
+import httpx
 import pytest
 
 from arbora.fleet import child_transport as _mod_child_transport
+from arbora.fleet.account_machine import AccountState
+from arbora.fleet.account_store import Account, SignInNeeded
+from arbora.fleet.connected_account import AccountAuth
 from arbora.fleet.discovery_authority import (
     OAuthGrantBinding,
     TenantLocalDiscoveryBinding,
 )
 from arbora.fleet.oauth_brokers import RemoteOAuthBrokers
-from arbora.fleet.remote_oauth_broker import ProviderRegistry, RemoteOAuthBroker
-from arbora.fleet.remote_oauth_tokens import (
-    OAuthProviderError,
-    OAuthTokenAbsentError,
-    OAuthTokenStore,
-    ProviderDescriptor,
-    StoredToken,
-)
+from arbora.fleet.remote_oauth_tokens import OAuthProviderError
 from arbora.security.actor_context import ActorContext, ActorType, use_actor
 from arbora.security.secrets import SecretsClient
 from arbora.security.session import (
@@ -91,7 +75,6 @@ def _provider_cfg(**overrides) -> dict:
         provider_id="acme",
         resource_url=RESOURCE_URL,
         client_id="mux-public-client",
-        redirect_uri="https://gateway.internal.example/oauth/callback",
         scopes=("mcp:read",),
         enabled=True,
     )
@@ -99,157 +82,98 @@ def _provider_cfg(**overrides) -> dict:
     return fields
 
 
-def _broker_with_stored_token(
-    *, actor: ActorContext, expires_in: float = 3600.0
-) -> RemoteOAuthBroker:
-    registry = ProviderRegistry()
-    registry.register(ProviderDescriptor(**_provider_cfg()))
-    secrets_client = SecretsClient(backend=FakeSecretsBackend())
-    broker = RemoteOAuthBroker(registry=registry, secrets_client=secrets_client)
-    token = StoredToken(
+def _keep_account(
+    brokers: RemoteOAuthBrokers, actor: ActorContext, *, expires_in: float = 3600.0
+) -> None:
+    """``actor`` connected an account at the server before."""
+    broker = brokers.broker_for({"name": "acme", "oauth_provider": _provider_cfg()})
+    now = time.time()
+    account = Account(
+        AccountState.CONNECTED,
+        RESOURCE_URL,
         access_token=ACCESS_TOKEN,
-        refresh_token=None,
-        token_type="Bearer",
-        expires_at=time.time() + expires_in,
+        expires_at=now + expires_in,
         granted_scope="mcp:read",
-        key_version=OAuthTokenStore.CURRENT_KEY_VERSION,
-        audience=RESOURCE_URL,
+        grant_revision="revision-a",
     )
-    broker.tokens.put(
-        actor=actor,
-        provider_id="acme",
-        resource_url=RESOURCE_URL,
-        audience=RESOURCE_URL,
-        token=token,
-    )
-    return broker
+    key = broker.key_for(actor.tenant_id, actor.actor_id)
+    broker.accounts.connect(key, account, now)
+
+
+def _fresh_brokers() -> RemoteOAuthBrokers:
+    store = SecretsClient(backend=FakeSecretsBackend())
+    return RemoteOAuthBrokers(choose_store=lambda: store)
 
 
 @pytest.fixture
 def brokers() -> RemoteOAuthBrokers:
-    """A fleet's own provider-keyed broker cache, fresh for every test."""
-    return RemoteOAuthBrokers()
+    return _fresh_brokers()
 
 
-# ---------------------------------------------------------------------------
-# RemoteOAuthBrokers.bearer — the seam, unit-level
-# ---------------------------------------------------------------------------
+def _multiplexer(tmp_path, owner: ActorContext | None = None):
+    """A multiplexer whose fleet keeps accounts in memory, one of them of ``owner``."""
+    mux = multiplexer_from_fixture(tmp_path / "c.json")
+    brokers = mux._fleet.oauth_brokers
+    brokers._choose = _fresh_brokers()._choose
+    if owner is not None:
+        _keep_account(brokers, owner)
+    return mux
+
+
+CFG = {"name": "acme", "oauth_provider": _provider_cfg()}
+
+
 def test_non_gated_config_returns_none(brokers):
-    assert brokers.bearer({"headers": {"X-Foo": "bar"}}, RESOURCE_URL) is None
-    assert brokers.bearer({}, RESOURCE_URL) is None
+    assert brokers.grant({"headers": {"X-Foo": "bar"}}, RESOURCE_URL) is None
+    assert brokers.grant({}, RESOURCE_URL) is None
 
 
-def test_fails_closed_for_unauthenticated_actor(brokers, monkeypatch):
+def test_fails_closed_for_unauthenticated_actor(brokers):
     unauth = ActorContext(actor_id="anon", tenant_id="tenant-1", authenticated=False)
-    # Pre-seed a fake-secrets-backed broker (like every other test here) so
-    # this exercises the actor-authenticated check itself, not whatever the
-    # PRODUCTION secrets-client default needs (a reachable engine) --
-    # otherwise this would only run/skip based on environment availability.
-    registry = ProviderRegistry()
-    registry.register(ProviderDescriptor(**_provider_cfg()))
-    fake_broker = RemoteOAuthBroker(
-        registry=registry, secrets_client=SecretsClient(backend=FakeSecretsBackend())
-    )
-    brokers._brokers["acme"] = fake_broker
-    cfg = {"oauth_provider": _provider_cfg()}
-    with use_actor(unauth):
-        with pytest.raises(PermissionError):
-            brokers.bearer(cfg, RESOURCE_URL)
+    _keep_account(brokers, unauth)
+    with use_actor(unauth), pytest.raises(PermissionError, match="verified person"):
+        brokers.grant(CFG, RESOURCE_URL)
 
 
-def test_fails_closed_without_any_stored_grant(brokers, monkeypatch):
+def test_fails_closed_without_an_account_and_after_its_end(brokers):
     actor = verified_actor()
-    registry = ProviderRegistry()
-    registry.register(ProviderDescriptor(**_provider_cfg()))
-    empty_broker = RemoteOAuthBroker(
-        registry=registry, secrets_client=SecretsClient(backend=FakeSecretsBackend())
-    )
-    brokers._brokers["acme"] = empty_broker
-    cfg = {"oauth_provider": _provider_cfg()}
     with use_actor(actor):
-        with pytest.raises(OAuthTokenAbsentError):
-            brokers.bearer(cfg, RESOURCE_URL)
+        with pytest.raises(SignInNeeded):
+            brokers.grant(CFG, RESOURCE_URL)
+        _keep_account(brokers, actor, expires_in=-10.0)
+        with pytest.raises(SignInNeeded):
+            brokers.grant(CFG, RESOURCE_URL)
 
 
-def test_fails_closed_on_expired_grant(brokers):
+def test_the_grant_names_the_account_and_shows_no_token(brokers):
     actor = verified_actor()
-    broker = _broker_with_stored_token(actor=actor, expires_in=-10.0)  # already expired
-    brokers._brokers["acme"] = broker
-    cfg = {"oauth_provider": _provider_cfg()}
+    _keep_account(brokers, actor)
     with use_actor(actor):
-        with pytest.raises(OAuthTokenAbsentError):
-            brokers.bearer(cfg, RESOURCE_URL)
-
-
-def test_happy_path_returns_bound_bearer(brokers):
-    actor = verified_actor()
-    broker = _broker_with_stored_token(actor=actor)
-    brokers._brokers["acme"] = broker
-    cfg = {"oauth_provider": _provider_cfg()}
-    with use_actor(actor):
-        headers = brokers.bearer(cfg, RESOURCE_URL)
+        headers, binding = brokers.grant(CFG, RESOURCE_URL)
     assert headers == {"Authorization": f"Bearer {ACCESS_TOKEN}"}
-
-
-def test_grant_resolution_returns_process_owned_binding_without_bearer_persistence(
-    brokers,
-):
-    actor = verified_actor()
-    broker = _broker_with_stored_token(actor=actor)
-    brokers._brokers["acme"] = broker
-    cfg = {"oauth_provider": _provider_cfg()}
-    with use_actor(actor):
-        resolved = brokers.grant(cfg, RESOURCE_URL)
-        current = brokers.grant_bindings(actor)
-    assert resolved is not None
-    headers, binding = resolved
     assert isinstance(binding, OAuthGrantBinding)
-    assert headers["Authorization"].endswith(ACCESS_TOKEN)
-    assert binding in current
-    assert ACCESS_TOKEN not in binding.fingerprint
-    assert all(secret not in repr(binding) for secret in (ACCESS_TOKEN,))
+    assert ACCESS_TOKEN not in binding.fingerprint and ACCESS_TOKEN not in repr(binding)
 
 
 def test_rejects_rebound_endpoint(brokers):
-    """A token minted for RESOURCE_URL must never be released for a
-    DIFFERENT URL -- even one on the same provider's catalog entry (e.g. a
-    rebound/redirected connect target). This is the exact non-negotiable
-    property: "never forward to a rebound endpoint"."""
+    """The token goes to the registered address and to no other of the same entry."""
     actor = verified_actor()
-    broker = _broker_with_stored_token(actor=actor)
-    brokers._brokers["acme"] = broker
-    cfg = {"oauth_provider": _provider_cfg()}
+    _keep_account(brokers, actor)
     with use_actor(actor):
         with pytest.raises(OAuthProviderError):
-            brokers.bearer(cfg, REBOUND_URL)
-        # The correctly-bound URL still works with the SAME stored grant --
-        # proves the rejection above is endpoint-specific, not a broken token.
-        headers = brokers.bearer(cfg, RESOURCE_URL)
-    assert headers == {"Authorization": f"Bearer {ACCESS_TOKEN}"}
+            brokers.grant(CFG, REBOUND_URL)
+        assert brokers.grant(CFG, RESOURCE_URL)
 
 
-def test_cross_principal_reuse_rejected(brokers):
-    """A grant stored for user-a must never be usable by user-b, even against
-    the SAME provider/resource and the SAME broker instance."""
-    owner = verified_actor(actor_id="user-a")
-    attacker = verified_actor(actor_id="user-b")
-    broker = _broker_with_stored_token(actor=owner)
-    brokers._brokers["acme"] = broker
-    cfg = {"oauth_provider": _provider_cfg()}
-    with use_actor(attacker):
-        with pytest.raises(OAuthTokenAbsentError):
-            brokers.bearer(cfg, RESOURCE_URL)
-
-
-def test_cross_tenant_reuse_rejected(brokers):
-    owner = verified_actor(actor_id="user-a", tenant_id="tenant-1")
-    other_tenant = verified_actor(actor_id="user-a", tenant_id="tenant-2")
-    broker = _broker_with_stored_token(actor=owner)
-    brokers._brokers["acme"] = broker
-    cfg = {"oauth_provider": _provider_cfg()}
-    with use_actor(other_tenant):
-        with pytest.raises(OAuthTokenAbsentError):
-            brokers.bearer(cfg, RESOURCE_URL)
+@pytest.mark.parametrize(
+    "other",
+    [verified_actor(actor_id="user-b"), verified_actor(tenant_id="tenant-2")],
+    ids=["person", "tenant"],
+)
+def test_the_account_of_somebody_else_is_never_used(brokers, other):
+    _keep_account(brokers, verified_actor())
+    with use_actor(other), pytest.raises(SignInNeeded):
+        brokers.grant(CFG, RESOURCE_URL)
 
 
 # ---------------------------------------------------------------------------
@@ -369,7 +293,7 @@ def declared_provider() -> None:
 async def test_probe_server_fails_closed_without_grant_and_never_opens_a_transport(
     declared_provider, remote_transport, tmp_path
 ):
-    mux = multiplexer_from_fixture(tmp_path / "c.json")
+    mux = _multiplexer(tmp_path)
     cfg = {"url": RESOURCE_URL, "oauth_provider": _provider_cfg()}
     mux._catalog = {"acme-remote": cfg}
     with use_actor(verified_actor()):
@@ -386,20 +310,21 @@ async def test_probe_server_with_grant_forwards_bearer_bound_to_the_endpoint(
     declared_provider, remote_transport, tmp_path
 ):
     actor = verified_actor()
-    broker = _broker_with_stored_token(actor=actor)
-    mux = multiplexer_from_fixture(tmp_path / "c.json")
-    mux._fleet.oauth_brokers._brokers["acme"] = broker
+    mux = _multiplexer(tmp_path, actor)
     cfg = {"url": RESOURCE_URL, "oauth_provider": _provider_cfg()}
     mux._catalog = {"acme-remote": cfg}
     with use_actor(actor):
         info = await mux.probe_server("acme-remote")
     assert info["error"] is None
     assert len(remote_transport) == 1
-    sent_headers = remote_transport[0].get("headers") or {}
-    assert sent_headers.get("Authorization") == f"Bearer {ACCESS_TOKEN}"
+    login = remote_transport[0]["auth"].login
+    request = httpx.Request("POST", RESOURCE_URL, json={})
+    await anext(login.async_auth_flow(request))
+    assert request.headers["authorization"] == f"Bearer {ACCESS_TOKEN}"
     # Never carried a fleet-global service credential alongside the
     # per-principal grant (the two credential lifetimes are never merged).
-    assert remote_transport[0]["auth"].login is None
+    assert isinstance(login, AccountAuth)
+    assert "Authorization" not in (remote_transport[0].get("headers") or {})
 
 
 def test_private_binding_sidechannel_rejects_public_catalog_spoof(tmp_path):
@@ -518,9 +443,7 @@ async def test_probe_server_result_never_cached_across_principals(
     per principal, so a snapshot from one caller is never served to another."""
     owner = verified_actor(actor_id="user-a")
     stranger = verified_actor(actor_id="user-b")
-    broker = _broker_with_stored_token(actor=owner)
-    mux = multiplexer_from_fixture(tmp_path / "c.json")
-    mux._fleet.oauth_brokers._brokers["acme"] = broker
+    mux = _multiplexer(tmp_path, owner)
     cfg = {"url": RESOURCE_URL, "oauth_provider": _provider_cfg()}
     mux._catalog = {"acme-remote": cfg}
 
@@ -546,9 +469,7 @@ async def test_probe_catalog_returns_plain_oauth_snapshot_and_private_binding(
     declared_provider, remote_transport, tmp_path
 ):
     actor = verified_actor()
-    broker = _broker_with_stored_token(actor=actor)
-    mux = multiplexer_from_fixture(tmp_path / "c.json")
-    mux._fleet.oauth_brokers._brokers["acme"] = broker
+    mux = _multiplexer(tmp_path, actor)
     mux._catalog = {
         "acme-remote": {"url": RESOURCE_URL, "oauth_provider": _provider_cfg()}
     }

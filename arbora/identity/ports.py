@@ -23,6 +23,13 @@ from .engine import IdentityUnavailable, Resolution
 FRESH_CALLBACK = "/auth/fresh/callback"
 
 
+def pkce_challenge(verifier: str) -> str:
+    """The ``S256`` challenge of a PKCE verifier."""
+    from .oidc_transport import pkce_challenge as challenge
+
+    return challenge(verifier)
+
+
 def native_signin_scopes() -> list[str]:
     """The sign-in scopes of the native MCP client (ARBORA-IDENTITY-R030.4.8).
 
@@ -50,6 +57,13 @@ def bind_people(config: Any, broker: Any, **engine: Any) -> None:
     from .people_directory import bind_people as bind
 
     bind(config, broker, **engine)
+
+
+def web_page_origin(config: Any) -> str:
+    """The address of arbora's page in the browser of a person; empty without one."""
+    from .fresh_flow import page_origin
+
+    return page_origin(config)
 
 
 def plan_sign_in(config: Any, broker: Any, **engine: Any) -> Any:

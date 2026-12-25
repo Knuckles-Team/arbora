@@ -498,6 +498,12 @@ mv "$STORE.restored" "$STORE"
 ```
 
 Start the engine and arbora. The first start reads the whole store and takes longer.
+
+The accounts that people connected at other services are not in the bundle. With
+`SECRETS_VAULT_URL` they are in the backup of that store. Without sign-in and without such a
+store, copy the files `connected-accounts` and `connected-accounts.key` from the folder
+`access` of arbora's data directory, and keep them as safe as a password. Without them,
+people connect their accounts again.
 Remove `$STORE.before` only after you have read your data. Both folders must be on the same
 disk, because the engine refuses a store file that was copied. For the same reason a copy
 of the store folder is no backup.

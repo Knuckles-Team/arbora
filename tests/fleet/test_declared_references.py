@@ -121,10 +121,10 @@ def _approve(registry: Any) -> None:
     )
 
 
-async def _refused(call: Any) -> str:
+async def _refused(call: Any, code: str = "REGISTRATION_INVALID") -> str:
     with pytest.raises(RegistryRefused) as refusal:
         await call
-    assert refusal.value.code == "REGISTRATION_INVALID"
+    assert refusal.value.code == code
     return refusal.value.detail
 
 
@@ -300,7 +300,8 @@ async def test_a_login_provider_is_taken_only_from_the_deployment(
     await _refused(
         admin.register(
             CALLER, {**wanted, "auth": {"kind": "oauth", "oauth_provider": chosen}}
-        )
+        ),
+        "SIGN_IN_BEFORE_ADMISSION",
     )
     auth = {"kind": "oauth", "oauth_provider": PROVIDER}
     row = await admin.register(CALLER, {**wanted, "auth": auth})

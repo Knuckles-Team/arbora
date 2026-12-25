@@ -128,7 +128,6 @@ class GatewayState:
     __slots__ = (
         "aggregator",
         "application_slot",
-        "broker",
         "catalog_generation",
         "catalog_reader",
         "catalog_state",
@@ -136,15 +135,10 @@ class GatewayState:
         "fleet_authorities",
         "ingest_worker",
         "metrics_listener",
-        "scope_policy",
     )
 
     def __init__(self) -> None:
         self.application_slot: Slot[GatewayApplicationPort] = Slot()
-        #: The remote-OAuth broker, built on first use unless a composition injects one.
-        self.broker: Slot[Any] = Slot()
-        #: The remote-OAuth scope policy; unset passes the requested scopes through.
-        self.scope_policy: Slot[Callable[..., Any]] = Slot()
         #: The dashboard aggregator; layout writes persist to the shared file.
         self.aggregator: Slot[Any] = Slot()
         #: The enhanced catalog reader the catalog composition binds.

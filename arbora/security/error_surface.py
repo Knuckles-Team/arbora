@@ -70,17 +70,12 @@ REFUSAL_PUBLIC_CODES = MappingProxyType(
         "IDENTITY_EXCHANGE_FAILED": "dependency_unavailable",
         "CLIENT_SESSION_MISSING": "invalid_request",
         "REUSE_DENIED": "permission_denied",
-        "CREDENTIAL_REVOKED": "permission_denied",
         "CREDENTIAL_EXPIRED": "permission_denied",
-        "CREDENTIAL_MISSING": "permission_denied",
         "INTERACTION_REQUIRED": "permission_denied",
         "STATE_MISMATCH": "permission_denied",
-        "INSECURE_REDIRECT": "invalid_request",
         "CREDENTIAL_REQUEST_INVALID": "invalid_request",
         "INPUT_TIMEOUT": "dependency_unavailable",
         "PROVIDER_UNAVAILABLE": "dependency_unavailable",
-        "CALLBACK_UNAVAILABLE": "dependency_unavailable",
-        "BROWSER_LAUNCH_FAILED": "dependency_unavailable",
         "PERSISTENCE_FAILED": "dependency_unavailable",
     }
 )

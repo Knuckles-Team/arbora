@@ -150,7 +150,7 @@ provisioned verified broker, never self-minting or provisioning its grant.
 
 ## Scoped credential and protocol authority
 
-R023.1 through R023.6 require explicit cross-client credential grants, inline PKCE and approved vault persistence.
+R023.1 through R023.6 require an explicit grant of the engine before a call uses the connected account of another person.
 R017.3 through R017.8 require stateless bearer validation with a signed tenant claim and independent current EG authorization.
 R019.1 through R019.6 require exact default-deny resource grants at web, SSH, RDP and database protocol boundaries.
 Existing OIDC mapping remains under R009. Host co-location grants no credential or resource access.

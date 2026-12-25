@@ -204,6 +204,11 @@ async def _drive_every_producer() -> None:
         def delete(self, key: str) -> bool:
             return False
 
+        def compare_and_set(
+            self, key: str, expected: str, value: str, **metadata: Any
+        ) -> bool:
+            return False
+
         def list_keys(self) -> list[str]:
             return []
 

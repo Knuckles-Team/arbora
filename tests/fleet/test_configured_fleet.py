@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import threading
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -751,3 +752,33 @@ def test_one_record_that_fails_does_not_keep_the_others_back(tmp_path, caplog) -
     effects = release_proof.recorded_effects()
     assert effects == {"two": {}}
     assert release_proof.known_effect(effects, "two", "new") == "destructive"
+
+
+NOTES = {"url": "https://notes.example/mcp"}
+PROVIDER = {
+    "provider_id": "notes",
+    "resource_url": "https://notes.example/mcp",
+    "dynamic_client_registration": True,
+}
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R059")
+def test_the_provider_of_a_server_comes_from_the_fleet_file(tmp_path: Path) -> None:
+    entry = {**NOTES, "oauth_provider": PROVIDER}
+    found = configured_registrations(_file(tmp_path, notes=entry))["notes"]
+    assert found.child_config()["oauth_provider"] == PROVIDER
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R059")
+@pytest.mark.parametrize(
+    "wrong",
+    [
+        {"oauth_provider": {**PROVIDER, "client_secret": "s"}},
+        {"oauth_provider": "https://login.example"},
+        {"oauth_provider": PROVIDER, "headers": {"X-Key": "env://NOTES_KEY"}},
+    ],
+)
+def test_a_provider_that_can_not_be_used_leaves_the_server_out(
+    wrong: dict[str, Any], tmp_path: Path
+) -> None:
+    assert configured_registrations(_file(tmp_path, notes={**NOTES, **wrong})) == {}

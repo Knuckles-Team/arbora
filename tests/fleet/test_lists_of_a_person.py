@@ -407,6 +407,7 @@ def _in_the_catalog(pack: dict[str, Any], kept: dict[str, Any], mux: Any) -> Any
     packs = release_proof.pack_effects(["notes"], [item])
     ask_until_settled(merged, mux.probe.asks_as_the_person)
     catalog_sources._mark_unproven(merged, {"notes": kept}, packs, {})
+    release_proof.note_catalog(packs, merged.values())
     return merged[item.id]
 
 

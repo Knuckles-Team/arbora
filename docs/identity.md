@@ -31,6 +31,10 @@ a container.
 `UNSECURED local anonymous mode: no credentials, loopback access only` to the log, and a
 client that connects sees the tools `find`, `ask`, `why`, `write`, `act` and `manage`.
 
+**Accounts at other services:** `arbora open --connect <server>` connects your own account at
+a server that asks for one. [The page about connectors](fleet.md#a-server-that-asks-for-a-persons-own-account)
+says where the token lies.
+
 **How you decide:** `arbora open` shows the page of the arbora that runs. There you confirm what
 can not be undone. It needs the web interface: `pip install 'arbora[overstory]'`.
 

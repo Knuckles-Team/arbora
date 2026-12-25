@@ -85,6 +85,9 @@ class FleetState:
     #: The host's configuration view; every fleet reader takes its settings from it.
     config: RuntimeConfig = field(default_factory=RuntimeConfig)
 
+    def __post_init__(self) -> None:
+        self.oauth_brokers.use(self.config)
+
     @property
     def actor_issuer(self) -> Any:
         """The exchange issuer of delegated identity, or ``None`` until bound."""

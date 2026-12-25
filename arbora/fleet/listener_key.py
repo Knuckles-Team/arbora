@@ -186,6 +186,15 @@ async def _is_key_refusal(response: Any) -> bool:
     return LISTENER_KEY_REFUSED.encode() in await response.aread()
 
 
+def _note_sign_in(found: ServerRegistration | None, response: Any) -> None:
+    """Keep that a pending server, which gets no login, wants one (ARBORA-FLEET-R101.61)."""
+    view = registry_view()
+    if found is None or found.kind != "pending" or view is None:
+        return
+    if response.status_code == 401:
+        view.asks_for_a_sign_in.add(found.name)
+
+
 class ListenerKeyAuth(httpx.Auth):
     """Adds the key of the addressed server, then the login that arbora sends there."""
 
@@ -233,6 +242,7 @@ class ListenerKeyAuth(httpx.Auth):
                 if found is not None and await _is_key_refusal(response):
                     _note_refused(found.name, self._keys.get(found.name, ""))
                     return  # a new login changes nothing
+                _note_sign_in(found, response)
                 outgoing = await flow.asend(response)
         except StopAsyncIteration:  # the login has nothing more to send
             return

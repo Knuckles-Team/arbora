@@ -68,11 +68,20 @@ class AmbientHTTPAuthenticator:
         from. A person of a provider comes from the page's origin with the token of the web
         client. A session of arbora's own sign-in needs its fresh second factor here.
         """
+        if caller.credential_kind != "session":
+            return self.is_page_request(request, caller)
+        return self._from_a_fresh_session(request, caller)
+
+    def is_page_request(self, request: Request, caller: Any) -> bool:
+        """Whether a person sends this from arbora's page, however long they are signed in.
+
+        For what concerns only the person's own things. A decision needs the check above.
+        """
         if caller.credential_kind == "none":
             return bool(caller.own_request and caller.admission == LOCAL_PAGE)
         if caller.credential_kind == "bearer":
             return self._from_the_web_page(request, caller)
-        return self._from_a_fresh_session(request, caller)
+        return self._from_a_session(request, caller)
 
     def _from_the_web_page(self, request: Request, caller: Any) -> bool:
         origin = request.headers.get("origin")
@@ -87,6 +96,12 @@ class AmbientHTTPAuthenticator:
         )
 
     def _from_a_fresh_session(self, request: Request, caller: Any) -> bool:
+        if caller.mfa_at_ms is None or not self._from_a_session(request, caller):
+            return False
+        age_ms = int(time.time() * 1000) - caller.mfa_at_ms
+        return 0 <= age_ms <= 900_000
+
+    def _from_a_session(self, request: Request, caller: Any) -> bool:
         state = request.scope.get("state") or {}
         if state.get("arbora_session_admitted") is not True:
             return False
@@ -97,15 +112,11 @@ class AmbientHTTPAuthenticator:
             or request.headers.get("origin") != self.console_origin
         ):
             return False
-        if (
-            caller.credential_kind != "session"
-            or caller.principal_kind != "human"
-            or caller.delegated
-            or caller.mfa_at_ms is None
-        ):
-            return False
-        age_ms = int(time.time() * 1000) - caller.mfa_at_ms
-        return 0 <= age_ms <= 900_000
+        return bool(
+            caller.credential_kind == "session"
+            and caller.principal_kind == "human"
+            and not caller.delegated
+        )
 
     @staticmethod
     def _require_exact_bearer(request: Request) -> str:

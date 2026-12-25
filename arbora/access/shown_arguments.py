@@ -87,6 +87,12 @@ LEFT_OUT = "..."
 _FLEET_CALL = "fleet.call"
 _ARGUMENTS = "arguments."
 _ADMIT = "fleet.server.admit"
+#: What else an administrator does with a confirmation of tools.
+_VISIBLE = {
+    "visible to everybody who may use the server": (
+        "the names, descriptions and parameters of the tools named here"
+    )
+}
 #: Rows that stand last among their like, behind the tools that run without a question.
 _EFFECTS = "effects."
 #: Stands beside a call whose values the approver can not read.
@@ -355,7 +361,7 @@ def _own_values(op_id: str, params: Mapping[str, Any]) -> Iterator[_Listed]:
 
 
 def _admitted(op_id: str, params: Mapping[str, Any]) -> dict[str, Any]:
-    return tool_groups(params) if op_id == _ADMIT else {}
+    return _VISIBLE | tool_groups(params) if op_id == _ADMIT else {}
 
 
 def _configured_values(op_id: str, params: Mapping[str, Any]) -> dict[str, Any]:

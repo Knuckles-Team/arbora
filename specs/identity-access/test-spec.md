@@ -76,18 +76,16 @@ evidence return. These preserve the earlier cookie and effective-route probes.
 
 ## Served credential and resource authority acceptance
 
-Bind R023.1 through R023.6 in `tests/identity/test_scoped_credential_reuse.py.`
+Bind R023.1 through R023.5 in `tests/identity/test_scoped_credential_reuse.py` and `tests/fleet/test_credential_reuse_composed.py`, R023.6 and R059 in `tests/identity/test_connect_real_boot.py`.
 Bind R017.3 through R017.8 in `tests/identity/test_bearer_tenant_ingress.py.`
 Bind R019.1 through R019.6 in `tests/identity/test_resource_protocol_access.py.`
 
-1. Start actual Arbora REST/MCP ingress, a controlled local OIDC provider, real PKCE callback and approved synthetic vault authority.
+1. Start actual Arbora REST/MCP ingress, a controlled local provider with a real PKCE callback and a secret store of the test.
    Use real signed tokens and HTTP exchanges. Decoded claims or direct broker-helper calls alone cannot prove acceptance.
-2. Serve a credential-missing operation, complete the browser ceremony, verify S256/state/nonce and read back the vault receipt.
-   Resume the unchanged operation once after fresh authorization. Retry and restart without duplicating the governed effect.
-3. Grant reuse to a second client for the same tenant, exact provider/resource/audience and scopes.
-   Its served operation succeeds through transport injection; an unrelated co-located client fails without receiving or using credentials.
-4. Inject browser opening failure, unavailable callback, absent interactive channel, input timeout, cancellation and provider exchange failure.
-   Assert bounded typed outcomes, invalidated challenges and zero resumed effects. Test cross-client state, replay and failed vault persistence.
+2. Call a server whose account nobody connected: the call is refused at once and names the page. Connect the account at the provider of the test and call again.
+3. Let the engine admit a second person for the account of its owner. Their call succeeds; an unrelated person fails without receiving or using a token.
+4. Decline at the provider, answer too late, twice, from another browser, as another person and with another issuer, and let the provider be silent.
+   Assert the typed outcomes, and that no token is kept.
 5. Clear browser-session storage and call REST/MCP with a valid bearer; identity admission must still succeed with current EG authority.
    Missing tenant, wrong audience, expiry, future not-before, invalid signature and duplicate headers refuse before handler invocation.
    A cookie cannot rescue an invalid bearer. Revocation and unavailable policy authority remain refusals after restart.
@@ -296,12 +294,12 @@ No fixture or native lease JSON establishes factory or operation authority.
 | T-ARBORA-IDENTITY-R019.5 | ARBORA-IDENTITY-R019.5 | Test: `tests/identity/test_resource_protocol_access.py::test_evidence_joins_decision_and_enforcement` (L3). It asserts the joined fields and the absence of payloads. |
 | T-ARBORA-IDENTITY-R019.6 | ARBORA-IDENTITY-R019.6 | Test: `tests/identity/test_resource_protocol_access.py::test_served_protocol_grants_default_deny` (L3). It asserts the permitted attempts and zero attempts for each refusal. |
 | T-ARBORA-IDENTITY-R020 | ARBORA-IDENTITY-R020 | Test: `tests/security/test_scope_registry.py::test_exported_domain_scopes_match_the_registry` (L1) asserts each name and class. `tests/api/test_registry_factory.py::test_unapproved_provider_scope_is_not_inferred` (L3) asserts the registry refusal. |
-| T-ARBORA-IDENTITY-R023.1 | ARBORA-IDENTITY-R023.1 | Test: `tests/access/test_credential_use.py::test_models_round_trip_and_refuse_supplied_actor` (L1). Verified by the root slice test `tests/identity/test_scoped_credential_reuse.py::test_served_pkce_reuse_and_refusal`. |
-| T-ARBORA-IDENTITY-R023.2 | ARBORA-IDENTITY-R023.2 | Test: `tests/access/test_credential_use.py::test_resolve_scoped_reuse_and_single_refresh` (L2). Verified by the root slice test `tests/identity/test_scoped_credential_reuse.py::test_served_pkce_reuse_and_refusal`. |
-| T-ARBORA-IDENTITY-R023.3 | ARBORA-IDENTITY-R023.3 | Test: `tests/identity/test_scoped_credential_reuse.py::test_served_pkce_reuse_and_refusal` (L3). It asserts the call chain through `authorize` and `oauth_callback`. |
-| T-ARBORA-IDENTITY-R023.4 | ARBORA-IDENTITY-R023.4 | Test: `tests/identity/test_scoped_credential_reuse.py::test_served_pkce_reuse_and_refusal` (L3). It asserts each code, the clean error text and zero backend effect. |
-| T-ARBORA-IDENTITY-R023.5 | ARBORA-IDENTITY-R023.5 | Test: `tests/identity/test_scoped_credential_reuse.py::test_evidence_fields_and_redaction` (L3). It asserts the fields and the absence of secrets. |
-| T-ARBORA-IDENTITY-R023.6 | ARBORA-IDENTITY-R023.6 | Test: `tests/identity/test_scoped_credential_reuse.py::test_served_pkce_reuse_and_refusal` (L3). It asserts the cases above through the served invocation. |
+| T-ARBORA-IDENTITY-R023.1 | ARBORA-IDENTITY-R023.1 | Test: `tests/access/test_credential_use.py::test_models_round_trip_and_refuse_supplied_actor` (L1). |
+| T-ARBORA-IDENTITY-R023.2 | ARBORA-IDENTITY-R023.2 | Test: `tests/access/test_credential_use.py::test_the_account_is_read_only_under_a_grant_that_still_holds` (L2). |
+| T-ARBORA-IDENTITY-R023.3 | ARBORA-IDENTITY-R023.3 | Test: `tests/fleet/test_credential_reuse_composed.py::test_connect_reuses_the_owners_credential_under_an_engine_grant` (L2). |
+| T-ARBORA-IDENTITY-R023.4 | ARBORA-IDENTITY-R023.4 | Test: `tests/identity/test_scoped_credential_reuse.py::test_an_account_that_can_not_be_used_refuses_at_once` (L1). |
+| T-ARBORA-IDENTITY-R023.5 | ARBORA-IDENTITY-R023.5 | Test: `tests/identity/test_scoped_credential_reuse.py::test_evidence_fields_and_redaction` (L1). |
+| T-ARBORA-IDENTITY-R023.6 | ARBORA-IDENTITY-R023.6 | Test: `tests/identity/test_connect_real_boot.py::test_the_account_of_an_owner_is_lent_only_by_the_engine` (L4, planned). |
 | T-ARBORA-IDENTITY-R024 | ARBORA-IDENTITY-R024 | Test: `tests/qualification/identity/test_live_oidc.py::test_live_oidc_sign_in` (L6) runs the script against a test realm and asserts exit 0 and the session principal. `tests/qualification/identity/test_live_keycloak.py::test_people_of_a_real_keycloak_sign_in_renew_and_are_locked_out` (L6) makes a realm in a throwaway Keycloak and goes the whole way: sign-in, a chat, a renewed token, sign-out, the end of all sessions and a lock-out. `tests/identity/test_identity_probe_script.py::test_script_output_holds_no_secret` (L1) asserts redaction. |
 | T-ARBORA-IDENTITY-R025 | ARBORA-IDENTITY-R025 | Test: `tests/api/test_registry_factory.py::test_identity_operations_are_registered` (L3). It asserts the registered ids and that a contract without `identity:admin` raises `EgContractError`. |
 | T-ARBORA-IDENTITY-R013.1 | ARBORA-IDENTITY-R013.1 | Test: `tests/identity/test_identity_cli.py::test_claim_and_link_claim_typed_results` (L3). It runs `main` with a recorded engine and asserts the JSON result and each refusal code. |
@@ -401,9 +399,9 @@ Each test below is named by its requirement row, has no running implementation y
 | PT-108 | ARBORA-IDENTITY-R019.9 | `tests/access/test_approval_leases.py::test_the_fleet_view_has_no_door_of_its_own_for_approvals` | The fleet view has no route that lists or decides approvals. | The served operations stay the only door. |
 | PT-149 | ARBORA-IDENTITY-R019.10 | `tests/access/test_policy_rule_end.py::test_a_rule_with_an_end_stops_by_itself`, `tests/access/test_policy_rule_end.py::test_an_end_that_is_refused_widens_nothing`, `tests/access/test_policy_rule_end.py::test_a_wider_cap_without_an_end_does_not_apply`, `tests/access/test_policy_rule_end.py::test_a_rule_that_restricts_never_ends`, `tests/access/test_policy_rule_end.py::test_a_cap_that_cannot_be_read_admits_nothing`, `tests/access/test_policy_rule_end.py::test_a_narrower_cap_needs_no_end`, `tests/access/test_policy_rule_end.py::test_a_configured_policy_with_a_refused_end_is_refused`, `tests/test_real_boot_connectors.py::test_the_import_window_holds_the_next_group` | Before the end the wide cap decides, after it the default. | A refused end asks for approval and gives no revision. |
 | PT-058 | ARBORA-IDENTITY-R020 | `tests/security/test_scope_registry.py::test_exported_domain_scopes_match_the_registry` (planned) | The result the row states holds. | Each refusal the row states is returned. |
-| PT-059 | ARBORA-IDENTITY-R023 | `tests/identity/test_scoped_credential_reuse.py::test_served_pkce_reuse_and_refusal` (planned) | The result the row states holds. | Each refusal the row states is returned. |
+| PT-059 | ARBORA-IDENTITY-R023 | `tests/identity/test_scoped_credential_reuse.py::test_an_account_that_can_not_be_used_refuses_at_once` | The result the row states holds. | Each refusal the row states is returned. |
 | PT-060 | ARBORA-IDENTITY-R023.1 | `tests/access/test_credential_use.py::test_models_round_trip_and_refuse_supplied_actor` (planned) | The result the row states holds. | Each refusal the row states is returned. |
-| PT-061 | ARBORA-IDENTITY-R023.2 | `tests/access/test_credential_use.py::test_resolve_scoped_reuse_and_single_refresh` (planned) | The result the row states holds. | Each refusal the row states is returned. |
+| PT-061 | ARBORA-IDENTITY-R023.2 | `tests/access/test_credential_use.py::test_the_account_is_read_only_under_a_grant_that_still_holds` | The result the row states holds. | Each refusal the row states is returned. |
 | PT-062 | ARBORA-IDENTITY-R023.5 | `tests/identity/test_scoped_credential_reuse.py::test_evidence_fields_and_redaction` (planned) | The result the row states holds. | Each refusal the row states is returned. |
 | PT-063 | ARBORA-IDENTITY-R024 | `tests/qualification/identity/test_live_oidc.py::test_live_oidc_sign_in` (planned) | The result the row states holds. | Each refusal the row states is returned. |
 | PT-064 | ARBORA-IDENTITY-R024 | `tests/identity/test_identity_probe_script.py::test_script_output_holds_no_secret` (planned) | The result the row states holds. | Each refusal the row states is returned. |

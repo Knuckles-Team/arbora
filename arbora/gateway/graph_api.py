@@ -124,13 +124,6 @@ def register_graph_routes(app, host, prefix: str = "/api") -> None:
 
     register_enhanced_catalog_routes(app, prefix=prefix)
 
-    # Browser OAuth callbacks are part of the same authenticated gateway
-    # surface; pass the graph prefix explicitly so providers register the
-    # exact deployed callback path without accidental double-prefixing.
-    from arbora.gateway.remote_oauth_api import register_remote_oauth_routes
-
-    register_remote_oauth_routes(app, prefix=prefix)
-
     # Service dashboard REST reads and the /ws/dashboard stream
     # (ARBORA-HOST-R019). overstory composes these from Arbora.
     from arbora.gateway.dashboard_api import register_dashboard_routes

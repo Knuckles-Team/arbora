@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import replace
 from datetime import UTC, datetime
 from types import MappingProxyType, SimpleNamespace
@@ -511,6 +511,15 @@ def _failure(server: str) -> str:
     return failed_proof(server) or recorded
 
 
+def has_pack(server: str) -> bool:
+    """Whether the engine or the record of a connector knows a pack of it."""
+    view = configured_view()
+    found = view.get(server) if view is not None else None
+    if view is None or found is None:
+        return True  # nobody can say, so nothing is taken from the server alone
+    return found.has_pack or server in view.pack_effects or server in view.pack_scopes
+
+
 def asked_scopes(server: str) -> frozenset[str] | None:
     """The scopes that a connector asks of a caller, also when it is not served now.
 
@@ -916,9 +925,13 @@ def awaits_confirmation(server: str) -> bool:
     view = configured_view()
     if view is None or not is_configured(server) or view.proven_evidence(server):
         return False
-    found = view.get(server)
-    packed = server in view.pack_effects or (found is not None and found.has_pack)
-    return not packed
+    return _is_packless(view.get(server), view.pack_effects)
+
+
+def _is_packless(found: Any, packed: Collection[str]) -> bool:
+    if found is None or found.kind != "connector":
+        return False  # an administrator admits an outside server, and never its pack
+    return not (found.has_pack or found.name in packed)
 
 
 def with_known_effect(item: CatalogItem, effects: PackEffects) -> CatalogItem:

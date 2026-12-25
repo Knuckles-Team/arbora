@@ -20,7 +20,12 @@ from urllib.parse import urlsplit
 from arbora.fleet.mcp_catalog import parse_mcp_servers
 from arbora.security.service_addresses import bind_address_rule
 
+#: Where a declaration names the fields that its record had from the fleet file and that
+#: no entry gives now.
+LOST_FIELDS = "_lost_fields"
+
 __all__ = [
+    "LOST_FIELDS",
     "REFERENCE_HINT",
     "bind_launch_addresses",
     "declares",
@@ -161,18 +166,32 @@ def _provider(declaration: Mapping[str, Any]) -> str:
     return json.dumps(provider, sort_keys=True, default=str) if provider else ""
 
 
+def _owner(declaration: Mapping[str, Any]) -> str:
+    return str(declaration.get("credential_owner") or "")
+
+
+def _foreign_logins(
+    declaration: Mapping[str, Any], entries: list[Mapping[str, Any]]
+) -> tuple[str, ...]:
+    """The login provider and the owner of an account that no entry gives this target."""
+    logins = {
+        "oauth_provider": _provider(declaration) in {"", *map(_provider, entries)},
+        "credential_owner": _owner(declaration) in {"", *map(_owner, entries)},
+    }
+    return tuple(name for name, named in logins.items() if not named)
+
+
 def undeclared_inputs(declaration: Mapping[str, Any]) -> tuple[str, ...]:
-    """The references, and a login provider, that the deployment does not give this server.
+    """The references, and a login, that the deployment does not give this server.
 
     The fleet file gives them to one target: the same address, or the same command with
     the same arguments. Another target gets none of them, whatever its name is.
     """
-    provider = _provider(declaration)
+    lost = tuple(declaration.get(LOST_FIELDS, ()))
     asked = _expansions(declaration)
-    if not asked and not provider:
-        return ()
+    if not any((asked, _provider(declaration), _owner(declaration))):
+        return lost
     target = _target(declaration)
     entries = [item for item in _deployment(_servers) if _target(item) == target]
     given = frozenset().union(*map(_expansions, entries))
-    named = not provider or provider in map(_provider, entries)
-    return (*sorted(asked - given), *(() if named else ("oauth_provider",)))
+    return (*sorted(asked - given), *_foreign_logins(declaration, entries), *lost)
