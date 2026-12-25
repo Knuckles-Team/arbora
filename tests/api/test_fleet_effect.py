@@ -22,7 +22,6 @@ from arbora.api.registry import (
     Registry,
     Surface,
 )
-from arbora.fleet.catalog_items import definition_digest
 from arbora.fleet.gateway_ops import (
     AdmittedTool,
     ConfirmingTools,
@@ -32,6 +31,7 @@ from arbora.fleet.gateway_ops import (
     ToolFor,
     _child_error_code,
     annotation_effect,
+    bound_definition,
     compose_fleet_gateway,
     fleet_effect_for,
     oauth_delegated_call_for_mux,
@@ -455,7 +455,7 @@ async def test_admitted_tool_adapter_rejects_target_or_metadata_drift() -> None:
         None,
         frozenset({"finance:read"}),
         "delegated",
-        definition=definition_digest(ops.item),
+        definition=bound_definition(ops.item),
     )
     ops.item.name = "other"
     with pytest.raises(PermissionError, match="not admitted"):

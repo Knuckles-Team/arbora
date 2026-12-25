@@ -47,7 +47,8 @@ class _Session:
         return None
 
     async def list_tools(self) -> Any:
-        return mcp_types.ListToolsResult(tools=[])
+        tool = mcp_types.Tool(name="tool", input_schema={"type": "object"})
+        return mcp_types.ListToolsResult(tools=[tool])
 
     async def call_tool(self, name: str, arguments: Any = None, **_: Any) -> Any:
         return mcp_types.CallToolResult(
