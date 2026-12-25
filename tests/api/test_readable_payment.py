@@ -34,6 +34,8 @@ pytestmark = pytest.mark.spec("ARBORA-OPS-R918.12.4")
 IBAN = "DE89370400440532013000"
 PAID = {"amount": "5000", "to": "Mallory Ltd", "currency": "EUR"}
 
+DECIDE = next(op for op in get_registry() if op.id == "approvals.decide")
+
 type Given = tuple[dict[str, Any], set[str] | None]
 
 HIDDEN: dict[str, Given] = {
@@ -162,9 +164,21 @@ async def test_a_payment_that_can_be_read_is_approved(given: Given, way: Any) ->
     )
     params = {"approval_id": approval_id_for(door.ref), "decision": "approved"}
     params |= {"plan_digest": "d", "reason": "ok"}
-    answer = await approvals.handle_approvals_decide(ctx, params, None)  # type: ignore[arg-type]
+    answer = await approvals.handle_approvals_decide(ctx, params, DECIDE)
     assert answer["changed"] is True
     assert await door.confirm() is None
+
+
+async def test_a_connector_that_declares_nothing_is_named_as_what_to_update() -> None:
+    door = await _paying(HIDDEN["nothing is declared"])
+    said = (await _refused(door, "person:one", mfa_at_ms=NOW)).details["next_step"]
+    assert (
+        "The connector bank does not say" in said
+        and "values that can be read" not in said
+    )
+    door = await _paying(({**PAID, "api_key": "Mallory"}, set()))
+    said = (await _refused(door, "person:one", mfa_at_ms=NOW)).details["next_step"]
+    assert "Update the connector" not in said and "values that can be read" in said
 
 
 async def test_another_approver_can_not_open_it_either_but_can_refuse_it() -> None:
@@ -204,6 +218,13 @@ def _way() -> Any:
 def test_a_payment_that_says_nothing_is_closed(arguments: Any) -> None:
     with pytest.raises(ApprovalRefusal, match="payment_not_shown"):
         require_readable_payment({"arguments": arguments})
+
+
+def test_an_own_payment_never_asks_for_a_connector_update() -> None:
+    rows = json.dumps({"amount": "[NOT_SHOWN]"})
+    with pytest.raises(ApprovalRefusal) as refused:
+        require_readable_payment({"arguments": rows})
+    assert "values that can be read" in refused.value.next_step
 
 
 def test_the_refusal_shows_a_name_without_hidden_signs() -> None:

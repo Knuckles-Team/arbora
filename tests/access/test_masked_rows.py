@@ -161,5 +161,5 @@ async def test_long_arguments_hold_up_nobody_else(
     arguments: dict[str, Any], declared: frozenset[str] | None
 ) -> None:
     params = {"server": "s", "tool": "t", "arguments": arguments}
-    pause = await _longest_pause(bound_plan(_Tool(declared), params, CALLER, "g"))  # type: ignore[arg-type]
+    pause = await _longest_pause(bound_plan(_Tool(declared), params, CALLER, "g"))
     assert pause < 0.5

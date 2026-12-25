@@ -255,6 +255,7 @@ TOKEN = "tok-very-secret"  # sanitizer:ignore - synthetic
     [
         ({"url": 5, "headers": {"A": TOKEN}}, "mcpServers.url"),
         ({"url": "http://bank.example/mcp", "headers": [TOKEN]}, "mcpServers.headers"),
+        ({"command": 5, "env": {"A": TOKEN}}, "mcpServers.command"),
     ],
 )
 async def test_a_configuration_that_is_not_valid_is_not_quoted(

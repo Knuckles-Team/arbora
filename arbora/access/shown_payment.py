@@ -39,9 +39,14 @@ _OF_THE_PAYMENT = re.compile(
     r"|amount|price|total|sum|quantity|currency|coin|asset)(?:_|$)"
 )
 _LONGEST = 80
-_WHY = (
-    "{what}, so nobody can see everything that this payment does. Nothing can approve it. "
+_UNREAD = "{what}, so nobody can see everything that this payment does. Nothing can approve it. "
+_ASK_AGAIN = (
     "Ask for it again with values that can be read, and without a secret in their place"
+)
+#: The person can not change this one: only a release of the connector does.
+_UPDATE = (
+    "The connector {server} does not say which values of this tool are secret, so arbora "
+    "hides them. Update the connector to a release that says it, then ask again"
 )
 _LEFT = "the request has more arguments than are shown"
 _NOTHING = "the request does not say what is paid"
@@ -61,7 +66,7 @@ def _is_credential(path: str) -> bool:
 
 def _declared(grant: Mapping[str, Any]) -> frozenset[str]:
     """The arguments that the connector declares secret, as the plan recorded them."""
-    return frozenset(json.loads(str(grant.get("declared_secrets") or "[]")))
+    return frozenset(_read(grant, "declared_secrets") or ())
 
 
 def _is_closed(name: str, value: Any, declared: frozenset[str]) -> bool:
@@ -76,19 +81,37 @@ def _is_closed(name: str, value: Any, declared: frozenset[str]) -> bool:
     return not (credential and value in _ONE_VALUE)
 
 
+def _read(grant: Mapping[str, Any], name: str) -> Any:
+    """What the plan recorded under ``name``, or ``None`` when it can not be read."""
+    try:
+        return json.loads(str(grant.get(name) or "null"))
+    except ValueError:
+        return None
+
+
+def _rows(grant: Mapping[str, Any]) -> dict[str, Any] | None:
+    """What the plan shows of the request, or ``None`` when it shows nothing."""
+    rows = _read(grant, "arguments")
+    return rows if isinstance(rows, dict) else None
+
+
 def _hidden(grant: Mapping[str, Any]) -> str | None:
     """What a person can not read of the payment, or ``None`` when all can be read."""
-    try:
-        rows = json.loads(str(grant.get("arguments")))
-        declared = _declared(grant)
-    except ValueError:
-        return _NOTHING
-    if not isinstance(rows, dict):
+    rows, declared = _rows(grant), _declared(grant)
+    if rows is None:
         return _NOTHING
     if LEFT_OUT in rows:
         return _LEFT
     closed = [name for name, value in rows.items() if _is_closed(name, value, declared)]
     return f"{in_plain_signs(closed[0])[:_LONGEST]} is hidden" if closed else None
+
+
+def _next_step(grant: Mapping[str, Any]) -> str:
+    """What helps: another request, or first a release of the connector."""
+    rows = _rows(grant) or {}
+    if not {"server", "tool"} <= rows.keys() or grant.get("declared_secrets"):
+        return _ASK_AGAIN
+    return _UPDATE.format(server=in_plain_signs(str(rows.get("server")))[:_LONGEST])
 
 
 def require_readable_payment(grant: Mapping[str, Any]) -> None:
@@ -99,4 +122,5 @@ def require_readable_payment(grant: Mapping[str, Any]) -> None:
     """
     what = _hidden(grant)
     if what is not None:
-        raise ApprovalRefusal("APPROVAL_REQUIRED", _REASON, _WHY.format(what=what))
+        said = _UNREAD.format(what=what) + _next_step(grant)
+        raise ApprovalRefusal("APPROVAL_REQUIRED", _REASON, said)
