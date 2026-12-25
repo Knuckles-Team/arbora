@@ -30,6 +30,27 @@ async def _released(journal, key):
     await journal.complete(first.reference, OpResult({"proof": key}))
 
 
+async def _taken_over(journal, key):
+    """An entry whose attempt was stopped goes to one caller; the old one is fenced out."""
+    binding = "synthetic-effect-binding"
+    stopped = await journal.reserve(key, binding)
+    assert (await journal.take_over(key, binding)).state == "pending"
+    journal.let_go(stopped.reference)
+    found = await asyncio.gather(*(journal.take_over(key, binding) for _ in "abc"))
+    states = sorted(one.state for one in found)
+    assert states == ["acquired", "pending", "pending"], states
+    try:
+        await journal.complete(stopped.reference, OpResult({"proof": "old"}))
+    except RuntimeError:
+        logging.getLogger(__name__).info("refused", exc_info=True)
+    else:
+        raise AssertionError("the stopped attempt wrote over the new one")
+    (taken,) = [one for one in found if one.state == "acquired"]
+    await journal.complete(taken.reference, OpResult({"proof": key}))
+    replay = await journal.reserve(key, binding)
+    assert replay.outcome.value == {"proof": key}, replay
+
+
 async def main():
     load_config()
     validate_startup(
@@ -56,6 +77,7 @@ async def main():
         conflict = await journal.reserve(key, "different-binding")
         assert conflict.state == "conflict", conflict
         await _released(journal, key + "-released")
+        await _taken_over(journal, key + "-stopped")
         base = {
             "schema_version": "1",
             "context": request_context(claims, client, key),

@@ -11,6 +11,7 @@ replayable. EG owns that state: one effect is one EG WorkItem.
   stored outcome; any other existing item is pending and never reacquired.
 * ``release`` gives an entry back whose call has not begun, and the next ``reserve`` of the
   same call takes it up again.
+* ``take_over`` acquires a pending entry whose attempt ended before it used its plan.
 * ``complete`` stores the outcome on the leased item (``CasWorkItemMetadata``)
   and commits the terminal result under the lease fence
   (``CommitWorkItemResult``).
@@ -46,6 +47,14 @@ __all__ = ["EFFECT_KIND", "EgEffectJournal", "effect_work_item_id"]
 _LEASE_MS = 24 * 60 * 60 * 1000
 #: The lease of an entry whose call has not begun; empty while somebody holds the entry.
 _RELEASED = "released"
+#: Who holds the lease of the entry, and the process of a later attempt with a number.
+_WORKER, _ATTEMPT = "worker", "attempt"
+#: The number of an item's first lease. An entry has one lease for its whole life, and
+#: the engine compares it, so a wrong number here would only leave the entry taken.
+_FIRST_LEASE = 1
+#: An attempt of another process uses its plan within this time, or not at all.
+_ATTEMPT_MS = 60_000
+_LEASED = ("leased", "running")
 _TERMINAL = frozenset({"succeeded", "failed", "cancelled", "dead_letter"})
 
 
@@ -151,6 +160,8 @@ class EgEffectJournal:
         self._connector_of = connector_of
         self._claims = claims
         self._worker = f"arbora-effects-{secrets.token_hex(8)}"
+        #: The entries whose attempts run in this process now.
+        self._held: set[str] = set()
 
     async def _items(self) -> tuple[Any, Mapping[str, Any]]:
         client = await self._client()
@@ -159,10 +170,25 @@ class EgEffectJournal:
     async def reserve(
         self, key: str, binding: str, asked: Called | None = None
     ) -> EffectReservation:
+        found = await self._reserved(key, binding, asked)
+        self._hold(found)
+        return found
+
+    def _hold(self, found: EffectReservation) -> None:
+        if found.state == ReservationState.ACQUIRED:
+            self._held.add(json.loads(found.reference)["work_item_id"])
+
+    def let_go(self, reference: str) -> None:
+        self._held.discard(json.loads(reference)["work_item_id"])
+
+    async def _reserved(
+        self, key: str, binding: str, asked: Called | None
+    ) -> EffectReservation:
         client, claims = await self._items()
         tenant = str(claims["tenant"])
         item_id = effect_work_item_id(key)
-        written = {"binding": binding, **asked_fields(asked, self._connector_of)}
+        fields = asked_fields(asked, self._connector_of)
+        written = {"binding": binding, _WORKER: self._worker, **fields}
         with client_scope(client, dict(claims)):
             try:
                 submitted = await self._submit(client, claims, item_id, key, written)
@@ -212,7 +238,7 @@ class EgEffectJournal:
 
     async def _acquire(
         self, client: Any, tenant: str, item_id: str, written: Mapping[str, str]
-    ) -> Any:
+    ) -> EffectReservation:
         answer = await client.work_items.claim(
             {
                 "schema_version": "1",
@@ -258,12 +284,69 @@ class EgEffectJournal:
     ) -> EffectReservation:
         """Acquire an entry that was given back; the engine lets only one caller do it."""
         fence = {**json.loads(metadata[_RELEASED]), "metadata": dict(metadata)}
-        changes = {_RELEASED: "", **_moved(metadata, CallEvent.TAKE_UP)}
+        changes = {
+            _RELEASED: "",
+            _ATTEMPT: self._new_attempt(),
+            **_moved(metadata, CallEvent.TAKE_UP),
+        }
         if not await self._stored(client, fence, changes):
             return EffectReservation(item_id, ReservationState.PENDING)
         fence["metadata"] = {**metadata, **changes}
         reference = json.dumps(fence, sort_keys=True)
-        return EffectReservation(reference, ReservationState.ACQUIRED)
+        return EffectReservation(reference, ReservationState.ACQUIRED, again=True)
+
+    async def take_over(self, key: str, binding: str) -> EffectReservation:
+        client, claims = await self._items()
+        tenant, item_id = str(claims["tenant"]), effect_work_item_id(key)
+        with client_scope(client, dict(claims)):
+            found = await self._existing(client, tenant, item_id, binding)
+            if found.state == ReservationState.PENDING:
+                found = await self._left_over(client, tenant, item_id)
+        self._hold(found)
+        return found
+
+    async def _left_over(
+        self, client: Any, tenant: str, item_id: str
+    ) -> EffectReservation:
+        """Acquire the entry of an attempt that is over; the engine lets one caller do it."""
+        pending = EffectReservation(item_id, ReservationState.PENDING)
+        item = await client.work_items.get(tenant=tenant, work_item_id=item_id)
+        metadata = dict(item["metadata"])
+        if self._still_tried(item_id, item) or not metadata.get(_WORKER):
+            return pending
+        if str(item["status"]) not in _LEASED:  # it ended before it had a lease
+            return await self._acquire(client, tenant, item_id, metadata)
+        fence = {
+            "tenant": tenant,
+            "work_item_id": item_id,
+            "worker_id": metadata[_WORKER],
+            "lease_epoch": _FIRST_LEASE,
+            "fencing_token": _FIRST_LEASE,
+            "metadata": metadata,
+        }
+        changes = {
+            _ATTEMPT: self._new_attempt(),
+            **_moved(metadata, CallEvent.TAKE_OVER),
+        }
+        if not await self._stored(client, fence, changes):
+            return pending
+        fence["metadata"] = {**metadata, **changes}
+        reference = json.dumps(fence, sort_keys=True)
+        return EffectReservation(reference, ReservationState.ACQUIRED, again=True)
+
+    def _new_attempt(self) -> str:
+        """Never the same twice, so of two callers the engine lets only one change it."""
+        return f"{self._worker}/{secrets.token_hex(8)}"
+
+    def _still_tried(self, item_id: str, item: Mapping[str, Any]) -> bool:
+        """Whether an attempt may still run, here or in another process."""
+        if item_id in self._held:
+            return True
+        metadata = item["metadata"]
+        by = str(metadata.get(_ATTEMPT) or metadata.get(_WORKER))
+        ours = by.partition("/")[0] == self._worker
+        age = int(time.time() * 1000) - int(item["updated_at_ms"])
+        return not ours and age < _ATTEMPT_MS
 
     async def look(self, key: str) -> EffectRow | None:
         client, claims = await self._items()
@@ -289,7 +372,7 @@ class EgEffectJournal:
         stored = await client.work_items.cas_metadata(
             tenant=fence["tenant"],
             work_item_id=fence["work_item_id"],
-            expected_status=["leased", "running"],
+            expected_status=list(_LEASED),
             now_ms=int(time.time() * 1000),
             expected_lease={
                 "worker_ref": fence["worker_id"],

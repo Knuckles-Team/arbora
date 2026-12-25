@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -25,6 +26,7 @@ from arbora.api.invoke.open_calls import (
     next_state,
 )
 from arbora.api.registry import Effect
+from arbora.security.operation_result import OpError, OpResult
 from tests.api._journal_items import PROCESS_CLAIMS, JournalItems
 
 pytestmark = pytest.mark.spec("ARBORA-OPS-R918.58")
@@ -199,6 +201,7 @@ LEGAL = {
     ("to_check", "look"): "closed",
     ("running", "release"): "not_begun",
     ("not_begun", "take_up"): "running",
+    ("running", "take_over"): "running",
 }
 
 
@@ -286,3 +289,101 @@ async def test_of_two_attempts_one_takes_the_entry_up() -> None:
     # The holder from before can neither end nor release what another one holds now.
     with pytest.raises(RuntimeError):
         await journal.release(first.reference)
+
+
+def _another_process(shop: Shop) -> None:
+    """Arbora started again: nothing of the earlier attempts is in its memory."""
+    items = shop.host.items.client
+    journal = EgEffectJournal(items, claims=lambda: PROCESS_CLAIMS)
+    shop.host.services = replace(shop.host.services, effects=journal)
+
+
+def _stopped_at_the_plan(
+    shop: Shop, monkeypatch: pytest.MonkeyPatch, *, used: bool
+) -> str:
+    """An approved call that was stopped while arbora used its plan."""
+    real = shop.host.leases.transition
+
+    async def stopped(**asked: Any) -> Any:
+        if asked["to"] != "consumed":
+            return await real(**asked)
+        monkeypatch.setattr(shop.host.leases, "transition", real)
+        if used:
+            await real(**asked)
+        raise asyncio.CancelledError
+
+    ref: str = shop.host.planned("fleet.call", _call())
+    monkeypatch.setattr(shop.host.leases, "transition", stopped)
+    with pytest.raises(asyncio.CancelledError):
+        shop.call(plan_ref=ref)
+    assert shop.host.connector.sent == []
+    return ref
+
+
+@pytest.mark.spec("ARBORA-OPS-R009.17")
+def test_a_stop_while_the_plan_is_used_costs_no_approval(
+    shop: Shop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ref = _stopped_at_the_plan(shop, monkeypatch, used=False)
+    assert [shop.call(plan_ref=ref)[1].code for _ in range(3)] == ["OK"] * 3
+    assert len(shop.host.connector.sent) == 1
+
+
+@pytest.mark.spec("ARBORA-OPS-R009.17")
+def test_a_stop_after_the_plan_was_used_sends_nothing(
+    shop: Shop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ref = _stopped_at_the_plan(shop, monkeypatch, used=True)
+    codes = {shop.call(plan_ref=ref)[1].code for _ in range(3)}
+    assert "OK" not in codes and shop.host.connector.sent == []
+
+
+@pytest.mark.spec("ARBORA-OPS-R009.17")
+def test_after_a_crash_the_approved_call_can_still_go_out(
+    shop: Shop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ref = _stopped_at_the_plan(shop, monkeypatch, used=False)
+    _another_process(shop)
+    (row,) = shop.host.items.rows.values()
+    row["updated_at_ms"] = int(time.time() * 1000)
+    # The other process could still be alive, and its attempt too.
+    assert shop.call(plan_ref=ref)[1].code != "OK"
+    assert shop.host.connector.sent == []
+    row["updated_at_ms"] -= 61_000
+    assert [shop.call(plan_ref=ref)[1].code for _ in range(2)] == ["OK"] * 2
+    assert len(shop.host.connector.sent) == 1
+
+
+@pytest.mark.spec("ARBORA-OPS-R009.17")
+async def test_one_of_many_takes_over_and_never_from_a_living_attempt() -> None:
+    items = JournalItems(lambda: 1)
+    journal = EgEffectJournal(items.client, claims=lambda: PROCESS_CLAIMS)
+    called = Called("tenant:one", "person:ed", "fleet.call:shop:wipe", "p")
+    first = await journal.reserve("k", "b", called)
+    assert (await journal.take_over("k", "b")).state == "pending"
+    journal.let_go(first.reference)
+    assert (await journal.take_over("k", "another")).state == "conflict"
+    many = await asyncio.gather(*(journal.take_over("k", "b") for _ in "abc"))
+    assert sorted(one.state for one in many) == ["acquired", "pending", "pending"]
+    (taken,) = [one for one in many if one.state == "acquired"]
+    assert taken.again
+    # The attempt from before writes nothing over the one that has the entry now.
+    with pytest.raises(RuntimeError):
+        await journal.complete(first.reference, OpError("PLAN_CONSUMED"))
+    await journal.complete(taken.reference, OpResult("done"))
+    assert (await journal.take_over("k", "b")).state == "completed"
+
+
+@pytest.mark.spec("ARBORA-OPS-R009.17")
+async def test_an_entry_that_another_process_took_up_is_left_to_it() -> None:
+    items = JournalItems(lambda: int(time.time() * 1000))
+    here, there = (
+        EgEffectJournal(items.client, claims=lambda: PROCESS_CLAIMS) for _ in "ab"
+    )
+    called = Called("tenant:one", "person:ed", "fleet.call:shop:wipe", "p")
+    first = await here.reserve("k", "b", called)
+    await here.release(first.reference)
+    here.let_go(first.reference)
+    assert (await there.reserve("k", "b", called)).state == "acquired"
+    # The first process holds the lease by name, and still the entry is not its own.
+    assert (await here.take_over("k", "b")).state == "pending"

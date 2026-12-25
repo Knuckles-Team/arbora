@@ -7,7 +7,8 @@ import hashlib
 import json
 import logging
 import secrets
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any, cast
@@ -929,6 +930,34 @@ async def _reserve_journal_entry(call: _Call) -> EffectReservation | OpError:
     return reservation
 
 
+async def _taken_over(
+    call: _Call, reservation: EffectReservation | OpError
+) -> EffectReservation | OpError:
+    """The entry of an attempt that ended before it used its plan (ARBORA-OPS-R009.17).
+
+    A stop or a crash there left the entry taken for ever, and a call that a person had
+    approved could not go out. The unused plan proves that nothing was sent.
+    """
+    if isinstance(reservation, OpError) or call.plan_ref is None:
+        return reservation
+    if reservation.state != ReservationState.PENDING:
+        return reservation
+    if await _live_plan_refusal(call) is not None:
+        return reservation
+    services = call.services
+    assert services.effects is not None
+    try:
+        return await services.effects.take_over(
+            call.caller.request_id,
+            _journal_binding(
+                call.op, call.arguments, call.caller, services, call.decision
+            ),
+        )
+    except Exception:
+        _logger.warning("the entry of %s stays taken", call.op.id, exc_info=True)
+        return reservation
+
+
 def _browser_replay_refusal(call: _Call) -> OpError | None:
     if call.op.id != "browser.request_call":
         return None
@@ -1043,7 +1072,7 @@ async def _reserve_authorized_call(call: _Call) -> Reserved | OpResult | OpError
     mark_admitted()
     if not call.reserves_effect:
         return audit_ref, None
-    reservation = await _reserve_effect(call)
+    reservation = await _taken_over(call, await _reserve_effect(call))
     if isinstance(reservation, OpError):
         return reservation
     if reservation.state == ReservationState.COMPLETED and isinstance(
@@ -1197,6 +1226,15 @@ def _hooked(result: OpResult | OpError, outcome: HookOutcome) -> OpResult | OpEr
 _FOR_NOW = frozenset({"UNAVAILABLE", "APPROVAL_REQUIRED"})
 
 
+def _by_another_attempt(
+    refused: OpResult | OpError, reservation: EffectReservation | None
+) -> OpResult | OpError:
+    """Of two attempts at one entry the other one used the plan, and may have sent."""
+    if refused.code != "PLAN_CONSUMED" or reservation is None or not reservation.again:
+        return refused
+    return OpError("INDETERMINATE")
+
+
 async def _not_begun(
     call: _Call,
     audit_ref: str,
@@ -1210,6 +1248,7 @@ async def _not_begun(
     was used although no answer came back is not sent again: nobody can tell then which
     attempt used it.
     """
+    refused = _by_another_attempt(refused, reservation)
     if refused.code not in _FOR_NOW:
         return await _record(call, audit_ref, reservation, refused)
     found = await _live_plan_refusal(call)
@@ -1229,6 +1268,16 @@ async def _give_back(call: _Call, reservation: EffectReservation | None) -> None
     except Exception:
         # The entry stays taken: the next attempt is told that nobody knows its end.
         _logger.warning("the entry of %s stays taken", call.op.id, exc_info=True)
+
+
+@contextmanager
+def _attempt(effects: Any, reservation: EffectReservation | None) -> Iterator[None]:
+    """One attempt at an entry; a stop in the middle leaves it to the next one."""
+    try:
+        yield
+    finally:
+        if reservation is not None and effects is not None:
+            effects.let_go(reservation.reference)
 
 
 async def _execute(
@@ -1532,7 +1581,10 @@ async def invoke(
     reserved = await _reserve(call)
     if not isinstance(reserved, tuple):
         return reserved
-    with connector_mark(asked=call.op.id == CALLED_TOOL_OPERATION):
+    with (
+        connector_mark(asked=call.op.id == CALLED_TOOL_OPERATION),
+        _attempt(services.effects, reserved[1]),
+    ):
         answer = await _execute(call, *reserved)
     await services.answered_calls.note(call, answer)
     return answer

@@ -134,6 +134,8 @@ class EffectReservation:
     reference: str
     state: ReservationState
     outcome: OpResult | OpError | None = None
+    #: Another attempt had the entry before; what it did is known by its plan only.
+    again: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,7 +181,7 @@ class EffectJournal(Protocol):
     reserve atomically binds a stable tenant/principal/op/idempotency key to
     the request/authority digest, returns completed outcomes for replays, and
     grants at most one acquisition. A changed binding conflicts, never acquires.
-    Pending/uncertain effects never reacquire. complete is fenced by the opaque
+    Pending/uncertain effects never reacquire by ``reserve``. complete is fenced by the opaque
     acquisition reference, atomically persists an outcome, accepts identical
     completion retries, and rejects conflicting terminal outcomes. A completion
     failure or cancellation leaves the reservation pending for reconciliation.
@@ -200,6 +202,18 @@ class EffectJournal(Protocol):
 
     async def release(self, reference: str) -> None:
         """Nothing was sent and the plan is unused: the same call may acquire it again."""
+        ...
+
+    async def take_over(self, key: str, binding: str) -> EffectReservation:
+        """Acquire a pending entry whose plan the caller has read as unused.
+
+        One caller gets it, and only when the attempt before is over. Its plan is used
+        once, so an attempt that still lives somewhere sends nothing beside it.
+        """
+        ...
+
+    def let_go(self, reference: str) -> None:
+        """The attempt of this process is over, however it ended."""
         ...
 
     async def look(self, key: str) -> EffectRow | None:

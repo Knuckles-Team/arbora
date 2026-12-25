@@ -81,6 +81,8 @@ class CallEvent(StrEnum):
     RELEASE = "release"
     #: The same call came again with its plan.
     TAKE_UP = "take_up"
+    #: Its attempt ended before the plan was used, and the same call came again.
+    TAKE_OVER = "take_over"
 
 
 _EDGES: Mapping[tuple[OpenCall, CallEvent], OpenCall] = MappingProxyType(
@@ -92,6 +94,7 @@ _EDGES: Mapping[tuple[OpenCall, CallEvent], OpenCall] = MappingProxyType(
         (OpenCall.TO_CHECK, CallEvent.LOOK): OpenCall.CLOSED,
         (OpenCall.RUNNING, CallEvent.RELEASE): OpenCall.NOT_BEGUN,
         (OpenCall.NOT_BEGUN, CallEvent.TAKE_UP): OpenCall.RUNNING,
+        (OpenCall.RUNNING, CallEvent.TAKE_OVER): OpenCall.RUNNING,
     }
 )
 
