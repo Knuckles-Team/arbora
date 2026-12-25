@@ -20,6 +20,16 @@ from arbora.security.anonymous import session, session_context, validate_startup
 from arbora.security.operation_result import OpResult
 
 
+async def _released(journal, key):
+    """An entry that was given back is acquired once more, by one caller only."""
+    given = await journal.reserve(key, "synthetic-effect-binding")
+    await journal.release(given.reference)
+    first = await journal.reserve(key, "synthetic-effect-binding")
+    second = await journal.reserve(key, "synthetic-effect-binding")
+    assert (first.state, second.state) == ("acquired", "pending"), (first, second)
+    await journal.complete(first.reference, OpResult({"proof": key}))
+
+
 async def main():
     load_config()
     validate_startup(
@@ -45,6 +55,7 @@ async def main():
         )
         conflict = await journal.reserve(key, "different-binding")
         assert conflict.state == "conflict", conflict
+        await _released(journal, key + "-released")
         base = {
             "schema_version": "1",
             "context": request_context(claims, client, key),

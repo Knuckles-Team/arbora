@@ -94,6 +94,9 @@ class FixtureJournal:
     async def lose(self, reference):
         self.lost.append(reference)
 
+    async def release(self, reference):
+        del self.rows[reference]
+
     async def complete(self, reference, outcome):
         if self.fail_complete:
             raise RuntimeError("fixture completion unavailable")

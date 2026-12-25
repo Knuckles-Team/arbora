@@ -1185,6 +1185,44 @@ async def _output_hooks(
     return replace(result, value=outcome.subject), outcome.records
 
 
+#: The refusals of a plan that say nothing about the plan itself, only about this moment.
+_FOR_NOW = frozenset({"UNAVAILABLE", "APPROVAL_REQUIRED"})
+
+
+async def _not_begun(
+    call: _Call,
+    audit_ref: str,
+    reservation: EffectReservation | None,
+    refused: OpResult | OpError,
+) -> OpResult | OpError:
+    """The end of a call that was not sent, because its plan could not be used.
+
+    A fault of a moment ends no approval. While the plan is unused, the entry is given
+    back, and the same call can come again with the plan (ARBORA-OPS-R009.17). A plan that
+    was used although no answer came back is not sent again: nobody can tell then which
+    attempt used it.
+    """
+    if refused.code not in _FOR_NOW:
+        return await _record(call, audit_ref, reservation, refused)
+    found = await _live_plan_refusal(call)
+    if found is None or found.code == "UNAVAILABLE":
+        await _give_back(call, reservation)
+        return refused
+    ended = OpError("INDETERMINATE") if found.code == "PLAN_CONSUMED" else found
+    return await _record(call, audit_ref, reservation, ended)
+
+
+async def _give_back(call: _Call, reservation: EffectReservation | None) -> None:
+    """The audit entry stays reserved for the attempt that sends the call."""
+    if reservation is None or call.services.effects is None:
+        return
+    try:
+        await call.services.effects.release(reservation.reference)
+    except Exception:
+        # The entry stays taken: the next attempt is told that nobody knows its end.
+        _logger.warning("the entry of %s stays taken", call.op.id, exc_info=True)
+
+
 async def _execute(
     call: _Call, audit_ref: str, reservation: EffectReservation | None
 ) -> OpResult | OpError:
@@ -1193,7 +1231,7 @@ async def _execute(
         return await _record(call, audit_ref, reservation, *unscreened)
     effect = await call.effect(call.plan_ref)
     if effect is not None:
-        return await _record(call, audit_ref, reservation, effect)
+        return await _not_begun(call, audit_ref, reservation, effect)
     try:
         result = await _dispatch_outcome(call, audit_ref)
     except asyncio.CancelledError:

@@ -198,6 +198,10 @@ class EffectJournal(Protocol):
         """The answer of the call is lost; the entry stays without an outcome."""
         ...
 
+    async def release(self, reference: str) -> None:
+        """Nothing was sent and the plan is unused: the same call may acquire it again."""
+        ...
+
     async def look(self, key: str) -> EffectRow | None:
         """The row under ``key`` as it is now; it acquires nothing."""
         ...

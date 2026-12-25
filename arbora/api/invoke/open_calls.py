@@ -58,6 +58,8 @@ class OpenCall(StrEnum):
     #: Nobody knows whether it ran, or only the connector says that it did not.
     TO_CHECK = "to_check"
     CLOSED = "closed"
+    #: Its plan was not used and nothing was sent, so the same call can come again.
+    NOT_BEGUN = "not_begun"
 
 
 class Earlier(StrEnum):
@@ -75,6 +77,10 @@ class CallEvent(StrEnum):
     LOSE = "lose"
     #: A person approved a later call of the same tool.
     LOOK = "look"
+    #: The plan could not be used just now.
+    RELEASE = "release"
+    #: The same call came again with its plan.
+    TAKE_UP = "take_up"
 
 
 _EDGES: Mapping[tuple[OpenCall, CallEvent], OpenCall] = MappingProxyType(
@@ -84,6 +90,8 @@ _EDGES: Mapping[tuple[OpenCall, CallEvent], OpenCall] = MappingProxyType(
         # Arbora died under the call, so nothing wrote that its answer was lost.
         (OpenCall.RUNNING, CallEvent.LOOK): OpenCall.CLOSED,
         (OpenCall.TO_CHECK, CallEvent.LOOK): OpenCall.CLOSED,
+        (OpenCall.RUNNING, CallEvent.RELEASE): OpenCall.NOT_BEGUN,
+        (OpenCall.NOT_BEGUN, CallEvent.TAKE_UP): OpenCall.RUNNING,
     }
 )
 

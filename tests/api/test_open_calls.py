@@ -197,6 +197,8 @@ LEGAL = {
     ("running", "lose"): "to_check",
     ("running", "look"): "closed",
     ("to_check", "look"): "closed",
+    ("running", "release"): "not_begun",
+    ("not_begun", "take_up"): "running",
 }
 
 
@@ -215,3 +217,72 @@ def test_an_entry_moves_only_along_its_edges(state: OpenCall, event: CallEvent) 
 def test_only_a_connector_call_is_named() -> None:
     assert asked_by("tenant:one", "person:ed", "memory.write") == ""
     assert len({asked_by(*who, "fleet.call:s:t") for who in ("ab", "bb", "ba")}) == 3
+
+
+class _Faulty:
+    """The store of the plans; some of its next answers do not arrive."""
+
+    def __init__(self, leases: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+        self._leases, self._patch = leases, monkeypatch
+        self._real = {"get": leases.get, "transition": leases.transition}
+
+    def fail(self, name: str, *, times: int, applied: bool = False) -> None:
+        left = [times]
+
+        async def answer(**asked: Any) -> Any:
+            wanted = name == "get" or asked["to"] == "consumed"
+            if not (wanted and left[0]):
+                return await self._real[name](**asked)
+            left[0] -= 1
+            if applied:
+                await self._real[name](**asked)
+            raise ConnectionError("no answer")
+
+        self._patch.setattr(self._leases, name, answer)
+
+
+@pytest.mark.spec("ARBORA-OPS-R009.17")
+def test_a_fault_of_the_plan_store_costs_no_approval(
+    shop: Shop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = _Faulty(shop.host.leases, monkeypatch)
+    ref = shop.host.planned("fleet.call", _call())
+    store.fail("transition", times=2)
+    for _ in range(2):
+        assert shop.call(plan_ref=ref)[1].code == "UNAVAILABLE"
+    assert shop.host.connector.sent == []
+    # Nothing was sent, so nobody has to look at it before the next call.
+    ended = [row["metadata"]["call"] for row in shop.host.items.rows.values()]
+    assert ended == ["not_begun"]
+    for _ in range(3):
+        assert shop.call(plan_ref=ref)[1].code == "OK"
+    assert len(shop.host.connector.sent) == 1
+
+
+@pytest.mark.spec("ARBORA-OPS-R009.17")
+def test_a_plan_that_was_used_without_an_answer_is_not_sent_again(
+    shop: Shop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = _Faulty(shop.host.leases, monkeypatch)
+    ref = shop.host.planned("fleet.call", _call())
+    store.fail("transition", times=1, applied=True)
+    assert shop.call(plan_ref=ref)[1].code == "INDETERMINATE"
+    for _ in range(2):
+        # The bypass is on, and still a person has to look first.
+        assert shop.call(plan_ref=ref)[1].code == "APPROVAL_REQUIRED"
+    assert shop.host.connector.sent == []
+
+
+@pytest.mark.spec("ARBORA-OPS-R009.17")
+async def test_of_two_attempts_one_takes_the_entry_up() -> None:
+    items = JournalItems(lambda: 1)
+    journal = EgEffectJournal(items.client, claims=lambda: PROCESS_CLAIMS)
+    called = Called("tenant:one", "person:ed", "fleet.call:shop:wipe", "p")
+    first = await journal.reserve("k", "b", called)
+    await journal.release(first.reference)
+    assert (await journal.reserve("k", "another")).state == "conflict"
+    both = await asyncio.gather(*(journal.reserve("k", "b", called) for _ in "ab"))
+    assert sorted(one.state for one in both) == ["acquired", "pending"]
+    # The holder from before can neither end nor release what another one holds now.
+    with pytest.raises(RuntimeError):
+        await journal.release(first.reference)

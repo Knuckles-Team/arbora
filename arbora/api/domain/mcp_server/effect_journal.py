@@ -9,6 +9,8 @@ replayable. EG owns that state: one effect is one EG WorkItem.
   (``ClaimWorkItem``). A fresh lease is the only acquisition. A replay with a
   different binding is EG's idempotency conflict. A terminal item replays its
   stored outcome; any other existing item is pending and never reacquired.
+* ``release`` gives an entry back whose call has not begun, and the next ``reserve`` of the
+  same call takes it up again.
 * ``complete`` stores the outcome on the leased item (``CasWorkItemMetadata``)
   and commits the terminal result under the lease fence
   (``CommitWorkItemResult``).
@@ -42,6 +44,8 @@ from arbora.security.operation_result import OpError, OpResult
 __all__ = ["EFFECT_KIND", "EgEffectJournal", "effect_work_item_id"]
 
 _LEASE_MS = 24 * 60 * 60 * 1000
+#: The lease of an entry whose call has not begun; empty while somebody holds the entry.
+_RELEASED = "released"
 _TERMINAL = frozenset({"succeeded", "failed", "cancelled", "dead_letter"})
 
 
@@ -122,6 +126,14 @@ def request_context(claims: Mapping[str, Any], client: Any, key: str) -> dict[st
         "trace_id": _sha256(key)[:32],
         "placement_epoch": None,
     }
+
+
+def _taken(item_id: str, item: Mapping[str, Any]) -> EffectReservation:
+    """The entry of somebody else: it has its answer, or nobody knows it yet."""
+    outcome = _ended(item)
+    if outcome is not None:
+        return EffectReservation(item_id, ReservationState.COMPLETED, outcome)
+    return EffectReservation(item_id, ReservationState.PENDING)
 
 
 class EgEffectJournal:
@@ -237,10 +249,21 @@ class EgEffectJournal:
         metadata = (item or {}).get("metadata") or {}
         if not item or metadata.get("binding") != binding:
             return EffectReservation(item_id, ReservationState.CONFLICT)
-        outcome = _ended(item)
-        if outcome is not None:
-            return EffectReservation(item_id, ReservationState.COMPLETED, outcome)
-        return EffectReservation(item_id, ReservationState.PENDING)
+        if metadata.get(_RELEASED):
+            return await self._take_up(client, item_id, metadata)
+        return _taken(item_id, item)
+
+    async def _take_up(
+        self, client: Any, item_id: str, metadata: Mapping[str, str]
+    ) -> EffectReservation:
+        """Acquire an entry that was given back; the engine lets only one caller do it."""
+        fence = {**json.loads(metadata[_RELEASED]), "metadata": dict(metadata)}
+        changes = {_RELEASED: "", **_moved(metadata, CallEvent.TAKE_UP)}
+        if not await self._stored(client, fence, changes):
+            return EffectReservation(item_id, ReservationState.PENDING)
+        fence["metadata"] = {**metadata, **changes}
+        reference = json.dumps(fence, sort_keys=True)
+        return EffectReservation(reference, ReservationState.ACQUIRED)
 
     async def look(self, key: str) -> EffectRow | None:
         client, claims = await self._items()
@@ -255,7 +278,13 @@ class EgEffectJournal:
     async def _write(
         self, client: Any, fence: Mapping[str, Any], changes: Mapping[str, str]
     ) -> None:
-        """The engine compares: this lease holds, and the item is as it was submitted."""
+        if not await self._stored(client, fence, changes):
+            raise RuntimeError("EG did not store the effect outcome")
+
+    async def _stored(
+        self, client: Any, fence: Mapping[str, Any], changes: Mapping[str, str]
+    ) -> bool:
+        """The engine compares: this lease holds, and nobody changed the item meanwhile."""
         metadata = fence["metadata"]
         stored = await client.work_items.cas_metadata(
             tenant=fence["tenant"],
@@ -270,8 +299,17 @@ class EgEffectJournal:
             expected_metadata=metadata,
             set_metadata={**metadata, **changes},
         )
-        if stored.get("outcome") != "applied":
-            raise RuntimeError("EG did not store the effect outcome")
+        return bool(stored.get("outcome") == "applied")
+
+    async def release(self, reference: str) -> None:
+        fence = json.loads(reference)
+        metadata = fence["metadata"]
+        lease = {name: value for name, value in fence.items() if name != "metadata"}
+        given = {_RELEASED: json.dumps(lease, sort_keys=True)}
+        client, claims = await self._items()
+        with client_scope(client, dict(claims)):
+            moved = _moved(metadata, CallEvent.RELEASE)
+            await self._write(client, fence, {**given, **moved})
 
     async def lose(self, reference: str) -> None:
         fence = json.loads(reference)

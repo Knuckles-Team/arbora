@@ -379,3 +379,30 @@ async def test_the_state_of_a_question_is_one_word() -> None:
     assert at_end is QuestionState.EXPIRED
     await host.call("item-2", plan_ref=ref, require_plan=True)
     assert await state() is QuestionState.SENT
+
+
+@pytest.mark.spec("ARBORA-OPS-R009.17")
+@pytest.mark.parametrize("applied", [False, True])
+async def test_an_approved_call_of_a_run_survives_a_fault_of_the_plan_store(
+    monkeypatch: pytest.MonkeyPatch, applied: bool
+) -> None:
+    host = _Host()
+    ref = (await host.ask()).details["plan_ref"]
+    host.approve(ref)
+    real = host.leases.transition
+
+    async def once(**asked: Any) -> Any:
+        monkeypatch.setattr(host.leases, "transition", real)
+        if applied:
+            await real(**asked)
+        raise ConnectionError("no answer")
+
+    monkeypatch.setattr(host.leases, "transition", once)
+    sent = [
+        (await host.call("item-2", plan_ref=ref, require_plan=True)).code
+        for _ in range(3)
+    ]
+    if applied:
+        assert sent == ["INDETERMINATE"] * 3 and not host.runtime.calls
+    else:
+        assert sent == ["UNAVAILABLE", "OK", "OK"] and len(host.runtime.calls) == 1
