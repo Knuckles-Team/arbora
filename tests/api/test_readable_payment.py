@@ -82,7 +82,7 @@ HIDDEN: dict[str, Given] = {
     ),
     "a wallet token without a word": ({**PAID, "wallet_token": "w-77"}, set()),
     "a long name": ({**PAID, "x" * 501: "1"}, set()),
-    "too many arguments": ({**PAID, **{f"a{i}": i for i in range(260)}}, set()),
+    "too many arguments": ({**PAID, **{f"z{i}": i for i in range(260)}}, set()),
     "nothing is declared": (PAID, None),
 }
 READABLE: dict[str, Given] = {
@@ -201,7 +201,7 @@ async def test_a_connector_that_declares_nothing_is_named_as_what_to_update() ->
 
 
 async def test_what_is_left_out_is_named_before_a_text_with_a_secret() -> None:
-    many = {f"a{i}": i for i in range(260)}
+    many = {f"z{i}": i for i in range(260)}
     door = await _paying(({"order": "to=bob", **PAID, **many}, {"order.key"}))
     refused = await _refused(door, "person:one", mfa_at_ms=NOW)
     assert "more than an approval can show" in refused.details["next_step"]
@@ -243,7 +243,7 @@ async def test_a_text_with_a_secret_somewhere_is_asked_for_as_an_object(
             "more than the 49152 bytes that can be shown; the largest is "
             '"arguments.n0" with 8000 characters',
         ),
-        ({f"a{i}": i for i in range(260)}, "can show (9 more)"),
+        ({f"z{i}": i for i in range(260)}, "can show (9 more)"),
     ],
 )
 async def test_the_refusal_says_what_is_too_long(
