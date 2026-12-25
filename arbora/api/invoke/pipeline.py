@@ -229,6 +229,7 @@ async def _effective_op(
                 "definition": resolved.definition,
                 "built_in_rule": resolved.built_in_rule,
                 "only_a_person": resolved.only_a_person,
+                "pays": resolved.pays,
                 "free_in_run": resolved.free_in_run,
             }
         )

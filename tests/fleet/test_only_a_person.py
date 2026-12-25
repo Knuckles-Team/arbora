@@ -136,6 +136,39 @@ def test_a_pack_that_was_read_without_a_proof_covers_nothing(
     assert _asks(held=_declared(evidence="")) is True
 
 
+PAYMENTS: list[dict[str, Any]] = [
+    {"held": _declared(said={"delete_note": ("money",)})},
+    {"held": _declared([{"tool": "delete_note", "id": "payment.send"}])},
+    {"tool": "buy_credits"},
+    {"tool": "run_action", "arguments": {"action": "buy_credits"}},
+    {"tool": "emerald_submit_order"},
+    {"tool": "erpnext_submit_salary_slips"},
+]
+
+
+def _judge(case: dict[str, Any]) -> tuple[AskedCalls, str, Any]:
+    calls = AskedCalls(lambda _: "", case.get("held") or _declared())
+    return calls, case.get("tool", "delete_note"), case.get("arguments")
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.61")
+@pytest.mark.parametrize("case", PAYMENTS)
+def test_a_call_that_pays_says_so_and_always_asks(case: dict[str, Any]) -> None:
+    calls, tool, arguments = _judge(case)
+    assert calls.pays(OWN, tool, arguments) is True
+    plain = (Effect.WRITE, Confirm.NONE, PrincipalRule.ANY)
+    assert calls.judged(OWN, tool, plain, arguments)[1] is Confirm.PLAN
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.61")
+@pytest.mark.parametrize("held", [_declared(), Declarations()])
+def test_an_unknown_tool_with_a_plain_name_is_no_payment(held: Any) -> None:
+    """Else a person without sign-in could no longer delete anything through a connector."""
+    calls = AskedCalls(lambda _: "", held)
+    assert calls.pays(OWN, "delete_note", {}) is False
+    assert AskedCalls(lambda _: "", None).pays(OWN, "delete_note", None) is False
+
+
 def test_a_gateway_without_declarations_leaves_nothing_to_the_bypass() -> None:
     assert AskedCalls(lambda _: "", None).only_a_person(OWN, "delete_note", True, {})
 
@@ -287,6 +320,14 @@ def test_a_reviewed_stop_runs_at_once_also_without_a_proof(
     assert calls.judged(OWN, tool, declared, more) != PLAIN
     assert _asks(tool, held=held, destroys=True, arguments=more) is True
     assert calls.free_in_run(OWN, tool, more) is None
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.61")
+@pytest.mark.parametrize(("tool", "arguments"), STOPS)
+def test_a_reviewed_stop_is_no_payment(tool: str, arguments: Any) -> None:
+    calls = AskedCalls(lambda _: "", _declared(said={tool: ("money",)}))
+    assert calls.pays(OWN, tool, arguments) is False
+    assert calls.pays(OWN, tool, {**arguments, "operation": "buy"}) is True
 
 
 @pytest.mark.parametrize(

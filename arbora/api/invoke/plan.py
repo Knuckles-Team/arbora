@@ -37,6 +37,7 @@ from arbora.api.invoke.inner_calls import (
     inner_definition,
     inner_effect_of,
     inner_text,
+    is_payment,
     needs_a_person,
     shown_calls,
 )
@@ -191,6 +192,8 @@ class PlanBinding:
     asked_by_run: str = ""
     #: The digest of the called tool's definition, or empty (ARBORA-OPS-R918.54).
     definition: str = ""
+    #: ``yes`` when the called tool pays (ARBORA-OPS-R918.61).
+    pays: str = ""
 
     def as_issued(self, grant: Mapping[str, Any]) -> PlanBinding:
         """This binding with the way in which the plan of ``grant`` was asked for."""
@@ -240,16 +243,17 @@ def approval_grant(
         "asked_over": binding.asked_over,
         "asked_by_run": binding.asked_by_run,
         "arguments": binding.arguments,
+        "pays": _yes(is_payment(binding.as_grant())),
         **gate.as_grant(),
     }
 
 
-def deciding_gate(op_id: str, gate: GateResolution) -> Gate:
-    """Who may approve ``op_id`` under ``gate``."""
+def deciding_gate(binding: PlanBinding, gate: GateResolution) -> Gate:
+    """Who may approve the plan of ``binding`` under ``gate``."""
     return Gate(
         frozenset(gate.approver_roles),
         two_person=gate.two_person,
-        money=op_id in MONEY_OPERATIONS,
+        money=is_payment(binding.as_grant()),
     )
 
 
@@ -269,8 +273,8 @@ def _shown(op: Any, params: Mapping[str, Any], inner: InnerPlan | None) -> str:
     return json.dumps({**calls, **rest}, ensure_ascii=False)
 
 
-def _persons_only(op: Any) -> str:
-    return "yes" if op.only_a_person else ""
+def _yes(answer: bool) -> str:
+    return "yes" if answer else ""
 
 
 def bind_plan(
@@ -293,9 +297,10 @@ def bind_plan(
         _shown(op, params, inner),
         inner_text(inner),
         asked_over(caller.session),
-        _persons_only(op),
+        _yes(op.only_a_person),
         asking_run_item(),
         op.definition,
+        _yes(op.pays),
     )
 
 
@@ -876,7 +881,7 @@ class EgPlanStore:
             item,
             tenant=binding.tenant,
             proposer=binding.principal,
-            gate=deciding_gate(binding.op_id, gate),
+            gate=deciding_gate(binding, gate),
             expected=approval_grant(plan_ref, binding, gate),
             now_ms=self._clock_ms(),
         )
@@ -931,7 +936,7 @@ class EgPlanStore:
             await self._item(plan_ref, binding),
             tenant=binding.tenant,
             proposer=binding.principal,
-            gate=deciding_gate(binding.op_id, gate),
+            gate=deciding_gate(binding, gate),
             expected=approval_grant(plan_ref, binding, gate),
             now_ms=self._clock_ms(),
             consumed_at_ms=used_at_ms,
@@ -965,7 +970,7 @@ class EgPlanStore:
             tenant=binding.tenant,
             subject=binding.principal,
             proposer=binding.principal,
-            gate=deciding_gate(binding.op_id, gate),
+            gate=deciding_gate(binding, gate),
             expected=approval_grant(plan_ref, binding, gate),
             # Confirmed on the console: arbora's own sign-in, so no client.
             way=Way(here=True, mfa_at_ms=person.mfa_at_ms),
@@ -1097,7 +1102,7 @@ def _answers_run(
 
 def is_run_question(grant: Mapping[str, Any]) -> bool:
     """Whether a run asked for an ordinary write that has only the built-in rule."""
-    apart = grant.get("op_id") in MONEY_OPERATIONS or bool(grant.get("inner"))
+    apart = is_payment(grant) or bool(grant.get("inner"))
     ordinary = grant.get("effect") == "write" and bool(grant.get("asked_by_run"))
     return grant.get("gate_source") == "builtin" and ordinary and not apart
 
@@ -1108,7 +1113,7 @@ def _asked_directly(binding: PlanBinding, gate: GateResolution) -> bool:
     What a run asked for is decided on arbora's page, and money keeps its own rules.
     """
     by_run = binding.asked_by_run or binding.asked_over == AGENT_RUN
-    apart = binding.op_id in MONEY_OPERATIONS or gate.two_person
+    apart = is_payment(binding.as_grant()) or gate.two_person
     return not (by_run or apart)
 
 
@@ -1118,7 +1123,7 @@ def _only_a_person(grant: Mapping[str, Any]) -> bool:
         (
             grant.get("gate_two_person") is True,
             grant.get("only_a_person") != "",
-            grant.get("op_id") in MONEY_OPERATIONS,
+            is_payment(grant),
             needs_a_person(str(grant.get("inner") or "")),
         )
     )
@@ -1145,7 +1150,7 @@ def _single_destructive(binding: PlanBinding, gate: GateResolution) -> bool:
     """A destructive or admin plan, not money, under a one-approver gate."""
     return (
         binding.effect in {"destructive", "admin"}
-        and binding.op_id not in MONEY_OPERATIONS
+        and not is_payment(binding.as_grant())
         and not gate.two_person
     )
 
@@ -1223,9 +1228,8 @@ def _no_gate_refusal(binding: PlanBinding, action_class: str) -> OpError:
 def _needs_approval(binding: PlanBinding) -> bool:
     """A plan that causes irreversible loss or moves money is never ungated."""
     effects = {binding.effect, inner_effect_of(binding.inner)}
-    return not effects.isdisjoint({"destructive", "admin"}) or (
-        binding.op_id in MONEY_OPERATIONS
-    )
+    grave = not effects.isdisjoint({"destructive", "admin"})
+    return grave or is_payment(binding.as_grant())
 
 
 def _unopened(cause: Exception) -> OpError:

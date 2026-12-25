@@ -164,10 +164,12 @@ def test_a_call_that_only_a_person_approves_waits(mode: Mode) -> None:
     "grant",
     [
         {"only_a_person": "yes"},
-        {},
-        {"only_a_person": "", "gate_two_person": True},
-        {"only_a_person": "", "op_id": "payment.send"},
-        {"only_a_person": "", "inner": '{"only_a_person": true}'},
+        {"only_a_person": None},
+        {"gate_two_person": True},
+        {"op_id": "payment.send"},
+        {"pays": "yes"},
+        {"inner": '{"only_a_person": true, "pays": false}'},
+        {"inner": '{"only_a_person": false, "pays": true}'},
     ],
 )
 def test_what_arbora_never_approves_by_itself(grant: dict[str, Any]) -> None:
@@ -176,8 +178,9 @@ def test_what_arbora_never_approves_by_itself(grant: dict[str, Any]) -> None:
 
     if "op_id" in grant:
         grant = {**grant, "op_id": min(money_operations.MONEY_OPERATIONS)}
-    assert _only_a_person(grant) is True
-    assert _only_a_person({"only_a_person": "", "op_id": "fleet.call"}) is False
+    left = {"only_a_person": "", "pays": "", "op_id": "fleet.call"}
+    assert _only_a_person({**left, **grant}) is True
+    assert _only_a_person(left) is False
 
 
 def test_what_waited_before_stays_waiting(mode: Mode) -> None:

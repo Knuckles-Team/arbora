@@ -90,7 +90,7 @@ class AskedCalls:
         asks = (
             self._listed_asks(server, effect),
             _asks_by_itself(server, tool, arguments),
-            effect is not Effect.READ and self._spends(server, tool, arguments),
+            effect is not Effect.READ and self.pays(server, tool, arguments),
         )
         if any(asks):
             return Effect.DESTRUCTIVE, Confirm.PLAN, principals
@@ -171,9 +171,25 @@ class AskedCalls:
             self._takes_standing(server, tool),
             not self._stays_general(server, tool, arguments),
             self._costs_nothing(server, tool, destroys, arguments),
-            not moves_money(self._declarations, server, tool, arguments),
         )
         return all(said)
+
+    def pays(self, server: str, tool: str, arguments: Any) -> bool:
+        """Whether the call pays, as far as anybody says (ARBORA-OPS-R918.61).
+
+        The declared class of the tool, what its pack says that it leads to, and its words
+        each count by themselves. Every rule about money reads this one answer.
+        """
+        held = self._declarations
+        said = None if held is None else held.consequences_of(server, tool)
+        says = (
+            moves_money(held, server, tool, arguments),
+            "money" in (said or ()),
+            self._spends(server, tool, arguments),
+            asks_as_money(tool, arguments),
+        )
+        stops = self._runs_at_once(server, tool, Effect.WRITE, arguments)
+        return any(says) and not stops
 
     def _costs_nothing(
         self, server: str, tool: str, destroys: Any, arguments: Any
@@ -186,9 +202,7 @@ class AskedCalls:
         held = self._declarations
         said = None if held is None else held.consequences_of(server, tool)
         silent = destroys is True and said is None
-        return not any(
-            (silent, "money" in (said or ()), self._spends(server, tool, arguments))
-        )
+        return not any((silent, self.pays(server, tool, arguments)))
 
     def _spends(self, server: str, tool: str, arguments: Any) -> bool:
         """Whether the names of the call are about spending.

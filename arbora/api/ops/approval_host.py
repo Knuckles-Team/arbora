@@ -228,7 +228,7 @@ class Approvals:
         content = _unchanged(approval_grant(plan_ref, binding, gate), recorded)
         return Request(
             str(recorded["proposer"]),
-            deciding_gate(binding.op_id, gate),
+            deciding_gate(binding, gate),
             content,
             _ended_at(plan),
         )

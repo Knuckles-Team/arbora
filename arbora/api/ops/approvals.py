@@ -201,6 +201,10 @@ def _judged_class(props: Mapping[str, Any]) -> Any:
     return shown_class(str(props.get("gate_subject") or props.get("op_id", "")))
 
 
+def _says_money(lease: Mapping[str, Any]) -> bool:
+    return (lease.get("grant") or {}).get("pays") == "yes"
+
+
 def _item(lease: Mapping[str, Any], now_ms: int) -> dict[str, Any]:
     props = approval_lease_to_props(lease)
     return {
@@ -214,6 +218,8 @@ def _item(lease: Mapping[str, Any], now_ms: int) -> dict[str, Any]:
         "gate_class": props.get("gate_class"),
         # ``builtin``: no stored rule covers the called tool.
         "gate_source": props.get("gate_source"),
+        # The call pays; an item that says nothing about it is no call of a plan.
+        "money": _says_money(lease),
         "approver_roles": list(props.get("approver_roles") or ()),
         "expires_at_ms": props.get("expires_at_ms"),
         **circumstances(lease),

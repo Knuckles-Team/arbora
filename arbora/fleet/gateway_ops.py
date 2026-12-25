@@ -994,6 +994,7 @@ class FleetGateway:
                 server, tool, effect, params.get("arguments")
             ),
             free_in_run=stops,
+            pays=self._asked_calls.pays(server, tool, params.get("arguments")),
             only_a_person=self._asked_calls.only_a_person(
                 server,
                 tool,

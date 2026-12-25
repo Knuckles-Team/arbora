@@ -96,6 +96,7 @@ def test_what_a_call_says_about_itself_changes_nothing() -> None:
         fixed_values=frozenset(),
         definition="",
         only_a_person=False,
+        pays=False,
     )
     said = {"proposer_kind": "service", "proposer": "svc:one", "actor_id": "svc:one"}
     binding = bind_plan(op, said, caller, "sha256:r")

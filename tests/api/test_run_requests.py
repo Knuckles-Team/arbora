@@ -191,7 +191,8 @@ async def test_a_run_reads_the_answer_without_a_right_over_approvals() -> None:
     "changes",
     [
         {"effect": "destructive"},
-        {"inner": "a tool"},
+        {"inner": '{"pays": false}'},
+        {"pays": "yes"},
         {"asked_by_run": ""},
         {"gate_source": "engine"},
         {"op_id": next(iter(MONEY_OPERATIONS))},
@@ -202,6 +203,7 @@ async def test_only_an_ordinary_question_of_a_run_has_that_answer(
     changes: dict[str, str],
 ) -> None:
     grant = {"effect": "write", "asked_by_run": "item-1", "gate_source": "builtin"}
+    grant["pays"] = ""
     assert is_run_question(grant)
     assert not is_run_question({**grant, **changes})
 

@@ -246,6 +246,7 @@ def test_who_approves_a_rule_change_reads_the_new_rule_and_the_old_one() -> None
         secret_arguments=None,
         fixed_values=frozenset(),
         only_a_person=False,
+        pays=False,
         definition="",
     )
     new = {"action_kind": "files.remove", "required_role": "interns", "quorum": 1}

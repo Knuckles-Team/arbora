@@ -22,9 +22,18 @@ from arbora.api.invoke.steps import VerifiedCaller, authenticate
 #: ``arguments`` and ``inner`` are texts that the plan bounds and that may be empty;
 #: ``asked_over`` is empty when nobody knows how the request came, ``only_a_person`` when
 #: arbora may approve the call by itself in the bypass mode, and ``asked_by_run`` outside
-#: of a run; ``definition`` when the operation calls no connector tool.
+#: of a run; ``definition`` when the operation calls no connector tool; ``pays`` when it
+#: costs nothing.
 _MAY_BE_EMPTY = frozenset(
-    {"arguments", "inner", "asked_over", "only_a_person", "asked_by_run", "definition"}
+    {
+        "arguments",
+        "inner",
+        "asked_over",
+        "only_a_person",
+        "asked_by_run",
+        "definition",
+        "pays",
+    }
 )
 
 

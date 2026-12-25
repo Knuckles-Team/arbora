@@ -121,6 +121,7 @@ class _Host:
         self.definition = "first"
         #: What the gateway says of the called tool while the bypass is on.
         self.only_a_person = False
+        self.pays = False
         self.asker: dict[str, Any] = {}
 
         async def reader(name: str, _tenant: str) -> Any:
@@ -139,6 +140,7 @@ class _Host:
                 required_scopes=frozenset(),
                 built_in_rule=built_in & gated,
                 only_a_person=self.only_a_person,
+                pays=self.pays,
                 definition=self.definition,
             )
 

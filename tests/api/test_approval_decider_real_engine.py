@@ -158,7 +158,7 @@ async def _plan(stack: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
                 tenant=TENANT,
                 subject=who,
                 proposer=AGENT,
-                gate=deciding_gate(binding.op_id, GATE),
+                gate=deciding_gate(binding, GATE),
                 expected=approval_grant(plan_ref, binding, GATE),
                 way=Way(mfa_at_ms=now),
                 now_ms=now,

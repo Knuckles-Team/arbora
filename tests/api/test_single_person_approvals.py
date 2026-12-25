@@ -572,6 +572,10 @@ ALONE = {"person:one": (ROLE,)}
 
 
 async def _refusal(door: Door, who: str = "person:one", **facts: Any) -> str:
+    return str((await _refused(door, who, **facts)).code)
+
+
+async def _refused(door: Door, who: str, **facts: Any) -> Any:
     ctx = person_context(
         door.leases, door.check.host, who, ROLE, **{"tenant": "t1", **facts}
     )
@@ -584,7 +588,7 @@ async def _refusal(door: Door, who: str = "person:one", **facts: Any) -> str:
     with pytest.raises(OperationRefused) as refused:
         await approvals.handle_approvals_decide(ctx, params, None)  # type: ignore[arg-type]
     assert door.item["status"] == "active"
-    return refused.value.code
+    return refused.value
 
 
 @pytest.mark.asyncio

@@ -487,6 +487,7 @@ async def test_service_child_requires_resolved_decision_and_owner(
         release: str = ""
         built_in_rule: bool = False
         only_a_person: bool = True
+        pays: bool = True
         free_in_run: Any = None
         definition: str = ""
 
