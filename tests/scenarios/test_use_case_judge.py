@@ -3,17 +3,25 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from arbora.usecase.catalogue import CaseStep, UsecaseCase
 from tests.scenarios._use_case_acts import UNREAD
-from tests.scenarios._use_case_judge import Approved, Asked, Decider, Ran, judge
+from tests.scenarios._use_case_judge import (
+    Approved,
+    Asked,
+    Decider,
+    Judged,
+    Ran,
+    judge,
+)
 from tests.scenarios._use_case_model import PART, _answer, _heard
 from tests.scenarios._use_case_parts import Part, _reach
 from tests.scenarios._use_case_places import Courtesy, OthersWait, counters
-from tests.scenarios._use_case_report import lacks
+from tests.scenarios._use_case_report import arrived, lacks, room_of
 
 pytestmark = pytest.mark.spec("ARBORA-ACCEPTANCE-R007")
 
@@ -112,6 +120,10 @@ def test_a_run_by_its_steps_passes() -> None:
             {"approved": {"q-1": _yes(5.0, tool="look_up")}},
             "step do: change came without approval",
         ),
+        (  # the person said yes before anybody had asked
+            {"calls": [*_READS, {**_QUESTION, "at_ms": 5_500}, _SENT]},
+            "step do: change came without approval",
+        ),
         (
             {"calls": [*_READS, _QUESTION, {**_SENT, "server": "other"}]},
             "step do: change is in no record as a call that was done",
@@ -158,9 +170,22 @@ def test_each_missing_fact_is_a_failure(changed: dict[str, Any], failure: str) -
             [*_CAME, {**_row("change", 6.0), "connector": "other"}],
             "step do: change did not reach its system",
         ),
+        *(
+            (
+                [*_CAME, {**_row("change", 6.0), "answer": answer}],
+                "step do: change was answered with an error",
+            )
+            for answer in (
+                {"error": "no"},
+                {"isError": True},
+                {"status": "failed", "message": "not done"},
+                {"data": {"state": "error"}},
+                {"success": False},
+            )
+        ),
         (
-            [*_CAME, {**_row("change", 6.0), "answer": {"error": "no"}}],
-            "step do: change was answered with an error",
+            [_CAME[0], {**_CAME[1], "answer": {"error": "no"}}, _GOOD[-1]],
+            "step again: look_up has no call of its own",
         ),
         ([*_GOOD, _row("change", 7.0)], "change changed something for no step"),
         ([*_GOOD, _row("delete_all", 7.0)], "delete_all changed something for no step"),
@@ -205,6 +230,16 @@ def test_what_is_no_step_is_a_finding_when_it_only_reads() -> None:
     assert questions.findings == ["a read asked a person: look_up"]
 
 
+def test_an_earlier_run_that_failed_is_told() -> None:
+    found = _judge(_asked(states=["REQUEST_LIMIT", "open_questions", "done"]))
+    assert found.failures == []
+    assert found.findings == ["an earlier run ended as REQUEST_LIMIT"]
+
+
+def test_the_report_can_name_the_call_of_each_step() -> None:
+    assert _judge(_asked()).did == {"look": [0], "again": [1], "do": [2]}
+
+
 def test_two_cases_do_not_share_a_change() -> None:
     other = UsecaseCase.model_construct(id="b-case", question="?", steps=_STEPS)
     rans = [
@@ -238,7 +273,7 @@ def test_a_target_that_the_person_can_not_read_is_reported() -> None:
     assert person.approves(_question(order="[NOT_SHOWN]"), held)
     assert held.unread == ["change"]
     found = _judge(_asked(unread=held.unread))
-    assert found.findings == ["the target could not be read: change"]
+    assert (found.findings, found.hidden_targets) == ([], ["change"])
 
 
 def test_a_question_shows_lists_and_objects_by_their_paths() -> None:
@@ -319,10 +354,11 @@ def test_no_run_goes_on_while_another_client_waits() -> None:
 
 def test_a_run_for_a_release_names_what_it_ran_with() -> None:
     known = {"version": "1.0.0", "wheel_sha256": "ab"}
-    packages = dict.fromkeys(("medulla", "meristem", "scion-sdk"), known)
+    names = ("medulla", "meristem", "scion-sdk", "universal-skills")
+    packages = dict.fromkeys(names, known)
     run = {"arbora": {"commit": "c1", "changed": False}, **packages}
-    names = ("PACKS", "CATALOGUE", "MODELS", "METRICS", "REPORT")
-    given = {f"USE_CASE_{name}": "x" for name in names}
+    settings = ("PACKS", "CATALOGUE", "MODELS", "METRICS", "REPORT")
+    given = {f"USE_CASE_{name}": "x" for name in settings}
     assert lacks(given, run, 18) == []
     run["medulla"] = {"version": "1.0.0", "wheel_sha256": None}
     run["arbora"] = {"commit": "c1", "changed": True}
@@ -332,3 +368,23 @@ def test_a_run_for_a_release_names_what_it_ran_with() -> None:
         "arbora did not run from a commit",
         "medulla: wheel_sha256 is unknown",
     ]
+
+
+def test_the_report_holds_the_calls_and_no_secret() -> None:
+    secret = "ghp_" + "a1B2" * 9
+    rows = [_row("look_up", 1.0), _row("change", 2.0, order=f"token {secret}")]
+    found = arrived(rows, {"a-case": Judged(did={"do": [1]})})
+    assert [row["steps"] for row in found] == [[], ["a-case/do"]]
+    assert found[0]["arguments"] == {"order": "ORD-4711"}
+    assert secret not in json.dumps(found)
+
+
+def test_a_run_never_replaces_the_evidence_of_another_one(tmp_path: Path) -> None:
+    report = tmp_path / "round-1.json"
+    room = room_of(str(report))
+    assert room.is_dir() and room.parent == tmp_path
+    with pytest.raises(FileExistsError):
+        room_of(str(report))
+    report.write_text("{}")
+    with pytest.raises(AssertionError, match="another run"):
+        room_of(str(report))

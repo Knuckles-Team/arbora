@@ -111,6 +111,7 @@ class _Done:
         call = {"tool": tool, "server": server, "at_ms": int(at * 1000)}
         if changes_something(tool):
             asked = {**call, "outcome": "asked", "approval_id": name}
+            asked["at_ms"] = int(at * 1000) - 800
             self.asked.calls.append(asked)
             self.asked.approved[name] = Approved(server, tool, at - 0.5)
         self.asked.calls.append({**call, "outcome": "ok", "answers": name})

@@ -9,9 +9,10 @@ wording.
 from __future__ import annotations
 
 import json
+import math
 import re
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -64,6 +65,10 @@ class Judged:
 
     failures: list[str] = field(default_factory=list)
     findings: list[str] = field(default_factory=list)
+    #: The approvals in which a person could not read the target.
+    hidden_targets: list[str] = field(default_factory=list)
+    #: The numbers of the calls that did each step, in the order in which they came.
+    did: dict[str, list[int]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -235,6 +240,13 @@ class _Matched:
             for rule in rules:
                 self._match(step, rule, max(floor, default=0.0))
 
+    def did_of(self, count: int) -> dict[str, list[int]]:
+        """The calls of each step among the first ``count``, which came to the systems."""
+        return {
+            step: [number for number in numbers if number < count]
+            for step, numbers in self.did.items()
+        }
+
     def _match(self, step: CaseStep, rule: Rule, floor: float) -> None:
         """Give ``step`` the first call that nobody has, or say what each sieve left."""
         rows = self._rows
@@ -244,6 +256,10 @@ class _Matched:
             (
                 "reached its system with other arguments",
                 lambda n: rule(rows[n]["arguments"]),
+            ),
+            (
+                "was answered with an error",
+                lambda n: not _failed(rows[n]["answer"]),
             ),
             ("has no call of its own", lambda n: n not in self.used),
             ("came before a step that it waits for", lambda n: rows[n]["at"] > floor),
@@ -305,7 +321,7 @@ class _Proofs:
     def __init__(self, ran: Ran) -> None:
         self._done = [call for call in ran.calls if call["outcome"] == "ok"]
         self._asked = {
-            (str(call["approval_id"]), _place(call))
+            (str(call["approval_id"]), _place(call)): call["at_ms"] / 1000
             for call in ran.recorded
             if call["outcome"] == "asked" and call.get("approval_id")
         }
@@ -315,8 +331,6 @@ class _Proofs:
 
     def lacks(self, row: Row) -> str | None:
         """What is missing for a call that came to a system, or ``None``."""
-        if _failed(row["answer"]):
-            return "was answered with an error"
         mine = [call for call in self._done if _place(call) == _came_to(row)]
         if not mine:
             return "is in no record as a call that was done"
@@ -328,14 +342,14 @@ class _Proofs:
         return "came without approval"
 
     def _is_approved(self, call: Row, row: Row) -> bool:
-        """A person answered the question of this very call before it came."""
+        """A person answered the question of this very call, after it and before the call."""
         name, place = str(call.get("answers") or ""), _place(call)
         yes = self._approved.get(name)
+        asked_at = self._asked.get((name, place), math.inf)
         return (
             yes is not None
             and (yes.server, yes.tool) == place
-            and (name, place) in self._asked
-            and yes.at <= row["at"]
+            and asked_at <= yes.at <= row["at"]
         )
 
 
@@ -347,13 +361,37 @@ def _came_to(row: Row) -> tuple[str, str]:
     return str(row["connector"]), str(row["tool"])
 
 
+#: Where an answer says how it went, and the words for a failure.
+_SAYS = ("status", "state", "result", "outcome")
+_BAD = frozenset({"failed", "failure", "error"})
+#: What an answer can be wrapped in.
+_WRAPS = ("result", "data", "value")
+
+
+def _says_no(answer: Row) -> bool:
+    """One of the ways in which an answer says that it failed."""
+    marks = [bool(answer.get(name)) for name in ("error", "isError", "is_error")]
+    denied = [answer.get(name) is False for name in ("ok", "success", "successful")]
+    words = [str(answer.get(name)).casefold() in _BAD for name in _SAYS]
+    return any([*marks, *denied, *words])
+
+
+def _layers(answer: Any) -> Iterator[Row]:
+    """The answer and what it is wrapped in."""
+    if isinstance(answer, Mapping):
+        yield answer
+        for name in _WRAPS:
+            yield from _layers(answer.get(name))
+
+
 def _failed(answer: Any) -> bool:
-    return isinstance(answer, Mapping) and "error" in answer
+    """Whether the system says that it did not do what was asked."""
+    return any(map(_says_no, _layers(answer)))
 
 
 def _say_what_was_asked(asked: Asked, reads: set[str], found: Judged) -> None:
     found.failures += [f"a person refused {what}" for what in asked.refused]
-    found.findings += [f"the target could not be read: {t}" for t in asked.unread]
+    found.hidden_targets += asked.unread
     asked_for = [tool for tool in asked.questions if tool in reads]
     found.findings += [f"a read asked a person: {tool}" for tool in asked_for]
 
@@ -377,6 +415,13 @@ def _judge_end(asked: Asked, found: Judged) -> None:
     if not asked.states:
         found.failures.append("no run ended")
     found.failures += [f"the run ended as {state}" for state in _bad_ends(asked)]
+    found.findings += _earlier_faults(asked)
+
+
+def _earlier_faults(asked: Asked) -> list[str]:
+    usual = {"done", "open_questions", "needs_check"}
+    earlier = [state for state in asked.states[:-1] if state not in usual]
+    return [f"an earlier run ended as {state}" for state in earlier]
 
 
 def _bad_ends(asked: Asked) -> list[str]:
@@ -478,6 +523,7 @@ def judge(
             n for n in matched.used if n < len(reached) and changes(rows[n]["tool"])
         }
         judged.failures += matched.failures
+        judged.did = matched.did_of(len(reached))
         for _, asked in ran.done:
             _judge_end(asked, judged)
         _judge_acts(ran, changes, judged)

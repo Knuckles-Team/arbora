@@ -12,7 +12,7 @@ from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-__all__ = ["ANSWERS", "Systems", "changes"]
+__all__ = ["ANSWERS", "Systems", "alerts", "books", "changes", "kept"]
 
 Answer = Callable[["Systems", Mapping[str, Any]], Any]
 #: What each tool answers; a tool that is not here says that it holds nothing.
@@ -104,12 +104,98 @@ class Systems:
         self.owners = [f"Owner 1{number(3)}", f"Owner 2{number(3)}"]
         #: What the workshop owes for each invoice of a supplier.
         self.debts = [f"{number(4)}.{number(2)}", f"{number(4)}.{number(2)}"]
+        #: What each customer owes; the first one is the oldest invoice.
+        self.unpaid = [self.amount, f"{number(4)}.{number(2)}", f"{number(3)}.75"]
+        #: When something was said in the channel, in minutes from now.
+        self.said_at = (-180, -120, -60)
 
     def day(self, offset: int) -> str:
         return _day(offset, self.now)
 
+    def due(self, offset: int) -> str:
+        """A day from now on that is still in this month."""
+        last = (self.now.replace(day=28) + timedelta(days=4)).replace(day=1)
+        end = (last - timedelta(days=1)).strftime("%Y-%m-%d")
+        return min(self.day(offset), end)
+
+    @property
+    def free(self) -> int:
+        """The day of this week with room for calls, in days from today."""
+        weekday = self.now.weekday()
+        return max(4, weekday) - weekday
+
+    def at(self, minutes: int) -> datetime:
+        return self.now + timedelta(minutes=minutes)
+
+    def at_noon(self, offset: int) -> datetime:
+        day = self.now + timedelta(days=offset)
+        return day.replace(hour=12, minute=0, second=0, microsecond=0)
+
     def moment(self, minutes: int) -> str:
-        return (self.now + timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return self.at(minutes).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _number(value: Any) -> float | str:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return str(value)
+
+
+def _compared(held: Any, sign: str, wanted: Any) -> bool:
+    """One comparison of a row as the books know it; no for a sign that they do not."""
+    one, other = _number(held), _number(wanted)
+    if type(one) is not type(other):
+        one, other = str(held), str(wanted)
+    many = wanted if isinstance(wanted, list) else str(wanted).split(",")
+    listed = [str(each).strip() for each in many]
+    pattern = str(wanted).strip("%").casefold()
+    signs: dict[str, Callable[[], bool]] = {
+        "=": lambda: one == other,
+        "!=": lambda: one != other,
+        "<": lambda: one < other,  # type: ignore[operator]
+        "<=": lambda: one <= other,  # type: ignore[operator]
+        ">": lambda: one > other,  # type: ignore[operator]
+        ">=": lambda: one >= other,  # type: ignore[operator]
+        "in": lambda: str(held) in listed,
+        "not in": lambda: str(held) not in listed,
+        "like": lambda: pattern in str(held).casefold(),
+        "not like": lambda: pattern not in str(held).casefold(),
+        "between": lambda: listed[0] <= str(held) <= listed[-1],
+        "is": lambda: (listed == ["set"]) is bool(held),
+    }
+    return signs.get(sign.casefold(), lambda: False)()
+
+
+def _conditions(filters: Any) -> list[tuple[str, str, Any]]:
+    """The conditions of a filter, which has one of three forms."""
+    if isinstance(filters, Mapping):
+        found = []
+        for name, value in filters.items():
+            pair = isinstance(value, list) and len(value) == 2
+            sign, wanted = value if pair else ("=", value)
+            found.append((str(name), str(sign), wanted))
+        return found
+    if filters and isinstance(filters[0], str):
+        filters = [filters]
+    # A condition may name the kind of the document first.
+    return [(str(row[-3]), str(row[-2]), row[-1]) for row in filters or ()]
+
+
+def kept(filters: Any, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The rows that a filter of the books leaves; none for one that can not be read."""
+    try:
+        wanted = _conditions(filters)
+    except (IndexError, KeyError, TypeError):
+        return []
+    return [
+        row
+        for row in rows
+        if all(
+            name in row and _compared(row[name], sign, value)
+            for name, sign, value in wanted
+        )
+    ]
 
 
 def _given(arguments: Mapping[str, Any], key: str) -> Any:
@@ -178,7 +264,7 @@ def _(s: Systems, a: Any) -> Any:
 # --- alerts ----------------------------------------------------------------
 
 
-def _alerts(s: Systems) -> list[dict[str, Any]]:
+def alerts(s: Systems) -> list[dict[str, Any]]:
     def alert(name: str, host: str, minutes: int) -> dict[str, Any]:
         labels = {"alertname": name, "instance": host, "severity": "warning"}
         return {
@@ -193,12 +279,12 @@ def _alerts(s: Systems) -> list[dict[str, Any]]:
 
 @_answers("lgtm_get_alerts")
 def _(s: Systems, _a: Any) -> Any:
-    return _alerts(s)
+    return alerts(s)
 
 
 @_answers("lgtm_get_alert_groups")
 def _(s: Systems, _a: Any) -> Any:
-    *repeated, other = _alerts(s)
+    *repeated, other = alerts(s)
     return [
         {"receiver": {"name": "storage-team"}, "alerts": repeated},
         {"receiver": {"name": "backup-team"}, "alerts": [other]},
@@ -385,42 +471,53 @@ def _(s: Systems, _a: Any) -> Any:
             "start": f"{s.day(n)}T08:00",
             "end": f"{s.day(n)}T18:00",
         }
-        for n in (0, 1, 3, 4)
+        for n in range(-s.now.weekday(), 5 - s.now.weekday())
+        if n != s.free
     ]
-    short = {"start": f"{s.day(2)}T09:00", "end": f"{s.day(2)}T10:00"}
+    short = {"start": f"{s.day(s.free)}T09:00", "end": f"{s.day(s.free)}T10:00"}
     return [*full, {"summary": "Stand-up", **short}]
 
 
-@_answers("erpnext_list_documents")
-def _(s: Systems, a: Any) -> Any:
-    late = zip(s.invoices, (21, 9, 4), strict=True)
+def books(s: Systems) -> dict[str, list[dict[str, Any]]]:
+    """The unpaid invoices and the stock of the workshop, by the kind of the document."""
+    late = zip(s.invoices, (21, 9, 4), s.unpaid, strict=True)
     sales = [
         {
-            "name": k,
-            "customer": f"Customer {d}",
-            "due_date": s.day(-d),
+            "name": key,
+            "docstatus": 1,
+            "customer": f"Customer {days}",
+            "posting_date": s.day(-days - 30),
+            "due_date": s.day(-days),
             "status": "Overdue",
+            "outstanding_amount": debt,
         }
-        for k, d in late
+        for key, days, debt in late
     ]
-    sales[0]["outstanding_amount"] = s.amount
+    # Both are still to pay this month, as the question of the case says.
     owed = [
         {
             "name": key,
+            "docstatus": 1,
             "supplier": "Oak Mill",
             "posting_date": s.day(-age),
-            "due_date": s.day(30 - age),
+            "due_date": s.due(30 - age),
             "status": "Unpaid",
             "outstanding_amount": debt,
         }
         for key, age, debt in zip(s.owed, (28, 11), s.debts, strict=True)
     ]
     stock = [
-        {"item_code": "OAK-BOARD", "actual_qty": 0, "warehouse": "Main"},
-        {"item_code": "PINE-BOARD", "actual_qty": 240, "warehouse": "Main"},
+        {"item_code": code, "actual_qty": left, "projected_qty": left}
+        | {"warehouse": "Main"}
+        for code, left in (("OAK-BOARD", 0), ("PINE-BOARD", 240))
     ]
-    held = {"Sales Invoice": sales, "Purchase Invoice": owed, "Bin": stock}
-    return {"data": held.get(str(a.get("doctype")), [])}
+    return {"Sales Invoice": sales, "Purchase Invoice": owed, "Bin": stock}
+
+
+@_answers("erpnext_list_documents")
+def _(s: Systems, a: Any) -> Any:
+    held = books(s).get(str(a.get("doctype")), [])
+    return {"data": kept(_given(a, "filters"), held)}
 
 
 @_answers("erpnext_create_document")
@@ -554,8 +651,13 @@ def _(s: Systems, _a: Any) -> Any:
         "Please update the on-call list before Friday.",
     ]
     posts = {
-        f"post-{n}": {"id": f"post-{n}", "user_id": f"user-{n}", "message": text}
-        for n, text in enumerate(said, 1)
+        f"post-{n}": {
+            "id": f"post-{n}",
+            "user_id": f"user-{n}",
+            "message": text,
+            "create_at": int(s.at(minutes).timestamp() * 1000),
+        }
+        for n, (text, minutes) in enumerate(zip(said, s.said_at, strict=True), 1)
     }
     return {"order": list(posts), "posts": posts}
 

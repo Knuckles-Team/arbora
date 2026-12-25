@@ -6,18 +6,33 @@ import hashlib
 import json
 import os
 import subprocess
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict
 from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
+from arbora.api.invoke.screening import redact_result, screen_settings
+from arbora.core.settings import RuntimeConfig
 from tests.scenarios._use_case_judge import Judged, Ran
 
-__all__ = ["digests", "lacks", "overview", "ran_with"]
+__all__ = [
+    "JUDGED_BY",
+    "arrived",
+    "digests",
+    "hidden_targets",
+    "lacks",
+    "overview",
+    "ran_with",
+    "room_of",
+]
 
-_PACKAGES = ("medulla", "meristem", "scion-sdk")
+_PACKAGES = ("medulla", "meristem", "scion-sdk", "universal-skills")
+JUDGED_BY = (
+    "The judge reads calls, their arguments, approvals, states and values. It never reads "
+    "the wording of an answer, so a wrong sentence with the right values passes."
+)
 _ROOT = Path(__file__).resolve().parents[2]
 #: The settings without which a run is no proof for a release.
 _NEEDED = (
@@ -73,6 +88,44 @@ def digests(packs: Path, names: Iterable[str]) -> dict[str, str]:
     }
 
 
+def room_of(report: str) -> Path:
+    """The folder of a run beside its report; one of an earlier run is never touched."""
+    path = Path(report)
+    folder = path.with_suffix("")
+    assert path.suffix and not path.exists(), f"{path} is the report of another run"
+    folder.mkdir(parents=True)
+    return folder
+
+
+def arrived(
+    calls: Sequence[Mapping[str, Any]], judged: Mapping[str, Judged]
+) -> list[dict[str, Any]]:
+    """The calls that came to the systems with the step of each; secret values are masked."""
+    steps: dict[int, list[str]] = {}
+    for case, found in judged.items():
+        for step, numbers in found.did.items():
+            for number in numbers:
+                steps.setdefault(number, []).append(f"{case}/{step}")
+    settings = screen_settings(RuntimeConfig())
+    return [
+        {
+            "number": number,
+            "at": call["at"],
+            "server": call["connector"],
+            "tool": call["tool"],
+            "arguments": redact_result(call["arguments"], settings)[0],
+            "steps": steps.get(number, []),
+        }
+        for number, call in enumerate(calls)
+    ]
+
+
+def hidden_targets(judged: Mapping[str, Judged]) -> dict[str, list[str]]:
+    """The approvals of each case in which a person could not read the target."""
+    held = {case: found.hidden_targets for case, found in judged.items()}
+    return {case: tools for case, tools in held.items() if tools}
+
+
 def overview(ran: Ran, judged: Mapping[str, Judged]) -> dict[str, Any]:
     """One case for a reader: its steps, its questions, its time and what failed."""
     asked = [held for _, held in ran.done]
@@ -81,7 +134,6 @@ def overview(ran: Ran, judged: Mapping[str, Judged]) -> dict[str, Any]:
         "steps": len(ran.steps),
         "calls": len(ran.calls),
         "questions": [tool for held in asked for tool in held.questions],
-        "target_not_readable": [tool for held in asked for tool in held.unread],
         "seconds": round(sum(held.seconds for held in asked), 1),
         **asdict(judged[ran.case.id]),
     }

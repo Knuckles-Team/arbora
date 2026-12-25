@@ -120,6 +120,8 @@ _WRONG: list[tuple[str, str, dict[str, Any]]] = [
     ("newsletter-draft-and-send", "draft", _campaign(body="Buy now.")),
     ("newsletter-draft-and-send", "go", {"campaign_id": 1}),
     ("host-health-and-fix", "restart", {"service_name": "database"}),
+    ("host-health-and-fix", "restart", {"confirm": False}),
+    ("offboard-a-person", "disable", {"confirm": False}),
     ("offboard-a-person", "disable", {"user_id": "someone"}),
     ("offboard-a-person", "remove", {"username": "studio-lead"}),
 ]

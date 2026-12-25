@@ -190,8 +190,8 @@ def _lasts(value: Mapping[Any, Any], wanted: timedelta) -> bool:
     return abs(ends - starts - wanted) <= _LEEWAY
 
 
-#: Whether the client asks first; it says nothing about what is done.
-_CONFIRM: Mapping[str, Check] = {"confirm": _yes_or_no}
+#: The connector does nothing when the call itself says no.
+_CONFIRM: Mapping[str, Check] = {"confirm": _is(True)}
 
 
 def _campaign(s: Systems) -> Check:
@@ -220,7 +220,7 @@ def _payment(s: Systems) -> Check:
         {
             "doctype": _is("Payment Entry Reference"),
             "reference_doctype": _is("Purchase Invoice"),
-            "due_date": _is(s.day(2)),
+            "due_date": _is(s.due(2)),
             **dict.fromkeys(
                 ("allocated_amount", "outstanding_amount", "total_amount"), amount
             ),

@@ -8,7 +8,8 @@ invented systems. The cases run at the same time, so the places of the model are
 catalogue. The model is a steered one, which proves the way. ``USE_CASE_MODELS`` holds a
 ``CHAT_MODELS`` value instead, for the model of an installation. ``USE_CASE_ROUNDS`` runs
 every case so many times. ``USE_CASE_METRICS`` is the address of the counters of that
-model's server. ``USE_CASE_REPORT`` is the file for the measured values.
+model's server. ``USE_CASE_REPORT`` is the file for the measured values. The calls and
+the logs of the run stay in the folder beside it, and an earlier report is never replaced.
 ``USE_CASE_RELEASE=1`` marks the run for a release: then nothing is skipped, and the
 versions of everything that ran have to be known.
 """
@@ -66,7 +67,16 @@ from tests.scenarios._use_case_orders import (
 )
 from tests.scenarios._use_case_parts import Part, parts
 from tests.scenarios._use_case_places import Courtesy, OthersWait, counters
-from tests.scenarios._use_case_report import digests, lacks, overview, ran_with
+from tests.scenarios._use_case_report import (
+    JUDGED_BY,
+    arrived,
+    digests,
+    hidden_targets,
+    lacks,
+    overview,
+    ran_with,
+    room_of,
+)
 from tests.scenarios._use_case_systems import Systems
 from tests.scenarios._use_case_targets import needs
 from tests.test_real_boot_governance import PERSON_ROLES, Door
@@ -294,19 +304,31 @@ class _Round:
         self._person, self._fleet, self._systems = person, fleet, systems
         self._room, self._cases, self._began = room, cases, time.time()
         self.judged: dict[str, Judged] = {}
+        self.reached: list[dict[str, Any]] = []
         self.rans: list[Ran] = []
 
     def run(self) -> None:
         with ThreadPoolExecutor(max(1, len(self._cases))) as pool:
             self.rans = list(pool.map(self._case, self._cases))
-        self.judged = judge(self.rans, self._reached(), changes_something)
+        self.reached = self._came()
+        self.judged = judge(self.rans, self.reached, changes_something)
+
+    @property
+    def told(self) -> dict[str, Any]:
+        """This round in the report."""
+        return {
+            "cases": [overview(ran, self.judged) for ran in self.rans],
+            "hidden_targets": hidden_targets(self.judged),
+            "arrived": arrived(self.reached, self.judged),
+            "runs": self.measured,
+        }
 
     @property
     def measured(self) -> dict[str, Any]:
         """What was measured in each part of each case."""
         return {r.case.id: [asdict(held) for _, held in r.done] for r in self.rans}
 
-    def _reached(self) -> list[dict[str, Any]]:
+    def _came(self) -> list[dict[str, Any]]:
         """The calls of this round that came to the systems."""
         return [call for call in self._fleet.calls() if call["at"] >= self._began]
 
@@ -372,9 +394,15 @@ def _courtesy(models: str) -> Courtesy:
     return Courtesy(int(json.loads(models)[0]["capacity"]["ceiling"]), read)
 
 
+def _room(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The folder of this run, beside its report when it writes one."""
+    report = os.environ.get("USE_CASE_REPORT")
+    return room_of(report) if report else tmp_path_factory.mktemp("use-cases")
+
+
 @pytest.fixture(scope="module")
 def rounds(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_Rounds]:
-    room = tmp_path_factory.mktemp("use-cases")
+    room = _room(tmp_path_factory)
     names = {server_of(s.connector) for c in _CASES for s in c.steps if s.connector}
     fleet = CapturedFleet(sorted(names), _PACKS, room)
     orders, port = room / "orders.json", real_boot._free_port()
@@ -421,7 +449,7 @@ def rounds(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_Rounds]:
                 one = [case for case in _CASES if case.id == _REFUSED_CASE]
                 refused = _Round(person, fleet, systems, courtesy, one)
                 refused.run()
-            _keep_log(stack)
+            _keep_log(stack, room)
             yield _Rounds(done, refused)
     finally:
         fleet.stop()
@@ -429,10 +457,10 @@ def rounds(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_Rounds]:
         _report(done, {**ran_with(models), "packs": digests(_PACKS, fleet.names)})
 
 
-def _keep_log(stack: dict[str, Any]) -> None:
-    """Write what the servers said where ``USE_CASE_SERVER_LOG`` says, if it does."""
-    if path := os.environ.get("USE_CASE_SERVER_LOG"):
-        Path(path).write_text(stack["logs"]())
+def _keep_log(stack: dict[str, Any], room: Path) -> None:
+    """Keep what the servers said beside the calls of the run."""
+    path = os.environ.get("USE_CASE_SERVER_LOG") or room / "servers.log"
+    Path(path).write_text(stack["logs"]())
 
 
 def _until_read(stack: dict[str, Any], names: list[str]) -> None:
@@ -468,11 +496,9 @@ def _servers(answer: Any) -> list[dict[str, Any]]:
 def _report(done: list[_Round], run: dict[str, Any]) -> None:
     path = os.environ.get("USE_CASE_REPORT")
     if path:
-        rows = [
-            {"cases": [overview(ran, r.judged) for ran in r.rans], "runs": r.measured}
-            for r in done
-        ]
-        Path(path).write_text(json.dumps({"run": run, "rounds": rows}, indent=1))
+        rows = [each.told for each in done]
+        told = {"judged_by": JUDGED_BY, "run": run, "rounds": rows}
+        Path(path).write_text(json.dumps(told, indent=1))
 
 
 @_EVERY_CASE
