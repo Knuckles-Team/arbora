@@ -85,6 +85,7 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
 - **ARBORA-IDENTITY-R060:** A right for one call for SCIM and the directory sync
 - **ARBORA-IDENTITY-R061:** A store without a sign-in goes on with one
 - **ARBORA-IDENTITY-R062:** Arbora and a directory disable a person independently
+- **ARBORA-IDENTITY-R063:** A short fault of the engine turns no person away
 - **ARBORA-IDENTITY-R012:** Native SAML service provider (rollup)
 - **ARBORA-IDENTITY-R012.1:** Typed SAML service-provider model with refusal tests
 - **ARBORA-IDENTITY-R012.2:** Assertion verification and SAML sign-in (rollup)
@@ -461,8 +462,9 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
   - Files: `arbora/identity/host_services.py`, `arbora/identity/ports.py` and `arbora/identity/scim_routes.py`.
   - Accept: `pytest tests/identity/test_host_services_served.py tests/identity/test_provisioning_real_boot.py -q`.
 - [ ] T9599 [US1] ARBORA-IDENTITY-R061 Name the one call for a converted store, document the steps and walk them.
-- [x] T9639 ARBORA-IDENTITY-R062 Arbora and a directory disable a person independently. Bound to tests/identity/test_disabling.py. Size: M.
   - Files: `arbora/mcp_server/process_identity.py`, `docs/identity.md` and new: `tests/test_real_boot_converted_store.py`.
+- [x] T9639 ARBORA-IDENTITY-R062 Arbora and a directory disable a person independently. Bound to tests/identity/test_disabling.py. Size: M.
+- [x] T9640 ARBORA-IDENTITY-R063 A short fault of the engine turns no person away. Bound to tests/identity/test_steady_directory.py. Size: S.
   - Outcome: A converted store must start with a sign-in after the one named call.
   - Refusal triggers: n/a: the row states no refusal of its own.
   - Accept: `pytest tests/mcp_server/test_process_identity_startup.py tests/test_real_boot_converted_store.py -q`.

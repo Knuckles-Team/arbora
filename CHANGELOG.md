@@ -9,6 +9,8 @@
 - One person can have 256 confirmations of held calls open at once, 32 before. `OPEN_PLANS_PER_PERSON` changes it. When all are taken, the oldest that no person is asked about makes room.
 - A run with a call that left and brought no answer reads `needs_check`, and its message names the call. Before, it read as done.
 - A short fault of the engine while an approved call goes out no longer ends the approval. The same call can be sent again.
+- A short fault of the engine while arbora reads who you are no longer refuses your request. Arbora asks again for up to 4 seconds, and the log names each fault.
+- A stop of arbora just before an approved call goes out no longer costs the approval. The same call can be sent again.
 - A run that ended with an unanswered question reads `open_questions` and says "Ended, 1 question to you is open." Before, it read as done.
 - An approved call survives a restart of arbora. The key that seals its arguments is made once and kept with the other keys of the installation. `ARBORA_PLAN_SEAL_KEY_HEX` is no longer needed for several processes that share a vault or a volume.
 - `runs.calls` says for each call of a run how it ended, from a closed list: done, asked a person, only planned, outside the limits of the run, denied, refused, not sent, failed at the system, or unknown.

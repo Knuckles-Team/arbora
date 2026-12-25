@@ -24,6 +24,7 @@ from arbora.security.token_age import Cutoff
 from .deployment_settings import own_issuer, provider_of
 from .engine import IdentityUnavailable
 from .present_person import PresentPerson, present_person
+from .steady_directory import SteadyDirectory
 from .token_cutoffs import TokenCutoffs
 
 __all__ = ["EngineDirectory", "bind_people"]
@@ -228,12 +229,12 @@ def bind_people(
             "a new person only. Set %s to the client that people sign in with.",
             SIGN_IN_CLIENTS,
         )
-    directory = EngineDirectory(
+    engine = EngineDirectory(
         connect, graph, broker=broker, process=broker.process_claims, cutoffs=cutoffs
     )
     directory_people(config).bind(
         DirectoryPeople(
-            directory,
+            SteadyDirectory(engine),
             idp_id=idp_id,
             issuer=issuer,
             tenant=tenant,
