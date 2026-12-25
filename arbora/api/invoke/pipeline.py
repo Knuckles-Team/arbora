@@ -1178,7 +1178,8 @@ async def _output_hooks(
         call.op.id, result, call.caller.tenant, call.caller.request_id, call.surface
     )
     if outcome.error is not None:
-        details = {**outcome.error.details, "effect_applied": True}
+        applied = _APPLIED_DETAIL[not isinstance(result, OpError)]
+        details = {**outcome.error.details, **applied}
         return OpError(outcome.error.code, details), outcome.records
     if isinstance(result, OpError):
         return result, outcome.records

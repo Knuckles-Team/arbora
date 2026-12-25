@@ -756,6 +756,11 @@ def _projected_details(
 def _public_details(
     code: ArboraErrorCode, details: Mapping[str, Any]
 ) -> dict[str, Any]:
+    """The reviewed fields of a refusal, and whether its effect took place all the same."""
+    return {**_code_details(code, details), **_applied_marker(details)}
+
+
+def _code_details(code: ArboraErrorCode, details: Mapping[str, Any]) -> dict[str, Any]:
     """Project only reviewed, bounded fields into a Arbora refusal."""
 
     if code in {

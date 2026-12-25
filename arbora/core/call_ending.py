@@ -1,7 +1,7 @@
 """How a call of an agent run ended, read from its answer (ARBORA-OPS-R916.2).
 
 One closed list for the record of a run. Only :attr:`CallEnding.OK` is a call that was
-done. The answer is the envelope that every door of arbora gives, and its ``source`` says
+done and answered. The answer is the envelope that every door of arbora gives, and its ``source`` says
 who refused: ``arbora`` before anything left, or the connector or the engine afterwards.
 """
 
@@ -33,6 +33,8 @@ class CallEnding(StrEnum):
     NOT_SENT = "not_sent"
     #: The connector or the engine got the call and answered with an error.
     FAILED = "failed"
+    #: The call was done, and arbora kept its answer back.
+    WITHHELD = "withheld"
     #: The call left, or it can have left, and nobody knows whether it was done.
     UNKNOWN = "unknown"
 
@@ -53,6 +55,8 @@ _BY_CODE: Mapping[str, CallEnding] = MappingProxyType(
         "UNKNOWN_TOOL": CallEnding.REFUSED,
     }
 )
+#: The refusals that say: a person has to decide first.
+_ASKS = frozenset({"APPROVAL_REQUIRED", "CONFIRMATION_REQUIRED"})
 #: The reasons of a call that arbora stopped on its way (``fleet/unsent.py``).
 _BY_REASON: Mapping[str, CallEnding] = MappingProxyType(
     {
@@ -74,20 +78,32 @@ def _held(answer: Any, *path: str) -> Mapping[str, Any]:
     return answer if isinstance(answer, Mapping) else {}
 
 
+def _asks_here(error: Mapping[str, Any]) -> bool:
+    """Whether arbora itself asks; a connector can write any id into its error."""
+    return error.get("code") in _ASKS and error.get("source") in (None, "arbora")
+
+
 def _question(answer: Any) -> str | None:
     """The approval item that the call waits for, so that a chat can show the question."""
-    for place in (("error", "details"), ("meta", "plan")):
-        found = _held(answer, *place).get("approval_id")
-        if isinstance(found, str) and found:
-            return found
-    return None
+    error = _held(answer, "error")
+    place = (
+        _held(error, "details") if _asks_here(error) else _held(answer, "meta", "plan")
+    )
+    found = place.get("approval_id")
+    return found if isinstance(found, str) and found else None
+
+
+def _said(error: Mapping[str, Any]) -> CallEnding | None:
+    """The ending that the details or the code of the refusal name."""
+    details = _held(error, "details")
+    if details.get("effect_applied") is True:
+        return CallEnding.WITHHELD
+    by_reason = _BY_REASON.get(str(details.get("reason")))
+    return by_reason or _BY_CODE.get(str(error.get("code")))
 
 
 def _refused(error: Mapping[str, Any]) -> CallEnding:
-    reason = _BY_REASON.get(str(_held(error, "details").get("reason")))
-    if reason is not None:
-        return reason
-    known = _BY_CODE.get(str(error.get("code")))
+    known = _said(error)
     if known is not None:
         return known
     # A connector or the engine answers only to what it got.

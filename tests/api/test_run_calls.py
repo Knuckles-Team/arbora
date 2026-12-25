@@ -141,6 +141,10 @@ def _plan(**facts: Any) -> dict[str, Any]:
     return {"ok": True, "result": None, "meta": {"plan": {"plan_ref": "p", **facts}}}
 
 
+def _said(code: str, **details: Any) -> dict[str, Any]:
+    return dict(_refused(code, **details)["error"])
+
+
 ENDINGS = {
     "done": ({"ok": True, "result": 1}, "ok", None),
     "a question as the answer": (_plan(approval_id="ask-1"), "asked", "ask-1"),
@@ -171,6 +175,36 @@ ENDINGS = {
     "the connector says no": (_from("fleet", "CHILD_REFUSED"), "failed", None),
     "the engine says no": (_from("engine", "NOT_FOUND"), "failed", None),
     "no answer at all": ("text", "unknown", None),
+    "a no that names its question": (
+        _refused("APPROVAL_DENIED", approval_id="ask-1"),
+        "denied",
+        None,
+    ),
+    "an ended question": (
+        _refused("PLAN_EXPIRED", approval_id="ask-1"),
+        "refused",
+        None,
+    ),
+    "a connector that names a question": (
+        {"error": {**_said("APPROVAL_REQUIRED", approval_id="x"), "source": "fleet"}},
+        "failed",
+        None,
+    ),
+    "done, and the answer is kept back": (
+        _from("arbora", "CONTENT_QUARANTINED", effect_applied=True),
+        "withheld",
+        None,
+    ),
+    "done, and a hook refused its answer": (
+        _refused("POLICY_DENIED", effect_applied=True),
+        "withheld",
+        None,
+    ),
+    "done, and its record is lost": (
+        _from("arbora", "INDETERMINATE", effect_applied=True),
+        "withheld",
+        None,
+    ),
 }
 
 
