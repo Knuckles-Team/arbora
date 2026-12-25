@@ -155,6 +155,7 @@ def test_an_approver_reads_no_argument_that_nobody_gave() -> None:
         }
 
 
+@pytest.mark.spec("ARBORA-OPS-R918.18")
 def test_the_order_of_the_arguments_does_not_change_the_plan() -> None:
     given = {"title": "a", "body": {"text": "b", "tags": ["x", "y"]}}
     turned = {"body": {"tags": ["x", "y"], "text": "b"}, "title": "a"}
