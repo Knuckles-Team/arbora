@@ -12,6 +12,7 @@ from test_invoke_contract import FixtureRuntime, run, setup_services
 from arbora.api.ops import deploy
 from arbora.api.registry import Registry
 from arbora.security.operation_result import OpError, OpResult
+from tests._declared_call import require_declared
 from tests.api._support import make_verified_caller
 
 DIGEST = "registry.example/app/{}@sha256:" + "a" * 64
@@ -76,8 +77,16 @@ class Fleet:
     def __init__(self, live: list[dict[str, Any]]) -> None:
         self.live = live
         self.calls: list[Any] = []
+        self.recorded: list[Any] = []
         self.fail_record = False
         self.write_tool = False
+
+    def times_in_order(self) -> list[tuple[str, bool]]:
+        """Each recorded workload, and whether it ended after it began."""
+        return [
+            (r["workload"], 0 < r["started_at"] <= r["finished_at"])
+            for r in self.recorded
+        ]
 
     @property
     def effects(self) -> list[tuple[str, str]]:
@@ -87,6 +96,8 @@ class Fleet:
         tool = params.get("tool", op)
         self.calls.append((op, tool, key))
         if op == "deployment.record":
+            require_declared(op, params)
+            self.recorded.append(params)
             return (
                 OpError("DEPENDENCY_FAILED")
                 if self.fail_record
@@ -324,6 +335,7 @@ def test_rollout_records_one_deployment_and_none_on_failure(world: Any) -> None:
     assert done.code == "OK"
     records = [c for c in fleet.calls if c[0] == "deployment.record"]
     assert [r[2].rsplit(":", 1)[1] for r in records] == ["engine", "gateway"]
+    assert fleet.times_in_order() == [("engine", True), ("gateway", True)]
 
     broken = Fleet([_live("gateway", 5)])
     broken.fail_record = True

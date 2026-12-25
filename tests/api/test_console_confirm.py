@@ -21,12 +21,12 @@ from arbora.api.invoke.steps import (
     PlanConfirmation,
     VerifiedCaller,
 )
-from arbora.api.ops.approvals import ApprovalsDecideParams, ApprovalsGetParams
 from arbora.api.registry import Confirm, Effect, Surface
 from arbora.identity.fresh_flow import FRESH_CALLBACK, FreshClient, FreshFlow
 from arbora.identity.fresh_sign_in import RequiredMethods
 from arbora.identity.plan_sign_in import PlanSignIn
 from arbora.security.operation_result import OpError, OpResult
+from tests._declared_call import require_declared
 from tests.identity.test_fresh_flow import ISSUER, _Provider, _Seals
 
 pytestmark = pytest.mark.spec("ARBORA-OPS-R918.12.2")
@@ -149,16 +149,10 @@ def _waits_for_a_sign_in() -> dict[str, Any]:
     }
 
 
-_TAKEN: Any = {
-    "approvals.get": ApprovalsGetParams,
-    "approvals.decide": ApprovalsDecideParams,
-    "ops.backup": SimpleNamespace(model_validate=dict),
-}
-
-
 def _accepts(op_id: str, params: Any, given: Any) -> None:
     """The real parameters of the operation; a write names its key or its plan."""
-    _TAKEN[op_id].model_validate(params)
+    judge = {"ops.backup": lambda *_: None}.get(op_id, require_declared)
+    judge(op_id, params)
     named = given.get("idempotency_key") or given.get("plan_ref")
     assert named or op_id == "approvals.get", op_id
 
@@ -252,8 +246,10 @@ class _Door:
         query = self.provider.signs_in(address, **stated)
         return await self.http.get(FRESH_CALLBACK, params=query)
 
-    async def confirm(self, path: str = PLAN, digest: str = "d1") -> tuple[int, str]:
-        shown = {"plan_digest": digest}
+    async def confirm(
+        self, path: str = PLAN, digest: str = "d1", **more: Any
+    ) -> tuple[int, str]:
+        shown = {"plan_digest": digest, **more}
         done = await self.http.post(f"{path}/confirm", json=shown)
         error = done.json().get("error", {})
         return done.status_code, str(error.get("details", {}).get("reason", ""))
@@ -400,6 +396,34 @@ async def test_a_request_is_approved_once_by_a_sign_in_for_exactly_it() -> None:
     assert dict(door.http.cookies) == {}
     assert await door.confirm(ASKED) == (403, "fresh_sign_in_spent")
     assert len(door.calls) == 1
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.12.3")
+@pytest.mark.parametrize(
+    ("written", "kept"),
+    [
+        ({"reason": " It was agreed on Monday. "}, "It was agreed on Monday."),
+        ({"reason": "  "}, "The person read the request on arbora's own page"),
+        ({}, "The person read the request on arbora's own page"),
+    ],
+)
+async def test_the_person_may_say_why_they_approve(written: Any, kept: str) -> None:
+    door = _Door()
+    assert (await door.back(ASKED)).status_code == 303
+    assert (await door.confirm(ASKED, **written))[0] == 200
+    ((_op, params, _caller, _more, _kw),) = door.calls
+    assert params["reason"].startswith(kept)
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.12.3")
+@pytest.mark.parametrize(
+    ("second", "said"), [(True, "factor proven"), (False, "factor not proven")]
+)
+def test_the_audit_says_whether_a_second_factor_was_proven(
+    second: bool, said: str
+) -> None:
+    given = PlanConfirmation("", 7, "amr=otp", ITEM, second)
+    assert given.evidence() == f"at=7; amr=otp; second {said}"
 
 
 @pytest.mark.spec("ARBORA-OPS-R918.12.3")

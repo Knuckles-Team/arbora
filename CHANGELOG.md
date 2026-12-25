@@ -188,6 +188,7 @@
 
 ### Fixed
 
+- `deploy.manifest.apply` records each finished rollout. Before, `deployment.record` refused the record, and each apply that changed something answered `UNAVAILABLE` after its rollout.
 - Retiring an agent or a role instance works without its revision. Arbora reads the revision, shows it in the preview, and retires nothing when the agent changed after that.
 - Properties of a node or an edge that are no map are refused with `INVALID_ARGUMENT` and the name of the field.
 - `source.land` says what to do when no gates run in this process.

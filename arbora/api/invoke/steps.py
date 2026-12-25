@@ -41,8 +41,10 @@ class PlanConfirmation:
     second_factor: bool = False
 
     def evidence(self) -> str:
-        """For the audit entry: when the person signed in for this, and how."""
-        return f"at={self.at_ms}; {self.method or 'the provider names no method'}"
+        """For the audit entry: when the person confirmed on the page, and how."""
+        proved = {True: "proven", False: "not proven"}[self.second_factor]
+        how = self.method or "the provider names no method"
+        return f"at={self.at_ms}; {how}; second factor {proved}"
 
 
 @dataclass(frozen=True, slots=True)

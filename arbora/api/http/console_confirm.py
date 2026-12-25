@@ -55,7 +55,7 @@ _BROWSER_S, _PROOF_S = 600, 300
 _PAGES: Mapping[str, str] = MappingProxyType(
     {CALL: "/console/confirm/", APPROVE: "/console/approve/"}
 )
-#: The operation wants a reason; on the page the click is one.
+#: The operation wants a reason; on the page the click is one, unless the person writes it.
 _SEEN_HERE = "The person read the request on arbora's own page and approved it there."
 _NOT_CHECKED = "The confirmation could not be checked now. Nothing was changed."
 _NOT_THE_PAGE = "Open this confirmation in the web interface of arbora."
@@ -279,13 +279,14 @@ class ConsolePage:
         """Approve the request, once, as the person who signed in for it."""
         caller = await self._person(request)
         item = await self._asked(request, caller)
-        if await _digest_sent(request) != item.content["plan_digest"]:
+        sent = await _sent(request)
+        if sent.get("plan_digest") != item.content["plan_digest"]:
             raise self._code("PLAN_MISMATCH")
         given = await self._confirmation(request, caller, item)
         names = ("approval_id", "plan_digest", "decision")
         _outcome, answer = await self._served(
             "approvals.decide",
-            {**{name: item.content[name] for name in names}, "reason": _SEEN_HERE},
+            {**{name: item.content[name] for name in names}, "reason": _reason(sent)},
             replace(caller, confirmation=given),
             # The sign-in counts once, so each click is a call of its own.
             idempotency_key=f"console-{secrets.token_hex(16)}",
@@ -388,13 +389,21 @@ class ConsolePage:
             )
 
 
-async def _digest_sent(request: Request) -> Any:
-    """The digest of what the page showed; without sign-in nothing else says it."""
+async def _sent(request: Request) -> dict[str, Any]:
+    """What the page sends: the digest of what it showed, and the person's reason.
+
+    Without sign-in nothing else says what the person saw.
+    """
     try:
         sent = json.loads(await request.body())
     except ValueError:
-        return None
-    return sent.get("plan_digest") if isinstance(sent, dict) else None
+        return {}
+    return sent if isinstance(sent, dict) else {}
+
+
+def _reason(sent: Mapping[str, Any]) -> str:
+    """The person's own words, else that they approved here; the operation judges them."""
+    return str(sent.get("reason") or "").strip() or _SEEN_HERE
 
 
 def _without_cookies(answer: Response) -> Response:

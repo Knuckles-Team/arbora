@@ -267,7 +267,8 @@ def missing_inputs(
 
 #: ``rollout(component_id, key_prefix)`` runs one component's confirmed steps.
 Rollout = Callable[[str, str], Awaitable[Mapping[str, Any]]]
-Record = Callable[[str, str], Awaitable[bool]]
+#: ``record(component_id, image, started_ms)`` records one finished rollout.
+Record = Callable[[str, str, int], Awaitable[bool]]
 
 
 async def apply_manifest(
@@ -276,6 +277,7 @@ async def apply_manifest(
     *,
     rollout: Rollout,
     record: Record,
+    now_ms: Callable[[], int],
 ) -> ApplyReceipt:
     """Run the changed components, record each rollout, and return the receipt.
 
@@ -288,10 +290,11 @@ async def apply_manifest(
         if entry["change"] not in {"create", "update", "scale"}:
             continue
         cid = entry["component_id"]
+        started = now_ms()
         run = await rollout(cid, f"deploy:{diff.manifest_digest}:{cid}")
         if not run.get("ok"):
             raise ManifestRefused("ROLLOUT_FAILED", {"component_id": cid})
-        if not await record(cid, entry["to"]["image"]):
+        if not await record(cid, entry["to"]["image"], started):
             unrecorded.append(cid)
     if unrecorded:
         raise ManifestRefused(
@@ -318,16 +321,19 @@ async def record_rollout(
     component_id: str,
     artifact_digest: str,
     target: str,
-    now_ms: int,
+    started_ms: int,
+    finished_ms: int,
 ) -> bool:
     """Send one rollout to the served ``deployment.record`` operation."""
     outcome = await invoke(
         "deployment.record",
         {
-            "artifact_digest": artifact_digest.rsplit("@", 1)[-1],
-            "target": target,
-            "component": component_id,
-            "recorded_at_ms": now_ms,
+            "environment": target,
+            "workload": component_id,
+            "image_digest": artifact_digest.rsplit("@", 1)[-1],
+            "started_at": started_ms,
+            "finished_at": finished_ms,
+            "outcome": "succeeded",
         },
         caller,
         f"record:{manifest_digest}:{component_id}",

@@ -225,7 +225,7 @@ def test_no_work_item_holds_what_a_connector_answered(people: dict[str, Any]) ->
 def test_the_operator_reads_which_payment_server_nobody_has(
     people: dict[str, Any],
 ) -> None:
-    status = people["asks"].answer("fleet.status", {})
+    status = people["asks"].answer("fleet.status", {})["value"]
     assert status["unregistered_payment_servers"] == [NOBODY]
     log = people["stack"]["log_path"].read_text(errors="replace")
     assert f"FLEET_PAYMENT_SERVERS names no registered server: {NOBODY}" in log
