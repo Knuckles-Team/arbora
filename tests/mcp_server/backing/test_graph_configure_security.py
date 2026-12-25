@@ -312,7 +312,7 @@ def test_legacy_set_config_cannot_bypass_governed_config_admin(
 
     result = fake.tools["graph_configure"](
         action="set_config",
-        config_key="MCP_ALWAYS_LOAD",
+        config_key="DESIGN_EXECUTABLES",
         config_value='["synthetic-mcp"]',
     )
     payload = json.loads(result)

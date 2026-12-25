@@ -1082,10 +1082,6 @@ class MCPMultiplexer:
         return self._catalog
 
     # ------------------------------------------------------------------
-    # Always-load (CONCEPT:MERISTEM-ECO.multiplexer.tool-gateway-catalog)
-    # ------------------------------------------------------------------
-
-    # ------------------------------------------------------------------
     # Dynamic tool gateway (CONCEPT:MERISTEM-ECO.multiplexer.tool-gateway-catalog)
     # ------------------------------------------------------------------
 

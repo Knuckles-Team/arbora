@@ -77,12 +77,17 @@ def test_preferred_file_is_returned_when_present(home) -> None:
     ("alias", "text", "field", "expected"),
     [
         (
-            "MCP_ALWAYS_LOAD",
+            "DESIGN_EXECUTABLES",
             '["graph", "fleet"]',
-            "mcp_always_load",
+            "design_executables",
             ["graph", "fleet"],
         ),
-        ("MCP_ALWAYS_LOAD", "graph, fleet", "mcp_always_load", ["graph", "fleet"]),
+        (
+            "DESIGN_EXECUTABLES",
+            "graph, fleet",
+            "design_executables",
+            ["graph", "fleet"],
+        ),
         (
             "GRAPH_SERVICE_ENDPOINTS",
             '["unix:///run/eg.sock"]',
@@ -117,12 +122,12 @@ def test_config_accepts_json_text_for_structured_fields(
 def test_config_document_round_trips_structured_values(tmp_path) -> None:
     path = tmp_path / "config.json"
     path.write_text(
-        '{"MCP_ALWAYS_LOAD": "[\\"graph\\"]", "EXTRA_HEADERS": "{\\"X\\": \\"1\\"}"}'
+        '{"DESIGN_EXECUTABLES": "[\\"graph\\"]", "EXTRA_HEADERS": "{\\"X\\": \\"1\\"}"}'
     )
 
     cfg = settings.config_from_document(settings.read_config_document(path))
 
-    assert cfg.mcp_always_load == ["graph"]
+    assert cfg.design_executables == ["graph"]
     assert cfg.extra_headers == {"X": "1"}
 
 
@@ -130,10 +135,12 @@ def test_save_item_writes_structured_values_as_json_text(home, monkeypatch) -> N
     import json
 
     # save_item also sets os.environ; record the key for undo.
-    monkeypatch.setenv("MCP_ALWAYS_LOAD", "")
-    settings.RuntimeConfig().save_item("MCP_ALWAYS_LOAD", ["graph", "fleet"])
+    monkeypatch.setenv("DESIGN_EXECUTABLES", "")
+    settings.RuntimeConfig().save_item("DESIGN_EXECUTABLES", ["graph", "fleet"])
     path = home / "arbora" / "config.json"
 
-    assert json.loads(path.read_text())["MCP_ALWAYS_LOAD"] == '["graph","fleet"]'
-    assert settings.read_config_document(path)["MCP_ALWAYS_LOAD"] == '["graph","fleet"]'
-    assert settings.ArboraConfig().mcp_always_load == ["graph", "fleet"]
+    assert json.loads(path.read_text())["DESIGN_EXECUTABLES"] == '["graph","fleet"]'
+    assert (
+        settings.read_config_document(path)["DESIGN_EXECUTABLES"] == '["graph","fleet"]'
+    )
+    assert settings.ArboraConfig().design_executables == ["graph", "fleet"]

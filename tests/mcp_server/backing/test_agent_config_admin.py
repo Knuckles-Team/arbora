@@ -38,16 +38,16 @@ def _clear_docstring_cache():
 
 
 def test_describe_reports_docstring_type_default_current_and_alias():
-    field = config_admin.describe(RuntimeConfig(), "MCP_ALWAYS_LOAD")["field"]
+    field = config_admin.describe(RuntimeConfig(), "DESIGN_EXECUTABLES")["field"]
 
-    assert field["key"] == "MCP_ALWAYS_LOAD"
-    assert field["field"] == "mcp_always_load"
+    assert field["key"] == "DESIGN_EXECUTABLES"
+    assert field["field"] == "design_executables"
     assert field["type"] == "list"
-    # No server is eager by default: an operator names them, arbora names none.
+    # No program is looked for by default: an operator names them, arbora names none.
     assert field["default"] == []
     # The description is the field's OWN attribute docstring, not a second
     # hand-maintained table that could silently disagree with the model.
-    assert "find_tools" in (field["description"] or "")
+    assert "PATH" in (field["description"] or "")
     assert field["restart_required"] is False
 
 
@@ -62,15 +62,15 @@ def test_describe_is_derived_so_a_new_field_needs_no_hand_registration():
 
 
 def test_describe_accepts_either_the_alias_or_the_field_name():
-    by_alias = config_admin.describe(RuntimeConfig(), "MCP_ALWAYS_LOAD")["field"]
-    by_name = config_admin.describe(RuntimeConfig(), "mcp_always_load")["field"]
+    by_alias = config_admin.describe(RuntimeConfig(), "DESIGN_EXECUTABLES")["field"]
+    by_name = config_admin.describe(RuntimeConfig(), "design_executables")["field"]
     assert by_alias == by_name
 
 
 def test_describe_can_be_narrowed_without_reading_source():
-    result = config_admin.describe(RuntimeConfig(), contains="always_load")
+    result = config_admin.describe(RuntimeConfig(), contains="design_exec")
     keys = {f["key"] for f in result["fields"]}
-    assert keys == {"MCP_ALWAYS_LOAD"}
+    assert keys == {"DESIGN_EXECUTABLES"}
 
 
 def test_unknown_key_is_refused_not_guessed():
@@ -161,13 +161,13 @@ def test_diff_shows_only_fields_that_differ_from_their_default(monkeypatch):
         "_effective",
         lambda _config, name: (
             ["only-this-one-mcp"]
-            if name == "mcp_always_load"
+            if name == "design_executables"
             else config_admin._default(name)
         ),
     )
     result = config_admin.diff(RuntimeConfig())
 
-    assert [e["key"] for e in result["changed"]] == ["MCP_ALWAYS_LOAD"]
+    assert [e["key"] for e in result["changed"]] == ["DESIGN_EXECUTABLES"]
     assert result["changed"][0]["effective"] == ["only-this-one-mcp"]
     assert result["changed"][0]["default"] == []
 
@@ -251,7 +251,7 @@ def test_set_denies_when_the_policy_gate_denies(monkeypatch):
     )
     result = config_admin.set_value(
         RuntimeConfig(),
-        "MCP_ALWAYS_LOAD",
+        "DESIGN_EXECUTABLES",
         '["a-mcp"]',
         action_policies=ActionPolicies(),
         engine_provider=lambda: None,
@@ -272,7 +272,7 @@ def test_set_denies_when_the_policy_gate_itself_is_unavailable(monkeypatch):
         lambda *a, **k: (_ for _ in ()).throw(RuntimeError("engine down")),
     )
     allowed, info = config_admin._gate(
-        "MCP_ALWAYS_LOAD", "why", policy.ActionPolicies(), lambda: None
+        "DESIGN_EXECUTABLES", "why", policy.ActionPolicies(), lambda: None
     )
 
     assert allowed is False
@@ -304,7 +304,7 @@ def test_set_writes_through_the_standard_precedence_and_records_provenance(monke
     )
     result = config_admin.set_value(
         RuntimeConfig(),
-        "MCP_ALWAYS_LOAD",
+        "DESIGN_EXECUTABLES",
         '["tunnel-manager-mcp"]',
         reason="pin one server",
         action_policies=ActionPolicies(),
@@ -313,9 +313,9 @@ def test_set_writes_through_the_standard_precedence_and_records_provenance(monke
 
     assert result["applied"] is True
     # Validated by the model, so what is persisted is the parsed list, not a string.
-    assert written == [("MCP_ALWAYS_LOAD", ["tunnel-manager-mcp"])]
+    assert written == [("DESIGN_EXECUTABLES", ["tunnel-manager-mcp"])]
     assert result["provenance_id"] == "configchange:1"
-    assert provenance[0][0] == "MCP_ALWAYS_LOAD"
+    assert provenance[0][0] == "DESIGN_EXECUTABLES"
     assert provenance[0][1]["reason"] == "pin one server"
 
 
@@ -343,7 +343,7 @@ def test_bug065_set_reports_process_scoped_field_not_fleet_wide_applied_live(
 
     result = config_admin.set_value(
         RuntimeConfig(),
-        "MCP_ALWAYS_LOAD",
+        "DESIGN_EXECUTABLES",
         '["tunnel-manager-mcp"]',
         action_policies=ActionPolicies(),
         engine_provider=lambda: None,
@@ -354,8 +354,8 @@ def test_bug065_set_reports_process_scoped_field_not_fleet_wide_applied_live(
     assert result["restart_required"] is False
 
 
-def test_set_can_change_the_always_load_declaration(monkeypatch):
-    """The operator's actual ask: AgentConfig — including always-load — must be
+def test_set_can_change_a_declared_list(monkeypatch):
+    """The operator's actual ask: AgentConfig — lists included — must be
     modifiable through an MCP tool."""
     written = {}
     monkeypatch.setattr(
@@ -371,13 +371,13 @@ def test_set_can_change_the_always_load_declaration(monkeypatch):
 
     config_admin.set_value(
         RuntimeConfig(),
-        "MCP_ALWAYS_LOAD",
+        "DESIGN_EXECUTABLES",
         '["github-mcp"]',
         action_policies=ActionPolicies(),
         engine_provider=lambda: None,
     )
 
-    assert written["MCP_ALWAYS_LOAD"] == ["github-mcp"]
+    assert written["DESIGN_EXECUTABLES"] == ["github-mcp"]
 
 
 def test_a_failed_provenance_write_does_not_undo_an_applied_change(monkeypatch):
@@ -386,14 +386,14 @@ def test_a_failed_provenance_write_does_not_undo_an_applied_change(monkeypatch):
     written = _allow_and_record_writes(monkeypatch)
     result = config_admin.set_value(
         RuntimeConfig(),
-        "MCP_ALWAYS_LOAD",
+        "DESIGN_EXECUTABLES",
         '["a-mcp"]',
         action_policies=ActionPolicies(),
         engine_provider=lambda: None,
     )
 
     assert result["applied"] is True
-    assert written == [("MCP_ALWAYS_LOAD", ["a-mcp"])]
+    assert written == [("DESIGN_EXECUTABLES", ["a-mcp"])]
 
 
 # --------------------------------------------------------------------------- #

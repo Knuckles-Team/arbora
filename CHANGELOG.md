@@ -242,7 +242,7 @@
 - Until the release of such a connector is proven, each of its tools counts as destructive in the catalog. A call is judged by what the connector declares to the caller and by its last proven pack, the stricter of the two. This lasts until the pack of a newly proven release is imported.
 - An approval for a stricter effect stays valid when the connector declares a milder one before the call.
 - An answer of a connector counts also when the connection does not close cleanly afterwards. Before, a finished change could look failed and be sent again.
-- The setting `MCP_ALWAYS_LOAD_TOOLS` is gone. Nothing read it.
+- The settings `MCP_ALWAYS_LOAD` and `MCP_ALWAYS_LOAD_TOOLS` are gone. Nothing read them. Remove them from your configuration.
 - A call that is repeated on a new connection, a read of a prompt or a resource and a request about a running task ask the engine directly before they are sent whether the connector is still allowed.
 - A confirmed tool of a connector without a proven release asks again when its description or its input schema changes.
 - The reason why a connector is out of service is shown only to who may use it. Everybody else gets the answer for an unknown tool.

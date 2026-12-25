@@ -712,11 +712,6 @@ class ArboraConfig(BaseModel):
         alias="A2A_MEDIA_REF_TTL_SECONDS",
         description="How long an uploaded media reference stays valid, in seconds.",
     )
-    mcp_always_load: list[str] = Field(
-        default_factory=list,
-        alias="MCP_ALWAYS_LOAD",
-        description="Fleet servers mounted EAGERLY on a session's first contact with arbora, before any ``find_tools`` round trip (CONCEPT:MERISTEM-ECO.multiplexer.tool-gateway-catalog). Empty by default: an operator names the servers (or ``server:tool`` entries) to load eagerly. The motivating reason is concrete: semantic ``find_tools`` ranking...",
-    )
     fleet_pinned_cap: int = Field(
         default=32,
         alias="FLEET_PINNED_CAP",
