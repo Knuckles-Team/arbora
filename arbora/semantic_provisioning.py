@@ -47,6 +47,7 @@ from arbora.semantic_content import (
     ContentProvider,
     ImportTerms,
     default_content_providers,
+    read_own_pack,
     read_pack_status,
     verify_semantic_content,
 )
@@ -874,12 +875,6 @@ async def _attach_head(
         raise
 
 
-async def _build_here(content: Any) -> Any:
-    from scion_sdk.artifacts.pack import build_connector_content_pack
-
-    return await build_connector_content_pack(content)
-
-
 def _raise_first(ended: Iterable[BaseException | None]) -> None:
     for fault in filter(None, ended):
         raise fault
@@ -914,12 +909,12 @@ async def provision_semantic_content(
     pack_import_authority: Callable[..., Any],
     providers: Sequence[ContentProvider] | None = None,
     bind_graph: GraphBinder = bind_session_graph,
-    build: Callable[[Any], Awaitable[Any]] = _build_here,
+    read: Callable[[Any], Awaitable[Any]] = read_own_pack,
     decide: Callable[[Sequence[str]], Any] = lambda _connectors: None,
 ) -> dict[str, Any]:
     """Run every provisioning step; raise unless the semantic content verifies.
 
-    ``build`` makes the pack of one content; without it this process builds it.
+    ``read`` gives the pack of one content: the finished one that its package brings.
     ``decide`` judges all imports at once; without it each one is judged on its own.
     """
 
@@ -939,8 +934,8 @@ async def provision_semantic_content(
     created, control_created = base[graph], base[CONTROL_GRAPH]
     with bind_graph(COMMONS_GRAPH), boot_phase("registrations"):
         registered = await ensure_registrations(commons, connectors, served_url)
-    with boot_phase("pack_build"):
-        packs = await asyncio.gather(*map(build, contents))
+    with boot_phase("pack_read"):
+        packs = await asyncio.gather(*map(read, contents))
     decisions = decide(connectors)
 
     async def bring_in(pack: Any) -> str:

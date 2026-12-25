@@ -19,7 +19,7 @@ Two subcommands:
     Run with the interpreter of a clean venv that installed the wheel, from a
     directory outside the source tree, as ``python -I``. Fails unless arbora
     imports from that venv, every file in the installed distribution's
-    ``RECORD`` exists, the full operation registry builds (EG exclusions and
+    ``RECORD`` exists, every own content brings its pack, the full operation registry builds (EG exclusions and
     the default policy load), and ``arbora --help`` / ``--version`` exit 0
     without a configuration.
 """
@@ -115,6 +115,17 @@ def _assert_prepared() -> None:
         )
 
 
+def _assert_content_packs() -> int:
+    """Each installed package of content brings the pack that a start reads."""
+    from arbora.semantic_content import default_content_providers, read_own_pack
+
+    async def read() -> int:
+        packs = [await read_own_pack(each()) for each in default_content_providers()]
+        return len(packs)
+
+    return asyncio.run(read())
+
+
 def _build_registry() -> int:
     from arbora.api.ops.registry_factory import get_registry
     from arbora.api.policy.defaults import default_policy_file
@@ -159,10 +170,14 @@ def check_runtime() -> int:
     package = _assert_installed_copy()
     files = _assert_record_complete()
     _assert_prepared()
+    packs = _assert_content_packs()
     operations = _build_registry()
     _run_cli("--version")
     _run_cli("--help")
-    print(f"installed arbora at {package}: {files} files, {operations} operations")
+    print(
+        f"installed arbora at {package}: {files} files, "
+        f"{packs} content packs, {operations} operations"
+    )
     return 0
 
 

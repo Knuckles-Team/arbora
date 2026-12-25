@@ -66,6 +66,11 @@ uv sync --frozen --python "$python_version" --extra test --extra overstory
 echo "bootstrap: bundled city coverage manifest"
 uv run --frozen python scripts/bundle_city_coverage.py
 
+# A start reads the finished pack of arbora's own content and builds none
+# (ARBORA-FLEET-R078.1). Run this command again after a change of skills, prompts or ontology.
+echo "bootstrap: finished pack of arbora's content"
+uv run --frozen connector-release-pack . --content
+
 if [[ "$siblings_only" == 1 ]]; then
   echo "bootstrap: --siblings-only, skipping git hooks (shared .git/hooks across worktrees)"
 else

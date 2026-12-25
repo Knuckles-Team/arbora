@@ -12,7 +12,6 @@ import pytest
 
 import arbora
 from arbora.core.own_python import installed_only, python_command
-from arbora.mcp_server import own_packs
 
 pytestmark = pytest.mark.spec("ARBORA-HOST-R050")
 ROOT = Path(arbora.__file__).parent
@@ -29,18 +28,7 @@ def foreign(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return mark
 
 
-@pytest.mark.parametrize("entry", ["", ".", "lib"])
-async def test_a_file_in_the_current_folder_does_not_run_in_the_build_of_a_pack(
-    foreign: Path, monkeypatch: pytest.MonkeyPatch, entry: str
-) -> None:
-    installed = str(ROOT.parent)
-    monkeypatch.setenv("PYTHONPATH", os.pathsep.join([entry, installed]))
-    pack = await own_packs._build_in_child("scion-sdk")
-    assert pack.connector == "scion-sdk" and pack.archive.data
-    assert not foreign.exists()
-
-
-def test_the_same_holds_for_every_python_that_arbora_starts(foreign: Path) -> None:
+def test_no_python_that_arbora_starts_reads_the_current_folder(foreign: Path) -> None:
     plain = [part for part in python_command("-c", "import json") if part != "-P"]
     assert subprocess.run(plain, check=False).returncode == 7
     assert foreign.exists()
