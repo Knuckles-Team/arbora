@@ -47,6 +47,7 @@ from arbora.mcp_server.served_engine import engine_unbound, no_process_session
 from arbora.observability.state import Metrics
 from arbora.security.delegation_config import McpAuthConfig
 from arbora.security.key_cache import JwksCache
+from arbora.security.named_secrets import OPERATOR, read_named
 from arbora.security.run_token import RunTokenSigner
 from arbora.version import __version__
 
@@ -636,7 +637,10 @@ def _resolve_metrics_token() -> str | None:
         else:
             from arbora.security.secrets import create_secrets_client
 
-            metrics_token = str(create_secrets_client().resolve_ref(metrics_ref) or "")
+            metrics_token = str(
+                read_named(metrics_ref, OPERATOR, create_secrets_client().resolve_ref)
+                or ""
+            )
         if not 32 <= len(metrics_token) <= 4_096 or any(
             character in metrics_token for character in "\r\n\x00"
         ):

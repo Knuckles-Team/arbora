@@ -11,6 +11,7 @@ from arbora.a2a.push import PushDeliveryWorker, PushSettings
 from arbora.a2a.run_lifecycle import _WORK_ITEM_PREFIX
 from arbora.core.settings import RuntimeConfig
 from arbora.run_origin import RunOriginRegistry
+from arbora.security.person_secrets import PersonSecrets
 from tests.a2a.test_operation_bridge import session as _session
 
 TASK_ID = "a2a-" + "3" * 64
@@ -108,6 +109,16 @@ class PushWorkItems:
         return {"outcome": "applied"}
 
 
+class Place(dict[str, str]):
+    """Where secrets of persons are kept, in memory; two hosts can share it."""
+
+    def set(self, key: str, value: str) -> None:
+        self[key] = value
+
+    def delete(self, key: str) -> bool:
+        return self.pop(key, None) is not None
+
+
 class Target:
     """A webhook receiver double: records each post, answers scripted statuses."""
 
@@ -127,6 +138,10 @@ def public(host: str) -> list[str]:
     return ["93.184.216.34"]
 
 
+def _kept_at(place: Place | None) -> Place:
+    return Place() if place is None else place
+
+
 def world(
     work_items: PushWorkItems | None = None,
     *,
@@ -135,9 +150,11 @@ def world(
     max_attempts: int = 3,
     allowed: tuple[str, ...] = (),
     resolve: Any = public,
+    place: Place | None = None,
 ) -> SimpleNamespace:
     """One host process: an authority and its push worker over a shared engine."""
     clock = clock or Clock()
+    place = _kept_at(place)
     items = work_items or PushWorkItems(clock)
     engine = SimpleNamespace(work_items=items)
     who = _session(frozenset({"kg:read", "kg:write"}))
@@ -155,11 +172,16 @@ def world(
         clock=clock,
         post=post or Target(200),
         resolve=resolve,
-        resolve_token=lambda ref: f"token-for-{ref}",
+        tokens=PersonSecrets(lambda: place),
     )
     authority.push = worker
     return SimpleNamespace(
-        items=items, authority=authority, worker=worker, who=who, clock=clock
+        items=items,
+        authority=authority,
+        worker=worker,
+        who=who,
+        clock=clock,
+        place=place,
     )
 
 

@@ -85,6 +85,7 @@ from arbora.security.asgi_replies import (
 from arbora.security.error_surface import carry_errors
 from arbora.security.forward_credential import FORWARD_JWKS_PATH, ISSUER_JWKS_PATH
 from arbora.security.key_cache import JwksCache
+from arbora.security.named_secrets import OPERATOR, read_named
 from arbora.security.own_process import NO_REQUEST
 from arbora.security.proposer import is_direct_service
 from arbora.security.signed_ingress import SignedIngressSlot
@@ -981,7 +982,7 @@ def _fetch_process_identity_token(token_ref: str, oauth2: Any) -> str:
                 resolve_runtime_secret_reference,
             )
 
-            return resolve_runtime_secret_reference(token_ref)
+            return read_named(token_ref, OPERATOR, resolve_runtime_secret_reference)
         if oauth2 is None:
             raise RuntimeError(
                 "No graph process identity source configured: expected "
@@ -989,16 +990,9 @@ def _fetch_process_identity_token(token_ref: str, oauth2: Any) -> str:
             )
         return client_credentials_token(oauth2)
     except Exception as exc:
-        # BUG-PE-028: was `from None`, discarding the real cause (a
-        # transport/TLS/secret-lookup failure) entirely -- a
-        # CERTIFICATE_VERIFY_FAILED once surfaced as this opaque message
-        # with no way to find the actual root cause short of monkeypatching
-        # `requests.post`. Every caller of this function is internal
-        # server-side bootstrap code (gateway/messaging daemons, ingest
-        # worker, MCP servers -- never an external/untrusted consumer), so
-        # chaining the cause is safe: the OUTER message stays sanitised
-        # (never echoes secret/token material), while `__cause__` keeps the
-        # real exception available to server-side logs/tracebacks.
+        # The cause stays chained, so that a transport, TLS or secret fault can be found
+        # in the log. Every caller is start-up code of the server and never an outside
+        # consumer, and this message itself carries no secret.
         raise RuntimeError("Graph process identity acquisition failed") from exc
 
 

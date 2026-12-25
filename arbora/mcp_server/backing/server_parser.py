@@ -24,6 +24,7 @@ from arbora.mcp_server.backing.server_filters import (
     DEFAULT_TRANSPORT,
     _split_csv,
 )
+from arbora.security.named_secrets import OPERATOR, read_named
 
 logger = logging.getLogger(__name__)
 
@@ -150,25 +151,35 @@ def _resolve_mcp_parser_secret_defaults() -> tuple[
     )
     try:
         default_oidc_client_secret = (
-            resolve_runtime_secret_reference(default_oidc_client_secret_ref)
+            read_named(
+                default_oidc_client_secret_ref,
+                OPERATOR,
+                resolve_runtime_secret_reference,
+            )
             if default_oidc_client_secret_ref
             else None
         )
         oauth_upstream_client_secret_ref = read_env("OAUTH_UPSTREAM_CLIENT_SECRET_REF")
         default_oauth_upstream_client_secret = (
-            resolve_runtime_secret_reference(oauth_upstream_client_secret_ref)
+            read_named(
+                oauth_upstream_client_secret_ref,
+                OPERATOR,
+                resolve_runtime_secret_reference,
+            )
             if oauth_upstream_client_secret_ref
             else None
         )
         openapi_password_ref = read_env("OPENAPI_PASSWORD_REF")
         default_openapi_password = (
-            resolve_runtime_secret_reference(openapi_password_ref)
+            read_named(openapi_password_ref, OPERATOR, resolve_runtime_secret_reference)
             if openapi_password_ref
             else None
         )
         openapi_client_secret_ref = read_env("OPENAPI_CLIENT_SECRET_REF")
         default_openapi_client_secret = (
-            resolve_runtime_secret_reference(openapi_client_secret_ref)
+            read_named(
+                openapi_client_secret_ref, OPERATOR, resolve_runtime_secret_reference
+            )
             if openapi_client_secret_ref
             else None
         )

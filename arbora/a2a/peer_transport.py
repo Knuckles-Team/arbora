@@ -24,6 +24,7 @@ import httpx
 
 from arbora.api.domain.a2a.hub_federation import FederationRefused
 from arbora.core.transport import checked_async_transport
+from arbora.security.named_secrets import OPERATOR, Namer, of_tenant, read_named
 
 logger = logging.getLogger(__name__)
 
@@ -42,18 +43,29 @@ DEFAULT_ATTEMPTS = 3
 _BACKOFF_S = 1.0
 
 #: Resolve one credential reference to its bearer value; raises when unavailable.
-ResolveCredential = Callable[[str], str]
+ResolveCredential = Callable[[str, Namer], str]
 
 
-def runtime_credential(reference: str) -> str:
-    """Resolve a registry reference (``openbao:kv/x``) through the SDK secret resolver."""
+def runtime_credential(reference: str, by: Namer) -> str:
+    """The value of a registry reference (``openbao:kv/x#field``) that ``by`` may name."""
     from scion_sdk.credentials.runtime_references import (
         resolve_runtime_secret_reference,
     )
 
     scheme, _sep, target = reference.partition(":")
     scheme = "vault" if scheme == "openbao" else scheme
-    return resolve_runtime_secret_reference(f"{scheme}://{target}")
+    full = f"{scheme}://{target.removeprefix('//')}"
+    return read_named(full, by, resolve_runtime_secret_reference)
+
+
+def _author(peer: Mapping[str, Any]) -> Namer:
+    """Who named the credential of ``peer``.
+
+    Each registration through the operation leaves a revision, so a record without one was
+    written by the operator into the file.
+    """
+    registered = bool(peer.get("revisions"))
+    return of_tenant(str(peer.get("tenant") or "")) if registered else OPERATOR
 
 
 class _Bearer(httpx.AsyncBaseTransport):
@@ -116,7 +128,7 @@ class A2APeerTransport:
         from scion_sdk.a2a import A2AClient
 
         try:
-            token = self._resolve(str(peer["credential_ref"]))
+            token = self._resolve(str(peer["credential_ref"]), _author(peer))
         except (LookupError, OSError, RuntimeError, ValueError) as exc:
             # The log never names the reference or the value.
             logger.warning("the credential is unavailable: %s", type(exc).__name__)

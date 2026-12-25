@@ -48,6 +48,7 @@ from arbora.core.environment import (
     read_reference,
 )
 from arbora.core.own_python import python_command
+from arbora.security.named_secrets import OPERATOR, read_named
 
 _LANGFUSE_DEFAULT_HOST = ""
 
@@ -339,7 +340,7 @@ def _resolve_secret_reference(
         return resolver(reference)
     from scion_sdk.credentials.resolution import resolve_secret_reference
 
-    return resolve_secret_reference(reference)
+    return read_named(reference, OPERATOR, resolve_secret_reference)
 
 
 def _credential_material_is_sentinel(value: str) -> bool:

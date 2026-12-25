@@ -19,6 +19,7 @@ from urllib.parse import unquote
 
 from arbora.core.environment import read_reference
 from arbora.core.kept_keys import KEPT_KEYS, kept_key_folder
+from arbora.security.named_secrets import OPERATOR, read_named
 
 __all__ = ["OWN_REFERENCES", "OWN_SECRETS", "is_own_value", "names_own_secret"]
 
@@ -127,7 +128,9 @@ def _values(config: Any) -> Iterator[str]:
     for name in OWN_SECRETS:
         yield str(read_reference(name, None) or "")
     for reference in filter(None, _references(config)):
-        yield str(resolve_runtime_secret_reference(reference) or "")
+        yield str(
+            read_named(reference, OPERATOR, resolve_runtime_secret_reference) or ""
+        )
     yield from _kept_values()
 
 

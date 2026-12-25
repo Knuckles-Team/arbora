@@ -8,6 +8,7 @@ from typing import Any
 
 from arbora.core.environment import read_reference
 from arbora.deployment.doctor_support import PROBE_FAULTS, _result
+from arbora.security.named_secrets import OPERATOR, read_named
 
 logger = logging.getLogger(__name__)
 
@@ -88,7 +89,7 @@ def _fleet_alias_kind(alias: str, reference: Any) -> str:
             if any(character in str(direct) for character in "\x00\r\n"):
                 raise ValueError("invalid direct runtime material")
             return "direct"
-        resolved = resolve_runtime_secret_reference(reference)
+        resolved = read_named(reference, OPERATOR, resolve_runtime_secret_reference)
         if resolved in (None, "") or any(
             character in str(resolved) for character in "\x00\r\n"
         ):

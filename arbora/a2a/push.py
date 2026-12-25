@@ -9,6 +9,12 @@ commits the outcome. A failed delivery is deferred with exponential backoff on
 the injected clock; after the last attempt the item is committed failed with
 ``PUSH_DEAD_LETTER``. No delivery goes to a private or loopback address unless
 its host is allowlisted in ``A2A_PUSH_ALLOWED_PRIVATE_HOSTS``.
+
+Arbora makes a random key for each registration and signs with it; the answer to the
+registration shows it once. A caller may also hand in a token of their own for their
+receiver. Both are kept as a secret of that person, bound to that receiver, and only the
+handle lies in the target. A caller never names a secret of this installation, and nothing
+is signed with the token (ARBORA-A2A-R013.6).
 """
 
 from __future__ import annotations
@@ -18,10 +24,12 @@ import hashlib
 import ipaddress
 import json
 import logging
+import secrets
 import socket
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import AsyncIterator, Callable, Iterable, Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -34,6 +42,7 @@ from arbora.messaging.webhook_delivery import (
     named_push_hosts,
     sign_payload,
 )
+from arbora.security.person_secrets import PersonSecrets
 from arbora.security.session import use_session
 
 __all__ = [
@@ -49,9 +58,14 @@ __all__ = [
 logger = logging.getLogger(__name__)
 
 PUSH_KIND = "a2a_push"
+_TASK_KIND = "orchestrator_task"
 TARGETS_KEY = "a2a_push_targets"
 DEAD_LETTER = "PUSH_DEAD_LETTER"
+#: A target that names a secret of the installation; it is never resolved.
+TOKEN_REFERENCE = "PUSH_TOKEN_REFERENCE_REFUSED"
 MAX_TARGETS = 8
+#: ``token_ref`` is the reference of an old target; it only says why nothing is sent.
+_TOKEN_FIELDS = ("token_handle", "token_ref")
 _LEASE_S = 60.0
 _PAGE = 100
 _CAS_TRIES = 3
@@ -62,6 +76,9 @@ MAX_ATTEMPTS = (5, (1, 20))
 BACKOFF_BASE_S = (5, (1, 300))
 BACKOFF_CAP_S = (600, (5, 3600))
 TIMEOUT_S = (10, (1, 60))
+
+_SUCCEEDED = MappingProxyType({"outcome": "succeeded"})
+_PERSONS = PersonSecrets()
 
 Resolver = Callable[[str], Iterable[str]]
 HttpPost = Callable[[str, str, dict[str, Any], dict[str, str]], int]
@@ -154,10 +171,15 @@ class PushSettings:
         )
 
 
-def _secret(reference: str) -> str:
-    from arbora.messaging.transport import resolve_secret
+def _item_key(task: Any, state: str, target: Mapping[str, Any]) -> str:
+    """One notification for each registration of a receiver and state of a task."""
+    said = [task, state, target["url"], target.get("token_handle")]
+    text = json.dumps(said, separators=(",", ":"))
+    return hashlib.sha256(text.encode()).hexdigest()
 
-    return resolve_secret(reference)
+
+def _token_fields(target: Mapping[str, Any]) -> dict[str, Any]:
+    return {name: target[name] for name in _TOKEN_FIELDS if target.get(name)}
 
 
 class PushDeliveryWorker:
@@ -175,7 +197,7 @@ class PushDeliveryWorker:
         clock: Callable[[], float] = time.time,
         post: HttpPost | None = None,
         resolve: Resolver = _resolve,
-        resolve_token: Callable[[str], str] = _secret,
+        tokens: PersonSecrets = _PERSONS,
         worker_ref: str = "a2a-push",
     ) -> None:
         self._authority = authority
@@ -187,21 +209,30 @@ class PushDeliveryWorker:
             self.settings.allowed_private_hosts,
         )
         self._resolve = resolve
-        self._resolve_token = resolve_token
+        self._tokens = tokens
         self._worker_ref = worker_ref
 
     # -- registration (R013.1) ------------------------------------------------
 
     def register_push_target(
-        self, task_id: str, target_url: str, token_ref: str | None = None
+        self, task_id: str, target_url: str, token: str = ""
     ) -> A2APushTarget:
         """Validate and store one target on the caller's own task.
+
+        ``token`` is the caller's own, for their receiver. It is kept with the new signature
+        key as a secret of the caller, and the target holds the handle of both. Only the
+        returned target shows the key; a new registration makes a new one.
 
         A task the caller does not own answers like an absent task
         (``LookupError``). A terminal task is pushed to the new target at once.
         """
         try:
-            target = A2APushTarget(task_id=task_id, url=target_url, token_ref=token_ref)
+            target = A2APushTarget(
+                task_id=task_id,
+                url=target_url,
+                has_token=bool(token),
+                signature_key=secrets.token_urlsafe(32),
+            )
         except ValueError:
             raise PushRefused("PUSH_URL_INVALID") from None
         validate_push_url(
@@ -209,24 +240,49 @@ class PushDeliveryWorker:
             allowed_private_hosts=self.settings.allowed_private_hosts,
             resolve=self._resolve,
         )
-        engine = self._authority.work_engine()
-        entry = {"url": target.url, "token_ref": target.token_ref}
+        kept = {"url": target.url, "token": token, "key": target.signature_key}
+        handle = ""
         for _ in range(_CAS_TRIES):
             item = self._authority._authorized_item(task_id, "kg:write")
             if item is None:
-                raise LookupError("task not found")
-            metadata = dict(item.get("metadata") or {})
-            targets = [
-                t for t in metadata.get(TARGETS_KEY, ()) if t.get("url") != target.url
-            ]
-            if len(targets) >= MAX_TARGETS:
-                raise PushRefused("PUSH_URL_INVALID")
-            metadata[TARGETS_KEY] = [*targets, entry]
-            if work_items.cas_work_item_metadata(engine, item, metadata=metadata):
-                if item.get("status") in work_items.TERMINAL_WORK_ITEM_STATUSES:
-                    self.enqueue(task_id, item, targets=[entry])
+                break
+            owner = str((item.get("metadata") or {}).get("a2a_owner_ref") or "")
+            handle = handle or self._tokens.keep(owner, kept)
+            if self._stored(task_id, item, {"url": target.url, "token_handle": handle}):
                 return target
+        if handle:
+            self._forget({"owner_ref": owner}, handle)
+        if item is None:
+            raise LookupError("task not found")
         raise PushRefused("PUSH_URL_INVALID")
+
+    def _stored(
+        self, task_id: str, item: Mapping[str, Any], entry: Mapping[str, Any]
+    ) -> bool:
+        """Put the target on the task; False when it is full or somebody else was first."""
+        metadata = dict(item.get("metadata") or {})
+        held = list(metadata.get(TARGETS_KEY, ()))
+        others = [target for target in held if target.get("url") != entry["url"]]
+        if len(others) >= MAX_TARGETS:
+            return False
+        metadata[TARGETS_KEY] = [*others, dict(entry)]
+        engine = self._authority.work_engine()
+        if not work_items.cas_work_item_metadata(engine, item, metadata=metadata):
+            return False
+        if item.get("status") in work_items.TERMINAL_WORK_ITEM_STATUSES:
+            # A notification that already waits still needs its own key.
+            self.enqueue(task_id, item, targets=[entry])
+        else:
+            self._forget_replaced(metadata.get("a2a_owner_ref"), held, entry)
+        return True
+
+    def _forget_replaced(
+        self, owner: Any, held: Iterable[Mapping[str, Any]], entry: Mapping[str, Any]
+    ) -> None:
+        """Nothing was sent with the key of the registration that this one replaces."""
+        for target in held:
+            if target.get("url") == entry["url"] and target.get("token_handle"):
+                self._forget({"owner_ref": owner}, str(target["token_handle"]))
 
     # -- enqueue (R013.2) -----------------------------------------------------
 
@@ -247,12 +303,7 @@ class PushDeliveryWorker:
         state = str(document.get("status", {}).get("state", ""))
         engine = self._authority.work_engine()
         for target in wanted:
-            key = hashlib.sha256(
-                json.dumps(
-                    [item.get("work_item_id"), state, target["url"]],
-                    separators=(",", ":"),
-                ).encode()
-            ).hexdigest()
+            key = _item_key(item.get("work_item_id"), state, target)
             work_items.submit_work_item_atomic(
                 engine,
                 kind=PUSH_KIND,
@@ -263,7 +314,8 @@ class PushDeliveryWorker:
                     "task_id": task_id,
                     "state": state,
                     "url": target["url"],
-                    "token_ref": target.get("token_ref"),
+                    "owner_ref": metadata.get("a2a_owner_ref"),
+                    **_token_fields(target),
                     "task": document,
                 },
             )
@@ -274,6 +326,15 @@ class PushDeliveryWorker:
     def _backoff_s(self, failures: int) -> float:
         base, cap = self.settings.backoff_base_s, self.settings.backoff_cap_s
         return float(min(base * 2**failures, cap))
+
+    async def _judged(self, item: Mapping[str, Any], claim: Mapping[str, Any]) -> str:
+        """Attempt an item, or end one that names a secret of the installation."""
+        metadata = item.get("metadata") or {}
+        if not metadata.get("token_ref"):
+            return await self._attempt(item, claim)
+        item_id = str(item["work_item_id"])
+        logger.warning("a2a push %s refused: %s", item_id, TOKEN_REFERENCE)
+        return await self._ended(item_id, metadata, claim, TOKEN_REFERENCE)
 
     async def _attempt(self, item: Mapping[str, Any], claim: Mapping[str, Any]) -> str:
         """One delivery attempt of a claimed item; returns its outcome."""
@@ -294,20 +355,11 @@ class PushDeliveryWorker:
             )
             host, ok = urlsplit(url).hostname or "", False
         if ok:
-            return await asyncio.to_thread(
-                work_items.commit_result, engine, item_id, claim, outcome="succeeded"
-            )
+            return await self._ended(item_id, metadata, claim)
         attempt = int(claim.get("attempt") or 1)
         if attempt >= self.settings.max_attempts:
             logger.warning("a2a push dead letter for host %s", host)
-            return await asyncio.to_thread(
-                work_items.commit_result,
-                engine,
-                item_id,
-                claim,
-                outcome="failed",
-                error_ref=DEAD_LETTER,
-            )
+            return await self._ended(item_id, metadata, claim, DEAD_LETTER)
         await asyncio.to_thread(
             work_items.defer_work_item,
             engine,
@@ -319,23 +371,55 @@ class PushDeliveryWorker:
         )
         return "deferred"
 
+    async def _ended(
+        self,
+        item_id: str,
+        metadata: Mapping[str, Any],
+        claim: Mapping[str, Any],
+        error: str = "",
+    ) -> str:
+        """Commit the end of an item, and forget the token that nobody needs any more."""
+        said = {"outcome": "failed", "error_ref": error} if error else _SUCCEEDED
+        result = await asyncio.to_thread(
+            work_items.commit_result,
+            self._authority.work_engine(),
+            item_id,
+            claim,
+            **said,
+        )
+        handle = str(metadata.get("token_handle") or "")
+        if handle and result is work_items.CommitResult.COMMITTED:
+            await asyncio.to_thread(self._forget, metadata, handle)
+        return result
+
+    def _forget(self, metadata: Mapping[str, Any], handle: str) -> None:
+        try:
+            self._tokens.drop(str(metadata.get("owner_ref") or ""), handle)
+        except Exception as exc:  # the notification has ended all the same
+            logger.warning("a token stays kept (%s)", type(exc).__name__, exc_info=True)
+
+    def _kept(self, metadata: Mapping[str, Any], url: str) -> dict[str, Any]:
+        """The key and the token kept for exactly this receiver, or ``LookupError``."""
+        owner = str(metadata.get("owner_ref") or "")
+        kept = self._tokens.read(owner, str(metadata.get("token_handle") or ""))
+        if kept.get("url") != url or not kept.get("key"):
+            raise LookupError("no key is kept for this receiver")
+        return kept
+
     def _send(self, item_id: str, metadata: Mapping[str, Any], url: str) -> bool:
-        token_ref = metadata.get("token_ref")
-        token = self._resolve_token(str(token_ref)) if token_ref else ""
-        if token_ref and not token:
-            return False
+        kept = self._kept(metadata, url)
         stamp = str(int(self._clock()))
         document = dict(metadata.get("task") or {})
         headers = {
             "Content-Type": "application/json",
             "X-Arbora-Delivery": item_id,
             "X-Arbora-Timestamp": stamp,
+            "X-Arbora-Signature": sign_payload(
+                str(kept["key"]), stamp, canonical_body(document)
+            ),
         }
-        if token:
-            headers["Authorization"] = f"Bearer {token}"
-            headers["X-Arbora-Signature"] = sign_payload(
-                token, stamp, canonical_body(document)
-            )
+        if kept.get("token"):
+            headers["Authorization"] = f"Bearer {kept['token']}"
         return 200 <= self._post("POST", url, document, headers) < 300
 
     async def run_once(self, sessions: Iterable[Any]) -> list[tuple[str, str]]:
@@ -344,34 +428,46 @@ class PushDeliveryWorker:
         engine = self._authority.work_engine()
         for session in sessions:
             with use_session(session):
-                cursor: str | None = None
-                while True:
-                    page = await asyncio.to_thread(
-                        work_items.list_work_items,
+                async for item in self._open(PUSH_KIND):
+                    claim = await asyncio.to_thread(
+                        work_items.claim_specific,
                         engine,
-                        kind=PUSH_KIND,
-                        cursor=cursor,
-                        limit=_PAGE,
+                        str(item["work_item_id"]),
+                        token=self._worker_ref,
+                        lease_ttl_s=_LEASE_S,
+                        now=self._clock(),
                     )
-                    for item in page.get("items", ()):
-                        if item.get("status") in work_items.TERMINAL_WORK_ITEM_STATUSES:
-                            continue
-                        claim = await asyncio.to_thread(
-                            work_items.claim_specific,
-                            engine,
-                            str(item["work_item_id"]),
-                            token=self._worker_ref,
-                            lease_ttl_s=_LEASE_S,
-                            now=self._clock(),
-                        )
-                        if claim is None:
-                            continue
-                        outcome = await self._attempt(item, claim)
-                        outcomes.append((str(item["work_item_id"]), outcome))
-                    cursor = page.get("next_cursor")
-                    if not cursor:
-                        break
+                    if claim is None:
+                        continue
+                    outcome = await self._judged(item, claim)
+                    outcomes.append((str(item["work_item_id"]), outcome))
         return outcomes
+
+    async def _open(self, kind: str) -> AsyncIterator[Mapping[str, Any]]:
+        """The items of one kind that have not ended, page by page."""
+        cursor: str | None = None
+        while True:
+            page = await asyncio.to_thread(
+                work_items.list_work_items,
+                self._authority.work_engine(),
+                kind=kind,
+                cursor=cursor,
+                limit=_PAGE,
+            )
+            for item in page.get("items", ()):
+                if item.get("status") not in work_items.TERMINAL_WORK_ITEM_STATUSES:
+                    yield item
+            cursor = page.get("next_cursor")
+            if not cursor:
+                return
+
+    async def count_references(self, session: Any) -> int:
+        """How many stored targets name a secret of the installation; none is resolved."""
+        with use_session(session):
+            waiting = [i.get("metadata") or {} async for i in self._open(PUSH_KIND)]
+            tasks = [i.get("metadata") or {} async for i in self._open(_TASK_KIND)]
+        targets = [t for task in tasks for t in task.get(TARGETS_KEY, ())]
+        return sum(1 for held in (*waiting, *targets) if held.get("token_ref"))
 
 
 class PushDeliveryService:
@@ -391,9 +487,24 @@ class PushDeliveryService:
         self._sleep = sleep
         self._poll = poll_interval_s
         self._emit = emit or (lambda _event, _fields: None)
+        self._told = False
+
+    async def _tell_references(self) -> bool:
+        """Say once how many old targets will end as refused; False asks again later."""
+        if self._told:
+            return True
+        try:
+            count = await self.worker.count_references(self._session())
+        except Exception:
+            logger.debug("the stored targets are counted later", exc_info=True)
+            return False
+        if count:
+            self._emit("a2a_push_references_refused", {"targets": count})
+        return True
 
     async def run(self, should_stop: Callable[[], bool]) -> None:
         while not should_stop():
+            self._told = await self._tell_references()
             try:
                 await self.worker.run_once((self._session(),))
             except Exception:

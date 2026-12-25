@@ -11,6 +11,7 @@ import platformdirs
 from arbora.core.environment import read_env
 from arbora.core.settings import RuntimeConfig
 from arbora.deployment.doctor_support import PROBE_FAULTS, _result
+from arbora.security.named_secrets import OPERATOR, read_named
 
 logger = logging.getLogger(__name__)
 
@@ -345,13 +346,17 @@ def _graph_identity_readiness(token_ref: str, oauth2: Any) -> tuple[str, bool]:
     )
 
     if token_ref:
-        return "token_ref", bool(resolve_runtime_secret_reference(token_ref))
+        return "token_ref", bool(
+            read_named(token_ref, OPERATOR, resolve_runtime_secret_reference)
+        )
     assert oauth2 is not None
     secret_ref = str(oauth2.get("client_secret") or "")
     client_id = str(oauth2.get("client_id") or "")
-    ready = bool(resolve_runtime_secret_reference(secret_ref))
+    ready = bool(read_named(secret_ref, OPERATOR, resolve_runtime_secret_reference))
     if client_id.startswith(("vault://", "env://", "secret://")):
-        ready = ready and bool(resolve_runtime_secret_reference(client_id))
+        ready = ready and bool(
+            read_named(client_id, OPERATOR, resolve_runtime_secret_reference)
+        )
     return "oauth2_client_credentials", ready
 
 

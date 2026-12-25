@@ -16,6 +16,8 @@ from scion_sdk.credentials.resolution import resolve_secret_reference
 from scion_sdk.credentials.resolver import CredentialUnavailableError
 from scion_sdk.tls.resolve import resolve_tls_profile
 
+from arbora.security.named_secrets import Namer, SecretNotYours, read_named
+
 __all__ = ["channel_http_client", "resolve_secret"]
 
 logger = logging.getLogger(__name__)
@@ -31,10 +33,10 @@ def channel_http_client(service: str, **kwargs: Any) -> httpx.AsyncClient:
         trust.cleanup()
 
 
-def resolve_secret(reference: str) -> str:
-    """Resolve a secret reference to its value, or ``""`` when unresolved."""
+def resolve_secret(reference: str, *, by: Namer) -> str:
+    """The value of a reference that ``by`` may name, or ``""`` when there is none."""
     try:
-        return str(resolve_secret_reference(reference) or "").strip()
-    except (SecretReferenceError, CredentialUnavailableError) as exc:
+        return str(read_named(reference, by, resolve_secret_reference) or "").strip()
+    except (SecretNotYours, SecretReferenceError, CredentialUnavailableError) as exc:
         logger.warning("secret reference unresolved (%s)", type(exc).__name__)
         return ""

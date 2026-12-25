@@ -23,6 +23,7 @@ from scion_sdk.http.egress import (
     EgressOptions,
     check_egress_destination,
 )
+from scion_sdk.http.egress_policy import EgressPolicyError
 from scion_sdk.tls.resolve import (
     resolve_tls_profile as _sdk_resolve_tls_profile,
 )
@@ -44,6 +45,11 @@ __all__ = [
 ]
 
 DEFAULT_HTTP_TIMEOUT_S = 30.0
+PROXY_REFUSED = (
+    "arbora judges this address itself, so the request can not go through the proxy of a "
+    "TLS profile; take the proxy out of the profile and send the traffic of this host "
+    "through an egress gateway"
+)
 _LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 
 
@@ -117,11 +123,21 @@ def _client_kwargs(
     return kwargs
 
 
+def _refuse_a_proxy(client: Mapping[str, Any]) -> None:
+    """A proxy resolves and dials for itself, so nobody could judge the address."""
+    if client.get("proxy") or client.get("mounts"):
+        raise EgressPolicyError(PROXY_REFUSED)
+
+
 def _egress(
-    pin_egress: bool, allowed_private_hosts: Collection[str], allow_loopback: bool
+    pin_egress: bool,
+    allowed_private_hosts: Collection[str],
+    allow_loopback: bool,
+    client: Mapping[str, Any],
 ) -> EgressOptions | None:
     if not pin_egress:
         return None
+    _refuse_a_proxy(client)
     return EgressOptions(
         pin_egress=True,
         allowed_private_hosts=tuple(allowed_private_hosts),
@@ -229,7 +245,12 @@ def create_http_client(
 ) -> httpx.Client:
     """A synchronous outbound client (see the module docstring)."""
     kwargs = _client_kwargs(timeout, verify, headers, httpx_kwargs)
-    options = _egress(pin_egress, allowed_private_hosts, allow_loopback)
+    options = _egress(
+        pin_egress,
+        allowed_private_hosts,
+        allow_loopback,
+        kwargs,
+    )
     if options is not None:
         inner = kwargs.pop("transport", None) or httpx.HTTPTransport(verify=verify)
         kwargs["transport"] = _CheckedTransport(inner, options)
@@ -248,7 +269,12 @@ def create_async_http_client(
 ) -> httpx.AsyncClient:
     """An asynchronous outbound client; see :func:`create_http_client`."""
     kwargs = _client_kwargs(timeout, verify, headers, httpx_kwargs)
-    options = _egress(pin_egress, allowed_private_hosts, allow_loopback)
+    options = _egress(
+        pin_egress,
+        allowed_private_hosts,
+        allow_loopback,
+        kwargs,
+    )
     if options is not None:
         inner = kwargs.pop("transport", None) or httpx.AsyncHTTPTransport(verify=verify)
         kwargs["transport"] = _AsyncCheckedTransport(inner, options)

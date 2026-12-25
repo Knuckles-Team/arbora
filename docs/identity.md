@@ -197,6 +197,24 @@ ARBORA_ADMIN_CLAIM=roles=arbora-admin
 ARBORA_TENANT_RULES='[{"kind":"everyone","value":"my-company","issuer":"https://<your Auth0 domain>/"}]'
 ```
 
+### Who may name a secret
+
+Arbora reads a secret with its own access, so it looks at who wrote the reference:
+
+- Your configuration files and environment may name any secret.
+- An administrator who registers a peer hub names a secret of their tenant:
+  `openbao:<mount>/tenants/<tenant>/<path>#<field>`. Put the secret there first. A name outside this
+  folder, or an environment variable, is refused with `SECRET_REFERENCE_REFUSED`.
+- A person hands in the value itself, for example the token of the receiver of a notification.
+  Arbora keeps it for this person alone and deletes it when the notification has ended.
+
+Arbora signs what it sends to a memory webhook or to the receiver of a notification with a
+random key that it makes itself. The answer to the registration shows the key once. When it is
+lost, register again; the old key then ends.
+
+To give a peer hub another secret, for example an environment variable, write the peer into
+`~/.config/arbora/a2a_peers.yml` yourself, without `revisions`.
+
 ### Locking somebody out
 
 Do it in both places:

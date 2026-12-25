@@ -29,6 +29,7 @@ from arbora.api.ops import a2a_federation, a2a_peers
 from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import OpSpec
 from arbora.mcp_server.served_invocation import _with_a2a_peer_transport
+from arbora.security.named_secrets import of_tenant
 
 TENANT = "tenant-a"
 STREAM = f"topic.{TENANT}.ops.alerts"
@@ -89,7 +90,7 @@ def _transport(peer: Peer, **kwargs: Any) -> A2APeerTransport:
         return None
 
     return A2APeerTransport(
-        resolve_credential=lambda ref: "s3cret",
+        resolve_credential=lambda ref, by: "s3cret",
         inner=httpx.MockTransport(peer),
         sleep=no_sleep,
         **kwargs,
@@ -121,7 +122,7 @@ def _context(tmp_path: Path, transport: Any, scope: list[str]) -> Any:
                 "name": "hub-b",
                 "endpoint": "https://hub-b.example.org/a2a",
                 "card_digest": "c" * 64,
-                "credential_ref": "openbao:kv/a2a/hub-b",
+                "credential_ref": f"openbao:kv/tenants/{TENANT}/hub-b#TOKEN",
                 "topic_scope": scope,
             },
             _registered("a2a.peer.register"),
@@ -285,7 +286,7 @@ def test_an_unresolvable_credential_refuses_before_any_call(
 ) -> None:
     peer = Peer()
 
-    def missing(_ref: str) -> str:
+    def missing(_ref: str, _by: Any) -> str:
         raise RuntimeError("vault down: kv/a2a/hub-b")
 
     transport = A2APeerTransport(
@@ -296,6 +297,9 @@ def test_an_unresolvable_credential_refuses_before_any_call(
         _forward(context)
     assert caught.value.code == PEER_CREDENTIAL_UNAVAILABLE
     assert "hub-b" not in repr(caught.value.details) and peer.texts == []
+
+
+_OF_TENANT = "openbao:kv/tenants/acme/hub-b#TOKEN"
 
 
 @pytest.mark.spec("ARBORA-A2A-R024")
@@ -310,8 +314,8 @@ def test_the_registry_credential_reference_maps_to_the_sdk_resolver(
         return "v"
 
     monkeypatch.setattr(runtime, "resolve_runtime_secret_reference", resolve)
-    assert peer_transport.runtime_credential("openbao:kv/a2a/hub-b") == "v"
-    assert seen == ["vault://kv/a2a/hub-b"]
+    assert peer_transport.runtime_credential(_OF_TENANT, of_tenant("acme")) == "v"
+    assert seen == ["vault://kv/tenants/acme/hub-b#TOKEN"]
 
 
 @pytest.mark.spec("ARBORA-A2A-R024")

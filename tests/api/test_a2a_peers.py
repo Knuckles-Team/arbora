@@ -46,7 +46,7 @@ def test_peer_list_and_handoff_event_carry_peer_tenant(tmp_path: Path) -> None:
             "name": name,
             "endpoint": "https://hub.example.org/a2a",
             "card_digest": "a" * 64,
-            "credential_ref": "openbao:kv/a2a/hub",
+            "credential_ref": "openbao:kv/tenants/tenant-a/hub#TOKEN",
             **extra,
         }
         asyncio.run(a2a_peers.handle_peer_register(context, params, _NO_OP))

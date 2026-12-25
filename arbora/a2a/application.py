@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
 from arbora.api.domain.a2a.media_refs import MediaRefRefused, MediaStoreUnavailable
 from arbora.api.domain.a2a.models import (
@@ -57,7 +57,7 @@ from .critique_gate import (
 )
 from .event_log import A2AEventGap, A2AEventStream, wire_event
 from .faults import answered_with_code, frames_with_code
-from .push import PushRefused
+from .push import TOKEN_REFERENCE, PushRefused
 from .routing import A2AAssemblyUnavailable, A2AOperationBridgeUnavailable
 from .service import A2AService
 from .stream_standing import Admitted, stream_standing
@@ -214,9 +214,20 @@ class _PushSetParams(_Params):
 
     id: str = Field(min_length=1, max_length=80)
     url: str = Field(min_length=1, max_length=2048)
-    token_ref: str | None = Field(
-        default=None, alias="tokenRef", min_length=1, max_length=512
-    )
+    #: The caller's own token for their receiver (ARBORA-A2A-R013.6).
+    token: SecretStr | None = Field(default=None, min_length=1, max_length=4096)
+    #: Never taken: a caller names no secret of the installation. It has a field, so that
+    #: the refusal can say so by name.
+    token_ref: Any = Field(default=None, alias="tokenRef")
+
+    def own_token(self) -> str:
+        """The token as text, or a refusal by name."""
+        if self.token_ref is not None:
+            raise PushRefused(TOKEN_REFERENCE)
+        token = self.token.get_secret_value() if self.token else ""
+        if not (token.isascii() and token.isprintable()) or " " in token:
+            raise PushRefused("PUSH_TOKEN_INVALID")
+        return token
 
 
 class _ListParams(_Params):
@@ -450,11 +461,16 @@ async def _invoke_method(
         push_params = _PushSetParams.model_validate(raw_params)
         try:
             target = await service.set_push_target(
-                push_params.id, push_params.url, push_params.token_ref
+                push_params.id, push_params.url, push_params.own_token()
             )
         except LookupError:
             return _error(request_id, -32001, "Task not found", 404)
-        return {"id": target.task_id, "url": target.url, "tokenRef": target.token_ref}
+        return {
+            "id": target.task_id,
+            "url": target.url,
+            "hasToken": target.has_token,
+            "signatureKey": target.signature_key,
+        }
     sync_handler = _SYNC_METHODS.get(method)
     if sync_handler is not None:
         return sync_handler(raw_params)

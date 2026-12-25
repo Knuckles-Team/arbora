@@ -31,11 +31,9 @@ from tests.a2a._push_support import ITEM_ID, TASK_ID, Target, seed_task, world
 URL = "https://hooks.example.test/a2a"
 
 
-def _register(
-    host: Any, url: str = URL, token_ref: str | None = "vault:a2a/token"
-) -> Any:
+def _register(host: Any, url: str = URL, token: str = "receivers-own-token") -> Any:
     with use_session(host.who):
-        return host.worker.register_push_target(TASK_ID, url, token_ref)
+        return host.worker.register_push_target(TASK_ID, url, token)
 
 
 async def _terminal(host: Any) -> None:
@@ -119,12 +117,14 @@ def test_registration_stores_the_target_and_a_foreign_task_reads_as_absent() -> 
     seed_task(host)
     target = _register(host)
     assert target.task_id == TASK_ID
-    assert host.items.rows[ITEM_ID]["metadata"][TARGETS_KEY] == [
-        {"url": URL, "token_ref": "vault:a2a/token"}
-    ]
+    [entry] = host.items.rows[ITEM_ID]["metadata"][TARGETS_KEY]
+    assert entry == {"url": URL, "token_handle": entry["token_handle"]}
     # Registering the same URL again replaces it; it does not duplicate it.
-    _register(host, token_ref="vault:a2a/other")
-    assert len(host.items.rows[ITEM_ID]["metadata"][TARGETS_KEY]) == 1
+    _register(host, token="another-one")
+    [again] = host.items.rows[ITEM_ID]["metadata"][TARGETS_KEY]
+    assert again == {"url": URL, "token_handle": again["token_handle"]}
+    [kept] = host.place.values()
+    assert "another-one" in kept
     # A task another owner holds answers like an absent one and stores nothing.
     host.items.rows[ITEM_ID]["metadata"]["a2a_owner_ref"] = "someone-else"
     before = json.dumps(host.items.rows[ITEM_ID]["metadata"], sort_keys=True)
@@ -140,8 +140,8 @@ def test_terminal_transition_submits_one_push_item_per_target_and_delivers_signe
     target = Target(200)
     host = world(post=target)
     seed_task(host)
-    _register(host)
-    _register(host, "https://second.example.test/a2a", None)
+    key = _register(host).signature_key
+    _register(host, "https://second.example.test/a2a", "")
     asyncio.run(_terminal(host))
     assert len(_pushes(host)) == 2
     # A repeated terminal publish is idempotent: the same keys, no new items.
@@ -151,10 +151,10 @@ def test_terminal_transition_submits_one_push_item_per_target_and_delivers_signe
     assert [outcome for _id, outcome in _run(host)] == ["committed", "committed"]
     _url, headers, body = next(p for p in target.posts if p[0] == URL)
     assert body["id"] == TASK_ID and body["status"]["state"] == "completed"
-    assert headers["Authorization"] == "Bearer token-for-vault:a2a/token"
+    assert headers["Authorization"] == "Bearer receivers-own-token"
     canonical = json.dumps(body, sort_keys=True, separators=(",", ":")).encode()
     expected = hmac.new(
-        b"token-for-vault:a2a/token",
+        key.encode(),
         headers["X-Arbora-Timestamp"].encode() + b"." + canonical,
         hashlib.sha256,
     ).hexdigest()

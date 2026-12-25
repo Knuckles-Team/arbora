@@ -27,7 +27,6 @@ from arbora.messaging.memory_subscriptions import (
     EngineSend,
     SubscriptionStore,
 )
-from arbora.messaging.transport import resolve_secret
 from arbora.messaging.webhook_delivery import (
     DEAD_LETTER_NAMESPACE,
     RETRY_BASE_S,
@@ -85,7 +84,6 @@ async def pump_once(
     post: HttpPost | None,
     journal: Callable[[dict[str, Any]], None],
     sleep: Sleep = asyncio.sleep,
-    secret_for: Callable[[str], str] = resolve_secret,
     limit: int = 100,
     delivery: Mapping[str, Any] | None = None,
 ) -> int:
@@ -118,13 +116,12 @@ async def pump_once(
             "batch_id": record["batch_id"],
             "key": record["intent"]["key"],
         }
-        for sub in await match_subscriptions(
-            store, record["identity"]["tenant"], topic
-        ):
+        tenant = record["identity"]["tenant"]
+        for sub in await match_subscriptions(store, tenant, topic):
             await deliver_with_retry(
                 DeliveryRequest(
                     url=sub["url"],
-                    secret=secret_for(sub["secret_ref"]),
+                    secret=await store.signature_key(sub),
                     subscription_id=sub["subscription_id"],
                     topic=topic,
                     event_key=event_key,
@@ -179,6 +176,7 @@ async def run_pump(
     limit = clamp_setting(cfg.get("pull_limit"), PULL_LIMIT)
     while not stop.is_set():
         try:
+            await store.tell_refused()
             await pump_once(
                 send,
                 store,

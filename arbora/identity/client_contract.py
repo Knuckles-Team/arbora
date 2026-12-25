@@ -42,6 +42,7 @@ from arbora.identity.client_registrar import (
 )
 from arbora.observability.state import IDENTITY_CONTRACT_KEY, IdentityContract
 from arbora.security.error_surface import carry_errors
+from arbora.security.named_secrets import OPERATOR, read_named
 
 logger = logging.getLogger(__name__)
 
@@ -715,7 +716,7 @@ def _resolve_secret(reference: str) -> str:
         resolve_runtime_secret_reference,
     )
 
-    return str(resolve_runtime_secret_reference(reference) or "")
+    return str(read_named(reference, OPERATOR, resolve_runtime_secret_reference) or "")
 
 
 def _realm_admin(config: ContractConfig) -> RealmAdmin:

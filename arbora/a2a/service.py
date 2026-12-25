@@ -389,13 +389,13 @@ class A2AService:
         return A2AListResult(tasks=tasks, next_cursor=next_cursor)
 
     async def set_push_target(
-        self, task_id: str, url: str, token_ref: str | None = None
+        self, task_id: str, url: str, token: str = ""
     ) -> A2APushTarget:
         """Register one push webhook on the caller's task (ARBORA-A2A-R013.1)."""
         if self.push is None:
             raise A2AStreamingUnavailable("push notifications are not available")
         return await asyncio.to_thread(
-            self.push.register_push_target, task_id, url, token_ref
+            self.push.register_push_target, task_id, url, token
         )
 
     async def cancel_task(self, task_id: str) -> A2ATask:

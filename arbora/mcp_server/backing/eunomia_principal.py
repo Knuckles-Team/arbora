@@ -34,6 +34,7 @@ from fastmcp.utilities.components import FastMCPComponent
 from arbora.core.environment import read_reference
 from arbora.core.settings import RuntimeConfig
 from arbora.fleet.protocol_compat import mcp_types_module
+from arbora.security.named_secrets import OPERATOR, read_named
 
 if TYPE_CHECKING:
     from mcp_types import (
@@ -349,7 +350,7 @@ def _resolve_api_key(reference: str | None) -> str | None:
         else:
             from arbora.security.secrets import create_secrets_client
 
-            value = create_secrets_client().resolve_ref(reference)
+            value = read_named(reference, OPERATOR, create_secrets_client().resolve_ref)
     except Exception as exc:
         raise ValueError("Eunomia API key reference could not be resolved") from exc
     rendered = str(value or "")

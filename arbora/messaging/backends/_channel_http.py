@@ -45,6 +45,7 @@ from arbora.messaging.models import (
 )
 from arbora.messaging.supervision import AdapterImportFailed
 from arbora.messaging.transport import channel_http_client, resolve_secret
+from arbora.security.named_secrets import OPERATOR
 
 logger = logging.getLogger(__name__)
 
@@ -242,7 +243,8 @@ class HttpChannelBackend(MessagingBackend):
     def verify_inbound(self, headers: Mapping[str, str], body: bytes) -> InboundEvent:
         if self.inbound_mode != "webhook":
             return super().verify_inbound(headers, body)
-        secret = resolve_secret(str(self._read("WEBHOOK_SECRET_REF", "") or ""))
+        reference = str(self._read("WEBHOOK_SECRET_REF", "") or "")
+        secret = resolve_secret(reference, by=OPERATOR)
         if not secret:
             raise InboundSignatureInvalid("no signing secret is configured")
         given = {k.lower(): v for k, v in headers.items()}.get(SIGNATURE_HEADER, "")

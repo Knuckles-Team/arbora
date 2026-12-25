@@ -18,6 +18,7 @@ from arbora.mcp_server.backing.server_filters import (
 )
 from arbora.security.delegation_config import McpAuthConfig
 from arbora.security.key_cache import JwksCache
+from arbora.security.named_secrets import OPERATOR, read_named
 
 logger = logging.getLogger(__name__)
 
@@ -324,7 +325,7 @@ def _resolve_static_tokens_ref(reference: str) -> Any:
         return read_reference(reference[len("env://") :])
     from arbora.security.secrets import create_secrets_client
 
-    return create_secrets_client().resolve_ref(reference)
+    return read_named(reference, OPERATOR, create_secrets_client().resolve_ref)
 
 
 def _validate_static_token_string(token: Any) -> None:
@@ -778,7 +779,9 @@ def _resolve_jwt_secret_or_key(
     try:
         from arbora.security.secrets import create_secrets_client
 
-        public_key = create_secrets_client().resolve_ref(secret_ref)
+        public_key = read_named(
+            secret_ref, OPERATOR, create_secrets_client().resolve_ref
+        )
         if not isinstance(public_key, str) or len(public_key.encode()) < 32:
             raise ValueError("weak secret")
     except Exception:

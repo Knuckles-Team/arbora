@@ -72,7 +72,7 @@ def _registry(tmp_path: Path, scope: list[str]) -> a2a_peers.PeerRegistry:
                 "name": "hub-b",
                 "endpoint": "https://hub-b.example.org/a2a",
                 "card_digest": "c" * 64,
-                "credential_ref": "openbao:kv/a2a/hub-b",
+                "credential_ref": f"openbao:kv/tenants/{TENANT}/hub-b#TOKEN",
                 "topic_scope": scope,
             },
             _register_op(),

@@ -53,7 +53,7 @@ def test_a_forwarded_message_returns_the_reply_of_the_peer(
 ) -> None:
     server = _ToServer(stack["base_url"])
     peer = A2APeerTransport(
-        resolve_credential=lambda _reference: stack["token"],
+        resolve_credential=lambda _reference, _by: stack["token"],
         inner=server,
         timeout_s=180.0,
     )

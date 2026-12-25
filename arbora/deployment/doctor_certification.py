@@ -9,6 +9,7 @@ from typing import Any
 
 from arbora.api.errors import not_served
 from arbora.deployment.doctor_support import PROBE_FAULTS
+from arbora.security.named_secrets import OPERATOR, read_named
 
 from .doctor_support import _result
 
@@ -387,7 +388,9 @@ def _cert_verify_bearer_token(cfg: Any) -> None:
 
     if not cfg.cert_prometheus_bearer_token_ref:
         return
-    token = resolve_runtime_secret_reference(cfg.cert_prometheus_bearer_token_ref)
+    token = read_named(
+        cfg.cert_prometheus_bearer_token_ref, OPERATOR, resolve_runtime_secret_reference
+    )
     if (
         not token
         or len(token.encode("utf-8")) > 16_384

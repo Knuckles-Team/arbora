@@ -63,6 +63,7 @@ from scion_sdk.privacy_reference import persistence_reference
 
 from arbora.observability.langfuse_trust import resolve_langfuse_host
 from arbora.observability.state import Telemetry
+from arbora.security.named_secrets import OPERATOR, read_named
 
 if TYPE_CHECKING:
     from opentelemetry.sdk.trace.export import SpanExporter
@@ -300,13 +301,15 @@ def _resolve_otel_auth_value(
 
     resolved = str(headers or "")
     if not resolved and refs.header_ref:
-        resolved = resolve_runtime_secret_reference(refs.header_ref)
+        resolved = read_named(
+            refs.header_ref, OPERATOR, resolve_runtime_secret_reference
+        )
     if not resolved and explicit_pair:
         resolved = _generate_otlp_auth_header(str(public_key), str(secret_key))
     if not resolved and configured_pair:
         resolved = _generate_otlp_auth_header(
-            resolve_runtime_secret_reference(refs.public_ref),
-            resolve_runtime_secret_reference(refs.secret_ref),
+            read_named(refs.public_ref, OPERATOR, resolve_runtime_secret_reference),
+            read_named(refs.secret_ref, OPERATOR, resolve_runtime_secret_reference),
         )
     return resolved
 

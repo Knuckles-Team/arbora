@@ -24,6 +24,7 @@ from aiohttp import web
 
 from arbora.core.environment import read_env
 from arbora.messaging.transport import resolve_secret
+from arbora.security.named_secrets import OPERATOR
 
 logger = logging.getLogger(__name__)
 
@@ -101,7 +102,7 @@ def _resolve_alert_intake_token() -> str | None:
     if not token_ref:
         logger.error("messaging alert-intake disabled: token reference is required")
         return None
-    token = resolve_secret(token_ref)
+    token = resolve_secret(token_ref, by=OPERATOR)
     if not token:
         logger.error("messaging alert-intake disabled: token reference is unresolved")
         return None

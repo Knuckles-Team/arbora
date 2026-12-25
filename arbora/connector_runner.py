@@ -33,6 +33,7 @@ from scion_sdk.runner.services import RunnerServices
 from scion_sdk.sinks.medulla import PackImportAuthorityResolver
 
 from arbora.epistemic import ClientContext, ConnectClient, EpistemicClientPool
+from arbora.security.named_secrets import OPERATOR, read_named
 
 __all__ = [
     "ConnectorRunnerComposition",
@@ -103,8 +104,10 @@ class ConnectorRunnerComposition:
             raise TypeError("credential_resolver is required")
         if not callable(pack_import_authority):
             raise TypeError("pack_import_authority is required")
-        auth_secret = resolve_secret_reference(
-            config.auth_secret_ref, credential_resolver
+        auth_secret = read_named(
+            config.auth_secret_ref,
+            OPERATOR,
+            lambda own: resolve_secret_reference(own, credential_resolver),
         )
         if not auth_secret:
             raise ConnectorRunnerNotReadyError(

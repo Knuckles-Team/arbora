@@ -11,7 +11,7 @@ from scion_sdk.http.egress_policy import EgressPolicyError, PinnedEgressViolatio
 
 from arbora.a2a import push
 from arbora.a2a.peer_transport import A2APeerTransport
-from arbora.fleet import remote_oauth_broker
+from arbora.fleet import client_toolsets, remote_oauth_broker
 from arbora.messaging import media, memory_webhooks
 from arbora.messaging.backends import slack
 from arbora.messaging.models import MediaAttachment
@@ -55,10 +55,47 @@ async def test_a_peer_hub_whose_name_leads_inside_gets_no_credential(
         "endpoint": _named(connector, monkeypatch),
         "credential_ref": "openbao:kv/x",
     }
-    transport = A2APeerTransport(resolve_credential=lambda _ref: "s", attempts=1)
+    transport = A2APeerTransport(resolve_credential=lambda _ref, _by: "s", attempts=1)
     with pytest.raises(Exception):  # noqa: B017 - only what was sent counts here
         await transport.forward(peer, [b"hello"], ["m1"])
     assert connector[1].requests == []
+
+
+class _Proxied:
+    """A TLS profile that sends everything through a proxy."""
+
+    def __init__(self, proxy: str) -> None:
+        self.proxy_url = proxy
+
+    def httpx_kwargs(self) -> dict[str, Any]:
+        return {"verify": True, "trust_env": False, "proxy": self.proxy_url}
+
+    def cleanup(self) -> None:
+        """Nothing is written."""
+
+
+@pytest.mark.parametrize("url", ["http://169.254.169.254/latest", "http://8.8.8.8/"])
+@pytest.mark.parametrize("send", [_memory_webhook, _push])
+def test_a_proxy_of_a_tls_profile_gets_no_request(
+    connector: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    send: Callable[[str], None],
+    url: str,
+) -> None:
+    """A proxy dials for itself, so it would go round the check of the address."""
+    monkeypatch.setattr(
+        "scion_sdk.tls.resolve.resolve_tls_profile",
+        lambda *_a, **_k: _Proxied(str(connector[0])),
+    )
+    with pytest.raises(EgressPolicyError, match="proxy of a TLS profile"):
+        send(url)
+    assert connector[1].requests == []
+
+
+def test_a_toolset_goes_through_no_proxy(connector: Any) -> None:
+    make = client_toolsets._http_client_factory(_Proxied(str(connector[0])), 1.0, ())
+    with pytest.raises(EgressPolicyError, match="proxy of a TLS profile"):
+        make()
 
 
 async def test_an_attachment_is_not_read_from_an_address_inside(

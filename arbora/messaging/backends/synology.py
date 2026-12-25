@@ -21,6 +21,7 @@ from arbora.messaging.models import (
     SendResult,
 )
 from arbora.messaging.transport import channel_http_client, resolve_secret
+from arbora.security.named_secrets import OPERATOR
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +33,7 @@ def _configured_webhook(config: MessagingConfig) -> str:
     reference = str(read_env("SYNOLOGY_CHAT_WEBHOOK_URL_REF") or "").strip()
     if not reference:
         return ""
-    return resolve_secret(reference)
+    return resolve_secret(reference, by=OPERATOR)
 
 
 class SynologyChatBackend(MessagingBackend):

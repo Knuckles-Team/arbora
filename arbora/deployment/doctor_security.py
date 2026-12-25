@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import ipaddress
 import logging
+from functools import partial
 from types import SimpleNamespace
 from typing import Any
 
 from arbora.deployment.doctor_support import PROBE_FAULTS, _result
+from arbora.security.named_secrets import OPERATOR, read_named
 
 logger = logging.getLogger(__name__)
 
@@ -201,7 +203,9 @@ def _check_permission_governance() -> dict[str, Any]:
             resolve_runtime_secret_reference,
         )
 
-        signing_key = resolve_runtime_secret_reference(cfg.permissions_signing_key_ref)
+        signing_key = read_named(
+            cfg.permissions_signing_key_ref, OPERATOR, resolve_runtime_secret_reference
+        )
         if len(signing_key.encode("utf-8")) < 32:
             raise ValueError("signing key is shorter than 32 bytes")
         data.update(signing_authority_ready=True, identity_verified=True)
@@ -255,7 +259,9 @@ def _resolve_tls_profile_data() -> tuple[Any, Any, Any, dict[str, Any]]:
         # process and must not open (or autostart) the durable secret
         # backend. The canonical resolver initializes engine/Vault storage
         # only when the selected reference scheme actually requires it.
-        resolver = resolve_runtime_secret_reference
+        resolver = partial(
+            read_named, by=OPERATOR, read=resolve_runtime_secret_reference
+        )
         secrets_client = SimpleNamespace(resolve_ref=resolver)
     runtime_env = tls_environment_from_config(cfg)
     trust = resolve_tls_profile(

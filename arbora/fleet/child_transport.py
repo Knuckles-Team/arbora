@@ -59,6 +59,7 @@ from arbora.fleet.server_class import (
     policy_for,
 )
 from arbora.security.log_redaction import redact_for_log
+from arbora.security.named_secrets import OPERATOR, read_named
 from arbora.security.own_secrets import is_own_value, names_own_secret
 
 logger = logging.getLogger("mcp_multiplexer")
@@ -212,7 +213,7 @@ def _read_fleet_reference(reference: str, config: RuntimeConfig) -> str:
     )
 
     try:
-        return resolve_runtime_secret_reference(reference)
+        return read_named(reference, OPERATOR, resolve_runtime_secret_reference)
     except Exception:
         logger.warning("_resolve_fleet_runtime_reference failed", exc_info=True)
         raise RuntimeError("MCP child runtime reference is unavailable") from None

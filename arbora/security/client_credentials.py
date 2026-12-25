@@ -74,6 +74,7 @@ from fastmcp.utilities.logging import get_logger
 from arbora.core.environment import read_env, read_reference
 from arbora.core.settings import RuntimeConfig
 from arbora.security.log_redaction import redact_for_log
+from arbora.security.named_secrets import OPERATOR, read_named
 
 logger = get_logger(name="MultiplexerClientAuth")
 
@@ -131,7 +132,7 @@ def _resolve_vault_secret(ref: str) -> str:
     """Resolve a non-``env://`` secret reference through the secrets backend."""
     from arbora.security.secrets import create_secrets_client
 
-    return str(create_secrets_client().resolve_ref(ref) or "")
+    return str(read_named(ref, OPERATOR, create_secrets_client().resolve_ref) or "")
 
 
 def _validate_secret_value(value: str) -> str | None:

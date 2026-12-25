@@ -27,6 +27,7 @@ from types import MappingProxyType
 from typing import Any, Protocol
 from urllib.parse import urlencode
 
+from arbora.security.named_secrets import OPERATOR, read_named
 from arbora.security.people import PeopleSlot
 
 from .engine import IdentityUnavailable
@@ -591,7 +592,7 @@ class Federation:
 def _resolve_secret(ref: str) -> str | None:
     from arbora.security.secrets import create_secrets_client
 
-    return create_secrets_client().resolve_ref(ref)
+    return read_named(ref, OPERATOR, create_secrets_client().resolve_ref)
 
 
 def federation_from_settings(

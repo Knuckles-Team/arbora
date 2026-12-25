@@ -40,6 +40,7 @@ from arbora.identity.declaration import (
     client_wanted,
     load_declaration,
 )
+from arbora.security.named_secrets import OPERATOR, read_named
 
 logger = logging.getLogger(__name__)
 
@@ -558,7 +559,7 @@ def openbao_sink_factory(decl: Declaration) -> SecretSink | None:
         resolve_runtime_secret_reference,
     )
 
-    token = resolve_runtime_secret_reference(store.token_ref)
+    token = read_named(store.token_ref, OPERATOR, resolve_runtime_secret_reference)
     client = httpx.Client(
         base_url=store.url,
         verify=store.ca_bundle or True,
@@ -628,7 +629,11 @@ def _declared_admin_factory(decl: Declaration) -> AdminFactory:
         from arbora.identity.client_contract import http_transport
 
         try:
-            secret = resolve_runtime_secret_reference(config.admin_client_secret_ref)
+            secret = read_named(
+                config.admin_client_secret_ref,
+                OPERATOR,
+                resolve_runtime_secret_reference,
+            )
         except Exception as exc:
             raise ContractFailure("admin_credential_missing") from exc
         return RealmAdmin(config, http_transport(config, secret, allow_broad=True))

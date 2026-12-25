@@ -41,6 +41,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from arbora.gateway.state import RATE_CAP_PER_MINUTE, EventRates, gateway_of
+from arbora.security.named_secrets import OPERATOR, read_named
 from arbora.unique_records import create_record
 
 logger = logging.getLogger(__name__)
@@ -327,7 +328,7 @@ def _resolve_webhook_secret(cfg: Any) -> str | None:
     if reference:
         from arbora.security.secrets import create_secrets_client
 
-        secret = create_secrets_client().resolve_ref(reference)
+        secret = read_named(reference, OPERATOR, create_secrets_client().resolve_ref)
         if not secret:
             raise RuntimeError("fleet-events secret reference did not resolve")
         return str(secret)

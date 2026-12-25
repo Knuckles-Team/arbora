@@ -137,7 +137,7 @@ def _forward(peer: Peer, *messages: bytes, timeout_s: float = 0.2) -> list[bytes
         return None
 
     transport = A2APeerTransport(
-        resolve_credential=lambda _reference: "s3cret",
+        resolve_credential=lambda _reference, _by: "s3cret",
         inner=peer,
         sleep=no_sleep,
         timeout_s=timeout_s,
@@ -250,7 +250,7 @@ def test_a_peer_that_never_connects_is_an_ordinary_failure() -> None:
 def test_the_log_names_the_failure_and_no_private_value(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    def no_credential(reference: str) -> str:
+    def no_credential(reference: str, _by: Any) -> str:
         raise LookupError(f"{reference} holds nothing")
 
     with pytest.raises(FederationRefused):

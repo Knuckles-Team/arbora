@@ -38,6 +38,11 @@ STALE_REASONS: Mapping[str, str] = MappingProxyType(
 
 CODE_MESSAGES: Mapping[str, str] = MappingProxyType(
     {
+        "SECRET_REFERENCE_REFUSED": (
+            "You can name only a secret of your own tenant: "
+            "openbao:<mount>/tenants/<tenant>/<path>#<field>. "
+            "The operator can name others in the configuration"
+        ),
         "PEER_UNREACHABLE": (
             "The peer received nothing: it is safe to send the request again, with a "
             "new idempotency key"

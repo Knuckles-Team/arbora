@@ -465,6 +465,7 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
   - Files: `arbora/mcp_server/process_identity.py`, `docs/identity.md` and new: `tests/test_real_boot_converted_store.py`.
 - [x] T9639 ARBORA-IDENTITY-R062 Arbora and a directory disable a person independently. Bound to tests/identity/test_disabling.py. Size: M.
 - [x] T9640 ARBORA-IDENTITY-R063 A short fault of the engine turns no person away. Bound to tests/identity/test_steady_directory.py. Size: S.
+- [x] T9652 ARBORA-IDENTITY-R064 Arbora reads a secret only for somebody who may name it. Bound to tests/security/test_named_secrets.py. Size: M.
   - Outcome: A converted store must start with a sign-in after the one named call.
   - Refusal triggers: n/a: the row states no refusal of its own.
   - Accept: `pytest tests/mcp_server/test_process_identity_startup.py tests/test_real_boot_converted_store.py -q`.

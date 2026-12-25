@@ -50,7 +50,7 @@ def _params(**changes: Any) -> dict[str, Any]:
         "endpoint": "https://hub.example.org/a2a",
         "card_digest": DIGEST_A,
         "skills": ["search", "plan"],
-        "credential_ref": "openbao:kv/a2a/hub",
+        "credential_ref": "openbao:kv/tenants/tenant-a/hub#TOKEN",
     }
     return {**base, **changes}
 

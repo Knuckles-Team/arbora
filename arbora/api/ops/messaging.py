@@ -122,7 +122,6 @@ NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
 class WebhookSubscribeParams(Params):
     subscription_id: str = Field(min_length=1, max_length=128)
     url: str = Field(max_length=2048)
-    secret_ref: str = Field(max_length=512)
     topics: list[str] = Field(max_length=16)
 
 
@@ -160,14 +159,13 @@ async def handle_webhook_subscribe(
             context.caller.tenant,
             subscription_id=params["subscription_id"],
             url=params["url"],
-            secret_ref=params["secret_ref"],
             topics=list(params["topics"]),
             idempotency_key=context.idempotency_key,
         )
     except InvalidSubscription as invalid:
         from arbora.api.invoke.pipeline import OperationRefused
 
-        raise OperationRefused("INVALID_ARGUMENT", {"field": invalid.field}) from None
+        raise OperationRefused(invalid.code, {"field": invalid.field}) from None
     return {"value": record}
 
 
@@ -187,9 +185,10 @@ async def handle_webhook_list(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     del params, op
-    return {
-        "value": {"subscriptions": await _store(context).list(context.caller.tenant)}
-    }
+    from arbora.messaging.memory_subscriptions import shown_all
+
+    held = await _store(context).list(context.caller.tenant)
+    return {"value": {"subscriptions": shown_all(held)}}
 
 
 class InboxSendParams(Params):

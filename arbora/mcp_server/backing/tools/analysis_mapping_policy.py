@@ -8,6 +8,7 @@ from typing import Any
 
 from arbora.api.errors import not_served
 from arbora.core.settings import RuntimeConfig
+from arbora.security.named_secrets import OPERATOR, read_named
 
 logger = logging.getLogger(__name__)
 
@@ -80,7 +81,7 @@ def _load_external_mapping_policy_ref(store: Any, policy_ref: str) -> dict[str, 
     policy attached) resolves to an empty policy."""
     if not policy_ref:
         return {}
-    raw = store.resolve_ref(policy_ref)
+    raw = read_named(policy_ref, OPERATOR, store.resolve_ref)
     if (
         not isinstance(raw, str)
         or not raw

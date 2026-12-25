@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from arbora.core.config_admin import HostingDeploymentSettings
 from arbora.core.environment import read_env, read_reference
 from arbora.core.secret_names import is_secret_name
+from arbora.security.named_secrets import OPERATOR, read_named
 
 # Recognized deployment profiles (rungs of docs/guides/deployment-configurations.md).
 PROFILES = ("tiny", "single-node-prod", "enterprise")
@@ -1307,7 +1308,7 @@ def _unresolved_secret_refs(cfg: Any, *, resolve: bool = True) -> list[str]:
                     )
 
                     client = create_secrets_client()
-                resolved = client.resolve_ref(reference)
+                resolved = read_named(reference, OPERATOR, client.resolve_ref)
         except PROBE_FAULTS:  # only an opaque marker escapes
             resolved = None
         if not resolved:

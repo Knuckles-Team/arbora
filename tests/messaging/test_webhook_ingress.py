@@ -31,7 +31,8 @@ def served(monkeypatch: pytest.MonkeyPatch) -> tuple[TestClient, SmsBackend]:
     monkeypatch.setenv("MESSAGING_INTAKE_ENABLED", "true")
     monkeypatch.setenv("KG_DAEMON_ROLE", "host")
     monkeypatch.setattr(
-        "arbora.messaging.backends._channel_http.resolve_secret", lambda ref: "s3cret"
+        "arbora.messaging.backends._channel_http.resolve_secret",
+        lambda ref, by: "s3cret",
     )
     backend = SmsBackend(MessagingConfig(platform="sms"))
     backend._connected = True

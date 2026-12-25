@@ -22,6 +22,7 @@ from types import MappingProxyType
 from typing import Any
 
 from arbora.core.settings import RuntimeConfig
+from arbora.security.named_secrets import OPERATOR, read_named
 
 __all__ = [
     "NO_REQUEST",
@@ -165,7 +166,11 @@ def _resolved(reference: str) -> str:
         resolve_runtime_secret_reference,
     )
 
-    return resolve_runtime_secret_reference(reference) if reference else ""
+    return (
+        read_named(reference, OPERATOR, resolve_runtime_secret_reference)
+        if reference
+        else ""
+    )
 
 
 def _target(scope: Mapping[str, Any]) -> str:

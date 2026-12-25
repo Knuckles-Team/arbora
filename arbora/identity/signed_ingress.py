@@ -22,6 +22,7 @@ from datetime import UTC, datetime
 from typing import Any, Protocol
 
 from arbora.core.environment import read_env
+from arbora.security.named_secrets import OPERATOR, read_named
 from arbora.security.signed_ingress import (
     SCM_INGRESS_PREFIX,
     AdmittedIngress,
@@ -124,7 +125,7 @@ def configured_sources() -> dict[str, ScmSource]:
 def _resolve_secret(ref: str) -> str | None:
     from arbora.security.secrets import create_secrets_client
 
-    return create_secrets_client().resolve_ref(ref)
+    return read_named(ref, OPERATOR, create_secrets_client().resolve_ref)
 
 
 class ScmSignedIngress:

@@ -7,7 +7,7 @@ status ends delivery. Any other status or a transport error retries after
 ``retry_max_attempts`` attempts the delivery is dead and one record goes to the
 KV namespace ``webhook_dead_letters``. Each delivery writes one journal entry
 ``{delivery_id, subscription_id, topic, outcome, attempts, status_code}`` that
-holds no payload. The secret never enters a log.
+holds no payload. Without a signing key nothing is sent and the entry says so. The secret never enters a log.
 """
 
 from __future__ import annotations
@@ -27,6 +27,8 @@ from arbora.messaging.action_dispatch import HttpPost, WebhookSpec, send_webhook
 logger = logging.getLogger(__name__)
 
 DEAD_LETTER_NAMESPACE = "webhook_dead_letters"
+#: Arbora holds no signature key for the subscription; it has to be registered again.
+NO_KEY = "SIGNATURE_KEY_UNAVAILABLE"
 RETRY_MAX_ATTEMPTS = (5, (1, 12))
 RETRY_BASE_S = (2.0, (0.5, 60.0))
 RETRY_CAP_S = (300.0, (1.0, 3600.0))
@@ -132,6 +134,10 @@ class DeliveryRequest:
 
 async def deliver_with_retry(request: DeliveryRequest) -> str:
     """Return ``"delivered"`` or ``"dead"`` after at most ``retry_max_attempts`` tries."""
+    if not request.secret:
+        # Without a key there is no proof of the sender, so nothing leaves.
+        said = {"outcome": "dead", "attempts": 0, "status_code": 0, "reason": NO_KEY}
+        return await _ended(request, said)
     body = canonical_body(request.payload)
     ident = delivery_id(request.subscription_id, request.event_key)
     status_code = 0
@@ -161,18 +167,23 @@ async def deliver_with_retry(request: DeliveryRequest) -> str:
             await request.sleep(
                 min(request.retry_cap_s, request.retry_base_s * 2 ** (attempts - 1))
             )
+    said = {"outcome": outcome, "attempts": attempts, "status_code": status_code}
+    return await _ended(request, said)
+
+
+async def _ended(request: DeliveryRequest, said: dict[str, Any]) -> str:
+    """Write down how a delivery ended; a dead one also as a dead letter."""
+    ident = delivery_id(request.subscription_id, request.event_key)
     entry = {
         "delivery_id": ident,
         "subscription_id": request.subscription_id,
         "topic": request.topic,
-        "outcome": outcome,
-        "attempts": attempts,
-        "status_code": status_code,
+        **said,
     }
     request.journal(entry)
-    if outcome == "dead":
+    if said["outcome"] == "dead":
         await request.dead_letter(
             {**entry, "event_key": request.event_key, "failed_at": request.clock()}
         )
         logger.warning("webhook delivery dead: %s", ident)
-    return outcome
+    return str(said["outcome"])

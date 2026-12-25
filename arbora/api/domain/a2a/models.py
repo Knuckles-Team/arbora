@@ -440,12 +440,14 @@ class A2AStreamingAuthority(Protocol):
 class A2APushTarget(WireModel):
     """One webhook a task's terminal state is pushed to (ARBORA-A2A-R013.1).
 
-    ``token_ref`` is a secrets-backend reference, never a token value.
+    ``has_token`` says that the person gave a token for this receiver; never its value.
+    ``signature_key`` is random, and only the answer to the registration shows it.
     """
 
     task_id: str = Field(min_length=1, max_length=512)
     url: str = Field(min_length=1, max_length=2048)
-    token_ref: str | None = Field(default=None, min_length=1, max_length=512)
+    has_token: bool = False
+    signature_key: str = Field(default="", repr=False)
 
 
 @runtime_checkable
@@ -453,7 +455,7 @@ class A2APushNotificationAuthority(Protocol):
     """Durable push-notification delivery authority for task state changes."""
 
     def register_push_target(
-        self, task_id: str, target_url: str, token_ref: str | None = None
+        self, task_id: str, target_url: str, token: str = ""
     ) -> Any: ...
 
 

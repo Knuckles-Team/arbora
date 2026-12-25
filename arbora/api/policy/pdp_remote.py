@@ -28,6 +28,8 @@ from urllib.parse import SplitResult, urlsplit, urlunsplit
 import httpx
 from eunomia_core import enums, schemas
 
+from arbora.security.named_secrets import OPERATOR, read_named
+
 __all__ = [
     "UNAVAILABLE_REASON",
     "EmbeddedPolicy",
@@ -206,7 +208,7 @@ def _api_key(reference: str | None) -> str | None:
     from scion_sdk.credentials.resolution import resolve_secret_reference
 
     try:
-        value = resolve_secret_reference(reference)
+        value = read_named(reference, OPERATOR, resolve_secret_reference)
     except Exception as exc:
         raise ValueError("Eunomia API key reference could not be resolved") from exc
     if not 16 <= len(value) <= 4_096 or any(c in value for c in "\r\n\x00"):

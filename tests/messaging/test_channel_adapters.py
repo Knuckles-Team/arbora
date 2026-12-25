@@ -172,7 +172,7 @@ async def _inbound(platform: str, monkeypatch: pytest.MonkeyPatch) -> None:
     elif backend.inbound_mode == "webhook":
         monkeypatch.setattr(
             "arbora.messaging.backends._channel_http.resolve_secret",
-            lambda ref: "s3cret",
+            lambda ref, by: "s3cret",
         )
         body = json.dumps(sample).encode()
         with pytest.raises(InboundSignatureInvalid):

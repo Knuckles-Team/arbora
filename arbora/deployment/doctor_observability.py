@@ -10,6 +10,7 @@ from typing import Any
 from arbora.core.environment import read_env
 from arbora.deployment.doctor_support import PROBE_FAULTS
 from arbora.security.error_surface import carry_errors
+from arbora.security.named_secrets import OPERATOR, read_named
 
 from .doctor_support import _result
 
@@ -112,10 +113,22 @@ def _otel_prove_credentials(cfg: Any, posture: SimpleNamespace) -> None:
     )
 
     if posture.header_auth:
-        resolve_runtime_secret_reference(cfg.otel_exporter_otlp_headers_ref)
+        read_named(
+            cfg.otel_exporter_otlp_headers_ref,
+            OPERATOR,
+            resolve_runtime_secret_reference,
+        )
     elif posture.key_auth:
-        resolve_runtime_secret_reference(cfg.otel_exporter_otlp_public_key_ref)
-        resolve_runtime_secret_reference(cfg.otel_exporter_otlp_secret_key_ref)
+        read_named(
+            cfg.otel_exporter_otlp_public_key_ref,
+            OPERATOR,
+            resolve_runtime_secret_reference,
+        )
+        read_named(
+            cfg.otel_exporter_otlp_secret_key_ref,
+            OPERATOR,
+            resolve_runtime_secret_reference,
+        )
     else:
         resolve_langfuse_credentials(agent_config=cfg)
 

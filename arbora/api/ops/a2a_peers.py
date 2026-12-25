@@ -3,7 +3,8 @@
 ``a2a.peer.register``, ``a2a.peer.delete`` and ``a2a.peer.list`` keep the peers this
 tenant may call. Peers persist in ``~/.config/arbora/a2a_peers.yml`` under the key
 ``peers``. A peer holds ``name``, ``endpoint``, ``card_digest``, ``skills``,
-``credential_ref`` and ``refreshed_at``; the credential is only ever a reference.
+``credential_ref`` and ``refreshed_at``; the credential is only ever a reference, and one
+that a caller registers names a secret of their own tenant (ARBORA-IDENTITY-R064).
 Register replaces the record of the same name, so it is its own replay owner; a
 refresh that changes the card digest appends a revision (caller and time), and the
 newest 50 are kept. A foreign tenant's peer answers exactly like an absent one.
@@ -27,6 +28,7 @@ from pydantic import Field
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import _common
 from arbora.api.registry import Effect, OpSpec
+from arbora.security.named_secrets import may_name, of_tenant
 
 #: The replay owner of each write: the registry file replaces or removes by name, so
 #: a repeated request leaves the same state and appends no second revision.
@@ -38,7 +40,7 @@ NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
 )
 PEERS_FILE = "a2a_peers.yml"
 MAX_REVISIONS = 50
-_REFERENCE = re.compile(r"^(openbao|vault|env|secret):[A-Za-z0-9_./-]{1,200}$")
+_REFERENCE = re.compile(r"^(openbao|vault|env|secret):[A-Za-z0-9_./#@-]{1,200}$")
 _LOOPBACK = frozenset({"localhost", "127.0.0.1", "::1"})
 
 
@@ -70,10 +72,17 @@ def _refuse(code: str, **details: Any) -> OperationRefused:
     return OperationRefused(code, details)
 
 
-def _validate(request: PeerRegisterParams) -> None:
-    if not _REFERENCE.fullmatch(request.credential_ref):
+def _check_credential(reference: str, tenant: str) -> None:
+    if not _REFERENCE.fullmatch(reference):
         # Only a reference to a secret is stored; a value-shaped string is refused.
         raise _refuse("PEER_CREDENTIAL_VALUE")
+    if not may_name(reference, of_tenant(tenant)):
+        # Arbora would send the value to the peer, so it must be a secret of this tenant.
+        raise _refuse("SECRET_REFERENCE_REFUSED", field="credential_ref")
+
+
+def _validate(request: PeerRegisterParams, tenant: str) -> None:
+    _check_credential(request.credential_ref, tenant)
     parts = urlsplit(request.endpoint)
     host = (parts.hostname or "").lower()
     if not parts.netloc or (
@@ -212,8 +221,8 @@ async def handle_peer_register(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     request = PeerRegisterParams.model_validate(dict(params))
-    _validate(request)
     caller = context.caller
+    _validate(request, str(caller.tenant))
     return {
         "value": _registry(context).register(caller.tenant, caller.principal, request)
     }

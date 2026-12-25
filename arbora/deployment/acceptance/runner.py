@@ -29,6 +29,8 @@ from scion_sdk.credentials.references import SecretReferenceError
 from scion_sdk.credentials.resolution import resolve_secret_reference
 from scion_sdk.credentials.resolver import CredentialUnavailableError
 
+from arbora.security.named_secrets import OPERATOR, read_named
+
 #: Results a row may carry. GAP is an environment gap, never a pass.
 RESULTS = ("PASS", "FAIL", "GAP", "SKIP")
 _REQUIRED = frozenset({"gateway_url", "ca_bundle", "token"})
@@ -230,7 +232,9 @@ def secret_minter(reference: str) -> Callable[[], str]:
 
     def mint() -> str:
         try:
-            value = str(resolve_secret_reference(reference) or "").strip()
+            value = str(
+                read_named(reference, OPERATOR, resolve_secret_reference) or ""
+            ).strip()
         except (SecretReferenceError, CredentialUnavailableError) as exc:
             raise AcceptanceConfigError(
                 f"token reference does not resolve ({type(exc).__name__})"

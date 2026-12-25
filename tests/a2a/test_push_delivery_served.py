@@ -75,7 +75,7 @@ def test_push_survives_restart_and_dead_letters() -> None:
     first = world(post=_PostByHost(200), max_attempts=3)
     seed_task(first)
     client = _client(first)
-    assert _set(client, GOOD, tokenRef="vault:a2a/token").status_code == 200
+    assert _set(client, GOOD).status_code == 200
     assert _set(client, BAD).status_code == 200
     first.items.rows[ITEM_ID]["status"] = "succeeded"
 
@@ -98,7 +98,9 @@ def test_push_survives_restart_and_dead_letters() -> None:
 
     # The host stops here. A new process reads the queue from the engine alone.
     post = _PostByHost(200)
-    second = world(first.items, clock=first.clock, post=post, max_attempts=3)
+    second = world(
+        first.items, clock=first.clock, post=post, max_attempts=3, place=first.place
+    )
     asyncio.run(second.worker.run_once((second.who,)))
     for _ in range(2):
         second.clock.now += 600
