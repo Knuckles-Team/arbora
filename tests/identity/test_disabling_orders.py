@@ -112,6 +112,28 @@ def test_an_outage_at_any_request_leaves_nobody_alone(
             assert world.is_true, where
 
 
+@pytest.mark.parametrize("how", ["never", "done", "later"])
+@pytest.mark.parametrize("words", _PAIRS, ids=" and ".join)
+def test_one_lost_answer_never_costs_an_administrator_the_truth(
+    by_hand: _Make, words: list[str], how: str
+) -> None:
+    """Only one answer is missing. Whom an administrator put out is out and marked."""
+    for before, dies in itertools.product(_BEFORE, range(1, _STEPS + 1)):
+        for order in orders(_STEPS, 2):
+            world = _start(by_hand, before)
+            slow = Running(world, words[0], Caller(world, dies, how, once=True))
+            other = Running(world, words[1])
+            overlapping([slow, other], order)
+            where = (before, words, dies, order, slow.answer, other.answer)
+            assert slow.is_honest, where
+            if words[0] in _TAKES_OUT:
+                # It may have put the person out off the record, just after the other
+                # call was done. That counts as the later word, and it is marked now.
+                assert _is_sound(slow) and world.is_true, where
+            else:
+                assert other.is_honest, where
+
+
 @pytest.mark.parametrize("words", _PAIRS, ids=" and ".join)
 def test_a_call_that_was_held_up_too_long_changes_nothing(
     by_hand: _Make, words: list[str]

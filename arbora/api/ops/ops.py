@@ -36,6 +36,7 @@ from arbora.api.ops.engine_calls import (
 )
 from arbora.api.registry import Effect, OpSpec
 from arbora.api.registry.offer import not_offered
+from arbora.identity.engine_admin import IdentityRefused
 from arbora.observability.state import HealthState
 
 _logger = logging.getLogger(__name__)
@@ -220,6 +221,7 @@ async def handle_ops_doctor(
         context.services.get("health"), value["checks"]
     )
     value["checks"] = _with_open_removals(context, value["checks"])
+    value["checks"] |= await _in_beside_a_mark(context)
     return {"value": value}
 
 
@@ -228,9 +230,28 @@ def _with_open_removals(context: Any, checks: Mapping[str, Any]) -> dict[str, An
     still_in = sorted(getattr(context.services.get("identity_admin"), "still_in", ()))
     if not still_in:
         return dict(checks)
-    named = ", ".join(still_in[:_MOST_NAMED])
-    said = f"{len(still_in)} not taken out yet, the directory must repeat it: {named}"
-    return {**checks, "directory_removals": said}
+    said = f"{len(still_in)} not taken out yet, the directory must repeat it"
+    return {**checks, "directory_removals": f"{said}: {_named(still_in)}"}
+
+
+def _named(people: list[str]) -> str:
+    return ", ".join(people[:_MOST_NAMED])
+
+
+async def _in_beside_a_mark(context: Any) -> dict[str, str]:
+    """Name by id who is active although they were disabled, and what helps (R062)."""
+    read = getattr(context.services.get("identity_admin"), "in_beside_a_mark", None)
+    if read is None:
+        return {}
+    try:
+        people = await read()
+    except (IdentityRefused, RuntimeError, OSError):
+        _logger.warning("who is active beside a mark is unknown", exc_info=True)
+        return {"active_beside_a_mark": "unknown: the accounts could not be read"}
+    if not people:
+        return {}
+    said = f"{len(people)} active although disabled; disable or enable each once more"
+    return {"active_beside_a_mark": f"{said}: {_named(people)}"}
 
 
 async def handle_ops_config(

@@ -197,7 +197,7 @@ async def test_role_assign_sends_one_binding_change_and_names_unknown_role() -> 
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R062")
-async def test_an_account_disabled_without_a_record_is_reported_as_disabled(
+async def test_an_account_disabled_without_a_record_says_what_is_uncertain(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     port = RecordingPort({})
@@ -212,7 +212,7 @@ async def test_an_account_disabled_without_a_record_is_reported_as_disabled(
         )
     assert refused.value.code == "ACCOUNT_CHANGE_UNRECORDED"
     told = CODE_MESSAGES[refused.value.code]
-    assert "is disabled" in told and "again" in told
+    assert "was set to disabled" in told and "can undo it" in told and "again" in told
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R018.4")

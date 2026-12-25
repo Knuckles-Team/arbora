@@ -7,6 +7,7 @@ so an order is a list of names and each order can be run again.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from collections.abc import Callable, Generator, Iterator, Sequence
 from types import SimpleNamespace
 from typing import Any
@@ -77,22 +78,30 @@ class Caller:
     """The engine for one call. From request ``dies`` on, no answer comes any more.
 
     ``how`` says what became of that request: it never came, it was done, or it is done
-    later.
+    later. With ``once`` only that one answer is missing.
     """
 
-    def __init__(self, world: World, dies: int = 0, how: str = "never") -> None:
+    def __init__(
+        self, world: World, dies: int = 0, how: str = "never", once: bool = False
+    ) -> None:
         self._world, self._dies, self._how, self.asked = world, dies, how, 0
+        self._once = once
 
     async def _asks(self, does: Callable[[], Any], sets: bool = False) -> Any:
         await Step(sets=sets)
         self.asked += 1
-        if not self._dies or self.asked < self._dies:
+        if self._answers:
             return does()
         if self.asked == self._dies and self._how == "done":
             does()
         if self.asked == self._dies and self._how == "later":
             self._world.late.append(does)
         raise IdentityUnavailable("away")
+
+    @property
+    def _answers(self) -> bool:
+        over = self._once and self.asked > self._dies
+        return over or not self._dies or self.asked < self._dies
 
     async def identity(self, *call: Any, expect: str) -> Any:
         _client, _claims, _family, op, request = call
@@ -212,6 +221,11 @@ def _come_late(world: World) -> None:
             continue
 
 
+def _asyncio(wait: Callable[[float], Any]) -> SimpleNamespace:
+    """What the module takes from asyncio, with the waits of the test."""
+    return SimpleNamespace(sleep=wait, timeout=lambda _s: contextlib.nullcontext())
+
+
 @pytest.fixture
 def by_hand(monkeypatch: pytest.MonkeyPatch) -> Callable[[], World]:
     """Makes worlds whose waits and clock are driven by the test."""
@@ -220,11 +234,15 @@ def by_hand(monkeypatch: pytest.MonkeyPatch) -> Callable[[], World]:
     async def wait(_seconds: float) -> None:
         await Step(waits=True)
 
+    async def let_others(_turn: int) -> None:
+        await Step()
+
     def world() -> World:
         held[:] = [World()]
         return held[0]
 
-    monkeypatch.setattr(disabling, "asyncio", SimpleNamespace(sleep=wait))
+    monkeypatch.setattr(disabling, "asyncio", _asyncio(wait))
+    monkeypatch.setattr(disabling, "_let_others", let_others)
     monkeypatch.setattr(disabling, "_now_ms", lambda: held[0].now_ms)
     monkeypatch.setattr(disabling, "_WAITS", 6)
     return world
@@ -239,5 +257,5 @@ def time_flies(monkeypatch: pytest.MonkeyPatch) -> None:
         clock[0] += int(seconds * 1000)
         await asyncio.sleep(0)
 
-    monkeypatch.setattr(disabling, "asyncio", SimpleNamespace(sleep=wait))
+    monkeypatch.setattr(disabling, "asyncio", _asyncio(wait))
     monkeypatch.setattr(disabling, "_now_ms", lambda: clock[0])

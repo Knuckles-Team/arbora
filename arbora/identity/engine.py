@@ -46,13 +46,23 @@ class IdentityUnavailable(RuntimeError):
     """Required authoritative response is absent or outside its contract."""
 
 
+class TokensStillCount(IdentityUnavailable):
+    """The right is taken, and older tokens of the person could not be ended."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "the right is taken, but older tokens could not be ended; repeat"
+        )
+
+
 class ChangeUnrecorded(IdentityUnavailable):
-    """The account is out as asked, and arbora could not write down that it did that."""
+    """The account was set as asked, and arbora could not finish the record of that."""
 
     def __init__(self, status: str) -> None:
         super().__init__(
-            f"the account is {status}, but arbora could not record that it did this; "
-            "send the same call again to record it"
+            f"the account was set to {status}, but arbora could not finish its record "
+            "of that, so another change under way can undo it; look at the account and "
+            "send the same call again"
         )
 
 

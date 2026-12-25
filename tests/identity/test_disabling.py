@@ -13,6 +13,7 @@ import pytest
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import identity, ops
+from arbora.identity import disabling
 from arbora.identity.disabling import (
     EDGES,
     DisablingAdmin,
@@ -23,6 +24,8 @@ from arbora.identity.disabling import (
 )
 from arbora.identity.engine import ChangeUnrecorded, IdentityUnavailable
 from arbora.identity.engine_admin import IdentityRefused
+from arbora.identity.ports import ending_tokens
+from arbora.identity.token_cutoffs import TokenCutoffs
 from tests.identity._scim_engine import Engine, marked
 from tests.identity._two_calls import time_flies as time_flies
 
@@ -243,7 +246,7 @@ async def test_a_refused_disabling_leaves_no_mark(
 
 @pytest.mark.parametrize("event", [_E.ARBORA_DISABLES, _E.DIRECTORY_DISABLES])
 async def test_without_the_marks_the_caller_learns_that_nothing_is_finished(
-    monkeypatch: pytest.MonkeyPatch, event: StandingEvent
+    time_flies: None, monkeypatch: pytest.MonkeyPatch, event: StandingEvent
 ) -> None:
     """Arbora's word is done all the same. The directory sends its call again."""
     engine = _engine()
@@ -259,7 +262,7 @@ async def test_without_the_marks_the_caller_learns_that_nothing_is_finished(
     by_arbora = event is _E.ARBORA_DISABLES
     assert engine.status.get(ADA) == ("disabled" if by_arbora else None)
     assert isinstance(told.value, ChangeUnrecorded) is by_arbora
-    assert ("the account is disabled" in str(told.value)) is by_arbora
+    assert ("was set to disabled" in str(told.value)) is by_arbora
     await _does(admin, event)
     assert await admin.standing(ADA) is EDGES[_S.FREE, event]
     await _does(admin, _E.DIRECTORY_ENABLES)
@@ -267,6 +270,7 @@ async def test_without_the_marks_the_caller_learns_that_nothing_is_finished(
 
 
 async def test_nobody_is_called_disabled_when_the_engine_did_not_do_it(
+    time_flies: None,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     engine = _engine()
@@ -327,21 +331,19 @@ async def test_of_two_words_at_once_both_count(
 
 
 @pytest.mark.usefixtures("time_flies")
-async def test_a_refused_repeat_leaves_no_mark_of_the_first_try(
+async def test_a_refused_second_try_leaves_no_mark_of_the_first(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The engine went away at the first try, and then refuses the last administrator."""
     engine = _engine()
     admin = marked(engine)
-    faults: list[Exception] = [
-        IdentityUnavailable("away"),
-        IdentityRefused("IDENTITY_PRECONDITION_FAILED"),
-    ]
+    refused = IdentityRefused("IDENTITY_PRECONDITION_FAILED")
+    faults: list[Exception] = [IdentityUnavailable("away"), refused, refused]
     with monkeypatch.context() as patch:
         patch.setattr(engine, "set_status", lambda **_request: _raise(faults.pop(0)))
-        for kind in (IdentityUnavailable, IdentityRefused):
-            with pytest.raises(kind):
-                await _does(admin, _E.ARBORA_DISABLES)
+        with pytest.raises(IdentityRefused):
+            await _does(admin, _E.ARBORA_DISABLES)
+    assert not faults
     assert await admin.standing(ADA) is _S.FREE
     await _does(admin, _E.DIRECTORY_ENABLES)
     assert engine.status.get(ADA, "active") == "active"
@@ -435,6 +437,112 @@ async def test_whom_a_directory_could_not_take_out_is_named_until_it_is_done(
     assert ADA in checks["directory_removals"] and checks["engine"] == "ok"
     await _does(admin, _E.DIRECTORY_DISABLES)
     assert ops._with_open_removals(context, {"engine": "ok"}) == {"engine": "ok"}
+
+
+@pytest.mark.parametrize("many", [2, 16, 32])
+async def test_an_administrator_wins_against_many_calls_of_a_directory(
+    many: int,
+) -> None:
+    """Being second at the record is no outage, so nothing is done past it."""
+    engine = _engine()
+    admin = marked(engine)
+    await _does(admin, _E.DIRECTORY_DISABLES)
+    directory = [_does(admin, _E.DIRECTORY_ENABLES) for _ in range(many)]
+    others = asyncio.gather(*directory, return_exceptions=True)
+    told = await _does(admin, _E.ARBORA_DISABLES)
+    assert told["status"] == engine.status[ADA] == "disabled", told
+    assert await admin.standing(ADA) is _S.BY_ARBORA
+    assert not [one for one in await others if isinstance(one, Exception)]
+
+
+async def test_a_lost_answer_is_no_promise_that_somebody_is_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A directory enables, and stops just before it sets the account (F1)."""
+    engine = _engine()
+    admin = marked(engine)
+    await _does(admin, _E.DIRECTORY_DISABLES)
+    stopped, goes_on = asyncio.Event(), asyncio.Event()
+    slow = marked(engine).for_directory()
+    sets = slow._set
+
+    async def held(*call: Any) -> Any:
+        stopped.set()
+        await goes_on.wait()
+        return await sets(*call)
+
+    monkeypatch.setattr(slow, "_set", held)
+    enabling = asyncio.create_task(_sets(slow, "active"))
+    await stopped.wait()
+    monkeypatch.setattr(admin, "_records", _OneLost(engine.marks))
+    putting_out = asyncio.create_task(_does(admin, _E.ARBORA_DISABLES))
+    await asyncio.sleep(0.01)
+    goes_on.set()
+    told = await putting_out
+    await asyncio.gather(enabling, return_exceptions=True)
+    assert told["status"] == "disabled" == engine.status[ADA]
+    assert await admin.standing(ADA) is _S.BY_ARBORA
+
+
+class _OneLost:
+    """The records, whose first answer does not come."""
+
+    def __init__(self, records: Any) -> None:
+        self._records, self._lost = records, False
+
+    async def get(self, key: str) -> Any:
+        if not self._lost:
+            self._lost = True
+            raise TimeoutError
+        return await self._records.get(key)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._records, name)
+
+
+async def test_without_the_whole_store_the_answer_names_what_is_uncertain(
+    time_flies: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The times of the tokens lie in the same store, so they can not be written either."""
+    engine = _engine()
+
+    async def away() -> Any:
+        raise ConnectionError("away")
+
+    port = ending_tokens(engine, TokenCutoffs(away, "g", lambda: {"principal": "p"}))
+    with pytest.raises(ChangeUnrecorded, match="can undo it"):
+        await _sets(port, "disabled")
+    assert engine.status[ADA] == "disabled"
+
+
+class _Directory(Engine):
+    def list(self, after: str | None = None, limit: int = 0) -> Any:
+        names = sorted(who for who in self.accounts if who > (after or ""))
+        return [{"principal_id": n} | self._status_of(n) for n in names[:limit]]
+
+
+async def test_doctor_names_who_is_in_although_they_were_disabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    engine = _Directory(**{"s-ada": ADA, "s-bob": "usr:bob", "s-cid": "usr:cid"})
+    monkeypatch.setattr(disabling, "_PAGE", 2)
+    admin = marked(engine)
+    context = SimpleNamespace(services={"identity_admin": admin})
+    assert await ops._in_beside_a_mark(context) == {}
+    for event in (_E.DIRECTORY_DISABLES, _E.ARBORA_DISABLES):
+        await _does(admin, event)
+    engine.status[ADA] = "active"  # a late request of the engine
+    told = await ops._in_beside_a_mark(context)
+    assert "1 active" in told["active_beside_a_mark"]
+    assert told["active_beside_a_mark"].endswith(f"each once more: {ADA}")
+    await _does(admin, _E.ARBORA_DISABLES)
+    assert await ops._in_beside_a_mark(context) == {}
+    monkeypatch.setattr(engine.marks, "scan", _away)
+    assert "unknown" in (await ops._in_beside_a_mark(context))["active_beside_a_mark"]
+
+
+async def _away(*_args: Any) -> Any:
+    raise IdentityUnavailable("away")
 
 
 def test_only_a_directory_speaks_as_one() -> None:

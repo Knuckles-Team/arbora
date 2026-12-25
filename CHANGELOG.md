@@ -20,7 +20,8 @@
 - Enabling a person who was removed for good refuses with `USER_REMOVED`. Before, it named the last administrator.
 - `ops.doctor` lists by id whom a directory wants out and who still has access, because arbora could not write that down.
 - `confirm=true` in a connector call no longer replaces an approval. A tool that has this argument asks a person, and so does each call that brings it or a similar word such as `approved`, also when the tool calls itself a read. A tool without such an argument refuses it by name. Before, some of these calls ran without a question.
-- When arbora disables or removes a person and can not record that, the call refuses with `ACCOUNT_CHANGE_UNRECORDED`. The account is out then, and the same call sent again records it.
+- When arbora disables or removes a person and can not record that, it goes on trying for 12 seconds. After that the call refuses with `ACCOUNT_CHANGE_UNRECORDED`. The account was set then, but another change under way can undo it. Look at the account, and send the same call again.
+- `ops.doctor` lists by id who is active although arbora or a directory disabled them. Disable or enable such a person once more to repair it.
 - A program run also starts when the temporary folder has a long path: arbora then uses `XDG_RUNTIME_DIR`. Without a short folder the refusal says to set `TMPDIR`. Before, it failed without a reason.
 - A connector that is registered, changed or enabled while arbora runs is read at once. Before, it waited for its first use or up to 30 minutes.
 - A toolset or client that an agent opens straight to a server refuses a tool that would ask a person, and names `fleet.call` as the way to go. Before, such a call ran without a question.

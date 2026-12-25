@@ -37,6 +37,9 @@ class Records:
     async def get(self, key: str) -> tuple[bytes | None, int]:
         return self.held.get(key, (None, 0))
 
+    async def asker(self) -> tuple[None, dict[str, str]]:
+        return None, {"principal": "arbora"}
+
     async def scan(self, prefix: str) -> list[tuple[str, bytes]]:
         rows = sorted(self.held.items())
         return [(key, held) for key, (held, _) in rows if key.startswith(prefix)]

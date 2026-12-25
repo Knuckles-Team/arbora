@@ -82,6 +82,10 @@ class ProcessRecords:
             with client_scope(client, dict(self._process())):
                 await append_event(client, op, status, request_id, evidence)
 
+    async def asker(self) -> tuple[Any, Mapping[str, Any]]:
+        """The client and the claims of arbora's process, to ask the engine more."""
+        return await self._connect(), dict(self._process())
+
     async def get(self, key: str) -> tuple[Any, int]:
         """The stored value and its version; ``None`` and 0 where there is none."""
         from medulla.generated.storage import send_kv_get

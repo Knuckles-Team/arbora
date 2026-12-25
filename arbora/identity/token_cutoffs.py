@@ -17,7 +17,7 @@ from typing import Any
 
 from arbora.security.token_age import ALWAYS, Cutoff
 
-from .engine import IdentityUnavailable
+from .engine import IdentityUnavailable, TokensStillCount
 from .present_person import reached_roles
 from .process_records import ANSWER_S, ProcessRecords, client_is_loaded
 
@@ -153,15 +153,15 @@ class CutoffAdmin:
             client, claims, family, op, request, expect=expect
         )
         if not ended:
-            raise IdentityUnavailable(
-                "the right is taken, but older tokens could not be ended; repeat"
-            )
+            raise TokensStillCount
         return done
 
     async def _end_tokens(self, person: str, family: str) -> bool:
         """Whether the time was written; the right is taken in any case."""
+        await client_is_loaded()
         try:
-            await self._cutoffs.move(person, _times(family, int(time.time())))
+            async with asyncio.timeout(ANSWER_S):
+                await self._cutoffs.move(person, _times(family, int(time.time())))
         except (RuntimeError, OSError, ValueError, KeyError, TypeError) as fault:
             logger.error(
                 "older tokens of a person who loses a right still count",

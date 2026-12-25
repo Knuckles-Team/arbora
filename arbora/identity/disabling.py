@@ -18,11 +18,16 @@ state of the account follows from the marks. Each call goes the same way:
 A call that stopped halfway stays on the record, and its last request may still reach the
 engine. So the next call waits until the time of the stopped one is over, and sets the state
 once more before it answers.
+
+An administrator who disables a person is not sent away at the first fault. When the record
+does not answer, arbora disables the account past it and goes on trying to write the mark.
+Only the mark holds against a call that is under way, so without it nothing is promised.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import secrets
@@ -34,7 +39,7 @@ from functools import reduce
 from types import MappingProxyType
 from typing import Any
 
-from .engine import ChangeUnrecorded, IdentityUnavailable
+from .engine import ChangeUnrecorded, IdentityUnavailable, TokensStillCount
 from .engine_admin import IdentityRefused
 
 logger = logging.getLogger(__name__)
@@ -54,18 +59,27 @@ __all__ = [
 ]
 
 NAMESPACE = "arbora.identity.disabled"
-_TRIES = 8
-#: How long a call may change the account, counted from the moment it was written down.
+#: How often a call writes a record that others write at the same time.
+_TRIES = 40
+#: How often a call sets the account once more because another one stopped.
+_ROUNDS = 8
+#: How long a call may begin to change the account, from the moment it was written down.
 _CHANGES_MS = 5_000
-#: After this time also its last request, which has five seconds, is through or given up.
-_OVER_MS = 12_000
+#: The time of one change: two seconds to end the tokens, and five for the engine.
+_ONE_CHANGE_S = 7
+#: After this time also the last request of a call is through or given up.
+_OVER_MS = _CHANGES_MS + _ONE_CHANGE_S * 1000
 #: How long and how often a call waits for the others; longer than one of them can take.
 _WAIT_S, _WAITS = 0.05, 300
+#: How long an administrator's call waits before it tries again after a fault.
+_AGAIN_S = 0.5
 _OTHERS = "another change of this account is still under way; send the call again"
 _BUSY = "the marks of an account are written all the time"
 _ACTIVE, _DISABLED, _GONE = "active", "disabled", "deprovisioned"
 #: The key of a request to enable that also ends the word of a directory; never sent on.
 DIRECTORY_TOO = "directory_too"
+#: How many accounts one answer of the engine lists.
+_PAGE = 1000
 #: The field of the record with the calls that are under way.
 _CALLS = "under_way"
 #: The audit event of an administrator who ends the word of a directory.
@@ -73,6 +87,10 @@ ENDED_EVENT = "identity.directory_word.end"
 
 #: Writes one audit event: its status, the id of the request and the evidence.
 Audit = Callable[[str, str, Mapping[str, str]], Awaitable[None]]
+
+
+class _Contended(IdentityUnavailable):
+    """Other calls at the same account were first. Nothing is out of order."""
 
 
 class Standing(StrEnum):
@@ -287,9 +305,12 @@ def _without_call(marks: Marks, call: _Call) -> Marks:
 
 
 def _still_running(marks: Marks, now_ms: int) -> dict[str, int]:
-    """The calls whose time is not over; one from before can change nothing any more."""
+    """The calls whose time is not over; one from before can change nothing any more.
+
+    A time far ahead comes from a host with a wrong clock and stops nobody.
+    """
     calls = marks.under_way.items()
-    return {name: at for name, at in calls if now_ms - at < _OVER_MS}
+    return {name: at for name, at in calls if abs(now_ms - at) < _OVER_MS}
 
 
 async def _only_logged(status: str, request: str, evidence: Mapping[str, str]) -> None:
@@ -298,6 +319,11 @@ async def _only_logged(status: str, request: str, evidence: Mapping[str, str]) -
 
 def _now_ms() -> int:
     return time.time_ns() // 1_000_000
+
+
+async def _let_others(turn: int) -> None:
+    """Wait a moment, each call another one, so that of many calls one gets through."""
+    await asyncio.sleep(secrets.randbelow(20 << min(turn, 4)) / 1000)
 
 
 @dataclass(frozen=True, slots=True)
@@ -367,7 +393,7 @@ class DisablingAdmin:
     async def _takes_out(self, call: _Call) -> Any:
         """Disable, and keep in mind whom a directory could not take out yet."""
         try:
-            done = await self._disable(call)
+            done = await self._disable_by_side(call)
         except IdentityRefused:
             self.still_in.discard(call.principal)
             raise
@@ -406,17 +432,19 @@ class DisablingAdmin:
 
         An account that is out with no mark was disabled past arbora, so it stays out.
         """
-        for _ in range(_TRIES):
+        for turn in range(_TRIES):
             held, version = await self._held(call.principal)
             if held.directory is not None or held.under_way:
                 return None
             found = await self._found(call)
             if (await self._held(call.principal))[1] != version:
-                continue  # somebody changed the marks, and maybe the account
+                # Somebody changed the marks, and maybe the account.
+                await _let_others(turn)
+                continue
             if held.state is Standing.FREE:
                 return {"status": found}
             return held.answer() if found in (held.status, _GONE) else None
-        raise IdentityUnavailable(_BUSY)
+        raise _Contended(_BUSY)
 
     async def _ends_the_word(self, call: _Call) -> Any:
         """Enable against a directory that is gone; the audit names who did that."""
@@ -428,38 +456,70 @@ class DisablingAdmin:
         await self._audit("ok", request, evidence)
         return done
 
+    async def _disable_by_side(self, call: _Call) -> Any:
+        """A directory has to send the call again after a fault."""
+        if self._side is Side.DIRECTORY:
+            return await self._disable(call)
+        return await self._disable_for_sure(call)
+
+    async def _disable_for_sure(self, call: _Call) -> Any:
+        """Out and marked, or an error that says what is uncertain."""
+        until = _now_ms() + _OVER_MS
+        while True:
+            is_last = _now_ms() >= until
+            # A request of an earlier try may still arrive, so that try stays written down.
+            again = replace(call, name=secrets.token_hex(8))
+            try:
+                return await self._disable(again)
+            except (RuntimeError, OSError) as fault:
+                await self._without_a_mark(call, fault, is_last)
+            await asyncio.sleep(_AGAIN_S)
+
     async def _disable(self, call: _Call) -> Any:
-        try:
-            await self._adopt(call)
-            before = await self._begin(call, (self._side,), call.mark())
-        except (RuntimeError, OSError) as unwritten:
-            # Without a mark an account counts as disabled by arbora. So arbora's own word
-            # is done all the same, and a directory has to send the call again.
-            if self._side is not Side.ARBORA:
-                raise
-            await self._set(call, call.status)
-            raise ChangeUnrecorded(call.status) from unwritten
+        await self._adopt(call)
+        before = await self._begin(call, (self._side,), call.mark())
         return await self._finish(call, before, (self._side,))
+
+    async def _without_a_mark(
+        self, call: _Call, fault: Exception, is_last: bool
+    ) -> None:
+        """Put the person out although the record does not answer; raises at the last try.
+
+        That is off the record, so a call under way can undo it. Where others were only
+        first, the record works, and there the mark decides.
+        """
+        if isinstance(fault, _Contended) and not is_last:
+            return
+        try:
+            with contextlib.suppress(TokensStillCount):
+                await self._set(call, call.status)
+        except (IdentityRefused, RuntimeError, OSError):
+            # A refusal counts on the record only: there it takes back the mark as well.
+            if is_last:
+                raise
+            return
+        if is_last:
+            raise ChangeUnrecorded(call.status) from fault
 
     async def _enable(self, call: _Call, sides: tuple[Side, ...]) -> Any:
         return await self._finish(call, await self._begin(call, sides, None), sides)
 
     async def _finish(self, call: _Call, before: Marks, sides: tuple[Side, ...]) -> Any:
         """The state that follows from the marks, and then the answer."""
-        for _ in range(_TRIES):
+        for _ in range(_ROUNDS):
             await self._settle(call, before, sides)
             held = await self._all_done(call)
             if not held.under_way:
                 return held.answer()
             # A call stopped, and its last request may have changed the account since.
             await self._begin(call, (), None)
-        raise IdentityUnavailable(_BUSY)
+        raise _Contended(_BUSY)
 
     async def _begin(
         self, call: _Call, sides: tuple[Side, ...], mark: Mark | None
     ) -> Marks:
         """Write the marks of ``sides`` and this call; answers what stood there before."""
-        for _ in range(_TRIES):
+        for turn in range(_TRIES):
             held, version = await self._held(call.principal)
             wanted = _with_the_word(held, sides, mark)
             if held.status == _GONE != wanted.status:
@@ -469,7 +529,8 @@ class DisablingAdmin:
             wanted = _with_calls(wanted, {**_still_running(held, now), call.name: now})
             if await self._put(call, version, wanted):
                 return held
-        raise IdentityUnavailable(_BUSY)
+            await _let_others(turn)
+        raise _Contended(_BUSY)
 
     async def _not_removed(self, call: _Call) -> tuple[Marks, int]:
         """The marks once no removal for good is at work; refused when one was done."""
@@ -486,10 +547,10 @@ class DisablingAdmin:
         The engine may refuse a state that another call has made impossible meanwhile. So
         a refusal counts only while the record is unchanged as well.
         """
-        for _ in range(_TRIES):
+        for turn in range(_TRIES):
             held, version = await self._held(call.principal)
             if _now_ms() - held.under_way.get(call.name, 0) >= _CHANGES_MS:
-                raise IdentityUnavailable(_BUSY)
+                raise _Contended(_BUSY)
             refusal = await self._refused(call, held.status)
             if refusal is not None:
                 held = await self._taken_back(call, held, before, sides)
@@ -497,7 +558,8 @@ class DisablingAdmin:
                 if refusal is not None:
                     raise refusal
                 return
-        raise IdentityUnavailable(_BUSY)
+            await _let_others(turn)
+        raise _Contended(_BUSY)
 
     async def _refused(self, call: _Call, status: str) -> IdentityRefused | None:
         """Set the state of the account; what the engine says when it refuses."""
@@ -527,16 +589,17 @@ class DisablingAdmin:
             if not _still_running(held, _now_ms()):
                 return held
             await asyncio.sleep(_WAIT_S)
-        raise IdentityUnavailable(_OTHERS)
+        raise _Contended(_OTHERS)
 
     async def _adopt(self, call: _Call) -> None:
         """A state that nobody marked was set past arbora; no directory takes it back."""
         if self._side is not Side.DIRECTORY:
             return
-        for _ in range(_TRIES):
+        for turn in range(_TRIES):
             if await self._adopted(call):
                 return
-        raise IdentityUnavailable(_BUSY)
+            await _let_others(turn)
+        raise _Contended(_BUSY)
 
     async def _adopted(self, call: _Call) -> bool:
         """Mark what is found; false when the record changed while the engine was asked.
@@ -566,9 +629,10 @@ class DisablingAdmin:
 
     async def _set(self, call: _Call, status: str) -> Any:
         request = {"principal_id": call.principal, "status": status}
-        return await self._admin.identity(
-            call.client, call.claims, "user", "set_status", request, expect="done"
-        )
+        async with asyncio.timeout(_ONE_CHANGE_S):
+            return await self._admin.identity(
+                call.client, call.claims, "user", "set_status", request, expect="done"
+            )
 
     async def _put(self, call: _Call, version: int, marks: Marks) -> bool:
         """Whether the record was still the one of ``version`` and holds ``marks`` now."""
@@ -581,6 +645,35 @@ class DisablingAdmin:
     async def standing(self, principal: str) -> Standing:
         """Who keeps the person out now."""
         return (await self._held(principal))[0].state
+
+    async def in_beside_a_mark(self) -> list[str]:
+        """Who is active although somebody disabled them, by their id.
+
+        A late request of the engine or a change past arbora can do that. An account with
+        a call under way is still being set, so it is not named.
+        """
+        now = _now_ms()
+        held = {who: _read(value) for who, value in await self._records.scan("")}
+        out = {
+            who
+            for who, marks in held.items()
+            if marks.status != _ACTIVE and not _still_running(marks, now)
+        }
+        return sorted(out & await self._who_is_in()) if out else []
+
+    async def _who_is_in(self) -> set[str]:
+        client, claims = await self._records.asker()
+        found: set[str] = set()
+        after: str | None = None
+        while True:
+            where = {"after": after, "limit": _PAGE}
+            rows = await self._admin.identity(
+                client, claims, "user", "list", where, expect="users"
+            )
+            found |= {r["principal_id"] for r in rows if r["status"] == _ACTIVE}
+            if len(rows) < _PAGE:
+                return found
+            after = rows[-1]["principal_id"]
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._admin, name)

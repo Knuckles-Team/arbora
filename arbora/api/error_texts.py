@@ -43,8 +43,9 @@ CODE_MESSAGES: Mapping[str, str] = MappingProxyType(
             "new idempotency key"
         ),
         "ACCOUNT_CHANGE_UNRECORDED": (
-            "The account is disabled or removed, as asked. Arbora could not record that it did this: send the "
-            "same request again, with a new idempotency key, to record it"
+            "The account was set to disabled or removed, as asked. Arbora could not finish its record of that, "
+            "so another change under way can undo it. Look at the account, and send the same request again "
+            "with a new idempotency key"
         ),
         "PEER_UNKNOWN": "No peer hub of this name is registered for your tenant",
         "PEER_CREDENTIAL_UNAVAILABLE": (
