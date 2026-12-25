@@ -1015,6 +1015,22 @@ def _booted_stack(
         )
 
 
+def _finished_pack() -> None:
+    """Build the pack of the checkout's content, as a release does, when it is not current."""
+    from scion_sdk.artifacts.delivered_pack import DeliveredPackError
+    from scion_sdk.testing.pack_cli import main
+
+    from arbora.semantic_content import default_content_providers, read_own_pack
+
+    (own,) = (
+        c for each in default_content_providers() if (c := each()).connector == "arbora"
+    )
+    try:
+        asyncio.run(read_own_pack(own))
+    except DeliveredPackError:
+        assert main([str(own.package_root.parent), "--content"]) == 0
+
+
 def _do_booted_stack(
     extra_config: dict[str, str] | None = None,
     extra_env: dict[str, str] | None = None,
@@ -1029,6 +1045,7 @@ def _do_booted_stack(
     signer_grants: tuple[str, ...] = (),
     issuer_type: type[_Issuer] = _Issuer,
 ) -> Iterator[dict[str, Any]]:
+    _finished_pack()
     root = Path(tempfile.mkdtemp(prefix="gos-boot-", dir=private_root or "/tmp"))
     issuer = issuer_type()
     processes: list[subprocess.Popen[Any]] = []

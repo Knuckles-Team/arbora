@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import random
 from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -9,8 +10,9 @@ from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any, cast
 
+from scion_sdk.artifacts.content_pack import read_content_pack
 from scion_sdk.mcp.content import ConnectorContent
-from scion_sdk.ports.sink import Sink
+from scion_sdk.ports.sink import CapturedConnectorPack, Sink
 from scion_sdk.runner.provisioning import (
     ProvisionOutcome,
     provision_connector_content,
@@ -96,6 +98,16 @@ def default_content_providers() -> tuple[ContentProvider, ...]:
     """Return the independently owned providers in this deployment."""
 
     return content_providers()
+
+
+async def read_own_pack(content: ConnectorContent) -> CapturedConnectorPack:
+    """The finished pack that the package of ``content`` brings; none is built here.
+
+    Raises:
+        DeliveredPackError: the pack is missing or does not fit; the text names the
+            package and the command that builds it in a source checkout.
+    """
+    return await asyncio.to_thread(read_content_pack, content)
 
 
 def required_content_connectors() -> tuple[str, ...]:
@@ -276,6 +288,7 @@ __all__ = [
     "SemanticContentNotReadyError",
     "default_content_providers",
     "provision_semantic_content",
+    "read_own_pack",
     "required_content_connectors",
     "verify_semantic_content",
 ]

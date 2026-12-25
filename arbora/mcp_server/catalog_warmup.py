@@ -34,16 +34,22 @@ RETRY_BASE_S = 5.0
 RETRY_CAP_S = 300.0
 
 
-def _failure_label(exc: BaseException) -> str:
-    """The exception class name, with the publication gate's closed reason appended."""
+def _closed_code(exc: BaseException) -> str:
+    """The code of a refusal of the publication gate or of a pack, else nothing."""
+    from scion_sdk.artifacts.delivered_pack import DeliveredPackError
+
     from arbora.api.domain.fleet.mcp_resource_reconciliation import (
         PublicationRefusedError,
     )
 
-    name = type(exc).__name__
-    if isinstance(exc, PublicationRefusedError) and exc.result.reason:
-        return f"{name}:{exc.result.reason}"
-    return name
+    if isinstance(exc, PublicationRefusedError):
+        return exc.result.reason or ""
+    return exc.code if isinstance(exc, DeliveredPackError) else ""
+
+
+def _failure_label(exc: BaseException) -> str:
+    """The exception class name, with the closed code of a refusal."""
+    return ":".join(filter(None, (type(exc).__name__, _closed_code(exc))))
 
 
 def _needs_fresh_receipt(exc: BaseException) -> bool:
@@ -103,8 +109,8 @@ class CatalogWarmup:
             self._compose_once()
         except Exception as exc:  # every failure is retried
             # A class name, plus the closed refusal code when the publication gate
-            # refused: the readiness route is unauthenticated, and the code is one of
-            # a fixed set (missing, stale, invalid), never free text.
+            # refused or an own pack does not fit: the readiness route is
+            # unauthenticated, and the code is one of a fixed set, never free text.
             label = _failure_label(exc)
             self._set(status="retrying", last_error=label)
             logger.warning(

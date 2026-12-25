@@ -2,15 +2,20 @@
 
 The EG transport is faked at ``client._send`` so every generated sender, model
 and decode runs for real; the process session, AU's policy-gated import
-authority and the pack builder are the real ones.
+authority and the packs are the real ones, built as the release of each package builds
+them.
 """
 
 from __future__ import annotations
 
 import json
+from functools import cache
 from typing import Any
 
 import pytest
+from scion_sdk.artifacts.delivered_pack import read_pack_document
+from scion_sdk.mcp.content import ConnectorContent
+from scion_sdk.testing.content_release import build_content_document
 
 from arbora import semantic_provisioning
 from arbora.mcp_server import production_ops_cli
@@ -150,6 +155,12 @@ class _Sink:
         return type("Unchanged", (), {"result": "unchanged"})()
 
 
+@cache
+def _released_pack(content: ConnectorContent) -> Any:
+    """The pack that the wheel of ``content`` brings; a source checkout holds none."""
+    return read_pack_document(build_content_document(content)).pack
+
+
 def _session() -> GraphSession:
     return service_session(TENANT, GRAPH)
 
@@ -172,6 +183,7 @@ def wired(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         lambda _self, _engine=None: AllowPolicy(),
     )
     monkeypatch.setattr("scion_sdk.sinks.medulla.MedullaSink", _Sink)
+    monkeypatch.setattr("arbora.semantic_content.read_content_pack", _released_pack)
     # The structural double stands in for an engine that carries SeedPart entries; the
     # pin-lag refusal itself is proven in tests/fleet/test_connect_contract.py.
 

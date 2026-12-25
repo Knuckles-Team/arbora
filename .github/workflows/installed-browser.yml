@@ -50,6 +50,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          uv run --frozen --no-dev connector-release-pack . --content
           uv build --wheel --out-dir "$RUNNER_TEMP/arbora-wheel"
           cd candidate-overstory
           pnpm install --frozen-lockfile

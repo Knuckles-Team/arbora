@@ -534,6 +534,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [x] T246 ARBORA-FLEET-R076.1 Read a skill supporting file under its resource template.
 - [x] T247 ARBORA-FLEET-R077 Arm per-call sessions, plan confirm-declaring tools, refuse a cancelled result typed.
 - [x] T248 ARBORA-FLEET-R078 Compose the catalog off boot with retries; refuse retryably while it warms.
+- [x] T9510 ARBORA-FLEET-R078.1 Read the finished packs of the own content and build none at a start.
 - [ ] T249 ARBORA-FLEET-R080 Onboarding handshake explicit machine (rollup).
 - [x] T250 ARBORA-FLEET-R080.1 Onboarding state model, transition function and typed held refusal.
 - [x] T251 ARBORA-FLEET-R080.2 Retry after the process authority recovers.

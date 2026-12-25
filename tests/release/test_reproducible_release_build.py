@@ -56,6 +56,7 @@ def test_the_release_build_exports_the_commit_and_calls_the_shared_step(tmp_path
     assert lines[lines.index("--command") + 1] == (
         "python3 scripts/bundle_city_coverage.py"
         " && uv run --frozen --no-dev python scripts/prepare_start.py"
+        " && uv run --frozen --no-dev connector-release-pack . --content"
         " && uv build --wheel --sdist --out-dir {out}"
     )
     assert "committed.txt" in lines and "untracked.txt" not in lines

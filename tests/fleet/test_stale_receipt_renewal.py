@@ -94,16 +94,16 @@ def test_no_receipt_is_attested(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_only_unchanged_own_content_renews_the_receipt_at_start(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, unchanged: bool
 ) -> None:
-    from scion_sdk.ports.errors import MalformedArtifactError
+    from scion_sdk.artifacts.delivered_pack import DeliveredPackError
 
     from arbora.mcp_server import receipt_renewal
 
     _, attests = _onboarding(monkeypatch, None)
 
-    # The seed of own-a is not built, and that stops only own-a.
-    build = AsyncMock(
+    # The pack of own-a does not fit, and that stops only own-a.
+    read = AsyncMock(
         side_effect=[
-            MalformedArtifactError("own-a: seed not built"),
+            DeliveredPackError("PACK_STALE", "own-a: other files"),
             SimpleNamespace(connector="own-b"),
         ]
     )
@@ -120,7 +120,7 @@ def test_only_unchanged_own_content_renews_the_receipt_at_start(
         leases.append(targets)
         return tuple(targets)
 
-    monkeypatch.setattr("scion_sdk.artifacts.pack.build_connector_content_pack", build)
+    monkeypatch.setattr(receipt_renewal, "read_own_pack", read)
     monkeypatch.setattr(
         receipt_renewal,
         "default_content_providers",
@@ -145,6 +145,6 @@ def test_only_unchanged_own_content_renews_the_receipt_at_start(
             )
 
     assert asyncio.run(go()) is unchanged
-    assert "own-a: seed not built" in caplog.text
+    assert "PACK_STALE: own-a: other files" in caplog.text
     assert leases == ([{"own-b": "http://127.0.0.1:9/mcp"}] if unchanged else [])
     assert [a["pack"].connector for a in attests] == (["own-b"] if unchanged else [])

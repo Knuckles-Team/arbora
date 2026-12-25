@@ -2,38 +2,26 @@
 
 The verified catalog is composed only on arbora's own current packs. An empty store has
 none, and an engine cannot read the ones that an older engine wrote. A start imports
-them itself, off the serving path, so no deployment step has to run first.
+them itself, off the serving path, so no deployment step has to run first. It takes the
+finished pack that each package brings and builds none (ARBORA-FLEET-R078.1).
 """
 
 from __future__ import annotations
 
-import asyncio
 import logging
-import os
-import sys
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
-from scion_sdk.artifacts.delivered_pack import (
-    DeliveredPack,
-    pack_document,
-    read_pack_document,
-)
-
-from arbora.core.environment import inherited_environment
-from arbora.core.own_python import installed_only, python_command
 from arbora.semantic_content import (
     ContentProvider,
     default_content_providers,
+    read_own_pack,
     read_pack_status,
 )
 
 logger = logging.getLogger(__name__)
 
 __all__ = ["import_missing_own_packs", "own_served_url"]
-
-#: The variables that a build process keeps: where programs, homes and modules are.
-CHILD_ENVIRONMENT = ("PATH", "HOME", "TMPDIR", "LANG", "PYTHONPATH", "VIRTUAL_ENV")
 
 
 async def _at_once() -> None:
@@ -74,65 +62,6 @@ async def _missing(engine: Any, session: Any, connectors: Sequence[str]) -> list
     return found
 
 
-def build_own_pack(connector: str) -> Any:
-    """Build the pack of one installed content connector; runs in a child process."""
-    from scion_sdk.artifacts.pack import build_connector_content_pack
-
-    from arbora.content import content_providers
-
-    for provider in content_providers():
-        content = provider()
-        if content.connector == connector:
-            return asyncio.run(build_connector_content_pack(content))
-    raise LookupError(f"{connector} declares no installed content")
-
-
-def _child_environment() -> dict[str, str]:
-    """What a build needs to start, and nothing else: no secret and no setting."""
-    inherited = inherited_environment()
-    kept = {name: inherited[name] for name in CHILD_ENVIRONMENT if name in inherited}
-    return installed_only(kept)
-
-
-async def _build_in_child(connector: str) -> Any:
-    child = await asyncio.create_subprocess_exec(
-        *python_command("-m", "arbora.mcp_server.own_packs", connector),
-        stdin=asyncio.subprocess.DEVNULL,
-        stdout=asyncio.subprocess.PIPE,
-        env=_child_environment(),
-    )
-    try:
-        built, _ = await child.communicate()
-    finally:
-        if child.returncode is None:
-            child.kill()
-            await child.wait()
-    if child.returncode:
-        raise RuntimeError(f"the pack of {connector} is not built, see the log")
-    return read_pack_document(built).pack
-
-
-class _OwnPackBuilder:
-    """Builds all own packs at once, each in a process of its own.
-
-    Hashing and parsing hundreds of skills is pure computing. In this process it
-    would take turns with the handshakes and imports of the whole fleet.
-    """
-
-    def __init__(self, connectors: Sequence[str]) -> None:
-        self._builds = {
-            name: asyncio.create_task(_build_in_child(name)) for name in connectors
-        }
-
-    async def __call__(self, content: Any) -> Any:
-        return await self._builds[content.connector]
-
-    async def close(self) -> None:
-        for build in self._builds.values():
-            build.cancel()
-        await asyncio.gather(*self._builds.values(), return_exceptions=True)
-
-
 async def import_missing_own_packs(
     *,
     engine: Any,
@@ -149,8 +78,7 @@ async def import_missing_own_packs(
     ``before`` is called when there is something to import: the import takes
     longest of all, and no connector needs arbora's own content to be found and used.
     ``connectors_first`` waits until the connectors are in. The engine takes one import
-    after the other, and each own pack takes as long as many connectors do. The packs
-    are built meanwhile.
+    after the other, and each own pack takes as long as many connectors do.
     ``keep`` gets the archive of each pack, so the catalog need not read it back.
     A failure is raised, so the warm-up tries again. A pack with a head is left alone:
     a new release of it is still the deployment step's work.
@@ -165,41 +93,26 @@ async def import_missing_own_packs(
         return ()
     before()
     logger.info("importing arbora's own packs: %s", ", ".join(missing))
-    builder = _OwnPackBuilder(names)
 
-    async def build(content: Any) -> Any:
-        pack = await builder(content)
+    async def read(content: Any) -> Any:
+        pack = await read_own_pack(content)
         keep(pack.archive)
         await connectors_first()
         return pack
 
-    try:
-        await provision_semantic_content(
-            engine=engine,
-            session=session,
-            served_url=served_url,
+    await provision_semantic_content(
+        engine=engine,
+        session=session,
+        served_url=served_url,
+        action_policies=action_policies,
+        pack_import_authority=pack_import_authority,
+        providers=chosen,
+        read=read,
+        decide=lambda connectors: decide_pack_imports(
+            engine,
+            session.with_graph(str(session.graph)),
+            connectors,
             action_policies=action_policies,
-            pack_import_authority=pack_import_authority,
-            providers=chosen,
-            build=build,
-            decide=lambda connectors: decide_pack_imports(
-                engine,
-                session.with_graph(str(session.graph)),
-                connectors,
-                action_policies=action_policies,
-            ),
-        )
-    finally:
-        await builder.close()
+        ),
+    )
     return tuple(missing)
-
-
-def _build_for_parent(connector: str) -> None:
-    """Hand the pack over on the standard output; everything else goes to the log."""
-    with os.fdopen(os.dup(1), "wb") as parent:
-        os.dup2(2, 1)
-        parent.write(pack_document(DeliveredPack(build_own_pack(connector))))
-
-
-if __name__ == "__main__":
-    _build_for_parent(sys.argv[1])
