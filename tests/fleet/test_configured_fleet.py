@@ -110,7 +110,7 @@ def test_a_server_added_at_run_time_is_still_pending(tmp_path) -> None:
     registry = _registry(FakeEngine(), view)
     registry.register(
         ServerRegistration.model_validate(
-            {"name": "late", "transport": "streamable-http", **INSIDE}
+            {"name": "late", "transport": "streamable-http", **OUTSIDE}
         ),
         actor="op",
     )
@@ -149,7 +149,12 @@ def test_the_file_decides_over_a_record_of_an_earlier_start(tmp_path) -> None:
     engine = FakeEngine()
     view = _view(tmp_path)
     stored = ServerRegistration.model_validate(
-        {"name": "one", "transport": "streamable-http", **INSIDE}
+        {
+            "name": "one",
+            "transport": "streamable-http",
+            "allowed_private_hosts": ("github-mcp",),
+            **INSIDE,
+        }
     )
     ServerRegistry(engine, view, config=RuntimeConfig()).register(stored, actor="op")
     assert policy_for("one").server_class is ServerClass.PENDING
@@ -526,7 +531,7 @@ def test_a_server_added_at_run_time_needs_no_entry(tmp_path) -> None:
     engine = _recorded(tmp_path, gone=INSIDE, stays=INSIDE)
     registry = _registry(engine, _view(tmp_path, stays=INSIDE))
     registry.load()
-    added = ServerRegistration(name="added", url="http://added-mcp:8000/mcp")
+    added = ServerRegistration(name="added", url="https://added.example/mcp")
     registry.register(added, actor="op")
     again = added.model_copy(update={"name": "gone"})
     registry.register(again, actor="op")  # its name is free for a person

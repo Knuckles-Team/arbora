@@ -15,9 +15,16 @@ from arbora.access.fixed_values import FixedValues
 from arbora.access.rights_tools import changes_of
 from arbora.access.shown_targets import TargetNotShown, names_its_target, target_values
 from arbora.api.domain.finance.order_outlet import moves_money
-from arbora.api.domain.finance.released_money_tools import asks_as_money
+from arbora.api.domain.finance.released_money_tools import (
+    asks_as_money,
+    moves_nothing,
+)
 from arbora.api.registry import Confirm, Effect, PrincipalRule
-from arbora.core.tool_words import named_as_general, named_as_spending
+from arbora.core.tool_words import (
+    has_other_sense,
+    named_as_general,
+    named_as_spending,
+)
 from arbora.fleet.listed_servers import require_direct
 from arbora.fleet.server_class import (
     ServerClass,
@@ -63,9 +70,12 @@ class AskedCalls:
         effect, _, principals = declared
         if effect in _GRAVE:
             return declared
-        if self._listed_asks(server, effect) or _asks_by_itself(
-            server, tool, effect, arguments
-        ):
+        asks = (
+            self._listed_asks(server, effect),
+            _asks_by_itself(server, tool, arguments),
+            effect is not Effect.READ and self._spends(server, tool, arguments),
+        )
+        if any(asks):
             return Effect.DESTRUCTIVE, Confirm.PLAN, principals
         return declared
 
@@ -109,7 +119,23 @@ class AskedCalls:
         said = None if held is None else held.consequences_of(server, tool)
         if destroys is True:
             return said is not None and "money" not in said
-        return "money" not in (said or ()) and not named_as_spending(tool, arguments)
+        return "money" not in (said or ()) and not self._spends(server, tool, arguments)
+
+    def _spends(self, server: str, tool: str, arguments: Any) -> bool:
+        """Whether the names of the call are about spending.
+
+        A name only makes a call stricter. The name of the tool is excused when the
+        accepted pack of an own connector names it as a write and arbora knows this very
+        tool and action as a stop, a look or another sense of the word. What the arguments
+        choose is judged by its words all the same.
+        """
+        excused = (
+            _own_connector(server),
+            self._is_declared(server),
+            self._says_it_writes(server, tool),
+            has_other_sense(tool) or moves_nothing(tool, arguments),
+        )
+        return named_as_spending({True: "", False: tool}[all(excused)], arguments)
 
     def _takes_standing(self, server: str, tool: str) -> bool:
         """Whether the connector itself did not refuse an approval of arbora before."""
@@ -141,18 +167,13 @@ def _is_general(tool: str, arguments: Any) -> bool:
     return any(names) or asks_as_money(tool, arguments)
 
 
-def _writes_and_spends(tool: str, effect: Effect, arguments: Any) -> bool:
-    return effect is not Effect.READ and named_as_spending(tool, arguments)
-
-
-def _asks_by_itself(server: str, tool: str, effect: Effect, arguments: Any) -> bool:
+def _asks_by_itself(server: str, tool: str, arguments: Any) -> bool:
     """A writing tool of an external server, or one that is known by its name."""
     return any(
         (
             changes_of(tool) is not None,
             asks_as_money(tool, arguments),
             call_needs_approval(server, tool),
-            _writes_and_spends(tool, effect, arguments),
         )
     )
 

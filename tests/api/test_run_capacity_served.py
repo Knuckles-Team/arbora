@@ -119,6 +119,53 @@ def record_native_layer(monkeypatch: pytest.MonkeyPatch, seen: list[str]) -> Non
     monkeypatch.setattr(plans, "_publish_and_execute_native_plan", execute)
 
 
+@pytest.mark.spec("ARBORA-IDENTITY-R004.1")
+def test_no_engine_call_of_a_plan_run_carries_a_right_to_approve(
+    loopback: Loopback, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The person may approve; the run that works for the person may not."""
+    import arbora.work_items as work_items
+    from arbora.security.run_rights import deciding
+    from arbora.security.session import current_session
+
+    seen: list[str] = []
+    bound: dict[str, frozenset[str]] = {}
+    record_native_layer(monkeypatch, seen)
+
+    def noted(name: str) -> Any:
+        answer = getattr(work_items, name)
+
+        def call(*args: Any, **kwargs: Any) -> Any:
+            session = current_session()
+            assert session is not None
+            bound[name] = session.scopes | set(session.actor.roles)
+            return answer(*args, **kwargs)
+
+        return call
+
+    for name in ("get_work_item", "claim_specific", "commit_result"):
+        monkeypatch.setattr(work_items, name, noted(name))
+    decide = POLICY.decide
+
+    async def submitted(subject: Any, *, now: int) -> Any:
+        session = current_session()
+        assert session is not None
+        bound["submit"] = session.scopes | set(session.actor.roles)
+        return await decide(subject, now=now)
+
+    monkeypatch.setattr(POLICY, "decide", submitted)
+    cell = Cell()
+    loopback.serve(
+        {"AcquireCapacity": cell.acquire, "ReleaseCapacity": cell.release},
+        "approvals:read",
+        "approvals:decide",
+    )
+    reply = loopback.call(OP, {"plan": BINDING_PLAN}, key="rights-1")
+    assert reply.status_code == 200, reply.text
+    assert set(bound) == {"submit", "get_work_item", "claim_specific", "commit_result"}
+    assert all(held and not held & deciding() for held in bound.values())
+
+
 def serve(loopback: Loopback, cell: Cell) -> None:
 
     loopback.serve_unreleased(

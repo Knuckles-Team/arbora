@@ -180,6 +180,54 @@ def test_a_tool_with_other_operations_waits_for_the_spending_one_only(
     assert found is waits
 
 
+PLAIN = (Effect.WRITE, Confirm.NONE, PrincipalRule.ANY)
+
+
+@pytest.mark.parametrize(
+    ("tool", "action", "waits"),
+    [
+        ("emerald_orders", "halt", False),
+        ("emerald_orders", "cancel", False),
+        ("emerald_orders", "status", False),
+        ("emerald_orders_halt", None, False),
+        ("emerald_payments_halt", None, False),
+        # A name that only begins or ends like a stop is none.
+        ("emerald_orders", "cancel_and_rebuy", True),
+        ("emerald_orders", "status_upgrade", True),
+        ("emerald_orders", "halt;submit", True),
+        ("emerald_orders", ["halt"], True),
+        ("emerald_orders_cancel_and_rebuy", None, True),
+        ("emerald_orders_status_upgrade", None, True),
+        ("emerald_orders_halt", "rebuy", True),
+        ("rebuy_emerald_orders", "halt", True),
+        ("cancel_and_rebuy", None, True),
+    ],
+)
+def test_a_stop_and_a_look_of_an_order_tool_wait_for_nobody(
+    tool: str, action: Any, waits: bool
+) -> None:
+    calls = AskedCalls(lambda _: "", _declared(effects={tool: "irreversible"}))
+    asked = calls.judged(OWN, tool, PLAIN, {"action": action}) != PLAIN
+    assert asked is waits
+
+
+@pytest.mark.parametrize("tool", ["emerald_orders", "emerald_orders_halt"])
+@pytest.mark.parametrize("missing", ["pack", "tool", "own"])
+def test_a_stop_is_milder_only_with_a_proven_declaration(
+    tool: str, missing: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    held = {
+        "pack": _declared(effects={tool: "irreversible"}, admitted=False),
+        "tool": _declared(effects={"other": "irreversible"}),
+        "own": _declared(effects={tool: "irreversible"}),
+    }[missing]
+    if missing == "own":
+        policy = SimpleNamespace(server_class=ServerClass.PENDING)
+        monkeypatch.setattr(asked_calls, "policy_for", lambda _server: policy)
+    judged = AskedCalls(lambda _: "", held).judged(OWN, tool, PLAIN, {"action": "halt"})
+    assert judged != PLAIN
+
+
 def test_an_unknown_tool_of_a_connector_with_money_tools_waits() -> None:
     held = _declared(
         [{"tool": "pay", "id": "payment.send"}],

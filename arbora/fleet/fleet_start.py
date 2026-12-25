@@ -24,6 +24,8 @@ from arbora.fleet.configured_fleet import (
     is_configured,
 )
 from arbora.fleet.listener_key import key_refused, take_replaced_key
+from arbora.fleet.reachable_address import ALLOW_HOST
+from arbora.fleet.release_proof import fleet_faults, known_facts
 from arbora.fleet.server_registry import install_registry_view, registry_view
 from arbora.observability.boot_phases import boot_mark
 from arbora.security.error_surface import carry_errors
@@ -146,8 +148,8 @@ class FleetStart:
         return not info.get("error")
 
     def _may_try(self, name: str) -> bool:
-        """Whether the server is still served and has not refused its listener key."""
-        return name in self._mux.load_catalog() and not key_refused(name)
+        """Whether the server is still served and a new try can end otherwise."""
+        return name in self._mux.load_catalog() and not _needs_a_person(name)
 
     async def _again(self, name: str) -> None:
         """Try one server until it answers, is no longer served, or arbora stops."""
@@ -265,6 +267,17 @@ class FleetStart:
         ).start()
 
 
+def _needs_a_person(name: str) -> bool:
+    return key_refused(name) or bool(known_facts(name).address)
+
+
+def _name_refused_addresses() -> None:
+    """One line for the operator; the status of each server says the same."""
+    names = fleet_faults().get("address_refused")
+    if names:
+        logger.error("arbora may not reach these servers: %s; %s", names, ALLOW_HOST)
+
+
 def install_configured_fleet(multiplexer: Any) -> ConfiguredView:
     """Make the fleet file the registry view and the running catalog, with no engine."""
     from arbora.core.settings import mcp_config_path
@@ -280,7 +293,9 @@ def install_configured_fleet(multiplexer: Any) -> ConfiguredView:
     view = ConfiguredView(configured)
     if fault:
         view.faults["fleet_file"] = fault
+    view.private_hosts = tuple(multiplexer.fleet.config.mcp_http_allowed_private_hosts)
     install_registry_view(view)
+    _name_refused_addresses()
     bind_configured_servers(is_configured)
     multiplexer.install_registered()
     return view

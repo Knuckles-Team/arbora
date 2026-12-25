@@ -14,7 +14,7 @@ from arbora.core.settings import RuntimeConfig
 from tests._checked_agent import checked_agent
 from tests.mcp_server.test_task_plan_runtime import bridge as bridge
 from tests.mcp_server.test_task_plan_runtime import chain as chain
-from tests.mcp_server.test_task_plan_runtime import chain_ports
+from tests.mcp_server.test_task_plan_runtime import chain_ports, own_run
 from tests.test_native_run_scope import CLAIM, SESSION
 
 pytestmark = pytest.mark.spec("ARBORA-HOST-R001.2.1.2")
@@ -22,7 +22,7 @@ USAGE = dict(requests=1, tool_calls=0, input_tokens=7, output_tokens=3, total_to
 
 
 def scope(host):
-    return agent_runs.native_run_scope(
+    return own_run(
         run_id="run",
         task_id="task",
         context_id="context",

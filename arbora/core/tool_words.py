@@ -9,12 +9,9 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator, Mapping
-from types import MappingProxyType
 from typing import Any
 
-from arbora.core.tool_names import row_of
-
-__all__ = ["named_as_general", "named_as_spending"]
+__all__ = ["has_other_sense", "named_as_general", "named_as_spending"]
 
 
 def _set(text: str) -> frozenset[str]:
@@ -23,7 +20,7 @@ def _set(text: str) -> frozenset[str]:
 
 #: One of these is enough. The last line is German.
 _SPENDING = _set(
-    "buy bought purchase purchases purchasing order orders reorder checkout pay pays "
+    "buy bought rebuy repurchase purchase purchases purchasing order orders reorder checkout pay pays "
     "paying payment payments payout payouts charge charges credit credits topup recharge "
     "reload prepaid billing bill invoice invoices renew renews renewal renewals autorenew "
     "subscribe subscription subscriptions transfer transfers withdraw withdrawal "
@@ -65,18 +62,15 @@ _GENERAL_PAIRS = (
 _CHOOSES = _set("op operation action command cmd tool method function verb")
 _DEPTH = 5
 #: Tools of our own connectors that have such a word for something else.
-_OTHER_SENSE: Mapping[str, bool] = MappingProxyType(
-    dict.fromkeys(
-        (
-            "craft_suite_enqueue_video_style_transfer_handler",
-            "craft_suite_enqueue_video_style_transfer_workflow_handler",
-            "edge_update_rate_limit_rule",
-            # A brake must work at once.
-            "emerald_orders_halt",
-            "emerald_payments_halt",
-        ),
-        True,
-    )
+_OTHER_SENSE = frozenset(
+    {
+        "craft_suite_enqueue_video_style_transfer_handler",
+        "craft_suite_enqueue_video_style_transfer_workflow_handler",
+        "edge_update_rate_limit_rule",
+        # A brake must work at once.
+        "emerald_orders_halt",
+        "emerald_payments_halt",
+    }
 )
 
 
@@ -121,9 +115,16 @@ def named_as_spending(tool: str, arguments: Any) -> bool:
     That is a purchase, a transfer, credits, a subscription, a renewal, a bill, or a higher
     limit for spending.
     """
-    if _spends(tool) and row_of(tool, _OTHER_SENSE) is None:
-        return True
-    return any(map(_spends, _chosen(arguments, _DEPTH, False)))
+    return _spends(tool) or any(map(_spends, _chosen(arguments, _DEPTH, False)))
+
+
+def has_other_sense(tool: str) -> bool:
+    """Whether a tool of our own connectors has such a word for something else.
+
+    It makes a call milder, so it holds for the exact name, and only its caller knows
+    whether the server really is that connector.
+    """
+    return tool.lower().replace("-", "_") in _OTHER_SENSE
 
 
 def named_as_general(tool: str) -> bool:

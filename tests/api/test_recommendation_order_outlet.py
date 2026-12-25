@@ -381,10 +381,14 @@ def test_a_released_tool_with_actions_is_money_unless_the_action_places_nothing(
 @pytest.mark.spec("ARBORA-DATA-MARKET-R007.8")
 @pytest.mark.parametrize("action", ["status", "cancel", "halt"])
 def test_a_stop_of_a_released_order_tool_waits_for_nobody(action: str) -> None:
-    calls = AskedCalls(lambda _: "", _venue(capabilities=[]))
+    held = _venue("venue", capabilities=[], effects={"emerald_orders": "irreversible"})
+    calls = AskedCalls(lambda _: "", held)
     declared = (Effect.WRITE, Confirm.NONE, PrincipalRule.ANY)
     given = {"action": action}
     assert calls.judged("venue", "emerald_orders", declared, given) == declared
+    # The table excuses the name of the tool, not what else the call asks for.
+    more = {**given, "command": "purchase"}
+    assert calls.judged("venue", "emerald_orders", declared, more) != declared
 
 
 @pytest.mark.spec("ARBORA-DATA-MARKET-R007.8")

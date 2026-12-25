@@ -528,7 +528,7 @@ async def _admit_native_plan_run(
     served invocation.  The engine assigns the opaque WorkItem identity; this
     function never accepts a caller-selected native id or manufactures a lease.
     """
-    from arbora.security.session import use_session
+    from arbora.security.run_rights import run_session
 
     work_items = port_of(context, "work_items")
     identity = port_of(context, "run_identity")
@@ -571,7 +571,7 @@ async def _admit_native_plan_run(
     }
     idempotency_key = run_id
     worker_id: str | None = None
-    with use_session(session):
+    with run_session(session):
         item_id = await _submit_through_policy(
             context,
             engine,
@@ -684,7 +684,7 @@ async def _commit_native_plan_run(
     """Commit exactly one native terminal outcome under the returned fence."""
     from scion_sdk.privacy import persistence_reference
 
-    from arbora.security.session import use_session
+    from arbora.security.run_rights import run_session
 
     work_items = port_of(context, "work_items")
 
@@ -702,7 +702,7 @@ async def _commit_native_plan_run(
     )
     completion = {"schema_version": 1, "run_id": admission.run_id}
     session = context.caller.session
-    with use_session(session):
+    with run_session(session):
         return await asyncio.to_thread(
             work_items.commit_result,
             context.services["task_plan_work_engine"],

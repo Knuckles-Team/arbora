@@ -185,6 +185,7 @@ SENDERS = {
     "fleet/onboarding_service.py::served_catalog_digest": "arbora compares the pack at a handshake",
     "fleet/release_gate.py::ReleaseGate._served": "arbora reads the release evidence",
     "fleet/release_gate.py::_ReleaseView.read_resource": "arbora reads the release evidence",
+    "fleet/withheld_tools.py::note_withheld_tools": "arbora reads which tools are left out",
     "fleet/release_proof.py::read_evidence": "arbora reads the release evidence",
     "fleet/client_toolsets.py::_HostToolClient.read_resource": "a port of the harness that no operation uses",
     "mcp_server/backing/eunomia_principal.py::JwtPrincipalEunomiaMiddleware.on_get_prompt": "the prompt list of the own process",

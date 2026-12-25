@@ -41,6 +41,7 @@ from arbora.fleet.declared_addresses import (
     declares,
     undeclared_inputs,
 )
+from arbora.fleet.reachable_address import ALLOW_HOST, address_fault
 from arbora.security.own_secrets import names_own_secret
 from arbora.security.service_addresses import bind_address_rule
 from arbora.unique_records import create_record
@@ -350,6 +351,11 @@ class ServerRegistryView:
         self.listener_keys: dict[str, str] = {}
         #: The digest of each refused key, to notice when it was replaced.
         self.refused_keys: dict[str, bytes] = {}
+        #: The tools that a connector says it does not serve, and why (R101.50).
+        self.withheld: dict[str, str] = {}
+        #: The private hosts that the deployment lets arbora reach; ``None``: not known,
+        #: so no address is judged before the connection (ARBORA-FLEET-R101.49).
+        self.private_hosts: tuple[str, ...] | None = None
         #: The recorded servers of the fleet file that it names no longer.
         self.gone: frozenset[str] = frozenset()
 
@@ -361,6 +367,7 @@ class ServerRegistryView:
     def put(self, registration: ServerRegistration) -> None:
         """Take a new record; its server may be tried again with its key."""
         self.listener_keys.pop(registration.name, None)
+        self.withheld.pop(registration.name, None)
         with self._lock:
             self._by_name[registration.name] = registration
 
@@ -450,6 +457,7 @@ class ServerRegistry:
         """Create a registration, or revive a removed one; an existing one refuses."""
         self._check_name(registration.name)
         _check_references(registration, self._config)
+        _check_address(registration, self._config)
         existing = self._record(registration.name)
         fresh = registration.model_copy(
             update={
@@ -488,6 +496,7 @@ class ServerRegistry:
         except (ValueError, ValidationError) as exc:
             raise RegistryRefused("REGISTRATION_INVALID", str(exc)[:200]) from exc
         _check_references(candidate, self._config)
+        _check_moved(candidate, current, self._config)
         if candidate.endpoint_fields() != current.endpoint_fields() and (
             current.kind == "external"
         ):
@@ -764,6 +773,25 @@ def _check_references(registration: ServerRegistration, config: RuntimeConfig) -
     values = (registration.auth.secret_ref, *registration.env.values())
     if any(names_own_secret(value, config) for value in values if value):
         raise RegistryRefused("REGISTRATION_INVALID", "a secret of arbora itself")
+
+
+def _check_moved(
+    changed: ServerRegistration, current: ServerRegistration, config: RuntimeConfig
+) -> None:
+    """Judge the address only when the change moves the server."""
+    if changed.endpoint_fields() != current.endpoint_fields():
+        _check_address(changed, config)
+
+
+def _check_address(registration: ServerRegistration, config: RuntimeConfig) -> None:
+    """Refuse an address that arbora may not reach, with the setting that opens it."""
+    hosts = (
+        *config.mcp_http_allowed_private_hosts,
+        *registration.allowed_private_hosts,
+    )
+    code = address_fault(registration.url, hosts)
+    if code:
+        raise RegistryRefused(code, ALLOW_HOST)
 
 
 def _left_failure(current: ServerRegistration, desired: Desired) -> str:

@@ -25,6 +25,8 @@ from arbora.fleet.approval_voucher import new_key, with_child_key
 from arbora.fleet.client_log import keep_messages_out_of_the_log
 from arbora.fleet.listener_key import ListenerKeyAuth, names_key_refusal
 from arbora.fleet.protocol_compat import mcp_types_module
+from arbora.fleet.reachable_address import require_reachable
+from arbora.fleet.withheld_tools import note_withheld_tools
 
 if _typing.TYPE_CHECKING:
     from mcp_types import Tool as MCPTool
@@ -509,13 +511,8 @@ class ChildTransport:
             *config.mcp_http_allowed_private_hosts,
             *(str(value) for value in child_private_hosts),
         ]
-        if parsed_url.scheme.lower() == "http" and parsed_url.hostname.lower() not in {
-            "localhost",
-            "127.0.0.1",
-            "::1",
-            *(host.lower() for host in allowed_private_hosts),
-        }:
-            raise RuntimeError("Remote MCP child requires HTTPS outside loopback")
+        # The MCP library would hide the refusal of the outbound client until a timeout.
+        require_reachable(url, allowed_private_hosts)
         return allowed_private_hosts
 
     @staticmethod
@@ -1175,6 +1172,7 @@ class ChildTransport:
         this path, so serving is never delayed or failed by onboarding
         (ARBORA-FLEET-R041.7, R041.9).
         """
+        await note_withheld_tools(server_name, session)
         listener = self._handshake_listener
         if listener is None:
             return

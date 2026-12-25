@@ -16,6 +16,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 from arbora.fleet.listener_key import ListenerKeyAuth
+from arbora.fleet.reachable_address import require_reachable
 from arbora.fleet.server_class import closed_environment
 from arbora.fleet.server_registry import ServerRegistration
 
@@ -117,6 +118,7 @@ async def external_transport(
                 keep_alive=False,
             )
         return
+    require_reachable(registration.url, registration.allowed_private_hosts)
     headers = declared_headers(registration, config)
     factory = _client_factory(registration)
     # The client of the factory is of the local HTTP library, and so is its auth.

@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from arbora.core.tool_words import named_as_general, named_as_spending
+from arbora.core.tool_words import has_other_sense, named_as_general, named_as_spending
 
 pytestmark = pytest.mark.spec("ARBORA-OPS-R918.29")
 
@@ -20,7 +20,7 @@ SPENDING: tuple[tuple[str, dict[str, Any]], ...] = (
         "deposit", "charge_customer", "create_charge", "refund", "place_order",
         "place_bid", "register_domain", "book_flight", "add_license", "kaufen",
         "abo_verlaengern", "prepaid_reload", "renewals_run", "invoices_pay_all",
-        "raise_spending_limit", "sendUSDC",
+        "raise_spending_limit", "sendUSDC", "cancel_and_rebuy",
     )),
     ("account", {"op": "buy_credits"}),
     ("account", {"command": "purchase"}),
@@ -56,13 +56,14 @@ def test_a_tool_that_does_what_its_arguments_say_is_known(tool: str) -> None:
         ("send_message", {}),
         ("set_title", {"method": "POST"}),
         ("update_plan_step", {"state": "paid"}),
-        ("emerald_orders_halt", {}),
-        ("craft_suite_enqueue_video_style_transfer_handler", {}),
     ],
 )
 def test_other_work_asks_nobody_because_of_a_word(tool: str, arguments: Any) -> None:
     assert not named_as_spending(tool, arguments)
 
 
-def test_an_exception_for_a_tool_does_not_hide_its_operation() -> None:
-    assert named_as_spending("emerald_orders_halt", {"action": "buy"})
+def test_another_sense_of_a_word_holds_for_the_exact_tool_only() -> None:
+    assert has_other_sense("emerald_orders_halt")
+    assert has_other_sense("Emerald-Orders-Halt")
+    assert not has_other_sense("rebuy_emerald_orders_halt")
+    assert not has_other_sense("emerald_orders_halt_and_rebuy")

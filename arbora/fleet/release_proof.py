@@ -25,6 +25,7 @@ from scion_sdk.runner.errors import ReleaseVerificationError
 from arbora.fleet.admission import Facts, admission
 from arbora.fleet.catalog_items import CatalogItem
 from arbora.fleet.configured_fleet import ConfiguredView, is_configured
+from arbora.fleet.reachable_address import refused_address
 from arbora.fleet.release_gate import RELEASE_URI, ReleaseGate, release_view
 from arbora.fleet.server_class import ServerClass, held_items, policy_for
 from arbora.fleet.server_registry import (
@@ -311,7 +312,7 @@ def release_proofs() -> dict[str, dict[str, Any]]:
     if view is None:
         return {}
     connectors = [name for name, item in view.configured.items() if _connects(item)]
-    return {name: _proof_row(view, name) for name in sorted(connectors)}
+    return {name: _shown(view, name) for name in sorted(connectors)}
 
 
 def _connects(item: Any) -> bool:
@@ -325,6 +326,13 @@ def _proven_row(
     if name in view.unrecorded:
         note["record"] = "pending"
     return {"state": "proven", **note}
+
+
+def _shown(view: ConfiguredView, name: str) -> dict[str, Any]:
+    """The proof of a connector, and the tools that it says it does not serve."""
+    withheld = view.withheld.get(name)
+    more = {"tools_not_served": withheld} if withheld else {}
+    return {**_proof_row(view, name), **more}
 
 
 def _proof_row(view: ConfiguredView, name: str) -> dict[str, Any]:
@@ -444,7 +452,10 @@ def known_facts(server: str) -> Facts:
     found = view.get(server)
     said = found.facts() if found is not None else Facts()
     known = view.known(server) if isinstance(view, ConfiguredView) else said
-    return known | Facts(listener_key=view.listener_keys.get(server, ""))
+    return known | Facts(
+        address=refused_address(view, found),
+        listener_key=view.listener_keys.get(server, ""),
+    )
 
 
 def taken_out(server: str) -> str:
@@ -494,15 +505,22 @@ def _keys_refused() -> list[str]:
     return sorted(view.listener_keys) if view is not None else []
 
 
+def _addresses_refused() -> list[str]:
+    view = registry_view()
+    held = view.snapshot() if view is not None else ()
+    return sorted(item.name for item in held if refused_address(view, item))
+
+
 def fleet_faults() -> dict[str, str]:
     """What an operator is alerted to: the registry's faults, a failed proof, a proof
-    that a connector had before and has no more, damaged records in the engine, and a
-    connector that its listener key does not open."""
+    that a connector had before and has no more, damaged records in the engine, a server
+    that arbora may not reach, and a connector that its listener key does not open."""
     named = {
         "release_failed": _in_state("failed"),
         "release_lost": _in_state(_LOST),
         "release_unrecorded": _unrecorded(),
         "catalog_damaged": _damaged(),
+        "address_refused": _addresses_refused(),
         "listener_key_refused": _keys_refused(),
     }
     lost = {source: ", ".join(names) for source, names in named.items() if names}

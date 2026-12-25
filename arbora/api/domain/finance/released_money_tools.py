@@ -14,7 +14,7 @@ from typing import Any
 
 from arbora.core.tool_names import row_of
 
-__all__ = ["asks_as_money", "refused_as_money"]
+__all__ = ["asks_as_money", "moves_nothing", "refused_as_money"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,3 +83,12 @@ def asks_as_money(tool: str, arguments: Any) -> bool:
     """Whether the call asks one person each time, whatever its tool declares."""
     row = row_of(tool, _RELEASED)
     return row is not None and _moves(row, arguments)
+
+
+def moves_nothing(tool: str, arguments: Any) -> bool:
+    """Whether the table knows this very tool and action as a stop, a cancel or a read.
+
+    It makes a call milder, so a longer name that only ends the same is not known.
+    """
+    row = _RELEASED.get(tool.lower().replace("-", "_"))
+    return row is not None and not _moves(row, arguments)

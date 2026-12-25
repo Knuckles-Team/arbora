@@ -610,7 +610,13 @@ async def test_a_connector_registered_at_run_time_is_never_admitted_as_external(
     admin, _mux = _admin(registry)
     caller = SimpleNamespace(principal="operator")
     await admin.register(
-        caller, {"name": "conn", "url": "http://127.0.0.1:9/mcp", "kind": "connector"}
+        caller,
+        {
+            "name": "conn",
+            "url": "http://127.0.0.1:9/mcp",
+            "allowed_private_hosts": ["127.0.0.1"],
+            "kind": "connector",
+        },
     )
     with pytest.raises(ServerClassConflict):
         await admin.admit(caller, {"name": "conn", "definitions_digest": "x"})
@@ -618,7 +624,10 @@ async def test_a_connector_registered_at_run_time_is_never_admitted_as_external(
 
 @pytest.mark.spec("ARBORA-FLEET-R101.11")
 def test_the_allowed_private_host_belongs_to_one_registration(registry) -> None:
-    registry.register(_reg("one", allowed_private_hosts=("10.1.2.3",)), actor="op")
+    registry.register(
+        _reg("one", url="http://10.1.2.3/mcp", allowed_private_hosts=("10.1.2.3",)),
+        actor="op",
+    )
     registry.register(_reg("two"), actor="op")
     assert registry.get("one").child_config()["allowed_private_hosts"] == ["10.1.2.3"]
     assert registry.get("two").child_config()["allowed_private_hosts"] == ["127.0.0.1"]
@@ -758,9 +767,18 @@ async def test_the_server_operations_are_served_through_the_bound_registry(
         admin._write = lambda fn, *a, **k: _direct(fn, *a, **k)
         done = await fleet_ops.handle_fleet_server_operation(
             context,
-            {"name": "late", "url": "http://127.0.0.1:9/mcp"},
+            {"name": "late", "url": "https://late.example/mcp"},
             ops["fleet.server.register"],
         )
+        with pytest.raises(OperationRefused) as unreachable:
+            await fleet_ops.handle_fleet_server_operation(
+                context,
+                {"name": "later", "url": "http://127.0.0.1:9/mcp"},
+                ops["fleet.server.register"],
+            )
+        said = unreachable.value.details
+        assert said["code"] == "ADDRESS_NOT_ALLOWED"
+        assert "MCP_HTTP_ALLOWED_PRIVATE_HOSTS" in said["reason"]
         assert done["value"]["class"] == "pending"
         with pytest.raises(OperationRefused):
             await fleet_ops.handle_fleet_server_operation(

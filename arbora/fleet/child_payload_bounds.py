@@ -328,6 +328,19 @@ def _child_failure_result(
 
 def _unreached(leaves: list[BaseException], detail: str | None) -> _typing.Any:
     """The error of a connector that could not be reached; else ``None``."""
+    return _address_refused(leaves) or _transport_failed(leaves, detail)
+
+
+def _address_refused(leaves: list[BaseException]) -> _typing.Any:
+    from arbora.fleet.reachable_address import AddressRefused
+
+    for leaf in leaves:
+        if isinstance(leaf, AddressRefused):
+            return _classified_child_error("UNAVAILABLE", str(leaf))
+    return None
+
+
+def _transport_failed(leaves: list[BaseException], detail: str | None) -> _typing.Any:
     if any(
         _child_resilience.is_session_dead(leaf)
         or isinstance(leaf, _child_resilience.TRANSPORT_EXCEPTIONS)

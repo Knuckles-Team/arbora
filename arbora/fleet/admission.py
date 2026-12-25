@@ -27,6 +27,7 @@ class Admission(StrEnum):
     SWITCHED_OFF = "switched_off"
     RELEASE_REFUSED = "release_refused"
     SETTINGS_MISSING = "settings_missing"
+    ADDRESS_REFUSED = "address_refused"
     KEY_REFUSED = "listener_key_refused"
     ADMITTED = "admitted"
 
@@ -45,6 +46,8 @@ class Facts:
     release: str = ""
     #: The settings that the deployment does not give the connector.
     missing: tuple[str, ...] = ()
+    #: Why arbora may not reach the address of the connector.
+    address: str = ""
     #: Why the listener key does not open the connector.
     listener_key: str = ""
 
@@ -141,6 +144,14 @@ ADMISSION_ORDER: Final = (
         lambda facts: facts.missing,
         "the connector lacks settings that its entry names",
         "An operator gives arbora these settings and starts it again.",
+    ),
+    _Rule(
+        Admission.ADDRESS_REFUSED,
+        lambda facts: facts.address,
+        "arbora may not reach the address of the connector",
+        "An operator names its host in MCP_HTTP_ALLOWED_PRIVATE_HOSTS or in "
+        "allowed_private_hosts of its entry, or uses https for a public host.",
+        lambda facts: facts.address,
     ),
     _Rule(
         Admission.KEY_REFUSED,

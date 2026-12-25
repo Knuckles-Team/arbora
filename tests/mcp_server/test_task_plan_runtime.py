@@ -4,6 +4,8 @@ from arbora.run_origin import RunOriginRegistry
 """Invoked AU chain with a real model adapter and controlled EG transport."""
 
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from functools import partial
 from types import SimpleNamespace
@@ -28,6 +30,7 @@ from arbora.api.ops.ports import PORTS_BINDING, OperationPorts
 from arbora.api.registry import Effect, Registry
 from arbora.mcp_server import task_plan
 from arbora.security.actor_context import ActorContext, ActorType
+from arbora.security.run_rights import run_session
 from arbora.security.session import GraphSession
 from tests._checked_agent import checked_agent
 from tests.api.test_invoke_contract import operation
@@ -65,6 +68,14 @@ def chain_slot(**extra):
 
 
 bridge = fixtures.bridge
+
+
+@contextmanager
+def own_run(**given) -> Iterator[None]:
+    """A claimed run with its own session bound, as the lifecycle binds it."""
+    with run_session(given["session"]), agent_runs.native_run_scope(**given):
+        yield
+
 
 pytestmark = pytest.mark.spec("ARBORA-HOST-R001.2.1.2")
 
@@ -153,7 +164,7 @@ def chain(bridge, monkeypatch):
 async def test_registered_provider_executes_only_durable_plan(chain):
     host, state, calls = chain
     events = []
-    with agent_runs.native_run_scope(
+    with own_run(
         run_id="run",
         task_id="different-task",
         context_id="context",
@@ -350,7 +361,7 @@ async def test_exhausted_budget_does_not_call_model(chain):
     host = replace(
         host, task_plan_config=replace(host.task_plan_config, request_limit=1)
     )
-    with agent_runs.native_run_scope(
+    with own_run(
         run_id="run",
         task_id="task",
         context_id="context",
@@ -382,7 +393,7 @@ async def test_failed_publication_starts_no_dependency_task(chain, monkeypatch):
     host, state, calls = chain
     au, eg = task_plan_runtime._contracts()
     eg.send_publish_current_plan = AsyncMock(side_effect=RuntimeError("stale fence"))
-    with agent_runs.native_run_scope(
+    with own_run(
         run_id="run",
         task_id="task",
         context_id="context",
@@ -421,7 +432,7 @@ async def test_readback_mismatch_starts_no_dependency_task(chain):
         return response
 
     eg.send_get_current_plan = corrupt
-    with agent_runs.native_run_scope(
+    with own_run(
         run_id="run",
         task_id="task",
         context_id="context",
@@ -458,7 +469,7 @@ async def test_publication_receipt_for_another_run_is_refused(chain):
         )
 
     eg.send_publish_current_plan = wrong_run
-    with agent_runs.native_run_scope(
+    with own_run(
         run_id="run",
         task_id="task",
         context_id="context",
@@ -493,7 +504,7 @@ async def test_publication_receipt_for_another_revision_is_refused(chain):
         return SimpleNamespace(run_id="run", revision=response.revision + 1)
 
     eg.send_publish_current_plan = wrong_revision
-    with agent_runs.native_run_scope(
+    with own_run(
         run_id="run",
         task_id="task",
         context_id="context",
@@ -520,7 +531,7 @@ async def test_publication_receipt_for_another_revision_is_refused(chain):
 @pytest.mark.asyncio
 async def test_planner_consumption_preserves_original_bounds(chain):
     host, state, calls = chain
-    with agent_runs.native_run_scope(
+    with own_run(
         run_id="run",
         task_id="task",
         context_id="context",
@@ -620,7 +631,7 @@ async def test_cancellation_revokes_scope_without_dispatching_children(chain, ph
     eg.send_get_current_plan = paused_read
 
     async def execute():
-        with agent_runs.native_run_scope(
+        with own_run(
             run_id="run",
             task_id="task",
             context_id="context",

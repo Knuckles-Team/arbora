@@ -55,8 +55,15 @@ class LateServerAdmin:
         except (RegistryRefused, ServerClassConflict) as refusal:
             raise OperationRefused(
                 "CONFLICT" if refusal.code.endswith("CONFLICT") else "INVALID_ARGUMENT",
-                {"code": refusal.code},
+                {"code": refusal.code, **_way_out(refusal)},
             ) from refusal
+
+
+def _way_out(refusal: Any) -> dict[str, str]:
+    """What an operator does about an address that arbora may not reach."""
+    from arbora.fleet.reachable_address import ADDRESS_NOT_ALLOWED, ALLOW_HOST
+
+    return {"reason": ALLOW_HOST} if refusal.code == ADDRESS_NOT_ALLOWED else {}
 
 
 def _unavailable() -> Exception:

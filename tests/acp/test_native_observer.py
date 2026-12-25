@@ -11,7 +11,12 @@ import pytest
 
 from arbora import agent_runs
 from arbora.api.contracts.agent_control_contracts import AgentExecutionRequest
-from arbora.security.session import ActorContext, GraphSession, use_session
+from arbora.security.session import (
+    ActorContext,
+    GraphSession,
+    SessionRequiredError,
+    use_session,
+)
 from tests._checked_agent import checked_agent
 
 pytestmark = pytest.mark.spec("ARBORA-ACP-R001.9.1")
@@ -136,7 +141,7 @@ async def test_observer_cannot_supply_or_reuse_admission(case):
             with admitted(session, "run"):
                 if case == "reused":
                     await port.execute_agent(request, session=session)
-                with pytest.raises(RuntimeError):
+                with pytest.raises((RuntimeError, SessionRequiredError)):
                     await port.execute_agent(
                         request,
                         session=identity("bob") if case == "foreign" else session,

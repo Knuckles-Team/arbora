@@ -381,6 +381,17 @@ async def _notify_tools_changed(mcp) -> bool:
     return True
 
 
+def _why_missing(server_name: str) -> str:
+    """Why a server has no such tool: arbora may not reach it, or it serves none."""
+    from arbora.fleet.reachable_address import AddressRefused
+    from arbora.fleet.release_proof import known_facts
+
+    refused = bool(known_facts(server_name).address)
+    return {True: str(AddressRefused()), False: "MCP child tool is not available"}[
+        refused
+    ]
+
+
 class ChildMounts:
     """Mounts one child's tools on the host: the prefix map, forwarders, tool-list changes and the per-session notification queue."""
 
@@ -1123,7 +1134,7 @@ class ChildMounts:
             None,
         )
         if public_name is None:
-            raise _fastmcp_exceptions.ToolError("MCP child tool is not available")
+            raise _fastmcp_exceptions.ToolError(_why_missing(server_name))
         return await asyncio.wait_for(
             self.call_proxied_tool(public_name, arguments), timeout=timeout
         )

@@ -49,7 +49,6 @@ from arbora.security.session import (
     GraphSession,
     current_session,
     resolve_session,
-    use_session,
 )
 
 logger = logging.getLogger(__name__)
@@ -696,7 +695,7 @@ async def _usage_scope(run_id: str | None, session: Any) -> AsyncIterator[None]:
 
 def _of_the_caller(session: GraphSession) -> GraphSession:
     """The caller's session as a run may use it; refuses one of somebody else."""
-    with use_session(without_approvals(current_session())):
+    with run_session(current_session()):
         return resolve_session(without_approvals(session))
 
 

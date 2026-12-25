@@ -13,7 +13,8 @@ import asyncio
 import concurrent.futures
 import contextvars
 import json
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Coroutine, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
@@ -21,6 +22,7 @@ from typing import Any
 from arbora.core.environment import read_env
 from arbora.core.settings import RuntimeConfig
 from arbora.fleet.listener_key import key_refusal, keyed_auth
+from arbora.fleet.reachable_address import AddressRefused, require_reachable
 from arbora.fleet.server_class import ConnectionPolicy, ServerClass
 from arbora.security.forward_credential import (
     ForwardCredential,
@@ -109,15 +111,25 @@ async def call_fleet_tool(
     arguments = _arguments(action, dict(params or {}), params_style)
     run = _runner_for(policy, client)
     gate = _GATES[read_only]
-    return await run(
-        policy,
-        tool,
-        arguments,
-        (server, url),
-        timeout,
-        client,
-        (actor, exchange, config, gate),
-    )
+    with _reached():
+        return await run(
+            policy,
+            tool,
+            arguments,
+            (server, url),
+            timeout,
+            client,
+            (actor, exchange, config, gate),
+        )
+
+
+@contextmanager
+def _reached() -> Iterator[None]:
+    """An address that arbora may not reach is a typed failure of the call."""
+    try:
+        yield
+    except AddressRefused as exc:
+        raise FleetToolCallError(str(exc)) from exc
 
 
 async def _no_further_check(_client: Any, _tool: str) -> None:
@@ -168,18 +180,30 @@ def _runner_for(policy: Any, client: Any) -> Callable[..., Any]:
 
 
 def _connector_client(
-    server: str, url: str, timeout: float, config: RuntimeConfig | None
+    server: str, url: str, timeout: float, config: RuntimeConfig
 ) -> Any:
     """The client of a connector; its requests carry the listener key."""
     from fastmcp import Client
 
-    if config is None:
-        # The listener key is read from the host's own view, which only the host builds.
-        raise FleetToolCallError("HOST_CONFIG_MISSING")
     auth = keyed_auth(None, config)
     mounted: Any = url or {"mcpServers": {server: _with_key(server, auth)}}
     # release-gate: covered by arbora.fleet_tool_call._gated_call
     return Client(mounted, timeout=timeout, auth=auth if url else None)
+
+
+def _host_config(config: RuntimeConfig | None) -> RuntimeConfig:
+    """The host's own view: it holds the listener key and names the private hosts."""
+    if config is None:
+        raise FleetToolCallError("HOST_CONFIG_MISSING")
+    return config
+
+
+def _require_address(policy: Any, url: str, config: RuntimeConfig) -> None:
+    """Refuse an address that arbora may not reach, before the client opens."""
+    held = policy.registration
+    hosts = config.mcp_http_allowed_private_hosts
+    own = held.allowed_private_hosts if held is not None else ()
+    require_reachable(url or getattr(held, "url", ""), (*hosts, *own))
 
 
 async def _call_connector(
@@ -197,7 +221,9 @@ async def _call_connector(
     credential = _credential(actor, server, url, exchange, config)
     if client is None:
         _require_unattended(_registered(policy, server), tool)
-        client = _connector_client(server, url, timeout, config)
+        host = _host_config(config)
+        _require_address(policy, url, host)
+        client = _connector_client(server, url, timeout, host)
     return await _gated_call(
         client, tool, arguments, server or "fleet", timeout, credential, policy, gate
     )

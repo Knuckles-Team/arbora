@@ -212,9 +212,11 @@ created at their first sign-in, after `arbora-identity setup` has run once (see
 [Identity](identity.md#sign-in-with-your-provider)). A service needs its own engine
 identity registration before its requests pass engine authorization.
 
-Arbora reaches a fleet connector over plain HTTP only on loopback, or on a
-host that `MCP_HTTP_ALLOWED_PRIVATE_HOSTS` names. Set it in the Arbora
-configuration when connectors run on private or cluster hosts:
+Arbora reaches a server on loopback or on a private address only when
+`MCP_HTTP_ALLOWED_PRIVATE_HOSTS` or the entry of the server names its host. Any other host
+needs https. Set it in the Arbora configuration when connectors run on this machine or on
+private or cluster hosts. Otherwise arbora refuses the server with `ADDRESS_NOT_ALLOWED`:
+at `fleet.server.register`, in the status of the server, and in the log of its start.
 
 | Arbora setting | Value |
 |---|---|
