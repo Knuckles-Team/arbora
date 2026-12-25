@@ -7,6 +7,7 @@ this class.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -18,46 +19,49 @@ __all__ = ["TaskPlanConfig"]
 
 @dataclass(frozen=True)
 class TaskPlanConfig:
-    """Trusted composition settings, never fields of a model proposal."""
+    """Trusted composition settings, never fields of a model proposal.
+
+    A limit that is ``None`` is that of each run (``ARBORA_RUN_BOUNDS``).
+    """
 
     # The schema is published per tenant at request time.  Keep the field for
     # positional/config compatibility, but an operator may omit it entirely.
     feature_schema: Mapping[str, Any] = field(default_factory=dict)
     policy: Mapping[str, Any] = field(default_factory=dict)
     max_concurrency: int = 0
-    max_steps: int = 0
-    request_limit: int = 50
-    total_tokens_limit: int = 100_000
-    timeout_seconds: float = 600.0
+    max_steps: int | None = None
+    request_limit: int | None = None
+    total_tokens_limit: int | None = None
+    timeout_seconds: float | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.feature_schema, Mapping) or not isinstance(
             self.policy, Mapping
         ):
             raise ValueError("task plan schema and policy must be mappings")
-        if type(self.max_concurrency) is not int or not 1 <= self.max_concurrency <= 8:
-            raise ValueError("max_concurrency must be between 1 and 8")
-        if type(self.max_steps) is not int or not 1 <= self.max_steps <= 64:
-            raise ValueError("max_steps must be between 1 and 64")
-        _validate_budgets(
-            self.request_limit, self.total_tokens_limit, self.timeout_seconds
-        )
+        _require_count("max_concurrency", self.max_concurrency)
+        for name in ("max_steps", "request_limit", "total_tokens_limit"):
+            if getattr(self, name) is not None:
+                _require_count(name, getattr(self, name))
+        if self.timeout_seconds is not None:
+            _require_time(self.timeout_seconds)
         object.__setattr__(self, "feature_schema", freeze_claims(self.feature_schema))
         object.__setattr__(self, "policy", freeze_claims(self.policy))
 
+    def engine_bounds(self, steps: int) -> dict[str, int]:
+        """The bounds that the engine reads for a plan of ``steps`` steps."""
+        most = self.max_steps or steps
+        return {
+            "max_concurrency": min(self.max_concurrency, most),
+            "max_steps": most,
+        }
 
-def _validate_budgets(
-    request_limit: int, total_tokens_limit: int, timeout_seconds: float
-) -> None:
-    """Reject non-integral budgets and non-finite deadlines before composition."""
-    import math
 
-    for value in (request_limit, total_tokens_limit):
-        if type(value) is not int or value < 1:
-            raise ValueError("task plan budgets must be positive integers")
-    if (
-        type(timeout_seconds) not in (int, float)
-        or not math.isfinite(timeout_seconds)
-        or timeout_seconds <= 0
-    ):
+def _require_count(name: str, value: Any) -> None:
+    if type(value) is not int or value < 1:
+        raise ValueError(f"{name} must be a positive integer")
+
+
+def _require_time(value: Any) -> None:
+    if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
         raise ValueError("task plan timeout must be finite and positive")

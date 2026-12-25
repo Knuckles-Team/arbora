@@ -22,6 +22,7 @@ from arbora.run_origin import RunOriginRegistry
 from arbora.security.session import use_session
 from tests._checked_agent import checked_agent
 from tests._eg_fakes import service_session
+from tests._model_door import bare_model
 from tests._support import run_events
 
 
@@ -38,7 +39,7 @@ def _model(model_id: str) -> Any:
     """The registry model; the bare ``test`` id answers once, without the plan tool."""
     if model_id == "test":
         return TestModel(call_tools=[])
-    return agent_runs.resolve_model(model_id, config=RuntimeConfig())
+    return agent_runs.resolve_model(model_id, config=RuntimeConfig(), door=bare_model)
 
 
 async def _run(ports: HostPortsSlot) -> Any:
@@ -127,8 +128,14 @@ def test_a_registry_endpoint_builds_an_openai_compatible_model(
     config = RuntimeConfig()
     config.model_registry_path = str(registry)
 
-    assert agent_runs.resolve_model("unlisted", config=config) == "unlisted"
-    assert agent_runs.resolve_model("local", config=config).model_name == "m"
+    assert (
+        agent_runs.resolve_model("unlisted", config=config, door=bare_model)
+        == "unlisted"
+    )
+    assert (
+        agent_runs.resolve_model("local", config=config, door=bare_model).model_name
+        == "m"
+    )
 
 
 @pytest.mark.spec("ARBORA-HOST-R001.2.1")

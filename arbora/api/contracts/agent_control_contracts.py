@@ -124,10 +124,10 @@ class AgentExecutionRequest(_StrictModel):
 
     agent_name: str = Field(min_length=1, max_length=512)
     task: str = Field(min_length=1, max_length=100_000)
-    max_steps: int = Field(default=30, ge=1, le=256)
+    max_steps: int | None = Field(default=None, ge=1)
     return_mermaid: bool = False
     context: str | None = Field(default=None, max_length=100_000)
-    budget_tokens: int | None = Field(default=None, ge=1, le=10_000_000)
+    budget_tokens: int | None = Field(default=None, ge=1)
     context_ref: str | None = Field(default=None, max_length=512)
     allowed_tools: tuple[str, ...] | None = Field(default=None, max_length=128)
     required_tools: tuple[str, ...] | None = Field(default=None, max_length=128)

@@ -106,6 +106,7 @@ _DEFINED = MappingProxyType(
         "ops.maintenance.run": "ids delete evict_threshold half_life_ms",
         "ops.process.terminate": "run_id process_id evidence_digest",
         "project.mode.set": "repository mode reason",
+        "roles.settings.set": "record value expected_version",
         "secrets.sync": "service env_keys",
         # Released work.
         "evolution.proposals.decide": "proposal_id decision proposal_digest reason",

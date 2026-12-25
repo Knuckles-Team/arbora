@@ -93,7 +93,7 @@ def test_several_processes_need_one_shared_key(monkeypatch):
     "change",
     [
         {"max_steps": True},
-        {"max_concurrency": 9},
+        {"max_concurrency": 0},
         {"timeout_seconds": "10"},
         {"timeout_seconds": float("inf")},
         {"tenant": "injected"},
@@ -109,6 +109,31 @@ def test_malformed_settings_fail_closed(monkeypatch, change):
         configured_task_plan(RuntimeConfig())
     with pytest.raises((TypeError, ValueError)):
         ArboraConfig(ARBORA_TASK_PLAN=json.dumps({**CONFIG, **change}))
+
+
+@pytest.mark.spec("ARBORA-CAPACITY-R752.5")
+def test_a_plan_runs_no_more_steps_at_once_than_its_model_has_places(monkeypatch):
+    def model(places):
+        capacity = {
+            "group": "g",
+            "initial": places,
+            "min": 1,
+            "ceiling": places,
+            "cell_ceiling": places,
+            "group_slots": places,
+        }
+        entry = {"id": "m", "base_url": "http://x/v1", "capacity": capacity}
+        monkeypatch.setenv("CHAT_MODELS", json.dumps([entry]))
+
+    monkeypatch.setenv(
+        "ARBORA_TASK_PLAN", json.dumps({**CONFIG, "max_steps": 8, "max_concurrency": 6})
+    )
+    model(16)
+    planned = configured_task_plan(RuntimeConfig())
+    assert planned is not None and planned.max_concurrency == 6
+    model(4)
+    with pytest.raises(ValueError, match="the model m has 4 places"):
+        configured_task_plan(RuntimeConfig())
 
 
 @pytest.mark.parametrize("raw", ["not-json", "[]", '{"max_steps":'])

@@ -173,7 +173,8 @@ def test_stop_and_answer_admit_only_a_human_principal() -> None:
     from arbora.api.invoke.steps import principal_rule
 
     ops = {op.id: op for op in delivery.operations()}
-    own = {"delegated": False, "own_process": False, "local_way": ""}
+    own: dict[str, Any] = {"delegated": False, "own_process": False, "local_way": ""}
+    own["host_record"] = False
     service = SimpleNamespace(principal_kind="service", **own)
     person_caller = SimpleNamespace(principal_kind="human", **own)
     for op_id in ("development.delivery.stop", "development.delivery.answer"):

@@ -29,7 +29,7 @@ import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from operator import attrgetter
 from types import MappingProxyType
 from typing import Any, Literal, cast
@@ -41,6 +41,7 @@ from arbora.api.contracts.agent_control_contracts import (
 from arbora.core.agent_names import OWN_WORK_SCOPE
 from arbora.core.environment import read_reference
 from arbora.core.model_registry import model_registry as _registry
+from arbora.core.run_bounds import NO_BOUND, RunBounds, lower, within_bounds
 from arbora.core.run_end import RunEnd, RunEnded, end_of, require_completed
 from arbora.core.settings import RuntimeConfig
 from arbora.run_origin import RunOriginRegistry
@@ -99,6 +100,13 @@ class NativeRunContext:
     #: Arbora's process as the worker of a person's run; ``None`` for its own runs.
     worker: Any = field(default=None, repr=False)
     planning_usage: dict[str, int] = field(default_factory=dict, repr=False)
+    #: Why arbora ended the run, when it did: the harness hands on only a text.
+    ended: list[RunEnded] = field(default_factory=list, repr=False)
+
+    def end(self, why: RunEnded) -> RunEnded:
+        """Note why the run ends, for its record; the caller raises it."""
+        self.ended.append(why)
+        return why
 
 
 @dataclass
@@ -422,7 +430,18 @@ def decide_run(
     from meristem.graph import default_run_plan
 
     owner = current_native_run(request)
-    plan = default_run_plan(request, run_config(config))
+    plan = within_bounds(default_run_plan(request, run_config(config)), config)
+    plan = replace(
+        plan,
+        stop=replace(
+            plan.stop,
+            max_steps=lower(
+                getattr(request, "max_steps", None),
+                RunBounds(**config.run_bounds).steps,
+                NO_BOUND,
+            ),
+        ),
+    )
     plan = shape_plan(plan, owner)
     if owner is not None and owner.hosted_invocation is not None:
         from arbora.api.domain.mcp_server.task_plan_runtime import admitted_run_plan
@@ -432,13 +451,25 @@ def decide_run(
             plan,
             owner,
             current_native_run=current_native_run,
-            resolve_model=resolve_model,
+            resolve_model=request.ports.resolve_model,
         )
     return plan
 
 
-def resolve_model(model_id: str, *, config: RuntimeConfig) -> Any:
-    """The model for ``model_id``: a registry endpoint, else the id itself."""
+#: Puts a model behind the one door; it takes the id and the model.
+ModelDoor = Callable[[str, Any], Any]
+
+
+def resolve_model(model_id: str, *, config: RuntimeConfig, door: ModelDoor) -> Any:
+    """The model for ``model_id`` behind the door that places and checks every request.
+
+    Nothing else in arbora makes a model that can be called (ARBORA-CAPACITY-R752.2).
+    """
+    return door(model_id, _endpoint_model(model_id, config))
+
+
+def _endpoint_model(model_id: str, config: RuntimeConfig) -> Any:
+    """A registry endpoint, else the id itself, which the model library resolves."""
     entry = (_registry(config).get("models") or {}).get(model_id)
     if not isinstance(entry, Mapping) or not entry.get("base_url"):
         return model_id
@@ -710,6 +741,37 @@ def _of_the_caller(session: GraphSession) -> GraphSession:
         return resolve_session(without_approvals(session))
 
 
+def _why_ended(ownership: Any, failed: Any) -> Exception:
+    """Why arbora ended a failed run, with its usage; else the failure of the run itself."""
+    named = _named_failure(failed)
+    return _first_end(ownership, named, failed.result.usage)
+
+
+def _first_end(ownership: Any, named: Exception, usage: Any) -> Exception:
+    """The end that arbora noted for the run, with its usage; ``named`` without one."""
+    ended = [] if ownership is None else ownership.ended
+    if not ended:
+        return named
+    ended[0].usage = usage
+    return cast(Exception, ended[0])
+
+
+def _completed(ownership: Any, result: Any) -> Any:
+    """``result`` of a completed run; any other one raises why the run ended."""
+    try:
+        return require_completed(result)
+    except RunEnded as end:
+        raise _first_end(ownership, end, end.usage) from None
+
+
+def _named_failure(failed: Any) -> Exception:
+    """The end that the harness names for a failed run; one without a name stays as it is."""
+    end = end_of(failed.result.status, failed.result.error)
+    if end is RunEnd.RUN_FAILED:
+        return cast(Exception, failed)
+    return RunEnded(end, failed.result.usage)
+
+
 class AgentRunPort:
     """``AgentExecutionPort`` over the harness ``AgentRunExecutor``."""
 
@@ -739,20 +801,17 @@ class AgentRunPort:
             self._built = AgentRunExecutor(run_config(self._config), ports=ports)
         return self._built
 
-    async def _completed(
-        self, request: AgentExecutionRequest, kwargs: dict[str, Any]
+    async def _executed(
+        self, request: AgentExecutionRequest, ownership: Any, kwargs: dict[str, Any]
     ) -> Any:
-        """The result of the harness, from a run that it completed."""
+        """The result of the harness; a run that arbora or a bound ended has none."""
         from meristem.graph import RunFailed
 
         try:
             result = await self._executor.execute_agent(request, **kwargs)
         except RunFailed as failed:
-            end = end_of(failed.result.status, failed.result.error)
-            if end is RunEnd.RUN_FAILED:
-                raise
-            raise RunEnded(end, failed.result.usage) from None
-        return require_completed(result)
+            raise _why_ended(ownership, failed) from None
+        return _completed(ownership, result)
 
     async def execute_agent(
         self, request: AgentExecutionRequest, *, session: GraphSession
@@ -779,7 +838,7 @@ class AgentRunPort:
                     session, request.agent_name, request.run_id
                 ),
             ):
-                result = await self._completed(request, kwargs)
+                result = await self._executed(request, ownership, kwargs)
         finished = AgentExecutionResult(
             run_id=result.run_id,
             output=result.output,

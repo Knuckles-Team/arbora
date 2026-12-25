@@ -16,8 +16,8 @@ import asyncio
 import logging
 import time
 from collections import defaultdict, deque
-from collections.abc import AsyncIterator, Callable, Mapping
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Callable, Hashable, Iterator, Mapping
+from contextlib import asynccontextmanager, contextmanager
 from typing import Any
 
 from arbora.api.domain.fleet.throttle_service import (
@@ -27,10 +27,16 @@ from arbora.api.domain.fleet.throttle_service import (
     ModelCapacity,
     ModelCapacityGate,
 )
+from arbora.core.model_registry import wait_seconds
+from arbora.core.run_end import RunEnd, RunEnded
+from arbora.fleet.model_places import PlaceQueue, Pool, Ticket
+from arbora.observability.gateway_metrics import MODEL_REQUESTS, MODEL_WAIT_SECONDS
 
 __all__ = [
+    "NoPlaceAtModel",
     "MAX_OBSERVATIONS",
     "model_limits",
+    "places_of",
     "warn_undeclared_endpoints",
     "ModelObservations",
     "ModelSlots",
@@ -65,7 +71,9 @@ def warn_undeclared_endpoints(entries: Mapping[str, Mapping[str, Any]]) -> list[
     for name in undeclared:
         logger.warning(
             "model endpoint %s declares no capacity bounds: limited to 1 concurrent "
-            "request (fallback); add a capacity section to its registry entry",
+            'request (fallback). Add to its registry entry: "capacity": {"group": '
+            '"<name>", "initial": N, "min": 1, "ceiling": N, "cell_ceiling": N, '
+            '"group_slots": N}, with N requests at the same time',
             name,
         )
     return undeclared
@@ -83,6 +91,18 @@ def _limit_row(
     return min(last.limit, last.group_slots), last.source, reason
 
 
+def places_of(entry: Mapping[str, Any]) -> int:
+    """The most requests that the operator allows at the same time for one endpoint."""
+    if not _declares_capacity(entry):
+        return FALLBACK_MODEL_LIMIT
+    capacity = entry["capacity"]
+    return min(int(capacity["ceiling"]), int(capacity["group_slots"]))
+
+
+def _load_of(slots: ModelSlots | None, name: str) -> dict[str, int]:
+    return {} if slots is None else slots.load(name)
+
+
 def model_limits(
     entries: Mapping[str, Mapping[str, Any]], slots: ModelSlots | None
 ) -> list[dict[str, Any]]:
@@ -91,9 +111,8 @@ def model_limits(
     for name in sorted(entries):
         last = None if slots is None else slots.last(name)
         limit, source, reason = _limit_row(entries[name], last)
-        rows.append(
-            {"endpoint": name, "limit": limit, "source": source, "reason": reason}
-        )
+        row = {"endpoint": name, "limit": limit, "source": source, "reason": reason}
+        rows.append({**row, **_load_of(slots, name)})
     return rows
 
 
@@ -132,41 +151,126 @@ def declared_bounds(entry: Mapping[str, Any] | None, *, now_ms: int) -> dict[str
     return {**{name: declared[name] for name in _BOUND_FIELDS}, "now_ms": now_ms}
 
 
+class NoPlaceAtModel(RunEnded):
+    """A request waited as long as the operator allows, and got no place."""
+
+    def __init__(self, endpoint: str, waited_s: float) -> None:
+        super().__init__(
+            RunEnd.NO_PLACE_AT_MODEL,
+            detail=f"no place at the model: {endpoint} had none for {waited_s:g} s "
+            "(wait_seconds in the capacity section of its registry entry)",
+        )
+
+
+@contextmanager
+def _counted(endpoint: str, state: str) -> Iterator[None]:
+    gauge = MODEL_REQUESTS.labels(endpoint, state)
+    gauge.inc()
+    try:
+        yield
+    finally:
+        gauge.dec()
+
+
+def _throttled(endpoint: str, answer: ModelCapacity) -> CapacityThrottled:
+    refusal = CapacityThrottled(CAPACITY_THROTTLED)
+    refusal.details = {"endpoint": endpoint, "breaker": answer.breaker}
+    return refusal
+
+
 class ModelSlots:
-    """At most the engine-decided number of model requests in flight per endpoint."""
+    """At most the engine-decided number of model requests in flight per endpoint.
+
+    The number is for the whole installation. Each of its ``processes`` takes its part.
+    """
 
     def __init__(
-        self, gate: ModelCapacityGate, observations: ModelObservations
+        self,
+        gate: ModelCapacityGate,
+        observations: ModelObservations,
+        *,
+        entry_of: Callable[[str], Mapping[str, Any] | None] = lambda _endpoint: None,
+        processes: int = 1,
     ) -> None:
         self._gate, self._observations = gate, observations
-        self._in_flight: dict[str, int] = defaultdict(int)
-        self._released: dict[str, asyncio.Condition] = {}
+        self._entry_of, self._processes = entry_of, processes
+        self._queue = PlaceQueue()
         self._last: dict[str, ModelCapacity] = {}
 
     def last(self, endpoint: str) -> ModelCapacity | None:
         """The answer the latest acquire of ``endpoint`` applied, or ``None``."""
         return self._last.get(endpoint)
 
-    def _condition(self, endpoint: str) -> asyncio.Condition:
-        return self._released.setdefault(endpoint, asyncio.Condition())
+    def part_of(self, places: int) -> int:
+        """The part of ``places`` that this process may use; one at least."""
+        return max(1, places // self._processes)
+
+    def line_of(self, run: Hashable) -> Mapping[str, Any] | None:
+        """Where ``run`` stands in the line for a model, or ``None`` when it does not wait."""
+        return self._queue.line_of(run)
+
+    def load(self, endpoint: str) -> dict[str, int]:
+        """How many requests of this process are under way and how many wait."""
+        waiting = len(self._queue.waiting(endpoint))
+        return {"in_use": self._queue.in_use(endpoint), "waiting": waiting}
+
+    async def _learn(self, endpoint: str) -> None:
+        """Ask for the present limit; an open breaker refuses instead of a wait."""
+        answer = await self._gate.limit_for(endpoint)
+        self._last[endpoint] = answer
+        places = min(answer.limit, answer.group_slots)
+        if places < 1:
+            raise _throttled(endpoint, answer)
+        self._queue.set_pool(endpoint, self._pool(endpoint, places))
+
+    def _pool(self, endpoint: str, places: int) -> Pool:
+        capacity = (self._entry_of(endpoint) or {}).get("capacity") or {}
+        shared = int(capacity.get("group_slots") or places)
+        group = capacity.get("group") or ("alone", endpoint)
+        return Pool(self.part_of(places), group, self.part_of(shared))
+
+    def _wait_limit(self, endpoint: str) -> float:
+        return wait_seconds(self._entry_of(endpoint))
+
+    async def _take(self, ticket: Ticket) -> None:
+        await self._learn(ticket.endpoint)
+        while not ticket.given.is_set():
+            self._queue.wait(ticket)
+            if ticket.given.is_set():
+                return
+            await ticket.given.wait()
+            # The limit can have become smaller while the request waited.
+            await self._learn(ticket.endpoint)
+            if self._queue.over(ticket):
+                self._queue.leave(ticket)
+
+    async def _place(self, ticket: Ticket) -> None:
+        limit_s = self._wait_limit(ticket.endpoint)
+        limit = asyncio.timeout(limit_s)
+        try:
+            async with limit:
+                await self._take(ticket)
+        except TimeoutError as exc:
+            if not limit.expired():
+                raise
+            raise NoPlaceAtModel(ticket.endpoint, limit_s) from exc
 
     @asynccontextmanager
-    async def slot(self, endpoint: str) -> AsyncIterator[None]:
-        """Hold one slot of ``endpoint`` for the length of one model request."""
-        condition = self._condition(endpoint)
-        while True:
-            answer = await self._gate.limit_for(endpoint)
-            self._last[endpoint] = answer
-            allowed = min(answer.limit, answer.group_slots)
-            async with condition:
-                if allowed < 1:
-                    refusal = CapacityThrottled(CAPACITY_THROTTLED)
-                    refusal.details = {"endpoint": endpoint, "breaker": answer.breaker}
-                    raise refusal
-                if self._in_flight[endpoint] < allowed:
-                    self._in_flight[endpoint] += 1
-                    break
-                await condition.wait()
+    async def slot(self, endpoint: str, run: Hashable = None) -> AsyncIterator[None]:
+        """Hold one slot of ``endpoint`` for the length of one model request of ``run``."""
+        ticket = self._queue.ticket(endpoint, run)
+        try:
+            with _counted(endpoint, "waiting"):
+                await self._place(ticket)
+            MODEL_WAIT_SECONDS.labels(endpoint).observe(time.monotonic() - ticket.since)
+            with _counted(endpoint, "under_way"):
+                async with self._observed(endpoint):
+                    yield
+        finally:
+            self._queue.leave(ticket)
+
+    @asynccontextmanager
+    async def _observed(self, endpoint: str) -> AsyncIterator[None]:
         started = self._observations.clock_ms()
         ok = False
         try:
@@ -174,6 +278,3 @@ class ModelSlots:
             ok = True
         finally:
             self._observations.record(endpoint, started_ms=started, ok=ok)
-            async with condition:
-                self._in_flight[endpoint] -= 1
-                condition.notify_all()

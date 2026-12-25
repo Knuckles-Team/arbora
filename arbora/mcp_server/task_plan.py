@@ -96,8 +96,7 @@ async def evaluate_task_plan(
             question_id,
             {
                 **claim_values(proposal),
-                "max_concurrency": config.max_concurrency,
-                "max_steps": config.max_steps,
+                **config.engine_bounds(len(proposal["tasks"])),
             },
             claim_values(feature_schema),
             policy=claim_values(config.policy),
@@ -119,6 +118,21 @@ async def evaluate_task_plan(
     return freeze_claims(plan)
 
 
+def _require_places(config: TaskPlanConfig, settings: RuntimeConfig) -> None:
+    """Refuse more steps at once than the plan's model has places (ARBORA-CAPACITY-R752.5)."""
+    from arbora.core.model_registry import model_entries, model_registry
+    from arbora.fleet.model_slots import places_of
+
+    default = str(model_registry(settings).get("default") or "")
+    entry = model_entries(settings).get(default)
+    if entry is not None and config.max_concurrency > places_of(entry):
+        raise ValueError(
+            f"max_concurrency is {config.max_concurrency}, and the model {default} has "
+            f"{places_of(entry)} places: lower it, or raise ceiling in the capacity "
+            "section of the model's registry entry"
+        )
+
+
 def configured_task_plan(settings: RuntimeConfig) -> TaskPlanConfig | None:
     """Read explicit operator settings, rejecting invalid pins before startup."""
     import json
@@ -135,6 +149,7 @@ def configured_task_plan(settings: RuntimeConfig) -> TaskPlanConfig | None:
     raw = dict(raw)
     raw.setdefault("feature_schema", {})
     config = TaskPlanConfig(**raw)
+    _require_places(config, settings)
     _contract()
     from medulla.generated.models import ComponentDependency, DecisionPolicyRef
 

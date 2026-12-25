@@ -612,7 +612,7 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         "int",
         "1",
         "ARBORA-OPS-R901",
-        ("arbora.mcp_server.served_invocation",),
+        ("arbora.mcp_server.model_capacity",),
         False,
     ),
     (

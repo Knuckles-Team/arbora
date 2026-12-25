@@ -145,6 +145,26 @@ class ArboraConfig(BaseModel):
                 raise ValueError("invalid task plan configuration fields") from exc
         return value
 
+    run_bounds: dict[str, Any] = Field(
+        default_factory=dict,
+        alias="ARBORA_RUN_BOUNDS",
+        description="What each run may use, as JSON: ``requests`` (default 50), ``tokens``, ``tool_calls``, ``seconds`` of work (default 600), ``open_seconds`` from its start to its end, ``steps`` of a plan, and ``ready_tries`` (default 20) and ``ready_seconds`` (default 60) for a call to a connector that is not ready yet. ``null``, or a field that is missing and has no default, means no bound.",
+    )
+
+    @field_validator("run_bounds")
+    @classmethod
+    def _validate_run_bounds(cls, value: Any) -> Any:
+        from arbora.core.run_bounds import RunBounds
+
+        RunBounds(**value)
+        return value
+
+    run_pause_max_s: float = Field(
+        default=604_800.0,
+        gt=0,
+        alias="ARBORA_RUN_PAUSE_MAX_S",
+        description="How many seconds a person's pause of a running agent may last. Default seven days. After that the run ends with the reason ``PAUSED_TOO_LONG``.",
+    )
     agent_dispatch_claim_ttl_s: float = Field(
         default=120.0,
         alias="AGENT_DISPATCH_CLAIM_TTL_S",
@@ -1233,9 +1253,9 @@ def read_field(name: str) -> Any:
     if raw is None or raw == "":
         return info.get_default(call_default_factory=True)
     value = _structured_text(info.annotation, raw)
-    if name == "task_plan":
+    if name in {"task_plan", "run_bounds"}:
         # Explicit invalid authority configuration must never silently disable itself.
-        return ArboraConfig(task_plan=value).task_plan
+        return getattr(ArboraConfig(**{name: value}), name)
     try:
         return _adapter(name).validate_python(value)
     except ValueError:

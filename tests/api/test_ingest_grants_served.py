@@ -11,7 +11,7 @@ import pytest
 from arbora.api.domain.ingest import service
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import resource_grants as _grants
-from tests.api._lane_double import EngineDouble, context
+from tests.api._lane_double import EngineDouble, context, with_process
 
 pytestmark = pytest.mark.spec("ARBORA-OPS-R073")
 
@@ -57,7 +57,7 @@ def _ctx(kv: _Kv, monkeypatch: pytest.MonkeyPatch, runner: _Runner) -> Any:
         KvCas=kv.cas,
         Introspect=lambda _params: {"rows": [], "next_cursor": None},
     )
-    ctx = context(client, monkeypatch, services={"ingest_runner": runner})
+    ctx = with_process(context(client, monkeypatch, services={"ingest_runner": runner}))
     monkeypatch.setattr(service, "_bound_runner", lambda _ctx: runner)
     return ctx
 
@@ -94,26 +94,30 @@ async def test_ledger_is_engine_held_keyed_by_tenant_and_shared_across_hosts(
 ) -> None:
     kv = _Kv()
     first = _grants.ResourceGrantLedger(
-        context(
-            EngineDouble(
-                KvGet=kv.get,
-                KvCas=kv.cas,
-                Introspect=lambda _params: {"rows": [], "next_cursor": None},
-            ),
-            monkeypatch,
+        with_process(
+            context(
+                EngineDouble(
+                    KvGet=kv.get,
+                    KvCas=kv.cas,
+                    Introspect=lambda _params: {"rows": [], "next_cursor": None},
+                ),
+                monkeypatch,
+            )
         ),
         limit=100,
     )
     await first.admit("a", 60)
     # A second host with no memory of the first sees the held grant in the engine.
     second = _grants.ResourceGrantLedger(
-        context(
-            EngineDouble(
-                KvGet=kv.get,
-                KvCas=kv.cas,
-                Introspect=lambda _params: {"rows": [], "next_cursor": None},
-            ),
-            monkeypatch,
+        with_process(
+            context(
+                EngineDouble(
+                    KvGet=kv.get,
+                    KvCas=kv.cas,
+                    Introspect=lambda _params: {"rows": [], "next_cursor": None},
+                ),
+                monkeypatch,
+            )
         ),
         limit=100,
     )
@@ -123,14 +127,16 @@ async def test_ledger_is_engine_held_keyed_by_tenant_and_shared_across_hosts(
     await second.admit("b", 40)
     assert kv.held() == {"a": 60, "b": 40}
     other = _grants.ResourceGrantLedger(
-        context(
-            EngineDouble(
-                KvGet=kv.get,
-                KvCas=kv.cas,
-                Introspect=lambda _params: {"rows": [], "next_cursor": None},
-            ),
-            monkeypatch,
-            tenant="t2",
+        with_process(
+            context(
+                EngineDouble(
+                    KvGet=kv.get,
+                    KvCas=kv.cas,
+                    Introspect=lambda _params: {"rows": [], "next_cursor": None},
+                ),
+                monkeypatch,
+                tenant="t2",
+            )
         ),
         limit=100,
     )
@@ -154,7 +160,8 @@ async def test_a_lost_compare_and_set_is_retried_and_a_contended_ledger_refuses(
         return kv.cas(params)
 
     ledger = _grants.ResourceGrantLedger(
-        context(EngineDouble(KvGet=kv.get, KvCas=cas), monkeypatch), limit=10
+        with_process(context(EngineDouble(KvGet=kv.get, KvCas=cas), monkeypatch)),
+        limit=10,
     )
     await ledger.admit("a", 5)
     assert kv.held() == {"a": 5}

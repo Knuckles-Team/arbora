@@ -199,6 +199,7 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
   - Files: `arbora/api/ops/run_steps.py`, `arbora/api/ops/plans.py`, `arbora/api/ops/processes.py`.
   - Tests: `tests/api/test_run_steps.py`.
 - [ ] T9587 [US1] ARBORA-A2A-R038.2 Remove the kept steps of a run when their time has passed.
+- [x] T9590 ARBORA-A2A-R038.3 A run waits by itself when arbora says that a call may come again in a moment. Bound to tests/mcp_server/test_patient_calls.py::test_a_run_waits_and_the_model_gets_the_answer.
   - Files: `arbora/api/domain/processes/journal.py`, `arbora/api/ops/run_steps.py`.
   - Tests: `tests/api/test_run_steps.py`.
   - Release: the release after the current one.

@@ -2,8 +2,7 @@
 
 A role run prefers the tenant's local model: an endpoint that speaks the common
 chat completion protocol and that the tenant owns. The route is one
-tenant-shared engine record (``model.route``), so Arbora holds no route table
-and no escalation policy. A hosted model serves a run only when the record's
+record of the tenant that an administrator sets with ``roles.settings.set``. A hosted model serves a run only when the record's
 escalation policy names the role and the reason, and the run carries the
 policy id, the reason and the route it used. Arbora never falls back to a
 hosted model silently, and the probe sends no tenant content.
@@ -11,15 +10,12 @@ hosted model silently, and the probe sends no tenant content.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
 from arbora.api.invoke.pipeline import OperationRefused
-from arbora.api.ops.engine_calls import engine_send
+from arbora.api.ops.role_settings import role_setting
 
-NAMESPACE = "model.route"
-KEY = "route"
 PROBE_TIMEOUT_S = 3.0
 Probe = Callable[[str], Awaitable[bool]]
 
@@ -34,21 +30,6 @@ async def http_probe(endpoint: str) -> bool:
     except httpx.HTTPError:
         return False
     return answer.status_code < 500
-
-
-async def _record(context: Any) -> Mapping[str, Any] | None:
-    entry = await engine_send(
-        context, "KvGet", {"namespace": NAMESPACE, "key": KEY, "shared": True}
-    )
-    raw = entry.get("value") if isinstance(entry, Mapping) else None
-    if isinstance(raw, (list, tuple)):
-        raw = bytes(raw)
-    if isinstance(raw, (bytes, bytearray)):
-        try:
-            raw = json.loads(bytes(raw))
-        except ValueError:
-            return None
-    return raw if isinstance(raw, Mapping) and raw else None
 
 
 def _allows(policy: Any, role: str, reason: str) -> bool:
@@ -68,7 +49,7 @@ async def resolve_route(
     probe: Probe = http_probe,
 ) -> dict[str, Any] | None:
     """The route a role run uses, or ``None`` when the tenant set no route."""
-    record = await _record(context)
+    record = (await role_setting(context, "model_route")).value
     if record is None:
         return None
     policy = record.get("escalation")

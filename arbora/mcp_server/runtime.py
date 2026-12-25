@@ -47,13 +47,14 @@ import json
 import logging
 import re
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from functools import partial
 from typing import TYPE_CHECKING, Any, cast
 
 from arbora.api.domain.fleet.ranking import FLOOR_ONLY
 from arbora.core.agent_names import FLEET_TOOLS
 from arbora.core.environment import read_env
+from arbora.core.run_bounds import RunBounds, configured
 from arbora.core.settings import RuntimeConfig
 from arbora.mcp_server.host_caches import HostCaches, ToolTable
 from arbora.observability.state import SubsystemWindows
@@ -411,7 +412,14 @@ def build_native_arbora_toolset(
     for name, function in registered:
         schema_source = Tool(function, name=name)
 
-        dispatch = _intent_dispatch(name, function, run_id, emit)
+        dispatch = partial(
+            _dispatched,
+            name,
+            function,
+            run_id,
+            configured(tools.authority.config),
+            emit,
+        )
         bound.append(
             Tool.from_schema(
                 dispatch,
@@ -429,16 +437,20 @@ def build_native_arbora_toolset(
     )
 
 
-def _intent_dispatch(
+async def _dispatched(
     name: str,
     verb: Any,
     run_id: str,
-    emit: Callable[[dict[str, Any]], None] = discard_event,
+    bounds: RunBounds,
+    emit: Callable[[dict[str, Any]], None],
+    /,
+    **kwargs: Any,
 ) -> Any:
-    async def dispatch(**kwargs: Any) -> Any:
-        return await _call_native_intent(name, verb, run_id, kwargs, emit)
+    return await _call_native_intent(name, verb, run_id, kwargs, emit, bounds=bounds)
 
-    return dispatch
+
+#: The bounds of a run where no host has configured any.
+_USUAL_BOUNDS = RunBounds()
 
 
 async def _call_native_intent(
@@ -447,13 +459,32 @@ async def _call_native_intent(
     run_id: str,
     kwargs: dict[str, Any],
     emit: Callable[[dict[str, Any]], None] = discard_event,
+    *,
+    bounds: RunBounds = _USUAL_BOUNDS,
 ) -> Any:
     """Call one served intent verb for an agent run and record the call.
 
     The verb resolves its caller from the run's verified session, exactly as
     for an MCP client. Each call is one ``tool_call`` RunEvent naming the op
-    and, for ``fleet.call``, the connector tool.
+    and, for ``fleet.call``, the connector tool. Without ``bounds`` the defaults of
+    arbora hold for the wait at a connector that is not ready.
     """
+    from arbora.mcp_server.patient_calls import require_ready, settled
+
+    async def once(asked: Mapping[str, Any]) -> Any:
+        return await _native_intent_answer(name, verb, run_id, dict(asked))
+
+    payload = await settled(once, kwargs, bounds)
+    if run_id:
+        _emit_native_intent_event(name, run_id, kwargs, payload, emit)
+    require_ready(kwargs, payload)
+    return payload
+
+
+async def _native_intent_answer(
+    name: str, verb: Any, run_id: str, kwargs: dict[str, Any]
+) -> Any:
+    """One try of the call, after the question whether the run may still act."""
     import uuid as _uuid
 
     from arbora.agent_runs import require_run_effect
@@ -465,10 +496,7 @@ async def _call_native_intent(
         use_request_ref(f"run:{run_id or '-'}:{_uuid.uuid4().hex}"),
         native_call_origin_scope(run_id),
     ):
-        payload = await _intent_answer(name, verb, kwargs)
-    if run_id:
-        _emit_native_intent_event(name, run_id, kwargs, payload, emit)
-    return payload
+        return await _intent_answer(name, verb, kwargs)
 
 
 async def _intent_answer(name: str, verb: Any, kwargs: dict[str, Any]) -> Any:
@@ -1023,8 +1051,10 @@ def _register_graph_tool_surface(
 
     from arbora.a2a.mcp import register_a2a_tools
     from arbora.browser_control.mcp import register_browser_control_tools
+    from arbora.fleet.gated_model import model_resolver
     from arbora.host_bindings import mount_sdk_a2a
     from arbora.mcp_server.backing.arbora_surface import register_arbora_surface
+    from arbora.mcp_server.harness_ports import bound_service
 
     if invocation is not None:
         from arbora.mcp_server.hosted_invocation import HostedInvocation
@@ -1127,11 +1157,13 @@ def _register_graph_tool_surface(
 
         # ARBORA-A2A-R022.1: a finished run's reply becomes a held output.
         bind_held_output(host.runs.a2a.authority, invocation)
+    services = getattr(invocation, "services", None)
     mount_sdk_a2a(
         mcp,
         host.caches.tools,
         build_toolset=fleet_toolset(host.caches.tools),
         engine_provider=host.engine.served,
+        resolve_model=model_resolver(partial(bound_service, services), host.config),
         stream_handler=rpc_handler,
         keys=host.caches.jwks,
         fork_port=getattr(invocation, "fork_port", None),

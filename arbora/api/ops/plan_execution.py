@@ -21,7 +21,10 @@ from arbora.api.ops.plan_fleet_steps import (
     _step_toolsets,
     governed_tool_caller,
 )
+from arbora.core.run_bounds import RunBounds, within_bounds
 from arbora.core.run_end import end_of
+from arbora.core.settings import RuntimeConfig
+from arbora.core.tool_work import current_tool_work
 
 
 def _task_call(task: Mapping[str, Any]) -> Any:
@@ -89,11 +92,6 @@ def run_plan_for(plan: Mapping[str, Any], model: Any, toolsets: tuple = ()) -> A
         stop=StopRule(max_steps=int(plan["max_steps"])),
         budget=RunBudget(max_concurrent_requests=int(plan["max_concurrency"])),
     )
-
-
-def _screen(context: Any) -> ScreenSettings:
-    """The screen settings of the host config the operation context carries."""
-    return screen_settings(context.services["config"])
 
 
 def _redacted(value: Any, screen: ScreenSettings) -> Any:
@@ -200,7 +198,12 @@ def _run_request(plan: Mapping[str, Any], run_id: str, ports: Any) -> Any:
     from meristem.graph import RunRequest
 
     extra = {} if ports is None else {"ports": ports}
-    return RunRequest(task=plan["output_task_id"], run_id=run_id, **extra)
+    return RunRequest(
+        task=plan["output_task_id"],
+        run_id=run_id,
+        outer=current_tool_work(),
+        **extra,
+    )
 
 
 def _ports_with_caller(plan: Mapping[str, Any], ports: Any) -> Any:
@@ -236,6 +239,7 @@ async def _drain_run(
     run_id: str,
     fleet: FleetStepTools | None,
     *,
+    config: RuntimeConfig,
     ports: Any = None,
     prompts: Mapping[str, str] | None = None,
 ) -> tuple[dict[str, dict[str, Any]], list[str], dict[str, Any]]:
@@ -250,7 +254,7 @@ async def _drain_run(
     tasks: dict[str, dict[str, Any]] = {}
     started: list[str] = []
     terminal: dict[str, Any] = {}
-    run_plan = _harness_plan(plan, model, fleet, prompts)
+    run_plan = within_bounds(_harness_plan(plan, model, fleet, prompts), config)
     async for event in iterate_run(request, {}, plan=run_plan):
         kind, task_id = event.get("type"), event.get("task_id")
         if kind == "task_started" and task_id:
@@ -265,21 +269,34 @@ async def _drain_run(
     return tasks, started, terminal
 
 
+def _require_steps(plan: Mapping[str, Any], config: RuntimeConfig) -> None:
+    """Refuse a plan with more steps than the operator allows; without a bound, none."""
+    most = RunBounds(**config.run_bounds).steps
+    if most is not None and len(plan["tasks"]) > most:
+        said = f"the plan has {len(plan['tasks'])} steps and the operator allows {most}"
+        reason = f"{said}; an operator raises steps in ARBORA_RUN_BOUNDS"
+        raise OperationRefused("INVALID_ARGUMENT", {"field": "plan", "reason": reason})
+
+
 async def execute_task_plan(
     plan: Mapping[str, Any],
     model: Any,
     *,
     run_id: str,
     fleet: FleetStepTools | None = None,
-    screen: ScreenSettings,
+    config: RuntimeConfig,
     ports: Any = None,
     prompts: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Run the plan in the harness and collect every task's terminal result."""
+    """Run the plan in the harness and collect every task's terminal result.
+
+    The bounds of ``config`` hold for it, as for each run (ARBORA-CAPACITY-R752.7).
+    """
+    _require_steps(plan, config)
     token = _bind_run_tools(plan, fleet)
     try:
         tasks, started, terminal = await _drain_run(
-            plan, model, run_id, fleet, ports=ports, prompts=prompts
+            plan, model, run_id, fleet, config=config, ports=ports, prompts=prompts
         )
     finally:
         _RUN_TOOLS.reset(token)
@@ -291,5 +308,5 @@ async def execute_task_plan(
         "started_order": started,
         "tasks": tasks,
         "fleet_calls": _fleet_calls(fleet),
-        "steps": _reply_steps(plan, tasks, fleet, screen),
+        "steps": _reply_steps(plan, tasks, fleet, screen_settings(config)),
     }

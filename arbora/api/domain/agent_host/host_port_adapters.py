@@ -713,6 +713,7 @@ HOST_PORT_FIELDS: tuple[str, ...] = (
     "remote",
     "tool_client",
     "keepalive",
+    "tool_scope",
     "run_history",
     "caller",
     "engine_decision",

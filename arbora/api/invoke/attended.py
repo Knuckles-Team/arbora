@@ -97,6 +97,7 @@ def with_own_client(
     asked = caller.own_request and not nested and not in_agent_run()
     facts: dict[str, Any] = {"direct": False, "by_person": False, "confirmation": None}
     facts |= {"local_way": "", "in_person": False}
+    facts["host_record"] = all((caller.host_record, not nested))
     if asked:
         facts["local_way"] = caller.local_way
         facts["confirmation"] = caller.confirmation

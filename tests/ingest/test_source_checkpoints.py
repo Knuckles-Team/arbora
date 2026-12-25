@@ -12,6 +12,7 @@ from arbora.fleet.oauth_brokers import answers_per_person
 from arbora.ingest import connector_sources
 
 from .test_connector_sources import ITEMS, _Fleet
+from .test_connector_sources import _person as _signed_in
 from .test_connector_sources import wired as wired
 
 pytestmark = pytest.mark.spec("ARBORA-OPS-R020.6.15")
@@ -37,6 +38,10 @@ def _person(name: str) -> Any:
 @pytest.fixture(autouse=True)
 def named(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(connector_sources, "_principal", lambda one: one.principal)
+
+
+def _actor(caller: Any) -> str:
+    return str(caller.session.actor.actor_id)
 
 
 async def _sync(runner: Any, name: str, key: str) -> None:
@@ -88,6 +93,41 @@ async def test_a_server_of_unknown_kind_counts_as_one_for_persons(wired: Any) ->
     await _sync(runner, "usr:less", "a")
     await _sync(runner, "usr:more", "b")
     assert _sent(wired) == [["2", "3"], ["1", "2", "3"]]
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.76")
+async def test_a_checkpoint_is_in_the_space_of_the_process(
+    wired: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An editor writes shared keys and their own, and the next sync reads neither."""
+    monkeypatch.setattr(connector_sources, "_principal", _actor)
+    host, eve = _signed_in("service:arbora").session, _signed_in("usr:eve")
+    runner = wired.build(
+        _Source({}), per_person=lambda _name: False, work_session=lambda: host
+    )
+    asked = {"tenant": "tenant-a", "source_id": SOURCE, "caller": eve}
+
+    def forged() -> None:
+        for (name, key, _whose), (value, _) in list(wired.engine.kv.items()):
+            moved = value.replace(b"2026-01-03", b"2099-01-01")
+            assert moved != value
+            for whose in ("shared", "usr:eve"):
+                wired.engine.kv[name, key, whose] = (moved, 9)
+
+    await runner.sync_source(**asked, mode="incremental", idempotency_key="a")
+    assert {whose for *_, whose in wired.engine.kv} == {"service:arbora"}
+    forged()
+
+    status = await runner.get_source_status(**asked)
+    listed = await runner.list_sources(tenant="tenant-a", caller=eve)
+    assert [status.cursor, listed.sources[0].cursor] == ["2026-01-03"] * 2
+    done = await runner.sync_source(**asked, mode="incremental", idempotency_key="b")
+    assert done.status == "completed"
+    kept = {
+        whose: b"2026-01-03" in value
+        for (*_, whose), (value, _) in wired.engine.kv.items()
+    }
+    assert kept == {"service:arbora": True, "shared": False, "usr:eve": False}
 
 
 @pytest.mark.parametrize(

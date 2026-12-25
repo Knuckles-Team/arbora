@@ -26,6 +26,7 @@ from arbora.agent_runs import (
     failed_run_usage,
     replying_run_statuses,
 )
+from arbora.core.run_bounds import RunBounds
 from arbora.core.run_end import (
     RUN_END_STATES,
     RunEnd,
@@ -33,6 +34,7 @@ from arbora.core.run_end import (
     end_of,
     require_completed,
 )
+from arbora.mcp_server.runtime import _call_native_intent
 from arbora.run_origin import RunOriginRegistry
 from tests.a2a.test_person_runs import (
     ACTIVE,
@@ -153,6 +155,45 @@ class _Harness:
                 budget=RunBudget(request_limit=2),
             ),
         )
+
+
+class _NotReady:
+    """The real run loop, with a tool whose connector stays unread."""
+
+    async def execute_agent(
+        self, request: Any, *, session: Any, stream_observer: Any = None
+    ) -> Any:
+        async def answer(_messages: Any, _info: Any) -> ModelResponse:
+            return ModelResponse(parts=[ToolCallPart("ask", {"op": "fleet.call"})])
+
+        async def verb(**_asked: Any) -> Any:
+            details = {"reason": "connector_is_being_read", "retry_after_s": 1}
+            error = {"code": "UNAVAILABLE", "source": "arbora", "details": details}
+            return {"ok": False, "error": error}
+
+        async def ask(op: str) -> Any:
+            asked, bounds = {"op": op}, RunBounds(ready_tries=1)
+            return await _call_native_intent(
+                "ask", verb, request.run_id, asked, bounds=bounds
+            )
+
+        return await run(
+            RunRequest(task=request.task, run_id=request.run_id),
+            plan=RunPlan(
+                model=FunctionModel(answer),
+                steps=("t",),
+                toolsets=(FunctionToolset([ask]),),
+            ),
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.spec("ARBORA-A2A-R038.3")
+async def test_a_run_whose_connector_was_not_ready_says_so() -> None:
+    door, (state, reason, text) = await _recorded(_NotReady())
+    assert door.log[-1] == "commit:failed"
+    assert (state, reason) == ("failed", "CONNECTOR_NOT_READY")
+    assert "was not ready" in text
 
 
 class _CutOff:

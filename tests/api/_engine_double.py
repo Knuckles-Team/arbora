@@ -75,6 +75,24 @@ class EngineDouble:
             return self.handlers[method](params)
 
         patch_engine_send(self.monkeypatch, send)
+        self._serve_process()
+
+    def _serve_process(self) -> None:
+        """Answer the records of arbora's own process from the same handlers."""
+        from arbora.api.ops.person_records import TenantRecords
+
+        passthrough = TenantRecords._send
+
+        async def kept(
+            records: Any, method: str, params: dict[str, Any], scope: str
+        ) -> Any:
+            if method not in self.handlers:
+                return await passthrough(records, method, params, scope)
+            self.sent.append((method, params, False))
+            self.tenant = str(records._context.caller.tenant)
+            return self.handlers[method](params)
+
+        self.monkeypatch.setattr(TenantRecords, "_send", kept)
 
 
 def patch_engine_send(monkeypatch: pytest.MonkeyPatch, send: Any) -> None:

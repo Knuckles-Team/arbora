@@ -190,14 +190,11 @@ async def _with_role_profile(context: Any, message: Mapping[str, Any]) -> Any:
     metadata = message.get("metadata") or {}
     if not metadata.get("role_instance_id"):
         return message
-    from arbora.api.ops.operator_surface import (
-        PROFILE_KEY,
-        PROFILE_NAMESPACE,
-        read_profile,
-    )
+    from arbora.api.ops.operator_surface import read_profile
+    from arbora.api.ops.role_settings import PLACES
 
     _profile, version = await read_profile(context)
-    reference = f"{PROFILE_NAMESPACE}/{PROFILE_KEY}@{version}"
+    reference = "/".join(PLACES["business_profile"]) + f"@{version}"
     allowlist = await _binding_tools(context, str(metadata["role_instance_id"]))
     requested = metadata.get("tool_allowlist")
     if requested is not None:

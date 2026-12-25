@@ -1,95 +1,103 @@
-"""A model whose every request is asked for first and takes a slot of its endpoint.
+"""The one door to a model: every request is asked for first and takes a place.
 
 A person's run needs its lease and the person's right for each request
-(ARBORA-OPS-R021.4.5.1.2.1). An endpoint with inference gateway slots serves a request
-inside one of them (ARBORA-CAPACITY-R752).
+(ARBORA-OPS-R021.4.5.1.2.1). A request waits while its run is paused, and until the model
+has a place (ARBORA-CAPACITY-R752.2). The harness takes the place itself, so the time until
+then is no work of the run; any other caller gets it with the request.
 """
 
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Callable
-from contextlib import AbstractAsyncContextManager, asynccontextmanager, nullcontext
+from contextlib import (
+    AbstractAsyncContextManager,
+    AsyncExitStack,
+    asynccontextmanager,
+    nullcontext,
+)
+from dataclasses import dataclass
 from functools import partial
 from typing import Any
 
-from pydantic_ai.models.wrapper import WrapperModel
+from meristem.graph.run_clock import PlacedModel
 
-from arbora.agent_runs import require_run_effect
+from arbora.core.run_end import RunEnded
+from arbora.core.settings import RuntimeConfig
 from arbora.fleet.model_slots import ModelSlots
 from arbora.fleet.run_pauses import RunPauses
 
-__all__ = ["GatedModel", "gated_models"]
+__all__ = ["ModelDoor", "model_resolver"]
 
 
-class GatedModel(WrapperModel):
-    """``request`` and ``request_stream`` run inside one slot of the model endpoint."""
+def _no_run() -> Any:
+    return None
 
-    def __init__(
-        self,
-        wrapped: Any,
-        *,
-        endpoint: str,
-        slots: ModelSlots | None,
-        pauses: RunPauses | None = None,
-        run_of: Callable[[], Any] = lambda: None,
-    ) -> None:
-        super().__init__(wrapped)
-        self._endpoint, self._slots = endpoint, slots
-        self._pauses, self._run_of = pauses, run_of
 
-    async def _held(self) -> None:
-        """Hold the request while a person has paused the run (ARBORA-CAPACITY-R756)."""
-        if self._pauses is not None:
-            await self._pauses.hold(self._run_of())
-        await require_run_effect()
+@dataclass(frozen=True, slots=True)
+class ModelDoor:
+    """Hands out a model whose requests are held, checked and placed."""
 
-    def _slot(self) -> AbstractAsyncContextManager[Any]:
-        if self._slots is None:
-            return nullcontext()
-        return self._slots.slot(self._endpoint)
+    slots: ModelSlots | None
+    pauses: RunPauses | None = None
+    run_of: Callable[[], Any] = _no_run
 
-    async def request(self, *args: Any, **kwargs: Any) -> Any:
-        await self._held()
-        async with self._slot():
-            return await super().request(*args, **kwargs)
+    def __call__(self, model_id: str, model: Any) -> PlacedModel:
+        """``model`` behind the door; its places are those of ``model_id``."""
+        return PlacedModel(model, partial(self._place, model_id))
 
     @asynccontextmanager
-    async def request_stream(self, *args: Any, **kwargs: Any) -> AsyncIterator[Any]:
-        await self._held()
-        async with self._slot():
-            async with super().request_stream(*args, **kwargs) as stream:
-                yield stream
+    async def _place(self, endpoint: str) -> AsyncIterator[None]:
+        run = self.run_of()
+        async with AsyncExitStack() as held:
+            try:
+                await self._go_on(run)
+                await held.enter_async_context(self._slot(endpoint, run))
+            except RunEnded as ended:
+                raise ended if run is None else run.end(ended) from None
+            # A run can have been stopped, or its right have ended, while it waited.
+            await _require_right()
+            yield
+
+    async def _go_on(self, run: Any) -> None:
+        """Wait while a person has paused the run (ARBORA-CAPACITY-R756)."""
+        if self.pauses is not None:
+            await self.pauses.hold(run)
+        await _require_right()
+
+    def _slot(self, endpoint: str, run: Any) -> AbstractAsyncContextManager[Any]:
+        if self.slots is None:
+            return nullcontext()
+        return self.slots.slot(endpoint, getattr(run, "run_id", None))
 
 
-def _gated(
-    model_id: str,
-    *,
-    resolve: Callable[[str], Any],
-    slots: ModelSlots | None,
-    pauses: RunPauses | None,
-    run_of: Callable[[], Any],
-) -> Any:
-    model = resolve(model_id)
-    if isinstance(model, str) and getattr(run_of(), "worker", None) is None:
-        return model
-    return GatedModel(
-        model,
-        endpoint=model_id,
-        slots=slots,
-        pauses=None if slots is None else pauses,
-        run_of=run_of,
-    )
+async def _require_right() -> None:
+    from arbora.agent_runs import require_run_effect
+
+    await require_run_effect()
 
 
-def gated_models(
-    resolve: Callable[[str], Any],
-    slots: ModelSlots | None,
-    pauses: RunPauses | None = None,
-    run_of: Callable[[], Any] = lambda: None,
-) -> Callable[[str], Any]:
-    """``resolve`` with each model gated.
+def current_run() -> Any:
+    """The native run the calling task executes under, or ``None`` outside one."""
+    from arbora.agent_runs import NATIVE_RUN
 
-    A bare model id stays as it is in arbora's own runs, where the harness resolves it. A
-    person's run gets it gated too.
+    scope = NATIVE_RUN.get()
+    return None if scope is None else scope.ownership
+
+
+def model_resolver(
+    bound: Callable[[str], Any], config: RuntimeConfig
+) -> Callable[[str], PlacedModel]:
+    """Every model of this host, by its id, behind the one door.
+
+    ``bound`` reads one binding of the served composition.
     """
-    return partial(_gated, resolve=resolve, slots=slots, pauses=pauses, run_of=run_of)
+    from arbora.agent_runs import resolve_model
+
+    door = ModelDoor(
+        bound("model_slots"),
+        RunPauses(
+            partial(bound, "task_plan_work_engine"), max_s=config.run_pause_max_s
+        ),
+        current_run,
+    )
+    return partial(resolve_model, config=config, door=door)

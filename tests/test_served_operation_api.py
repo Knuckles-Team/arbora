@@ -48,6 +48,7 @@ from arbora.run_origin import RunOriginRegistry
 from arbora.security import request_identity
 from arbora.security.actor_context import ActorContext, ActorType
 from arbora.security.key_cache import JwksCache
+from tests._model_door import bare_model
 from tests._support import run_events
 from tests.schema_pins import SchemaPins
 from tests.test_agents_run_end_to_end import FakeEngine
@@ -262,7 +263,7 @@ def _served(
     ports.bind(
         HostPorts(
             decide=partial(agent_runs.decide_run, config=config),
-            models=partial(agent_runs.resolve_model, config=config),
+            models=partial(agent_runs.resolve_model, config=config, door=bare_model),
             events=run_events(client),
         )
     )

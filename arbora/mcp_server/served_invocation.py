@@ -454,46 +454,17 @@ def _with_capacity(
         feature_schema=tenant_pin,
         principal=lambda: str(session().actor.actor_id),
     )
-    from arbora.core.model_registry import model_entry
-    from arbora.fleet.capacity_binding import model_capacity_ask
-    from arbora.fleet.model_slots import ModelObservations, declared_bounds
+    from arbora.mcp_server.model_capacity import with_model_capacity
 
-    observations = ModelObservations()
-
-    async def model_ask(endpoint: str) -> Any:
-        """One engine ``model_capacity`` question for one configured endpoint (R752)."""
-        tenant = str(session().tenant)
-
-        async def decide(request: dict[str, Any]) -> Any:
-            return await send("Decide", {"request": request}, tenant)
-
-        async def observed(name: str) -> Any:
-            bounds = declared_bounds(
-                model_entry(name, config=config),
-                now_ms=observations.clock_ms(),
-            )
-            return observations.recorded(name), bounds
-
-        return await model_capacity_ask(
-            decide, observed, tenant=tenant, feature_schema=tenant_pin(tenant)
-        )(endpoint)
-
+    models = with_model_capacity(config, send, session, tenant_pin)
     capacity_bindings, capacity_startup = with_capacity(
-        {
-            "capacity_ask": ask,
-            "model_capacity_ask": model_ask,
-            "model_observations": observations,
-            **bindings,
-        },
+        {"capacity_ask": ask, **models.bindings, **bindings},
         send,
         aimd_section=read_env("ARBORA_CAPACITY_AIMD"),
     )
 
     async def startup() -> None:
-        from arbora.core.model_registry import model_entries
-        from arbora.fleet.model_slots import warn_undeclared_endpoints
-
-        warn_undeclared_endpoints(model_entries(config))
+        models.start()
         await capacity_startup()
 
     return capacity_bindings, startup
@@ -936,6 +907,12 @@ def _with_plan_sign_in(
     return {**bindings, PLAN_SIGN_IN: build}
 
 
+def _process_probe(bindings: Mapping[str, Any] | None) -> dict[str, Any]:
+    """The health probe that compares the live arbora processes with the declared number."""
+    processes = (bindings or {}).get("model_processes")
+    return {} if processes is None else {processes.name: processes.probe}
+
+
 def compose_served_invocation(
     *,
     keys: JwksCache,
@@ -1336,6 +1313,7 @@ def compose_served_invocation(
 
         services.hooks.bind(host_hook_invoker(services, hook_caller))
     health_probes = _publication_probes(bindings, publications)
+    health_probes |= _process_probe(bindings)
     # A fresh store holds no approval rule, so every destructive, admin and money plan
     # would refuse for ever: the defaults go in once arbora serves (ARBORA-HOST-R051.3).
     health_probes["approval_seed"] = add_approval_rules(
@@ -1432,7 +1410,9 @@ def _shared_seal_key(raw_key: str) -> bytes:
 
 
 def _own_seal_key() -> bytes:
-    if int(read_env("ARBORA_REPLICAS") or 1) > 1:
+    from arbora.mcp_server.model_capacity import declared_processes
+
+    if declared_processes() > 1:
         raise ValueError(
             "ARBORA_REPLICAS is above 1, so every arbora process needs the same "
             "ARBORA_PLAN_SEAL_KEY_HEX (64 hexadecimal digits)"

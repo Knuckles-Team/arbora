@@ -255,7 +255,7 @@ async def test_a_paused_agent_lists_its_state_and_controls(monkeypatch) -> None:
         "run-w1": ("running", ["pause", "stop"]),
         "run-w2": ("paused", ["resume", "stop"]),
     }
-    # Nothing the engine admission decides (class, queue position, queued state) is served.
+    # Nothing the engine admission decides (class, queued state) is served.
     assert all(
         set(a)
         == {
@@ -266,6 +266,7 @@ async def test_a_paused_agent_lists_its_state_and_controls(monkeypatch) -> None:
             "state",
             "controls",
             "budget_draw",
+            "waits_for_model",
         }
         for a in value["agents"]
     )
@@ -314,11 +315,13 @@ async def test_the_read_names_each_endpoint_limit_and_its_source(
     )
     context.services.update({"config": config, "model_slots": slots})
     limits = {m["endpoint"]: m for m in (await _read(context))["model_limits"]}
+    idle = {"in_use": 0, "waiting": 0}
     assert limits["local"] == {
         "endpoint": "local",
         "limit": 12,
         "source": "engine",
         "reason": None,
+        **idle,
     }
     assert limits["bare"]["limit"] == 1 and limits["bare"]["source"] == "fallback"
     assert limits["bare"]["reason"] == "no capacity declared"

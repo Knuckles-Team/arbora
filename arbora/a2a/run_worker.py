@@ -59,6 +59,11 @@ def _reached(bound: str) -> str:
     return f"The run stopped at a bound before it had an answer: {bound}."
 
 
+def _raisable(bound: str, field: str) -> str:
+    """The same for a bound of the operator, with the name of its setting."""
+    return f"{_reached(bound)} An operator raises {field} in ARBORA_RUN_BOUNDS."
+
+
 #: Every reason that a run's record and its last event may name, with its plain text.
 _TEXT: Mapping[str, str] = MappingProxyType(
     {
@@ -72,16 +77,26 @@ _TEXT: Mapping[str, str] = MappingProxyType(
         INTERRUPTED: "A restart of arbora interrupted this run. Please start it again. An approval that was asked or given for this run was not used and has no further effect.",
         TAKEN_OVER: "Another process of arbora took this run over.",
         RunEnd.RUN_FAILED: "The run failed.",
-        RunEnd.REQUESTS_USED_UP: _reached("the number of its model requests"),
-        RunEnd.TOKENS_USED_UP: _reached("the number of its tokens"),
-        RunEnd.TOOL_CALLS_USED_UP: _reached("the number of its tool calls"),
-        RunEnd.TIME_USED_UP: _reached("the time that it may work"),
+        RunEnd.REQUESTS_USED_UP: _raisable(
+            "the number of its model requests", "requests"
+        ),
+        RunEnd.TOKENS_USED_UP: _raisable("the number of its tokens", "tokens"),
+        RunEnd.TOOL_CALLS_USED_UP: _raisable(
+            "the number of its tool calls", "tool_calls"
+        ),
+        RunEnd.TIME_USED_UP: _raisable("the time that it may work", "seconds"),
         RunEnd.WAITED_TOO_LONG: _reached("the time that it may wait"),
-        RunEnd.OPEN_TOO_LONG: _reached("the time from its start to its end"),
+        RunEnd.OPEN_TOO_LONG: _raisable(
+            "the time from its start to its end", "open_seconds"
+        ),
         RunEnd.ANSWER_CUT_OFF: _reached("the length of one answer of the model"),
         RunEnd.ANSWER_FILTERED: "The content filter of the model ended its answer, so the run has no answer.",
         RunEnd.ANSWER_BROKEN: "The model ended its answer with an error, so the run has no answer.",
+        RunEnd.PLAN_TOO_LONG: _raisable("the number of steps of its plan", "steps"),
         RunEnd.BOUND_MET: _reached("one that its harness did not name"),
+        RunEnd.NO_PLACE_AT_MODEL: "The run got no place at the model in the time that the operator allows. Please start it again later.",
+        RunEnd.PAUSED_TOO_LONG: "The run was paused for longer than the operator allows.",
+        RunEnd.CONNECTOR_NOT_READY: "A connector that the run needs was not ready in the time that the operator allows. Please start the run again later.",
         RunEnd.STOPPED_BY_RULE: "A rule of its plan stopped the run before it had an answer.",
         RunEnd.RUN_CANCELLED: "The run was cancelled.",
         RunEnd.END_UNKNOWN: "The run ended in a way that arbora does not know, so it has no answer.",

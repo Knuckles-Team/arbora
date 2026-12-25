@@ -1,6 +1,6 @@
 # Model endpoint capacity
 
-Arbora runs every model request of a registered model endpoint inside a slot. The number
+Arbora runs every model request inside a slot of its model. The number
 of slots is the engine's answer for that endpoint (the `model_capacity` decision), asked
 at each acquire. Arbora holds no limit of its own except one: an endpoint with **no
 declared capacity** runs one request at a time until its entry says otherwise.
@@ -19,7 +19,9 @@ list or as the file named by `MODEL_REGISTRY_PATH`. Add a `capacity` section to 
 | `cell_ceiling` | The hard cap of the endpoint's capacity cell; `ceiling` may not exceed it. |
 | `group_slots` | Slots of the group available to all endpoints that name it. |
 
-All six fields are required. An entry that omits any of them is treated as declaring
+| `wait_seconds` | Optional. How long a request waits for a place. Default 3600. |
+
+The first six fields are required. An entry that omits any of them is treated as declaring
 nothing: the endpoint falls back to a limit of 1, and arbora logs one warning for it at
 start.
 
@@ -31,12 +33,62 @@ Example (`CHAT_MODELS`):
                "cell_ceiling": 16, "group_slots": 16}}]
 ```
 
+## Who gets the next place
+
+The limit counts for everything together: the runs, their sub-agents, the planner and the
+chat. A request above the limit waits in arbora.
+
+- A free place goes to the run with the fewest requests under way, and then to the one that
+  waits the longest. A run and its sub-agents count as one run.
+- Models that name the same `group` share its `group_slots`.
+- The time limit of a run stands still while the run waits. A tool or a model that takes
+  long is work, and the time limit counts it.
+- After `wait_seconds` the run ends with the reason `NO_PLACE_AT_MODEL`.
+- A run that is stopped while it waits leaves the line at once.
+
+## Several arbora processes
+
+Set `ARBORA_REPLICAS` to the number of processes. Each process uses its equal part of the
+places, and at least one. A model with fewer places than processes refuses the start. The
+health report shows `model_processes` as `degraded` when another number of processes is
+alive than the declared one.
+
+A dependency plan runs at most `max_concurrency` steps at once (`ARBORA_TASK_PLAN`). It may
+be as large as the number of places of the default model. The engine has bounds of its own
+for one plan and names them when a plan is larger.
+
+## The bounds of a run
+
+`ARBORA_RUN_BOUNDS` is a JSON object with the bounds of each run. All fields are optional.
+
+| Field | Meaning |
+|-------|---------|
+| `requests` | Model requests of the run. Default 50. |
+| `tokens` | Input and output tokens together. Not set means no bound. |
+| `tool_calls` | Tool calls of the run. Not set means no bound. |
+| `seconds` | Seconds in which the run works. Waiting does not count. Default 600. |
+| `open_seconds` | Seconds from the start to the end, with all waiting. Not set means no bound. |
+| `steps` | Steps of a dependency plan. Not set means no bound. |
+| `ready_tries` | How often a run sends a call again while arbora still reads the connector. Default 20. |
+| `ready_seconds` | How long the run waits for one such call. Default 60. A fleet that takes longer to load needs more. |
+
+`null` takes a default away. A run that meets a bound ends without a result. It names the
+bound and the field that an operator can raise. The finished steps of a plan can be read
+with `runs.steps`.
+
+A run that waits for a connector does not work, so `seconds` stands still. When the tries or
+the seconds are used up, the run ends with the reason `CONNECTOR_NOT_READY`. A connector
+that was refused or does not answer is not waited for: the model gets that answer at once.
+
 ## Seeing the limit
 
 `capacity.agents.running` returns `model_limits`, one row per configured endpoint:
 `limit` (requests in flight allowed), `source` (`engine` when the engine answered,
 `fallback` when no capacity is declared or the engine gave no decision, `unasked` before
-the first request) and a `reason` for a fallback.
+the first request) and a `reason` for a fallback. `in_use` and `waiting` count the requests
+of the arbora process that answers. An agent that waits shows `waits_for_model`: the
+endpoint, its position in the line and how long it waits. The metrics
+`arbora_model_requests` and `arbora_model_wait_seconds` show the same over time.
 
 ## Pausing and resuming an agent
 
@@ -49,9 +101,10 @@ stops, the run ends within about two minutes as failed (`RUN_INTERRUPTED`).
   next model slot. It holds no slot while paused, so other runs use it.
 - While paused the agent renews its lease, so its claim is not lost. If the renewal is
   refused (the lease was lost) the run stops with an error rather than carrying on.
-- A run has no deadline of its own while its worker renews the lease.
+- The time limit of the run stands still while it is paused. A pause lasts at most
+  `ARBORA_RUN_PAUSE_MAX_S` seconds (default seven days). Then the run ends with the reason
+  `PAUSED_TOO_LONG`.
 - A pause means something only while the run is leased or running. A run that ends is no longer listed or held; if it goes back to pending for a retry it keeps the pause and is paused again once it is held, and it can be resumed then.
 - Every model request reads the record once. A failed read is retried 3 times; a run nobody paused then goes on, but a run last read as paused keeps holding while the read fails.
-- Only requests to registered model endpoints are held.
 - A run that is not the caller's, or that is no longer running, answers `NOT_FOUND`
   without saying which; pausing a paused run, or resuming a running one, answers `CONFLICT`.

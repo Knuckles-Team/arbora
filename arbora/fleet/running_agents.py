@@ -15,12 +15,12 @@ from collections.abc import Mapping
 from typing import Any
 
 from arbora import work_items
-from arbora.api.contracts.running_agents import RunningAgent
+from arbora.api.contracts.running_agents import ModelWait, RunningAgent
 from arbora.api.ops.engine_calls import engine_send_as_process, unavailable
 from arbora.api.ops.run_capacity import RUN_CELL_ID
 from arbora.core.capacity_leases import held_amount
 from arbora.core.model_registry import model_entries
-from arbora.fleet.model_slots import model_limits
+from arbora.fleet.model_slots import ModelSlots, model_limits
 from arbora.security.session import use_session
 
 __all__ = ["RUNNING_STATUSES", "EngineRunningAgents"]
@@ -105,6 +105,20 @@ def _agent(
     )
 
 
+def _with_wait(agent: RunningAgent, slots: ModelSlots | None) -> RunningAgent:
+    """``agent`` with its place in the line of a model, if it waits in this process."""
+    line = None if slots is None else slots.line_of(agent.run_id)
+    if line is None:
+        return agent
+    return agent.model_copy(update={"waits_for_model": ModelWait(**line)})
+
+
+def _with_waits(
+    agents: list[RunningAgent], slots: ModelSlots | None
+) -> list[RunningAgent]:
+    return [_with_wait(agent, slots) for agent in agents]
+
+
 def _first_int(leases: list[Mapping[str, Any]], key: str) -> int | None:
     values = [v for v in (_optional_int(lease.get(key)) for lease in leases) if v]
     return sum(values) if values else None
@@ -131,7 +145,8 @@ class EngineRunningAgents:
             self._owned_running, engine, session, tenant, owner_ref, identity
         )
         leases = await self._leases(context, tenant) if items else []
-        return project(items, leases, tenant=tenant)
+        agents = project(items, leases, tenant=tenant)
+        return _with_waits(agents, context.services.get("model_slots"))
 
     async def control(
         self, context: Any, *, identity: Any, run_id: str, pause: bool

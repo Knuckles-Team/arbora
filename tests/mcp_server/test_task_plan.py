@@ -196,7 +196,7 @@ async def test_nested_evaluation_refuses_without_verified_schema_binding(bridge)
     send.assert_not_awaited()
 
 
-@pytest.mark.parametrize("concurrency,steps", [(True, 4), (9, 4), (2, 0), (2, 65)])
+@pytest.mark.parametrize("concurrency,steps", [(True, 4), (0, 4), (2, 0), (2, -1)])
 def test_host_bounds_are_strict(concurrency, steps):
     with pytest.raises(ValueError):
         task_plan.TaskPlanConfig({}, {}, concurrency, steps)

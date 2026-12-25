@@ -277,7 +277,6 @@ async def handle_process_run(
         resolve_prompts,
     )
     from arbora.api.domain.processes.run_ports import RunEvidence
-    from arbora.api.invoke.screening import screen_settings
     from arbora.api.ops.plan_execution import execute_task_plan
     from arbora.api.ops.plans import _plan_model
     from arbora.security.run_rights import run_session
@@ -304,7 +303,7 @@ async def handle_process_run(
             plan,
             _plan_model(context),
             run_id=key.run_id,
-            screen=screen_settings(context.services["config"]),
+            config=context.services["config"],
             ports=ports,
             prompts=prompts,
         )

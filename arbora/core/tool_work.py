@@ -1,0 +1,48 @@
+"""Which tool of a run is under way here, so that others can tell when it only waits.
+
+The harness opens :func:`tool_scope` around each tool. A run that the tool starts takes
+:func:`current_tool_work` as its outer work, and :func:`only_waits` marks a pause: in both
+cases the time of the run around it stands still (ARBORA-A2A-R038.3).
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
+from contextvars import ContextVar
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from meristem.graph.run_clock import ToolWork
+
+__all__ = ["current_tool_work", "only_waits", "tool_scope"]
+
+#: Parallel tools run in contexts of their own, so none sees the work of another.
+_TOOL_WORK: ContextVar[ToolWork | None] = ContextVar("arbora_tool_work", default=None)
+
+
+@contextmanager
+def tool_scope(work: ToolWork) -> Iterator[None]:
+    """The host's block around one tool of a run."""
+    token = _TOOL_WORK.set(work)
+    try:
+        yield
+    finally:
+        _TOOL_WORK.reset(token)
+
+
+def current_tool_work() -> ToolWork | None:
+    """The tool that is under way in this context, or ``None`` outside of one."""
+    return _TOOL_WORK.get()
+
+
+@asynccontextmanager
+async def only_waits() -> AsyncIterator[None]:
+    """The tool does nothing in this block, so the time of its run stands still."""
+    from meristem.graph.run_clock import RunClock
+
+    clock = RunClock(outer=current_tool_work())
+    async with clock.limited(asyncio.timeout(None)):
+        with clock.waiting():
+            yield

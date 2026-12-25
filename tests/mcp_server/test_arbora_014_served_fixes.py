@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from arbora.mcp_server.fleet_composition import LateFleetGateway
+from tests._model_door import bare_model
 
 
 class _RecordingGateway:
@@ -126,7 +127,9 @@ def test_run_config_uses_the_configured_chat_models_registry(monkeypatch) -> Non
     host_config = settings.RuntimeConfig()
     config = agent_runs.run_config(host_config)
     assert config["agent_model"] == "qwen/qwen3.8-27b"
-    model = agent_runs.resolve_model("qwen/qwen3.8-27b", config=host_config)
+    model = agent_runs.resolve_model(
+        "qwen/qwen3.8-27b", config=host_config, door=bare_model
+    )
     assert not isinstance(model, str)
 
 
