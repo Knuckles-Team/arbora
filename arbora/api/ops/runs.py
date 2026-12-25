@@ -21,6 +21,7 @@ from scion_sdk.current_plan import CurrentPlanRead, CurrentPlanRequest
 from arbora.api.invoke.executor import ExecutionContext
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_read_op
+from arbora.api.ops.run_calls import RunCallsParams
 from arbora.api.ops.run_graph import (
     ExecutionGraphParams,
     ExecutionGraphResult,
@@ -68,6 +69,10 @@ class RunTraceReader(Protocol):
     async def node(
         self, *, context: ExecutionContext, request: RunNodeParams
     ) -> dict[str, Any]: ...
+
+    async def calls(
+        self, *, context: ExecutionContext, request: RunCallsParams
+    ) -> list[str] | None: ...
 
 
 class MetricsWindow(Params):

@@ -29,6 +29,7 @@ _RECORD_KEYS = {
     "updated_at_ms",
     "error_code",
     "run_id",
+    "template",
 }
 
 
@@ -72,6 +73,27 @@ def _context(service: _Service) -> Any:
     return SimpleNamespace(
         caller=caller, services={"a2a": service}, idempotency_key=None
     )
+
+
+@pytest.mark.spec("ARBORA-OPS-R967")
+def test_the_record_of_a_run_names_the_template_it_was_made_of() -> None:
+    from arbora.a2a.agent_start import TEMPLATE_KEY
+    from arbora.a2a.task_projection import _task_record_facts
+
+    made_of = {
+        "template_id": "shop/clerk",
+        "entry_revision": 3,
+        "definition_digest": "sha256:" + "a" * 64,
+        "source_digest": "sha256:" + "b" * 64,
+        "missing_tools": [],
+        "missing_skills": ["stock"],
+    }
+    task = _task(1, A2ATaskState.WORKING)
+    assert agents.task_record(task)["template"] is None
+    facts = _task_record_facts({}, {TEMPLATE_KEY: made_of})
+    task.metadata["arbora"]["template"] = facts["template"]
+    assert agents.task_record(task)["template"] == made_of
+    assert "template" not in _task_record_facts({}, {})
 
 
 @pytest.mark.spec("ARBORA-OPS-R967")

@@ -107,6 +107,18 @@ _TASK_STATE: Mapping[str, TaskState] = MappingProxyType(
 )
 
 
+class MadeOf(Params):
+    """The template of a connector that a run was made of, in the version it started with."""
+
+    template_id: str = Field(min_length=1, max_length=512)
+    entry_revision: int | None = Field(default=None, ge=0)
+    definition_digest: str = Field(min_length=1, max_length=128)
+    source_digest: str = Field(max_length=128)
+    #: What the pack did not deliver, so the agent works without it.
+    missing_tools: list[str] = Field(default_factory=list)
+    missing_skills: list[str] = Field(default_factory=list)
+
+
 class TaskRecord(Params, ForeignWords):
     """One agent task as list and get both serve it (ARBORA-OPS-R967)."""
 
@@ -117,6 +129,8 @@ class TaskRecord(Params, ForeignWords):
     updated_at_ms: int | None = Field(default=None, ge=0, strict=True)
     error_code: str | None = Field(default=None, min_length=1, max_length=128)
     run_id: str | None = Field(default=None, min_length=1, max_length=512)
+    #: Set for a run that a person started from a template (ARBORA-BUILTIN-R096).
+    template: MadeOf | None = None
 
 
 def task_record(task: Any) -> dict[str, Any]:
@@ -137,6 +151,7 @@ def task_record(task: Any) -> dict[str, Any]:
                 (arbora.get("errorCode") or "FAILED") if state == "failed" else None
             ),
             "run_id": arbora.get("runId"),
+            "template": arbora.get("template"),
         }
     )
     return record.model_dump(mode="json")

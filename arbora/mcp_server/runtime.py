@@ -46,6 +46,7 @@ import contextlib
 import json
 import logging
 import re
+import time
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from functools import partial
@@ -548,6 +549,7 @@ def _emit_native_intent_event(
             "approval_id": _question_of(error),
             # Nobody was asked: the bypass of this person answered the question.
             "bypass_of": ", ".join(bypass_of),
+            "at_ms": time.time_ns() // 1_000_000,
         }
     )
 

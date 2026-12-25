@@ -127,9 +127,11 @@ class _Person:
     def cancel(self, task: str) -> None:
         self._keyed(self.asks, "agents.tasks.cancel", {"task_id": task})
 
-    def events(self, run: str) -> list[dict[str, Any]]:
-        page = self.asks.answer("runs.events", {"run_id": run})["value"]
-        return [event for event in page["events"] if event["type"] == "tool_call"]
+    def calls(self, run: str, task: str) -> list[dict[str, Any]]:
+        """The calls of the run that name a tool of a connector."""
+        wanted = {"run_id": run, "task_id": task, "limit": 1000}
+        read = self.asks.answer("runs.calls", wanted)
+        return [{**c, "ok": c["outcome"] == "ok"} for c in read["calls"] if c["tool"]]
 
     def answer_of(self, task: str) -> str:
         body = {"jsonrpc": "2.0", "id": "1", "method": "tasks/get"}
@@ -180,8 +182,9 @@ def _turn(
         task = person.start(part, text, context)
         held.tasks.append(task["id"])
         state = _ended(person, task["id"], room)
+    assert (state["template"] or {}).get("template_id") == part.template, state
     held.states.append("completed" if state["state"] == "done" else state["error_code"])
-    calls = person.events(state["run_id"] or task["id"])
+    calls = person.calls(state["run_id"], task["id"])
     held.calls += calls
     held.answers.append(person.answer_of(task["id"]))
     waiting = {c["approval_id"]: c["tool"] for c in calls if c.get("approval_id")}

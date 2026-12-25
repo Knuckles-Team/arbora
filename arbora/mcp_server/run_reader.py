@@ -15,6 +15,7 @@ from arbora.api.errors import EngineRefusal
 from arbora.api.invoke.bootstrap import caller_dispatch_graph
 from arbora.api.invoke.executor import ExecutionContext
 from arbora.api.invoke.pipeline import OperationRefused
+from arbora.api.ops.run_calls import RunCallsParams
 from arbora.api.ops.run_graph import (
     GRAPH_SCHEMA,
     MAX_GRAPH_EVENTS,
@@ -147,6 +148,31 @@ class NativeRunReader:
             return unavailable(request.run_id)
         loaded = await self._page(context, request, item)
         return unavailable(request.run_id) if loaded is None else loaded[1]
+
+    async def calls(
+        self, *, context: ExecutionContext, request: RunCallsParams
+    ) -> list[str] | None:
+        """The kept calls of an own run, the first one first; ``None`` for any other run."""
+        item = await self._owned(context, request.run_id, request.task_id)
+        if item is None:
+            return None
+        with use_session(context.caller.session):
+            try:
+                engine, _ = self._authority._engine()
+                rows, _query = await asyncio.to_thread(
+                    read_run_records,
+                    engine,
+                    item,
+                    "e.event_type = 'tool_call'",
+                    "e.payload AS payload, e.at_ms AS at_ms ORDER BY e.at_ms LIMIT $limit",
+                    {
+                        "run_id": request.run_id,
+                        "limit": request.offset + request.limit + 1,
+                    },
+                )
+            except EngineResponseError as exc:
+                raise EngineRefusal(exc.code) from exc
+        return [str(row["payload"]) for row in rows]
 
     async def execution_graph(
         self, *, context: ExecutionContext, request: ExecutionGraphParams

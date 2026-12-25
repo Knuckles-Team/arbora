@@ -46,6 +46,14 @@ _STATUS_ERROR = MappingProxyType(
 )
 
 
+def _made_of(metadata: Mapping[str, Any]) -> dict[str, Any]:
+    """The template that a run was made of; empty for any other run."""
+    from arbora.a2a.agent_start import TEMPLATE_KEY
+
+    template = metadata.get(TEMPLATE_KEY)
+    return {"template": template} if template else {}
+
+
 def _task_record_facts(
     item: dict[str, Any], metadata: dict[str, Any]
 ) -> dict[str, Any]:
@@ -61,6 +69,7 @@ def _task_record_facts(
         "step": seq if type(seq) is int and seq >= 0 else 0,
         "updatedAtMs": updated if type(updated) is int and updated >= 0 else None,
         "errorCode": code,
+        **_made_of(metadata),
     }
 
 

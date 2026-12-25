@@ -660,6 +660,7 @@ def record_run_event(
         for key in ("tool_name", "op", "server", "tool", "bypass_of"):
             properties[key] = str(event.get(key) or "")[:256]
         properties["ok"] = bool(event.get("ok"))
+        properties["at_ms"] = event.get("at_ms", 0)
     try:
         if not write_run_record(engine, node_id, properties):
             logger.warning("run event not persisted: no engine is bound")

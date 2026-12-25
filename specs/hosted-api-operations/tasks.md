@@ -695,6 +695,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [x] T9591 [US1] ARBORA-OPS-R918.74 A record that limits a person is out of that person's reach. Bound to tests/api/test_person_records.py. Size: M, 1 PR, 5 hours.
 - [x] T9592 [US1] ARBORA-OPS-R918.75 The model route and the business profile are set by an administrator alone. Bound to tests/api/test_role_settings.py. Size: M, 1 PR, 5 hours.
 - [x] T9593 [US1] ARBORA-OPS-R918.76 The checkpoint of a source is moved by arbora alone. Bound to tests/ingest/test_source_checkpoints.py. Size: S, 1 PR, 3 hours.
+- [x] T9595 [US1] ARBORA-OPS-R916.2 A person reads what their own run called. Bound to tests/api/test_run_calls.py. Size: S, 1 PR, 3 hours.
 - [ ] T9521 [US1] ARBORA-OPS-R918.60 One approval for one desktop session. Size: S, 1 PR, 4 hours.
 - [ ] T9195 [US1] ARBORA-OPS-R918.16 A governance record of a person's operation is written and read back by the process.
 - [ ] T9196 [US1] ARBORA-OPS-R918.17 The deployment's role list names each scope that the service identity works with.
