@@ -331,6 +331,9 @@ async def test_the_pack_of_a_release_that_came_after_the_proof_waits(
         "code": "RELEASE_CHANGED",
         "verified": False,
     }
+    # The status names the same: the proof of the release before does not stay.
+    assert release_proof.proven_evidence("crm") == ""
+    assert release_proof.release_proofs()["crm"]["state"] != "proven"
     # The next pass proves the release that is served by then, and reads its pack.
     item = await onboarding.prepare(ENDPOINT, auth=None)
     assert item is not None and item.evidence == _evidence("b")

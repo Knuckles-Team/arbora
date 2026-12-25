@@ -51,8 +51,11 @@ __all__ = [
     "confirmed_effects",
     "declared_effects",
     "drop_changed_proof",
+    "drop_replaced_proof",
     "failed_proof",
     "is_proven",
+    "is_replaced",
+    "is_unread",
     "keep_proof",
     "known_effect",
     "note_catalog",
@@ -71,6 +74,7 @@ __all__ = [
     "fleet_faults",
     "release_fields",
     "stated_effects",
+    "states_more",
     "release_refused",
     "unproven",
     "with_known_effect",
@@ -388,9 +392,18 @@ async def drop_changed_proof(server: str, session: Any) -> bool:
     known = view.proven_evidence(server) if view is not None else ""
     if view is None or not known or await _still_serves(server, session, known):
         return False
-    logger.warning("%s serves another release than the proven one", server)
-    view.drop_proof(server)
+    drop_replaced_proof(server, known)
     return True
+
+
+def drop_replaced_proof(server: str, evidence: str) -> None:
+    """Drop the proof of ``evidence``: the server was seen to serve another release."""
+    view = configured_view()
+    if view is None or not evidence or view.proven_evidence(server) != evidence:
+        return
+    logger.warning("%s serves another release than the proven one", server)
+    view.replaced[server] = evidence
+    view.drop_proof(server)
 
 
 async def release_refused(server: str, reason: str, took_s: float = 0.0) -> None:
@@ -526,6 +539,31 @@ def _effect(annotations: Any, override: str | None = None) -> str:
     from arbora.fleet.gateway_ops import annotation_effect
 
     return annotation_effect(annotations, override=override)[0].value
+
+
+def is_replaced(server: str, info: Mapping[str, Any]) -> bool:
+    """Whether this answer is of a release that the connector no longer serves.
+
+    An answer without evidence can be such a one too (ARBORA-FLEET-R101.52).
+    """
+    view = configured_view()
+    before = view.replaced.get(server) if view is not None else None
+    return before is not None and str(info.get(EVIDENCE) or "") in {"", before}
+
+
+def states_more(server: str, tool: Any, agreed: str) -> str:
+    """The effect that the open session states for ``tool``, when it is stricter.
+
+    Only without a proven release: then what the connector says now counts, and the list
+    that the call was judged by can be older than the server (ARBORA-FLEET-R101.52).
+    """
+    if not is_configured(server) or proven_evidence(server):
+        return ""
+    if policy_for(server).server_class is not ServerClass.CONNECTOR:
+        return ""
+    stated = _effect(_own_effect(getattr(tool, "annotations", None)))
+    order = EFFECT_ORDER.index
+    return stated if order(stated) > order(agreed) else ""
 
 
 def note_live_effects(server: str, info: Mapping[str, Any]) -> None:

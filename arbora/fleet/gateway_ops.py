@@ -27,7 +27,7 @@ from arbora.core.connector_calls import mark_connector_call
 from arbora.core.fleet_errors import ToolNotCallable
 from arbora.fleet.asked_calls import UNLISTED, AskedCalls, shown_target
 from arbora.fleet.catalog_items import definition_digest
-from arbora.fleet.release_proof import EFFECT_ORDER, proven_evidence
+from arbora.fleet.release_proof import EFFECT_ORDER, proven_evidence, states_more
 from arbora.fleet.server_class import policy_for
 from arbora.security.anonymous import admitted_actor
 from arbora.security.person_reading import require_present_rights
@@ -151,14 +151,29 @@ _ADMISSION: ContextVar[AdmissionCheck | None] = ContextVar(
 )
 
 
-async def changed_since_admission() -> str:
+#: The effect that the running call may have at most.
+_AGREED: ContextVar[Effect | None] = ContextVar("arbora_fleet_agreed", default=None)
+
+
+async def changed_since_admission(server: str = "", tool: Any = None) -> str:
     """What changed for the server of this call since it was admitted (R101.26).
 
     The session of a slow server opens for seconds. The call goes on only when all that
-    its admission rested on is the same; changes of other servers do not matter.
+    its admission rested on is the same; changes of other servers do not matter. ``tool``
+    is the tool as the open session has just listed it (ARBORA-FLEET-R101.52).
     """
+    return await _changed_facts() or _states_more_now(server, tool)
+
+
+async def _changed_facts() -> str:
     check = _ADMISSION.get()
     return await check() if check is not None else ""
+
+
+def _states_more_now(server: str, tool: Any) -> str:
+    agreed = _AGREED.get()
+    more = states_more(server, tool, agreed.value) if agreed and tool else ""
+    return f"the connector declares now that it is {more}" if more else ""
 
 
 async def require_admission(server: str) -> None:
@@ -1055,6 +1070,7 @@ class FleetGateway:
         arguments: Mapping[str, Any],
         caller: Any,
         *args: Any,
+        agreed: Effect,
         **options: Any,
     ) -> Any:
         """Send one admitted call; the transport checks the admission before dispatch."""
@@ -1066,10 +1082,11 @@ class FleetGateway:
 
         check = _with_present_rights(caller, unchanged)
         await self._check_service_call(send, server, check)
-        token = _ADMISSION.set(check)
+        token, effect = _ADMISSION.set(check), _AGREED.set(agreed)
         try:
             return await send(server, tool, arguments, caller, *args, **options)
         finally:
+            _AGREED.reset(effect)
             _ADMISSION.reset(token)
 
     async def call(
@@ -1130,6 +1147,7 @@ class FleetGateway:
                     caller,
                     validated_owner_ref,
                     registry_digest,
+                    agreed=expected_effect,
                     **approval_kwargs(reference),
                 )
             return self._confirming_tools.refuse_cancelled(result, server, tool)
@@ -1144,6 +1162,7 @@ class FleetGateway:
                 tool,
                 arguments,
                 caller,
+                agreed=expected_effect,
                 **approval_kwargs(reference),
             )
         return self._confirming_tools.refuse_cancelled(result, server, tool)

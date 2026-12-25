@@ -37,7 +37,7 @@ from arbora.fleet.multiplexer_ops import (
     UnadmittedServers,
 )
 from arbora.fleet.pin_store import PinStore
-from arbora.fleet.release_proof import known_facts
+from arbora.fleet.release_proof import is_replaced, known_facts
 from arbora.fleet.server_report import serving_names
 from arbora.fleet.session_loads import SessionLoads
 
@@ -114,6 +114,11 @@ def _good(info: Mapping[str, Any] | None) -> bool:
     return isinstance(info, Mapping) and info.get("error") is None
 
 
+def _still_counts(server: str, info: Mapping[str, Any] | None) -> bool:
+    """Whether an earlier answer is good, and of the release that is served now."""
+    return info is not None and _good(info) and not is_replaced(server, info)
+
+
 def _summary(info: Mapping[str, Any] | None) -> dict[str, Any]:
     """The caller-visible outcome of one refresh: a count, never the tools."""
     if not isinstance(info, Mapping):
@@ -183,7 +188,9 @@ class ProbePrimer:
         return _good(kept) and not self._asks_as_the_person(server)
 
     def _keep_last_good(self, server: str, previous: Any) -> None:
-        if _good(previous) and not _good(self._mux._probe_cache.get(server)):
+        if _still_counts(server, previous) and not _good(
+            self._mux._probe_cache.get(server)
+        ):
             logger.warning("fleet re-probe of %s failed; keeping its catalog", server)
             self._mux._probe_cache[server] = previous
 

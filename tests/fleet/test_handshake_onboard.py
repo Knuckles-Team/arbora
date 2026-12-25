@@ -16,6 +16,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
+from mcp_types import Tool, ToolAnnotations
 
 from arbora.fleet.catalog_graph import RESOURCES_URI
 from arbora.fleet.child_mounts import ChildMounts
@@ -41,6 +42,8 @@ from tests.fleet.test_fleet_onboarding import (
     eg,  # noqa: F401
 )
 
+#: A pass imports a lot at its first use, and the machine can be busy.
+JOIN_S = 120.0
 DEBOUNCE = 0.25
 
 
@@ -161,7 +164,7 @@ def _setup(
 
 def _run(onboarder: HandshakeOnboarder, clock: _Clock) -> None:
     clock.gate.set()
-    onboarder.drain()
+    onboarder.drain(JOIN_S)
 
 
 def _record(mux: Any) -> dict[str, Any]:
@@ -246,22 +249,22 @@ def test_reconnect_recaptures_only_on_content_digest_change(
     registers = len(eg.registers)
 
     _handshake(mux)  # unchanged reconnect
-    onboarder.drain()
+    onboarder.drain(JOIN_S)
     assert captured == ["alpha-mcp"]
     assert _record(mux)["outcome"] == "renewed"
     assert len(eg.registers) >= registers  # the lease was renewed, not re-imported
     assert eg.attested == ["alpha-mcp"]
 
     _handshake(mux, version="9.9.9")  # new serverInfo version, same content
-    onboarder.drain()
+    onboarder.drain(JOIN_S)
     assert len(captured) == 1  # the version is never a change signal
 
     _handshake(mux, tools=_tools("lookup", "extra"))  # a served tool changed
-    onboarder.drain()
+    onboarder.drain(JOIN_S)
     assert len(captured) == 2
 
     _handshake(mux, tools=_tools("lookup", "extra"), declaration='{"sources": []}')
-    onboarder.drain()
+    onboarder.drain(JOIN_S)
     assert len(captured) == 3  # connector://resources changed
 
     prompt = SimpleNamespace(
@@ -273,11 +276,48 @@ def test_reconnect_recaptures_only_on_content_digest_change(
         declaration='{"sources": []}',
         prompts=[prompt],
     )
-    onboarder.drain()
+    onboarder.drain(JOIN_S)
     assert len(captured) == 4  # a prompt changed
     assert _record(mux)["catalog_digest"] != handshake_catalog_digest(
         _tools("lookup", "extra")
     )
+
+
+# spec: ARBORA-FLEET-R041.8
+def test_another_effect_of_a_tool_is_another_catalog() -> None:
+    """The effect of a tool travels in its annotations, and the pack keeps it."""
+
+    def digest(**hints: bool) -> str:
+        tool = Tool(name="lookup", inputSchema={}, annotations=ToolAnnotations(**hints))
+        return handshake_catalog_digest([tool])
+
+    reads = digest(readOnlyHint=True, destructiveHint=False)
+    assert digest(readOnlyHint=False, destructiveHint=True) != reads
+    assert digest(readOnlyHint=True, destructiveHint=False) == reads
+
+
+# spec: ARBORA-FLEET-R041.8
+def test_the_same_handshake_tries_a_pack_again_that_waited(eg: _Registry) -> None:
+    """A pack that waits for its proof was not read, so the content counts as new."""
+    onboarder, mux, clock = _setup(eg)
+    prepare = FleetOnboarding.prepare
+    waits = [True]
+
+    async def prepared(self: Any, endpoint: Any, **more: Any) -> Any:
+        if waits:
+            waits.pop()
+            self._pack_waits(endpoint, {"state": "unproven", "verified": False})
+            return None
+        return await prepare(self, endpoint, **more)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(FleetOnboarding, "prepare", prepared)
+        _handshake(mux)
+        _run(onboarder, clock)
+        assert _record(mux)["outcome"] == "waiting" and eg.attested == []
+        _handshake(mux)  # the server came back, with the same lists
+        onboarder.drain(JOIN_S)
+    assert _record(mux)["outcome"] == "onboarded" and eg.attested == ["alpha-mcp"]
 
 
 # spec: ARBORA-FLEET-R041.14
@@ -573,7 +613,7 @@ def test_handshake_pass_scopes_its_loop_transports(
             digest=handshake_catalog_digest(_tools("lookup")),
         )
         clock.gate.set()
-        onboarder.drain()  # join the worker's asyncio.run loop
+        onboarder.drain(JOIN_S)  # join the worker's asyncio.run loop
 
         assert _record(mux)["outcome"] == "onboarded"
         assert eg.attested == ["alpha-mcp"]

@@ -78,6 +78,7 @@ from arbora.fleet.pack_projection import (
     projection_of,
 )
 from arbora.fleet.release_proof import (
+    drop_replaced_proof,
     note_repair,
     proven_evidence,
     require_as_read,
@@ -182,6 +183,10 @@ class OnboardingReport:
             "failed": failed,
             "surfaces": {name: self.surfaces[name] for name in sorted(self.surfaces)},
         }
+
+
+#: The state of a connector whose pack waits for the proof of its release.
+_RELEASE_UNPROVEN = "release_unproven"
 
 
 def _unproven(refusal: Any) -> dict[str, Any]:
@@ -770,7 +775,7 @@ class FleetOnboarding:
         """
         self.surfaces[endpoint.name] = {
             "release": release,
-            "onboarding_state": "release_unproven",
+            "onboarding_state": _RELEASE_UNPROVEN,
         }
         return False
 
@@ -846,7 +851,7 @@ class FleetOnboarding:
             try:
                 return await capture_server_pack(endpoint, auth=auth, evidence=evidence)
             except OtherReleaseServed:
-                logger.info("%s serves another release than the proven", endpoint.name)
+                drop_replaced_proof(endpoint.name, evidence)
                 return None
 
     async def compare_head(self, item: Prepared) -> None:
@@ -989,13 +994,15 @@ class FleetOnboarding:
         trigger: OnboardingTrigger,
         server_version: str,
     ) -> str:
-        """Run one handshake-triggered pass; return ``onboarded`` or ``renewed``.
+        """Run one handshake-triggered pass: ``onboarded``, ``renewed`` or ``waiting``.
 
         A reconnect that shows the same content digest of the served lists and
         resources as the last onboarded pack captures nothing and only renews
         the lease (ARBORA-FLEET-R041.8). The ``serverInfo`` version is
         recorded, never compared. Any other handshake goes through the one
         :meth:`onboard`, which still compares with the pack EG holds.
+
+        A pack that waits for its proof was not read, and counts as new the next time.
         """
 
         key = (trigger.release_digest,)
@@ -1004,7 +1011,13 @@ class FleetOnboarding:
         if self.seen.get(endpoint.name) == key:
             return "renewed"
         changed = await self.onboard(endpoint, auth=auth, trigger=trigger)
-        self.seen[endpoint.name] = key
+        return self._seen_as(endpoint.name, key, changed)
+
+    def _seen_as(self, connector: str, key: tuple[str], changed: bool) -> str:
+        state = self.surfaces.get(connector, {}).get("onboarding_state")
+        if state == _RELEASE_UNPROVEN:
+            return "waiting"
+        self.seen[connector] = key
         return "onboarded" if changed else "renewed"
 
     async def renew_stale_receipt(self, pack: Any) -> bool:

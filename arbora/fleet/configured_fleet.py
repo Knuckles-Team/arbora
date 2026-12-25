@@ -187,8 +187,11 @@ class ConfiguredView(ServerRegistryView):
         self.follow: Callable[[str], None] = lambda _name: None
         #: Tries a server again that failed here; a person did so in another process.
         self.try_again: Callable[[str], None] = lambda _name: None
-        #: Called when a proof is dropped, so that nobody is served an older catalog.
-        self.proof_dropped: Callable[[], None] = lambda: None
+        #: Called with the connector whose proof is dropped, so that nobody is served an
+        #: older catalog and its older list decides about no call.
+        self.proof_dropped: Callable[[str], None] = lambda _name: None
+        #: The evidence of the release that each connector served before it was replaced.
+        self.replaced: dict[str, str] = {}
         #: The effects in the pack of each connector that the engine holds or its record
         #: names. Only a proven release gets there.
         self.pack_effects: Mapping[str, Mapping[str, str]] = {}
@@ -275,12 +278,15 @@ class ConfiguredView(ServerRegistryView):
 
     def keep_proof(self, registration: ServerRegistration, evidence: str) -> None:
         self._proofs[registration.name] = (registration.endpoint_fields(), evidence)
+        self.replaced.pop(registration.name, None)
         self.proof_mark = object()
 
     def drop_proof(self, name: str) -> None:
+        """Forget the proof and all that the connector said under it (R101.52)."""
         self._proofs.pop(name, None)
+        self.live_effects.pop(name, None)
         self.proof_mark = object()
-        self.proof_dropped()
+        self.proof_dropped(name)
 
     def take_out(self, registration: ServerRegistration, reason: str) -> None:
         """Switch a connector off whose proof failed, until a person enables it."""

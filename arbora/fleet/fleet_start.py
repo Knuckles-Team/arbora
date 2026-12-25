@@ -291,9 +291,13 @@ def _bind_leave(multiplexer: Any) -> None:
     view = registry_view()
     if isinstance(view, ConfiguredView):
         view.leave = partial(multiplexer.apply_registration, config=None)
-        view.proof_dropped = partial(
-            forget_snapshots, getattr(multiplexer, "_fleet_catalog_reader", None)
-        )
+        view.proof_dropped = partial(_forget_what_it_said, multiplexer)
+
+
+def _forget_what_it_said(multiplexer: Any, name: str) -> None:
+    """The list and the pack of the release before; both are read again when needed."""
+    multiplexer._probe_cache.pop(name, None)
+    forget_snapshots(getattr(multiplexer, "_fleet_catalog_reader", None))
 
 
 def start_configured_fleet(

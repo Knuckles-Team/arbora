@@ -46,6 +46,8 @@ from arbora.fleet.person_questions import LIVE_QUESTION_S, PersonQuestions, Told
 from arbora.fleet.release_proof import (
     EVIDENCE,
     PER_PERSON,
+    is_replaced,
+    is_unread,
     note_live_effects,
     proven_evidence,
     read_evidence,
@@ -315,10 +317,15 @@ class FleetProbe:
         if self.asks_as_the_person(server_name):
             self._keep_without_lists(server_name, info)
             return info
+        self._keep_with_lists(server_name, info)
+        return info
+
+    def _keep_with_lists(self, server_name: str, info: dict) -> None:
+        if is_replaced(server_name, info):
+            return  # a late answer of the release before; nobody is judged by it
         note_first_sight(server_name, info)
         note_live_effects(server_name, info)
         self._probe_cache[server_name] = self._resident(server_name, info)
-        return info
 
     def _present_release(self, server_name: str) -> tuple[_typing.Any, ...]:
         """Where a server is, what it last served and what of that is proven."""
@@ -552,10 +559,16 @@ class FleetProbe:
         age_s = round(now - info.get("probed_at", now), 3)
         return age_s, bool(info.get("stale")) or age_s > ttl
 
+    async def _relist_unread(self, server_name: str) -> None:
+        """Read the tools again when the server can be another one than at the mount."""
+        if is_unread(server_name):
+            await self._mounts()._relist_live_child(server_name)
+
     async def _live_child_probe(self, server_name: str) -> dict:
         """The probe answer for an ALREADY-MOUNTED child — read from its live
         session rather than paying a fresh connect."""
         session = self._live_primary_session(server_name)
+        await self._relist_unread(server_name)
         (
             resources,
             templates,
