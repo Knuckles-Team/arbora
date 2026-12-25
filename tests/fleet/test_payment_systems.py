@@ -125,6 +125,16 @@ def test_a_read_that_its_connector_calls_money_asks(calls: AskedCalls) -> None:
 
 
 @pytest.mark.parametrize(
+    "tool", ["emerald_xrpl_offer_cancel", "emerald_xrpl_wallet_create"]
+)
+def test_what_signs_on_a_ledger_pays_whatever_its_pack_says(tool: str) -> None:
+    """A wrong statement of the connector takes no signature out of the question."""
+    calls = _calls(tool, said={tool: ()}, connector="emerald-exchange-mcp")
+    assert calls.pays(SHOP, tool, {}, Effect.WRITE) is True
+    assert calls.judged(SHOP, tool, PLAIN, {}) == ASKS
+
+
+@pytest.mark.parametrize(
     ("tool", "arguments", "pays"),
     [
         ("api_request", {"method": "POST", "path": "/v1/notes"}, False),
