@@ -593,6 +593,9 @@ def _write_mcp_config(config_dir: Path, profile: ArboraCityFleetProfile) -> None
         e.server: {
             "url": f"http://{LOOPBACK}:{e.port}/mcp",
             "transport": "streamable-http",
+            # The serving process sends nothing to a private address that the entry of
+            # the connector does not name.
+            "allowed_private_hosts": [LOOPBACK],
         }
         for e in (*profile.entries, *profile.base)
     }
@@ -892,13 +895,13 @@ def _own_processes(record: Mapping[str, Any]) -> list[int]:
     return [pid for pid in pids if _is_recorded(record, pid)]
 
 
-def _base_record(
-    profile: ArboraCityFleetProfile, base: BaseRun | None
-) -> dict[str, Any]:
-    """What the record keeps to remove the work of the base connectors (R019.16)."""
-    if base is None:
-        return {"folders": [], "cleanup": []}
-    return {"folders": [str(base.folder)], "cleanup": cleanups(profile.base, base)}
+def _add_base_work(
+    record: dict[str, Any], profile: ArboraCityFleetProfile, base: BaseRun | None
+) -> None:
+    """Record what removes the work of the base connectors, before one starts (R019.16)."""
+    if base is not None:
+        record["folders"].append(str(base.folder))
+        record["cleanup"] = cleanups(profile.base, base)
 
 
 def _is_recorded(record: Mapping[str, Any], pid: int) -> bool:
@@ -1002,7 +1005,10 @@ def _start(
     profile, manifest, probes = stack
     root = _root(args.root)
     state = root / STATE_FILE
-    store = Path(tempfile.mkdtemp(prefix="store-", dir=root))
+    # The engine keeps files beside its store, so the store has a folder of the run around it.
+    run_folder = Path(tempfile.mkdtemp(prefix="run-", dir=root))
+    store = run_folder / "store"
+    store.mkdir(mode=0o700)
     record: dict[str, Any] = {
         "pid": os.getpid(),
         "started": {str(os.getpid()): _started(os.getpid())},
@@ -1010,8 +1016,10 @@ def _start(
         "address": None,
         "processes": [],
         "ports": sorted(set(ports.values())),
-        **_base_record(profile, base),
+        "folders": [str(run_folder), str(root / DEFAULT_CONFIG_DIR)],
+        "cleanup": [],
     }
+    _add_base_work(record, profile, base)
     _record(state, record)
     rendered = render_arbora_city(
         engine_port=ports["engine"],
@@ -1214,8 +1222,8 @@ def _prove_gone(record: Mapping[str, Any], proof: tuple[Alive, Listening]) -> No
         )
 
 
-def _remove_base_work(record: Mapping[str, Any], cleanup: Runner) -> None:
-    """Remove what the base connectors made, or refuse naming what is left (R019.16)."""
+def _remove_run_folders(record: Mapping[str, Any], cleanup: Runner) -> None:
+    """Remove what the run and its connectors made, or refuse naming what is left (R019.16)."""
     left = failed_cleanups(record, cleanup)
     if left:
         raise ArboraCityPrincipalRefusal(
@@ -1242,7 +1250,7 @@ def _teardown(
     if record.get("store"):
         shutil.rmtree(record["store"], ignore_errors=True)
     _prove_gone(record, ending.proof)
-    _remove_base_work(record, ending.cleanup)
+    _remove_run_folders(record, ending.cleanup)
 
 
 def _stored(root: Path) -> dict[str, Any]:
