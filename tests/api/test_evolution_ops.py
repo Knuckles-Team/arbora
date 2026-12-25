@@ -360,11 +360,13 @@ async def test_schedules_list_items_carry_agent_state_and_budgets(
             spec={"interval": {"start_ms": 0, "every_ms": 3_600_000}},
         ),
         _schedule_row("waiting", state="paused"),
+        _schedule_row("without", state="awaiting_owner"),
     ]
     context = _context(_Client({"AnalyticsJob": {"schedules": rows}}), monkeypatch)
     op = OPS["evolution.schedules.list"]
     answer = await evolution.handle_schedules_list(context, {"limit": 10}, op)
-    nightly, waiting = answer["value"]["items"]
+    nightly, waiting, without = answer["value"]["items"]
+    assert without["state"] == "awaiting_owner"
     assert nightly == {
         "id": "nightly",
         "name": "nightly",

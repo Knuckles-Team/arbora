@@ -182,7 +182,7 @@ class ScheduleItem(Params):
     id: str = Field(min_length=1, max_length=256)
     name: str = Field(min_length=1, max_length=256)
     agent_id: str | None = Field(default=None, min_length=1, max_length=256)
-    state: Literal["active", "paused"]
+    state: Literal["active", "paused", "awaiting_owner"]
     expression: str = Field(min_length=1, max_length=1024)
     next_run_ms: int | None = Field(default=None, ge=0, strict=True)
     budget_seconds: int | None = Field(default=None, ge=0, strict=True)
@@ -190,7 +190,9 @@ class ScheduleItem(Params):
 
 
 #: The engine's schedule states as ``evolution.schedules.list`` names them.
-_SCHEDULE_STATES = MappingProxyType({"enabled": "active", "paused": "paused"})
+_SCHEDULE_STATES = MappingProxyType(
+    {"enabled": "active", "paused": "paused", "awaiting_owner": "awaiting_owner"}
+)
 
 
 def _expression(spec: Any) -> str | None:
