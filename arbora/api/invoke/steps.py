@@ -64,6 +64,10 @@ class _CallerFacts:
     #: How a request without sign-in proved itself (``page`` or ``secret``); only the HTTP
     #: adapter sets it, from the check of that one request.
     admission: str = ""
+    #: How the local person of an installation without sign-in sends exactly this request:
+    #: ``page``, ``secret`` or ``stdio``. Empty for a run, for an operation inside another
+    #: one and for everybody who signs in.
+    local_way: str = ""
     #: Whether a connector's answer goes to the caller and to nobody else.
     direct: bool = False
     #: Whether a person asked for this call, as their own outermost request, through a
@@ -89,6 +93,9 @@ class VerifiedCaller(_CallerFacts):
 class AnonymousCaller(_CallerFacts):
     """Explicit local admission, with no assertion of authenticated identity."""
 
+
+#: What the check of a request without sign-in records for arbora's own page.
+LOCAL_PAGE = "page"
 
 type RequestCaller = VerifiedCaller | AnonymousCaller
 
@@ -311,7 +318,10 @@ def _identity_fields_valid(caller: RequestCaller) -> bool:
 def principal_rule(op: Any, caller: RequestCaller) -> OpError | None:
     rule = op.principals
     if rule not in set(PrincipalRule) or not PrincipalRule(rule).admits(
-        caller.principal_kind, delegated=caller.delegated, host=caller.own_process
+        caller.principal_kind,
+        delegated=caller.delegated,
+        host=caller.own_process,
+        page=caller.local_way == LOCAL_PAGE,
     ):
         return OpError("PRINCIPAL_NOT_ALLOWED")
     return None

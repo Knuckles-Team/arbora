@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 
 import httpx
@@ -34,8 +35,14 @@ OWN_PACKS = "arbora=anonymous,scion-sdk=anonymous,universal-skills=anonymous"
 
 @pytest.fixture(scope="module")
 def anonymous_stack(tmp_path_factory):
+    with anonymous_boot(tmp_path_factory.mktemp("anonymous-real-boot")) as stack:
+        yield stack
+
+
+@contextmanager
+def anonymous_boot(root, **settings):
+    """A served arbora without sign-in; ``settings`` go into its config file."""
     binary = _server_binary()
-    root = tmp_path_factory.mktemp("anonymous-real-boot")
     ports = {key: _free_port() for key in ("engine", "model", "arbora")}
     base_url = f"http://127.0.0.1:{ports['arbora']}"
     base_env = {
@@ -76,6 +83,7 @@ def anonymous_stack(tmp_path_factory):
                         }
                     ]
                 ),
+                **settings,
             }
         )
     )

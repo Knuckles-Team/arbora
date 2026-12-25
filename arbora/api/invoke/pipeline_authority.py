@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any, cast
@@ -360,17 +361,32 @@ def console_gate(
 def _confirming_person(
     caller: RequestCaller, surface: Surface, services: InvokeServices, plan_ref: str
 ) -> ConfirmingPerson | None:
-    """The caller as the person confirming on the console, or ``None``."""
-    if not _console_ready(caller, surface, plan_ref):
+    """The caller as the person who confirms the plan themselves, or ``None``."""
+    at_ms = _confirms_at(caller, surface, plan_ref)
+    if at_ms is None:
         return None
-    at_ms = confirmed_at(caller, plan_ref)
-    assert at_ms is not None
 
     async def transition(**request: Any) -> Any:
         async with services.runtime.as_caller(caller) as client:
             return await client.control_leases.transition(**request)
 
-    return ConfirmingPerson(_roles_of(caller), at_ms, transition)
+    local = isinstance(caller, AnonymousCaller)
+    return ConfirmingPerson(_roles_of(caller), at_ms, transition, local)
+
+
+def _confirms_at(caller: RequestCaller, surface: Surface, plan_ref: str) -> int | None:
+    """When the person confirmed the plan: on the console, or with this very request.
+
+    Without sign-in the local person confirms a plan by sending it (ARBORA-IDENTITY-R004.6).
+    """
+    if _console_ready(caller, surface, plan_ref):
+        return confirmed_at(caller, plan_ref)
+    return int(time.time() * 1000) if caller.local_way else None
+
+
+def _confirmed_by_themselves(op: Any, caller: RequestCaller) -> bool:
+    """On the console, or by the one person of an installation without sign-in."""
+    return any((op.confirm == Confirm.CONSOLE, caller.local_way))
 
 
 async def _own_confirmation(call: Any) -> OpError | None:
@@ -379,7 +395,7 @@ async def _own_confirmation(call: Any) -> OpError | None:
     ``None`` without one: then the plan waits for an approver as always.
     """
     op, caller, services = call.op, call.caller, call.services
-    if op.confirm != Confirm.CONSOLE or call.plan_ref is None:
+    if not _confirmed_by_themselves(op, caller) or call.plan_ref is None:
         return None
     try:
         person = _confirming_person(caller, call.surface, services, call.plan_ref)
@@ -449,8 +465,6 @@ def _console_ready(
 def _is_recent(at_ms: int | None) -> bool:
     if at_ms is None:
         return False
-    import time
-
     # The clock of the provider may be a little ahead.
     age_ms = int(time.time() * 1000) - at_ms
     return -_CLOCK_SKEW_MS <= age_ms <= MFA_FRESH_SECONDS * 1000
@@ -600,8 +614,6 @@ def identity_gate(
         return OpError("CONSOLE_ORIGIN_REQUIRED")
     if _needs_no_factor(op, caller, plan_ref):
         return None
-    import time
-
     limit = getattr(config, "identity_admin_mfa_max_age_seconds", 300)
     limit = min(900, max(60, int(limit))) if isinstance(limit, int) else 300
     if caller.mfa_at_ms is None:

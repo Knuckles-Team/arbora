@@ -6,6 +6,7 @@ import logging
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import replace
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException, Request
@@ -184,6 +185,10 @@ def _admission(request: Request) -> str:
     return str(request.scope.get("arbora.admission") or "")
 
 
+#: The two proofs of the local person; a liveness read has none.
+_PROVEN = MappingProxyType({way: way for way in (LOCAL_PAGE, "secret")})
+
+
 def of_this_request(caller: RequestCaller, admission: str = "") -> RequestCaller:
     """``caller`` as the one who sent this request, with the client of its token.
 
@@ -194,6 +199,7 @@ def of_this_request(caller: RequestCaller, admission: str = "") -> RequestCaller
         client=client_of_session(caller.session),
         own_request=not in_agent_run(),
         admission=admission,
+        local_way=_PROVEN.get(admission, ""),
     )
 
 

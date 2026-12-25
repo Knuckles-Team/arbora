@@ -4,6 +4,7 @@
 
 ### Added
 
+- Without sign-in you sign in at the web interface with `arbora open`, and your confirmation of a plan is its approval, also for an action that can not be undone. What an agent run asks for waits for your decision on the page. Before, the page refused everybody and such a call waited for an approver who does not exist.
 - A connector on a network port can demand a key of every caller. Name the setting with the key in the connector's entry as `listener_key_ref`; arbora sends it to this address only. A missing or wrong key refuses this one connector and is shown in `fleet.servers`.
 - An administrator who signs in with a provider confirms changes of the whole installation, for example a setting, a role or a backup, by signing in again there. This needs the claim `auth_time` and the address `/auth/fresh/callback` at the provider. `ARBORA_CONFIRM_ACR` and `ARBORA_CONFIRM_AMR` demand a certain method.
 - `AUTH_PERSON_CLIENTS` names further programs, for example a terminal program, in which a person starts an agent without a preview. The web client always counts. Every other client gets a preview first.

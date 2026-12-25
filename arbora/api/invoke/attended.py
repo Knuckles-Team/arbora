@@ -19,7 +19,7 @@ from arbora.access.approval_clients import approval_clients, way_refusal
 from arbora.access.approval_decision import Way
 from arbora.api.invoke.action_class import CALLED_TOOL_OPERATION
 from arbora.api.invoke.personal_acts import is_personal
-from arbora.api.invoke.steps import AnonymousCaller
+from arbora.api.invoke.steps import LOCAL_PAGE, AnonymousCaller
 from arbora.run_origin import in_agent_run
 from arbora.security.operation_result import OpError
 
@@ -51,8 +51,6 @@ PERSON_ASKS: Mapping[str, tuple[str, str] | None] = MappingProxyType(
     }
 )
 
-#: What the check of a request without sign-in records for arbora's own page.
-LOCAL_PAGE = "page"
 _LOCAL_PAGE = MappingProxyType(
     {
         "reason": "local_page_required",
@@ -93,7 +91,9 @@ def with_own_client(
         return caller
     asked = caller.own_request and not nested and not in_agent_run()
     facts: dict[str, Any] = {"direct": False, "by_person": False, "confirmation": None}
+    facts["local_way"] = ""
     if asked:
+        facts["local_way"] = caller.local_way
         facts["confirmation"] = caller.confirmation
         facts["direct"] = _is_direct(op_id, caller)
         facts["by_person"] = _is_asked_by_person(op_id, caller, clients)

@@ -41,7 +41,7 @@ from arbora.api.invoke.inner_calls import (
 )
 from arbora.api.invoke.steps import RequestCaller
 from arbora.core.claims import claim_values, params_digest
-from arbora.run_origin import asked_over, current_run_id
+from arbora.run_origin import AGENT_RUN, asked_over, current_run_id
 from arbora.security.operation_result import OpError
 from arbora.security.proposer import UNKNOWN, proposer_of
 from arbora.security.run_tool_subset import asking_run_item
@@ -207,6 +207,8 @@ class ConfirmingPerson:
     mfa_at_ms: int
     #: Moves a control lease AS THIS PERSON, so the engine records them as the decider.
     transition: Callable[..., Awaitable[Any]]
+    #: The one person of an installation without sign-in (ARBORA-IDENTITY-R004.6).
+    local: bool = False
 
 
 def approval_grant(
@@ -882,13 +884,38 @@ def _gate_refusal(
 def _own_may_approve(
     binding: PlanBinding, gate: GateResolution, item: Any, person: ConfirmingPerson
 ) -> bool:
-    """Whether the person's own console confirmation may stand for the approval at all.
+    """Whether the person's own confirmation may stand for the approval at all."""
+    rule = {True: _local_may_approve, False: _role_may_approve}[person.local]
+    return rule(binding, gate, item, person)
+
+
+def _role_may_approve(
+    binding: PlanBinding, gate: GateResolution, item: Any, person: ConfirmingPerson
+) -> bool:
+    """Whether a signed-in person's console confirmation may.
 
     Only for a plan still waiting, destructive or admin, not money, under a one-approver
     gate whose role the person's token carries. The directory decides after this.
     """
     held = bool(person.roles & set(gate.approver_roles))
     return held and _waiting(item) and _single_destructive(binding, gate)
+
+
+def _local_may_approve(
+    binding: PlanBinding, gate: GateResolution, item: Any, person: ConfirmingPerson
+) -> bool:
+    """The same for the one person of an installation without sign-in, who has no roles."""
+    return _waiting(item) and _asked_directly(binding, gate)
+
+
+def _asked_directly(binding: PlanBinding, gate: GateResolution) -> bool:
+    """Whether the local person asked for this themselves, so confirming it is enough.
+
+    What a run asked for is decided on arbora's page, and money keeps its own rules.
+    """
+    by_run = binding.asked_by_run or binding.asked_over == AGENT_RUN
+    apart = binding.op_id in MONEY_OPERATIONS or gate.two_person
+    return not (by_run or apart)
 
 
 def _only_a_person(grant: Mapping[str, Any]) -> bool:

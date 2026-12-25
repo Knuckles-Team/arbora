@@ -32,6 +32,9 @@ class Effect(StrEnum):
     ADMIN = "admin"
 
 
+_ON_THE_PAGE = MappingProxyType({True: "human", False: ""})
+
+
 class PrincipalRule(StrEnum):
     ANY = "any"
     HUMAN = "human"
@@ -40,16 +43,25 @@ class PrincipalRule(StrEnum):
     #: Arbora itself, or the one local person of an installation without sign-in.
     HOST_ONLY = "host_only"
 
-    def admits(self, kind: str, *, delegated: bool = False, host: bool = False) -> bool:
+    def admits(
+        self,
+        kind: str,
+        *,
+        delegated: bool = False,
+        host: bool = False,
+        page: bool = False,
+    ) -> bool:
         """Whether a caller of this kind may run such an operation.
 
         ``host`` says that the caller is the arbora process itself; every other service
-        account is a guest.
+        account is a guest. ``page`` says that the local person of an installation
+        without sign-in asks on arbora's own page, which stands for a human there.
         """
+        kinds = {kind, _ON_THE_PAGE[page]}
         refused = {
             PrincipalRule.ANY: False,
-            PrincipalRule.HUMAN: kind != "human",
-            PrincipalRule.HUMAN_UNDELEGATED: kind != "human" or delegated,
+            PrincipalRule.HUMAN: "human" not in kinds,
+            PrincipalRule.HUMAN_UNDELEGATED: "human" not in kinds or delegated,
             PrincipalRule.SERVICE_ONLY: kind != "service",
             PrincipalRule.HOST_ONLY: (host, kind == "anonymous") == (False, False),
         }

@@ -425,6 +425,14 @@ separated by spaces, demand a certain method for every confirmation.
 An installation without sign-in asks for the confirmation on its own page on the same machine.
 The secret of the installation is not enough.
 
+Without sign-in you confirm what you ask for yourself, and nobody else has to approve it. Ask on
+the page, with a command, or from a program that holds the local secret: the first answer is the
+preview, and sending the same request with its plan carries it out once. This also holds for an
+action that can not be undone. What an agent run asks for and needs an approval waits in the
+inbox of the page. Only you decide it there; a run can not, and neither can a program with the
+local secret. An assistant that you connect with the local secret counts as you: arbora can not
+tell it from you, so it can confirm its own calls. Payments keep their own rules.
+
 **The directory sync** (`ARBORA_LDAP_HOST`) follows the groups of an LDAP directory.
 `ARBORA_LDAP_GROUP_ROLES` says which group gives which roles. Who is in no such group any more
 loses the roles that the setting names, administrator included, and keeps every other role. One

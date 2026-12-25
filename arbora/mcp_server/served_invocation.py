@@ -763,17 +763,12 @@ def _with_host_adapters(
     return {**{k: v for k, v in adapters.items() if k not in bindings}, **bindings}
 
 
-def _approval_authority(
-    config: Any, bindings: Mapping[str, Any] | None, **process: Any
-) -> Any:
+def _approval_authority(config: Any, bindings: Any, *process: Any, key: Any) -> Any:
     """The one check of approvals, as the process identity (ARBORA-OPS-R918.15)."""
     from arbora.api.ops.approval_ports import compose_approval_authority
 
-    return compose_approval_authority(
-        admin=(bindings or {}).get("identity_admin"),
-        config=config,
-        **process,
-    )
+    admin = (bindings or {}).get("identity_admin")
+    return compose_approval_authority(*process, admin=admin, config=config, key=key)
 
 
 def _bypass_of(
@@ -1259,7 +1254,7 @@ def compose_served_invocation(
 
     leases = _LeaseClient(PoolLeases(bind_process), PoolRuns(pool, connect_context))
     authority = _approval_authority(
-        config, bindings, runtime=runtime, service_claims=service_claims, graph=graph
+        config, bindings, runtime, service_claims, graph, key=plan_seal_key
     )
     bypass = _bypass_of(authority, bindings, runtime, graph)
     services = build_invoke_services(

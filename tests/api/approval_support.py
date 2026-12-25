@@ -151,6 +151,7 @@ def person_context(
         "engine_claims": {"principal": principal},
         "principal_kind": "human",
         "delegated": False,
+        "local_way": "",
         "credential_kind": "session",
         "client": "",
         "own_request": True,

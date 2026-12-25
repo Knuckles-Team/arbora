@@ -9,6 +9,7 @@ process identity's own key space, which no other principal can reach.
 from __future__ import annotations
 
 import json
+import secrets
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
@@ -20,6 +21,7 @@ from arbora.access.approval_decision import (
     DECISION_KIND,
     ApprovalAuthority,
 )
+from arbora.access.local_approval import LocalApprovalAuthority
 from arbora.api.ops.engine_calls import node_rows, send_on_client
 from arbora.identity.ports import identity_read_port
 
@@ -214,15 +216,42 @@ def _provider_of(config: Any) -> str:
     return config.auth_idp_id if config.auth_jwt_issuer else ""
 
 
-def compose_approval_authority(
-    *, admin: Any, runtime: Any, service_claims: Any, graph: str, config: Any
-) -> ApprovalAuthority | None:
-    """The one authority of a host; ``None`` when no directory port is bound."""
-    if admin is None:
-        return None
+def _local_authority(
+    directory: Any, records: Any, _config: Any, key: bytes | None
+) -> ApprovalAuthority:
+    # A decision without a shared key ends with the process, like the plan it is for.
+    marked = key or secrets.token_bytes(32)
+    return LocalApprovalAuthority(directory, records, key=marked)
+
+
+def _directory_authority(
+    directory: Any, records: Any, config: Any, _key: bytes | None
+) -> ApprovalAuthority:
     return ApprovalAuthority(
-        ProcessDirectory(admin, runtime, service_claims),
-        ProcessDecisionRecords(runtime, graph),
+        directory,
+        records,
         provider=_provider_of(config),
         clients=approval_clients(config),
     )
+
+
+def compose_approval_authority(
+    runtime: Any,
+    service_claims: Any,
+    graph: str,
+    *,
+    admin: Any,
+    config: Any,
+    key: bytes | None = None,
+) -> ApprovalAuthority | None:
+    """The one authority of a host; ``None`` when no directory port is bound.
+
+    ``key`` marks the decisions of an installation without sign-in.
+    """
+    if admin is None:
+        return None
+    directory = ProcessDirectory(admin, runtime, service_claims)
+    records = ProcessDecisionRecords(runtime, graph)
+    compose = {True: _local_authority, False: _directory_authority}
+    chosen = compose[config.arbora_auth_mode == "none"]
+    return chosen(directory, records, config, key)

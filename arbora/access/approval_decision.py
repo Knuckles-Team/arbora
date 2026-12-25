@@ -466,6 +466,10 @@ class ApprovalAuthority:
 
     # -- the decision ----------------------------------------------------------------
 
+    def _request_facts(self, _expected: Mapping[str, Any] | None) -> dict[str, Any]:
+        """What a decision record says about the request itself; the engine keeps it."""
+        return {}
+
     async def _entry(self, tenant: str, subject: str, here: bool) -> str:
         """The directory id of who decides, or empty."""
         if here:
@@ -585,6 +589,7 @@ class ApprovalAuthority:
             "approver": person.id,
             "own_request": own,
             "mfa_at_ms": way.mfa_at_ms,
+            **self._request_facts(expected),
         }
         await self._records.create(tenant, node_id, properties)
         if _fields(await self._records.read(tenant, node_id), properties) != properties:
@@ -617,7 +622,8 @@ class ApprovalAuthority:
             lambda: grant_refusal(lease, expected),
         )
         await self._require_guard(tenant)
-        record = await self._decision_of(lease, tenant)
+        facts = self._request_facts(expected)
+        record = await self._decision_of(lease, tenant, facts)
         decided_at_ms = int(lease.get("updated_at_ms") or 0)
         person, own = await self._admit(
             tenant,
@@ -639,7 +645,7 @@ class ApprovalAuthority:
         return record if known else None
 
     async def _decision_of(
-        self, lease: Mapping[str, Any], tenant: str
+        self, lease: Mapping[str, Any], tenant: str, facts: Mapping[str, Any]
     ) -> Mapping[str, Any]:
         """The process's record of exactly the step the engine took on ``lease``."""
         decided_by = str(lease.get("decided_by") or "")
@@ -654,6 +660,7 @@ class ApprovalAuthority:
             "approval_id": lease_id,
             "revision": before,
             "decision": "approved",
+            **facts,
         }
         found = self._of_ours(found)
         if found is None or _fields(found, expected) != expected:
