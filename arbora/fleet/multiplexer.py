@@ -25,7 +25,6 @@ import json
 import logging
 import re
 import secrets
-import sys
 import time
 import typing as _typing
 
@@ -68,20 +67,6 @@ import arbora.core.priority as _resource_priority
 import arbora.fleet.child_resilience as _child_resilience
 from arbora.api.domain.fleet import catalog_machine as _catalog_machine
 from arbora.core.admission_projection import admitted_names
-from arbora.fleet.oauth_brokers import oauth_gated
-from arbora.fleet.session_notifications import ListChangeLedger
-from arbora.fleet.state import FleetState
-from arbora.fleet.tool_rows import ProbeToolRows, ToolRowReader
-from arbora.fleet.workflow_binding import WorkflowBindings
-from arbora.security.log_redaction import redact_for_log
-from arbora.security.run_token import RunTokenSigner
-
-# Direct all logs to stderr so stdout remains perfectly clean for stdio JSON-RPC
-logging.basicConfig(
-    level=logging.INFO,
-    stream=sys.stderr,
-    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-)
 from arbora.fleet.child_mounts import (
     ChildMounts,
     provider_tools,
@@ -105,16 +90,23 @@ from arbora.fleet.fleet_capabilities import (
     require_fleet_capability,
 )
 from arbora.fleet.fleet_probe import FleetProbe
+from arbora.fleet.oauth_brokers import oauth_gated
 from arbora.fleet.proxied_calls import (
     ProxiedCalls,
 )
 from arbora.fleet.session_keys import (
     ambient_session_key,
 )
+from arbora.fleet.session_notifications import ListChangeLedger
+from arbora.fleet.state import FleetState
 from arbora.fleet.task_forwarding import (
     TaskForwarding,
 )
 from arbora.fleet.tool_discovery import ToolDiscovery
+from arbora.fleet.tool_rows import ProbeToolRows, ToolRowReader
+from arbora.fleet.workflow_binding import WorkflowBindings
+from arbora.security.log_redaction import redact_for_log
+from arbora.security.run_token import RunTokenSigner
 
 logger = logging.getLogger("mcp_multiplexer")
 _CONFIG_MAX_BYTES = 4 * 1024 * 1024

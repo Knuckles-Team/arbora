@@ -596,6 +596,15 @@ def _announce(network_serving: Any, host: str, port: int) -> None:
         announce_own_address(host, port, tls=bool(network_serving.tls_certfile))
 
 
+def _log_to_stderr() -> None:
+    """The log of the start, on stderr: stdout belongs to the protocol."""
+    logging.basicConfig(
+        level=logging.INFO,
+        stream=sys.stderr,
+        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    )
+
+
 def mcp_server(
     *,
     invocation: HostedInvocation | None = None,
@@ -615,6 +624,7 @@ def mcp_server(
 
     if print_usage_or_version(sys.argv[1:]):
         return
+    _log_to_stderr()
     boot_mark("main_entered")
     from arbora.core.settings import load_config
 
