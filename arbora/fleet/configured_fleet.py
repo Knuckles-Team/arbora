@@ -208,6 +208,8 @@ class ConfiguredView(ServerRegistryView):
         #: read of the engine catalog held.
         self.settled_pack: dict[str, str] = {}
         self.shown: set[str] = set()
+        #: The tools beside a pack that the server does not list now, by connector.
+        self.absent: dict[str, frozenset[str]] = {}
         #: The servers that this start asks for their release first.
         self.release_first: Any = None
         #: The scopes that each of these packs asks of a caller, where they are known.

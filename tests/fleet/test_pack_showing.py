@@ -118,6 +118,22 @@ def test_what_the_first_read_lacks_is_served_once_it_is_projected(
     assert engine.asked <= 6
 
 
+@pytest.mark.spec("ARBORA-FLEET-R041.32")
+def test_a_pack_that_a_handshake_imported_is_shown_and_named_when_it_is_not(
+    start: Start, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shown, stuck = FLEET[0], FLEET[-1]
+    service, mux = start(_Engine({stuck: FAILED}))
+    mux.catalog = dict.fromkeys(FLEET, {})  # each with the pack before this one
+    monkeypatch.setattr(mux, "catalog_ready", True, raising=False)
+    _run_in_session(service.show_replaced(shown))
+    assert mux.read_at and not service.wake.is_set()
+
+    _run_in_session(service.show_replaced(stuck))
+    assert service.wake.is_set(), "the next pass comes at once"
+    assert stuck not in service._finished()
+
+
 def _short_wait(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         serving_catalog, "PackShowing", partial(PackShowing, wait_s=0.2)

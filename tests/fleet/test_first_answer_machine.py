@@ -68,8 +68,10 @@ async def test_the_waiters_hear_the_first_and_the_late_answer() -> None:
     assert not await first
     later = asyncio.create_task(answers.later("one"))
     await asyncio.sleep(0)
-    threading.Thread(target=answers.fire, args=("one", E.ANSWER)).start()
+    answering = threading.Thread(target=answers.fire, args=("one", E.ANSWER))
+    answering.start()
     assert await asyncio.wait_for(later, 5)
+    await asyncio.to_thread(answering.join, 5)  # it tells the waiters first
     assert late == [1] and await answers.first("one")
 
 

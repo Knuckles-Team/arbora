@@ -30,6 +30,9 @@ __all__ = [
     "ask_until_settled",
     "counted_effects",
     "hold_effects",
+    "absent_items",
+    "mark_absent",
+    "note_absent",
     "note_shown",
     "settle_effects",
     "with_settled_effects",
@@ -52,6 +55,37 @@ def hold_effects(connector: str) -> None:
     view.settled.discard(connector)
     view.settled_pack.pop(connector, None)
     view.shown.discard(connector)
+
+
+def note_absent(connector: str, tools: Iterable[str]) -> None:
+    """These tools stay listed, and the catalog says that they are not available now."""
+    view, absent = configured_view(), frozenset(tools)
+    if view is None or view.absent.get(connector, frozenset()) == absent:
+        return
+    view.absent[connector] = absent
+    view.proof_mark = object()
+
+
+def absent_items(connector: str) -> set[str]:
+    """The added tools that stay listed although the server does not name them now."""
+    view = configured_view()
+    names = view.absent.get(connector, ()) if view is not None else ()
+    return {f"fleet:tool:{connector}/{name}" for name in names}
+
+
+def mark_absent(merged: dict[str, CatalogItem]) -> None:
+    """Say so at each tool whose application is closed (ARBORA-FLEET-R041.32)."""
+    view = configured_view()
+    for server in tuple(view.absent) if view is not None else ():
+        for item_id in absent_items(server):
+            _mark_absent(merged, item_id)
+
+
+def _mark_absent(merged: dict[str, CatalogItem], item_id: str) -> None:
+    item = merged.get(item_id)
+    if item is not None:
+        details = {**(item.details or {}), "availability": "not_available_now"}
+        merged[item_id] = replace(item, details=details)
 
 
 def note_shown(connectors: Iterable[str]) -> None:

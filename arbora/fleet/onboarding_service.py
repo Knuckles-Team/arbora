@@ -183,6 +183,27 @@ class FleetOnboardingService:
         logger.info("fleet onboarding pass: %s", report.as_dict())
         return report
 
+    async def show_replaced(self, name: str) -> None:
+        """Serve the pack that a handshake has just imported (ARBORA-FLEET-R041.32).
+
+        The regular pass does not come by for it: this connector is confirmed already.
+        One that the engine does not show in time is left to the next pass, at once.
+        """
+        report = OnboardingReport(imported={name}, changed={name})
+        serving = ServingCatalog(
+            self.multiplexer,
+            [name],
+            self.catalog_ready,
+            held=self._held_now,
+            missing=self._note_missing,
+        )
+        async with serving:
+            serving.follow(report)
+        if serving.shows.among(ShowState.FAILED, ShowState.LATE):
+            self._not_shown.add(name)
+            self._unfinished.add(name)
+            self.wake.set()
+
     def _name_missing(self, serving: ServingCatalog, report: OnboardingReport) -> None:
         """Show in the status which imported connectors the catalog lacks, and why."""
         self._not_shown = serving.shows.among(ShowState.FAILED, ShowState.LATE)
@@ -213,12 +234,17 @@ class FleetOnboardingService:
 
     def _finished(self) -> set[str]:
         """The connectors that the catalog serves and that this start has confirmed."""
-        known = self.onboarding.declarations
-        return {
-            name
-            for name in self.multiplexer.admitted_connectors()
-            if name not in self._unfinished and known.deployed_pack(name) is not None
-        }
+        served = self.multiplexer.admitted_connectors()
+        return set(filter(self._confirmed, set(served) - self._unfinished))
+
+    def _confirmed(self, name: str) -> bool:
+        known = self.onboarding.declarations.deployed_pack(name) is not None
+        return known and self._as_compared(name)
+
+    def _as_compared(self, name: str) -> bool:
+        """Whether the server still lists what the last pass has compared with its pack."""
+        listed = self.onboarding.listed_tools(name)
+        return listed is None or self.onboarding.listed.compared(name, listed)
 
     def _end_pass(self, unfinished: set[str]) -> None:
         self._unfinished = unfinished
@@ -537,6 +563,8 @@ class HandshakeOnboarder:
     #: Waits ``seconds`` and returns True when stopped; replaced in tests.
     wait: Callable[[float], bool] | None = None
     passes_run: int = 0
+    #: Brings a pack that a handshake has imported into the running catalog.
+    show: Callable[[str], Awaitable[None]] | None = None
     #: What the running pass works on.
     in_hand: ConnectorsInHand | None = None
     _lock: threading.Lock = field(default_factory=threading.Lock)
@@ -758,12 +786,18 @@ class HandshakeOnboarder:
         # a pack-changing handshake never displaces, or fails on, the serving
         # loop's live pool clients (ARBORA-FLEET-R041.18).
         async with temporary_client_scope():
-            return await self.onboarding.handshake_pass(
+            outcome = await self.onboarding.handshake_pass(
                 endpoint,
                 auth=_child_auth(self.onboarding.config),
                 trigger=trigger,
                 server_version=info.server_version,
             )
+            await self._show(endpoint.name, outcome)
+            return outcome
+
+    async def _show(self, connector: str, outcome: str) -> None:
+        if outcome == "onboarded" and self.show is not None:
+            await self.show(connector)
 
     def _record(
         self,
@@ -956,6 +990,19 @@ def _release_recorder(fleet_start: Any) -> ReleaseRecorder:
     return getattr(fleet_start, "release_recorder", None) or ReleaseRecorder()
 
 
+def _list_for_everybody(multiplexer: Any, name: str) -> str | None:
+    """The digest of the last list of a server; ``""`` when that is out of date.
+
+    ``None`` for a server that lists for each person: nobody takes that for the list of
+    all, and for one that did not answer.
+    """
+    if multiplexer.probe.asks_as_the_person(name):
+        return None
+    fresh = multiplexer.probe.kept_fresh(name)
+    # A server without a listener tells nobody that its list grew, so a pass asks it.
+    return "" if fresh is None else listed_digest(fresh)
+
+
 def _answer_waits(fleet_start: Any) -> dict[str, Any]:
     """How the onboarding waits for the servers; nothing to wait for without a start."""
     if fleet_start is None:
@@ -1034,7 +1081,7 @@ def start_fleet_onboarding(
             bodies=multiplexer.fleet.bodies,
             handed=multiplexer.fleet.packs,
             **_answer_waits(fleet_start),
-            listed_tools=lambda name: listed_digest(multiplexer.probed(name)),
+            listed_tools=partial(_list_for_everybody, multiplexer),
         ),
         multiplexer=multiplexer,
         served_url=configured_served_url() if served_url is None else served_url,
@@ -1049,6 +1096,7 @@ def start_fleet_onboarding(
         multiplexer=multiplexer,
         endpoints=service.endpoints,
         in_hand=service.in_hand,
+        show=service.show_replaced,
     )
     setter = getattr(multiplexer, "set_handshake_listener", None)
     if setter is not None:

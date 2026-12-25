@@ -55,6 +55,7 @@ from arbora.fleet.evidence_first import note_compared
 from arbora.fleet.fleet_import import GroupImport, Prepared
 from arbora.fleet.handed_packs import HandedPacks, HandedSession
 from arbora.fleet.kept_refusals import KeptRefusals, content_key
+from arbora.fleet.listed_tools import Completed, ListedTools, report_of
 from arbora.fleet.onboarding_capture import (
     FleetEndpoint,
     OtherReleaseServed,
@@ -84,7 +85,7 @@ from arbora.fleet.release_proof import (
     proven_evidence,
     require_as_read,
 )
-from arbora.fleet.settled_effects import hold_effects, settle_effects
+from arbora.fleet.settled_effects import hold_effects, note_absent, settle_effects
 from arbora.fleet.surfaces import pack_surface_report
 from arbora.security.anonymous import session_context
 from arbora.semantic_content import ImportTerms, head_key, read_pack_status
@@ -235,6 +236,8 @@ class FleetOnboarding:
     handed: HandedPacks = field(default_factory=HandedPacks)
     #: What the engine refused before, so the same pack is not sent to it again.
     refusals: KeptRefusals = field(default_factory=KeptRefusals)
+    #: The tools that a release listed beside its finished pack (ARBORA-FLEET-R041.32).
+    listed: ListedTools = field(default_factory=ListedTools)
     #: Whether a server answered its first handshake of this start; ``None`` asks nobody.
     first_answer: Callable[[str], Awaitable[bool]] | None = None
     #: Waits for a server that did not answer at first; ``False`` when none comes.
@@ -784,39 +787,56 @@ class FleetOnboarding:
         if pack is None:
             self._pack_waits(endpoint, release)
             return None
+        try:
+            completed = await self._completed(endpoint, pack, evidence, auth, trigger)
+        except OtherReleaseServed:  # replaced since; the next pass proves it again
+            self._pack_waits(endpoint, _waits("RELEASE_CHANGED"))
+            return None
+        pack = completed.pack
         self.bodies.keep(pack.archive)
         self.surfaces[endpoint.name] = pack_surface_report(pack)
-        self.surfaces[endpoint.name]["release"] = release
+        self.surfaces[endpoint.name] |= {"release": release, **report_of(completed)}
         self._record_contract(endpoint.name, pack)
         self._check_contract(endpoint.name, pack)
-        if trigger is not None:
-            self.surfaces[endpoint.name]["trigger"] = {
-                "reason": trigger.reason,
-                "release_digest": trigger.release_digest,
-            }
+        self._note_trigger(endpoint.name, trigger)
         receipts = await self._admit_definitions(endpoint, pack)
         item = Prepared(endpoint, pack, receipts, evidence=evidence)
-        item.differences = await self._differences(endpoint, pack, auth)
+        item.differences = completed.differences
         note_compared(endpoint.name, differs=bool(item.differences))
         return item
 
-    async def _differences(
-        self, endpoint: FleetEndpoint, pack: Any, auth: Any
-    ) -> Sequence[Any]:
-        """The tools in which the running server and its pack differ (R041.29).
+    def _note_trigger(self, name: str, trigger: OnboardingTrigger | None) -> None:
+        if trigger is not None:
+            self.surfaces[name]["trigger"] = {
+                "reason": trigger.reason,
+                "release_digest": trigger.release_digest,
+            }
 
-        The handshake left the digest of what the server lists. Only when it is not the
-        one of the pack are the names read.
+    async def _completed(
+        self,
+        endpoint: FleetEndpoint,
+        pack: Any,
+        evidence: str,
+        auth: Any,
+        trigger: OnboardingTrigger | None,
+    ) -> Completed:
+        """The pack with the tools that its release lists beside it (R041.32).
+
+        The handshake left the digest of what the server lists. Only when it is neither
+        the one of the pack nor the completed one is the server asked.
         """
-        from arbora.fleet.pack_statement import pack_tools, tool_differences
-        from arbora.fleet.tool_rows import tools_digest
-
-        listed = self.listed_tools(endpoint.name)
-        if listed is None or listed == tools_digest(pack_tools(pack)):
-            return ()
-        found = tool_differences(pack, await served_tools(endpoint, auth=auth))
-        self.surfaces[endpoint.name]["differs_from_pack"] = [t["tool"] for t in found]
-        return found
+        if trigger is not None:  # a pass of its own, which read no record yet
+            self.listed.read_again()
+        completed = await self.listed.complete(
+            pack,
+            evidence=evidence,
+            listed=self.listed_tools(endpoint.name),
+            ask=partial(served_tools, endpoint, auth=auth, evidence=evidence),
+            connect=self._own_graph,
+        )
+        if completed.absent is not None:
+            note_absent(endpoint.name, completed.absent)
+        return completed
 
     async def _captured(
         self, endpoint: FleetEndpoint, *, auth: Any
@@ -1163,6 +1183,7 @@ class FleetOnboarding:
 
         if pending:
             graph = str(self.session.graph)
+            self.listed.read_again()
             with bind_session_graph(graph):
                 self.overview.ask(self.tenant_client, self._tenant(), graph)
         try:

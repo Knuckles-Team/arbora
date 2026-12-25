@@ -12,6 +12,7 @@ from arbora.fleet.connect_contract import (
     build_connect_contract,
     contract_delta,
 )
+from arbora.fleet.listed_tools import ListedTools
 
 
 def _contract(**changes):
@@ -226,6 +227,13 @@ class RecordingOnboarding(GroupSteps, FleetOnboarding):
         return None
 
 
+class NothingListed(ListedTools):
+    """No connector has a tool beside its pack, and no engine is asked."""
+
+    async def _loaded(self, _connect: Any) -> None:
+        return None
+
+
 def make_onboarding(packs, monkeypatch, *, result=None, error=None):
     from arbora.access.action_policy import ActionPolicies
 
@@ -252,6 +260,7 @@ def make_onboarding(packs, monkeypatch, *, result=None, error=None):
         declarations=Declarations(),
         action_policies=ActionPolicies(),
         capture=capture,
+        listed=NothingListed(),
     )
     return onboarding, imports
 

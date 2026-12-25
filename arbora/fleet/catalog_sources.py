@@ -55,7 +55,12 @@ from arbora.fleet.server_class import (
     tool_needs_approval,
 )
 from arbora.fleet.server_registry import ServerRegistration, registry_view
-from arbora.fleet.settled_effects import ask_until_settled, with_settled_effects
+from arbora.fleet.settled_effects import (
+    absent_items,
+    ask_until_settled,
+    mark_absent,
+    with_settled_effects,
+)
 
 VerifiedRead = Callable[[], Awaitable[Any]]
 LiveRead = Callable[[], Awaitable[Mapping[str, Mapping[str, Any]]]]
@@ -325,7 +330,8 @@ def _merge_probed_items(
         for item in probed:
             _merge_probed_item(merged, item, policy=policy, subject_id=subjects[server])
         if info:
-            _drop_unserved(merged, server, info, {item.id for item in probed})
+            served = {item.id for item in probed} | absent_items(server)
+            _drop_unserved(merged, server, info, served)
 
 
 #: The authority a live server gets when no admitted pack exists for it: the
@@ -824,6 +830,7 @@ def _standing(name: str) -> tuple[Any, ...]:
         settled.held_effects.get(name),
         settled.live_effects.get(name),
         settled.first_seen.get(name),
+        settled.absent.get(name),
     )
 
 
@@ -1103,4 +1110,5 @@ class CombinedFleetSource:
         effects = with_settled_effects(merged, effects)
         ask_until_settled(merged, self._asks_alone)
         marked = _mark_unproven(merged, probe, effects, self._marked)
+        mark_absent(merged)
         return _Merged(merged, effects, scopes, marked, held, unadmitted, damaged)

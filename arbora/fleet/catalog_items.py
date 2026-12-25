@@ -500,6 +500,11 @@ def _engine_input_schema(body: bytes) -> dict[str, Any]:
     return schema if isinstance(schema, dict) else {}
 
 
+def _with_origin(item: CatalogItem, origin: Any) -> Mapping[str, Any] | None:
+    """The details of a tool; one that its release only lists says so (R041.32)."""
+    return {"origin": origin} if isinstance(origin, str) else item.details
+
+
 def _with_engine_tool_contract(
     item: CatalogItem, provided: Any, server: Any
 ) -> CatalogItem:
@@ -511,6 +516,7 @@ def _with_engine_tool_contract(
     tool list to know a tool's parameters or that it is read-only. A live
     probe of the same tool still wins (``_merge_probed_item``).
     """
+    document = _engine_tool_body(provided.content.body)
     schema = _engine_input_schema(provided.content.body)
     hints = getattr(provided.entry, "tool_hints", None)
     return replace(
@@ -518,9 +524,8 @@ def _with_engine_tool_contract(
         schema=schema,
         schema_fingerprint=compute_schema_fingerprint(schema) if schema else None,
         annotations=dict(hints) if hints else None,
-        secret_arguments=declared_secret_arguments(
-            _engine_tool_body(provided.content.body), body=True
-        ),
+        secret_arguments=declared_secret_arguments(document, body=True),
+        details=_with_origin(item, document.get("origin")),
         held=(provided.entry.entry_revision, server.component.entry_revision),
         proof=str(getattr(provided.entry, "proof", "")),
     )

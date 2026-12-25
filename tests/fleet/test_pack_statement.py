@@ -15,6 +15,7 @@ from arbora.fleet import onboarding
 from arbora.fleet.catalog_composition import rejection_codes
 from arbora.fleet.catalog_graph import catalog_gaps, to_ntriples
 from arbora.fleet.fleet_import import Prepared
+from arbora.fleet.listed_tools import report_of
 from arbora.fleet.onboarding_steps import failure_state
 from arbora.fleet.pack_statement import evidence_digest
 from arbora.fleet.tool_rows import EngineToolRows, listed_digest
@@ -155,9 +156,9 @@ def test_a_switched_off_tool_is_named(
     asked: list[str] = []
     probe = _listed("look", "extra")
 
-    async def served(endpoint: Any, *, auth: Any) -> frozenset[str]:
-        asked.append(endpoint.name)
-        return frozenset({"look", "extra"})
+    async def served(endpoint: Any, *, auth: Any, evidence: str) -> tuple[Any, ...]:
+        asked.append(evidence)
+        return (SimpleNamespace(name="look"), SimpleNamespace(name="extra"))
 
     monkeypatch.setattr(onboarding, "served_tools", served)
     if slim:
@@ -165,19 +166,22 @@ def test_a_switched_off_tool_is_named(
         probe = reader.resident(probe)
     fleet = _onboarding(_Engine())
     fleet = dataclasses.replace(fleet, listed_tools=lambda _name: listed_digest(probe))
-    fleet.surfaces[ALPHA.name] = {}
-    same = _run_in_session(
-        fleet._differences(ALPHA, _with_tools("extra", "look"), auth=None)
-    )
-    assert same == () and asked == []  # an equal list costs no request
-    found = _run_in_session(
-        fleet._differences(ALPHA, _with_tools("look", "wipe"), auth=None)
-    )
+
+    def compared(*stated: str) -> Any:
+        pack = _with_tools(*stated)
+        return _run_in_session(fleet._completed(ALPHA, pack, "", None, None))
+
+    same = compared("extra", "look")
+    assert same.differences == () and asked == []  # an equal list costs no request
+    different = compared("look", "wipe")
+    found = different.differences
+    assert asked == [""], "nothing is proven about this server"
+    assert different.added == ()
     assert found == (
         {"tool": "extra", "served": True},
         {"tool": "wipe", "served": False},
     )
-    assert fleet.surfaces[ALPHA.name]["differs_from_pack"] == ["extra", "wipe"]
+    assert report_of(different) == {"differs_from_pack": ["extra", "wipe"]}
     engine = _Engine()
     item = _item(ALPHA, held=_held(ALPHA.name), sent=False)
     item.differences = found  # a changed switch is stated again

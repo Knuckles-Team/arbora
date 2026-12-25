@@ -188,6 +188,25 @@ def test_completed_handshake_starts_one_pass_and_imports_full_pack(
     assert trigger.reason == "handshake"
 
 
+@pytest.mark.spec("ARBORA-FLEET-R041.32")
+def test_the_catalog_shows_what_a_handshake_imported(eg: _Registry) -> None:
+    """The regular pass skips a confirmed connector, so the handshake pass shows it."""
+
+    shown: list[str] = []
+
+    async def show(connector: str) -> None:
+        shown.append(connector)
+
+    onboarder, mux, clock = _setup(eg, show=show)
+    _handshake(mux)
+    _run(onboarder, clock)
+    assert shown == ["alpha-mcp"]
+
+    _handshake(mux)  # an unchanged reconnect imports nothing
+    onboarder.drain()
+    assert shown == ["alpha-mcp"]
+
+
 @pytest.mark.spec("ARBORA-FLEET-R041.8")
 def test_discovery_failure_changes_digest_until_the_surface_is_read() -> None:
     """R041.8: a failed optional read must trigger a later recapture."""

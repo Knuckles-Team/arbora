@@ -484,6 +484,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [x] T9490 ARBORA-FLEET-R041.29 The statement names the tools in which server and pack differ.
 - [x] T9491 ARBORA-FLEET-R041.30 The first handshake brings the finished pack along.
 - [x] T9498 ARBORA-FLEET-R041.31 What follows from the bytes of a pack is derived in one pure call.
+- [x] T9564 ARBORA-FLEET-R041.32 Add the tools that a running release lists beside its finished pack.
 - [x] T9497 ARBORA-FLEET-R041.17.11 A connector counts as served only when a read of the catalog held it.
 - [ ] T9290 ARBORA-FLEET-R041.17.10 Keep the engine's refusal with the digest of the refused content.
 - [ ] T9291 ARBORA-FLEET-R051.3 Judge damaged catalog records per connector and per tool.
