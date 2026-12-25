@@ -358,6 +358,8 @@ One task per active leaf row, in requirement order. A rollup parent is covered b
 - [x] T9511 [US1] ARBORA-DEPLOY-R019.22 The one line that `up` prints is a contract for scripts. Size: S, 1 PR, 2 hours.
 - [ ] T9513 [US1] ARBORA-DEPLOY-R019.23 `--connect` accepts the name of a saved address. Size: S, 1 PR, 2 hours.
 - [x] T9514 [US1] ARBORA-DEPLOY-R019.24 `up` succeeds only while each process that it started still runs. Size: S, 1 PR, 2 hours.
+- [ ] T9515 [US1] ARBORA-DEPLOY-R019.25 One test runs arbora-city without a stand-in and makes a call to its end. Size: S, 1 PR, 2 hours.
+- [ ] T9516 [US1] ARBORA-DEPLOY-R019.26 One process serves several fixture connectors. Size: M, 1 PR, 4 hours.
 - [ ] T9112 [US1] ARBORA-DEPLOY-R019.12 Describe the arbora-city run machine in the ontology. Size: S, 1 PR, 2 hours.
 - [ ] T9009 [US1] ARBORA-DEPLOY-R605 One click provisions an environment from a host inventory (rollup). Deliver through its children.
 - [ ] T9010 [US1] ARBORA-DEPLOY-R605.1 Provisioning reads the inventory and the machine facts.

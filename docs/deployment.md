@@ -168,6 +168,10 @@ arbora-city up
 arbora-city down
 ```
 
+A run needs about 6 GB of free memory on Linux with 35 fixture connectors, and most at
+the end of the start. The fixture connectors take about two thirds of it, the engine about
+a fifth. A start takes one to two minutes.
+
 Semantic-content provisioning allows 3 runs per hour for each target. Each `up`
 uses a fresh store with no provisioning history, so a repeat `up` never meets
 the limit. When the limit is met, the refusal is `PROVISIONING_RATE_LIMITED`
