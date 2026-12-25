@@ -169,6 +169,39 @@ def test_a_part_that_can_not_be_read_refuses(
     assert refused.value.code == "IDENTITY_UNAVAILABLE"
 
 
+@pytest.mark.spec("ARBORA-IDENTITY-R063")
+def test_a_part_that_took_longer_makes_the_older_one_be_read_again(
+    engine: Counted, people: DirectoryPeople, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The end of the tokens was asked for again and again; meanwhile a right went."""
+    monkeypatch.setattr(person_reading, "ONE_MOMENT_S", 0.05)
+    real = engine.cutoff
+
+    async def slow(principal: str) -> Cutoff:
+        await asyncio.sleep(0.15)
+        engine.scopes["usr:1"] = ("kg:read",)
+        return await real(principal)
+
+    monkeypatch.setattr(engine, "cutoff", slow)
+    actor = asyncio.run(_named(people, _claims()))
+    assert "work:write" not in actor.roles
+    assert engine.reads == ["current", "cutoff", "current"]
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R063")
+def test_parts_that_stay_apart_are_no_reading(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(person_reading, "ONE_MOMENT_S", 0.0)
+    times = iter(range(100))
+    clock = SimpleNamespace(monotonic=lambda: float(next(times)))
+    monkeypatch.setattr(person_reading, "time", clock)
+
+    async def answer() -> str:
+        return "read"
+
+    found = asyncio.run(person_reading.at_one_moment(answer, answer))
+    assert sorted(type(one).__name__ for one in found) == ["RuntimeError", "str"]
+
+
 def test_a_sign_in_that_changes_the_roles_reads_again(
     engine: Counted, people: DirectoryPeople, monkeypatch: pytest.MonkeyPatch
 ) -> None:

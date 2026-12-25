@@ -8,9 +8,17 @@ any wait reads again.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
-from collections.abc import Awaitable, Callable, Iterable, Mapping, MutableMapping
+from collections.abc import (
+    Awaitable,
+    Callable,
+    Iterable,
+    Mapping,
+    MutableMapping,
+    Sequence,
+)
 from dataclasses import dataclass
 from enum import StrEnum
 from types import MappingProxyType
@@ -26,6 +34,7 @@ __all__ = [
     "RightsEvent",
     "RightsState",
     "RightsWithdrawn",
+    "at_one_moment",
     "keep_for_request",
     "require_present_rights",
     "rights_transition",
@@ -37,6 +46,11 @@ logger = logging.getLogger(__name__)
 _KEY = "arbora.person_reading"
 #: A request that waited longer than this in between reads again.
 RIGHT_AWAY_S = 1.0
+#: Parts of one person that ended further apart than this are not one reading.
+ONE_MOMENT_S = 1.0
+#: How often the parts of one person are read until they are from one moment.
+_TOGETHER_TRIES = 3
+_APART = "the parts of a person were read too far apart"
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,6 +69,47 @@ class PersonReading:
         """Whether a decision about this token may still rest on it."""
         same = (self.token, self.tenant) == (token, tenant)
         return same and 0 <= time.monotonic() - self.began <= RIGHT_AWAY_S
+
+
+async def at_one_moment(*reads: Callable[[], Awaitable[Any]]) -> list[Any]:
+    """The answers of ``reads``, or their faults, all from about the same moment.
+
+    A read that is repeated after a fault ends later than the others. What was read
+    before it can be old by then, and a right that was taken meanwhile would be missed.
+    So the older ones are read again; when that does not help, they count as unread.
+    """
+    parts = _Parts(reads)
+    older = list(range(len(reads)))
+    for _ in range(_TOGETHER_TRIES):
+        await asyncio.gather(*(parts.ask(number) for number in older))
+        older = parts.older()
+        if not older or parts.has_fault():
+            return parts.answers
+    for number in older:
+        parts.answers[number] = RuntimeError(_APART)
+    return parts.answers
+
+
+class _Parts:
+    """What each read of one person answered, and when it ended."""
+
+    def __init__(self, reads: Sequence[Callable[[], Awaitable[Any]]]) -> None:
+        self._reads = reads
+        self._ended = [0.0] * len(reads)
+        self.answers: list[Any] = [None] * len(reads)
+
+    async def ask(self, number: int) -> None:
+        asked = (self._reads[number](),)
+        (self.answers[number],) = await asyncio.gather(*asked, return_exceptions=True)
+        self._ended[number] = time.monotonic()
+
+    def older(self) -> list[int]:
+        """The reads that ended too long before the last one."""
+        first = max(self._ended) - ONE_MOMENT_S
+        return [number for number, end in enumerate(self._ended) if end < first]
+
+    def has_fault(self) -> bool:
+        return any(isinstance(answer, BaseException) for answer in self.answers)
 
 
 def keep_for_request(scope: Mapping[str, Any], reading: PersonReading) -> None:

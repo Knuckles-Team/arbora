@@ -32,6 +32,7 @@ from .own_process import NO_REQUEST
 from .person_reading import (
     PersonReading,
     PresentRights,
+    at_one_moment,
     keep_for_request,
     take_for_request,
 )
@@ -409,12 +410,10 @@ class DirectoryPeople:
         that person would be refused as well.
         """
         began, token = time.monotonic(), "" if claims is None else self._key(claims)
-        parts: tuple[Any, Any] = await asyncio.gather(
-            self._ask(self._directory.cutoff(principal)),
-            self._current(principal),
-            return_exceptions=True,
+        cutoff, person = await at_one_moment(
+            lambda: self._ask(self._directory.cutoff(principal)),
+            lambda: self._current(principal),
         )
-        cutoff, person = parts
         refusals = [_too_old(cutoff, claims), _failure(person)]
         _raise_first(refusals[::-1] if account_first else refusals)
         return PersonReading(principal, cutoff, person, token, self._tenant(), began)
