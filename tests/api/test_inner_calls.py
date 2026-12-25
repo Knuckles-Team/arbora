@@ -30,6 +30,7 @@ from arbora.api.ops.approval_rule_admin import RuleSetParams
 from arbora.api.ops.inner_calls import INNER_CALLS
 from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import Confirm, Effect, Registry
+from arbora.core.connector_calls import bound_tool
 from tests.api._support import make_verified_caller, service_session
 from tests.api.approval_support import EngineLeases, approval_check, person_context
 from tests.api.test_approvals_served import Clock, _decide
@@ -249,6 +250,44 @@ def test_a_tool_with_another_definition_makes_the_plan_stale(
     assert "another definition" in refused.details["reason"]
     # A new plan asks a person about the tool as it is now.
     again = host.planned(op_id, params)
+    host.approve(again)
+    assert host.confirm(op_id, params, again).code == "OK"
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.54")
+@pytest.mark.parametrize(
+    ("op_id", "params"), [("workflows.create", CREATE), ("fleet.call", CALL)]
+)
+def test_an_approval_ends_with_the_release_that_it_was_given_for(
+    op_id: str, params: dict[str, Any]
+) -> None:
+    host = _Host({op_id: RULE, TOOL: RULE}, {"create": Effect.DESTRUCTIVE})
+    host.definition = bound_tool("first", "release a")
+    ref = host.planned(op_id, params)
+    host.approve(ref)
+    for release, says in (("", "being read"), ("release b", "another release")):
+        host.definition = bound_tool("first", release)
+        refused = host.confirm(op_id, params, ref)
+        assert refused.code == "PLAN_STALE" and host.connector.sent == []
+        assert says in refused.details["reason"]
+    # A connector that was only being read costs the approval nothing.
+    host.definition = bound_tool("first", "release a")
+    assert host.confirm(op_id, params, ref).code == "OK"
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.54")
+@pytest.mark.parametrize(
+    ("op_id", "params"), [("workflows.create", CREATE), ("fleet.call", CALL)]
+)
+def test_a_person_is_asked_again_about_the_next_release(
+    op_id: str, params: dict[str, Any]
+) -> None:
+    host = _Host({op_id: RULE, TOOL: RULE}, {"create": Effect.DESTRUCTIVE})
+    host.definition = bound_tool("first", "release a")
+    host.approve(host.planned(op_id, params))
+    host.definition = bound_tool("first", "release b")
+    again = host.planned(op_id, params)
+    assert host.confirm(op_id, params, again).code == "APPROVAL_REQUIRED"
     host.approve(again)
     assert host.confirm(op_id, params, again).code == "OK"
 

@@ -58,6 +58,8 @@ logger = logging.getLogger(__name__)
 
 #: What the history says when arbora records the effects of a pack.
 PACK_EFFECTS = "pack-effects"
+#: How many former releases of a connector arbora still knows; a late answer is younger.
+_REPLACED_KEPT = 16
 #: What it says when arbora records how the check of a release ended.
 RELEASE_CHECK = "release-check"
 
@@ -190,8 +192,12 @@ class ConfiguredView(ServerRegistryView):
         #: Called with the connector whose proof is dropped, so that nobody is served an
         #: older catalog and its older list decides about no call.
         self.proof_dropped: Callable[[str], None] = lambda _name: None
-        #: The evidence of the release that each connector served before it was replaced.
-        self.replaced: dict[str, str] = {}
+        #: The evidence of the releases that each connector no longer serves, newest last.
+        self.replaced: dict[str, tuple[str, ...]] = {}
+        #: Counts, for each connector, what was learned about its release.
+        self.release_seen: dict[str, int] = {}
+        #: The evidence in the last answer of each connector, proven or not.
+        self.served: dict[str, str] = {}
         #: The effects in the pack of each connector that the engine holds or its record
         #: names. Only a proven release gets there.
         self.pack_effects: Mapping[str, Mapping[str, str]] = {}
@@ -277,13 +283,37 @@ class ConfiguredView(ServerRegistryView):
         return evidence if same else ""
 
     def keep_proof(self, registration: ServerRegistration, evidence: str) -> None:
+        self.served[registration.name] = evidence
+        self._count_release(
+            registration.name,
+            self.proven_evidence(registration.name) != evidence,
+        )
         self._proofs[registration.name] = (registration.endpoint_fields(), evidence)
-        self.replaced.pop(registration.name, None)
+        self.replaced[registration.name] = self._replaced_but(
+            registration.name, evidence
+        )
         self.proof_mark = object()
+
+    def _replaced_but(self, name: str, evidence: str) -> tuple[str, ...]:
+        return tuple(e for e in self.replaced.get(name, ()) if e != evidence)
+
+    def note_replaced(self, name: str, evidence: str, now: str) -> None:
+        """The connector was seen to serve ``now`` instead of ``evidence`` (R101.52).
+
+        A connector that went back to a former release serves that one again.
+        """
+        older = (*self._replaced_but(name, evidence), evidence)
+        kept = tuple(e for e in older if e and e != now)
+        self.replaced[name] = kept[-_REPLACED_KEPT:]
+        self._count_release(name)
+
+    def _count_release(self, name: str, new: bool = True) -> None:
+        self.release_seen[name] = self.release_seen.get(name, 0) + int(new)
 
     def drop_proof(self, name: str) -> None:
         """Forget the proof and all that the connector said under it (R101.52)."""
         self._proofs.pop(name, None)
+        self.served.pop(name, None)
         self.live_effects.pop(name, None)
         self.proof_mark = object()
         self.proof_dropped(name)

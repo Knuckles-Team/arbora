@@ -16,9 +16,11 @@ from __future__ import annotations
 
 import ast
 import functools
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
+from itertools import chain
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 import pytest
@@ -68,8 +70,8 @@ class Function:
     qualname: str
     node: ast.AST
     text: str
-    #: What each name of the module stands for, as a dotted path.
-    imports: dict[str, str]
+    #: What each name of the scope can stand for, as dotted paths.
+    imports: Names
 
     @property
     def dotted(self) -> str:
@@ -77,29 +79,26 @@ class Function:
 
     def calls(self) -> list[tuple[str, int]]:
         """The last part of each called name, without its alias."""
-        return [
-            (self._resolved(node.func).rpartition(".")[2], node.lineno)
-            for node in _own_nodes(self.node)
-            if isinstance(node, ast.Call)
-        ]
+        called = [n for n in _own_nodes(self.node) if isinstance(n, ast.Call)]
+        return list(chain.from_iterable(map(self._names_of, called)))
+
+    def _names_of(self, node: ast.Call) -> list[tuple[str, int]]:
+        named = sorted(_dotted(node.func, self.imports))
+        return [(name.rpartition(".")[2], node.lineno) for name in named]
 
     def uses(self) -> set[str]:
         """Every name that is called or handed on, as a dotted path."""
-        return {
-            self._resolved(node)
-            for node in _own_nodes(self.node)
-            if isinstance(node, ast.Name | ast.Attribute)
-            and isinstance(node.ctx, ast.Load)
-        }
+        found: set[str] = set()
+        for node in _own_nodes(self.node):
+            if _names_something(node):
+                found |= _dotted(node, self.imports)
+        return found
 
-    def _resolved(self, node: ast.AST) -> str:
-        parts: list[str] = []
-        while isinstance(node, ast.Attribute):
-            parts.append(node.attr)
-            node = node.value
-        if not isinstance(node, ast.Name):
-            return ".".join(["", *reversed(parts)])
-        return ".".join([self.imports.get(node.id, node.id), *reversed(parts)])
+
+def _names_something(node: ast.AST) -> bool:
+    loaded = isinstance(getattr(node, "ctx", None), ast.Load)
+    named = loaded and isinstance(node, ast.Name | ast.Attribute)
+    return named or _by_text(node) is not None
 
 
 _SCOPES = ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
@@ -128,20 +127,89 @@ def _own_nodes(scope: ast.AST) -> list[ast.AST]:
     return nodes
 
 
-def _imported(node: ast.Import | ast.ImportFrom) -> dict[str, str]:
+Names = dict[str, frozenset[str]]
+
+
+def _constant(node: ast.AST | None) -> str:
+    said = isinstance(node, ast.Constant) and isinstance(node.value, str)
+    return str(node.value) if said else ""  # type: ignore[union-attr]
+
+
+def _by_text(node: ast.AST) -> tuple[ast.expr | None, str] | None:
+    """The base and the name of ``getattr(base, "name")`` or ``import_module("name")``.
+
+    A name that is not written out counts as the client: nobody can read which it is.
+    """
+    if not isinstance(node, ast.Call) or not node.args:
+        return None
+    called = ast.unparse(node.func).rpartition(".")[2]
+    if called == "getattr" and len(node.args) > 1:
+        return node.args[0], _constant(node.args[1]) or "Client"
+    if called in {"import_module", "__import__"}:
+        return None, _constant(node.args[0])
+    return None
+
+
+def _dotted(node: ast.AST, names: Names) -> frozenset[str]:
+    """Every dotted path that ``node`` can stand for."""
+    if isinstance(node, ast.Name):
+        return names.get(node.id, frozenset({node.id}))
+    if isinstance(node, ast.Attribute):
+        return frozenset(f"{b}.{node.attr}" for b in _dotted(node.value, names))
+    if (found := _by_text(node)) is None:
+        return frozenset({""})
+    base, name = found
+    bases = _dotted(base, names) if base is not None else ()
+    return frozenset(f"{b}.{name}" for b in bases) or frozenset({name})
+
+
+def _package(module: str, level: int) -> str:
+    return ".".join(module.split(".")[:-level]) + "." if level else ""
+
+
+def _source_of(node: ast.ImportFrom, module: str) -> str:
+    return f"{_package(module, node.level)}{node.module or ''}".rstrip(".")
+
+
+def _imported(node: ast.Import | ast.ImportFrom, module: str) -> dict[str, str]:
     """What each name that ``node`` binds stands for."""
     if isinstance(node, ast.ImportFrom):
-        return {n.asname or n.name: f"{node.module}.{n.name}" for n in node.names}
+        source = _source_of(node, module)
+        return {n.asname or n.name: f"{source}.{n.name}" for n in node.names}
     # ``import a.b`` binds ``a``, and its uses are written in full.
     return {n.asname: n.name for n in node.names if n.asname}
 
 
-def _imports(tree: ast.Module) -> dict[str, str]:
-    found: dict[str, str] = {}
-    for node in ast.walk(tree):
+def _assigned(node: ast.AST, names: Names) -> Names:
+    """The names that an assignment makes another name of something known."""
+    if isinstance(node, ast.Assign):
+        targets, value = node.targets, node.value
+    elif isinstance(node, ast.AnnAssign | ast.NamedExpr) and node.value is not None:
+        targets, value = [node.target], node.value
+    else:
+        return {}
+    means = frozenset(name for name in _dotted(value, names) if name.strip("."))
+    return {t.id: means for t in targets if isinstance(t, ast.Name) and means}
+
+
+def _bound(scope: ast.AST, module: str, outer: Names) -> Names:
+    """What the names in ``scope`` stand for: each of its own bindings, or the outer one."""
+    own: Names = {}
+
+    def add(found: Names) -> bool:
+        before = dict(own)
+        for name, means in found.items():
+            own[name] = own.get(name, frozenset()) | means
+        return own != before
+
+    nodes = _own_nodes(scope)
+    for node in nodes:
         if isinstance(node, ast.Import | ast.ImportFrom):
-            found |= _imported(node)
-    return found
+            add({n: frozenset({m}) for n, m in _imported(node, module).items()})
+    for _ in range(3):  # ``b = a`` can stand before ``a = library`` in this order
+        if not any([add(_assigned(node, {**outer, **own})) for node in nodes]):
+            break
+    return {**outer, **own}
 
 
 def _own_text(lines: list[str], node: ast.AST, inner: Sequence[Any]) -> str:
@@ -154,17 +222,18 @@ def _own_text(lines: list[str], node: ast.AST, inner: Sequence[Any]) -> str:
 def _scopes_of(source: str, module: str) -> list[Function]:
     tree, lines = ast.parse(source), source.splitlines()
     own = [node.name for node in tree.body if isinstance(node, _SCOPES)]
-    names = _imports(tree) | {name: f"{module}.{name}" for name in own}
+    defined: Names = {name: frozenset({f"{module}.{name}"}) for name in own}
     found: list[Function] = []
 
-    def collect(node: ast.AST, outer: tuple[str, ...]) -> None:
+    def collect(node: ast.AST, outer: tuple[str, ...], around: Names) -> None:
+        names = _bound(node, module, around)
         inner = [part for part in _own_nodes(node) if isinstance(part, _SCOPES)]
         text = _own_text(lines, node, inner)
         found.append(Function(module, ".".join(outer) or MODULE, node, text, names))
         for part in inner:
-            collect(part, (*outer, part.name))
+            collect(part, (*outer, part.name), names)
 
-    collect(tree, ())
+    collect(tree, (), defined)
     return found
 
 
@@ -177,15 +246,51 @@ def _functions() -> tuple[Function, ...]:
     return tuple(found)
 
 
-def _opens(function: Function) -> bool:
+def _offered(functions: Sequence[Function]) -> dict[str, frozenset[str]]:
+    """What each module offers under its own name: imported there, or another name."""
+    found: dict[str, frozenset[str]] = {}
+    for scope in functions:
+        if scope.qualname == MODULE:
+            module = scope.module.removesuffix(".__init__")
+            for name, means in scope.imports.items():
+                found[f"{module}.{name}"] = means - {f"{module}.{name}"}
+    return found
+
+
+def _all_origins(names: set[str], offered: Mapping[str, frozenset[str]]) -> set[str]:
+    return set().union(*(_origins(name, offered) for name in names))
+
+
+def _origins(name: str, offered: Mapping[str, frozenset[str]]) -> set[str]:
+    """What ``name`` is in the module that it comes from, through each that hands it on."""
+    found, pending = {name}, [name]
+    while pending:
+        parts = pending.pop().split(".")
+        for end in range(len(parts), 0, -1):
+            means = offered.get(".".join(parts[:end]), frozenset())
+            new = {".".join([mean, *parts[end:]]) for mean in means} - found
+            # A module that hands itself on would go on for ever.
+            new = {path for path in new if path.count(".") < 12}
+            found |= new
+            pending += new
+    return found
+
+
+def _opens(
+    function: Function,
+    offered: Mapping[str, frozenset[str]] = MappingProxyType({}),
+) -> bool:
     prefix = f"{function.module}."  # a name that the module itself defines
-    used = {name for name in function.uses() if not name.startswith(prefix)}
+    named = _all_origins(function.uses(), offered)
+    used = {name for name in named if not name.startswith(prefix)}
     last = {name.rpartition(".")[2] for name in used}
     return bool(used & CLIENTS or last & OPENER_CALLS)
 
 
 def _openers() -> list[Function]:
-    return [function for function in _functions() if _opens(function)]
+    functions = _functions()
+    offered = _offered(functions)
+    return [function for function in functions if _opens(function, offered)]
 
 
 def _calls_gate(function: Function) -> bool:
@@ -344,6 +449,17 @@ def test_pack_capture_is_reached_only_from_the_gated_onboarding_pass() -> None:
         "from fastmcp import Client\nDOOR = Client('x')",
         "from fastmcp import Client\nclass C:\n    door = Client('x')",
         "def f():\n    from fastmcp import Client\n    return Client('x')",
+        "from fastmcp import Client\ndef f():\n    return Client('x')\n"
+        "def g():\n    from httpx import Client\n    return Client()",
+        "def f(plain):\n    if plain:\n        from httpx import Client\n"
+        "    else:\n        from fastmcp import Client\n    return Client('x')",
+        "import fastmcp\ndef f():\n    return getattr(fastmcp, 'Client')('x')",
+        "import fastmcp\ndef f(name):\n    return getattr(fastmcp, name)('x')",
+        "import fastmcp\nm = fastmcp\ndef f():\n    return m.Client('x')",
+        "import fastmcp\nm = fastmcp\nn = m\ndef f():\n    return n.Client('x')",
+        "import fastmcp\ndef f():\n    m = fastmcp\n    return m.Client('x')",
+        "from importlib import import_module\ndef f():\n"
+        "    return import_module('fastmcp').Client('x')",
     ],
 )
 def test_a_launch_path_is_found_in_each_form(source: str) -> None:
@@ -354,6 +470,33 @@ def test_a_launch_path_is_found_in_each_form(source: str) -> None:
     assert _cover_problems(said, ()), "a text alone was accepted"
 
 
-def test_another_client_is_no_launch_path() -> None:
-    source = "from httpx import Client\ndef f(c: Client):\n    return Client()"
+@pytest.mark.spec("ARBORA-HOST-R037.3")
+@pytest.mark.parametrize(
+    "use",
+    [
+        "from pack.doors import Client\ndef f():\n    return Client('x')",
+        "from pack import doors\ndef f():\n    return doors.library.Client('x')",
+        "from .doors import Door\ndef f():\n    return Door('x')",
+        "from pack import Again\ndef f():\n    return Again('x')",
+    ],
+)
+def test_a_client_that_another_module_hands_on_is_found(use: str) -> None:
+    doors = "import fastmcp as library\nfrom fastmcp import Client\nDoor = Client"
+    others = [
+        *_scopes_of(doors, "pack.doors"),
+        *_scopes_of("from .doors import Door as Again", "pack.__init__"),
+    ]
+    scopes = _scopes_of(use, "pack.one")
+    offered = _offered([*others, *scopes])
+    assert [s.dotted for s in scopes if _opens(s, offered)] == ["pack.one.f"]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from httpx import Client\ndef f(c: Client):\n    return Client()",
+        "import httpx\nm = httpx\ndef f():\n    return getattr(m, 'Client')()",
+    ],
+)
+def test_another_client_is_no_launch_path(source: str) -> None:
     assert not [scope for scope in _scopes_of(source, "one") if _opens(scope)]

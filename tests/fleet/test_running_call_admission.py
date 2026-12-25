@@ -21,6 +21,7 @@ from arbora.fleet.gateway_ops import (
     tool_for_multiplexer_ops,
 )
 from arbora.fleet.server_registry import ServerRegistration, install_registry_view
+from arbora.fleet.settled_effects import settle_effects
 from arbora.security.actor_context import current_actor
 from tests.fleet.catalog_fixture import multiplexer_from_fixture
 
@@ -64,6 +65,7 @@ class _Fleet:
         self.view.replace(())
         self.view.keep_proof(_registration(), "proof")
         install_registry_view(self.view)
+        settle_effects("one")
         self.mux = multiplexer_from_fixture(tmp_path / "mcp.json")
         self.mux._catalog = None
         self.mux._install({"one": dict(ONE)})
@@ -225,6 +227,7 @@ async def test_a_waiting_call_goes_on_when_the_proof_only_confirms_it(
     fleet, proven: CatalogItem, sent: list[str]
 ) -> None:
     fleet.view.drop_proof("one")
+    fleet.view.served["one"] = "proof"  # it was read, and not proven yet
     fleet.view.unasked = {"one": frozenset({"read"})}
     fleet.item = replace(READ, details={"release": "unproven", "attended_only": False})
 

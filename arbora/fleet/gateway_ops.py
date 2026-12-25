@@ -23,7 +23,11 @@ from arbora.api.domain.fleet.approval_scope import ApprovalScope, scope_or_plain
 from arbora.api.errors import FleetRefusal, fleet_detail
 from arbora.api.registry import Confirm, Effect, Executor, PrincipalRule
 from arbora.core.claims import claim_values
-from arbora.core.connector_calls import mark_connector_call
+from arbora.core.connector_calls import (
+    bound_release,
+    bound_tool,
+    mark_connector_call,
+)
 from arbora.core.fleet_errors import ToolNotCallable
 from arbora.fleet.asked_calls import UNLISTED, AskedCalls, shown_target
 from arbora.fleet.catalog_items import definition_digest
@@ -396,7 +400,10 @@ def _proven_meanwhile(admitted: AdmittedTool, now: AdmittedTool) -> bool:
 
     The call goes on as it was admitted: with the caller's own credential.
     """
-    same_server = admitted.connection[:-1] == now.connection[:-1]
+    same_server = (*admitted.connection[:-1], bound_release(admitted.definition)) == (
+        *now.connection[:-1],
+        bound_release(now.definition),
+    )
     proven = (bool(admitted.release), bool(now.release)) == (True, False)
     asked = _strictness(admitted) >= _strictness(now)
     return same_server and proven and asked
@@ -545,8 +552,20 @@ def _described(
         release=_release_mark(item),
         secret_arguments=getattr(item, "secret_arguments", None),
         fixed_values=fixed_values(getattr(item, "schema", None)),
-        definition=definition_digest(item),
+        definition=bound_definition(item),
     )
+
+
+def bound_definition(item: Any) -> str:
+    """What a plan is bound to: the tool's own definition and the release that serves it.
+
+    The person who approves decides about this release. Another one gets a new question,
+    also when its tool says the same about itself (ARBORA-OPS-R918.54).
+    """
+    from arbora.fleet.release_proof import served_release
+
+    release = served_release(str(getattr(item, "server", None) or ""))
+    return bound_tool(definition_digest(item), release)
 
 
 def _release_mark(item: Any) -> str:

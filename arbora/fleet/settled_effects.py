@@ -21,6 +21,7 @@ from arbora.fleet.release_proof import (
     is_proven,
     recorded_effects,
     tool_effect,
+    waits_for_its_pack,
 )
 
 if TYPE_CHECKING:
@@ -71,20 +72,9 @@ def _settles(view: ConfiguredView, connector: str, evidence: str | None) -> bool
     return not known
 
 
-def _waits_for_its_pack(connector: str) -> bool:
-    """Whether the proven release is another one than that of the last pack."""
-    view = configured_view()
-    proven = view.proven_evidence(connector) if view is not None else ""
-    return (
-        view is not None
-        and bool(proven)
-        and view.settled_release.get(connector) != proven
-    )
-
-
 def counted_effects(connector: str, info: Mapping[str, Any]) -> dict[str, str]:
     """The effects in the answer to one person, while they count beside the pack."""
-    if is_proven(connector, info) and not _waits_for_its_pack(connector):
+    if is_proven(connector, info) and not waits_for_its_pack(connector):
         return {}
     return declared_effects(info)
 
@@ -98,7 +88,7 @@ def ask_until_settled(
     stricter than the pack before it without a trace in the catalog for everybody.
     """
     servers = {str(item.server) for item in merged.values() if item.kind == "tool"}
-    waits = {name for name in servers if _waits_for_its_pack(name) and asks_alone(name)}
+    waits = {name for name in servers if waits_for_its_pack(name) and asks_alone(name)}
     for item_id, item in merged.items() if waits else ():
         if item.kind != "tool" or item.server not in waits:
             continue
@@ -148,15 +138,37 @@ def _strictest(effects: _Effects, floor: _Effects | None) -> _Effects:
 def _declared(view: ConfiguredView, known: PackEffects) -> PackEffects:
     """What proven servers declare; it is dropped once their packs are as strict."""
     found: dict[str, _Effects] = {}
-    for name in view.live_effects.keys() & known.keys():
-        if not view.proven_evidence(name):
-            continue  # the merge of the unproven connectors does this itself
-        live, pack = view.live_effects[name], known[name]
-        if any(_milder(pack[tool], live.get(tool, "read")) for tool in pack):
+    waiting = set(filter(waits_for_its_pack, known))
+    told = waiting | (view.live_effects.keys() & known.keys())
+    # The merge of the unproven connectors does this for them itself.
+    for name in filter(view.proven_evidence, told):
+        live = _stated(view, name, known[name], waits=name in waiting)
+        if _is_stricter(live, known[name]):
             found[name] = live
-        else:
-            del view.live_effects[name]
+    for name in told - waiting - found.keys():
+        _forget_declared(view, name)
     return found
+
+
+def _is_stricter(live: _Effects, pack: _Effects) -> bool:
+    return any(_milder(pack[tool], live[tool]) for tool in pack)
+
+
+def _forget_declared(view: ConfiguredView, name: str) -> None:
+    if view.proven_evidence(name):
+        del view.live_effects[name]
+
+
+def _stated(
+    view: ConfiguredView, name: str, pack: _Effects, *, waits: bool
+) -> _Effects:
+    """What the server states for the tools of its pack.
+
+    A tool that it does not state asks while the pack is of another release: that pack
+    knew the tool of the release before (ARBORA-FLEET-R101.52).
+    """
+    live, unstated = view.live_effects.get(name, {}), ("read", "destructive")[waits]
+    return {tool: live.get(tool, unstated) for tool in pack}
 
 
 def _milder(left: str, right: str) -> bool:

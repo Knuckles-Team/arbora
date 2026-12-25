@@ -220,6 +220,8 @@ async def test_what_a_server_declares_counts_until_the_catalog_has_its_new_pack(
     assert await door.effect() == "destructive"
     door.pack = _pack(wipe="destructive")
     assert await door.effect() == "destructive"
+    settle_effects("one")
+    assert await door.effect() == "destructive"
     assert not view.live_effects  # the pack says it itself now
 
 

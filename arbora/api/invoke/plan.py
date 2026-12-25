@@ -43,6 +43,7 @@ from arbora.api.invoke.inner_calls import (
 from arbora.api.invoke.run_questions import RunQuestions
 from arbora.api.invoke.steps import RequestCaller
 from arbora.core.claims import claim_values, params_digest
+from arbora.core.connector_calls import bound_release, same_tool
 from arbora.run_origin import AGENT_RUN, asked_over, current_run_id
 from arbora.security.operation_result import OpError
 from arbora.security.proposer import UNKNOWN, proposer_of
@@ -300,15 +301,39 @@ def bind_plan(
 
 #: Why a plan is stale whose connector now serves the tool with another definition.
 TOOL_CHANGED = "the called tool has another definition than when the plan was made"
+#: The same, when the tool says what it said before.
+CONNECTOR_CHANGED = (
+    "the connector changed: it serves another release than when the plan was made; "
+    "ask for the call again, and a person decides about the present release"
+)
+#: The same, while arbora does not know which release is served, as after a restart.
+CONNECTOR_UNREAD = (
+    "the connector is being read, and its release is not known yet; "
+    "nothing was sent, try again in a moment"
+)
 
 
-def _another_tool(grant: Mapping[str, Any], binding: PlanBinding) -> bool:
-    """Whether the called tool, or the one of the inner call, changed since the plan."""
-    issued = (
-        str(grant.get("definition") or ""),
-        inner_definition(str(grant.get("inner") or "")),
-    )
-    return issued != (binding.definition, inner_definition(binding.inner))
+def _another_tool(grant: Mapping[str, Any], binding: PlanBinding) -> str:
+    """What changed about the called tool, or about that of the inner call, since the plan."""
+    now = (binding.definition, inner_definition(binding.inner))
+    issued = _issued_tools(grant)
+    return "" if issued == now else _change_of(issued, now)
+
+
+def _issued_tools(grant: Mapping[str, Any]) -> tuple[str, str]:
+    inner = str(grant.get("inner") or "")
+    return str(grant.get("definition") or ""), inner_definition(inner)
+
+
+def _change_of(issued: tuple[str, str], now: tuple[str, str]) -> str:
+    if not all(map(same_tool, issued, now)):
+        return TOOL_CHANGED
+    unread = any(map(_release_unread, issued, now))
+    return CONNECTOR_UNREAD if unread else CONNECTOR_CHANGED
+
+
+def _release_unread(issued: str, now: str) -> bool:
+    return bool(bound_release(issued)) and not bound_release(now)
 
 
 def _stale(grant: Mapping[str, Any], binding: PlanBinding) -> OpError | None:
@@ -318,8 +343,8 @@ def _stale(grant: Mapping[str, Any], binding: PlanBinding) -> OpError | None:
         or grant.get("policy_revision") != binding.policy_revision
     ):
         return OpError("PLAN_STALE")
-    if _another_tool(grant, binding):
-        return OpError("PLAN_STALE", {"reason": TOOL_CHANGED})
+    if changed := _another_tool(grant, binding):
+        return OpError("PLAN_STALE", {"reason": changed})
     return None
 
 

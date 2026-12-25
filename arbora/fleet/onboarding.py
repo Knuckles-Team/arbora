@@ -850,8 +850,8 @@ class FleetOnboarding:
                 return await self.capture(endpoint, auth=auth)
             try:
                 return await capture_server_pack(endpoint, auth=auth, evidence=evidence)
-            except OtherReleaseServed:
-                drop_replaced_proof(endpoint.name, evidence)
+            except OtherReleaseServed as other:
+                drop_replaced_proof(endpoint.name, evidence, other.served)
                 return None
 
     async def compare_head(self, item: Prepared) -> None:

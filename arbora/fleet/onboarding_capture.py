@@ -258,12 +258,18 @@ def _child_auth(config: RuntimeConfig) -> Any:
 class OtherReleaseServed(RuntimeError):
     """The session of a capture serves another release than the proven one."""
 
+    @property
+    def served(self) -> str:
+        """The evidence that the session served instead."""
+        return str(self.args[1])
+
 
 async def _require_release(name: str, session: Any, evidence: str) -> None:
     from arbora.fleet.release_proof import read_evidence
 
-    if evidence and await read_evidence(name, session) != evidence:
-        raise OtherReleaseServed(name)
+    served = await read_evidence(name, session) if evidence else ""
+    if served != evidence:
+        raise OtherReleaseServed(name, served)
 
 
 async def capture_server_pack(
