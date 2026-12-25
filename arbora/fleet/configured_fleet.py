@@ -193,8 +193,9 @@ class ConfiguredView(ServerRegistryView):
         self.proof_unwritten: frozenset[str] = frozenset()
         #: Makes the running catalog follow a switch that another process has set.
         self.follow: Callable[[str], None] = lambda _name: None
-        #: Tries a server again that failed here; a person did so in another process.
-        self.try_again: Callable[[str], None] = lambda _name: None
+        #: Tries a server again that failed here; a person did so in another process. What
+        #: it gives back ends when the new try has begun.
+        self.try_again: Callable[[str], Awaitable[None] | None] = lambda _name: None
         #: Called with the connector whose proof is dropped, so that nobody is served an
         #: older catalog and its older list decides about no call.
         self.proof_dropped: Callable[[str], None] = lambda _name: None

@@ -14,11 +14,11 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import logging
-from collections.abc import AsyncIterator, Callable, Coroutine
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Mapping
 from concurrent.futures import Future
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from typing import TypeVar
+from typing import Any, TypeVar
 
 from fastmcp.server.extensions import ServerExtension
 
@@ -27,12 +27,14 @@ from arbora.fleet.multiplexer import MCPMultiplexer
 logger = logging.getLogger(__name__)
 
 __all__ = [
+    "apply_where_served",
     "ServedMultiplexerBindingError",
     "ServedMultiplexerLoopExtension",
     "bind_served_multiplexer",
     "claim_served_multiplexer_loop",
     "get_served_multiplexer",
     "run_on_served_multiplexer",
+    "run_where_served",
 ]
 
 _T = TypeVar("_T")
@@ -156,6 +158,30 @@ async def run_on_served_multiplexer[T](
 ) -> T:
     """Submit one async operation to the exact served multiplexer instance."""
     return await _require_served().run(operation)
+
+
+async def run_where_served[T](operation: Callable[[], Awaitable[T]]) -> T:
+    """Run a step on the loop that serves, because the mounted connections live there.
+
+    Before arbora serves no connection is mounted, so the step runs where it was asked for.
+    A loop that has ended is no such case: the step fails and is not run elsewhere.
+    """
+    if _served is None or _served.owner_loop is None:
+        return await operation()
+
+    async def step(_multiplexer: MCPMultiplexer) -> T:
+        return await operation()
+
+    return await _served.run(step)
+
+
+async def apply_where_served(
+    multiplexer: Any, name: str, config: Mapping[str, Any] | None
+) -> bool:
+    """Replace or remove a server on the loop that holds its connection."""
+    return bool(
+        await run_where_served(lambda: multiplexer.apply_registration(name, config))
+    )
 
 
 def _reset_served_multiplexer_for_tests() -> None:

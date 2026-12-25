@@ -265,6 +265,7 @@ async def test_a_failed_server_is_tried_again_in_every_process(pair: Any) -> Non
     person = SimpleNamespace(principal="person:admin")
     await admins[0].set_desired(person, {"name": "one"}, "enabled")
     assert there.call() == "" == there.call()  # the second call reads the same record
+    await asyncio.gather(*admins[1]._following)
     actor = session.actor.actor_id
     assert tried == [f"here as {actor}", f"there as {actor}"] and applied == []
 

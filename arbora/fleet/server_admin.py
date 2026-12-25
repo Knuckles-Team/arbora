@@ -14,7 +14,7 @@ import asyncio
 import contextvars
 import logging
 import threading
-from collections.abc import Mapping
+from collections.abc import Coroutine, Mapping
 from typing import Any
 
 from pydantic import ValidationError
@@ -34,6 +34,7 @@ from arbora.fleet.server_registry import (
     ServerRegistry,
     registry_view,
 )
+from arbora.fleet.shared_multiplexer import apply_where_served, run_where_served
 
 __all__ = ["ServerAdmin", "admit_call", "install_server_admin", "server_admin"]
 
@@ -134,11 +135,15 @@ class ServerAdmin:
         The request that notices it only starts the step. The step runs under arbora's own
         identity and sees nothing of that request: its handshake serves everybody.
         """
+        self._go_on(self._follow_as_process(name))
+
+    def _go_on(self, step: Coroutine[Any, Any, None]) -> asyncio.Task[None]:
         task = asyncio.get_running_loop().create_task(
-            self._follow_as_process(name), context=contextvars.Context()
+            step, context=contextvars.Context()
         )
         self._following.add(task)
         task.add_done_callback(self._following.discard)
+        return task
 
     async def _follow_as_process(self, name: str) -> None:
         from arbora.security.actor_context import use_actor
@@ -152,7 +157,7 @@ class ServerAdmin:
         found = view.get(name) if view is not None else None
         try:
             if found is None or not found.wanted:
-                await self._mux.apply_registration(name, None)
+                await apply_where_served(self._mux, name, None)
             else:
                 await self._serve_again(found)
         except Exception:  # each call still asks the engine
@@ -189,8 +194,10 @@ class ServerAdmin:
     async def _apply(self, registration: ServerRegistration) -> None:
         """Make the running multiplexer follow the record, for this one server."""
         enabled = registration.wanted
-        await self._mux.apply_registration(
-            registration.name, registration.child_config() if enabled else None
+        await apply_where_served(
+            self._mux,
+            registration.name,
+            registration.child_config() if enabled else None,
         )
 
     async def register(self, caller: Any, params: Mapping[str, Any]) -> dict[str, Any]:
@@ -249,21 +256,38 @@ class ServerAdmin:
 
     async def _switch(self, registration: ServerRegistration) -> None:
         """Try a failed server again, or connect or leave the server as recorded."""
-        if not self._tried_again(registration):
+        if not await self._tried_again(registration):
             await self._apply(registration)
 
-    def try_again(self, name: str) -> None:
-        """Try a failed server again here, because a person did so in another process."""
+    def try_again(self, name: str) -> asyncio.Task[None]:
+        """Try a failed server again here, because a person did so in another process.
+
+        Who needs to know that the new try has begun waits for the task.
+        """
+        return self._go_on(self._try_named(name))
+
+    async def _try_named(self, name: str) -> None:
         view = registry_view()
         found = view.get(name) if view is not None else None
-        if found is not None:
-            self._tried_again(found)
+        try:
+            if found is not None:
+                await self._tried_again(found)
+        except Exception:  # the next look at the server tries it again
+            logger.warning("%s is not tried again", name, exc_info=True)
 
-    def _tried_again(self, registration: ServerRegistration) -> bool:
+    async def _tried_again(self, registration: ServerRegistration) -> bool:
         """Whether this server had failed and now gets one more restart budget.
 
-        The connection belongs to arbora: it takes nothing of the request that asked.
+        The connection belongs to arbora: it takes nothing of the request that asked. Its
+        new life begins on the loop that serves, never on the one that asked for it.
         """
+
+        async def on_its_loop() -> bool:
+            return self._retried(registration)
+
+        return await run_where_served(on_its_loop)
+
+    def _retried(self, registration: ServerRegistration) -> bool:
         runtime = self._mux.children.get(registration.name)
         if runtime is None or not registration.wanted:
             return False

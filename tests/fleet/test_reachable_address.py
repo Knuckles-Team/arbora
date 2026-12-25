@@ -453,7 +453,12 @@ async def test_a_served_connector_whose_name_led_inside_comes_back(
     )
     child.restart_backoff_base = 0.01
     view: Any = registry_view()
-    view.try_again = lambda _name: child.retry()
+    started.children["notes"] = child
+
+    async def try_again() -> None:
+        child.retry()
+
+    view.try_again = lambda _name: try_again()
     start = fleet_start.FleetStart(started, serving_start(), remember=lambda: None)
     running = asyncio.create_task(start.run())
     try:
@@ -465,7 +470,7 @@ async def test_a_served_connector_whose_name_led_inside_comes_back(
         assert admission(known_facts("notes")).state is Admission.ADDRESS_REFUSED
         _lead(monkeypatch, "notes.example", "93.184.215.14")
         await _until(lambda: child.state is ChildState.UP)
-        assert not view.leads_inside
+        await _until(lambda: not view.leads_inside)
     finally:
         start.stop()
         await running

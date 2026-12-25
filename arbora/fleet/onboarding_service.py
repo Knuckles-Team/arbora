@@ -958,12 +958,14 @@ def _served_config(registration: Any) -> dict[str, Any] | None:
 
 def _apply_registered(multiplexer: Any, mounted: Mapping[str, Any]) -> None:
     """Mount, change or unmount each server whose registration the bind changed."""
+    from arbora.fleet.shared_multiplexer import apply_where_served
+
     current = _registered()
 
     async def apply_all() -> None:
         for name in _changed_names(current, mounted):
-            await multiplexer.apply_registration(
-                name, _served_config(current.get(name))
+            await apply_where_served(
+                multiplexer, name, _served_config(current.get(name))
             )
 
     asyncio.run(apply_all())
