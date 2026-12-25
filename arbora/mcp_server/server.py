@@ -588,6 +588,14 @@ def _stop_start(arbora_start: Any, fleet_start: Any) -> None:
         fleet_start.stop()
 
 
+def _report_cores(host_context: Any) -> None:
+    """Let the health report say how many cores arbora may use (ARBORA-HOST-R052.1)."""
+    from arbora.core.compute_capacity import HEALTH_PROBE, ComputeCapacity
+
+    probes = host_context.observability.health.probes
+    probes.bind(HEALTH_PROBE, ComputeCapacity().probe)
+
+
 def _announce(network_serving: Any, host: str, port: int) -> None:
     """Tell the web interface in this process where arbora listens."""
     from arbora.webui_host.own_address import announce_own_address
@@ -806,6 +814,7 @@ def mcp_server(
     from arbora.observability.start_machine import StartEvent
 
     arbora_start = _start_of(invocation).bind(health.probes)
+    _report_cores(host_context)
     fleet_start = None
     co_service_supervisor = None
     catalog_warmup = None

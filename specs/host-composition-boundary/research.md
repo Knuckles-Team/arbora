@@ -57,7 +57,7 @@ Own CPU time of a warm loading of 110 connectors, sampled, on an arbora of the a
 | Digests and fingerprints | 6 to 6.5 | yes |
 | Encoding of engine requests | 3.4 to 4.1 | runs beside Python already |
 
-Estimate, not measured: about half of the 45 s that are left without the ontology parsing, which arbora no longer does, could move. Asking for the release evidence first removes part of the same work, so it comes before a pool.
+First estimate, before anything was built: about half of the 45 s that are left without the ontology parsing could move. The section "Decision" below replaces it.
 
 | Work, wall time | Alone | 2 workers | 4 | 8 | CPU of the main process at 8 |
 |---|---|---|---|---|---|
@@ -78,6 +78,22 @@ Estimate, not measured: about half of the 45 s that are left without the ontolog
 | With arbora's server module loaded | 145 |
 
 The first start of the pool takes about 1 s, a later one 0.13 s. It does not shorten the start of arbora: that is the loading of modules, which each process does for itself.
+
+**Decision: no pool.** A pool with a queue, a state machine and limits was built and tested, and taken out again. Only one job was left for it: the preparation of a finished pack (check, digests, definitions). The answers of connectors cannot move (R052.4), and the other work became cheap where it is.
+
+| All 110 packs, CPU time of one core | s |
+|---|---|
+| Prepare them, before the two repairs below | 5.5 |
+| Definitions read by the native YAML parser | 3.3 |
+| Each entry digest computed once as well | 2.4 to 2.8 |
+| Load the results back in the main process (68 MB, pickled) | 1.3 |
+| Only short results come back, the main process reads the documents itself | 0.9 |
+| Modules that one worker loads first | 1.6 to 2.2 |
+| A copy of a process that has loaded them (120 MB) | 0.005 |
+
+These times were taken on a loaded host (load 42 to 48), so the ratios say more than the seconds. A pool saves the main process the work less the way back: 1.1 to 1.9 s. That is a calculated upper bound, not a measured loading. It is the same at a limit of 4, 8 or 16 cores, because three workers finish the work in about a second and the rest belongs to the main process. It counts in full only while the loading waits for arbora's core and not for the engine.
+
+A pool would pay again when work of clearly more than 3 s that needs little way back can move: when the packs are several times larger or more, or when the review of R052.4 lets the conversation with connectors move. The processes should then be copies of one that has loaded the modules.
 
 Alternatives rejected: sub-interpreters, because the validation, cryptography, reference and XML packages refuse to load in one; the Python without the global lock, because the engine client and three other packages have no build for it.
 

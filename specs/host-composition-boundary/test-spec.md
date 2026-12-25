@@ -371,10 +371,10 @@ Each row below has no bound `Spec:` trailer yet; the table names the proving tes
 | ARBORA-HOST-R051.2 | `tests/mcp_server/test_content_start.py` (unit, in-process client). | Every pair of state and event moves or is refused; each kind of request waits and gets everything; many at once hand over once; a bound and an unreadable package have their own refusals; tools always run. |
 | ARBORA-HOST-R051.3 | `tests/api/test_tenant_seed_machine.py` and `tests/mcp_server/test_host_start_order.py` (unit). | A reader waits for a seed on another loop; the wait ends; without the seed no plan is confirmed and no rule is changed; a rule of the engine still counts; the background services start after the start-up. |
 | ARBORA-HOST-R010.10 | `tests/test_environment_manifest.py` and `tests/core/test_prepared.py` (unit). | Every difference is settled by name; a wrong value of a library is named and stops nothing; a prepared file counts only whole and for its versions. |
-| ARBORA-HOST-R052 | Planned: the tests of `.1` to `.3`. | One owner starts every worker process. |
-| ARBORA-HOST-R052.1 | Planned `tests/core/test_compute_capacity.py` (unit). | The smallest limit counts, a changed quota is seen, an unreadable one is one core. |
-| ARBORA-HOST-R052.2 | Planned `tests/core/test_compute_pool.py` (unit). | Each edge and each refusal of the machine; fairness between tenants; a dead worker loses no job. |
-| ARBORA-HOST-R052.3 | Planned `tests/core/test_compute_worker.py` (served by real processes). | The worker loads only the named modules, holds no secret and gives the same digest. |
+| ARBORA-HOST-R052 | The tests of `.1`. | The health report names the cores that arbora may use. |
+| ARBORA-HOST-R052.1 | `tests/core/test_compute_capacity.py` (unit). | The smaller limit counts, a changed quota is seen, an unreadable one is one core. |
+| ARBORA-HOST-R052.2 | n/a: a rule for a design. | The numbers are in `research.md`. |
+| ARBORA-HOST-R052.3 | n/a while no worker exists. | Planned with the first worker. |
 | ARBORA-HOST-R052.4 | Planned with the design that the security review accepts. | No conversation runs in a worker before the review. |
 
 ## Door-origin hosted pages (ARBORA-HOST-R043, R043.1)

@@ -272,18 +272,14 @@
 - [ ] T9207 [US1] ARBORA-HOST-R010.10 Check both sets of variables from a prepared file.
   - Files: `arbora/core/prepared.py`, `arbora/core/shared_environment.py`, `arbora/core/environment_manifest.py`, `scripts/prepare_start.py`.
   - Docs: the change log names the warning.
-- [ ] T9202 [US1] ARBORA-HOST-R052 Give out computing capacity in one place.
+- [ ] T9202 [US1] ARBORA-HOST-R052 Say how many cores arbora may use, and why it computes on one.
   - Files: `arbora/core/compute_capacity.py`.
-  - Release: the release after the current one.
 - [ ] T9203 [US1] ARBORA-HOST-R052.1 Read what the host may use, again and again.
   - Files: `arbora/core/compute_capacity.py`.
-  - Release: the release after the current one.
-- [ ] T9204 [US1] ARBORA-HOST-R052.2 Grow and shrink the pool in one state machine.
-  - Files: `arbora/core/compute_pool.py`.
-  - Release: the release after the current one.
-- [ ] T9205 [US1] ARBORA-HOST-R052.3 Run whole jobs in a small worker without credentials.
-  - Files: `arbora/core/compute_worker.py`.
-  - Release: the release after the current one.
+- [ ] T9204 [US1] ARBORA-HOST-R052.2 Measure whether a pool of workers pays, and record the numbers.
+  - Files: `specs/host-composition-boundary/research.md`.
+- [ ] T9205 [US1] ARBORA-HOST-R052.3 Keep the preparation of a pack a pure step.
+  - Files: n/a until a worker is allowed.
 - [ ] T9206 [US1] ARBORA-HOST-R052.4 Review the security of a conversation in a worker.
   - Files: n/a until the review has decided.
   - Release: the release after the current one.
