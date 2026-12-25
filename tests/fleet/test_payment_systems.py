@@ -6,6 +6,7 @@ import asyncio
 import json
 import threading
 import time
+from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
 
@@ -685,22 +686,27 @@ LONG = {
 }
 
 
+def _best_of_three(took: Callable[[int], float], length: int) -> float:
+    return min(took(length) for _ in range(3))
+
+
 @pytest.mark.parametrize("text", LONG.values(), ids=LONG)
 @pytest.mark.parametrize("key", ["amount", "payload"])
 @pytest.mark.parametrize("tool", ["store_entry", "api_request", "execute_sql"])
 def test_a_long_text_holds_up_nobody(tool: str, key: str, text: str) -> None:
     """Ten times the text takes about ten times as long, never a hundred times.
 
-    The call is judged on the loop that serves everybody.
+    Both are the best of three and count this thread only: what other threads of the
+    test process do meanwhile is no work of the judgement.
     """
 
     def took(length: int) -> float:
         calls, arguments = _calls(tool, "emerald_payments_send"), {key: text[:length]}
-        begun = time.process_time()
+        begun = time.thread_time()
         calls.judged(SHOP, tool, PLAIN, arguments)
-        return time.process_time() - begun
+        return time.thread_time() - begun
 
-    assert took(M) < 40 * max(min(took(M // 10) for _ in range(3)), 0.02)
+    assert _best_of_three(took, M) < 40 * max(_best_of_three(took, M // 10), 0.02)
 
 
 class _Slow(AskedCalls):
