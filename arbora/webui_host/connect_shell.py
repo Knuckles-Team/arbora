@@ -8,6 +8,7 @@ answer of the provider leaves the address of the browser before anything else ha
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any
@@ -41,11 +42,14 @@ _SCRIPT = """'use strict'
   const byId = (id) => document.getElementById(id)
   const query = new URLSearchParams(location.search)
   const code = /^#code=([A-Za-z0-9_-]{16,512})$/.exec(location.hash)
-  const back = location.pathname === '/auth/connect/callback'
+  const back = /^\\/auth\\/connect\\/callback\\/([0-9a-f]{64})$/.exec(location.pathname)
   // The answer of the provider and the one-time code stay in no history.
   history.replaceState(null, '', back ? location.pathname : location.pathname + location.search)
 
   const say = (text) => { byId('said').textContent = text }
+  const allows = (told) => !told.allows.length ? ' The provider did not say what it allows.'
+    : ' The provider allows: ' + told.allows.join(', ')
+      + (told.allows_more ? ' and ' + told.allows_more + ' more.' : '.')
   const show = (id, act) => { byId(id).hidden = !act; byId(id).onclick = act }
   const post = (path, body, headers) => fetch(path, {
     method: 'POST',
@@ -89,12 +93,13 @@ _SCRIPT = """'use strict'
   }
 
   const finish = tried(async () => {
-    const sent = {}
+    const sent = { way: back[1] }
     for (const name of ['state', 'code', 'error', 'iss']) {
       if (query.has(name)) sent[name] = query.get(name)
     }
     const done = await ask('finish', sent)
-    say('Your account at ' + done.server + ' is connected. You can close this window.')
+    say('Your account at ' + done.server + ' is connected. You can close this window.'
+      + allows(done))
   })
 
   const server = query.get('server') || ''
@@ -105,14 +110,17 @@ _SCRIPT = """'use strict'
   const end = tried(async () => {
     const done = await ask('end', { server })
     say('Your account at ' + server + ' is disconnected' + (done.provider_told
-      ? '.' : ' here. The provider was not told; end the access there too.'))
+      ? '.' : ' here. The provider was not told; end the access there too.')
+      + (done.removed ? '' : ' The old versions of the token could not be removed from the '
+        + 'secret store; whoever runs arbora has to delete them there.'))
     show('connect', connect)
   })
   const start = tried(async () => {
-    const { state } = await ask('state', { server })
+    const told = await ask('state', { server })
+    const state = told.state
     const connected = state === 'connected' || state === 'renewing'
     say(connected
-      ? 'Your account at ' + server + ' is connected.'
+      ? 'Your account at ' + server + ' is connected.' + allows(told)
       : 'Arbora uses ' + server + ' with your own account there. The provider asks you first.')
     show(connected ? 'end' : 'connect', connected ? end : connect)
   })
@@ -124,11 +132,12 @@ _SCRIPT = """'use strict'
 _FILES: Mapping[str, tuple[str, bytes]] = MappingProxyType(
     {
         "/auth/connect": ("text/html; charset=utf-8", _PAGE.encode()),
-        "/auth/connect/callback": ("text/html; charset=utf-8", _PAGE.encode()),
         _SCRIPT_PATH: ("text/javascript; charset=utf-8", _SCRIPT.encode()),
     }
 )
 CONNECT_PATHS = frozenset(_FILES)
+#: Each provider sends the browser back to its own address.
+_WAY_BACK = re.compile(r"/auth/connect/callback/[0-9a-f]{64}")
 _POLICY = (
     "default-src 'none'; script-src 'self'; connect-src 'self'; base-uri 'none'; "
     "form-action 'none'; frame-ancestors 'none'"
@@ -141,6 +150,10 @@ _HEADERS = (
 )
 
 
+def _file_at(path: str) -> tuple[str, bytes] | None:
+    return _FILES["/auth/connect"] if _WAY_BACK.fullmatch(path) else _FILES.get(path)
+
+
 class ConnectShell:
     """``app`` with the page in front of it."""
 
@@ -149,7 +162,7 @@ class ConnectShell:
 
     async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
         reads = scope["type"] == "http" and scope.get("method") in {"GET", "HEAD"}
-        found = _FILES.get(str(scope.get("path", ""))) if reads else None
+        found = _file_at(str(scope.get("path", ""))) if reads else None
         if found is None:
             await self._app(scope, receive, send)
             return

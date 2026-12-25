@@ -9,11 +9,13 @@ import httpx
 import pytest
 
 from arbora.api.http.connect_page import CONNECT_CALLBACK
+from arbora.fleet.connect_machine import way_of
 from arbora.webui_host.connect_shell import CONNECT_PATHS, ConnectShell
 
 pytestmark = pytest.mark.spec("ARBORA-IDENTITY-R059.2")
 
 SCRIPT = "/auth/connect/page.js"
+BACK = f"{CONNECT_CALLBACK}/{way_of('https://login.example')}"
 
 
 async def _behind(_scope: Any, _receive: Any, send: Any) -> None:
@@ -28,8 +30,7 @@ def http() -> httpx.AsyncClient:
 
 
 async def test_every_file_comes_under_the_strict_policy(http: Any) -> None:
-    assert CONNECT_CALLBACK in CONNECT_PATHS
-    for path in CONNECT_PATHS:
+    for path in (*CONNECT_PATHS, BACK):
         answer = await http.get(path)
         assert answer.status_code == 200
         policy = answer.headers["content-security-policy"]
@@ -43,9 +44,9 @@ async def test_every_file_comes_under_the_strict_policy(http: Any) -> None:
 
 
 async def test_the_page_repeats_nothing_of_its_address(http: Any) -> None:
-    plain = await http.get(CONNECT_CALLBACK)
+    plain = await http.get(BACK)
     asked = {"code": "code-1", "state": "s<script>", "error": "x", "iss": "y"}
-    answered = await http.get(CONNECT_CALLBACK, params=asked)
+    answered = await http.get(BACK, params=asked)
     assert answered.content == plain.content
 
 
@@ -58,13 +59,19 @@ async def test_the_page_has_one_script_file_and_says_what_to_do_without_it(
     assert "<noscript>" in page and "needs JavaScript" in page
     script = (await http.get(SCRIPT)).text
     assert not re.search(r"innerHTML|insertAdjacentHTML|document\.write|eval\(", script)
+    # Arbora hears at whose return address the browser came back.
+    assert "callback\\/([0-9a-f]{64})$/.exec(location.pathname)" in script
+    assert "{ way: back[1] }" in script
     # The answer leaves the address before the first request goes out.
     assert script.index("history.replaceState") < script.index("fetch(")
 
 
 async def test_everything_else_goes_to_the_interface_behind_it(http: Any) -> None:
     for method, path in (
-        ("POST", CONNECT_CALLBACK),
+        ("POST", BACK),
+        ("GET", CONNECT_CALLBACK),
+        ("GET", f"{BACK}/x"),
+        ("GET", f"{BACK}0"),
         ("GET", "/auth/connect/other"),
         ("GET", "/auth/connect/"),
         ("GET", "/"),

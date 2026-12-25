@@ -147,11 +147,12 @@ class SecretsBackend(abc.ABC):
 
     @abc.abstractmethod
     def compare_and_set(
-        self, key: str, expected: str, value: str, **metadata: Any
+        self, key: str, expected: str | None, value: str, **metadata: Any
     ) -> bool:
         """Replace ``key``'s value only when it currently equals ``expected``.
 
         The store itself decides between two writers, so exactly one of them wins.
+        ``None`` stands for a key without a value, also one whose last value was deleted.
         """
 
     def look(self, key: str) -> str | None:
@@ -166,6 +167,13 @@ class SecretsBackend(abc.ABC):
 # ---------------------------------------------------------------------------
 # Engine-backed Backend (the durable default)
 # ---------------------------------------------------------------------------
+
+
+def _deleted_version(nothing: Any) -> int:
+    """The version that was deleted by hand; 0 when the vault knows no such key."""
+    said = getattr(nothing, "json", None) or {}
+    metadata = (said.get("data") or {}).get("metadata") or {}
+    return int(metadata.get("version") or 0)
 
 
 class VaultBackend(SecretsBackend):
@@ -464,6 +472,9 @@ class VaultBackend(SecretsBackend):
     def _version_of(self, key: str) -> tuple[str | None, int]:
         """The value and the version that holds it; version 0 for a new key.
 
+        A value that somebody deleted by hand is none, but its version still counts for
+        the next write.
+
         Raises:
             SecretStoreUnanswered: the vault did not say whether there is one.
         """
@@ -474,8 +485,8 @@ class VaultBackend(SecretsBackend):
             answer = self._client.secrets.kv.v2.read_secret_version(
                 path=self._full_path(key), mount_point=self._mount
             )
-        except InvalidPath:
-            return None, 0
+        except InvalidPath as nothing:
+            return None, _deleted_version(nothing)
         except Exception as error:
             raise SecretStoreUnanswered("the secret store did not answer") from error
         held = answer["data"]
@@ -485,7 +496,7 @@ class VaultBackend(SecretsBackend):
         return self._version_of(key)[0]
 
     def compare_and_set(
-        self, key: str, expected: str, value: str, **metadata: Any
+        self, key: str, expected: str | None, value: str, **metadata: Any
     ) -> bool:
         """The vault takes the write only on the version that held ``expected``."""
         found, version = self._version_of(key)
@@ -595,7 +606,7 @@ class SecretsClient:
         return self._backend.set_if_absent(key, value, **metadata)
 
     def compare_and_set(
-        self, key: str, expected: str, value: str, **metadata: Any
+        self, key: str, expected: str | None, value: str, **metadata: Any
     ) -> bool:
         """Conditionally replace ``key`` only if it currently equals ``expected``.
 

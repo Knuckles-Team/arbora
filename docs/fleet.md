@@ -282,18 +282,28 @@ server. Write the provider beside the address in `mcp_config.json`:
 A provider that takes no registration of its own accord needs a `client_id` in the place of
 `dynamic_client_registration`. Register the client there as a public client with PKCE and
 this address to come back to: the address of arbora's web interface, followed by
-`/auth/connect/callback`.
+`/auth/connect/callback/` and the SHA-256 of the provider's `issuer`, exactly as its metadata
+writes it. Each provider has its own address, so a code tells whose it is:
+
+```bash
+printf '%s' 'https://login.example' | sha256sum | cut -d' ' -f1
+```
+
+`resource_url` is the `url` of the server. Name the rights that arbora should ask for in
+`scopes`; without it the provider decides, and the page shows what it allowed.
 
 - **Connect.** A call without an account is refused with "sign-in to notes needed" and the
   address of the page. Without sign-in at arbora, `arbora open --connect notes` shows it.
   Nothing waits for you: connect the account and make the call again.
 - **Whose account.** The token belongs to the person who connected it, and calls of
   others never use it. Without sign-in at arbora it belongs to the person at this computer,
-  and only the page on this computer can connect it.
+  and only the page on this computer can connect it. A program that holds the local secret
+  counts as you and can call with the account, on an open listener also from another machine.
 - **Renewal.** Arbora renews the token by itself. When the provider refuses that, the next
   call asks you to sign in again. When the provider does not answer, the account stays.
 - **Disconnect.** The same page ends the connection. Arbora deletes the token and tells the
-  provider, if the provider offers that. The page says when it could not.
+  provider, if the provider offers that. The page says when it could not, and when the
+  secret store did not remove the former versions of the token.
 
 **Its tools.** Such a server tells its tools only to a person with an account. Until an
 administrator confirms them, each call of a tool asks the person who makes it. To confirm

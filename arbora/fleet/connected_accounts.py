@@ -10,8 +10,9 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any
 
-from arbora.api.domain.fleet.account_contract import AccountRefused, Answer
+from arbora.api.domain.fleet.account_contract import AccountRefused, Answer, Ended
 from arbora.fleet.account_machine import AccountState
+from arbora.fleet.account_store import SignInNeeded
 from arbora.fleet.connect_machine import ConnectRefused
 from arbora.fleet.oauth_brokers import RemoteOAuthBrokers, oauth_gated
 from arbora.fleet.reachable_address import ALLOW_HOST, AddressRefused
@@ -21,6 +22,7 @@ from arbora.fleet.remote_oauth_tokens import (
     OAuthProviderError,
     ProviderRefused,
     ProviderUnanswered,
+    ResourceRefused,
 )
 from arbora.security.secrets import SecretStoreUnanswered
 
@@ -33,6 +35,13 @@ _UNKNOWN = "No server of this name takes an account."
 _NOT_TAKEN = "The provider did not accept the sign-in. Nothing was connected."
 _NOT_USABLE = (
     "The provider of this server can not be used. Its registration has to change."
+)
+_ENDED = (
+    "You ended the connection during this sign-in. Nothing was connected. Start again."
+)
+_ELSEWHERE = (
+    "The server says that a sign-in there is for another address than its own, so arbora "
+    "does not use it. Tell whoever runs the server."
 )
 type Catalog = Callable[[], Mapping[str, Mapping[str, Any]]]
 
@@ -47,6 +56,8 @@ _ANSWERS: tuple[tuple[type[Exception], tuple[int, str, str]], ...] = (
     (ProviderUnanswered, (503, "PROVIDER_UNAVAILABLE", _NOT_NOW)),
     (ProviderRefused, (403, "INTERACTION_REQUIRED", _NOT_TAKEN)),
     (AddressRefused, (403, "ADDRESS_NOT_ALLOWED", f"Not connected: {ALLOW_HOST}")),
+    (SignInNeeded, (409, "INTERACTION_REQUIRED", _ENDED)),
+    (ResourceRefused, (409, "PROVIDER_NOT_USABLE", _ELSEWHERE)),
     (OAuthDiscoveryError, (409, "PROVIDER_NOT_USABLE", _NOT_USABLE)),
     (OAuthProviderError, (409, "PROVIDER_NOT_USABLE", _NOT_USABLE)),
 )
@@ -92,17 +103,23 @@ class ConnectedAccounts:
         return self._brokers.broker_for({**cfg, "name": server})
 
     @_said_to_the_person()
-    def begin(self, actor: Any, server: str, redirect_uri: str) -> Begun:
-        return self._at(server).begin(actor, redirect_uri)
+    def begin(self, actor: Any, server: str, way_back: str) -> Begun:
+        return self._at(server).begin(actor, way_back)
 
     @_said_to_the_person()
-    def finish(self, actor: Any, server: str, answer: Answer, cookie: str) -> None:
-        self._at(server).finish(actor, answer, cookie)
+    def finish(
+        self, actor: Any, server: str, answer: Answer, cookie: str
+    ) -> tuple[str, ...]:
+        return self._at(server).finish(actor, answer, cookie)
 
     @_said_to_the_person()
     def standing(self, actor: Any, server: str) -> AccountState:
         return self._at(server).standing(actor)
 
     @_said_to_the_person()
-    def take_back(self, actor: Any, server: str) -> bool:
+    def granted(self, actor: Any, server: str) -> tuple[str, ...]:
+        return self._at(server).granted(actor)
+
+    @_said_to_the_person()
+    def take_back(self, actor: Any, server: str) -> Ended:
         return self._at(server).take_back(actor)

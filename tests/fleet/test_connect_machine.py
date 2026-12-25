@@ -21,13 +21,14 @@ from arbora.fleet.connect_machine import (
     Returned,
     event_of,
     moved,
+    way_of,
 )
 
 pytestmark = pytest.mark.spec("ARBORA-IDENTITY-R059.1")
 
 ISSUER = "https://login.example"
 KEPT = ConnectSignIn("notes", "t1", "usr:1", "c1", ISSUER, False, 1_000)
-BACK = Returned("t1", "usr:1", "c1", ISSUER, True)
+BACK = Returned("t1", "usr:1", "c1", ISSUER, True, way_of(ISSUER))
 _S, _E = ConnectState, ConnectEvent
 _MOVES = {
     (_S.OPEN, _E.RETURNED): _S.EXCHANGING,
@@ -85,6 +86,10 @@ def test_what_an_answer_means(
         ({}, {"tenant": "t2"}),
         ({}, {"issuer": "https://other.example"}),
         ({}, {"issuer": ""}),
+        # The provider names nobody, and the browser came to the address of another one.
+        ({}, {"issuer": None, "way": way_of("https://other.example")}),
+        ({}, {"way": way_of("https://other.example")}),
+        ({}, {"way": ""}),
         ({"issuer_promised": True}, {"issuer": None}),
         *(({"state": state}, {}) for state in _S if state is not _S.OPEN),
     ],

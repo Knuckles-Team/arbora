@@ -14,9 +14,10 @@ from urllib.parse import parse_qsl, urlsplit
 
 import pytest
 
+from arbora.api.domain.fleet.account_contract import Ended
 from arbora.fleet.account_machine import AccountState
 from arbora.fleet.account_store import AccountStore, SignInNeeded, account_key
-from arbora.fleet.connect_machine import ConnectRefused
+from arbora.fleet.connect_machine import ConnectRefused, way_of
 from arbora.fleet.remote_oauth_broker import Answer, RemoteOAuthBroker
 from arbora.fleet.remote_oauth_tokens import (
     OAuthDiscoveryError,
@@ -27,7 +28,7 @@ from arbora.fleet.remote_oauth_tokens import (
 )
 from arbora.security.secrets import SecretsClient
 from tests._support import FakeSecretsBackend
-from tests.fleet._account_provider import RESOURCE, Provider
+from tests.fleet._account_provider import ISSUER, RESOURCE, Provider, back_from
 
 pytestmark = [
     pytest.mark.spec("ARBORA-IDENTITY-R059.4"),
@@ -88,9 +89,9 @@ class Setup:
 
 
 def answer(address: str) -> Answer:
-    back = dict(parse_qsl(urlsplit(address).query))
+    back = back_from(address)
     code = "" if "error" in back else back["code"]
-    return Answer(state=back["state"], code=code, issuer=back.get("iss"))
+    return Answer(back["state"], code, back.get("iss"), back["way"])
 
 
 def test_the_whole_way_ends_with_a_token_for_this_person_and_server_only() -> None:
@@ -113,7 +114,10 @@ def test_the_address_carries_pkce_and_no_secret_of_the_sign_in() -> None:
     begun = setup.broker.begin(person(), BACK)
     asked = dict(parse_qsl(urlsplit(begun.address).query))
     assert asked["resource"] == RESOURCE and asked["scope"] == "read"
-    assert asked["redirect_uri"] == BACK and asked["state"] == begun.state
+    assert (
+        asked["redirect_uri"] == f"{BACK}/{way_of(ISSUER)}"
+        and asked["state"] == begun.state
+    )
     assert begun.cookie not in begun.address
     stored = "".join(setup.kept.look(key) or "" for key in setup.kept.list_keys())
     assert begun.state not in stored and begun.cookie not in stored
@@ -261,8 +265,7 @@ def test_the_issuer_of_the_answer_is_compared_and_demanded_when_promised(
     setup = Setup()
     setup.provider.names_itself = promised
     begun = setup.broker.begin(person(), BACK)
-    code = answer(setup.provider.signs_in(begun.address)).code
-    back = Answer(state=begun.state, code=code, issuer=said)
+    back = replace(answer(setup.provider.signs_in(begun.address)), issuer=said)
     if taken:
         setup.broker.finish(person(), back, begun.cookie)
         assert setup.token() in setup.provider.good
@@ -521,7 +524,7 @@ def test_taking_the_account_back_deletes_the_token_here_and_at_the_provider() ->
     setup = Setup()
     setup.connect()
     token = setup.token()
-    assert setup.broker.take_back(person()) is True
+    assert setup.broker.take_back(person()) == Ended(True, True)
     assert not setup.provider.good
     first, second = setup.provider.forms_at("/revoke")
     assert (first["token"][:8], second["token"]) == ("refresh-", token)
@@ -565,7 +568,7 @@ def test_one_token_that_the_provider_keeps_is_not_told_as_taken_back(
     setup.connect()
     says: Iterator[tuple[int, dict[str, Any]]] = iter([(200, {}), (503, {})])
     monkeypatch.setattr(setup.provider, "_revoke", lambda _form: next(says))
-    assert setup.broker.take_back(person()) is False
+    assert setup.broker.take_back(person()) == Ended(False, True)
 
 
 def test_the_record_with_the_tokens_is_deleted_and_not_only_written_over(
@@ -581,9 +584,9 @@ def test_the_record_with_the_tokens_is_deleted_and_not_only_written_over(
 
 
 def test_an_account_whose_registration_asks_for_less_now_needs_a_new_yes() -> None:
-    setup = Setup()
+    setup = Setup(scopes=("read", "write"))
     setup.connect()
-    setup.about = setup.about.model_copy(update={"scopes": ()})
+    setup.about = setup.about.model_copy(update={"scopes": ("read",)})
     with pytest.raises(SignInNeeded):
         setup.token(setup._broker())
 

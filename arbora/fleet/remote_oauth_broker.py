@@ -16,16 +16,19 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, replace
+from functools import partial
 from typing import Any
 from urllib.parse import urlencode
 
 import httpx
 
-from arbora.api.domain.fleet.account_contract import Answer
+from arbora.api.domain.fleet.account_contract import Answer, Ended
 from arbora.fleet.account_machine import AccountState
 from arbora.fleet.account_store import (
+    RENEWAL_WITHIN_S,
     Account,
     AccountStore,
+    AtTheProvider,
     SignInNeeded,
     account_key,
     account_of_answer,
@@ -37,6 +40,7 @@ from arbora.fleet.connect_machine import (
     ConnectRefused,
     ConnectSignIn,
     Returned,
+    way_of,
 )
 from arbora.fleet.connect_waiting import Waiting, WaitingSignIns, digest
 from arbora.fleet.discovery_authority import OAuthGrantBinding
@@ -54,6 +58,7 @@ from arbora.fleet.remote_oauth_tokens import (
     take_back,
     token_request,
 )
+from arbora.fleet.time_limit import within
 from arbora.identity.ports import pkce_challenge
 
 __all__ = ["Begun", "RemoteOAuthBroker"]
@@ -69,6 +74,10 @@ class Begun:
     address: str
     state: str
     cookie: str
+
+
+def _any_time() -> None:
+    """No limit for the requests together."""
 
 
 def _unreadable(name: str) -> str:
@@ -100,17 +109,24 @@ class RemoteOAuthBroker:
         *,
         clock: Callable[[], float] = time.time,
         accounts: AccountStore | None = None,
+        renewal_within_s: float = RENEWAL_WITHIN_S,
     ) -> None:
         self.server, self.provider = server, provider
         self._kept, self._client, self._clock = kept, client, clock
         self.accounts = accounts or AccountStore(kept, clock=clock)
         self._waiting = WaitingSignIns(kept, lambda: int(clock() * 1000))
+        self._renewal_within_s = renewal_within_s
+        self._at_the_provider = AtTheProvider(self._renew, self._told_the_provider)
 
     @contextmanager
-    def _asking(self) -> Iterator[httpx.Client]:
-        """The judged client; what it refuses is the refusal of an address (R059.5)."""
+    def _asking(self, still: Callable[[], None] = _any_time) -> Iterator[httpx.Client]:
+        """The judged client; what it refuses is the refusal of an address (R059.5).
+
+        ``still`` is asked before each request, and raises when it is too late for one.
+        """
         try:
             with self._client() as client:
+                client.event_hooks = {"request": [lambda _request: still()]}
                 yield client
         except EgressPolicyError:
             raise AddressRefused from None
@@ -142,12 +158,15 @@ class RemoteOAuthBroker:
         if known:
             return str(known)
         given = register_client(client, found, redirect)
-        if self._kept.set_if_absent(key, given):
+        if self._kept.compare_and_set(key, None, given):
             return given
         return str(self._kept.look(key) or given)
 
-    def begin(self, actor: Any, redirect_uri: str) -> Begun:
+    def begin(self, actor: Any, way_back: str) -> Begun:
         """The provider's address for the person who pressed "connect" on arbora's page.
+
+        The browser comes back to ``way_back``, below which each provider has its own
+        address: so a code tells whose it is, also when the provider does not say it.
 
         Raises:
             PermissionError: the caller is no verified person.
@@ -160,6 +179,7 @@ class RemoteOAuthBroker:
             raise OAuthProviderError("nobody can connect an account at this server")
         with self._asking() as client:
             found = self._discovered(client)
+            redirect_uri = f"{way_back}/{way_of(found.issuer)}"
             client_id = self._client_id(client, found, redirect_uri)
         state, cookie = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
         verifier = secrets.token_urlsafe(64)
@@ -191,16 +211,19 @@ class RemoteOAuthBroker:
         address = f"{found.authorization_endpoint}{joint}{urlencode(query)}"
         return Begun(address, state, cookie)
 
-    def finish(self, actor: Any, answer: Answer, cookie: str) -> None:
-        """Take the provider's answer and keep the account.
+    def finish(self, actor: Any, answer: Answer, cookie: str) -> tuple[str, ...]:
+        """Take the provider's answer and keep the account; what the provider allows.
 
         Raises:
             ConnectRefused: the answer connects nothing; the sentence is for the person.
             ProviderRefused: the provider did not take the code.
             ProviderUnanswered: it did not answer.
+            SignInNeeded: the person took the account back meanwhile.
         """
         owner = owner_of(actor)
-        back = Returned(*owner, digest(cookie), answer.issuer, bool(answer.code))
+        back = Returned(
+            *owner, digest(cookie), answer.issuer, bool(answer.code), answer.way
+        )
         try:
             waiting = self._waiting.take(self.server, answer.state, back)
         except ConnectRefused as refused:
@@ -208,13 +231,16 @@ class RemoteOAuthBroker:
             raise
         event = ConnectEvent.NOT_STORED
         try:
-            self._store(owner, waiting, answer.code)
+            given = self._store(owner, waiting, answer.code)
             event = ConnectEvent.STORED
+            return given
         finally:
             done = self._waiting.end(waiting, event)
             _audit("finish", owner, self.server, done.state.value)
 
-    def _store(self, owner: tuple[str, str], waiting: Waiting, code: str) -> None:
+    def _store(
+        self, owner: tuple[str, str], waiting: Waiting, code: str
+    ) -> tuple[str, ...]:
         form = {
             "grant_type": "authorization_code",
             "code": code,
@@ -234,16 +260,36 @@ class RemoteOAuthBroker:
             issuer=sign_in.issuer,
             client_id=waiting.client_id,
         )
-        new = account_of_answer(empty, payload, self._clock())
-        if not set(granted_scopes(new["granted_scope"])) <= set(self.provider.scopes):
-            raise ProviderRefused("the provider granted more than was asked for")
-        key = self.key_for(*owner)
-        self.accounts.connect(key, replace(empty, **new), sign_in.began_ms / 1000)
+        got = replace(empty, **account_of_answer(empty, payload, self._clock()))
+        self._keep(self.key_for(*owner), got, sign_in.began_ms / 1000)
+        return granted_scopes(got.granted_scope)
+
+    def _keep(self, key: str, got: Account, began_at: float) -> None:
+        """Keep the new account; one that is not kept ends at the provider as well."""
+        try:
+            if self._allows_more(got):
+                raise ProviderRefused("the provider granted more than was asked for")
+            self.accounts.connect(key, got, began_at)
+        except Exception:
+            self._told_the_provider(got)
+            raise
+
+    def _allows_more(self, account: Account) -> bool:
+        """Whether the token allows more than the registration asks for.
+
+        One that asks for nothing by name leaves it to the provider and the person.
+        """
+        asked = set(self.provider.scopes)
+        return bool(asked) and not set(granted_scopes(account.granted_scope)) <= asked
 
     # -- The use -------------------------------------------------------------
 
     def _renew(self, account: Account) -> dict[str, Any]:
-        """One renewal, only at the issuer and with the client that the token belongs to."""
+        """One renewal in its time: discovery, the login server and the token together."""
+        return within(self._renewal_within_s, partial(self._renew_now, account))
+
+    def _renew_now(self, account: Account, still: Callable[[], None]) -> dict[str, Any]:
+        """Only at the issuer and with the client that the token belongs to."""
         form = {
             "grant_type": "refresh_token",
             "refresh_token": account.refresh_token,
@@ -251,7 +297,7 @@ class RemoteOAuthBroker:
             "resource": self.provider.resource_url,
         }
         try:
-            with self._asking() as client:
+            with self._asking(still) as client:
                 found = self._discovered(client, account.issuer)
                 return token_request(client, found.token_endpoint, form)
         except (OAuthDiscoveryError, AddressRefused) as exc:
@@ -268,11 +314,11 @@ class RemoteOAuthBroker:
             raise OAuthProviderError("nobody can connect an account at this server")
         try:
             found = self.accounts.current(
-                key, self._renew, refused_revision=refused_revision
+                key, self._at_the_provider, refused_revision=refused_revision
             )
         except SignInNeeded:
             raise SignInNeeded(self.server) from None
-        if not set(granted_scopes(found.granted_scope)) <= set(self.provider.scopes):
+        if self._allows_more(found):
             # The registration asks for less by now, so the person says yes to that first.
             raise SignInNeeded(self.server)
         return found
@@ -307,18 +353,31 @@ class RemoteOAuthBroker:
         """Whether this person's account is connected; asks no provider."""
         return self.accounts.read(self.key_for(*owner_of(actor))).state
 
+    def granted(self, actor: Any) -> tuple[str, ...]:
+        """What the provider lets arbora do with this person's account."""
+        account = self.accounts.read(self.key_for(*owner_of(actor)))
+        return granted_scopes(account.granted_scope)
+
     # -- The end -------------------------------------------------------------
 
-    def take_back(self, actor: Any) -> bool:
-        """Delete the account here, then at the provider; whether the provider said yes."""
+    def take_back(self, actor: Any) -> Ended:
+        """Delete the account here, then at the provider; what of that came true."""
         owner = owner_of(actor)
         self._waiting.drop(*owner, self.server)
-        before = self.accounts.take_back(
-            self.key_for(*owner), self.provider.resource_url
-        )
-        told = self._told_the_provider(before)
+        taken = self.accounts.remove(self.key_for(*owner), self.provider.resource_url)
+        told = self._told_of_all(taken.accounts)
         _audit("take back", owner, self.server, ("here", "here and there")[told])
-        return told
+        return Ended(provider_told=told, removed=taken.removed)
+
+    def _told_of_all(self, accounts: tuple[Account, ...]) -> bool:
+        """Tell the provider of each account; whether no token of them is left there.
+
+        A renewal on its way can bring a new token. It is taken back as well, but nobody
+        can say so now.
+        """
+        said = [self._told_the_provider(before) for before in accounts]
+        states = {before.state for before in accounts}
+        return all(said) and AccountState.RENEWING not in states
 
     def _told_the_provider(self, before: Account) -> bool:
         # The refresh token first: with it the provider ends the whole grant.

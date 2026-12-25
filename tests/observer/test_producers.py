@@ -325,7 +325,7 @@ async def test_security_verdicts_and_refusals_emit_security_audit() -> None:
             return False
 
         def compare_and_set(
-            self, key: str, expected: str, value: str, **metadata: Any
+            self, key: str, expected: str | None, value: str, **metadata: Any
         ) -> bool:
             return False
 

@@ -15,11 +15,12 @@ from arbora.api.domain.fleet.account_contract import CONNECTED_ACCOUNTS
 from arbora.api.http.auth import AmbientHTTPAuthenticator
 from arbora.api.http.connect_page import mount_connect_page
 from arbora.api.invoke.attended import LOCAL_PAGE
+from arbora.fleet.connect_machine import way_of
 from arbora.fleet.connected_accounts import ConnectedAccounts
 from arbora.security import anonymous
 from arbora.security.actor_context import ActorContext, ActorType
 from arbora.security.session import GraphSession
-from tests.fleet._account_provider import RESOURCE
+from tests.fleet._account_provider import ISSUER, RESOURCE, back_from
 from tests.fleet.test_connected_account_store import Setup
 
 pytestmark = pytest.mark.spec("ARBORA-IDENTITY-R059.2")
@@ -105,7 +106,7 @@ class Page:
 
     def answered(self, address: str, **said: Any) -> dict[str, str]:
         back = self.setup.provider.signs_in(address, **said)
-        return dict(parse_qsl(urlsplit(back).query))
+        return back_from(back)
 
     async def state(self) -> str:
         return str((await self.ask("state", server="notes")).json()["result"]["state"])
@@ -126,11 +127,20 @@ async def test_the_whole_way_connects_the_person_who_began(page: Page) -> None:
     assert await page.state() == "absent"
     address = await page.begin()
     done = await page.ask("finish", **page.answered(address))
-    assert done.json()["result"] == {"server": "notes", "state": "connected"}
+    assert done.json()["result"] == {
+        "server": "notes",
+        "state": "connected",
+        "allows": ["read"],
+        "allows_more": 0,
+    }
     assert await page.state() == "connected"
     assert not page.http.cookies, "the cookie of the sign-in stays"
     ended = await page.ask("end", server="notes")
-    assert ended.json()["result"] == {"server": "notes", "provider_told": True}
+    assert ended.json()["result"] == {
+        "server": "notes",
+        "provider_told": True,
+        "removed": True,
+    }
     assert await page.state() == "disconnected"
 
 
@@ -169,7 +179,7 @@ async def test_on_this_computer_the_cookie_works_without_https(
     cookie = begun.headers["set-cookie"]
     assert cookie.startswith("arbora_connect_") and "Secure" not in cookie
     asked = dict(parse_qsl(urlsplit(begun.json()["result"]["address"]).query))
-    assert asked["redirect_uri"] == f"{HERE}/auth/connect/callback"
+    assert asked["redirect_uri"] == f"{HERE}/auth/connect/callback/{way_of(ISSUER)}"
 
 
 async def test_a_newer_sign_in_takes_the_place_of_the_older_one(page: Page) -> None:
@@ -288,6 +298,16 @@ async def test_a_provider_that_does_not_answer_connects_nothing(page: Page) -> N
     assert _code(refused) == (503, "PROVIDER_UNAVAILABLE")
     assert refused.json()["error"]["retryable"] is True
     assert await page.state() == "absent"
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R059.5")
+async def test_a_server_that_names_another_resource_is_told_to_the_person(
+    page: Page,
+) -> None:
+    page.setup.provider.claims = "https://bank.example/mcp"
+    refused = await page.ask("begin", server="notes")
+    assert _code(refused) == (409, "PROVIDER_NOT_USABLE")
+    assert "for another address" in refused.text and "bank" not in refused.text
 
 
 async def test_a_code_that_the_provider_refuses_connects_nothing(page: Page) -> None:

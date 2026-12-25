@@ -15,7 +15,6 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from urllib.parse import parse_qsl, urlsplit
 
 import httpx
 import pytest
@@ -23,10 +22,11 @@ from fastmcp import FastMCP
 from fastmcp.server.dependencies import get_http_headers
 from starlette.responses import JSONResponse
 
+from arbora.fleet.connect_machine import way_of
 from arbora.security.local_access import issue_code
 from tests import test_real_boot as real_boot
 from tests._boot_model import TOOL_CALL_TRIGGER
-from tests.fleet._account_provider import Provider, served
+from tests.fleet._account_provider import Provider, back_from, served
 from tests.fleet.external_support import mcp_app, serve
 from tests.identity._small_vault import TOKEN, SmallVault, served_vault
 from tests.identity.test_host_commands_real_boot import run_command
@@ -123,7 +123,7 @@ class Person:
 
     def back(self, address: str, **said: Any) -> dict[str, str]:
         went = self._provider.signs_in(address, who=self.who, **said)
-        return dict(parse_qsl(urlsplit(went).query))
+        return back_from(went)
 
     def connects(self) -> None:
         done = self.ask("finish", **self.back(self.begin()))
@@ -234,7 +234,8 @@ def _signed_in(entry: dict[str, Any], provider: Provider) -> Iterator[Any]:
 def house(
     request: Any, tmp_path_factory: pytest.TempPathFactory
 ) -> Iterator[SimpleNamespace]:
-    provider = Provider()
+    # The entry asks for no right by name, so what the provider gives is taken.
+    provider = Provider(grants="read write")
     notes = NotesServer(provider)
     with served(provider), serve(notes) as base:
         provider.resource = f"{base}/mcp"
@@ -298,7 +299,11 @@ def test_only_the_browser_that_began_connects_and_only_once(
     assert person.standing() != "connected" and not provider.good
 
     good = person.back(person.begin())
-    assert _is_connected(person.ask("finish", **good))
+    elsewhere = {**good, "way": way_of("https://somebody.example")}
+    assert not _is_connected(person.ask("finish", **elsewhere))
+    done = person.ask("finish", **good)
+    assert _is_connected(done), done
+    assert done["result"]["allows"] == ["read", "write"]
     assert not _is_connected(person.ask("finish", **good)), "a second use"
     assert person.standing() == "connected"
 

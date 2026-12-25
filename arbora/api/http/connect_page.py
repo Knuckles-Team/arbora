@@ -14,6 +14,7 @@ import logging
 import re
 from base64 import urlsafe_b64decode, urlsafe_b64encode
 from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import asdict
 from functools import partial
 from typing import Any
 from urllib.parse import urlsplit
@@ -35,12 +36,14 @@ __all__ = ["CONNECT_CALLBACK", "ConnectPage", "mount_connect_page"]
 
 logger = logging.getLogger(__name__)
 
-#: The page to which every provider sends the browser back.
+#: The page to which the providers send the browser back, each to its own part below it.
 CONNECT_CALLBACK = "/auth/connect/callback"
 _COOKIE = "arbora_connect_"
 _COOKIE_S = 300
 _MOST_SENT = 16_384
 _LONGEST = 8_192
+#: So many names of rights are shown, and none that is longer.
+_MOST_SHOWN, _LONGEST_SHOWN = 50, 200
 _SERVER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 
 _NOT_THE_PAGE = "Open this in the web interface of arbora."
@@ -98,6 +101,12 @@ def _unpacked(value: str) -> tuple[str, str]:
     if not cookie or _SERVER.fullmatch(server) is None:
         raise AccountRefused(403, "STATE_MISMATCH", _NO_SIGN_IN)
     return cookie, server
+
+
+def _shown(granted: tuple[str, ...]) -> dict[str, Any]:
+    """What the provider allows, in its own words; how many more there are."""
+    rows = [name[:_LONGEST_SHOWN] for name in granted[:_MOST_SHOWN]]
+    return {"allows": rows, "allows_more": len(granted) - len(rows)}
 
 
 def _answer(result: Mapping[str, Any]) -> JSONResponse:
@@ -201,9 +210,10 @@ class ConnectPage:
         cookie, server = _unpacked(request.cookies.get(name, ""))
         # An error of the provider ends the sign-in, also beside a code.
         code = "" if "error" in sent else sent.get("code", "")
-        back = Answer(state=state, code=code, issuer=sent.get("iss"))
-        await self._as(caller, "finish", server, back, cookie)
-        answer = _answer({"server": server, "state": "connected"})
+        back = Answer(state, code, sent.get("iss"), sent.get("way", ""))
+        granted = await self._as(caller, "finish", server, back, cookie)
+        done = {"server": server, "state": "connected", **_shown(granted)}
+        answer = _answer(done)
         secure = redirect.startswith("https:")
         answer.delete_cookie(name, secure=secure, httponly=True, samesite="lax")
         return answer
@@ -212,13 +222,14 @@ class ConnectPage:
         caller = await self._person(request)
         server = _server_of(await _sent(request))
         state = await self._as(caller, "standing", server)
-        return _answer({"server": server, "state": state.value})
+        granted = await self._as(caller, "granted", server)
+        return _answer({"server": server, "state": state.value, **_shown(granted)})
 
     async def end(self, request: Request) -> Response:
         caller = await self._person(request)
         server = _server_of(await _sent(request))
-        told = await self._as(caller, "take_back", server)
-        return _answer({"server": server, "provider_told": told})
+        ended = await self._as(caller, "take_back", server)
+        return _answer({"server": server, **asdict(ended)})
 
     def mount(self, app: FastAPI) -> None:
         for name, handler in (

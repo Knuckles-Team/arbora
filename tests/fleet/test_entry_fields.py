@@ -116,6 +116,24 @@ def known_missing(view: ConfiguredView) -> tuple[str, ...]:
         ({**INSIDE, "kind": "conector"}, "not usable: kind"),
         ({**INSIDE, "credential_mode": "service"}, "unknown: credential_mode"),
         ({**INSIDE, "credential_owner": "person:a"}, "needs oauth_provider"),
+        (
+            {
+                **LOGIN,
+                "oauth_provider": {**PROVIDER, "resource_url": "https://b.example/mcp"},
+            },
+            "resource_url must be the url",
+        ),
+        (
+            {**LOGIN, "oauth_provider": {**PROVIDER, "enabled": "false"}},
+            "not usable: oauth_provider.enabled",
+        ),
+        (
+            {
+                **LOGIN,
+                "oauth_provider": {**PROVIDER, "dynamic_client_registration": "yes"},
+            },
+            "not usable: oauth_provider.dynamic_client_registration",
+        ),
         ({"command": "notes", "requires_actor": True}, "with a url"),
         ({**NOTES, "requires_actor": True}, '"kind": "connector"'),
     ],

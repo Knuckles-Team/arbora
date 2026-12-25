@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from arbora.api.domain.fleet.account_contract import Ended
 from arbora.core.settings import RuntimeConfig
 from arbora.fleet.oauth_brokers import RemoteOAuthBrokers, chosen_store
 from arbora.fleet.reachable_address import AddressRefused
@@ -58,7 +59,7 @@ def test_a_named_address_is_asked_for_the_whole_way(provider: Provider) -> None:
     [token] = provider.good
     headers, _ = broker.grant(person(), provider.resource)
     assert headers == {"Authorization": f"Bearer {token}"}
-    assert broker.take_back(person()) is True
+    assert broker.take_back(person()) == Ended(True, True)
     assert {path for path, _ in provider.asked} >= {"/register", "/token", "/revoke"}
 
 

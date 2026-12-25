@@ -142,7 +142,7 @@ class PrivateStore:
         return self._change(key, value, lambda now: now is None)
 
     def compare_and_set(
-        self, key: str, expected: str, value: str, **_metadata: Any
+        self, key: str, expected: str | None, value: str, **_metadata: Any
     ) -> bool:
         return self._change(key, value, lambda now: now == expected)
 

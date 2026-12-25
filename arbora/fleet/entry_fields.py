@@ -124,6 +124,8 @@ _NOT_A_CONNECTOR = (
 )
 _NO_URL = "{} works only for a server with a url"
 _NO_PROVIDER = "credential_owner needs oauth_provider"
+_FLAGS_OF_A_PROVIDER = ("enabled", "dynamic_client_registration")
+_OTHER_PLACE = "oauth_provider.resource_url must be the url of the server"
 
 
 def connection_of(entry: Mapping[str, Any]) -> dict[str, Any]:
@@ -135,11 +137,27 @@ def _named(fields: Any) -> str:
     return ", ".join(sorted(map(str, fields)))
 
 
+def _wrong_flags(provider: Any) -> list[str]:
+    """The flags of a provider that are neither true nor false; a text is none."""
+    held = provider if isinstance(provider, dict) else {}
+    named = [name for name in _FLAGS_OF_A_PROVIDER if name in held]
+    return [f"oauth_provider.{name}" for name in named if not _is_flag(held[name])]
+
+
+def _is_elsewhere(entry: Mapping[str, Any]) -> bool:
+    """Whether the account would be for another address than the one that is called."""
+    provider = entry.get("oauth_provider")
+    if not isinstance(provider, dict):
+        return False
+    return provider.get("resource_url") != entry.get("url")
+
+
 def entry_fault(entry: Mapping[str, Any], kind: str) -> str:
     """Why arbora does not take this entry; empty for one that it takes."""
     unknown = entry.keys() - ENTRY_FIELDS
     known = entry.keys() - unknown
     wrong = {name for name in known if not ENTRY_FIELDS[name](entry[name])}
+    wrong |= set(_wrong_flags(entry.get("oauth_provider")))
     lent = known & {"connector": frozenset()}.get(kind, _FOR_A_CONNECTOR)
     sent = known & {False: _WITH_A_REQUEST}.get("url" in known, frozenset())
     alone = "credential_owner" in known and "oauth_provider" not in known
@@ -149,5 +167,6 @@ def entry_fault(entry: Mapping[str, Any], kind: str) -> str:
         (lent, _NOT_A_CONNECTOR.format(_named(lent))),
         (sent, _NO_URL.format(_named(sent))),
         (alone, _NO_PROVIDER),
+        (_is_elsewhere(entry), _OTHER_PLACE),
     )
     return "; ".join(text for found, text in faults if found)

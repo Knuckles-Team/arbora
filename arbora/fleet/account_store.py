@@ -11,9 +11,7 @@ import hashlib
 import json
 import logging
 import secrets
-import threading
 import time
-import weakref
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, replace
 from typing import Any
@@ -25,12 +23,15 @@ from arbora.fleet.account_machine import (
     account_moved,
 )
 from arbora.fleet.remote_oauth_tokens import ProviderRefused, ProviderUnanswered
+from arbora.fleet.time_limit import ProviderTooSlow
+from arbora.security.secrets import SecretStoreUnanswered
 
 __all__ = [
     "Account",
     "AccountStore",
-    "KeyedLocks",
+    "AtTheProvider",
     "SignInNeeded",
+    "TakenBack",
     "account_key",
     "account_of_answer",
     "granted_scopes",
@@ -43,9 +44,16 @@ logger = logging.getLogger(__name__)
 RENEW_BEFORE_S = 60.0
 #: Whoever claimed a renewal and died holds up nobody for longer.
 CLAIM_S = 45.0
+#: A renewal is given up well before its claim ends, so the refresh token is on its way
+#: once at a time.
+RENEWAL_WITHIN_S = 30.0
 _LOOK_AGAIN_S = 0.2
+#: Longer than two claims; a store that never takes a write holds up nobody for ever.
+_LOOKS = int(2 * CLAIM_S / _LOOK_AGAIN_S)
 _KEY_VERSION = 1
 _WRITES = 3
+_TRIES = 5
+_NO_WRITE = "the secret store took no write for this account"
 
 
 class SignInNeeded(PermissionError):
@@ -152,29 +160,31 @@ def account_key(tenant: str, person: str, provider_id: str, resource_url: str) -
     return f"connected-account-{hashlib.sha256(parts.encode()).hexdigest()}"
 
 
-class KeyedLocks:
-    """One lock for each name, so that different accounts never wait for each other."""
+@dataclass(frozen=True, slots=True)
+class AtTheProvider:
+    """The two requests that a renewal can need."""
 
-    def __init__(self) -> None:
-        self._locks: weakref.WeakValueDictionary[str, threading.Lock] = (
-            weakref.WeakValueDictionary()
-        )
-        self._guard = threading.Lock()
-
-    def lock_for(self, name: str) -> threading.Lock:
-        with self._guard:
-            lock = self._locks.get(name)
-            if lock is None:
-                lock = self._locks[name] = threading.Lock()
-            return lock
+    #: Sends one renewal: the account as it is, to the provider's answer.
+    renew: Callable[[Account], Mapping[str, Any]]
+    #: Tells the provider that nobody uses the tokens of this account.
+    forget: Callable[[Account], object]
 
 
-#: Sends one renewal: the account as it is, to the provider's answer.
-Renew = Callable[[Account], Mapping[str, Any]]
+@dataclass(frozen=True, slots=True)
+class TakenBack:
+    """What a person took back."""
+
+    #: Each account that stood there; a second one only when a sign-in ended meanwhile.
+    accounts: tuple[Account, ...]
+    #: The store holds no former version with a token in it.
+    removed: bool
 
 
 class AccountStore:
-    """The accounts in the secret store of the installation."""
+    """The accounts in the secret store of the installation.
+
+    The store alone decides who renews: a lock of this process would not hold for another.
+    """
 
     def __init__(
         self,
@@ -184,7 +194,6 @@ class AccountStore:
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self._kept, self._clock, self._sleep = kept, clock, sleep
-        self._locks = KeyedLocks()
 
     def read(self, key: str, audience: str = "") -> Account:
         return self._read(key, audience)[1]
@@ -195,10 +204,7 @@ class AccountStore:
 
     def _write(self, key: str, raw: str | None, account: Account) -> bool:
         """Write ``account`` where ``raw`` still is."""
-        text = account.to_json()
-        if raw is None:
-            return bool(self._kept.set_if_absent(key, text))
-        return bool(self._kept.compare_and_set(key, raw, text))
+        return bool(self._kept.compare_and_set(key, raw, account.to_json()))
 
     def _move(
         self,
@@ -218,8 +224,9 @@ class AccountStore:
 
         Raises:
             SignInNeeded: the person took the connection back after the sign-in began.
+            SecretStoreUnanswered: the store did not take the account.
         """
-        while True:
+        for _again in range(_TRIES):
             held = self._read(key, account.audience)
             gone = held[1].state is AccountState.DISCONNECTED
             if gone and began_at <= held[1].changed_at:
@@ -229,18 +236,56 @@ class AccountStore:
             done = self._move(key, held, AccountEvent.SIGNED_IN, **new)
             if done is not None:
                 return done
+        raise SecretStoreUnanswered(_NO_WRITE)
 
-    def take_back(self, key: str, audience: str) -> Account:
-        """Delete the tokens, and keep only when that was; answers what was there."""
-        before = self.read(key, audience)
-        self._kept.delete(key)
-        state = account_moved(before.state, AccountEvent.TAKEN_BACK)
-        gone = Account(state, audience, changed_at=self._clock())
-        self._kept.set(key, gone.to_json())
-        return before
+    def remove(self, key: str, audience: str) -> TakenBack:
+        """Delete the tokens, and keep only when that was; answers what was there.
+
+        Raises:
+            SecretStoreUnanswered: the store did not take it, and the account stays.
+        """
+        taken: list[Account] = []
+        for _again in range(_TRIES):
+            before, gone = self._replaced(key, audience)
+            taken.append(before)
+            removed, alone = self._without_former(key, gone)
+            if alone:
+                return TakenBack(tuple(taken), removed)
+        raise SecretStoreUnanswered(_NO_WRITE)
+
+    def _replaced(self, key: str, audience: str) -> tuple[Account, Account]:
+        """The account that stood there last, and what stands there without its tokens.
+
+        It is written with a comparison, so no token of a renewal that ends just now is
+        overlooked.
+        """
+        for _again in range(_TRIES):
+            raw, before = self._read(key, audience)
+            state = account_moved(before.state, AccountEvent.TAKEN_BACK)
+            gone = Account(state, audience, changed_at=self._clock())
+            if self._write(key, raw, gone):
+                return before, gone
+        raise SecretStoreUnanswered(_NO_WRITE)
+
+    def _without_former(self, key: str, gone: Account) -> tuple[bool, bool]:
+        """Delete the record with its former versions and write ``gone`` alone again.
+
+        Whether they are deleted, and whether nobody connected an account in between.
+        """
+        try:
+            removed = bool(self._kept.delete(key))
+            alone = self._write(key, None, gone)
+        except Exception:
+            logger.warning("former versions of an account may be left", exc_info=True)
+            return False, True
+        return removed, alone or not removed
 
     def current(
-        self, key: str, renew: Renew, *, refused_revision: str | None = None
+        self,
+        key: str,
+        provider: AtTheProvider,
+        *,
+        refused_revision: str | None = None,
     ) -> Account:
         """A token that can be used now, renewed first when it has to be.
 
@@ -250,18 +295,16 @@ class AccountStore:
         Raises:
             SignInNeeded: there is none, and only the person can change that.
             ProviderUnanswered: the renewal is needed and the provider did not answer.
+            SecretStoreUnanswered: the store takes no write.
         """
-        account = self.read(key)
-        if not self._must_renew(account, refused_revision):
-            return account
-        with self._locks.lock_for(key):
-            while True:
-                held = self._read(key, "")
-                if not self._must_renew(held[1], refused_revision):
-                    return held[1]
-                done = self._step(key, held, renew, refused_revision)
-                if done is not None:
-                    return done
+        for _look in range(_LOOKS):
+            held = self._read(key, "")
+            if not self._must_renew(held[1], refused_revision):
+                return held[1]
+            done = self._step(key, held, provider, refused_revision)
+            if done is not None:
+                return done
+        raise SecretStoreUnanswered(_NO_WRITE)
 
     def _must_renew(self, account: Account, refused_revision: str | None) -> bool:
         if account.state not in USABLE:
@@ -273,7 +316,7 @@ class AccountStore:
         self,
         key: str,
         held: tuple[str | None, Account],
-        renew: Renew,
+        provider: AtTheProvider,
         refused_revision: str | None,
     ) -> Account | None:
         """One try; ``None`` when the account has to be looked at again."""
@@ -288,7 +331,7 @@ class AccountStore:
             account.is_over(now) or account.grant_revision == refused_revision
         )
         if account.refresh_token:
-            return self._renewed(key, held, renew, still_good)
+            return self._renewed(key, held, provider, still_good)
         if still_good:
             return account
         self._end(key, held)
@@ -304,7 +347,7 @@ class AccountStore:
         self,
         key: str,
         held: tuple[str | None, Account],
-        renew: Renew,
+        provider: AtTheProvider,
         still_good: bool,
     ) -> Account | None:
         claimed = self._move(key, held, AccountEvent.CLAIMED)
@@ -312,20 +355,42 @@ class AccountStore:
             return None
         mine = (claimed.to_json(), claimed)
         try:
-            payload = renew(claimed)
+            payload = provider.renew(claimed)
         except ProviderRefused:
             logger.info("the provider refused to renew a connected account")
             empty = {"access_token": "", "refresh_token": ""}
             self._move(key, mine, AccountEvent.REFUSED, **empty)
             return None
-        except ProviderUnanswered:
-            back = self._move(key, mine, AccountEvent.UNANSWERED)
+        except ProviderUnanswered as silent:
+            back = self._after_silence(key, mine, silent)
             if back is not None and still_good:
                 return back
             raise
         new = account_of_answer(claimed, payload, self._clock())
         # Stored before anybody uses it: the provider may take the old one no more.
-        return self._kept_renewal(key, mine, new)
+        return self._kept_or_forgotten(key, mine, new, provider)
+
+    def _after_silence(
+        self, key: str, mine: tuple[str | None, Account], silent: ProviderUnanswered
+    ) -> Account | None:
+        """The account as it was. The claim stays while a request can still be on its way."""
+        if isinstance(silent, ProviderTooSlow):
+            return mine[1]
+        return self._move(key, mine, AccountEvent.UNANSWERED)
+
+    def _kept_or_forgotten(
+        self,
+        key: str,
+        mine: tuple[str | None, Account],
+        new: dict[str, Any],
+        provider: AtTheProvider,
+    ) -> Account | None:
+        """The renewed account; the provider forgets it when the person took it back."""
+        kept = self._kept_renewal(key, mine, new)
+        if kept is None and self.read(key).state not in USABLE:
+            logger.info("a connected account was taken back during its renewal")
+            provider.forget(replace(mine[1], **new))
+        return kept
 
     def _kept_renewal(
         self, key: str, mine: tuple[str | None, Account], new: dict[str, Any]

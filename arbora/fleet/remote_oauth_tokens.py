@@ -11,7 +11,14 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    field_validator,
+    model_validator,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +45,10 @@ class OAuthProviderError(RuntimeError):
 
 class OAuthDiscoveryError(RuntimeError):
     """RFC 9728 / RFC 8414 discovery failed, was malformed, or was inconsistent."""
+
+
+class ResourceRefused(OAuthDiscoveryError):
+    """The metadata of the server is about another address (RFC 9728, section 3.3)."""
 
 
 def is_provider_address(url: str) -> bool:
@@ -92,7 +103,7 @@ class ProviderDescriptor(BaseModel):
             "one client-identity source is configured, never both."
         ),
     )
-    dynamic_client_registration: bool = Field(
+    dynamic_client_registration: StrictBool = Field(
         default=False,
         description=(
             "RFC 7591 opt-in: when true, client_id must be unset and is instead "
@@ -101,7 +112,7 @@ class ProviderDescriptor(BaseModel):
         ),
     )
     scopes: tuple[str, ...] = Field(default_factory=tuple)
-    enabled: bool = Field(
+    enabled: StrictBool = Field(
         default=True,
         description="Whether people can connect an account there and calls use it.",
     )
@@ -201,10 +212,53 @@ def _authorization_server_metadata_url(issuer: str) -> str:
     return f"{parsed.scheme}://{parsed.netloc}{well_known}"
 
 
+def _place(url: str) -> tuple[object, ...]:
+    """Scheme, host and port of an address."""
+    parts = urlsplit(url)
+    port = parts.port or {"https": 443, "http": 80}.get(parts.scheme)
+    return parts.scheme, parts.hostname, port
+
+
+def _is_plain(url: str) -> bool:
+    """An address without a login, a query and a fragment."""
+    parts = urlsplit(url)
+    return not any((parts.username, parts.password, parts.query, parts.fragment))
+
+
+def _steps(url: str) -> list[str]:
+    return urlsplit(url).path.rstrip("/").split("/")
+
+
+def covers(resource: str, address: str) -> bool:
+    """Whether ``resource`` is ``address``, or a place above it on the same server.
+
+    Else a server could have a token made for another one, and get it.
+    """
+    if resource == address:
+        return True
+    try:
+        same = _is_plain(resource) and _place(resource) == _place(address)
+    except ValueError:
+        return False
+    above = _steps(resource)
+    return same and _steps(address)[: len(above)] == above
+
+
+def _require_this_server(resource: str, resource_url: str) -> None:
+    if not covers(resource, resource_url):
+        said = ascii(resource[:200])
+        logger.warning("%s names another resource: %s", resource_url, said)
+        raise ResourceRefused("the server names another resource than its own address")
+
+
 def discover_protected_resource(
     client: httpx.Client, resource_url: str
 ) -> ProtectedResourceMetadata:
-    """RFC 9728: fetch the protected-resource metadata for ``resource_url``."""
+    """RFC 9728: fetch the protected-resource metadata for ``resource_url``.
+
+    Raises:
+        ResourceRefused: the metadata is about another resource.
+    """
     metadata_url = _protected_resource_metadata_url(resource_url)
     payload = _bounded_json_get(client, metadata_url)
     resource = payload.get("resource")
@@ -219,6 +273,7 @@ def discover_protected_resource(
         raise OAuthDiscoveryError(
             "protected-resource metadata is missing resource/authorization_servers"
         )
+    _require_this_server(resource, resource_url)
     return ProtectedResourceMetadata(
         resource=resource, authorization_servers=tuple(servers)
     )
@@ -420,6 +475,8 @@ __all__ = [
     "ProviderDescriptor",
     "ProviderRefused",
     "ProviderUnanswered",
+    "ResourceRefused",
+    "covers",
     "discover_authorization_server",
     "discover_protected_resource",
     "is_provider_address",

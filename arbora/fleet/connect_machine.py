@@ -7,6 +7,7 @@ changes nothing, so nobody can end another person's sign-in.
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
@@ -27,6 +28,7 @@ __all__ = [
     "Returned",
     "event_of",
     "moved",
+    "way_of",
 ]
 
 #: From the click to the answer of the provider.
@@ -125,6 +127,8 @@ class Returned:
     issuer: str | None
     #: The answer has a code and no error.
     has_code: bool
+    #: The last part of the address to which the browser came back.
+    way: str
 
 
 def _same(kept: str, brought: str) -> bool:
@@ -132,13 +136,24 @@ def _same(kept: str, brought: str) -> bool:
 
 
 def _is_theirs(kept: ConnectSignIn, back: Returned) -> bool:
-    """The same browser and the same person as at the start."""
+    """The same browser and person as at the start, at the return address of the provider.
+
+    A provider that does not name itself is known by that address alone: it sends its code
+    only to the one that is registered there, so a code of one provider never goes to
+    another one.
+    """
     pairs = (
+        (way_of(kept.issuer), back.way),
         (kept.cookie_sha256, back.cookie_sha256),
         (kept.tenant, back.tenant),
         (kept.person, back.person),
     )
     return all(_same(mine, theirs) for mine, theirs in pairs)
+
+
+def way_of(issuer: str) -> str:
+    """The last part of the return address of ``issuer``: each provider has its own."""
+    return hashlib.sha256(issuer.encode()).hexdigest()
 
 
 def _is_from_the_provider(kept: ConnectSignIn, back: Returned) -> bool:

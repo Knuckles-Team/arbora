@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-__all__ = ["CONNECTED_ACCOUNTS", "AccountRefused", "Answer"]
+__all__ = ["CONNECTED_ACCOUNTS", "AccountRefused", "Answer", "Ended"]
 
 #: The name under which the composition root binds the accounts.
 CONNECTED_ACCOUNTS = "connected_accounts"
@@ -30,6 +30,18 @@ class Answer:
     code: str = ""
     #: ``None`` when the provider did not name itself.
     issuer: str | None = None
+    #: The last part of the address to which the browser came back.
+    way: str = ""
 
     def __repr__(self) -> str:
         return "Answer(...)"
+
+
+@dataclass(frozen=True, slots=True)
+class Ended:
+    """How a connection ended; its tokens work for nobody here in any case."""
+
+    #: The provider said that it forgot every token.
+    provider_told: bool
+    #: The secret store holds no former version of the record.
+    removed: bool

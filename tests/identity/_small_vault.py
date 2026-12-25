@@ -18,14 +18,22 @@ class SmallVault:
 
     def __init__(self) -> None:
         self.held: dict[str, list[dict[str, Any]]] = {}
+        #: Keys whose newest value somebody deleted by hand; their versions still count.
+        self.emptied: set[str] = set()
+        #: The status of a deletion that the store does not do.
+        self.keeps_former: int = 0
         self._lock = threading.Lock()
 
     def answer(self, method: str, path: str, sent: Any) -> tuple[int, dict[str, Any]]:
         kind, _, key = path.removeprefix("/v1/secret/").partition("/")
         acts = {
-            ("GET", "data"): self._read,
+            ("GET", "data"): {True: self._read_emptied}.get(
+                key in self.emptied, self._read
+            ),
             ("POST", "data"): self._write,
-            ("DELETE", "metadata"): self._drop,
+            ("DELETE", "metadata"): {0: self._drop}.get(
+                self.keeps_former, self._keep_former
+            ),
         }
         if (method, kind) in acts:
             with self._lock:
@@ -45,7 +53,17 @@ class SmallVault:
             said = "check-and-set parameter did not match the current version"
             return 400, {"errors": [said]}
         versions.append(sent["data"])
+        self.emptied.discard(key)
         return 200, {"data": {"version": len(versions)}}
+
+    def _read_emptied(self, key: str, _sent: Any) -> tuple[int, dict[str, Any]]:
+        """As a KV v2 store answers for a version that was deleted but not destroyed."""
+        versions = len(self.held[key])
+        gone = {"version": versions, "deletion_time": "2026-01-01T00:00:00Z"}
+        return 404, {"data": {"data": None, "metadata": gone}}
+
+    def _keep_former(self, _key: str, _sent: Any) -> tuple[int, dict[str, Any]]:
+        return self.keeps_former, {"errors": ["permission denied"]}
 
     def _drop(self, key: str, _sent: Any) -> tuple[int, dict[str, Any]]:
         self.held.pop(key, None)

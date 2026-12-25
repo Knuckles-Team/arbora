@@ -24,7 +24,7 @@ class _Memory(SecretsBackend):
         return sorted(self.data)
 
     def compare_and_set(
-        self, key: str, expected: str, value: str, **metadata: object
+        self, key: str, expected: str | None, value: str, **metadata: object
     ) -> bool:
         same = self.data.get(key) == expected
         self.data |= {key: value} if same else {}
@@ -58,6 +58,8 @@ def test_set_if_absent_and_compare_and_set(client: SecretsClient) -> None:
     assert client.set_if_absent("k", "b") is False
     assert client.compare_and_set("k", "x", "c") is False
     assert client.compare_and_set("k", "a", "c") is True
+    assert client.compare_and_set("k", None, "d") is False
+    assert client.compare_and_set("new", None, "d") is True
     assert client.get("k") == "c"
 
 

@@ -31,7 +31,7 @@ __all__ = [
 
 logger = logging.getLogger(__name__)
 
-#: A renewal asks three times, and together that stays within its claim.
+#: For each step of a request. A renewal has a limit of its own for all of them together.
 _ANSWER_WITHIN_S = 10.0
 _NOT_CONNECTED = (PermissionError, RuntimeError)
 
@@ -136,7 +136,7 @@ class RemoteOAuthBrokers:
         self._config = self._config or config
 
     def _kept(self) -> tuple[Any, Any]:
-        """The secret store, and the one object for its accounts with a lock for each renewal."""
+        """The secret store and its accounts."""
         from arbora.fleet.account_store import AccountStore
 
         with self._lock:

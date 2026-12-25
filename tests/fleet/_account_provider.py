@@ -25,6 +25,12 @@ ISSUER = "https://login.example"
 RESOURCE = "https://notes.example/mcp"
 
 
+def back_from(address: str) -> dict[str, str]:
+    """What arbora's page takes out of the address to which the provider sent the browser."""
+    parts = urlsplit(address)
+    return {**dict(parse_qsl(parts.query)), "way": parts.path.rpartition("/")[2]}
+
+
 def _nothing() -> None:
     """Nothing happens elsewhere."""
 
@@ -46,7 +52,11 @@ class Provider:
     #: The status with which the token endpoint answers nothing; 0 is a cut line.
     token_fault: int | None = None
     refuses_renewal: bool = False
+    #: A revocation ends this very token only, and no other one of the same grant.
+    forgets_one: bool = False
     grants: str = ""
+    #: What the metadata says the sign-in is for, when that is not the server itself.
+    claims: str = ""
     codes: dict[str, dict[str, str]] = field(default_factory=dict)
     clients: dict[str, list[str]] = field(default_factory=dict)
     refresh: dict[str, str] = field(default_factory=dict)
@@ -96,7 +106,8 @@ class Provider:
             return known[path](form)
         if path.startswith("/.well-known/oauth-protected-resource"):
             servers = [*filter(None, (self.listed_first,)), self.issuer]
-            return 200, {"resource": self.resource, "authorization_servers": servers}
+            named = {"": self.resource}.get(self.claims, self.claims)
+            return 200, {"resource": named, "authorization_servers": servers}
         if path.startswith("/.well-known/oauth-authorization-server"):
             return 200, self._metadata()
         return 404, {}
@@ -120,8 +131,17 @@ class Provider:
         return 201, {"client_id": name}
 
     def _revoke(self, form: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-        self._end_grant(self.owners.get(form["token"], ""))
+        {True: self._end_token, False: self._end_grant_of}[self.forgets_one](
+            form["token"]
+        )
         return 200, {}
+
+    def _end_token(self, token: str) -> None:
+        self.good.discard(token)
+        self.refresh.pop(token, None)
+
+    def _end_grant_of(self, token: str) -> None:
+        self._end_grant(self.owners.get(token, ""))
 
     def _end_grant(self, who: str) -> None:
         """Take back every token of this person, and of nobody else."""
