@@ -672,7 +672,7 @@ def _plan_confirmation(context: Any, params: Mapping[str, Any], op: OpSpec) -> A
     from arbora.api.domain.fleet.plan_confirmation import confirmed_plan_call
 
     if _plan_confirmed(context, op):
-        return confirmed_plan_call(str(params["tool"]))
+        return confirmed_plan_call(str(params["server"]), str(params["tool"]))
     return contextlib.nullcontext()
 
 

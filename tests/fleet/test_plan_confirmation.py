@@ -101,7 +101,7 @@ def _payload(result: Any) -> dict[str, Any]:
 async def test_a_plan_confirmed_delete_is_confirmed_and_runs(tmp_path, child_port):
     runtime = await _runtime(tmp_path, child_port)
     try:
-        with confirmed_plan_call(TOOL):
+        with confirmed_plan_call("sn-child", TOOL):
             result = await runtime.call_tool(TOOL, {"sys_id": "abc"})
         assert _payload(result) == {"deleted": "abc", "count": 1}
     finally:
@@ -114,7 +114,11 @@ async def test_an_unconfirmed_delete_is_refused_by_the_connector(tmp_path, child
         result = await runtime.call_tool(TOOL, {"sys_id": "abc"})
         assert _payload(result)["cancelled"] is True
         # A plan that confirmed another tool does not confirm this one.
-        with confirmed_plan_call("servicenow_delete_incident"):
+        with confirmed_plan_call("sn-child", "servicenow_delete_incident"):
+            result = await runtime.call_tool(TOOL, {"sys_id": "abc"})
+        assert _payload(result)["cancelled"] is True
+        # Neither does one for a tool of that name on another server.
+        with confirmed_plan_call("another", TOOL):
             result = await runtime.call_tool(TOOL, {"sys_id": "abc"})
         assert _payload(result)["cancelled"] is True
     finally:

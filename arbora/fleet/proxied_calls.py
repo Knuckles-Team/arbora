@@ -1158,7 +1158,7 @@ class ProxiedCalls:
         before_oauth_provider_call()
         # ARBORA-FLEET-R077: a plan-confirmed call arms this dedicated session
         # to accept the connector's confirmation, as the pooled path does.
-        async with self._fleet.confirmations.armed(session, original_name):
+        async with self._fleet.confirmations.armed(session, server_name, original_name):
             call = running_call()
             call.send(descriptor)
             result = await session.call_tool(

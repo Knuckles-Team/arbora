@@ -1308,7 +1308,7 @@ class ChildRuntime:
             )
             # ARBORA-FLEET-R015.2: a plan-confirmed destructive call arms this
             # session to answer the connector's confirmation request.
-            async with self._confirmations.armed(session, original_name):
+            async with self._confirmations.armed(session, self.name, original_name):
                 return await session.call_tool(original_name, arguments)
 
         inner = asyncio.ensure_future(invoke())

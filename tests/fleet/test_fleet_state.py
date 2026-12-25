@@ -64,14 +64,19 @@ async def test_two_fleet_states_share_no_registry(tmp_path) -> None:
     # A session armed on one fleet is never confirmed by the other's callback.
     session = _Session()
     context = SimpleNamespace(session=session)
-    with confirmed_plan_call(TOOL):
-        async with first.confirmations.armed(session, TOOL):
+    with confirmed_plan_call("child", TOOL):
+        async with first.confirmations.armed(session, "another", TOOL):
+            elsewhere = await first.confirmations.answer_elicitation(
+                context, _confirmation_request()
+            )
+        async with first.confirmations.armed(session, "child", TOOL):
             declined = await second.confirmations.answer_elicitation(
                 context, _confirmation_request()
             )
             accepted = await first.confirmations.answer_elicitation(
                 context, _confirmation_request()
             )
+    assert elsewhere.action == "decline"  # the same tool name on another server
     assert declined.action == "decline"
     assert accepted.action == "accept"
 

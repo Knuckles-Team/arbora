@@ -807,11 +807,13 @@ def test_a_confirm_argument_tool_is_planned_and_confirmed_under_its_plan() -> No
         confirm_argument=True,
     )
     assert annotation_effect(None, confirming=True)[0] == Effect.DESTRUCTIVE
-    assert _confirmed_arguments("lgtm_delete_silence", descriptor, {"id": "s"}) == {
-        "id": "s"
-    }
-    with confirmed_plan_call("lgtm_delete_silence"):
-        assert _confirmed_arguments("lgtm_delete_silence", descriptor, {"id": "s"}) == {
+    assert _confirmed_arguments(
+        "lgtm", "lgtm_delete_silence", descriptor, {"id": "s"}
+    ) == {"id": "s"}
+    with confirmed_plan_call("lgtm", "lgtm_delete_silence"):
+        assert _confirmed_arguments(
+            "lgtm", "lgtm_delete_silence", descriptor, {"id": "s"}
+        ) == {
             "id": "s",
             "confirm": True,
         }
@@ -824,6 +826,4 @@ def test_the_ephemeral_call_path_arms_its_session() -> None:
     from arbora.fleet.proxied_calls import ProxiedCalls
 
     source = inspect.getsource(ProxiedCalls._invoke_oauth_tool)
-    assert (
-        "async with self._fleet.confirmations.armed(session, original_name):" in source
-    )
+    assert "confirmations.armed(session, server_name, original_name):" in source

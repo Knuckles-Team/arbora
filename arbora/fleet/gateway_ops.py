@@ -737,14 +737,14 @@ class ConfirmingTools:
 
 
 def _confirmed_arguments(
-    tool: str, descriptor: AdmittedTool, arguments: Mapping[str, Any]
+    server: str, tool: str, descriptor: AdmittedTool, arguments: Mapping[str, Any]
 ) -> Mapping[str, Any]:
     """Pass ``confirm=true`` to a declaring tool under a consumed plan."""
     from arbora.api.domain.fleet.plan_confirmation import plan_confirmed
 
     if (
         getattr(descriptor, "confirm_argument", False) is True
-        and plan_confirmed(tool)
+        and plan_confirmed(server, tool)
         and "confirm" not in arguments
     ):
         return {**arguments, "confirm": True}
@@ -1251,7 +1251,7 @@ class FleetGateway:
         stops = self._asked_calls.free_in_run(server, tool, arguments)
         confirm = _attended_confirm(descriptor, judged[1], stops)
         _refuse_unasked(server, tool, confirm, fleet_decision)
-        arguments = _confirmed_arguments(tool, descriptor, arguments)
+        arguments = _confirmed_arguments(server, tool, descriptor, arguments)
         # The proof binds the arguments exactly as they leave arbora.
         scope = scope_or_plain(approval_scope, approval_ref)
         if descriptor.credential_mode == "service":

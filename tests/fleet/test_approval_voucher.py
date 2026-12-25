@@ -117,7 +117,7 @@ class Host:
             if plan is None
             else self.vouchers.opened(approved, server, tool, arguments, lifetime_s=60)
         )
-        mark = confirmed_plan_call(tool) if confirmed else nullcontext()
+        mark = confirmed_plan_call(server, tool) if confirmed else nullcontext()
         async with scope as reference:
             with mark:
                 return await self.mux.call_admitted_child_once(

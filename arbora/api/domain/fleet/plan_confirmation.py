@@ -8,8 +8,8 @@ so it answers that request itself, from authority it already holds:
 * The invoke pipeline only dispatches a destructive ``fleet.call`` under a
   consumed, human-confirmed plan (``Confirm.PLAN``); an expired or mismatched
   ``plan_ref`` is refused before dispatch.
-* :func:`confirmed_plan_call` marks that one dispatch: the tool the plan
-  confirmed, in the caller's context.
+* :func:`confirmed_plan_call` marks that one dispatch: the server and the tool the
+  plan confirmed, in the caller's context.
 * :meth:`PlanConfirmations.armed` holds the mark on the exact child session
   for exactly the duration of that tool call, one armed call per session at a
   time.
@@ -44,9 +44,9 @@ from arbora.api.invoke.plan import (
 
 __all__ = ["PlanConfirmations", "confirmed_plan_call", "plan_confirmed"]
 
-#: The child tool a consumed plan confirmed for the current dispatch.
-_CONFIRMED_TOOL: ContextVar[str | None] = ContextVar(
-    "arbora_confirmed_plan_tool", default=None
+#: The server and the tool that a consumed plan confirmed for the current dispatch.
+_CONFIRMED: ContextVar[tuple[str, str] | None] = ContextVar(
+    "arbora_confirmed_plan_call", default=None
 )
 _ACTION = re.compile(r"^Are you sure you want to (?P<action>[A-Za-z0-9_.:-]{1,256})\?$")
 
@@ -58,18 +58,18 @@ class _Armed:
 
 
 @contextlib.contextmanager
-def confirmed_plan_call(tool: str) -> Iterator[None]:
+def confirmed_plan_call(server: str, tool: str) -> Iterator[None]:
     """Mark this dispatch as the destructive call a consumed plan confirmed."""
-    token = _CONFIRMED_TOOL.set(tool)
+    token = _CONFIRMED.set((server, tool))
     try:
         yield
     finally:
-        _CONFIRMED_TOOL.reset(token)
+        _CONFIRMED.reset(token)
 
 
-def plan_confirmed(tool: str) -> bool:
-    """Whether this dispatch is the call a consumed plan confirmed for ``tool``."""
-    return _CONFIRMED_TOOL.get() == tool
+def plan_confirmed(server: str, tool: str) -> bool:
+    """Whether a consumed plan confirmed this dispatch for ``tool`` of ``server``."""
+    return _CONFIRMED.get() == (server, tool)
 
 
 def _asks_boolean_confirmation(params: Any) -> bool:
@@ -102,9 +102,9 @@ class PlanConfirmations:
         )
 
     @contextlib.asynccontextmanager
-    async def armed(self, session: Any, tool: str) -> AsyncIterator[None]:
+    async def armed(self, session: Any, server: str, tool: str) -> AsyncIterator[None]:
         """Arm ``session`` for one confirmation while the confirmed ``tool`` runs."""
-        if _CONFIRMED_TOOL.get() != tool:
+        if not plan_confirmed(server, tool):
             yield
             return
         lock = self._locks.setdefault(session, asyncio.Lock())

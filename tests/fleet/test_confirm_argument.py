@@ -168,7 +168,7 @@ async def test_an_argument_that_the_tool_does_not_have_is_refused_by_name(
     given = {"path": "a", name: True}
     with pytest.raises(OperationRefused) as asked:
         await fleet.judged(given)
-    with confirmed_plan_call("purge"), pytest.raises(OperationRefused) as sent:
+    with confirmed_plan_call("files", "purge"), pytest.raises(OperationRefused) as sent:
         await fleet.call(given, decision)
     for refused in (asked.value, sent.value):
         assert refused.code == "INVALID_ARGUMENT"
@@ -183,15 +183,17 @@ async def test_arbora_adds_the_argument_only_under_the_plan_of_this_call(
     fleet = _Fleet(SAYS[says], declares=True, override=None)
     decision = await fleet.judged({"path": "a"})
     await fleet.call({"path": "a"}, decision)
-    with confirmed_plan_call("another_tool"):
+    with confirmed_plan_call("files", "another_tool"):
         await fleet.call({"path": "a"}, decision)
-    with confirmed_plan_call("purge"):
+    with confirmed_plan_call("another_server", "purge"):
+        await fleet.call({"path": "a"}, decision)
+    with confirmed_plan_call("files", "purge"):
         await fleet.call({"path": "a"}, decision)
         await fleet.call({"path": "a", "confirm": False}, decision)
     await fleet.call({"path": "a"}, decision)
     plain = {"path": "a"}
     confirmed, declined = {**plain, "confirm": True}, {**plain, "confirm": False}
-    assert fleet.sent == [plain, plain, confirmed, declined, plain]
+    assert fleet.sent == [plain, plain, plain, confirmed, declined, plain]
 
 
 @pytest.mark.parametrize(
