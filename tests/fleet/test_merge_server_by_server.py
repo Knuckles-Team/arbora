@@ -372,3 +372,42 @@ async def test_two_threads_that_read_at_once_share_one_merge(
     assert len(found) == 4
     assert all(items is found[0] for items in found)
     assert len(merged) == 4
+
+
+async def test_the_loop_goes_on_while_a_new_state_is_merged(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _World(1, view=None)
+    world.is_stored("a")
+    world.snapshot = world._snapshot()
+    source = world.source(CombinedFleetSource, [])
+    began, end, merges = asyncio.Event(), threading.Event(), []
+    loop, merge = asyncio.get_running_loop(), source._merge
+
+    def held(*state: Any) -> Any:
+        loop.call_soon_threadsafe(began.set)
+        assert end.wait(10), "the loop stood still during the merge"
+        merges.append(threading.current_thread())
+        return merge(*state)
+
+    monkeypatch.setattr(source, "_merge", held)
+    readers = [asyncio.create_task(source()) for _ in range(3)]
+    await began.wait()
+    assert not any(reader.done() for reader in readers)
+    end.set()
+    first, *others = await asyncio.gather(*readers)
+    assert all(other is first for other in others)
+    assert len(merges) == 1 and merges[0] is not threading.current_thread()
+
+
+async def test_a_reader_never_gets_a_server_that_was_withdrawn_before(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _World(1, view=None)
+    for name in ("a", "b"):
+        world.answers(name)
+        world.probes[name] |= {"error": None, "tools": [{"name": "list"}]}
+    source = world.source(CombinedFleetSource, [])
+    assert {item.server for item in await source()} == {"a", "b"}
+    world.is_gone("a")
+    assert {item.server for item in await source()} == {"b"}

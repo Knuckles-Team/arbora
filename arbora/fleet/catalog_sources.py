@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextvars
 import hashlib
 import json
 import operator
 import sys
-import threading
 from collections.abc import Awaitable, Callable, Iterable, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from functools import partial
 from itertools import chain
@@ -873,8 +875,8 @@ class CombinedFleetSource:
         self._marked: dict[str, _Marked] = {}
         #: What each server gave to the last merge, and what that was made from.
         self._parts: dict[str, tuple[tuple[Any, ...], _Merged]] = {}
-        #: Requests and the pass of the onboarding read from two threads.
-        self._merging = threading.Lock()
+        #: Requests and the pass of the onboarding read from two loops; one thread merges.
+        self._merger = ThreadPoolExecutor(1, thread_name_prefix="catalog-merge")
         #: What the last result was made from, and that result.
         self._last: tuple[tuple[Any, ...], list[Any], tuple[CatalogItem, ...]] | None
         self._last = None
@@ -906,14 +908,36 @@ class CombinedFleetSource:
         snapshot = await self._verified()
         probe = await self._live()
         sdk = list(await self._sdk())
-        with self._merging:  # whoever waited for a merge of the same state reads it
-            made_from = _made_from(snapshot, probe)
-            last = self._last
-            if last is not None and _same(last[0], made_from) and last[1] == sdk:
-                return last[2]
-            items = self._merge(snapshot, probe, sdk)
-            self._last = (made_from, sdk, items)
-            return items
+        kept = self._kept(_made_from(snapshot, probe), sdk)
+        if kept is not None:
+            return kept
+        # A new state takes up to a second, and the loop of the caller serves others. The
+        # caller waits for it: the result before may still show a server that was withdrawn.
+        call = contextvars.copy_context().run
+        return await asyncio.get_running_loop().run_in_executor(
+            self._merger, call, self._merged, snapshot, probe, sdk
+        )
+
+    def _kept(
+        self, made_from: tuple[Any, ...], sdk: list[Any]
+    ) -> tuple[CatalogItem, ...] | None:
+        """The last result, if it was made from exactly this."""
+        last = self._last
+        if last is not None and _same(last[0], made_from) and last[1] == sdk:
+            return last[2]
+        return None
+
+    def _merged(
+        self, snapshot: Any, probe: Mapping[str, Mapping[str, Any]], sdk: list[Any]
+    ) -> tuple[CatalogItem, ...]:
+        """Runs in the one thread that merges; who waited for the same state reads it."""
+        made_from = _made_from(snapshot, probe)
+        kept = self._kept(made_from, sdk)
+        if kept is not None:
+            return kept
+        items = self._merge(snapshot, probe, sdk)
+        self._last = (made_from, sdk, items)
+        return items
 
     def _with_names(self, snapshot: Any) -> tuple[Any, bool]:
         """The snapshot to serve, and whether a connector in it can not be named.
