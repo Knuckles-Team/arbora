@@ -111,7 +111,11 @@ class ChildCall:
         self.state = new
 
     def send(self, descriptor: Any) -> None:
-        """The next line sends the call of the tool that ``descriptor`` describes."""
+        """The next line sends the call of the tool that ``descriptor`` describes.
+
+        What an earlier request of the session met says nothing about this one.
+        """
+        self.sign_in = None
         self.reads_only = _only_reads(descriptor)
         self.fire(CallEvent.SEND)
 
@@ -119,18 +123,30 @@ class ChildCall:
         """The server took no account of the caller for one request.
 
         Once the call is sent, only the refusal of that very request says that it did not
-        run; another stream of the same session can end in the same way.
+        run, and it is the answer to the call; another stream of the same session can end in
+        the same way.
         """
-        if self.state is CallState.PREPARED or on_call:
+        about_it = {CallState.PREPARED: True, CallState.SENT: on_call}
+        if about_it.get(self.state):
             self.sign_in = why
+            self._answer_if_sent()
+
+    def _answer_if_sent(self) -> None:
+        if self.state is CallState.SENT:
+            self.fire(CallEvent.ANSWER)
 
     def failed(self, server: str, leaves: Iterable[BaseException]) -> bool:
         """Settle a call that raised; whether it may have changed something."""
-        if self.state is CallState.PREPARED or self.reads_only:
+        if self._changed_nothing():
             return False
         answered = self.state is CallState.SENT and _nothing_began(server, leaves)
         self.fire(CallEvent.ANSWER if answered else CallEvent.LOSE)
         return self.state is CallState.UNKNOWN
+
+    def _changed_nothing(self) -> bool:
+        """It was not sent, or it only reads, or the server did not take the caller."""
+        unsent = self.state is CallState.PREPARED
+        return unsent or self.reads_only or self.sign_in is not None
 
 
 _CALL: ContextVar[ChildCall | None] = ContextVar("arbora_child_call", default=None)

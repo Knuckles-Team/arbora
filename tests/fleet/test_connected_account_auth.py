@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Callable
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -12,7 +13,7 @@ import pytest
 
 from arbora.access.credential_use import CredentialRefusal, CredentialRefused
 from arbora.fleet.account_store import SignInNeeded
-from arbora.fleet.child_outcome import CallEvent, ChildCall
+from arbora.fleet.child_outcome import CallEvent, CallState, ChildCall
 from arbora.fleet.child_payload_bounds import _child_failure_result
 from arbora.fleet.connected_account import AccountAuth, SignedIn, sign_in_refusal
 from arbora.fleet.remote_oauth_tokens import OAuthProviderError, ProviderUnanswered
@@ -139,6 +140,26 @@ def test_after_the_call_was_sent_another_request_says_nothing_about_it(
     assert call.sign_in is None
     result = _child_failure_result("notes", "write", httpx.ReadError("x"), call=call)
     assert result.structured_content["error"]["code"] == "INDETERMINATE"
+
+
+def test_a_refusal_before_the_call_says_nothing_about_a_lost_answer() -> None:
+    """The server lost the account of one request; then the call went out and was cut."""
+    call = ChildCall()
+    sent(Server(), lambda _r: signed_in("new"), call, {"method": "tools/list"})
+    assert isinstance(call.sign_in, SignInNeeded)
+    call.send(SimpleNamespace(annotations=None))
+    result = _child_failure_result("notes", "write", httpx.ReadError("x"), call=call)
+    assert result.structured_content["error"]["code"] == "INDETERMINATE"
+    assert call.state is CallState.UNKNOWN
+
+
+def test_a_refusal_of_the_call_itself_is_its_answer() -> None:
+    call = ChildCall()
+    call.send(SimpleNamespace(annotations=None))
+    sent(Server(), lambda _r: signed_in("new"), call, {"method": "tools/call"})
+    assert call.state is CallState.ANSWERED
+    assert call.failed("notes", [httpx.ReadError("x")]) is False
+    assert call.state is CallState.ANSWERED
 
 
 def test_other_failures_are_no_missing_sign_in() -> None:
