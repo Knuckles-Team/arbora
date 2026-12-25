@@ -12,7 +12,7 @@ from test_invoke_governance import fleet_decision
 from arbora.api.ops.fleet import FleetCallParams
 from arbora.api.registry import Confirm, Effect, PrincipalRule
 from arbora.fleet.asked_calls import AskedCalls
-from arbora.fleet.client_toolsets import _asked_call
+from arbora.fleet.client_toolsets import _asked_calls
 from arbora.security.run_limits import (
     RUN_STEPS,
     RunLimitExceeded,
@@ -112,11 +112,17 @@ async def test_a_call_past_the_door_is_refused_in_a_run_with_limits() -> None:
         sent.append(name)
         return "done"
 
+    async def list_tools() -> list[Any]:
+        return []
+
+    toolset = SimpleNamespace(client=SimpleNamespace(list_tools=list_tools))
+    judge = SimpleNamespace(require=lambda *_call: None)
+    asked = _asked_calls(toolset, judge)
     with bind_run_limits(RunLimits(frozenset({FIND}))):
         with pytest.raises(RunLimitExceeded, match="outside of arbora's door"):
-            await _asked_call(None, call_tool, "find", {})
+            await asked(None, call_tool, "find", {})
     assert sent == []
-    assert await _asked_call(None, call_tool, "find", {}) == "done"
+    assert await asked(None, call_tool, "find", {}) == "done"
 
 
 @pytest.mark.spec("ARBORA-BUILTIN-R096")

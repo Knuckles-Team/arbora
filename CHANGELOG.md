@@ -23,6 +23,7 @@
 - When arbora disables or removes a person and can not record that, the call refuses with `ACCOUNT_CHANGE_UNRECORDED`. The account is out then, and the same call sent again records it.
 - A program run also starts when the temporary folder has a long path: arbora then uses `XDG_RUNTIME_DIR`. Without a short folder the refusal says to set `TMPDIR`. Before, it failed without a reason.
 - A connector that is registered, changed or enabled while arbora runs is read at once. Before, it waited for its first use or up to 30 minutes.
+- A toolset or client that an agent opens straight to a server refuses a tool that would ask a person, and names `fleet.call` as the way to go. Before, such a call ran without a question.
 - `arbora-identity` ends the older tokens of a person who loses a right; its first call to the engine ran out of time before.
 - The health report says in `compute_capacity` how many processor cores arbora may use and what sets the limit: the processor affinity or the quota of the container.
 - Arbora serves while it still publishes its decision schemas, deployment library and built-in agents. `/health/ready` names in `publications` how many are open. What needs one of them says that it is not ready yet. A failed publication is tried again until it succeeds.

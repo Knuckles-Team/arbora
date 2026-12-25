@@ -68,6 +68,8 @@ def build_host_ports(
     from arbora.fleet.gated_model import model_resolver
 
     slot = host.runs.ports
+    # The accepted packs of the served fleet; a call that goes past it is judged by them.
+    packs = getattr(getattr(multiplexer, "fleet", None), "declarations", None)
 
     def emit(event: dict[str, Any]) -> None:
         ports = slot.ports
@@ -97,8 +99,10 @@ def build_host_ports(
             if multiplexer is not None
             else None
         ),
-        "remote": client_toolsets.remote_toolset_provider(host.config),
-        "tool_client": partial(client_toolsets.open_tool_client, config=host.config),
+        "remote": client_toolsets.remote_toolset_provider(host.config, packs),
+        "tool_client": partial(
+            client_toolsets.open_tool_client, config=host.config, declarations=packs
+        ),
         "keepalive": partial(harness_host.keepalive, host.authority),
         "probe": HostProbeProvider(slot.current),
         "tool_scope": tool_scope,

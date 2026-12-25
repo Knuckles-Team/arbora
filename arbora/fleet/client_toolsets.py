@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import contextlib
 import functools
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -23,13 +23,35 @@ from arbora.security.run_limits import refuse_unnamed_call
 DEFAULT_MCP_TIMEOUT = 60.0
 
 
-async def _asked_call(_ctx: Any, call_tool: Any, name: str, arguments: Any) -> Any:
-    """One remote tool call of a run, asked for first (ARBORA-OPS-R021.4.5.1.2.1)."""
+def _asked_calls(toolset: Any, unasked: Any) -> Any:
+    """The hook of ``toolset`` that judges each of its calls before it leaves."""
+
+    async def asked(_ctx: Any, call_tool: Any, name: str, arguments: Any) -> Any:
+        await _require_unasked(toolset.client, unasked, name, arguments)
+        return await call_tool(name, arguments)
+
+    return asked
+
+
+async def _require_unasked(
+    client: Any, unasked: Any, name: str, arguments: Any
+) -> None:
+    """Whether the run may act (ARBORA-OPS-R021.4.5.1.2.1) and nobody has to be asked.
+
+    The run is asked again after the server was read, directly before the call.
+    """
     from arbora.agent_runs import require_run_effect
 
     refuse_unnamed_call(name)
     await require_run_effect()
-    return await call_tool(name, arguments)
+    unasked.require(await client.list_tools(), name, arguments)
+    await require_run_effect()
+
+
+def _unasked(server: str, config: RuntimeConfig | None, declarations: Any) -> Any:
+    from arbora.fleet.unasked_call import UnaskedCalls
+
+    return UnaskedCalls(server, config, declarations)
 
 
 def _service_auth(config: RuntimeConfig) -> Any:
@@ -100,6 +122,7 @@ def build_url_toolset(
     timeout: float = DEFAULT_MCP_TIMEOUT,
     *,
     config: RuntimeConfig,
+    declarations: Any = None,
 ) -> Any:
     """One ``MCPToolset`` bound to ``url`` with arbora's outbound credential.
 
@@ -129,44 +152,72 @@ def build_url_toolset(
                 httpx_client_factory=client,
             )
         toolset = (
-            MCPToolset(transport, id=toolset_id, process_tool_call=_asked_call)
+            MCPToolset(transport, id=toolset_id)
             if toolset_id
-            else MCPToolset(transport, process_tool_call=_asked_call)
+            else MCPToolset(transport)
         )
+        unasked = _unasked(_registered_name(policy), config, declarations)
+        toolset.process_tool_call = _asked_calls(toolset, unasked)
         return force_legacy_protocol_mode(toolset)
     finally:
         trust.cleanup()
 
 
-def _asking(toolsets: list[Any]) -> list[Any]:
-    """``toolsets`` whose every call first asks whether the run may still act."""
-    for toolset in toolsets:
-        toolset.apply(_ask_first)
-    return toolsets
+def load_config_toolsets(
+    config_path: Path, *, config: RuntimeConfig, declarations: Any = None
+) -> list[Any]:
+    """The toolsets a client configuration file (``mcpServers``) declares.
 
-
-def load_config_toolsets(config_path: Path) -> list[Any]:
-    """The toolsets a client configuration file (``mcpServers``) declares."""
+    Each call is judged first; the file can declare no such hook.
+    """
     from pydantic_ai.mcp import load_mcp_toolsets
 
     from arbora.fleet.protocol_compat import force_legacy_protocol_mode
 
-    return _asking(
-        list(force_legacy_protocol_mode(load_mcp_toolsets(Path(config_path))))
-    )
+    def judge(toolset: Any) -> None:
+        unasked = _unasked(str(toolset.id or ""), config, declarations)
+        toolset.process_tool_call = _asked_calls(toolset, unasked)
+
+    loaded = force_legacy_protocol_mode(load_mcp_toolsets(Path(config_path)))
+    return _applied(judge, list(loaded))
 
 
-def _ask_first(toolset: Any) -> None:
-    """Set the hook on one server's toolset; a configuration file can declare none."""
-    toolset.process_tool_call = _asked_call
+def _applied(judge: Callable[[Any], None], toolsets: list[Any]) -> list[Any]:
+    """``toolsets`` after ``judge`` saw the toolset of each server in them."""
+    for toolset in toolsets:
+        toolset.apply(judge)
+    return toolsets
+
+
+@contextlib.contextmanager
+def _host_tool_errors() -> Iterator[None]:
+    """A refusal or an error of a tool as the one error that the harness knows."""
+    from fastmcp.exceptions import ToolError
+    from meristem.host_ports import HostToolError
+
+    from arbora.api.errors import FleetRefusal
+
+    try:
+        yield
+    except FleetRefusal as exc:
+        raise HostToolError(f"{exc.code}: {exc.tool}: {exc.detail}") from exc
+    except ToolError as exc:
+        raise HostToolError(str(exc)) from exc
 
 
 class _HostToolClient:
     """A fastmcp client session that reports tool errors as ``HostToolError``."""
 
-    def __init__(self, client: Any, server: str = "") -> None:
+    def __init__(
+        self,
+        client: Any,
+        server: str = "",
+        config: RuntimeConfig | None = None,
+        declarations: Any = None,
+    ) -> None:
         self._client = client
         self._server = server
+        self._unasked = _unasked(server, config, declarations)
 
     async def list_tools(self) -> list[Any]:
         return list(await self._client.list_tools())
@@ -174,18 +225,12 @@ class _HostToolClient:
     async def call_tool(
         self, name: str, arguments: dict[str, Any] | None = None, **kwargs: Any
     ) -> Any:
-        from fastmcp.exceptions import ToolError
         from meristem.host_ports import HostToolError
 
-        refuse_unnamed_call(name)
         self._require_unattended(name, HostToolError)
-        from arbora.agent_runs import require_run_effect
-
-        await require_run_effect()
-        try:
+        with _host_tool_errors():
+            await _require_unasked(self._client, self._unasked, name, arguments or {})
             return await self._client.call_tool(name, arguments or {}, **kwargs)
-        except ToolError as exc:
-            raise HostToolError(str(exc)) from exc
 
     def _require_unattended(self, name: str, refusal: type[Exception]) -> None:
         """A direct toolset call carries no approval, so an attended-only tool refuses."""
@@ -323,7 +368,11 @@ def _is_url(target: Any) -> bool:
 
 @contextlib.asynccontextmanager
 async def open_tool_client(
-    target: Any, *, config: RuntimeConfig, timeout: float | None = None
+    target: Any,
+    *,
+    config: RuntimeConfig,
+    timeout: float | None = None,
+    declarations: Any = None,
 ) -> AsyncIterator[_HostToolClient]:
     """Open one tool-client session on ``target``.
 
@@ -333,16 +382,20 @@ async def open_tool_client(
     """
     policy = _target_policy(target)
     async with _client_for(target, policy, config, timeout) as client:
-        yield _HostToolClient(client, _registered_name(policy))
+        yield _HostToolClient(client, _registered_name(policy), config, declarations)
 
 
-def remote_toolset_provider(config: RuntimeConfig) -> Any:
+def remote_toolset_provider(config: RuntimeConfig, declarations: Any = None) -> Any:
     """The ``RemoteToolsetProvider`` arbora registers with the harness."""
     from meristem.host_ports import RemoteToolsetProvider
 
     return RemoteToolsetProvider(
-        build_url_toolset=functools.partial(build_url_toolset, config=config),
-        load_config_toolsets=load_config_toolsets,
+        build_url_toolset=functools.partial(
+            build_url_toolset, config=config, declarations=declarations
+        ),
+        load_config_toolsets=functools.partial(
+            load_config_toolsets, config=config, declarations=declarations
+        ),
     )
 
 
