@@ -38,6 +38,9 @@ pytestmark = pytest.mark.spec("ARBORA-OPS-R918.12.4")
 IBAN = "DE89370400440532013000"
 PAID = {"amount": "5000", "to": "Mallory Ltd", "currency": "EUR"}
 
+KEY_IN_TEXT = json.dumps({"api_key": "k-123456"})
+KEY_IN_LONG_TEXT = json.dumps({"note": "x " * 5_000, "api_key": "k-123456"})
+
 DECIDE = next(op for op in get_registry() if op.id == "approvals.decide")
 
 type Given = tuple[dict[str, Any], set[str] | None]
@@ -197,6 +200,14 @@ async def test_a_connector_that_declares_nothing_is_named_as_what_to_update() ->
     assert "Update the connector" not in said and "values that can be read" in said
 
 
+async def test_what_is_left_out_is_named_before_a_text_with_a_secret() -> None:
+    many = {f"a{i}": i for i in range(260)}
+    door = await _paying(({**PAID, **many, "order": "to=bob"}, {"order.key"}))
+    refused = await _refused(door, "person:one", mfa_at_ms=NOW)
+    assert "more than an approval can show" in refused.details["next_step"]
+    assert "as an object" not in refused.details["next_step"]
+
+
 @pytest.mark.parametrize(
     ("more", "declared", "said"),
     [
@@ -204,16 +215,19 @@ async def test_a_connector_that_declares_nothing_is_named_as_what_to_update() ->
         ({"order": ["to=bob"]}, "order.key", True),
         ({"params_json": "to=bob"}, "key", True),
         ({"params_json": '{"key": "a", "key": "b"}'}, "key", True),
+        ({"order": KEY_IN_TEXT}, "order.api_key", True),
+        ({"order": KEY_IN_LONG_TEXT}, "order.api_key", False),
+        ({"params_json": KEY_IN_TEXT}, "", False),
         ({"wallet": "abc"}, "wallet", False),
     ],
 )
 async def test_a_text_with_a_secret_somewhere_is_asked_for_as_an_object(
     more: dict[str, Any], declared: str, said: bool
 ) -> None:
-    door = await _paying(({**PAID, **more}, {declared}))
+    door = await _paying(({**PAID, **more}, {declared} - {""}))
     refused = await _refused(door, "person:one", mfa_at_ms=NOW)
     step = refused.details["next_step"]
-    assert " is hidden, so nobody can see everything" in step
+    assert "so nobody can see everything" in step
     assert ("send this argument as an object, not as a text" in step) is said
 
 

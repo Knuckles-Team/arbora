@@ -275,9 +275,10 @@ def test_with_two_transfers_the_one_that_no_field_takes_is_named() -> None:
     ],
 )
 def test_a_name_that_says_something_else_is_not_assigned(name: str) -> None:
-    fields = fields_of({name: 5})
+    fields = fields_of({name: 5, "all": {name: [5]}})
     assert _said(fields) == {} and not fields.no_number
-    assert [found.path for found in fields.not_assigned] == [name]
+    places = [found.path for found in fields.not_assigned]
+    assert places == [name, f"all.{name}[0]"]
 
 
 @pytest.mark.parametrize("given", [{"currency": 978}, {"payee": True}, {"from": False}])

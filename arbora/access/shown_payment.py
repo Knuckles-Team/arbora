@@ -131,7 +131,7 @@ def _is_unread_text(grant: Mapping[str, Any]) -> bool:
         return False
     closed = (item for item in rows.items() if _is_closed(*item, declared))
     name, value = next(closed, ("", ""))
-    return value == f"{MASK} text" and _holds_a_secret_as_text(name, declared)
+    return not is_cut(value) and _holds_a_secret_as_text(name, declared)
 
 
 def _next_step(grant: Mapping[str, Any]) -> str:
