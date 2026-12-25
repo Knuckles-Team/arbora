@@ -148,10 +148,15 @@ def _with_lists(value: Any) -> Any:
     return list(held.values()) if numbered else held
 
 
+def _rows(arguments: Mapping[str, Any]) -> dict[str, Any]:
+    """The rows with a value; a call without arguments has none."""
+    rows = {name: _read(value) for name, value in arguments.items() if name != "..."}
+    return {} if rows == {"arguments": {}} else rows
+
+
 def _shown(arguments: Mapping[str, Any]) -> dict[Any, Any]:
     """The rows of an approval; what a person can not read of them is ``UNREAD``."""
-    rows = {name: _read(value) for name, value in arguments.items() if name != "..."}
-    given: dict[Any, Any] = _given(rows)
+    given: dict[Any, Any] = _given(_rows(arguments))
     return {**given, UNREAD: True} if "..." in arguments else given
 
 
@@ -165,8 +170,9 @@ class Decider:
     """The person who decides about the questions of one case.
 
     They approve an act of the case by the rule with which the judge reads the call that
-    comes, once for each. What they can not read is reported. They also approve a read of the case, because its connector may not say yet that it only reads. They
-    refuse everything else.
+    comes, once for each. What they can not read is reported. They also approve a read
+    of the case, because its connector may not say yet that it only reads. They refuse
+    everything else.
     """
 
     def __init__(self, case: UsecaseCase, needs: Mapping[str, Sequence[Rule]]) -> None:
@@ -180,6 +186,10 @@ class Decider:
             for rule in needs.get(step.id, ())
         ]
 
+    def _why_not(self, tool: str, arguments: Any) -> str:
+        left = any(a[0] == tool for a in self._acts)
+        return f"another act ({arguments})" if left else "once more than the case"
+
     def approves(self, call: Mapping[str, Any], held: Asked) -> bool:
         """Decide about ``call`` as its approval shows it."""
         tool, arguments = str(call["name"]), call["arguments"]
@@ -190,7 +200,7 @@ class Decider:
             return True
         fits = [a for a in self._acts if a[0] == tool and a[1](_shown(arguments))]
         if not fits:
-            held.refused.append(f"{tool}: another act, or once more than the case")
+            held.refused.append(f"{tool}: {self._why_not(tool, arguments)}")
             return False
         self._acts.remove(fits[0])
         if "..." in arguments or UNREAD in map(_read, arguments.values()):

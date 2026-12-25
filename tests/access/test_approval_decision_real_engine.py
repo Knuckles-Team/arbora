@@ -55,27 +55,29 @@ class Runtime:
         self._stack = stack
 
     @staticmethod
-    def claims(who: str, scopes: Any) -> dict[str, Any]:
+    def claims(who: str, scopes: Any, roles: Any = ()) -> dict[str, Any]:
         return {
             "principal": who,
             "agent_id": who,
             "tenant": TENANT,
             "audience": AUDIENCE,
             "policy_version": POLICY_VERSION,
-            "roles": [],
+            "roles": list(roles),
             "scopes": sorted(scopes),
             "delegation": [],
         }
 
     @contextlib.asynccontextmanager
-    async def as_principal(self, who: str, *scopes: str) -> AsyncIterator[Any]:
+    async def as_principal(
+        self, who: str, *scopes: str, roles: tuple[str, ...] = ()
+    ) -> AsyncIterator[Any]:
         from medulla import MedullaClient
 
         client = await MedullaClient.connect(
             socket_path=self._stack["socket_path"],
             auth_secret=self._stack["secret"],
             graph_name=TENANT_GRAPH,
-            verified_context=self.claims(who, scopes),
+            verified_context=self.claims(who, scopes, roles),
         )
         try:
             yield client

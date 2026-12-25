@@ -110,6 +110,19 @@ def _heard(messages: list[dict[str, Any]]) -> str:
     return f"The systems say: {'; '.join(values)}. " if values else ""
 
 
+def _this_part(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The talk from the message on that names the present part of the case.
+
+    One agent can have two parts, and its later run is told about the earlier part too.
+    """
+    named = [
+        at
+        for at, each in enumerate(messages)
+        if each.get("role") == "user" and PART in _text(each)
+    ]
+    return messages[named[-1] :]
+
+
 def _next(messages: list[dict[str, Any]], part: list[dict[str, Any]]) -> Any:
     """The next call as arguments of ``act``, or the text that ends this run."""
     told = _told(messages)
@@ -129,7 +142,7 @@ def _answer(request: dict[str, Any], cases: dict[str, Any]) -> dict[str, Any]:
     named = re.findall(re.escape(PART) + r"([\w/-]+)", said)
     step: Any = "Nothing to do."
     if named and request.get("tools"):
-        step = _next(messages, cases[named[-1]])
+        step = _next(_this_part(messages), cases[named[-1]])
     if isinstance(step, str):
         return {"role": "assistant", "content": step}
     verb = step.pop("verb", "act")

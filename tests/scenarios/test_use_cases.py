@@ -86,8 +86,6 @@ pytestmark = [
 _PACKS = Path(os.environ.get("USE_CASE_PACKS", "."))
 _ROUNDS = int(os.environ.get("USE_CASE_ROUNDS", "1"))
 _ENDED = {"done", "open_questions", "needs_check", "failed"}
-#: The turns that a person gives one part: the question and the answers to its questions.
-_TURNS = 6
 _PART_LIMIT_S = 1500.0
 #: The first test waits for the start and for all rounds; a part has its own limit.
 pytestmark.append(pytest.mark.timeout(1800 + 4 * _PART_LIMIT_S * _ROUNDS))
@@ -95,6 +93,8 @@ pytestmark.append(pytest.mark.timeout(1800 + 4 * _PART_LIMIT_S * _ROUNDS))
 
 #: What arbora gives everybody who signs in, and what the test needs to write its data.
 _RIGHTS = {*COLLEAGUE, *role_rights(list(get_registry()), scope_classes())[PERSON]}
+#: The directory entry of the person who asks; the one who decides is the first entry.
+_ASKS = "usr:person-1"
 _CASES = catalogue()
 #: The case that runs once more with a connector that refuses one of its reads.
 _REFUSED_CASE = "outage-or-flapping"
@@ -255,7 +255,8 @@ def _work(
 ) -> tuple[Asked, Any]:
     held, began = Asked(), time.monotonic()
     try:
-        for _ in range(_TURNS):
+        # The question, and an answer for each call: a step can need more than one.
+        for _ in range(2 + 2 * len(part.tools)):
             context, waits = _turn(person, part, text, held, context, room, decider)
             if not waits:
                 break
@@ -340,7 +341,9 @@ def _steered(port: int) -> list[dict[str, Any]]:
 
 async def _attach(runtime: Runtime, room: Path) -> None:
     """What the person did on arbora's page before: two databases are their sources."""
-    async with runtime.as_principal(AGENT, "federation:admin") as client:
+    # The engine knows the person by the directory entry of ``enter_people``.
+    tenant = (f"tenant:{real_boot.TENANT}",)
+    async with runtime.as_principal(_ASKS, "federation:admin", roles=tenant) as client:
         await sources.attach(client, TENANT_GRAPH, room)
 
 
@@ -388,11 +391,10 @@ def rounds(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_Rounds]:
         return systems
 
     def before_serve(setup: dict[str, Any]) -> None:
-        held["issuer"] = setup["issuer"]
+        held.update(issuer=setup["issuer"], runtime=Runtime(setup))
         fleet.before_serve(setup)
-        asyncio.run(_prepare(Runtime(setup), setup["signer_key"]))
-        asyncio.run(enter_people(Runtime(setup), OWNER, AGENT, rights=_RIGHTS))
-        asyncio.run(_attach(Runtime(setup), room))
+        asyncio.run(_prepare(held["runtime"], setup["signer_key"]))
+        asyncio.run(enter_people(held["runtime"], OWNER, AGENT, rights=_RIGHTS))
 
     systems = draw()
     script = Path(__file__).with_name("_use_case_model.py")
@@ -407,6 +409,8 @@ def rounds(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_Rounds]:
         ) as stack:
             _until_read(stack, fleet.names)
             person = _Person(stack, held["issuer"])
+            person.asks.answer("identity.self.get", {})  # the first sign-in
+            asyncio.run(_attach(held["runtime"], room))
             courtesy = _courtesy(models)
             with courtesy.watching():
                 for _ in range(_ROUNDS):
