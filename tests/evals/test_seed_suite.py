@@ -45,7 +45,7 @@ class ScriptedOracle:
         return Action(answer="done")
 
 
-class SandboxDoor:
+class ArboraCityDoor:
     """The door's plan rule: a write previews, then runs only with the issued plan."""
 
     async def call(self, tool: str, arguments: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -78,7 +78,7 @@ def test_every_area_has_a_task_that_passes_with_a_scripted_oracle_client() -> No
             assert set(task.expect.params_match) <= set(op.params.model_fields), task.id
         transcript, _outputs = asyncio.run(
             run_task(
-                task, profile, ScriptedOracle(registry, task.expect), SandboxDoor()
+                task, profile, ScriptedOracle(registry, task.expect), ArboraCityDoor()
             )
         )
         score = score_task(task, transcript, known)

@@ -13,7 +13,7 @@ The harness writes one JSON document, `report.json`, with sorted keys: `schema`,
 
 ## Refusal codes
 
-`EVAL_PROFILE_INVALID`, `EVAL_ENDPOINT_UNSET`, `EVAL_TARGET_NOT_SANDBOX`, `EVAL_TRANSCRIPT_STALE`, `EVAL_COVERAGE_INCOMPLETE` and `ILLEGAL_TRANSITION`, each naming the field that failed.
+`EVAL_PROFILE_INVALID`, `EVAL_ENDPOINT_UNSET`, `EVAL_TARGET_NOT_ARBORA_CITY`, `EVAL_TRANSCRIPT_STALE`, `EVAL_COVERAGE_INCOMPLETE` and `ILLEGAL_TRANSITION`, each naming the field that failed.
 
 ## Authoritative types
 

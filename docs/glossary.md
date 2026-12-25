@@ -32,6 +32,10 @@ The durable multimodal knowledge and reasoning engine for graph data, evidence, 
 
 The governed source integration boundary for discovering, reading, and synchronizing external systems.
 
+## arbora-city and the city
+
+`arbora-city` is a local environment for development and debugging: one command starts an engine with a fresh store, Arbora, the web UI and a set of connectors on this machine. The city is what a person sees in it, drawn from live data. Neither is a sandbox. In these pages a sandbox is the isolation in which a run executes code or a tool.
+
 ## MCP
 
 The Model Context Protocol, a standard interface for exposing tools and context to AI applications.

@@ -1,4 +1,4 @@
-"""The sandbox renders the one action policy that authorizes its own start-up work."""
+"""arbora-city renders the one action policy that authorizes its own start-up work."""
 
 from __future__ import annotations
 
@@ -17,8 +17,8 @@ from arbora.access.action_policy import (
     ActionRequest,
 )
 from arbora.access.shipped_publications import PACK_IMPORT_KIND
-from arbora.deployment import sandbox
-from arbora.deployment.sandbox_fleet import load_sandbox_profile
+from arbora.deployment import arbora_city
+from arbora.deployment.arbora_city_fleet import load_arbora_city_profile
 
 
 class _Ledger:
@@ -38,18 +38,18 @@ class _Ledger:
 
 
 @pytest.mark.spec("ARBORA-DEPLOY-R019.11")
-def test_the_sandbox_policy_authorizes_its_closed_fleet_and_nothing_else(
+def test_the_arbora_city_policy_authorizes_its_closed_fleet_and_nothing_else(
     tmp_path: Path,
 ) -> None:
-    profile = load_sandbox_profile()
+    profile = load_arbora_city_profile()
 
     # The rendered environment names the one policy file inside the config dir.
-    rendered = sandbox.render_sandbox(engine_port=19100, config_dir=tmp_path)
-    policy_path = tmp_path / sandbox.ACTION_POLICY_FILENAME
+    rendered = arbora_city.render_arbora_city(engine_port=19100, config_dir=tmp_path)
+    policy_path = tmp_path / arbora_city.ACTION_POLICY_FILENAME
     assert rendered["environment"]["ACTION_POLICY_PATH"] == str(policy_path)
 
     # The write produces exactly that file, and it parses back to the policy.
-    written = sandbox._write_action_policy(tmp_path, profile)
+    written = arbora_city._write_action_policy(tmp_path, profile)
     assert written == policy_path
     policy = json.loads(written.read_text(encoding="utf-8"))
 

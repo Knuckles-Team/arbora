@@ -400,14 +400,16 @@ def _pass_authority(session: Any, host: OneShotHost) -> Any:
     return LeaseRenewalAuthority(session, host.renewer(session))
 
 
-def _release_recorder(index: str | None, *, sandbox: bool) -> ReleaseRecorder:
-    """The recorder over the public index; only a sandbox pass may name another."""
+def _release_recorder(index: str | None, *, arbora_city: bool) -> ReleaseRecorder:
+    """The recorder over the public index; only an arbora-city pass may name another."""
     from arbora.fleet.release_record import PackageIndex, ReleaseRecorder
 
     if index is None:
         return ReleaseRecorder()
-    if not sandbox:
-        raise ProductionOperationError("--sandbox-release-index needs --sandbox")
+    if not arbora_city:
+        raise ProductionOperationError(
+            "--arbora-city-release-index needs --arbora-city"
+        )
     return ReleaseRecorder(PackageIndex.on_loopback(index))
 
 
@@ -416,22 +418,22 @@ async def _onboard_fleet(
     host: OneShotHost,
     allow_mass_withdrawal: frozenset[str] = frozenset(),
     *,
-    sandbox: bool = False,
-    sandbox_release_index: str | None = None,
+    arbora_city: bool = False,
+    arbora_city_release_index: str | None = None,
 ) -> dict[str, Any]:
     """Run one full fleet onboarding pass under Arbora's process session.
 
     ``allow_mass_withdrawal`` names the servers whose import the operator
     approved to withdraw more than half of the published pack surface.
-    ``sandbox`` selects the declared sandbox fleet profile: only its
+    ``arbora-city`` selects the declared arbora-city fleet profile: only its
     connectors are onboarded, and only their failures (or a shared
     infrastructure failure) fail the run (ARBORA-FLEET-R085, R085.1).
-    ``sandbox_release_index`` is the loopback index of a release that is not
-    published yet; without ``sandbox`` it is refused (ARBORA-DEPLOY-R019.13).
+    ``arbora_city_release_index`` is the loopback index of a release that is not
+    published yet; without ``arbora-city`` it is refused (ARBORA-DEPLOY-R019.13).
     """
 
-    from arbora.deployment.sandbox_fleet import (
-        load_sandbox_profile,
+    from arbora.deployment.arbora_city_fleet import (
+        load_arbora_city_profile,
         onboarding_ok,
         select_endpoints,
     )
@@ -445,8 +447,8 @@ async def _onboard_fleet(
     )
     from arbora.fleet.virtual_catalog import VirtualCatalog
 
-    recorder = _release_recorder(sandbox_release_index, sandbox=sandbox)
-    profile = load_sandbox_profile() if sandbox else None
+    recorder = _release_recorder(arbora_city_release_index, arbora_city=arbora_city)
+    profile = load_arbora_city_profile() if arbora_city else None
     endpoints = configured_fleet_endpoints(exclude=self_served_connectors())
     if profile is not None:
         endpoints = select_endpoints(endpoints, profile)
@@ -594,18 +596,18 @@ def _parser() -> argparse.ArgumentParser:
         ),
     )
     onboard.add_argument(
-        "--sandbox",
+        "--arbora-city",
         action="store_true",
         help=(
-            "Onboard only the declared sandbox fleet profile; only its failures"
+            "Onboard only the declared arbora-city fleet profile; only its failures"
             " fail the run."
         ),
     )
     onboard.add_argument(
-        "--sandbox-release-index",
+        "--arbora-city-release-index",
         metavar="URL",
         help=(
-            "With --sandbox only: the http loopback package index that serves a"
+            "With --arbora-city only: the http loopback package index that serves a"
             " release that is not published yet."
         ),
     )
@@ -650,8 +652,8 @@ _OPERATIONS: Mapping[str, Any] = MappingProxyType(
                 args.served_url,
                 host,
                 _server_names(args.allow_mass_withdrawal),
-                sandbox=args.sandbox,
-                sandbox_release_index=args.sandbox_release_index,
+                arbora_city=args.arbora_city,
+                arbora_city_release_index=args.arbora_city_release_index,
             )
         ),
         "check-fleet-coverage": lambda args, host: asyncio.run(

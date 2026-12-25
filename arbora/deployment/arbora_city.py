@@ -1,8 +1,8 @@
-"""The local no-auth sandbox command (ARBORA-DEPLOY-R019, ARBORA-IDENTITY-R004.10).
+"""The local no-auth arbora-city command (ARBORA-DEPLOY-R019, ARBORA-IDENTITY-R004.10).
 
-``arbora-sandbox up`` starts the engine in explicit no-auth mode on loopback with
-a fresh store, mints the declared sandbox principals and holds until stopped.
-``arbora-sandbox down`` stops it and deletes the store, which ends every
+``arbora-city up`` starts the engine in explicit no-auth mode on loopback with
+a fresh store, mints the declared arbora-city principals and holds until stopped.
+``arbora-city down`` stops it and deletes the store, which ends every
 principal. The principals are admitted by the engine from the ``sandbox`` field
 of the no-auth envelope; nothing here writes a credential.
 """
@@ -32,39 +32,39 @@ from typing import Any, Protocol
 
 from arbora.core.environment import read_env
 from arbora.core.own_python import installed_only, python_command
-from arbora.deployment.sandbox_fleet import (
+from arbora.deployment.arbora_city_fleet import (
+    ArboraCityFleetProfile,
     FixtureEntry,
-    SandboxFleetProfile,
-    load_sandbox_profile,
+    load_arbora_city_profile,
     on_ports,
 )
-from arbora.deployment.sandbox_run import (
+from arbora.deployment.arbora_city_run import (
     RUN_STATE_FILE,
-    SandboxEvent,
-    SandboxRun,
-    SandboxState,
-    SandboxTransitionRefused,
+    ArboraCityEvent,
+    ArboraCityRun,
+    ArboraCityState,
+    ArboraCityTransitionRefused,
 )
-from arbora.identity.sandbox_principal import (
+from arbora.identity.arbora_city_principal import (
+    ARBORA_CITY_TENANTS,
     ROLES,
-    SANDBOX_TENANTS,
-    SandboxPrincipalRefusal,
-    mint_sandbox_principals,
+    ArboraCityPrincipalRefusal,
+    mint_arbora_city_principals,
 )
 
 logger = logging.getLogger(__name__)
 
 LOOPBACK = "127.0.0.1"
-STATE_FILE = "sandbox.json"
+STATE_FILE = "arbora-city.json"
 #: The explicit no-auth mode of the serving process and of the web UI co-service.
 NO_AUTH_MODE = "none"
-#: The mode the sandbox reports in its health: ``arbora-evals`` refuses any other target.
-SANDBOX_MODE = "sandbox"
+#: The mode arbora-city reports in its health: ``arbora-evals`` refuses any other target.
+ARBORA_CITY_MODE = "arbora-city"
 #: The web UI co-service's own listener; never the serving process's port.
 DEFAULT_WEBUI_PORT = 8080
-#: The sandbox-local configuration directory name, inside the sandbox state directory.
+#: The arbora-city-local configuration directory name, inside the arbora-city state directory.
 DEFAULT_CONFIG_DIR = Path("config")
-#: The one action policy file the sandbox renders for its own start-up work.
+#: The one action policy file arbora-city renders for its own start-up work.
 ACTION_POLICY_FILENAME = "action_policy.json"
 
 
@@ -74,7 +74,8 @@ def _root(override: str | None) -> Path:
     import platformdirs
 
     return (
-        Path(platformdirs.user_runtime_dir("arbora", ensure_exists=False)) / "sandbox"
+        Path(platformdirs.user_runtime_dir("arbora", ensure_exists=False))
+        / "arbora-city"
     )
 
 
@@ -85,7 +86,7 @@ Terminator = Callable[[int], None]
 
 
 class LocalEngine(Protocol):
-    """The local engine a sandbox runs on, composed by the process that starts it.
+    """The local engine an arbora-city runs on, composed by the process that starts it.
 
     ``ensure`` starts (or reuses) the engine on ``port`` over ``persist_dir`` and returns its
     endpoint, which carries ``address``; ``stand_down`` stops the engine at ``address``.
@@ -98,7 +99,7 @@ class LocalEngine(Protocol):
     def stand_down(self, address: str) -> None: ...
 
 
-#: The only ambient names a sandbox child receives: where its executables, home, locale,
+#: The only ambient names an arbora-city child receives: where its executables, home, locale,
 #: temporary files and interpreter live. Every one is declared and read through the
 #: settings accessor; nothing else of this process's environment reaches a child, so no
 #: credential, token or demo flag does (ARBORA-DEPLOY-R019.5, ARBORA-DEPLOY-R019.7).
@@ -115,7 +116,7 @@ CHILD_ENVIRONMENT_ALLOWED = (
 
 
 def child_environment(rendered: Mapping[str, str]) -> dict[str, str]:
-    """The complete environment of a sandbox child: the allow-list, then the profile."""
+    """The complete environment of an arbora-city child: the allow-list, then the profile."""
     allowed = {name: read_env(name) for name in CHILD_ENVIRONMENT_ALLOWED}
     present = {name: str(value) for name, value in allowed.items() if value}
     return {**installed_only(present), **rendered}
@@ -152,15 +153,15 @@ def serving_command(serving_port: int) -> list[str]:
 
 
 def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(prog="arbora-sandbox")
-    parser.add_argument("--root", help="the sandbox state directory")
+    parser = argparse.ArgumentParser(prog="arbora-city")
+    parser.add_argument("--root", help="the arbora-city state directory")
     commands = parser.add_subparsers(dest="command", required=True)
-    up = commands.add_parser("up", help="start the sandbox and hold until stopped")
+    up = commands.add_parser("up", help="start arbora-city and hold until stopped")
     up.add_argument("--principal", choices=ROLES, default="operator")
     up.add_argument(
         "--second-tenant-principal",
         choices=ROLES,
-        help=f"also mint a principal in {SANDBOX_TENANTS[1]} with this role",
+        help=f"also mint a principal in {ARBORA_CITY_TENANTS[1]} with this role",
     )
     up.add_argument("--port", type=int, default=0, help="engine loopback port")
     up.add_argument(
@@ -183,7 +184,7 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
             " published yet (the public index by default)"
         ),
     )
-    commands.add_parser("down", help="stop the sandbox and delete its store")
+    commands.add_parser("down", help="stop arbora-city and delete its store")
     return parser.parse_args(argv)
 
 
@@ -205,25 +206,25 @@ def _free_port() -> int:
     return _free_ports(1)[0]
 
 
-def render_sandbox(
+def render_arbora_city(
     *,
     engine_port: int,
     webui_port: int = DEFAULT_WEBUI_PORT,
     bind_host: str = LOOPBACK,
     config_dir: Path = DEFAULT_CONFIG_DIR,
 ) -> dict[str, Any]:
-    """The sandbox environment and listeners, rendered without starting anything.
+    """The arbora-city environment and listeners, rendered without starting anything.
 
     ARBORA-DEPLOY-R019, R019.1: the serving process and the web UI co-service
     both run in the explicit no-auth mode, and every listener is loopback. A
     non-loopback bind refuses before anything is rendered.
     """
-    from arbora.identity.sandbox_principal import is_loopback_host
+    from arbora.identity.arbora_city_principal import is_loopback_host
 
     if not is_loopback_host(bind_host):
-        raise SandboxPrincipalRefusal(
-            "SANDBOX_PRINCIPAL_NOT_LOOPBACK",
-            "the sandbox listener must be a literal loopback address",
+        raise ArboraCityPrincipalRefusal(
+            "ARBORA_CITY_PRINCIPAL_NOT_LOOPBACK",
+            "the arbora-city listener must be a literal loopback address",
         )
     return {
         "environment": {
@@ -234,7 +235,7 @@ def render_sandbox(
             "ARBORA_WEBUI_PORT": str(webui_port),
             "GRAPH_SERVICE_ENDPOINTS": f"tcp://{bind_host}:{engine_port}",
             # ARBORA-DEPLOY-R019.11: the one policy file ``_start`` writes into
-            # the sandbox config directory before any child starts; the action
+            # the arbora-city config directory before any child starts; the action
             # policy owner reads it in the serving process and in each one-shot.
             "ACTION_POLICY_PATH": str(config_dir / ACTION_POLICY_FILENAME),
         },
@@ -247,20 +248,20 @@ def render_sandbox(
 
 
 def bind_plan(listeners: Mapping[str, tuple[str, int]]) -> dict[str, str]:
-    """The listener addresses the sandbox opens, or a refusal before any process starts.
+    """The listener addresses arbora-city opens, or a refusal before any process starts.
 
     ARBORA-DEPLOY-R019.5: every listener (the engine, Arbora, the web UI and each fixture
     connector) binds ``127.0.0.1`` or ``::1`` only. The plan reads no setting that widens a
     bind; an address that is not a literal loopback address, ``0.0.0.0`` included, refuses
-    ``SANDBOX_NOT_LOOPBACK`` naming the listener and the address.
+    ``ARBORA_CITY_NOT_LOOPBACK`` naming the listener and the address.
     """
-    from arbora.identity.sandbox_principal import is_loopback_host
+    from arbora.identity.arbora_city_principal import is_loopback_host
 
     plan: dict[str, str] = {}
     for name, (address, port) in listeners.items():
         if not is_loopback_host(address):
-            raise SandboxPrincipalRefusal(
-                "SANDBOX_NOT_LOOPBACK",
+            raise ArboraCityPrincipalRefusal(
+                "ARBORA_CITY_NOT_LOOPBACK",
                 f"the {name} listener binds {address}, which is not a loopback address",
             )
         plan[name] = f"[{address}]:{port}" if ":" in address else f"{address}:{port}"
@@ -268,11 +269,11 @@ def bind_plan(listeners: Mapping[str, tuple[str, int]]) -> dict[str, str]:
 
 
 def resolve_engine(pinned: str | None = None, installed: str | None = None) -> str:
-    """The engine version the sandbox starts: the one the package pins, or a refusal.
+    """The engine version arbora-city starts: the one the package pins, or a refusal.
 
     ARBORA-DEPLOY-R019.2: the pin is read from the installed package metadata
     (the exact ``medulla==X`` requirement). An available engine that differs
-    refuses ``SANDBOX_ENGINE_VERSION_MISMATCH`` naming both versions; a
+    refuses ``ARBORA_CITY_ENGINE_VERSION_MISMATCH`` naming both versions; a
     different engine is never started silently.
     """
     from importlib import metadata
@@ -290,16 +291,16 @@ def resolve_engine(pinned: str | None = None, installed: str | None = None) -> s
     if installed is None:
         installed = metadata.version("medulla")
     if not pinned or installed != pinned:
-        raise SandboxPrincipalRefusal(
-            "SANDBOX_ENGINE_VERSION_MISMATCH",
+        raise ArboraCityPrincipalRefusal(
+            "ARBORA_CITY_ENGINE_VERSION_MISMATCH",
             f"the engine is {installed}, the lock pins {pinned or 'none'}",
         )
     return pinned
 
 
-# -- the stack the sandbox starts around the engine -------------------------------------
+# -- the stack arbora-city starts around the engine -------------------------------------
 
-#: The fixture connector the sandbox serves one profile with (``SCION-CONNECTOR-CONTROL-R932``).
+#: The fixture connector arbora-city serves one profile with (``SCION-CONNECTOR-CONTROL-R932``).
 FIXTURE_FLEET_MODULE = "scion_sdk.fixtures.fleet"
 #: The city route of the web UI and a marker of its page shell (``OVERSTORY-CITYHOST-R001``).
 CITY_ROUTE = "/apps/city"
@@ -326,7 +327,7 @@ def _http_get(url: str) -> tuple[int | None, str]:
 
 
 def _run_one_shot(command: Sequence[str], environment: Mapping[str, str]) -> int:
-    """Run one operator command to its end under the sandbox environment."""
+    """Run one operator command to its end under the arbora-city environment."""
     return subprocess.run(  # nosec B603 - fixed argv, no shell
         list(command), env=child_environment(environment), check=False
     ).returncode
@@ -341,8 +342,8 @@ def _city_manifest() -> dict[str, Any]:
     """The arbora-city coverage manifest, read from the copy the build bundled."""
     path = bundled_city_coverage_path()
     if not path.is_file():
-        raise SandboxPrincipalRefusal(
-            "SANDBOX_FLEET_INCOMPLETE",
+        raise ArboraCityPrincipalRefusal(
+            "ARBORA_CITY_FLEET_INCOMPLETE",
             "the bundled city coverage manifest was not found; the build bundles it "
             "(scripts/bundle_city_coverage.py)",
         )
@@ -433,14 +434,16 @@ def _catalog_tools(serving_url: str) -> dict[str, int]:
     return counts
 
 
-def _check_coverage(manifest: Mapping[str, Any], profile: SandboxFleetProfile) -> None:
+def _check_coverage(
+    manifest: Mapping[str, Any], profile: ArboraCityFleetProfile
+) -> None:
     """``check_fleet_coverage`` of the connector SDK over the descriptors of the profile."""
     try:
         from scion_sdk.fixtures.coverage import FleetCoverageError, check_fleet_coverage
         from scion_sdk.fixtures.fleet import load_descriptors
     except ImportError:
-        raise SandboxPrincipalRefusal(
-            "SANDBOX_FLEET_INCOMPLETE",
+        raise ArboraCityPrincipalRefusal(
+            "ARBORA_CITY_FLEET_INCOMPLETE",
             "the installed connector SDK has no fixture fleet",
         ) from None
     descriptors = load_descriptors()
@@ -448,8 +451,8 @@ def _check_coverage(manifest: Mapping[str, Any], profile: SandboxFleetProfile) -
     try:
         check_fleet_coverage(manifest, chosen)
     except FleetCoverageError as gap:
-        raise SandboxPrincipalRefusal(
-            "SANDBOX_FLEET_INCOMPLETE", f"missing {', '.join(gap.missing)}"
+        raise ArboraCityPrincipalRefusal(
+            "ARBORA_CITY_FLEET_INCOMPLETE", f"missing {', '.join(gap.missing)}"
         ) from None
 
 
@@ -458,7 +461,7 @@ class StackProbes:
     """What ``up`` reads from the processes it starts; each default is the real read.
 
     The listener, the HTTP fetch, the one-shot operator commands and the two connector
-    reads are the process edges of the stack; the identity of the sandbox is never one.
+    reads are the process edges of the stack; the identity of arbora-city is never one.
     """
 
     listening: Callable[[int], bool] = _listening
@@ -469,7 +472,9 @@ class StackProbes:
     fixture_mode: Callable[[FixtureEntry], bool] = _fixture_mode
     timeout_s: float = READY_TIMEOUT_S
     pause_s: float = 1.0
-    covered: Callable[[Mapping[str, Any], SandboxFleetProfile], None] = _check_coverage
+    covered: Callable[[Mapping[str, Any], ArboraCityFleetProfile], None] = (
+        _check_coverage
+    )
 
 
 def _await(condition: Callable[[], bool], probes: StackProbes) -> bool:
@@ -501,7 +506,7 @@ def fixture_fleet_command(entry: FixtureEntry) -> list[str]:
     )
 
 
-def _write_mcp_config(config_dir: Path, profile: SandboxFleetProfile) -> None:
+def _write_mcp_config(config_dir: Path, profile: ArboraCityFleetProfile) -> None:
     """The MCP config the onboarding reads: each fixture connector at its loopback URL."""
     servers = {
         e.server: {
@@ -514,8 +519,8 @@ def _write_mcp_config(config_dir: Path, profile: SandboxFleetProfile) -> None:
     (config_dir / "mcp_config.json").write_text(json.dumps({"mcpServers": servers}))
 
 
-def _sandbox_policy(profile: SandboxFleetProfile) -> dict[str, Any]:
-    """The policy the sandbox renders for its own start-up work (ARBORA-DEPLOY-R019.11).
+def _arbora_city_policy(profile: ArboraCityFleetProfile) -> dict[str, Any]:
+    """The policy arbora-city renders for its own start-up work (ARBORA-DEPLOY-R019.11).
 
     Built from the shipped default policy with one addition: an auto-notify
     ``connector_pack_import`` rule per declared fixture connector, each carrying
@@ -551,16 +556,16 @@ def _sandbox_policy(profile: SandboxFleetProfile) -> dict[str, Any]:
     }
 
 
-def _write_action_policy(config_dir: Path, profile: SandboxFleetProfile) -> Path:
+def _write_action_policy(config_dir: Path, profile: ArboraCityFleetProfile) -> Path:
     """Write the one policy file (ARBORA-DEPLOY-R019.11) and return its path."""
     config_dir.mkdir(parents=True, exist_ok=True)
     path = config_dir / ACTION_POLICY_FILENAME
-    path.write_text(json.dumps(_sandbox_policy(profile)))
+    path.write_text(json.dumps(_arbora_city_policy(profile)))
     return path
 
 
 def start_fixture_fleet(
-    profile: SandboxFleetProfile,
+    profile: ArboraCityFleetProfile,
     config_dir: Path,
     launcher: Launcher,
     probes: StackProbes,
@@ -569,19 +574,21 @@ def start_fixture_fleet(
 
     ARBORA-DEPLOY-R019.8: the connectors are the bundled fixture profiles of the connector
     SDK, one process each; the MCP config lists exactly them. A connector that does not
-    listen refuses ``SANDBOX_FLEET_INCOMPLETE`` naming it. Registrations are written by the
-    onboarding step into the sandbox store only.
+    listen refuses ``ARBORA_CITY_FLEET_INCOMPLETE`` naming it. Registrations are written by the
+    onboarding step into the arbora-city store only.
     """
     _write_mcp_config(config_dir, profile)
     pids = [launcher(fixture_fleet_command(e), {}) for e in profile.entries]
     down = [f"{e.role} (down)" for e in profile.entries if not _listens(e, probes)]
     if down:
-        raise SandboxPrincipalRefusal("SANDBOX_FLEET_INCOMPLETE", ", ".join(down))
+        raise ArboraCityPrincipalRefusal(
+            "ARBORA_CITY_FLEET_INCOMPLETE", ", ".join(down)
+        )
     return pids
 
 
 def onboard_command(operation: str, serving_url: str, *flags: str) -> list[str]:
-    """One ``arbora-production-ops`` operation against the sandbox Arbora."""
+    """One ``arbora-production-ops`` operation against the arbora-city Arbora."""
     return python_command(
         "-m",
         "arbora.mcp_server.production_ops_cli",
@@ -603,9 +610,9 @@ def _census_or_none(serving_url: str, probes: StackProbes) -> Mapping[str, int] 
 
 
 def _census_when_ready(
-    profile: SandboxFleetProfile, serving_url: str, probes: StackProbes
+    profile: ArboraCityFleetProfile, serving_url: str, probes: StackProbes
 ) -> Mapping[str, int]:
-    """The fleet census, read within the sandbox's readiness deadline.
+    """The fleet census, read within arbora-city's readiness deadline.
 
     The one-shot onboarding can finish before the serving process's catalog does. While
     it warms, the served API refuses the census (HTTP 503); a catalog that was read during
@@ -626,12 +633,12 @@ def _census_when_ready(
 
 
 def prove_fixture_fleet(
-    profile: SandboxFleetProfile,
+    profile: ArboraCityFleetProfile,
     manifest: Mapping[str, Any],
     serving_url: str,
     probes: StackProbes,
 ) -> None:
-    """Prove the onboarded fleet covers the city, or refuse ``SANDBOX_FLEET_INCOMPLETE``.
+    """Prove the onboarded fleet covers the city, or refuse ``ARBORA_CITY_FLEET_INCOMPLETE``.
 
     ARBORA-DEPLOY-R019.8: ``check_fleet_coverage`` accepts the profiles against the
     manifest, ``fleet.catalog.list`` returns a tool for every profile — waited out
@@ -651,17 +658,19 @@ def prove_fixture_fleet(
         if probes.listening(e.port) and not probes.fixture_mode(e)
     ]
     if faults:
-        raise SandboxPrincipalRefusal("SANDBOX_FLEET_INCOMPLETE", ", ".join(faults))
+        raise ArboraCityPrincipalRefusal(
+            "ARBORA_CITY_FLEET_INCOMPLETE", ", ".join(faults)
+        )
 
 
 def start_web_ui(webui_port: int, probes: StackProbes) -> str:
-    """Require the live city route on the sandbox web UI, and return its address.
+    """Require the live city route on the arbora-city web UI, and return its address.
 
     ARBORA-DEPLOY-R019.7: the web UI co-service (overstory) starts with the serving process in
     explicit no-auth mode on loopback, and the demo flag of the city route is scrubbed from
     its environment, so the city reads live data. ``up`` fetches ``/apps/city`` and requires a
     success status and the city page shell; anything else refuses
-    ``SANDBOX_CITY_ROUTE_UNAVAILABLE`` naming the status of the fetch.
+    ``ARBORA_CITY_ROUTE_UNAVAILABLE`` naming the status of the fetch.
     """
     url = f"http://{LOOPBACK}:{webui_port}{CITY_ROUTE}"
     outcome: list[tuple[int | None, str]] = [(None, "")]
@@ -673,8 +682,8 @@ def start_web_ui(webui_port: int, probes: StackProbes) -> str:
 
     if not _await(served, probes):
         status = outcome[0][0]
-        raise SandboxPrincipalRefusal(
-            "SANDBOX_CITY_ROUTE_UNAVAILABLE",
+        raise ArboraCityPrincipalRefusal(
+            "ARBORA_CITY_ROUTE_UNAVAILABLE",
             f"{CITY_ROUTE} answered {status if status is not None else 'no status'}",
         )
     return url
@@ -683,19 +692,19 @@ def start_web_ui(webui_port: int, probes: StackProbes) -> str:
 DEFAULT_PROBES = StackProbes()
 
 
-def sandbox_health(profile: SandboxFleetProfile) -> dict[str, Any]:
-    """The sandbox health read: the mode, and a fleet that is fixture-only by construction."""
+def arbora_city_health(profile: ArboraCityFleetProfile) -> dict[str, Any]:
+    """The arbora-city health read: the mode, and a fleet that is fixture-only by construction."""
     return {
-        "mode": SANDBOX_MODE,
+        "mode": ARBORA_CITY_MODE,
         "fleet": {"fixture_only": True, "connectors": sorted(profile.connectors)},
     }
 
 
-def _fixture_ports(profile: SandboxFleetProfile) -> dict[str, int]:
+def _fixture_ports(profile: ArboraCityFleetProfile) -> dict[str, int]:
     return {e.server: e.port for e in profile.entries}
 
 
-def _ports(args: argparse.Namespace, profile: SandboxFleetProfile) -> dict[str, int]:
+def _ports(args: argparse.Namespace, profile: ArboraCityFleetProfile) -> dict[str, int]:
     ports = {
         "engine": args.port or _free_port(),
         "serving": getattr(args, "serving_port", 0) or _free_port(),
@@ -721,16 +730,16 @@ def _checked_release_index(url: str | None) -> None:
     try:
         PackageIndex.on_loopback(url)
     except ReleaseRecordRefused:
-        raise SandboxPrincipalRefusal(
-            "SANDBOX_NOT_LOOPBACK", "the release index is not http on loopback"
+        raise ArboraCityPrincipalRefusal(
+            "ARBORA_CITY_NOT_LOOPBACK", "the release index is not http on loopback"
         ) from None
 
 
 def _principals(args: argparse.Namespace) -> tuple[Any, ...]:
-    pairs = [(args.principal, SANDBOX_TENANTS[0])]
+    pairs = [(args.principal, ARBORA_CITY_TENANTS[0])]
     if args.second_tenant_principal:
-        pairs.append((args.second_tenant_principal, SANDBOX_TENANTS[1]))
-    return mint_sandbox_principals(pairs, profile="sandbox", bind_host=LOOPBACK)
+        pairs.append((args.second_tenant_principal, ARBORA_CITY_TENANTS[1]))
+    return mint_arbora_city_principals(pairs, profile="arbora-city", bind_host=LOOPBACK)
 
 
 def _record(state: Path, record: Mapping[str, Any]) -> None:
@@ -741,16 +750,16 @@ def _onboarding_commands(
     serving_url: str, release_index: str | None
 ) -> tuple[list[str], list[str]]:
     """The two one-shot passes; only the fleet pass reads a release index."""
-    index = ("--sandbox-release-index", release_index) if release_index else ()
+    index = ("--arbora-city-release-index", release_index) if release_index else ()
     return (
         onboard_command("provision-semantic-content", serving_url),
-        onboard_command("onboard-fleet", serving_url, "--sandbox", *index),
+        onboard_command("onboard-fleet", serving_url, "--arbora-city", *index),
     )
 
 
 def _serve_and_onboard(
     served: tuple[str, int],
-    profile: SandboxFleetProfile,
+    profile: ArboraCityFleetProfile,
     manifest: Mapping[str, Any],
     probes: StackProbes,
     environment: Mapping[str, str],
@@ -760,21 +769,21 @@ def _serve_and_onboard(
     serving_url, webui_port = served
     for command in _onboarding_commands(serving_url, release_index):
         if probes.run(command, environment) != 0:
-            raise SandboxPrincipalRefusal(
-                "SANDBOX_FLEET_INCOMPLETE", f"{command[4]} failed; see its output"
+            raise ArboraCityPrincipalRefusal(
+                "ARBORA_CITY_FLEET_INCOMPLETE", f"{command[4]} failed; see its output"
             )
     prove_fixture_fleet(profile, manifest, serving_url, probes)
     start_web_ui(webui_port, probes)
 
 
-def _fleet_names(profile: SandboxFleetProfile) -> list[str]:
+def _fleet_names(profile: ArboraCityFleetProfile) -> list[str]:
     return [e.server for e in profile.entries]
 
 
 def _launch_stack(
     record: dict[str, Any],
     state: Path,
-    fleet: tuple[SandboxFleetProfile, StackProbes, Launcher],
+    fleet: tuple[ArboraCityFleetProfile, StackProbes, Launcher],
     serving: tuple[Path, Mapping[str, int], Mapping[str, Any]],
 ) -> None:
     """Launch the fixture fleet, then the serving process, recording each as it starts."""
@@ -795,7 +804,7 @@ def _start(
     engine: LocalEngine,
     launcher: Launcher,
     ports: Mapping[str, int],
-    stack: tuple[SandboxFleetProfile, Mapping[str, Any], StackProbes],
+    stack: tuple[ArboraCityFleetProfile, Mapping[str, Any], StackProbes],
 ) -> dict[str, Any]:
     """The work of the ``start`` event: the engine, the fixture fleet, the serving process."""
     profile, manifest, probes = stack
@@ -809,7 +818,7 @@ def _start(
         "processes": [],
         "ports": sorted(set(ports.values())),
     }
-    rendered = render_sandbox(
+    rendered = render_arbora_city(
         engine_port=ports["engine"],
         webui_port=ports["webui"],
         config_dir=root / DEFAULT_CONFIG_DIR,
@@ -836,7 +845,7 @@ def _start(
         "webui": rendered["listeners"]["webui"],
         "city": f"http://{LOOPBACK}:{ports['webui']}{CITY_ROUTE}",
         "fleet": _fleet_names(profile),
-        "health": sandbox_health(profile),
+        "health": arbora_city_health(profile),
         "environment": rendered["environment"],
         "principals": [
             {"principal": p.principal, "tenant": p.tenant, "role": p.role}
@@ -860,7 +869,7 @@ def up(
     environment on loopback with the web UI co-service enabled; its PID is
     recorded so ``down`` stops exactly that process. The summary names no secret.
     ARBORA-DEPLOY-R019.5: the bind plan is checked before any process starts.
-    ARBORA-DEPLOY-R019.6: the run is a ``SandboxRun``; each event is applied only after
+    ARBORA-DEPLOY-R019.6: the run is a ``ArboraCityRun``; each event is applied only after
     the work it names has succeeded, and a failure while starting applies ``fail``.
     ARBORA-DEPLOY-R019.7 and R019.8: the fixture fleet, the onboarding and the city route.
     ``listener_hosts`` can only name an address for the bind plan to check; the plan
@@ -868,25 +877,26 @@ def up(
     """
     resolve_engine()
     manifest = probes.manifest()
-    profile = load_sandbox_profile(manifest=manifest)
+    profile = load_arbora_city_profile(manifest=manifest)
     profile = on_ports(profile, _free_ports(len(profile.entries)))
     root = _root(args.root)
     ports = _ports(args, profile)
     _checked_binds(ports, listener_hosts)
     _checked_release_index(getattr(args, "release_index", None))
     if (root / STATE_FILE).exists():
-        raise SandboxPrincipalRefusal(
-            "SANDBOX_PRINCIPAL_DUPLICATE", "a sandbox is already up; run down first"
+        raise ArboraCityPrincipalRefusal(
+            "ARBORA_CITY_PRINCIPAL_DUPLICATE",
+            "an arbora-city is already up; run down first",
         )
     _principals(args)
-    run = SandboxRun.resume(root)
+    run = ArboraCityRun.resume(root)
     root.mkdir(parents=True, exist_ok=True)
-    run.apply(SandboxEvent.START)
+    run.apply(ArboraCityEvent.START)
     try:
         summary = _start(args, engine, launcher, ports, (profile, manifest, probes))
-        run.apply(SandboxEvent.READY)
+        run.apply(ArboraCityEvent.READY)
     except BaseException:
-        run.apply(SandboxEvent.FAIL)
+        run.apply(ArboraCityEvent.FAIL)
         raise
     print(json.dumps(summary), flush=True)
     if hold:
@@ -909,7 +919,7 @@ def _hold() -> None:
 
 
 def _signalled_holder(record: Mapping[str, Any]) -> bool:
-    """True when another live process holds the sandbox and was asked to stop it."""
+    """True when another live process holds arbora-city and was asked to stop it."""
     if not record or record["pid"] == os.getpid():
         return False
     with contextlib.suppress(ProcessLookupError):
@@ -945,7 +955,7 @@ def _alive(pid: int) -> bool:
 def _remaining(
     record: Mapping[str, Any], alive: Alive, listening: Listening
 ) -> list[str]:
-    """Each process of the record that still runs and each sandbox port that still listens."""
+    """Each process of the record that still runs and each arbora-city port that still listens."""
     return [
         f"process {pid}" for pid in record.get("processes", []) if alive(int(pid))
     ] + [f"port {port}" for port in record.get("ports", []) if listening(int(port))]
@@ -954,8 +964,8 @@ def _remaining(
 def _prove_gone(record: Mapping[str, Any], proof: tuple[Alive, Listening]) -> None:
     """Wait up to :data:`TEARDOWN_WAIT_S` for the record to leave nothing behind.
 
-    ARBORA-DEPLOY-R019.10: a process that still runs or a sandbox port that still
-    listens refuses ``SANDBOX_TEARDOWN_INCOMPLETE``, naming each.
+    ARBORA-DEPLOY-R019.10: a process that still runs or an arbora-city port that still
+    listens refuses ``ARBORA_CITY_TEARDOWN_INCOMPLETE``, naming each.
     """
     alive, listening = proof
     deadline = time.monotonic() + TEARDOWN_WAIT_S
@@ -964,8 +974,8 @@ def _prove_gone(record: Mapping[str, Any], proof: tuple[Alive, Listening]) -> No
         time.sleep(0.2)
         left = _remaining(record, alive, listening)
     if left:
-        raise SandboxPrincipalRefusal(
-            "SANDBOX_TEARDOWN_INCOMPLETE", "still running: " + ", ".join(left)
+        raise ArboraCityPrincipalRefusal(
+            "ARBORA_CITY_TEARDOWN_INCOMPLETE", "still running: " + ", ".join(left)
         )
 
 
@@ -992,22 +1002,22 @@ def _stored(root: Path) -> dict[str, Any]:
 
 
 def _stop(
-    run: SandboxRun,
+    run: ArboraCityRun,
     root: Path,
     record: Mapping[str, Any],
     engine: LocalEngine,
     terminate: Terminator,
     proof: tuple[Alive, Listening] = (_alive, _listening),
 ) -> bool:
-    if run.state is not SandboxState.STOPPING:
-        run.apply(SandboxEvent.STOP)
+    if run.state is not ArboraCityState.STOPPING:
+        run.apply(ArboraCityEvent.STOP)
     try:
         _teardown(record, engine, terminate, proof)
         (root / STATE_FILE).unlink(missing_ok=True)
     except BaseException:
-        run.apply(SandboxEvent.FAIL)
+        run.apply(ArboraCityEvent.FAIL)
         raise
-    run.apply(SandboxEvent.STOPPED)
+    run.apply(ArboraCityEvent.STOPPED)
     (root / RUN_STATE_FILE).unlink(missing_ok=True)
     return True
 
@@ -1026,9 +1036,9 @@ def down(
     a teardown that fails applies ``fail``.
     """
     root = _root(args.root)
-    run = SandboxRun.resume(root)
+    run = ArboraCityRun.resume(root)
     record = _stored(root)
-    if run.state is SandboxState.IDLE and not record:
+    if run.state is ArboraCityState.IDLE and not record:
         print("nothing runs", flush=True)
         return False
     return _signalled_holder(record) or _stop(
@@ -1043,7 +1053,7 @@ def main(argv: Sequence[str] | None, engine: LocalEngine) -> int:
             up(args, engine)
         else:
             down(args, engine)
-    except (SandboxPrincipalRefusal, SandboxTransitionRefused) as refusal:
+    except (ArboraCityPrincipalRefusal, ArboraCityTransitionRefused) as refusal:
         print(str(refusal), file=sys.stderr)
         return 2
     return 0

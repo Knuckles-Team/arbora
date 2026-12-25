@@ -29,7 +29,7 @@ def test_host_deployment_scripts_point_to_arbora_modules() -> None:
         "arbora-production-ops": "arbora.mcp_server.production_ops_cli:main",
         "arbora-identity": "arbora.identity_cli:main",
         "arbora-evals": "arbora.evals.cli:main",
-        "arbora-sandbox": "arbora.mcp_server.sandbox_cli:main",
+        "arbora-city": "arbora.mcp_server.arbora_city_cli:main",
         "arbora-connector-count-pins": "arbora.fleet.connector_count_pins:main",
         "arbora-release-canary": "arbora.deployment.release_canary:main",
         "arbora-capability-layers": "arbora.architecture.capability_layers:main",

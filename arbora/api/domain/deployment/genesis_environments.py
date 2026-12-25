@@ -280,16 +280,16 @@ class ValidationInputs:
     functional_checks: tuple[FunctionalCheck, ...]
 
 
-SANDBOX_AUTH_MODE_NONE_REFUSED = "SANDBOX_AUTH_MODE_NONE_REFUSED"
-SANDBOX_PRODUCTION_REFERENCE = "SANDBOX_PRODUCTION_REFERENCE"
-SANDBOX_CONNECTOR_NOT_FIXTURE = "SANDBOX_CONNECTOR_NOT_FIXTURE"
-#: The scopes of the one sandbox user (ARBORA-DEPLOY-R022): reads and the city operations.
-SANDBOX_READ_SCOPES = ("kg:read",)
-SANDBOX_CITY_SCOPES = ("fleet:read", "fleet:control")
+ARBORA_CITY_AUTH_MODE_NONE_REFUSED = "ARBORA_CITY_AUTH_MODE_NONE_REFUSED"
+ARBORA_CITY_PRODUCTION_REFERENCE = "ARBORA_CITY_PRODUCTION_REFERENCE"
+ARBORA_CITY_CONNECTOR_NOT_FIXTURE = "ARBORA_CITY_CONNECTOR_NOT_FIXTURE"
+#: The scopes of the one arbora-city user (ARBORA-DEPLOY-R022): reads and the city operations.
+ARBORA_CITY_READ_SCOPES = ("kg:read",)
+ARBORA_CITY_OPERATION_SCOPES = ("fleet:read", "fleet:control")
 
 
-class SandboxProfileRefusal(EnvironmentProfileError):
-    """A typed refusal of the ``sandbox`` section; ``code`` is one of the three codes."""
+class ArboraCityProfileRefusal(EnvironmentProfileError):
+    """A typed refusal of the ``arbora-city`` section; ``code`` is one of the three codes."""
 
     def __init__(self, code: str, detail: str) -> None:
         self.code = code
@@ -297,8 +297,8 @@ class SandboxProfileRefusal(EnvironmentProfileError):
 
 
 @dataclass(frozen=True)
-class SandboxConnector:
-    """One connector of the sandbox fleet: served from fixtures, reporting ``fixture_mode``."""
+class ArboraCityConnector:
+    """One connector of the arbora-city fleet: served from fixtures, reporting ``fixture_mode``."""
 
     name: str
     serving_mode: str
@@ -306,8 +306,8 @@ class SandboxConnector:
 
 
 @dataclass(frozen=True)
-class SandboxUser:
-    """The one sandbox user: a normal principal with read and city scopes, no admin role."""
+class ArboraCityUser:
+    """The one arbora-city user: a normal principal with read and city scopes, no admin role."""
 
     name: str
     scopes: tuple[str, ...]
@@ -315,8 +315,8 @@ class SandboxUser:
 
 
 @dataclass(frozen=True)
-class SandboxInputs:
-    """The closed ``sandbox`` section: an instance of the city on real infrastructure."""
+class ArboraCityInputs:
+    """The closed ``arbora-city`` section: an instance of the city on real infrastructure."""
 
     namespace: str
     store: str
@@ -324,8 +324,8 @@ class SandboxInputs:
     auth_mode: str
     secret_path: str
     ingress_gate: str
-    connectors: tuple[SandboxConnector, ...]
-    user: SandboxUser
+    connectors: tuple[ArboraCityConnector, ...]
+    user: ArboraCityUser
 
 
 @dataclass(frozen=True)
@@ -344,7 +344,7 @@ class EnvironmentProfile:
     public_ingress: PublicIngressProfile
     validation: ValidationInputs
     source: Path = field(compare=False)
-    sandbox: SandboxInputs | None = None
+    arbora_city: ArboraCityInputs | None = None
 
 
 _TOP_LEVEL_SECTIONS = (
@@ -813,7 +813,7 @@ def _validation_from_mapping(raw: Any, source: Path) -> ValidationInputs:
     )
 
 
-_SANDBOX_KEYS = (
+_ARBORA_CITY_KEYS = (
     "namespace",
     "store",
     "restore",
@@ -825,44 +825,50 @@ _SANDBOX_KEYS = (
 )
 
 
-def _sandbox_connector(raw: Any, source: Path) -> SandboxConnector:
+def _arbora_city_connector(raw: Any, source: Path) -> ArboraCityConnector:
     section = _SectionMapping.from_raw(
-        raw, ("name", "serving_mode", "fixture_mode"), "sandbox.connectors", source
+        raw, ("name", "serving_mode", "fixture_mode"), "arbora-city.connectors", source
     )
-    return SandboxConnector(
+    return ArboraCityConnector(
         **section.strings("name", "serving_mode"),
         fixture_mode=section.boolean("fixture_mode"),
     )
 
 
-def _sandbox_from_mapping(raw: Any, source: Path) -> SandboxInputs:
-    section = _SectionMapping.from_raw(raw, _SANDBOX_KEYS, "sandbox", source)
+def _arbora_city_from_mapping(raw: Any, source: Path) -> ArboraCityInputs:
+    section = _SectionMapping.from_raw(raw, _ARBORA_CITY_KEYS, "arbora-city", source)
     connectors = section.values["connectors"]
     if not isinstance(connectors, list) or not connectors:
         raise EnvironmentProfileError(
-            f"{source}: sandbox.connectors must be a non-empty list."
+            f"{source}: arbora-city.connectors must be a non-empty list."
         )
     user = _SectionMapping.from_raw(
-        section.values["user"], ("name", "scopes", "roles"), "sandbox.user", source
+        section.values["user"], ("name", "scopes", "roles"), "arbora-city.user", source
     )
-    return SandboxInputs(
+    return ArboraCityInputs(
         **section.strings(
             "namespace", "store", "restore", "auth_mode", "secret_path", "ingress_gate"
         ),
-        connectors=tuple(_sandbox_connector(c, source) for c in connectors),
-        user=SandboxUser(
+        connectors=tuple(_arbora_city_connector(c, source) for c in connectors),
+        user=ArboraCityUser(
             user.string("name"), user.string_tuple("scopes"), user.string_tuple("roles")
         ),
     )
 
 
 def _core_sections(raw: Mapping[str, Any]) -> dict[str, Any]:
-    """The sections every profile holds: the optional ``sandbox`` section is not one."""
-    return {key: value for key, value in raw.items() if key != "sandbox"}
+    """The sections every profile holds: the optional ``arbora-city`` section is not one."""
+    return {key: value for key, value in raw.items() if key != "arbora-city"}
 
 
-def _optional_sandbox(raw: Mapping[str, Any], source: Path) -> SandboxInputs | None:
-    return _sandbox_from_mapping(raw["sandbox"], source) if "sandbox" in raw else None
+def _optional_arbora_city(
+    raw: Mapping[str, Any], source: Path
+) -> ArboraCityInputs | None:
+    return (
+        _arbora_city_from_mapping(raw["arbora-city"], source)
+        if "arbora-city" in raw
+        else None
+    )
 
 
 def _profile_from_mapping(
@@ -886,7 +892,7 @@ def _profile_from_mapping(
         public_ingress=public_ingress_profile_from_mapping(raw["public_ingress"]),
         validation=_validation_from_mapping(raw["validation"], source),
         source=source,
-        sandbox=_optional_sandbox(raw, source),
+        arbora_city=_optional_arbora_city(raw, source),
     )
 
 
@@ -1239,99 +1245,101 @@ def _validate_functional_checks(profile: EnvironmentProfile, source: Path) -> No
         )
 
 
-def _sandbox_reference_field(
-    secret: SecretReference, sandbox: SandboxInputs
+def _arbora_city_reference_field(
+    secret: SecretReference, arbora_city: ArboraCityInputs
 ) -> str | None:
-    """The field of a secret reference that leaves the sandbox, or ``None`` when it stays."""
+    """The field of a secret reference that leaves arbora-city, or ``None`` when it stays."""
     scheme, _, path = secret.ref.partition("://")
     inside = {
-        "vault": path.startswith(f"{sandbox.secret_path}/"),
-        "secret": path.startswith(f"{sandbox.secret_path}/"),
-        "k8s-secret": path.startswith(f"{sandbox.namespace}/"),
+        "vault": path.startswith(f"{arbora_city.secret_path}/"),
+        "secret": path.startswith(f"{arbora_city.secret_path}/"),
+        "k8s-secret": path.startswith(f"{arbora_city.namespace}/"),
     }
     return None if inside.get(scheme, False) else f"secrets.required[{secret.name}].ref"
 
 
-def _validate_sandbox_identity(sandbox: SandboxInputs, source: Path) -> None:
-    if sandbox.auth_mode == "none":
-        raise SandboxProfileRefusal(
-            SANDBOX_AUTH_MODE_NONE_REFUSED,
+def _validate_arbora_city_identity(arbora_city: ArboraCityInputs, source: Path) -> None:
+    if arbora_city.auth_mode == "none":
+        raise ArboraCityProfileRefusal(
+            ARBORA_CITY_AUTH_MODE_NONE_REFUSED,
             f"{source}: the instance runs the identity gate of every deployment.",
         )
-    if sandbox.ingress_gate != "identity":
+    if arbora_city.ingress_gate != "identity":
         raise EnvironmentProfileError(
-            f"{source}: sandbox.ingress_gate must be 'identity', got {sandbox.ingress_gate!r}."
+            f"{source}: arbora-city.ingress_gate must be 'identity', got {arbora_city.ingress_gate!r}."
         )
-    user = sandbox.user
-    needed = {*SANDBOX_READ_SCOPES, *SANDBOX_CITY_SCOPES}
+    user = arbora_city.user
+    needed = {*ARBORA_CITY_READ_SCOPES, *ARBORA_CITY_OPERATION_SCOPES}
     if not needed <= set(user.scopes) or any(
         scope.endswith(":admin") for scope in user.scopes
     ):
         raise EnvironmentProfileError(
-            f"{source}: sandbox.user needs the read and city scopes {sorted(needed)} and no admin scope."
+            f"{source}: arbora-city.user needs the read and city scopes {sorted(needed)} and no admin scope."
         )
     if "admin" in user.roles:
-        raise EnvironmentProfileError(f"{source}: sandbox.user holds no admin role.")
+        raise EnvironmentProfileError(
+            f"{source}: arbora-city.user holds no admin role."
+        )
 
 
-def _validate_sandbox_store(
-    profile: EnvironmentProfile, sandbox: SandboxInputs, source: Path
+def _validate_arbora_city_store(
+    profile: EnvironmentProfile, arbora_city: ArboraCityInputs, source: Path
 ) -> None:
-    if sandbox.namespace != profile.target.namespace:
+    if arbora_city.namespace != profile.target.namespace:
         raise EnvironmentProfileError(
-            f"{source}: sandbox.namespace must be the target namespace of its own."
+            f"{source}: arbora-city.namespace must be the target namespace of its own."
         )
-    if (sandbox.store, sandbox.restore) != ("fresh", "none"):
+    if (arbora_city.store, arbora_city.restore) != ("fresh", "none"):
         raise EnvironmentProfileError(
-            f"{source}: the sandbox store is fresh at each deploy and never restores a backup."
+            f"{source}: the arbora-city store is fresh at each deploy and never restores a backup."
         )
 
 
-def _validate_sandbox(profile: EnvironmentProfile, source: Path) -> None:
-    """The closed ``sandbox`` section: refusals R022 names, then the shape rules."""
-    sandbox = profile.sandbox
-    if sandbox is None:
+def _validate_arbora_city(profile: EnvironmentProfile, source: Path) -> None:
+    """The closed ``arbora-city`` section: refusals R022 names, then the shape rules."""
+    arbora_city = profile.arbora_city
+    if arbora_city is None:
         return
-    _validate_sandbox_identity(sandbox, source)
+    _validate_arbora_city_identity(arbora_city, source)
     for secret in profile.secrets.required:
-        field_name = _sandbox_reference_field(secret, sandbox)
+        field_name = _arbora_city_reference_field(secret, arbora_city)
         if field_name:
-            raise SandboxProfileRefusal(
-                SANDBOX_PRODUCTION_REFERENCE, f"{source}: {field_name}"
+            raise ArboraCityProfileRefusal(
+                ARBORA_CITY_PRODUCTION_REFERENCE, f"{source}: {field_name}"
             )
-    for connector in sandbox.connectors:
+    for connector in arbora_city.connectors:
         if connector.serving_mode != "fixture" or connector.fixture_mode is not True:
-            raise SandboxProfileRefusal(
-                SANDBOX_CONNECTOR_NOT_FIXTURE, f"{source}: {connector.name}"
+            raise ArboraCityProfileRefusal(
+                ARBORA_CITY_CONNECTOR_NOT_FIXTURE, f"{source}: {connector.name}"
             )
-    _validate_sandbox_store(profile, sandbox, source)
+    _validate_arbora_city_store(profile, arbora_city, source)
 
 
-def sandbox_plan(profile: EnvironmentProfile) -> dict[str, Any]:
-    """The deployment plan of the sandbox instance: references and modes, no secret value."""
-    sandbox = profile.sandbox
-    if sandbox is None:
+def arbora_city_plan(profile: EnvironmentProfile) -> dict[str, Any]:
+    """The deployment plan of the arbora-city instance: references and modes, no secret value."""
+    arbora_city = profile.arbora_city
+    if arbora_city is None:
         raise EnvironmentProfileError(
-            f"{profile.source}: the profile has no sandbox section."
+            f"{profile.source}: the profile has no arbora-city section."
         )
     return {
-        "namespace": sandbox.namespace,
-        "store": {"mode": sandbox.store, "restore": None},
+        "namespace": arbora_city.namespace,
+        "store": {"mode": arbora_city.store, "restore": None},
         "fleet": [
             {"connector": c.name, "serving_mode": c.serving_mode, "fixture_mode": True}
-            for c in sandbox.connectors
+            for c in arbora_city.connectors
         ],
         "user": {
-            "name": sandbox.user.name,
-            "scopes": list(sandbox.user.scopes),
-            "roles": list(sandbox.user.roles),
+            "name": arbora_city.user.name,
+            "scopes": list(arbora_city.user.scopes),
+            "roles": list(arbora_city.user.roles),
         },
         "ingress": {
             "host": profile.network.ingress_host,
-            "gate": sandbox.ingress_gate,
-            "auth_mode": sandbox.auth_mode,
+            "gate": arbora_city.ingress_gate,
+            "auth_mode": arbora_city.auth_mode,
         },
-        "secret_path": sandbox.secret_path,
+        "secret_path": arbora_city.secret_path,
     }
 
 
@@ -1352,7 +1360,7 @@ def validate_environment_profile(profile: EnvironmentProfile) -> None:
     _validate_target_cell(profile, source)
     _validate_release(profile, source)
     _validate_functional_checks(profile, source)
-    _validate_sandbox(profile, source)
+    _validate_arbora_city(profile, source)
 
 
 def profile_summary(profile: EnvironmentProfile) -> dict[str, Any]:

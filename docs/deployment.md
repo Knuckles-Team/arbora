@@ -75,27 +75,27 @@ through both the development (Compose) and production (Kubernetes/Helm)
 profiles end to end, including the emergency administrator (`arbora-identity setup`), default
 authorization policy, secrets backend selection, and first-boot verification.
 
-## Local sandbox
+## Local arbora-city
 
-`arbora-sandbox up` starts a throwaway engine on a loopback port (`--port`, a
-free port by default) and mints sandbox principals; `arbora-sandbox down` stops
+`arbora-city up` starts a throwaway engine on a loopback port (`--port`, a
+free port by default) and mints arbora-city principals; `arbora-city down` stops
 it and deletes the store. The engine must be the version this package pins:
-otherwise `up` refuses with `SANDBOX_ENGINE_VERSION_MISMATCH` and names both
+otherwise `up` refuses with `ARBORA_CITY_ENGINE_VERSION_MISMATCH` and names both
 versions.
 
-`up` renders the sandbox environment first and refuses any non-loopback bind
-with `SANDBOX_PRINCIPAL_NOT_LOOPBACK`. The serving process and the web UI
+`up` renders the arbora-city environment first and refuses any non-loopback bind
+with `ARBORA_CITY_PRINCIPAL_NOT_LOOPBACK`. The serving process and the web UI
 co-service both run in explicit no-auth mode, so the environment sets
 `ARBORA_AUTH_MODE=none`, `WEBUI_AUTH_MODE=none`, `ENABLE_WEB_UI=true`,
-`ARBORA_CONFIG_DIR` (a directory inside the sandbox state directory, so no
-host configuration or credential reaches the sandbox),
+`ARBORA_CONFIG_DIR` (a directory inside the arbora-city state directory, so no
+host configuration or credential reaches arbora-city),
 `ARBORA_WEBUI_PORT` (`--webui-port`, 8080 by default) and
 `GRAPH_SERVICE_ENDPOINTS` for the engine port. The web UI co-service is the
 `webui` entry of the rendered `co_services`; its listener is its own loopback
 port, never the serving process's port.
 
-`up` also renders one action policy into the sandbox configuration directory
-and names it with `ACTION_POLICY_PATH`. It authorizes the sandbox's own
+`up` also renders one action policy into the arbora-city configuration directory
+and names it with `ACTION_POLICY_PATH`. It authorizes arbora-city's own
 start-up work unattended and audited: an import of each declared fixture
 connector, the two digest-bound start-up publications of the serving process,
 and nothing else. Every shipped hold stays — an action outside that set,
@@ -103,16 +103,16 @@ including a connector-pack import of an undeclared connector, still waits for
 human approval.
 
 Before any process starts, the bind plan checks the listeners of the engine, the
-serving process, the web UI and each fixture connector. The sandbox reads no
+serving process, the web UI and each fixture connector. arbora-city reads no
 setting that widens a bind; a plan that holds any address other than `127.0.0.1`
-or `::1` refuses with `SANDBOX_NOT_LOOPBACK`, naming the listener and the address.
+or `::1` refuses with `ARBORA_CITY_NOT_LOOPBACK`, naming the listener and the address.
 
-A sandbox run is an explicit state machine (`Idle`, `Starting`, `Running`,
-`Driving`, `Stopping`, `Failed`) whose state file `sandbox-run.json` sits in the
-sandbox state directory. `up` applies each event only after the work it names has
+An arbora-city run is an explicit state machine (`Idle`, `Starting`, `Running`,
+`Driving`, `Stopping`, `Failed`) whose state file `arbora-city-run.json` sits in the
+arbora-city state directory. `up` applies each event only after the work it names has
 succeeded, and a failed start leaves the run `Failed`; `down` then stops what was
 started. An event the state does not accept refuses with
-`SANDBOX_TRANSITION_REFUSED`, naming the machine, the state and the event.
+`ARBORA_CITY_TRANSITION_REFUSED`, naming the machine, the state and the event.
 `down` on an idle run prints that nothing runs.
 
 `up` also starts the serving process (`--serving-port`, a free loopback port by
@@ -124,34 +124,34 @@ and deletes the store.
 coverage manifest (`mapping/coverage.json` of the arbora-city package), each on
 a free loopback port chosen at start, served from the bundled fixture profile of
 the connector SDK with no credential. It starts
-them before the serving process, so the MCP config in the sandbox configuration
+them before the serving process, so the MCP config in the arbora-city configuration
 directory lists exactly them. After the serving process listens, `up` provisions
-Arbora content, runs `arbora-production-ops onboard-fleet --sandbox`, and proves
+Arbora content, runs `arbora-production-ops onboard-fleet --arbora-city`, and proves
 the fleet covers the city: the SDK coverage check accepts the profiles,
 `fleet.catalog.list` returns a tool for every profile, and each connector reports
 `fixture_mode: true`. A profile that is missing, down or not in fixture mode
-refuses with `SANDBOX_FLEET_INCOMPLETE`, naming it.
+refuses with `ARBORA_CITY_FLEET_INCOMPLETE`, naming it.
 
 Last, `up` fetches `/apps/city` from the web UI co-service and requires a success
 status and the city page shell. The demo flag of the city route is never set and
-is removed from the environment of every process the sandbox starts, so the city
-reads live data. Any other answer refuses with `SANDBOX_CITY_ROUTE_UNAVAILABLE`,
+is removed from the environment of every process arbora-city starts, so the city
+reads live data. Any other answer refuses with `ARBORA_CITY_ROUTE_UNAVAILABLE`,
 naming the status.
 
 To try a connector SDK release that is not published yet, serve its wheel from a
-package index on this machine and name it: `arbora-sandbox up --release-index
-http://127.0.0.1:<port>/pypi`. The sandbox still records and verifies the release. The
+package index on this machine and name it: `arbora-city up --release-index
+http://127.0.0.1:<port>/pypi`. arbora-city still records and verifies the release. The
 address must be http on loopback; a deployment always reads the public index.
 
-The summary then prints the city address and the sandbox
-health (`mode: sandbox`, `fleet.fixture_only: true`) that the evaluation harness
+The summary then prints the city address and arbora-city
+health (`mode: arbora-city`, `fleet.fixture_only: true`) that the evaluation harness
 reads before it runs a task.
 
-Start and stop the sandbox with these two commands:
+Start and stop arbora-city with these two commands:
 
 ```bash
-arbora-sandbox up
-arbora-sandbox down
+arbora-city up
+arbora-city down
 ```
 
 Semantic-content provisioning allows 3 runs per hour for each target. Each `up`

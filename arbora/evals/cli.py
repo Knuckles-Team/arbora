@@ -68,7 +68,7 @@ def _replay(root: Path, directory: Path, baseline: str | None, out: str | None) 
 
 
 def _health(path: str) -> dict[str, object]:
-    """The sandbox health the ``arbora-sandbox up`` summary carries."""
+    """The arbora-city health the ``arbora-city up`` summary carries."""
     summary = json.loads(Path(path).read_text(encoding="utf-8"))
     health = summary.get("health", summary) if isinstance(summary, dict) else {}
     return health if isinstance(health, dict) else {}
@@ -116,7 +116,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     run = sub.add_parser("run")
     run.add_argument("--profile", default="reference")
     run.add_argument("--door", required=True)
-    run.add_argument("--health", required=True, help="the arbora-sandbox up summary")
+    run.add_argument("--health", required=True, help="the arbora-city up summary")
     run.add_argument("--engine-version", default="unknown")
     run.add_argument("--record")
     run.add_argument("--baseline")

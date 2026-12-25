@@ -5,7 +5,7 @@ through the real invocation chokepoint (ARBORA-OPS-R915.1): refresh-equivalent
 reads share a revision, two viewers receive the same snapshot, the heartbeat
 is subject-bound to the verified caller principal and fenced by
 ``expected_revision``, a stale or cross-subject write refuses, the anonymous
-sandbox cannot write, and no physical-location field is ever accepted.
+arbora-city cannot write, and no physical-location field is ever accepted.
 """
 
 from __future__ import annotations
@@ -368,15 +368,15 @@ def test_heartbeat_refuses_foreign_fields_and_unverified_callers() -> None:
         )
     assert port.calls == []
 
-    # The anonymous sandbox (unverified, non-human) is refused before the port.
-    sandbox = writer(
+    # The anonymous arbora-city (unverified, non-human) is refused before the port.
+    arbora_city = writer(
         principal="anonymous",
         principal_kind="robot",
         authenticated=False,
         delegated=True,
     )
     for code_caller in (
-        sandbox,
+        arbora_city,
         writer(principal_kind="robot"),
         writer(delegated=True),
     ):

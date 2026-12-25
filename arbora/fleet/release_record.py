@@ -244,7 +244,7 @@ class PackageIndex:
 
     @classmethod
     def on_loopback(cls, base_url: str) -> PackageIndex:
-        """The index of a release that is not published yet, for the sandbox only.
+        """The index of a release that is not published yet, for arbora-city only.
 
         Any address that is not plain http on loopback refuses, so this never
         points a recorder at another remote index (ARBORA-DEPLOY-R019.13).

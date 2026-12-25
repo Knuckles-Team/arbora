@@ -1,4 +1,4 @@
-"""Tasks run only against the no-auth sandbox with fixture connectors (ARBORA-FLEET-R093.3)."""
+"""Tasks run only against the no-auth arbora-city with fixture connectors (ARBORA-FLEET-R093.3)."""
 
 from __future__ import annotations
 
@@ -7,9 +7,9 @@ from typing import Any
 
 import pytest
 
-from arbora.deployment.sandbox import sandbox_health
-from arbora.deployment.sandbox_fleet import load_sandbox_profile
-from arbora.evals.target import EvalTargetRefused, require_sandbox
+from arbora.deployment.arbora_city import arbora_city_health
+from arbora.deployment.arbora_city_fleet import load_arbora_city_profile
+from arbora.evals.target import EvalTargetRefused, require_arbora_city
 
 
 class _Harness:
@@ -23,7 +23,7 @@ class _Harness:
         return "answer"
 
     def start(self, read_health: Callable[[], Mapping[str, Any]]) -> str:
-        require_sandbox(read_health)
+        require_arbora_city(read_health)
         return self.model()
 
 
@@ -46,41 +46,41 @@ def _unreadable() -> Mapping[str, Any]:
             id="another-mode",
         ),
         pytest.param(
-            {"mode": "sandbox", "fleet": {"fixture_only": False}},
-            "sandbox",
+            {"mode": "arbora-city", "fleet": {"fixture_only": False}},
+            "arbora-city",
             id="live-fleet",
         ),
-        pytest.param({"mode": "sandbox"}, "sandbox", id="no-fleet-report"),
+        pytest.param({"mode": "arbora-city"}, "arbora-city", id="no-fleet-report"),
         pytest.param(
-            {"mode": "sandbox", "fleet": {"fixture_only": "yes"}},
-            "sandbox",
+            {"mode": "arbora-city", "fleet": {"fixture_only": "yes"}},
+            "arbora-city",
             id="not-true",
         ),
         pytest.param({}, "unreported", id="nothing-reported"),
         pytest.param(None, "unreported", id="not-a-mapping"),
     ],
 )
-def test_a_non_sandbox_target_is_refused_before_any_model_call(
+def test_a_non_arbora_city_target_is_refused_before_any_model_call(
     health: Any, mode: str
 ) -> None:
     harness = _Harness()
     with pytest.raises(EvalTargetRefused) as refused:
         harness.start(lambda: health)
-    assert refused.value.code == "EVAL_TARGET_NOT_SANDBOX"
+    assert refused.value.code == "EVAL_TARGET_NOT_ARBORA_CITY"
     assert refused.value.mode == mode
     assert f"mode {mode}" in str(refused.value)
     assert harness.model_calls == 0
 
 
 @pytest.mark.spec("ARBORA-FLEET-R093.3")
-def test_an_unreadable_target_is_refused_and_the_sandbox_health_passes() -> None:
+def test_an_unreadable_target_is_refused_and_the_arbora_city_health_passes() -> None:
     harness = _Harness()
     with pytest.raises(EvalTargetRefused, match="unreported"):
         harness.start(_unreadable)
     assert harness.model_calls == 0
 
-    health = sandbox_health(load_sandbox_profile())
-    assert health["mode"] == "sandbox" and health["fleet"]["fixture_only"] is True
+    health = arbora_city_health(load_arbora_city_profile())
+    assert health["mode"] == "arbora-city" and health["fleet"]["fixture_only"] is True
     assert len(health["fleet"]["connectors"]) == 35
     assert harness.start(lambda: health) == "answer"
     assert harness.model_calls == 1

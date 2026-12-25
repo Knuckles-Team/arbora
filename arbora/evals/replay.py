@@ -83,7 +83,7 @@ def replay_report(
     *,
     baseline: Report | None = None,
 ) -> Report:
-    """Re-score the recorded transcripts with no model and no sandbox."""
+    """Re-score the recorded transcripts with no model and no arbora-city."""
     by_id = {task.id: task for task in suite.tasks}
     scores = []
     profile = engine = ""

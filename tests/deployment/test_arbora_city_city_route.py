@@ -1,4 +1,4 @@
-"""The sandbox serves the live city route on the sandbox Arbora (ARBORA-DEPLOY-R019.7)."""
+"""arbora-city serves the live city route on the arbora-city Arbora (ARBORA-DEPLOY-R019.7)."""
 
 from __future__ import annotations
 
@@ -10,16 +10,16 @@ from types import SimpleNamespace
 
 import pytest
 
-from arbora.deployment import sandbox
-from arbora.identity.sandbox_principal import SandboxPrincipalRefusal
+from arbora.deployment import arbora_city
+from arbora.identity.arbora_city_principal import ArboraCityPrincipalRefusal
 from arbora.mcp_server import composition
-from arbora.mcp_server.sandbox_cli import CompositionEngine
-from tests.deployment._sandbox_support import healthy_probes
+from arbora.mcp_server.arbora_city_cli import CompositionEngine
+from tests.deployment._arbora_city_support import healthy_probes
 
 
 @pytest.fixture
 def engine(monkeypatch: pytest.MonkeyPatch) -> CompositionEngine:
-    monkeypatch.setattr(sandbox, "resolve_engine", lambda *a, **k: "pinned")
+    monkeypatch.setattr(arbora_city, "resolve_engine", lambda *a, **k: "pinned")
     monkeypatch.setattr(
         composition,
         "ensure_local_engine",
@@ -50,8 +50,8 @@ def test_the_city_route_is_fetched_after_arbora_is_ready_and_its_address_printed
         fetched.append(url)
         return 200, '<!doctype html><div id="root"></div>'
 
-    summary = sandbox.up(
-        _args(tmp_path / "sandbox"),
+    summary = arbora_city.up(
+        _args(tmp_path / "arbora-city"),
         engine,
         hold=False,
         launcher=lambda command, environment: 1,
@@ -80,23 +80,23 @@ def test_a_city_route_that_is_not_served_refuses_naming_the_status(
     answer: tuple[int | None, str],
     named: str,
 ) -> None:
-    with pytest.raises(SandboxPrincipalRefusal) as refused:
-        sandbox.up(
-            _args(tmp_path / "sandbox"),
+    with pytest.raises(ArboraCityPrincipalRefusal) as refused:
+        arbora_city.up(
+            _args(tmp_path / "arbora-city"),
             engine,
             hold=False,
             launcher=lambda command, environment: 1,
             probes=healthy_probes(fetch=lambda url: answer),
         )
-    assert refused.value.code == "SANDBOX_CITY_ROUTE_UNAVAILABLE"
+    assert refused.value.code == "ARBORA_CITY_ROUTE_UNAVAILABLE"
     assert named in str(refused.value) and "/apps/city" in str(refused.value)
 
 
 @pytest.mark.spec("ARBORA-DEPLOY-R019.7")
-def test_the_demo_flag_never_reaches_a_process_the_sandbox_starts(
+def test_the_demo_flag_never_reaches_a_process_the_arbora_city_starts(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("VITE_CITY_SANDBOX", "1")
+    monkeypatch.setenv("VITE_CITY_ARBORA_CITY", "1")
     seen: dict[str, str] = {}
 
     class _Popen:
@@ -105,10 +105,10 @@ def test_the_demo_flag_never_reaches_a_process_the_sandbox_starts(
         def __init__(self, command: Sequence[str], **kwargs: Mapping[str, str]) -> None:
             seen.update(kwargs["env"])
 
-    monkeypatch.setattr(sandbox.subprocess, "Popen", _Popen)
-    assert sandbox._launch(["true"], {"ARBORA_AUTH_MODE": "none"}) == 4242
-    assert "VITE_CITY_SANDBOX" not in seen
+    monkeypatch.setattr(arbora_city.subprocess, "Popen", _Popen)
+    assert arbora_city._launch(["true"], {"ARBORA_AUTH_MODE": "none"}) == 4242
+    assert "VITE_CITY_ARBORA_CITY" not in seen
     assert seen["ARBORA_AUTH_MODE"] == "none" and "PATH" in seen
     assert (
-        os.environ["VITE_CITY_SANDBOX"] == "1"
+        os.environ["VITE_CITY_ARBORA_CITY"] == "1"
     )  # the caller's own environment is untouched

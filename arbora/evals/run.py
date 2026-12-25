@@ -13,7 +13,7 @@ from arbora.evals.replay import record_transcript
 from arbora.evals.report import Report, build_report
 from arbora.evals.run_machine import RunEvent, RunState, transition
 from arbora.evals.score import score_task
-from arbora.evals.target import EvalTargetRefused, require_sandbox
+from arbora.evals.target import EvalTargetRefused, require_arbora_city
 from arbora.evals.tasks import Suite
 
 
@@ -44,11 +44,11 @@ async def run_suite(
 ) -> EvalRun:
     """Guard the target, resolve the endpoint, run every task, score.
 
-    The sandbox guard runs before the endpoint is read and before any model call.
+    The arbora-city guard runs before the endpoint is read and before any model call.
     """
     run = EvalRun()
     try:
-        require_sandbox(read_health)
+        require_arbora_city(read_health)
         endpoint = resolve_endpoint(profile, environ)
     except (EvalTargetRefused, EvalEndpointUnset) as refusal:
         run.refusal = refusal.code

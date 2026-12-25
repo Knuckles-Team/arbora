@@ -556,7 +556,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T269 [US1] ARBORA-FLEET-R015.5 An allowed decision whose audit write failed is refused with that cause. Size: XS, 1 PR, 1 hour.
 - [ ] T271 [US1] ARBORA-FLEET-R015.6 A connector's destructive declaration decides at the door; no argument lifts the plan requirement. Size: XS, 1 PR, 1 hour.
 - [x] T272 [US1] ARBORA-FLEET-R084 The fleet serves the city layout read from the engine world view. Size: S, 1 PR, 2 hours.
-- [ ] T273 [US1] ARBORA-FLEET-R085 A sandbox fleet profile fills the catalog without external credentials (rollup). Size: L, 2 PRs, 1 day.
+- [ ] T273 [US1] ARBORA-FLEET-R085 An arbora-city fleet profile fills the catalog without external credentials (rollup). Size: L, 2 PRs, 1 day.
 - [x] T274 [US1] ARBORA-FLEET-R085.1 The fleet onboarding command reports each connector and exits non-zero only for the declared set. Size: S, 1 PR, 2 hours.
 - [x] T275 [US1] ARBORA-FLEET-R086 The fleet serves graph neighbourhoods as city chunks. Size: S, 1 PR, 2 hours.
 - [x] T276 [US1] ARBORA-FLEET-R087 The fleet serves the city edit layer. Size: S, 1 PR, 2 hours.
@@ -577,7 +577,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [x] T291 [US1] ARBORA-FLEET-R090 The fleet serves each connector's classes and capabilities
 - [ ] T292 [US1] ARBORA-FLEET-R091 A multiplexer child connection is an explicit state machine. Size: M, 1 PR, 3 hours.
 - [ ] T293 [US1] ARBORA-FLEET-R091.1 The child transport circuit breaker is an explicit state machine. Size: S, 1 PR, 2 hours.
-- [x] T282 [US1] ARBORA-FLEET-R085.2 The sandbox fleet profile holds one fixture profile per city role. Size: S, 1 PR, 2 hours.
+- [x] T282 [US1] ARBORA-FLEET-R085.2 The arbora-city fleet profile holds one fixture profile per city role. Size: S, 1 PR, 2 hours.
 - [x] T294 [US1] ARBORA-FLEET-R092 Every ecosystem capability runs correctly on the first try from a small model (rollup). Size: S, 1 PR, 2 hours.
 - [x] T295 [US1] ARBORA-FLEET-R092.1 The find tool returns a ready-to-copy minimal example call for every operation. Size: S, 1 PR, 2 hours.
 - [x] T296 [US1] ARBORA-FLEET-R092.2 A refusal names the exact fix: the expected shape, the missing param and the valid values. Size: S, 1 PR, 2 hours.
@@ -588,7 +588,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T301 [US1] ARBORA-FLEET-R093 The first-try task suite covers every registered operation family (rollup). Size: S, 1 PR, 2 hours.
 - [x] T302 [US1] ARBORA-FLEET-R093.1 Task format: prompt, machine-checkable outcome and call budget. Size: S, 1 PR, 2 hours.
 - [x] T303 [US1] ARBORA-FLEET-R093.2 A new operation family without a task fails the coverage check. Size: S, 1 PR, 2 hours.
-- [x] T304 [US1] ARBORA-FLEET-R093.3 Tasks run only against the no-auth sandbox with fixture connectors. Size: S, 1 PR, 2 hours.
+- [x] T304 [US1] ARBORA-FLEET-R093.3 Tasks run only against the no-auth arbora-city with fixture connectors. Size: S, 1 PR, 2 hours.
 - [x] T305 [US1] ARBORA-FLEET-R093.4 The seed suite holds one task for each capability area. Size: S, 1 PR, 2 hours.
 - [ ] T306 [US1] ARBORA-FLEET-R094 The harness runs the suite through an MCP client and scores it (rollup). Size: S, 1 PR, 2 hours.
 - [x] T307 [US1] ARBORA-FLEET-R094.1 The model is a profile parameter, and the endpoint is never written in the repository. Size: S, 1 PR, 2 hours.

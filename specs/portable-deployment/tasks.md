@@ -317,9 +317,9 @@ One task per active leaf row, in requirement order. A rollup parent is covered b
 - [ ] T077 [US1] ARBORA-DEPLOY-R602.4 Secret diagnostics becomes `arbora secrets diagnose`. Size: S, 1 PR, 3 hours.
 - [ ] T078 [US1] ARBORA-DEPLOY-R602.5 The deploy script becomes `arbora deploy run`, an explicit state machine. Size: L, 4 PRs, 1.5 days.
 - [ ] T079 [US1] ARBORA-DEPLOY-R602.6 The deployment repository drops its code. Size: M, 2 PRs, 4 hours.
-- [ ] T080 [US1] ARBORA-DEPLOY-R019 One command starts a local no-auth sandbox, and one command stops it (rollup). Size: L, 2 PRs, 1 day.
-- [ ] T081 [US1] ARBORA-DEPLOY-R019.1 The local deployment page documents the sandbox. Size: S, 1 PR, 2 hours.
-- [ ] T082 [US1] ARBORA-DEPLOY-R019.2 The sandbox engine is the version the lock pins. Size: S, 1 PR, 2 hours.
+- [ ] T080 [US1] ARBORA-DEPLOY-R019 One command starts a local no-auth arbora-city, and one command stops it (rollup). Size: L, 2 PRs, 1 day.
+- [ ] T081 [US1] ARBORA-DEPLOY-R019.1 The local deployment page documents arbora-city. Size: S, 1 PR, 2 hours.
+- [ ] T082 [US1] ARBORA-DEPLOY-R019.2 The arbora-city engine is the version the lock pins. Size: S, 1 PR, 2 hours.
 - [ ] T083 [US1] ARBORA-DEPLOY-R019.3 The provisioning limit is stated, and a fresh store resets it. Size: S, 1 PR, 2 hours.
 - [x] T084 [US1] ARBORA-DEPLOY-R019.4 A refusal shows its error code and message. Size: S, 1 PR, 2 hours.
 - [x] T085 [US1] ARBORA-DEPLOY-R020 Content that Arbora provisions passes the pinned engine's admission (rollup). Size: L, 2 PRs, 1 day.
@@ -330,13 +330,13 @@ One task per active leaf row, in requirement order. A rollup parent is covered b
 - [ ] T090 [US1] ARBORA-DEPLOY-R017.22 Promote a built artifact through a governed operation. Size: M, 1 PR, 4 hours.
 - [ ] T091 [US1] ARBORA-DEPLOY-R017.23 Promotion applies only after approval and records a deploy record. Size: M, 1 PR, 4 hours.
 - [ ] T092 [US1] ARBORA-DEPLOY-R017.24 Hot-path proof: an agent runs CI to deploy through the door. Size: M, 1 PR, 4 hours.
-- [ ] T093 [US1] ARBORA-DEPLOY-R019.5 The sandbox refuses any listener that is not loopback. Size: M, 1 PR, 4 hours.
-- [x] T094 [US1] ARBORA-DEPLOY-R019.6 A SandboxRun is an explicit state machine with a typed refusal for each illegal edge. Size: M, 1 PR, 4 hours.
-- [x] T095 [US1] ARBORA-DEPLOY-R019.7 The sandbox starts overstory with the city route on the sandbox Arbora. Size: M, 1 PR, 4 hours.
-- [x] T096 [US1] ARBORA-DEPLOY-R019.8 The sandbox onboards the fixture fleet and proves it covers the city. Size: M, 1 PR, 4 hours.
+- [ ] T093 [US1] ARBORA-DEPLOY-R019.5 arbora-city refuses any listener that is not loopback. Size: M, 1 PR, 4 hours.
+- [x] T094 [US1] ARBORA-DEPLOY-R019.6 A ArboraCityRun is an explicit state machine with a typed refusal for each illegal edge. Size: M, 1 PR, 4 hours.
+- [x] T095 [US1] ARBORA-DEPLOY-R019.7 arbora-city starts overstory with the city route on the arbora-city Arbora. Size: M, 1 PR, 4 hours.
+- [x] T096 [US1] ARBORA-DEPLOY-R019.8 arbora-city onboards the fixture fleet and proves it covers the city. Size: M, 1 PR, 4 hours.
 - [ ] T097 [US1] ARBORA-DEPLOY-R019.9 A scenario driver replays the scenario format through real Arbora operations and connector events. Size: M, 1 PR, 4 hours.
 - [ ] T098 [US1] ARBORA-DEPLOY-R019.10 Teardown leaves no process, port or store. Size: M, 1 PR, 4 hours.
-- [x] T099 [US1] ARBORA-DEPLOY-R022 A sandbox instance profile runs the city on real infrastructure with no production data. Size: L, 2 PRs, 1 day.
+- [x] T099 [US1] ARBORA-DEPLOY-R022 An arbora-city instance profile runs the city on real infrastructure with no production data. Size: L, 2 PRs, 1 day.
 - [x] T100 [US3] ARBORA-DEPLOY-R604.1 Model the service endpoint machine.
 - [x] T101 [P] [US3] ARBORA-DEPLOY-R604.2 Describe the service endpoint machine in the ontology.
 - [x] T102 [P] [US3] ARBORA-DEPLOY-R604.3 Check the routing rules over the endpoint entries.
@@ -345,9 +345,9 @@ One task per active leaf row, in requirement order. A rollup parent is covered b
 - [x] T105 [P] [US3] ARBORA-DEPLOY-R604.6 Add the thin inventory subcommand.
 - [x] T106 [US3] ARBORA-DEPLOY-R604.7 Prove the endpoint lifecycle served.
 - [x] T107 [US3] ARBORA-DEPLOY-R604 Close the endpoint lifecycle rollup.
-- [x] T108 [US1] ARBORA-DEPLOY-R019.11 Authorize the sandbox's own start-up work with one rendered action policy.
-- [x] T9113 [US1] ARBORA-DEPLOY-R019.13 Let the sandbox verify an unpublished release from a loopback index. Size: S, 1 PR, 2 hours.
-- [ ] T9112 [US1] ARBORA-DEPLOY-R019.12 Describe the sandbox run machine in the ontology. Size: S, 1 PR, 2 hours.
+- [x] T108 [US1] ARBORA-DEPLOY-R019.11 Authorize arbora-city's own start-up work with one rendered action policy.
+- [x] T9113 [US1] ARBORA-DEPLOY-R019.13 Let arbora-city verify an unpublished release from a loopback index. Size: S, 1 PR, 2 hours.
+- [ ] T9112 [US1] ARBORA-DEPLOY-R019.12 Describe the arbora-city run machine in the ontology. Size: S, 1 PR, 2 hours.
 - [ ] T9009 [US1] ARBORA-DEPLOY-R605 One click provisions an environment from a host inventory (rollup). Deliver through its children.
 - [ ] T9010 [US1] ARBORA-DEPLOY-R605.1 Provisioning reads the inventory and the machine facts.
   - Files: new: `arbora/deployment/provision/__init__.py`, new: `arbora/deployment/provision/inventory.py`, new: `arbora/api/ops/provision.py`, `arbora/api/ops/inventory.py`, new: `tests/api/test_provision_served.py`.

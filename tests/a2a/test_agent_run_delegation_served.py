@@ -336,7 +336,7 @@ def test_no_idp_refuses_a_run_and_never_delegates_as_the_subject() -> None:
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R026.9")
-def test_the_no_auth_sandbox_skips_delegation_entirely(
+def test_the_no_auth_arbora_city_skips_delegation_entirely(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     store = DelegationStore()
@@ -359,7 +359,7 @@ def test_the_no_auth_sandbox_skips_delegation_entirely(
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R026.9")
-def test_the_no_auth_sandbox_skips_delegation_even_with_an_idp_configured(
+def test_the_no_auth_arbora_city_skips_delegation_even_with_an_idp_configured(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     store = DelegationStore()

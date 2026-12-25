@@ -53,19 +53,19 @@ Pre-untangled design for these rows, one line per answer.
 
 Order. R602.4 (small, independent), then R602.1, R602.2, R602.3 in parallel, then R602.5, release, then R602.6. Part of R602 is already done: `arbora deploy source` (deployed-source manager) and `arbora identity reconcile`.
 
-### Local no-auth sandbox (ARBORA-DEPLOY-R019, R020)
+### Local no-auth arbora-city (ARBORA-DEPLOY-R019, R020)
 
-`arbora-sandbox up` starts the lock-pinned engine, Arbora and the web UI in explicit no-auth mode on loopback with a fresh store. It provisions content, onboards the sandbox fleet and prints the local addresses. `down` stops the processes and deletes the store. UI tests and reviews use this real stack, never mocked identity responses.
+`arbora-city up` starts the lock-pinned engine, Arbora and the web UI in explicit no-auth mode on loopback with a fresh store. It provisions content, onboards the arbora-city fleet and prints the local addresses. `down` stops the processes and deletes the store. UI tests and reviews use this real stack, never mocked identity responses.
 
 Released engine 3.3.4 refuses Arbora's provisioned content. It reports `ONTOLOGY_ORPHAN` for 128 classes and `PROMPT_BLUEPRINT_INVALID` for about 29 prompts. R020 fixes the content and proves provisioning into a fresh store in CI. The provisioning limit of 3 runs per hour for each target is stated in `docs/deployment.md`. A fresh store resets it.
 
-- **Owner.** Arbora owns the sandbox command, its documentation and its provisioned content. The engine owns admission and the provisioning counter.
-- **Cohesion.** One module starts and stops the sandbox. Content fixes stay in the pack and prompt files.
-- **Dependency direction.** `sandbox.py` calls `production_ops.py` and the engine lifecycle. Nothing in `deployment` imports `mcp_server`.
+- **Owner.** Arbora owns the arbora-city command, its documentation and its provisioned content. The engine owns admission and the provisioning counter.
+- **Cohesion.** One module starts and stops arbora-city. Content fixes stay in the pack and prompt files.
+- **Dependency direction.** `arbora_city.py` calls `production_ops.py` and the engine lifecycle. Nothing in `deployment` imports `mcp_server`.
 - **Interface depth.** Two subcommands, `up` and `down`. Internals stay private.
 - **Special cases.** None. A port or version is a config field, never a literal branch.
 - **State.** `up` creates a fresh store. `down` deletes it. No state survives a restart.
-- **Environment.** The sandbox sets its own variables for one run. It reads no production secret.
+- **Environment.** arbora-city sets its own variables for one run. It reads no production secret.
 
 ### Service endpoint lifecycle in the host inventory (ARBORA-DEPLOY-R604.1 to R604.7)
 
@@ -321,7 +321,7 @@ Publish the reviewed unique-record correction as a new patch version using the c
 
 ## Cross-repo seams
 
-- The city sandbox consumes the fixture fleet, route and scenario format that `SCION-CONNECTOR-CONTROL-R931`, `SCION-CONNECTOR-CONTROL-R932` and `CITY-SOURCE-R011.1` provide. Contract: [contracts/city-sandbox.md](contracts/city-sandbox.md).
+- arbora-city consumes the fixture fleet, route and scenario format that `SCION-CONNECTOR-CONTROL-R931`, `SCION-CONNECTOR-CONTROL-R932` and `CITY-SOURCE-R011.1` provide. Contract: [contracts/arbora-city.md](contracts/arbora-city.md).
 - `ARBORA-DEPLOY-R611.2`, `ARBORA-DEPLOY-R612.1`, `ARBORA-DEPLOY-R612.2`, `ARBORA-DEPLOY-R612.3`, `ARBORA-DEPLOY-R612.4`, `ARBORA-DEPLOY-R613.1` and `ARBORA-DEPLOY-R614` consume the builder, the host connectors and the machine record. Contract: [contracts/fleet-and-hosts.md](contracts/fleet-and-hosts.md).
 - `ARBORA-DEPLOY-R615` consumes the backup job of the engine, `MEDULLA-DURABLE-KERNEL-R903` and `MEDULLA-DURABLE-KERNEL-R904`. Contract: [contracts/engine-backup.md](contracts/engine-backup.md).
 

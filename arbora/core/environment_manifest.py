@@ -137,7 +137,7 @@ _PASS_THROUGH: frozenset[tuple[str, str]] = frozenset(
         ("arbora/identity/web_client.py", "name"),
         ("arbora/core/environment.py", "name"),
         ("arbora/deployment/production_ops.py", "name"),
-        ("arbora/deployment/sandbox.py", "name"),
+        ("arbora/deployment/arbora_city.py", "name"),
         ("arbora/api/domain/fleet/catalog_reader.py", "key"),
         ("arbora/gateway/config.py", "f'{env_prefix}_URL'"),
         ("arbora/messaging/backends/_channel_http.py", "self._key(suffix)"),
@@ -419,7 +419,7 @@ def _string_constant(node: ast.AST) -> tuple[str, str] | None:
 _NAME_TABLES: Mapping[str, frozenset[str]] = MappingProxyType(
     {
         "arbora/messaging/registry.py": frozenset({"native_token_vars", "app_id_vars"}),
-        "arbora/deployment/sandbox.py": frozenset({"CHILD_ENVIRONMENT_ALLOWED"}),
+        "arbora/deployment/arbora_city.py": frozenset({"CHILD_ENVIRONMENT_ALLOWED"}),
         "arbora/observability/state.py": frozenset({"IDENTITY_CONTRACT_KEY"}),
         "arbora/identity/installation.py": frozenset({"ROLE_SETTINGS"}),
         "arbora/security/local_access.py": frozenset({"WEB_UI_PORT_ENV"}),

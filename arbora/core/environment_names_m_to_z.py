@@ -260,7 +260,7 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         "bool",
         "false",
         "ARBORA-DEPLOY-R013",
-        ("arbora.deployment.live_mount_guard", "arbora.deployment.sandbox"),
+        ("arbora.deployment.live_mount_guard", "arbora.deployment.arbora_city"),
         False,
     ),
     (
@@ -666,7 +666,7 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         "string",
         None,
         "ARBORA-DEPLOY-R019.5",
-        ("arbora.deployment.sandbox",),
+        ("arbora.deployment.arbora_city",),
         False,
     ),
     (
@@ -830,7 +830,7 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         "string",
         None,
         "ARBORA-DEPLOY-R019.5",
-        ("arbora.deployment.sandbox",),
+        ("arbora.deployment.arbora_city",),
         False,
     ),
     (
@@ -886,7 +886,7 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         "string",
         None,
         "ARBORA-DEPLOY-R019.5",
-        ("arbora.deployment.sandbox",),
+        ("arbora.deployment.arbora_city",),
         False,
     ),
     (
@@ -958,7 +958,7 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         "string",
         None,
         "ARBORA-DEPLOY-R019.5",
-        ("arbora.deployment.sandbox",),
+        ("arbora.deployment.arbora_city",),
         False,
     ),
     (

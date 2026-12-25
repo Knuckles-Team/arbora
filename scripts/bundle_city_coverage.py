@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Bundle the arbora-city coverage manifest at build time from its pinned version.
 
-ARBORA-DEPLOY-R019.8: the sandbox proves the fixture fleet covers the city by
+ARBORA-DEPLOY-R019.8: arbora-city proves the fixture fleet covers the city by
 reading the city's coverage manifest (``./mapping/coverage.json`` of the arbora-city
 package). The build fetches that package at the version pinned in
 ``arbora/deployment/city-coverage-pin.json``, checks the archive against the integrity

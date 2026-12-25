@@ -1,4 +1,4 @@
-"""The sandbox fleet profile holds one fixture profile per city role (ARBORA-FLEET-R085.2)."""
+"""The arbora-city fleet profile holds one fixture profile per city role (ARBORA-FLEET-R085.2)."""
 
 from __future__ import annotations
 
@@ -8,11 +8,11 @@ from typing import Any
 
 import pytest
 
-from arbora.deployment import sandbox_fleet
-from arbora.deployment.sandbox_fleet import (
+from arbora.deployment import arbora_city_fleet
+from arbora.deployment.arbora_city_fleet import (
     PROFILE_PATH,
-    SandboxFleetRefused,
-    load_sandbox_profile,
+    ArboraCityFleetRefused,
+    load_arbora_city_profile,
 )
 
 MANIFEST_PATH = Path(__file__).parent / "fixtures" / "city_coverage_manifest.json"
@@ -40,7 +40,7 @@ def test_profile_has_one_entry_per_manifest_role_and_refuses_gaps(
 ) -> None:
     manifest = _manifest()
     roles = [role["key"] for role in manifest["roles"]]
-    profile = load_sandbox_profile(manifest=manifest)
+    profile = load_arbora_city_profile(manifest=manifest)
 
     assert [e.role for e in profile.entries] == roles
     assert len(roles) == 35
@@ -51,8 +51,8 @@ def test_profile_has_one_entry_per_manifest_role_and_refuses_gaps(
 
     fleet = _shipped()["fleet"]
     # A manifest role without an entry is a COVERAGE_GAP naming each missing role.
-    with pytest.raises(SandboxFleetRefused) as gap:
-        load_sandbox_profile(
+    with pytest.raises(ArboraCityFleetRefused) as gap:
+        load_arbora_city_profile(
             _write(tmp_path, [e for e in fleet if e["role"] not in {"bank", "port"}]),
             manifest,
         )
@@ -65,18 +65,18 @@ def test_profile_has_one_entry_per_manifest_role_and_refuses_gaps(
         "server": "fixture-casino",
         "profile": "casino",
     }
-    with pytest.raises(SandboxFleetRefused) as unknown:
-        load_sandbox_profile(_write(tmp_path, [*fleet, stray]), manifest)
-    assert unknown.value.code == "SANDBOX_FLEET_PROFILE_INVALID"
+    with pytest.raises(ArboraCityFleetRefused) as unknown:
+        load_arbora_city_profile(_write(tmp_path, [*fleet, stray]), manifest)
+    assert unknown.value.code == "ARBORA_CITY_FLEET_PROFILE_INVALID"
     assert unknown.value.names == ("casino",)
 
 
 @pytest.mark.spec("ARBORA-FLEET-R085.2")
 def test_the_file_names_no_port_and_each_start_gives_one() -> None:
-    profile = load_sandbox_profile(manifest=_manifest())
+    profile = load_arbora_city_profile(manifest=_manifest())
     assert {e.port for e in profile.entries} == {0}  # the file names no port
     ports = list(range(40000, 40035))
-    assert [e.port for e in sandbox_fleet.on_ports(profile, ports).entries] == ports
+    assert [e.port for e in arbora_city_fleet.on_ports(profile, ports).entries] == ports
 
 
 @pytest.mark.spec("ARBORA-FLEET-R085.2")
@@ -84,16 +84,16 @@ def test_a_duplicate_role_and_a_malformed_entry_are_invalid(
     tmp_path: Path,
 ) -> None:
     fleet = _shipped()["fleet"]
-    with pytest.raises(SandboxFleetRefused) as refused:
-        load_sandbox_profile(_write(tmp_path, [*fleet, fleet[1]]))
-    assert refused.value.code == "SANDBOX_FLEET_PROFILE_INVALID"
+    with pytest.raises(ArboraCityFleetRefused) as refused:
+        load_arbora_city_profile(_write(tmp_path, [*fleet, fleet[1]]))
+    assert refused.value.code == "ARBORA_CITY_FLEET_PROFILE_INVALID"
     assert refused.value.names == ("role bank",)
 
     malformed: list[dict[str, Any]] = [
         {"role": "bank", "server": "bank", "profile": "bank"},
         {"role": "bank", "server": "fixture-bank", "profile": "other"},
         {"role": "bank", "server": "fixture-bank"},
-        # A port is chosen when the sandbox starts, never in the file.
+        # A port is chosen when arbora-city starts, never in the file.
         {"role": "bank", "server": "fixture-bank", "profile": "bank", "port": 40000},
         {
             "role": "bank",
@@ -103,9 +103,9 @@ def test_a_duplicate_role_and_a_malformed_entry_are_invalid(
         },
     ]
     for entry in malformed:
-        with pytest.raises(SandboxFleetRefused) as refused:
-            load_sandbox_profile(_write(tmp_path, [entry]))
-        assert refused.value.code == "SANDBOX_FLEET_PROFILE_INVALID"
+        with pytest.raises(ArboraCityFleetRefused) as refused:
+            load_arbora_city_profile(_write(tmp_path, [entry]))
+        assert refused.value.code == "ARBORA_CITY_FLEET_PROFILE_INVALID"
         assert refused.value.names == ("bank",)
 
 
@@ -115,4 +115,4 @@ def test_the_profile_names_data_only_and_needs_no_credential() -> None:
     for word in ("token", "secret", "password", "credential", "http"):
         assert word not in text
     assert set(_shipped()) == {"version", "fleet"}
-    assert sandbox_fleet.PROFILE_VERSION == 3
+    assert arbora_city_fleet.PROFILE_VERSION == 3

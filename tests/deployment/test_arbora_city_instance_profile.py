@@ -1,4 +1,4 @@
-"""The sandbox instance profile runs the city with no production data (ARBORA-DEPLOY-R022)."""
+"""The arbora-city instance profile runs the city with no production data (ARBORA-DEPLOY-R022)."""
 
 from __future__ import annotations
 
@@ -11,14 +11,14 @@ import pytest
 import yaml
 
 from arbora.api.domain.deployment import genesis_environments as genesis
-from arbora.deployment.sandbox_fleet import load_sandbox_profile
+from arbora.deployment.arbora_city_fleet import load_arbora_city_profile
 
 SAMPLE = (
     Path(__file__).resolve().parents[2]
     / "deploy"
     / "environments"
     / "samples"
-    / "sandbox.yaml"
+    / "arbora-city.yaml"
 )
 
 
@@ -30,45 +30,45 @@ def _raw() -> dict[str, Any]:
 def _load(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, raw: dict[str, Any]):
     directory = tmp_path / "environments"
     directory.mkdir(exist_ok=True)
-    (directory / "sandbox.yaml").write_text(yaml.safe_dump(raw), encoding="utf-8")
+    (directory / "arbora-city.yaml").write_text(yaml.safe_dump(raw), encoding="utf-8")
     monkeypatch.setattr(genesis, "_extension_dir", lambda: directory)
-    return genesis.load_environment_profile("sandbox")
+    return genesis.load_environment_profile("arbora-city")
 
 
 @pytest.mark.spec("ARBORA-DEPLOY-R022")
 def test_profile_refuses_auth_none_production_references_and_live_connectors(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    assert _load(tmp_path, monkeypatch, _raw()).sandbox is not None
+    assert _load(tmp_path, monkeypatch, _raw()).arbora_city is not None
 
     none_mode = copy.deepcopy(_raw())
-    none_mode["sandbox"]["auth_mode"] = "none"
-    with pytest.raises(genesis.SandboxProfileRefusal) as refused:
+    none_mode["arbora-city"]["auth_mode"] = "none"
+    with pytest.raises(genesis.ArboraCityProfileRefusal) as refused:
         _load(tmp_path, monkeypatch, none_mode)
-    assert refused.value.code == "SANDBOX_AUTH_MODE_NONE_REFUSED"
+    assert refused.value.code == "ARBORA_CITY_AUTH_MODE_NONE_REFUSED"
 
     production = copy.deepcopy(_raw())
     production["secrets"]["required"][1]["ref"] = "vault://apps/arbora/langfuse-otel"
-    with pytest.raises(genesis.SandboxProfileRefusal) as refused:
+    with pytest.raises(genesis.ArboraCityProfileRefusal) as refused:
         _load(tmp_path, monkeypatch, production)
-    assert refused.value.code == "SANDBOX_PRODUCTION_REFERENCE"
+    assert refused.value.code == "ARBORA_CITY_PRODUCTION_REFERENCE"
     assert "secrets.required[langfuse-otel].ref" in str(refused.value)
 
     for ref in ("k8s-secret://platform/arbora-secrets", "env://ENGINE_HMAC_KEY"):
         other = copy.deepcopy(_raw())
         other["secrets"]["required"][0]["ref"] = ref
-        with pytest.raises(genesis.SandboxProfileRefusal) as refused:
+        with pytest.raises(genesis.ArboraCityProfileRefusal) as refused:
             _load(tmp_path, monkeypatch, other)
-        assert refused.value.code == "SANDBOX_PRODUCTION_REFERENCE"
+        assert refused.value.code == "ARBORA_CITY_PRODUCTION_REFERENCE"
         assert "secrets.required[arbora-secrets].ref" in str(refused.value)
 
     for field, value in (("serving_mode", "live"), ("fixture_mode", False)):
         live = copy.deepcopy(_raw())
-        live["sandbox"]["connectors"][3][field] = value
-        name = live["sandbox"]["connectors"][3]["name"]
-        with pytest.raises(genesis.SandboxProfileRefusal) as refused:
+        live["arbora-city"]["connectors"][3][field] = value
+        name = live["arbora-city"]["connectors"][3]["name"]
+        with pytest.raises(genesis.ArboraCityProfileRefusal) as refused:
             _load(tmp_path, monkeypatch, live)
-        assert refused.value.code == "SANDBOX_CONNECTOR_NOT_FIXTURE"
+        assert refused.value.code == "ARBORA_CITY_CONNECTOR_NOT_FIXTURE"
         assert name in str(refused.value)
 
 
@@ -97,7 +97,7 @@ def test_the_closed_section_refuses_each_other_departure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mutate: Any
 ) -> None:
     raw = copy.deepcopy(_raw())
-    mutate(raw["sandbox"])
+    mutate(raw["arbora-city"])
     with pytest.raises(genesis.EnvironmentProfileError):
         _load(tmp_path, monkeypatch, raw)
 
@@ -107,12 +107,14 @@ def test_rendered_plan_has_own_namespace_fresh_store_fixtures_and_gated_ingress(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     profile = _load(tmp_path, monkeypatch, _raw())
-    plan = genesis.sandbox_plan(profile)
+    plan = genesis.arbora_city_plan(profile)
 
-    assert plan["namespace"] == profile.target.namespace == "sandbox-city"
+    assert plan["namespace"] == profile.target.namespace == "arbora-city"
     assert plan["store"] == {"mode": "fresh", "restore": None}
-    # The fleet is the fixture fleet of the sandbox profile, every connector in fixture mode.
-    assert {c["connector"] for c in plan["fleet"]} == load_sandbox_profile().connectors
+    # The fleet is the fixture fleet of the arbora-city profile, every connector in fixture mode.
+    assert {
+        c["connector"] for c in plan["fleet"]
+    } == load_arbora_city_profile().connectors
     assert all(
         c["serving_mode"] == "fixture" and c["fixture_mode"] for c in plan["fleet"]
     )
@@ -122,15 +124,15 @@ def test_rendered_plan_has_own_namespace_fresh_store_fixtures_and_gated_ingress(
     # References only: no value, no production store, endpoint or credential.
     text = json.dumps(plan)
     assert "fuseki" not in text and "vault://" not in text
-    # A profile without the section has no sandbox plan.
+    # A profile without the section has no arbora-city plan.
     with pytest.raises(genesis.EnvironmentProfileError):
-        genesis.sandbox_plan(genesis.load_environment_profile("test"))
+        genesis.arbora_city_plan(genesis.load_environment_profile("test"))
 
 
 @pytest.mark.spec("ARBORA-DEPLOY-R022")
 def test_the_shipped_profiles_are_unchanged_and_the_sample_stays_out_of_the_builtin_set() -> (
     None
 ):
-    assert genesis.load_environment_profile("prod").sandbox is None
-    assert "sandbox" not in genesis.list_environment_profiles()
+    assert genesis.load_environment_profile("prod").arbora_city is None
+    assert "arbora-city" not in genesis.list_environment_profiles()
     assert SAMPLE.is_file()

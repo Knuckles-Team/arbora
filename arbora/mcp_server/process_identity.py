@@ -67,7 +67,7 @@ def process_identity_startup(
 ) -> Callable[[], Coroutine[Any, Any, None]]:
     """The start-up step: raise unless ``principal`` is System and holds the scopes.
 
-    A no-auth local sandbox writes as the anonymous local owner, which the engine admits
+    A no-auth local arbora-city writes as the anonymous local owner, which the engine admits
     to governance writes by itself, so nothing is checked there.
     """
 
