@@ -28,6 +28,16 @@ def _note(given: dict[str, Any], *, pays: str = "yes", **more: Any) -> str:
     return call_of(grant).note or ""
 
 
+@pytest.mark.spec("ARBORA-OPS-R918.12.4")
+@pytest.mark.parametrize("said", ["to=eve", 0, False, {"to": "eve"}, [{}]])
+def test_a_row_without_a_name_that_says_something_is_shown(said: Any) -> None:
+    grant = {**_call_grant({}), "pays": "yes"}
+    shown = {**json.loads(grant["arguments"]), "arguments": said}
+    call: Any = call_of({**grant, "arguments": json.dumps(shown)})
+    assert call.arguments == {"arguments": said}
+    assert "the connector decides" not in call.note
+
+
 def _paid(given: dict[str, Any]) -> Any:
     return call_of({**_call_grant(given), "pays": "yes"})
 

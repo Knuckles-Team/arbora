@@ -118,12 +118,20 @@ def _object(text: Any) -> dict[str, Any]:
     return read if isinstance(read, dict) else {"text": str(text)}
 
 
+def _drop_the_row_of_an_empty_call(rows: dict[str, Any]) -> None:
+    """Without its prefix the name stands for a call that has no arguments at all.
+
+    A row that says anything stays, so nobody reads that the call has none.
+    """
+    if rows.get(_NO_ARGUMENTS) in ({}, None, ""):
+        rows.pop(_NO_ARGUMENTS, None)
+
+
 def _tool_call(grant: Mapping[str, Any]) -> ApprovalCall:
     rows = _object(grant.get("arguments"))
     note = rows.pop("note", None)
     server, tool = rows.pop("server", None), rows.pop("tool", None)
-    # Without its prefix the name stands for a call that has no arguments at all.
-    rows.pop(_NO_ARGUMENTS, None)
+    _drop_the_row_of_an_empty_call(rows)
     named = {name.removeprefix(_ARGUMENTS): value for name, value in rows.items()}
     return ApprovalCall(
         kind="connector_tool",
