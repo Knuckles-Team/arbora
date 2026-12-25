@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -28,9 +29,14 @@ def city_manifest() -> dict[str, Any]:
     return document
 
 
+def _fixture_names(manifest: Mapping[str, Any]) -> frozenset[str]:
+    return frozenset(f"fixture-{role['key']}" for role in manifest["roles"])
+
+
 def healthy_probes(**overrides: Any) -> StackProbes:
     """Probes of a stack whose every listener, connector and route answers correctly."""
     manifest = city_manifest()
+    fixtures = _fixture_names(manifest)
     fields: dict[str, Any] = {
         "listening": lambda port: True,
         "alive": lambda pid: True,
@@ -40,9 +46,8 @@ def healthy_probes(**overrides: Any) -> StackProbes:
         "catalog_tools": lambda url: {
             f"fixture-{role['key']}": 1 for role in manifest["roles"]
         },
-        "in_fixture_mode": lambda environment: frozenset(
-            f"fixture-{role['key']}" for role in manifest["roles"]
-        ),
+        "in_fixture_mode": lambda environment: fixtures,
+        "proven_releases": lambda url: fixtures,
         "covered": lambda manifest, profile: None,
         "timeout_s": 0.0,
         "pause_s": 0.0,

@@ -450,15 +450,10 @@ def _census_page(payload: Mapping[str, Any]) -> tuple[dict[str, int], str | None
     return counts, census.get("next_cursor")
 
 
-def _fetch_census_page(
-    serving_url: str, cursor: str | None
-) -> tuple[dict[str, int], str | None]:
-    """Read one served census page: ``fleet.catalog.list`` in summary mode."""
-    body: dict[str, Any] = {"summary": True, "limit": 100}
-    if cursor is not None:
-        body["cursor"] = cursor
+def _read_fleet(serving_url: str, op: str, body: Mapping[str, Any]) -> Any:
+    """The answer of one fleet read of the serving process."""
     request = urllib.request.Request(  # nosec B310 - loopback http URL built here
-        f"{serving_url}/api/v1/ops/fleet.catalog.list",
+        f"{serving_url}/api/v1/ops/{op}",
         data=json.dumps(body).encode(),
         headers={
             "content-type": "application/json",
@@ -468,7 +463,28 @@ def _fetch_census_page(
         method="POST",
     )
     with urllib.request.urlopen(request, timeout=30) as reply:  # nosec B310 - loopback
-        return _census_page(json.loads(reply.read()))
+        return json.loads(reply.read())
+
+
+def _fetch_census_page(
+    serving_url: str, cursor: str | None
+) -> tuple[dict[str, int], str | None]:
+    """Read one served census page: ``fleet.catalog.list`` in summary mode."""
+    body = {"summary": True, "limit": 100} | ({"cursor": cursor} if cursor else {})
+    return _census_page(_read_fleet(serving_url, "fleet.catalog.list", body))
+
+
+def _proven_releases(serving_url: str) -> frozenset[str]:
+    """The connectors whose release the serving process has proven (R019.28)."""
+    proven: set[str] = set()
+    cursor: str | None = ""
+    while cursor is not None:
+        body = {"limit": 100} | ({"cursor": cursor} if cursor else {})
+        page = _census_envelope(_read_fleet(serving_url, "fleet.servers", body))
+        rows = page.get("servers", [])
+        proven.update(row["name"] for row in rows if row.get("release") == "proven")
+        cursor = page.get("next_cursor") or None
+    return frozenset(proven)
 
 
 def _census_walk(serving_url: str) -> Iterator[Mapping[str, int]]:
@@ -531,6 +547,7 @@ class StackProbes:
     run: Callable[[Sequence[str], Mapping[str, str]], int] = _run_one_shot
     manifest: Callable[[], Mapping[str, Any]] = _city_manifest
     catalog_tools: Callable[[str], Mapping[str, int]] = _catalog_tools
+    proven_releases: Callable[[str], frozenset[str]] = _proven_releases
     in_fixture_mode: Callable[[Mapping[str, str]], frozenset[str]] = (
         servers_in_fixture_mode
     )
@@ -745,6 +762,23 @@ def _base_faults(
     ]
 
 
+def _refuse_incomplete(faults: Sequence[str]) -> None:
+    if faults:
+        raise ArboraCityPrincipalRefusal(
+            "ARBORA_CITY_FLEET_INCOMPLETE", ", ".join(faults)
+        )
+
+
+def _proof_faults(
+    profile: ArboraCityFleetProfile, serving_url: str, probes: StackProbes
+) -> list[str]:
+    """The connectors without a proven release; each of their calls would ask a person."""
+    names = frozenset(_fleet_names(profile))
+    _await(lambda: names <= probes.proven_releases(serving_url), probes)
+    missing = names - probes.proven_releases(serving_url)
+    return [f"{name} (release not proven)" for name in sorted(missing)]
+
+
 def _mode_faults(
     profile: ArboraCityFleetProfile, probes: StackProbes, environment: Mapping[str, str]
 ) -> list[str]:
@@ -779,10 +813,8 @@ def prove_fixture_fleet(
     ]
     faults += _base_faults(profile, tools, probes)
     faults += _mode_faults(profile, probes, environment)
-    if faults:
-        raise ArboraCityPrincipalRefusal(
-            "ARBORA_CITY_FLEET_INCOMPLETE", ", ".join(faults)
-        )
+    _refuse_incomplete(faults)
+    _refuse_incomplete(_proof_faults(profile, serving_url, probes))
 
 
 def start_web_ui(webui_port: int, probes: StackProbes) -> str:
@@ -924,47 +956,42 @@ def _onboarding_commands(
     )
 
 
-def _serve_and_onboard(
-    served: tuple[str, int],
-    profile: ArboraCityFleetProfile,
-    manifest: Mapping[str, Any],
+def _onboard(
+    serving_url: str,
     probes: StackProbes,
     environment: Mapping[str, str],
-    release_index: str | None = None,
+    release_index: str | None,
 ) -> None:
-    """Provision Arbora content, onboard the fixture fleet and prove it covers the city."""
-    serving_url, webui_port = served
+    """Provision Arbora content and onboard the fleet, before the serving process starts.
+
+    The serving process then finds each release on record and proves it at its first look
+    (ARBORA-DEPLOY-R019.28).
+    """
     for command in _onboarding_commands(serving_url, release_index):
         if probes.run(command, environment) != 0:
             raise ArboraCityPrincipalRefusal(
                 "ARBORA_CITY_FLEET_INCOMPLETE", f"{command[4]} failed; see its output"
             )
-    prove_fixture_fleet(profile, manifest, serving_url, probes, environment)
-    start_web_ui(webui_port, probes)
 
 
 def _fleet_names(profile: ArboraCityFleetProfile) -> list[str]:
     return [e.server for e in (*profile.entries, *profile.base)]
 
 
-def _launch_stack(
+def _launch_fleet(
     record: dict[str, Any],
     state: Path,
     fleet: tuple[ArboraCityFleetProfile, StackProbes, Launcher],
-    serving: tuple[Path, Mapping[str, int], Mapping[str, Any]],
     base: BaseRun | None,
     keys: ListenerKeys,
 ) -> None:
-    """Launch the fleet, then the serving process, recording each as it starts."""
+    """Launch the fixture connectors, then the real ones, recording each as it starts."""
     profile, probes, launcher = fleet
-    root, ports, environment = serving
-    config_dir = root / DEFAULT_CONFIG_DIR
+    config_dir = state.parent / DEFAULT_CONFIG_DIR
     fixtures = start_fixture_fleet(profile, config_dir, launcher, probes, keys)
     _add_processes(record, state, fixtures)
     real = start_base_fleet(profile, base, launcher, probes, keys)
     _add_processes(record, state, real)
-    serving_pid = launcher(serving_command(ports["serving"]), environment)
-    _add_processes(record, state, [serving_pid])
 
 
 def _prove_running(
@@ -1040,18 +1067,14 @@ def _start(
     keys = ListenerKeys(_fleet_names(profile))
     # With the keys; the summary line names the rendered environment without them.
     environment = {**rendered["environment"], **keys.for_arbora()}
-    fleet = (profile, probes, launcher)
-    _launch_stack(record, state, fleet, (root, ports, environment), base, keys)
+    _launch_fleet(record, state, (profile, probes, launcher), base, keys)
     serving_url = f"http://{LOOPBACK}:{ports['serving']}"
+    _onboard(serving_url, probes, environment, getattr(args, "release_index", None))
+    serving = launcher(serving_command(ports["serving"]), environment)
+    _add_processes(record, state, [serving])
     _await_serving(record, profile, ports["serving"], probes)
-    _serve_and_onboard(
-        (serving_url, ports["webui"]),
-        profile,
-        manifest,
-        probes,
-        environment,
-        getattr(args, "release_index", None),
-    )
+    prove_fixture_fleet(profile, manifest, serving_url, probes, environment)
+    start_web_ui(ports["webui"], probes)
     _prove_running(record, profile, probes)
     return {
         "address": endpoint.address,

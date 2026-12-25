@@ -46,11 +46,11 @@ def test_a_serving_process_that_ended_refuses_though_its_port_answers(
 ) -> None:
     ended = subprocess.Popen([sys.executable, "-c", ""])
     ended.wait()
-    onboarded: list[object] = []
+    asked: list[str] = []
     pids = iter([1] * 35 + [ended.pid])
     probes = healthy_probes(
         alive=lambda pid: pid == 1 or arbora_city._alive(pid),
-        run=lambda command, environment: onboarded.append(command) or 0,
+        catalog_tools=lambda url: asked.append(url) or {},
     )
     with pytest.raises(ArboraCityPrincipalRefusal) as refused:
         arbora_city.up(
@@ -63,7 +63,7 @@ def test_a_serving_process_that_ended_refuses_though_its_port_answers(
     assert refused.value.code == "ARBORA_CITY_PROCESS_ENDED"
     assert "arbora" in str(refused.value) and "fixture" not in str(refused.value)
     # Nothing was sent to the stranger behind the port.
-    assert onboarded == [] and capsys.readouterr().out == ""
+    assert asked == [] and capsys.readouterr().out == ""
 
 
 @pytest.mark.spec("ARBORA-DEPLOY-R019.24")
