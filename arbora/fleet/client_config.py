@@ -26,10 +26,7 @@ from arbora.fleet.reachable_address import require_resolved
 
 __all__ = ["judge_transport", "judged_config"]
 
-_NO_SIGN_IN = (
-    "a client configuration can sign in with a fixed token only; register the server "
-    'with fleet.server.register and auth kind "oauth", and each person signs in at it'
-)
+_NO_SIGN_IN = "a client configuration can sign in with a fixed token only"
 
 
 def _headers_of(auth: Any) -> dict[str, str]:

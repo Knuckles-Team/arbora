@@ -21,6 +21,7 @@ from arbora.api.invoke.steps import (
     PlanConfirmation,
     VerifiedCaller,
 )
+from arbora.api.ops.approvals import ApprovalsDecideParams, ApprovalsGetParams
 from arbora.api.registry import Confirm, Effect, Surface
 from arbora.identity.fresh_flow import FRESH_CALLBACK, FreshClient, FreshFlow
 from arbora.identity.fresh_sign_in import RequiredMethods
@@ -148,6 +149,20 @@ def _waits_for_a_sign_in() -> dict[str, Any]:
     }
 
 
+_TAKEN: Any = {
+    "approvals.get": ApprovalsGetParams,
+    "approvals.decide": ApprovalsDecideParams,
+    "ops.backup": SimpleNamespace(model_validate=dict),
+}
+
+
+def _accepts(op_id: str, params: Any, given: Any) -> None:
+    """The real parameters of the operation; a write names its key or its plan."""
+    _TAKEN[op_id].model_validate(params)
+    named = given.get("idempotency_key") or given.get("plan_ref")
+    assert named or op_id == "approvals.get", op_id
+
+
 class _Plans:
     def __init__(self) -> None:
         self.shown: dict[str, Any] = {"label": "before"}
@@ -214,6 +229,7 @@ class _Door:
     async def _invoke(
         self, op_id: str, params: Any, caller: Any, *more: Any, **kw: Any
     ):
+        _accepts(op_id, params, kw)
         reads = {"approvals.get": {"item": {**self.item, **params}}}
         self.calls += [(op_id, params, caller, more, kw)] * (op_id not in reads)
         return OpResult(value=reads.get(op_id, {"done": True}))
@@ -374,6 +390,7 @@ async def test_a_request_is_approved_once_by_a_sign_in_for_exactly_it() -> None:
     assert (await door.confirm(ASKED))[0] == 200
     ((op_id, params, caller, _more, _kw),) = door.calls
     decided = {"approval_id": ITEM, "plan_digest": "d1", "decision": "approved"}
+    assert params.pop("reason")
     assert (op_id, params) == ("approvals.decide", decided)
     given = caller.confirmation
     assert (given.approval_id, given.plan_ref) == (ITEM, "")

@@ -38,6 +38,7 @@ from arbora.api.invoke.plan import (
 )
 from arbora.api.invoke.steps import PlanConfirmation
 from arbora.api.ops import approvals
+from arbora.api.ops.approval_content import shows_every_value
 from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import PrincipalRule, Surface
 from arbora.security import anonymous
@@ -771,6 +772,22 @@ async def test_a_payment_says_what_is_missing_before_a_sign_in_can_open_it(
         refused = await _refused(door, "person:one", **proved)
         assert refused.details["reason"] == "payment_not_shown"
         assert "console_url" not in refused.details
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.12.4")
+@pytest.mark.parametrize(
+    ("grant", "whole"),
+    [
+        ({"op_id": "fleet.call", "arguments": '{"tool": "buy", "a": "5"}'}, True),
+        ({"op_id": "fleet.call", "arguments": '{"tool": "buy", "...": "2"}'}, False),
+        ({"kind": "pay", "params_json": '{"a": "5"}'}, True),
+        ({"kind": "pay", "params_json": '{"a": "5"}', "params_shortened": True}, False),
+    ],
+)
+def test_a_part_of_the_values_is_not_every_value(
+    grant: dict[str, Any], whole: bool
+) -> None:
+    assert shows_every_value(grant) is whole
 
 
 @pytest.mark.asyncio

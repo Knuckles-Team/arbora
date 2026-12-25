@@ -55,6 +55,8 @@ _BROWSER_S, _PROOF_S = 600, 300
 _PAGES: Mapping[str, str] = MappingProxyType(
     {CALL: "/console/confirm/", APPROVE: "/console/approve/"}
 )
+#: The operation wants a reason; on the page the click is one.
+_SEEN_HERE = "The person read the request on arbora's own page and approved it there."
 _NOT_CHECKED = "The confirmation could not be checked now. Nothing was changed."
 _NOT_THE_PAGE = "Open this confirmation in the web interface of arbora."
 
@@ -283,8 +285,10 @@ class ConsolePage:
         names = ("approval_id", "plan_digest", "decision")
         _outcome, answer = await self._served(
             "approvals.decide",
-            {name: item.content[name] for name in names},
+            {**{name: item.content[name] for name in names}, "reason": _SEEN_HERE},
             replace(caller, confirmation=given),
+            # The sign-in counts once, so each click is a call of its own.
+            idempotency_key=f"console-{secrets.token_hex(16)}",
         )
         return _without_cookies(answer)
 

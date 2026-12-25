@@ -179,12 +179,16 @@ def _approved_by_who_asked(provider: Any, person: Any, waits: Any) -> None:
     given = {"approval_id": waits["approval_id"]}
     status, answer = call(person, "approvals.get", given)
     assert status == 200, answer
-    item = answer["result"]["value"]["item"]
+    item = answer["result"]["item"]
     decision = {**given, "plan_digest": item["plan_digest"], "decision": "approved"}
-    status, answer = call(person, "approvals.decide", decision)
-    assert (status, answer["error"]["code"]) == (403, "SELF_APPROVAL"), answer
+    decision["reason"] = "the schedule is not needed"
+    # Without a second factor the request is no confirmation, so it is previewed first.
+    sent = _sent_with_its_plan(person, "approvals.decide", decision)
+    answer = sent.json()
+    assert (sent.status_code, answer["error"]["code"]) == (403, "SELF_APPROVAL"), answer
     told = answer["error"]["details"]
     assert told["reason"] == "second_factor_too_old", answer
+    assert "console_url" in told, f"{json.dumps(told)} {json.dumps(item)}"
     assert told["console_url"] == item["decide"]["approve"]["console_url"], item
     assert told["console_url"] == f"/console/approve/{waits['approval_id']}"
 
@@ -192,16 +196,18 @@ def _approved_by_who_asked(provider: Any, person: Any, waits: Any) -> None:
     shown = person.send("GET", page)
     assert shown.status_code == 200, shown.text
     assert shown.json()["result"]["plan_digest"] == item["plan_digest"]
-    refused = person.send("POST", f"{page}/confirm")
+    seen = {"plan_digest": item["plan_digest"]}
+    refused = person.send("POST", f"{page}/confirm", json=seen)
     assert refused.json()["error"]["details"]["reason"] == "fresh_sign_in_spent"
     started = person.send("POST", f"{page}/sign-in")
     assert started.status_code == 200, started.text
     query = provider.approve(started.json()["result"]["address"], "root", {})
     back = person.send("GET", "/auth/fresh/callback", params=query)
     assert (back.status_code, back.headers["location"]) == (303, told["console_url"])
-    decided = person.send("POST", f"{page}/confirm")
+    assert person.send("POST", f"{page}/confirm").status_code == 409
+    decided = person.send("POST", f"{page}/confirm", json=seen)
     assert decided.status_code == 200, decided.text
-    assert decided.json()["result"]["value"]["single_operator_reauth"] is True
+    assert decided.json()["result"]["single_operator_reauth"] is True
 
 
 def test_nothing_but_the_person_who_signs_in_again_confirms() -> None:

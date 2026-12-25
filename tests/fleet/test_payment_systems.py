@@ -12,7 +12,9 @@ from typing import Any
 import pytest
 
 from arbora.api.domain.finance import released_money_tools
+from arbora.api.errors import FleetRefusal
 from arbora.api.registry import Confirm, Effect, PrincipalRule
+from arbora.api.registry.spec import FreeInRun
 from arbora.core.call_texts import beside_the_loop
 from arbora.core.payment_facts import holds_payment_facts
 from arbora.core.tool_words import named_as_spending, reads_and_spends
@@ -708,12 +710,11 @@ async def _yes(*_args: Any) -> bool:
     return True
 
 
-@pytest.mark.parametrize("door", ["effect", "call"])
-async def test_others_are_served_while_a_long_call_is_judged(
-    door: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    calls = _Slow(Declarations())
-    found = AdmittedTool({"readOnlyHint": True}, None, frozenset(), "delegated")
+def _served(calls: AskedCalls, **facts: Any) -> tuple[FleetGateway, Any]:
+    """The gateway over one tool that reads, and a person who calls it."""
+    found = AdmittedTool(
+        {"readOnlyHint": True}, None, frozenset(), "delegated", **facts
+    )
 
     async def tool_for(*_args: Any) -> AdmittedTool:
         return found
@@ -731,8 +732,17 @@ async def test_others_are_served_while_a_long_call_is_judged(
     scopes = frozenset({"mcp:delegate"})
     caller: Any = SimpleNamespace(effective_scopes=scopes, session=object())
     caller.direct = True
-    named = {"server": SHOP, "tool": "store_entry"}
-    long = {**named, "arguments": {"notes": ["a" * 1000] * 4_000}}
+    return gateway, caller
+
+
+NAMED = {"server": SHOP, "tool": "store_entry"}
+
+
+@pytest.mark.parametrize("door", ["effect", "call"])
+async def test_others_are_served_while_a_long_call_is_judged(door: str) -> None:
+    calls = _Slow(Declarations())
+    gateway, caller = _served(calls)
+    long = {**NAMED, "arguments": {"notes": ["a" * 1000] * 4_000}}
     asked = {
         "effect": lambda: gateway.effect(None, long, caller),
         "call": lambda: gateway.call(
@@ -745,6 +755,18 @@ async def test_others_are_served_while_a_long_call_is_judged(
     # The loop runs on while the judgement still waits.
     calls.served.set()
     assert await running
+
+
+async def test_a_stop_of_an_attended_tool_leaves_without_a_question(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = AskedCalls(lambda _: "", Declarations(), lambda _: False)
+    gateway, caller = _served(calls, attended_only=True)
+    sent = {**NAMED, "arguments": {}, "caller": caller, "expected_effect": Effect.READ}
+    with pytest.raises(FleetRefusal, match="CONFIRMATION_REQUIRED"):
+        await gateway.call(**sent)
+    monkeypatch.setattr(calls, "free_in_run", lambda *_: FreeInRun.ALWAYS)
+    assert await gateway.call(**sent) == {"done": True}
 
 
 @pytest.mark.parametrize(
