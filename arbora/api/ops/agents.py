@@ -93,7 +93,14 @@ class RlmParams(Params):
 
 
 TaskState = Literal[
-    "queued", "pending_approval", "active", "open_questions", "done", "failed"
+    "queued",
+    "pending_approval",
+    "active",
+    "open_questions",
+    #: It ended, and a person has to look at what it did (ARBORA-A2A-R039.1).
+    "needs_check",
+    "done",
+    "failed",
 ]
 
 _TASK_STATE: Mapping[str, TaskState] = MappingProxyType(
@@ -132,6 +139,14 @@ class OpenQuestion(Params):
     tool: str = Field(max_length=256)
 
 
+class CallNames(Params):
+    """The operation and the connector tool of one call."""
+
+    op: str = Field(max_length=256)
+    server: str = Field(max_length=256)
+    tool: str = Field(max_length=256)
+
+
 class TaskRecord(Params, ForeignWords):
     """One agent task as list and get both serve it (ARBORA-OPS-R967)."""
 
@@ -146,14 +161,26 @@ class TaskRecord(Params, ForeignWords):
     template: MadeOf | None = None
     #: What a finished run still waits for; its state is then ``open_questions``.
     open_questions: list[OpenQuestion] = Field(default_factory=list, max_length=20)
+    #: The calls whose end nobody knows, and whether arbora could read what the run did.
+    #: With one of both the state of a finished run is ``needs_check``.
+    unknown_calls: list[CallNames] = Field(default_factory=list, max_length=20)
+    record_unread: bool = False
     #: The same as a sentence for the person.
     message: str | None = Field(default=None, min_length=1, max_length=256)
 
 
+def _left_over(arbora: Mapping[str, Any]) -> str | None:
+    """The state of a finished run that left something; a doubt counts before a question."""
+    if arbora.get("unknownCalls") or arbora.get("recordUnread"):
+        return "needs_check"
+    return "open_questions" if arbora.get("openQuestions") else None
+
+
 def _task_state(word: str, arbora: Mapping[str, Any]) -> str:
-    """A run that ended with an open question is not done."""
-    if word == "completed" and arbora.get("openQuestions"):
-        return "open_questions"
+    """A run that ended with a doubt or with an open question is not done."""
+    left = _left_over(arbora)
+    if word == "completed" and left:
+        return left
     return _TASK_STATE.get(word, word)
 
 
@@ -176,6 +203,8 @@ def task_record(task: Any) -> dict[str, Any]:
             "run_id": arbora.get("runId"),
             "template": arbora.get("template"),
             "open_questions": arbora.get("openQuestions", []),
+            "unknown_calls": arbora.get("unknownCalls", []),
+            "record_unread": arbora.get("recordUnread", False),
             "message": arbora.get("message"),
         }
     )

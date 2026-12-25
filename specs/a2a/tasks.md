@@ -203,6 +203,7 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
   - Tests: `tests/api/test_run_steps.py`.
 - [x] T9590 ARBORA-A2A-R038.3 A run waits by itself when arbora says that a call may come again in a moment. Bound to tests/mcp_server/test_patient_calls.py::test_a_run_waits_and_the_model_gets_the_answer.
 - [x] T9624 ARBORA-A2A-R039 A run that ended with an open question is not simply done. Bound to tests/a2a/test_run_questions.py::test_the_state_follows_what_became_of_the_questions. Size: S, 1 PR, 4 hours.
+- [x] T9638 ARBORA-A2A-R039.1 A run with a call whose end nobody knows is not simply done. Bound to tests/a2a/test_run_questions.py::test_a_run_whose_calls_are_not_known_needs_a_look. Size: S.
 - [x] T9625 ARBORA-A2A-R040 A run that goes on with a conversation knows what was said. Bound to tests/a2a/test_run_history.py::test_only_ended_runs_of_the_same_agent_before_this_one_are_told. Size: M, 1 PR, 8 hours.
 - [ ] T9626 ARBORA-A2A-R041 A run that waits for a person goes on by itself. Bound to tests/a2a/test_run_waits_for_a_person.py::test_the_approved_call_runs_once_and_the_run_goes_on. Size: M, 2 PRs, 16 hours.
 - [x] T9596 ARBORA-A2A-R001.8 A caller who waits for a run is answered before the line ends. Bound to tests/a2a/test_answer_in_time.py::test_a_long_run_is_answered_with_its_id_and_goes_on. Size: S, 1 PR, 3 hours.

@@ -1,7 +1,8 @@
 """The questions that a run left for its person (ARBORA-A2A-R039).
 
 A run can end while a person has not decided yet, or before the approved call was sent.
-Such a run is not simply done. Its record keeps which questions it asked and did not get
+Such a run is not simply done, and neither is one with a call whose end nobody knows
+(ARBORA-A2A-R039.1). Its record keeps which questions it asked and did not get
 to send; what became of each is read from the engine whenever somebody looks.
 """
 
@@ -19,12 +20,14 @@ from arbora.run_records import read_run_records
 from arbora.security.proposer import proposer_of
 
 __all__ = [
+    "DOUBTS_KEY",
     "QUESTIONS_KEY",
     "bind_questions",
     "calls_of",
     "kept_questions",
     "open_questions",
     "questions_note",
+    "says_doubts",
     "says_open",
     "states_of",
 ]
@@ -33,6 +36,10 @@ logger = logging.getLogger(__name__)
 
 #: Where the work item of a run keeps the questions that it ended with.
 QUESTIONS_KEY = "a2a_questions"
+#: Where it keeps the calls whose end nobody knows, and that its record can not be read.
+DOUBTS_KEY = "a2a_doubts"
+_MAX_NAMED = 20
+_UNKNOWN = CallEnding.UNKNOWN.value
 #: A run asks at most 20 questions; each has the names of one call.
 _MAX_QUESTIONS = 20
 _MAX_CALLS = 5_000
@@ -51,7 +58,20 @@ def calls_of(engine: Any, item: Mapping[str, Any], run_id: str) -> list[dict[str
         "e.payload AS payload, e.at_ms AS at_ms ORDER BY e.at_ms LIMIT $limit",
         {"run_id": run_id, "limit": _MAX_CALLS},
     )
-    return [json.loads(str(row["payload"])) for row in rows or ()]
+    if rows is None:
+        raise RuntimeError("the engine has no answer about the calls of a run")
+    return [json.loads(str(row["payload"])) for row in rows]
+
+
+def _names_of(call: Mapping[str, Any]) -> dict[str, str]:
+    return {name: str(call.get(name) or "")[:256] for name in _NAMES}
+
+
+def _doubts_note(calls: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """The calls of which nobody knows whether they were done; empty without one."""
+    lost = [_names_of(call) for call in calls if call.get("outcome") == _UNKNOWN]
+    note = {"record_unread": False, "calls": lost[:_MAX_NAMED], "count": len(lost)}
+    return {DOUBTS_KEY: note} if lost else {}
 
 
 def _left(calls: Sequence[Mapping[str, Any]]) -> list[dict[str, str]]:
@@ -59,8 +79,7 @@ def _left(calls: Sequence[Mapping[str, Any]]) -> list[dict[str, str]]:
     asked: dict[str, dict[str, str]] = {}
     for call in calls:
         if question := str(call.get("approval_id") or ""):
-            names = {name: str(call.get(name) or "")[:256] for name in _NAMES}
-            asked.setdefault(question, {"approval_id": question, **names})
+            asked.setdefault(question, {"approval_id": question, **_names_of(call)})
         if call.get("answers") and call.get("outcome") not in _UNUSED:
             asked.pop(str(call["answers"]), None)
     return list(asked.values())[:_MAX_QUESTIONS]
@@ -69,17 +88,18 @@ def _left(calls: Sequence[Mapping[str, Any]]) -> list[dict[str, str]]:
 async def questions_note(
     engine: Callable[[], Any], item: Mapping[str, Any], run_id: str
 ) -> dict[str, Any]:
-    """What the work item keeps when the run ends; empty when nothing is left.
+    """What the work item keeps when the run ends; empty when nothing is left to say.
 
-    The run has its answer already, so a record that can not be read is logged and does
-    not end the run as failed.
+    The run has its answer already, so a record that can not be read does not end the run
+    as failed. The work item says so, because questions and lost calls may be missing.
     """
     try:
-        left = _left(await asyncio.to_thread(calls_of, engine(), item, run_id))
+        calls = await asyncio.to_thread(calls_of, engine(), item, run_id)
     except Exception:
-        logger.warning("the questions of run %s are not known", run_id, exc_info=True)
-        return {}
-    return {QUESTIONS_KEY: left} if left else {}
+        logger.warning("the calls of run %s are not known", run_id, exc_info=True)
+        return {DOUBTS_KEY: {"record_unread": True, "calls": [], "count": 0}}
+    left = _left(calls)
+    return {**({QUESTIONS_KEY: left} if left else {}), **_doubts_note(calls)}
 
 
 def kept_questions(metadata: Mapping[str, Any]) -> list[dict[str, str]]:
@@ -110,6 +130,28 @@ async def states_of(
     return [(one, state) for one, state in found if state is not None]
 
 
+def says_doubts(count: int, unread: bool) -> str:
+    """What a person reads about a run whose calls arbora does not fully know."""
+    if unread:
+        return "The record of its calls can not be read, so look at what it did."
+    if count == 1:
+        return "Nobody knows how 1 call ended, so look there before you repeat it."
+    return f"Nobody knows how {count} calls ended, so look there before you repeat one."
+
+
+def _doubts(item: Mapping[str, Any]) -> dict[str, Any]:
+    """What arbora does not know about a finished run, with a sentence for its person."""
+    held = (item.get("metadata") or {}).get(DOUBTS_KEY)
+    if not isinstance(held, Mapping) or item.get("status") != "succeeded":
+        return {}
+    unread = held["record_unread"] is True
+    return {
+        "unknownCalls": list(held["calls"]),
+        "recordUnread": unread,
+        "message": says_doubts(int(held["count"]), unread),
+    }
+
+
 def says_open(count: int) -> str:
     """What a person reads about a run that ended with questions."""
     if count == 1:
@@ -120,14 +162,19 @@ def says_open(count: int) -> str:
 async def open_questions(
     port: Any, session: Any, item: Mapping[str, Any]
 ) -> dict[str, Any]:
-    """The public facts of a run with open questions; empty for any other run."""
+    """What a finished run left: open questions, and calls whose end nobody knows.
+
+    It is empty for a run that is simply done.
+    """
+    facts = _doubts(item)
     states = await states_of(port, session, item)
     still = [
         {**one, "state": state.value} for one, state in states if state in _NOT_DONE_YET
     ]
     if not still:
-        return {}
-    return {"openQuestions": still, "message": says_open(len(still))}
+        return facts
+    told = " ".join(filter(None, (says_open(len(still)), facts.get("message"))))
+    return {**facts, "openQuestions": still, "message": told}
 
 
 def _run_of(authority: Any, session: Any, item_id: str) -> str:

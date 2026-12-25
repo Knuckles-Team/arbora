@@ -31,6 +31,8 @@ _RECORD_KEYS = {
     "run_id",
     "template",
     "open_questions",
+    "unknown_calls",
+    "record_unread",
     "message",
 }
 
