@@ -684,6 +684,9 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T9204 [US1] ARBORA-OPS-R918.51 An approver reads exactly what they approve, and whether they can decide now. Bound to tests/api/test_approval_content.py. Size: S, 1 PR, 3 hours.
 - [x] T9241 [US1] ARBORA-OPS-R918.35 What a run asked for ends with a run that did not finish. Bound to tests/access/test_asking_run.py. Size: S, 1 PR, 3 hours.
 - [ ] T9484 [US1] ARBORA-OPS-R918.54 An approval counts for the tool as it was when the person was asked. Size: S, 1 PR, 2 hours.
+- [ ] T9555 [US1] ARBORA-OPS-R918.55 The bypass covers scheduled and triggered runs. Bound to tests/access/test_bypass_runs.py. Size: M, 1 PR, 6 hours
+- [ ] T9556 [US1] ARBORA-OPS-R918.56 Money asks its person with payee and amount. Bound to tests/access/test_money_asks.py. Size: M, 1 PR, 6 hours
+- [ ] T9557 [US1] ARBORA-OPS-R918.57 A bounded second switch for money. Bound to tests/access/test_bypass_danger.py. Size: L, 2 PRs, 12 hours
 - [x] T9519 [US1] ARBORA-OPS-R918.58 The bypass does not repeat a call whose end nobody knows. Bound to tests/api/test_open_calls.py. Size: S, 1 PR, 4 hours.
 - [x] T9520 [US1] ARBORA-OPS-R918.59 In a run, a person decides each action on a desktop. Bound to tests/api/test_run_requests.py. Size: XS, 1 PR, 1 hour.
 - [ ] T9521 [US1] ARBORA-OPS-R918.60 One approval for one desktop session. Size: S, 1 PR, 4 hours.
@@ -1373,6 +1376,10 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Accept: `pytest tests/api/test_scheduled_agent_run_served.py::test_three_ticks_give_three_runs_as_the_person -q`.
 - [ ] T9177 [US1] ARBORA-OPS-R022.2.18 Announce the end of a schedule delegation.
 - [ ] T9474 [US1] ARBORA-OPS-R022.2.19 Offer the cancel of a queued job to who queued it.
+- [ ] T9551 [US1] ARBORA-OPS-R022.2.20 Forward five cron fields and a time zone. Bound to tests/api/test_schedule_ops.py. Size: S, 1 PR, 3 hours
+- [ ] T9552 [US1] ARBORA-OPS-R022.2.21 A signed webhook starts one named agent. Bound to tests/api/test_agent_triggers_served.py. Size: M, 1 PR, 6 hours
+- [ ] T9553 [US1] ARBORA-OPS-R022.2.22 A run starts or schedules another agent. Bound to tests/api/test_scheduled_agent_run_served.py. Size: M, 1 PR, 6 hours
+- [ ] T9554 [US1] ARBORA-OPS-R022.2.23 One admission and one stop for all starts. Bound to tests/api/test_agent_starts_served.py. Size: M, 1 PR, 6 hours
 - [ ] T9476 [US1] ARBORA-OPS-R020.6.13.1 Store a text in one plain call, private by default.
 - [ ] T9494 [US1] ARBORA-OPS-R020.6.15 Who sees less in a source never moves the common checkpoint. Size: S, 1 PR, 2 hours.
 - [ ] T9495 [US1] ARBORA-OPS-R036.7 A connector call that only reads needs no effect record. Size: S, 1 PR, 2 hours.

@@ -121,8 +121,8 @@ async def test_a_desktop_action_of_a_run_waits_whatever_the_engine_allows() -> N
     host = _Host(op, verdict="allow")
     shown = await host.ask()
     assert shown.code == "CONFIRMATION_REQUIRED"
-    item = await host.item(shown.details["plan_ref"])
-    assert item["grant"]["only_a_person"] == "yes"
+    held = host.leases.rows[shown.details["plan_ref"]]["grant"]
+    assert (held["only_a_person"], held["asked_by_run"]) == ("yes", "item-1")
     assert (await _Host(op, verdict="allow").call()).code == "OK"
 
 
