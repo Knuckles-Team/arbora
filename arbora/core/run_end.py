@@ -143,10 +143,15 @@ def require_completed(result: Any) -> Any:
 _RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,255}")
 
 
+def _names_a_run(details: Mapping[str, Any], name: str) -> bool:
+    return _RUN_ID.fullmatch(str(details.get(name) or "")) is not None
+
+
 def run_end_details(details: Mapping[str, Any]) -> dict[str, Any]:
-    """The closed words of a refusal ``RUN_NOT_COMPLETED``: the end and the run's id."""
+    """The closed words of a refusal ``RUN_NOT_COMPLETED``: the end and what names the run."""
     known = {
         "end_reason": details.get("end_reason") in set(RunEnd),
-        "run_id": _RUN_ID.fullmatch(str(details.get("run_id") or "")) is not None,
+        "run_id": _names_a_run(details, "run_id"),
+        "attempt": _names_a_run(details, "attempt"),
     }
     return {name: str(details[name]) for name, good in known.items() if good}

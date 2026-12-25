@@ -26,7 +26,7 @@ from arbora.api.ops._common import Params, _build_op, build_read_op
 from arbora.api.ops.approval_host import approvals_of
 from arbora.api.ops.approval_ports import ProcessKeyValues
 from arbora.api.ops.engine_calls import engine_send, unavailable
-from arbora.api.ops.run_steps import require_result
+from arbora.api.ops.run_steps import require_earlier_result, require_result
 from arbora.api.registry import (
     AuditClass,
     Effect,
@@ -34,6 +34,7 @@ from arbora.api.registry import (
     OpSpec,
     Verb,
 )
+from arbora.core.run_end import RunEnd
 from arbora.security.proposer import UNKNOWN, proposer_of
 
 READ_SCOPE = "process:read"
@@ -256,10 +257,11 @@ async def _replay(context: Any, replay: _Replayed) -> dict[str, Any]:
         raise OperationRefused(
             "UNAVAILABLE", {"reason": "this process run already started"}
         ) from None
-    earlier = {"run_id": replay.run_id, "end_reason": replay.settled["end_reason"]}
-    await require_result(context, earlier)
+    end = str(replay.settled.get("end_reason", RunEnd.END_UNKNOWN))
+    await require_earlier_result(context, replay.run_id, end)
     return {
-        **earlier,
+        "run_id": replay.run_id,
+        "end_reason": end,
         "plan_digest": replay.digest,
         "status": str(replay.settled["status"]),
         "tasks": {},

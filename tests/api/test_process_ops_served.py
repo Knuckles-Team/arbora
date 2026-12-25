@@ -229,7 +229,9 @@ def test_a_reject_ends_the_run_and_skips_the_dependents(
     assert end["end_reason"] == "RUN_FAILED"
     # The same key again reads the recorded end and starts no second run.
     assert _refused_run(app, params) == end
-    kept = _value(_call(app, "runs.steps", {"run_id": end["run_id"]}))
+    kept = _value(
+        _call(app, "runs.steps", {"run_id": end["run_id"], "attempt": end["attempt"]})
+    )
     assert kept["end_reason"] == "RUN_FAILED"
     assert "ap" in kept["tasks"]
     assert "b1" not in kept["tasks"] and "x1" not in kept["tasks"]

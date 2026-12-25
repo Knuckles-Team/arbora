@@ -149,6 +149,21 @@ _UNNAMED = MappingProxyType(
 )
 
 
+async def _given_up(observer: Any, reason: str) -> None:
+    """Replace the streamed text; the run gets its end also when that fails.
+
+    Another writer of the run is no failure to pass over: this one stops there.
+    """
+    from .event_log import A2AEventFenceLost
+
+    try:
+        await observer.give_up(reason)
+    except A2AEventFenceLost:
+        raise
+    except Exception:
+        logger.warning("the streamed text of a run is not replaced", exc_info=True)
+
+
 class _Attempt(NamedTuple):
     """What one agent attempt produced: its outcome, refs, usage and reply."""
 
@@ -586,10 +601,13 @@ class RunLifecycle:
         task_id = item_id.removeprefix(_WORK_ITEM_PREFIX)
         context_id = str(metadata.get("a2a_context_id") or "")
         attempt = _ended_attempt(reason)
+        observer = await self._observer_after_restart(
+            item, claim, task_id=task_id, context_id=context_id
+        )
         await self._publish_outcome(
             item_id,
             claim,
-            None,
+            observer,
             attempt,
             session=session,
             task_id=task_id,
@@ -609,6 +627,20 @@ class RunLifecycle:
             ),
         )
         return reason
+
+    async def _observer_after_restart(
+        self, item: _Mapping[str, Any], claim: Any, *, task_id: str, context_id: str
+    ) -> Any:
+        """The observer of a run whose text went out before the restart.
+
+        Only the event log still knows whether there was any.
+        """
+        observer = self._run_observer(
+            str(item["work_item_id"]), claim, task_id=task_id, context_id=context_id
+        )
+        if observer is not None:
+            observer.streamed = await self._get_events().streamed_text(item, task_id)
+        return observer
 
     async def resume_reclaimed(
         self,
@@ -956,7 +988,7 @@ class RunLifecycle:
         if attempt.outcome == "succeeded":
             return await self._finish_reply(observer, session, task_id, reply)
         if observer is not None:
-            await observer.give_up(attempt.failure or _UNNAMED[attempt.outcome])
+            await _given_up(observer, attempt.failure or _UNNAMED[attempt.outcome])
         return False
 
     async def _finish_reply(

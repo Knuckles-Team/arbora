@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import time
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
@@ -43,6 +44,8 @@ __all__ = [
 ]
 
 #: The WorkItem metadata key that holds the highest committed ``event_seq``.
+logger = logging.getLogger(__name__)
+
 EVENT_SEQ_KEY = "a2a_event_seq"
 #: The engine KV namespace that holds the event records.
 EVENT_NAMESPACE = "a2a_events"
@@ -374,6 +377,27 @@ class A2AEventLog:
                 raise A2AEventGap("a committed event is missing from the log")
             records.append(stored[0])
         return records
+
+    async def streamed_text(self, item: Mapping[str, Any], task_id: str) -> str:
+        """The first text of the answer that the log holds; empty when there is none.
+
+        A log that can not be read counts as one with a text: a part of an answer that
+        stays for a whole one is worse than one note too many.
+        """
+        after = 0
+        while True:
+            try:
+                records = await self.read(item, after)
+            except Exception:
+                logger.warning("the events of a run are not readable", exc_info=True)
+                return " "
+            if not records:
+                return ""
+            for record in records:
+                artifact = record.get("artifact") or {}
+                if artifact.get("artifactId") == f"{task_id}:reply":
+                    return " "
+            after = int(records[-1]["event_seq"])
 
     def subscribe(self, item_id: str) -> asyncio.Event:
         signal = asyncio.Event()

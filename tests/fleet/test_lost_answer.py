@@ -16,6 +16,7 @@ from typing import Any
 
 import mcp.types
 import pytest
+from scion_sdk.vendor_extractors.enterprise_contract import EnterpriseResult
 
 from arbora.fleet import child_outcome
 from arbora.fleet.child_outcome import (
@@ -271,7 +272,25 @@ def _refused(code: str) -> dict[str, Any]:
 
 
 def _outcome(reason: str, *attempts: dict[str, Any]) -> dict[str, Any]:
-    return {"outcome": "refused", "reason": reason, "attempts": list(attempts)}
+    """A refused ``PlatformResult`` of the SDK, with the fields that bind it."""
+    ids = ("tenant_id", "principal_id", "connector_id", "platform_id", "channel_id")
+    return {
+        **dict.fromkeys(("request_id", "request_digest", "operation", *ids), "one"),
+        "outcome": "refused",
+        "reason": reason,
+        "attempts": list(attempts),
+    }
+
+
+def _enterprise(outcome: str, reason: str) -> dict[str, Any]:
+    """A result of the SDK's own closed type, as a connector returns it."""
+    request = ("request_id", "tenant", "company_id", "connector", "contract_revision")
+    return EnterpriseResult(
+        **dict.fromkeys(request, "one"),
+        operation="create_invoice",
+        outcome=outcome,
+        reason=reason,
+    ).model_dump(mode="json")
 
 
 TRIED = {"backend_id": "a", "outcome": "failed"}
@@ -287,7 +306,17 @@ TRIED = {"backend_id": "a", "outcome": "failed"}
         (_refused("SOMETHING_NEW"), "INDETERMINATE", "SOMETHING_NEW"),
         (_outcome("no_backend"), "no_backend", "no_backend"),
         (_outcome("timeout"), "INDETERMINATE", "timeout"),
-        (_outcome("unauthorized", TRIED), "INDETERMINATE", "unauthorized"),
+        (_outcome("no_backend", TRIED), "INDETERMINATE", "no_backend"),
+        # The write was done, and its receipt was refused.
+        (_enterprise("refused", "unauthorized"), "INDETERMINATE", "unauthorized"),
+        (
+            _enterprise("refused", "invalid_request"),
+            "invalid_request",
+            "invalid_request",
+        ),
+        (_enterprise("failed", "invalid_request"), "INDETERMINATE", "invalid_request"),
+        ({"refused": True, "code": 500}, "INDETERMINATE", "CHILD_REFUSED"),
+        (_enterprise("failed", "backend_failed"), "INDETERMINATE", "backend_failed"),
     ],
 )
 async def test_a_returned_refusal_is_an_error_with_its_code(
@@ -313,6 +342,11 @@ async def test_a_returned_refusal_is_an_error_with_its_code(
         {"refused": True},
         {"row": _refused("UPSTREAM_ERROR")},
         {"rows": [{"outcome": "refused"}]},
+        {"outcome": "failed", "reason": "the build is red"},
+        {"outcome": "refused", "claim": "c1", "reason": "no evidence"},
+        {"outcome": "refused", "payment_id": "p1", "reason": "unauthorized"},
+        {**_outcome("no_backend"), "reason": "the bank declined"},
+        {**_outcome("no_backend"), "reason": {"a": 1}},
         None,
     ],
 )
@@ -331,7 +365,7 @@ async def test_nothing_else_is_taken_for_a_refusal(
     ("server_class", "marked", "code", "told"),
     [
         (ServerClass.CONNECTOR, False, "WRITE_NOT_APPROVED", "WRITE_NOT_APPROVED"),
-        (ServerClass.EXTERNAL, False, "WRITE_NOT_APPROVED", "INDETERMINATE"),
+        (ServerClass.EXTERNAL, True, "WRITE_NOT_APPROVED", "INDETERMINATE"),
         (ServerClass.CONNECTOR, True, "APP_NOT_READY", "APP_NOT_READY"),
         (ServerClass.CONNECTOR, True, "UPSTREAM_ERROR", "INDETERMINATE"),
     ],
@@ -350,3 +384,17 @@ def test_who_is_believed_that_nothing_was_done(
     )
     answer = child_outcome.answer_in_the_pool("shop", WRITES, result)
     assert (answer.is_error, _code(answer)) == (True, told)
+
+
+@pytest.mark.spec("ARBORA-FLEET-R103.9")
+@pytest.mark.parametrize("said", [_refused("UPSTREAM_ERROR"), _outcome("no_backend")])
+def test_an_outside_server_does_not_know_these_shapes(
+    monkeypatch: pytest.MonkeyPatch, said: dict[str, Any]
+) -> None:
+    """What it answers without an error mark is its answer, whatever words it uses."""
+    policy = SimpleNamespace(server_class=ServerClass.EXTERNAL)
+    monkeypatch.setattr(child_outcome, "policy_for", lambda _server: policy)
+    result = mcp.types.CallToolResult.model_validate(
+        {"content": [], "isError": False, "structuredContent": said}
+    )
+    assert child_outcome.answer_in_the_pool("shop", WRITES, result) is result

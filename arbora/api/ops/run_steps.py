@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, NoReturn
 
 from pydantic import Field
 
@@ -18,6 +18,7 @@ from arbora.api.domain.processes.journal import RunKey
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.invoke.screening import redact_result, screen_settings
 from arbora.api.ops._common import Params, build_read_op
+from arbora.api.ops.plan_fleet_steps import replay_record
 from arbora.api.registry import OpSpec
 from arbora.core.connector_calls import error_text_logged
 from arbora.core.run_end import RUN_NOT_COMPLETED, RunEnd
@@ -40,6 +41,8 @@ __all__ = [
     "RunStepsResult",
     "handle_runs_steps",
     "operations",
+    "refuse_again",
+    "require_earlier_result",
     "replayed_run",
     "require_result",
     "specs",
@@ -48,10 +51,13 @@ __all__ = [
 
 class RunStepsParams(Params):
     run_id: str = Field(min_length=1, max_length=512)
+    #: The refusal names it beside the ``run_id``: one id can be run more than once.
+    attempt: str = Field(min_length=1, max_length=256)
 
 
 class RunStepsResult(Params):
     run_id: str
+    attempt: str
     #: Why the run ended, from one closed list.
     end_reason: str
     #: Each step that began, with its status; a finished agent step has its ``output``.
@@ -105,6 +111,7 @@ async def _keep(context: Any, run: Mapping[str, Any]) -> bool:
         journal = await _journal(context)
         await journal.keep_steps(
             _key(context, run["run_id"]),
+            attempt=replay_record(context.caller),
             end_reason=run["end_reason"],
             tasks=_kept_tasks(run, screen),
             steps=[_without_answers(step) for step in run.get("steps") or ()],
@@ -117,8 +124,11 @@ async def _keep(context: Any, run: Mapping[str, Any]) -> bool:
     return True
 
 
-def _refusal(end_reason: str, run_id: str, *, readable: bool) -> OperationRefused:
-    named = {"run_id": run_id} if readable else {}
+def _refusal(
+    context: Any, end_reason: str, run_id: str, *, readable: bool
+) -> OperationRefused:
+    known = {"run_id": run_id, "attempt": replay_record(context.caller)}
+    named = known if readable else {}
     return OperationRefused(RUN_NOT_COMPLETED, {"end_reason": end_reason, **named})
 
 
@@ -127,7 +137,22 @@ async def require_result(context: Any, run: Mapping[str, Any]) -> None:
     if run["end_reason"] == RunEnd.COMPLETED:
         return
     readable = await _keep(context, run)
-    raise _refusal(run["end_reason"], run["run_id"], readable=readable)
+    raise _refusal(context, run["end_reason"], run["run_id"], readable=readable)
+
+
+async def refuse_again(context: Any, run_id: str, end_reason: str) -> NoReturn:
+    """The refusal of an earlier run of the same request, by its recorded end."""
+    attempt = replay_record(context.caller)
+    kept = await (await _journal(context)).steps(_key(context, run_id), attempt)
+    readable = kept is not None
+    end = (kept or {}).get("end_reason", end_reason)
+    raise _refusal(context, end, run_id, readable=readable)
+
+
+async def require_earlier_result(context: Any, run_id: str, end_reason: str) -> None:
+    """Pass an earlier run that was completed; refuse any other as it was refused."""
+    if end_reason != RunEnd.COMPLETED:
+        await refuse_again(context, run_id, end_reason)
 
 
 async def replayed_run(context: Any, run_id: str, status: str) -> dict[str, Any]:
@@ -142,23 +167,21 @@ async def replayed_run(context: Any, run_id: str, status: str) -> dict[str, Any]
             "tasks": {},
             "fleet_calls": [],
         }
-    kept = await (await _journal(context)).steps(_key(context, run_id))
-    if kept is None:
-        end = {"cancelled": RunEnd.RUN_CANCELLED}.get(status, RunEnd.RUN_FAILED)
-        raise _refusal(end.value, run_id, readable=False)
-    raise _refusal(kept["end_reason"], run_id, readable=True)
+    end = {"cancelled": RunEnd.RUN_CANCELLED}.get(status, RunEnd.RUN_FAILED)
+    await refuse_again(context, run_id, end.value)
 
 
 async def handle_runs_steps(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     """The finished steps of the caller's own run; for anyone else there is no such run."""
-    run_id = params["run_id"]
-    kept = await (await _journal(context)).steps(_key(context, run_id))
+    run_id, attempt = params["run_id"], params["attempt"]
+    kept = await (await _journal(context)).steps(_key(context, run_id), attempt)
     if kept is None:
         raise OperationRefused("RUN_NOT_FOUND", {})
     return {
         "run_id": run_id,
+        "attempt": attempt,
         **{name: kept[name] for name in ("end_reason", "tasks", "steps")},
     }
 

@@ -1317,7 +1317,7 @@ def kept(monkeypatch: pytest.MonkeyPatch) -> Any:
         with pytest.raises(OperationRefused) as refused:
             await running
         assert refused.value.code == "RUN_NOT_COMPLETED"
-        asked = {"run_id": refused.value.details["run_id"]}
+        asked = refused.value.details
         (op,) = run_steps.operations()
         return await run_steps.handle_runs_steps(person, asked, op)
 

@@ -15,8 +15,9 @@ import contextlib
 from collections.abc import Iterable, Iterator, Mapping
 from contextvars import ContextVar
 from enum import StrEnum
+from functools import cache
 from types import MappingProxyType
-from typing import Any
+from typing import Any, get_args
 
 from mcp_types.jsonrpc import CONNECTION_CLOSED, INVALID_PARAMS, METHOD_NOT_FOUND
 
@@ -171,15 +172,27 @@ _REFUSED_BEFORE = frozenset(
         "SCOPE_NOT_ALLOWED",
         "CREDENTIAL_UNSET",
         "UPSTREAM_URL_UNSET",
-        # The reasons of the second closed shape.
+        # The reasons of the second closed shape. ``unauthorized`` is not one of them:
+        # the receipt of a write that was done can fail with it.
         "invalid_request",
         "unsupported_capability",
         "unsupported_operation",
         "schema_mismatch",
-        "unauthorized",
         "no_backend",
         "egress_denied",
     }
+)
+#: What the two closed results of the SDK always name. The word "refused" or "failed" alone
+#: is an ordinary value: a claim is refused, a payment has failed.
+_BINDINGS = (
+    frozenset(
+        {"request_id", "request_digest", "tenant_id", "principal_id"}
+        | {"connector_id", "platform_id", "channel_id", "operation"}
+    ),
+    frozenset(
+        {"request_id", "tenant", "company_id"}
+        | {"connector", "contract_revision", "operation"}
+    ),
 )
 #: The codes for a failure of the system behind the connector.
 _FAILED_BEHIND = frozenset({"UPSTREAM_ERROR", "RATE_LIMITED"})
@@ -188,13 +201,13 @@ _FAILED_BEHIND = frozenset({"UPSTREAM_ERROR", "RATE_LIMITED"})
 def answer_of_the_server(server: str, call: ChildCall, result: Any) -> Any:
     """The result of a sent call, where a returned refusal is the error that it is.
 
-    A generated connector returns a refusal as an ordinary result. Only two closed shapes
+    A generated connector returns a refusal as an ordinary result. Only three closed shapes
     count, at the top level of the structured answer. A refusal says that nothing was
     done, a failure behind the connector does not: a call that changes something is then
     unknown (ARBORA-FLEET-R103.9).
     """
     call.fire(CallEvent.ANSWER)
-    code, words = _returned_refusal(result)
+    code, words = _returned_refusal(server, result)
     if not code:
         return as_said_by_the_server(result)
     if not (call.reads_only or _surely_undone(server, code, result)):
@@ -212,31 +225,70 @@ def answer_in_the_pool(server: str, descriptor: Any, result: Any) -> Any:
     return answer_of_the_server(server, call, result)
 
 
-def _returned_refusal(result: Any) -> tuple[str, str]:
-    """The code and the words of a refusal in one of the two closed shapes; else empty."""
+def _returned_refusal(server: str, result: Any) -> tuple[str, str]:
+    """The code and the words of a refusal in one of the closed shapes; else empty.
+
+    An outside server knows nothing of these shapes, so what it answers is its answer. An
+    error that it marks itself is read only for its code.
+    """
     said = getattr(result, "structured_content", None)
-    if not isinstance(said, Mapping):
+    marked = getattr(result, "is_error", False)
+    if not isinstance(said, Mapping) or not (marked or _is_own(server)):
         return "", ""
-    if said.get("refused") is True and isinstance(said.get("code"), str):
-        code = said["code"]
-        words = said.get("message") or said.get("detail") or said.get("reason")
-    elif said.get("outcome") == "refused":
-        code = words = said.get("reason") or said.get("code") or "CHILD_REFUSED"
-    else:
+    return _marked_refusal(said) if _is_marked(said) else _sdk_refusal(said)
+
+
+def _is_marked(said: Mapping[str, Any]) -> bool:
+    return said.get("refused") is True and "code" in said
+
+
+def _marked_refusal(said: Mapping[str, Any]) -> tuple[str, str]:
+    """``refused`` beside a ``code``; a code that is no text has no meaning here."""
+    named = said["code"]
+    code = named if isinstance(named, str) and named else "CHILD_REFUSED"
+    words = said.get("message") or said.get("detail") or said.get("reason")
+    return code, str(words or code)
+
+
+def _sdk_refusal(said: Mapping[str, Any]) -> tuple[str, str]:
+    """The reason of a closed result of the SDK that is refused or failed."""
+    reason = said.get("reason")
+    if said.get("outcome") not in ("refused", "failed") or reason not in _reasons():
         return "", ""
-    return str(code), str(words or code)
+    if not any(fields <= said.keys() for fields in _BINDINGS):
+        return "", ""
+    return str(reason), str(reason)
+
+
+@cache
+def _reasons() -> tuple[str, ...]:
+    """The closed reasons of both results, as the SDK declares them."""
+    from scion_sdk.adapters import platform_models
+    from scion_sdk.vendor_extractors import enterprise_contract
+
+    return (*get_args(platform_models.Reason), *get_args(enterprise_contract.Reason))
 
 
 def _surely_undone(server: str, code: str, result: Any) -> bool:
-    """Whether a refused call did nothing; an outside server is not believed.
+    """Whether a refused call did nothing; an outside server is never believed.
 
     A connector that marks its refusal as an error keeps its own code, unless the code
     says that the system behind it failed.
     """
-    if getattr(result, "is_error", False):
+    return _is_own(server) and _says_undone(code, result)
+
+
+def _says_undone(code: str, result: Any) -> bool:
+    said = result.structured_content
+    if _is_marked(said) and getattr(result, "is_error", False):
         return code not in _FAILED_BEHIND
-    tried = result.structured_content.get("attempts")
-    return _is_own(server) and code in _REFUSED_BEFORE and not tried
+    return _never_began(said, code)
+
+
+def _never_began(said: Mapping[str, Any], code: str) -> bool:
+    """Whether a connector gives this refusal before it does anything."""
+    begun = said.get("attempts") or said.get("outcome") == "failed"
+    return code in _REFUSED_BEFORE and not begun
 
 
 def _nothing_began(server: str, leaves: Iterable[BaseException]) -> bool:

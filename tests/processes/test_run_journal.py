@@ -172,11 +172,11 @@ async def test_the_journal_cites_plan_verdicts_and_approver() -> None:
 @pytest.mark.spec("ARBORA-A2A-R038.1")
 async def test_the_steps_of_a_run_are_kept_once_for_its_starter() -> None:
     journal = RunJournal(Journal())
-    assert await journal.steps(RUN) is None
+    assert await journal.steps(RUN, "1") is None
     first = {"a": {"status": "completed", "output": "done"}}
-    await journal.keep_steps(RUN, end_reason="TIME_USED_UP", tasks=first)
-    await journal.keep_steps(RUN, end_reason="RUN_FAILED", tasks={})
-    kept = await journal.steps(RUN)
+    await journal.keep_steps(RUN, attempt="1", end_reason="TIME_USED_UP", tasks=first)
+    await journal.keep_steps(RUN, attempt="1", end_reason="RUN_FAILED", tasks={})
+    kept = await journal.steps(RUN, "1")
     assert kept is not None
     assert (kept["end_reason"], kept["tasks"]) == ("TIME_USED_UP", first)
-    assert await journal.steps(RunKey(TENANT, "person:two", RUN.run_id)) is None
+    assert await journal.steps(RunKey(TENANT, "person:two", RUN.run_id), "1") is None

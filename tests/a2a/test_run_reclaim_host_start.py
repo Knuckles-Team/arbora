@@ -21,6 +21,7 @@ from arbora.work_items import RUN_HOLD_SECONDS
 from tests.a2a.test_checkpoint_resume_served import (  # noqa: F401
     START,
     Host,
+    _consumer,
     _interrupted_run,
     _world,
     lenient_decode,
@@ -102,3 +103,45 @@ def test_started_service_ends_one_expired_item_from_the_engine_list(
     assert len(waits) == 2
     # The session was asked of the process authority at each poll, not held.
     assert len(asked) >= 2
+
+
+async def _stream_a_part(host: Host, task_id: str) -> None:
+    """The run had written a part of its answer when its host died."""
+    part = {
+        "artifactId": f"{task_id}:reply",
+        "parts": [{"kind": "text", "text": "Pay"}],
+    }
+    draft = {"task_id": task_id, "context_id": "c", "kind": "artifact-update"}
+    await host.authority.runs._get_events().publish(
+        f"workitem:orchestrator:{task_id}", {**draft, "artifact": part}, claim=None
+    )
+
+
+async def _ended_after_restart(
+    monkeypatch: pytest.MonkeyPatch, streamed: bool
+) -> list[dict[str, Any]]:
+    """The artifacts of a run that died with its host and was ended by the next one."""
+    engine, store, checkpoints, clock = _world(monkeypatch)
+    who = session(frozenset({"kg:read", "kg:write", "identity:delegate"}))
+    with use_session(who):
+        first = Host(engine, store, checkpoints, "write", clock)
+        task_id = await _interrupted_run(first)
+        if streamed:
+            await _stream_a_part(first, task_id)
+        second = Host(engine, store, checkpoints, None, clock)
+        clock.now = START + RUN_HOLD_SECONDS + 1
+        await _consumer(second, engine, clock, who, resumes=False).run_once()
+        item = await second.authority.owned_item(task_id)
+        assert item["status"] == "failed"
+        events = await second.authority.runs._get_events().read(item, 0)
+    return [event["artifact"] for event in events if event.get("artifact")]
+
+
+@pytest.mark.spec("ARBORA-A2A-R038")
+def test_what_was_streamed_before_a_restart_is_no_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    part, end = asyncio.run(_ended_after_restart(monkeypatch, True))
+    assert part["parts"][0]["text"] == "Pay"
+    assert end["metadata"] == {"incomplete": True, "endReason": "RUN_INTERRUPTED"}
+    assert asyncio.run(_ended_after_restart(monkeypatch, False)) == []

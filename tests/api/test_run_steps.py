@@ -13,6 +13,7 @@ from arbora.api.errors import _DETAIL_PROJECTORS, ArboraErrorCode
 from arbora.api.invoke.audit import kept_outcome
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import run_steps
+from arbora.api.ops.processes import _replay, _Replayed
 from arbora.core.connector_calls import connector_mark, mark_connector_call
 from arbora.core.run_end import RUN_NOT_COMPLETED
 from arbora.core.settings import RuntimeConfig
@@ -49,7 +50,7 @@ def context(monkeypatch: pytest.MonkeyPatch) -> Any:
         return journal
 
     monkeypatch.setattr(run_steps, "_journal", bound)
-    caller = SimpleNamespace(tenant="t", principal="person:one")
+    caller = SimpleNamespace(tenant="t", principal="person:one", request_id="r-1")
     return SimpleNamespace(caller=caller, services={"config": RuntimeConfig()})
 
 
@@ -60,15 +61,16 @@ async def _end(running: Any) -> dict[str, Any]:
     return dict(refused.value.details)
 
 
-async def _read(context: Any) -> dict[str, Any]:
+async def _read(context: Any, attempt: str = "run-r-1") -> dict[str, Any]:
     (op,) = run_steps.operations()
-    return await run_steps.handle_runs_steps(context, {"run_id": "run-1"}, op)
+    asked = {"run_id": "run-1", "attempt": attempt}
+    return await run_steps.handle_runs_steps(context, asked, op)
 
 
 async def test_only_the_person_of_a_stopped_run_reads_what_it_had_finished(
     context: Any,
 ) -> None:
-    named = {"end_reason": "TOKENS_USED_UP", "run_id": "run-1"}
+    named = {"end_reason": "TOKENS_USED_UP", "run_id": "run-1", "attempt": "run-r-1"}
     assert await _end(run_steps.require_result(context, RUN)) == named
     assert await _read(context) == {
         **named,
@@ -108,6 +110,24 @@ async def test_steps_that_can_not_be_kept_are_not_promised(
     assert end == {"end_reason": "TOKENS_USED_UP"}
 
 
+async def test_a_second_run_of_the_same_id_has_its_own_steps(context: Any) -> None:
+    await _end(run_steps.require_result(context, RUN))
+    context.caller.request_id = "r-2"
+    with pytest.raises(OperationRefused, match="RUN_NOT_FOUND"):
+        await _read(context, "run-r-2")
+    later = {**RUN, "end_reason": "TIME_USED_UP", "tasks": {}}
+    assert (await _end(run_steps.require_result(context, later)))[
+        "attempt"
+    ] == "run-r-2"
+    assert (await _read(context, "run-r-2"))["end_reason"] == "TIME_USED_UP"
+    assert (await _read(context, "run-r-1"))["end_reason"] == "TOKENS_USED_UP"
+
+
+async def test_an_entry_without_its_end_is_refused_as_unknown(context: Any) -> None:
+    replay = _Replayed("run-1", "d", {"status": "completed"})
+    assert await _end(_replay(context, replay)) == {"end_reason": "END_UNKNOWN"}
+
+
 async def test_a_completed_run_is_given_on(context: Any) -> None:
     await run_steps.require_result(context, {"end_reason": "COMPLETED"})
     earlier = await run_steps.replayed_run(context, "run-1", "succeeded")
@@ -116,11 +136,11 @@ async def test_a_completed_run_is_given_on(context: Any) -> None:
 
 def test_the_journal_of_effects_and_the_answer_name_the_end() -> None:
     """Also after a connector was asked, of which nothing else is kept."""
-    said = {"end_reason": "TIME_USED_UP", "run_id": "run-1", "output": "a part"}
+    named = {"end_reason": "TIME_USED_UP", "run_id": "run-1", "attempt": "run-r-1"}
+    said = {**named, "output": "a part"}
     with connector_mark():
         mark_connector_call()
         stored = _encode_outcome(kept_outcome(OpError(RUN_NOT_COMPLETED, said)))
     assert stored["type"] == "error"
-    named = {"end_reason": "TIME_USED_UP", "run_id": "run-1"}
     assert stored["details"] == named
     assert _DETAIL_PROJECTORS[ArboraErrorCode.RUN_NOT_COMPLETED](said) == named

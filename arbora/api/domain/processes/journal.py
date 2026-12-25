@@ -143,21 +143,22 @@ class RunJournal:
         self,
         run: RunKey,
         *,
+        attempt: str,
         end_reason: str,
         tasks: Mapping[str, Any],
         steps: Sequence[Mapping[str, Any]] = (),
     ) -> dict[str, Any]:
-        """Record what a run without a result had finished, and why it ended."""
+        """Record what one attempt at a run had finished, and why it ended."""
         entry = {
             "end_reason": end_reason,
             "tasks": dict(tasks),
             "steps": [dict(step) for step in steps],
         }
-        return await self._write_once(run, _STEPS, entry)
+        return await self._write_once(run, f"{_STEPS}:{attempt}", entry)
 
-    async def steps(self, run: RunKey) -> dict[str, Any] | None:
-        """The kept steps of the starter's own run; ``None`` when there are none."""
-        return await self._read(run, _STEPS)
+    async def steps(self, run: RunKey, attempt: str) -> dict[str, Any] | None:
+        """The kept steps of that attempt at the starter's own run, or ``None``."""
+        return await self._read(run, f"{_STEPS}:{attempt}")
 
     async def evidence(self, run: RunKey) -> dict[str, Any]:
         """Both entries of the starter's own run; ``None`` for one that is absent."""

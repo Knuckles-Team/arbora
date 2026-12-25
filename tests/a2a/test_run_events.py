@@ -19,8 +19,13 @@ from pydantic_ai.messages import (
 )
 
 from arbora.a2a.application import _event_frames
-from arbora.a2a.event_log import A2AEventConsumerTooSlow, A2AEventStreams
+from arbora.a2a.event_log import (
+    A2AEventConsumerTooSlow,
+    A2AEventFenceLost,
+    A2AEventStreams,
+)
 from arbora.a2a.run_events import RunEventObserver
+from arbora.a2a.run_lifecycle import RunLifecycle, _ended_attempt
 from arbora.api.invoke.screening import screen_settings
 from arbora.core.run_end import RunEnd
 from arbora.core.settings import RuntimeConfig
@@ -145,6 +150,45 @@ def test_a_reply_that_differs_from_the_streamed_text_replaces_the_artifact(
         (False, True),
     ]
     assert published[-1]["artifact"]["parts"][0]["text"] == "the real answer"
+
+
+@pytest.mark.spec("ARBORA-A2A-R038")
+@pytest.mark.parametrize("lost", [None, RuntimeError, A2AEventFenceLost])
+def test_a_run_gets_its_end_also_when_its_text_can_not_be_replaced(
+    lost: type[Exception] | None,
+) -> None:
+    """Except when another writer has the run: then this one writes nothing more."""
+    written: list[dict[str, Any]] = []
+
+    class _Observer:
+        async def give_up(self, _reason: str) -> None:
+            if lost is not None:
+                raise lost("away")
+
+    async def publish(_item: str, _claim: Any, **event: Any) -> None:
+        written.append(event)
+
+    runs = object.__new__(RunLifecycle)
+    runs._publish = publish  # type: ignore[method-assign]
+    ending = runs._publish_outcome(
+        "i",
+        {},
+        _Observer(),
+        _ended_attempt(RunEnd.TOKENS_USED_UP),
+        session=None,
+        task_id=TASK,
+        context_id="c",
+    )
+    if lost is A2AEventFenceLost:
+        with pytest.raises(A2AEventFenceLost):
+            asyncio.run(ending)
+        assert written == []
+        return
+    asyncio.run(ending)
+    ((state, final, failure),) = [
+        (e["state"], e["final"], e["failure"]) for e in written
+    ]
+    assert (state, final, failure) == ("failed", True, "TOKENS_USED_UP")
 
 
 @pytest.mark.spec("ARBORA-A2A-R038")
