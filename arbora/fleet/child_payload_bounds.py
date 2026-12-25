@@ -377,6 +377,9 @@ def _child_failure_result(
     in an ``ExceptionGroup`` whose text is only "unhandled errors in a
     TaskGroup". The leaves are the cause:
 
+    * a connector that says it refused before the call began: ``CHILD_NOT_EXECUTED``;
+    * a connection that ended after the call was sent: ``INDETERMINATE``
+      (ARBORA-FLEET-R103.6);
     * a child protocol error from a live child that is not a dead-session
       signature means the child ran and refused: ``CHILD_REFUSED`` with the
       child's own message;
@@ -397,19 +400,48 @@ def _child_failure_result(
         original_name,
         _logged_causes(leaves, rendered or type(exc).__name__),
     )
+    settled = _told_outcome(server_name, leaves)
+    if settled is None:
+        settled = _unreached(leaves, fleet_detail(rendered))
+    if settled is not None:
+        return settled
+    refusals = [leaf for leaf in leaves if isinstance(leaf, _child_resilience.MCPError)]
+    if refusals:
+        message = fleet_detail(str(refusals[0])) or "child refused the call"
+        return _classified_child_error("CHILD_REFUSED", message)
+    return _child_error_result(_unclassified_text(exc))
+
+
+def _unreached(leaves: list[BaseException], detail: str | None) -> _typing.Any:
+    """The error of a connector that could not be reached; else ``None``."""
     if any(
         _child_resilience.is_session_dead(leaf)
         or isinstance(leaf, _child_resilience.TRANSPORT_EXCEPTIONS)
         for leaf in leaves
     ):
         return _classified_child_error(
-            "UNAVAILABLE", fleet_detail(rendered) or "child transport failed"
+            "UNAVAILABLE", detail or "child transport failed"
         )
-    refusals = [leaf for leaf in leaves if isinstance(leaf, _child_resilience.MCPError)]
-    if refusals:
-        message = fleet_detail(str(refusals[0])) or "child refused the call"
-        return _classified_child_error("CHILD_REFUSED", message)
-    return _child_error_result(_unclassified_text(exc))
+    return None
+
+
+def _told_outcome(server_name: str, leaves: list[BaseException]) -> _typing.Any:
+    """The error of a call that surely did not run, or that may have; else ``None``."""
+    from arbora.fleet.child_outcome import (
+        NOT_EXECUTED,
+        UNKNOWN,
+        AnswerLost,
+        in_words,
+        not_executed,
+    )
+
+    reason = not_executed(server_name, leaves)
+    if reason:
+        return _classified_child_error(
+            NOT_EXECUTED, f"nothing was done: {in_words(reason)}"
+        )
+    lost = next((leaf for leaf in leaves if isinstance(leaf, AnswerLost)), None)
+    return None if lost is None else _classified_child_error(UNKNOWN, str(lost))
 
 
 def _unclassified_text(exc: BaseException) -> str:

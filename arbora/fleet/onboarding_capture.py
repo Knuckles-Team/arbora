@@ -184,12 +184,12 @@ def pack_declaration(connector: str, pack: Any) -> Mapping[str, Any] | None:
 
 
 def _child_auth(config: RuntimeConfig) -> Any:
-    """Arbora's service credential for a child, as the multiplexer sends it."""
+    """Arbora's login and the listener key for a child, as the multiplexer sends them."""
 
-    from arbora.core.httpx_boundary import coerce_httpx2_auth
+    from arbora.fleet.listener_key import keyed_auth
     from arbora.security.client_credentials import child_auth
 
-    return coerce_httpx2_auth(child_auth(None, config))
+    return keyed_auth(child_auth(None, config), config)
 
 
 class OtherReleaseServed(RuntimeError):

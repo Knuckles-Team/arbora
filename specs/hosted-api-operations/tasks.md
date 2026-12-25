@@ -301,6 +301,7 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [ ] T735 [US1] ARBORA-OPS-R009.10 Every write operation names its replay owner. Deliver as written in requirements.md.
 - [ ] T813 [US1] ARBORA-OPS-R009.11 An engine refusal keeps the engine's code on every dispatch path. Deliver as written in requirements.md.
 - [x] T9230 [US1] ARBORA-OPS-R009.13 A refusal for now says so, and one that lasts says what to do. Evidence: `tests/test_served_operation_api.py::test_a_graph_that_is_still_opening_is_answered_as_try_again`.
+- [x] T9516 [US1] ARBORA-OPS-R009.16 A refused attempt does not cost the approval. Evidence: `tests/api/test_built_in_rule.py::test_a_refused_attempt_with_other_arguments_costs_nothing`.
 - [ ] T9233 [US1] ARBORA-OPS-R009.15 arbora knows every refusal code of the engine that it is locked to. Size: S, 1 PR
 - [x] T840 [US1] ARBORA-OPS-R009.12 A caller learns that the effect took place when its record failed. Evidence: `tests/api/test_invoke_governance.py::test_a_failed_record_says_whether_the_effect_took_place`.
 - [x] T9231 [US1] ARBORA-OPS-R009.14 A failed call always answers in the error envelope. Evidence: `tests/api/test_http_projection.py::test_a_call_without_an_answer_is_still_one_envelope`.
@@ -561,6 +562,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [x] T457 [US1] ARBORA-OPS-R915.1 Revisioned durable city-state snapshots. Size: M, 2 PRs, 5 hours.
 - [x] T458 [US1] ARBORA-OPS-R950 Serve the flag operations. Size: M, 2 PRs, 5 hours.
 - [x] T804 [US1] ARBORA-OPS-R950.1 Serve the flag and friction tools every harness run binds. Size: S, 1 PR, 2 hours.
+- [ ] T9511 [US1] ARBORA-OPS-R950.2 A run can file a flag while it runs. Bound to tests/identity/test_local_person_mode.py. Size: S, 1 PR, 3 hours.
 - [x] T459 [US1] ARBORA-OPS-R951 Serve the curation operations. Size: M, 2 PRs, 5 hours.
 - [x] T460 [US1] ARBORA-OPS-R952 Serve the friction operations. Size: M, 2 PRs, 5 hours.
 - [x] T461 [US1] ARBORA-OPS-R953 Receive skill hook events as OpenTelemetry logs. Size: M, 2 PRs, 5 hours.
@@ -1370,10 +1372,14 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T9474 [US1] ARBORA-OPS-R022.2.19 Offer the cancel of a queued job to who queued it.
 - [ ] T9476 [US1] ARBORA-OPS-R020.6.13.1 Store a text in one plain call, private by default.
 - [ ] T9494 [US1] ARBORA-OPS-R020.6.15 Who sees less in a source never moves the common checkpoint. Size: S, 1 PR, 2 hours.
-- [ ] T9498 [US1] ARBORA-OPS-R020.6.16 A list of the sources asks no connector. Size: S, 1 PR, 3 hours.
+- [ ] T9562 [US1] ARBORA-OPS-R020.6.16 A list of the sources asks no connector. Size: S, 1 PR, 3 hours.
 - [ ] T9495 [US1] ARBORA-OPS-R036.7 A connector call that only reads needs no effect record. Size: S, 1 PR, 2 hours.
 - [ ] T9496 [US1] ARBORA-OPS-R036.8 The outcome of an effect and its end are one engine call. Size: S, 1 PR, 2 hours.
 - [ ] T9558 [US1] ARBORA-OPS-R036.9 What holds for a connector call is one question, asked twice. Size: M, 1 PR, 6 hours.
+- [ ] T9498 [US1] ARBORA-OPS-R896.12 A delivery write whose answer is lost is unknown, never absent. Size: S, 1 PR, 4 hours.
+- [ ] T9501 [US1] ARBORA-OPS-R042.7 One list names the keys that are secret in any text. Size: S, 1 PR, 2 hours.
+- [ ] T9502 [US1] ARBORA-OPS-R042.8 The list of key forms comes from the SDK. Size: S, 1 PR, 2 hours.
+- [ ] T9503 [US1] ARBORA-OPS-R905 A word of another system that this version does not know never hides a list. Size: S, 1 PR, 4 hours.
 - [ ] T9477 [US1] ARBORA-OPS-R020.6.13 Work on a submission instead of only storing it.
 - [ ] T9478 [US1] ARBORA-OPS-R009.4.1 Name the right that the engine misses.
 - [ ] T9479 [US1] ARBORA-OPS-R931.3 Offer operations with an administration grant to arbora and the local person only.
@@ -1426,6 +1432,13 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T9203 [US1] ARBORA-OPS-R867.10 A person's decision about an approval is the confirmation the engine asks for. Bound to tests/api/test_person_decision_hold.py. Size: S, 1 PR, 3 hours.
 - [ ] T9472 [US1] ARBORA-OPS-R867.11 What a person starts or keeps for themselves needs no second word. Bound to tests/api/test_person_starts.py. Size: S, 1 PR, 3 hours.
 - [ ] T9205 [US1] ARBORA-OPS-R867.12 A held call answers with its plan and says how to confirm it. Bound to tests/api/test_held_write.py. Size: S, 1 PR, 3 hours.
+- [x] T9506 [US1] ARBORA-OPS-R867.14 A run does not confirm its own plan; its person decides. Bound to tests/api/test_run_requests.py. Size: M, 1 PR, 8 hours.
+- [x] T9507 [US1] ARBORA-OPS-R867.15 What the harness keeps about a run has operations of its own. Bound to tests/api/test_run_records.py. Size: S, 1 PR, 3 hours.
+- [ ] T9508 [US1] ARBORA-OPS-R867.16 A new private artifact of a run asks nobody. Bound to tests/api/test_run_requests.py. Size: S, 1 PR, 4 hours.
+- [ ] T9509 [US1] ARBORA-OPS-R867.17 A run starts and leads its own children without a question. Bound to tests/api/test_run_requests.py. Size: M, 1 PR, 8 hours.
+- [ ] T9510 [US1] ARBORA-OPS-R867.18 The decision log entries of the harness fit the engine's contract. Bound to tests/pin_lag/test_host_ports_pin_lag.py. Size: S, 1 PR, 4 hours.
+- [ ] T9512 [US1] ARBORA-OPS-R867.19 The answer of the run's person has a decision record. Bound to tests/api/test_run_requests.py. Size: S, 1 PR, 4 hours.
+- [ ] T9513 [US1] ARBORA-OPS-R867.20 A person allows a kind of call of an agent once and for all at the question. Bound to tests/api/test_run_requests.py. Size: L, 2 PRs, 24 hours.
 - [ ] T9238 [US1] ARBORA-OPS-R021.2.3 Join the ranked and the exact search.
   - Files: `arbora/api/ops/retrieval_text.py`, `arbora/api/ops/retrieval_space.py`, `arbora/api/ops/documents.py`, `tests/api/test_retrieval_text.py`, `tests/api/test_retrieval_text_real_engine.py`.
   - Outcome: The test must find rows by words, title and other scripts, keep each document once, keep an engine refusal, and give a stranger nothing.

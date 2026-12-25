@@ -49,6 +49,21 @@ fails, the start ends with a message that names both ways out.
 An operation that could only refuse in this version is not listed. An agent run gets
 the same six verbs, never a name from inside arbora.
 
+## What an agent run may do without a question
+
+While the engine has no experience with a kind of write, it asks for a confirmation. An
+agent run can not give it: its plan puts one question to its person. The person answers in
+the approval inbox, or sends the same call with its `plan_ref` themselves, in
+the web client or another program of `AUTH_PERSON_CLIENTS`. The refusal names the `approval_id` and says in `next` what the run has to do. One
+run asks about at most 20 different calls, and a refused call is not asked again.
+
+`find` shows in `free_in_run` which writes need no question in a run:
+
+- `always`: reports of the run, for example `skills.friction.report`, and `research.web`.
+- `run_scope`: `memory.write` with `scope: run`. Only this run finds these notes, and they
+  end after 7 days or at `expires_in_s`. A write into the person's memory asks.
+- `reads_only`: `execution.run` without a confirmed list of writes.
+
 ## Notes with an end, messages and charts
 
 - `memory.write` takes `expires_in_s`. After that time `memory.read` answers

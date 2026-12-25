@@ -3,17 +3,17 @@
 Every outside write of a delivery (push, open, comment, thread reply, thread resolve, close, arm,
 disarm) is one governed effect ``{effect_kind, target, payload_digest, idempotency_key}`` whose
 key is ``delivery_id:assignment_id:step``. The effect's reservation lives in the engine key-value
-store: ``pending`` before the connector call, ``done`` with the receipt after it. A restart
-leaves an effect with no receipt ``pending``, which is ``uncertain``: a retry refuses
-``EFFECT_UNCERTAIN`` until a read of the connector (``reconcile``) records it ``done`` or
-removes the reservation. Arbora keeps no other effect log.
+store; its states and moves are in ``delivery_effect_state``. A lost answer is ``unknown``: a
+retry refuses ``EFFECT_UNCERTAIN`` until a read of the connector (``reconcile``) finds the
+receipt, or finds nothing and lets the same request be sent again with the same key. Arbora
+keeps no other effect log.
 """
 
 from __future__ import annotations
 
-import json
+import asyncio
+import time
 from collections.abc import Mapping
-from enum import StrEnum
 from types import MappingProxyType
 from typing import Any, Literal
 
@@ -21,6 +21,12 @@ from pydantic import Field
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_write_op
+from arbora.api.ops.delivery_effect_state import (
+    CALL_LIMIT_S,
+    DeliveryEvent,
+    DeliveryRecord,
+    DeliveryState,
+)
 from arbora.api.ops.engine_calls import engine_send, unavailable
 
 EFFECT_KINDS = (
@@ -67,16 +73,9 @@ class ReconcileParams(Params):
     tool: str = _ID
 
 
-class EffectState(StrEnum):
-    """Whether a delivery effect is recorded as done or has no record."""
-
-    DONE = "done"
-    ABSENT = "absent"
-
-
 class EffectReceipt(Params):
     idempotency_key: str
-    state: EffectState
+    state: DeliveryState
     receipt: dict[str, Any] | None = None
 
 
@@ -85,30 +84,76 @@ def delivery_effect_key(delivery_id: str, assignment_id: str, step: str) -> str:
     return f"{delivery_id}:{assignment_id}:{step}"
 
 
-async def _reservation(context: Any, key: str) -> tuple[int, dict[str, Any] | None]:
-    entry = await engine_send(context, "KvGet", {"namespace": NAMESPACE, "key": key})
-    if not isinstance(entry, Mapping) or entry.get("value") is None:
-        return 0, None
-    raw = entry["value"]
-    value = json.loads(bytes(raw)) if isinstance(raw, (bytes, bytearray)) else raw
-    return int(entry.get("version", 1)), dict(value)
+def _now_ms() -> int:
+    return time.time_ns() // 1_000_000
 
 
-async def _store(
-    context: Any, key: str, version: int, record: Mapping[str, Any]
-) -> None:
-    swapped = await engine_send(
-        context,
-        "KvCas",
-        {
-            "namespace": NAMESPACE,
-            "key": key,
-            "expected_version": version,
-            "new": json.dumps(dict(record)).encode(),
-        },
-    )
-    if isinstance(swapped, Mapping) and swapped.get("swapped") is False:
-        raise OperationRefused("EFFECT_UNCERTAIN", {})
+def _uncertain(reason: str, next_step: str, **more: Any) -> OperationRefused:
+    said = {"reason": reason, "next_step": next_step, **more}
+    return OperationRefused("EFFECT_UNCERTAIN", said)
+
+
+class _Step:
+    """The record of one step in the engine; each move is one compare-and-set."""
+
+    def __init__(self, context: Any, params: Mapping[str, Any]) -> None:
+        self.key = delivery_effect_key(
+            params["delivery_id"], params["assignment_id"], params["step"]
+        )
+        self._context = context
+        self._at = {"namespace": NAMESPACE, "key": self.key}
+        self._version = 0
+        self.record = DeliveryRecord()
+
+    async def read(self) -> None:
+        """Take the record as it counts now."""
+        entry = await engine_send(self._context, "KvGet", self._at)
+        if isinstance(entry, Mapping) and entry.get("value") is not None:
+            self._version = int(entry.get("version", 1))
+            kept = DeliveryRecord.decoded(bytes(entry["value"]))
+            self.record = kept.seen_at(_now_ms())
+
+    async def move(self, event: DeliveryEvent, **changes: Any) -> None:
+        """Make one move; a record that changed meanwhile refuses it."""
+        after = self.record.after(event, **changes)
+        write = {"expected_version": self._version, "new": after.encoded()}
+        swapped = await engine_send(self._context, "KvCas", {**self._at, **write})
+        if isinstance(swapped, Mapping) and swapped.get("swapped") is False:
+            raise _uncertain(
+                "another call changed the step", "Read the state of the step again."
+            )
+        self._version += 1
+        self.record = after
+
+    def result(self) -> dict[str, Any]:
+        done = self.record.receipt
+        return {
+            "idempotency_key": self.key,
+            "state": self.record.state.value,
+            "receipt": dict(done) if done else None,
+        }
+
+    def require_free(self, request: Mapping[str, Any]) -> None:
+        """Refuse a request that must not go out now."""
+        if self.record.other_than(request):
+            raise OperationRefused(
+                "IDEMPOTENCY_CONFLICT", {"reason": "the step has another request"}
+            )
+        self.require_ended()
+        if self.record.state is DeliveryState.UNKNOWN:
+            raise _uncertain(
+                "nobody knows how the call ended",
+                "Read the code host with development.delivery.effect.reconcile.",
+            )
+
+    def require_ended(self) -> None:
+        """Refuse while the process of the call may still be making it."""
+        if left := self.record.running_ms(_now_ms()):
+            raise _uncertain(
+                "the call may still run",
+                "Try again after this time.",
+                retry_after_s=left // 1000 + 1,
+            )
 
 
 def _receipt(answer: Any) -> dict[str, Any]:
@@ -149,75 +194,81 @@ _NOTHING_SENT = frozenset(
 )
 
 
-async def _sent(context: Any, params: Mapping[str, Any], key: str, version: int) -> Any:
-    """Call the connector for a reserved step; a call that was not sent frees the step."""
+def _request(params: Mapping[str, Any]) -> dict[str, Any]:
+    """What a step stands for: one payload for one target at one connector."""
+    names = ("effect_kind", "target", "payload_digest", "server", "tool")
+    return {name: params[name] for name in names}
+
+
+async def _sent(context: Any, params: Mapping[str, Any], step: _Step) -> dict[str, Any]:
+    """Call the connector for a reserved step; the record says how that ended."""
     from arbora.api.ops.nested_invoke import ConnectorCallFailed
     from arbora.api.ops.research import FleetCaller
 
+    call = FleetCaller(context).call(**effect_call(params), read_only=False)
     try:
-        return await FleetCaller(context).call(**effect_call(params), read_only=False)
-    except ConnectorCallFailed:
-        raise OperationRefused("EFFECT_UNCERTAIN", {}) from None
+        async with asyncio.timeout(CALL_LIMIT_S):
+            return _receipt(await call)
+    except (ConnectorCallFailed, TimeoutError):
+        await step.move(DeliveryEvent.LOSE)
+        raise _uncertain(
+            "nobody knows how the call ended",
+            "Read the code host with development.delivery.effect.reconcile.",
+        ) from None
     except OperationRefused as refused:
-        if refused.code in _NOTHING_SENT:
-            await _store(context, key, version, {"state": "absent"})
+        unsent = refused.code in _NOTHING_SENT
+        await step.move(DeliveryEvent.REFUSE if unsent else DeliveryEvent.LOSE)
         raise
 
 
 async def handle_delivery_effect(
     context: Any, params: Mapping[str, Any], op: Any
 ) -> dict[str, Any]:
-    """Apply one effect once: a done key returns its receipt, a pending key refuses."""
-    key = delivery_effect_key(
-        params["delivery_id"], params["assignment_id"], params["step"]
-    )
-    version, held = await _reservation(context, key)
-    record = held or {}
-    state = record.get("state")
-    if state == "done":
-        return {"idempotency_key": key, "state": "done", "receipt": record["receipt"]}
-    if state == "pending":
-        raise OperationRefused("EFFECT_UNCERTAIN", {})
-    await _store(context, key, version, {"state": "pending"})
-    receipt = _receipt(await _sent(context, params, key, version + 1))
-    await _store(context, key, version + 1, {"state": "done", "receipt": receipt})
-    return {"idempotency_key": key, "state": "done", "receipt": receipt}
+    """Apply one effect once: a done step returns its receipt, an open one refuses."""
+    step, request = _Step(context, params), _request(params)
+    await step.read()
+    step.require_free(request)
+    if step.record.state is not DeliveryState.DONE:
+        ends = _now_ms() + CALL_LIMIT_S * 1000
+        await step.move(DeliveryEvent.RESERVE, request=request, ends_at_ms=ends)
+        receipt = await _sent(context, params, step)
+        await step.move(DeliveryEvent.CONFIRM, receipt=receipt)
+    return step.result()
 
 
 async def handle_delivery_effect_reconcile(
     context: Any, params: Mapping[str, Any], op: Any
 ) -> dict[str, Any]:
-    """Read the connector for the effect's key; record it done, or clear the reservation."""
+    """Read the connector for a step whose answer was lost, and record what it knows."""
+    step = _Step(context, params)
+    await step.read()
+    step.require_ended()
+    if step.record.state in (DeliveryState.UNKNOWN, DeliveryState.REPEATABLE):
+        if step.record.request["server"] != params["server"]:
+            raise OperationRefused(
+                "INVALID_ARGUMENT", {"reason": "the step went to another connector"}
+            )
+        receipt = await _found(context, params, step.key)
+        event = DeliveryEvent.CONFIRM if receipt else DeliveryEvent.MISS
+        await step.move(event, receipt=receipt)
+    return step.result()
+
+
+async def _found(
+    context: Any, params: Mapping[str, Any], key: str
+) -> dict[str, Any] | None:
+    """The receipt that the connector holds for a key; ``None`` when it holds none."""
     from arbora.api.ops.research import FleetCaller
 
-    key = delivery_effect_key(
-        params["delivery_id"], params["assignment_id"], params["step"]
-    )
-    version, held = await _reservation(context, key)
-    if held is None or held.get("state") == "done":
-        return {
-            "idempotency_key": key,
-            "state": "done" if held else "absent",
-            "receipt": (held or {}).get("receipt"),
-        }
+    asked = {"idempotency_key": key}
     answer = await FleetCaller(context).call(
-        params["server"],
-        params["tool"],
-        {"idempotency_key": key},
-        read_only=True,
+        params["server"], params["tool"], asked, read_only=True
     )
-    value = answer.get("value", answer) if isinstance(answer, Mapping) else {}
-    if not isinstance(value, Mapping) or value.get("state") not in (
-        "applied",
-        "absent",
-    ):
+    value = answer.get("value", answer) if isinstance(answer, Mapping) else None
+    state = value.get("state") if isinstance(value, Mapping) else None
+    if state not in ("applied", "absent"):
         raise unavailable("connector effect status malformed")
-    if value["state"] == "absent":
-        await _store(context, key, version, {"state": "absent"})
-        return {"idempotency_key": key, "state": "absent", "receipt": None}
-    receipt = _receipt(value)
-    await _store(context, key, version, {"state": "done", "receipt": receipt})
-    return {"idempotency_key": key, "state": "done", "receipt": receipt}
+    return _receipt(value) if state == "applied" else None
 
 
 NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(

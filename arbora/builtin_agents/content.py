@@ -34,7 +34,7 @@ RUN_SKILL = "working-in-a-run"
 #: changes the digest, and a test compares the two.
 SHIPPED_SKILLS: Mapping[str, str] = MappingProxyType(
     {
-        RUN_SKILL: "sha256:2538015f83ad9c405a6140d17c2c6b438e6cfd370aa698436f67c922cb7cff28"
+        RUN_SKILL: "sha256:ad0b291a85c7ef2e42ac4c9c3e27bc20c6562186b9e58928f3a5307bb9071676"
     }
 )
 _ONTOLOGY = "state_machines.ttl"

@@ -292,7 +292,8 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
 - [ ] T123 ARBORA-IDENTITY-R004.7 Explicit WebUI identity-mode composition.
 - [ ] T124 ARBORA-IDENTITY-R004.4 Host browser-session adapter.
 - [ ] T125 ARBORA-IDENTITY-R004.5 Same-owner HTTP dispatch fence.
-- [ ] T126 ARBORA-IDENTITY-R004.6 A write needs only its confirmation.
+- [x] T126 ARBORA-IDENTITY-R004.6 A write needs only its confirmation.
+- [ ] T9505 ARBORA-IDENTITY-R004.6.1 The terminal client works in a session of the local person.
 - [x] T127 ARBORA-IDENTITY-R004.7.1 Host mode configuration source contract.
 - [ ] T128 ARBORA-IDENTITY-R004.7.2 Installed identity-mode startup qualification.
 - [x] T129 ARBORA-IDENTITY-R004.4.1 Bound HTTP adapter source contract.

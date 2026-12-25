@@ -224,6 +224,47 @@ Pass each host with `--allowed-private-host` and `setup-config
 engine-admission` prints the value under `arbora_config`. A connector entry
 can also name its own host in `allowed_private_hosts`.
 
+A connector that listens on a network port can demand a key of every caller. Start the
+connector with the key in its setting `MCP_LISTENER_KEY`, and name the Arbora setting that
+holds the same key in the connector's entry:
+
+```json
+{"mcpServers": {"my-connector": {
+  "url": "http://127.0.0.1:8101/mcp",
+  "listener_key_ref": "env://MY_CONNECTOR_LISTENER_KEY"
+}}}
+```
+
+The reference can also be `vault://PATH` or `secret://NAME`. Arbora sends the key to this
+address only. When the key is missing or wrong, only this connector is refused, and
+`fleet.servers` says so. Correct the key: arbora notices a new value in a secret store within
+a minute, or use `fleet.server.enable`. The key is no
+sign-in: who may use the connector is decided as without it.
+
+### Approved calls of a connector
+
+A connector runs a tool that destroys something only with an approval that it can check.
+There are three ways:
+
+- Arbora starts the connector itself (`command`). There is nothing to set: arbora gives each
+  process a new key at its start and signs each approved call with it.
+- The connector listens on a port. Start it with a random key of 32 to 256 characters
+  (`A-Z a-z 0-9 _ -`) in its setting `CONNECTOR_APPROVAL_VOUCHER_KEY`, and name the Arbora
+  setting with the same key in the connector's entry as `voucher_key_ref`. Use another value
+  than the listener key, and one key for each connector. When the connector calls itself by
+  another name than its entry, set `CONNECTOR_APPROVAL_CONNECTOR` to the name of the entry.
+- The connector has an identity of its own (`connectorApprovals` of the chart). Then it asks
+  arbora for each approval, and no key is needed.
+
+While `arbora-identity bypass` is on, arbora tells the connector that nobody looked at the
+call. A connector with `CONNECTOR_APPROVAL_ACCEPT_STANDING=false` refuses that, and then a
+person decides each call of this tool.
+
+Whoever has the key can approve every call of this connector. Without any of the three the
+connector refuses such a call, and arbora answers `CHILD_NOT_EXECUTED`: nothing was done.
+`INDETERMINATE` means that the connector stopped answering during the call. Look at the
+target before you repeat it.
+
 `tests/test_real_boot.py` runs these steps against a real engine.
 
 ## The key for reviewed calls

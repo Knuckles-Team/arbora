@@ -119,8 +119,10 @@ async def test_task_list_and_get_share_one_closed_record_with_state_vocabulary()
     )
     with pytest.raises(ValidationError):
         agents.TaskRecord.model_validate({**items[0], "extra": 1})
+    new = agents.TaskRecord.model_validate({**items[0], "state": "working"})
+    assert (new.state, new.unknown_words) == ("unknown", {"state": "working"})
     with pytest.raises(ValidationError):
-        agents.TaskRecord.model_validate({**items[0], "state": "working"})
+        agents.TaskRecord.model_validate({**items[0], "state": None})
     with pytest.raises(ValidationError):
         agents.TaskRecord.model_validate({**items[0], "step": -1})
 

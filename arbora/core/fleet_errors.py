@@ -10,7 +10,13 @@ class ToolNotCallable(PermissionError):
     """
 
 
-__all__ = ["FleetServerNotFound"]
+class FleetScopeRequired(PermissionError):
+    """The caller lacks a right that the fleet needs; nothing was sent."""
+
+    missing: tuple[str, ...] = ()
+
+
+__all__ = ["FleetScopeRequired", "FleetServerNotFound", "ToolNotCallable"]
 
 
 class FleetServerNotFound(LookupError):

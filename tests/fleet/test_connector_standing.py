@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from arbora.fleet.admission import admission
 from arbora.fleet.configured_fleet import ConfiguredRegistry, learn_registration
 from arbora.fleet.release_proof import (
     confirmed_effects,
@@ -29,6 +30,11 @@ from tests.fleet.test_release_proof import ONE, _evidence, _registry, _view
 
 pytestmark = pytest.mark.spec("ARBORA-FLEET-R101.42")
 MISMATCH = "RELEASE_DIGEST_MISMATCH"
+
+
+def _why(record: str) -> str:
+    """Why the engine's record of the connector allows no use of it."""
+    return admission(learn_registration("one", record)).why
 
 
 class Process:
@@ -50,7 +56,7 @@ class Process:
         """Why a call that starts here now is refused; empty when it is not."""
         install_registry_view(self.view)
         node = self.engine.nodes.get(registration_node("one"))
-        return learn_registration("one", node["body_json"]) if node else ""
+        return _why(node["body_json"]) if node else ""
 
     def switch(self, desired: Any) -> None:
         self.registry.set_desired("one", desired, actor="person:admin")
@@ -67,12 +73,20 @@ def pair(tmp_path: Any) -> Any:
     install_registry_view(None)
 
 
-@pytest.mark.parametrize("off", ["disabled", "removed"])
-def test_a_switch_set_in_one_process_counts_in_the_other(pair: Any, off: str) -> None:
+@pytest.mark.parametrize(
+    ("off", "why"),
+    [
+        ("disabled", "an administrator has switched the connector off"),
+        ("removed", "an administrator has removed the connector"),
+    ],
+)
+def test_a_switch_set_in_one_process_counts_in_the_other(
+    pair: Any, off: str, why: str
+) -> None:
     here, there = pair
     assert there.call() == ""
     here.switch(off)
-    assert "switched the connector off" in there.call()
+    assert there.call() == why
     assert there.followed == ["one"]
     here.switch("enabled")
     assert there.call() == "" and there.followed == ["one", "one"]
@@ -150,8 +164,8 @@ def test_an_older_record_changes_nothing_and_an_unreadable_one_refuses(
         False
     )
     assert here.view.get("one").desired == "disabled"
-    assert learn_registration("one", old) == ""  # what the engine says now counts
-    assert "can not be read" in learn_registration("one", "{")
+    assert _why(old) == ""  # what the engine says now counts
+    assert "can not be read" in _why("{")
 
 
 async def test_a_record_that_changes_meanwhile_is_read_again_at_once(
@@ -217,3 +231,42 @@ async def test_a_switch_is_followed_as_the_process_and_not_as_the_person(
         admin.follow("one")
     await asyncio.gather(*admin._following)
     assert seen == [process.actor.actor_id, "nothing of the request"]
+
+
+@pytest.mark.spec("ARBORA-FLEET-R091")
+async def test_a_failed_server_is_tried_again_in_every_process(pair: Any) -> None:
+    """Who may switch it on presses it once; the others read the newer record."""
+    from arbora.security.actor_context import current_actor
+
+    applied: list[str] = []
+    tried: list[str] = []
+
+    class Failed:
+        def __init__(self, where: str) -> None:
+            self.where, self.failed = where, True
+
+        def retry(self) -> bool:
+            tried.append(f"{self.where} as {current_actor().actor_id}")
+            was, self.failed = self.failed, False
+            return was
+
+    async def follows(name: str, _config: Any) -> None:
+        applied.append(name)
+
+    session = _session()
+    admins = []
+    for where, process in zip(("here", "there"), pair, strict=True):
+        children = {"one": Failed(where)}
+        mux = SimpleNamespace(children=children, apply_registration=follows)
+        admins.append(ServerAdmin(process.registry, mux, session))
+        process.view.try_again = admins[-1].try_again
+    here, there = pair
+    install_registry_view(here.view)
+    person = SimpleNamespace(principal="person:admin")
+    await admins[0].set_desired(person, {"name": "one"}, "enabled")
+    assert there.call() == "" == there.call()  # the second call reads the same record
+    actor = session.actor.actor_id
+    assert tried == [f"here as {actor}", f"there as {actor}"] and applied == []
+
+    await admins[0].set_desired(person, {"name": "one"}, "enabled")
+    assert applied == ["one"]  # it runs; enabling connects it anew, as before

@@ -37,19 +37,22 @@ class ChildEvent(StrEnum):
     DISCONNECT = "disconnect"
     FAIL = "fail"
     CLOSE = "close"
+    RETRY = "retry"
 
 
 _C, _CE = ChildState, ChildEvent
 
 #: A new runtime starts here and waits for its first generation.
 CHILD_INITIAL = _C.STARTING
-#: Closed is the end of a runtime. Failed is parked (calls fail fast) but is closed by its owner.
+#: Closed is the end of a runtime. Failed is parked (calls fail
+#: fast) until a person has it tried again or its owner closes it.
 CHILD_TERMINALS = (_C.CLOSED,)
 
 #: Every legal (state, event) pair and the state it leads to. ``connect`` is a generation
 #: that came up (or sessions adopted from an outside owner); ``disconnect`` is a lost or
 #: recycled generation that will reconnect; ``fail`` is a boot failure or an exhausted
-#: restart budget; ``close`` is the owner shutting the runtime down.
+#: restart budget; ``close`` is the owner shutting the runtime down; ``retry`` is a person who
+#: may switch the server on and wants one more try, with a new restart budget.
 CHILD_EDGES: Mapping[tuple[ChildState, ChildEvent], ChildState] = MappingProxyType(
     {
         (_C.STARTING, _CE.CONNECT): _C.UP,
@@ -64,6 +67,7 @@ CHILD_EDGES: Mapping[tuple[ChildState, ChildEvent], ChildState] = MappingProxyTy
         (_C.UP, _CE.CLOSE): _C.CLOSED,
         (_C.RESTARTING, _CE.CLOSE): _C.CLOSED,
         (_C.FAILED, _CE.CLOSE): _C.CLOSED,
+        (_C.FAILED, _CE.RETRY): _C.RESTARTING,
     }
 )
 

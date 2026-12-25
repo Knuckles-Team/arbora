@@ -55,7 +55,7 @@ from arbora.fleet.server_class import (
     tool_needs_approval,
 )
 from arbora.fleet.server_registry import ServerRegistration, registry_view
-from arbora.fleet.settled_effects import with_settled_effects
+from arbora.fleet.settled_effects import ask_until_settled, with_settled_effects
 
 VerifiedRead = Callable[[], Awaitable[Any]]
 LiveRead = Callable[[], Awaitable[Mapping[str, Mapping[str, Any]]]]
@@ -506,8 +506,10 @@ def _restore_packs(
 def _live_effect(item: CatalogItem, probe: Mapping[str, Mapping[str, Any]]) -> str:
     """What the server declares now for a tool whose row comes from the engine."""
     server = item.server or ""
-    if item.kind != "tool" or probe.get(server, {}).get("tools"):
-        return "read"  # the item itself carries what the server declares
+    info = probe.get(server, {})
+    # The item itself carries what the server declares.
+    if item.kind != "tool" or info.get("tools"):
+        return "read"
     return live_effect(server, item.name)
 
 
@@ -632,7 +634,7 @@ def _merge_external_server(
 ) -> bool:
     """An external server is served under its approved definitions and effects."""
     registration = policy.registration
-    if registration is None or registration.desired != "enabled":
+    if registration is None or not registration.wanted:
         return False
     hold = _merge_external_items(merged, registration, info)
     if held is not None and hold:
@@ -818,6 +820,7 @@ def _standing(name: str) -> tuple[Any, ...]:
         *known,
         settled.proven_evidence(name),
         name in settled.settled,
+        settled.settled_release.get(name),
         settled.held_effects.get(name),
         settled.live_effects.get(name),
         settled.first_seen.get(name),
@@ -860,11 +863,14 @@ class CombinedFleetSource:
         live: LiveRead,
         sdk: SdkRead,
         on_redeploy: Callable[[str], None] = _nothing,
+        asks_alone: Callable[[str], bool] = lambda _server: False,
     ):
         self._verified = verified
         self._live = live
         self._sdk = sdk
         self._on_redeploy = on_redeploy
+        #: Whether a connector is called as the person who asks (ARBORA-FLEET-R021.5).
+        self._asks_alone = asks_alone
         self._digests: dict[str, str] = {}
         self._probed = _ProbedItems()
         self._stored = _OncePerServer(_read_server)
@@ -908,7 +914,7 @@ class CombinedFleetSource:
         snapshot = await self._verified()
         probe = await self._live()
         sdk = list(await self._sdk())
-        kept = self._kept(_made_from(snapshot, probe), sdk)
+        kept = self._kept(self._made_from(snapshot, probe), sdk)
         if kept is not None:
             return kept
         # A new state takes up to a second, and the loop of the caller serves others. The
@@ -917,6 +923,14 @@ class CombinedFleetSource:
         return await asyncio.get_running_loop().run_in_executor(
             self._merger, call, self._merged, snapshot, probe, sdk
         )
+
+    def _made_from(
+        self, snapshot: Any, probe: Mapping[str, Mapping[str, Any]]
+    ) -> tuple[Any, ...]:
+        """Every object that a merge reads, and which stored servers answer per person."""
+        servers = getattr(snapshot, "servers", ())
+        alone = (self._asks_alone(server.component.server_name) for server in servers)
+        return *_made_from(snapshot, probe), *alone
 
     def _kept(
         self, made_from: tuple[Any, ...], sdk: list[Any]
@@ -931,7 +945,7 @@ class CombinedFleetSource:
         self, snapshot: Any, probe: Mapping[str, Mapping[str, Any]], sdk: list[Any]
     ) -> tuple[CatalogItem, ...]:
         """Runs in the one thread that merges; who waited for the same state reads it."""
-        made_from = _made_from(snapshot, probe)
+        made_from = self._made_from(snapshot, probe)
         kept = self._kept(made_from, sdk)
         if kept is not None:
             return kept
@@ -1032,6 +1046,7 @@ class CombinedFleetSource:
             *read.servers,
             read.unread,
             bool(own.get(name)),
+            self._asks_alone(name),
             *_standing(name),
             *_parts(own.get(name, {})),
         )
@@ -1086,5 +1101,6 @@ class CombinedFleetSource:
             unadmitted -= _restore_packs(merged, effects, scopes)
         effects = raised(effects, damaged.asking(merged, stored))
         effects = with_settled_effects(merged, effects)
+        ask_until_settled(merged, self._asks_alone)
         marked = _mark_unproven(merged, probe, effects, self._marked)
         return _Merged(merged, effects, scopes, marked, held, unadmitted, damaged)

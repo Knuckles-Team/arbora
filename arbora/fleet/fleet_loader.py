@@ -131,9 +131,7 @@ def attach_fleet_loader(
     arbora serves its own intent tools. This composes the fleet-aggregation
     engine on top so the SAME server can also reach the rest of the MCP fleet,
     from the mandatory EG catalog reader, through them: ``find`` searches the
-    fleet catalog, ``act(action="fleet.call")`` calls a fleet tool and
-    ``manage(action="fleet.load"|"fleet.unload")`` mounts or releases one. No
-    fleet tool or meta-tool is listed separately. Child servers are mounted
+    fleet catalog and ``act(action="fleet.call")`` calls a fleet tool. Child servers are mounted
     LAZILY (each as an isolated subprocess/HTTP session via
     :class:`~arbora.fleet.child_resilience.ChildRuntime`, with its own breaker +
     concurrency limit) only when a tool is actually called. Returns the

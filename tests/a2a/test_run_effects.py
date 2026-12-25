@@ -211,9 +211,17 @@ async def test_a_run_whose_person_may_not_go_on_reaches_nothing(
 
 
 async def test_a_person_who_may_go_on_is_asked_about_and_passes() -> None:
+    from arbora.mcp_server import runtime
+
+    reached: list[str] = []
+
+    async def verb() -> dict[str, Any]:
+        reached.append("act")
+        return {"ok": True}
+
     async with _a_persons_run(None):
-        with pytest.raises(AssertionError, match="the effect was reached"):
-            await _served_verb()
+        assert await runtime._call_native_intent("act", verb, "r", {}) == {"ok": True}
+    assert reached == ["act"]
 
 
 async def test_work_that_outlives_its_run_is_refused() -> None:

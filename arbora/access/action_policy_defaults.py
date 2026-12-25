@@ -147,8 +147,8 @@ DEFAULT_POLICY: Mapping[str, Any] = MappingProxyType(
             {"kind": "secret.delete", "target": "*", "tier": TIER_APPROVAL},
             # Live AgentConfig mutation through ``graph_config(action="set")``
             # (CONCEPT:MERISTEM-OS.config.two-surfaces-by-default). A tool that can change
-            # production configuration reaches every subsystem at once — the eager
-            # MCP always-load set, auth mode, backend selection — so it is
+            # production configuration reaches every subsystem at once — auth
+            # mode, backend selection — so it is
             # approval_required and stated explicitly rather than relying on the
             # unmatched-kind fallback. Reads (get/describe/diff/reload) are not
             # gated, mirroring the read posture of the other graph surfaces.

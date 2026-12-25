@@ -28,6 +28,7 @@ from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import _common
 from arbora.api.ops.engine_calls import engine_send, unavailable
 from arbora.api.registry import OpSpec
+from arbora.core.foreign_words import ForeignWords, Unknown
 
 #: The longest elapsed time one turn timing may report, in milliseconds.
 MAX_ELAPSED_MS = 86_400_000
@@ -51,12 +52,14 @@ class TurnPhase(StrEnum):
     TOOL = "tool"
 
 
-class TurnTiming(_common.Params):
+class TurnTiming(_common.Params, ForeignWords):
     """One measured turn phase; client elapsed time, never a provider rate."""
+
+    foreign = ("phase",)
 
     run_id: str
     turn_index: int = Field(ge=0)
-    phase: TurnPhase
+    phase: TurnPhase | Unknown
     duration_ms: int = Field(ge=0, le=MAX_ELAPSED_MS)
 
 

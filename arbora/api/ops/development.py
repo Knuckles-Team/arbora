@@ -23,6 +23,7 @@ from arbora.api.invoke.bootstrap import caller_dispatch_graph
 from arbora.api.ops._common import Params, build_read_op, build_write_op
 from arbora.api.ops.engine_calls import engine_send, unavailable
 from arbora.api.registry import Confirm, OpSpec, PrincipalRule, Verb
+from arbora.core.foreign_words import ForeignWords, Unknown
 
 READ_SCOPE = "kg:read"
 WRITE_SCOPE = "kg:write"
@@ -103,12 +104,12 @@ class ProposalEvidence(Params):
     gate_verdict: Any | None = None
 
 
-class ProposalEntry(Params):
+class ProposalEntry(Params, ForeignWords):
     id: str
     kind: str
     target: str
     evidence: list[ProposalEvidence]
-    state: ProposalState
+    state: ProposalState | Unknown
 
 
 class ProposalListResult(Params):

@@ -11,10 +11,11 @@ import pytest
 from arbora.access.action_policy import ActionPolicies
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.fleet import onboarding_pass as _onboarding_pass
+from arbora.fleet.admission import Facts
 from arbora.fleet.asked_calls import AskedCalls
 from arbora.fleet.catalog_items import CatalogItem, FleetCatalog, items_of_server
 from arbora.fleet.declarations import Declarations
-from arbora.fleet.engine_standing import EngineStanding, Standing, or_unasked
+from arbora.fleet.engine_standing import EngineStanding, Standing
 from arbora.fleet.gateway_ops import ConfirmingTools, FleetGateway
 from arbora.fleet.listed_servers import DIRECT_CALL_REQUIRED
 from arbora.fleet.multiplexer_ops import MultiplexerOps
@@ -391,7 +392,8 @@ async def test_content_of_a_server_with_secrets_goes_only_to_the_person(
     assert mux.reads == [(FULL, SKILL_URI)]
 
 
-REVOKED = "the connector is taken out, its proof was revoked"
+REVOKED = "the release of the connector does not fit"
+REFUSED = Facts(release="RELEASE_DIGEST_MISMATCH")
 
 
 def _taken_out(monkeypatch: pytest.MonkeyPatch, hidden: frozenset[str]) -> Any:
@@ -409,7 +411,7 @@ def _taken_out(monkeypatch: pytest.MonkeyPatch, hidden: frozenset[str]) -> Any:
 
     gateway, mux = _gateway(hidden=hidden)
     ops: Any = gateway._catalog_ops
-    ops._standing = EngineStanding(held, nothing, out=lambda _server: REVOKED)
+    ops._standing = EngineStanding(held, nothing, known=lambda _server: REFUSED)
     return gateway, mux
 
 
@@ -458,7 +460,7 @@ async def test_a_connector_switched_off_during_the_mount_is_not_read(
 
     def slow(read: Any) -> Any:
         async def mounted(**options: Any) -> Any:
-            now[0] = Standing(None, None, barred="an administrator switched it off")
+            now[0] = Standing(None, None, recorded=Facts(switched_off=True))
             await require_admission(FULL)  # as the relay does before each read
             return await read(**options)
 
@@ -475,7 +477,7 @@ async def test_a_connector_switched_off_during_the_mount_is_not_read(
         now[0] = Standing(None, None)
         with pytest.raises(OperationRefused) as refused:
             await call()
-        assert "switched it off" in str(refused.value.details["reason"])
+        assert "switched the connector off" in str(refused.value.details["reason"])
     assert mux.prompts == [] and mux.reads == []
 
 
@@ -511,7 +513,7 @@ async def test_only_a_read_decides_about_a_server_with_secrets_or_taken_out(
     assert await secret.declarations(person) == {FULL: None}
     gone, _ = _gateway(more=more)
     ops: Any = gone._catalog_ops
-    ops._standing = or_unasked(None, lambda _server: REVOKED)
+    ops._standing._known = lambda _server: REFUSED
     assert await gone.declarations(person) == {FULL: None}
 
 

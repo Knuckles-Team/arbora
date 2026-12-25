@@ -494,6 +494,8 @@ def test_pending_row_names_the_reason_and_the_exact_admit_call(registry) -> None
 class _Mux:
     """The part of the multiplexer the admin drives, over a real probe of the loopback server."""
 
+    children: dict[str, Any] = {}
+
     def __init__(self) -> None:
         self.applied: list[tuple[str, Any]] = []
         self.fleet = SimpleNamespace(config=_config())

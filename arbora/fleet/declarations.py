@@ -126,6 +126,7 @@ class Declarations:
         "_declarations",
         "_deployed",
         "_lock",
+        "_refused_standing",
         "_tool_effects",
         "operator_choices",
     )
@@ -137,7 +138,23 @@ class Declarations:
         self.operator_choices: Callable[[], Mapping[str, str]] = dict
         self._declarations: dict[str, Mapping[str, Any]] = {}
         self._deployed: dict[str, Any] = {}
+        #: Tools whose connector took no approval that was given beforehand.
+        self._refused_standing: set[tuple[str, str]] = set()
         self._lock = threading.Lock()
+
+    def refuse_standing(self, connector: str, tool: str) -> None:
+        """The running connector wants a person to look at each call of ``tool``."""
+        with self._lock:
+            self._refused_standing.add((connector, tool))
+
+    def _forget_refusals(self, connector: str) -> None:
+        kept = {item for item in self._refused_standing if item[0] != connector}
+        self._refused_standing = kept
+
+    def takes_standing(self, connector: str, tool: str) -> bool:
+        """Whether nothing said yet that a person has to look at the call."""
+        with self._lock:
+            return (connector, tool) not in self._refused_standing
 
     def remember(self, connector: str, declaration: Mapping[str, Any] | None) -> None:
         """Keep the latest captured declaration; ``None`` forgets it."""
@@ -185,6 +202,7 @@ class Declarations:
         with self._lock:
             self._deployed[connector] = deployed
             self._tool_effects[connector] = dict(effects)
+            self._forget_refusals(connector)
             self._declarations.pop(connector, None)
             if declaration is not None:
                 self._declarations[connector] = declaration
@@ -205,6 +223,7 @@ class Declarations:
             self._declarations.pop(connector, None)
             self._deployed.pop(connector, None)
             self._tool_effects.pop(connector, None)
+            self._forget_refusals(connector)
 
     def deployed_pack(self, connector: str) -> Any | None:
         """The ``DeployedPack`` onboarding recorded for ``connector``, if any."""

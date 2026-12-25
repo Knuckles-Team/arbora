@@ -22,8 +22,9 @@ from arbora.fleet.configured_fleet import (
     configured_registrations,
     is_configured,
 )
-from arbora.fleet.first_answer_machine import AnswerEvent, FirstAnswers
+from arbora.fleet.first_answer_machine import AnswerEvent, AnswerState, FirstAnswers
 from arbora.fleet.handed_packs import HandedPacks
+from arbora.fleet.listener_key import key_refused, take_replaced_key
 from arbora.fleet.server_registry import install_registry_view, registry_view
 from arbora.observability.boot_phases import boot_mark
 from arbora.observability.start_machine import ArboraStart, StartEvent
@@ -44,9 +45,11 @@ PAUSE_S = 1.0
 LAST_PAUSE_S = 300.0
 #: The wait between two reads of the records while the engine refuses them.
 RECORDS_PAUSE_S = 2.0
-#: The waits before each try of what follows a served server.
+#: How often the setting of a refused listener key is read again.
+KEY_PAUSE_S = 60.0
 #: How often what the packs say is compared with the records; equal ones cost nothing.
 REMEMBER_PAUSE_S = 5.0
+#: The waits before each try of what follows a served server.
 SETTLE_PAUSES_S = (0.0, 1.0, 2.0, 5.0, 15.0, 60.0)
 
 
@@ -132,13 +135,25 @@ class FleetStart:
             info = await self._mux.probe_server(name, timeout=limit_s)
         return not info.get("error")
 
+    def _may_try(self, name: str) -> bool:
+        """Whether the server is still served and has not refused its listener key."""
+        return name in self._mux.load_catalog() and not key_refused(name)
+
     async def _again(self, name: str) -> None:
-        """Try one server until it answers, is no longer served, or arbora stops."""
+        """Go on with a server that did not answer its first try."""
         self.answers.fire(name, AnswerEvent.NO_ANSWER)
+        await self._until_it_answers(name)
+
+    async def _with_its_new_key(self, name: str) -> None:
+        """Ask a server again that had refused its key."""
+        if self.answers.state(name) is AnswerState.GONE:
+            self.answers.fire(name, AnswerEvent.RETURN)
+            await self._until_it_answers(name)
+
+    async def _until_it_answers(self, name: str) -> None:
+        """Try one server until it answers, is no longer served, or arbora stops."""
         pause_s = PAUSE_S
-        while (
-            not await self._stops_within(pause_s) and name in self._mux.load_catalog()
-        ):
+        while not await self._stops_within(pause_s) and self._may_try(name):
             if await self._answers(name, LATER_LIMIT_S, self._later_slots):
                 logger.info("the configured server %s answered", name)
                 await self._settled(name)
@@ -160,6 +175,25 @@ class FleetStart:
                 await asyncio.to_thread(self._remember)
             except Exception:  # tried again after the next pause
                 logger.warning("a pack's effects are not recorded", exc_info=True)
+
+    async def _watch_keys(self, tries: asyncio.TaskGroup) -> None:
+        """Ask a server again whose refused listener key was replaced, once for each key."""
+        # A start that keeps no records ends after its handshakes.
+        while self._remember and not await self._stops_within(KEY_PAUSE_S):
+            view = registry_view()
+            for name in filter(key_refused, tuple(view.listener_keys) if view else ()):
+                if await self._new_key_for(name):
+                    tries.create_task(self._with_its_new_key(name))
+
+    async def _new_key_for(self, name: str) -> bool:
+        config = self._mux.fleet.config
+        if not await asyncio.to_thread(take_replaced_key, name, config):
+            return False
+        logger.info("%s: the listener key was replaced", name)
+        view = registry_view()
+        if isinstance(view, ConfiguredView):
+            view.try_again(name)
+        return True
 
     async def _first(self, name: str) -> str | None:
         """The first try; the name when a later one is needed."""
@@ -185,6 +219,7 @@ class FleetStart:
                 return missing
 
             tries.create_task(self._keep_records())
+            tries.create_task(self._watch_keys(tries))
             asked = [tries.create_task(serve(name)) for name in names]
             left = [name for name in await asyncio.gather(*asked) if name]
             self.packs.wanted = False

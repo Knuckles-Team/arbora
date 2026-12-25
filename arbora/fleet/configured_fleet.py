@@ -26,6 +26,7 @@ from types import MappingProxyType
 from typing import Any
 from urllib.parse import urlsplit
 
+from arbora.fleet.admission import Facts
 from arbora.fleet.mcp_catalog import parse_mcp_servers
 from arbora.fleet.server_class import INSTRUCTIONS_KEY
 from arbora.fleet.server_registry import (
@@ -172,6 +173,8 @@ class ConfiguredView(ServerRegistryView):
         self.proof_mark: object = object()
         #: What the status says about the last check of each connector's release.
         self.proof_notes: dict[str, dict[str, Any]] = {}
+        #: What a person set for each server, also while a failed proof keeps it out.
+        self._set: dict[str, Desired] = {}
         #: Connectors whose proof failed, with their address and the reason.
         self._failed: dict[str, tuple[tuple[Any, ...], str]] = {}
         #: Takes a server out of the running catalog; bound by the start of the fleet.
@@ -182,6 +185,8 @@ class ConfiguredView(ServerRegistryView):
         self.proof_unwritten: frozenset[str] = frozenset()
         #: Makes the running catalog follow a switch that another process has set.
         self.follow: Callable[[str], None] = lambda _name: None
+        #: Tries a server again that failed here; a person did so in another process.
+        self.try_again: Callable[[str], None] = lambda _name: None
         #: Called when a proof is dropped, so that nobody is served an older catalog.
         self.proof_dropped: Callable[[], None] = lambda: None
         #: The effects in the pack of each connector that the engine holds or its record
@@ -191,6 +196,8 @@ class ConfiguredView(ServerRegistryView):
         #: effects of the pack before for one that is being replaced.
         self.settled: set[str] = set()
         self.held_effects: dict[str, Mapping[str, str]] = {}
+        #: The release evidence of the pack that came through last, for each connector.
+        self.settled_release: dict[str, str] = {}
         #: The scopes that each of these packs asks of a caller, where they are known.
         self.pack_scopes: Mapping[str, frozenset[str]] = {}
         #: The connectors that are not served because of a damaged record, each with the
@@ -291,7 +298,8 @@ class ConfiguredView(ServerRegistryView):
         return reason if item.endpoint_fields() == endpoint else ""
 
     def _without_failed(self, item: ServerRegistration) -> ServerRegistration:
-        off = item.desired == "enabled" and bool(self._reason(item))
+        self._set[item.name] = item.desired
+        off = item.wanted and bool(self._reason(item))
         return item.model_copy(update={"desired": "disabled"}) if off else item
 
     def first_sight(
@@ -335,8 +343,9 @@ class ConfiguredView(ServerRegistryView):
         newer changes nothing.
         """
         before = self._by_name.get(stored.name)
-        known = before.revision if before is not None else 0
-        if stored.revision <= known or self.left_the_file(stored):
+        if stored.revision <= self.revision_of(stored.name) or self.left_the_file(
+            stored
+        ):
             return False
         if not stored.proof_failed and stored.name not in self.proof_unwritten:
             # This process wrote its failure; whoever wrote after it has ended that.
@@ -345,14 +354,23 @@ class ConfiguredView(ServerRegistryView):
         self.proof_mark = object()
         return before is None or self._by_name[stored.name].desired != before.desired
 
-    def bars(self, stored: ServerRegistration) -> str:
-        """Why this record allows no use of the connector; empty when it does."""
-        now = self._merged(stored)
-        if now.desired != "enabled":
-            return "an administrator has switched the connector off"
-        if now.proof_failed:
-            return f"its release does not fit: {now.proof_failed}"
-        return ""
+    def revision_of(self, name: str) -> int:
+        found = self._by_name.get(name)
+        return found.revision if found is not None else 0
+
+    def said_by(self, stored: ServerRegistration) -> Facts:
+        """What the engine's record of a connector says about its use."""
+        return self._merged(stored).facts()
+
+    def known(self, name: str) -> Facts:
+        """What this process knows about a connector, its own last check included."""
+        removed = self._set.get(name) == "removed"
+        damaged = Facts(damaged=name in self.damaged, removed=removed)
+        item = self.get(name)
+        if item is None:
+            return damaged
+        said = item.model_copy(update={"desired": self._set.get(name, item.desired)})
+        return Facts(release=self._reason(item)) | damaged | said.facts()
 
     def _merged(self, stored: ServerRegistration) -> ServerRegistration:
         """The file decides address and class; the record decides whether it is served.
@@ -729,18 +747,26 @@ def note_first_sight(name: str, info: Mapping[str, Any]) -> None:
         view.note_first_sight(name, info)
 
 
-def learn_registration(server: str, text: str) -> str:
-    """Take the engine's record of a connector; why it allows no use of it (R101.42)."""
+def _follow(view: ConfiguredView, stored: ServerRegistration) -> None:
+    """Take a newer record over, and do here what a person did in another process."""
+    newer = stored.revision > view.revision_of(stored.name)
+    if view.learn(stored):
+        view.follow(stored.name)
+    elif newer and stored.origin == "operator":
+        view.try_again(stored.name)
+
+
+def learn_registration(server: str, text: str) -> Facts:
+    """Take the engine's record of a connector; what it says about its use (R101.42)."""
     view = registry_view()
     if not isinstance(view, ConfiguredView):
-        return ""
+        return Facts()
     try:
         stored = _decode(text)
     except ValueError:
-        return "its registration in the engine can not be read"
-    if view.learn(stored):
-        view.follow(server)
-    return "" if view.left_the_file(stored) else view.bars(stored)
+        return Facts(unreadable=True)
+    _follow(view, stored)
+    return Facts() if view.left_the_file(stored) else view.said_by(stored)
 
 
 def is_configured(name: Any) -> bool:

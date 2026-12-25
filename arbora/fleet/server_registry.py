@@ -35,6 +35,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from arbora.api.domain.fleet.admission_models import canonical_digest
 from arbora.core.settings import RuntimeConfig
+from arbora.fleet.admission import Facts
 from arbora.fleet.declared_addresses import (
     REFERENCE_HINT,
     declares,
@@ -145,6 +146,12 @@ class ServerRegistration(_Closed):
     #: Environment names to values; a sensitive name must hold a reference.
     env: dict[str, str] = Field(default_factory=dict)
     auth: DeclaredAuth = Field(default_factory=DeclaredAuth)
+    #: The setting with the key that the server asks of every caller, as a reference
+    #: (ARBORA-FLEET-R101.48).
+    listener_key_ref: str = ""
+    #: The setting with the key that signs the approvals of its calls, as a reference
+    #: (ARBORA-FLEET-R103.5). A child process gets a new key at each start instead.
+    voucher_key_ref: str = ""
     #: The private hosts this one server may reach; empty keeps the protection.
     allowed_private_hosts: tuple[str, ...] = ()
     kind: Kind = "pending"
@@ -204,8 +211,23 @@ class ServerRegistration(_Closed):
             _check_hosts,
             _check_env,
             _check_effects,
+            _check_named_keys,
         ):
             check(self)
+
+    def facts(self) -> Facts:
+        """What this record says about the use of the server."""
+        return Facts(
+            removed=self.desired == "removed",
+            switched_off=self.desired == "disabled",
+            release=self.proof_failed,
+            missing=undeclared_inputs(self.child_config()),
+        )
+
+    @property
+    def wanted(self) -> bool:
+        """Whether arbora connects to the server at all, also to check its release."""
+        return self.desired == "enabled"
 
     def child_config(self) -> dict[str, Any]:
         """The declaration the child transport opens; it holds no secret value."""
@@ -220,11 +242,12 @@ class ServerRegistration(_Closed):
             cfg["transport"] = self.transport
             if self.allowed_private_hosts:
                 cfg["allowed_private_hosts"] = list(self.allowed_private_hosts)
+            cfg |= _named_keys(self)
             if self.auth.kind == "header" and self.auth.header and self.auth.secret_ref:
                 cfg["headers"] = {self.auth.header: self.auth.secret_ref}
             if self.auth.kind == "oauth":
                 cfg["oauth_provider"] = dict(self.auth.oauth_provider or {})
-        if self.desired != "enabled":
+        if not self.wanted:
             cfg["disabled"] = True
         return cfg
 
@@ -238,7 +261,24 @@ class ServerRegistration(_Closed):
             tuple(sorted(self.env.items())),
             self.auth.model_dump_json(),
             self.allowed_private_hosts,
+            self.listener_key_ref,
+            self.voucher_key_ref,
         )
+
+
+#: The keys that a server with a url shares with arbora, each named by a reference.
+_KEY_FIELDS = ("listener_key_ref", "voucher_key_ref")
+
+
+def _named_keys(registration: ServerRegistration) -> dict[str, str]:
+    named = {field: str(getattr(registration, field)) for field in _KEY_FIELDS}
+    return {field: reference for field, reference in named.items() if reference}
+
+
+def _check_named_keys(registration: ServerRegistration) -> None:
+    for field, named in _named_keys(registration).items():
+        if not (registration.url and _REF.fullmatch(named)):
+            raise ValueError(f"{field} is a reference, for a server with a url")
 
 
 def _check_endpoint(registration: ServerRegistration) -> None:
@@ -306,6 +346,10 @@ class ServerRegistryView:
         #: What keeps the fleet from its full state, by source, for the operator
         #: (ARBORA-FLEET-R101.18). Readiness and ``fleet.status`` report it.
         self.faults: dict[str, str] = {}
+        #: The servers whose listener key is refused or missing, with the code.
+        self.listener_keys: dict[str, str] = {}
+        #: The digest of each refused key, to notice when it was replaced.
+        self.refused_keys: dict[str, bytes] = {}
         #: The recorded servers of the fleet file that it names no longer.
         self.gone: frozenset[str] = frozenset()
 
@@ -315,6 +359,8 @@ class ServerRegistryView:
             self.loaded = True
 
     def put(self, registration: ServerRegistration) -> None:
+        """Take a new record; its server may be tried again with its key."""
+        self.listener_keys.pop(registration.name, None)
         with self._lock:
             self._by_name[registration.name] = registration
 
@@ -798,6 +844,7 @@ def _from_file_entry(
                 "name": name,
                 "env": _entry_env(entry),
                 "auth": _entry_auth(entry),
+                **_entry_keys(entry),
                 "allowed_private_hosts": _entry_hosts(entry),
                 "refused": _entry_refused(entry),
                 "kind": "connector" if name in connectors else "pending",
@@ -851,13 +898,29 @@ def _entry_auth(entry: Mapping[str, Any]) -> DeclaredAuth:
     return DeclaredAuth()
 
 
+def _entry_keys(entry: Mapping[str, Any]) -> dict[str, str]:
+    """The named settings of a server with a url; a literal key is not taken."""
+    named = {field: entry.get(field) for field in _KEY_FIELDS if entry.get("url")}
+    return {field: str(ref) for field, ref in named.items() if _is_reference(ref)}
+
+
+def _refused_key(entry: Mapping[str, Any]) -> list[str]:
+    return sorted(_given_keys(entry) - _entry_keys(entry).keys())
+
+
+def _given_keys(entry: Mapping[str, Any]) -> set[str]:
+    return {field for field in _KEY_FIELDS if entry.get(field)}
+
+
 def _entry_refused(entry: Mapping[str, Any]) -> tuple[str, ...]:
     """The names of the secret-bearing inputs a file entry gave as literals.
 
     A literal secret is never taken. Its name is kept so the server row and the
     log can say what to give as a reference instead.
     """
-    return tuple(sorted((*_refused_env(entry), *_refused_headers(entry))))
+    return tuple(
+        sorted((*_refused_env(entry), *_refused_headers(entry), *_refused_key(entry)))
+    )
 
 
 def _is_reference(value: Any) -> bool:

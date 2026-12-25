@@ -337,6 +337,9 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T067 ARBORA-FLEET-R018 Multiplexer exposes four resident fleet tools over one catalog.
 - [ ] T068 ARBORA-FLEET-R019 Eunomia narrows authority at discover, load and call.
 - [ ] T069 ARBORA-FLEET-R021 Fleet capability checks require exact scopes and deny unknown tools.
+- [x] T9530 [US1] ARBORA-FLEET-R021.3 Rule: the rights of a caller are decided once, at the door.
+- [x] T9531 [US1] ARBORA-FLEET-R021.4 Rule: a shared connection belongs to nobody.
+- [x] T9532 [US1] ARBORA-FLEET-R021.5 Rule: a list that a connector made for one person stays with that person.
 - [ ] T070 ARBORA-FLEET-R022 Catalog reconciliation re-ingests via durable replay.
 - [ ] T071 ARBORA-FLEET-R051 Catalog reload rejects invalid candidates, proves replica convergence (rollup).
 - [ ] T072 ARBORA-FLEET-R023 Connector count pins stay consistent across the fleet.
@@ -649,6 +652,8 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T9490 [US1] ARBORA-FLEET-R101.44 A Python child loads no module from the folder in which arbora runs. Size: S, 1 PR, 1 hour.
 - [ ] T9491 [US1] ARBORA-FLEET-R101.45 A running call ends when its connector is switched off. Size: M, 1 PR, 6 hours.
 - [ ] T9492 [US1] ARBORA-FLEET-R101.46 Calls of one person to one connector share a session. Size: M, 1 PR, 8 hours.
+- [ ] T9497 [US1] ARBORA-FLEET-R101.47 One table says whether a connector may be used now. Size: S, 1 PR, 4 hours.
+- [ ] T9504 [US1] ARBORA-FLEET-R101.48 A connector that demands a listener key gets it from arbora, and no other server does. Size: M, 1 PR, 6 hours.
 - [ ] T9126 [US1] ARBORA-FLEET-R101.28 An external server of the fleet file is held at what it served first.
 - [ ] T621 [US1] ARBORA-FLEET-R101.18 An unread registry is reported, and the configured servers stay served.
 - [ ] T9180 [US1] ARBORA-FLEET-R101.21 The service credential of arbora goes only to an address that the deployment names.
@@ -682,6 +687,9 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T9192 [US1] ARBORA-FLEET-R103.2 Behavior: one route redeems a proof, for the identity of a connector only.
 - [ ] T9193 [US1] ARBORA-FLEET-R103.3 Behavior: the chart gives each connector an identity of its own.
 - [ ] T9194 [US1] ARBORA-FLEET-R103.4 Planned: one approval covers a named group of calls.
+- [x] T9514 [US1] ARBORA-FLEET-R103.5 Behavior: arbora signs an approved call for a connector that shares a key with it.
+- [x] T9515 [US1] ARBORA-FLEET-R103.6 Rule: a connector call without a result says whether it may have run.
+- [x] T9517 [US1] ARBORA-FLEET-R103.7 Behavior: a connector learns that nobody looked at a call that arbora approved by itself.
 - [ ] T9105 [US1] ARBORA-FLEET-R130 Drop or map the manifest actions the installed client does not serve. Size: S, 1 PR, 4 hours.
 - [ ] T9106 [US1] ARBORA-FLEET-R131 Re-anchor the city coverage fixture on classes the installed engine serves. Size: S, 1 PR, 4 hours.
 - [ ] T9107 [US1] ARBORA-FLEET-R132 Bind the engine's reconciliation receipt in the deployed-surface composition. Size: S, 1 PR, 4 hours.

@@ -15,7 +15,7 @@ def unloadable_config(tmp_path, monkeypatch):
     """A config.json the runtime loader refuses, and a failing secret reference."""
     config_dir = tmp_path / "arbora"
     config_dir.mkdir()
-    (config_dir / "config.json").write_text(json.dumps({"MCP_ALWAYS_LOAD": ["x"]}))
+    (config_dir / "config.json").write_text(json.dumps({"DESIGN_EXECUTABLES": ["x"]}))
     monkeypatch.setenv("ARBORA_CONFIG_DIR", str(config_dir))
     monkeypatch.setenv("OIDC_CLIENT_SECRET_REF", "openbao://absent/secret")
 

@@ -148,6 +148,8 @@ class EgAuditAdapter:
         "action_class",
         "client",
         "standing_authorization",
+        # When an agent run needed no question for this write (ARBORA-OPS-R867.14).
+        "free_in_run",
         "subject",
         "subject_session",
         "confirmed_by",

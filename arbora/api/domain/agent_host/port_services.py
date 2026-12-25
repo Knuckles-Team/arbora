@@ -23,7 +23,8 @@ from arbora.observer.emit import emit
 COMPILE_OP = "eg.query.ContextCompile"
 NODE_OP = "eg.graph.GetNodeProperties"
 LOG_OP = "eg.coordination.DecisionLog"
-COMMIT_OP = "eg.coordination.CommitWorkItemResult"
+#: The harness's own record of the run (ARBORA-OPS-R867.15).
+COMMIT_OP = "runs.result.record"
 CONFIRM_KINDS = frozenset({"tool_action", "held_item", "process_terminate"})
 BODY_PROPERTIES = ("content", "body", "text")
 
@@ -390,14 +391,11 @@ class RunTraceReceipts:
         answer = await self._call(
             COMMIT_OP,
             {
-                "tenant": owner.session.tenant,
                 "work_item_id": owner.work_item_id,
                 "worker_id": str(claim.get("worker_id") or ""),
                 "lease_epoch": int(claim["lease_epoch"]),
                 "fencing_token": int(claim["fencing_token"]),
-                "idempotency_key": f"run-trace:{run_id}",
                 "now_ms": int(claim.get("now_ms") or 0),
-                "outcome": "completed",
                 "outcome_extension": extension,
             },
             run_id,

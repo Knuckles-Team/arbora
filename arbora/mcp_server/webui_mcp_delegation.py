@@ -41,7 +41,7 @@ async def _native_server_tools(
     tools: ToolTable, mux: MCPMultiplexer
 ) -> list[dict[str, Any]]:
     """List the registered native tools that ``_call_native_tool`` admits."""
-    require_fleet_capability("discover", mux.fleet.config)
+    require_fleet_capability("discover")
     host = mux._host_mcp
     if host is None:
         raise ToolError("Native Arbora tool surface is unavailable")
@@ -84,7 +84,7 @@ async def _call_native_tool(
     """Invoke only registered native tools through the served middleware chain."""
     from arbora.mcp_server import runtime
 
-    require_fleet_capability("delegate", mux.fleet.config)
+    require_fleet_capability("delegate")
     assert_bounded_delegated_value(arguments)
     if current_session() is None:
         raise ToolError("Verified caller session required")
@@ -129,7 +129,7 @@ async def _served(
     """The value of one served operation that the signed-in person runs."""
     from arbora.mcp_server import runtime
 
-    require_fleet_capability("delegate", mux.fleet.config)
+    require_fleet_capability("delegate")
     if current_session() is None:
         raise ToolError("Verified caller session required")
     ask = tools.verbs.get(verb)

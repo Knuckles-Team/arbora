@@ -805,8 +805,8 @@ async def test_a_failed_proof_takes_the_connector_out_and_names_it(
         "reason": "RELEASE_DIGEST_MISMATCH",
     }
     assert release_proof.fleet_faults() == {"release_failed": "one"}
-    assert "RELEASE_DIGEST_MISMATCH" in release_proof.out_of_service("one")
-    assert release_proof.out_of_service("two") == ""
+    assert "RELEASE_DIGEST_MISMATCH" in release_proof.taken_out("one")
+    assert release_proof.taken_out("two") == ""
 
     registry.load()  # a new read of the records does not bring it back
     assert not policy_for("one").callable

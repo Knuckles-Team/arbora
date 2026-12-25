@@ -160,7 +160,12 @@ def _unproven(refusal: Any) -> dict[str, Any]:
 
     if isinstance(refusal, ServerClassConflict):
         raise refusal
-    return {"state": "unproven", "code": refusal.code, "verified": False}
+    return _waits(refusal.code)
+
+
+def _waits(code: str) -> dict[str, Any]:
+    """The status note of a connector whose pack waits for the proof of its release."""
+    return {"state": "unproven", "code": code, "verified": False}
 
 
 def _announce(endpoint: FleetEndpoint, trigger: OnboardingTrigger | None) -> None:
@@ -776,7 +781,7 @@ class FleetOnboarding:
         self, endpoint: FleetEndpoint, *, auth: Any, trigger: OnboardingTrigger | None
     ) -> Prepared | None:
         _announce(endpoint, trigger)
-        release, pack = await self._captured(endpoint, auth=auth)
+        release, pack, evidence = await self._captured(endpoint, auth=auth)
         if pack is None:
             self._pack_waits(endpoint, release)
             return None
@@ -791,7 +796,6 @@ class FleetOnboarding:
                 "release_digest": trigger.release_digest,
             }
         receipts = await self._admit_definitions(endpoint, pack)
-        evidence = proven_evidence(endpoint.name)
         item = Prepared(endpoint, pack, receipts, evidence=evidence)
         item.differences = await self._differences(endpoint, pack, auth)
         return item
@@ -816,37 +820,49 @@ class FleetOnboarding:
 
     async def _captured(
         self, endpoint: FleetEndpoint, *, auth: Any
-    ) -> tuple[Mapping[str, Any], Any]:
-        """The proven release and the pack of the same release; no pack without a proof.
+    ) -> tuple[Mapping[str, Any], Any, str]:
+        """The proven release, its pack and its evidence; no pack without a proof.
 
         The start has proven most releases already. Then one session is enough: it
-        shows the same evidence again and gives the pack (ARBORA-FLEET-R101.27).
+        shows the same evidence again and gives the pack (ARBORA-FLEET-R101.27). The pack
+        keeps this evidence, also when another release is proven before it is imported.
         """
         from arbora.fleet.release_proof import proven_report
 
         evidence = proven_evidence(endpoint.name)
         if evidence and self.capture is None:
-            try:
-                with onboarding_step("capture"):
-                    pack = await self._proven_pack(endpoint, auth, evidence)
-                return proven_report(evidence), pack
-            except OtherReleaseServed:
-                logger.info("%s serves another release; it is proven", endpoint.name)
+            pack = await self._proven_pack(endpoint, auth, evidence)
+            if pack is not None:
+                return proven_report(evidence), pack, evidence
         release = await self._admit_release(endpoint, auth=auth)
         if not release["verified"]:
-            return release, None
+            return release, None, ""
+        evidence = proven_evidence(endpoint.name)
+        pack = await self._pack_if_served(endpoint, auth, evidence)
+        if pack is None:  # replaced since the proof; the next pass proves it again
+            release = _waits("RELEASE_CHANGED")
+        return release, pack, evidence
+
+    async def _pack_if_served(
+        self, endpoint: FleetEndpoint, auth: Any, evidence: str
+    ) -> Any:
+        """The pack of the proven release; ``None`` when another one is served by now."""
         with onboarding_step("capture"):
             if self.capture is not None:
-                return release, await self.capture(endpoint, auth=auth)
-            evidence = proven_evidence(endpoint.name)
-            return release, await self._pack_of(endpoint, auth, evidence)
+                return await self.capture(endpoint, auth=auth)
+            try:
+                return await self._pack_of(endpoint, auth, evidence)
+            except OtherReleaseServed:
+                logger.info("%s serves another release than the proven", endpoint.name)
+                return None
 
     async def _proven_pack(
         self, endpoint: FleetEndpoint, auth: Any, evidence: str
     ) -> Any:
         """The pack of the handshake, else the one that a session of its own gives."""
-        handed = await self._handed(endpoint, evidence)
-        return handed or await self._pack_of(endpoint, auth, evidence)
+        with onboarding_step("capture"):
+            handed = await self._handed(endpoint, evidence)
+        return handed or await self._pack_if_served(endpoint, auth, evidence)
 
     async def _handed(self, endpoint: FleetEndpoint, evidence: str) -> Any:
         """The finished pack that the handshake of this start brought (R041.30).
@@ -966,7 +982,7 @@ class FleetOnboarding:
         with onboarding_step("contracts"):
             await self.approve_contracts(item.endpoint, item.pack, item.mappings)
         self._finish_report(item.name, item.projection_failure)
-        settle_effects(item.name)
+        settle_effects(item.name, item.evidence)
 
     def _finish_report(self, connector: str, failure: Exception | None) -> None:
         """Close the report of a pass, or raise what fails a run-time server."""

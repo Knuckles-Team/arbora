@@ -174,10 +174,8 @@ async def test_catalog_detail_rows_carry_input_schema() -> None:
         fleet=SimpleNamespace(),
         children={},
         exposed=set(),
-        probe_cache={},
         probe=SimpleNamespace(),  # type: ignore[arg-type]
         mounts=lambda: mounts,
-        tool_to_server=lambda: {},
         tool_rows=lambda: ProbeToolRows(),
         load_catalog=lambda: {},
         tool_dispatchable=lambda prefixed_name: True,

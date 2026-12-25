@@ -24,6 +24,7 @@ from arbora.api.invoke.pipeline_authority import _console_ready, approval_wait
 from arbora.api.invoke.plan import (
     ConfirmingPerson,
     EgPlanStore,
+    PersonStanding,
     PlanBinding,
     approval_id_for,
 )
@@ -317,7 +318,10 @@ class Door:
         self, *, own: bool = False, roles: tuple[str, ...] = (ROLE,), mfa: int = NOW
     ) -> Any:
         person = ConfirmingPerson(
-            frozenset(roles), mfa, self.leases.by("person:one").transition
+            frozenset(roles),
+            mfa,
+            self.leases.by("person:one").transition,
+            PersonStanding.CONSOLE,
         )
         return await self.store.consume(
             self.ref, self.binding, gate=self.gate, person=person if own else None
@@ -534,6 +538,8 @@ def _caller(**changes: Any) -> Any:
         "principal_kind": "human",
         "delegated": False,
         "credential_kind": "session",
+        "local_way": "",
+        "in_person": False,
         "mfa_at_ms": 1,
         "confirmation": None,
         "session": None,

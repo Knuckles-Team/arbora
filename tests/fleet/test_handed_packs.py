@@ -89,7 +89,8 @@ async def test_the_onboarding_takes_the_pack_of_the_handshake_without_a_session(
     document = await _document()
     packs = await _shaken(_server(pack_file(document)))
     onboarding = _onboarding(packs, {document_pin(document)}, monkeypatch)
-    release, pack = await onboarding._captured(ENDPOINT, auth=None)
+    release, pack, evidence = await onboarding._captured(ENDPOINT, auth=None)
+    assert evidence == EVIDENCE
     assert release == {"verified": True} and pack.connector == "demo-mcp"
     assert packs.take("demo-mcp", EVIDENCE) is None  # it is given once
 

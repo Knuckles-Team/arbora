@@ -18,6 +18,7 @@ from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, bound_service, build_read_op
 from arbora.api.ops.engine_calls import engine_send, engine_send_on, unavailable
 from arbora.api.registry import OpSpec
+from arbora.core.foreign_words import ForeignWords, Unknown
 
 SCOPE = "kg:read"
 COUNT_METHOD = "NodeCountBySource"
@@ -43,11 +44,13 @@ class Provisioning(Params):
 Lifecycle = Literal["provisioning", "active", "suspended"]
 
 
-class TenantGraph(Params):
+class TenantGraph(Params, ForeignWords):
+    foreign = ("lifecycle",)
+
     tenant_id: str
     graph_iri: str
     commons: bool
-    lifecycle: Lifecycle
+    lifecycle: Lifecycle | Unknown
     provisioning: Provisioning | None = None
     objective_state: Literal["within", "degraded", "unknown"] = "unknown"
     host_machine_ids: list[str] = Field(default_factory=list)
@@ -102,17 +105,18 @@ _PHASES: Mapping[str, tuple[Lifecycle, int | None]] = MappingProxyType(
 def _graph(listing: Mapping[str, Any]) -> TenantGraph:
     name = str(listing["name"])
     phase = _text(listing.get("materialization") or "complete")
-    lifecycle, done = _PHASES.get(phase, ("provisioning", 0))
+    lifecycle, done = _PHASES.get(phase, (phase, None))
     if lifecycle == "active" and not listing.get("valid", True):
         lifecycle = "suspended"
-    return TenantGraph(
-        tenant_id=name,
-        graph_iri=name,
-        commons=_text(listing.get("type")) == "Commons",
-        lifecycle=lifecycle,
-        provisioning=(
-            Provisioning(steps_done=done, steps_total=2) if done is not None else None
-        ),
+    steps = Provisioning(steps_done=done, steps_total=2) if done is not None else None
+    return TenantGraph.model_validate(
+        {
+            "tenant_id": name,
+            "graph_iri": name,
+            "commons": _text(listing.get("type")) == "Commons",
+            "lifecycle": lifecycle,
+            "provisioning": steps,
+        }
     )
 
 

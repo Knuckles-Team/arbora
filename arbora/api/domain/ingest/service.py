@@ -22,6 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.registry.offer import not_offered
+from arbora.core.foreign_words import ForeignWords, Unknown
 
 IngestSyncMode = Literal["full", "incremental"]
 IngestJobStatus = Literal["queued", "running", "completed", "failed"]
@@ -35,16 +36,17 @@ class IngestSourceState(StrEnum):
     ERROR = "error"
 
 
-class IngestSyncReceipt(BaseModel):
+class IngestSyncReceipt(ForeignWords):
     """A durable record of one accepted source-sync request."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
+    foreign = ("status",)
 
     job_id: str
     source_id: str
     tenant: str
     mode: IngestSyncMode
-    status: IngestJobStatus
+    status: IngestJobStatus | Unknown
     #: Why a failed sync failed: the SDK reason code, never a payload
     #: (ARBORA-OPS-R020.6.8).
     reason: str | None = None
@@ -119,14 +121,15 @@ IngestJobKind = Literal[
 ]
 
 
-class IngestJobRecord(BaseModel):
+class IngestJobRecord(ForeignWords):
     """One durable ingestion job's identity and current state."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
+    foreign = ("status",)
 
     job_id: str
     tenant: str
-    status: IngestJobStatus
+    status: IngestJobStatus | Unknown
     #: The source a sync ran for, or the target a submission names (ARBORA-OPS-R971).
     source_id: str | None = None
     kind: IngestJobKind
@@ -402,6 +405,12 @@ async def list_packs(context: Any, params: Mapping[str, Any], op: Any) -> Any:
     return {"value": inventory.model_dump(mode="json")}
 
 
+def _unknown_state(record: IngestJobRecord) -> dict[str, dict[str, str]]:
+    """The engine's own word for a state that this version does not know."""
+    word = record.unknown_words.get("status")
+    return {"unknown_words": {"state": word}} if word else {}
+
+
 def job_value(record: IngestJobRecord) -> dict[str, Any]:
     """The closed job record; times stay present as null, the source and cause only when set.
 
@@ -414,6 +423,7 @@ def job_value(record: IngestJobRecord) -> dict[str, Any]:
         "state": record.status,
         "created_at_ms": record.created_at_ms,
         "finished_at_ms": record.finished_at_ms,
+        **_unknown_state(record),
     }
     for known in ("source_id", "reason", "engine_code"):
         if getattr(record, known) is not None:
@@ -501,26 +511,30 @@ QuarantineReason = Literal[
 ]
 
 
-class DriftRecord(BaseModel):
+class DriftRecord(ForeignWords):
     """One drift record as the engine classified it (ARBORA-OPS-R972)."""
 
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
+    foreign = ("drift_class", "state")
+
     drift_id: str = Field(min_length=1, max_length=256)
     source_id: str = Field(min_length=1, max_length=256)
-    drift_class: DriftClass = Field(alias="class")
-    state: Literal["open", "closed"]
+    drift_class: DriftClass | Unknown = Field(alias="class")
+    state: Literal["open", "closed"] | Unknown
     opened_at_ms: int = Field(ge=0, strict=True)
 
 
-class QuarantineRecord(BaseModel):
+class QuarantineRecord(ForeignWords):
     """One quarantined record: its reason code verbatim, never its payload."""
 
     model_config = ConfigDict(extra="forbid")
 
+    foreign = ("reason_code",)
+
     record_id: str = Field(min_length=1, max_length=512)
     source_id: str = Field(min_length=1, max_length=256)
-    reason_code: QuarantineReason
+    reason_code: QuarantineReason | Unknown
     at_ms: int = Field(ge=0, strict=True)
 
 

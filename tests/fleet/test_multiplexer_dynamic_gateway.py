@@ -21,14 +21,12 @@ import pytest
 from fastmcp.exceptions import ToolError
 from fastmcp.tools import Tool
 
-from arbora.core.settings import RuntimeConfig
 from arbora.fleet.child_mounts import _make_forwarder, get_server_prefix
 from arbora.fleet.fleet_capabilities import fleet_required_capabilities
 from arbora.fleet.fleet_loader import _register_forwarder
 from arbora.fleet.fleet_probe import _tenant_local_discovery_binding
 from arbora.fleet.multiplexer import require_fleet_capability
 from arbora.fleet.session_keys import LOCAL_SESSION_META_KEY, ambient_session_key
-from arbora.fleet.tool_discovery import _tool_is_verbose
 from tests.fleet.catalog_fixture import (
     bind_governed_forwarder_fixture,
     multiplexer_from_fixture,
@@ -1363,71 +1361,8 @@ def test_format_probe_error_unwraps_exceptiongroup():
 
 
 # --------------------------------------------------------------------------- #
-# load/unload resolution
+# prefix resolution
 # --------------------------------------------------------------------------- #
-
-
-async def test_resolve_and_mount_by_server(tmp_path):
-    mux = _mux_with_children(
-        tmp_path, {CNT: [(CNT_TOOL, "a"), ("cm_image_operations", "b")]}
-    )
-    servers, to_expose, failed = await mux.resolve_and_mount(servers=[CNT])
-    assert servers == [CNT]
-    assert set(to_expose) == {CNT_PREFIXED, CNT_IMAGE_PREFIXED}
-    assert failed == {}
-    assert CNT in mux.children
-
-
-async def test_resolve_and_mount_by_prefixed_tool(tmp_path):
-    mux = _mux_with_children(
-        tmp_path, {CNT: [(CNT_TOOL, "a"), ("cm_image_operations", "b")]}
-    )
-    # Request a single tool by its prefixed name (server derived from prefix).
-    servers, to_expose, failed = await mux.resolve_and_mount(tools=[CNT_PREFIXED])
-    assert servers == [CNT]
-    assert to_expose == [CNT_PREFIXED]  # only the requested subset
-    assert failed == {}
-
-
-async def test_resolve_and_mount_skips_already_exposed(tmp_path):
-    mux = _mux_with_children(tmp_path, {CNT: [(CNT_TOOL, "a")]})
-    await mux.resolve_and_mount(servers=[CNT])
-    mux._exposed.add(CNT_PREFIXED)
-    _servers, to_expose, _failed = await mux.resolve_and_mount(servers=[CNT])
-    assert to_expose == []
-
-
-async def test_resolve_and_mount_reports_failed(tmp_path):
-    mux = _mux_with_children(tmp_path, {CNT: [(CNT_TOOL, "a")], "leanix-mcp": []})
-    good = mux._start_child.side_effect
-
-    async def _fail_leanix(server_name, cfg):
-        if server_name == "leanix-mcp":
-            return None  # mount fails
-        return await good(server_name, cfg)
-
-    mux._start_child = AsyncMock(side_effect=_fail_leanix)
-    _seed_probe(mux, {"leanix-mcp": "timeout after 15s"})  # reason for the failure
-
-    mounted, to_expose, failed = await mux.resolve_and_mount(
-        servers=[CNT, "leanix-mcp"]
-    )
-    assert mounted == [CNT]
-    assert CNT_PREFIXED in to_expose
-    assert "leanix-mcp" in failed and "timeout" in failed["leanix-mcp"]
-
-
-def test_forget_tool(tmp_path):
-    mux = _mux_with_children(tmp_path, {CNT: [(CNT_TOOL, "a")]})
-    mux.tool_to_server[CNT_PREFIXED] = (CNT, CNT_TOOL)
-    mux.aggregated_tools.append(_fake_tool(CNT_PREFIXED))
-    mux._exposed.add(CNT_PREFIXED)
-
-    owner = mux.forget_tool(CNT_PREFIXED)
-    assert owner == CNT
-    assert CNT_PREFIXED not in mux.tool_to_server
-    assert CNT_PREFIXED not in mux._exposed
-    assert CNT_PREFIXED not in {t.name for t in mux.aggregated_tools}
 
 
 def test_server_for_prefixed_reverses_prefix(tmp_path):
@@ -1441,90 +1376,9 @@ def test_server_for_prefixed_reverses_prefix(tmp_path):
 # --------------------------------------------------------------------------- #
 
 
-async def _registered_tool_names(mcp) -> set[str]:
-    tools = await mcp.list_tools()
-    return {t.name for t in tools}
-
-
 def test_prefix_sanity():
     # Guards the (server -> prefix) assumption the rest of the suite relies on.
     assert get_server_prefix(CNT) == "cm"
-
-
-# --------------------------------------------------------------------------- #
-# Verbose tools held in catalog (load on demand) — CONCEPT:MERISTEM-ECO.mcp.tool-mode-standardization
-# --------------------------------------------------------------------------- #
-def test_tool_is_verbose_tag_detection():
-    assert _tool_is_verbose(_fake_tool("x", tags=["graph_write", "verbose"])) is True
-    assert _tool_is_verbose(_fake_tool("x", tags=["write"])) is False
-    assert _tool_is_verbose(_fake_tool("x")) is False  # no meta -> not verbose
-
-
-@pytest.mark.asyncio
-async def test_always_on_holds_verbose_tools_in_catalog(tmp_path):
-    """An always-on child's verbose tools are mounted (in the catalog, loadable)
-    but NOT auto-exposed at boot — only the condensed surface is.
-
-    "arbora" itself is structurally excluded from the catalog (self,
-    served natively) so this uses an ordinary fleet member to exercise the
-    same condensed/verbose boot filter."""
-    from fastmcp import FastMCP
-
-    server = "example-mcp"
-    mux = _mux_with_children(tmp_path, {server: []})
-
-    async def fake_start_child(server_name, cfg):
-        tools = [
-            _fake_tool("graph_write", "condensed", tags=["example-mcp", "write"]),
-            _fake_tool(
-                "graph_write_add_node", "verbose", tags=["graph_write", "verbose"]
-            ),
-        ]
-        return server_name, AsyncMock(), tools, cfg
-
-    mux._start_child = AsyncMock(side_effect=fake_start_child)
-
-    mcp = FastMCP("mux")
-    tools = await mux.mount_child(server)
-    # Replicate the dynamic always-on boot filter:
-    for tool in tools:
-        if _tool_is_verbose(tool):
-            continue
-        _register_forwarder(mcp, mux, tool)
-
-    prefixes = {t.name for t in mux.aggregated_tools}
-    # Both tools are mounted/aggregated (in the catalog → loadable on demand)
-    assert any("graph_write_add_node" in n for n in prefixes)
-    # …but only the condensed one is auto-exposed; the verbose one is held back.
-    exposed = mux._exposed
-    assert any(n.endswith("graph_write") for n in exposed)
-    assert not any("graph_write_add_node" in n for n in exposed)
-
-
-async def test_server_load_holds_verbose(tmp_path):
-    """CONCEPT:MERISTEM-ECO.mcp.tool-mode-standardization — load_tools(servers=[X]) exposes only X's condensed tools; verbose
-    1:1 tools stay loadable only by EXPLICIT name, so a server-load never floods context."""
-    servers = {"svc": {"command": "python", "args": ["-m", "svc"]}}
-    mux = multiplexer_from_fixture(_write_config(tmp_path, servers))
-
-    async def fake_start_child(server_name, cfg):
-        tools = [
-            _fake_tool("svc_action", "condensed action-routed"),
-            _fake_tool("svc_get_thing", "verbose 1:1", tags=["verbose"]),
-        ]
-        return server_name, AsyncMock(), tools, cfg
-
-    mux._start_child = AsyncMock(side_effect=fake_start_child)
-
-    _s, to_expose, _f = await mux.resolve_and_mount(servers=["svc"])
-    cond = [n for n in to_expose if n.endswith("action")]
-    verb = [n for n in to_expose if n.endswith("get_thing")]
-    assert cond and not verb  # condensed exposed, verbose held
-
-    # verbose IS loadable by explicit name
-    verbose_name = next(n for n in mux.tool_to_server if n.endswith("get_thing"))
-    _s2, to_expose2, _f2 = await mux.resolve_and_mount(tools=[verbose_name])
-    assert verbose_name in to_expose2
 
 
 # --------------------------------------------------------------------------- #
@@ -1532,35 +1386,6 @@ async def test_server_load_holds_verbose(tmp_path):
 # state must derive from the SAME predicate the dispatch gate enforces, never
 # from a parallel bookkeeping structure that can drift from it.
 # --------------------------------------------------------------------------- #
-
-
-async def test_resolve_and_mount_reports_unknown_tool_name_as_failed(tmp_path):
-    """A prefixed name that resolves to no configured server must never be
-    silently dropped from both ``to_expose`` and ``failed`` — the caller needs
-    to know exactly which of its requested names didn't make it."""
-    mux = _mux_with_children(tmp_path, {CNT: [(CNT_TOOL, "a")]})
-    mounted, to_expose, failed = await mux.resolve_and_mount(
-        tools=["zz__totally_bogus"]
-    )
-    assert mounted == []
-    assert to_expose == []
-    assert "zz__totally_bogus" in failed
-
-
-async def test_resolve_and_mount_reports_disabled_requested_tool_as_failed(tmp_path):
-    """A tool explicitly requested by name, whose owning server mounts fine
-    but that config disables, must show up in ``failed`` — not vanish while
-    ``mounted_servers`` still claims success."""
-    mux = _mux_with_children(
-        tmp_path, {CNT: [(CNT_TOOL, "a"), ("cm_info_operations", "b")]}
-    )
-    _seed_disabled(mux, CNT, ["cm_info_operations"])
-
-    mounted, to_expose, failed = await mux.resolve_and_mount(tools=[CNT_INFO_PREFIXED])
-
-    assert mounted == [CNT]
-    assert CNT_INFO_PREFIXED not in to_expose
-    assert CNT_INFO_PREFIXED in failed
 
 
 async def test_tool_dispatchable_false_for_catalogued_but_unmounted_tool(tmp_path):
@@ -1616,10 +1441,8 @@ async def test_tool_dispatchable_is_session_scoped_after_expose(tmp_path):
     brand-new session must see it as not-yet-dispatchable even though the
     forwarder already exists process-globally."""
     mux = _mux_with_children(tmp_path, {CNT: [(CNT_TOOL, "a")]})
-    _mounted, to_expose, failed = await mux.resolve_and_mount(servers=[CNT])
-    assert failed == {}
-    for name in to_expose:
-        mux._exposed.add(name)  # simulates _register_forwarder's bookkeeping
+    for tool in await mux.mount_child(CNT):
+        mux._exposed.add(tool.name)  # simulates _register_forwarder's bookkeeping
 
     mux.session_loaded("session-A").add(CNT_PREFIXED)
 
@@ -1761,14 +1584,13 @@ async def test_aclose_cancels_a_forced_probe_too(tmp_path):
 
 
 def _mock_authenticated_http_caller(monkeypatch, *, scopes):
-    """Simulate a real, authenticated HTTP/remote caller with exactly ``scopes``."""
-    monkeypatch.setattr(
-        "fastmcp.server.dependencies.get_http_request", lambda: SimpleNamespace()
+    """A remote caller whose verified session holds exactly ``scopes``."""
+    session = SimpleNamespace(
+        actor=SimpleNamespace(authenticated=True),
+        scopes=frozenset(scopes),
+        ensure_authority_current=lambda: None,
     )
-    monkeypatch.setattr(
-        "fastmcp.server.dependencies.get_access_token",
-        lambda: SimpleNamespace(scopes=list(scopes), claims=None),
-    )
+    monkeypatch.setattr("arbora.security.session.current_session", lambda: session)
 
 
 def test_fleet_required_capabilities_rejects_generic_admin_for_discover_and_delegate():
@@ -1791,14 +1613,14 @@ def test_require_fleet_capability_denies_admin_only_caller_for_discover(monkeypa
     scope the requested action declares."""
     _mock_authenticated_http_caller(monkeypatch, scopes=["admin"])
     with pytest.raises(ToolError, match="MCP fleet discover capability required"):
-        require_fleet_capability("discover", RuntimeConfig())
+        require_fleet_capability("discover")
 
 
 def test_require_fleet_capability_allows_exact_scope_caller_for_discover(monkeypatch):
     """The correctly scoped path, still allowed: a caller holding the fleet's
     own ``mcp:discover`` scope passes with no administrative grant at all."""
     _mock_authenticated_http_caller(monkeypatch, scopes=["mcp:discover"])
-    require_fleet_capability("discover", RuntimeConfig())  # must not raise
+    require_fleet_capability("discover")  # must not raise
 
 
 def test_require_fleet_capability_enforces_extra_scopes_even_for_admin_caller(
@@ -1809,18 +1631,14 @@ def test_require_fleet_capability_enforces_extra_scopes_even_for_admin_caller(
     admin no longer bypasses a declared child capability-scope requirement."""
     _mock_authenticated_http_caller(monkeypatch, scopes=["mcp:delegate", "admin"])
     with pytest.raises(ToolError, match="Child MCP capability scope required"):
-        require_fleet_capability(
-            "delegate", RuntimeConfig(), extra_scopes=["child:special"]
-        )
+        require_fleet_capability("delegate", extra_scopes=["child:special"])
 
 
 def test_require_fleet_capability_allows_caller_holding_the_extra_scope(monkeypatch):
     _mock_authenticated_http_caller(
         monkeypatch, scopes=["mcp:delegate", "child:special"]
     )
-    require_fleet_capability(
-        "delegate", RuntimeConfig(), extra_scopes=["child:special"]
-    )  # no raise
+    require_fleet_capability("delegate", extra_scopes=["child:special"])  # no raise
 
 
 def test_require_fleet_capability_denies_stdio_caller_with_no_verified_actor():
@@ -1829,7 +1647,7 @@ def test_require_fleet_capability_denies_stdio_caller_with_no_verified_actor():
     applies and the call is refused, exactly as an unauthenticated remote
     caller would be."""
     with pytest.raises(ToolError, match="Authenticated local process context"):
-        require_fleet_capability("discover", RuntimeConfig())
+        require_fleet_capability("discover")
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R022")
@@ -1847,7 +1665,7 @@ def test_require_fleet_capability_denies_stdio_caller_missing_the_exact_scope():
     )
     with use_actor(actor):
         with pytest.raises(ToolError, match="MCP fleet discover capability required"):
-            require_fleet_capability("discover", RuntimeConfig())
+            require_fleet_capability("discover")
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R022")
@@ -1865,7 +1683,7 @@ def test_require_fleet_capability_allows_stdio_caller_with_exact_scope():
         authenticated=True,
     )
     with use_actor(actor):
-        require_fleet_capability("discover", RuntimeConfig())  # must not raise
+        require_fleet_capability("discover")  # must not raise
 
 
 @pytest.mark.spec("ARBORA-FLEET-R035")

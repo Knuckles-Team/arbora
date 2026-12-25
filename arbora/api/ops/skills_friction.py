@@ -19,7 +19,7 @@ from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_read_op, build_write_op
 from arbora.api.ops.engine_calls import engine_graph_op
 from arbora.api.ops.knowledge import CURATE_SCOPE, FLAG_SCOPE, EngineReply
-from arbora.api.registry import OpSpec, Verb
+from arbora.api.registry import FreeInRun, OpSpec, Verb
 
 APPROVE_SCOPE = "knowledge:approve"
 FrictionState = Literal[
@@ -140,6 +140,7 @@ def operations() -> tuple[OpSpec, ...]:
             result=EngineReply,
             handler=handlers + "report",
             scope=FLAG_SCOPE,
+            free_in_run=FreeInRun.ALWAYS,
         ),
         build_write_op(
             verb=Verb.WRITE,

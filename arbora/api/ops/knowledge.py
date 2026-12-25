@@ -16,7 +16,7 @@ from pydantic import Field
 
 from arbora.api.ops._common import Params, build_read_op, build_write_op
 from arbora.api.ops.engine_calls import caller_body, engine_graph_op
-from arbora.api.registry import OpSpec, Verb
+from arbora.api.registry import FreeInRun, OpSpec, Verb
 
 FLAG_SCOPE = "knowledge:flag"
 CURATE_SCOPE = "knowledge:curate"
@@ -128,9 +128,17 @@ def _read(op_id: str, summary: str, example: str, params: type[Params], scope: s
     )
 
 
-def _write(op_id: str, summary: str, example: str, params: type[Params], scope: str):
+def _write(
+    op_id: str,
+    summary: str,
+    example: str,
+    params: type[Params],
+    scope: str,
+    free_in_run: FreeInRun | None = None,
+):
     return build_write_op(
         verb=Verb.WRITE,
+        free_in_run=free_in_run,
         op_id=op_id,
         summary=summary,
         examples=(example,),
@@ -153,6 +161,7 @@ def operations() -> tuple[OpSpec, ...]:
             "flag that this skill gave a wrong answer",
             FlagRaiseParams,
             FLAG_SCOPE,
+            FreeInRun.ALWAYS,
         ),
         _write(
             "knowledge.flag.resolve",

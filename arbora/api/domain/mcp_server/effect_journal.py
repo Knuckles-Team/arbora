@@ -26,7 +26,7 @@ import time
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
-from arbora.api.invoke.audit import EffectReservation, ReservationState
+from arbora.api.invoke.audit import EffectReservation, EffectRow, ReservationState
 from arbora.security.anonymous import client_scope
 from arbora.security.operation_result import OpError, OpResult
 
@@ -72,6 +72,13 @@ def _decode_outcome(stored: Any) -> OpResult | OpError | None:
     if data.get("type") == "error":
         return OpError(data["code"], data["details"], data.get("source", "arbora"))
     return None
+
+
+def _ended(item: Mapping[str, Any]) -> OpResult | OpError | None:
+    """The stored outcome of an effect that is over, else ``None``."""
+    if str(item.get("status")) not in _TERMINAL:
+        return None
+    return _decode_outcome((item.get("metadata") or {}).get("outcome"))
 
 
 def request_context(claims: Mapping[str, Any], client: Any, key: str) -> dict[str, Any]:
@@ -205,11 +212,20 @@ class EgEffectJournal:
         metadata = (item or {}).get("metadata") or {}
         if not item or metadata.get("binding") != binding:
             return EffectReservation(item_id, ReservationState.CONFLICT)
-        if str(item.get("status")) in _TERMINAL:
-            outcome = _decode_outcome(metadata.get("outcome"))
-            if outcome is not None:
-                return EffectReservation(item_id, ReservationState.COMPLETED, outcome)
+        outcome = _ended(item)
+        if outcome is not None:
+            return EffectReservation(item_id, ReservationState.COMPLETED, outcome)
         return EffectReservation(item_id, ReservationState.PENDING)
+
+    async def look(self, key: str) -> EffectRow | None:
+        client, claims = await self._items()
+        with client_scope(client, dict(claims)):
+            item = await client.work_items.get(
+                tenant=str(claims["tenant"]), work_item_id=effect_work_item_id(key)
+            )
+        if not item:
+            return None
+        return EffectRow(int(item["updated_at_ms"]), _ended(item))
 
     async def complete(self, reference: str, outcome: OpResult | OpError) -> None:
         fence = json.loads(reference)

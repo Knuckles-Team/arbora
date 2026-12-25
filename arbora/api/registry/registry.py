@@ -45,7 +45,10 @@ def authorized(op: OpSpec, caller: Caller, *, policy: PolicyDecision) -> bool:
     if not _caller_admitted(caller, kind):
         return False
     if not op.principals.admits(
-        kind, delegated=caller.delegated, host=caller.own_process
+        kind,
+        delegated=caller.delegated,
+        host=caller.own_process,
+        page=getattr(caller, "local_way", "") == "page",
     ):
         return False
     if not op.scopes.issubset(with_own_work(caller.effective_scopes)):

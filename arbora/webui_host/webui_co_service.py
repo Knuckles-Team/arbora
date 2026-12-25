@@ -253,7 +253,10 @@ def run_web_ui(
         else partial(compose_web_application, host=host_context),
         **identity_kwargs,
         **person_factory_kwargs(
-            create_agent_web_app, config.webui_auth_mode, host_context.caches.jwks
+            create_agent_web_app,
+            config.webui_auth_mode,
+            host_context.caches.jwks,
+            port=bind_port,
         ),
         **contact_kwargs,
         **browser_control_kwargs,

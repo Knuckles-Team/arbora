@@ -18,7 +18,7 @@ from arbora.api.invoke import (
     VerifiedCaller,
     invoke,
 )
-from arbora.api.invoke.audit import EffectReservation
+from arbora.api.invoke.audit import EffectReservation, EffectRow
 from arbora.api.invoke.plan import EgPlanStore
 from arbora.api.policy.eunomia import PolicyGate
 from arbora.api.registry import (
@@ -77,6 +77,7 @@ class FixtureJournal:
         self.rows = {}
         self.completions = []
         self.fail_complete = False
+        self.changed_at_ms = 0
 
     async def reserve(self, key, binding):
         if key in self.rows:
@@ -100,6 +101,11 @@ class FixtureJournal:
             EffectReservation(reference, "completed", outcome),
         )
         self.completions.append(reference)
+
+    async def look(self, key):
+        if key not in self.rows:
+            return None
+        return EffectRow(self.changed_at_ms, self.rows[key][1].outcome)
 
 
 class FixtureLeases:

@@ -125,6 +125,14 @@ class EffectReservation:
     outcome: OpResult | OpError | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class EffectRow:
+    """What the journal knows of one effect; without an outcome it did not end yet."""
+
+    changed_at_ms: int
+    outcome: OpResult | OpError | None = None
+
+
 #: What a repeated connector call reads in place of its result.
 RESULT_NOT_KEPT = MappingProxyType(
     {
@@ -163,3 +171,7 @@ class EffectJournal(Protocol):
     async def reserve(self, key: str, binding: str) -> EffectReservation: ...
 
     async def complete(self, reference: str, outcome: OpResult | OpError) -> None: ...
+
+    async def look(self, key: str) -> EffectRow | None:
+        """The row under ``key`` as it is now; it acquires nothing."""
+        ...

@@ -60,6 +60,7 @@ def _op(op_id: str, verb: Verb, scope: str) -> Any:
         effect=Effect.READ if verb == Verb.ASK else Effect.WRITE,
         confirm=Confirm.NONE,
         stability=Stability.STABLE,
+        free_in_run=None,
         examples=("Example request",),
         principals=PrincipalRule.ANY,
         surfaces=frozenset({Surface.MCP}),

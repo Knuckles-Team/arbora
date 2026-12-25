@@ -53,6 +53,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import logging
 import math
 import random
@@ -336,6 +337,10 @@ class _PreflightDeadlineExpired(MCPChildCallTimeoutError):
     """The local dispatch deadline expired before any provider invocation."""
 
 
+#: The way out of a failed child, for whoever reads the refusal.
+TRY_AGAIN = "An administrator has it tried again with fleet.server.enable."
+
+
 class MCPChildUnavailableError(MCPChildError):
     """The child is not serving calls (restarting after a crash, or failed)."""
 
@@ -531,7 +536,6 @@ class ChildRuntime:
         self._ready = asyncio.Event()
         self._stop_generation: asyncio.Event | None = None
         self._supervisor: asyncio.Task | None = None
-        self._closed = False
         # Recycle this generation before its bearer expires (None = never): a
         # service-authenticated child session is authed once at connect and its
         # result stream then stays open, so it must reconnect before the token
@@ -617,14 +621,25 @@ class ChildRuntime:
                 "bind sessions via adopt_sessions() instead."
             )
         first: asyncio.Future = asyncio.get_running_loop().create_future()
-        self._supervisor = asyncio.create_task(
-            self._supervise(first), name=f"mcp-child-supervisor-{self.name}"
-        )
+        self._start_supervisor(first)
         try:
             return await first
         except BaseException:
             await self.aclose()
             raise
+
+    def _start_supervisor(self, first: asyncio.Future | None) -> None:
+        """Start the owner of the shared connection as nobody (ARBORA-FLEET-R021.4).
+
+        The request that mounts a child is the first of many. The connection outlives it
+        and serves everybody, also after a reconnect. So the task takes nothing over from
+        that request: no actor, session, token or approval.
+        """
+        self._supervisor = asyncio.create_task(
+            self._supervise(first),
+            name=f"mcp-child-supervisor-{self.name}",
+            context=contextvars.Context(),
+        )
 
     async def _supervise(self, first: asyncio.Future | None) -> None:
         """Run connection generations until closed or parked as failed.
@@ -634,7 +649,7 @@ class ChildRuntime:
         (stdio_client, streamablehttp_client) never cross task boundaries."""
         assert self._connect is not None
         backoff = self.restart_backoff_base
-        while not self._closed:
+        while self.state is not ChildState.CLOSED:
             try:
                 first = await self._run_generation(first)
                 backoff = self.restart_backoff_base
@@ -649,7 +664,7 @@ class ChildRuntime:
                 self._ready.clear()
                 self._sessions = []
                 self._task_generation_secret = None
-            if self._closed:
+            if self.state is ChildState.CLOSED:
                 return
             plan = self._restart_plan(backoff)
             if plan is None:
@@ -707,7 +722,12 @@ class ChildRuntime:
         return True
 
     def _log_reconnect_failure(self, exc: BaseException) -> None:
-        """Log a reconnect failure without exposing provider-owned details."""
+        """Log a reconnect failure without exposing provider-owned details.
+
+        A refusal that no new try can change uses up the whole restart budget.
+        """
+        final = bool(getattr(exc, "final", False))
+        self._restart_times.extend([time.monotonic()] * final * (self.max_restarts + 1))
         logger.warning(
             "Reconnect to child server failed (%s: %s)",
             type(exc).__name__,
@@ -730,8 +750,8 @@ class ChildRuntime:
             self._fire(ChildEvent.FAIL)
             logger.error(
                 "Child server '%s' exceeded %d restarts in %.0fs — marking failed "
-                "(calls now fail fast). Restart the multiplexer or fix the child "
-                "to recover.",
+                "(calls now fail fast). Fix the child, then try it again with "
+                "fleet.server.enable.",
                 self.name,
                 self.max_restarts,
                 self.restart_window,
@@ -797,7 +817,7 @@ class ChildRuntime:
 
     def request_restart(self, reason: str = "") -> None:
         """Tear down the current generation and reconnect (supervised only)."""
-        if self._closed or self._supervisor is None or self.state is not ChildState.UP:
+        if self._supervisor is None or self.state is not ChildState.UP:
             return
         logger.warning(
             "Child server '%s' transport failure%s — recycling connection",
@@ -816,7 +836,7 @@ class ChildRuntime:
         supervisor (externally owned sessions) cannot reconnect and returns
         ``False`` at once, so the caller raises the original failure.
         """
-        if self._closed or self._supervisor is None:
+        if self.state is ChildState.CLOSED or self._supervisor is None:
             return False
         generation = self._generation
         self.request_restart(reason=reason)
@@ -827,6 +847,19 @@ class ChildRuntime:
             )
         return self._ready.is_set() and self._generation != generation
 
+    def retry(self) -> bool:
+        """Connect a failed child once more, with a new restart budget.
+
+        A person asks for it (``fleet.server.enable``). In every other state there is
+        nothing to try: the answer is ``False`` and nothing changes.
+        """
+        if self.state is not ChildState.FAILED:
+            return False
+        self._fire(ChildEvent.RETRY)
+        self._restart_times.clear()
+        self._start_supervisor(None)
+        return True
+
     def request_recycle(self) -> None:
         """Tear down + reconnect for a PLANNED token refresh (supervised only).
 
@@ -834,7 +867,7 @@ class ChildRuntime:
         reconnects immediately without counting it toward the restart budget or
         applying backoff, so a child can recycle every token window indefinitely
         without being parked as ``failed``."""
-        if self._closed or self._supervisor is None or self.state is not ChildState.UP:
+        if self._supervisor is None or self.state is not ChildState.UP:
             return
         logger.info(
             "Child server '%s' recycling session before token expiry", self.name
@@ -855,7 +888,7 @@ class ChildRuntime:
             raise self._unavailable(
                 "failed",
                 f"Child server '{self.name}' is marked FAILED after "
-                f"{self.restart_count} restarts; not accepting calls.",
+                f"{self.restart_count} restarts; not accepting calls. {TRY_AGAIN}",
             )
         if self._ready.is_set():
             return
@@ -873,12 +906,12 @@ class ChildRuntime:
             raise self._unavailable(
                 "failed",
                 f"Child server '{self.name}' is marked FAILED after "
-                f"{self.restart_count} restarts; not accepting calls.",
+                f"{self.restart_count} restarts; not accepting calls. {TRY_AGAIN}",
             )
 
     async def aclose(self) -> None:
         """Shut the runtime down: stop the generation and the supervisor."""
-        self._closed = True
+        self._fire(ChildEvent.CLOSE)
         self._ready.clear()
         if self._stop_generation is not None:
             self._stop_generation.set()
@@ -889,7 +922,6 @@ class ChildRuntime:
             self._supervisor = None
         self._sessions = []
         self._task_generation_secret = None
-        self._fire(ChildEvent.CLOSE)
 
     # ------------------------------------------------------------------
     # Bounded-concurrency slot management

@@ -39,6 +39,8 @@ class CatalogItem:
     params: Mapping[str, Any] = field(default_factory=dict)
     annotations: Mapping[str, Any] | None = field(default=None, repr=False)
     effect_override: str | None = field(default=None, repr=False)
+    #: The effect that an unproven tool has at least, whatever its connector declares.
+    unproven_floor: str | None = field(default=None, repr=False)
     credential_mode: CredentialMode = field(default="delegated", repr=False)
     executor_scopes: frozenset[str] = field(default=frozenset(), repr=False)
     subject_id: str | None = field(default=None, repr=False)

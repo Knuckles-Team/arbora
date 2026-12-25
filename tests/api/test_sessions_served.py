@@ -280,7 +280,11 @@ def test_models_are_closed_and_bound_page_size() -> None:
     with pytest.raises(ValidationError):
         sessions.SessionsBrowseParams(unknown=1)  # type: ignore[call-arg]
     with pytest.raises(ValidationError):
-        sessions.DiscoveryProgress(harness_id="h", state="lost")  # type: ignore[arg-type]
+        sessions.DiscoveryProgress.model_validate({"harness_id": "h", "state": None})
+    lost = sessions.DiscoveryProgress.model_validate(
+        {"harness_id": "h", "state": "lost"}
+    )
+    assert (lost.state, lost.unknown_words) == ("unknown", {"state": "lost"})
     manifest = sessions.HarnessManifest(
         harnesses=[sessions.HarnessEntry(harness_id="h", server="s", sync_state="idle")]
     )

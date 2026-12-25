@@ -55,7 +55,7 @@ async def test_pin_record_round_trips_and_cap_range() -> None:
         17,
     )
 
-    # the knob: the FLEET_PINNED_CAP setting beside mcp_always_load_tools
+    # the knob: the FLEET_PINNED_CAP setting
     assert ArboraConfig().fleet_pinned_cap == 32
     assert ArboraConfig(FLEET_PINNED_CAP="4").fleet_pinned_cap == 4
     assert SessionLoads().pinned_cap == 32

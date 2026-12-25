@@ -32,6 +32,9 @@ class Effect(StrEnum):
     ADMIN = "admin"
 
 
+_ON_THE_PAGE = MappingProxyType({True: "human", False: ""})
+
+
 class PrincipalRule(StrEnum):
     ANY = "any"
     HUMAN = "human"
@@ -40,16 +43,25 @@ class PrincipalRule(StrEnum):
     #: Arbora itself, or the one local person of an installation without sign-in.
     HOST_ONLY = "host_only"
 
-    def admits(self, kind: str, *, delegated: bool = False, host: bool = False) -> bool:
+    def admits(
+        self,
+        kind: str,
+        *,
+        delegated: bool = False,
+        host: bool = False,
+        page: bool = False,
+    ) -> bool:
         """Whether a caller of this kind may run such an operation.
 
         ``host`` says that the caller is the arbora process itself; every other service
-        account is a guest.
+        account is a guest. ``page`` says that the local person of an installation
+        without sign-in asks on arbora's own page, which stands for a human there.
         """
+        kinds = {kind, _ON_THE_PAGE[page]}
         refused = {
             PrincipalRule.ANY: False,
-            PrincipalRule.HUMAN: kind != "human",
-            PrincipalRule.HUMAN_UNDELEGATED: kind != "human" or delegated,
+            PrincipalRule.HUMAN: "human" not in kinds,
+            PrincipalRule.HUMAN_UNDELEGATED: "human" not in kinds or delegated,
             PrincipalRule.SERVICE_ONLY: kind != "service",
             PrincipalRule.HOST_ONLY: (host, kind == "anonymous") == (False, False),
         }
@@ -60,6 +72,20 @@ class Confirm(StrEnum):
     NONE = "none"
     PLAN = "plan"
     CONSOLE = "console"
+
+
+class FreeInRun(StrEnum):
+    """When an agent run may do an ordinary write without a question to its person.
+
+    Only for what changes nothing of the person's and nothing outside (ARBORA-OPS-R867.14).
+    """
+
+    #: The run's own notes and reports, and what only reads for it.
+    ALWAYS = "always"
+    #: A write into the scope of the run itself.
+    RUN_SCOPE = "run_scope"
+    #: A call that only reads, by the registry's class of each tool it uses.
+    READS_ONLY = "reads_only"
 
 
 class Surface(StrEnum):
@@ -178,6 +204,20 @@ SOURCE_AUTHORITY = "source_authority"
 OP_TAGS = frozenset({SOURCE_AUTHORITY})
 
 
+#: Connector calls, the engine's general methods, and what moves money or grants access.
+_NEVER_FREE = (
+    "fleet.",
+    "eg.",
+    "finance.",
+    "market.",
+    "dca.",
+    "identity.",
+    "access.",
+    "approvals.",
+    "policy.",
+)
+
+
 class OpSpec(BaseModel):
     """An operation's stable wire identity and authority requirements."""
 
@@ -203,6 +243,9 @@ class OpSpec(BaseModel):
     stability: Stability = Stability.STABLE
     remove_in: str | None = None
     audit: AuditClass = AuditClass.NONE
+    #: ``None``: an agent run that wants this write asks its person where the engine has
+    #: no experience with it yet.
+    free_in_run: FreeInRun | None = None
     #: A named read-only function a caller may invoke by name through
     #: ``ontology.functions.invoke`` (ARBORA-OPS-R908); the call runs the
     #: operation itself, under its own scope.
@@ -225,7 +268,8 @@ class OpSpec(BaseModel):
     fixed_values: frozenset[tuple[str, str]] = Field(default=frozenset(), exclude=True)
     #: The digest of the called tool's definition, for the plan (ARBORA-OPS-R918.54).
     definition: str = Field(default="", exclude=True)
-    #: A called tool that a person approves also while no rule covers it (ARBORA-OPS-R918.28).
+    #: A person approves this call also while no rule covers it: a called tool
+    #: (ARBORA-OPS-R918.28), or what an agent run asks for (ARBORA-OPS-R867.14).
     built_in_rule: bool = Field(default=False, exclude=True)
     #: A called tool that only a person approves, whatever is switched on (R918.29).
     only_a_person: bool = Field(default=False, exclude=True)
@@ -280,6 +324,17 @@ class OpSpec(BaseModel):
         if self.effect is not Effect.READ and self.audit is AuditClass.NONE:
             raise ValueError("mutating operation requires an audit class")
 
+    def _check_free_in_run(self) -> None:
+        """Only an ordinary write of arbora's own can be free for a run."""
+        ordinary = (self.effect, self.confirm) == (Effect.WRITE, Confirm.NONE)
+        foreign = self.id.startswith(_NEVER_FREE)
+        if self.free_in_run and (foreign or not ordinary):
+            raise ValueError("only an ordinary own write can be free for an agent run")
+
+    def _check_confirmed_is_audited(self) -> None:
+        if self.confirm is not Confirm.NONE and self.audit is AuditClass.NONE:
+            raise ValueError("a confirmed operation requires an audit class")
+
     def _apply_default_confirm(self) -> None:
         if self.confirm is None:
             default = {Effect.DESTRUCTIVE: Confirm.PLAN, Effect.ADMIN: Confirm.CONSOLE}
@@ -292,4 +347,6 @@ class OpSpec(BaseModel):
         self._check_surfaces_and_audit()
         self._check_function_mark()
         self._apply_default_confirm()
+        self._check_confirmed_is_audited()
+        self._check_free_in_run()
         return self

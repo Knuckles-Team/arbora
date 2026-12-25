@@ -36,6 +36,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from arbora.core.foreign_words import ForeignWords, Unknown
+
 __all__ = [
     "APPROVAL_SCOPE",
     "ElevationApproval",
@@ -130,14 +132,16 @@ class ElevationStatus(StrEnum):
     EXPIRED = "expired"
 
 
-class ElevationView(BaseModel):
+class ElevationView(ForeignWords):
     """One elevation as EG reports it, plus the time left for a countdown."""
 
     model_config = ConfigDict(extra="ignore", frozen=True)
 
+    foreign = ("status",)
+
     elevation_id: str
     grantee: str
-    status: ElevationStatus
+    status: ElevationStatus | Unknown
     scopes: list[ElevationScope]
     span_ms: int
     justification: str

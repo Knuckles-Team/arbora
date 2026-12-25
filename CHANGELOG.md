@@ -13,6 +13,15 @@
   a recorded release does not name (`PACK_NOT_RECORDED`).
 - A start with an unchanged fleet lists no component again. Arbora keeps the list by connector and asks the engine once which packs have changed. A call is always judged by the engine's own record of the tool, never by the kept list.
 - `fleet.servers` shows `not_confirmed` for a connector whose pack this start has not compared with the engine yet. Its tools can be called in the meantime. A start compares all connectors with one answer of the engine and writes nothing when nothing changed.
+- An agent run no longer confirms its own plan, in every mode. While the engine has no experience with an ordinary write, the plan of a run files an approval item and its person decides, once, for exactly that call: in the inbox, or by sending the call with its `plan_ref` from the web client. The same question is one item, a refused call is not asked again, and a run asks about at most 20 calls. `find` shows in `free_in_run` which writes a run does without a question.
+- `memory.write` takes `scope: run`: notes of one agent run, which only this run finds and which end by themselves. A write into the person's own memory asks the person when a run wants it.
+- A failed tool call is an answer to the agent run and no longer ends the run as failed. `skills_friction_report` files its report again. `knowledge_flag` says that it is not available in this version.
+- Without sign-in you sign in at the web interface with `arbora open`, and your confirmation of a plan is its approval, also for an action that can not be undone. What an agent run asks for waits for your decision on the page. Before, the page refused everybody and such a call waited for an approver who does not exist.
+- A connector on a network port can demand a key of every caller. Name the setting with the key in the connector's entry as `listener_key_ref`; arbora sends it to this address only. A missing or wrong key refuses this one connector and is shown in `fleet.servers`.
+- An approved call that can not be undone now runs on a connector without an identity of its own. Arbora signs the approval for this one call. For a connector that arbora starts there is nothing to set; a connector on a port names the setting with the shared key as `voucher_key_ref`.
+- An approval of a connector call holds when the connector then states a milder effect for the tool. A stricter effect, other arguments or another definition still ask again.
+- `arbora-identity bypass` also covers a connector tool that destroys. Arbora says to the connector that nobody looked at the call, and judges the person, the session, the client, the time and the tool again when the call leaves. Money is never covered.
+- A connector call that was refused before it began answers `CHILD_NOT_EXECUTED`. When a connector stops answering during a call that may change something, the answer is `INDETERMINATE` and no longer `UNAVAILABLE`.
 - An administrator who signs in with a provider confirms changes of the whole installation, for example a setting, a role or a backup, by signing in again there. This needs the claim `auth_time` and the address `/auth/fresh/callback` at the provider. `ARBORA_CONFIRM_ACR` and `ARBORA_CONFIRM_AMR` demand a certain method.
 - `AUTH_PERSON_CLIENTS` names further programs, for example a terminal program, in which a person starts an agent without a preview. The web client always counts. Every other client gets a preview first.
 - `arbora-identity setup` prepares sign-in with any OpenID Connect provider from the settings alone. Everybody whom the provider signs in can work at once: read, keep their own data and start agents. `ARBORA_ADMIN_CLAIM`, `ARBORA_EDITOR_CLAIM` and `ARBORA_APPROVER_CLAIM` name who may do more, `ARBORA_REQUIRED_CLAIM` who may come in at all.
@@ -160,6 +169,16 @@
 ### Fixed
 
 - A connector can be used shortly after the engine has projected its pack. Before, a connector that the first read of the catalog lacked appeared only after Arbora's own packs. One that the engine does not show within two minutes is named in the status with `PACK_NOT_SHOWN_IN_TIME`, and Arbora looks for it again after a minute.
+- An approved plan that somebody sent once with other arguments still runs. Before, the refused attempt used up the plan, and the right call answered `UNAVAILABLE`.
+- A call of a connector directly after a start no longer asks a person about a tool that only reads. Until arbora has read the connector, the call answers that it is being read and can be sent again, and the list shows `not_read`.
+- A state that this version does not know no longer makes a whole list fail, for example of incidents, payments or tasks. The row shows `unknown`, and `unknown_words` names the word. An ingest job that ran out of attempts is shown as failed; before, it was shown as queued.
+- Results of tools and operations mask keys of GitHub, GitLab and Slack in running text too.
+- `evolution.schedules.list` shows a schedule that waits for its owner as `awaiting_owner`. Before, one such schedule failed the whole list.
+- The engine that arbora starts itself listens on port 27980 in place of 47980. The operating system could give the old port to any outgoing connection, and arbora then did not start. A taken port is named now, with the setting `ENGINE_LOCAL_PORT`. An installation that sets the port keeps it. When the engine ends early for another reason, arbora quotes what it said.
+- A delivery write to a code host is not sent twice when its answer is lost. Its step stays reserved while the call may run, and after that only the same request can go out again. `development.delivery.effect.reconcile` answers `repeatable` in place of `absent`.
+- A refused connector says in one way why nobody can use it and what ends that, for example that an administrator removed it, switched it off, or that its release does not fit. `fleet.servers` shows the same under `admission`.
+- A server whose process has failed too often says how to try it again: `fleet.server.enable` gives it one new set of restarts, in every process of arbora.
+- A use-case run goes on after its approved step has run. Before, it waited for ever. A confirmed call whose process ended is shown as unknown, and `security.evaluate` is in the audit log.
 - A call that is refused while the connectors still come up says after how many seconds to try again.
 - A person who sees less in a source no longer makes later syncs of other people skip records. Where a connector is reached with the caller's own credential, each person has a checkpoint of their own; the first sync after the update reads such a source again.
 - What an imported pack declares counts from its import on. Before, arbora took the revision and the declared effects of a new pack over only at the next pass.
@@ -243,6 +262,13 @@
 
 ### Security
 
+- A token whose scopes name only rights of another program, for example `read:reports` or `payments.read`, now opens no operation. Before, arbora ignored such a scope and the person had all rights of their role. Before you upgrade, look at the scopes of the client that signs people in. Take scopes of other programs away from it, or let the token also name arbora's rights, for example `kg:read`. The log names the client and the scope. Scopes of the sign-in and single words such as `access` limit nobody. See `docs/identity.md`.
+- A connector that is called with the person's own login gets a connection of its own for each call. Before, one shared connection could carry the login of the person who opened it, so another person's call reached the connector under that name.
+- What such a connector lists for one person is shown to nobody else. The shared catalog shows it from its pack, so a connector of this kind is listed once its pack is admitted. Its own page asks it live, each time. A connector that does not answer within 3 seconds is named as slow and holds no page.
+- Until the release of such a connector is proven, each of its tools counts as destructive in the catalog. A call is judged by what the connector declares to the caller and by its last proven pack, the stricter of the two. This lasts until the pack of a newly proven release is imported.
+- An approval for a stricter effect stays valid when the connector declares a milder one before the call.
+- An answer of a connector counts also when the connection does not close cleanly afterwards. Before, a finished change could look failed and be sent again.
+- The settings `MCP_ALWAYS_LOAD` and `MCP_ALWAYS_LOAD_TOOLS` are gone. Nothing read them. Remove them from your configuration.
 - A call that is repeated on a new connection, a read of a prompt or a resource and a request about a running task ask the engine directly before they are sent whether the connector is still allowed.
 - A confirmed tool of a connector without a proven release asks again when its description or its input schema changes.
 - The reason why a connector is out of service is shown only to who may use it. Everybody else gets the answer for an unknown tool.

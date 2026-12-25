@@ -20,6 +20,7 @@ from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from functools import lru_cache
 from itertools import chain
+from types import MappingProxyType
 from typing import Any, NamedTuple, cast
 
 from pydantic import ValidationError
@@ -394,6 +395,21 @@ def _job_cause(item: Mapping[str, Any]) -> tuple[str | None, str | None]:
     return _parse_error_ref(item.get("error_ref"))
 
 
+#: The status of a WorkItem as a job shows it. Any other word is unknown to this version.
+_JOB_STATUS: Mapping[str, IngestJobStatus] = MappingProxyType(
+    {
+        "submitted": "queued",
+        "ready": "queued",
+        "leased": "running",
+        "running": "running",
+        "succeeded": "completed",
+        "failed": "failed",
+        "cancelled": "failed",
+        "dead_letter": "failed",
+    }
+)
+
+
 def _job_times(item: Mapping[str, Any], status: str) -> tuple[int | None, int | None]:
     """Creation time, and finish time only once the job is completed or failed."""
 
@@ -707,7 +723,7 @@ class ConnectorIngestRunner:
             submitter=_principal(caller),
         )
         if claim is None:
-            return self._receipt(item_id, source_id, tenant, mode, "queued")
+            return self._receipt(item_id, source_id, tenant, mode, "ready")
         client = self._data
         watch = ContractWatch(self._ingest_for(client, tenant))
         try:
@@ -827,20 +843,18 @@ class ConnectorIngestRunner:
         engine_code: str | None = None,
         detail: str | None = None,
     ) -> IngestSyncReceipt:
-        mapped: dict[str, IngestJobStatus] = {
-            "succeeded": "completed",
-            "failed": "failed",
-            "running": "running",
-        }
-        return IngestSyncReceipt(
-            job_id=item_id,
-            source_id=source_id,
-            tenant=tenant,
-            mode="full" if mode == "full" else "incremental",
-            status=mapped.get(str(status), "queued"),
-            reason=reason,
-            engine_code=engine_code,
-            detail=detail,
+        word = str(status)
+        return IngestSyncReceipt.model_validate(
+            {
+                "job_id": item_id,
+                "source_id": source_id,
+                "tenant": tenant,
+                "mode": "full" if mode == "full" else "incremental",
+                "status": _JOB_STATUS.get(word, word),
+                "reason": reason,
+                "engine_code": engine_code,
+                "detail": detail,
+            }
         )
 
     async def index_repository(self, **_: Any) -> Any:
@@ -878,26 +892,23 @@ class ConnectorIngestRunner:
         tenant: str, job_id: str, item: Mapping[str, Any]
     ) -> IngestJobRecord:
         """One WorkItem as a job record: its kind, source, state and times (ARBORA-OPS-R971)."""
-        mapped: dict[str, IngestJobStatus] = {
-            "succeeded": "completed",
-            "failed": "failed",
-            "cancelled": "failed",
-            "leased": "running",
-        }
-        status = mapped.get(str(item.get("status")), "queued")
+        word = str(item.get("status", ""))
+        status = _JOB_STATUS.get(word, word)
         kind, source = _job_kind_and_source(item)
         created, finished = _job_times(item, status)
         reason, engine_code = _job_cause(item)
-        return IngestJobRecord(
-            job_id=job_id,
-            tenant=tenant,
-            status=status,
-            source_id=source,
-            kind=kind,
-            created_at_ms=created,
-            finished_at_ms=finished,
-            reason=reason,
-            engine_code=engine_code,
+        return IngestJobRecord.model_validate(
+            {
+                "job_id": job_id,
+                "tenant": tenant,
+                "status": status,
+                "source_id": source,
+                "kind": kind,
+                "created_at_ms": created,
+                "finished_at_ms": finished,
+                "reason": reason,
+                "engine_code": engine_code,
+            }
         )
 
     @contextmanager

@@ -121,3 +121,18 @@ def test_the_real_page_application_serves_no_other_read_without_proof(
         and is_page_read({"method": "GET", "path": route.path})
     }
     assert open_gets == _OPEN_GETS
+
+
+def test_the_page_host_hands_the_local_person_to_the_web_interface(secret):
+
+    from arbora.webui_host.person_answers import person_factory_kwargs
+
+    def new(*, local_entry=None): ...
+
+    given = person_factory_kwargs(new, "none", None, port=8080)
+    assert isinstance(given["local_entry"], LocalEntry)
+
+    def old(*, person_of=None): ...
+
+    with pytest.raises(RuntimeError, match="Update overstory"):
+        person_factory_kwargs(old, "none", None, port=8080)

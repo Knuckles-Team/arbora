@@ -178,10 +178,11 @@ def test_a_plan_comes_back_only_for_its_own_call_and_caller() -> None:
     ):
         assert refused.status_code >= 400, refused.text
     assert not runtime.calls
-    # A plan that was sent with another call is used up; the next one runs the call.
-    assert send(**plan).status_code >= 400 and not runtime.calls
-    done = send(**_plan(send()))
+    # The refused attempts cost nothing: the plan still runs its own call, once.
+    done = send(**plan)
     assert done.status_code == 200, done.text
+    assert send({"subject": "b"}, **plan).status_code >= 400
+    assert len(runtime.calls) == 1
 
 
 def test_a_plan_that_came_back_runs_its_call_once() -> None:

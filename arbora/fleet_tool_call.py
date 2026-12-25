@@ -19,6 +19,7 @@ from types import MappingProxyType
 from typing import Any
 
 from arbora.core.environment import read_env
+from arbora.fleet.listener_key import key_refusal, keyed_auth
 from arbora.fleet.server_class import ConnectionPolicy, ServerClass
 from arbora.security.forward_credential import (
     ForwardCredential,
@@ -44,6 +45,12 @@ def _server_entry(server: str) -> dict[str, Any]:
     if not isinstance(entry, dict):
         raise FleetToolCallError("the fleet server is not configured")
     return entry
+
+
+def _with_key(server: str, auth: Any) -> dict[str, Any]:
+    """The entry of a server; one with a url gets the auth that adds its listener key."""
+    entry = _server_entry(server)
+    return {"auth": auth, **entry} if entry.get("url") else entry
 
 
 def _arguments(action: str, params: dict[str, Any], params_style: str) -> dict:
@@ -88,7 +95,8 @@ async def call_fleet_tool(
 ) -> Any:
     """Call ``tool`` once on a fleet server and return the decoded result.
 
-    ``client`` replaces the FastMCP client (tests). ``actor`` is the verified
+    ``client`` replaces the FastMCP client (tests); without one, the call needs ``config``,
+    the host's own view. ``actor`` is the verified
     caller: a connector call carries a credential bound to this server's
     audience, and a call with no actor refuses ``FORWARD_ACTOR_MISSING`` before
     any network I/O (ARBORA-IDENTITY-R032.2). The class of the server is decided
@@ -159,6 +167,18 @@ def _runner_for(policy: Any, client: Any) -> Callable[..., Any]:
     return {True: _call_external, False: _call_connector}[external]
 
 
+def _connector_client(server: str, url: str, timeout: float, config: Any) -> Any:
+    """The client of a connector; its requests carry the listener key."""
+    from fastmcp import Client
+
+    if config is None:
+        raise FleetToolCallError("no host configuration to call under")
+    auth = keyed_auth(None, config)
+    mounted: Any = url or {"mcpServers": {server: _with_key(server, auth)}}
+    # release-gate: covered by arbora.fleet_tool_call._gated_call
+    return Client(mounted, timeout=timeout, auth=auth if url else None)
+
+
 async def _call_connector(
     policy: Any,
     tool: str,
@@ -173,12 +193,8 @@ async def _call_connector(
     actor, exchange, config, gate = caller
     credential = _credential(actor, server, url, exchange, config)
     if client is None:
-        from fastmcp import Client
-
         _require_unattended(_registered(policy, server), tool)
-        mounted: Any = url or {"mcpServers": {server: _server_entry(server)}}
-        # release-gate: covered by arbora.fleet_tool_call._gated_call
-        client = Client(mounted, timeout=timeout)
+        client = _connector_client(server, url, timeout, config)
     return await _gated_call(
         client, tool, arguments, server or "fleet", timeout, credential, policy, gate
     )
@@ -207,6 +223,12 @@ async def _call_external(
         return await _gated_call(
             client, tool, arguments, server or "fleet", timeout, None, policy, caller[3]
         )
+
+
+def _failed(server: str, exc: Exception) -> FleetToolCallError:
+    """The failure of a call, with the refusal of the listener key as its cause."""
+    cause = key_refusal(server) or type(exc).__name__
+    return FleetToolCallError(f"fleet tool call failed ({cause})")
 
 
 async def _gated_call(
@@ -239,9 +261,7 @@ async def _gated_call(
     except (ReleaseVerificationError, FleetToolCallError):
         raise  # a typed refusal keeps its code
     except Exception as exc:
-        raise FleetToolCallError(
-            f"fleet tool call failed ({type(exc).__name__})"
-        ) from exc
+        raise _failed(label, exc) from exc
 
 
 def run_coroutine[T](

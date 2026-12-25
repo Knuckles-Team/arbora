@@ -30,6 +30,7 @@ from arbora.access.approval_leases import (
 from arbora.api.invoke.action_class import shown_class
 from arbora.api.invoke.gate_class import GATE_CLASSES, GateClass
 from arbora.api.invoke.pipeline import OperationRefused
+from arbora.api.invoke.steps import LOCAL_PAGE
 from arbora.api.ops._common import Params, build_read_op, build_write_op
 from arbora.api.ops.approval_content import (
     ApprovalCall,
@@ -37,7 +38,12 @@ from arbora.api.ops.approval_content import (
     call_of,
     circumstances,
 )
-from arbora.api.ops.approval_host import Approvals, approvals_of, refused
+from arbora.api.ops.approval_host import (
+    Approvals,
+    acts_as_person,
+    approvals_of,
+    refused,
+)
 from arbora.api.registry import OpSpec, PrincipalRule
 from arbora.run_origin import in_agent_run
 
@@ -215,13 +221,17 @@ def _item(lease: Mapping[str, Any], now_ms: int) -> dict[str, Any]:
 
 
 def _decides(item: Mapping[str, Any], caller: Any) -> bool:
-    """Whether the caller holds a role that decides about ``item``."""
-    return bool(_caller_roles(caller) & set(item["approver_roles"]))
+    """Whether the caller holds a role that decides about ``item``.
+
+    Without sign-in the local person on arbora's own page decides about every item.
+    """
+    holds_a_role = _caller_roles(caller) & set(item["approver_roles"])
+    return any((caller.local_way == LOCAL_PAGE, holds_a_role))
 
 
 def _in_person(caller: Any) -> bool:
     """A person who acts themselves; an agent run works in the session of who started it."""
-    undelegated = caller.principal_kind == "human" and not caller.delegated
+    undelegated = acts_as_person(caller) and not caller.delegated
     return undelegated and not in_agent_run()
 
 

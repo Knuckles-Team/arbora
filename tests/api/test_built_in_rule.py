@@ -55,6 +55,27 @@ def test_an_uncovered_call_waits_for_one_person_and_runs_once() -> None:
     assert host.connector.sent == [("shop", "erase", {"id": "7"})]
 
 
+@pytest.mark.spec("ARBORA-OPS-R009.16")
+@pytest.mark.parametrize("restarted", [False, True])
+def test_a_refused_attempt_with_other_arguments_costs_nothing(restarted: bool) -> None:
+    """The approved call still runs once, also after arbora died in between."""
+    host = _Host({}, {"erase": Effect.DESTRUCTIVE}, built_in=True)
+    ref = host.planned("fleet.call", ERASE)
+    host.approve(ref, "operator")
+    other = {**ERASE, "arguments": {"id": "8"}}
+    entries = len(host.audit.events)
+    for _ in range(2):
+        assert host.confirm("fleet.call", other, ref).code == "PLAN_MISMATCH"
+    assert host.journal.rows == {} and host.status(ref) == "active"
+    # Each attempt is in the audit, under an id of its own.
+    assert len({event["request_id"] for event in host.audit.events[entries:]}) == 2
+    if restarted:
+        host.restart()
+    assert host.confirm("fleet.call", ERASE, ref).code == "OK"
+    assert host.confirm("fleet.call", other, ref).code != "OK"
+    assert host.connector.sent == [("shop", "erase", {"id": "7"})]
+
+
 def test_a_money_tool_stays_refused_without_a_rule() -> None:
     host = _Host({}, {"erase": Effect.DESTRUCTIVE}, built_in=False)
     ref = host.planned("fleet.call", ERASE)

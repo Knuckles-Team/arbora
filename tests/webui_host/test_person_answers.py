@@ -117,13 +117,13 @@ def test_the_web_interface_must_be_able_to_ask() -> None:
     def old(*, person_of: Any = None) -> None: ...
 
     factory: Callable[..., None] = new
-    assert set(person_factory_kwargs(factory, "oidc", KEYS)) == {
+    assert set(person_factory_kwargs(factory, "oidc", KEYS, port=1)) == {
         "person_of",
         "host_sessions",
     }
-    assert person_factory_kwargs(old, "none", KEYS) == {}
+    assert person_factory_kwargs(old, "none", KEYS, port=1) == {}
     with pytest.raises(RuntimeError, match=r"Update overstory to 3\.2\.0"):
-        person_factory_kwargs(old, "oidc", KEYS)
+        person_factory_kwargs(old, "oidc", KEYS, port=1)
 
 
 # spec: ARBORA-IDENTITY-R009.3

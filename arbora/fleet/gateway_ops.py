@@ -354,15 +354,25 @@ def _refuse_changed(server: str, changed: str) -> NoReturn:
 
 
 def _as_admitted(admitted: AdmittedTool, now: AdmittedTool) -> AdmittedTool:
-    """The present tool, seen as before its proof when the proof changes nothing."""
+    """The present tool, seen as admitted where it only asks for less than before."""
     if not _proven_meanwhile(admitted, now):
-        return now
+        return _no_milder(admitted, now)
     return replace(
         admitted,
         required_scopes=now.required_scopes,
         secret_arguments=now.secret_arguments,
         fixed_values=now.fixed_values,
         definition=now.definition,
+    )
+
+
+def _no_milder(admitted: AdmittedTool, now: AdmittedTool) -> AdmittedTool:
+    if _strictness(now) >= _strictness(admitted):
+        return now
+    return replace(
+        now,
+        effect_override=admitted.effect_override,
+        attended_only=admitted.attended_only,
     )
 
 
@@ -377,9 +387,13 @@ def _proven_meanwhile(admitted: AdmittedTool, now: AdmittedTool) -> bool:
     return same_server and proven and asked
 
 
+def _order(effect: Effect) -> int:
+    return EFFECT_ORDER.index(effect.value)
+
+
 def _strictness(tool: AdmittedTool) -> int:
     effect = annotation_effect(tool.annotations, override=tool.effect_override)[0]
-    return EFFECT_ORDER.index(effect.value)
+    return _order(effect)
 
 
 def _connection(server: str) -> tuple[Any, ...]:
@@ -523,6 +537,16 @@ def _described(
 def _release_mark(item: Any) -> str:
     """``unproven`` while the release of the item's connector is not proven yet."""
     return str((getattr(item, "details", None) or {}).get("release") or "")
+
+
+def _refuse_unread(server: str, descriptor: AdmittedTool) -> None:
+    """Ask nobody about a tool while arbora does not know what it declares (R101.27)."""
+    from arbora.api.invoke.pipeline import OperationRefused
+    from arbora.fleet.release_proof import UNREAD
+
+    if descriptor.release == UNREAD:
+        reason = "nothing was sent; the connector is being read, try again in a moment"
+        raise OperationRefused("UNAVAILABLE", {"server": server, "reason": reason})
 
 
 def _attended_only(item: Any) -> bool:
@@ -967,6 +991,7 @@ class FleetGateway:
         self._asked_calls.require_direct(server, caller)
         target = shown_target(tool, params.get("arguments"))
         descriptor = await self._admitted_tool(caller, server, tool)
+        _refuse_unread(server, descriptor)
         effect, confirm, principal = self._judged(
             server, tool, descriptor, params.get("arguments")
         )
@@ -1085,7 +1110,8 @@ class FleetGateway:
         except RuntimeError as exc:
             raise PermissionError("fleet authority changed before dispatch") from exc
         judged = self._judged(server, tool, descriptor, arguments)
-        if judged[0] is not expected_effect:
+        # An approval for a stricter effect holds; a milder one covers nothing stricter.
+        if _order(judged[0]) > _order(expected_effect):
             raise RuntimeError("fleet effect changed before dispatch")
         confirm = _attended_confirm(descriptor, judged[1])
         _refuse_unasked(server, tool, confirm, fleet_decision)

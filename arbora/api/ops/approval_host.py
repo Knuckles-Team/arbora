@@ -42,11 +42,13 @@ from arbora.api.invoke.plan import (
     approval_id_for,
     deciding_gate,
 )
+from arbora.api.invoke.steps import LOCAL_PAGE
 from arbora.api.ops.approval_ports import ExpectedGrants
 
 __all__ = [
     "Approvals",
     "Request",
+    "acts_as_person",
     "approvals_of",
     "item_of_plan",
     "refused",
@@ -135,9 +137,14 @@ def _ended_at(plan: Mapping[str, Any]) -> int | None:
     return int(plan.get("updated_at_ms") or 0) or None
 
 
+def acts_as_person(caller: Any) -> bool:
+    """A human, or the local person on arbora's own page without sign-in."""
+    return caller.principal_kind == "human" or caller.local_way == LOCAL_PAGE
+
+
 def _known_here(caller: Any) -> bool:
     """Whether arbora itself named this person: its own session, or the lookup at the door."""
-    if caller.credential_kind == "session":
+    if caller.credential_kind in {"session", "none"}:
         return True
     return is_directory_id(caller.session, caller.principal)
 
@@ -384,7 +391,7 @@ class Approvals:
         request = await self.request_of(caller.tenant, lease)
         if request is None:
             raise ApprovalRefusal("APPROVAL_REQUIRED", "approval_not_verifiable")
-        if caller.principal_kind != "human" or caller.delegated:
+        if not acts_as_person(caller) or caller.delegated:
             raise ApprovalRefusal("APPROVAL_REQUIRED", "decider_not_a_person")
         try:
             return await step(
