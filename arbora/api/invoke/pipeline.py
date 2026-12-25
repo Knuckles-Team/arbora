@@ -47,7 +47,7 @@ from arbora.api.invoke.executor import (
     execution_context,
 )
 from arbora.api.invoke.fault_causes import cause_classes
-from arbora.api.invoke.hooks import HookRecord
+from arbora.api.invoke.hooks import HookOutcome, HookRecord
 from arbora.api.invoke.inner_calls import (
     ApprovedInner,
     InnerCall,
@@ -1177,13 +1177,20 @@ async def _output_hooks(
     outcome = await chain.run_output(
         call.op.id, result, call.caller.tenant, call.caller.request_id, call.surface
     )
+    return _hooked(result, outcome), outcome.records
+
+
+def _hooked(result: OpResult | OpError, outcome: HookOutcome) -> OpResult | OpError:
+    """What the caller reads after the hooks have seen the result."""
+    if result.code in _LOST:
+        # The hook has seen it, but nobody may read "nothing was done" in its place.
+        return result
     if outcome.error is not None:
         applied = _APPLIED_DETAIL[not isinstance(result, OpError)]
-        details = {**outcome.error.details, **applied}
-        return OpError(outcome.error.code, details), outcome.records
+        return OpError(outcome.error.code, {**outcome.error.details, **applied})
     if isinstance(result, OpError):
-        return result, outcome.records
-    return replace(result, value=outcome.subject), outcome.records
+        return result
+    return replace(result, value=outcome.subject)
 
 
 #: The refusals of a plan that say nothing about the plan itself, only about this moment.

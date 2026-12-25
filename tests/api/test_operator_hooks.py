@@ -389,3 +389,25 @@ def test_two_hooks_through_http_and_mcp(hooked: Any, served: Any, monkeypatch) -
     )  # fmt: skip
     assert mcp_write["ok"] is True, mcp_write
     assert SEEN[-1] == ("two", "another [redacted]")
+
+
+@pytest.mark.spec("ARBORA-OPS-R009.8")
+@pytest.mark.parametrize("fault", [TimeoutError("lost"), ConnectionError("lost")])
+def test_a_hook_never_replaces_an_end_that_nobody_knows(fault: Exception) -> None:
+    async def lost() -> Any:
+        raise fault
+
+    spec = HookSpec("one-out", HookPoint.OUTPUT, "hooks.one", True)
+    codes = []
+    for decision in ("allow", "reject"):
+        services, runtime, _, _ = build(spec)
+        runtime.answers["hooks.one"] = {"decision": decision}
+        runtime.on_dispatch = lost
+        result = call(services, key="x")
+        assert isinstance(result, OpError)
+        assert "effect_applied" not in result.details
+        assert runtime.seen["hooks.one"]
+        codes.append(result.code)
+    # The person reads the same end, whatever the hook said about it.
+    assert codes[0] == codes[1]
+    assert codes[0] in {"INDETERMINATE", "TIMEOUT"}
