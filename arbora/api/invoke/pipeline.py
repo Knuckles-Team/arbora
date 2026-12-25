@@ -77,7 +77,7 @@ from arbora.api.invoke.pipeline_services import (
     InvokeServices,
     _valid_key,
 )
-from arbora.api.invoke.plan import bind_plan
+from arbora.api.invoke.plan import bound_plan
 from arbora.api.invoke.privacy import PERSISTED_FIELDS, mask_persisted_arguments
 from arbora.api.invoke.raised_refusals import (
     OperationRefused,
@@ -294,14 +294,15 @@ async def _dispatch(
         return await services.runtime.dispatch(op, params, context)
 
 
-def _journal_binding(
+async def _journal_binding(
     op: Any,
     params: Mapping[str, Any],
     caller: RequestCaller,
     services: InvokeServices,
     decision: FleetCallDecision | None,
 ) -> str:
-    binding = bind_plan(op, params, caller, services.registry.digest).as_grant()
+    bound = await bound_plan(op, params, caller, services.registry.digest)
+    binding = bound.as_grant()
     # The same call with the same key is one call, whichever run repeats it.
     del binding["asked_by_run"]
     _bind_browser_origin(binding, op, caller)
@@ -440,14 +441,13 @@ class _Call:
             inner=self.inner,
         )
 
-    @property
-    def approved_inner(self) -> ApprovedInner | None:
+    async def approved_inner(self) -> ApprovedInner | None:
         """What the handler may hand on to its inner call, once the plan is consumed."""
         if self.inner is None or self.plan_ref is None:
             return None
         return ApprovedInner(
             self.plan_ref,
-            bind_plan(
+            await bound_plan(
                 self.op,
                 self.arguments,
                 self.caller,
@@ -894,7 +894,7 @@ async def _reserve_journal_entry(call: _Call) -> EffectReservation | OpError:
     try:
         reservation = await services.effects.reserve(
             call.caller.request_id,
-            _journal_binding(
+            await _journal_binding(
                 call.op, call.arguments, call.caller, services, call.decision
             ),
             _called(call),
@@ -1004,7 +1004,7 @@ async def _live_plan_refusal(call: _Call) -> OpError | None:
     """Why the plan does not fit this call; one with a reason is of a plan never used."""
     if call.plan_ref is None:
         return None
-    binding = bind_plan(
+    binding = await bound_plan(
         call.op, call.arguments, call.caller, call.services.registry.digest, call.inner
     )
     try:
@@ -1064,6 +1064,7 @@ def _refused_dispatch(call: _Call, audit_ref: str, refusal: OpError) -> OpError:
 async def _dispatch_outcome(call: _Call, audit_ref: str) -> OpResult | OpError:
     dispatch_key = ("plan:" + call.plan_ref) if call.plan_ref else call.idempotency_key
     try:
+        inner = await call.approved_inner()
         value = await asyncio.wait_for(
             _dispatch(
                 call.op,
@@ -1075,7 +1076,7 @@ async def _dispatch_outcome(call: _Call, audit_ref: str) -> OpResult | OpError:
                 audit_ref,
                 call.surface.value,
                 call.envelope,
-                (call.approved_inner, call.covered_by),
+                (inner, call.covered_by),
             ),
             timeout=DISPATCH_TIMEOUT_SECONDS,
         )

@@ -7,7 +7,8 @@ reach the address. Here each of their HTTP transports gets arbora's client.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection
+from collections.abc import AsyncIterator, Callable, Collection, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from functools import partial
 from typing import Any
 
@@ -18,15 +19,57 @@ from fastmcp.mcp_config import (
     RemoteMCPServer,
     TransformingRemoteMCPServer,
 )
-from pydantic import PrivateAttr
+from pydantic import PrivateAttr, ValidationError
 
 from arbora.fleet.external_transport import checked_client_factory
 from arbora.fleet.listener_key import ListenerKeyAuth
-from arbora.fleet.reachable_address import require_resolved
+from arbora.fleet.reachable_address import (
+    AddressRefused,
+    address_fault,
+    require_resolved,
+)
 
-__all__ = ["judge_transport", "judged_config"]
+__all__ = ["judge_session", "judge_transport", "judged_config", "unquoted"]
 
 _NO_SIGN_IN = "a client configuration can sign in with a fixed token only"
+
+
+#: Fields of ``mcpServers`` whose names arbora can repeat; any other name may be a secret.
+_FIELDS = frozenset(
+    "mcpServers url transport headers auth command args env cwd timeout tools "
+    "include_tags exclude_tags sse_read_timeout verify".split()
+)
+
+
+def _where(fault: ValidationError) -> str:
+    """The place that a fault names best, without a name that the caller chose.
+
+    A server is tried as each of its kinds, so a field that one kind misses says little.
+    """
+    places = fault.errors(include_input=False, include_url=False, include_context=False)
+    known: list[list[str]] = [
+        [str(step) for step in place["loc"] if step in _FIELDS]
+        for place in places
+        if place["type"] != "missing"
+    ]
+    known.sort(key=len)
+    return ".".join(known[-1]) if known else "mcpServers"
+
+
+@contextmanager
+def unquoted() -> Iterator[None]:
+    """A configuration that can not be read is refused without a word of its content."""
+    try:
+        yield
+    except ValidationError as fault:
+        text = f"the client configuration is not valid at {_where(fault)}"
+        raise ValueError(text) from None
+    except ValueError:
+        text = (
+            "the client configuration can not be read: check that it is JSON and that "
+            "each environment variable in it is set"
+        )
+        raise ValueError(text) from None
 
 
 def _headers_of(auth: Any) -> dict[str, str]:
@@ -49,6 +92,28 @@ def judge_transport(transport: Any, *, factory: Any, config: Any) -> Any:
     return transport
 
 
+def judge_session(transport: Any, url: str, hosts: Collection[str]) -> None:
+    """Refuse an address that arbora may not reach, now and before each connection.
+
+    Raises:
+        AddressRefused: the address itself says that arbora may not reach it.
+    """
+    if address_fault(url, hosts):
+        raise AddressRefused
+    transport.connect_session = partial(
+        _resolved_session, transport.connect_session, url, hosts
+    )
+
+
+@asynccontextmanager
+async def _resolved_session(
+    connect: Any, url: str, hosts: Collection[str], **options: Any
+) -> AsyncIterator[Any]:
+    await require_resolved(url, hosts)
+    async with connect(**options) as session:
+        yield session
+
+
 class _Judged(RemoteMCPServer):
     _judge: Callable[[Any], Any] = PrivateAttr()
 
@@ -64,7 +129,8 @@ async def judged_config(
     target: dict[str, Any], *, hosts_of: Callable[[str], Collection[str]], config: Any
 ) -> MCPConfig:
     """``target`` whose every HTTP server is judged now and again at each request."""
-    declared = MCPConfig.from_dict(target)
+    with unquoted():
+        declared = MCPConfig.from_dict(target)
     for name, server in declared.mcpServers.items():
         if isinstance(server, RemoteMCPServer):
             hosts = hosts_of(server.url)

@@ -1,0 +1,145 @@
+"""Only what a person reads is masked, whatever the size of the request (ARBORA-OPS-R918.18)."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+from typing import Any
+
+import pytest
+
+from arbora.access.masked_rows import in_plain_signs
+from arbora.access.shown_arguments import shown_arguments, shown_plan_arguments
+from arbora.api.invoke.plan import bound_plan
+from arbora.api.ops.approval_content import call_of
+from tests.access.test_shown_arguments import CALLER
+from tests.api.test_readable_payment import _Tool
+
+pytestmark = pytest.mark.spec("ARBORA-OPS-R918.18")
+
+SECRET = "hunter2-correct-horse"  # sanitizer:ignore - synthetic
+MASK = "[REDACTED_SECRET]"
+#: The first line of a key file, with signs behind it that are no key.
+_LINE = "-" * 5
+KEY = f"{_LINE}BEGIN PRIVATE {'KEY'}{_LINE}\n" + "A" * 20_000
+
+
+def _rows(arguments: dict[str, Any], *declared: str) -> dict[str, Any]:
+    params = {"server": "s", "tool": "t", "arguments": arguments}
+    rows = json.loads(shown_plan_arguments("fleet.call", params, set(declared)))
+    return {name.removeprefix("arguments."): value for name, value in rows.items()}
+
+
+@pytest.mark.parametrize(
+    ("arguments", "declared", "name", "shown"),
+    [
+        ({"a": {"password": {"x": "1", "y": "2"}}}, (), "a.password", "group of values"),
+        ({"token": ["ab", "cd"]}, (), "token", "list"),
+        ({"a": [{"pin_text": [1, 2]}]}, ("a.pin_text",), "a[0].pin_text", "list"),
+        ({"flag": True}, ("flag",), "flag", "yes or no"),
+        ({"headers": [{"name": "api_key", "value": "x1"}]}, (), "headers[0].value", "text"),
+        ({"h": {"value": {"b": "x"}, "key": "password"}}, (), "h.value", "group of values"),
+        ({"h": {"value": "x", "key": "p" * 1_001}}, (), "h.value", "text"),
+    ],
+)  # fmt: skip
+def test_one_mask_stands_for_the_whole_secret(
+    arguments: dict[str, Any], declared: tuple[str, ...], name: str, shown: str
+) -> None:
+    assert _rows(arguments, *declared)[name] == f"{MASK} {shown}"
+
+
+def test_a_value_is_masked_alone_as_it_is_masked_among_the_others() -> None:
+    arguments = {
+        "to": SECRET,
+        "text": f"use {SECRET} now",
+        "body": {"auth": {"token_text": SECRET}, "list": [f"x{SECRET}", 5, None, True]},
+        "url": f"https://ann:{SECRET}@files.example/x?token={SECRET}",
+        "empty": {},
+        "none": [],
+        SECRET: "a key can hold it too",
+    }
+    whole = shown_arguments(arguments, ["body.auth.token_text"])
+    rows = _rows(arguments, "body.auth.token_text")
+    assert SECRET not in json.dumps(rows)
+    assert rows["to"] == f"{MASK} text"
+    assert rows["text"] == whole["text"]
+    assert rows["url"] == whole["url"]
+    listed = [rows[f"body.list[{i}]"] for i in range(4)]
+    assert listed == whole["body"]["list"]
+    assert (rows["empty"], rows["none"]) == ({}, [])
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"{SECRET} " * 2_000,
+        KEY,
+        f'password="{SECRET} and {"more " * 4_000}"',
+        f"{'x' * 480} {SECRET}{'y' * 20_000}",
+    ],
+)
+def test_a_long_text_shows_no_secret_at_its_cut(text: str) -> None:
+    shown = _rows({"text": text, "pin_text": SECRET}, "pin_text")["text"]
+    assert SECRET not in shown and "AAAA" not in shown and "more more" not in shown
+    assert shown.endswith("more characters not shown]")
+
+
+def test_more_secrets_than_arbora_reads_hide_every_value() -> None:
+    rows = _rows({"to": "bob", "keys": [f"k{i}" for i in range(300)]}, "keys")
+    assert set(rows.values()) - {"s", "t"} <= {"[NOT_SHOWN]", rows["..."]}
+    assert rows["to"] == "[NOT_SHOWN]"
+
+
+def test_no_number_of_hidden_values_pushes_out_what_can_be_read() -> None:
+    rows = _rows({"api_key": {f"a{i}": i for i in range(200)}, "to": "bob"}, "api_key")
+    assert (rows["to"], rows["api_key"]) == ("bob", f"{MASK} group of values")
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.51")
+def test_a_sign_that_nobody_sees_is_written_out() -> None:
+    assert in_plain_signs("Müller 5 €\u202e\u200b\n\U000e0041") == (
+        "Müller 5 €\\u202e\\u200b\\n\\udb40\\udc41"
+    )
+    rows = _rows({"to\u200b": "bob\u202e", "at": {"x\u2066": ["\x1b[2J"]}})
+    assert rows["to\\u200b"] == "bob\\u202e"
+    assert rows["at.x\\u2066[0]"] == "\\u001b[2J"
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.51")
+def test_an_action_shows_its_values_without_such_signs() -> None:
+    values = json.dumps({"to\u200b": "bob\u202e", "deep": {"a": ["x\u2066", 5]}})
+    grant = {"kind": "pay\u200b", "target": "bank\u202e", "params_json": values}
+    call = call_of(grant)
+    assert (call.name, call.target) == ("pay\\u200b", "bank\\u202e")
+    assert call.arguments == {"to\\u200b": "bob\\u202e", "deep": {"a": ["x\\u2066", 5]}}
+
+
+async def _longest_pause(work: Any) -> float:
+    """The longest time for which the serving loop did nothing else during ``work``."""
+    running = asyncio.ensure_future(work)
+    longest, last = 0.0, time.perf_counter()
+    while not running.done():
+        await asyncio.sleep(0.005)
+        now = time.perf_counter()
+        longest, last = max(longest, now - last), now
+    await running
+    return longest
+
+
+LONG: dict[str, dict[str, Any]] = {
+    "one text": {"text": "pay the bill " * 80_000},
+    "many texts": {"x": ["ab"] * 250_000},
+    "many names": {f"k{i}": "v" for i in range(120_000)},
+    "signs of an address": {"text": "a@" * 500_000},
+}
+
+
+@pytest.mark.parametrize("arguments", LONG.values(), ids=LONG)
+@pytest.mark.parametrize("declared", [frozenset({"api_key"}), None])
+async def test_long_arguments_hold_up_nobody_else(
+    arguments: dict[str, Any], declared: frozenset[str] | None
+) -> None:
+    params = {"server": "s", "tool": "t", "arguments": arguments}
+    pause = await _longest_pause(bound_plan(_Tool(declared), params, CALLER, "g"))  # type: ignore[arg-type]
+    assert pause < 0.5

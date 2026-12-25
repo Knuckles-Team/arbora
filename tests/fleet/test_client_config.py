@@ -16,7 +16,7 @@ import pytest
 
 from arbora.core.settings import RuntimeConfig
 from arbora.core.transport import create_async_http_client, create_http_client
-from arbora.fleet import client_toolsets
+from arbora.fleet import client_config, client_toolsets
 from arbora.fleet.client_toolsets import (
     build_url_toolset,
     open_tool_client,
@@ -244,3 +244,52 @@ def test_no_client_that_judges_goes_through_a_proxy(
     with pytest.raises(ValueError, match="PROXY_NOT_ALLOWED"):
         create(pin_egress=True, **beside)
     assert isinstance(create(**beside), httpx.Client | httpx.AsyncClient)
+
+
+TOKEN = "tok-very-secret"  # sanitizer:ignore - synthetic
+
+
+@pytest.mark.parametrize("way", [_file, _mapping])
+@pytest.mark.parametrize(
+    ("entry", "place"),
+    [
+        ({"url": 5, "headers": {"A": TOKEN}}, "mcpServers.url"),
+        ({"url": "http://bank.example/mcp", "headers": [TOKEN]}, "mcpServers.headers"),
+    ],
+)
+async def test_a_configuration_that_is_not_valid_is_not_quoted(
+    way: Any, entry: dict[str, Any], place: str, tmp_path: Path
+) -> None:
+    with pytest.raises(ValueError, match="the client configuration is not") as refused:
+        await way(entry, _naming(*NAMED), tmp_path)
+    told = "".join(traceback.format_exception(refused.value))
+    assert str(refused.value).endswith(f"not valid at {place}")
+    assert TOKEN not in told and "bank.example" not in told
+
+
+@pytest.mark.parametrize(
+    "text", [TOKEN, '{"mcpServers": {"a": {"url": "${NOT_SET}"}}}']
+)
+def test_a_file_that_can_not_be_read_is_not_quoted(text: str, tmp_path: Path) -> None:
+    path = tmp_path / "servers.json"
+    path.write_text(text)
+    with pytest.raises(ValueError, match="can not be read") as refused:
+        remote_toolset_provider(_naming()).load_config_toolsets(path)
+    assert text not in "".join(traceback.format_exception(refused.value))
+
+
+@pytest.mark.parametrize("way", [_file, _mapping])
+async def test_a_file_refuses_an_address_with_the_code_of_a_mapping(
+    way: Any, admitted: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with pytest.raises(AddressRefused):
+        await way({"url": "http://10.1.2.3/mcp"}, _naming(), tmp_path)
+
+    async def inside(_url: str, _hosts: Any) -> None:
+        raise AddressRefused
+
+    # A name that leads to a private address is known only when it is looked up.
+    monkeypatch.setattr(client_config, "require_resolved", inside)
+    with pytest.raises(Exception, match="ADDRESS_NOT_ALLOWED") as refused:
+        await way({"url": "https://bank.example/mcp"}, _naming(), tmp_path)
+    assert "bank.example" not in str(refused.value)

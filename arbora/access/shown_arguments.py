@@ -12,24 +12,35 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
+from dataclasses import dataclass
+from functools import partial
+from heapq import nsmallest
+from itertools import chain, filterfalse, starmap
 from typing import Any
 
 from scion_sdk.mcp.secret_arguments import (
     SECRET_ARGUMENTS_META_KEY,
-    mask_arguments,
-    mask_values,
     secret_values,
 )
-from scion_sdk.privacy import sanitize_tool_response
 
 from arbora.access.fixed_values import FixedValues, is_fixed
-from arbora.access.rights_tools import names_whom
+from arbora.access.masked_rows import (
+    MASK,
+    Masked,
+    Row,
+    in_plain_signs,
+    masked,
+    path_of,
+    rows_of,
+)
+from arbora.access.rights_tools import changes_of, names_whom
 from arbora.access.shown_configuration import readable_parts, tool_groups
 from arbora.access.shown_names import SHOWN_INSIDE, SHOWN_NAMES
 from arbora.access.shown_targets import names_its_target
 
 __all__ = [
+    "LEFT_OUT",
     "declared_secret_arguments",
     "is_cut",
     "shown_arguments",
@@ -37,13 +48,14 @@ __all__ = [
 ]
 
 NOT_SHOWN = "[NOT_SHOWN]"
-#: What the connector SDK puts in the place of a secret value.
-_MASK = "[REDACTED_SECRET]"
 #: Most arguments one approval item lists, and the longest text it shows of one.
 _MAX_SHOWN = 64
 _MAX_TEXT = 500
 _CUT = " more characters not shown]"
+#: The name under which an item says how many arguments it leaves out.
+LEFT_OUT = "..."
 _FLEET_CALL = "fleet.call"
+_ARGUMENTS = "arguments."
 _ADMIT = "fleet.server.admit"
 #: Rows that stand last among their like, behind the tools that run without a question.
 _EFFECTS = "effects."
@@ -83,10 +95,7 @@ def shown_arguments(
     arguments: Mapping[str, Any], secret_paths: Collection[str] = ()
 ) -> dict[str, Any]:
     """``arguments`` with every secret value masked and every name kept."""
-    secrets = secret_values(arguments, secret_paths)
-    # By place first: a declared yes or no has no text that could be found again.
-    masked = mask_values(mask_arguments(arguments, secret_paths, secrets), secrets)
-    return dict(sanitize_tool_response(masked))
+    return masked(arguments, secret_paths, secret_values(arguments, secret_paths))
 
 
 def _kind(value: Any) -> str:
@@ -101,42 +110,27 @@ def _kind(value: Any) -> str:
     return "empty" if value in (None, "") else "text"
 
 
-def _with_kinds(given: Any, shown: Any) -> Any:
-    """``shown`` with the kind of value beside each mask.
+def _with_kind(given: Any, path: tuple[Any, ...], shown: Any) -> Any:
+    """``shown`` with the kind of value beside a mask.
 
     The connector says which values are secret. The kind lets an approver notice a masked
     value that can be no credential, such as a yes or no or a list of recipients.
     """
-    if shown == _MASK:
-        return f"{_MASK} {_kind(given)}"
-    if isinstance(given, Mapping) and isinstance(shown, Mapping):
-        return {k: _with_kinds(given.get(k, ""), v) for k, v in shown.items()}
-    if isinstance(given, list | tuple) and isinstance(shown, list | tuple):
-        return [_with_kinds(g, s) for g, s in zip(given, shown, strict=False)]
-    return shown
-
-
-def _part(name: str) -> str:
-    """One name of a path; quoted when it could be read as another path, or as none."""
-    return name if name and not set(name) & set('."[]') else json.dumps(name)
-
-
-def _leaves(value: Any, path: str = "") -> Iterator[tuple[str, Any]]:
-    if isinstance(value, Mapping) and value:
-        for name, item in value.items():
-            part = _part(str(name))
-            yield from _leaves(item, f"{path}.{part}" if path else part)
-    elif isinstance(value, list | tuple) and value:
-        for index, item in enumerate(value):
-            yield from _leaves(item, f"{path}[{index}]")
-    else:
-        yield path, value
+    if shown != MASK:
+        return shown
+    for step in path:
+        given = given[step]
+    return f"{MASK} {_kind(given)}"
 
 
 def _bounded(value: Any) -> Any:
     if not isinstance(value, str) or len(value) <= _MAX_TEXT:
         return value
-    return f"{value[:_MAX_TEXT]} [{len(value) - _MAX_TEXT}{_CUT}"
+    return _head(value, str(len(value) - _MAX_TEXT))
+
+
+def _head(text: str, more: str) -> str:
+    return f"{text[:_MAX_TEXT]} [{more}{_CUT}"
 
 
 def is_cut(shown: Any) -> bool:
@@ -148,59 +142,131 @@ def _note(target_shown: bool) -> str:
     return _UNDECLARED if target_shown else _UNDECLARED + _NO_TARGET
 
 
-def _whom(tool: str, given: Mapping[str, Any]) -> dict[str, Any]:
-    """Who gets what by a tool that changes rights; a credential's name masks a value."""
-    read = _leaves(shown_arguments(given)) if given else ()
-    return {name: value for name, value in read if names_whom(tool, name, value)}
+@dataclass(frozen=True, slots=True)
+class _Listed:
+    """One argument before it is shown. Of a long request only the first ones are."""
+
+    name: str
+    value: Any
+    #: Makes the row that a person reads; ``None`` when ``value`` can stand as it is.
+    show: Callable[[], tuple[str, Any]] | None = None
+
+    def row(self) -> tuple[str, Any]:
+        name, value = (self.name, _bounded(self.value))
+        if self.show is not None:
+            name, value = self.show()
+        return in_plain_signs(_bounded(name)), _plain_value(value)
 
 
-def _by_schema(given: Mapping[str, Any], fixed: FixedValues) -> dict[str, Any]:
-    """The values that the tool's schema fixes; each other one is masked."""
-    plain = {k: v for k, v in given.items() if is_fixed(k, v, fixed)}
-    rest = {k: v for k, v in given.items() if k not in plain}
-    rows = dict(_leaves(shown_arguments(plain))) if plain else {}
-    return rows | {name: NOT_SHOWN for name, _ in (_leaves(rest) if rest else ())}
+def _plain_value(value: Any) -> Any:
+    return in_plain_signs(value) if isinstance(value, str) else value
 
 
-def _undeclared_values(
+def _read_row(given: Any, of: Masked, row: Row, prefix: str) -> tuple[str, Any]:
+    path, shown, long = of.shown(row)
+    # The mask of a key is no key of the arguments, so the kind is read by the old path.
+    kept = _with_kind(given, row.path[: len(path)], shown)
+    # Of a text that was not read to its end nobody counts the rest.
+    value = _head(str(kept), "Many") if long else _bounded(kept)
+    return prefix + path_of(path), value
+
+
+def _hidden(value: Any, prefix: str = "") -> Iterator[_Listed]:
+    """The names of values that nobody reads."""
+    for row in rows_of(value) if value else ():
+        yield _Listed(prefix + row.name, NOT_SHOWN)
+
+
+def _values(
+    given: Mapping[str, Any], paths: Collection[str] = (), prefix: str = ""
+) -> Iterator[_Listed]:
+    """Each value of ``given``, masked where it is secret."""
+    if not given:
+        return
+    of = Masked(given, paths)
+    if not of.readable:
+        yield from _hidden(given, prefix)
+        return
+    for row in rows_of(given, of):
+        yield _Listed(
+            prefix + row.name, row.value, partial(_read_row, given, of, row, prefix)
+        )
+
+
+def _undeclared_rows(
     tool: str, given: Mapping[str, Any], fixed: FixedValues
-) -> dict[str, Any]:
+) -> Iterator[_Listed]:
     """The arguments of a tool that does not say which of its values are secret.
 
     The values that its schema fixes can be read, and who gets which right by a listed
     tool. A credential's name still masks one.
     """
-    whom = _whom(tool, given)
-    rows = _by_schema(given, fixed) | whom
-    note = {"note": _note(bool(whom) or names_its_target(tool))}
-    said = note if NOT_SHOWN in rows.values() else {}
-    return said | {f"arguments.{name}": value for name, value in rows.items()}
+    plain = {k: v for k, v in given.items() if is_fixed(k, v, fixed)}
+    rest = {k: v for k, v in given.items() if k not in plain}
+    return chain(_values(plain, prefix=_ARGUMENTS), _without_word(tool, rest))
+
+
+def _without_word(tool: str, rest: Mapping[str, Any]) -> Iterator[_Listed]:
+    """The values that nobody says anything about, and the sentence that says so."""
+    if changes_of(tool) is None:
+        names = _hidden(rest, _ARGUMENTS)
+        return chain(names, _noted(rest, names_its_target(tool)))
+    return _rights(tool, rest)
+
+
+def _noted(hidden: Any, target_shown: bool) -> Iterator[_Listed]:
+    if hidden:
+        yield _Listed("note", _note(target_shown))
+
+
+def _rights(tool: str, rest: Mapping[str, Any]) -> Iterator[_Listed]:
+    """The same for a tool that changes rights: who gets which right can be read."""
+    of = Masked(rest)
+    counted = {True: 0, False: 0}
+    for row in rows_of(rest) if rest else ():
+        whom = names_whom(tool, row.name, row.value)
+        counted[whom] += 1
+        yield {True: _shown_row, False: _hidden_row}[whom](rest, of, row)
+    yield from _noted(counted[False], bool(counted[True]) or names_its_target(tool))
+
+
+def _shown_row(given: Any, of: Masked, row: Row) -> _Listed:
+    show = partial(_read_row, given, of, row, _ARGUMENTS)
+    return _Listed(_ARGUMENTS + row.name, row.value, show)
+
+
+def _hidden_row(_given: Any, _of: Masked, row: Row) -> _Listed:
+    return _Listed(_ARGUMENTS + row.name, NOT_SHOWN)
 
 
 def _call_values(
     params: Mapping[str, Any],
     secret_paths: Collection[str] | None,
     fixed: FixedValues,
-) -> dict[str, Any]:
+) -> Iterator[_Listed]:
     """What an approver may read of a connector call; the rest is listed by name only."""
-    plain = {name: params.get(name) for name in ("server", "tool")}
+    for name in ("server", "tool"):
+        yield _Listed(name, params.get(name))
     given = params.get("arguments")
     if not isinstance(given, Mapping):
-        return plain
+        return
     if secret_paths is None:
-        return plain | _undeclared_values(str(plain["tool"]), given, fixed)
-    if not given:
-        return plain | {"arguments": {}}
-    values = _leaves(_with_kinds(given, shown_arguments(given, secret_paths)))
-    return plain | {f"arguments.{name}": value for name, value in values}
+        yield from _undeclared_rows(str(params.get("tool")), given, fixed)
+    elif not given:
+        yield _Listed("arguments", {})
+    else:
+        yield from _values(given, secret_paths, _ARGUMENTS)
 
 
-def _own_values(op_id: str, params: Mapping[str, Any]) -> dict[str, Any]:
+def _own_values(op_id: str, params: Mapping[str, Any]) -> Iterator[_Listed]:
     """What an approver may read of one of arbora's own operations."""
+    configured = _configured_values(op_id, params)
     names = SHOWN_NAMES.get(op_id, frozenset())
     given = {name: params[name] for name in names if name in params}
-    plain = dict(_leaves(shown_arguments(given))) if given else {}
-    return plain | _configured_values(op_id, params)
+    return chain(
+        filterfalse(lambda row: row.name in configured, _values(given)),
+        starmap(_Listed, configured.items()),
+    )
 
 
 def _admitted(op_id: str, params: Mapping[str, Any]) -> dict[str, Any]:
@@ -228,7 +294,11 @@ def _rows(name: str, parts: Mapping[str, Any]) -> dict[str, Any]:
     """One row for each value; without a name the parts are arguments themselves."""
     if not parts:
         return {}
-    return dict(_leaves({name: parts} if name else parts))
+    return _by_name(rows_of({name: parts} if name else parts))
+
+
+def _by_name(rows: Iterable[Row]) -> dict[str, Any]:
+    return {row.name: row.value for row in rows}
 
 
 def _root(path: str) -> str:
@@ -236,22 +306,47 @@ def _root(path: str) -> str:
     return re.split(r"[.\[]", path, maxsplit=1)[0]
 
 
-def _says_whom(row: tuple[str, Any], tool: str) -> bool:
+class _Counted:
+    """The rows of a request, and behind them the names of what no row speaks of."""
+
+    def __init__(self, values: Iterable[_Listed], params: Mapping[str, Any]) -> None:
+        self._values, self._params = values, params
+        self.rows = 0
+
+    def __iter__(self) -> Iterator[_Listed]:
+        shown = set()
+        for row in self._values:
+            shown.add(_root(row.name))
+            self.rows += 1
+            yield row
+        for row in _hidden({k: v for k, v in self._params.items() if k not in shown}):
+            self.rows += 1
+            yield row
+
+
+def _ranked(tool: str) -> Callable[[_Listed], tuple[Any, ...]]:
+    """The order for the rows of ``tool``, which is looked up once and not for each row."""
+    return partial(_rank, tool=tool, changes=changes_of(tool) is not None)
+
+
+def _says_whom(row: _Listed, tool: str) -> bool:
     """Whether a row can be read and says who gets which right on what."""
-    return row[1] != NOT_SHOWN and names_whom(tool, *row)
+    return row.value != NOT_SHOWN and names_whom(tool, row.name, row.value)
 
 
-def _place(row: tuple[str, Any], tool: str) -> tuple[bool, bool, bool, bool, bool, str]:
+def _rank(
+    row: _Listed, tool: str, *, changes: bool
+) -> tuple[bool, bool, bool, bool, bool, str]:
     """Where a row stands; the order of the arguments in the request does not count.
 
     The text is bounded, so who gets which right comes first, then a value that can be
     read, before a list and before a hidden one: no number of further arguments can push
     it out.
     """
-    name, value = row
+    name, value = row.name, row.value
     return (
         name not in ("server", "tool", "note"),
-        not _says_whom(row, tool),
+        not (changes and _says_whom(row, tool)),
         value == NOT_SHOWN,
         "[" in name,
         name.startswith(_EFFECTS),
@@ -272,18 +367,15 @@ def shown_plan_arguments(
     ``SHOWN_NAMES`` and ``SHOWN_INSIDE``; of everything else the approver reads the name and that it is hidden.
     """
     called = op_id == _FLEET_CALL
-    plain = (
+    values = (
         _call_values(params, secret_paths, fixed)
         if called
         else _own_values(op_id, params)
     )
-    rows = [(name, _bounded(value)) for name, value in plain.items()]
-    shown = {_root(name) for name in plain}
-    hidden = {k: v for k, v in params.items() if k not in shown}
-    rows += [(name, NOT_SHOWN) for name, _ in (_leaves(hidden) if hidden else ())]
-    tool = str(params.get("tool"))
-    rows.sort(key=lambda row: _place(row, tool))
-    listed = dict(rows[:_MAX_SHOWN])
-    if len(rows) > _MAX_SHOWN:
-        listed["..."] = f"{len(rows) - _MAX_SHOWN} more"
+    # One after the other: a list of all rows of a long request would hold up everybody.
+    counted = _Counted(values, params)
+    first = nsmallest(_MAX_SHOWN, counted, key=_ranked(str(params.get("tool"))))
+    listed = dict(row.row() for row in first)
+    if counted.rows > len(listed):
+        listed[LEFT_OUT] = f"{counted.rows - len(listed)} more"
     return json.dumps(listed, ensure_ascii=False, default=str)

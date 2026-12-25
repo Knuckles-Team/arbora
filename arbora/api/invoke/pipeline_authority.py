@@ -32,7 +32,7 @@ from arbora.api.invoke.plan import (
     ConfirmingPerson,
     PersonStanding,
     PlanBinding,
-    bind_plan,
+    bound_plan,
 )
 from arbora.api.invoke.run_requests import (
     answers_own_run,
@@ -139,7 +139,7 @@ async def _effect_plan(
 ) -> OpError | OpResult | None:
     if not gated:
         return OpError("PLAN_MISMATCH") if plan_ref is not None else None
-    binding = bind_plan(op, params, caller, services.registry.digest, inner)
+    binding = await bound_plan(op, params, caller, services.registry.digest, inner)
     if plan_ref is None:
         return await _issue_plan(op, binding, params, services)
     if op.confirm == Confirm.CONSOLE and not _console_ready(caller, surface, plan_ref):
@@ -315,7 +315,7 @@ async def issue_bound_plan(
     the confirming call consumes it through the ordinary plan path.
     """
     op = asking_a_person(op)
-    binding = bind_plan(op, params, caller, services.registry.digest)
+    binding = await bound_plan(op, params, caller, services.registry.digest)
     return await _issue_plan(op, binding, params, services)
 
 
@@ -431,7 +431,7 @@ async def _own_confirmation(call: Any) -> OpError | None:
         if person is None:
             return None
         digest = services.registry.digest
-        binding = bind_plan(op, call.arguments, caller, digest, call.inner)
+        binding = await bound_plan(op, call.arguments, caller, digest, call.inner)
         gate = await _gate_now(op, call.arguments, services, binding)
         return cast(
             "OpError | None",

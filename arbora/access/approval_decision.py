@@ -26,6 +26,7 @@ from typing import Any, Protocol
 from arbora.access.approval_clients import way_refusal
 from arbora.access.approval_leases import ACTION_APPROVAL_KIND
 from arbora.access.approval_refusal import ApprovalRefusal
+from arbora.access.shown_payment import require_readable_payment
 
 __all__ = [
     "grant_refusal",
@@ -308,6 +309,14 @@ def _active_people(rows: Iterable[Mapping[str, Any]]) -> dict[str, _Person]:
     return people
 
 
+def _require_decidable(gate: Gate, expected: Mapping[str, Any]) -> None:
+    """Refuse what no single person can decide, and a payment that nobody can read."""
+    if gate.two_person:
+        raise ApprovalRefusal("APPROVAL_REQUIRED", "two_people_not_recordable")
+    if gate.money:
+        require_readable_payment(expected)
+
+
 class ApprovalAuthority:
     """Records a person's decision before the engine takes it, and verifies it at use."""
 
@@ -502,8 +511,7 @@ class ApprovalAuthority:
         at_ms: int,
     ) -> tuple[_Person, bool]:
         """``(person, own)`` when ``subject`` may approve this way, else a refusal."""
-        if gate.two_person:
-            raise ApprovalRefusal("APPROVAL_REQUIRED", "two_people_not_recordable")
+        _require_decidable(gate, expected)
         who = await self._entry(tenant, subject, way.here)
         directory = await self._directory(tenant)
         person = directory.people.get(who)

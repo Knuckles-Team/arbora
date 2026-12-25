@@ -38,7 +38,6 @@ from arbora.api.invoke.plan import (
 )
 from arbora.api.invoke.steps import PlanConfirmation
 from arbora.api.ops import approvals
-from arbora.api.ops.approval_content import shows_every_value
 from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import PrincipalRule, Surface
 from arbora.security import anonymous
@@ -284,7 +283,8 @@ def _gate(**changes: Any) -> Any:
 
 
 def _binding(op_id: str, effect: str) -> PlanBinding:
-    return PlanBinding(op_id, "d", "person:one", "t1", "r", "g", effect, "plan")
+    said = {"arguments": "{}"}
+    return PlanBinding(op_id, "d", "person:one", "t1", "r", "g", effect, "plan", **said)
 
 
 class Door:
@@ -482,7 +482,11 @@ def _held_call(door: Door, monkeypatch: pytest.MonkeyPatch, roles: Any) -> Any:
     from arbora.api.invoke.steps import PlanConfirmation
 
     monkeypatch.setattr(time, "time", lambda: NOW / 1000)
-    monkeypatch.setattr(pipeline_authority, "bind_plan", lambda *_: door.binding)
+
+    async def bound(*_call: Any) -> PlanBinding:
+        return door.binding
+
+    monkeypatch.setattr(pipeline_authority, "bound_plan", bound)
 
     @contextlib.asynccontextmanager
     async def as_caller(caller: Any) -> Any:
@@ -772,22 +776,6 @@ async def test_a_payment_says_what_is_missing_before_a_sign_in_can_open_it(
         refused = await _refused(door, "person:one", **proved)
         assert refused.details["reason"] == "payment_not_shown"
         assert "console_url" not in refused.details
-
-
-@pytest.mark.spec("ARBORA-OPS-R918.12.4")
-@pytest.mark.parametrize(
-    ("grant", "whole"),
-    [
-        ({"op_id": "fleet.call", "arguments": '{"tool": "buy", "a": "5"}'}, True),
-        ({"op_id": "fleet.call", "arguments": '{"tool": "buy", "...": "2"}'}, False),
-        ({"kind": "pay", "params_json": '{"a": "5"}'}, True),
-        ({"kind": "pay", "params_json": '{"a": "5"}', "params_shortened": True}, False),
-    ],
-)
-def test_a_part_of_the_values_is_not_every_value(
-    grant: dict[str, Any], whole: bool
-) -> None:
-    assert shows_every_value(grant) is whole
 
 
 @pytest.mark.asyncio

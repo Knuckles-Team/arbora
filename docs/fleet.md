@@ -137,6 +137,9 @@ One approval covers one call with exactly its arguments, and is used once.
 - A call that pays asks a person each time: a signed-in one, with a second factor. The
   bypass never covers it, and without sign-in it is refused. An order and a transfer of
   funds stay refused; arbora carries out none in this version.
+- Nobody can approve a payment of which a value is hidden, whoever decides. The connector
+  has to declare which arguments are secret, and only a credential such as `api_key` may be
+  one. The refusal names the hidden argument.
 - At a payment system every call that is no read counts as a payment. arbora knows such a
   server by what it declares and by its known tools for orders and transfers. Name one that
   declares nothing in `FLEET_PAYMENT_SERVERS`, for example `["shop-billing"]`. A tool there

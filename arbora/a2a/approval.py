@@ -23,7 +23,8 @@ from arbora.api.invoke.steps import VerifiedCaller, authenticate
 #: ``asked_over`` is empty when nobody knows how the request came, ``only_a_person`` when
 #: arbora may approve the call by itself in the bypass mode, and ``asked_by_run`` outside
 #: of a run; ``definition`` when the operation calls no connector tool; ``pays`` when it
-#: costs nothing; ``asked_at`` when people sign in, or no page is served.
+#: costs nothing; ``asked_at`` when people sign in, or no page is served; ``declared_secrets``
+#: when the called tool does not say which arguments are secret.
 _MAY_BE_EMPTY = frozenset(
     {
         "arguments",
@@ -34,6 +35,7 @@ _MAY_BE_EMPTY = frozenset(
         "definition",
         "pays",
         "asked_at",
+        "declared_secrets",
     }
 )
 

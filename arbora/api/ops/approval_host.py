@@ -43,7 +43,6 @@ from arbora.api.invoke.plan import (
     deciding_gate,
 )
 from arbora.api.invoke.steps import LOCAL_PAGE
-from arbora.api.ops.approval_content import shows_every_value
 from arbora.api.ops.approval_ports import ExpectedGrants
 
 __all__ = [
@@ -121,19 +120,13 @@ _NO_FACTOR = (
     "set up a second factor at your sign-in provider and name it in ARBORA_CONFIRM_ACR "
     "or ARBORA_CONFIRM_AMR",
 )
-_NOT_READABLE = (
-    "payment_not_shown",
-    "the request does not show every value of this payment; update the connector",
-)
 
 
-def _payment_stays_closed(grant: Mapping[str, Any]) -> tuple[str, str] | None:
-    """Why no sign-in opens this payment, or ``None`` (ARBORA-OPS-R918.12.4)."""
+def _sign_in_proves_a_factor() -> bool:
+    """Whether the installation names what a second factor is (ARBORA-OPS-R918.12.4)."""
     from arbora.identity.plan_sign_in import required
 
-    if not required().demands:
-        return _NO_FACTOR
-    return None if shows_every_value(grant) else _NOT_READABLE
+    return bool(required().demands)
 
 
 def _next_for(
@@ -146,19 +139,18 @@ def _next_for(
     helps = refusal.reason in _SIGN_IN_HELPS and caller.credential_kind == "bearer"
     if not helps:
         return refusal
-    closed = _payment_stays_closed(request.grant) if request.gate.money else None
-    if closed is not None:
-        return ApprovalRefusal(refusal.code, *closed)
+    if request.gate.money and not _sign_in_proves_a_factor():
+        return ApprovalRefusal(refusal.code, *_NO_FACTOR)
     return refusal.at_page(f"/console/approve/{lease.get('lease_id')}")
 
 
 def _factor_of(caller: Any, lease: Mapping[str, Any], request: Request) -> int | None:
-    """When the person proved it is them; a payment has to be readable as well."""
+    """When the person proved it is them."""
     money = request.gate.money
     found = approval_factor(caller, str(lease.get("lease_id")), money=money)
     by_page = getattr(caller, "confirmation", None) is not None
-    hidden = money and by_page and _payment_stays_closed(request.grant) is not None
-    return None if hidden else found
+    weak = money and by_page and not _sign_in_proves_a_factor()
+    return None if weak else found
 
 
 def refused(refusal: ApprovalRefusal, **details: Any) -> OperationRefused:

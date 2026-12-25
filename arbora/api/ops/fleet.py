@@ -23,6 +23,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
+from functools import partial
 from types import MappingProxyType
 from typing import Any
 
@@ -45,6 +46,7 @@ from arbora.api.registry import (
     Surface,
     Verb,
 )
+from arbora.core.call_texts import beside_the_loop
 from arbora.core.fleet_errors import FleetServerNotFound
 
 
@@ -743,7 +745,9 @@ async def _forward(
             fleet_decision=context.fleet_decision,
             registry_digest=context.registry_digest,
             approval_ref=approval_ref,
-            approval_scope=approval_scope(context, params, op, approval_ref),
+            approval_scope=await beside_the_loop(
+                params, partial(approval_scope, context, params, op, approval_ref)
+            ),
         )
     return {"value": result}
 

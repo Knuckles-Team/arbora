@@ -13,7 +13,8 @@ from typing import Any, Literal
 
 from pydantic import Field
 
-from arbora.access.shown_arguments import is_cut
+from arbora.access.masked_rows import in_plain_signs
+from arbora.access.shown_arguments import LEFT_OUT
 from arbora.api.ops._common import Params
 
 __all__ = [
@@ -21,14 +22,11 @@ __all__ = [
     "AskedBy",
     "call_of",
     "circumstances",
-    "shows_every_value",
 ]
 
 _FLEET_CALL = "fleet.call"
 _ARGUMENTS = "arguments."
 _NOT_ALL = "Not all arguments are shown."
-#: The name under which an item says how many arguments it leaves out.
-_LEFT_OUT = "..."
 _SHORTENED = "The arguments are longer than what is shown here."
 _WHY: Mapping[str, str] = MappingProxyType(
     {
@@ -66,7 +64,7 @@ class AskedBy(Params):
 
 def _all_said(call: ApprovalCall) -> ApprovalCall:
     """``call`` with a sentence when the item lists only a part of the arguments."""
-    if _LEFT_OUT not in call.arguments:
+    if LEFT_OUT not in call.arguments:
         return call
     said = " ".join(filter(None, (call.note, _NOT_ALL)))
     return call.model_copy(update={"note": said})
@@ -136,17 +134,26 @@ def _form(
     return read, _WHY.get(str(grant.get("gate_source")), _WHY["engine"])
 
 
+def _in_plain_signs(value: Any) -> Any:
+    """The same values, without a sign that nobody sees in a name or a text."""
+    if isinstance(value, str):
+        return in_plain_signs(value)
+    if isinstance(value, Mapping):
+        return {in_plain_signs(str(k)): _in_plain_signs(v) for k, v in value.items()}
+    return [_in_plain_signs(v) for v in value] if isinstance(value, list) else value
+
+
 def call_of(grant: Mapping[str, Any]) -> ApprovalCall:
     """What ``grant`` asks a person to approve."""
     read, _ = _form(grant)
-    return _all_said(read(grant))
-
-
-def shows_every_value(grant: Mapping[str, Any]) -> bool:
-    """Whether a person can read each argument; a declared secret is named as one."""
-    call = call_of(grant)
-    whole = call.note != _SHORTENED and _LEFT_OUT not in call.arguments
-    return whole and not any(map(is_cut, call.arguments.values()))
+    call = _all_said(read(grant))
+    return call.model_copy(
+        update={
+            "target": in_plain_signs(call.target),
+            "name": in_plain_signs(call.name),
+            "arguments": _in_plain_signs(call.arguments),
+        }
+    )
 
 
 def circumstances(lease: Mapping[str, Any]) -> dict[str, Any]:

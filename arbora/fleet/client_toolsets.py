@@ -149,9 +149,12 @@ def load_config_toolsets(config_path: Path, *, config: RuntimeConfig) -> list[An
     """The toolsets a client configuration file (``mcpServers``) declares."""
     from pydantic_ai.mcp import load_mcp_toolsets
 
+    from arbora.fleet.client_config import unquoted
     from arbora.fleet.protocol_compat import force_legacy_protocol_mode
 
-    loaded = list(force_legacy_protocol_mode(load_mcp_toolsets(Path(config_path))))
+    with unquoted():
+        declared = load_mcp_toolsets(Path(config_path))
+    loaded = list(force_legacy_protocol_mode(declared))
     return _asking(_judged_toolsets(loaded, config))
 
 
@@ -169,7 +172,7 @@ def _judged_toolsets(toolsets: list[Any], config: RuntimeConfig) -> list[Any]:
 
 
 def _judge_toolset(toolset: Any, *, trust: Any, config: RuntimeConfig) -> None:
-    from arbora.fleet.client_config import judge_transport
+    from arbora.fleet.client_config import judge_session, judge_transport
 
     transport = toolset.client.transport
     url = getattr(transport, "url", "")
@@ -177,6 +180,7 @@ def _judge_toolset(toolset: Any, *, trust: Any, config: RuntimeConfig) -> None:
         hosts = _hosts_of(url, config)
         factory = _http_client_factory(trust, DEFAULT_MCP_TIMEOUT, hosts)
         judge_transport(transport, factory=factory, config=config)
+        judge_session(transport, url, hosts)
 
 
 def _hosts_of(url: str, config: RuntimeConfig) -> tuple[str, ...]:
