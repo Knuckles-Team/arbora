@@ -30,10 +30,10 @@ if _typing.TYPE_CHECKING:
 from mcp.client.sse import sse_client
 from mcp.client.streamable_http import streamable_http_client
 
+from arbora.fleet.child_lists import list_all_tools
 from arbora.fleet.child_payload_bounds import (
     _MAX_DELEGATED_VALUE_BYTES,
     _bounded_tool_catalog,
-    _list_all_tools,
 )
 from arbora.fleet.child_runtime_policy import (
     _ENV_TEMPLATE_RE,
@@ -1234,7 +1234,7 @@ class ChildTransport:
             if session is None:
                 return
             try:
-                tools = await _list_all_tools(session)
+                tools = await list_all_tools(session)
                 _bounded_tool_catalog(tools)
             except Exception as exc:
                 logger.warning(

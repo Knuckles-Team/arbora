@@ -567,10 +567,6 @@ def _refuse_unasked(server: str, tool: str, confirm: Confirm, decision: Any) -> 
         raise FleetRefusal("CONFIRMATION_REQUIRED", server, tool)
 
 
-#: Most (server, tool) pairs remembered as asking for a confirmation.
-_MAX_CONFIRMING_TOOLS = 4_096
-
-
 def _declares_confirm(schema: Any) -> bool:
     """Whether a tool's input schema declares a boolean ``confirm`` argument."""
     properties = schema.get("properties") if isinstance(schema, Mapping) else None
@@ -603,8 +599,8 @@ class ConfirmingTools:
     """Tools whose child cancelled an unconfirmed call (ARBORA-FLEET-R077).
 
     Their next call is classified destructive, so it is planned and confirmed.
-    One instance per fleet (ARBORA-HOST-R039.2); bounded at
-    ``_MAX_CONFIRMING_TOOLS`` pairs.
+    One instance per fleet (ARBORA-HOST-R039.2). Only an admitted tool gets here, so
+    the pairs are at most the tools of the fleet.
     """
 
     __slots__ = ("_tools",)
@@ -625,8 +621,7 @@ class ConfirmingTools:
         """Never report a cancelled child call as ok (ARBORA-FLEET-R077)."""
         if not _child_cancelled(result):
             return result
-        if len(self._tools) < _MAX_CONFIRMING_TOOLS:
-            self._tools.add((server, tool))
+        self._tools.add((server, tool))
         raise FleetRefusal(
             "CONFIRMATION_REQUIRED",
             server,

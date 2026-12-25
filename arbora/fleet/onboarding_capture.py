@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from arbora.core.settings import RuntimeConfig
+from arbora.fleet.child_lists import list_all_resources, list_all_tools
 from arbora.fleet.declarations import RESOURCES_URI
 from arbora.fleet.delivered import WheelDocument, delivered_pack
 from arbora.fleet.onboarding_steps import PACK_STEP, onboarding_step
@@ -132,7 +133,7 @@ class _PacedSession:
         """The resources, listed once; the bodies that a pack takes are read at once."""
         if self._listed is None:
             await self._turn()
-            self._listed = tuple(await self._session.list_resources())
+            self._listed = tuple(await list_all_resources(self._session))
             for uri in filter(_in_pack, (str(r.uri) for r in self._listed)):
                 self._bodies.setdefault(uri, asyncio.create_task(self._read(uri)))
         return self._listed
@@ -233,7 +234,7 @@ async def _finished_or_read(
 async def served_tools(endpoint: FleetEndpoint, *, auth: Any = None) -> frozenset[str]:
     """The names of the tools that the running server lists."""
     async with open_release_session(endpoint, auth=auth) as session:
-        return frozenset(str(tool.name) for tool in await session.list_tools())
+        return frozenset(str(tool.name) for tool in await list_all_tools(session))
 
 
 @contextlib.asynccontextmanager

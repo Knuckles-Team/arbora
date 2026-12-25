@@ -542,17 +542,8 @@ class MultiplexerOps(PinOperations):
         """
         if "/../" in f"{uri}/" or "/./" in f"{uri}/":
             return None
-        result = await self.catalog.search(
-            caller,
-            kinds=("resource_template",),
-            servers=(server,),
-            browse=True,
-            limit=100,
-        )
-        for row in result.get("items", ()):
-            if template_matches(str(row.get("name") or ""), uri):
-                return await self.catalog.get(str(row["id"]), caller)
-        return None
+        templates = await self.catalog.every(caller, ("resource_template",), (server,))
+        return next((t for t in templates if template_matches(t.name, uri)), None)
 
     async def relay_list(
         self, caller: Any, family: str, **params: Any
@@ -571,6 +562,16 @@ class MultiplexerOps(PinOperations):
             if family == "resources":
                 row["uri"] = resource_uri(row["kind"], row["name"])
         return result
+
+    async def relay_rows(self, caller: Any, family: str) -> list[dict[str, Any]]:
+        """Every prompt or resource of the connectors that the caller may use.
+
+        For a list whose answer is paged by the server that gives it: the rows are read
+        once from one snapshot, however many they are (ARBORA-FLEET-R102).
+        """
+        _require_discover_scope(caller)
+        items = await self.catalog.every(caller, RELAY_KINDS[family])
+        return [item.public() for item in items if item.server]
 
     def _session_key(self, caller: Any) -> str:
         key = self._session_key_for(caller)

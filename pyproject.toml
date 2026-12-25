@@ -279,7 +279,8 @@ exclude = ["tests*"]
 # release workflow's wheel boot gate (scripts/wheel_boot_check.py) fails when
 # any non-Python file tracked under arbora/ is missing from the built wheel.
 arbora = [
-    "content_pack.*",
+    "**/*.gz",
+    "**/*.digest",
     "**/*.json",
     "**/*.yaml",
     "**/*.yml",

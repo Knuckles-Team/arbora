@@ -5,6 +5,7 @@
 ### Added
 
 - A search finds the right tool among tens of thousands. The engine chooses over every tool that you may use and that your filters leave; its best come first, then the other items that mention a word. `ranking` in the answer says who ordered it. When the engine cannot rank, the search answers in the order of the words and gives the reason; it no longer refuses. `ARBORA_TOOL_SEARCH_CONTEXT_BUDGET_TOKENS` is gone, because a search without a budget is no longer cut.
+- A connector may have any number of tools, prompts, resources and skills. The lists of the MCP door no longer end at 1,000 items; they are answered in pages. A list that changes while arbora reads it is read again from its start, and a part is never taken for the whole.
 - The health report says in `compute_capacity` how many processor cores arbora may use and what sets the limit: the processor affinity or the quota of the container.
 - Arbora serves while it still publishes its decision schemas, deployment library and built-in agents. `/health/ready` names in `publications` how many are open. What needs one of them says that it is not ready yet. A failed publication is tried again until it succeeds.
 - Arbora also serves before it has compared the default approval rules. `/health/ready` names the state in `approval_seed` (`not_attempted`, `seeding`, `seeded`, `retry`). A plan that needs a rule waits for them; while they are missing it cannot be confirmed, and an approval rule cannot be changed. `retry` keeps the host not ready, as before.

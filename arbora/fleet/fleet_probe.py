@@ -18,13 +18,12 @@ if _typing.TYPE_CHECKING:
 import arbora.core.priority as _resource_priority
 import arbora.fleet.child_resilience as _child_resilience
 from arbora.fleet.answer_time import within_own_time
+from arbora.fleet.child_lists import list_all_tools, list_whole
 from arbora.fleet.child_payload_bounds import (
     _bounded_descriptor_catalog,
     _bounded_prompt_catalog,
     _bounded_skill_catalog,
     _bounded_tool_catalog,
-    _list_all,
-    _list_all_tools,
 )
 from arbora.fleet.child_runtime_policy import (
     _close_runtime_child_policy,
@@ -856,7 +855,7 @@ class FleetProbe:
         packs = self._fleet.packs
         packed = asyncio.create_task(packs.ask(server_name, session))
         try:
-            tools = await _list_all_tools(session)
+            tools = await list_all_tools(session)
             packs.keep(server_name, await evidence, await packed)
             return tools, await families, await evidence
         finally:
@@ -890,7 +889,7 @@ class FleetProbe:
             empty: _typing.Any,
         ) -> _typing.Any:
             try:
-                return bound(await _list_all(session, method, family))
+                return bound(await list_whole(session, method, family))
             except Exception as exc:
                 logger.debug("optional protocol method", exc_info=True)
                 if not self._optional_method_missing(exc):
@@ -949,7 +948,7 @@ class FleetProbe:
         (``_fill_bodies_from_local_catalog``).
         """
         try:
-            resources = await _list_all(session, "list_resources", "resources")
+            resources = await list_whole(session, "list_resources", "resources")
         except Exception as exc:  # resources/list is an OPTIONAL
             # MCP method; a server that doesn't implement it must still
             # contribute the tools/skills its probe already returned. The

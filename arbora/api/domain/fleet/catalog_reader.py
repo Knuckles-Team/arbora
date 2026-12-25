@@ -499,7 +499,6 @@ class FleetCatalogReader:
         # per API operation puts a real fleet above 8,192 components, so the
         # default admits the validated maximum of 256 x 256 (ARBORA-FLEET-R026.1).
         page_size: int = 256,
-        max_pages: int = 256,
         snapshot_ttl_s: float = 0.0,
         replica: str = "local",
         clock: Callable[[], float] = time.monotonic,
@@ -508,8 +507,6 @@ class FleetCatalogReader:
     ) -> None:
         if page_size < 1 or page_size > 256:
             raise ValueError("page_size must be between 1 and 256")
-        if max_pages < 1 or max_pages > 256:
-            raise ValueError("max_pages must be between 1 and 256")
         if snapshot_ttl_s < 0:
             raise ValueError("snapshot_ttl_s must not be negative")
         self._port = port
@@ -517,7 +514,6 @@ class FleetCatalogReader:
         self._bodies = bodies
         self._listing = _listing_or_none(listing)
         self._page_size = page_size
-        self._max_pages = max_pages
         # A full read is one EG round trip per component whose body this process does
         # not have yet (thousands on a real fleet). One governed fleet.call admits its item several
         # times, so without reuse it outlived the caller's 300 s bearer. A
@@ -1094,7 +1090,7 @@ class FleetCatalogReader:
     async def _server_pages(self) -> AsyncIterator[ServerPage]:
         cursor: Any | None = None
         seen: set[str] = set()
-        for _ in range(self._max_pages):
+        while True:
             page = await self._port.query_registered_servers(
                 COMMONS_GRAPH, self._page_size, cursor
             )
@@ -1110,7 +1106,6 @@ class FleetCatalogReader:
             cursor = self._next_cursor(page.next_cursor, seen)
             if cursor is None:
                 return
-        raise FleetCatalogIntegrityError("server query exceeded its page bound")
 
     async def _listed(
         self, context: ReadContext, kinds: tuple[ComponentKind, ...]
@@ -1138,7 +1133,7 @@ class FleetCatalogReader:
     ) -> AsyncIterator[ComponentPage]:
         cursor: Any | None = None
         seen: set[str] = set()
-        for _ in range(self._max_pages):
+        while True:
             page = await self._port.search_components(
                 ComponentSearchRequest(
                     tenant_id=context.tenant_id,
@@ -1156,7 +1151,6 @@ class FleetCatalogReader:
             cursor = self._next_cursor(page.next_cursor, seen)
             if cursor is None:
                 return
-        raise FleetCatalogIntegrityError("component search exceeded its page bound")
 
     @staticmethod
     def _next_cursor(cursor: Any | None, seen: set[str]) -> Any | None:

@@ -28,6 +28,7 @@ from scion_sdk.ports.release_pins import ReleasePins
 from scion_sdk.runner.errors import ReleaseVerificationError
 from scion_sdk.runner.provisioning import verify_release
 
+from arbora.fleet.child_lists import list_all_resources
 from arbora.fleet.release_record import RecordSender, SourceIndexer
 
 logger = logging.getLogger(__name__)
@@ -69,8 +70,7 @@ class _ReleaseView:
         self._session = session
 
     async def list_resources(self) -> Sequence[Any]:
-        listed = await self._session.list_resources()
-        return list(getattr(listed, "resources", listed))
+        return await list_all_resources(self._session)
 
     async def read_resource(self, uri: str) -> str:
         result = await self._session.read_resource(uri)
@@ -225,10 +225,9 @@ async def _listed_resources(session: Any) -> list[Any]:
     from mcp.shared.exceptions import MCPError
 
     try:
-        listed = await session.list_resources()
+        return await list_all_resources(session)
     except MCPError:
         return []
-    return list(getattr(listed, "resources", listed))
 
 
 async def _admit_connector(session: Any, label: str, _policy: Any) -> Mapping[str, Any]:

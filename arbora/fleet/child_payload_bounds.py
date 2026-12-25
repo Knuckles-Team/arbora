@@ -43,24 +43,14 @@ _MAX_DELEGATED_NODES = 16_384
 _MAX_DELEGATED_DEPTH = 32
 
 
-#: Resource and prompt listings keep a fixed per-child count bound. A tool
-#: catalog has no count bound at all (ARBORA-FLEET-R069): a connector that
-#: serves one tool per upstream operation is admitted whole.
-_MAX_DISCOVERED_DESCRIPTORS = 2_048
-
-
-#: One child tool descriptor's structural allowance. Each descriptor is
-#: bounded on its own; a large catalog is never truncated (ARBORA-FLEET-R069).
+#: The structural allowance of one descriptor: a tool, a prompt, a resource or a
+#: skill. Each is bounded on its own, and no list has a bound on how many it holds,
+#: so a large catalog is admitted whole (ARBORA-FLEET-R069).
 _MAX_CATALOG_NODES = 131_072
 
 
 # Skills-over-MCP (CONCEPT:MERISTEM-ECO.mcp.skills-over-mcp-provider): a probed
-# server's Resources may include ``skill://{name}/SKILL.md`` entries. Bounded
-# the same way as the tool catalog so a hostile/misbehaving child cannot force
-# an unbounded resource listing into the KG.
-_MAX_DISCOVERED_SKILLS = 2_048
-
-
+# server's Resources may include ``skill://{name}/SKILL.md`` entries.
 _SKILL_RESOURCE_RE = re.compile(r"^skill://(?P<name>[^/]+)/SKILL\.md$")
 
 
@@ -70,10 +60,7 @@ _SKILL_RESOURCE_RE = re.compile(r"^skill://(?P<name>[^/]+)/SKILL\.md$")
 # Prompts-over-MCP (CONCEPT:MERISTEM-ECO.mcp.cross-process-prompt-harvest — the
 # ``prompt://`` sibling of the skill resources above): a probed server's
 # Resources may include ``prompt://{provider}/{name}`` entries served by
-# ``server_factory._register_prompt_providers``, bounded the same way.
-_MAX_DISCOVERED_PROMPTS = 2_048
-
-
+# ``server_factory._register_prompt_providers``.
 _PROMPT_RESOURCE_RE = re.compile(r"^prompt://(?P<provider>[^/]+)/(?P<name>[^/]+)$")
 
 
@@ -582,16 +569,6 @@ def _bounded_tool_entry(tool: _typing.Any) -> dict[str, _typing.Any]:
     return item
 
 
-class FleetCatalogPageError(RuntimeError):
-    """One page of a child's ``tools/list`` could not be read.
-
-    Typed (ARBORA-FLEET-R068): the listing is refused whole, never served
-    partial, so a connector can never silently lose tools. The probe records
-    it as the server's error and the primer retries; the last good catalog
-    keeps serving meanwhile.
-    """
-
-
 def _bounded_tool_catalog(raw_tools: _typing.Any) -> list[dict[str, _typing.Any]]:
     """Project one child catalog into a bounded, JSON-compatible shape.
 
@@ -613,58 +590,6 @@ def _bounded_tool_catalog(raw_tools: _typing.Any) -> list[dict[str, _typing.Any]
     except _fastmcp_exceptions.ToolError:
         raise RuntimeError("MCP child tool catalog exceeded its boundary") from None
     return tools
-
-
-def _next_cursor(result: _typing.Any) -> str | None:
-    """A ``tools/list`` page's continuation cursor, or ``None`` on the last."""
-    cursor = getattr(result, "next_cursor", None)
-    return cursor if isinstance(cursor, str) and cursor else None
-
-
-async def _list_page(
-    session: _typing.Any, method: str, cursor: str | None
-) -> _typing.Any:
-    """One page of a child ``*/list``; a continuation page failure is typed.
-
-    The first page raises unchanged, so an optional family a child does not
-    implement still reads as "method not found".
-    """
-    call = getattr(session, method)
-    if cursor is None:
-        return await call()
-    try:
-        return await call(params=mcp_types.PaginatedRequestParams(cursor=cursor))
-    except Exception as exc:
-        raise FleetCatalogPageError(
-            f"MCP child {method} page failed ({type(exc).__name__})"
-        ) from exc
-
-
-async def _list_all(session: _typing.Any, method: str, field: str) -> list[_typing.Any]:
-    """Every entry of one child list family, followed to its last page.
-
-    ARBORA-FLEET-R068/R068.1: tools, resources, resource templates and prompts
-    are read cursor by cursor until a page has no ``nextCursor``. A failed
-    continuation page or a repeated cursor refuses the listing whole with
-    :class:`FleetCatalogPageError`; a partial list is never returned.
-    """
-    result = await _list_page(session, method, None)
-    entries = list(getattr(result, field))
-    seen: set[str] = set()
-    cursor = _next_cursor(result)
-    while cursor is not None:
-        if cursor in seen:
-            raise FleetCatalogPageError(f"MCP child {method} cursor repeated")
-        seen.add(cursor)
-        result = await _list_page(session, method, cursor)
-        entries.extend(getattr(result, field))
-        cursor = _next_cursor(result)
-    return entries
-
-
-async def _list_all_tools(session: _typing.Any) -> list[_typing.Any]:
-    """Every tool a child serves (ARBORA-FLEET-R068)."""
-    return await _list_all(session, "list_tools", "tools")
 
 
 def _tool_catalog_digest(tools: list[MCPTool]) -> str:
@@ -693,37 +618,37 @@ def _tool_catalog_digest(tools: list[MCPTool]) -> str:
     return hashlib.sha256(canonical).hexdigest()
 
 
-def _assert_bounded_resource_list(raw_resources: _typing.Any) -> None:
-    """Reject a child ``resources/list`` payload that is not a bounded sequence."""
-
-    if not isinstance(raw_resources, list | tuple):
-        raise RuntimeError("MCP child resource catalog is invalid")
-    if len(raw_resources) > _MAX_DISCOVERED_DESCRIPTORS:
-        raise RuntimeError("MCP child resource catalog exceeded its boundary")
+def _each_bounded(
+    raw: _typing.Any,
+    project: _typing.Callable[[_typing.Any], dict[str, _typing.Any] | None],
+    family: str,
+) -> list[dict[str, _typing.Any]]:
+    """The projection of every entry of a list, each inside the bound of one entry."""
+    if not isinstance(raw, list | tuple):
+        raise RuntimeError(f"MCP child {family} catalog is invalid")
+    projected = [entry for entry in map(project, raw) if entry is not None]
+    try:
+        for entry in projected:
+            _assert_bounded_json_value(entry, max_nodes=_MAX_CATALOG_NODES)
+    except _fastmcp_exceptions.ToolError:
+        raise RuntimeError(
+            f"MCP child {family} catalog exceeded its boundary"
+        ) from None
+    return projected
 
 
 def _bounded_descriptor_catalog(
     values: _typing.Any, *, key: str, family: str
 ) -> list[dict[str, _typing.Any]]:
     """Project one native MCP descriptor family through the shared boundary."""
-    if (
-        not isinstance(values, list | tuple)
-        or len(values) > _MAX_DISCOVERED_DESCRIPTORS
-    ):
-        raise RuntimeError(f"MCP child {family} catalog exceeded its boundary")
-    projected: list[dict[str, _typing.Any]] = []
-    for value in values:
+
+    def named(value: _typing.Any) -> dict[str, _typing.Any]:
         entry = _descriptor_mapping(value, key)
         if not _bounded_catalog_name(entry.get(key)):
             raise RuntimeError(f"MCP child {family} catalog is invalid")
-        projected.append(entry)
-    try:
-        _assert_bounded_json_value(projected, max_nodes=_MAX_CATALOG_NODES)
-    except _fastmcp_exceptions.ToolError:
-        raise RuntimeError(
-            f"MCP child {family} catalog exceeded its boundary"
-        ) from None
-    return projected
+        return entry
+
+    return _each_bounded(values, named, family)
 
 
 def _descriptor_mapping(value: _typing.Any, key: str) -> dict[str, _typing.Any]:
@@ -790,25 +715,10 @@ def _bounded_skill_catalog(raw_resources: _typing.Any) -> list[dict[str, _typing
     as ``skill://{name}/SKILL.md`` (+ a sibling ``_manifest`` resource this
     projection ignores — the manifest is fetched on demand, not during probe).
     Non-skill resources are silently dropped: this function answers "which
-    skills does this server serve", not "list every resource". Bounded and
-    validated exactly like :func:`_bounded_tool_catalog` so a hostile/
-    misbehaving child cannot force an unbounded catalog into the KG.
+    skills does this server serve", not "list every resource". Each entry is
+    bounded and validated exactly like one of :func:`_bounded_tool_catalog`.
     """
-    _assert_bounded_resource_list(raw_resources)
-
-    skills: list[dict[str, _typing.Any]] = []
-    for resource in raw_resources:
-        entry = _bounded_skill_entry(resource)
-        if entry is None:
-            continue
-        skills.append(entry)
-        if len(skills) > _MAX_DISCOVERED_SKILLS:
-            raise RuntimeError("MCP child skill catalog exceeded its boundary")
-    try:
-        _assert_bounded_json_value(skills, max_nodes=_MAX_CATALOG_NODES)
-    except _fastmcp_exceptions.ToolError:
-        raise RuntimeError("MCP child skill catalog exceeded its boundary") from None
-    return skills
+    return _each_bounded(raw_resources, _bounded_skill_entry, "resource")
 
 
 def _bounded_prompt_catalog(raw_resources: _typing.Any) -> list[dict[str, _typing.Any]]:
@@ -820,25 +730,10 @@ def _bounded_prompt_catalog(raw_resources: _typing.Any) -> list[dict[str, _typin
     own ``prompts/*.json`` files as ``prompt://{provider}/{name}``.
     Non-prompt resources (including ``skill://`` ones) are silently dropped:
     this function answers "which prompts does this server serve", not "list
-    every resource". Bounded and validated exactly like
-    :func:`_bounded_skill_catalog` so a hostile/misbehaving child cannot
-    force an unbounded catalog into the KG.
+    every resource". Each entry is bounded and validated exactly like one of
+    :func:`_bounded_skill_catalog`.
     """
-    _assert_bounded_resource_list(raw_resources)
-
-    prompts: list[dict[str, _typing.Any]] = []
-    for resource in raw_resources:
-        entry = _bounded_prompt_entry(resource)
-        if entry is None:
-            continue
-        prompts.append(entry)
-        if len(prompts) > _MAX_DISCOVERED_PROMPTS:
-            raise RuntimeError("MCP child prompt catalog exceeded its boundary")
-    try:
-        _assert_bounded_json_value(prompts, max_nodes=_MAX_CATALOG_NODES)
-    except _fastmcp_exceptions.ToolError:
-        raise RuntimeError("MCP child prompt catalog exceeded its boundary") from None
-    return prompts
+    return _each_bounded(raw_resources, _bounded_prompt_entry, "resource")
 
 
 def _resource_body_text(result: _typing.Any) -> str:

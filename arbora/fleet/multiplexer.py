@@ -67,13 +67,13 @@ import arbora.core.priority as _resource_priority
 import arbora.fleet.child_resilience as _child_resilience
 from arbora.api.domain.fleet import catalog_machine as _catalog_machine
 from arbora.core.admission_projection import admitted_names
+from arbora.fleet.child_lists import list_all_tools
 from arbora.fleet.child_mounts import (
     ChildMounts,
     provider_tools,
 )
 from arbora.fleet.child_payload_bounds import (
     _bounded_tool_catalog,
-    _list_all_tools,
 )
 from arbora.fleet.child_runtime_policy import (
     _close_runtime_child_policy,
@@ -924,7 +924,7 @@ class MCPMultiplexer:
             sessions = [
                 await _connect_one(stack, generation_secret) for _ in range(pool_size)
             ]
-            tools = await _list_all_tools(sessions[0])
+            tools = await list_all_tools(sessions[0])
             _bounded_tool_catalog(tools)
             await self.transport._announce_handshake(server_name, sessions[0], tools)
             if runtime_policy is not None:
