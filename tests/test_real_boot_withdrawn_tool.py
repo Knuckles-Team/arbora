@@ -194,6 +194,7 @@ _IN_A_MOMENT = (
     "connector_is_being_read",
     "release_is_being_checked",
     "changed_while_it_was_checked",
+    "changed_since_it_was_admitted",
 )
 
 
@@ -212,7 +213,8 @@ def _told(response: Any) -> str:
     error = response.json()["error"]
     said = error.get("details", {})
     reason = str(said.get("reason", "")).replace("_", " ")
-    return f"{error['code']}: {reason}. {said.get('next_step', '')}"
+    told = f"{error['code']}: {reason}. {said.get('next_step', '')}"
+    return f"{told}{said.get('detail', '')}"
 
 
 @pytest.fixture(scope="module")

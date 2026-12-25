@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
@@ -28,17 +29,20 @@ from arbora.core.connector_calls import (
     bound_tool,
     mark_connector_call,
 )
-from arbora.core.fleet_errors import ToolNotCallable
+from arbora.core.fleet_errors import FleetScopeRequired, ToolNotCallable
 from arbora.fleet.asked_calls import UNLISTED, AskedCalls, shown_target
 from arbora.fleet.catalog_items import definition_digest
 from arbora.fleet.listed_servers import unregistered_payment_servers
 from arbora.fleet.release_proof import EFFECT_ORDER, proven_evidence, states_more
 from arbora.fleet.server_class import policy_for
+from arbora.fleet.unsent import Unsent, Why, unsent
 from arbora.security.anonymous import admitted_actor
 from arbora.security.person_reading import require_present_rights
 
 if TYPE_CHECKING:
     from arbora.api.invoke import FleetCallDecision
+
+logger = logging.getLogger(__name__)
 
 _CHILD_CODE = re.compile(r"[A-Za-z][A-Za-z0-9_.:-]{0,127}\Z")
 
@@ -369,13 +373,21 @@ def _refuse_changed(server: str, changed: str) -> NoReturn:
     """Refuse a call whose admission does not hold any more; nothing was sent (R101.26)."""
     from arbora.api.invoke.pipeline import OperationRefused
 
-    raise OperationRefused(
+    raise OperationRefused("UNAVAILABLE", {"server": server, **unsent(changed).told()})
+
+
+def _refuse_unsent(server: str, tool: str, stopped: Any) -> None:
+    """Refuse a call that was stopped before it was sent, with the reason of that place."""
+    if not isinstance(stopped, Unsent):
+        return
+    if stopped.why is Why.CHANGED:
+        _refuse_changed(server, stopped.what)
+    raise FleetRefusal(
         "UNAVAILABLE",
-        {
-            "server": server,
-            "reason": "changed_since_it_was_admitted",
-            "next_step": f"Nothing was sent. Changed since the call was admitted: {changed}.",
-        },
+        server,
+        tool,
+        detail=fleet_detail(stopped.what),
+        told=stopped.told(),
     )
 
 
@@ -749,6 +761,7 @@ def oauth_delegated_call_for_mux(mux: Any) -> DelegatedCall:
             result = await mux.call_admitted_child_once(
                 server, tool, dict(arguments), **approval_kwargs(approval_ref)
             )
+        _refuse_unsent(server, tool, result)
         if bool(getattr(result, "is_error", getattr(result, "isError", False))):
             raise FleetRefusal(
                 _child_error_code(result),
@@ -789,6 +802,7 @@ def _fleet_decision_matches(fleet_decision: Any, descriptor: AdmittedTool) -> bo
 
 def _validated_service_owner_ref(
     *,
+    server: str,
     caller: Any,
     descriptor: AdmittedTool,
     service_identity: bool,
@@ -818,7 +832,7 @@ def _validated_service_owner_ref(
         or not _fleet_decision_matches(fleet_decision, descriptor)
         or not registry_digest
     ):
-        raise PermissionError("service child authority changed before dispatch")
+        _refuse_changed(server, "the credential rule")
     return expected_owner_ref
 
 
@@ -1121,6 +1135,20 @@ class FleetGateway:
             raise ToolNotCallable("fleet call denied by policy")
         return descriptor
 
+    async def _admitted_again(
+        self, caller: Any, server: str, tool: str
+    ) -> AdmittedTool:
+        """The tool directly before the call; it was admitted a moment ago."""
+        try:
+            descriptor = await self._admitted_tool(caller, server, tool)
+        except FleetScopeRequired:
+            raise
+        except (RuntimeError, PermissionError) as exc:
+            logger.warning("%s: %s is not admitted any more: %s", server, tool, exc)
+            _refuse_changed(server, "the tool or who may call it")
+        _refuse_unread(server, descriptor)
+        return descriptor
+
     async def _check_service_call(
         self, send: DelegatedCall, server: str, check: Callable[[], Awaitable[str]]
     ) -> None:
@@ -1178,14 +1206,11 @@ class FleetGateway:
         # mappings, arrays are tuples). Children take plain JSON, so thaw once
         # here, the single hand-off to every child transport.
         arguments = claim_values(arguments)
-        try:
-            descriptor = await self._admitted_tool(caller, server, tool)
-        except RuntimeError as exc:
-            raise PermissionError("fleet authority changed before dispatch") from exc
+        descriptor = await self._admitted_again(caller, server, tool)
         judged = self._judged(server, tool, descriptor, arguments)
         # An approval for a stricter effect holds; a milder one covers nothing stricter.
         if _order(judged[0]) > _order(expected_effect):
-            raise RuntimeError("fleet effect changed before dispatch")
+            _refuse_changed(server, "what the call may do")
         stops = self._asked_calls.free_in_run(server, tool, arguments)
         confirm = _attended_confirm(descriptor, judged[1], stops)
         _refuse_unasked(server, tool, confirm, fleet_decision)
@@ -1194,8 +1219,9 @@ class FleetGateway:
         scope = scope_or_plain(approval_scope, approval_ref)
         if descriptor.credential_mode == "service":
             if self._service_call is None:
-                raise PermissionError("service child authority changed before dispatch")
+                _refuse_changed(server, "the credential rule")
             validated_owner_ref = _validated_service_owner_ref(
+                server=server,
                 caller=caller,
                 descriptor=descriptor,
                 service_identity=service_identity,

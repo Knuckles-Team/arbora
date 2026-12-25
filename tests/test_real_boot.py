@@ -177,6 +177,25 @@ def _free_port() -> int:
     return _free_ports(1)[0]
 
 
+def tree_under_test() -> Path:
+    """The arbora beside these tests, else the installed one that they came with."""
+    import arbora
+
+    beside = Path(__file__).resolve().parents[1] / "arbora"
+    installed = Path(arbora.__file__).resolve().parent
+    return beside if (beside / "__init__.py").is_file() else installed
+
+
+def require_this_arbora(log: str, starts: int = 1) -> None:
+    """Each start of the server names the folder it runs from: the tree under test.
+
+    An environment that two trees share starts the other tree's server, and the test
+    then says nothing about this one.
+    """
+    folders = re.findall(r"arbora runs from (.+)", log)
+    assert folders == [str(tree_under_test())] * starts, folders
+
+
 def _arbora_entry(bindir: str) -> tuple[str, ...]:
     entry = shutil.which("arbora", path=bindir)
     installed = (entry,) if entry else (sys.executable, "-m", "arbora.mcp_server")
@@ -1409,6 +1428,9 @@ def _do_booted_stack(
             serving, timeout=BOOT_TIMEOUT_S, what="arbora serving", logs=gos_logs
         )
 
+        require_this_arbora(gos_log_path.read_text(errors="replace"))
+        starts = [base_url]
+
         def restart_engine() -> None:
             """Reopen this fixture's same durable store, without re-enrollment."""
             command = processes[0].args
@@ -1451,6 +1473,9 @@ def _do_booted_stack(
                 what="arbora readiness after restart",
                 logs=gos_logs,
             )
+            starts.append(base_url)
+            log = gos_log_path.read_text(errors="replace")
+            require_this_arbora(log, len(starts))
 
         booted = {
             "diagnostics": diagnostics,

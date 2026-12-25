@@ -715,6 +715,12 @@ def _capacity_partition(context: Any, params: Mapping[str, Any], op: OpSpec) -> 
     )
 
 
+_NOT_COUNTED = {
+    "reason": "approval_does_not_count_now",
+    "next_step": "Nothing was sent. Ask for the call again, and a person decides.",
+}
+
+
 @contextmanager
 def _proof_refusals() -> Iterator[None]:
     """A refused approval proof answers with its own closed code."""
@@ -723,7 +729,7 @@ def _proof_refusals() -> Iterator[None]:
     try:
         yield
     except ProofRefused as refusal:
-        raise OperationRefused(refusal.code) from refusal
+        raise OperationRefused(refusal.code, _NOT_COUNTED) from refusal
 
 
 async def _forward(

@@ -227,11 +227,18 @@ async def _is_read(context: Any, params: Mapping[str, Any]) -> bool:
     return decision.effect is Effect.READ and decision.confirm is Confirm.NONE
 
 
+def _told_by_arbora(details: Mapping[str, Any]) -> dict[str, Any]:
+    """Why arbora did not send the call, when that is what stopped it."""
+    said = ("reason", "next_step", "retry_after_s")
+    return {name: details[name] for name in said if name in details}
+
+
 def _connector_refusal(result: Any, server: str, tool: str) -> Exception:
     """The refusal of the inner call as its handler sees it; an unknown end is a failure."""
     if result.code in _UNKNOWN_OUTCOMES:
         return ConnectorCallFailed(server, tool, result.code)
     if getattr(result, "source", "") == "fleet":
         detail = result.details.get("detail")
-        return FleetRefusal(result.code, server, tool, detail=detail)
+        told = _told_by_arbora(result.details)
+        return FleetRefusal(result.code, server, tool, detail=detail, told=told)
     return OperationRefused(result.code, dict(result.details))

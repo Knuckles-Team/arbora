@@ -17,6 +17,7 @@ from arbora.api.capability_details import (
     matching_text,
     short_names,
 )
+from arbora.api.child_detail import fleet_detail as fleet_detail
 from arbora.api.error_texts import (
     CODE_MESSAGES,
     EFFECT_APPLIED_MESSAGE,
@@ -600,6 +601,8 @@ class FleetRefusal(Exception):
     #: The child's own error text, redacted and bounded by ``fleet_detail``
     #: before it reaches a caller (the static ``message`` never carries it).
     detail: str | None = None
+    #: Arbora's own reason and next step for a call that it did not send.
+    told: Mapping[str, Any] = MappingProxyType({})
 
 
 @runtime_checkable
@@ -628,35 +631,7 @@ _FLEET_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}\Z")
 _FLEET_CODE = re.compile(r"[A-Za-z][A-Za-z0-9_.:-]{0,127}\Z")
 
 
-#: Credential-shaped substrings a child error text may echo back.
-_DETAIL_REDACTIONS = (
-    re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}"),
-    re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]*)?"),
-    re.compile(
-        r"(?i)\b([A-Za-z0-9_-]*(?:token|secret|password|passwd|api[_-]?key|authorization)[A-Za-z0-9_-]*)"
-        r"(\s*[=:]\s*)(\"[^\"]*\"|'[^']*'|[^\s,;&]+)"
-    ),
-)
-FLEET_DETAIL_MAX = 240
-
-
-def fleet_detail(text: object) -> str | None:
-    """A child's error text fit for its authorized caller: redacted, one line, bounded."""
-
-    if not isinstance(text, str):
-        return None
-    out = " ".join(text.split())
-    out = _DETAIL_REDACTIONS[0].sub(lambda m: f"{m.group(1)} [redacted]", out)
-    out = _DETAIL_REDACTIONS[1].sub("[redacted]", out)
-    out = _DETAIL_REDACTIONS[2].sub(
-        lambda m: f"{m.group(1)}{m.group(2)}[redacted]", out
-    )
-    if len(out) > FLEET_DETAIL_MAX:
-        out = out[: FLEET_DETAIL_MAX - 1] + "\u2026"
-    return out or None
-
-
-def _fleet_details(code: str, details: Mapping[str, Any]) -> dict[str, str]:
+def _fleet_details(code: str, details: Mapping[str, Any]) -> dict[str, Any]:
     """Project only bounded child provenance and the child's redacted error text."""
 
     if _FLEET_CODE.fullmatch(code) is None:
@@ -673,7 +648,9 @@ def _fleet_details(code: str, details: Mapping[str, Any]) -> dict[str, str]:
     projected = {"server": server, "tool": tool}
     detail = fleet_detail(details.get("detail"))
     reference = _audit_reference(details.get("audit_ref"))
-    return projected | _known(detail=detail, audit_ref=reference)
+    known = _known(detail=detail, audit_ref=reference) | _typed_reason(details)
+    step = _texts(details, {"next_step": SENTENCE})
+    return projected | known | step | _retry_hint(details)
 
 
 def _known(**texts: str | None) -> dict[str, str]:
@@ -1005,6 +982,7 @@ _DETAIL_PROJECTORS: Mapping[
         ArboraErrorCode.RUN_NOT_COMPLETED: run_end_details,
         ArboraErrorCode.FLEET_GROUP_INVALID: _group_details,
         ArboraErrorCode.LOAD_CAP_EXCEEDED: _load_cap_details,
+        ArboraErrorCode.CAPACITY_THROTTLED: _coverage_details,
         ArboraErrorCode.UNAVAILABLE: _coverage_details,
         ArboraErrorCode.EFFECT_UNCERTAIN: _coverage_details,
         ArboraErrorCode.PLAN_MISMATCH: _typed_reason,
@@ -1103,7 +1081,12 @@ def _classify_fleet_refusal(
     return _classify_fleet_code(
         error.code,
         retryable=error.retryable,
-        details={"server": error.server, "tool": error.tool, "detail": error.detail},
+        details={
+            **error.told,
+            "server": error.server,
+            "tool": error.tool,
+            "detail": error.detail,
+        },
     )
 
 

@@ -7,6 +7,7 @@ import logging
 import sys
 from collections.abc import Callable
 from functools import partial
+from pathlib import Path
 from typing import Any
 
 from scion_sdk.mcp.network import build_network_serving_config
@@ -633,6 +634,7 @@ def mcp_server(
     if print_usage_or_version(sys.argv[1:]):
         return
     _log_to_stderr()
+    logger.info("arbora runs from %s", Path(__file__).resolve().parents[1])
     boot_mark("main_entered")
     from arbora.core.settings import load_config
 

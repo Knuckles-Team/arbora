@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import itertools
 import json
+import re
 from collections.abc import AsyncIterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,7 +20,7 @@ import mcp.types
 import pytest
 from scion_sdk.vendor_extractors.enterprise_contract import EnterpriseResult
 
-from arbora.fleet import child_outcome
+from arbora.fleet import child_outcome, proxied_calls
 from arbora.fleet.child_outcome import (
     CallEvent,
     CallState,
@@ -30,6 +32,7 @@ from arbora.fleet.gateway_ops import _child_error_code as _code
 from arbora.fleet.gateway_ops import _child_error_text
 from arbora.fleet.server_class import ServerClass
 from arbora.fleet.server_registry import install_registry_view
+from arbora.fleet.unsent import Unsent
 from tests.fleet.conftest import stdio_fleet_authority  # noqa: F401
 from tests.fleet.test_approval_voucher import Host
 
@@ -113,17 +116,26 @@ class Server:
         w.close()
 
 
+@contextlib.asynccontextmanager
+async def _served(
+    server: Any, folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[tuple[Host, Any]]:
+    listening = await asyncio.start_server(server.handle, "127.0.0.1", 0)
+    address = listening.sockets[0].getsockname()[1]
+    entry = {"url": f"http://127.0.0.1:{address}/mcp", "kind": "connector"}
+    try:
+        yield await Host(folder, monkeypatch, {"ported": entry}).start(), server
+    finally:
+        listening.close()
+        install_registry_view(None)
+
+
 @pytest.fixture
 async def port(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> AsyncIterator[tuple[Host, Server]]:
-    server = Server()
-    listening = await asyncio.start_server(server.handle, "127.0.0.1", 0)
-    address = listening.sockets[0].getsockname()[1]
-    entry = {"url": f"http://127.0.0.1:{address}/mcp", "kind": "connector"}
-    async with listening:
-        yield await Host(tmp_path, monkeypatch, {"ported": entry}).start(), server
-    install_registry_view(None)
+    async with _served(Server(), tmp_path, monkeypatch) as served:
+        yield served
 
 
 @pytest.mark.parametrize("loss", LOST)
@@ -136,6 +148,69 @@ async def test_a_call_that_arrived_and_brought_no_answer_is_unknown(
     assert server.arrived == ["wipe"]
     assert _code(answer) == "INDETERMINATE", answer
     assert "may have run" in answer.structured_content["error"]["message"]
+
+
+class Kept(Server):
+    """It answers over one kept connection, and that one breaks as it gets the call."""
+
+    #: How many requests came over the connection that brought the call, before it.
+    before = 0
+
+    async def handle(self, r: asyncio.StreamReader, w: asyncio.StreamWriter) -> None:
+        with contextlib.suppress(Exception):
+            for before in itertools.count():
+                head = (await r.readuntil(b"\r\n\r\n")).decode().lower()
+                if not head.startswith("post"):
+                    w.write(b"HTTP/1.1 405 No\r\ncontent-length: 0\r\n\r\n")
+                    continue
+                size = re.search(r"content-length: (\d+)", head)
+                assert size is not None
+                answer = self._answer(json.loads(await r.readexactly(int(size[1]))))
+                if not answer:
+                    self.before = before
+                    break
+                w.write(answer)
+                await w.drain()
+        w.transport.abort()
+
+
+async def test_a_kept_connection_that_breaks_with_the_call_leaves_it_unknown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The call left arbora over a connection that worked until then."""
+    async with _served(Kept(), tmp_path, monkeypatch) as (host, server):
+        answer = await host.call(server="ported", plan=None)
+    assert server.arrived == ["wipe"] and server.before > 0
+    assert _code(answer) == "INDETERMINATE" and not isinstance(answer, Unsent)
+
+
+class Silent(Server):
+    """It takes the call and never answers it."""
+
+    async def handle(self, r: asyncio.StreamReader, w: asyncio.StreamWriter) -> None:
+        kept, self.silent = w.write, False
+
+        def write(answer: bytes) -> None:
+            self.silent = not answer
+            kept(answer)
+
+        w.write = write  # type: ignore[method-assign]
+        close = w.close
+        w.close = lambda: None  # type: ignore[method-assign]
+        await super().handle(r, w)
+        if self.silent:
+            await asyncio.sleep(30)
+        close()
+
+
+async def test_a_call_without_an_answer_is_no_slow_connection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(proxied_calls, "_child_call_timeout", lambda *_: 2.0)
+    async with _served(Silent(), tmp_path, monkeypatch) as (host, server):
+        answer = await host.call(server="ported", plan=None)
+    assert server.arrived == ["wipe"]
+    assert _code(answer) == "TIMEOUT" and not isinstance(answer, Unsent)
 
 
 @pytest.mark.parametrize("loss", LOST)

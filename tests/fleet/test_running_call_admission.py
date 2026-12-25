@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from contextlib import nullcontext
+from collections.abc import Iterator
+from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
@@ -11,6 +12,7 @@ import pytest
 from mcp.types import CallToolResult
 
 from arbora.api.errors import FleetRefusal
+from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.registry import Effect
 from arbora.fleet.catalog_items import CatalogItem
 from arbora.fleet.configured_fleet import ConfiguredView
@@ -22,6 +24,7 @@ from arbora.fleet.gateway_ops import (
 )
 from arbora.fleet.server_registry import ServerRegistration, install_registry_view
 from arbora.fleet.settled_effects import settle_effects
+from arbora.fleet.unsent import AdmissionChanged, Why, unsent
 from arbora.security.actor_context import current_actor
 from tests.fleet.catalog_fixture import multiplexer_from_fixture
 
@@ -202,13 +205,14 @@ async def test_a_call_is_refused_when_its_own_admission_changed(
     fleet, change: Any, reason: str
 ) -> None:
     fleet.while_opening = lambda: change(fleet)
-    with pytest.raises(FleetRefusal) as refused:
+    with pytest.raises(OperationRefused) as refused:
         await fleet.call()
     assert fleet.sent == []
     assert refused.value.code == "UNAVAILABLE"
-    detail = str(refused.value.detail)
-    assert "nothing was sent" in detail
-    assert reason in detail
+    told = refused.value.details
+    assert told["reason"] == "changed_since_it_was_admitted"
+    assert "Nothing was sent" in told["next_step"]
+    assert reason in told["next_step"]
 
 
 @pytest.mark.parametrize(
@@ -236,7 +240,7 @@ async def test_a_waiting_call_goes_on_when_the_proof_only_confirms_it(
         fleet.item = proven
 
     fleet.while_opening = proof_arrives
-    with nullcontext() if sent else pytest.raises(FleetRefusal):
+    with nullcontext() if sent else pytest.raises(OperationRefused):
         await fleet.call()
     assert fleet.sent == sent
 
@@ -266,7 +270,7 @@ async def test_an_approval_covers_a_milder_effect_and_no_stricter_one(
         fleet.while_opening = declares
     else:
         declares()
-    refused = pytest.raises((FleetRefusal, RuntimeError))
+    refused = pytest.raises(OperationRefused)
     with nullcontext() if sent else refused:
         await fleet.call(approved)
     assert fleet.sent == sent
@@ -275,7 +279,7 @@ async def test_an_approval_covers_a_milder_effect_and_no_stricter_one(
 @pytest.mark.usefixtures("stdio_fleet_authority")
 async def test_a_changed_entry_of_the_same_server_is_refused(fleet) -> None:
     fleet.while_opening = lambda: fleet.mux._install({"one": {**ONE, "timeout": 5}})
-    with pytest.raises(FleetRefusal):
+    with pytest.raises(OperationRefused):
         await fleet.call()
     assert fleet.sent == []
 
@@ -303,6 +307,16 @@ async def test_a_dispatched_call_is_never_repeated(
     assert refused.value.code == expected
 
 
+@contextmanager
+def _stopped_after_the_first_try() -> Iterator[None]:
+    """The stop never says that nothing was sent."""
+    with pytest.raises(AdmissionChanged) as stopped:
+        yield
+    assert stopped.value.why is Why.NOT_REPEATED
+    told = unsent(str(stopped.value), stopped.value.why)
+    assert "nothing was sent" not in f"{told.content} {told.told()}".lower()
+
+
 @pytest.mark.parametrize("off", [False, True])
 async def test_a_repeated_read_asks_again_before_its_second_send(off: bool) -> None:
     from contextlib import AsyncExitStack
@@ -311,9 +325,10 @@ async def test_a_repeated_read_asks_again_before_its_second_send(off: bool) -> N
     from arbora.core.settings import RuntimeConfig
     from arbora.fleet.child_resilience import ChildRuntime
     from arbora.fleet.gateway_ops import _ADMISSION
-    from arbora.fleet.proxied_calls import _AdmissionChanged, _asked_at_each_send
+    from arbora.fleet.proxied_calls import _as_its_try, _asked_at_each_send
 
     sent: list[str] = []
+    tries: list[str] = []
 
     class Session:
         async def call_tool(self, name: str, _arguments: Any) -> str:
@@ -338,8 +353,9 @@ async def test_a_repeated_read_asks_again_before_its_second_send(off: bool) -> N
     await runtime.start()
     token = _ADMISSION.set(still_allowed)
     try:
-        with pytest.raises(_AdmissionChanged) if off else nullcontext():
-            await runtime.call_tool("read", {}, preflight=_asked_at_each_send(None))
+        asked = _asked_at_each_send(None, tries)
+        with _stopped_after_the_first_try() if off else nullcontext():
+            await _as_its_try(runtime.call_tool("read", {}, preflight=asked), tries)
     finally:
         _ADMISSION.reset(token)
         await runtime.aclose()

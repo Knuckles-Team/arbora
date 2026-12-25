@@ -226,9 +226,9 @@ async def test_a_stricter_hint_of_the_same_release_refuses_the_call(
     """Nothing drops then; the session alone says that the tool destroys now."""
     async with _running(tmp_path, monkeypatch, proven=False) as (connector, arbora):
         connector.says = DESTROYS
-        with pytest.raises(FleetRefusal) as refused:
+        with pytest.raises(OperationRefused) as refused:
             await arbora.reads()
-        assert "declares now that it is destructive" in str(refused.value.detail)
+        assert "declares now that it is destructive" in str(refused.value.details)
         assert connector.ran == 1
 
 
@@ -482,9 +482,7 @@ async def test_a_tool_that_the_session_does_not_list_is_not_called(
         connector.offers = False
         with pytest.raises(REFUSED) as refused:
             await arbora.reads()
-        assert "no longer offers this tool" in str(
-            getattr(refused.value, "detail", refused.value)
-        )
+        assert "no longer offers this tool" in str(refused.value.details)
         assert connector.ran == 1
 
 
