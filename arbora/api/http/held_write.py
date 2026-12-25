@@ -19,9 +19,10 @@ from typing import Any, NamedTuple
 
 from arbora.api.invoke.autonomy import HINT_PREVIEW
 from arbora.api.invoke.plan import PLAN_TTL_MS
+from arbora.api.invoke.run_requests import ASKS_A_PERSON
 
 __all__ = [
-    "MAX_OPEN_PLANS",
+    "DEFAULT_LIMIT",
     "NEXT_STEP",
     "PLAN_HEADER",
     "ask_or_plan",
@@ -39,9 +40,13 @@ NEXT_STEP = (
 )
 _HELD = "CONFIRMATION_REQUIRED"
 _HINT_RESUBMIT = "resubmit_with_plan_ref"
-#: How many plans of held calls one caller can have open in one process, and how many used
-#: ones arbora remembers for a request that comes again.
-MAX_OPEN_PLANS = 32
+#: How many plans of held calls one caller has open in one process, without a setting
+#: (``OPEN_PLANS_PER_PERSON``). It fits 16 runs at once with several questions each.
+DEFAULT_LIMIT = 256
+#: Fewer would stop a person with several agents; more would take too much memory.
+_FEWEST, _MOST = 16, 4_096
+#: How many used plans arbora remembers for a request that comes again.
+_USED_KEPT = 32
 #: A plan is not handed out again in its last minute.
 _MARGIN_S = 60
 #: The refusals after which the same request needs a new plan. The last one answers a plan
@@ -58,6 +63,14 @@ class _Open(NamedTuple):
     ends: float
     #: Its call was made, so it is open no longer.
     used: bool = False
+
+    @property
+    def can_go(self) -> bool:
+        """Whether it can make room: it is made, and no person is asked about it."""
+        if not self.plan.done() or self.used:
+            return False
+        planned = self.plan.result()
+        return planned is not None and not planned.details.get(ASKS_A_PERSON)
 
 
 def _details(outcome: Any, code: str) -> dict[str, Any] | None:
@@ -88,18 +101,47 @@ def _open_ones(rows: Mapping[_Request, _Open]) -> int:
     return sum(not held.used for held in rows.values())
 
 
+def _has_place(rows: dict[_Request, _Open], limit: int) -> bool:
+    """Whether one more plan fits, after the oldest made room that may go."""
+    return _open_ones(rows) < limit or _made_room(rows)
+
+
+def _made_room(rows: dict[_Request, _Open]) -> bool:
+    """Forget the oldest plan that no person is asked about; rows keep their order."""
+    oldest = next((name for name, held in rows.items() if held.can_go), None)
+    if oldest is None:
+        return False
+    del rows[oldest]
+    return True
+
+
 class OpenPlans:
     """The plans that arbora made for held calls and that nobody has confirmed yet.
 
     The same request gets the same plan again, so a client that keeps trying fills no
-    store. Each caller has a small number of them; beyond it a held call answers without
-    a plan and says how to ask for one. A plan whose call was made counts no longer. The memory is this process's own and is no authority: the plan store judges
-    each plan that comes back.
+    store. Each caller has a bounded number of them, and a plan whose call was made counts
+    no longer. When all places are taken, the oldest plan makes room that no person is
+    asked about; it still confirms its call when it comes back. Only when every place waits
+    for a person, a held call answers without a plan and says how to ask for one. The
+    memory is this process's own and is no authority: the plan store judges each plan that
+    comes back.
     """
 
-    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
-        self._clock = clock
+    def __init__(
+        self,
+        clock: Callable[[], float] = time.monotonic,
+        *,
+        limit: int = DEFAULT_LIMIT,
+    ) -> None:
+        self._clock, self._limit = clock, limit
         self._held: dict[_Caller, dict[_Request, _Open]] = {}
+
+    @classmethod
+    def by_setting(cls, services: Any) -> OpenPlans:
+        """The memory with the places that the host's configuration sets, in its bounds."""
+        config = getattr(services, "config", None)
+        wanted = int(getattr(config, "open_plans_per_person", DEFAULT_LIMIT))
+        return cls(limit=min(max(wanted, _FEWEST), _MOST))
 
     @classmethod
     def shared(cls, given: OpenPlans | None) -> OpenPlans:
@@ -129,7 +171,7 @@ class OpenPlans:
         rows = self._of(caller)
         if request in rows:
             return await asyncio.shield(rows[request].plan)
-        if _open_ones(rows) >= MAX_OPEN_PLANS:
+        if not _has_place(rows, self._limit):
             return None
         return await self._make(rows, request, preview)
 
@@ -185,7 +227,7 @@ class OpenPlans:
             if _is_plan(held, plan_ref):
                 rows[request] = held._replace(used=True)
         used = [request for request, held in rows.items() if held.used]
-        for request in used[:-MAX_OPEN_PLANS]:
+        for request in used[:-_USED_KEPT]:
             del rows[request]
 
 
@@ -204,7 +246,8 @@ async def with_plan(
 ) -> Any:
     """``outcome``, with the plan of the call when the engine only holds it.
 
-    ``plan_ref`` is the plan that the request sent back. Without a plan the refusal stays as it is: it says how to ask for one.
+    ``plan_ref`` is the plan that the request sent back. Without a plan the refusal stays
+    as it is: it says how to ask for one.
     """
     if plan_ref is not None:
         open_plans.came_with(*named(), plan_ref, outcome)

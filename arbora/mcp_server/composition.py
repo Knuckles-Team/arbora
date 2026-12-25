@@ -1207,7 +1207,7 @@ class NativeGatewayApplication:
     ) -> None:
         from arbora.api.http.held_write import OpenPlans
 
-        self._open_plans = OpenPlans()
+        self._open_plans = OpenPlans.by_setting(getattr(invocation, "services", None))
         self._engine_provider = engine_provider
         self._invocation = invocation
         self._fleet = fleet

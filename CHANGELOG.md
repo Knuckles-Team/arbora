@@ -6,6 +6,9 @@
 
 - A conversation has a memory. A run that goes on with a conversation, for example a chat in the web interface, reads what you asked the same agent before and what it answered. Before, each message began with an empty model. The earlier text is bounded, and secrets in it are masked.
 - After you approve what an agent asked for, a later message in the same conversation sends exactly that call, once. The agent needs no argument again, because arbora takes them from the approved plan. The record of the run that asked shows how the call ended.
+- One person can have 256 confirmations of held calls open at once, 32 before. `OPEN_PLANS_PER_PERSON` changes it. When all are taken, the oldest that no person is asked about makes room.
+- A run with a call that left and brought no answer reads `needs_check`, and its message names the call. Before, it read as done.
+- A short fault of the engine while an approved call goes out no longer ends the approval. The same call can be sent again.
 - A run that ended with an unanswered question reads `open_questions` and says "Ended, 1 question to you is open." Before, it read as done.
 - An approved call survives a restart of arbora. The key that seals its arguments is made once and kept with the other keys of the installation. `ARBORA_PLAN_SEAL_KEY_HEX` is no longer needed for several processes that share a vault or a volume.
 - `runs.calls` says for each call of a run how it ended, from a closed list: done, asked a person, only planned, outside the limits of the run, denied, refused, not sent, failed at the system, or unknown.

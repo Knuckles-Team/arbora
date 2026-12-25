@@ -27,6 +27,7 @@ from arbora.run_origin import in_agent_run
 from arbora.security.operation_result import OpError
 
 __all__ = [
+    "ASKS_A_PERSON",
     "RUN_WAITS",
     "answers_own_run",
     "asking_a_person",
@@ -40,6 +41,8 @@ __all__ = [
 logger = logging.getLogger(__name__)
 
 #: What a held call tells the model, so that it does not try its way round the question.
+#: In the details of a plan: an approval question belongs to it.
+ASKS_A_PERSON = "asks_a_person"
 RUN_WAITS = (
     "A person decides about this call; the question is in front of them. Do not repeat "
     "the call and do not change it to get round the question. Go on with other work, or "
@@ -71,11 +74,17 @@ def run_clears(call: Any, refusal: OpError | None) -> OpError | None:
     return None
 
 
-def waiting_words(asks: bool, plan_ref: str) -> dict[str, str]:
-    """What a run is told when a person has to decide first, with the question's id."""
-    if not (asks and in_agent_run()):
+def waiting_words(asks: bool, plan_ref: str) -> dict[str, Any]:
+    """Whether a person has to decide first; a run is told more, with the question's id."""
+    if not asks:
         return {}
-    return {"next": RUN_WAITS, "approval_id": approval_id_for(plan_ref)}
+    if not in_agent_run():
+        return {ASKS_A_PERSON: True}
+    return {
+        ASKS_A_PERSON: True,
+        "next": RUN_WAITS,
+        "approval_id": approval_id_for(plan_ref),
+    }
 
 
 def asking_a_person(op: Any) -> Any:

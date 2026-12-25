@@ -15,14 +15,15 @@ from test_invoke_contract import caller, operation, setup_services
 from test_invoke_governance import fleet_decision
 
 from arbora.api.http.app import _outcome_response
-from arbora.api.http.held_write import MAX_OPEN_PLANS, NEXT_STEP, OpenPlans
+from arbora.api.http.held_write import DEFAULT_LIMIT, NEXT_STEP, OpenPlans
 from arbora.api.http.routes import make_endpoint
 from arbora.api.invoke import OpResult, invoke
 from arbora.api.invoke.autonomy import Verdict, require_autonomy_clearance
 from arbora.api.invoke.pipeline_authority import _plan_gated
-from arbora.api.invoke.plan import PLAN_TTL_MS
+from arbora.api.invoke.plan import PLAN_TTL_MS, approval_id_for
 from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import Effect
+from arbora.core.settings import RuntimeConfig
 from arbora.fleet.gateway_ops import annotation_effect
 
 pytestmark = pytest.mark.spec("ARBORA-OPS-R867.12")
@@ -30,6 +31,8 @@ pytestmark = pytest.mark.spec("ARBORA-OPS-R867.12")
 READS, WRITES = {"readOnlyHint": True}, {"destructiveHint": False}
 CALL = {"subject": "a"}
 Send = Callable[..., Any]
+#: The places of one caller in these tests, unless a test says otherwise.
+LIMIT = 32
 
 
 class _NoPlans:
@@ -41,7 +44,9 @@ class _NoPlans:
     issue = validate = consume = _away
 
 
-def _door(annotations: dict[str, bool], **changes: Any) -> tuple[Send, Any, list[str]]:
+def _door(
+    annotations: dict[str, bool], limit: int = LIMIT, **changes: Any
+) -> tuple[Send, Any, list[str]]:
     """``fleet.call`` over HTTP on a store in which nothing has ever run."""
     asked: list[str] = []
 
@@ -53,7 +58,7 @@ def _door(annotations: dict[str, bool], **changes: Any) -> tuple[Send, Any, list
         effect, confirm, _ = annotation_effect(annotations)
         return fleet_decision(effect=effect, confirm=confirm)
 
-    op = operation(id="fleet.call")
+    op = operation(id=changes.pop("op_id", "fleet.call"))
     services, runtime, _, _, leases = setup_services(
         op, fleet_effect=decide, autonomy=verdict, **changes
     )
@@ -72,6 +77,7 @@ def _door(annotations: dict[str, bool], **changes: Any) -> tuple[Send, Any, list
             outcome, op, digest=services.registry.digest, request_id=request_id
         ),
         generic=True,
+        open_plans=OpenPlans(limit=limit),
     )
     app.add_api_route("/call", endpoint, methods=["POST"])
     client = TestClient(app)
@@ -161,35 +167,81 @@ def test_a_client_that_keeps_trying_gets_the_same_open_plan() -> None:
     assert plans[0] not in other and _open(runtime) == 4
 
 
-def test_one_caller_has_few_open_plans_and_blocks_nobody_else() -> None:
-    send, runtime, _ = _door(WRITES)
-    for number in range(MAX_OPEN_PLANS + 5):
-        held = send(**{"Idempotency-Key": f"k{number}"})
-        assert held.status_code == 428
-    details = held.json()["error"]["details"]
+async def _nobody_is_asked(_op_id: str, _tenant: str) -> dict[str, str]:
+    """The stored rule: this action needs no approval."""
+    return {"gate": "none"}
+
+
+def _key(number: int) -> dict[str, str]:
+    return {"Idempotency-Key": f"k{number}"}
+
+
+def test_the_oldest_plan_makes_room_when_nobody_is_asked_about_it() -> None:
+    send, runtime, _ = _door(
+        WRITES, gate_reader=_nobody_is_asked, op_id="example.write"
+    )
+    first, second = _plan(send(**_key(0))), _plan(send(**_key(1)))
+    for number in range(2, LIMIT + 1):
+        assert _plan(send(**_key(number)))
+    assert _plan(send(**_key(1))) == second
+    assert _plan(send(**{"x-who": "person:two"}))
+    # The forgotten plan still confirms its own call.
+    done = send(**_key(0), **first)
+    assert done.status_code == 200, done.text
+    assert len(runtime.calls) == 1
+
+
+def test_a_plan_that_waits_for_a_person_makes_no_room() -> None:
+    send, runtime, _ = _door(WRITES, limit=3)
+    runtime.leases.auto_approve = False
+    asked = [_plan(send(**_key(number))) for number in range(3)]
+    details = send(**_key(3)).json()["error"]["details"]
     assert "plan_ref" not in details
-    assert details["hint"] == "preview_with_require_plan"
-    assert _open(runtime) == MAX_OPEN_PLANS
+    assert "require_plan set to true" in details["next_step"]
+    assert [_plan(send(**_key(number))) for number in range(3)] == asked
+    # Exactly what the sentence says makes a plan.
+    named = {**CALL, "require_plan": True}
+    assert _plan(send(named, **_key(3)))
     assert _plan(send(**{"x-who": "person:two"}))
 
 
-def test_beyond_the_limit_the_named_call_makes_the_plan() -> None:
-    send, runtime, _ = _door(WRITES)
-    held = [send(**{"Idempotency-Key": f"k{n}"}) for n in range(MAX_OPEN_PLANS + 1)]
-    details = held[-1].json()["error"]["details"]
-    assert "plan_ref" not in details
-    assert "require_plan set to true" in details["next_step"]
-    # Exactly what the sentence says makes a plan, and it runs the call.
-    asked, last = {**CALL, "require_plan": True}, {"Idempotency-Key": "last"}
-    done = send(asked, **last, **_plan(send(asked, **last)))
-    assert done.status_code == 200 and len(runtime.calls) == 1, done.text
+def test_the_questions_of_many_runs_at_once_can_all_be_answered() -> None:
+    """16 runs with 3 questions each, all of one person."""
+    runs, questions = 16, 3
+    assert RuntimeConfig().open_plans_per_person == DEFAULT_LIMIT
+    send, runtime, _ = _door(WRITES, limit=DEFAULT_LIMIT)
+    runtime.leases.auto_approve = False
+    asked = {
+        number: _plan(send({"subject": f"s{number}"}, **_key(number)))
+        for number in range(runs * questions)
+    }
+    assert len({plan["Arbora-Plan-Ref"] for plan in asked.values()}) == 48
+    for number, plan in asked.items():
+        item = approval_id_for(plan["Arbora-Plan-Ref"])
+        runtime.leases.rows[item]["status"] = "consumed"
+        done = send({"subject": f"s{number}"}, **_key(number), **plan)
+        assert done.status_code == 200, done.text
+    assert len(runtime.calls) == 48
+
+
+def test_the_deployment_sets_the_number_of_places(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    host = SimpleNamespace(config=RuntimeConfig())
+    monkeypatch.setenv("OPEN_PLANS_PER_PERSON", "16")
+    assert OpenPlans.by_setting(host)._limit == 16
+    assert OpenPlans.by_setting(None)._limit == DEFAULT_LIMIT
+    monkeypatch.setenv("OPEN_PLANS_PER_PERSON", "1000000")
+    assert OpenPlans.by_setting(host)._limit == 4_096
+    monkeypatch.setenv("OPEN_PLANS_PER_PERSON", "0")
+    assert OpenPlans.by_setting(host)._limit == 16
 
 
 def test_confirmed_calls_use_no_place_of_the_open_ones() -> None:
     """A person who confirms each call can make as many as they want."""
     send, runtime, _ = _door(WRITES)
     first = _plan(send(**{"Idempotency-Key": "k0"}))
-    for number in range(2 * MAX_OPEN_PLANS + 3):
+    for number in range(2 * LIMIT + 3):
         key = {"Idempotency-Key": f"k{number}"}
         assert send(**key, **_plan(send(**key))).status_code == 200
         assert len(runtime.calls) == number + 1
@@ -284,17 +336,17 @@ def test_a_plan_is_not_handed_out_after_its_time() -> None:
 
 @pytest.mark.parametrize(
     ("requests", "plans"),
-    [([f"r{number}" for number in range(40)], MAX_OPEN_PLANS), (["r"] * 10, 1)],
+    [([f"r{number}" for number in range(40)], LIMIT), (["r"] * 10, 1)],
 )
 def test_requests_that_arrive_together_keep_the_limit(
     requests: list[str], plans: int
 ) -> None:
-    open_plans, made = OpenPlans(), 0
+    open_plans, made = OpenPlans(limit=LIMIT), 0
 
     async def preview() -> Any:
         nonlocal made
         made += 1
-        details = {"plan_ref": f"p{made}"}
+        details = {"plan_ref": f"p{made}", "asks_a_person": True}
         await asyncio.sleep(0.01)
         return OpResult(code="CONFIRMATION_REQUIRED", details=details)
 
@@ -313,7 +365,7 @@ def test_requests_that_arrive_together_keep_the_limit(
 
 
 def test_a_plan_that_can_not_be_made_gives_its_place_back() -> None:
-    open_plans, made = OpenPlans(), 0
+    open_plans, made = OpenPlans(limit=LIMIT), 0
 
     async def fails() -> Any:
         nonlocal made
@@ -322,31 +374,31 @@ def test_a_plan_that_can_not_be_made_gives_its_place_back() -> None:
         raise ConnectionError("away")
 
     async def tries() -> None:
-        for _ in range(MAX_OPEN_PLANS + 1):
+        for _ in range(LIMIT + 1):
             with pytest.raises(ConnectionError):
                 await open_plans.plan_for(("t", "p"), f"r{made}", fails)
 
     asyncio.run(tries())
-    assert made == MAX_OPEN_PLANS + 1
+    assert made == LIMIT + 1
 
 
 def test_a_plan_that_ended_keeps_its_place_until_its_time_is_over() -> None:
     now, made = [0.0], 0
-    open_plans = OpenPlans(lambda: now[0])
+    open_plans = OpenPlans(lambda: now[0], limit=LIMIT)
 
     async def preview() -> Any:
         nonlocal made
         made += 1
-        details = {"plan_ref": f"p{made}"}
+        details = {"plan_ref": f"p{made}", "asks_a_person": True}
         return OpResult(code="CONFIRMATION_REQUIRED", details=details)
 
     def ask() -> Any:
         return asyncio.run(open_plans.plan_for(("t", "p"), "r", preview))
 
-    for number in range(MAX_OPEN_PLANS):
+    for number in range(LIMIT):
         assert ask().details["plan_ref"] == f"p{number + 1}"
         open_plans.came_back(("t", "p"), "r", f"p{number + 1}")
-    assert ask() is None and made == MAX_OPEN_PLANS
+    assert ask() is None and made == LIMIT
     now[0] = PLAN_TTL_MS / 1000
     assert ask() is not None
 

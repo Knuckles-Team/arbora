@@ -694,6 +694,13 @@ class ArboraConfig(BaseModel):
         alias="A2A_MAX_IMAGE_PARTS",
         description="Most image parts one A2A message may carry.",
     )
+    open_plans_per_person: int = Field(
+        default=256,
+        ge=16,
+        le=4_096,
+        alias="OPEN_PLANS_PER_PERSON",
+        description="Plans of held calls that arbora keeps ready for one person at a time.",
+    )
     a2a_runs_per_person_per_day: int = Field(
         default=1_000,
         ge=1,

@@ -294,7 +294,7 @@ def create_api_application(
             openapi_url=openapi_url, title="Arbora API — Swagger UI"
         )
 
-    open_plans = OpenPlans()
+    open_plans = OpenPlans.by_setting(services)
     for op in registry:
         if Surface.HTTP not in op.surfaces and Surface.CONSOLE not in op.surfaces:
             continue

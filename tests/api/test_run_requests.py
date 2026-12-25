@@ -406,3 +406,20 @@ async def test_an_approved_call_of_a_run_survives_a_fault_of_the_plan_store(
         assert sent == ["INDETERMINATE"] * 3 and not host.runtime.calls
     else:
         assert sent == ["UNAVAILABLE", "OK", "OK"] and len(host.runtime.calls) == 1
+
+
+async def test_sixteen_runs_with_three_questions_each_all_get_their_answer() -> None:
+    host = _Host()
+    asked = {
+        (f"item-{run}", f"q{run}-{number}"): ""
+        for run in range(16)
+        for number in range(3)
+    }
+    for run, name in asked:
+        asked[run, name] = (await host.ask(run, name)).details["plan_ref"]
+    assert len(set(asked.values())) == 48
+    for (run, name), plan_ref in asked.items():
+        host.approve(plan_ref)
+        sent = await host.call(run, name, plan_ref=plan_ref, require_plan=True)
+        assert sent.code == "OK", sent
+    assert len(host.runtime.calls) == 48
