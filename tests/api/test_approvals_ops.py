@@ -146,6 +146,36 @@ def _decide(
     return _run(approvals.handle_approvals_decide(context, params, None))  # type: ignore[arg-type]
 
 
+@pytest.mark.spec("ARBORA-OPS-R009.18")
+def test_of_two_people_who_decide_at_once_one_is_told_so(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    leases = _Leases.checked(_now, PEOPLE)
+    item = leases.add("pub")
+    real, both_read = _Leases.transition, asyncio.Barrier(2)
+
+    async def together(view: _Leases, **asked: Any) -> Any:
+        await both_read.wait()
+        return await real(view, **asked)
+
+    monkeypatch.setattr(EngineLeases, "transition", together)
+    context = _context(leases, "ed-1", "editors")
+    params = {"approval_id": item, "decision": "approved", "reason": "reviewed"}
+    params["plan_digest"] = "digest-pub"
+
+    async def two() -> list[Any]:
+        ask = approvals.handle_approvals_decide
+        return await asyncio.gather(
+            *(ask(context, params, None) for _ in "ab"),  # type: ignore[arg-type]
+            return_exceptions=True,
+        )
+
+    found = asyncio.run(two())
+    refused = [one for one in found if isinstance(one, OperationRefused)]
+    assert [one.code for one in refused] == ["REVISION_CONFLICT"]
+    assert [one["changed"] for one in found if isinstance(one, dict)] == [True]
+
+
 # spec: ARBORA-OPS-R918.3
 # spec: ARBORA-IDENTITY-R019.7
 def test_decide_refuses_self_approval_and_records_provenance() -> None:

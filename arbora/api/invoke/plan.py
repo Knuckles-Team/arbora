@@ -31,6 +31,7 @@ from arbora.access.shown_arguments import shown_plan_arguments
 from arbora.api.error_texts import CONNECTOR_CHANGED, CONNECTOR_UNREAD, TOOL_CHANGED
 from arbora.api.invoke.action_class import shown_class
 from arbora.api.invoke.approval_rules import OPERATOR_ROLE
+from arbora.api.invoke.attempts import key_of_attempt, lost_plan
 from arbora.api.invoke.gate_class import ASKING_SOURCES, GateResolution
 from arbora.api.invoke.inner_calls import (
     InnerPlan,
@@ -787,7 +788,7 @@ class EgPlanStore:
                 lease_id=approval_id_for(plan_ref),
                 expected_revision=int(item["revision"]),
                 to="consumed",
-                idempotency_key=f"answered:{plan_ref}",
+                idempotency_key=key_of_attempt("answered", plan_ref),
             )
         except Exception:
             # The plan is used, so the item can start nothing; it ends by its expiry.
@@ -796,15 +797,16 @@ class EgPlanStore:
     async def _used(
         self, plan_ref: str, binding: PlanBinding, lease: Mapping[str, Any]
     ) -> OpError | None:
-        """Mark the plan as used, once."""
+        """Mark the plan as used; of all attempts the engine lets one do it."""
         answer = await self._leases.transition(
             tenant=binding.tenant,
             lease_id=plan_ref,
             expected_revision=int(lease["revision"]),
             to="consumed",
-            idempotency_key=f"consume:{plan_ref}",
+            idempotency_key=key_of_attempt("consume", plan_ref),
         )
-        return None if answer.get("outcome") == "applied" else OpError("PLAN_EXPIRED")
+        applied = answer.get("outcome") == "applied"
+        return None if applied else lost_plan(answer.get("lease"))
 
     async def _covered(self, session: Any, plan: Mapping[str, Any]) -> bool:
         """Whether arbora may approve ``plan`` in the place of the person of ``session``."""
@@ -1051,7 +1053,7 @@ class EgPlanStore:
             lease_id=approval_id_for(plan_ref),
             expected_revision=int(item["revision"]),
             to="consumed",
-            idempotency_key=f"own-confirmation:{plan_ref}",
+            idempotency_key=key_of_attempt("own-confirmation", plan_ref),
         )
         return await self._item(plan_ref, binding)
 

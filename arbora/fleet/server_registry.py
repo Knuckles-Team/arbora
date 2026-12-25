@@ -30,6 +30,7 @@ import time
 from collections.abc import Callable, Iterator, Mapping
 from types import MappingProxyType
 from typing import Any, Literal
+from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
@@ -738,7 +739,8 @@ class ServerRegistry:
             registration_node(new.name),
             {"revision": old.revision},
             {k: v for k, v in props.items() if k != "name"},
-            idempotency_key=f"arbora:fleet-server:{new.name}:{new.revision}",
+            # Two writers of one revision have two keys, so the engine compares them.
+            idempotency_key=f"arbora:fleet-server:{new.name}:{new.revision}:{uuid4().hex}",
         )
         if not applied:
             raise RegistryRefused("REGISTRATION_CONFLICT", new.name)

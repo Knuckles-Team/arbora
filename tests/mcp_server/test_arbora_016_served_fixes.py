@@ -45,9 +45,9 @@ def test_the_served_engine_creates_through_create_node_if_absent(monkeypatch) ->
 
     from arbora.mcp_server import served_engine as served
 
-    sent: list[tuple[dict[str, Any], str, str | None]] = []
+    sent: list[tuple[dict[str, Any], str, str]] = []
 
-    async def send(client: Any, params: Any, graph: Any, *, idempotency_key=None):
+    async def send(client: Any, params: Any, graph: Any, *, idempotency_key: str = ""):
         sent.append((params, graph, idempotency_key))
         return True
 
@@ -56,8 +56,11 @@ def test_the_served_engine_creates_through_create_node_if_absent(monkeypatch) ->
     engine = served.ServedEngine.__new__(served.ServedEngine)
     monkeypatch.setattr(engine, "_session_client", lambda: view, raising=False)
     assert engine.create_node("runevent:r:1", "RunEvent", {"run_id": "r"}) is True
-    [(params, graph, key)] = sent
-    assert graph == "tenant__t__g" and key == "arbora:create-node:runevent:r:1"
+    assert engine.create_node("runevent:r:1", "RunEvent", {"run_id": "r"}) is True
+    [(params, graph, key), (_params, _graph, other)] = sent
+    assert graph == "tenant__t__g"
+    # The engine repeats its answer to a repeated key, so two creates have two keys.
+    assert key != other and key.startswith("arbora:create-node:runevent:r:1:")
     assert params["node_id"] == "runevent:r:1"
     assert msgpack.unpackb(params["properties_msgpack"]) == {
         "run_id": "r",

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from collections.abc import Awaitable, Callable
+from threading import Barrier
 from typing import Any
 
 import msgpack
@@ -16,6 +17,7 @@ from arbora.api.ops.maintenance import purge_envelope
 from arbora.core.settings import RuntimeConfig
 from arbora.fleet.server_registry import (
     REGISTRATION_LABEL,
+    RegistryRefused,
     ServerRegistration,
     ServerRegistry,
     ServerRegistryView,
@@ -147,6 +149,49 @@ async def _scenario(stack: dict[str, Any]) -> None:
     assert refused <= {"a change envelope"}, plain
     assert {d: a for d, a in answers.items() if "POLICY_DENIED" not in a} == {}
     assert await _servers(host) == before
+
+
+class _Together:
+    """The engine for two writers, who both have read before one of them writes."""
+
+    def __init__(self, engine: Any) -> None:
+        self._engine, self._read = engine, Barrier(2, timeout=30)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._engine, name)
+
+    def compare_and_set_node(self, *args: Any, **more: Any) -> bool:
+        self._read.wait()
+        return bool(self._engine.compare_and_set_node(*args, **more))
+
+
+async def _changed_at_once(host: Host) -> list[str]:
+    """Two processes make the same change of one record; what each of them hears."""
+    engine: Any = _Together(host.engine)
+
+    def change() -> str:
+        registry = ServerRegistry(engine, ServerRegistryView(), config=RuntimeConfig())
+        try:
+            registry.set_desired("files-mcp", "enabled", actor="usr:one")
+        except RegistryRefused as refused:
+            return refused.code
+        return "changed"
+
+    with use_session(host.process):
+        both = (asyncio.to_thread(change), asyncio.to_thread(change))
+        return sorted(await asyncio.gather(*both))
+
+
+@pytest.mark.spec("ARBORA-OPS-R009.18")
+def test_of_two_writers_of_one_revision_one_is_told_so() -> None:
+    async def scenario(stack: dict[str, Any]) -> None:
+        host = Host(stack)
+        await _prepare(host.runtime, stack["signer_key"])
+        await _registry(host)
+        assert await _changed_at_once(host) == ["REGISTRATION_CONFLICT", "changed"]
+
+    with _engine_process() as stack:
+        asyncio.run(scenario(stack))
 
 
 def test_only_the_process_writes_the_record_of_a_server() -> None:

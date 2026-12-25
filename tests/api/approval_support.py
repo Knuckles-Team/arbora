@@ -9,6 +9,7 @@ from typing import Any
 from arbora.access.approval_decision import ApprovalAuthority, principal_fingerprint
 from arbora.api.ops.approval_host import Approvals
 from tests.access.test_approval_decision import Directory, Records
+from tests.api.engine_replay import Replays
 
 
 def _seen(row: Mapping[str, Any]) -> dict[str, Any]:
@@ -34,12 +35,13 @@ class EngineLeases:
         self.clock = clock
         self.principal = "arbora"
         self.transitions: list[dict[str, Any]] = []
+        self.replays = Replays()
 
     def by(self, principal: str) -> EngineLeases:
         """The same leases on a connection of ``principal``."""
         view = EngineLeases(self.clock)
         view.rows, view.transitions = self.rows, self.transitions
-        view.principal = principal
+        view.principal, view.replays = principal, self.replays
         return view
 
     async def issue(self, **fields: Any) -> dict[str, Any]:
@@ -71,13 +73,16 @@ class EngineLeases:
         }
 
     async def transition(self, **request: Any) -> dict[str, Any]:
+        return self.replays.answer(request, lambda: self._moved(request))
+
+    def _moved(self, request: dict[str, Any]) -> dict[str, Any]:
         row = self.rows[request["lease_id"]]
         if (row["tenant"], row["revision"], row["status"]) != (
             request["tenant"],
             request["expected_revision"],
             "active",
         ):
-            return {"outcome": "conflict"}
+            return {"outcome": "conflict", "lease": _seen(row)}
         self.transitions.append(request)
         row.update(
             status=request["to"],

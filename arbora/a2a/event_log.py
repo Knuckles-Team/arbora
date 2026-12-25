@@ -172,6 +172,8 @@ class EngineKvEventStore:
                 "expected_version": expected_version,
                 "new": raw,
             },
+            # The key names the version that it replaces, so one record follows it. A second
+            # one with other words is refused by name, and nobody acts on it twice.
             f"a2a-event:{key}:{expected_version}:{len(raw)}",
         )
         return bool(isinstance(receipt, Mapping) and receipt.get("swapped"))

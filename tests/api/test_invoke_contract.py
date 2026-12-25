@@ -39,6 +39,7 @@ from arbora.api.registry import (
 from arbora.core.settings import RuntimeConfig
 from tests.api._catalog import catalog, method_row, scope_row
 from tests.api._support import make_verified_caller
+from tests.api.engine_replay import Replays
 
 
 class Params(BaseModel):
@@ -123,6 +124,7 @@ class FixtureLeases:
         self.auto_approve = auto_approve
         self.rows = {}
         self.transitions = 0
+        self.replays = Replays()
 
     def _decided(self, fields):
         return self.auto_approve and fields.get("kind") == "action.approval"
@@ -142,9 +144,15 @@ class FixtureLeases:
         row = self.rows.get(lease_id)
         return dict(row) if row and row["tenant"] == tenant else None
 
-    async def transition(
-        self, *, tenant, lease_id, expected_revision, to, idempotency_key
-    ):
+    async def transition(self, **request):
+        return self.replays.answer(
+            request,
+            lambda: self._moved(
+                **{k: v for k, v in request.items() if k != "idempotency_key"}
+            ),
+        )
+
+    def _moved(self, *, tenant, lease_id, expected_revision, to):
         row = self.rows[lease_id]
         if (
             row["tenant"] != tenant

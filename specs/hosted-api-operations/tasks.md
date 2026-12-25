@@ -303,6 +303,7 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [x] T9230 [US1] ARBORA-OPS-R009.13 A refusal for now says so, and one that lasts says what to do. Evidence: `tests/test_served_operation_api.py::test_a_graph_that_is_still_opening_is_answered_as_try_again`.
 - [x] T9516 [US1] ARBORA-OPS-R009.16 A refused attempt does not cost the approval. Evidence: `tests/api/test_built_in_rule.py::test_a_refused_attempt_with_other_arguments_costs_nothing`.
 - [x] T9637 ARBORA-OPS-R009.17 A fault of a moment does not end an approval. Bound to tests/api/test_open_calls.py::test_a_fault_of_the_plan_store_costs_no_approval. Size: S.
+- [x] T9644 ARBORA-OPS-R009.18 One approval sends once. Bound to tests/api/test_open_calls.py::test_two_processes_that_read_the_plan_as_unused_send_once. Size: S.
 - [ ] T9233 [US1] ARBORA-OPS-R009.15 arbora knows every refusal code of the engine that it is locked to. Size: S, 1 PR
 - [x] T840 [US1] ARBORA-OPS-R009.12 A caller learns that the effect took place when its record failed. Evidence: `tests/api/test_invoke_governance.py::test_a_failed_record_says_whether_the_effect_took_place`.
 - [x] T9231 [US1] ARBORA-OPS-R009.14 A failed call always answers in the error envelope. Evidence: `tests/api/test_http_projection.py::test_a_call_without_an_answer_is_still_one_envelope`.

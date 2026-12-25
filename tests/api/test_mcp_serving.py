@@ -39,6 +39,7 @@ from arbora.mcp_server.serving import register_intent_surface
 from arbora.observability.state import SubsystemWindows
 from arbora.security.process_authority import ProcessAuthority
 from tests.api._support import make_verified_caller
+from tests.api.engine_replay import Replays
 
 
 @pytest.mark.spec("ARBORA-OPS-R035.2")
@@ -142,6 +143,7 @@ class _FixtureJournal:
 class _FixtureLeases:
     def __init__(self) -> None:
         self.rows: dict[str, Any] = {}
+        self.replays = Replays()
 
     async def issue(self, **fields: Any) -> dict[str, Any]:
         self.rows[fields["lease_id"]] = {**fields, "status": "active", "revision": 1}
@@ -151,7 +153,10 @@ class _FixtureLeases:
         row = self.rows.get(lease_id)
         return dict(row) if row and row["tenant"] == tenant else None
 
-    async def transition(
+    async def transition(self, **request: Any) -> dict[str, Any]:
+        return self.replays.answer(request, lambda: self._moved(**request))
+
+    def _moved(
         self, *, tenant: str, lease_id: str, expected_revision: int, to: str, **_: Any
     ) -> dict[str, Any]:
         row = self.rows[lease_id]

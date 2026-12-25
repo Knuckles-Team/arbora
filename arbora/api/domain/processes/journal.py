@@ -91,6 +91,7 @@ class RunJournal:
                 "expected_version": 0,
                 "new": json.dumps(record, sort_keys=True, separators=(",", ":")),
             },
+            # One entry for each name: a second writer is refused, or repeats the same one.
             f"process-journal:{key}",
         )
         return record

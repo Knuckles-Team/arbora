@@ -357,6 +357,40 @@ def test_real_effect_journal_and_provenance_binding(anonymous_stack):
     assert len(evidence["authority_refusals"]) == 4
 
 
+def _attempt_script(stack, *arguments):
+    script = Path(__file__).with_name("_boot_plan_used_twice.py")
+    return subprocess.Popen(
+        [sys.executable, str(script), stack["engine_addr"], *arguments],
+        env=stack["server_env"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+
+
+def _printed(process, said=None):
+    printed, errors = process.communicate(said, timeout=90)
+    assert process.returncode == 0, printed + errors
+    return printed.splitlines()[-1]
+
+
+@pytest.mark.spec("ARBORA-OPS-R009.18")
+@pytest.mark.parametrize("place", ["plan", "answered", "own", "decide", "create"])
+@pytest.mark.parametrize("attempts", [["2"], ["1", "1"]], ids=["one", "two"])
+def test_one_plan_is_used_by_one_attempt(anonymous_stack, attempts, place):
+    """The engine says yes to one attempt, whether they share a process or not."""
+    ref = _printed(_attempt_script(anonymous_stack, place, "issue"))
+    tries = [_attempt_script(anonymous_stack, place, "try", ref, n) for n in attempts]
+    started = [each.stdout.readline() for each in tries]
+    assert started == ["read\n"] * len(tries)
+    for each in tries:
+        each.stdin.write("go\n")
+        each.stdin.flush()
+    found = [one for each in tries for one in json.loads(_printed(each))]
+    assert sorted(found) == ["applied", "conflict"]
+
+
 @pytest.mark.asyncio
 async def test_semantic_projection_matches_committed_pack(anonymous_stack):
     from medulla import MedullaClient

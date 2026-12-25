@@ -24,6 +24,7 @@ from arbora.api.invoke.action_class import (
 )
 from arbora.api.invoke.admission_events import mark_admitted, observed
 from arbora.api.invoke.agent_ref import bind_agent_ref
+from arbora.api.invoke.attempts import by_another_attempt, used_in_time
 from arbora.api.invoke.attended import (
     attended_refusal,
     person_confirms,
@@ -1159,15 +1160,6 @@ async def _output_hooks(
 _FOR_NOW = frozenset({"UNAVAILABLE", "APPROVAL_REQUIRED"})
 
 
-def _by_another_attempt(
-    refused: OpResult | OpError, reservation: EffectReservation | None
-) -> OpResult | OpError:
-    """Of two attempts at one entry the other one used the plan, and may have sent."""
-    if refused.code != "PLAN_CONSUMED" or reservation is None or not reservation.again:
-        return refused
-    return OpError("INDETERMINATE")
-
-
 async def _not_begun(
     call: _Call,
     audit_ref: str,
@@ -1181,7 +1173,7 @@ async def _not_begun(
     was used although no answer came back is not sent again: nobody can tell then which
     attempt used it.
     """
-    refused = _by_another_attempt(refused, reservation)
+    refused = by_another_attempt(refused, reservation)
     if refused.code not in _FOR_NOW:
         return await _record(call, audit_ref, reservation, refused)
     found = await _live_plan_refusal(call)
@@ -1209,7 +1201,7 @@ async def _execute(
     unscreened = _screen_params_refusal(call)
     if unscreened is not None:
         return await _record(call, audit_ref, reservation, *unscreened)
-    effect = await call.effect(call.plan_ref)
+    effect = await used_in_time(call.effect(call.plan_ref), reservation)
     if effect is not None:
         return await _not_begun(call, audit_ref, reservation, effect)
     try:

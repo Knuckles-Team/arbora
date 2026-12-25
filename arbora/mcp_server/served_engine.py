@@ -786,7 +786,7 @@ class ServedEngine:
             node_id,
             label,
             properties,
-            key=f"arbora:create-node:{node_id}",
+            key=_key_of_create(node_id),
         )
 
     def create_run_record(
@@ -814,7 +814,7 @@ class ServedEngine:
             node_id,
             label,
             {**body, **owned},
-            key=f"arbora:create-node:{node_id}",
+            key=_key_of_create(node_id),
         ) or self._require_kept(body)
 
     def _require_kept(self, properties: Mapping[str, Any]) -> bool:
@@ -846,7 +846,7 @@ class ServedEngine:
             node_id,
             label,
             properties,
-            key=f"arbora:create-node:{node_id}",
+            key=_key_of_create(node_id),
         )
 
     @staticmethod
@@ -945,6 +945,11 @@ class EngineAttachments:
         self.attached: dict[str, Any] = {}
         self.lock = threading.Lock()
         self.spawned = 0
+
+
+def _key_of_create(node_id: str) -> str:
+    """A key for one create; the engine would repeat its yes to a second one."""
+    return f"arbora:create-node:{node_id}:{uuid.uuid4().hex}"
 
 
 def _build_process_pool(settings: RuntimeConfig, attachments: EngineAttachments) -> Any:

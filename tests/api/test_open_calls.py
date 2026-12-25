@@ -4,17 +4,31 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from test_bypass_approvals import Mode, _session
+from test_inner_calls import SCOPES
 
+from arbora.api.domain.mcp_server import effect_journal
 from arbora.api.domain.mcp_server.effect_journal import EgEffectJournal
 from arbora.api.errors import FleetRefusal
-from arbora.api.invoke.audit import CALL_OVER_MS
+from arbora.api.invoke import invoke
+from arbora.api.invoke.attempts import (
+    ATTEMPT_MS,
+    by_another_attempt,
+    lost_plan,
+    used_in_time,
+)
+from arbora.api.invoke.audit import (
+    CALL_OVER_MS,
+    EffectReservation,
+    ReservationState,
+)
 from arbora.api.invoke.open_calls import (
     Called,
     CallEvent,
@@ -26,9 +40,10 @@ from arbora.api.invoke.open_calls import (
     asked_fields,
     next_state,
 )
-from arbora.api.registry import Effect
+from arbora.api.registry import Effect, Surface
 from arbora.security.operation_result import OpError, OpResult
 from tests.api._journal_items import PROCESS_CLAIMS, JournalItems
+from tests.api._support import make_verified_caller
 
 pytestmark = pytest.mark.spec("ARBORA-OPS-R918.58")
 
@@ -407,3 +422,133 @@ async def test_an_entry_that_another_process_took_up_is_left_to_it() -> None:
     assert (await there.reserve("k", "b", called)).state == "acquired"
     # The first process holds the lease by name, and still the entry is not its own.
     assert (await here.take_over("k", "b")).state == "pending"
+
+
+def _asked(shop: Shop, services: Any, ref: str) -> Any:
+    """The confirmation of the person, as one request of its own."""
+    asks = make_verified_caller("example:write")(
+        **{"effective_scopes": SCOPES, **shop.host.asker}
+    )
+    options = {"services": services, "require_plan": True, "plan_ref": ref}
+    return invoke("fleet.call", _call(), asks, Surface.HTTP, **options)
+
+
+def _held_before_the_use(shop: Shop, monkeypatch: pytest.MonkeyPatch) -> Any:
+    """Each use of a plan waits until ``go``, after the plan was read as unused."""
+    real = shop.host.leases.transition
+    held = SimpleNamespace(count=0, go=asyncio.Event())
+
+    async def transition(**asked: Any) -> Any:
+        if asked["to"] == "consumed":
+            held.count += 1
+            await held.go.wait()
+        return await real(**asked)
+
+    monkeypatch.setattr(shop.host.leases, "transition", transition)
+    return held
+
+
+async def _until(ready: Callable[[], bool]) -> None:
+    async with asyncio.timeout(5):
+        while not ready():
+            await asyncio.sleep(0)
+
+
+@pytest.mark.spec("ARBORA-OPS-R009.18")
+def test_two_processes_that_read_the_plan_as_unused_send_once(
+    shop: Shop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first attempt stalled for over a minute, and another process took it over."""
+    ref = shop.host.planned("fleet.call", _call())
+
+    async def both() -> list[Any]:
+        held = _held_before_the_use(shop, monkeypatch)
+        first = asyncio.create_task(_asked(shop, shop.host.services, ref))
+        await _until(lambda: held.count == 1)
+        for row in shop.host.items.rows.values():
+            row["updated_at_ms"] = int(time.time() * 1000) - ATTEMPT_MS - 1_000
+        _another_process(shop)
+        second = asyncio.create_task(_asked(shop, shop.host.services, ref))
+        await _until(lambda: held.count == 2)
+        held.go.set()
+        return list(await asyncio.gather(first, second))
+
+    codes = [found.code for found in asyncio.run(both())]
+    assert len(shop.host.connector.sent) == 1
+    assert "INDETERMINATE" in codes
+
+
+@pytest.mark.spec("ARBORA-OPS-R009.18")
+def test_a_second_request_while_the_first_one_claims_sends_nothing(
+    shop: Shop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ref = shop.host.planned("fleet.call", _call())
+    real = shop.host.items.claim
+
+    async def both() -> list[Any]:
+        claiming, go = asyncio.Event(), asyncio.Event()
+
+        async def slow(request: Any) -> Any:
+            claiming.set()
+            await go.wait()
+            return await real(request)
+
+        monkeypatch.setattr(shop.host.items, "claim", slow)
+        first = asyncio.create_task(_asked(shop, shop.host.services, ref))
+        await claiming.wait()
+        monkeypatch.setattr(shop.host.items, "claim", real)
+        second = await _asked(shop, shop.host.services, ref)
+        go.set()
+        return [await first, second]
+
+    first, second = asyncio.run(both())
+    assert (first.code, second.code == "OK") == ("OK", False)
+    assert len(shop.host.connector.sent) == 1
+
+
+@pytest.mark.spec("ARBORA-OPS-R009.18")
+def test_an_attempt_past_its_time_can_not_use_the_plan(
+    shop: Shop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ref = shop.host.planned("fleet.call", _call())
+    monkeypatch.setattr(effect_journal, "USE_S", 0.2)
+
+    async def stalled() -> Any:
+        _held_before_the_use(shop, monkeypatch)
+        return await _asked(shop, shop.host.services, ref)
+
+    late = asyncio.run(stalled())
+    assert (late.code, late.details["reason"]) == (
+        "UNAVAILABLE",
+        "the plan was not used in time",
+    )
+    assert shop.host.status(ref) == "active" and shop.host.connector.sent == []
+
+
+@pytest.mark.spec("ARBORA-OPS-R009.18")
+async def test_an_answer_after_the_time_of_the_attempt_sends_nothing() -> None:
+    """The loop was held up: the use came through, and its time was over."""
+
+    async def used() -> None:
+        time.sleep(0.05)
+
+    use_by = asyncio.get_running_loop().time() + 0.01
+    held = EffectReservation("r", ReservationState.ACQUIRED, use_by=use_by)
+    assert (await used_in_time(used(), held)).code == "INDETERMINATE"
+
+
+@pytest.mark.parametrize(
+    ("lease", "code"),
+    [
+        ({"status": "active"}, "PLAN_EXPIRED"),
+        ({"status": "expired"}, "PLAN_EXPIRED"),
+        ({"status": "consumed"}, "INDETERMINATE"),
+        (None, "INDETERMINATE"),
+    ],
+)
+@pytest.mark.spec("ARBORA-OPS-R009.18")
+def test_a_lost_comparison_says_that_another_attempt_may_have_sent(
+    lease: Any, code: str
+) -> None:
+    held = EffectReservation("r", ReservationState.ACQUIRED)
+    assert by_another_attempt(lost_plan(lease), held).code == code

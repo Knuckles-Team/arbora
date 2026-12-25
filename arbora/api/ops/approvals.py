@@ -28,6 +28,7 @@ from arbora.access.approval_leases import (
     approval_lease_to_props,
 )
 from arbora.api.invoke.action_class import shown_class
+from arbora.api.invoke.attempts import key_of_attempt
 from arbora.api.invoke.gate_class import GATE_CLASSES, GateClass
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.invoke.steps import LOCAL_PAGE
@@ -568,7 +569,8 @@ async def handle_approvals_decide(
         lease_id=params["approval_id"],
         expected_revision=int(lease["revision"]),
         to=target,
-        idempotency_key=f"decide:{params['approval_id']}:{params['decision']}",
+        # Of two people who decide at once, the engine takes one.
+        idempotency_key=key_of_attempt("decide", params["approval_id"]),
     )
     if answer.get("outcome") != "applied":
         raise OperationRefused(
@@ -581,7 +583,7 @@ async def handle_approvals_decide(
     }
 
 
-#: Writes the engine replays by the idempotency key the pipeline forwards.
+#: Writes whose repeat finds the state in the engine that the first one left there.
 NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
     {
         "approvals.decide": "medulla:LeaseTransition",

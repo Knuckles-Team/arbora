@@ -28,9 +28,11 @@ import json
 import secrets
 import time
 from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import replace
 from typing import Any, cast
 from weakref import WeakValueDictionary
 
+from arbora.api.invoke.attempts import ATTEMPT_MS, USE_S
 from arbora.api.invoke.audit import EffectReservation, EffectRow, ReservationState
 from arbora.api.invoke.open_calls import (
     CALL,
@@ -54,8 +56,6 @@ _WORKER, _ATTEMPT = "worker", "attempt"
 #: The number of an item's first lease. An entry has one lease for its whole life, and
 #: the engine compares it, so a wrong number here would only leave the entry taken.
 _FIRST_LEASE = 1
-#: An attempt of another process uses its plan within this time, or not at all.
-_ATTEMPT_MS = 60_000
 _LEASED = ("leased", "running")
 _TERMINAL = frozenset({"succeeded", "failed", "cancelled", "dead_letter"})
 
@@ -173,14 +173,42 @@ class EgEffectJournal:
     async def reserve(
         self, key: str, binding: str, asked: Called | None = None
     ) -> EffectReservation:
-        found = await self._reserved(key, binding, asked)
-        self._hold(found)
-        return found
+        return await self._attempt(key, self._reserved(key, binding, asked))
 
-    def _hold(self, found: EffectReservation) -> None:
-        if found.state == ReservationState.ACQUIRED:
-            item_id = json.loads(found.reference)["work_item_id"]
-            self._tasks[item_id] = cast("asyncio.Task[Any]", asyncio.current_task())
+    async def _attempt(
+        self, key: str, asked: Awaitable[EffectReservation]
+    ) -> EffectReservation:
+        """Ask for the entry as the running task, with the end of its attempt.
+
+        The task is known before the engine answers. A second request that comes
+        meanwhile then finds a living attempt, and not an entry that nobody holds.
+        """
+        item_id = effect_work_item_id(key)
+        task = cast("asyncio.Task[Any]", asyncio.current_task())
+        use_by = asyncio.get_running_loop().time() + USE_S
+        before = self._tasks.get(item_id)
+        if not self._runs_here(item_id):
+            self._tasks[item_id] = task
+        acquired = False
+        try:
+            found = await asked
+            acquired = found.state == ReservationState.ACQUIRED
+        finally:
+            self._settle(item_id, task, before, acquired)
+        return replace(found, use_by=use_by) if acquired else found
+
+    def _settle(
+        self,
+        item_id: str,
+        task: asyncio.Task[Any],
+        before: asyncio.Task[Any] | None,
+        acquired: bool,
+    ) -> None:
+        """Keep the task that has the entry; one that did not get it holds nothing."""
+        if acquired:
+            self._tasks[item_id] = task
+        elif before is not task and self._tasks.get(item_id) is task:
+            del self._tasks[item_id]
 
     def _runs_here(self, item_id: str) -> bool:
         """Whether another task of this process is still at its attempt.
@@ -305,13 +333,15 @@ class EgEffectJournal:
         return EffectReservation(reference, ReservationState.ACQUIRED, again=True)
 
     async def take_over(self, key: str, binding: str) -> EffectReservation:
+        return await self._attempt(key, self._taken_over(key, binding))
+
+    async def _taken_over(self, key: str, binding: str) -> EffectReservation:
         client, claims = await self._items()
         tenant, item_id = str(claims["tenant"]), effect_work_item_id(key)
         with client_scope(client, dict(claims)):
             found = await self._existing(client, tenant, item_id, binding)
             if found.state == ReservationState.PENDING:
                 found = await self._left_over(client, tenant, item_id)
-        self._hold(found)
         return found
 
     async def _left_over(
@@ -355,7 +385,7 @@ class EgEffectJournal:
         by = str(metadata.get(_ATTEMPT) or metadata.get(_WORKER))
         ours = by.partition("/")[0] == self._worker
         age = int(time.time() * 1000) - int(item["updated_at_ms"])
-        return not ours and age < _ATTEMPT_MS
+        return not ours and age < ATTEMPT_MS
 
     async def look(self, key: str) -> EffectRow | None:
         client, claims = await self._items()

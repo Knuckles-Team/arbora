@@ -136,6 +136,8 @@ class EffectReservation:
     outcome: OpResult | OpError | None = None
     #: Another attempt had the entry before; what it did is known by its plan only.
     again: bool = False
+    #: Until then, on the clock of the event loop, the attempt may use its plan.
+    use_by: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
