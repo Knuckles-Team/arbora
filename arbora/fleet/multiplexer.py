@@ -68,7 +68,7 @@ import arbora.core.priority as _resource_priority
 import arbora.fleet.child_resilience as _child_resilience
 from arbora.api.domain.fleet import catalog_machine as _catalog_machine
 from arbora.core.admission_projection import Admission, admission
-from arbora.fleet.oauth_brokers import oauth_gated
+from arbora.fleet.oauth_brokers import answers_per_person
 from arbora.fleet.session_notifications import ListChangeLedger
 from arbora.fleet.state import FleetState
 from arbora.fleet.tool_rows import ProbeToolRows, ToolRowReader
@@ -443,6 +443,7 @@ class MCPMultiplexer:
             catalog_epoch=lambda: self._catalog_epoch,
             load_catalog=lambda *a, **k: self.load_catalog(*a, **k),
             mount_child=lambda *a, **k: self.mounts.mount_child(*a, **k),
+            own_session=lambda *a, **k: self.transport.own_session(*a, **k),
         )
         self.calls = ProxiedCalls(
             child_policy_admitted_tools=self._child_policy_admitted_tools,
@@ -538,6 +539,7 @@ class MCPMultiplexer:
             probe_prompts=lambda *a, **k: self.probe._probe_prompts(*a, **k),
             probe_skills=lambda *a, **k: self.probe._probe_skills(*a, **k),
             relay_read=lambda *a, **k: self.probe._relay_read(*a, **k),
+            call_alone=lambda *a, **k: self.calls.call_admitted_child_once(*a, **k),
             start_child=lambda *a, **k: self._start_child(*a, **k),
             store_aggregated_tools=lambda *a, **k: self._store_aggregated_tools(
                 *a, **k
@@ -908,9 +910,11 @@ class MCPMultiplexer:
         # per-request session path (``probe_server`` for discovery,
         # :meth:`call_oauth_gated_tool` for calls) -- both call
         # :meth:`_open_one_session` directly and never reach here.
-        if oauth_gated(cfg):
+        # The same holds for a child that is called as the person who asks
+        # (ARBORA-FLEET-R021.4): what one person's connection answers is not for others.
+        if answers_per_person(cfg):
             logger.info(
-                "MCP child is OAuth-gated (oauth_provider); never pool-mounted, "
+                "MCP child answers each person separately; never pool-mounted, "
                 "served only via ephemeral per-principal sessions"
             )
             return None

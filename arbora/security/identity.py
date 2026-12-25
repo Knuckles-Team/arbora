@@ -83,6 +83,11 @@ class NormalizedIdentity:
     scopes: tuple[str, ...] = field(default_factory=tuple)
 
 
+def token_scopes(claims: Mapping[str, Any]) -> tuple[str, ...]:
+    """The scopes that a token states, in the claims every provider uses."""
+    return _dedup(name for key in _SCOPE_KEYS for name in as_text_list(claims.get(key)))
+
+
 def normalize_identity(claims: Mapping[str, Any]) -> NormalizedIdentity:
     """Map a validated JWT's ``claims`` to a :class:`NormalizedIdentity`.
 
@@ -116,10 +121,6 @@ def normalize_identity(claims: Mapping[str, Any]) -> NormalizedIdentity:
     if not subject:
         raise ValueError("validated identity is missing a subject claim")
 
-    scopes: list[str] = []
-    for key in _SCOPE_KEYS:
-        scopes.extend(as_text_list(claims.get(key)))
-
     tenant = tenant_for(claims)
     email = claims.get("email")
 
@@ -130,7 +131,7 @@ def normalize_identity(claims: Mapping[str, Any]) -> NormalizedIdentity:
         tenant=str(tenant),
         email=str(email) if email else None,
         provider=detect_provider(claims),
-        scopes=_dedup(scopes),
+        scopes=token_scopes(claims),
     )
 
 

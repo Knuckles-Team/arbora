@@ -53,6 +53,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import logging
 import math
 import random
@@ -620,14 +621,25 @@ class ChildRuntime:
                 "bind sessions via adopt_sessions() instead."
             )
         first: asyncio.Future = asyncio.get_running_loop().create_future()
-        self._supervisor = asyncio.create_task(
-            self._supervise(first), name=f"mcp-child-supervisor-{self.name}"
-        )
+        self._start_supervisor(first)
         try:
             return await first
         except BaseException:
             await self.aclose()
             raise
+
+    def _start_supervisor(self, first: asyncio.Future | None) -> None:
+        """Start the owner of the shared connection as nobody (ARBORA-FLEET-R021.4).
+
+        The request that mounts a child is the first of many. The connection outlives it
+        and serves everybody, also after a reconnect. So the task takes nothing over from
+        that request: no actor, session, token or approval.
+        """
+        self._supervisor = asyncio.create_task(
+            self._supervise(first),
+            name=f"mcp-child-supervisor-{self.name}",
+            context=contextvars.Context(),
+        )
 
     async def _supervise(self, first: asyncio.Future | None) -> None:
         """Run connection generations until closed or parked as failed.
@@ -845,9 +857,7 @@ class ChildRuntime:
             return False
         self._fire(ChildEvent.RETRY)
         self._restart_times.clear()
-        self._supervisor = asyncio.create_task(
-            self._supervise(None), name=f"mcp-child-supervisor-{self.name}"
-        )
+        self._start_supervisor(None)
         return True
 
     def request_recycle(self) -> None:
