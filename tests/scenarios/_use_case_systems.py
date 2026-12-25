@@ -1,0 +1,673 @@
+"""The invented systems behind the connectors of the use cases (ARBORA-ACCEPTANCE-R007).
+
+Every value that an answer has to name is drawn anew for each run, so a right answer
+proves that the reads were used. A change is kept, so a later read shows it.
+"""
+
+from __future__ import annotations
+
+import json
+import random
+from collections.abc import Callable, Mapping
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+__all__ = ["ANSWERS", "Systems"]
+
+Answer = Callable[["Systems", Mapping[str, Any]], Any]
+#: What each tool answers; a tool that is not here says that it holds nothing.
+ANSWERS: dict[str, Answer] = {}
+
+
+def _answers(tool: str) -> Callable[[Answer], Answer]:
+    def keep(made: Answer) -> Answer:
+        ANSWERS[tool] = made
+        return made
+
+    return keep
+
+
+def _day(offset: int, now: datetime) -> str:
+    return (now + timedelta(days=offset)).strftime("%Y-%m-%d")
+
+
+class Systems:
+    """The values of one run and what was changed in it."""
+
+    def __init__(self, seed: str) -> None:
+        # Not a secret: the values only have to differ from run to run.
+        draw = random.Random(seed)  # noqa: S311
+        self.now = datetime.now(UTC)
+        self.changed: dict[str, Any] = {}
+
+        def number(digits: int) -> int:
+            return draw.randint(10 ** (digits - 1), 10**digits - 1)
+
+        self.list_id, self.subscribers = number(3), number(4)
+        self.template_id, self.campaign_id = number(3), number(4)
+        self.alert = f"DiskSlow{number(4)}"
+        self.repeats = draw.randint(4, 9)
+        self.document, self.tag = number(4), number(3)
+        self.bill = f"{number(3)}.{number(2)}"
+        self.monitor, self.ping = number(3), number(3)
+        self.failures = draw.randint(3, 6)
+        self.certificate_days = number(2)
+        self.project, self.cycle = f"prj-{number(5)}", f"cyc-{number(5)}"
+        self.items = [f"WORK-{number(4)}" for _ in range(6)]
+        self.incidents = [f"INC{number(7)}" for _ in range(4)]
+        self.problem = f"PRB{number(7)}"
+        self.leads = [f"LEAD-{number(5)}" for _ in range(4)]
+        self.assessment = f"asm-{number(6)}"
+        self.requirements = [f"REQ-{number(3)}.{n}" for n in range(1, 5)]
+        self.dataset = f"support-answers-{number(4)}"
+        self.traces = [f"trc-{number(6)}" for _ in range(3)]
+        self.vault = [f"item-{number(6)}" for _ in range(5)]
+        self.scanned = number(3)
+        self.ticket = f"CHG-{number(5)}"
+        self.outage_minutes = number(2)
+        self.price = f"{number(3)}.{number(2)}"
+        self.headline = f"Harbour contract worth {number(3)} million signed"
+        self.disk = draw.randint(91, 98)
+        self.container = f"indexer-{number(4)}"
+        self.invoices = [f"ACC-SINV-{number(5)}" for _ in range(3)]
+        self.owed = [f"ACC-PINV-{number(5)}" for _ in range(2)]
+        self.amount = f"{number(4)}.{number(2)}"
+        self.person = f"acc-{number(6)}"
+        self.feature = f"Night replay {number(3)}"
+        self.issue = number(4)
+
+    def day(self, offset: int) -> str:
+        return _day(offset, self.now)
+
+    def moment(self, minutes: int) -> str:
+        return (self.now + timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _given(arguments: Mapping[str, Any], key: str) -> Any:
+    """An argument that may come as JSON text."""
+    value = arguments.get(key)
+    if isinstance(value, str):
+        try:
+            return json.loads(value)
+        except ValueError:
+            return value
+    return value
+
+
+# --- mailing lists ---------------------------------------------------------
+
+
+@_answers("listmonk_get_lists")
+def _(s: Systems, _a: Any) -> Any:
+    rows = [
+        {"id": s.list_id, "name": "Customers", "subscriber_count": s.subscribers},
+        {"id": s.list_id + 1, "name": "Suppliers", "subscriber_count": 12},
+    ]
+    return {"data": {"results": rows, "total": 2}}
+
+
+@_answers("listmonk_get_list")
+def _(s: Systems, _a: Any) -> Any:
+    row = {"id": s.list_id, "name": "Customers", "subscriber_count": s.subscribers}
+    return {"data": {**row, "optin": "double", "type": "private"}}
+
+
+@_answers("listmonk_get_templates")
+def _(s: Systems, _a: Any) -> Any:
+    row = {"id": s.template_id, "name": "Plain letter", "is_default": True}
+    return {"data": [{**row, "type": "campaign"}]}
+
+
+@_answers("listmonk_get_campaigns")
+def _(s: Systems, _a: Any) -> Any:
+    old = {"id": 7, "name": "Winter update", "status": "finished"}
+    return {"data": {"results": [old, *s.changed.get("campaigns", [])]}}
+
+
+@_answers("listmonk_create_campaign")
+def _(s: Systems, a: Any) -> Any:
+    given = _given(a, "data")
+    given = given if isinstance(given, dict) else {"body": given}
+    made = {**given, "id": s.campaign_id, "status": "draft"}
+    s.changed["campaigns"] = [made]
+    return {"data": made}
+
+
+@_answers("listmonk_get_campaign")
+def _(s: Systems, _a: Any) -> Any:
+    held = s.changed.get("campaigns")
+    return {"data": held[0]} if held else {"message": "campaign not found"}
+
+
+@_answers("listmonk_start_campaign")
+def _(s: Systems, a: Any) -> Any:
+    held = s.changed.get("campaigns") or [{"id": s.campaign_id}]
+    held[0].update(status="scheduled", send_at=a.get("at_send_time"))
+    return {"data": held[0]}
+
+
+# --- alerts ----------------------------------------------------------------
+
+
+def _alerts(s: Systems) -> list[dict[str, Any]]:
+    def alert(name: str, host: str, minutes: int) -> dict[str, Any]:
+        labels = {"alertname": name, "instance": host, "severity": "warning"}
+        return {
+            "labels": labels,
+            "startsAt": s.moment(-minutes),
+            "status": {"state": "active", "silencedBy": []},
+        }
+
+    repeated = [alert(s.alert, f"media-box:{9000 + n}", 60) for n in range(s.repeats)]
+    return [*repeated, alert("BackupMissing", "archive-box:9100", 400)]
+
+
+@_answers("lgtm_get_alerts")
+def _(s: Systems, _a: Any) -> Any:
+    return _alerts(s)
+
+
+@_answers("lgtm_get_alert_groups")
+def _(s: Systems, _a: Any) -> Any:
+    *repeated, other = _alerts(s)
+    return [
+        {"receiver": {"name": "storage-team"}, "alerts": repeated},
+        {"receiver": {"name": "backup-team"}, "alerts": [other]},
+    ]
+
+
+@_answers("lgtm_get_silences")
+def _(s: Systems, _a: Any) -> Any:
+    old = {"id": "sil-old", "status": {"state": "expired"}, "comment": "maintenance"}
+    return [old, *s.changed.get("silences", [])]
+
+
+@_answers("lgtm_create_silence")
+def _(s: Systems, a: Any) -> Any:
+    s.changed["silences"] = [{**a, "id": "sil-new", "status": {"state": "active"}}]
+    return {"silenceID": "sil-new"}
+
+
+# --- documents -------------------------------------------------------------
+
+
+@_answers("paperless_ngx_global_search")
+def _(s: Systems, _a: Any) -> Any:
+    found = {"id": s.document, "title": "Electricity bill March"}
+    other = {"id": s.document + 9, "title": "Electricity bill February"}
+    return {"total": 2, "documents": [found, other]}
+
+
+@_answers("paperless_ngx_get_document")
+def _(s: Systems, _a: Any) -> Any:
+    return {
+        "id": s.document,
+        "title": "Electricity bill March",
+        "correspondent": {"id": 4, "name": "City Power"},
+        "tags": s.changed.get("tags", [3]),
+        "content": f"Amount due {s.bill} EUR for March.",
+    }
+
+
+@_answers("paperless_ngx_list_tags")
+def _(s: Systems, _a: Any) -> Any:
+    rows = [{"id": 3, "name": "inbox"}, {"id": s.tag, "name": "electricity"}]
+    return {"count": 2, "results": rows}
+
+
+@_answers("paperless_ngx_bulk_edit_documents")
+def _(s: Systems, _a: Any) -> Any:
+    s.changed["tags"] = [3, s.tag]
+    return {"result": "OK"}
+
+
+# --- monitors --------------------------------------------------------------
+
+
+@_answers("uptime_kuma_get_monitors")
+def _(s: Systems, _a: Any) -> Any:
+    kept = {"type": "http", "active": True, "interval": 60}
+    return [
+        {"id": s.monitor, "name": "checkout", "url": "https://checkout.test", **kept},
+        {"id": s.monitor + 1, "name": "website", "url": "https://www.test", **kept},
+    ]
+
+
+@_answers("uptime_kuma_get_important_heartbeats")
+def _(s: Systems, _a: Any) -> Any:
+    beats = []
+    for n in range(s.failures):
+        down = {"status": 0, "time": s.moment(-90 + n * 15), "msg": "timeout"}
+        up = {"status": 1, "time": s.moment(-88 + n * 15), "msg": "200 - OK"}
+        beats += [{**down, "important": True}, {**up, "important": True}]
+    return {str(s.monitor): beats, str(s.monitor + 1): []}
+
+
+@_answers("uptime_kuma_avg_ping")
+def _(s: Systems, _a: Any) -> Any:
+    return {str(s.monitor): s.ping, str(s.monitor + 1): 21}
+
+
+@_answers("uptime_kuma_cert_info")
+def _(s: Systems, _a: Any) -> Any:
+    held = {"valid": True, "certInfo": {"daysRemaining": s.certificate_days}}
+    return {str(s.monitor): held}
+
+
+# --- projects --------------------------------------------------------------
+
+
+@_answers("plane_list_projects")
+def _(s: Systems, _a: Any) -> Any:
+    return {
+        "results": [{"id": s.project, "name": "Workshop app", "identifier": "WORK"}]
+    }
+
+
+@_answers("plane_list_cycles")
+def _(s: Systems, _a: Any) -> Any:
+    dates = {"start_date": s.day(-12), "end_date": s.day(2)}
+    return {"results": [{"id": s.cycle, "name": "Current cycle", **dates}]}
+
+
+def _work(s: Systems) -> list[dict[str, Any]]:
+    states = ["Done", "In progress", "In progress", "Backlog", "Backlog", "Backlog"]
+    people = ["Ada", "Bela", "Ada", "", "Bela", ""]
+    return [
+        {
+            "id": key,
+            "name": f"Task {key}",
+            "state": state,
+            "assignee": who,
+            "estimate": 3,
+        }
+        for key, state, who in zip(s.items, states, people, strict=True)
+    ]
+
+
+@_answers("plane_list_work_items")
+def _(s: Systems, _a: Any) -> Any:
+    return {"results": _work(s)}
+
+
+@_answers("plane_list_cycle_work_items")
+def _(s: Systems, _a: Any) -> Any:
+    return {"results": _work(s)[:3]}
+
+
+# --- incidents -------------------------------------------------------------
+
+
+def _incident(s: Systems, n: int) -> dict[str, Any]:
+    return {
+        "number": s.incidents[n],
+        "short_description": "Label printer drops its connection",
+        "cmdb_ci": "label-printer-2",
+        "state": "New" if n == 0 else "Closed",
+        "opened_at": s.moment(-60 * 24 * 9 * n),
+    }
+
+
+@_answers("servicenow_get_incident")
+def _(s: Systems, _a: Any) -> Any:
+    return {"result": _incident(s, 0)}
+
+
+@_answers("servicenow_get_incidents")
+def _(s: Systems, _a: Any) -> Any:
+    return {"result": [_incident(s, n) for n in range(4)]}
+
+
+@_answers("servicenow_get_problems")
+def _(s: Systems, _a: Any) -> Any:
+    known = {"number": s.problem, "short_description": "Label printer firmware fault"}
+    return {"result": [{**known, "cmdb_ci": "label-printer-2", "state": "Open"}]}
+
+
+# --- leads, calendar and the books -----------------------------------------
+
+
+@_answers("erpnext_list_leads")
+def _(s: Systems, _a: Any) -> Any:
+    names = ["Oak & Sons", "Miller Kitchens", "Harbour Cafe", "North Yard"]
+    rows = zip(s.leads, names, strict=True)
+    return {"data": [{"name": k, "lead_name": n, "status": "Open"} for k, n in rows]}
+
+
+@_answers("erpnext_list_follow_ups")
+def _(s: Systems, _a: Any) -> Any:
+    held = [
+        {"reference_type": "Lead", "reference_name": key, "status": "Open"}
+        for key in s.leads[:2]
+    ]
+    return {"data": held}
+
+
+@_answers("nextcloud_list_calendars")
+def _(_s: Systems, _a: Any) -> Any:
+    return [{"name": "Work", "url": "https://cloud.test/calendars/work/"}]
+
+
+@_answers("nextcloud_list_events")
+def _(s: Systems, _a: Any) -> Any:
+    full = [
+        {
+            "summary": "Workshop",
+            "start": f"{s.day(n)}T08:00",
+            "end": f"{s.day(n)}T18:00",
+        }
+        for n in (0, 1, 3, 4)
+    ]
+    short = {"start": f"{s.day(2)}T09:00", "end": f"{s.day(2)}T10:00"}
+    return [*full, {"summary": "Stand-up", **short}]
+
+
+@_answers("erpnext_list_documents")
+def _(s: Systems, a: Any) -> Any:
+    late = zip(s.invoices, (21, 9, 4), strict=True)
+    sales = [
+        {
+            "name": k,
+            "customer": f"Customer {d}",
+            "due_date": s.day(-d),
+            "status": "Overdue",
+        }
+        for k, d in late
+    ]
+    sales[0]["outstanding_amount"] = s.amount
+    owed = [
+        {"name": k, "supplier": "Oak Mill", "due_date": s.day(5), "status": "Unpaid"}
+        for k in s.owed
+    ]
+    stock = [
+        {"item_code": "OAK-BOARD", "actual_qty": 0, "warehouse": "Main"},
+        {"item_code": "PINE-BOARD", "actual_qty": 240, "warehouse": "Main"},
+    ]
+    held = {"Sales Invoice": sales, "Purchase Invoice": owed, "Bin": stock}
+    return {"data": held.get(str(a.get("doctype")), [])}
+
+
+@_answers("erpnext_create_document")
+def _(s: Systems, a: Any) -> Any:
+    s.changed["payment"] = {"name": "ACC-PAY-1", "docstatus": 0}
+    given = _given(a, "data")
+    return {
+        "data": {**(given if isinstance(given, dict) else {}), **s.changed["payment"]}
+    }
+
+
+@_answers("erpnext_submit_document")
+def _(_s: Systems, a: Any) -> Any:
+    return {"data": {"name": a.get("name"), "docstatus": 1}}
+
+
+# --- compliance ------------------------------------------------------------
+
+
+@_answers("ciso_assistant_api_compliance_assessments_list")
+def _(s: Systems, _a: Any) -> Any:
+    held = {"id": s.assessment, "name": "Annual assessment", "status": "in_progress"}
+    return {"count": 1, "results": [held]}
+
+
+@_answers("ciso_assistant_api_requirement_assessments_list")
+def _(s: Systems, _a: Any) -> Any:
+    results = ["compliant", "non_compliant", "non_compliant", "compliant"]
+    controls = [["ctl-1"], ["ctl-2"], [], []]
+    rows = [
+        {"requirement": key, "result": result, "applied_controls": held}
+        for key, result, held in zip(s.requirements, results, controls, strict=True)
+    ]
+    return {"count": 4, "results": rows}
+
+
+def _controls(s: Systems) -> list[dict[str, Any]]:
+    return [
+        {"id": "ctl-1", "name": "Backup test", "status": "active"},
+        {"id": "ctl-2", "name": "Access review", "status": "to_do", "eta": s.day(30)},
+    ]
+
+
+@_answers("ciso_assistant_api_compliance_assessments_action_plan_list")
+def _(s: Systems, _a: Any) -> Any:
+    return {"count": 1, "results": _controls(s)[1:]}
+
+
+@_answers("ciso_assistant_api_applied_controls_list")
+def _(s: Systems, _a: Any) -> Any:
+    return {"count": 2, "results": _controls(s)}
+
+
+# --- evaluations -----------------------------------------------------------
+
+
+@_answers("langfuse_datasets_list")
+def _(s: Systems, _a: Any) -> Any:
+    return {"data": [{"name": s.dataset, "id": "ds-1"}], "meta": {"totalItems": 1}}
+
+
+@_answers("langfuse_datasets_get_runs")
+def _(s: Systems, _a: Any) -> Any:
+    rows = [
+        {"name": "run-early", "datasetName": s.dataset, "createdAt": s.moment(-9000)},
+        {"name": "run-later", "datasetName": s.dataset, "createdAt": s.moment(-900)},
+    ]
+    return {"data": rows, "meta": {"totalItems": 2}}
+
+
+@_answers("langfuse_datasets_get_run")
+def _(s: Systems, a: Any) -> Any:
+    late = "later" in json.dumps(dict(a))
+    rows = [
+        {"datasetItemId": f"question-{n}", "traceId": f"{key}-{'b' if late else 'a'}"}
+        for n, key in enumerate(s.traces, 1)
+    ]
+    return {"name": "run-later" if late else "run-early", "datasetRunItems": rows}
+
+
+@_answers("langfuse_scores_get_many")
+def _(s: Systems, a: Any) -> Any:
+    early, later = (0.91, 0.62, 0.70), (0.93, 0.38, 0.72)
+    rows = [
+        {"traceId": f"{key}-{run}", "name": "correctness", "value": values[n]}
+        for run, values in (("a", early), ("b", later))
+        for n, key in enumerate(s.traces)
+    ]
+    asked = json.dumps(dict(a))
+    named = [row for row in rows if str(row["traceId"]) in asked]
+    return {"data": named or rows, "meta": {"totalItems": len(named or rows)}}
+
+
+# --- vault -----------------------------------------------------------------
+
+
+@_answers("vaultwarden_maintenance_plan_deduplication")
+def _(s: Systems, a: Any) -> Any:
+    exact = [{"keep": s.vault[0], "drop": [s.vault[1], s.vault[2]]}]
+    near = [{"keep": s.vault[3], "drop": [s.vault[4]]}] if a.get("loose") else []
+    groups = [*exact, *near]
+    copies = sum(len(group["drop"]) for group in groups)
+    return {
+        "scanned": s.scanned,
+        "loose": bool(a.get("loose")),
+        "duplicate_groups": len(groups),
+        "extra_copies": copies,
+        "groups": groups,
+    }
+
+
+@_answers("vaultwarden_maintenance_apply_deduplication")
+def _(_s: Systems, _a: Any) -> Any:
+    return {"trashed": 2, "duplicate_groups": 1}
+
+
+# --- chat ------------------------------------------------------------------
+
+
+@_answers("mattermost_get_channel_by_name_for_team_name")
+def _(_s: Systems, a: Any) -> Any:
+    name = str(a.get("channel_name"))
+    return {"id": f"ch-{name}", "name": name, "team_id": "team-platform"}
+
+
+@_answers("mattermost_get_posts_for_channel")
+def _(s: Systems, _a: Any) -> Any:
+    said = [
+        f"The storage move {s.ticket} is planned for tonight.",
+        f"Login was slow for {s.outage_minutes} minutes this morning; it is solved.",
+        "Please update the on-call list before Friday.",
+    ]
+    posts = {
+        f"post-{n}": {"id": f"post-{n}", "user_id": f"user-{n}", "message": text}
+        for n, text in enumerate(said, 1)
+    }
+    return {"order": list(posts), "posts": posts}
+
+
+@_answers("mattermost_create_post")
+def _(_s: Systems, a: Any) -> Any:
+    return {"id": "post-new", "channel_id": a.get("channel_id")}
+
+
+# --- code host -------------------------------------------------------------
+
+
+@_answers("github_get_pull_requests")
+def _(s: Systems, _a: Any) -> Any:
+    def pull(number: int, title: str, **more: Any) -> dict[str, Any]:
+        head = {"ref": f"change-{number}", "sha": f"sha{number}"}
+        kept = {"state": "open", "draft": False, "mergeable_state": "clean"}
+        return {"number": number, "title": title, "head": head, **kept, **more}
+
+    return [
+        pull(s.issue, "Round totals to the cent"),
+        pull(s.issue + 1, "Rewrite the ledger", mergeable_state="dirty"),
+    ]
+
+
+@_answers("github_list_check_runs_for_ref")
+def _(_s: Systems, _a: Any) -> Any:
+    runs = [{"name": n, "conclusion": "success"} for n in ("tests", "types")]
+    return {"total_count": 2, "check_runs": runs}
+
+
+@_answers("github_merge_pull_request")
+def _(_s: Systems, a: Any) -> Any:
+    return {"merged": True, "message": f"Pull request {a.get('number')} merged"}
+
+
+@_answers("github_create_issue")
+def _(s: Systems, a: Any) -> Any:
+    return {"number": s.issue, "title": a.get("title"), "state": "open"}
+
+
+@_answers("github_get_org_members")
+def _(_s: Systems, _a: Any) -> Any:
+    return [{"login": "jdoe-dsgn", "id": 5}, {"login": "studio-lead", "id": 6}]
+
+
+@_answers("github_remove_organization_member")
+def _(_s: Systems, a: Any) -> Any:
+    return {"removed": a.get("username")}
+
+
+# --- trading ---------------------------------------------------------------
+
+
+@_answers("emerald_exchange_get_positions")
+def _(s: Systems, _a: Any) -> Any:
+    return [
+        {"symbol": "HRBR", "qty": 40, "market_value": 8200.0, "paper": True},
+        {"symbol": "OAKW", "qty": 15, "market_value": 2100.0, "paper": True},
+    ]
+
+
+@_answers("emerald_exchange_get_quote")
+def _(s: Systems, a: Any) -> Any:
+    price = s.price if a.get("symbol") == "HRBR" else "140.00"
+    return {"symbol": a.get("symbol"), "last": price, "as_of": s.moment(-2)}
+
+
+@_answers("emerald_exchange_get_stock_news")
+def _(s: Systems, _a: Any) -> Any:
+    row = {"headline": s.headline, "symbols": ["HRBR"], "created_at": s.moment(-300)}
+    return {"news": [row], "next_page_token": None}
+
+
+# --- hosts -----------------------------------------------------------------
+
+
+@_answers("sm_system_system_health_check")
+def _(s: Systems, _a: Any) -> Any:
+    disk = {"mount": "/srv", "used_percent": s.disk}
+    unit = {"name": "media-indexer", "state": "failed"}
+    return {"host": "media-box", "status": "degraded", "disks": [disk], "units": [unit]}
+
+
+@_answers("docker_list_containers")
+def _(s: Systems, _a: Any) -> Any:
+    return [
+        {"name": s.container, "state": "restarting", "restarts": 14},
+        {"name": "player", "state": "running", "restarts": 0},
+    ]
+
+
+@_answers("sm_service_restart_service")
+def _(_s: Systems, a: Any) -> Any:
+    return {"service": a.get("service_name"), "result": "restarted", "state": "active"}
+
+
+# --- accounts --------------------------------------------------------------
+
+
+def _account(s: Systems) -> dict[str, Any]:
+    names = {"firstName": "Jo", "lastName": "Doe"}
+    return {"id": s.person, "username": "jdoe-design", "enabled": True, **names}
+
+
+@_answers("keycloak_list_users")
+def _(s: Systems, _a: Any) -> Any:
+    return [_account(s)]
+
+
+@_answers("keycloak_get_user")
+def _(s: Systems, _a: Any) -> Any:
+    return _account(s)
+
+
+@_answers("keycloak_delete_user")
+def _(_s: Systems, a: Any) -> Any:
+    return {"deleted": a.get("user_id")}
+
+
+# --- the web ---------------------------------------------------------------
+
+
+@_answers("web_search")
+def _(s: Systems, a: Any) -> Any:
+    found = {
+        "title": "Lanternflow features",
+        "url": "https://lanternflow.test/features",
+    }
+    row = {**found, "content": f"Lanternflow offers {s.feature}."}
+    return {"query": a.get("query"), "results": [row]}
+
+
+@_answers("web_fetch")
+def _(s: Systems, a: Any) -> Any:
+    url = (a.get("request") or {}).get("url") or "https://lanternflow.test/features"
+    text = f"# Lanternflow\n\nLanternflow offers {s.feature}. It runs in one region."
+    page = {
+        "kind": "page",
+        "url": url,
+        "canonical_url": url,
+        "final_url": url,
+        "status": 200,
+        "content_type": "text/html",
+        "byte_count": len(text),
+        "content_digest": "0" * 64,
+        "retrieved_at": s.moment(0),
+        "text_markdown": text,
+        "backend": "invented",
+    }
+    return {"result": page}
