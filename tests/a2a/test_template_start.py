@@ -282,6 +282,23 @@ async def test_every_attempt_has_the_limits_of_the_admitted_template() -> None:
     assert moved.value.reason == "agent_moved"
 
 
+@pytest.mark.parametrize("rule", ["never", "approval_required"])
+async def test_a_rule_names_a_tool_with_and_without_the_word_call(rule: str) -> None:
+    """The packs write both; only the exact name of a tool of the agent counts."""
+    found = []
+    for spelling in ("call papers_send", "papers_send", " papers_send "):
+        store = Store()
+        assert store.template is not None
+        others = ["papers_send to a stranger", "call papers", "papers_unknown"]
+        guardrails = {rule: [spelling, *others]}
+        store.template["base"]["runtime"] = {"conduct": {"guardrails": guardrails}}
+        start = await starts(store).check_start(ROUTE, person())
+        found.append((start.limits.never, start.limits.asks))
+    sends = frozenset({"papers-mcp/papers_send"})
+    wanted = (sends, frozenset()) if rule == "never" else (frozenset(), sends)
+    assert found == [wanted] * 3
+
+
 async def test_a_tightened_pack_holds_for_the_next_start_and_asks_nobody() -> None:
     """A start reads the present template, so no looser agent of arbora is left behind."""
     store = Store()

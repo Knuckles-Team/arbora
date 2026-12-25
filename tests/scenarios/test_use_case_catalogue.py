@@ -6,14 +6,18 @@
 from __future__ import annotations
 
 import os
+import re
+from collections.abc import Iterator
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from arbora.a2a.template_start import _limits
 from arbora.usecase.catalogue import UsecaseCase
 from tests.scenarios import _use_case_sources as sources
+from tests.scenarios._use_case_fleet import pack_index
 from tests.scenarios._use_case_judge import Asked, Ran, judge, must_name
 from tests.scenarios._use_case_orders import catalogue, changes_something, ordered
 from tests.scenarios._use_case_parts import Part, missing_names
@@ -35,6 +39,52 @@ _EVERY_CASE = pytest.mark.parametrize("case", _CASES, ids=[case.id for case in _
 @_EVERY_CASE
 def test_the_catalogue_names_only_what_exists(case: UsecaseCase) -> None:
     assert missing_names(case, _PACKS) == []
+
+
+def _agents() -> Iterator[tuple[str, dict[str, Any]]]:
+    """Every agent of the packs that has tools."""
+    for path in sorted(_PACKS.glob("*.gz")):
+        for (kind, name), entry in pack_index(path).items():
+            agent = entry["body"].get("agent") if kind == "prompt" else None
+            if agent and agent.get("tools"):
+                yield f"{path.stem}/{name}", agent
+
+
+def _bare(text: str) -> str:
+    """What a reader takes for the name of a tool; written anew on purpose."""
+    return re.sub(r"^\s*(call\s+)?[`'\"]?|[`'\".\s]*$", "", text)
+
+
+def _held(agent: dict[str, Any], rule: str) -> frozenset[str]:
+    """The tools that a run of the agent is really held to."""
+    pins = [{"component_id": f"mcp:x/tool/{tool}"} for tool in agent["tools"]]
+    limits = _limits("x", pins, {"guardrails": agent.get("guardrails") or {}})
+    return limits.never if rule == "never" else limits.asks
+
+
+def _effect_of(agent: dict[str, Any], rule: str) -> tuple[int, list[str], list[str]]:
+    """How many rules only speak, which ones name a tool, and those without an effect."""
+    rules = [_bare(str(text)) for text in (agent.get("guardrails") or {}).get(rule, ())]
+    named = [name for name in rules if name in agent["tools"]]
+    held = _held(agent, rule)
+    return len(rules) - len(named), named, [n for n in named if f"x/{n}" not in held]
+
+
+@pytest.mark.spec("ARBORA-BUILTIN-R096")
+@pytest.mark.parametrize("rule", ["never", "approval_required"])
+def test_every_rule_of_the_packs_that_names_a_tool_has_an_effect(rule: str) -> None:
+    speak, names, lost, stricter = 0, 0, [], 0
+    for title, agent in _agents():
+        only_speak, named, without = _effect_of(agent, rule)
+        speak, names, stricter = (
+            speak + only_speak,
+            names + len(named),
+            stricter + bool(named),
+        )
+        lost += [f"{title}: {name}" for name in without]
+    print(f"{rule}: {names} rules name a tool, {speak} only speak, {stricter} agents")
+    assert lost == []
+    assert names or rule == "never"
 
 
 class _Done:

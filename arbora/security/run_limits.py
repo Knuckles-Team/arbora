@@ -122,12 +122,12 @@ def named_tool(component_id: Any) -> str:
 def tool_of_rule(rule: Any, tools: Collection[str]) -> str | None:
     """The one of ``tools`` that a guardrail names, or ``None`` when it names no single one.
 
-    ``call <tool>`` names a tool and arbora holds the run to it. Every other sentence, also
-    one that begins with "call", can only be told to the agent and shown to the person.
+    The exact name of a tool names it, with or without ``call`` before it, as the checks of
+    the connector's build read it. Arbora holds the run to such a rule. Every other sentence
+    can only be told to the agent and shown to the person.
     """
-    text = str(rule)
-    tool = text.removeprefix(_CALL).strip()
-    return tool if text.startswith(_CALL) and tool in tools else None
+    tool = str(rule).strip().removeprefix(_CALL).strip()
+    return tool if tool in tools else None
 
 
 def tools_of_rules(rules: Iterable[Any], tools: Collection[str]) -> set[str]:
