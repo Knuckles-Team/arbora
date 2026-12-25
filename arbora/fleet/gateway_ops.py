@@ -7,6 +7,7 @@ confirm the effect before any child can be reached.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import logging
@@ -285,20 +286,21 @@ def annotation_effect(
     Manifest overrides are only admitted from the trusted child catalog, not
     from request parameters. A tool that does not say whether it is destructive counts
     as destructive (ARBORA-OPS-R867.4), which is also the protocol's default for the hint.
+    A tool that asks for a confirmation is never less than destructive, whatever else is
+    said about it (ARBORA-FLEET-R077.1).
     """
     if override is not None:
         if override not in {"read", "write", "destructive", "admin"}:
             raise ValueError("invalid fleet effect override")
         effect = Effect(override)
-    elif (
-        confirming or _hint(annotations, "destructive_hint", "destructiveHint") is True
-    ):
-        # A tool that asks for confirmation is planned (ARBORA-FLEET-R077).
+    elif _hint(annotations, "destructive_hint", "destructiveHint") is True:
         effect = Effect.DESTRUCTIVE
     elif _hint(annotations, "read_only_hint", "readOnlyHint") is True:
         effect = Effect.READ
     else:
         effect = _undeclared_or_write(annotations)
+    if confirming:
+        effect = max(effect, Effect.DESTRUCTIVE, key=_order)
     confirm = {
         Effect.READ: Confirm.NONE,
         Effect.WRITE: Confirm.NONE,
@@ -579,7 +581,7 @@ def _described(
         # Catalog component identity also exists for delegated children;
         # it is not a service-executor subject grant.
         subject_id=subject_id if mode == "service" else None,
-        confirm_argument=_declares_confirm(getattr(item, "schema", None)),
+        confirm_argument=declares_confirm(getattr(item, "schema", None)),
         attended_only=_attended_only(item),
         connection=connection,
         release=_release_mark(item),
@@ -646,11 +648,43 @@ def _refuse_unasked(server: str, tool: str, confirm: Confirm, decision: Any) -> 
 _MAX_CONFIRMING_TOOLS = 4_096
 
 
-def _declares_confirm(schema: Any) -> bool:
-    """Whether a tool's input schema declares a boolean ``confirm`` argument."""
+def declares_confirm(schema: Any) -> bool:
+    """Whether a tool's input schema declares a ``confirm`` argument that can be true."""
     properties = schema.get("properties") if isinstance(schema, Mapping) else None
     confirm = properties.get("confirm") if isinstance(properties, Mapping) else None
-    return isinstance(confirm, Mapping) and confirm.get("type") == "boolean"
+    return isinstance(confirm, Mapping) and _may_be_true(confirm)
+
+
+def _may_be_true(schema: Mapping[str, Any]) -> bool:
+    """A boolean, also beside other types; a schema that names no type allows one too."""
+    kinds = schema.get("type")
+    if kinds is not None:
+        return "boolean" in ([kinds] if isinstance(kinds, str) else kinds)
+    choices = [c for key in ("anyOf", "oneOf") for c in schema.get(key) or ()]
+    named = [c for c in choices if isinstance(c, Mapping)]
+    return not named or any(map(_may_be_true, named))
+
+
+def confirms_itself(arguments: Any) -> bool:
+    """Whether the caller brought a ``confirm`` argument, which is no approval.
+
+    A connector of an older SDK runs a destructive tool on that argument alone, so the
+    call asks a person, also when the tool does not declare it. The one packed argument
+    ``params_json`` of such a connector is read too.
+    """
+    given = _objects(arguments)
+    return any(held.get("confirm") not in (None, False) for held in given)
+
+
+def _objects(arguments: Any) -> list[Mapping[str, Any]]:
+    """The arguments, and those that they pack into ``params_json``."""
+    if not isinstance(arguments, Mapping):
+        return []
+    packed = arguments.get("params_json")
+    if isinstance(packed, str):
+        with contextlib.suppress(ValueError, RecursionError):
+            packed = json.loads(packed)
+    return [held for held in (arguments, packed) if isinstance(held, Mapping)]
 
 
 def _child_cancelled(result: Any) -> bool:
@@ -691,10 +725,11 @@ class ConfirmingTools:
         return pair in self._tools
 
     def needs_confirmation(
-        self, server: str, tool: str, descriptor: AdmittedTool
+        self, server: str, tool: str, descriptor: AdmittedTool, arguments: Any = None
     ) -> bool:
         declared = getattr(descriptor, "confirm_argument", False) is True
-        return declared or (server, tool) in self._tools
+        told = (server, tool) in self._tools
+        return any((declared, told, confirms_itself(arguments)))
 
     def refuse_cancelled(self, result: Any, server: str, tool: str) -> Any:
         """Never report a cancelled child call as ok (ARBORA-FLEET-R077)."""
@@ -1107,7 +1142,7 @@ class FleetGateway:
                 server,
                 tool,
                 params.get("arguments"),
-                self._declared(server, tool, descriptor)[0],
+                self._declared(server, tool, descriptor, params.get("arguments"))[0],
             ),
             only_a_person=self._asked_calls.only_a_person(
                 server,
@@ -1121,18 +1156,18 @@ class FleetGateway:
         self, server: str, tool: str, descriptor: AdmittedTool, arguments: Any
     ) -> tuple[Effect, Confirm, PrincipalRule]:
         """What the call counts as: the declared effect, or more where a person is asked."""
-        declared = self._declared(server, tool, descriptor)
+        declared = self._declared(server, tool, descriptor, arguments)
         return self._asked_calls.judged(server, tool, declared, arguments)
 
     def _declared(
-        self, server: str, tool: str, descriptor: AdmittedTool
+        self, server: str, tool: str, descriptor: AdmittedTool, arguments: Any
     ) -> tuple[Effect, Confirm, PrincipalRule]:
         """What the tool itself says that a call does."""
         return annotation_effect(
             descriptor.annotations,
             override=descriptor.effect_override,
             confirming=self._confirming_tools.needs_confirmation(
-                server, tool, descriptor
+                server, tool, descriptor, arguments
             ),
         )
 

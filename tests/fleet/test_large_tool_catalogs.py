@@ -793,12 +793,12 @@ def test_a_confirm_argument_tool_is_planned_and_confirmed_under_its_plan() -> No
     from arbora.fleet.gateway_ops import (
         AdmittedTool,
         _confirmed_arguments,
-        _declares_confirm,
         annotation_effect,
+        declares_confirm,
     )
 
     schema = {"type": "object", "properties": {"confirm": {"type": "boolean"}}}
-    assert _declares_confirm(schema)
+    assert declares_confirm(schema)
     descriptor = AdmittedTool(
         annotations=None,
         effect_override=None,

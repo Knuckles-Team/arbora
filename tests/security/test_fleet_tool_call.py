@@ -108,6 +108,7 @@ def test_a_call_without_the_view_of_the_host_refuses() -> None:
 
 class _Listing(_Client):
     tools: tuple[tuple[str, bool | None], ...] = ()
+    schema: dict[str, object] | None = None
 
     def offering(self, *tools: tuple[str, bool | None]) -> _Listing:
         self.tools = tools
@@ -117,6 +118,7 @@ class _Listing(_Client):
         return [
             SimpleNamespace(
                 name=name,
+                input_schema=self.schema,
                 annotations=None
                 if read is None
                 else ToolAnnotations(readOnlyHint=read),
@@ -125,10 +127,11 @@ class _Listing(_Client):
         ]
 
 
-def _read_only(client: _Client, tool: str) -> object:
+def _read_only(client: _Client, tool: str, **params: object) -> object:
     return run_coroutine(
         call_fleet_tool(
             tool=tool,
+            params=params,
             server="s",
             actor=_ACTOR,
             client=client,
@@ -149,4 +152,16 @@ def test_a_read_only_call_refuses_every_other_tool(tool: str) -> None:
     client = _Listing().offering(("write", False), ("silent", None))
     with pytest.raises(FleetToolCallError, match="APPROVAL_REQUIRED"):
         _read_only(client, tool)
+    assert client.calls == []
+
+
+@pytest.mark.spec("ARBORA-FLEET-R077.1")
+def test_a_read_only_call_refuses_a_confirmation() -> None:
+    """Neither the caller's ``confirm`` nor a tool that asks for one passes as a read."""
+    client = _Listing().offering(("forecast", True))
+    with pytest.raises(FleetToolCallError, match="APPROVAL_REQUIRED"):
+        _read_only(client, "forecast", confirm=True)
+    client.schema = {"properties": {"confirm": {"type": "boolean"}}}
+    with pytest.raises(FleetToolCallError, match="APPROVAL_REQUIRED"):
+        _read_only(client, "forecast")
     assert client.calls == []

@@ -122,6 +122,9 @@ One approval covers one call with exactly its arguments, and is used once.
 - A tool that destroys or administers, or that does not say whether it destroys, needs an
   approval. An approval rule for the tool or for `fleet.call` says who approves. Without a
   rule one person with the role `operator` does, within 24 hours.
+- A tool with a `confirm` argument asks too, whatever it says about itself. So does each
+  call that brings `confirm=true`: the argument is no approval. Arbora adds it itself once
+  the call is approved.
 - A writing tool of an external server asks in the same way, unless its admission lists the
   tool as unattended.
 - `FLEET_ALWAYS_ASK` names servers that administer access, secrets or hosts, for example
