@@ -56,6 +56,7 @@ from arbora.api.invoke.inner_calls import (
     nested_key,
 )
 from arbora.api.invoke.local_effect import local_effective_op
+from arbora.api.invoke.milder_effect import as_approved, covers
 from arbora.api.invoke.personal_acts import content_refusal
 from arbora.api.invoke.pipeline_authority import (
     _base_authority,
@@ -251,7 +252,7 @@ async def _recheck(
         )
         if isinstance(current, OpError):
             return current
-        if current[1] != decision:
+        if not covers(decision, current[1]):
             return OpError("POLICY_DENIED")
     refreshed = await _refresh(caller, services)
     return refreshed if isinstance(refreshed, OpError) else None
@@ -1442,7 +1443,7 @@ async def invoke(
     call = await _with_inner(prepared)
     if isinstance(call, OpError):
         return call
-    call = await with_run_rule(call, _is_held)
+    call = await with_run_rule(await as_approved(call), _is_held)
     early = await _confirmation_gate(call)
     if early is not None:
         return early
