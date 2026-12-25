@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -19,10 +20,17 @@ from fastmcp import FastMCP
 from fastmcp.server.dependencies import get_http_headers
 from fastmcp.server.middleware import Middleware
 
-from arbora.fleet import child_transport, connection_stack
-from arbora.fleet.catalog_composition import probe_primer
+from arbora.fleet import (
+    catalog_sources,
+    child_transport,
+    connection_stack,
+    release_proof,
+)
+from arbora.fleet.catalog_composition import own_effects_of, probe_primer
+from arbora.fleet.catalog_items import CatalogItem
 from arbora.fleet.catalog_sources import CombinedFleetSource
 from arbora.fleet.multiplexer import MCPMultiplexer
+from arbora.fleet.server_registry import install_registry_view
 from arbora.security.actor_context import use_actor
 from arbora.security.session import use_session
 from tests.fleet.external_support import SpyApp, mcp_app, serve
@@ -35,6 +43,8 @@ from tests.fleet.test_connection_of_nobody import (
     _session,
     _Tasks,
 )
+from tests.fleet.test_large_tool_catalogs import _ops
+from tests.fleet.test_release_proof import _view
 
 pytestmark = pytest.mark.spec("ARBORA-FLEET-R021.5")
 
@@ -176,7 +186,10 @@ async def test_nothing_is_asked_in_a_persons_name_after_their_request(
         assert not prime._background
         told = await _as("ada", lambda: prime.refresh(["notes"]))
         assert told["notes"]["tools"] == 1
-        assert _callers(connector[1]) == {"ada"}
+        assert _callers(connector[1]) == set()  # she asked within the last minute
+        told = await _as("cleo", lambda: prime.refresh(["notes"]))
+        assert told["notes"]["tools"] == 1
+        assert _callers(connector[1]) == {"cleo"}
     finally:
         await mux.aclose()
 
@@ -251,3 +264,179 @@ async def test_an_end_that_hangs_is_cut_and_a_failed_question_still_fails(
     with pytest.raises(ValueError, match="no answer"):
         async with connection_stack.connection_stack("notes"):
             raise ValueError("no answer")
+
+
+@pytest.fixture
+def hanging(monkeypatch: pytest.MonkeyPatch) -> tuple[list[str], list[str]]:
+    """Connectors named ``slow-…`` open no session; and which question to them ended."""
+    open_one = child_transport.ChildTransport._open_one_session
+    started: list[str] = []
+    ended: list[str] = []
+
+    async def hangs(self: Any, server: str, *rest: Any, **more: Any) -> Any:
+        if not server.startswith("slow-"):
+            return await open_one(self, server, *rest, **more)
+        started.append(server)
+        try:
+            await asyncio.Event().wait()
+        finally:
+            ended.append(server)
+
+    monkeypatch.setattr(child_transport.ChildTransport, "_open_one_session", hangs)
+    return started, ended
+
+
+async def test_a_slow_connector_is_named_and_holds_no_page(
+    tmp_path: Path,
+    connector: tuple[str, SpyApp],
+    monkeypatch: pytest.MonkeyPatch,
+    hanging: tuple[list[str], list[str]],
+) -> None:
+    mux = _fleet(tmp_path, connector[0], monkeypatch, forward_credential=True)
+    catalog = mux.probe._load_catalog()
+    slow = [f"slow-{number}" for number in range(10)]
+    catalog.update(dict.fromkeys(slow, dict(catalog["notes"])))
+    clock = asyncio.get_running_loop().time
+    prime = probe_primer(mux)
+    try:
+        start = clock()
+        page = await _as(
+            "ada", lambda: mux.probe_catalog(budget=5.0, servers=[*slow, "notes"])
+        )
+        assert clock() - start < 6.0
+        assert _made_for(page["notes"]) == dict.fromkeys(FAMILIES, {"ada"})
+        assert all(
+            "timeout" in page[s]["error"] or "slow" in page[s]["error"] for s in slow
+        )
+        await asyncio.sleep(0.1)
+        assert sorted(hanging[1]) == sorted(hanging[0]), "a question outlived its page"
+
+        start = clock()
+        told = await _as("ada", lambda: prime.refresh([*slow, "notes"]))
+        assert clock() - start < 4.5
+        assert told["notes"]["tools"] == 1
+        assert {told[s]["error"] for s in slow} == {"timeout after 3s"}
+
+        with pytest.raises(RuntimeError, match="is slow"):
+            await _as("ada", lambda: mux.mounts.delegated_server_tools(slow[0]))
+    finally:
+        await mux.aclose()
+
+
+async def test_one_person_who_asks_often_delays_nobody(
+    tmp_path: Path,
+    connector: tuple[str, SpyApp],
+    monkeypatch: pytest.MonkeyPatch,
+    hanging: tuple[list[str], list[str]],
+) -> None:
+    mux = _fleet(tmp_path, connector[0], monkeypatch, forward_credential=True)
+    catalog = mux.probe._load_catalog()
+    catalog["slow-one"] = dict(catalog["notes"])
+    clock = asyncio.get_running_loop().time
+    prime = probe_primer(mux)
+
+    async def listing() -> asyncio.Task[Any]:
+        return asyncio.create_task(mux.probe_catalog(budget=1.0, servers=["slow-one"]))
+
+    async def info() -> Any:
+        return await mux.probe_server("notes")
+
+    try:
+        listings = [await _as("ada", listing) for _ in range(40)]
+        await asyncio.sleep(0.2)
+        assert hanging[0] == ["slow-one"], "each listing asked for itself"
+        start = clock()
+        _callers(connector[1])
+        assert _made_for(await _as("bob", info)) == dict.fromkeys(FAMILIES, {"bob"})
+        assert clock() - start < 1.0
+        assert _callers(connector[1]) == {"bob"}
+        for page in await asyncio.gather(*listings):
+            assert page["slow-one"]["error"]
+        await asyncio.sleep(0.1)
+        assert hanging[1] == ["slow-one"]
+        assert not mux.probe._probe_tasks and not mux.probe.questions._running
+        assert not mux.probe.questions._of_person._used
+
+        for asked in ({"cleo"}, *[set()] * 19):
+            told = await _as("cleo", lambda: prime.refresh(["notes"]))
+            assert told["notes"]["tools"] == 1
+            assert _callers(connector[1]) == asked
+    finally:
+        await mux.aclose()
+
+
+def _in_the_catalog(pack: dict[str, Any], kept: dict[str, Any]) -> Any:
+    """The tool as the catalog for everybody marks it, while the release is unproven."""
+    item = CatalogItem(
+        id="fleet:tool:notes/echo",
+        kind="tool",
+        name="echo",
+        server="notes",
+        annotations=pack,
+    )
+    merged = {item.id: item}
+    packs = release_proof.pack_effects(["notes"], [item])
+    catalog_sources._mark_unproven(merged, {"notes": kept}, packs, {})
+    return merged[item.id]
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.27")
+@pytest.mark.parametrize(
+    ("pack", "server", "counts"),
+    [
+        ({"readOnlyHint": True}, {"readOnlyHint": True}, "read"),
+        ({"readOnlyHint": True}, {"destructiveHint": True}, "destructive"),
+        ({"destructiveHint": True}, {"readOnlyHint": True}, "destructive"),
+        ({"readOnlyHint": True}, None, "destructive"),
+    ],
+)
+async def test_the_stricter_of_the_pack_and_the_answer_to_the_caller_counts(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    pack: dict[str, Any],
+    server: dict[str, Any] | None,
+    counts: str,
+) -> None:
+    connector = FastMCP("notes")
+
+    @connector.tool(name="echo" if server else "another", annotations=server)
+    def echo(text: str) -> str:
+        return text
+
+    with serve(mcp_app(connector)) as base, _configured(tmp_path, f"{base}/mcp"):
+        mux = _fleet(tmp_path, f"{base}/mcp", monkeypatch, forward_credential=True)
+        try:
+            await _as("ada", lambda: mux.probe_server("notes"))
+            shown = _in_the_catalog(pack, mux._probe_cache["notes"])
+            assert release_proof.tool_effect(shown) == "destructive"
+            ops = _ops(catalog=_One(shown), **own_effects_of(mux))
+            caller = SimpleNamespace(effective_scopes=frozenset({"mcp:delegate"}))
+            for ask in (
+                lambda: ops.admitted_tool(caller, "notes", "echo"),
+                lambda: ops.current_tool("notes", "echo"),
+            ):
+                found = await _as("ada", ask)
+                assert release_proof.tool_effect(found) == counts
+                assert found.details["attended_only"] is (counts != "read")
+        finally:
+            await mux.aclose()
+
+
+@contextmanager
+def _configured(tmp_path: Path, url: str) -> Iterator[None]:
+    """The connector as the fleet file names it, without a proven release."""
+    folder = tmp_path / "view"
+    folder.mkdir()
+    _view(folder, notes=url).replace(())
+    try:
+        yield
+    finally:
+        install_registry_view(None)
+
+
+class _One:
+    def __init__(self, item: Any) -> None:
+        self._item = item
+
+    async def _raw_get(self, _item_id: str) -> Any:
+        return self._item

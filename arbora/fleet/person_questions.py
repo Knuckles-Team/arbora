@@ -1,0 +1,186 @@
+"""The questions that arbora asks a connector as the person who asks (ARBORA-FLEET-R021.5).
+
+Such a connector may answer each person differently, so its lists are never kept. This
+module bounds what that costs: the same question of the same person is asked once at a
+time, each person and each connector has few places, and a question ends with the last
+request that waits for it.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import time
+from collections import OrderedDict
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from dataclasses import dataclass
+from typing import Any
+
+from arbora.security.actor_context import ActorType
+from arbora.security.session import current_session
+
+__all__ = ["LIVE_QUESTION_S", "PersonQuestions", "Told"]
+
+#: One connector's time for an answer. It is shorter than the time of a whole page, so a
+#: connector that hangs gives its place to the next one.
+LIVE_QUESTION_S = 3.0
+#: The time of one request for one answer, the wait for a place included.
+WHOLE_QUESTION_S = 5.0
+#: How long an outcome stands in for a new question, where only the outcome is needed.
+TOLD_S = 60.0
+#: More outcomes than this are not kept; the oldest goes first.
+MAX_TOLD = 4096
+#: Running questions of one person, to one connector, and in all.
+OF_A_PERSON, TO_A_CONNECTOR, IN_ALL = 8, 4, 24
+
+Question = Callable[[], Awaitable[dict[str, Any]]]
+
+
+@dataclass(frozen=True, slots=True)
+class Told:
+    """What stays of an answer for a minute: no list, no text."""
+
+    at: float
+    tools: int
+    error: str | None
+    #: The effect that each tool declared to this person, while the release is unproven.
+    effects: Mapping[str, str]
+
+
+@dataclass(frozen=True, slots=True)
+class _Asker:
+    person: tuple[str, str]
+    #: The rights of the session: another session of the person may see other lists.
+    rights: tuple[str, str, frozenset[str]]
+
+
+def _asker() -> _Asker | None:
+    """Who asks now; ``None`` for arbora itself, whose start has its own bounds."""
+    session = current_session()
+    actor = session.actor if session is not None else None
+    if session is None or actor is None or actor.own_process:
+        return None
+    if actor.actor_type is ActorType.SYSTEM:
+        return None
+    rights = (actor.client, actor.session_ref or "", frozenset(session.scopes))
+    return _Asker((session.tenant, actor.actor_id), rights)
+
+
+class _Places:
+    """A few places for each name; a name without a user takes no memory."""
+
+    def __init__(self, each: int) -> None:
+        self._each = each
+        self._used: dict[Any, tuple[asyncio.Semaphore, list[None]]] = {}
+
+    @contextlib.asynccontextmanager
+    async def one_of(self, name: Any) -> AsyncIterator[None]:
+        places, users = self._used.setdefault(name, (asyncio.Semaphore(self._each), []))
+        users.append(None)
+        try:
+            async with places:
+                yield
+        finally:
+            users.pop()
+            if not users:
+                self._used.pop(name, None)
+
+
+@dataclass(slots=True)
+class _Running:
+    task: asyncio.Task[dict[str, Any]]
+    waiting: int = 0
+
+
+class PersonQuestions:
+    """The running questions and the last outcomes, per person and connector."""
+
+    def __init__(
+        self,
+        tasks: set[asyncio.Task[Any]],
+        effects_of: Callable[[str, Mapping[str, Any]], Mapping[str, str]],
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        #: The tasks that end with the multiplexer.
+        self._tasks = tasks
+        self._effects_of = effects_of
+        self._clock = clock
+        self._running: dict[tuple[_Asker, str, bool], _Running] = {}
+        self._told: OrderedDict[tuple[_Asker, str], Told] = OrderedDict()
+        self._of_person = _Places(OF_A_PERSON)
+        self._to_connector = _Places(TO_A_CONNECTOR)
+        self._in_all = _Places(IN_ALL)
+
+    async def ask(
+        self, server: str, question: Question, *, force: bool = False
+    ) -> dict[str, Any]:
+        """The connector's answer to this person; a running question is joined."""
+        asker = _asker()
+        if asker is None:
+            return await question()
+        key = (asker, server, force)
+        running = self._running.get(key)
+        if running is None:
+            running = self._running[key] = self._start(asker, server, question)
+        running.waiting += 1
+        limit = None if force else WHOLE_QUESTION_S
+        try:
+            return await asyncio.wait_for(asyncio.shield(running.task), limit)
+        except TimeoutError:
+            info = {"tools": [], "error": f"timeout after {WHOLE_QUESTION_S:g}s"}
+            self._note(asker, server, info)
+            return info
+        finally:
+            running.waiting -= 1
+            if not running.waiting:
+                self._end(key, running)
+
+    async def outcome(self, server: str, question: Question) -> Told | None:
+        """What came of the last question within a minute, else of a new one."""
+        asker = _asker()
+        if asker is None:
+            return None
+        told = self._told.get((asker, server))
+        if told is None or self._clock() - told.at >= TOLD_S:
+            await self.ask(server, question)
+            told = self._told.get((asker, server))
+        return told
+
+    def _start(self, asker: _Asker, server: str, question: Question) -> _Running:
+        async def run() -> dict[str, Any]:
+            async with (
+                self._of_person.one_of(asker.person),
+                self._to_connector.one_of(server),
+                self._in_all.one_of(""),
+            ):
+                info = await question()
+            self._note(asker, server, info)
+            return info
+
+        task = asyncio.create_task(run())
+        self._tasks.add(task)
+        task.add_done_callback(self._ended)
+        return _Running(task)
+
+    def _ended(self, task: asyncio.Task[Any]) -> None:
+        self._tasks.discard(task)
+        if not task.cancelled():
+            task.exception()  # who waited has it; nobody else needs it
+
+    def _end(self, key: tuple[_Asker, str, bool], running: _Running) -> None:
+        """Nobody waits any more: nothing goes on in the name of the person."""
+        running.task.cancel()
+        if self._running.get(key) is running:
+            del self._running[key]
+
+    def _note(self, asker: _Asker, server: str, info: Mapping[str, Any]) -> None:
+        now = self._clock()
+        error = info.get("error")
+        tools = int(info.get("tool_count", len(info.get("tools") or ())))
+        effects = {} if error else self._effects_of(server, info)
+        self._told.pop((asker, server), None)
+        self._told[asker, server] = Told(now, tools, error, effects)
+        oldest = next(iter(self._told.values()))
+        while len(self._told) > MAX_TOLD or now - oldest.at >= TOLD_S:
+            self._told.popitem(last=False)
+            oldest = next(iter(self._told.values()))

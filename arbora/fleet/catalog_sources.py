@@ -27,7 +27,6 @@ from arbora.fleet.damaged_records import (
 )
 from arbora.fleet.release_proof import (
     EVIDENCE,
-    PER_PERSON,
     PackEffects,
     PackScopes,
     changed_tools,
@@ -495,20 +494,12 @@ def _restore_packs(
     return waiting
 
 
-def _says_enough(info: Mapping[str, Any]) -> bool:
-    """Whether nothing beside the item counts: it is live, or the pack alone decides.
-
-    What a server declares to one person says nothing about the others.
-    """
-    return bool(info.get("tools") or info.get(PER_PERSON))
-
-
 def _live_effect(item: CatalogItem, probe: Mapping[str, Mapping[str, Any]]) -> str:
     """What the server declares now for a tool whose row comes from the engine."""
     server = item.server or ""
     info = probe.get(server, {})
     # The item itself carries what the server declares.
-    if item.kind != "tool" or _says_enough(info):
+    if item.kind != "tool" or info.get("tools"):
         return "read"
     return live_effect(server, item.name)
 

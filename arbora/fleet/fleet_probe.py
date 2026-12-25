@@ -42,11 +42,13 @@ from arbora.fleet.oauth_brokers import (
     called_as_the_person,
     oauth_gated,
 )
+from arbora.fleet.person_questions import LIVE_QUESTION_S, PersonQuestions, Told
 from arbora.fleet.release_proof import (
     EVIDENCE,
     PER_PERSON,
     note_live_effects,
     read_evidence,
+    unproven_effects,
 )
 from arbora.security.log_redaction import redact_for_log
 
@@ -266,6 +268,9 @@ class FleetProbe:
         #: ONE semaphore for the instance's lifetime, so a probe still running from
         #: an earlier call counts against the same cap as a newer call's probes.
         self._probe_semaphore = asyncio.Semaphore(_PROBE_CONCURRENCY)
+        self.questions = PersonQuestions(probe_tasks, unproven_effects)
+        #: The part of ``probe_tasks`` that asks in the name of a person.
+        self._person_tasks: set[asyncio.Task] = set()
         #: The one local skill entry, built lazily and cached like the probe cache.
         self._local_skill_probe_cache: dict[str, _typing.Any] | None = None
 
@@ -637,6 +642,43 @@ class FleetProbe:
     async def probe_server(
         self, server_name: str, force: bool = False, timeout: float | None = None
     ) -> dict:
+        """The answer of one server; one that answers each person is asked within the
+        bounds of :class:`PersonQuestions`. See :meth:`_probe_now`."""
+        question = partial(self._probe_now, server_name, force, timeout)
+        if not self.asks_as_the_person(server_name):
+            return await question()
+        return await self.questions.ask(server_name, question, force=force)
+
+    async def effects_for_the_caller(
+        self, server_name: str
+    ) -> _collections_abc.Mapping[str, str] | None:
+        """What the server declares to the person who asks now (ARBORA-FLEET-R101.27).
+
+        Empty when it said nothing; ``None`` when it declares the same to everybody."""
+        if not self.asks_as_the_person(server_name):
+            return None
+        told = await self.outcome_for_the_caller(server_name)
+        return told.effects if told is not None else {}
+
+    async def outcome_for_the_caller(
+        self, server_name: str, *, force: bool = False
+    ) -> Told | None:
+        """What came of the person's last question to this server, or of a new one."""
+        question = partial(self._probe_now, server_name, force, LIVE_QUESTION_S)
+        return await self.questions.outcome(server_name, question)
+
+    def _limit_of(
+        self, server_name: str, cfg: dict, force: bool, timeout: float | None
+    ) -> float:
+        """The time of one probe; a person who waits for a page waits less."""
+        probe_to = _probe_timeout_seconds(cfg, timeout)
+        if force or not self.asks_as_the_person(server_name):
+            return probe_to
+        return min(probe_to, LIVE_QUESTION_S)
+
+    async def _probe_now(
+        self, server_name: str, force: bool, timeout: float | None
+    ) -> dict:
         """Probe ONE catalog server for its tool list: connect → list_tools →
         release (CONCEPT:MERISTEM-ECO.multiplexer.tool-gateway-catalog). Returns (and caches) ``{"tools": [...],
         "error": str|None, "probed_at": float}``. An already-mounted child reuses
@@ -664,7 +706,7 @@ class FleetProbe:
             info: dict[str, _typing.Any] = {"tools": [], "error": "not in catalog"}
             return self._cache_probe(server_name, info)
 
-        probe_to = _probe_timeout_seconds(cfg, timeout)
+        probe_to = self._limit_of(server_name, cfg, force, timeout)
         if not 0.001 <= probe_to <= 300.0:
             info = {"tools": [], "error": "invalid probe timeout"}
             return self._cache_probe(server_name, info)
@@ -984,6 +1026,44 @@ class FleetProbe:
                 redact_for_log(exc),
             )
 
+    def _probe_task(
+        self, server: str, *, force: bool, timeout: float | None
+    ) -> asyncio.Task:
+        """One running probe. A question of a person has places of its own
+        (:class:`PersonQuestions`) and takes none of the fleet's."""
+        of_a_person = self.asks_as_the_person(server)
+        places = contextlib.nullcontext() if of_a_person else self._probe_semaphore
+
+        async def _run() -> dict:
+            async with places:
+                return await self.probe_server(server, force=force, timeout=timeout)
+
+        task = asyncio.create_task(_run())
+        if of_a_person:
+            self._person_tasks.add(task)
+            task.add_done_callback(self._person_tasks.discard)
+        return task
+
+    async def _within(
+        self, tasks: dict[asyncio.Task, str], budget: float
+    ) -> set[asyncio.Task]:
+        """Wait for the probes of one listing; return those that still run.
+
+        A question of a person ends here: its answer is not kept and no later request
+        joins it, so it would reach nobody."""
+        try:
+            return (await asyncio.wait(tasks, timeout=budget))[1]
+        finally:
+            for task in self._person_tasks.intersection(tasks):
+                task.cancel()
+
+    def _open_entry(self, server: str, now: float, budget: float) -> dict:
+        """What a listing says of a server that did not answer within its time."""
+        if self.asks_as_the_person(server):
+            slow = f"slow: no answer within the {budget:g}s of this listing"
+            return {"tools": [], "error": slow}
+        return self._unsettled_probe_entry(server, now, budget)
+
     def _ensure_probing(
         self, server: str, *, force: bool, timeout: float | None
     ) -> asyncio.Task:
@@ -1006,11 +1086,7 @@ class FleetProbe:
             if existing is not None and not existing.done():
                 return existing
 
-        async def _run() -> dict:
-            async with self._probe_semaphore:
-                return await self.probe_server(server, force=force, timeout=timeout)
-
-        task = asyncio.create_task(_run())
+        task = self._probe_task(server, force=force, timeout=timeout)
         self._probe_tasks.add(task)
         if joined:
             self._probe_inflight[server] = task
@@ -1180,13 +1256,13 @@ class FleetProbe:
             await asyncio.gather(*tasks, return_exceptions=True)
             return self._settled_probe_results(tasks)
 
-        _done, pending = await asyncio.wait(tasks, timeout=budget)
+        pending = await self._within(tasks, budget)
         result = self._settled_probe_results(tasks, pending)
         if pending:
             now = time.time()
             for task in pending:
                 server = tasks[task]
-                result[server] = self._unsettled_probe_entry(server, now, budget)
+                result[server] = self._open_entry(server, now, budget)
         return result
 
     def _server_level_fallback(self) -> list[dict]:

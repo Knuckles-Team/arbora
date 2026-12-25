@@ -45,6 +45,7 @@ __all__ = [
     "asked_scopes",
     "asks_no_more",
     "asks_until_proven",
+    "as_declared_to",
     "awaits_confirmation",
     "changed_tools",
     "confirmed_effects",
@@ -71,6 +72,7 @@ __all__ = [
     "stated_effects",
     "release_refused",
     "unproven",
+    "unproven_effects",
     "with_known_effect",
 ]
 
@@ -536,12 +538,20 @@ def note_live_effects(server: str, info: Mapping[str, Any]) -> None:
     if view is None or info.get("error") or not is_configured(server):
         return
     if not is_proven(server, info):
-        rows = info.get("tools") or ()
-        view.live_effects[server] = {
-            str(row.get("name")): _effect(_own_effect(row.get("annotations")))
-            for row in rows
-        }
+        view.live_effects[server] = _declared_effects(info)
         view.proof_mark = object()
+
+
+def _declared_effects(info: Mapping[str, Any]) -> dict[str, str]:
+    return {
+        str(row.get("name")): _effect(_own_effect(row.get("annotations")))
+        for row in info.get("tools") or ()
+    }
+
+
+def unproven_effects(server: str, info: Mapping[str, Any]) -> dict[str, str]:
+    """The effects in one answer, when they count beside the pack."""
+    return {} if is_proven(server, info) else _declared_effects(info)
 
 
 def live_effect(server: str, tool: str) -> str:
@@ -586,10 +596,11 @@ def unproven(
     effect the server declares now, when the item itself comes from the pack.
     """
     details = {k: v for k, v in (item.details or {}).items() if k not in _CLAIMS}
-    said, override = _own_effect(item.annotations), None
+    said, override, floor = _own_effect(item.annotations), None, None
     if item.kind == "tool":
         own = _effect(said)
-        effect = max(own, _LIVE.get(live, live), known, key=EFFECT_ORDER.index)
+        floor = max(own, known, key=EFFECT_ORDER.index)
+        effect = max(_LIVE.get(live, live), floor, key=EFFECT_ORDER.index)
         # Without an override a tool with a confirm argument is still planned.
         override = None if effect == own else effect
         details["attended_only"] = effect in _ASKS
@@ -601,7 +612,26 @@ def unproven(
         executor_scopes=frozenset(),
         subject_id=None,
         details={**details, "release": _MARKS.get(live, UNPROVEN)},
+        unproven_floor=floor,
     )
+
+
+def as_declared_to(item: CatalogItem, effects: Mapping[str, str]) -> CatalogItem:
+    """An unproven tool with what its connector declares to the person who calls it.
+
+    The stricter of that and of its last proven pack counts. A tool that the connector
+    does not name to this person counts as destructive (ARBORA-FLEET-R101.27).
+    """
+    floor = item.unproven_floor
+    if floor is None:
+        return item
+    declared = effects.get(item.name, "destructive")
+    effect = max(declared, floor, key=EFFECT_ORDER.index)
+    details = {**(item.details or {}), "attended_only": effect in _ASKS}
+    if effects:
+        details["release"] = UNPROVEN
+    override = None if effect == _effect(item.annotations) else effect
+    return replace(item, effect_override=override, details=details)
 
 
 #: The effect of each tool in the last proven pack of each connector.

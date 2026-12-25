@@ -717,11 +717,6 @@ class ArboraConfig(BaseModel):
         alias="MCP_ALWAYS_LOAD",
         description="Fleet servers mounted EAGERLY on a session's first contact with arbora, before any ``find_tools`` round trip (CONCEPT:MERISTEM-ECO.multiplexer.tool-gateway-catalog). Empty by default: an operator names the servers (or ``server:tool`` entries) to load eagerly. The motivating reason is concrete: semantic ``find_tools`` ranking...",
     )
-    mcp_always_load_tools: list[str] = Field(
-        default_factory=list,
-        alias="MCP_ALWAYS_LOAD_TOOLS",
-        description="INDIVIDUAL fleet tools mounted eagerly, for servers too large to mount whole (CONCEPT:MERISTEM-ECO.multiplexer.tool-gateway-catalog). ``MCP_ALWAYS_LOAD`` exposes a server's entire condensed surface. Some servers are far too large for that — a forge connector carries dozens of tools, and...",
-    )
     fleet_pinned_cap: int = Field(
         default=32,
         alias="FLEET_PINNED_CAP",

@@ -228,41 +228,64 @@ class ProbePrimer:
         self._background[server] = asyncio.ensure_future(self._reprobe_stale(server))
 
     async def __call__(self, servers: Iterable[str]) -> None:
-        if self._probe is None:
+        """Probe what is not known, all at once: a slow server costs its own time only."""
+        unknown = list(filter(self._must_wait, _named(servers)))
+        if self._probe is not None and unknown:
+            await asyncio.gather(*map(self._prime_one, unknown))
+
+    def _must_wait(self, server: str) -> bool:
+        """Whether nothing can be served yet; an older answer is, and is asked again."""
+        if self._probe is None or self._fresh(server):
+            return False
+        older = self._may_refresh_later(server)
+        if older:
+            self._refresh_in_background(server)
+        return not older
+
+    async def _prime_one(self, server: str) -> None:
+        if self._asks_as_the_person(server):
+            await self._mux.probe.outcome_for_the_caller(server)
             return
-        for server in _named(servers):
-            if self._fresh(server):
-                continue
-            if self._may_refresh_later(server):
-                self._refresh_in_background(server)
-                continue
-            async with self._lock(server):
-                if self._fresh(server) or self._throttled(self._attempted, server):
-                    continue
-                await self._probe_once(server, force=False)
+        async with self._lock(server):
+            if self._fresh(server) or self._throttled(self._attempted, server):
+                return
+            await self._probe_once(server, force=False)
 
     async def _refreshed_now(self, server: str) -> Any:
-        """The new answer; within the retry window the kept one, if it is for everybody."""
-        alone = self._asks_as_the_person(server)
-        if self._throttled(self._refreshed, server) and not alone:
+        """The new answer; within the retry window the kept one."""
+        if self._throttled(self._refreshed, server):
             return self._mux._probe_cache.get(server)
         self._refreshed[server] = self._clock()
         info = await self._probe_once(server, force=True)
-        return info if alone else self._mux._probe_cache.get(server, info)
+        return self._mux._probe_cache.get(server, info)
 
     async def refresh(self, servers: Iterable[str]) -> dict[str, dict[str, Any]]:
         """Re-probe each named server now, at most once per retry window."""
-        outcome: dict[str, dict[str, Any]] = {}
         if self._probe is None:
-            return outcome
-        for server in _named(servers):
-            async with self._lock(server):
-                outcome[server] = _summary(await self._refreshed_now(server))
-        return outcome
+            return {}
+        named = _named(servers)
+        told = await asyncio.gather(*map(self._refresh_one, named))
+        return dict(zip(named, told, strict=True))
+
+    async def _refresh_one(self, server: str) -> dict[str, Any]:
+        if self._asks_as_the_person(server):
+            # The window counts for this person and this connector.
+            told = await self._mux.probe.outcome_for_the_caller(server, force=True)
+            if told is None:
+                return _summary(None)
+            return {"tools": told.tools, "error": told.error}
+        async with self._lock(server):
+            return _summary(await self._refreshed_now(server))
 
 
 def _named(servers: Iterable[str]) -> list[str]:
-    return [server for server in servers if isinstance(server, str) and server]
+    """The usable names, each one once."""
+    return list(dict.fromkeys(s for s in servers if isinstance(s, str) and s))
+
+
+def own_effects_of(mux: Any) -> dict[str, Any]:
+    asks = getattr(getattr(mux, "probe", None), "effects_for_the_caller", None)
+    return {} if asks is None else {"own_effects": asks}
 
 
 def probe_primer(
@@ -394,4 +417,5 @@ def compose_multiplexer_ops(
         probe_for=lambda name: mux._probe_cache.get(name),
         tool_ranker=tool_ranker,
         tool_recorder=tool_recorder,
+        **own_effects_of(mux),
     )

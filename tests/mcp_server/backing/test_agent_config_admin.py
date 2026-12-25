@@ -62,15 +62,15 @@ def test_describe_is_derived_so_a_new_field_needs_no_hand_registration():
 
 
 def test_describe_accepts_either_the_alias_or_the_field_name():
-    by_alias = config_admin.describe(RuntimeConfig(), "MCP_ALWAYS_LOAD_TOOLS")["field"]
-    by_name = config_admin.describe(RuntimeConfig(), "mcp_always_load_tools")["field"]
+    by_alias = config_admin.describe(RuntimeConfig(), "MCP_ALWAYS_LOAD")["field"]
+    by_name = config_admin.describe(RuntimeConfig(), "mcp_always_load")["field"]
     assert by_alias == by_name
 
 
 def test_describe_can_be_narrowed_without_reading_source():
     result = config_admin.describe(RuntimeConfig(), contains="always_load")
     keys = {f["key"] for f in result["fields"]}
-    assert keys == {"MCP_ALWAYS_LOAD", "MCP_ALWAYS_LOAD_TOOLS"}
+    assert keys == {"MCP_ALWAYS_LOAD"}
 
 
 def test_unknown_key_is_refused_not_guessed():
@@ -371,13 +371,13 @@ def test_set_can_change_the_always_load_declaration(monkeypatch):
 
     config_admin.set_value(
         RuntimeConfig(),
-        "MCP_ALWAYS_LOAD_TOOLS",
-        '["github-mcp:github_issues"]',
+        "MCP_ALWAYS_LOAD",
+        '["github-mcp"]',
         action_policies=ActionPolicies(),
         engine_provider=lambda: None,
     )
 
-    assert written["MCP_ALWAYS_LOAD_TOOLS"] == ["github-mcp:github_issues"]
+    assert written["MCP_ALWAYS_LOAD"] == ["github-mcp"]
 
 
 def test_a_failed_provenance_write_does_not_undo_an_applied_change(monkeypatch):

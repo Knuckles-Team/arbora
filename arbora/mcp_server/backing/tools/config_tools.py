@@ -8,8 +8,8 @@ nothing and writes nothing itself, so the MCP surface and any future REST/CLI
 twin cannot drift.
 
 Why the tool exists at all: ``AgentConfig`` is the platform's entire behavioural
-contract — including the MCP always-load set (``MCP_ALWAYS_LOAD`` /
-``MCP_ALWAYS_LOAD_TOOLS``, CONCEPT:MERISTEM-ECO.multiplexer.tool-gateway-catalog) — and until now an
+contract — including the MCP always-load set (``MCP_ALWAYS_LOAD``,
+CONCEPT:MERISTEM-ECO.multiplexer.tool-gateway-catalog) — and until now an
 agent could neither discover what was settable nor change it without a human
 editing ``config.json`` and restarting.
 
@@ -63,7 +63,7 @@ def register_config_tools(
             "Secrets are redacted by reference, never by value: a vault://, "
             "env:// or ${VAR} reference is shown verbatim, an inline secret is "
             "never echoed and can never be written. Use this to change the MCP "
-            "always-load set (MCP_ALWAYS_LOAD / MCP_ALWAYS_LOAD_TOOLS)."
+            "always-load set (MCP_ALWAYS_LOAD)."
         ),
         tags=["arbora", "configure", "config"],
     )

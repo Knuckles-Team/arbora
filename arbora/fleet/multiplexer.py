@@ -405,18 +405,6 @@ class MCPMultiplexer:
         # Serving composition replaces this no-op with the process singleton's
         # event-loop claim. Standalone multiplexers retain local-loop behavior.
         self._claim_serving_loop: _typing.Callable[[], None] = lambda: None
-        # CONCEPT:MERISTEM-ECO.multiplexer.tool-gateway-catalog — the ONE bounded eager posture.
-        # Catalog server names (``MCP_ALWAYS_LOAD``) and server-qualified or
-        # prefixed tool names (``MCP_ALWAYS_LOAD_TOOLS``) that are mounted on a
-        # session's FIRST contact instead of costing a ``find_tools`` round
-        # trip. Populated by :func:`attach_fleet_loader` from AgentConfig;
-        # empty (fully lazy) for a bare multiplexer.
-        self._always_load_servers: list[str] = []
-        self._always_load_tool_specs: list[str] = []
-        # Per-session "already attempted" marker. Eager mounting runs at most
-        # once per session even when every entry failed — a fleet outage must
-        # not turn every tools/list into a fresh round of doomed connections.
-        self._always_load_done: dict[str, dict[str, _typing.Any]] = {}
         # CONCEPT:MERISTEM-ECO.mcp.stable-dispatch-bounded-retry — `(server_name,
         # child_connection_generation)` -> retries already spent on an
         # "unknown tool" relist-and-retry for that exact child incarnation
@@ -498,8 +486,6 @@ class MCPMultiplexer:
         )
         self.mounts = ChildMounts(
             governed_fleet=lambda: getattr(self, "_governed_fleet", None),
-            always_load_servers=self._always_load_servers,
-            always_load_tool_specs=self._always_load_tool_specs,
             auto_unload=self._auto_unload,
             child_runtime_policies=self._child_runtime_policies,
             child_schema_refresh_errors=self._child_schema_refresh_errors,
@@ -615,18 +601,6 @@ class MCPMultiplexer:
     async def start_children(self):
         """Parse configuration and start all child processes concurrently"""
         return await self.mounts.start_children()
-
-    def always_load_tool_owner(self, spec: str) -> tuple[str | None, str | None]:
-        """Resolve one ``MCP_ALWAYS_LOAD_TOOLS`` entry to ``(server, original)``."""
-        return self.mounts.always_load_tool_owner(spec)
-
-    def prefixed_for_original(self, server_name: str, original: str) -> str | None:
-        """The aggregated prefixed name a child's ORIGINAL tool name maps to."""
-        return self.mounts.prefixed_for_original(server_name, original)
-
-    def always_load_declared(self) -> bool:
-        """True when this multiplexer has any eager always-load declaration."""
-        return self.mounts.always_load_declared()
 
     async def call_proxied_tool(
         self, prefixed_name: str, arguments: dict[str, _typing.Any] | None = None
