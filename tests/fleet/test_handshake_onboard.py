@@ -692,3 +692,43 @@ def test_the_running_service_hears_of_each_change(
     assert onboarder.onboarding.seen.get("alpha-mcp") != ("old",)
     onboarder.drain(JOIN_S)
     assert onboarder.passes_run == 1
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.2.1")
+def test_a_registered_connector_is_read_without_a_handshake(
+    eg: _Registry, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It does not answer at first: its state says so, and the next try imports it."""
+    from arbora.fleet import onboarding_service
+    from arbora.fleet.configured_fleet import ConfiguredView
+
+    asked: list[str] = []
+
+    async def capture(endpoint: Any, **more: Any) -> Any:
+        asked.append(endpoint.name)
+        if len(asked) == 1:
+            raise OSError("not reachable yet")
+        return await _served_pack(endpoint, **more)
+
+    view = ConfiguredView({})
+    monkeypatch.setattr(onboarding_service, "registry_view", lambda: view)
+    onboarder, mux, clock = _setup(eg, capture)
+    states: list[tuple[str, str]] = []
+    kept = onboarder._record
+
+    def noted(*args: Any, **more: Any) -> None:
+        kept(*args, **more)
+        record = _record(mux)
+        states.append((record["state"], record.get("error", "")))
+
+    monkeypatch.setattr(
+        HandshakeOnboarder, "_record", lambda _self, *a, **m: noted(*a, **m)
+    )
+    onboarding_service._onboard_on_change(onboarder)
+    view.read_soon("alpha-mcp")
+    _run(onboarder, clock)
+    assert len(asked) == 2 and eg.attested == ["alpha-mcp"]
+    assert ("backoff", True) in [(state, bool(error)) for state, error in states]
+    record = _record(mux)
+    assert (record["reason"], record["state"]) == ("registered", "idle")
+    assert record["outcome"] == "onboarded"

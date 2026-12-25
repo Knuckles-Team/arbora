@@ -21,7 +21,7 @@ from pydantic import ValidationError
 
 from arbora.api.domain.fleet.admission_models import canonical_digest
 from arbora.fleet.catalog_sources import external_definitions
-from arbora.fleet.configured_fleet import ConfiguredRegistry
+from arbora.fleet.configured_fleet import ConfiguredRegistry, ConfiguredView
 from arbora.fleet.release_proof import (
     EFFECT_ORDER,
     awaits_confirmation,
@@ -225,8 +225,10 @@ class ServerAdmin:
         """Read what a pending server serves now, so the operator sees its digest.
 
         The probe sends no arbora credential. An unreachable server is listed
-        without a digest and never fails the registration (rule 6).
+        without a digest and never fails the registration (rule 6). A connector is read
+        in the background instead, with its pack.
         """
+        _read_soon(registration)
         if registration.kind != "pending" or not registration.wanted:
             return
         try:
@@ -258,6 +260,7 @@ class ServerAdmin:
         """Try a failed server again, or connect or leave the server as recorded."""
         if not await self._tried_again(registration):
             await self._apply(registration)
+        _read_soon(registration)
 
     def try_again(self, name: str) -> asyncio.Task[None]:
         """Try a failed server again here, because a person did so in another process.
@@ -371,6 +374,18 @@ class ServerAdmin:
             else:
                 report["admit"] = admit_call(registration.name, "<probe first>")
         return report
+
+
+def _read_soon(registration: ServerRegistration) -> None:
+    """Have the pack of a connector imported now and not by the next pass (R041.2.1).
+
+    Nobody waits for it: the onboarding tries again by itself, and its state is in the
+    status of the connector.
+    """
+    view = registry_view()
+    served = registration.kind == "connector" and registration.wanted
+    if served and isinstance(view, ConfiguredView):
+        view.read_soon(registration.name)
 
 
 def _check_effects(

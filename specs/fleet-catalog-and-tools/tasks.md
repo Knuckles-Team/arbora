@@ -485,6 +485,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [x] T9491 ARBORA-FLEET-R041.30 The first handshake brings the finished pack along.
 - [x] T9498 ARBORA-FLEET-R041.31 What follows from the bytes of a pack is derived in one pure call.
 - [x] T9642 ARBORA-FLEET-R041.17.12 Only arbora's process states a pack. Bound to tests/test_real_boot_catalog_writer.py and tests/test_real_boot_catalog_writer_local.py. Size: S.
+- [x] T9643 ARBORA-FLEET-R041.2.1 A connector that a person registers is read at once. Bound to tests/fleet/test_handshake_onboard.py::test_a_registered_connector_is_read_without_a_handshake. Size: S.
 - [x] T9497 ARBORA-FLEET-R041.17.11 A connector counts as served only when a read of the catalog held it.
 - [ ] T9290 ARBORA-FLEET-R041.17.10 Keep the engine's refusal with the digest of the refused content.
 - [ ] T9291 ARBORA-FLEET-R051.3 Judge damaged catalog records per connector and per tool.

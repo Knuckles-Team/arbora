@@ -200,6 +200,8 @@ class ConfiguredView(ServerRegistryView):
         #: Called with the connector whose proof is dropped, so that nobody is served an
         #: older catalog and its older list decides about no call.
         self.proof_dropped: Callable[[str], None] = lambda _name: None
+        #: Has the pack of a connector read soon; bound with the onboarding.
+        self.read_soon: Callable[[str], None] = lambda _name: None
         #: The evidence of the releases that each connector no longer serves, newest last.
         self.replaced: dict[str, tuple[str, ...]] = {}
         #: Counts, for each connector, what was learned about its release.

@@ -672,6 +672,15 @@ class HandshakeOnboarder:
             told = self._latest.get(connector, _Handshake(0, "", ""))
         self._schedule(connector, told)
 
+    def read_soon(self, connector: str) -> None:
+        """Onboard a connector that a person registered, changed or switched on.
+
+        Nothing was asked of it yet, so the pass reads all of it. The passes that fail
+        are tried again like those of a handshake (ARBORA-FLEET-R041.2.1).
+        """
+        self.onboarding.forget_seen(connector)
+        self._schedule(connector, _Handshake(0, "", "", "registered"))
+
     def _pause_s(self, connector: str) -> float:
         """How long a burst of handshakes is gathered before the next pass."""
         changes = self._changes.get(connector)
@@ -1046,6 +1055,7 @@ def _onboard_on_change(onboarder: HandshakeOnboarder) -> None:
         onboarder.release_changed(name)
 
     view.proof_dropped = dropped
+    view.read_soon = onboarder.read_soon
 
 
 def _wake_on_late_answers(fleet_start: Any, service: FleetOnboardingService) -> None:

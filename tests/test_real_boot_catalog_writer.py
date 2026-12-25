@@ -181,6 +181,7 @@ def test_the_start_states_a_changed_pack_as_the_process(
 
 
 @pytest.mark.spec("ARBORA-FLEET-R041.17.12")
+@pytest.mark.spec("ARBORA-FLEET-R041.2.1")
 def test_what_an_administrator_registers_is_stated_by_the_process(
     stack: dict[str, Any], notes: Notes, late: str
 ) -> None:
@@ -195,8 +196,7 @@ def test_what_an_administrator_registers_is_stated_by_the_process(
 
     done = _do(stack, ADMINISTRATOR, "fleet.server.register", params)
     assert done["ok"] is True, f"{done}\n{stack['logs']()}"
-    # Without this it is read at its first use or by the next pass, whichever is first.
-    _read_anew(stack, LATE_NAME)
+    # Nobody uses it or asks for it, and the next pass is half an hour away.
     _by_the_process(stack, notes.after(seen, LATE_NAME, stack["logs"]), SERVED)
     who = boot._person_id(stack, f"a-{ADMINISTRATOR}")
     assert asyncio.run(_role_of(stack, who)) != "System"

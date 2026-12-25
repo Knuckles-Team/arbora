@@ -233,6 +233,39 @@ async def test_a_switch_is_followed_as_the_process_and_not_as_the_person(
     assert seen == [process.actor.actor_id, "nothing of the request"]
 
 
+@pytest.mark.spec("ARBORA-FLEET-R041.2.1")
+async def test_a_connector_is_read_soon_after_each_change_a_person_makes(
+    pair: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Registered, changed and switched on; not when it is switched off or no connector."""
+    here, _there = pair
+    install_registry_view(here.view)
+    read: list[str] = []
+    here.view.read_soon = read.append
+
+    async def follows(_name: str, _config: Any) -> None: ...
+
+    async def answers(_name: str, **_more: Any) -> dict[str, Any]:
+        return {"error": "away"}
+
+    mux = SimpleNamespace(
+        apply_registration=follows, children={}, probe_server=answers, _probe_cache={}
+    )
+    admin = ServerAdmin(here.registry, mux, _session())
+    caller = SimpleNamespace(principal="usr:admin")
+    new = {"name": "two", "kind": "connector", "url": "https://two.example/mcp"}
+    await admin.register(caller, new)
+    assert read == ["two"]
+    await admin.update(caller, {"name": "two", "url": "https://two.example/v2/mcp"})
+    assert read == ["two"] * 2
+    await admin.set_desired(caller, {"name": "two"}, "disabled")
+    assert read == ["two"] * 2
+    await admin.set_desired(caller, {"name": "two"}, "enabled")
+    assert read == ["two"] * 3
+    await admin.register(caller, {"name": "three", "url": "https://three.example/mcp"})
+    assert read == ["two"] * 3
+
+
 @pytest.mark.spec("ARBORA-FLEET-R091")
 async def test_a_failed_server_is_tried_again_in_every_process(pair: Any) -> None:
     """Who may switch it on presses it once; the others read the newer record."""
