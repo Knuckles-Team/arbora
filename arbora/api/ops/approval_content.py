@@ -14,12 +14,8 @@ from typing import Any, Literal
 from pydantic import Field
 
 from arbora.access.masked_rows import in_plain_signs
-from arbora.access.payment_words import (
-    mixed_letters,
-    payment_line,
-    payment_of,
-    says_what_is_paid,
-)
+from arbora.access.payment_fields import Found, PaymentFields, fields_of
+from arbora.access.payment_words import mixed_letters, says_what_is_paid
 from arbora.access.shown_arguments import LEFT_OUT, in_shown_signs
 from arbora.api.invoke.inner_calls import is_payment
 from arbora.api.ops._common import Params
@@ -46,6 +42,31 @@ _WHY_ACTION = "The action rules ask a person to decide about this."
 _WHY_STEP = "This step of a process waits for a person."
 
 
+class PaymentValue(Params):
+    """One value of a payment. It is the caller's text: show it in quotes, as text."""
+
+    #: The path of the argument, also below a JSON text.
+    argument: str
+    value: Any
+
+
+class Payment(Params):
+    """What the request names, each value beside its argument (ARBORA-OPS-R918.12.4).
+
+    Several values of one field all stand here; arbora chooses none of them. A field that
+    the request does not name is empty.
+    """
+
+    amount: list[PaymentValue]
+    currency: list[PaymentValue]
+    recipient: list[PaymentValue]
+    paid_from: list[PaymentValue]
+    #: Arguments that are called an amount and hold no number.
+    no_number: list[str]
+    #: Arguments with a text that holds more values, which arbora did not read.
+    not_read: list[str]
+
+
 class ApprovalCall(Params):
     """Exactly what runs after the approval, with secret values masked."""
 
@@ -59,11 +80,9 @@ class ApprovalCall(Params):
     #: The arguments that say who gets what. A surface that folds a long text never folds
     #: one of these (ARBORA-OPS-R918.12.4).
     always_open: list[str] = Field(default_factory=list)
-    #: For a payment: what arbora takes for the ``amount`` and the ``recipient``, each by
-    #: the argument that says it; empty when the request names none.
-    payment: dict[str, dict[str, Any]] | None = None
+    payment: Payment | None = None
     #: What the person has to know about the values, for example that some are masked.
-    #: Of a payment the amount and the recipient stand first.
+    #: Of a payment it says first how many values each field has and what is not named.
     note: str | None = None
 
 
@@ -159,31 +178,49 @@ def _in_plain_signs(value: Any, name: str = "") -> Any:
     return in_shown_signs(name, value)
 
 
-def _nothing_of(call: ApprovalCall) -> str:
-    """What the line of a payment says for a fact that no argument names."""
-    # Of a request that is shown in part nobody can say what it leaves open.
-    if LEFT_OUT in call.arguments:
-        return "not shown"
-    called = {"connector_tool": call.target}.get(call.kind)
-    server = called or call.arguments.get("calls.server")
-    return f"not named, {server} decides" if server else "not named"
-
-
 def _pays(grant: Mapping[str, Any], call: ApprovalCall) -> bool:
     return call.kind in ("connector_tool", "operation") and is_payment(grant)
 
 
-def _with_payment(call: ApprovalCall) -> ApprovalCall:
-    """``call`` with the amount and the recipient first (ARBORA-OPS-R918.12.4)."""
-    payment = payment_of(call.arguments)
-    line = payment_line(payment, _nothing_of(call))
-    return call.model_copy(
-        update={"payment": payment, "note": _noted([line, call.note])}
+def _listed(found: list[Found]) -> list[PaymentValue]:
+    return [PaymentValue(argument=one.path, value=one.value) for one in found]
+
+
+def _paths(found: list[Found]) -> list[str]:
+    return [one.path for one in found]
+
+
+def _payment(fields: PaymentFields) -> Payment:
+    return Payment(
+        amount=_listed(fields.amount),
+        currency=_listed(fields.currency),
+        recipient=_listed(fields.recipient),
+        paid_from=_listed(fields.paid_from),
+        no_number=_paths(fields.no_number),
+        not_read=_paths(fields.not_read),
     )
 
 
-def _with_money(grant: Mapping[str, Any], call: ApprovalCall) -> ApprovalCall:
-    return _with_payment(call) if _pays(grant, call) else call
+def _calls_a_connector(call: ApprovalCall) -> bool:
+    return call.kind == "connector_tool" or "calls.server" in call.arguments
+
+
+def _never_folded(shown: Mapping[str, Any], fields: PaymentFields) -> list[str]:
+    """The arguments that say who gets what, also inside a JSON text."""
+    named = fields.arguments
+    return [name for name in shown if name in named or says_what_is_paid(name)]
+
+
+def _with_money(
+    grant: Mapping[str, Any], call: ApprovalCall, fields: PaymentFields
+) -> ApprovalCall:
+    """``call`` with the fields of a payment (ARBORA-OPS-R918.12.4)."""
+    if not _pays(grant, call):
+        return call
+    line = fields.note(call.arguments, connector=_calls_a_connector(call))
+    return call.model_copy(
+        update={"payment": _payment(fields), "note": _noted([line, call.note])}
+    )
 
 
 def _with_warning(call: ApprovalCall) -> ApprovalCall:
@@ -201,16 +238,16 @@ def call_of(grant: Mapping[str, Any]) -> ApprovalCall:
     """What ``grant`` asks a person to approve."""
     read, _ = _form(grant)
     call = _with_warning(_all_said(read(grant)))
-    call = _with_money(grant, call)
     shown = _in_plain_signs(call.arguments)
+    fields = fields_of(shown)
+    call = _with_money(grant, call, fields)
     return call.model_copy(
         update={
             "note": _noted([call.note]),
-            "payment": _in_plain_signs(call.payment),
             "target": in_plain_signs(call.target),
             "name": in_plain_signs(call.name),
             "arguments": shown,
-            "always_open": list(filter(says_what_is_paid, shown)),
+            "always_open": _never_folded(shown, fields),
         }
     )
 

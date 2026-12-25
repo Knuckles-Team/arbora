@@ -18,6 +18,8 @@ from typing import Any, NamedTuple
 from scion_sdk.mcp.secret_arguments import mask_arguments, mask_values, secret_values
 from scion_sdk.privacy import sanitize_tool_response
 
+from arbora.access.inner_text import MASK, inner_secrets, without_secrets
+
 __all__ = [
     "IN_EVERY_MASK",
     "LONGEST_READ",
@@ -31,8 +33,6 @@ __all__ = [
     "rows_of",
 ]
 
-#: What the connector SDK puts in the place of a secret value.
-MASK = "[REDACTED_SECRET]"
 #: Every mask that arbora and the connector SDK write has this word.
 IN_EVERY_MASK = "REDACTED"
 #: So much of a long text is read for secrets; an item shows far less of it.
@@ -175,7 +175,8 @@ class Masked:
         self._given = given
         self._paths = paths
         self._declared = {tuple(path.split(".")) for path in paths}
-        self._secrets = secret_values(given, paths)
+        inner = inner_secrets(given, self._declared)
+        self._secrets = secret_values(given, paths) | inner
         #: What the tool says is an identifier; empty when none of it is in this call.
         self._plain: frozenset[tuple[str, ...]] = frozenset()
         self._plain = self._readable_names(plain)
@@ -217,11 +218,16 @@ class Masked:
         The same text under a name that is masked is a secret there, so it is one here
         too: else a caller could show a payee as readable that it also hides, or a key.
         """
-        wanted = frozenset(tuple(path.split(".")) for path in plain)
+        named = frozenset(tuple(path.split(".")) for path in plain)
+        wanted = frozenset(filterfalse(self._holds_a_secret, named))
         if not wanted:
             return wanted
         rows = list(islice(rows_of(self._given, self), _MOST_ROWS + 1))
         return self._free_of(rows, wanted) if len(rows) <= _MOST_ROWS else frozenset()
+
+    def _holds_a_secret(self, path: tuple[str, ...]) -> bool:
+        """Whether the connector declares a secret at ``path`` or below it."""
+        return any(secret[: len(path)] == path for secret in self._declared)
 
     def _free_of(
         self, rows: list[Row], wanted: Collection[tuple[str, ...]]
@@ -244,6 +250,14 @@ class Masked:
 
     def shown(self, row: Row) -> tuple[tuple[Any, ...], Any, int]:
         """The path, the masked value, and how much of a long text was not read."""
+        names = _names(row.path)
+        kept = without_secrets(row.value, names, self._declared, self._secrets)
+        if kept == MASK:
+            return row.path, MASK, 0
+        return self._read(row._replace(value=kept))
+
+    def _read(self, row: Row) -> tuple[tuple[Any, ...], Any, int]:
+        """The same for a value in which no declared secret stands."""
         if self._may_be_plain(row, self._plain):
             return self._shown_plain(row)
         value, long = self._start_of(row.value)

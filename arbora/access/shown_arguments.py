@@ -16,7 +16,7 @@ from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from functools import partial
 from heapq import nsmallest
-from itertools import chain, filterfalse, starmap
+from itertools import accumulate, chain, filterfalse, starmap
 from typing import Any
 
 from scion_sdk.mcp.secret_arguments import (
@@ -26,6 +26,7 @@ from scion_sdk.mcp.secret_arguments import (
 
 from arbora.access.fixed_values import FixedValues, is_fixed
 from arbora.access.masked_rows import (
+    IN_EVERY_MASK,
     LONGEST_READ,
     MASK,
     Masked,
@@ -75,6 +76,9 @@ _OF_A_PAYMENT = _Limits(rows=256, text=LONGEST_READ)
 MOST_SHOWN = 48 * 1024
 _MOST_SHOWN_OWN = 16 * 1024
 _CUT = " more characters not shown]"
+#: So many of the longest arguments are read to name the largest one.
+_MOST_TRIED = 4
+_LONGEST_NAME = 80
 #: The name under which an item says how many arguments it leaves out.
 LEFT_OUT = "..."
 _FLEET_CALL = "fleet.call"
@@ -170,6 +174,12 @@ def _with_kind(given: Any, path: tuple[Any, ...], shown: Any) -> Any:
     for step in path:
         given = given[step]
     return f"{MASK} {_kind(given)}"
+
+
+def shortened(text: str, longest: int = _START) -> str:
+    """``text``, or its start and how many characters are missing."""
+    whole = len(text) <= longest or is_cut(text)
+    return text if whole else f"{text[:longest]} [{len(text) - longest}{_CUT}"
 
 
 def _bounded(value: Any, longest: int) -> Any:
@@ -443,33 +453,67 @@ def shown_plan_arguments(
     fit into the engine's record; else it is shortened like any other and says so.
     """
     said = _Said(secret_paths, fixed, plain)
-    if not pays:
-        return _item(op_id, params, said, _ORDINARY)
-    text = _item(op_id, params, said, _OF_A_PAYMENT, pays=True)
-    most = MOST_SHOWN if op_id == _FLEET_CALL else _MOST_SHOWN_OWN
-    size = len(json.dumps(text, ensure_ascii=False).encode())
-    if size <= most:
-        return text
-    rows = json.loads(_item(op_id, params, said, _ORDINARY, pays=True))
-    rows[LEFT_OUT] = f"{size} bytes to show, and at most {most} can be shown"
-    return json.dumps(rows, ensure_ascii=False)
-
-
-def _item(
-    op_id: str,
-    params: Mapping[str, Any],
-    said: _Said,
-    limits: _Limits,
-    *,
-    pays: bool = False,
-) -> str:
     called = op_id == _FLEET_CALL
     values = _call_values(params, said) if called else _own_values(op_id, params)
     # One after the other: a list of all rows of a long request would hold up everybody.
     counted = _Counted(values, params)
     ranked = _ranked(str(params.get("tool")), pays=pays)
-    first = nsmallest(limits.rows, counted, key=ranked)
-    listed = dict(row.row(limits.text) for row in first)
-    if counted.rows > len(listed):
-        listed[LEFT_OUT] = f"{counted.rows - len(listed)} more"
-    return json.dumps(listed, ensure_ascii=False, default=str)
+    if not pays:
+        first = nsmallest(_ORDINARY.rows, counted, key=ranked)
+        return _item(first, _START, counted.rows)
+    first = nsmallest(_OF_A_PAYMENT.rows, counted, key=ranked)
+    most = MOST_SHOWN if called else _MOST_SHOWN_OWN
+    return _item_of_a_payment(first, counted.rows, most)
+
+
+def _item_of_a_payment(rows: list[_Listed], counted: int, most: int) -> str:
+    """The item with every text whole, or shortened when that is too much to store."""
+    if _fits(rows, _OF_A_PAYMENT.text, most):
+        return _item(rows, _OF_A_PAYMENT.text, counted)
+    return _item(rows[: _ORDINARY.rows], _START, counted, _too_much(rows, most))
+
+
+def _stored(row: tuple[str, Any]) -> int:
+    """The bytes that one row takes in the engine's record, where the item is a text."""
+    text = json.dumps(dict([row]), ensure_ascii=False, default=str)
+    return len(json.dumps(text, ensure_ascii=False).encode()) - 2
+
+
+def _fits(rows: Iterable[_Listed], longest: int, most: int) -> bool:
+    """Whether all ``rows`` can be stored; it reads no more of them than can be."""
+    sizes = accumulate(_stored(row.row(longest)) for row in rows)
+    return all(size <= most for size in sizes)
+
+
+def _length(row: _Listed) -> int:
+    return len(row.value) if isinstance(row.value, str) else 0
+
+
+def _can_be_read(shown: tuple[str, Any]) -> bool:
+    return IN_EVERY_MASK not in str(shown) and shown[1] != NOT_SHOWN
+
+
+def _too_much(rows: Iterable[_Listed], most: int) -> str:
+    """Why the item is shortened, with the longest argument that a person could read."""
+    longest = sorted(rows, key=_length, reverse=True)[:_MOST_TRIED]
+    shown = [(row.row(LONGEST_READ), _length(row)) for row in longest]
+    read = [one for one in shown if _can_be_read(one[0])]
+    (name, _value), size = (read or shown)[0]
+    named = json.dumps(shortened(name, _LONGEST_NAME), ensure_ascii=False)
+    return (
+        f"more than the {most} bytes that can be shown; the largest is {named} "
+        f"with {size} characters"
+    )
+
+
+def _left_out(left: int, why: str) -> dict[str, str]:
+    """The row that says what an item does not show; no row when it shows everything."""
+    said = why or f"{left} more"
+    return {LEFT_OUT: said} if why or left else {}
+
+
+def _item(rows: Iterable[_Listed], longest: int, counted: int, why: str = "") -> str:
+    listed = dict(row.row(longest) for row in rows)
+    # Two names that look the same are one row, so the other one is told as missing.
+    more = _left_out(counted - len(listed), why)
+    return json.dumps(listed | more, ensure_ascii=False, default=str)

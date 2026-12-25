@@ -199,7 +199,8 @@ async def test_a_connector_that_declares_nothing_is_named_as_what_to_update() ->
         ),
         (
             {f"n{i}": "\u00e9" * 8_000 for i in range(4)},
-            "bytes to show, and at most 49152 can be shown",
+            "more than the 49152 bytes that can be shown; the largest is "
+            '"arguments.n0" with 8000 characters',
         ),
         ({f"a{i}": i for i in range(260)}, "can show (9 more)"),
     ],

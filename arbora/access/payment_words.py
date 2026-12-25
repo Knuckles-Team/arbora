@@ -6,38 +6,44 @@ What a request leaves open its connector decides, so the item says that too.
 
 from __future__ import annotations
 
+import json
 import re
 import unicodedata
 from collections.abc import Callable, Mapping
 from itertools import starmap
 from typing import Any
 
-from arbora.access.masked_rows import rows_of
-from arbora.core.call_texts import opened
-
 __all__ = [
     "mixed_letters",
+    "may_be_an_amount",
+    "names_a_currency",
+    "names_an_amount",
     "says_what_is_paid",
-    "payment_line",
-    "payment_of",
     "says_who_or_what",
+    "side_of",
     "words_of",
 ]
 
 _WHOM = "payee|recipient|receiver|beneficiary|creditor|destination|dest|iban"
 _AMOUNT = "amount|price|total|sum|quantity"
-_OF_THE_PAYMENT = re.compile(
-    rf"(?:^|_)(?:to|{_WHOM}|{_AMOUNT}|currency|coin|asset)(?:_|$)"
+_MONEY = "currency|currencies|ccy|coin|asset"
+_KNOWN = (
+    "account|address|wallet|target|customer|supplier|vendor|merchant"
+    "|party|user|employee|email"
 )
-#: Wider lists: with one of these names the request does say it, whatever it means.
-_SAYS_HOW_MUCH = re.compile(
-    rf"(?:^|_)(?:{_AMOUNT}|qty|value|units|drops|notional|cost|limit|credits)(?:_|$)"
+_OF_THE_PAYMENT = re.compile(rf"(?:^|_)(?:to|{_WHOM}|{_AMOUNT}|{_MONEY})(?:_|$)")
+_HOW_MUCH = re.compile(rf"(?:^|_)(?:{_AMOUNT}|cost|notional)(?:_|$)")
+_MAY_SAY_HOW_MUCH = re.compile(
+    rf"(?:^|_)(?:{_AMOUNT}|cost|notional|qty|value|units|drops|credits)(?:_|$)"
 )
-_SAYS_WHOM = re.compile(
-    rf"(?:^|_)(?:{_WHOM}|account|address|wallet|target|customer|supplier|vendor|merchant"
-    r"|party|user|employee|email)(?:_|$)|^to(?:_|$)|(?:pay|payable|send|transfer|ship)_to$"
-)
-_SHORT, _MOST = 80, 3
+_CURRENCY = re.compile(rf"(?:^|_)(?:{_MONEY})(?:_|$)")
+_TO = r"^to(?:_|$)|(?:pay|payable|send|transfer|ship)_to$"
+_SAYS_WHOM = re.compile(rf"(?:^|_)(?:{_WHOM}|{_KNOWN})(?:_|$)|{_TO}")
+_WHO_GETS = re.compile(rf"(?:^|_)(?:{_WHOM})(?:_|$)|{_TO}")
+_WHO_PAYS = re.compile(r"(?:^|_)(?:from|source|sender|payer|debit|debtor)(?:_|$)")
+_PAYER = re.compile(r"from|sender|payer|debtor")
+_DATE = re.compile(r"(?:^|_)(?:date|dates)(?:_|$)")
+_ACCOUNT = re.compile(rf"(?:^|_)(?:{_WHOM}|{_KNOWN})(?:_|$)")
 _TARGETS = frozenset({"server", "tool", "calls.server", "calls.tool"})
 _parts: Callable[[str], list[str]] = re.compile(r"[.\[\]]+").split
 _MIXED = "{} mixes letters of {}, and some of them look alike: compare it sign by sign."
@@ -71,39 +77,44 @@ def _is_whom(path: str) -> bool:
     return _is_said(_SAYS_WHOM, path)
 
 
-def _values(arguments: Mapping[str, Any]) -> dict[str, Any]:
-    """Each value that is there with its path, also inside a JSON text."""
-    rows = (
-        row
-        for name, value in arguments.items()
-        for row in rows_of(opened(value), name=name)
-    )
-    return {row.name: row.value for row in rows if row.value not in (None, "", [], {})}
+def names_an_amount(path: str) -> bool:
+    """Whether ``path`` says how much, whatever stands there."""
+    return _is_said(_HOW_MUCH, path)
 
 
-def payment_of(arguments: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
-    """What arbora takes for the amount and for the recipient, by argument.
+def may_be_an_amount(path: str) -> bool:
+    """The same with the names that say it only when a number stands there."""
+    return _is_said(_MAY_SAY_HOW_MUCH, path)
 
-    It goes by the names. A person sees the argument, so they notice a wrong one.
+
+def names_a_currency(path: str) -> bool:
+    return _is_said(_CURRENCY, path)
+
+
+def _side(words: str) -> str:
+    """Which side of a payment one name speaks of; who pays comes before who gets it."""
+    if _WHO_PAYS.search(words):
+        return "paid_from"
+    return "recipient" if _WHO_GETS.search(words) else ""
+
+
+def side_of(path: str) -> str:
+    """``recipient`` or ``paid_from``, or nothing when ``path`` names neither.
+
+    The innermost name that takes a side decides: ``source.payee`` gets the money and
+    ``payer.account`` does not. An account that takes no side counts as the recipient.
     """
-    values = _values(arguments)
-    facts = {"amount": _SAYS_HOW_MUCH, "recipient": _SAYS_WHOM}
-    return {
-        fact: {name: v for name, v in values.items() if _is_said(words, name)}
-        for fact, words in facts.items()
-    }
+    names = list(map(words_of, _parts(path)))
+    if any(map(_DATE.search, names)):
+        return ""
+    side = next(filter(None, map(_side, reversed(names))), "")
+    account = any(map(_ACCOUNT.search, names))
+    said = {"": account, "recipient": True, "paid_from": account or _is_payer(names)}
+    return (side or "recipient") if said[side] else ""
 
 
-def payment_line(payment: Mapping[str, Mapping[str, Any]], nothing: str) -> str:
-    """``Amount: 5 (amount). Recipient: not named, shop decides.``"""
-    said = {fact: _said(found) or nothing for fact, found in payment.items()}
-    return " ".join(f"{fact.capitalize()}: {text}." for fact, text in said.items())
-
-
-def _said(found: Mapping[str, Any]) -> str:
-    shown = [f"{str(value)[:_SHORT]} ({name})" for name, value in found.items()]
-    rest = [f"{len(shown) - _MOST} more"] if len(shown) > _MOST else []
-    return ", ".join(shown[:_MOST] + rest)
+def _is_payer(names: list[str]) -> bool:
+    return any(map(_PAYER.fullmatch, names))
 
 
 def _scripts_of(text: str) -> list[str]:
@@ -124,5 +135,9 @@ def mixed_letters(target: Mapping[str, str], arguments: Mapping[str, Any]) -> li
 
     A Cyrillic letter in a Latin name looks like the name of somebody else.
     """
-    whom = {name: value for name, value in arguments.items() if _is_whom(name)}
+    whom = {
+        json.dumps(name, ensure_ascii=False): value
+        for name, value in arguments.items()
+        if _is_whom(name)
+    }
     return list(filter(None, starmap(_mixed, {**target, **whom}.items())))
