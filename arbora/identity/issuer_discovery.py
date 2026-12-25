@@ -13,8 +13,10 @@ import time
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from arbora.core.kept_keys import ISSUER_KEY_RING_PATH
+
 from .engine import IdentityUnavailable
-from .issuer import ISSUER_KEY_RING_PATH, IssuerSettings
+from .issuer import IssuerSettings
 from .ports import SigningKeyStore
 
 DEFAULT_OVERLAP_S = 86_400

@@ -14,9 +14,9 @@ from joserfc import jwt
 from joserfc.errors import JoseError
 from joserfc.jwk import KeySet, KeySetSerialization, RSAKey
 
+from arbora.core.kept_keys import ISSUER_KEY_RING_PATH
 from arbora.identity import own_keys
 from arbora.identity.deployment_settings import own_issuer
-from arbora.identity.issuer import ISSUER_KEY_RING_PATH
 from arbora.identity.own_keys import (
     OVERLAP_SECONDS,
     SESSION_KEY_PATH,

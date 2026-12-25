@@ -13,12 +13,13 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from arbora.core.kept_keys import ISSUER_KEY_RING_PATH
+
 from .engine import IdentityUnavailable, Resolution, _text
 from .ports import CredentialAuthority, CredentialState, SigningKeyStore
 
 ACCESS_TOKEN_MAX_SECONDS = 300
 _SESSION_REF = re.compile(r"[A-Za-z0-9_:-]{1,128}")
-ISSUER_KEY_RING_PATH = "arbora/identity/issuer-signing-keys"
 
 
 @dataclass(frozen=True, slots=True)

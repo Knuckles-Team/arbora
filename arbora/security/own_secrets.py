@@ -3,16 +3,22 @@
 A declaration of a fleet server can name a secret reference. arbora's own client
 secret, the engine secret and the keys that arbora signs or seals with are never the
 answer to such a reference, whatever the deployment's fleet file says. The check looks
-at the name and at the value, so another spelling or an alias changes nothing.
+at the name and at the value, so another spelling or an alias changes nothing. The keys
+that arbora made and keeps itself (``arbora.core.kept_keys``) are covered in both ways,
+in the vault and in their files.
 """
 
 from __future__ import annotations
 
 import hmac
 from collections.abc import Iterator, Mapping
+from contextlib import suppress
+from posixpath import normpath
 from typing import Any
+from urllib.parse import unquote
 
 from arbora.core.environment import read_reference
+from arbora.core.kept_keys import KEPT_KEYS, kept_key_folder
 
 __all__ = ["OWN_REFERENCES", "OWN_SECRETS", "is_own_value", "names_own_secret"]
 
@@ -56,6 +62,32 @@ OWN_REFERENCES = frozenset(
 _ENV = "env://"
 
 
+def _is_kept_key(reference: str) -> bool:
+    """Whether the path of ``reference`` ends as the place of a key that arbora keeps.
+
+    The field, the version and the mount before the path make no other key of it.
+    """
+    path = unquote(reference.partition("://")[2]).partition("#")[0].partition("?")[0]
+    parts = normpath(f"/{path}").strip("/").split("/")
+    files = [str(kept_key_folder() / key.rsplit("/", 1)[-1]) for key in KEPT_KEYS]
+    places = [place.strip("/").split("/") for place in (*KEPT_KEYS, *files)]
+    return any(parts[-len(place) :] == place for place in places)
+
+
+def _kept_values() -> Iterator[str]:
+    """The keys that arbora made; one that was never made holds nothing."""
+    if str(read_reference("SECRETS_VAULT_URL", None) or "").strip():
+        from arbora.security.secrets import create_secrets_client
+
+        read = create_secrets_client().backend.get
+        yield from (str(read(key) or "").strip() for key in KEPT_KEYS)
+        return
+    for key in KEPT_KEYS:
+        with suppress(FileNotFoundError):
+            name = key.rsplit("/", 1)[-1]
+            yield (kept_key_folder() / name).read_text(encoding="ascii").strip()
+
+
 def _references(config: Any) -> Iterator[str]:
     """The configured references of arbora's own secrets."""
     from arbora.security.settings import security_settings
@@ -66,6 +98,12 @@ def _references(config: Any) -> Iterator[str]:
         yield str(config.declared_value(name) or "").strip()
 
 
+def _is_known(asked: set[str], config: Any) -> bool:
+    """Whether one of the references is configured for arbora, or is a key it keeps."""
+    known = not asked.isdisjoint(filter(None, _references(config)))
+    return known or any(map(_is_kept_key, asked))
+
+
 def names_own_secret(reference: str, config: Any) -> bool:
     """Whether ``reference`` names a secret of arbora itself, directly or by alias."""
     alias = reference.removeprefix(_ENV)
@@ -73,7 +111,7 @@ def names_own_secret(reference: str, config: Any) -> bool:
         return True
     mapped = (getattr(config, "mcp_fleet_secret_refs", None) or {}).get(alias)
     asked = {reference, str(mapped or reference)}
-    return not asked.isdisjoint(filter(None, _references(config)))
+    return _is_known(asked, config)
 
 
 def _values(config: Any) -> Iterator[str]:
@@ -85,6 +123,7 @@ def _values(config: Any) -> Iterator[str]:
         yield str(read_reference(name, None) or "")
     for reference in filter(None, _references(config)):
         yield str(resolve_runtime_secret_reference(reference) or "")
+    yield from _kept_values()
 
 
 def is_own_value(value: str, config: Any) -> bool:
@@ -92,7 +131,9 @@ def is_own_value(value: str, config: Any) -> bool:
 
     An own secret that cannot be read raises: no answer is not a "no".
     """
-    given = value.encode()
+    given = value.strip().encode()
     return any(
-        hmac.compare_digest(given, own.encode()) for own in _values(config) if own
+        hmac.compare_digest(given, own.strip().encode())
+        for own in _values(config)
+        if own.strip()
     )

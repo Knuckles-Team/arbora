@@ -23,9 +23,15 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from arbora.core.environment import read_env
+from arbora.core.kept_keys import (
+    ISSUER_KEY_RING_PATH,
+    KEPT_KEYS,
+    PLAN_SEAL_KEY_PATH,
+    SESSION_KEY_PATH,
+    kept_key_folder,
+)
 
 from .engine import IdentityUnavailable
-from .issuer import ISSUER_KEY_RING_PATH
 
 __all__ = [
     "OVERLAP_SECONDS",
@@ -46,9 +52,6 @@ __all__ = [
     "signing_key_name",
 ]
 
-SESSION_KEY_PATH = "arbora/identity/web-session-key"
-#: Kept, because a restart must not lose a call that a person has approved.
-PLAN_SEAL_KEY_PATH = "arbora/identity/plan-seal-key"
 _PRIVATE_MEMBERS = frozenset({"d", "p", "q", "dp", "dq", "qi", "oth", "k"})
 #: How long the key before the present one still checks tokens. They live 300 seconds; the
 #: rest is for a connector that keeps the public keys for a while.
@@ -143,9 +146,7 @@ def own_key_store() -> KeyStore:
         from arbora.security.secrets import create_secrets_client
 
         return create_secrets_client().backend
-    from arbora.core.settings import data_dir
-
-    return KeyFiles(data_dir() / "identity" / "keys")
+    return KeyFiles(kept_key_folder())
 
 
 def _place(store: KeyStore) -> str:
@@ -203,7 +204,7 @@ def _new_key(path: str) -> str:
 
 
 def make_own_keys(
-    paths: Iterable[str] = (ISSUER_KEY_RING_PATH, SESSION_KEY_PATH, PLAN_SEAL_KEY_PATH),
+    paths: Iterable[str] = KEPT_KEYS,
     *,
     store: KeyStore | None = None,
     again: bool = False,

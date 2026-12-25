@@ -12,6 +12,7 @@ import pytest
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops.workspace_files import handle_files_delete, handle_files_write
+from arbora.core.kept_keys import KEPT_KEYS, kept_key_folder
 from arbora.core.settings import RuntimeConfig, mcp_config_path
 from arbora.fleet.server_admin import ServerAdmin
 from arbora.fleet.server_registry import (
@@ -270,6 +271,46 @@ def test_an_own_reference_that_only_the_host_holds_is_known(
     assert names_own_secret("env://HOST_ONLY_SECRET", host)
     assert is_own_value("the-host-only-value", host)
     assert not names_own_secret("env://HOST_ONLY_SECRET", other)
+
+
+@pytest.mark.parametrize("key", KEPT_KEYS)
+def test_a_key_that_arbora_keeps_is_known_by_its_place_and_by_its_value(
+    key: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The first start makes these keys, so no setting names them."""
+    monkeypatch.setenv("ARBORA_DATA_DIR", str(tmp_path))
+    monkeypatch.delenv("SECRETS_VAULT_URL", raising=False)
+    config = RuntimeConfig()
+    assert not own_secrets.is_own_value("a key", config)
+    file = kept_key_folder() / key.rsplit("/", 1)[-1]
+    file.parent.mkdir(parents=True)
+    file.write_text("a key\n")
+    assert own_secrets.is_own_value("a key", config)
+    assert not own_secrets.is_own_value("another key", config)
+    for reference in (
+        f"vault://{key}",
+        f"vault://kv/data/{key}#value@2",
+        f"file://{file}",
+        f"file://{file.parent}/other/../{file.name}",
+    ):
+        assert own_secrets.names_own_secret(reference, config), reference
+    for reference in (f"vault://{key}-of-shop", "vault://shop/plan-seal-key"):
+        assert not own_secrets.names_own_secret(reference, config), reference
+    config.mcp_fleet_secret_refs = {"SHOP_KEY": f"secret://{key}"}
+    assert own_secrets.names_own_secret("env://SHOP_KEY", config)
+
+
+def test_a_kept_key_in_the_vault_is_known_by_its_value(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from arbora.security import secrets as store
+
+    held = {KEPT_KEYS[-1]: "sealing"}
+    client = SimpleNamespace(backend=SimpleNamespace(get=held.get))
+    monkeypatch.setenv("SECRETS_VAULT_URL", "https://vault.example.test")
+    monkeypatch.setattr(store, "create_secrets_client", lambda: client)
+    assert own_secrets.is_own_value("sealing", RuntimeConfig())
+    assert not own_secrets.is_own_value("other", RuntimeConfig())
 
 
 @pytest.mark.asyncio

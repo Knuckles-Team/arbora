@@ -10,8 +10,8 @@ from typing import Any
 
 import pytest
 
+from arbora.core.kept_keys import ISSUER_KEY_RING_PATH
 from arbora.identity.cli import CommandRefused
-from arbora.identity.issuer import ISSUER_KEY_RING_PATH
 from arbora.identity.oidc_transport import HttpOidcTransport
 from arbora.identity.own_keys import (
     KeyFiles,
