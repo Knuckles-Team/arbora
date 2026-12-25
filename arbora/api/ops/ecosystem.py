@@ -28,6 +28,7 @@ from arbora.api.ops import _common
 from arbora.api.ops._common import Params, build_read_op
 from arbora.api.ops.nested_invoke import invoke_registered
 from arbora.api.registry import OpSpec
+from arbora.core.foreign_words import ForeignWords, Unknown
 
 SCOPE = "fleet:read"
 SERVICES = "services"
@@ -262,14 +263,16 @@ class IncidentsListParams(Params):
     limit: int = Field(default=50, ge=1, le=100)
 
 
-class IncidentRow(Params):
+class IncidentRow(Params, ForeignWords):
     """One incident as the source system holds it (ARBORA-OPS-R977)."""
+
+    foreign = ("state", "severity")
 
     incident_id: str = Field(min_length=1, max_length=256)
     #: The affected connector or component, or null.
     subject: str | None = Field(default=None, min_length=1, max_length=256)
-    state: Literal["open", "resolved"]
-    severity: Literal["low", "medium", "high"]
+    state: Literal["open", "resolved"] | Unknown
+    severity: Literal["low", "medium", "high"] | Unknown
     opened_at_ms: int = Field(ge=0, strict=True)
 
 
@@ -283,11 +286,9 @@ class IncidentsResult(Params):
 
 
 def _severity(row: Mapping[str, Any], declared: Mapping[str, str]) -> str:
-    """The severity the source connector's declared mapping gives its urgency."""
-    mapped = declared.get(str(row.get("urgency")))
-    if mapped is None:
-        raise OperationRefused("UNAVAILABLE", {"reason": "urgency has no declared map"})
-    return mapped
+    """The severity the connector's declared mapping gives an urgency, else its own word."""
+    word: Any = row.get("urgency")
+    return declared.get(word, word)
 
 
 async def handle_incidents_list(

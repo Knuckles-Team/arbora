@@ -82,12 +82,22 @@ async def test_incidents_list_maps_severity_and_filters_by_state() -> None:
     assert [i["incident_id"] for i in resolved["items"]] == ["i2"]
     assert source.asked[-1] == {"state": "resolved", "cursor": "c", "limit": 7}
     assert resolved["next_cursor"] == "n"
-    # An urgency the connector's declared map lacks is refused, never guessed.
-    with pytest.raises(OperationRefused) as unmapped:
-        await ecosystem.handle_incidents_list(
-            _context(_Source([_row("i9", "9")], MAP)), {}, op
-        )
-    assert unmapped.value.code == "UNAVAILABLE"
     with pytest.raises(OperationRefused) as unbound:
         await ecosystem.handle_incidents_list(_context(None), {}, op)
     assert unbound.value.code == "UNAVAILABLE"
+
+
+@pytest.mark.spec("ARBORA-OPS-R905")
+@pytest.mark.asyncio
+async def test_an_urgency_without_a_declared_severity_is_unknown() -> None:
+    op: Any = None  # the handler does not read it
+    # An urgency the connector's declared map lacks is unknown, never guessed.
+    mixed = _context(_Source([_row("i1", "1"), _row("i9", "severe")], MAP))
+    shown = (await ecosystem.handle_incidents_list(mixed, {}, op))["value"]["items"]
+    assert [row["severity"] for row in shown] == ["high", "unknown"]
+    assert shown[1]["unknown_words"] == {"severity": "severe"}
+    with pytest.raises(OperationRefused) as unmapped:
+        await ecosystem.handle_incidents_list(
+            _context(_Source([{**_row("i9", "9"), "urgency": None}], MAP)), {}, op
+        )
+    assert unmapped.value.code == "UNAVAILABLE"

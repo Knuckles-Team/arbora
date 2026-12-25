@@ -1375,6 +1375,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T9498 [US1] ARBORA-OPS-R896.12 A delivery write whose answer is lost is unknown, never absent. Size: S, 1 PR, 4 hours.
 - [ ] T9501 [US1] ARBORA-OPS-R042.7 One list names the keys that are secret in any text. Size: S, 1 PR, 2 hours.
 - [ ] T9502 [US1] ARBORA-OPS-R042.8 The list of key forms comes from the SDK. Size: S, 1 PR, 2 hours.
+- [ ] T9503 [US1] ARBORA-OPS-R905 A word of another system that this version does not know never hides a list. Size: S, 1 PR, 4 hours.
 - [ ] T9477 [US1] ARBORA-OPS-R020.6.13 Work on a submission instead of only storing it.
 - [ ] T9478 [US1] ARBORA-OPS-R009.4.1 Name the right that the engine misses.
 - [ ] T9479 [US1] ARBORA-OPS-R931.3 Offer operations with an administration grant to arbora and the local person only.

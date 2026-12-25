@@ -19,6 +19,7 @@ import logging
 import uuid
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
+from types import MappingProxyType
 from typing import Any, NamedTuple, cast
 
 from scion_sdk.ingest.service import KnowledgeIngest
@@ -355,6 +356,21 @@ def _job_cause(item: Mapping[str, Any]) -> tuple[str | None, str | None]:
     if item.get("status") == "cancelled":
         return "cancelled", None
     return _parse_error_ref(item.get("error_ref"))
+
+
+#: The status of a WorkItem as a job shows it. Any other word is unknown to this version.
+_JOB_STATUS: Mapping[str, IngestJobStatus] = MappingProxyType(
+    {
+        "submitted": "queued",
+        "ready": "queued",
+        "leased": "running",
+        "running": "running",
+        "succeeded": "completed",
+        "failed": "failed",
+        "cancelled": "failed",
+        "dead_letter": "failed",
+    }
+)
 
 
 def _job_times(item: Mapping[str, Any], status: str) -> tuple[int | None, int | None]:
@@ -814,26 +830,23 @@ class ConnectorIngestRunner:
         tenant: str, job_id: str, item: Mapping[str, Any]
     ) -> IngestJobRecord:
         """One WorkItem as a job record: its kind, source, state and times (ARBORA-OPS-R971)."""
-        mapped: dict[str, IngestJobStatus] = {
-            "succeeded": "completed",
-            "failed": "failed",
-            "cancelled": "failed",
-            "leased": "running",
-        }
-        status = mapped.get(str(item.get("status")), "queued")
+        word = str(item.get("status", ""))
+        status = _JOB_STATUS.get(word, word)
         kind, source = _job_kind_and_source(item)
         created, finished = _job_times(item, status)
         reason, engine_code = _job_cause(item)
-        return IngestJobRecord(
-            job_id=job_id,
-            tenant=tenant,
-            status=status,
-            source_id=source,
-            kind=kind,
-            created_at_ms=created,
-            finished_at_ms=finished,
-            reason=reason,
-            engine_code=engine_code,
+        return IngestJobRecord.model_validate(
+            {
+                "job_id": job_id,
+                "tenant": tenant,
+                "status": status,
+                "source_id": source,
+                "kind": kind,
+                "created_at_ms": created,
+                "finished_at_ms": finished,
+                "reason": reason,
+                "engine_code": engine_code,
+            }
         )
 
     @contextmanager

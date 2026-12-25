@@ -20,6 +20,7 @@ from arbora.api.ops._common import Params, build_read_op
 from arbora.api.ops.engine_calls import engine_send, unavailable
 from arbora.api.ops.finance import _authority  # noqa: PLC2701
 from arbora.api.registry import OpSpec
+from arbora.core.foreign_words import UNKNOWN, ForeignWords, Unknown
 
 ReceiptKind = Literal["alert_delivery", "schedule_run", "dca_proposal"]
 ReceiptState = Literal["due", "claimed", "delivered", "completed", "missed", "failed"]
@@ -31,11 +32,11 @@ class ReceiptsListParams(Params):
     limit: int = Field(default=50, ge=1, le=200)
 
 
-class ReceiptItem(Params):
+class ReceiptItem(Params, ForeignWords):
     receipt_id: str
     event_id: str
     kind: str
-    state: ReceiptState
+    state: ReceiptState | Unknown
     mode: str
     occurred_at: str
     channel: str
@@ -103,19 +104,28 @@ class LedgerListParams(Params):
         return value
 
 
-class LedgerEntry(Params):
+def _code_fits(status: str, code: str | None) -> bool:
+    """A settled entry has no refusal code and any other has one; of a new state nobody knows."""
+    return status == UNKNOWN or (status == "settled") == (code is None)
+
+
+class LedgerEntry(Params, ForeignWords):
+    foreign = ("direction", "status")
+
     entry_id: str = Field(pattern=read_models.ID_PATTERN)
-    direction: Literal["credit", "debit"]
+    direction: Literal["credit", "debit"] | Unknown
     amount: read_models.Decimal
     currency: read_models.Currency
-    status: LedgerStatus
+    status: LedgerStatus | Unknown
     refusal_code: str | None = Field(max_length=64)
     at_ms: int = Field(ge=0)
 
     @model_validator(mode="after")
     def _refusal_code_follows_status(self) -> LedgerEntry:
-        if (self.status == "settled") != (self.refusal_code is None):
-            raise ValueError("refusal_code is set exactly when status is not settled")
+        if not _code_fits(self.status, self.refusal_code):
+            raise ValueError(
+                "refusal_code is set exactly when a known status is not settled"
+            )
         return self
 
 

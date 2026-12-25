@@ -25,6 +25,7 @@ from arbora.api.registry import (
     Verb,
 )
 from arbora.core.agent_names import OWN_WORK_SCOPE
+from arbora.core.foreign_words import ForeignWords, Unknown
 from arbora.core.run_limit_fields import RUN_LIMIT_NOT_ENFORCED, named_run_limit
 
 
@@ -100,12 +101,12 @@ _TASK_STATE: Mapping[str, TaskState] = MappingProxyType(
 )
 
 
-class TaskRecord(Params):
+class TaskRecord(Params, ForeignWords):
     """One agent task as list and get both serve it (ARBORA-OPS-R967)."""
 
     task_id: str = Field(min_length=1, max_length=80)
     agent_id: str | None = Field(default=None, min_length=1, max_length=256)
-    state: TaskState
+    state: TaskState | Unknown
     step: int = Field(ge=0, strict=True)
     updated_at_ms: int | None = Field(default=None, ge=0, strict=True)
     error_code: str | None = Field(default=None, min_length=1, max_length=128)
@@ -117,15 +118,20 @@ def task_record(task: Any) -> dict[str, Any]:
     body = task.model_dump(mode="json", by_alias=True)
     arbora = (body.get("metadata") or {}).get("arbora") or {}
     routing = arbora.get("routing") or {}
-    state = _TASK_STATE[body["status"]["state"]]
-    record = TaskRecord(
-        task_id=body["id"],
-        agent_id=routing.get("agentName"),
-        state=state,
-        step=arbora.get("step", 0),
-        updated_at_ms=arbora.get("updatedAtMs"),
-        error_code=(arbora.get("errorCode") or "FAILED") if state == "failed" else None,
-        run_id=arbora.get("runId"),
+    word = body["status"]["state"]
+    state = _TASK_STATE.get(word, word)
+    record = TaskRecord.model_validate(
+        {
+            "task_id": body["id"],
+            "agent_id": routing.get("agentName"),
+            "state": state,
+            "step": arbora.get("step", 0),
+            "updated_at_ms": arbora.get("updatedAtMs"),
+            "error_code": (
+                (arbora.get("errorCode") or "FAILED") if state == "failed" else None
+            ),
+            "run_id": arbora.get("runId"),
+        }
     )
     return record.model_dump(mode="json")
 

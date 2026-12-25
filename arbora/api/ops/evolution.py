@@ -28,6 +28,7 @@ from arbora.api.ops._common import Params, build_read_op, build_write_op
 from arbora.api.ops.engine_calls import engine_send
 from arbora.api.registry import Confirm, OpSpec
 from arbora.api.registry.offer import not_offered
+from arbora.core.foreign_words import ForeignWords, Unknown
 
 __all__ = [
     "handle_loops_pause",
@@ -176,13 +177,13 @@ def _encode_cursor(item: Mapping[str, Any]) -> str:
     return base64.urlsafe_b64encode(raw).decode()
 
 
-class ScheduleItem(Params):
+class ScheduleItem(Params, ForeignWords):
     """One schedule as the engine serves it (ARBORA-OPS-R966): eight keys, no others."""
 
     id: str = Field(min_length=1, max_length=256)
     name: str = Field(min_length=1, max_length=256)
     agent_id: str | None = Field(default=None, min_length=1, max_length=256)
-    state: Literal["active", "paused", "awaiting_owner"]
+    state: Literal["active", "paused", "awaiting_owner"] | Unknown
     expression: str = Field(min_length=1, max_length=1024)
     next_run_ms: int | None = Field(default=None, ge=0, strict=True)
     budget_seconds: int | None = Field(default=None, ge=0, strict=True)
@@ -193,6 +194,10 @@ class ScheduleItem(Params):
 _SCHEDULE_STATES = MappingProxyType(
     {"enabled": "active", "paused": "paused", "awaiting_owner": "awaiting_owner"}
 )
+
+
+def _schedule_state(word: Any) -> Any:
+    return _SCHEDULE_STATES.get(str(word), word)
 
 
 def _expression(spec: Any) -> str | None:
@@ -210,7 +215,7 @@ def _schedule_item(row: Mapping[str, Any]) -> dict[str, Any]:
                 "id": row.get("name"),
                 "name": row.get("name"),
                 "agent_id": row.get("owner"),
-                "state": _SCHEDULE_STATES.get(str(row.get("state"))),
+                "state": _schedule_state(row.get("state")),
                 "expression": _expression(row.get("spec")),
                 "next_run_ms": None,
                 "budget_seconds": row.get("max_run_s"),
@@ -269,8 +274,10 @@ class MetricWindow(Params):
     end_ms: int = Field(strict=True)
 
 
-class ProposalItem(Params):
+class ProposalItem(Params, ForeignWords):
     """One proposal row as the engine serves it (ARBORA-OPS-R981); nothing is defaulted."""
+
+    foreign = ("progress_state",)
 
     id: str
     state: str
@@ -282,7 +289,7 @@ class ProposalItem(Params):
     config_digest: str | None = _Text
     source_run_ids: list[str] = Field(max_length=200)
     trace_digests: list[str] = Field(max_length=200)
-    progress_state: Literal["awaiting_runs", "measuring", "evaluated"]
+    progress_state: Literal["awaiting_runs", "measuring", "evaluated"] | Unknown
     coverage: RunCoverage
     metric_window: MetricWindow | None
     schema_revision: int = Field(ge=1, strict=True)

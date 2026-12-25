@@ -48,6 +48,7 @@ from arbora.api.registry import (
     OpSpec,
     Verb,
 )
+from arbora.core.foreign_words import ForeignWords, Unknown
 
 #: Re-exported so ``registry_factory.get_registry()`` can resolve each
 #: ``Composite(handler="arbora.api.ops.ingest.<name>")`` binding from this
@@ -147,7 +148,7 @@ class IngestJobStatusParams(_Params):
     job_id: str = Field(min_length=1, max_length=256)
 
 
-class IngestJobRecordValue(_Params):
+class IngestJobRecordValue(_Params, ForeignWords):
     """One job as ``ingest.jobs.status`` and ``ingest.jobs.list`` serve it (ARBORA-OPS-R971)."""
 
     job_id: str = Field(min_length=1)
@@ -161,7 +162,7 @@ class IngestJobRecordValue(_Params):
         "distill",
         "sync",
     ]
-    state: Literal["queued", "running", "completed", "failed"]
+    state: Literal["queued", "running", "completed", "failed"] | Unknown
     created_at_ms: int | None = Field(default=None, ge=0)
     #: Null until ``state`` is ``completed`` or ``failed``.
     finished_at_ms: int | None = Field(default=None, ge=0)

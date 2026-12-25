@@ -312,12 +312,14 @@ async def test_proposal_row_shapes_are_closed_and_malformed_rows_refuse(
     assert first["trace_digests"] == ["a" * 64, "b" * 64]
     assert first["metric_window"] == {"start_ms": 10, "end_ms": 20}
     assert second["technique"] is None and third["metric_window"] is None
+    new = evolution.ProposalItem.model_validate({**first, "progress_state": "done"})
+    assert new.unknown_words == {"progress_state": "done"}
     for bad in (
         {"revision": -1},
         {"technique": ""},
         {"trace_digests": ["a" * 64]},  # one digest for each run id
         {"trace_digests": ["A" * 64, "b" * 64]},
-        {"progress_state": "done"},
+        {"progress_state": None},
         {"schema_revision": 0},
         {"source_run_ids": [f"r{n}" for n in range(201)]},
     ):
@@ -379,7 +381,7 @@ async def test_schedules_list_items_carry_agent_state_and_budgets(
     }
     assert waiting["agent_id"] == "alice" and waiting["state"] == "paused"
     assert waiting["expression"] == '{"cron":{"hour":"*","minute":"0"}}'
-    for bad in ({"state": "running"}, {"max_tokens": "many"}, {"spec": None}):
+    for bad in ({"state": None}, {"max_tokens": "many"}, {"spec": None}):
         broken = _context(
             _Client({"AnalyticsJob": {"schedules": [_schedule_row("x", **bad)]}}),
             monkeypatch,

@@ -12,15 +12,30 @@ from typing import Final
 
 __all__ = ["SECRET_SHAPES"]
 
+#: Words of ordinary sentences about sign-in, all of eight letters or more: a shorter word
+#: is never taken for a key.
+_BEARER_WORDS: Final = (
+    "authentication",
+    "authorization",
+    "challenge",
+    "credential",
+    "credentials",
+    "identity",
+    "required",
+    "validation",
+    "verification",
+)
+
 SECRET_SHAPES: Final[tuple[re.Pattern[str], ...]] = (
     re.compile(
         r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----",
         re.DOTALL,
     ),
-    # A plain word after "bearer", as in "bearer authentication.", is no key.
+    # Only these words after "bearer" are no key; any other word is masked.
     re.compile(
-        r"\b[Bb][Ee][Aa][Rr][Ee][Rr]\s+(?![A-Za-z][a-z]{0,18}\.?(?![A-Za-z0-9._~+/=-]))"
-        r"[A-Za-z0-9._~+/=-]{8,}"
+        r"\bBearer\s+(?!(?:" + "|".join(_BEARER_WORDS) + r")\.?(?![A-Za-z0-9._~+/=-]))"
+        r"[A-Za-z0-9._~+/=-]{8,}",
+        re.IGNORECASE,
     ),
     re.compile(r"\bsk-[A-Za-z0-9_-]{16,}"),
     re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),

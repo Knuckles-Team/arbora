@@ -370,8 +370,11 @@ async def test_job_records_carry_closed_state_kind_and_times() -> None:
     )
     assert len(listed.value.jobs) == 4
     IngestJobStatusResult.model_validate({"value": values[0]})
-    with pytest.raises(ValueError):
-        IngestJobStatusResult.model_validate({"value": {**values[0], "state": "ready"}})
+    new = IngestJobStatusResult.model_validate(
+        {"value": {**values[0], "state": "ready"}}
+    )
+    assert new.value.state == "unknown"
+    assert new.value.unknown_words == {"state": "ready"}
     with pytest.raises(ValueError):
         IngestJobStatusResult.model_validate({"value": {**values[0], "extra": 1}})
 
@@ -442,7 +445,14 @@ async def test_drift_class_vocabulary_and_quarantine_list_carry_reason_without_p
         )
     )["value"]["drift"]
     assert "payload" not in leaky
-    for bad in (drift("unknown"), drift("rename", state="x")):
+    new_words = Runner([drift("split"), drift("rename", state="parked")])
+    split, parked = (await list_drift(_context(runner=new_words), {}, None))["value"][
+        "drift"
+    ]
+    assert (split["class"], split["state"]) == ("unknown", "open")
+    assert split["unknown_words"] == {"class": "split"}
+    assert (parked["class"], parked["state"]) == ("rename", "unknown")
+    for bad in (drift(None), drift("rename", state=None)):
         with pytest.raises(OperationRefused) as refused:
             await list_drift(_context(runner=Runner([bad])), {}, None)
         assert refused.value.code == "UNAVAILABLE"
@@ -467,7 +477,7 @@ async def test_drift_class_vocabulary_and_quarantine_list_carry_reason_without_p
     spec = {op.id: op for op in operations()}["ingest.quarantine.list"]
     assert spec.scopes == frozenset({"kg:read"}) and spec.effect.value == "read"
 
-    # A payload-bearing or unknown reason is refused, never passed on.
+    # A payload is never passed on, neither as a field nor as the text of a new reason.
     class Leaky(Runner):
         async def list_quarantine(self, **_: Any) -> Any:
             return {
@@ -475,15 +485,22 @@ async def test_drift_class_vocabulary_and_quarantine_list_carry_reason_without_p
                     {
                         "record_id": "r",
                         "source_id": "s",
-                        "reason_code": "X",
+                        "reason_code": "text of the document",
                         "at_ms": 1,
                         "payload": "p",
                     }
                 ]
             }
 
-    with pytest.raises(OperationRefused):
-        await list_quarantine(_context(runner=Leaky([])), {}, None)
+    (row,) = (await list_quarantine(_context(runner=Leaky([])), {}, None))["value"][
+        "items"
+    ]
+    assert row == {
+        "record_id": "r",
+        "source_id": "s",
+        "reason_code": "unknown",
+        "at_ms": 1,
+    }
     # No runner bound.
     with pytest.raises(OperationRefused) as none:
         await list_quarantine(_context(runner=None), {}, None)

@@ -278,6 +278,13 @@ def test_a_key_in_running_text_is_masked(start: str, length: int) -> None:
 
 
 @pytest.mark.spec("ARBORA-OPS-R042.7")
+@pytest.mark.parametrize("word", ["abcdefgh", "requirement", "authenticationx"])
+def test_a_word_after_bearer_that_nobody_listed_is_masked(word: str) -> None:
+    masked, count = default_output_redactor(f"it sent bearer {word} to the server")
+    assert count == 1 and word not in masked
+
+
+@pytest.mark.spec("ARBORA-OPS-R042.7")
 def test_ordinary_text_stays_as_it_is() -> None:
     import base64
     import hashlib
