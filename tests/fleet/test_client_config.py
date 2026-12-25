@@ -22,6 +22,7 @@ from arbora.fleet.client_toolsets import (
     open_tool_client,
     remote_toolset_provider,
 )
+from arbora.fleet.external_transport import checked_client_factory
 from arbora.fleet.reachable_address import AddressRefused
 from arbora.fleet.server_registry import install_registry_view
 from tests.fleet.external_support import (
@@ -145,6 +146,35 @@ async def test_a_toolset_of_a_url_follows_no_redirect(
             pass
     assert first.requests
     assert other.requests == []
+
+
+def _of_a_toolset(hosts: tuple[str, ...]) -> Any:
+    trust = SimpleNamespace(httpx_kwargs=lambda: {"verify": True})
+    return client_toolsets._http_client_factory(trust, 5.0, hosts)
+
+
+@pytest.mark.parametrize("factory", [_of_a_toolset, checked_client_factory])
+async def test_nobody_can_ask_the_client_to_follow_a_redirect(
+    factory: Any, server: tuple[str, SpyApp]
+) -> None:
+    url, other = server
+    first = redirect_app(url)
+    asked = {"headers": {"X-Notes": "one"}, "follow_redirects": True}
+    with serve(first) as base:
+        async with factory(NAMED)(**asked) as client:
+            assert (await client.get(f"{base}/mcp")).status_code == 307
+    assert first.requests[0]["x-notes"] == "one"
+    assert other.requests == []
+
+
+def test_each_call_to_a_server_of_the_file_asks_first(tmp_path: Path) -> None:
+    path = tmp_path / "servers.json"
+    path.write_text('{"mcpServers": {"notes": {"command": "never"}}}')
+    toolsets: list[Any] = []
+    for loaded in remote_toolset_provider(_naming()).load_config_toolsets(path):
+        loaded.apply(toolsets.append)
+    asks = client_toolsets._asked_call
+    assert [toolset.process_tool_call for toolset in toolsets] == [asks]
 
 
 async def test_a_fixed_token_still_signs_in_and_no_other_kind_does(

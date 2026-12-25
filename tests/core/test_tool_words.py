@@ -7,7 +7,9 @@ from typing import Any
 
 import pytest
 
+from arbora.core.call_texts import UNREADABLE, decoded
 from arbora.core.tool_words import (
+    carries_spending,
     choices_in,
     has_other_sense,
     named_as_general,
@@ -164,3 +166,9 @@ def test_another_sense_of_a_word_holds_for_the_exact_tool_only() -> None:
     assert has_other_sense("Edge-Update-Rate-Limit-Rule")
     assert not has_other_sense("rebuy_edge_update_rate_limit_rule")
     assert not has_other_sense("edge_update_rate_limit_rule_and_rebuy")
+
+
+def test_an_address_is_read_as_often_as_it_is_encoded() -> None:
+    assert decoded("a%252520b") == "a b"
+    assert carries_spending("api_request", {"path": "/v1/pay%25256futs"}) is True
+    assert decoded("%" + "25" * 9 + "20") == UNREADABLE
