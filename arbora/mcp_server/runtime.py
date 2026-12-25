@@ -454,7 +454,7 @@ async def _call_native_intent(
     for an MCP client. Each call is one ``tool_call`` RunEvent naming the op
     and, for ``fleet.call``, the connector tool.
     """
-    from arbora.mcp_server.patient_calls import settled
+    from arbora.mcp_server.patient_calls import require_ready, settled
 
     async def once(asked: Mapping[str, Any]) -> Any:
         return await _native_intent_answer(name, verb, run_id, dict(asked))
@@ -462,6 +462,7 @@ async def _call_native_intent(
     payload = await settled(once, kwargs)
     if run_id:
         _emit_native_intent_event(name, run_id, kwargs, payload, emit)
+    require_ready(kwargs, payload)
     return payload
 
 

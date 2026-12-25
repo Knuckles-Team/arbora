@@ -743,11 +743,25 @@ def _of_the_caller(session: GraphSession) -> GraphSession:
 
 def _why_ended(ownership: Any, failed: Any) -> Exception:
     """Why arbora ended a failed run, with its usage; else the failure of the run itself."""
+    named = _named_failure(failed)
+    return _first_end(ownership, named, failed.result.usage)
+
+
+def _first_end(ownership: Any, named: Exception, usage: Any) -> Exception:
+    """The end that arbora noted for the run, with its usage; ``named`` without one."""
     ended = [] if ownership is None else ownership.ended
     if not ended:
-        return _named_failure(failed)
-    ended[0].usage = failed.result.usage
+        return named
+    ended[0].usage = usage
     return cast(Exception, ended[0])
+
+
+def _completed(ownership: Any, result: Any) -> Any:
+    """``result`` of a completed run; any other one raises why the run ended."""
+    try:
+        return require_completed(result)
+    except RunEnded as end:
+        raise _first_end(ownership, end, end.usage) from None
 
 
 def _named_failure(failed: Any) -> Exception:
@@ -797,7 +811,7 @@ class AgentRunPort:
             result = await self._executor.execute_agent(request, **kwargs)
         except RunFailed as failed:
             raise _why_ended(ownership, failed) from None
-        return require_completed(result)
+        return _completed(ownership, result)
 
     async def execute_agent(
         self, request: AgentExecutionRequest, *, session: GraphSession

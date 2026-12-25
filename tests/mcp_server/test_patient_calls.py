@@ -3,24 +3,30 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import time
 from collections.abc import Mapping
 from typing import Any
 
 import pytest
 from meristem.graph.run_clock import RunClock
 
+from arbora import agent_runs
+from arbora.a2a.run_stop import RunStop
+from arbora.a2a.run_worker import CANCELLED, RunWorkerRefused, refusal_text
 from arbora.api.errors import to_envelope
 from arbora.api.invoke.pipeline import OperationRefused
+from arbora.core.run_end import RunEnd, RunEnded
 from arbora.core.tool_work import current_tool_work, tool_scope
-from arbora.fleet.asked_calls import BEING_READ
 from arbora.mcp_server import patient_calls, runtime
+from tests.test_native_run_scope import scope
 
 pytestmark = pytest.mark.spec("ARBORA-A2A-R038.3")
 
 ANSWER = {"ok": True, "result": "an answer"}
 
 
-def _refused(reason: str = BEING_READ["reason"], **details: Any) -> dict[str, Any]:
+def _refused(reason: str = "connector_is_being_read", **details: Any) -> dict[str, Any]:
     refusal = OperationRefused("UNAVAILABLE", {"reason": reason, **details})
     _, told = to_envelope(refusal, request_id="r", op="fleet.call", registry_digest="d")
     return {"ok": False, "error": told["error"]}
@@ -63,23 +69,77 @@ async def test_a_run_waits_and_the_model_gets_the_answer(pauses: list[float]) ->
         ANSWER,
     )
     assert await _call(door, op="fleet.call") == ANSWER
-    assert pauses == [3.0, 5.0, 1.0]
+    assert pauses == [3.0, 5.0, 4.0]
     assert len(door.asked) == 4
 
 
-async def test_the_tries_have_an_end_and_the_model_gets_the_refusal(
+def _allow(monkeypatch: pytest.MonkeyPatch, **bounds: Any) -> None:
+    """What the operator allows, as the configuration says it."""
+    monkeypatch.setenv("ARBORA_RUN_BOUNDS", json.dumps(bounds))
+
+
+@pytest.mark.parametrize(
+    ("bounds", "refusal", "tries"),
+    [
+        ({"ready_tries": 3}, _refused(), 4),
+        ({"ready_tries": 0}, _refused(), 1),
+        ({}, _refused(), 21),
+        ({}, _refused(retry_after_s=61), 1),
+        ({"ready_seconds": 70}, _refused(retry_after_s=69), 21),
+    ],
+)
+async def test_the_wait_ends_where_the_operator_says_and_the_run_names_it(
+    monkeypatch: pytest.MonkeyPatch,
     pauses: list[float],
+    bounds: dict[str, Any],
+    refusal: Any,
+    tries: int,
 ) -> None:
-    door = _Door(_refused())
-    answer = await _call(door, op="fleet.call")
-    assert answer["error"]["details"]["reason"] == "connector_is_being_read"
-    assert len(door.asked) == patient_calls.MOST_TRIES + 1
+    _allow(monkeypatch, **bounds)
+    door, told = _Door(refusal), []
+    with scope():
+        run = agent_runs.NATIVE_RUN.get().ownership  # type: ignore[union-attr]
+        with pytest.raises(RunEnded) as ended:
+            await runtime._call_native_intent(
+                "ask", door, "run-1", {"op": "fleet.call"}, told.append
+            )
+    assert ended.value.reason is RunEnd.CONNECTOR_NOT_READY
+    assert run.ended == [ended.value]
+    assert "not ready" in refusal_text(ended.value.reason, worked=True)
+    assert len(door.asked) == tries
+    assert len(told) == 1, "the call stands in the events of the run"
 
 
-async def test_a_pause_beyond_the_time_is_not_begun(pauses: list[float]) -> None:
-    door = _Door(_refused(retry_after_s=61))
-    assert (await _call(door, op="fleet.call"))["ok"] is False
+@pytest.mark.parametrize(
+    "reason", ["connector_pack_refused", "connector_does_not_answer"]
+)
+async def test_the_model_reads_at_once_why_a_connector_will_not_come(
+    pauses: list[float], reason: str
+) -> None:
+    door = _Door(_refused(reason))
+    with scope():
+        answer = await _call(door, op="fleet.call")
+    assert answer["error"]["details"]["reason"] == reason
     assert (pauses, len(door.asked)) == ([], 1)
+
+
+async def test_a_stop_by_the_person_ends_the_wait_at_once() -> None:
+    door, stop = _Door(_refused(retry_after_s=50)), RunStop(None)
+    began = time.monotonic()
+
+    async def run() -> None:
+        async with stop.stoppable():
+            await _call(door, op="fleet.call")
+
+    working = asyncio.create_task(run())
+    while not door.asked:
+        await asyncio.sleep(0)
+    stop.ask()
+    with pytest.raises(RunWorkerRefused) as stopped:
+        await working
+    assert stopped.value.reason == CANCELLED
+    assert time.monotonic() - began < 5
+    assert len(door.asked) == 1
 
 
 def _of_a_connector() -> dict[str, Any]:

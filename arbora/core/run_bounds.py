@@ -44,6 +44,10 @@ class RunBounds(BaseModel):
     open_seconds: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     #: Steps of a dependency plan.
     steps: int | None = Field(default=None, ge=1)
+    #: How often a call that arbora refused for a moment is sent again, and for how long
+    #: the run waits for it (ARBORA-A2A-R038.3).
+    ready_tries: int = Field(default=20, ge=0)
+    ready_seconds: float = Field(default=60.0, ge=0, allow_inf_nan=False)
 
 
 def within_bounds(plan: Any, config: RuntimeConfig) -> Any:

@@ -69,10 +69,16 @@ for one plan and names them when a plan is larger.
 | `seconds` | Seconds in which the run works. Waiting does not count. Default 600. |
 | `open_seconds` | Seconds from the start to the end, with all waiting. Not set means no bound. |
 | `steps` | Steps of a dependency plan. Not set means no bound. |
+| `ready_tries` | How often a run sends a call again while arbora still reads the connector. Default 20. |
+| `ready_seconds` | How long the run waits for one such call. Default 60. A fleet that takes longer to load needs more. |
 
 `null` takes a default away. A run that meets a bound ends without a result. It names the
 bound and the field that an operator can raise. The finished steps of a plan can be read
 with `runs.steps`.
+
+A run that waits for a connector does not work, so `seconds` stands still. When the tries or
+the seconds are used up, the run ends with the reason `CONNECTOR_NOT_READY`. A connector
+that was refused or does not answer is not waited for: the model gets that answer at once.
 
 ## Seeing the limit
 

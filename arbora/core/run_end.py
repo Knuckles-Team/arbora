@@ -50,6 +50,8 @@ class RunEnd(StrEnum):
     #: Arbora ended the run while it waited for a place, or while a person had paused it.
     NO_PLACE_AT_MODEL = "NO_PLACE_AT_MODEL"
     PAUSED_TOO_LONG = "PAUSED_TOO_LONG"
+    #: A connector was still being read when the time that a run waits for it was over.
+    CONNECTOR_NOT_READY = "CONNECTOR_NOT_READY"
     STOPPED_BY_RULE = "STOPPED_BY_RULE"
     RUN_CANCELLED = "RUN_CANCELLED"
     #: The harness gave no end that arbora knows, so nobody may take it for a result.
@@ -73,6 +75,7 @@ RUN_END_STATES: Mapping[RunEnd, EndState] = MappingProxyType(
         RunEnd.PLAN_TOO_LONG: "failed",
         RunEnd.NO_PLACE_AT_MODEL: "failed",
         RunEnd.PAUSED_TOO_LONG: "failed",
+        RunEnd.CONNECTOR_NOT_READY: "failed",
         RunEnd.STOPPED_BY_RULE: "failed",
         RunEnd.RUN_CANCELLED: "cancelled",
         RunEnd.END_UNKNOWN: "failed",

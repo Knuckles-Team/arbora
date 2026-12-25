@@ -96,6 +96,7 @@ _TEXT: Mapping[str, str] = MappingProxyType(
         RunEnd.BOUND_MET: _reached("one that its harness did not name"),
         RunEnd.NO_PLACE_AT_MODEL: "The run got no place at the model in the time that the operator allows. Please start it again later.",
         RunEnd.PAUSED_TOO_LONG: "The run was paused for longer than the operator allows.",
+        RunEnd.CONNECTOR_NOT_READY: "A connector that the run needs was not ready in the time that the operator allows. Please start the run again later.",
         RunEnd.STOPPED_BY_RULE: "A rule of its plan stopped the run before it had an answer.",
         RunEnd.RUN_CANCELLED: "The run was cancelled.",
         RunEnd.END_UNKNOWN: "The run ended in a way that arbora does not know, so it has no answer.",
