@@ -190,7 +190,12 @@ def _unproven(refusal: Any) -> dict[str, Any]:
 
     if isinstance(refusal, ServerClassConflict):
         raise refusal
-    return {"state": "unproven", "code": refusal.code, "verified": False}
+    return _waits(refusal.code)
+
+
+def _waits(code: str) -> dict[str, Any]:
+    """The status note of a connector whose pack waits for the proof of its release."""
+    return {"state": "unproven", "code": code, "verified": False}
 
 
 def _announce(endpoint: FleetEndpoint, trigger: OnboardingTrigger | None) -> None:
@@ -819,21 +824,30 @@ class FleetOnboarding:
         """
         from arbora.fleet.release_proof import proven_report
 
-        capture = self.capture or capture_server_pack
         evidence = proven_evidence(endpoint.name)
         if evidence and self.capture is None:
-            try:
-                with onboarding_step("capture"):
-                    pack = await capture(endpoint, auth=auth, evidence=evidence)
+            pack = await self._pack_of(endpoint, auth, evidence)
+            if pack is not None:
                 return proven_report(evidence), pack, evidence
-            except OtherReleaseServed:
-                logger.info("%s serves another release; it is proven", endpoint.name)
         release = await self._admit_release(endpoint, auth=auth)
         if not release["verified"]:
             return release, None, ""
         evidence = proven_evidence(endpoint.name)
+        pack = await self._pack_of(endpoint, auth, evidence)
+        if pack is None:  # replaced since the proof; the next pass proves it again
+            release = _waits("RELEASE_CHANGED")
+        return release, pack, evidence
+
+    async def _pack_of(self, endpoint: FleetEndpoint, auth: Any, evidence: str) -> Any:
+        """The pack of the proven release; ``None`` when another one is served by now."""
         with onboarding_step("capture"):
-            return release, await capture(endpoint, auth=auth), evidence
+            if self.capture is not None:
+                return await self.capture(endpoint, auth=auth)
+            try:
+                return await capture_server_pack(endpoint, auth=auth, evidence=evidence)
+            except OtherReleaseServed:
+                logger.info("%s serves another release than the proven", endpoint.name)
+                return None
 
     async def compare_head(self, item: Prepared) -> None:
         """Note whether the engine already holds exactly this pack.

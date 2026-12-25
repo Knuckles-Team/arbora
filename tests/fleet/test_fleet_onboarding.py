@@ -916,7 +916,9 @@ def test_cli_runs_one_full_pass_and_fails_on_any_server(
     from arbora.mcp_server import bootstrap, runtime
     from arbora.mcp_server.served_engine import EngineHandles
 
-    async def capture(endpoint: FleetEndpoint, *, auth: Any = None) -> Any:
+    async def capture(
+        endpoint: FleetEndpoint, *, auth: Any = None, evidence: str = ""
+    ) -> Any:
         if endpoint is BETA:
             raise ConnectionError(f"{endpoint.url} refused the session")
         return await _served_pack(endpoint, auth=auth)

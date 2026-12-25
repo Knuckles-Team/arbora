@@ -6,23 +6,28 @@ only the engine and the server are stand-ins.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from collections.abc import Iterator
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from scion_sdk.artifacts import pack as artifact_packs
+from scion_sdk.transports.mcp import McpTransport
 
 from arbora.fleet import release_proof
 from arbora.fleet.catalog_sources import CombinedFleetSource
 from arbora.fleet.configured_fleet import ConfiguredView
+from arbora.fleet.onboarding import FleetOnboarding
 from arbora.fleet.server_registry import install_registry_view
 from arbora.fleet.settled_effects import hold_effects, settle_effects
 from tests.fleet.external_support import FakeEngine
 from tests.fleet.test_connect_contract import ENDPOINT, contract_pack, make_onboarding
 from tests.fleet.test_fleet_census_summary import _served
 from tests.fleet.test_fleet_import import _Onboarding, _run
-from tests.fleet.test_release_proof import ONE, _evidence, _registry, _view
+from tests.fleet.test_release_proof import ONE, _evidence, _registry, _Session, _view
 
 HINTS = {
     "read": {"readOnlyHint": True, "destructiveHint": False},
@@ -288,6 +293,47 @@ async def test_the_onboarding_holds_the_effects_until_the_catalog_is_stored(
     assert "crm" not in view.settled and view.held_effects == present
     await onboarding.onboard(ENDPOINT, auth=None)
     assert "crm" in view.settled and not view.held_effects
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.37")
+async def test_the_pack_of_a_release_that_came_after_the_proof_waits(
+    tmp_path, monkeypatch
+) -> None:
+    """The connector is replaced between its proof and the capture of its pack."""
+    _view(tmp_path, crm=ENDPOINT.url).replace(())
+    served = [_evidence()]
+
+    async def admitted(_self: Any, endpoint: Any, *, auth: Any) -> dict[str, Any]:
+        release_proof.keep_proof(endpoint.name, served[0])
+        proven = {"state": "recorded", "verified": True}
+        served[:] = served[1:] or served
+        return proven
+
+    @asynccontextmanager
+    async def session(*_: Any) -> Any:
+        yield _Session(served[0])
+
+    async def pack(*_: Any, **__: Any) -> Any:
+        return contract_pack()
+
+    monkeypatch.setattr(FleetOnboarding, "_admit_release", admitted)
+    monkeypatch.setattr(McpTransport, "session", session)
+    monkeypatch.setattr(artifact_packs, "build_content_pack", pack)
+    doubles, _ = make_onboarding([], monkeypatch)
+    onboarding = dataclasses.replace(doubles, capture=None)
+
+    served.append(_evidence("b"))
+    assert await onboarding.prepare(ENDPOINT, auth=None) is None
+    note = onboarding.surfaces["crm"]
+    assert note["onboarding_state"] == "release_unproven"
+    assert note["release"] == {
+        "state": "unproven",
+        "code": "RELEASE_CHANGED",
+        "verified": False,
+    }
+    # The next pass proves the release that is served by then, and reads its pack.
+    item = await onboarding.prepare(ENDPOINT, auth=None)
+    assert item is not None and item.evidence == _evidence("b")
 
 
 @pytest.mark.spec("ARBORA-FLEET-R041.17.9")
