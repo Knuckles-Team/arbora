@@ -14,6 +14,7 @@ from meristem.graph.run_clock import RunClock
 from arbora import agent_runs
 from arbora.a2a.run_stop import RunStop
 from arbora.a2a.run_worker import CANCELLED, RunWorkerRefused, refusal_text
+from arbora.api.domain.agent_host.agent_refusal import AgentStartRefused
 from arbora.api.errors import to_envelope
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.core.bypass_answers import note_bypass
@@ -98,6 +99,23 @@ def _host(monkeypatch: pytest.MonkeyPatch, verb: Any, **bounds: Any) -> ToolTabl
     tools = ToolTable(ProcessAuthority(config=RuntimeConfig()))
     tools.bind_verb("ask", verb)
     return tools
+
+
+@pytest.mark.parametrize("reason", ["agent_being_set_up", "agent_check_unavailable"])
+async def test_a_run_waits_for_an_agent_that_can_not_start_yet(
+    pauses: list[float], reason: str
+) -> None:
+    """The start comes again; if the agent stays away, the model reads why and goes on."""
+    _, told = to_envelope(
+        AgentStartRefused(reason), request_id="r", op="agents.run", registry_digest="d"
+    )
+    refused = {"ok": False, "error": told["error"]}
+    door = _Door(refused, ANSWER)
+    assert await _call(door, op="agents.run") == ANSWER
+    assert len(pauses) == 1
+
+    door = _Door(*[refused] * 60)
+    assert await _call(door, op="agents.run") == refused
 
 
 @pytest.mark.parametrize(

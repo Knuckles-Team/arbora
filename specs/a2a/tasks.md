@@ -203,6 +203,7 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
   - Tests: `tests/api/test_run_steps.py`.
 - [x] T9590 ARBORA-A2A-R038.3 A run waits by itself when arbora says that a call may come again in a moment. Bound to tests/mcp_server/test_patient_calls.py::test_a_run_waits_and_the_model_gets_the_answer.
 - [x] T9596 ARBORA-A2A-R001.8 A caller who waits for a run is answered before the line ends. Bound to tests/a2a/test_answer_in_time.py::test_a_long_run_is_answered_with_its_id_and_goes_on. Size: S, 1 PR, 3 hours.
+- [ ] T9600 ARBORA-A2A-R001.9 A plan run answers in time as well. Bound to tests/a2a/test_answer_in_time.py::test_a_long_plan_is_answered_with_its_id_and_goes_on. Size: S, 1 PR, 3 hours.
   - Release: the release after the current one.
 - [ ] T9014 [US1] ARBORA-A2A-R002.2.3.2 Start the tool-task consumer only where an admitter is composed.
   - Files: `arbora/mcp_server/served_background.py`, `tests/a2a/test_tool_task_served.py`, `tests/test_real_boot.py`.

@@ -38,6 +38,8 @@ _IN_A_MOMENT = frozenset(
         "read_not_repeated",
     }
 )
+#: The same for the start of an agent: it is not there yet, or it could not be checked.
+_AGENT_IN_A_MOMENT = frozenset({"agent_being_set_up", "agent_check_unavailable"})
 
 Call = Callable[[Mapping[str, Any]], Awaitable[Any]]
 
@@ -55,12 +57,16 @@ def _refusal(payload: Any) -> Mapping[str, Any]:
     return details if isinstance(details, Mapping) else {}
 
 
-def _comes_again(asked: Mapping[str, Any], refusal: Mapping[str, Any]) -> bool:
+def _comes_again(
+    asked: Mapping[str, Any],
+    refusal: Mapping[str, Any],
+    reasons: frozenset[str] = _IN_A_MOMENT | _AGENT_IN_A_MOMENT,
+) -> bool:
     """Whether the run repeats the call; one with an approved plan is left to the model.
 
     The refusal can have used up the approval, and then a person has to be asked again.
     """
-    return refusal.get("reason") in _IN_A_MOMENT and not asked.get("plan_ref")
+    return refusal.get("reason") in reasons and not asked.get("plan_ref")
 
 
 def _again(asked: Mapping[str, Any], attempt: int) -> Mapping[str, Any]:
@@ -100,10 +106,11 @@ def require_ready(asked: Mapping[str, Any], payload: Any) -> None:
     """End the run whose last try still met a connector that is being read.
 
     The model gains nothing from that answer. It is no refusal of the call, so the record
-    of the run says that the connector was not ready.
+    of the run says that the connector was not ready. An agent that can not start yet ends
+    nothing: the model reads the reason and can go on without it.
     """
     refusal, run = _refusal(payload), current_run()
-    if run is None or not _comes_again(asked, refusal):
+    if run is None or not _comes_again(asked, refusal, _IN_A_MOMENT):
         return
     said = str(refusal.get("next_step") or refusal["reason"])
     raise run.end(RunEnded(RunEnd.CONNECTOR_NOT_READY, detail=said))
