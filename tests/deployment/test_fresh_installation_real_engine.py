@@ -257,6 +257,17 @@ def _servers_after_the_first_import(fresh: Fresh) -> dict[str, Any]:
         time.sleep(2)
 
 
+def _assert_the_host_rules(ops: list[Any], answers: dict[str, Any]) -> None:
+    """The local person passes the rule of the host, and never that of the process."""
+    for op in ops:
+        body = answers[op.id]["body"]
+        if op.principals is PrincipalRule.HOST_ONLY:
+            assert "PRINCIPAL_NOT_ALLOWED" not in body, op.id
+            assert "needs_an_admin_grant" not in body, op.id
+        if op.principals is PrincipalRule.PROCESS_ONLY:
+            assert "PRINCIPAL_NOT_ALLOWED" in body, op.id
+
+
 @pytest.mark.spec("ARBORA-FLEET-R162", "ARBORA-OPS-R931", "ARBORA-OPS-R931.3")
 @pytest.mark.timeout(2400)
 def test_every_offered_operation_answers_the_local_person(fresh: Fresh) -> None:
@@ -273,9 +284,5 @@ def test_every_offered_operation_answers_the_local_person(fresh: Fresh) -> None:
         kept = {"got": answers, "log": fresh.log.read_text(errors="replace")}
         Path(name).write_text(json.dumps(kept))
     faults = {op_id: a["fault"] for op_id, a in answers.items() if a["fault"]}
-    for op in ops:
-        if op.principals is PrincipalRule.HOST_ONLY:
-            body = answers[op.id]["body"]
-            assert "PRINCIPAL_NOT_ALLOWED" not in body, op.id
-            assert "needs_an_admin_grant" not in body, op.id
+    _assert_the_host_rules(ops, answers)
     assert faults == {}

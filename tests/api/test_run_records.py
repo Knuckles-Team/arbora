@@ -10,6 +10,7 @@ import pytest
 
 from arbora.agent_host.host_port_composition import _as_host
 from arbora.api.invoke.pipeline import OperationRefused
+from arbora.api.invoke.steps import principal_rule
 from arbora.api.ops import memory, run_records
 from arbora.security.run_tool_subset import bind_run_tool_subset
 from tests.api.test_invoke_contract import caller
@@ -85,8 +86,6 @@ async def test_a_model_another_run_and_another_kind_of_record_are_refused(
     settle = run_records.handle_result_record
     with bind_run_tool_subset((), "item-1"):
         for handler, context, params, code in (
-            (keep, _context(host=False), envelope, "PRINCIPAL_NOT_ALLOWED"),
-            (settle, _context(host=False), _result("item-1"), "PRINCIPAL_NOT_ALLOWED"),
             (keep, _context(), typed, "INVALID_ARGUMENT"),
             (keep, _context(), damaged, "INVALID_ARGUMENT"),
             (settle, _context(), _result("item-2"), "INVALID_ARGUMENT"),
@@ -95,6 +94,14 @@ async def test_a_model_another_run_and_another_kind_of_record_are_refused(
                 await handler(context, params, None)  # type: ignore[arg-type]
             assert refused.value.code == code
     assert not sent
+
+
+@pytest.mark.spec("ARBORA-OPS-R867.15")
+@pytest.mark.parametrize("op", run_records.operations(), ids=lambda op: op.id)
+async def test_only_arboras_own_process_records(op: Any) -> None:
+    assert principal_rule(op, _context().caller) is None
+    refused = principal_rule(op, _context(host=False).caller)
+    assert refused is not None and refused.code == "PRINCIPAL_NOT_ALLOWED"
 
 
 @pytest.mark.spec("ARBORA-OPS-R867.14")

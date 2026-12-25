@@ -168,6 +168,10 @@
 
 ### Fixed
 
+- Retiring an agent or a role instance works without its revision. Arbora reads the revision, shows it in the preview, and retires nothing when the agent changed after that.
+- Properties of a node or an edge that are no map are refused with `INVALID_ARGUMENT` and the name of the field.
+- `source.land` says what to do when no gates run in this process.
+- Only arbora itself records the envelopes and the result of an agent run; the listing no longer offers `runs.envelope.record` and `runs.result.record` to the local person.
 - A start no longer ends now and then with `_DeadlockError`, when the import of connectors or the web UI began while arbora still loaded the same library.
 - `ingest.sources.list` and `ingest.packs.list` show in `connector_state` whether arbora has a connection to the connector now, as `fleet.status` does. `state` is about the last sync only.
 - A connector can be used shortly after the engine has projected its pack. Before, a connector that the first read of the catalog lacked appeared only after Arbora's own packs. One that the engine does not show within two minutes is named in the status with `PACK_NOT_SHOWN_IN_TIME`, and Arbora looks for it again after a minute.

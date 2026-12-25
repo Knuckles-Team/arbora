@@ -236,7 +236,7 @@ async def test_the_registry_says_which_writes_are_free() -> None:
         assert op.effect is Effect.WRITE and not op.id.startswith(("eg.", "fleet."))
         assert describe_op(op)["free_in_run"] == kind.value
     for op_id in ("runs.envelope.record", "runs.result.record"):
-        assert registry[op_id].principals is PrincipalRule.HOST_ONLY
+        assert registry[op_id].principals is PrincipalRule.PROCESS_ONLY
 
 
 @pytest.mark.parametrize(

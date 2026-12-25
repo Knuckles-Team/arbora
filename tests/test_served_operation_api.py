@@ -561,6 +561,15 @@ def test_node_and_batch_writes_mask_secret_bearing_properties() -> None:
 
 
 @pytest.mark.spec("ARBORA-OPS-R844.2")
+@pytest.mark.parametrize("packed", [0, [1], "text", None])
+def test_bytes_that_hold_no_properties_are_never_stored(packed: Any) -> None:
+    import msgpack
+
+    given = {"properties_msgpack": list(msgpack.packb(packed))}
+    assert mask_persisted_arguments("eg.graph.CreateNodeIfAbsent", given) is None
+
+
+@pytest.mark.spec("ARBORA-OPS-R844.2")
 @pytest.mark.parametrize(
     ("op_id", "name"),
     [

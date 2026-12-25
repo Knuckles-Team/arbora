@@ -25,13 +25,14 @@ from arbora.api.invoke.executor import BoundOperationRuntime
 from arbora.api.invoke.gate_class import current_gate
 from arbora.api.invoke.inner_calls import InnerPlan, gate_key, nested_key
 from arbora.api.invoke.plan import EgPlanStore, approval_id_for
-from arbora.api.ops import finance, fleet, operator_surface
+from arbora.api.ops import agent_library, finance, fleet, operator_surface
 from arbora.api.ops.approval_rule_admin import RuleSetParams
 from arbora.api.ops.inner_calls import INNER_CALLS
 from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import Confirm, Effect, Registry
 from tests.api._support import make_verified_caller, service_session
 from tests.api.approval_support import EngineLeases, approval_check, person_context
+from tests.api.test_agent_library_ops import FakeLibrary
 from tests.api.test_approvals_served import Clock, _decide
 from tests.api.test_invoke_contract import FixtureRuntime, run, setup_services
 from tests.api.test_invoke_governance import fleet_decision
@@ -139,7 +140,7 @@ class _Host:
                 definition=self.definition,
             )
 
-        wanted = {"fleet.call", *INNER_CALLS}
+        wanted = {"fleet.call", "agents.library.delete", *INNER_CALLS}
         ops = [op for op in get_registry() if op.id in wanted]
         services, _, self.audit, self.journal, _ = setup_services(
             registry=Registry(ops),
@@ -228,6 +229,65 @@ def test_a_covered_inner_call_runs_once_under_the_approval_that_named_it() -> No
     assert host.connector.sent == [("business-process", "create", CREATE)]
     assert host.connector.references == [approval_id_for(ref)]
     assert host.runtime.calls == ["workflows.create", "fleet.call"]
+
+
+RETIRES = SCOPES | {"agent:component-write", "agent:library-write"}
+RETIRE = {"roles.instances.retire": RULE, "agents.library.delete": RULE}
+
+
+def _whole_session() -> Any:
+    session = service_session("agent:one")
+    vars(session).update(tenant="tenant:one", policy_version="p1", trace_context="t")
+    return session
+
+
+@pytest.fixture
+def library(monkeypatch: pytest.MonkeyPatch) -> FakeLibrary:
+    held = FakeLibrary()
+    held.heads["r1"] = {"agent_id": "r1", "entry_revision": 4, "lifecycle": "published"}
+    monkeypatch.setattr(agent_library, "engine_send", held.send)
+    return held
+
+
+@pytest.mark.spec("ARBORA-OPS-R912.1")
+@pytest.mark.parametrize(
+    ("op_id", "params"),
+    [("roles.instances.retire", {"instance_id": "r1"})]
+    + [("agents.library.delete", {"id": "r1"})],
+)
+def test_a_plan_to_retire_holds_the_revision_that_arbora_read(
+    library: FakeLibrary, op_id: str, params: dict[str, Any]
+) -> None:
+    host = _Host(RETIRE)
+    host.asker = {"effective_scopes": RETIRES, "session": _whole_session()}
+    ref = host.planned(op_id, params)
+    host.approve(ref)
+    library.heads["r1"]["entry_revision"] = 5
+    changed = host.confirm(op_id, params, ref)
+    assert changed.code in {"PLAN_MISMATCH", "PLAN_STALE"}, changed
+    assert library.heads["r1"]["lifecycle"] == "published"
+
+    ref = host.planned(op_id, params)
+    host.approve(ref)
+    assert host.confirm(op_id, params, ref).code == "OK"
+    retired = [op for _, op, _ in library.sent if op["operation"] == "retire"]
+    assert [op["request"]["context"]["expected_revision"] for op in retired] == [5]
+
+
+@pytest.mark.spec("ARBORA-OPS-R912.1")
+def test_the_person_reads_the_revision_and_an_unknown_agent_has_no_plan(
+    library: FakeLibrary,
+) -> None:
+    host = _Host(RETIRE)
+    host.asker = {"effective_scopes": RETIRES, "session": _whole_session()}
+    ref = host.planned("agents.library.delete", {"id": "r1"})
+    assert _shown(host, ref)["expected_revision"] in {4, "4"}
+    for op_id, name in (
+        ("agents.library.delete", "id"),
+        ("roles.instances.retire", "instance_id"),
+    ):
+        refused = host.ask(op_id, {name: "nobody"}, require_plan=True)
+        assert refused.code == "NOT_FOUND"
 
 
 CALL = {"server": "business-process", "tool": "create", "arguments": CREATE}

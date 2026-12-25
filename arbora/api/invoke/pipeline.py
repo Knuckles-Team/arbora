@@ -7,7 +7,7 @@ import hashlib
 import json
 import logging
 import secrets
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any, cast
@@ -78,7 +78,7 @@ from arbora.api.invoke.pipeline_services import (
 )
 from arbora.api.invoke.plan import bind_plan
 from arbora.api.invoke.plan_outcome import DISPATCH_TIMEOUT_SECONDS
-from arbora.api.invoke.privacy import mask_persisted_arguments
+from arbora.api.invoke.privacy import PERSISTED_FIELDS, mask_persisted_arguments
 from arbora.api.invoke.recommendation_gate import gate_result
 from arbora.api.invoke.refusal_fix import names_the_fix
 from arbora.api.invoke.run_requests import run_clears, with_run_rule
@@ -582,7 +582,7 @@ def _arguments(
     )
     masked = mask_persisted_arguments(op.id, plain)
     if masked is None:
-        return OpError("INVALID_ARGUMENT")
+        return OpError("INVALID_ARGUMENT", {"field": PERSISTED_FIELDS[op.id][0]})
     try:
         arguments = freeze_claims(masked)
         params_digest(arguments)
@@ -1269,6 +1269,56 @@ async def _input_hooks(
     return revalidated, outcome.records
 
 
+_Resolved = tuple[Any, RequestCaller, FleetCallDecision | None]
+
+
+async def _derived(
+    resolved: _Resolved,
+    services: InvokeServices,
+    derive: Callable[[Any], Awaitable[Any]],
+    what: str,
+) -> Any:
+    """What arbora reads as the caller before a plan is made, or the refusal."""
+    op, caller, decision = resolved
+    try:
+        async with execution_context(
+            op, caller, services.runtime, None, decision, services.registry.digest
+        ) as context:
+            return await derive(replace(context, operation_services=services))
+    except (OperationRefused, EngineRefusal, FleetRefusal) as refused:
+        return _typed_refusal(refused)
+    except Exception:
+        _logger.warning("%s of %s is unknown", what, op.id, exc_info=True)
+        return OpError("UNAVAILABLE", {"reason": f"{what} is not known"})
+
+
+async def _settled_arguments(
+    op: Any,
+    given: Mapping[str, Any],
+    resolved: _Resolved,
+    surface: Surface,
+    services: InvokeServices,
+    enabled: bool,
+) -> tuple[Mapping[str, Any], tuple[HookRecord, ...]] | OpError:
+    """The arguments after the input hooks, with what arbora reads for the caller."""
+    from arbora.api.ops.completed_arguments import COMPLETED
+
+    hooked = await _input_hooks(op, given, resolved[1], surface, services, enabled)
+    complete = COMPLETED.get(op.id)
+    if complete is None or isinstance(hooked, OpError):
+        return hooked
+    arguments, records = hooked
+    found = await _derived(
+        resolved,
+        services,
+        lambda context: complete(context, claim_values(arguments)),
+        "an argument",
+    )
+    if not isinstance(found, OpError):
+        found = _arguments(op, found, services)
+    return found if isinstance(found, OpError) else (found, records)
+
+
 async def _prepared(
     op_id: str,
     params: Mapping[str, Any],
@@ -1304,12 +1354,12 @@ async def _prepared(
     if isinstance(bound_arguments, OpError):
         return bound_arguments
     enabled = options.get("hooks_enabled", True)
-    hooked = await _input_hooks(
-        op, bound_arguments, verified, surface, services, enabled
+    settled = await _settled_arguments(
+        op, bound_arguments, resolved, surface, services, enabled
     )
-    if isinstance(hooked, OpError):
-        return hooked
-    arguments, input_records = hooked
+    if isinstance(settled, OpError):
+        return settled
+    arguments, input_records = settled
     call = _Call(
         effective_op,
         arguments,
@@ -1345,23 +1395,13 @@ async def _declared_inner(call: _Call) -> InnerCall | OpError | None:
 
     if call.op.id not in INNER_CALLS:
         return None
-    services = call.services
-    try:
-        async with execution_context(
-            call.op,
-            call.caller,
-            services.runtime,
-            None,
-            call.decision,
-            services.registry.digest,
-        ) as context:
-            context = replace(context, operation_services=services)
-            return await inner_call_of(context, call.op.id, call.arguments)
-    except (OperationRefused, EngineRefusal, FleetRefusal) as refused:
-        return _typed_refusal(refused)
-    except Exception:
-        _logger.warning("the inner call of %s is unknown", call.op.id, exc_info=True)
-        return OpError("UNAVAILABLE", {"reason": "the inner call is not known"})
+    found: InnerCall | OpError | None = await _derived(
+        (call.op, call.caller, call.decision),
+        call.services,
+        lambda context: inner_call_of(context, call.op.id, call.arguments),
+        "the inner call",
+    )
+    return found
 
 
 async def _with_inner(call: _Call) -> _Call | OpError:
