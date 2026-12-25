@@ -291,6 +291,26 @@ async def test_the_onboarding_holds_the_effects_until_the_catalog_is_stored(
 
 
 @pytest.mark.spec("ARBORA-FLEET-R041.17.9")
+async def test_a_pack_keeps_the_release_that_it_was_captured_with(
+    tmp_path, monkeypatch
+) -> None:
+    """Another release is proven between the capture and the import (R101.37)."""
+    _view(tmp_path, crm=ENDPOINT.url).replace(())
+    release_proof.keep_proof("crm", _evidence())
+    onboarding, imports = make_onboarding([contract_pack()], monkeypatch)
+
+    async def proven_meanwhile(*_: Any) -> tuple[Any, ...]:
+        release_proof.keep_proof("crm", _evidence("b"))
+        return ()
+
+    monkeypatch.setattr(onboarding, "_admit_definitions", proven_meanwhile)
+    item = await onboarding.prepare(ENDPOINT, auth=None)
+    assert item.evidence == _evidence()
+    failed = await onboarding.import_group([item])
+    assert failed["crm"].code == "CONNECTOR_CHANGED" and not imports
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.17.9")
 @pytest.mark.parametrize("change", ["address", "removed", "proof"])
 async def test_a_connector_that_changed_since_it_was_read_is_not_imported(
     change: str, tmp_path, monkeypatch

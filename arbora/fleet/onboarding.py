@@ -791,7 +791,7 @@ class FleetOnboarding:
         self, endpoint: FleetEndpoint, *, auth: Any, trigger: OnboardingTrigger | None
     ) -> Prepared | None:
         _announce(endpoint, trigger)
-        release, pack = await self._captured(endpoint, auth=auth)
+        release, pack, evidence = await self._captured(endpoint, auth=auth)
         if pack is None:
             self._pack_waits(endpoint, release)
             return None
@@ -806,16 +806,16 @@ class FleetOnboarding:
                 "release_digest": trigger.release_digest,
             }
         receipts = await self._admit_definitions(endpoint, pack)
-        evidence = proven_evidence(endpoint.name)
         return Prepared(endpoint, pack, receipts, evidence=evidence)
 
     async def _captured(
         self, endpoint: FleetEndpoint, *, auth: Any
-    ) -> tuple[Mapping[str, Any], Any]:
-        """The proven release and the pack of the same release; no pack without a proof.
+    ) -> tuple[Mapping[str, Any], Any, str]:
+        """The proven release, its pack and its evidence; no pack without a proof.
 
         The start has proven most releases already. Then one session is enough: it
-        shows the same evidence again and gives the pack (ARBORA-FLEET-R101.27).
+        shows the same evidence again and gives the pack (ARBORA-FLEET-R101.27). The pack
+        keeps this evidence, also when another release is proven before it is imported.
         """
         from arbora.fleet.release_proof import proven_report
 
@@ -825,14 +825,15 @@ class FleetOnboarding:
             try:
                 with onboarding_step("capture"):
                     pack = await capture(endpoint, auth=auth, evidence=evidence)
-                return proven_report(evidence), pack
+                return proven_report(evidence), pack, evidence
             except OtherReleaseServed:
                 logger.info("%s serves another release; it is proven", endpoint.name)
         release = await self._admit_release(endpoint, auth=auth)
         if not release["verified"]:
-            return release, None
+            return release, None, ""
+        evidence = proven_evidence(endpoint.name)
         with onboarding_step("capture"):
-            return release, await capture(endpoint, auth=auth)
+            return release, await capture(endpoint, auth=auth), evidence
 
     async def compare_head(self, item: Prepared) -> None:
         """Note whether the engine already holds exactly this pack.
