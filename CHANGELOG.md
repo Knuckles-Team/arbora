@@ -19,7 +19,7 @@
 - A person whom arbora or a directory disabled can be removed for good. `identity.users.enable` takes `directory_too` for a person whom a directory disabled that no longer exists; `arbora-identity enable` has `--directory-too`.
 - Enabling a person who was removed for good refuses with `USER_REMOVED`. Before, it named the last administrator.
 - `ops.doctor` lists by id whom a directory wants out and who still has access, because arbora could not write that down.
-- `confirm=true` in a connector call no longer replaces an approval. A tool that has this argument asks a person, and so does each call that brings it, also when the tool calls itself a read. Before, some of these calls ran without a question.
+- `confirm=true` in a connector call no longer replaces an approval. A tool that has this argument asks a person, and so does each call that brings it or a similar word such as `approved`, also when the tool calls itself a read. A tool without such an argument refuses it by name. Before, some of these calls ran without a question.
 - When arbora disables or removes a person and can not record that, the call refuses with `ACCOUNT_CHANGE_UNRECORDED`. The account is out then, and the same call sent again records it.
 - A program run also starts when the temporary folder has a long path. Before, it failed without a reason.
 - A connector that is registered, changed or enabled while arbora runs is read at once. Before, it waited for its first use or up to 30 minutes.

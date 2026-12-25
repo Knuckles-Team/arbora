@@ -144,7 +144,8 @@ async def _no_further_check(_client: Any, _tool: str) -> None:
 async def _require_read(client: Any, tool: str) -> None:
     """This path carries no approval, so only a tool that declares itself a read runs."""
     from arbora.api.registry import Effect
-    from arbora.fleet.gateway_ops import annotation_effect, declares_confirm
+    from arbora.fleet.gateway_ops import annotation_effect
+    from arbora.fleet.own_approval import declares_confirm
 
     declared = next((t for t in await client.list_tools() if t.name == tool), None)
     effect = annotation_effect(
@@ -157,9 +158,9 @@ async def _require_read(client: Any, tool: str) -> None:
 
 def _require_no_confirmation(read_only: bool, arguments: Mapping[str, Any]) -> None:
     """A read needs no ``confirm`` of the caller, which is no approval (R077.1)."""
-    from arbora.fleet.gateway_ops import confirms_itself
+    from arbora.fleet.own_approval import claims_approval
 
-    if read_only and confirms_itself(arguments):
+    if read_only and claims_approval(arguments):
         raise FleetToolCallError("APPROVAL_REQUIRED")
 
 

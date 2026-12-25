@@ -9,13 +9,14 @@ import pytest
 
 from arbora.api.domain.fleet.plan_confirmation import confirmed_plan_call
 from arbora.api.errors import FleetRefusal
+from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.registry import Confirm, Effect
 from arbora.fleet.gateway_ops import (
     AdmittedTool,
     ConfirmingTools,
     FleetGateway,
-    declares_confirm,
 )
+from arbora.fleet.own_approval import declares_confirm
 
 pytestmark = pytest.mark.spec("ARBORA-FLEET-R077.1")
 
@@ -37,7 +38,14 @@ SAYS = {
 class _Fleet:
     """A gateway over one tool, and what its connector received."""
 
-    def __init__(self, hints: Any, *, declares: bool, override: str | None) -> None:
+    def __init__(
+        self,
+        hints: Any,
+        *,
+        declares: bool,
+        override: str | None,
+        names: frozenset[str] | None = None,
+    ) -> None:
         self.sent: list[dict[str, Any]] = []
         tool = AdmittedTool(
             annotations=hints,
@@ -45,6 +53,7 @@ class _Fleet:
             required_scopes=frozenset(),
             credential_mode="delegated",
             confirm_argument=declares,
+            argument_names=names,
         )
 
         async def tool_for(*_: Any) -> AdmittedTool:
@@ -111,6 +120,13 @@ async def test_a_tool_that_declares_the_argument_asks_without_it(
         {"confirm": 1},
         {"params_json": '{"path": "a", "confirm": true}'},
         {"params_json": {"confirm": True}},
+        {"confirmed": True},
+        {"approved": 1},
+        {"approval_ref": "plan-1"},
+        {"approvalRef": "plan-1"},
+        {"method": "delete", "arguments": {"id": 1, "confirm": True}},
+        {"method": "delete", "arguments": {"options": {"Confirmed": True}}},
+        {"arguments_json": '{"options": {"approve": true}}'},
     ],
 )
 async def test_no_way_to_bring_the_argument_passes_as_a_read(
@@ -129,12 +145,35 @@ async def test_no_way_to_bring_the_argument_passes_as_a_read(
         {"confirm": None},
         {"params_json": "not JSON"},
         {"params_json": '{"confirm": false}'},
+        {"arguments": {"confirmed": False, "approval_ref": ""}},
+        {"rows": [{"approved": True}]},
+        {"query": "confirm the order"},
     ],
 )
 async def test_a_plain_read_stays_a_read(arguments: dict[str, Any]) -> None:
     fleet = _Fleet(SAYS["read"], declares=False, override=None)
     decision = await fleet.judged(arguments)
     assert (decision.effect, decision.confirm) == (Effect.READ, Confirm.NONE)
+
+
+@pytest.mark.parametrize("name", ["confirm", "confirmed", "approval_ref"])
+@pytest.mark.parametrize("says", SAYS)
+async def test_an_argument_that_the_tool_does_not_have_is_refused_by_name(
+    says: str, name: str
+) -> None:
+    """A connector that dropped the argument never sees it, also under a used plan."""
+    names = frozenset({"path"})
+    fleet = _Fleet(SAYS[says], declares=False, override=None, names=names)
+    decision = await fleet.judged({"path": "a"})
+    given = {"path": "a", name: True}
+    with pytest.raises(OperationRefused) as asked:
+        await fleet.judged(given)
+    with confirmed_plan_call("purge"), pytest.raises(OperationRefused) as sent:
+        await fleet.call(given, decision)
+    for refused in (asked.value, sent.value):
+        assert refused.code == "INVALID_ARGUMENT"
+        assert refused.details["field"] == f"arguments.{name}"
+    assert fleet.sent == []
 
 
 @pytest.mark.parametrize("says", SAYS)

@@ -7,7 +7,6 @@ confirm the effect before any child can be reached.
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
 import json
 import logging
@@ -34,6 +33,12 @@ from arbora.core.fleet_errors import FleetScopeRequired, ToolNotCallable
 from arbora.fleet.asked_calls import UNLISTED, AskedCalls, shown_target
 from arbora.fleet.catalog_items import definition_digest
 from arbora.fleet.listed_servers import unregistered_payment_servers
+from arbora.fleet.own_approval import (
+    argument_names,
+    claims_approval,
+    declares_confirm,
+    unknown_claim,
+)
 from arbora.fleet.release_proof import EFFECT_ORDER, proven_evidence, states_more
 from arbora.fleet.server_class import policy_for
 from arbora.fleet.unsent import Unsent, unsent
@@ -328,6 +333,8 @@ class AdmittedTool:
     subject_id: str | None = None
     #: The tool's input schema declares a boolean ``confirm`` argument.
     confirm_argument: bool = False
+    #: The arguments that the input schema names; ``None`` when it names none at all.
+    argument_names: frozenset[str] | None = None
     #: An external tool whose call needs a person's approval each time: its
     #: approved effect is not read and the operator did not list it as unattended.
     attended_only: bool = False
@@ -355,6 +362,8 @@ _CHANGED: Mapping[str, str] = MappingProxyType(
         "release": "its proven release",
         "secret_arguments": "the declared secret arguments",
         "fixed_values": "the input schema",
+        "argument_names": "the input schema",
+        "confirm_argument": "the input schema",
         "definition": "the definition of the tool",
     }
 )
@@ -582,6 +591,7 @@ def _described(
         # it is not a service-executor subject grant.
         subject_id=subject_id if mode == "service" else None,
         confirm_argument=declares_confirm(getattr(item, "schema", None)),
+        argument_names=argument_names(getattr(item, "schema", None)),
         attended_only=_attended_only(item),
         connection=connection,
         release=_release_mark(item),
@@ -648,43 +658,20 @@ def _refuse_unasked(server: str, tool: str, confirm: Confirm, decision: Any) -> 
 _MAX_CONFIRMING_TOOLS = 4_096
 
 
-def declares_confirm(schema: Any) -> bool:
-    """Whether a tool's input schema declares a ``confirm`` argument that can be true."""
-    properties = schema.get("properties") if isinstance(schema, Mapping) else None
-    confirm = properties.get("confirm") if isinstance(properties, Mapping) else None
-    return isinstance(confirm, Mapping) and _may_be_true(confirm)
+def _refuse_unknown_claim(descriptor: AdmittedTool, arguments: Any) -> None:
+    """An argument such as ``confirm`` that the tool does not have never reaches it."""
+    from arbora.api.invoke.pipeline import OperationRefused
 
-
-def _may_be_true(schema: Mapping[str, Any]) -> bool:
-    """A boolean, also beside other types; a schema that names no type allows one too."""
-    kinds = schema.get("type")
-    if kinds is not None:
-        return "boolean" in ([kinds] if isinstance(kinds, str) else kinds)
-    choices = [c for key in ("anyOf", "oneOf") for c in schema.get(key) or ()]
-    named = [c for c in choices if isinstance(c, Mapping)]
-    return not named or any(map(_may_be_true, named))
-
-
-def confirms_itself(arguments: Any) -> bool:
-    """Whether the caller brought a ``confirm`` argument, which is no approval.
-
-    A connector of an older SDK runs a destructive tool on that argument alone, so the
-    call asks a person, also when the tool does not declare it. The one packed argument
-    ``params_json`` of such a connector is read too.
-    """
-    given = _objects(arguments)
-    return any(held.get("confirm") not in (None, False) for held in given)
-
-
-def _objects(arguments: Any) -> list[Mapping[str, Any]]:
-    """The arguments, and those that they pack into ``params_json``."""
-    if not isinstance(arguments, Mapping):
-        return []
-    packed = arguments.get("params_json")
-    if isinstance(packed, str):
-        with contextlib.suppress(ValueError, RecursionError):
-            packed = json.loads(packed)
-    return [held for held in (arguments, packed) if isinstance(held, Mapping)]
+    claim = unknown_claim(arguments, getattr(descriptor, "argument_names", None))
+    if claim:
+        raise OperationRefused(
+            "INVALID_ARGUMENT",
+            {
+                "field": f"arguments.{claim}"[:128],
+                "reason": "the tool has no such argument, and it is no approval; "
+                "call without it, and arbora asks where the tool needs that",
+            },
+        )
 
 
 def _child_cancelled(result: Any) -> bool:
@@ -729,7 +716,7 @@ class ConfirmingTools:
     ) -> bool:
         declared = getattr(descriptor, "confirm_argument", False) is True
         told = (server, tool) in self._tools
-        return any((declared, told, confirms_itself(arguments)))
+        return any((declared, told, claims_approval(arguments)))
 
     def refuse_cancelled(self, result: Any, server: str, tool: str) -> Any:
         """Never report a cancelled child call as ok (ARBORA-FLEET-R077)."""
@@ -1156,6 +1143,7 @@ class FleetGateway:
         self, server: str, tool: str, descriptor: AdmittedTool, arguments: Any
     ) -> tuple[Effect, Confirm, PrincipalRule]:
         """What the call counts as: the declared effect, or more where a person is asked."""
+        _refuse_unknown_claim(descriptor, arguments)
         declared = self._declared(server, tool, descriptor, arguments)
         return self._asked_calls.judged(server, tool, declared, arguments)
 

@@ -794,8 +794,8 @@ def test_a_confirm_argument_tool_is_planned_and_confirmed_under_its_plan() -> No
         AdmittedTool,
         _confirmed_arguments,
         annotation_effect,
-        declares_confirm,
     )
+    from arbora.fleet.own_approval import declares_confirm
 
     schema = {"type": "object", "properties": {"confirm": {"type": "boolean"}}}
     assert declares_confirm(schema)
