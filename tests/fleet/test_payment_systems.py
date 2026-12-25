@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+import time
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from arbora.api.registry import Confirm, Effect, PrincipalRule
+from arbora.core.payment_facts import holds_payment_facts
 from arbora.core.tool_words import named_as_spending, reads_and_spends
 from arbora.fleet import asked_calls, release_proof, server_registry
 from arbora.fleet.asked_calls import AskedCalls
@@ -43,13 +45,14 @@ def _calls(
     said: dict[str, tuple[str, ...]] | None = None,
     capabilities: tuple[tuple[str, str], ...] = (),
     marked: bool = False,
+    connector: str = SHOP,
 ) -> AskedCalls:
     held = Declarations()
     held.take_over(
         SHOP,
         deployed=object(),
         declaration={
-            "connector": SHOP,
+            "connector": connector,
             "capabilities": [{"tool": t, "id": c} for t, c in capabilities],
         },
         effects=dict.fromkeys(tools, "irreversible"),
@@ -457,37 +460,66 @@ ENTRY = {
     }
 }
 BOOKS = [
-    ("firefly_iii_store_transaction", ENTRY),
-    ("firefly_iii_store_bill", {"data": {"amount_max": "5", "currency_code": "EUR"}}),
+    ("firefly-iii-mcp", "firefly_iii_store_transaction", ENTRY),
     (
+        "firefly-iii-mcp",
+        "firefly_iii_store_bill",
+        {"data": {"amount_max": "5", "currency_code": "EUR"}},
+    ),
+    (
+        "firefly-iii-mcp",
         "firefly_iii_update_budget_limit",
         {"data": {"amount": 5, "currency_code": "EUR"}},
     ),
-    ("firefly_iii_store_account", {"data": {"iban": "GB82WEST12345698765432"}}),
     (
+        "firefly-iii-mcp",
+        "firefly_iii_store_account",
+        {"data": {"iban": "GB82WEST12345698765432"}},
+    ),
+    (
+        "twenty-mcp",
         "twenty_update_opportunity",
         {"amount": {"amountMicros": 5000000, "currencyCode": "EUR"}},
     ),
     (
+        "erpnext-mcp",
         "erpnext_create_opportunity_from_lead",
         {"opportunity_amount": 5, "currency": "EUR"},
     ),
 ]
 
 
-@pytest.mark.parametrize(("tool", "arguments"), BOOKS)
+@pytest.mark.parametrize(("connector", "tool", "arguments"), BOOKS)
 def test_to_write_a_figure_down_is_no_payment(
-    tool: str, arguments: Any, proven: dict[str, str]
+    connector: str, tool: str, arguments: Any, proven: dict[str, str]
 ) -> None:
-    calls = _calls(tool)
+    calls = _calls(tool, connector=connector)
     assert calls.pays(SHOP, tool, arguments, Effect.WRITE) is False
     assert calls.judged(SHOP, tool, PLAIN, arguments) == PLAIN
     assert calls.judged(SHOP, tool, ASKS, arguments) == ASKS
     # Who says that it is money wins, and only the proven own connector is excused.
-    assert _calls(tool, marked=True).pays(SHOP, tool, arguments, Effect.WRITE) is True
-    told = _calls(tool, said={tool: ("money",)})
-    assert told.pays(SHOP, tool, arguments, Effect.WRITE) is True
     proven[SHOP] = "evidence:2"
+    assert calls.pays(SHOP, tool, arguments, Effect.WRITE) is True
+
+
+@pytest.mark.parametrize(
+    "others",
+    [
+        {"marked": True},
+        {"said": "money"},
+        # The same name at another connector, and a tool that the pack does not name.
+        {"connector": "shop-mcp"},
+        {"connector": ""},
+        {"named": "another_tool"},
+    ],
+)
+@pytest.mark.parametrize(("connector", "tool", "arguments"), BOOKS)
+def test_it_pays_when_somebody_says_so_or_it_is_another_tool(
+    connector: str, tool: str, arguments: Any, others: dict[str, Any]
+) -> None:
+    facts: dict[str, Any] = {"connector": connector, "named": tool, **others}
+    consequences = {tool: ("money",)[: len(facts.pop("said", ""))]}
+    calls = _calls(facts.pop("named"), said=consequences, **facts)
     assert calls.pays(SHOP, tool, arguments, Effect.WRITE) is True
 
 
@@ -502,7 +534,8 @@ def test_to_write_a_figure_down_is_no_payment(
 )
 def test_no_other_tool_is_excused_from_the_facts_of_a_payment(tool: str) -> None:
     arguments = {"amount": 5, "currency": "EUR"}
-    assert _calls(tool).pays(SHOP, tool, arguments, Effect.WRITE) is True
+    calls = _calls(tool, connector="firefly-iii-mcp")
+    assert calls.pays(SHOP, tool, arguments, Effect.WRITE) is True
 
 
 FACTS = [
@@ -517,6 +550,11 @@ FACTS = [
     ({"to": "GB83WEST12345698765432"}, False),
     ({"amount": 5}, False),
     ({"amount": {"amountMicros": 5, "currencyCode": "eur"}}, True),
+    ({"amount": {"value": "10.00", "currency": "eur"}}, True),
+    ({"amount": {"net": {"value": "10.00"}, "iso": "10 EUR"}}, True),
+    ({"items": [{"amount": {"value": 1}}], "currency": "eur"}, True),
+    ({"amount": {"currency": "eur"}}, False),
+    ({"amounts": {"value": 1}, "currency": "eur"}, False),
     ({"keepLastAmount": 5, "concurrency": 2}, False),
     ({"amount": 5, "currency": None}, False),
     ({"price": 5, "currency": "eur"}, False),
@@ -587,3 +625,42 @@ def test_nothing_is_told_before_the_servers_are_known(
 ) -> None:
     _known(monkeypatch)
     assert unregistered_payment_servers(["shop"]) == []
+
+
+M = 1_000_000
+LONG = {
+    "digits": "5" * M,
+    "codes": "AAA " * (M // 4),
+    "accounts": "AA11 " * (M // 5),
+    "one account": "AA11" + " A" * (M // 2),
+    "words": "buy the thing " * (M // 14),
+    "runs": "execute " + "a" * M,
+    "JSON": json.dumps([{"amount": one} for one in range(M // 15)]),
+    "open JSON": '{"a":' * (M // 5),
+    "encoded": "%25" * (M // 3),
+    "quotes": "select '" + "''" * (M // 2) + "x",
+}
+
+
+@pytest.mark.parametrize("text", LONG.values(), ids=LONG)
+@pytest.mark.parametrize("key", ["amount", "payload"])
+@pytest.mark.parametrize("tool", ["store_entry", "api_request", "execute_sql"])
+def test_a_long_text_holds_up_nobody(tool: str, key: str, text: str) -> None:
+    """Ten times the text takes about ten times as long, never a hundred times.
+
+    The call is judged on the loop that serves everybody.
+    """
+
+    def took(length: int) -> float:
+        calls, arguments = _calls(tool, "emerald_payments_send"), {key: text[:length]}
+        begun = time.process_time()
+        calls.judged(SHOP, tool, PLAIN, arguments)
+        return time.process_time() - begun
+
+    assert took(M) < 40 * max(min(took(M // 10) for _ in range(3)), 0.02)
+
+
+def test_an_amount_of_many_digits_is_judged_at_once() -> None:
+    begun = time.process_time()
+    assert holds_payment_facts({"amount": "5" * 100_000}) is False
+    assert time.process_time() - begun < 0.1

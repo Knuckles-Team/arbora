@@ -248,11 +248,18 @@ class AskedCalls:
     def _keeps_books(self, server: str, tool: str) -> bool:
         """Whether an own connector only writes a figure down in its own system.
 
-        Its entries name amounts, accounts and transfers, and pay none of them. What the
-        operator, the pack or a capability says of money still counts.
+        Its entries name amounts, accounts and transfers, and pay none of them. The proven
+        pack has to name the connector and the tool. What the operator, the pack or a
+        capability says of money still counts.
         """
-        books = keeps_books(tool) and self._proven(server)
-        return books and not self.is_payment_system(server)
+        held = self._declarations
+        books = (
+            keeps_books(str(self._declaration(server).get("connector")), tool),
+            held is not None and tool in held.tools_of(server),
+            self._proven(server),
+            not self.is_payment_system(server),
+        )
+        return all(books)
 
     def _changes_money(
         self, server: str, tool: str, arguments: Any, effect: Effect

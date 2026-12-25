@@ -16,8 +16,10 @@ __all__ = ["holds_payment_facts"]
 #: How the name of an amount ends; the last three count its smallest part.
 _AMOUNTS = ("amount", "amountcents", "amountmicros", "amountminor")
 _IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]){11,30}\b")
-#: The text of an amount that names its currency itself.
-_WITH_CURRENCY = re.compile(r"\d.*(?:\b[A-Z]{3}\b|[€$£¥])|(?:\b[A-Z]{3}\b|[€$£¥]).*\d")
+#: The code or the sign of a currency. Looked for apart from the digit beside it: one
+#: pattern for both would try each digit of a long text anew.
+_CURRENCY = re.compile(r"\b[A-Z]{3}\b|[€$£¥]")
+_DIGIT = re.compile(r"\d")
 
 
 def holds_payment_facts(arguments: Any) -> bool:
@@ -27,9 +29,15 @@ def holds_payment_facts(arguments: Any) -> bool:
         for one in told_by(arguments, everything=False)
         if one.value not in (None, "")
     ]
-    amounts = [one for one in told if one.key.endswith(_AMOUNTS)]
+    amounts = [one for one in told if _is_amount(one)]
     priced = bool(amounts) and any(map(_is_currency, told))
     return priced or any(map(_names_a_currency, amounts)) or any(map(_is_account, told))
+
+
+def _is_amount(told: Told) -> bool:
+    """An amount, or a value anywhere below one: ``{"amount": {"value": "10.00"}}``."""
+    named = any(name.endswith(_AMOUNTS) for name in (told.key, *told.above))
+    return named and not _is_currency(told)
 
 
 def _is_currency(told: Told) -> bool:
@@ -39,7 +47,9 @@ def _is_currency(told: Told) -> bool:
 
 
 def _names_a_currency(told: Told) -> bool:
-    return _WITH_CURRENCY.search(str(told.value)) is not None
+    """Whether the text of an amount names its currency itself."""
+    text = str(told.value)
+    return None not in (_DIGIT.search(text), _CURRENCY.search(text))
 
 
 def _is_account(told: Told) -> bool:
@@ -48,17 +58,16 @@ def _is_account(told: Told) -> bool:
         return True
     if not isinstance(told.value, str):
         return False
-    return any(map(_checks, _IBAN.findall(normal(told.value).upper())))
+    return any(map(_adds_up, _IBAN.findall(normal(told.value).upper())))
 
 
-def _checks(text: str) -> bool:
+def _adds_up(text: str) -> bool:
     """A sentence can go on behind the number, so every length that an IBAN has counts."""
-    signs = text.replace(" ", "")
-    return any(
-        _remainder(signs[:length]) == 1 for length in range(15, min(len(signs), 34) + 1)
-    )
-
-
-def _remainder(iban: str) -> int:
-    turned = iban[4:] + iban[:4]
-    return int("".join(str(int(sign, 36)) for sign in turned)) % 97
+    signs = [str(int(sign, 36)) for sign in text.replace(" ", "")[:34]]
+    head, rest = "".join(signs[:4]), "".join(signs[4:14])
+    # The sum of a longer number goes on from what the shorter one left.
+    for sign in signs[14:]:
+        rest = str(int(rest + sign) % 97)
+        if int(rest + head) % 97 == 1:
+            return True
+    return False

@@ -47,6 +47,8 @@ class Told(NamedTuple):
     value: Any
     #: Whether it, or an argument above it, chooses an operation.
     chooses: bool
+    #: The arguments above it, outermost first.
+    above: tuple[str, ...] = ()
 
 
 def plain(key: str) -> str:
@@ -125,7 +127,8 @@ def _walk(at: Told, name: str, depth: int, everything: bool) -> Iterator[Told]:
         yield Told("", UNREADABLE, True)
         return
     if not isinstance(value, (Mapping, list, tuple)):
-        yield Told(at.key, value, at.chooses)
+        yield at._replace(value=value)
     for key, item in parts:
-        inner = Told(plain(key) or at.key, item, at.chooses or is_choice(key))
+        choosing = at.chooses or is_choice(key)
+        inner = Told(plain(key) or at.key, item, choosing, (*at.above, at.key))
         yield from _walk(inner, key or name, depth - 1, everything)

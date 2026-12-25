@@ -180,9 +180,14 @@ def books_a_document(arguments: Any) -> bool:
     return not kinds or any(kind not in _HARMLESS_DOCUMENTS for kind in kinds)
 
 
-def keeps_books(tool: str) -> bool:
-    """Whether the tool only writes a figure down; its caller knows whose tool it is."""
-    return tool.lower().replace("-", "_") in _BOOKKEEPING
+def keeps_books(connector: str, tool: str) -> bool:
+    """Whether the tool only writes a figure down and is the connector's own.
+
+    The released tools begin with the name of their connector, so another connector that
+    states its own name can not borrow one.
+    """
+    own = connector.removesuffix("-mcp").replace("-", "_")
+    return all((own, tool.startswith(f"{own}_"), tool in _BOOKKEEPING))
 
 
 def is_stop(tool: str, arguments: Any) -> bool:
