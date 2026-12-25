@@ -347,14 +347,17 @@ def _allowed_tools(
 def _step_caller(caller: Any) -> Any:
     """The caller a plan step calls with: a run holds no approval scope."""
     from arbora.api.mcp.caller import caller_from_session
-    from arbora.security.anonymous import without_approvals
+    from arbora.security.run_rights import without_approvals
 
     session = getattr(caller, "session", None)
     narrowed = without_approvals(session)
     if narrowed is session:
         return caller
     return caller_from_session(
-        narrowed, credential_kind="session", request_id=caller.request_id
+        narrowed,
+        credential_kind=caller.credential_kind,
+        request_id=caller.request_id,
+        mfa_at_ms=caller.mfa_at_ms,
     )
 
 

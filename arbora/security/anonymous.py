@@ -391,13 +391,6 @@ def person_session(admission: str) -> Any:
     return replace(base, scopes=_scopes(approver=True))
 
 
-def without_approvals(value: Any) -> Any:
-    """``value`` for work that runs on a person's behalf: it decides no approval."""
-    if not admitted_actor(getattr(value, "actor", None)):
-        return value
-    return replace(value, scopes=value.scopes & _scopes(approver=False))
-
-
 def session() -> Any:
     if not enabled():
         raise PermissionError("Anonymous mode is not configured")

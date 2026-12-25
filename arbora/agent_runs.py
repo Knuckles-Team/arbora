@@ -43,7 +43,8 @@ from arbora.core.environment import read_reference
 from arbora.core.model_registry import model_registry as _registry
 from arbora.core.settings import RuntimeConfig
 from arbora.run_origin import RunOriginRegistry
-from arbora.security.anonymous import admitted_actor, without_approvals
+from arbora.security.anonymous import admitted_actor
+from arbora.security.run_rights import without_approvals
 from arbora.security.run_tool_subset import bind_run_tool_subset
 from arbora.security.session import GraphSession, use_session
 

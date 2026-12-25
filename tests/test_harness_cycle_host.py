@@ -32,6 +32,7 @@ from arbora.mcp_server import harness_ports
 from arbora.mcp_server.host_context import build_host_context
 from arbora.run_origin import RunOriginRegistry
 from arbora.security import anonymous
+from arbora.security.run_rights import without_approvals
 from arbora.security.session import (
     ActorContext,
     GraphSession,
@@ -295,7 +296,7 @@ async def test_a_run_of_the_local_person_holds_no_approval_scope(
         assert current_session() is person
 
     assert cycle.ticks == ["run-1"] and len(seen) == 4
-    assert all(value == anonymous.without_approvals(person) for value in seen)
+    assert all(value == without_approvals(person) for value in seen)
     assert all("approvals:decide" not in value.scopes for value in seen)
 
 

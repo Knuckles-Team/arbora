@@ -767,7 +767,7 @@ async def _publish_and_execute_native_plan(
 ) -> tuple[Mapping[str, Any], dict[str, Any]]:
     """Run native plans through the existing publication/owner scopes."""
     from arbora.api.domain.mcp_server import task_plan_runtime
-    from arbora.security.anonymous import without_approvals
+    from arbora.security.run_rights import without_approvals
     from arbora.security.session import use_session
 
     work_items = port_of(context, "work_items")
@@ -882,7 +882,7 @@ async def _execute_plan(
     context: Any, parsed: PlanRunParams, plan: Mapping[str, Any], run_id: str
 ) -> dict[str, Any]:
     """Run the steps of one plan for the caller; the run itself decides no approval."""
-    from arbora.security.anonymous import without_approvals
+    from arbora.security.run_rights import without_approvals
     from arbora.security.session import use_session
 
     caller = context.caller

@@ -15,12 +15,13 @@ from arbora.api.ops import plan_execution as _plan_execution
 from arbora.api.ops import processes
 from arbora.api.ops.approvals import handle_approvals_decide
 from arbora.api.registry import Idempotency
-from tests._eg_fakes import service_session
+from arbora.security.session import current_session
 from tests.api._engine_double import context
 from tests.api.approval_support import EngineLeases, approval_check, person_context
 from tests.pin_lag.test_host_ports_pin_lag import main_shape  # noqa: F401
 from tests.processes._support import main_run_task, no_gate  # noqa: F401
 from tests.question_kinds import declare_question_kinds
+from tests.security._signed_in import DECIDING, approver
 
 PRINCIPAL = "principal:one"
 _OPS = {op.id: op for op in processes.operations()}
@@ -149,9 +150,10 @@ async def test_run_binds_ports_and_starts_admitted_plan(
     _plan_double(monkeypatch)
     engine = ProcessEngine()
     seen: dict[str, Any] = {}
+    person = approver("tenant:one")
 
     async def loop(plan: Any, model: Any, **kwargs: Any) -> dict[str, Any]:
-        seen.update(kwargs, plan=plan)
+        seen.update(kwargs, plan=plan, session=current_session())
         return await run_loop(plan, model, **kwargs)
 
     ctx = context(key="run-1")
@@ -172,7 +174,7 @@ async def test_run_binds_ports_and_starts_admitted_plan(
         await handle_approvals_decide(person, decision, None)  # type: ignore[arg-type]
         approved.append(grant["step_id"])
 
-    ctx.caller.session = service_session("tenant:one", "graph")
+    ctx.caller.session = person
     ctx.services.update(
         process_wait=wait,
         task_plan_model="model:one",
@@ -183,6 +185,8 @@ async def test_run_binds_ports_and_starts_admitted_plan(
     params = {"workflow_id": "wf", "version": 2, "inputs": {}}
     done = await processes.handle_process_run(ctx, params, _OPS["process.run"])
     assert done["status"] == "completed" and done["plan_digest"] == PLAN["plan_digest"]
+    # The person may decide approvals; the steps of the process may not.
+    assert DECIDING & person.scopes == person.scopes - seen["session"].scopes
     # The run started the admitted plan with the ports bound and the prompt texts resolved.
     assert seen["ports"].decision is not None and seen["ports"].approval is not None
     assert seen["prompts"]["prompt:triage"].startswith("Triage")

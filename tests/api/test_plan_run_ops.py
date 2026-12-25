@@ -35,7 +35,9 @@ from arbora.api.ops import plans  # noqa: E402
 from arbora.api.ops.ports import PORTS_BINDING, OperationPorts  # noqa: E402
 from arbora.core.settings import RuntimeConfig
 from arbora.security.actor_context import ActorContext, ActorType  # noqa: E402
+from arbora.security.run_rights import without_approvals  # noqa: E402
 from arbora.security.session import GraphSession  # noqa: E402
+from tests.security._signed_in import approver  # noqa: E402
 
 PRINCIPAL = "user:alice"
 TENANT = "tenant-a"
@@ -1614,17 +1616,23 @@ def _step_by_id(value, task_id):
     return step
 
 
-@pytest.mark.spec("ARBORA-IDENTITY-R004.1")
-@pytest.mark.parametrize("fenced", [False, True])
-async def test_the_run_of_a_plan_holds_no_approval_scope(
-    monkeypatch: pytest.MonkeyPatch, fenced: bool
-) -> None:
-    """With and without a work item, the steps see a session that decides nothing."""
+def _local_person(monkeypatch: pytest.MonkeyPatch) -> GraphSession:
     from arbora.security import anonymous
-    from arbora.security.session import current_session, use_session
 
     monkeypatch.setattr(anonymous, "_ACTIVE_MODE", "none")
-    person = anonymous.person_session("page")
+    return anonymous.person_session("page")
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R004.1")
+@pytest.mark.parametrize("fenced", [False, True])
+@pytest.mark.parametrize("session_of", [_local_person, lambda _p: approver(TENANT)])
+async def test_the_run_of_a_plan_holds_no_approval_scope(
+    monkeypatch: pytest.MonkeyPatch, fenced: bool, session_of: Any
+) -> None:
+    """With and without a work item or a sign-in, the steps' session decides nothing."""
+    from arbora.security.session import current_session, use_session
+
+    person = session_of(monkeypatch)
     seen: list[Any] = []
 
     async def execute(*_plan: Any, **_options: Any) -> dict[str, Any]:
@@ -1640,5 +1648,5 @@ async def test_the_run_of_a_plan_holds_no_approval_scope(
         (op,) = plans.operations()
         await plans.handle_plan_run(context, {"plan": TRIAGE_DAG, **extra}, op)
         assert current_session() is person
-    assert seen == [anonymous.without_approvals(person)]
+    assert seen == [without_approvals(person)]
     assert "approvals:decide" in person.scopes - seen[0].scopes

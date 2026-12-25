@@ -114,13 +114,14 @@ class WorkflowRunStarter:
         task.add_done_callback(self._tasks.discard)
 
     async def _run(self, item_id: str, session: Any) -> None:
+        from arbora.security.run_rights import without_approvals
         from arbora.security.session import use_session
 
         worker = WorkflowWorker(
             self._get_engine(), self._fleet, worker_ref=self._worker_ref
         )
         try:
-            with use_session(session):
+            with use_session(without_approvals(session)):
                 await worker.run(item_id)
         except OperationRefused:
             return  # the item stays queued until the fleet serves the tool

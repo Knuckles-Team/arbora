@@ -259,7 +259,7 @@ async def handle_process_run(
     from arbora.api.invoke.screening import screen_settings
     from arbora.api.ops.plan_execution import execute_task_plan
     from arbora.api.ops.plans import _plan_model
-    from arbora.security.anonymous import without_approvals
+    from arbora.security.run_rights import without_approvals
     from arbora.security.session import use_session
 
     planned = await handle_process_plan(context, params, op)

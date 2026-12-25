@@ -262,7 +262,7 @@ class RunLifecycle:
         delegation, so every engine call of the run is made as the run's owner.
         """
         from arbora.api.contracts.agent_control_contracts import AgentExecutionRequest
-        from arbora.security.anonymous import without_approvals
+        from arbora.security.run_rights import without_approvals
 
         if (
             self._get_task_plan_config() is not None

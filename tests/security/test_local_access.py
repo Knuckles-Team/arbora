@@ -19,6 +19,7 @@ from arbora.security.local_access import (
     issue_code,
     secret_for,
 )
+from arbora.security.run_rights import without_approvals
 
 pytestmark = pytest.mark.spec("ARBORA-IDENTITY-R004.1")
 
@@ -186,7 +187,7 @@ def test_no_other_session_of_the_mode_decides_approvals(access):
     others = (
         anonymous.session(),
         anonymous.person_session("open"),
-        anonymous.without_approvals(person),
+        without_approvals(person),
         mint_local_process_session(),
     )
 
