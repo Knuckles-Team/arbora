@@ -7,9 +7,11 @@ from typing import Any
 
 import pytest
 
+from arbora.api.error_texts import CODE_MESSAGES
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import identity
 from arbora.api.registry import Effect, PrincipalRule, Registry, Verb
+from arbora.identity.engine import ChangeUnrecorded
 from arbora.identity.engine_admin import IdentityRefused
 
 pytestmark = pytest.mark.spec("ARBORA-IDENTITY-R018.1")
@@ -192,6 +194,25 @@ async def test_role_assign_sends_one_binding_change_and_names_unknown_role() -> 
             _op("identity.roles.remove"),
         )
     assert refused.value.code == "ROLE_UNKNOWN"
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R062")
+async def test_an_account_disabled_without_a_record_is_reported_as_disabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    port = RecordingPort({})
+
+    async def unrecorded(*_args: Any, **_more: Any) -> Any:
+        raise ChangeUnrecorded("disabled")
+
+    monkeypatch.setattr(port, "identity", unrecorded)
+    with pytest.raises(OperationRefused) as refused:
+        await identity.handle_users_disable(
+            _context(port), {"user_id": "u"}, _op("identity.users.disable")
+        )
+    assert refused.value.code == "ACCOUNT_CHANGE_UNRECORDED"
+    told = CODE_MESSAGES[refused.value.code]
+    assert "is disabled" in told and "again" in told
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R018.4")

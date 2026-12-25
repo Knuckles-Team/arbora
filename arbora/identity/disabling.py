@@ -34,7 +34,7 @@ from functools import reduce
 from types import MappingProxyType
 from typing import Any
 
-from .engine import IdentityUnavailable
+from .engine import ChangeUnrecorded, IdentityUnavailable
 from .engine_admin import IdentityRefused
 
 logger = logging.getLogger(__name__)
@@ -432,12 +432,13 @@ class DisablingAdmin:
         try:
             await self._adopt(call)
             before = await self._begin(call, (self._side,), call.mark())
-        except (RuntimeError, OSError):
+        except (RuntimeError, OSError) as unwritten:
             # Without a mark an account counts as disabled by arbora. So arbora's own word
             # is done all the same, and a directory has to send the call again.
-            if self._side is Side.ARBORA:
-                await self._set(call, call.status)
-            raise
+            if self._side is not Side.ARBORA:
+                raise
+            await self._set(call, call.status)
+            raise ChangeUnrecorded(call.status) from unwritten
         return await self._finish(call, before, (self._side,))
 
     async def _enable(self, call: _Call, sides: tuple[Side, ...]) -> Any:

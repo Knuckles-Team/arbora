@@ -21,7 +21,7 @@ from arbora.identity.disabling import (
     StandingEvent,
     transition,
 )
-from arbora.identity.engine import IdentityUnavailable
+from arbora.identity.engine import ChangeUnrecorded, IdentityUnavailable
 from arbora.identity.engine_admin import IdentityRefused
 from tests.identity._scim_engine import Engine, marked
 from tests.identity._two_calls import time_flies as time_flies
@@ -254,13 +254,31 @@ async def test_without_the_marks_the_caller_learns_that_nothing_is_finished(
 
     with monkeypatch.context() as patch:
         patch.setattr(engine.marks, "get", away)
-        with pytest.raises(IdentityUnavailable):
+        with pytest.raises(IdentityUnavailable) as told:
             await _does(admin, event)
     by_arbora = event is _E.ARBORA_DISABLES
     assert engine.status.get(ADA) == ("disabled" if by_arbora else None)
+    assert isinstance(told.value, ChangeUnrecorded) is by_arbora
+    assert ("the account is disabled" in str(told.value)) is by_arbora
     await _does(admin, event)
+    assert await admin.standing(ADA) is EDGES[_S.FREE, event]
     await _does(admin, _E.DIRECTORY_ENABLES)
     assert engine.status[ADA] == ("disabled" if by_arbora else "active")
+
+
+async def test_nobody_is_called_disabled_when_the_engine_did_not_do_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    engine = _engine()
+    admin = marked(engine)
+
+    async def away(*_args: Any, **_more: Any) -> Any:
+        raise IdentityUnavailable("away")
+
+    monkeypatch.setattr(engine.marks, "get", away)
+    monkeypatch.setattr(admin, "_set", away)
+    with pytest.raises(IdentityUnavailable, match="^away$"):
+        await _does(admin, _E.ARBORA_DISABLES)
 
 
 @pytest.mark.parametrize(

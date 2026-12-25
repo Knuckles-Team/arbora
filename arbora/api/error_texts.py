@@ -42,6 +42,10 @@ CODE_MESSAGES: Mapping[str, str] = MappingProxyType(
             "The peer received nothing: it is safe to send the request again, with a "
             "new idempotency key"
         ),
+        "ACCOUNT_CHANGE_UNRECORDED": (
+            "The account is disabled or removed, as asked. Arbora could not record that it did this: send the "
+            "same request again, with a new idempotency key, to record it"
+        ),
         "PEER_UNKNOWN": "No peer hub of this name is registered for your tenant",
         "PEER_CREDENTIAL_UNAVAILABLE": (
             "The credential of this peer hub can not be read: the operator checks its reference"

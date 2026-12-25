@@ -11,8 +11,9 @@ pipeline refuses them off the console or after a stale second-factor check
 
 from __future__ import annotations
 
+import contextlib
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from types import MappingProxyType
 from typing import Any, Literal
 
@@ -38,6 +39,7 @@ from arbora.api.registry import (
     Verb,
 )
 from arbora.identity.client_session import session_node_id, visible_sessions
+from arbora.identity.engine import ChangeUnrecorded
 from arbora.identity.engine_admin import IdentityRefused
 from arbora.security.run_authority import CALLER_REVOCATIONS, CallerRevocations
 from arbora.security.session_revocation import (
@@ -462,7 +464,8 @@ async def _set_status(
     context: Any, principal_id: str, status: str, **more: bool
 ) -> Any:
     request = {"principal_id": principal_id, "status": status, **more}
-    return await _changed_status(context, request)
+    with _says_what_is_done():
+        return await _changed_status(context, request)
 
 
 async def _changed_status(context: Any, request: dict[str, Any]) -> Any:
@@ -471,6 +474,15 @@ async def _changed_status(context: Any, request: dict[str, Any]) -> Any:
     except OperationRefused as refused:
         why = await _refused_status(context, request["principal_id"], refused)
         raise why from None
+
+
+@contextlib.contextmanager
+def _says_what_is_done() -> Iterator[None]:
+    """A person who is out is never reported as an unknown outcome."""
+    try:
+        yield
+    except ChangeUnrecorded:
+        raise OperationRefused("ACCOUNT_CHANGE_UNRECORDED") from None
 
 
 async def _sent_status(context: Any, request: dict[str, Any]) -> Any:

@@ -46,6 +46,16 @@ class IdentityUnavailable(RuntimeError):
     """Required authoritative response is absent or outside its contract."""
 
 
+class ChangeUnrecorded(IdentityUnavailable):
+    """The account is out as asked, and arbora could not write down that it did that."""
+
+    def __init__(self, status: str) -> None:
+        super().__init__(
+            f"the account is {status}, but arbora could not record that it did this; "
+            "send the same call again to record it"
+        )
+
+
 def _text(value: Any) -> str:
     if type(value) is not str or not value or value != value.strip():
         raise IdentityUnavailable("identity field must be a nonempty string")
