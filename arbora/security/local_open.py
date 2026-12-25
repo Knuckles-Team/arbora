@@ -7,9 +7,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 import webbrowser
+from collections.abc import Iterator
+from contextlib import contextmanager
 from urllib.parse import quote
 
 from arbora.security.local_access import (
@@ -52,16 +55,39 @@ _START = (
 _FORWARD_WAIT_S = 20
 
 
-def _browse(port: int, code: str, url: str) -> None:
-    """Open ``url`` in this computer's browser, then delete the forwarding page."""
+@contextmanager
+def _silent_programs() -> Iterator[None]:
+    """What a started program writes goes nowhere: a text browser shows the address."""
+    kept = [(target, os.dup(target)) for target in (1, 2)]
+    try:
+        with open(os.devnull, "wb") as nowhere:
+            for target, _copy in kept:
+                os.dup2(nowhere.fileno(), target)
+        yield
+    finally:
+        for target, copy in kept:
+            os.dup2(copy, target)
+            os.close(copy)
+
+
+def _browse(port: int, code: str, url: str) -> bool:
+    """Open ``url`` in this computer's browser, then delete the forwarding page.
+
+    The answer is whether a page used the code.
+    """
     page = forward_page(port, url)
     try:
-        opened = webbrowser.open(page.as_uri())
-        deadline = time.monotonic() + _FORWARD_WAIT_S
-        while opened and code_unused(port, code) and time.monotonic() < deadline:
-            time.sleep(0.2)
+        return webbrowser.open(page.as_uri()) and _used(port, code)
     finally:
         page.unlink(missing_ok=True)
+
+
+def _used(port: int, code: str) -> bool:
+    """Whether the browser used the code within a while."""
+    deadline = time.monotonic() + _FORWARD_WAIT_S
+    while (waits := code_unused(port, code)) and time.monotonic() < deadline:
+        time.sleep(0.2)
+    return not waits
 
 
 def _path_of(page: ServedPage, approval: str | None) -> str:
@@ -71,18 +97,40 @@ def _path_of(page: ServedPage, approval: str | None) -> str:
     return "" if page.full else "approvals"
 
 
-def _show(port: int, code: str, path: str = "") -> None:
-    """Print the address; in a terminal open it in the browser too.
+_OPENED = (
+    "The page is open in the browser of this computer. The person decides there.\n"
+)
+_NOT_OPENED = (
+    "No browser on this computer opened the page. The person runs this command with "
+    "--print, which shows the address."
+)
 
-    A browser that can not read the private folder still has the printed address.
-    """
-    url = f"http://127.0.0.1:{port}/{path}#code={code}"
+
+def _show(port: int, code: str, url: str, *, printed: bool) -> None:
+    """The address in words only when it was asked for; else the page in the browser."""
+    if printed:
+        _print_address(url)
+    else:
+        _open_unseen(port, code, url)
+
+
+def _print_address(url: str) -> None:
     sys.stdout.write(
         f"{url}\nThe address works once, for {CODE_TTL_S // 60} minutes.\n"
     )
-    if sys.stdout.isatty():
-        sys.stdout.flush()
-        _browse(port, code, url)
+    sys.stdout.flush()
+
+
+def _open_unseen(port: int, code: str, url: str) -> None:
+    """Open the page and show no address: whoever reads it can decide as the person.
+
+    A terminal is no exception, because the terminal of an agent looks like any other.
+    """
+    with _silent_programs():
+        opened = _browse(port, code, url)
+    if not opened:
+        raise LookupError(_NOT_OPENED)
+    sys.stdout.write(_OPENED)
 
 
 def _outside_authority(port: int) -> str:
@@ -121,9 +169,11 @@ def _client_lines(port: int) -> str:
     )
 
 
-def _open_page(given: int | None, approval: str | None) -> None:
+def _open_page(given: int | None, approval: str | None, *, printed: bool) -> None:
     page = _page_of(given)
-    _show(page.port, issue_code(page.port), _path_of(page, approval))
+    code = issue_code(page.port)
+    url = f"http://127.0.0.1:{page.port}/{_path_of(page, approval)}#code={code}"
+    _show(page.port, code, url, printed=printed)
 
 
 def _client_port(given: int | None) -> int:
@@ -144,7 +194,7 @@ def _answer(args: argparse.Namespace) -> None:
     if args.client:
         sys.stdout.write(_client_lines(_client_port(args.port)))
     else:
-        _open_page(args.port, args.approval)
+        _open_page(args.port, args.approval, printed=args.print)
 
 
 def main(argv: list[str]) -> int:
@@ -152,6 +202,11 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--port", type=int)
     parser.add_argument("--approval", help="open the page at this waiting request")
     parser.add_argument("--client", action="store_true")
+    parser.add_argument(
+        "--print",
+        action="store_true",
+        help="print the address, which lets its reader decide, and open no browser",
+    )
     args = parser.parse_args(argv)
     try:
         _answer(args)

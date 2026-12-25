@@ -63,7 +63,11 @@ class Executor:
             await asyncio.sleep(0)
             await stream_observer({"private": request.run_id})
         return SimpleNamespace(
-            run_id=request.run_id, output="answer", execution_mode="graph", usage=None
+            run_id=request.run_id,
+            output="answer",
+            execution_mode="graph",
+            status="completed",
+            usage=None,
         )
 
 

@@ -111,7 +111,8 @@ def record_native_layer(monkeypatch: pytest.MonkeyPatch, seen: list[str]) -> Non
 
     async def execute(context: Any, native: Any, plan: Any, proposal: Any, parsed: Any):
         seen.append("run")
-        return {"plan_digest": plan["plan_digest"]}, {"status": "completed"}
+        ended = {"status": "completed", "end_reason": "COMPLETED"}
+        return {"plan_digest": plan["plan_digest"]}, ended
 
     monkeypatch.setattr(work_items, "get_work_item", get)
     monkeypatch.setattr(work_items, "claim_specific", claim)

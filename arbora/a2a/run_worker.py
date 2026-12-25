@@ -17,6 +17,8 @@ from contextlib import asynccontextmanager
 from types import MappingProxyType
 from typing import Any, NoReturn
 
+from arbora.core.run_end import RunEnd
+
 from .event_log import EVENT_SEQ_KEY, FAILURE_KEY
 
 __all__ = [
@@ -50,6 +52,13 @@ INTERRUPTED = "RUN_INTERRUPTED"
 CANCELLED = "CANCELLED_BY_PERSON"
 _NOT_FOUND = "RUN_NOT_FOUND"
 _PROTECTED = "RUN_RECORD_PROTECTED"
+
+
+def _reached(bound: str) -> str:
+    """What a person reads about a run that met a bound: it has no answer."""
+    return f"The run stopped at a bound before it had an answer: {bound}."
+
+
 #: Every reason that a run's record and its last event may name, with its plain text.
 _TEXT: Mapping[str, str] = MappingProxyType(
     {
@@ -62,6 +71,20 @@ _TEXT: Mapping[str, str] = MappingProxyType(
         CANCELLED: "The account that started this run stopped it.",
         INTERRUPTED: "A restart of arbora interrupted this run. Please start it again. An approval that was asked or given for this run was not used and has no further effect.",
         TAKEN_OVER: "Another process of arbora took this run over.",
+        RunEnd.RUN_FAILED: "The run failed.",
+        RunEnd.REQUESTS_USED_UP: _reached("the number of its model requests"),
+        RunEnd.TOKENS_USED_UP: _reached("the number of its tokens"),
+        RunEnd.TOOL_CALLS_USED_UP: _reached("the number of its tool calls"),
+        RunEnd.TIME_USED_UP: _reached("the time that it may work"),
+        RunEnd.WAITED_TOO_LONG: _reached("the time that it may wait"),
+        RunEnd.OPEN_TOO_LONG: _reached("the time from its start to its end"),
+        RunEnd.ANSWER_CUT_OFF: _reached("the length of one answer of the model"),
+        RunEnd.ANSWER_FILTERED: "The content filter of the model ended its answer, so the run has no answer.",
+        RunEnd.ANSWER_BROKEN: "The model ended its answer with an error, so the run has no answer.",
+        RunEnd.BOUND_MET: _reached("one that its harness did not name"),
+        RunEnd.STOPPED_BY_RULE: "A rule of its plan stopped the run before it had an answer.",
+        RunEnd.RUN_CANCELLED: "The run was cancelled.",
+        RunEnd.END_UNKNOWN: "The run ended in a way that arbora does not know, so it has no answer.",
         _NOT_FOUND: "This run does not belong to the account that started it.",
         _PROTECTED: "The run tried to change a protected part of its record.",
     }

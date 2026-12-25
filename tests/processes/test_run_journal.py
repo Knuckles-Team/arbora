@@ -146,17 +146,19 @@ async def test_the_journal_cites_plan_verdicts_and_approver() -> None:
     await journal.settle(
         RUN,
         status="completed",
+        end_reason="COMPLETED",
         branch_verdicts=["rec:branch"],
         decision_records=["rec:table"],
         approvals=[approval],
     )
     # A second entry of the same name changes nothing.
-    await journal.settle(RUN, status="failed")
+    await journal.settle(RUN, status="failed", end_reason="RUN_FAILED")
     evidence = await journal.evidence(RUN)
     run, settled = evidence["run"], evidence["settled"]
     assert (run["plan_digest"], run["workflow_id"]) == ("sha256:plan", "wf")
     assert run["binding_sources"] == {"s1": "relevance", "s2": "graph"}
     assert (settled["status"], settled["approvals"]) == ("completed", [approval])
+    assert settled["end_reason"] == "COMPLETED"
     assert settled["branch_verdicts"] == ["rec:branch"]
     assert settled["decision_records"] == ["rec:table"]
     # Every record is a stored engine row that names its tenant and its starter.
@@ -165,3 +167,16 @@ async def test_the_journal_cites_plan_verdicts_and_approver() -> None:
     # For anyone else the run does not exist.
     other = RunKey(TENANT, "person:two", RUN.run_id)
     assert await journal.evidence(other) == {"run": None, "settled": None}
+
+
+@pytest.mark.spec("ARBORA-A2A-R038.1")
+async def test_the_steps_of_a_run_are_kept_once_for_its_starter() -> None:
+    journal = RunJournal(Journal())
+    assert await journal.steps(RUN, "1") is None
+    first = {"a": {"status": "completed", "output": "done"}}
+    await journal.keep_steps(RUN, attempt="1", end_reason="TIME_USED_UP", tasks=first)
+    await journal.keep_steps(RUN, attempt="1", end_reason="RUN_FAILED", tasks={})
+    kept = await journal.steps(RUN, "1")
+    assert kept is not None
+    assert (kept["end_reason"], kept["tasks"]) == ("TIME_USED_UP", first)
+    assert await journal.steps(RunKey(TENANT, "person:two", RUN.run_id), "1") is None

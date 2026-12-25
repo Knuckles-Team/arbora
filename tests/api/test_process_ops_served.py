@@ -206,6 +206,14 @@ def test_process_run_waits_for_approval_and_follows_branch(
     assert engine.decides.count("branch_select") == 1
 
 
+def _refused_run(app: Any, params: dict[str, Any]) -> dict[str, Any]:
+    """How a run without a result is told."""
+    refused = _call(app, "process.run", params, **{KEY: "r2"})
+    error = refused.json()["error"]
+    assert (refused.status_code, error["code"]) == (409, "RUN_NOT_COMPLETED")
+    return dict(error["details"])
+
+
 @pytest.mark.spec("ARBORA-OPS-R898.8")
 def test_a_reject_ends_the_run_and_skips_the_dependents(
     stack: Any,
@@ -216,12 +224,17 @@ def test_a_reject_ends_the_run_and_skips_the_dependents(
 ) -> None:
     engine = LoopbackEngine("reject")
     app = _env(served, monkeypatch, engine, "tenant:one")
-    run = _value(
-        _call(app, "process.run", {"workflow_id": "wf", "version": 2}, **{KEY: "r2"})
+    params = {"workflow_id": "wf", "version": 2}
+    end = _refused_run(app, params)
+    assert end["end_reason"] == "RUN_FAILED"
+    # The same key again reads the recorded end and starts no second run.
+    assert _refused_run(app, params) == end
+    kept = _value(
+        _call(app, "runs.steps", {"run_id": end["run_id"], "attempt": end["attempt"]})
     )
-    assert run["status"] == "failed"
-    assert run["tasks"]["ap"] == {"verdict": "reject"}
-    assert "b1" not in run["tasks"] and "x1" not in run["tasks"]
+    assert kept["end_reason"] == "RUN_FAILED"
+    assert "ap" in kept["tasks"]
+    assert "b1" not in kept["tasks"] and "x1" not in kept["tasks"]
     assert "branch_select" not in engine.decides
 
 

@@ -240,9 +240,12 @@ class _Loop:
                 self.skipped.add(task.task_id)
                 continue
             await self.step(task)
+        from arbora.core.run_end import end_of
+
         out = self.done.get(self.plan["output_task_id"])
         return {
             "status": self.status,
+            "end_reason": end_of(self.status).value,
             "error": None,
             "output": json.dumps(out),
             "started_order": list(self.done),

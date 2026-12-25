@@ -54,6 +54,10 @@ CODE_MESSAGES: Mapping[str, str] = MappingProxyType(
         "TOPIC_NOT_IN_SCOPE": "You or the peer hub may not read this topic",
         "TRANSPORT_UNAVAILABLE": "This arbora has no connection to peer hubs",
         "MESSAGE_NOT_TEXT": "A message of this topic is not text, so it can not be forwarded",
+        "RUN_NOT_COMPLETED": (
+            "The run ended before it had a result, for the reason in end_reason; what its "
+            "steps changed stays changed. With a run_id and attempt, runs.steps reads the finished steps"
+        ),
         "UNKNOWN_TOOL": "No connected server offers this tool to you",
         # The engine's own two answers about a graph (ARBORA-OPS-R009.13).
         "PARTIAL_MATERIALIZATION": "The graph is still opening, try again",

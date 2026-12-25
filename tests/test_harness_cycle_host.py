@@ -73,7 +73,11 @@ def _native(session: GraphSession, run_id: str):
 class _Executor:
     async def execute_agent(self, request: Any, **_kw: Any) -> Any:
         return SimpleNamespace(
-            run_id=request.run_id, output="done", execution_mode="graph", usage=None
+            run_id=request.run_id,
+            output="done",
+            execution_mode="graph",
+            status="completed",
+            usage=None,
         )
 
 
@@ -113,7 +117,7 @@ def _plan(slots: int | None, minimum: int | None = None) -> Any:
 async def _run(
     port: Any, session: GraphSession, run_id: str
 ) -> tuple[Any, tuple[asyncio.Task[None], ...]]:
-    with _native(session, run_id):
+    with _native(session, run_id), use_session(session):
         result = await port.execute_agent(
             AgentExecutionRequest(
                 agent_name="helper", task="work", run_id=run_id, allowed_tools=()

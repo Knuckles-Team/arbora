@@ -552,14 +552,18 @@ async def test_without_sign_in_only_the_page_confirms_what_asks_for_a_person(
     inner: str,
 ) -> None:
     """Also an ordinary write, which comes here only because a stored rule asks."""
-    running = SimpleNamespace(page=ServedPage(4711, (4711,), full=False))
+    running = SimpleNamespace(
+        page=ServedPage(4711, (4711,), full=False), serves=(4711).__eq__
+    )
     monkeypatch.setattr(anonymous, "_ACCESS", running)
     door = Door("fleet.call", effect, _gate(), {"anonymous": ()})
     covered = InnerPlan(
         "fleet.call", "t", inner, "d", "files", "wipe", only_a_person=False, pays=False
     )
     text = covered.as_text() if inner else ""
-    door.binding = replace(door.binding, principal="anonymous", inner=text)
+    door.binding = replace(
+        door.binding, principal="anonymous", inner=text, asked_at=anonymous.page_port()
+    )
     records = door.check.records
     door.store._authority = LocalApprovalAuthority(None, records, key=b"k" * 32)
     await door.propose()

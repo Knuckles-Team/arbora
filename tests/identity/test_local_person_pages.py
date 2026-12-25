@@ -157,7 +157,9 @@ async def test_a_deletion_is_confirmed_on_the_page_of_the_process_that_asked(
         assert named is not None, held
         port, waits = named.groups()
 
-        opened = await asyncio.to_thread(_command, stack, *named[0].split()[1:])
+        opened = await asyncio.to_thread(
+            _command, stack, *named[0].split()[1:], "--print"
+        )
         assert opened.returncode == 0, opened.stderr
         assert f"127.0.0.1:{port}/console/approve/{waits}#code=" in opened.stdout
         with _session(opened.stdout) as page:
@@ -183,7 +185,9 @@ async def test_the_page_of_another_process_decides_nothing_and_none_is_guessed(
         guessed = await asyncio.to_thread(_command, stack, "open")
         assert guessed.returncode == 1 and named[1] in guessed.stderr, guessed
         listener = str(urlsplit(stack["url"]).port)
-        other = await asyncio.to_thread(_command, stack, "open", "--port", listener)
+        other = await asyncio.to_thread(
+            _command, stack, "open", "--port", listener, "--print"
+        )
         assert other.returncode == 0 and f":{named[1]}/" not in other.stdout, other
         with _session(other.stdout) as page:
             decided = await asyncio.to_thread(_decide, page, named[2])
@@ -192,7 +196,9 @@ async def test_the_page_of_another_process_decides_nothing_and_none_is_guessed(
         # Nothing was spoiled: the call still waits, and its own page decides.
         still = await ask("/elsewhere", plan)
         assert _wiped(stack) == before and OPEN.search(still), still
-        opened = await asyncio.to_thread(_command, stack, *named[0].split()[1:])
+        opened = await asyncio.to_thread(
+            _command, stack, *named[0].split()[1:], "--print"
+        )
         with _session(opened.stdout) as page:
             decided = await asyncio.to_thread(_decide, page, named[2])
         assert decided["ok"] is True, decided
@@ -201,7 +207,9 @@ async def test_the_page_of_another_process_decides_nothing_and_none_is_guessed(
 
     # The stdio process has ended, and nothing of its page is left to be found.
     deadline = time.monotonic() + 30
-    while (left := await asyncio.to_thread(_command, stack, "open")).returncode:
+    while (
+        left := await asyncio.to_thread(_command, stack, "open", "--print")
+    ).returncode:
         assert time.monotonic() < deadline, left.stderr
         await asyncio.sleep(1)
     assert f":{named[1]}/" not in left.stdout

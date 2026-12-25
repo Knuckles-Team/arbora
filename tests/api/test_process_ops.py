@@ -206,6 +206,7 @@ async def test_run_binds_ports_and_starts_admitted_plan(
     # The same key again starts no second run and answers the settled outcome.
     again = await processes.handle_process_run(ctx, params, _OPS["process.run"])
     assert again["run_id"] == done["run_id"] and again["status"] == "completed"
+    assert (done["end_reason"], again["end_reason"]) == ("COMPLETED", "COMPLETED")
     assert _kinds(engine).count("branch_select") == 1
 
 

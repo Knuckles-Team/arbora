@@ -14,7 +14,8 @@ apart. Tool arguments and results are redacted, then cut to a fixed size.
 from __future__ import annotations
 
 import json
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
+from types import MappingProxyType
 from typing import Any
 
 from arbora.api.invoke.screening import ScreenSettings, redact_result
@@ -25,6 +26,11 @@ __all__ = ["RunEventObserver"]
 FLUSH_CHARS = 512
 #: Tool arguments and results are cut to this many characters.
 MAX_TOOL_CHARS = 4_000
+
+#: What stands in the place of a part of an answer.
+_INCOMPLETE = "This answer is incomplete: the run ended before it had a result."
+
+_NO_END: Mapping[str, Any] = MappingProxyType({})
 
 Publish = Callable[[dict[str, Any]], Awaitable[Any]]
 
@@ -116,7 +122,9 @@ class RunEventObserver:
             return
         await self._chunk(ready, last=False)
 
-    async def _chunk(self, text: str, *, last: bool) -> None:
+    async def _chunk(
+        self, text: str, *, last: bool, end: Mapping[str, Any] = _NO_END
+    ) -> None:
         await self._publish(
             {
                 "task_id": self._task_id,
@@ -128,6 +136,7 @@ class RunEventObserver:
                     "artifactId": self.artifact_id,
                     "name": "reply",
                     "parts": [{"kind": "text", "text": text}],
+                    **end,
                 },
                 "append": bool(self.streamed),
                 "last_chunk": last,
@@ -151,6 +160,19 @@ class RunEventObserver:
         else:
             await self._chunk("", last=True)
         return True
+
+    async def give_up(self, reason: str) -> None:
+        """Replace what was streamed: the run ended without a result.
+
+        Nothing closes the artifact, so no reader takes the part of an answer for a whole
+        one. ``reason`` is the closed end of the run (ARBORA-A2A-R038).
+        """
+        self._pending = ""
+        if not self.streamed:
+            return
+        self.streamed = ""
+        end = {"metadata": {"incomplete": True, "endReason": str(reason)}}
+        await self._chunk(_INCOMPLETE, last=False, end=end)
 
     async def _tool(
         self, kind: str, call_id: str, name: str, detail: dict[str, Any]

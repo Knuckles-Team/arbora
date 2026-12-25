@@ -27,16 +27,18 @@ from pydantic_ai.models.function import FunctionModel  # noqa: E402
 
 from arbora import agent_runs, current_plan_publication, work_items  # noqa: E402
 from arbora.a2a.run_identity import A2ARunIdentity  # noqa: E402
+from arbora.api.domain.processes.journal import RunJournal  # noqa: E402
 from arbora.api.errors import EngineRefusal as EngineCodeRefusal  # noqa: E402
 from arbora.api.invoke.pipeline import OperationRefused  # noqa: E402
 from arbora.api.ops import plan_execution as _plan_execution
 from arbora.api.ops import plan_fleet_steps as _plan_fleet_steps
-from arbora.api.ops import plans  # noqa: E402
+from arbora.api.ops import plans, run_steps  # noqa: E402
 from arbora.api.ops.ports import PORTS_BINDING, OperationPorts  # noqa: E402
 from arbora.core.settings import RuntimeConfig
 from arbora.security.actor_context import ActorContext, ActorType  # noqa: E402
 from arbora.security.run_rights import without_approvals  # noqa: E402
 from arbora.security.session import GraphSession  # noqa: E402
+from tests.processes._support import Journal  # noqa: E402
 from tests.security._signed_in import approver  # noqa: E402
 
 PRINCIPAL = "user:alice"
@@ -705,6 +707,14 @@ def test_native_plan_replay_identity_is_not_plan_digest():
     )
 
 
+async def _refused_end(context, op) -> dict[str, Any]:
+    """The words of a plan without a result; this context has no store for its steps."""
+    with pytest.raises(OperationRefused) as refused:
+        await plans.handle_plan_run(context, {"plan": TRIAGE_DAG}, op)
+    assert refused.value.code == "RUN_NOT_COMPLETED"
+    return dict(refused.value.details)
+
+
 @pytest.mark.asyncio
 async def test_native_plan_commits_success_and_failed_terminal_results(monkeypatch):
     context = _native_plan_context(FakeEngine())
@@ -742,6 +752,8 @@ async def test_native_plan_commits_success_and_failed_terminal_results(monkeypat
     async def publish_and_execute(*_args, **_kwargs):
         return {"plan_digest": _canonical(TRIAGE_DAG)["plan_digest"]}, {
             "status": "completed",
+            "run_id": "2" * 32,
+            "end_reason": "COMPLETED",
             "error": None,
             "output": None,
             "started_order": [],
@@ -758,8 +770,10 @@ async def test_native_plan_commits_success_and_failed_terminal_results(monkeypat
 
     async def failed(*_args, **_kwargs):
         return {"plan_digest": _canonical(TRIAGE_DAG)["plan_digest"]}, {
-            "status": "failed",
-            "error": "bounded failure",
+            "status": "stopped_budget",
+            "run_id": "2" * 32,
+            "end_reason": "TIME_USED_UP",
+            "error": "budget: run timed out",
             "output": None,
             "started_order": [],
             "tasks": {},
@@ -767,12 +781,14 @@ async def test_native_plan_commits_success_and_failed_terminal_results(monkeypat
         }
 
     monkeypatch.setattr(plans, "_publish_and_execute_native_plan", failed)
-    await plans.handle_plan_run(context, {"plan": TRIAGE_DAG}, op)
+    assert await _refused_end(context, op) == {"end_reason": "TIME_USED_UP"}
     assert commits[-1] == ("failed", True)
 
     async def cancelled(*_args, **_kwargs):
         return {"plan_digest": _canonical(TRIAGE_DAG)["plan_digest"]}, {
-            "status": "cancelled",
+            "status": "stopped_cancelled",
+            "run_id": "2" * 32,
+            "end_reason": "RUN_CANCELLED",
             "error": None,
             "output": None,
             "started_order": [],
@@ -781,7 +797,7 @@ async def test_native_plan_commits_success_and_failed_terminal_results(monkeypat
         }
 
     monkeypatch.setattr(plans, "_publish_and_execute_native_plan", cancelled)
-    await plans.handle_plan_run(context, {"plan": TRIAGE_DAG}, op)
+    assert await _refused_end(context, op) == {"end_reason": "RUN_CANCELLED"}
     assert commits[-1] == ("cancelled", False)
 
     async def exploding(*_args, **_kwargs):
@@ -868,6 +884,8 @@ async def test_native_plan_refuses_noncommitted_terminal_status(monkeypatch):
     async def publish_and_execute(*_args, **_kwargs):
         return {"plan_digest": _canonical(TRIAGE_DAG)["plan_digest"]}, {
             "status": "completed",
+            "run_id": "2" * 32,
+            "end_reason": "COMPLETED",
             "error": None,
             "output": None,
             "started_order": [],
@@ -1284,6 +1302,33 @@ BINDING_PLAN = _plan(
 )
 
 
+@pytest.fixture
+def kept(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """The steps of a stopped plan, as its person reads them afterwards."""
+    journal = RunJournal(Journal())
+
+    async def bound(_context: Any) -> RunJournal:
+        return journal
+
+    monkeypatch.setattr(run_steps, "_journal", bound)
+    person = SimpleNamespace(caller=SimpleNamespace(tenant=TENANT, principal=PRINCIPAL))
+
+    async def of(running: Any) -> dict[str, Any]:
+        with pytest.raises(OperationRefused) as refused:
+            await running
+        assert refused.value.code == "RUN_NOT_COMPLETED"
+        asked = refused.value.details
+        (op,) = run_steps.operations()
+        return await run_steps.handle_runs_steps(person, asked, op)
+
+    return of
+
+
+def _step_of(ended: dict[str, Any], task_id: str) -> dict[str, Any]:
+    (step,) = [s for s in ended["steps"] if s["task_id"] == task_id]
+    return step
+
+
 async def _serve_tools(
     plan,
     *,
@@ -1385,7 +1430,7 @@ async def test_reply_masks_secret_values():
 
 
 # spec: ARBORA-RELEASE-R003.4.8
-async def test_unresolved_binding_reply_names_the_reference():
+async def test_unresolved_binding_reply_names_the_reference(kept: Any) -> None:
     plan = _plan(
         {"task_id": "emit", "prompt": "emit:: json", "depends_on": []},
         _call_task(
@@ -1394,16 +1439,15 @@ async def test_unresolved_binding_reply_names_the_reference():
         output="open",
     )
     invoke = ToolInvoke()
-    value, _ = await _serve_tools(plan, invoke=invoke)
-    (step,) = value["run"]["steps"]
+    (step,) = (await kept(_serve_tools(plan, invoke=invoke)))["steps"]
     assert step["outcome"] == "failed"
     assert step["failed_reference"] == "steps.emit.output.missing"
-    assert step["resolved_arguments"] is None
+    assert {"resolved_arguments", "result"}.isdisjoint(step)
     assert invoke.effects == []
 
 
 # spec: ARBORA-RELEASE-R003.4.9
-async def test_handle_plan_run_binds_the_governed_caller():
+async def test_handle_plan_run_binds_the_governed_caller(kept: Any) -> None:
     invoke = ToolInvoke()
     await _serve_tools(BINDING_PLAN, invoke=invoke)
     # The run's ports carry the governed caller; no harness module state holds it.
@@ -1430,13 +1474,15 @@ async def test_handle_plan_run_binds_the_governed_caller():
         request_id=BOUND_REQUEST,
     )
     (op,) = plans.operations()
-    result = await plans.handle_plan_run(context, {"plan": BINDING_PLAN}, op)
-    first = result["value"]["run"]["steps"][0]
+    ended = await kept(plans.handle_plan_run(context, {"plan": BINDING_PLAN}, op))
+    first = ended["steps"][0]
     assert first["outcome"] == "refused" and first["failure_reason"] == "UNAVAILABLE"
 
 
 # spec: ARBORA-RELEASE-R003.4.10
-async def test_cross_connector_plan_passes_data_by_binding_end_to_end():
+async def test_cross_connector_plan_passes_data_by_binding_end_to_end(
+    kept: Any,
+) -> None:
     invoke = ToolInvoke()
     value, _ = await _serve_tools(BINDING_PLAN, invoke=invoke)
     assert value["run"]["status"] == "completed"
@@ -1455,10 +1501,11 @@ async def test_cross_connector_plan_passes_data_by_binding_end_to_end():
         output="link",
     )
     again = ToolInvoke()
-    failed, _ = await _serve_tools(missing, invoke=again, request_id="c" * 64)
+    failed = await kept(_serve_tools(missing, invoke=again, request_id="c" * 64))
     assert again.effects == []
-    assert failed["run"]["status"] != "completed"
-    assert "link" not in failed["run"]["started_order"]
+    assert failed["end_reason"] == "RUN_FAILED"
+    assert failed["tasks"]["emit"]["output"]
+    assert _step_of(failed, "link")["failure_reason"] == "not_started"
 
 
 FOREACH_PLAN = _plan(
@@ -1489,7 +1536,9 @@ class ObjectInvoke(ToolInvoke):
 
 
 # spec: ARBORA-RELEASE-R003.4.14
-async def test_foreach_runs_one_call_per_item_in_order_and_enforces_max_items():
+async def test_foreach_runs_one_call_per_item_in_order_and_enforces_max_items(
+    kept: Any,
+) -> None:
     invoke = ObjectInvoke(["a", "b", "c"])
     value, _ = await _serve_tools(FOREACH_PLAN, invoke=invoke, gateway=WriteGateway())
     assert [e[2] for e in invoke.effects] == [
@@ -1502,9 +1551,9 @@ async def test_foreach_runs_one_call_per_item_in_order_and_enforces_max_items():
     (step,) = [s for s in value["run"]["steps"] if s["task_id"] == "each"]
     assert [r["echo"]["id"] for r in step["result"]] == ["a", "b", "c"]
     over = ObjectInvoke(["a", "b", "c", "d"])
-    failed, _ = await _serve_tools(FOREACH_PLAN, invoke=over, gateway=WriteGateway())
+    failed = await kept(_serve_tools(FOREACH_PLAN, invoke=over, gateway=WriteGateway()))
     assert over.effects == []
-    (bad,) = [s for s in failed["run"]["steps"] if s["task_id"] == "each"]
+    (bad,) = [s for s in failed["steps"] if s["task_id"] == "each"]
     assert bad["outcome"] == "failed" and bad["failure_reason"] == "FOREACH_ITEM_LIMIT"
 
 
@@ -1514,16 +1563,20 @@ class Scalar(ObjectInvoke):
 
 
 # spec: ARBORA-RELEASE-R003.4.14
-async def test_foreach_source_that_is_not_an_array_fails_the_step():
+async def test_foreach_source_that_is_not_an_array_fails_the_step(
+    kept: Any,
+) -> None:
     invoke = Scalar([])
-    value, _ = await _serve_tools(FOREACH_PLAN, invoke=invoke, gateway=WriteGateway())
-    (step,) = [s for s in value["run"]["steps"] if s["task_id"] == "each"]
+    run = _serve_tools(FOREACH_PLAN, invoke=invoke, gateway=WriteGateway())
+    (step,) = [s for s in (await kept(run))["steps"] if s["task_id"] == "each"]
     assert step["failure_reason"] == "FOREACH_SOURCE_NOT_ARRAY"
     assert invoke.effects == []
 
 
 # spec: ARBORA-RELEASE-R003.4.15
-async def test_duplicate_write_item_fails_without_a_call_and_keeps_earlier_calls():
+async def test_duplicate_write_item_fails_without_a_call_and_keeps_earlier_calls(
+    kept: Any,
+) -> None:
     invoke = ObjectInvoke(["a", "b", "a"])
     plan = _plan(
         FOREACH_PLAN["tasks"][0],
@@ -1537,9 +1590,9 @@ async def test_duplicate_write_item_fails_without_a_call_and_keeps_earlier_calls
         ),
         output="each",
     )
-    value, _ = await _serve_tools(plan, invoke=invoke, gateway=WriteGateway())
+    ended = await kept(_serve_tools(plan, invoke=invoke, gateway=WriteGateway()))
     assert [e[2] for e in invoke.effects] == [{"id": "a"}, {"id": "b"}]
-    (step,) = [s for s in value["run"]["steps"] if s["task_id"] == "each"]
+    (step,) = [s for s in ended["steps"] if s["task_id"] == "each"]
     assert step["failure_reason"] == "FOREACH_DUPLICATE_WRITE"
     assert [i["outcome"] for i in step["items"]] == ["ok", "ok", "failed"]
 
@@ -1556,7 +1609,7 @@ async def test_reply_lists_each_foreach_item_and_masks_secrets():
 
 
 # spec: ARBORA-RELEASE-R003.4.17
-async def test_foreach_plan_served_end_to_end():
+async def test_foreach_plan_served_end_to_end(kept: Any) -> None:
     # Entered at the operation handler: the step calls go through the invoke
     # pipeline's ``fleet.call`` caller; the HTTP and MCP doors share that handler.
     for run_key in ("first", "second"):
@@ -1579,9 +1632,9 @@ async def test_foreach_plan_served_end_to_end():
         },
         output="each",
     )
-    value, _ = await _serve_tools(plan, invoke=duplicate, gateway=WriteGateway())
+    ended = await kept(_serve_tools(plan, invoke=duplicate, gateway=WriteGateway()))
     assert len(duplicate.effects) == 2
-    assert value["run"]["status"] != "completed"
+    assert ended["end_reason"] == "RUN_FAILED"
 
 
 class AuditedInvoke(ObjectInvoke):
@@ -1637,7 +1690,7 @@ async def test_the_run_of_a_plan_holds_no_approval_scope(
 
     async def execute(*_plan: Any, **_options: Any) -> dict[str, Any]:
         seen.append(current_session())
-        return {"status": "completed", "tasks": {}}
+        return {"status": "completed", "end_reason": "COMPLETED", "tasks": {}}
 
     monkeypatch.setattr(plans, "execute_task_plan", execute)
     context = _context(FakeEngine(), RecordingModel())

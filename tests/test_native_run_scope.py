@@ -127,7 +127,9 @@ def test_scope_resets_revokes_copies_and_keeps_fence_immutable() -> None:
     "run_request",
     [
         SimpleNamespace(run_id="foreign"),
-        SimpleNamespace(run_id="run", metadata={"session": object()}),
+        SimpleNamespace(
+            run_id="run", metadata={"session": service_session("another", "graph")}
+        ),
     ],
 )
 def test_scope_refuses_foreign_run_or_session(run_request: Any) -> None:

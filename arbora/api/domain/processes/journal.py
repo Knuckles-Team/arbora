@@ -22,6 +22,7 @@ EngineSend = Callable[[str, dict[str, Any], str | None], Awaitable[Any]]
 NAMESPACE = "process.journal"
 _RUN = "run"
 _DONE = "settled"
+_STEPS = "steps"
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,6 +121,7 @@ class RunJournal:
         run: RunKey,
         *,
         status: str,
+        end_reason: str,
         branch_verdicts: Sequence[str] = (),
         decision_records: Sequence[str] = (),
         approvals: Sequence[Mapping[str, Any]] = (),
@@ -130,11 +132,33 @@ class RunJournal:
             _DONE,
             {
                 "status": status,
+                "end_reason": end_reason,
                 "branch_verdicts": list(branch_verdicts),
                 "decision_records": list(decision_records),
                 "approvals": [dict(row) for row in approvals],
             },
         )
+
+    async def keep_steps(
+        self,
+        run: RunKey,
+        *,
+        attempt: str,
+        end_reason: str,
+        tasks: Mapping[str, Any],
+        steps: Sequence[Mapping[str, Any]] = (),
+    ) -> dict[str, Any]:
+        """Record what one attempt at a run had finished, and why it ended."""
+        entry = {
+            "end_reason": end_reason,
+            "tasks": dict(tasks),
+            "steps": [dict(step) for step in steps],
+        }
+        return await self._write_once(run, f"{_STEPS}:{attempt}", entry)
+
+    async def steps(self, run: RunKey, attempt: str) -> dict[str, Any] | None:
+        """The kept steps of that attempt at the starter's own run, or ``None``."""
+        return await self._read(run, f"{_STEPS}:{attempt}")
 
     async def evidence(self, run: RunKey) -> dict[str, Any]:
         """Both entries of the starter's own run; ``None`` for one that is absent."""

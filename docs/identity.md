@@ -453,13 +453,16 @@ preview, and sending the same request with its plan carries it out once.
 What can not be undone needs your own click on the page, whoever asks for it. An assistant that
 you connect with the local secret looks like you, so its word is not enough. Arbora then answers
 that the call waits and gives you the command that shows it, for example
-`arbora open --port 41873 --approval action_approval:…`. Decide there, and let the assistant
-send the same call with the same plan again. A changed call asks anew. What an agent run asks for
+`arbora open --port 41873 --approval action_approval:…`. Run it yourself, decide there, and
+let the assistant send the same call with the same plan again. A changed call asks anew. What an agent run asks for
 waits on the page as well. Payments keep their own rules.
 
 The page needs a code that only `arbora open` makes, never the local secret. A program that can
 run commands or write files under your own account can get past this; arbora can not prevent it.
-After an hour without use you open the page again.
+After an hour without use, and after twelve hours in any case, you open the page again. What the
+page reads by itself to stay current is no use. The command opens the browser and prints no
+address, so the code does not get into the record of an assistant. `--print` prints it all the
+same, for a computer without a browser; whoever reads it can decide as you.
 
 Each arbora has its own page, also one that an assistant starts over stdio, and only this page
 decides about its calls. The page is on this computer only. Without `ENABLE_WEB_UI=true` it shows

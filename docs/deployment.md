@@ -324,7 +324,8 @@ Do not configure JWT/OAuth credentials, engine signing secrets, static tokens,
 or a reverse proxy for this mode. No account is needed, but a request must prove
 that it comes from you: arbora writes a local secret for its serving port to a
 file only your account can read. arbora's own clients send it, and
-`arbora open` finds the running arbora and opens its page with a one-time code. A request
+`arbora open` finds the running arbora and opens its page with a one-time code. It
+shows the address only with `--print`, because who reads the address can decide as you. A request
 without the secret or a page session is refused with `LOCAL_SECRET_REQUIRED`;
 only the health checks, the code exchange and, on the page listener, the page and
 the API description answer without it. A program, agent tool or locally started

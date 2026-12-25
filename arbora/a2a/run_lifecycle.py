@@ -20,6 +20,7 @@ logger = logging.getLogger(__name__)
 _WORK_ITEM_PREFIX = "workitem:orchestrator:"
 
 
+from arbora.core.run_end import RunEnd, RunEnded
 from arbora.work_items import RUN_HOLD_SECONDS as _RUN_HOLD_SECONDS
 from arbora.work_items import RequestedOutcome
 
@@ -70,9 +71,14 @@ def _refusal_reason(failed: Exception) -> str | None:
     from .agent_start import AgentStartRefused
     from .run_worker import RunWorkerRefused
 
-    if isinstance(failed, AgentStartRefused | RunWorkerRefused):
+    if isinstance(failed, AgentStartRefused | RunWorkerRefused | RunEnded):
         return failed.reason
     return None
+
+
+def _state_of(failed: Exception) -> RequestedOutcome:
+    """The state of a run without a result, from the closed list of its ends."""
+    return failed.state if isinstance(failed, RunEnded) else "failed"
 
 
 def _refusal_part(task_id: str, claim: Any, failure: str | None) -> dict[str, Any]:
@@ -135,6 +141,27 @@ def _submitter_of(item: _Mapping[str, Any]) -> str:
 
 #: The A2A state of a run's last event by the outcome of its attempt; the rest failed.
 _END_STATE = MappingProxyType({"succeeded": "completed", "cancelled": "canceled"})
+
+
+#: The end of an attempt that names no reason of its own.
+_UNNAMED = MappingProxyType(
+    {"failed": RunEnd.RUN_FAILED, "cancelled": RunEnd.RUN_CANCELLED}
+)
+
+
+async def _given_up(observer: Any, reason: str) -> None:
+    """Replace the streamed text; the run gets its end also when that fails.
+
+    Another writer of the run is no failure to pass over: this one stops there.
+    """
+    from .event_log import A2AEventFenceLost
+
+    try:
+        await observer.give_up(reason)
+    except A2AEventFenceLost:
+        raise
+    except Exception:
+        logger.warning("the streamed text of a run is not replaced", exc_info=True)
 
 
 class _Attempt(NamedTuple):
@@ -574,10 +601,13 @@ class RunLifecycle:
         task_id = item_id.removeprefix(_WORK_ITEM_PREFIX)
         context_id = str(metadata.get("a2a_context_id") or "")
         attempt = _ended_attempt(reason)
+        observer = await self._observer_after_restart(
+            item, claim, task_id=task_id, context_id=context_id
+        )
         await self._publish_outcome(
             item_id,
             claim,
-            None,
+            observer,
             attempt,
             session=session,
             task_id=task_id,
@@ -597,6 +627,20 @@ class RunLifecycle:
             ),
         )
         return reason
+
+    async def _observer_after_restart(
+        self, item: _Mapping[str, Any], claim: Any, *, task_id: str, context_id: str
+    ) -> Any:
+        """The observer of a run whose text went out before the restart.
+
+        Only the event log still knows whether there was any.
+        """
+        observer = self._run_observer(
+            str(item["work_item_id"]), claim, task_id=task_id, context_id=context_id
+        )
+        if observer is not None:
+            observer.streamed = await self._get_events().streamed_text(item, task_id)
+        return observer
 
     async def resume_reclaimed(
         self,
@@ -782,9 +826,7 @@ class RunLifecycle:
         reply = attempt.reply
         if reply is not None:
             reply = reply[:_MAX_OUTPUT_CHARS]
-        answered = await self._finish_reply(
-            observer, session, task_id, reply, attempt.outcome
-        )
+        answered = await self._end_stream(observer, session, task_id, reply, attempt)
         if reply is not None and not answered:
             await self._publish(
                 item_id,
@@ -924,7 +966,7 @@ class RunLifecycle:
 
             self.outputs.forget(task_id)
             return _Attempt(
-                "failed",
+                _state_of(exc),
                 None,
                 persistence_reference(
                     "error", type(exc).__name__, namespace="arbora-a2a"
@@ -934,28 +976,40 @@ class RunLifecycle:
                 _refusal_reason(exc),
             )
 
-    async def _finish_reply(
+    async def _end_stream(
         self,
         observer: Any,
         session: Any,
         task_id: str,
         reply: str | None,
-        outcome: str,
+        attempt: _Attempt,
     ) -> bool:
-        """Hold the reply as an output (R022.1), then finish its stream; was it answered."""
-        if (
-            reply
-            and outcome == "succeeded"
-            and self._get_held_output_source() is not None
-        ):
-            await self._get_held_output_source().produce(
+        """End the stream of the attempt; whether the reply is published with it."""
+        if attempt.outcome == "succeeded":
+            return await self._finish_reply(observer, session, task_id, reply)
+        if observer is not None:
+            await _given_up(observer, attempt.failure or _UNNAMED[attempt.outcome])
+        return False
+
+    async def _finish_reply(
+        self, observer: Any, session: Any, task_id: str, reply: str | None
+    ) -> bool:
+        """Hold the reply as an output (R022.1), then finish its stream."""
+        if reply:
+            await self._hold_output(session, task_id, reply)
+        return await observer.finish(reply) if observer is not None else False
+
+    async def _hold_output(self, session: Any, task_id: str, reply: str) -> None:
+        """Hold the reply as an output, where outputs are held (R022.1)."""
+        source = self._get_held_output_source()
+        if source is not None:
+            await source.produce(
                 self._engine()[0],
                 tenant=str(session.tenant),
                 task_id=task_id,
                 text=reply,
                 graph=self._get_held_output_graph(),
             )
-        return await observer.finish(reply) if observer is not None else False
 
     async def _commit_outcome(
         self,

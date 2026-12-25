@@ -26,6 +26,7 @@ from arbora.api.ops._common import Params, _build_op, build_read_op
 from arbora.api.ops.approval_host import approvals_of
 from arbora.api.ops.approval_ports import ProcessKeyValues
 from arbora.api.ops.engine_calls import engine_send, unavailable
+from arbora.api.ops.run_steps import require_earlier_result, require_result
 from arbora.api.registry import (
     AuditClass,
     Effect,
@@ -33,6 +34,7 @@ from arbora.api.registry import (
     OpSpec,
     Verb,
 )
+from arbora.core.run_end import RunEnd
 from arbora.security.proposer import UNKNOWN, proposer_of
 
 READ_SCOPE = "process:read"
@@ -68,6 +70,8 @@ class ProcessRunResult(Params):
     run_id: str
     plan_digest: str
     status: str
+    #: A run without a result is refused, so this is the end of a completed one.
+    end_reason: str
     output: Any = None
     error: Any = None
     tasks: dict[str, Any] = Field(default_factory=dict)
@@ -247,6 +251,23 @@ class _Replayed(Exception):
         self.run_id, self.digest, self.settled = run_id, digest, settled
 
 
+async def _replay(context: Any, replay: _Replayed) -> dict[str, Any]:
+    """The end of the earlier run, as it was recorded; it is not run again."""
+    if replay.settled is None:
+        raise OperationRefused(
+            "UNAVAILABLE", {"reason": "this process run already started"}
+        ) from None
+    end = str(replay.settled.get("end_reason", RunEnd.END_UNKNOWN))
+    await require_earlier_result(context, replay.run_id, end)
+    return {
+        "run_id": replay.run_id,
+        "end_reason": end,
+        "plan_digest": replay.digest,
+        "status": str(replay.settled["status"]),
+        "tasks": {},
+    }
+
+
 async def handle_process_run(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
@@ -276,17 +297,7 @@ async def handle_process_run(
     try:
         await _begin_run(journal, key, planned, params)
     except _Replayed as replay:
-        status = str((replay.settled or {}).get("status") or "")
-        if not status:
-            raise OperationRefused(
-                "UNAVAILABLE", {"reason": "this process run already started"}
-            ) from None
-        return {
-            "run_id": replay.run_id,
-            "plan_digest": replay.digest,
-            "status": status,
-            "tasks": {},
-        }
+        return await _replay(context, replay)
     # A run decides no approval, like one of plans.run.
     with run_session(context.caller.session):
         run = await execute_task_plan(
@@ -301,14 +312,17 @@ async def handle_process_run(
     await journal.settle(
         key,
         status=status,
+        end_reason=run["end_reason"],
         branch_verdicts=evidence.branch_verdicts,
         decision_records=evidence.decision_records,
         approvals=evidence.approvals,
     )
+    await require_result(context, {**run, "run_id": key.run_id})
     return {
         "run_id": key.run_id,
         "plan_digest": planned["plan_digest"],
         "status": status,
+        "end_reason": run["end_reason"],
         "output": run.get("output"),
         "error": run.get("error"),
         "tasks": run.get("tasks") or {},

@@ -10,6 +10,7 @@ import pytest
 from arbora.access import local_approval
 from arbora.access.approval_decision import ApprovalRefusal, Gate
 from arbora.access.local_approval import LocalApprovalAuthority
+from arbora.api.refusal_shapes import SENTENCE
 from arbora.security import anonymous
 from arbora.security.local_access import LocalAccess
 from tests.access.test_approval_decision import GATE, NOW, Case, T
@@ -25,6 +26,7 @@ def _case(over: str = "", run: str = "", key: bytes = b"k" * 32) -> Case:
     case.propose_as(PERSON, over)
     assert case.expected is not None
     case.expected["asked_by_run"] = run
+    case.expected["asked_at"] = "40001"
     case.lease["grant"] = dict(case.expected)
     return case
 
@@ -120,10 +122,10 @@ async def test_only_a_page_that_another_process_serves_now_is_another_one(
     other.note_page(40002, full=False)
     monkeypatch.setattr(anonymous, "_ACCESS", own)
     assert anonymous.page_port() == "40001"
-    asked = {port: anonymous.another_page(port) for port in ("", "40001", "40002")}
-    assert asked == {"": False, "40001": False, "40002": True}
+    asked = {port: anonymous.another_page(port) for port in (40001, 40002)}
+    assert asked == {40001: False, 40002: True}
     other.close()
-    assert not anonymous.another_page("40002")
+    assert not anonymous.another_page(40002)
     own.close()
 
 
@@ -131,9 +133,30 @@ async def test_only_a_page_that_another_process_serves_now_is_another_one(
 async def test_what_another_arbora_asked_is_not_decided_here(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(local_approval, "another_page", "40002".__eq__)
+    monkeypatch.setattr(local_approval, "another_page", (40002).__eq__)
     case = _case()
     assert case.expected is not None
     case.expected["asked_at"] = "40002"
     case.lease["grant"] = dict(case.expected)
     assert await _reason(case) == "asked_by_another_arbora"
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R004.6.2")
+@pytest.mark.parametrize(
+    ("asked_at", "reason"),
+    [
+        ("", "asked_without_a_page"),
+        ("page", "asked_at_unreadable"),
+        ("-1", "asked_at_unreadable"),
+        ("²", "asked_at_unreadable"),
+    ],
+)
+async def test_a_request_without_a_readable_page_is_asked_again(
+    asked_at: str, reason: str
+) -> None:
+    case = _case()
+    assert case.expected is not None
+    case.expected["asked_at"] = asked_at
+    case.lease["grant"] = dict(case.expected)
+    assert await _reason(case) == reason
+    assert SENTENCE.fullmatch(local_approval._ASK_AGAIN)

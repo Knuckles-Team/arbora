@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, Final, Protocol
 from arbora.api.invoke.steps import RequestCaller
 from arbora.core.claims import params_digest
 from arbora.core.connector_calls import connector_asked
+from arbora.core.run_end import RUN_NOT_COMPLETED, run_end_details
 from arbora.security.operation_result import OpError, OpResult
 
 if TYPE_CHECKING:
@@ -152,6 +153,13 @@ RESULT_NOT_KEPT = MappingProxyType(
 )
 
 
+def _own_details(outcome: OpError) -> dict[str, Any]:
+    """The closed words of arbora itself about a run that ended without a result."""
+    if outcome.code != RUN_NOT_COMPLETED:
+        return {}
+    return run_end_details(outcome.details)
+
+
 def kept_outcome(outcome: OpResult | OpError) -> OpResult | OpError:
     """What the effect journal stores of ``outcome`` (ARBORA-OPS-R918.28).
 
@@ -161,7 +169,7 @@ def kept_outcome(outcome: OpResult | OpError) -> OpResult | OpError:
     if not connector_asked():
         return outcome
     if isinstance(outcome, OpError):
-        return replace(outcome, details={})
+        return replace(outcome, details=_own_details(outcome))
     return replace(outcome, value=dict(RESULT_NOT_KEPT), details={})
 
 

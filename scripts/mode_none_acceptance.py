@@ -59,7 +59,7 @@ class Deployment:
 
 def address(deployment: Deployment) -> str:
     """The one-time address the command in the container prints."""
-    printed = deployment.arbora("open").split()
+    printed = deployment.arbora("open", "--print").split()
     return next(word for word in printed if word.startswith("http://"))
 
 

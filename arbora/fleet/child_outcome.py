@@ -15,8 +15,9 @@ import contextlib
 from collections.abc import Iterable, Iterator, Mapping
 from contextvars import ContextVar
 from enum import StrEnum
+from functools import cache
 from types import MappingProxyType
-from typing import Any
+from typing import Any, get_args
 
 from mcp_types.jsonrpc import CONNECTION_CLOSED, INVALID_PARAMS, METHOD_NOT_FOUND
 
@@ -31,6 +32,8 @@ __all__ = [
     "CallState",
     "ChildCall",
     "ChildCallTransitionIllegal",
+    "answer_in_the_pool",
+    "answer_of_the_server",
     "as_said_by_the_server",
     "followed",
     "not_executed",
@@ -160,6 +163,132 @@ def as_said_by_the_server(result: Any) -> Any:
     told: dict[str, Any] = {**typed, "code": "CHILD_REFUSED"}
     words = {**said, "error": told} if typed is error else told
     return result.model_copy(update={"structured_content": words})
+
+
+#: The codes of the first closed shape that a connector gives before it does anything.
+_REFUSED_BEFORE = frozenset(
+    {
+        "WRITE_NOT_APPROVED",
+        "SCOPE_NOT_ALLOWED",
+        "CREDENTIAL_UNSET",
+        "UPSTREAM_URL_UNSET",
+        # The reasons of the second closed shape. ``unauthorized`` is not one of them:
+        # the receipt of a write that was done can fail with it.
+        "invalid_request",
+        "unsupported_capability",
+        "unsupported_operation",
+        "schema_mismatch",
+        "no_backend",
+        "egress_denied",
+    }
+)
+#: What the two closed results of the SDK always name. The word "refused" or "failed" alone
+#: is an ordinary value: a claim is refused, a payment has failed.
+_BINDINGS = (
+    frozenset(
+        {"request_id", "request_digest", "tenant_id", "principal_id"}
+        | {"connector_id", "platform_id", "channel_id", "operation"}
+    ),
+    frozenset(
+        {"request_id", "tenant", "company_id"}
+        | {"connector", "contract_revision", "operation"}
+    ),
+)
+#: The codes for a failure of the system behind the connector.
+_FAILED_BEHIND = frozenset({"UPSTREAM_ERROR", "RATE_LIMITED"})
+
+
+def answer_of_the_server(server: str, call: ChildCall, result: Any) -> Any:
+    """The result of a sent call, where a returned refusal is the error that it is.
+
+    A generated connector returns a refusal as an ordinary result. Only three closed shapes
+    count, at the top level of the structured answer. A refusal says that nothing was
+    done, a failure behind the connector does not: a call that changes something is then
+    unknown (ARBORA-FLEET-R103.9).
+    """
+    call.fire(CallEvent.ANSWER)
+    code, words = _returned_refusal(server, result)
+    if not code:
+        return as_said_by_the_server(result)
+    if not (call.reads_only or _surely_undone(server, code, result)):
+        code, words = UNKNOWN, f"{code}: the connector failed; the call may have run"
+    told = {"error": {"code": code, "message": words}}
+    return as_said_by_the_server(
+        result.model_copy(update={"structured_content": told, "is_error": True})
+    )
+
+
+def answer_in_the_pool(server: str, descriptor: Any, result: Any) -> Any:
+    """:func:`answer_of_the_server` for a call that the shared connection made."""
+    call = ChildCall()
+    call.send(descriptor)
+    return answer_of_the_server(server, call, result)
+
+
+def _returned_refusal(server: str, result: Any) -> tuple[str, str]:
+    """The code and the words of a refusal in one of the closed shapes; else empty.
+
+    An outside server knows nothing of these shapes, so what it answers is its answer. An
+    error that it marks itself is read only for its code.
+    """
+    said = getattr(result, "structured_content", None)
+    marked = getattr(result, "is_error", False)
+    if not isinstance(said, Mapping) or not (marked or _is_own(server)):
+        return "", ""
+    return _marked_refusal(said) if _is_marked(said) else _sdk_refusal(said)
+
+
+def _is_marked(said: Mapping[str, Any]) -> bool:
+    return said.get("refused") is True and "code" in said
+
+
+def _marked_refusal(said: Mapping[str, Any]) -> tuple[str, str]:
+    """``refused`` beside a ``code``; a code that is no text has no meaning here."""
+    named = said["code"]
+    code = named if isinstance(named, str) and named else "CHILD_REFUSED"
+    words = said.get("message") or said.get("detail") or said.get("reason")
+    return code, str(words or code)
+
+
+def _sdk_refusal(said: Mapping[str, Any]) -> tuple[str, str]:
+    """The reason of a closed result of the SDK that is refused or failed."""
+    reason = said.get("reason")
+    if said.get("outcome") not in ("refused", "failed") or reason not in _reasons():
+        return "", ""
+    if not any(fields <= said.keys() for fields in _BINDINGS):
+        return "", ""
+    return str(reason), str(reason)
+
+
+@cache
+def _reasons() -> tuple[str, ...]:
+    """The closed reasons of both results, as the SDK declares them."""
+    from scion_sdk.adapters import platform_models
+    from scion_sdk.vendor_extractors import enterprise_contract
+
+    return (*get_args(platform_models.Reason), *get_args(enterprise_contract.Reason))
+
+
+def _surely_undone(server: str, code: str, result: Any) -> bool:
+    """Whether a refused call did nothing; an outside server is never believed.
+
+    A connector that marks its refusal as an error keeps its own code, unless the code
+    says that the system behind it failed.
+    """
+    return _is_own(server) and _says_undone(code, result)
+
+
+def _says_undone(code: str, result: Any) -> bool:
+    said = result.structured_content
+    if _is_marked(said) and getattr(result, "is_error", False):
+        return code not in _FAILED_BEHIND
+    return _never_began(said, code)
+
+
+def _never_began(said: Mapping[str, Any], code: str) -> bool:
+    """Whether a connector gives this refusal before it does anything."""
+    begun = said.get("attempts") or said.get("outcome") == "failed"
+    return code in _REFUSED_BEFORE and not begun
 
 
 def _nothing_began(server: str, leaves: Iterable[BaseException]) -> bool:

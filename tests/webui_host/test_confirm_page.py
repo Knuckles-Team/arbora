@@ -127,6 +127,28 @@ async def test_an_interface_that_can_not_start_says_what_to_do() -> None:
     assert answer.status_code == 503 and "--upgrade" in answer.text
 
 
+async def test_an_interface_that_failed_is_built_again_only_after_a_minute(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now, built = [0.0], []
+    monkeypatch.setattr(confirm_page, "time", SimpleNamespace(monotonic=lambda: now[0]))
+
+    def build() -> Any:
+        built.append(now[0])
+        if len(built) == 1:
+            raise RuntimeError("not yet")
+        return _interface()
+
+    transport = httpx.ASGITransport(app=DecisionsOnly(build))
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://127.0.0.1"
+    ) as client:
+        answers = [(await client.get("/approvals")).status_code for _ in range(3)]
+        now[0] = 61.0
+        answers.append((await client.get("/approvals")).status_code)
+    assert answers == [503, 503, 503, 200] and built == [0.0, 61.0]
+
+
 def test_the_page_is_on_loopback_and_takes_a_free_port(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

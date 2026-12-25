@@ -158,16 +158,16 @@ def page_port() -> str:
     return str(page.port) if page is not None else ""
 
 
-def another_page(asked_at: str) -> bool:
+def another_page(asked_at: int) -> bool:
     """Whether another arbora that still runs asked this on its own page."""
-    if not asked_at or _ACCESS is None or _ACCESS.serves(int(asked_at)):
+    if _ACCESS is None or _ACCESS.serves(asked_at):
         return False
-    return serving(int(asked_at))
+    return serving(asked_at)
 
 
 _ON_THE_PAGE = (
-    "the person decides on the page of this arbora, which the open_command shows on "
-    "this computer. Then send the same call again with the same plan"
+    "the person runs the open_command on this computer, not the program that asks, and "
+    "decides on the page of this arbora. Then send the same call again with the same plan"
 )
 _NO_PAGE = (
     "no page of this arbora runs, so nobody can decide this. The person installs the "
@@ -379,6 +379,13 @@ def check_ingress(scope: Any) -> dict[str, str]:
     return headers
 
 
+def _can_repeat(scope: Any) -> str:
+    """The path of a request that a page also sends by a timer, else empty."""
+    path = str(scope.get("path", ""))
+    reads = scope.get("method", "GET") in {"GET", "HEAD"}
+    return path if reads or path.startswith("/api/v1/ops/") else ""
+
+
 def validate_request(scope: Any) -> str:
     """How this request proved it is the local person: ``secret`` or ``page``.
 
@@ -390,7 +397,7 @@ def validate_request(scope: Any) -> str:
     if scope.get("method") == "GET" and scope.get("path") in _OPEN_GETS:
         admission = "open"
     else:
-        admission = local_access().admit(headers)
+        admission = local_access().admit(headers, repeated=_can_repeat(scope))
     scope[ADMISSION_KEY] = admission
     return admission
 

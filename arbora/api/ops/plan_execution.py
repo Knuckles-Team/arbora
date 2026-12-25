@@ -21,6 +21,7 @@ from arbora.api.ops.plan_fleet_steps import (
     _step_toolsets,
     governed_tool_caller,
 )
+from arbora.core.run_end import end_of
 
 
 def _task_call(task: Mapping[str, Any]) -> Any:
@@ -284,6 +285,7 @@ async def execute_task_plan(
         _RUN_TOOLS.reset(token)
     return {
         "status": terminal.get("status"),
+        "end_reason": end_of(terminal.get("status"), terminal.get("error")).value,
         "error": terminal.get("error"),
         "output": (tasks.get(plan["output_task_id"]) or {}).get("output"),
         "started_order": started,
