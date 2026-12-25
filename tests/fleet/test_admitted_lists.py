@@ -24,6 +24,11 @@ from arbora.fleet.admitted_lists import admitted_lists, confirmed_definitions
 from arbora.fleet.asked_calls import AskedCalls
 from arbora.fleet.catalog_items import CatalogItem
 from arbora.fleet.catalog_sources import CombinedFleetSource, tools_told_to_one
+from arbora.fleet.gateway_ops import (
+    ConfirmingTools,
+    FleetGateway,
+    tool_for_multiplexer_ops,
+)
 from arbora.fleet.listener_key import _note_sign_in
 from arbora.fleet.proxied_calls import ProxiedCalls
 from arbora.fleet.release_proof import tool_effect
@@ -36,10 +41,12 @@ from arbora.fleet.server_registry import (
     registry_view,
 )
 from arbora.fleet.server_report import what_to_confirm
+from tests.api.test_plan_run_ops import ToolInvoke, _call_task, _plan, _serve_tools
 from tests.fleet.external_support import FakeEngine, serve
 from tests.fleet.test_configured_fleet import NOTES, PROVIDER, _registry, _view
 from tests.fleet.test_connection_of_nobody import _fleet
 from tests.fleet.test_external_servers import _admin
+from tests.fleet.test_release_proof import _allows, _found
 
 pytestmark = pytest.mark.spec("ARBORA-IDENTITY-R059.8")
 
@@ -324,6 +331,39 @@ async def test_a_tool_that_the_file_switches_off_is_on_no_way(
     await house.admits({"read": "read", "write": "write"})
     assert (await house.catalog()).keys() == {"read"}
     assert _told(_tool("read"), _tool("write")).keys() == {"read"}
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.60")
+@pytest.mark.parametrize(
+    ("switch", "outcomes"),
+    [({}, ["ok", "ok"]), ({"disabledTools": ["wr*"]}, ["ok", "failed"])],
+    ids=["on", "off"],
+)
+async def test_a_step_of_a_process_reaches_no_tool_that_is_switched_off(
+    switch: dict[str, Any], outcomes: list[str], tmp_path: Path
+) -> None:
+    """The step asks the gateway of ``fleet.call``, which finds what the catalog serves."""
+    house = _House(tmp_path, "connector", **switch)
+    said = _answer(_tool("read"), _tool("write"))
+    await house.admits({"read": "read", "write": "read"}, said)
+    ops: Any = SimpleNamespace(admitted_tool=_found(await house._merged()))
+    gateway = FleetGateway(
+        tool_for=tool_for_multiplexer_ops(ops),
+        policy_check=_allows,
+        delegated_call=_allows,
+        confirming_tools=ConfirmingTools(),
+    )
+    first = _call_task("read", "notes", "read", {"key": "a"})
+    then = _call_task("write", "notes", "write", {"key": "a"}, "read")
+    sent = ToolInvoke()
+    value, _engine = await _serve_tools(
+        _plan(first, then, output="write"),
+        gateway=gateway,
+        invoke=sent,
+        caller={"effective_scopes": frozenset({"mcp:delegate"}), "direct": False},
+    )
+    assert [step["outcome"] for step in value["run"]["steps"]] == outcomes, value["run"]
+    assert len(sent.effects) == outcomes.count("ok")
 
 
 class _Calls(ProxiedCalls):

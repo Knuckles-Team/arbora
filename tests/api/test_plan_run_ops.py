@@ -12,7 +12,7 @@ import asyncio
 import hashlib
 import json
 import time
-from types import SimpleNamespace
+from types import MappingProxyType, SimpleNamespace
 from typing import Any
 
 import pytest
@@ -1292,6 +1292,7 @@ async def _serve_tools(
     pin=TOOL_PIN,
     request_id=BOUND_REQUEST,
     texts=None,
+    caller=MappingProxyType({}),
 ):
     engine = ToolEngine()
     context = _context(engine, RecordingModel())
@@ -1305,7 +1306,7 @@ async def _serve_tools(
         principal=PRINCIPAL,
         session=_native_session(),
         tenant=TENANT,
-        effective_scopes=frozenset(),
+        **{"effective_scopes": frozenset(), **caller},
         request_id=request_id,
     )
     context.service_identity = False
