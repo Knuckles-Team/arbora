@@ -53,6 +53,13 @@ def _told(messages: list[dict[str, Any]]) -> list[tuple[int, dict[str, Any], Any
     ]
 
 
+def _asked(order: dict[str, Any]) -> dict[str, Any]:
+    """The arguments of the intent tool; an operation of arbora is asked for by its id."""
+    if "op" in order:
+        return order
+    return {"op": "fleet.call", "params": order, "execute": True}
+
+
 def _next(messages: list[dict[str, Any]], part: list[dict[str, Any]]) -> Any:
     """The next call as arguments of ``act``, or the text that ends this turn."""
     told = _told(messages)
@@ -63,7 +70,7 @@ def _next(messages: list[dict[str, Any]], part: list[dict[str, Any]]) -> Any:
             return {**call, "plan_ref": plan, "execute": True}
         return "This call waits for your approval."
     if done < len(part):
-        return {"op": "fleet.call", "params": part[done], "execute": True}
+        return _asked(part[done])
     return " ".join(_text(m) for m in messages if m.get("role") == "tool")
 
 
@@ -76,7 +83,8 @@ def _answer(request: dict[str, Any], cases: dict[str, Any]) -> dict[str, Any]:
         step = _next(messages, cases[named.group(1)])
     if isinstance(step, str):
         return {"role": "assistant", "content": step}
-    function = {"name": "act", "arguments": json.dumps(step)}
+    verb = step.pop("verb", "act")
+    function = {"name": verb, "arguments": json.dumps(step)}
     call = {"id": f"call-{len(messages)}", "type": "function", "function": function}
     return {"role": "assistant", "content": None, "tool_calls": [call]}
 

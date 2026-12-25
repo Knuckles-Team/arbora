@@ -23,6 +23,7 @@ import uuid
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
+from itertools import chain
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -30,15 +31,18 @@ from urllib.parse import urlsplit
 import httpx
 import pytest
 
-from arbora.usecase.catalogue import UsecaseCase
+from arbora.api.ops.registry_factory import get_registry
+from arbora.usecase.catalogue import CaseStep, UsecaseCase
 from tests import test_real_boot as real_boot
 from tests.access.test_approval_decision_real_engine import (
     AGENT,
     OWNER,
+    TENANT_GRAPH,
     Runtime,
     _prepare,
     enter_people,
 )
+from tests.scenarios import _use_case_sources as sources
 from tests.scenarios._use_case_fleet import CapturedFleet, server_of
 from tests.scenarios._use_case_model import MODEL, PART
 from tests.scenarios._use_case_parts import (
@@ -75,7 +79,7 @@ _PART_LIMIT_S = 1500.0
 def _catalogue() -> list[UsecaseCase]:
     path = os.environ.get("USE_CASE_CATALOGUE")
     held = json.loads(Path(path).read_text())["use_cases"] if path else []
-    cases = [UsecaseCase.model_validate(case) for case in held]
+    cases = [UsecaseCase.model_validate(sources.with_steps(case)) for case in held]
     return [case for case in cases if case.availability == "works_today"]
 
 
@@ -128,10 +132,13 @@ class _Person:
         self._keyed(self.asks, "agents.tasks.cancel", {"task_id": task})
 
     def calls(self, run: str, task: str) -> list[dict[str, Any]]:
-        """The calls of the run that name a tool of a connector."""
+        """The calls of the run, each by its tool or by the operation of arbora."""
         wanted = {"run_id": run, "task_id": task, "limit": 1000}
         read = self.asks.answer("runs.calls", wanted)
-        return [{**c, "ok": c["outcome"] == "ok"} for c in read["calls"] if c["tool"]]
+        return [
+            {**c, "ok": c["outcome"] == "ok", "tool": c["tool"] or c["op"]}
+            for c in read["calls"]
+        ]
 
     def answer_of(self, task: str) -> str:
         body = {"jsonrpc": "2.0", "id": "1", "method": "tasks/get"}
@@ -227,16 +234,24 @@ def _ordered(cases: list[UsecaseCase], systems: Systems) -> dict[str, Any]:
     """The calls that the steered model makes for each part of each case."""
     return {
         f"{case.id}/{number}": [
-            {
-                "server": server_of(step.connector),
-                "tool": step.tool,
-                "arguments": _arguments(step.id, step.tool, systems),
-            }
-            for step in part.tools
+            *chain.from_iterable(_orders(step, systems) for step in part.tools)
         ]
         for case in cases
         for number, part in enumerate(parts(case, _PACKS))
     }
+
+
+def _orders(step: CaseStep, systems: Systems) -> list[dict[str, Any]]:
+    """The calls of the steered model for one step."""
+    if not step.connector:
+        operation = get_registry().get(step.tool)
+        assert operation is not None, step.tool
+        verb = operation.verb.value
+        asked = sources.QUERIES if step.id == "ask" else ({},)
+        return [{"verb": verb, "op": step.tool, "params": params} for params in asked]
+    arguments = _arguments(step.id, step.tool, systems)
+    server = server_of(step.connector)
+    return [{"server": server, "tool": step.tool, "arguments": arguments}]
 
 
 def _arguments(step: str, tool: str, s: Systems) -> dict[str, Any]:
@@ -342,7 +357,8 @@ class _Round:
             done.append((part, held))
         reached = [c for c in self._fleet.calls() if c["at"] >= self._began]
         values = must_name(case.id, self._systems)
-        judged = judge(done, "\n".join(told), reached, values)
+        known = "\n".join([*told, sources.held(self._systems)])
+        judged = judge(done, known, reached, values)
         judged.failures += self._without_tools(case)
         return judged, [asdict(held) for _, held in done]
 
@@ -357,6 +373,12 @@ def _steered(port: int) -> list[dict[str, Any]]:
     keys = ("initial", "ceiling", "cell_ceiling", "group_slots")
     capacity = {"group": "steered", "min": 1, **dict.fromkeys(keys, 4)}
     return [{**entry, "api_key_env": "ARBORA_BOOT_MODEL_KEY", "capacity": capacity}]
+
+
+async def _attach(runtime: Runtime, room: Path) -> None:
+    """What the person did on arbora's page before: two databases are their sources."""
+    async with runtime.as_principal(AGENT, "federation:admin") as client:
+        await sources.attach(client, TENANT_GRAPH, room)
 
 
 @dataclass(frozen=True, slots=True)
@@ -398,6 +420,7 @@ def rounds(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_Rounds]:
         seed = uuid.uuid4().hex
         (room / "seed").write_text(seed)
         systems = Systems(seed)
+        sources.fill(room, systems)
         orders.write_text(json.dumps(_ordered(_CASES, systems)))
         return systems
 
@@ -406,6 +429,7 @@ def rounds(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_Rounds]:
         fleet.before_serve(setup)
         asyncio.run(_prepare(Runtime(setup), setup["signer_key"]))
         asyncio.run(enter_people(Runtime(setup), OWNER, AGENT))
+        asyncio.run(_attach(Runtime(setup), room))
 
     systems = draw()
     script = Path(__file__).with_name("_use_case_model.py")
@@ -416,6 +440,7 @@ def rounds(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_Rounds]:
             before_serve=before_serve,
             signer_grants=(f"tenant:{real_boot.TENANT}",),
             extra_config=_installed(models),
+            engine_env={sources.ENGINE_ROOTS: str(room)},
         ) as stack:
             _until_read(stack, fleet.names)
             person = _Person(stack, held["issuer"])

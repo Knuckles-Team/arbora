@@ -17,8 +17,9 @@ import subprocess
 import tempfile
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, cast
 
 import pytest
@@ -48,7 +49,9 @@ pytestmark = [
 
 
 @contextlib.contextmanager
-def _engine_process() -> Iterator[dict[str, Any]]:
+def _engine_process(
+    engine_env: Mapping[str, str] = MappingProxyType({}),
+) -> Iterator[dict[str, Any]]:
     """One engine on a private socket and store, with a restart over the same store."""
     import hashlib
 
@@ -93,7 +96,12 @@ def _engine_process() -> Iterator[dict[str, Any]]:
 
     def start() -> None:
         processes[:] = [
-            subprocess.Popen(command, env=env, stdout=log, stderr=subprocess.STDOUT)
+            subprocess.Popen(
+                command,
+                env={**env, **engine_env},
+                stdout=log,
+                stderr=subprocess.STDOUT,
+            )
         ]
         _wait(
             lambda: socket_path.exists() and processes[0].poll() is None,

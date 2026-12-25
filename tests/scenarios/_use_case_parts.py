@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from arbora.api.ops.registry_factory import get_registry
 from arbora.usecase.catalogue import CaseStep, UsecaseCase
 from tests.scenarios._use_case_fleet import pack_index, server_of
 from tests.scenarios._use_case_systems import Systems
@@ -104,12 +105,26 @@ def _tools_of(template: str, packs: Path) -> set[str]:
     return set(held["body"]["agent"]["tools"]) if held else set()
 
 
+def _tool_steps(case: UsecaseCase, *, of_arbora: bool) -> list[CaseStep]:
+    """The steps that call an operation of arbora itself, or a tool of a connector."""
+    return [s for s in case.steps if s.tool and (not s.connector) is of_arbora]
+
+
+def _missing_operations(case: UsecaseCase) -> list[str]:
+    served = {op.id for op in get_registry()}
+    own = {step.tool for step in _tool_steps(case, of_arbora=True)}
+    return [f"operation {name}" for name in sorted(own - served)]
+
+
 def missing_names(case: UsecaseCase, packs: Path) -> list[str]:
     """The tools and agents that the case names and no released connector has."""
-    wanted = {("tool", server_of(s.connector), s.tool) for s in case.steps if s.tool}
+    wanted = {
+        ("tool", server_of(s.connector), s.tool)
+        for s in _tool_steps(case, of_arbora=False)
+    }
     named = {_template(s.agent).partition("/") for s in case.steps if s.agent}
     wanted |= {("prompt", server, prompt) for server, _, prompt in named}
-    missing = []
+    missing = _missing_operations(case)
     for kind, server, name in sorted(wanted):
         path = packs / f"{server}.gz"
         if not path.is_file() or (kind, name) not in pack_index(path):
@@ -173,6 +188,7 @@ def must_name(case_id: str, s: Systems) -> list[str]:
         "paper-trade-recommendation": [s.price],
         "host-health-and-fix": [s.disk, s.container, s.alert],
         "small-business-month-end": [*s.invoices, *s.owed],
+        "virtual-graph-across-systems": [*s.services, *s.owners],
         "offboard-a-person": ["jdoe-design", "jdoe-dsgn"],
     }
     return [str(value) for value in values.get(case_id, [])]
