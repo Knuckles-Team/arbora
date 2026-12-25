@@ -261,7 +261,7 @@ async def test_console_projection_passes_only_verified_surface() -> None:
         seen.append((surface, kwargs["plan_ref"]))
         return SimpleNamespace(value={"ok": True})
 
-    caller = SimpleNamespace(request_id="req")
+    caller = SimpleNamespace(request_id="req", tenant="t", principal="person:ed")
     endpoint = make_endpoint(
         SimpleNamespace(
             id="identity.users.disable", surfaces={Surface.HTTP, Surface.CONSOLE}

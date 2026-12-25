@@ -170,3 +170,13 @@ def result_evidence(
     """The audit fields ``op_id`` names for this outcome; empty for other operations."""
     builder = _BUILDERS.get(op_id)
     return builder(arguments, result, caller) if builder is not None else {}
+
+
+def client_evidence(client: str) -> dict[str, str]:
+    """The client of a person's own decision (ARBORA-OPS-R918.27)."""
+    return {"client": client} if client else {}
+
+
+def release_evidence(decision: Any) -> dict[str, str]:
+    """The mark of a connector whose release is not proven (ARBORA-FLEET-R101.27)."""
+    return {"release": decision.release} if decision and decision.release else {}

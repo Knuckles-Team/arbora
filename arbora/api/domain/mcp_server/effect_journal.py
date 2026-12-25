@@ -22,12 +22,14 @@ started effect. Arbora keeps no local copy.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import secrets
 import time
 from collections.abc import Awaitable, Callable, Mapping
-from typing import Any
+from typing import Any, cast
+from weakref import WeakValueDictionary
 
 from arbora.api.invoke.audit import EffectReservation, EffectRow, ReservationState
 from arbora.api.invoke.open_calls import (
@@ -160,8 +162,9 @@ class EgEffectJournal:
         self._connector_of = connector_of
         self._claims = claims
         self._worker = f"arbora-effects-{secrets.token_hex(8)}"
-        #: The entries whose attempts run in this process now.
-        self._held: set[str] = set()
+        #: The task of the last attempt that this process made at an entry. It ends with
+        #: the task, also with one that is stopped in the middle.
+        self._tasks: WeakValueDictionary[str, asyncio.Task[Any]] = WeakValueDictionary()
 
     async def _items(self) -> tuple[Any, Mapping[str, Any]]:
         client = await self._client()
@@ -176,10 +179,16 @@ class EgEffectJournal:
 
     def _hold(self, found: EffectReservation) -> None:
         if found.state == ReservationState.ACQUIRED:
-            self._held.add(json.loads(found.reference)["work_item_id"])
+            item_id = json.loads(found.reference)["work_item_id"]
+            self._tasks[item_id] = cast("asyncio.Task[Any]", asyncio.current_task())
 
-    def let_go(self, reference: str) -> None:
-        self._held.discard(json.loads(reference)["work_item_id"])
+    def _runs_here(self, item_id: str) -> bool:
+        """Whether another task of this process is still at its attempt.
+
+        A task that asks again has left its own earlier attempt.
+        """
+        task = self._tasks.get(item_id)
+        return task not in (None, asyncio.current_task()) and not task.done()
 
     async def _reserved(
         self, key: str, binding: str, asked: Called | None
@@ -340,7 +349,7 @@ class EgEffectJournal:
 
     def _still_tried(self, item_id: str, item: Mapping[str, Any]) -> bool:
         """Whether an attempt may still run, here or in another process."""
-        if item_id in self._held:
+        if self._runs_here(item_id):
             return True
         metadata = item["metadata"]
         by = str(metadata.get(_ATTEMPT) or metadata.get(_WORKER))

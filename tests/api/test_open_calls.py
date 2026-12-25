@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections.abc import Awaitable
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -354,16 +355,36 @@ def test_after_a_crash_the_approved_call_can_still_go_out(
     assert len(shop.host.connector.sent) == 1
 
 
+async def _attempts(
+    *attempts: Awaitable[Any],
+) -> tuple[list[asyncio.Task[None]], list[Any]]:
+    """Attempts at once, whose tasks go on after the answers of the journal."""
+    answers: asyncio.Queue[Any] = asyncio.Queue()
+
+    async def stay(asked: Awaitable[Any]) -> None:
+        await answers.put(await asked)
+        await asyncio.Event().wait()
+
+    tasks = [asyncio.create_task(stay(asked)) for asked in attempts]
+    return tasks, [await answers.get() for _ in tasks]
+
+
 @pytest.mark.spec("ARBORA-OPS-R009.17")
 async def test_one_of_many_takes_over_and_never_from_a_living_attempt() -> None:
     items = JournalItems(lambda: 1)
     journal = EgEffectJournal(items.client, claims=lambda: PROCESS_CLAIMS)
     called = Called("tenant:one", "person:ed", "fleet.call:shop:wipe", "p")
-    first = await journal.reserve("k", "b", called)
+    [living], [first] = await _attempts(journal.reserve("k", "b", called))
     assert (await journal.take_over("k", "b")).state == "pending"
-    journal.let_go(first.reference)
+    living.cancel()
+    await asyncio.wait([living])
     assert (await journal.take_over("k", "another")).state == "conflict"
-    many = await asyncio.gather(*(journal.take_over("k", "b") for _ in "abc"))
+    takers, many = await _attempts(
+        journal.take_over("k", "b"),
+        journal.take_over("k", "b"),
+        journal.take_over("k", "b"),
+    )
+    assert len(takers) == 3
     assert sorted(one.state for one in many) == ["acquired", "pending", "pending"]
     (taken,) = [one for one in many if one.state == "acquired"]
     assert taken.again
@@ -383,7 +404,6 @@ async def test_an_entry_that_another_process_took_up_is_left_to_it() -> None:
     called = Called("tenant:one", "person:ed", "fleet.call:shop:wipe", "p")
     first = await here.reserve("k", "b", called)
     await here.release(first.reference)
-    here.let_go(first.reference)
     assert (await there.reserve("k", "b", called)).state == "acquired"
     # The first process holds the lease by name, and still the entry is not its own.
     assert (await here.take_over("k", "b")).state == "pending"

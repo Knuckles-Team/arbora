@@ -212,10 +212,6 @@ class EffectJournal(Protocol):
         """
         ...
 
-    def let_go(self, reference: str) -> None:
-        """The attempt of this process is over, however it ended."""
-        ...
-
     async def look(self, key: str) -> EffectRow | None:
         """The row under ``key`` as it is now; it acquires nothing."""
         ...

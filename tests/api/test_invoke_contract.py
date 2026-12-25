@@ -100,9 +100,6 @@ class FixtureJournal:
     async def take_over(self, key, binding):
         return self.rows[key][1]
 
-    def let_go(self, reference):
-        self.let_go_of = reference
-
     async def complete(self, reference, outcome):
         if self.fail_complete:
             raise RuntimeError("fixture completion unavailable")

@@ -7,8 +7,7 @@ import hashlib
 import json
 import logging
 import secrets
-from collections.abc import Awaitable, Callable, Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any, cast
@@ -21,7 +20,6 @@ from arbora.api.engine_refusals import UNSETTLED_REFUSALS
 from arbora.api.errors import EngineRefusal, FleetRefusal
 from arbora.api.invoke.action_class import (
     CALLED_TOOL_OPERATION,
-    DIRECT_CALL_REQUIRED,
     action_class,
 )
 from arbora.api.invoke.admission_events import mark_admitted, observed
@@ -37,7 +35,12 @@ from arbora.api.invoke.audit import (
     ReservationState,
     kept_outcome,
 )
-from arbora.api.invoke.audit_evidence import confirmation_evidence, result_evidence
+from arbora.api.invoke.audit_evidence import (
+    client_evidence,
+    confirmation_evidence,
+    release_evidence,
+    result_evidence,
+)
 from arbora.api.invoke.autonomy import (
     is_uncalibrated,
     require_autonomy_clearance,
@@ -48,7 +51,7 @@ from arbora.api.invoke.executor import (
     execution_context,
 )
 from arbora.api.invoke.fault_causes import cause_classes
-from arbora.api.invoke.hooks import HookOutcome, HookRecord
+from arbora.api.invoke.hooks import HookRecord
 from arbora.api.invoke.inner_calls import (
     ApprovedInner,
     InnerCall,
@@ -105,6 +108,18 @@ from arbora.api.invoke.steps import (
     freeze_claims,
     validate_params,
 )
+from arbora.api.invoke.told_ends import (
+    APPLIED_DETAIL,
+    LOST,
+    conflict_code,
+    hooked,
+    refused_effect,
+    require_source_block,
+    unresolved_effect,
+    unsettled,
+    with_audit_ref,
+    with_handle,
+)
 from arbora.api.invoke.tool_questions import about_every_tool
 from arbora.api.registry import (
     AuditClass,
@@ -114,7 +129,6 @@ from arbora.api.registry import (
 )
 from arbora.core.claims import claim_values, params_digest
 from arbora.core.connector_calls import connector_asked, connector_mark
-from arbora.core.fleet_errors import ToolNotCallable
 from arbora.security.audit_event import audit_event
 from arbora.security.operation_result import OpError, OpResult
 
@@ -162,22 +176,6 @@ def may_change(op: Any) -> bool:
     return bool(op.effect != Effect.READ or op.id == "fleet.call")
 
 
-def _refused_effect(exc: OperationRefused, not_ready: Mapping[str, Any]) -> OpError:
-    if exc.code == "UNAVAILABLE":
-        return OpError("UNAVAILABLE", {**not_ready, **exc.details})
-    if exc.details.get("reason") == DIRECT_CALL_REQUIRED:
-        return OpError(exc.code, exc.details)
-    _logger.warning("fleet effect authority refused fleet.call: %s", exc.code)
-    return OpError("UNAVAILABLE", {"reason": "fleet effect authority unavailable"})
-
-
-def _unresolved_effect(exc: Exception) -> OpError:
-    """The refusal of a fleet call whose effect could not be decided."""
-    if isinstance(exc, ToolNotCallable):
-        return OpError("UNKNOWN_TOOL")
-    return OpError("UNAVAILABLE", {"reason": "fleet effect authority unavailable"})
-
-
 async def _effective_op(
     op: Any,
     params: Mapping[str, Any],
@@ -205,14 +203,14 @@ async def _effective_op(
         # A fleet still coming up answers fast and typed (ARBORA-FLEET-R062).
         return OpError("UNAVAILABLE", out_of_time_detail())
     except OperationRefused as exc:
-        return _refused_effect(exc, not_ready_detail())
+        return refused_effect(exc, not_ready_detail())
     except Exception as exc:  # refused closed; the cause is logged
         _logger.warning(
             "fleet effect authority refused fleet.call: %s",
             type(exc).__name__,
             exc_info=True,
         )
-        return _unresolved_effect(exc)
+        return unresolved_effect(exc)
     if isinstance(resolved, FleetCallDecision):
         if not _valid_fleet_decision(op, resolved):
             return OpError("UNAVAILABLE", {"reason": "invalid fleet authority"})
@@ -464,14 +462,6 @@ class _Call:
         )
 
 
-#: What a failed record adds to its error: the marker only when the effect took place.
-#: Nobody knows whether such a call ran.
-_LOST = frozenset({"INDETERMINATE", "TIMEOUT"})
-_APPLIED_DETAIL: Mapping[bool, Mapping[str, bool]] = MappingProxyType(
-    {True: {"effect_applied": True}, False: {}}
-)
-
-
 async def _record(
     call: _Call,
     audit_ref: str,
@@ -516,9 +506,9 @@ async def _record(
             exc_info=True,
         )
         return OpError(
-            "INDETERMINATE", {"audit_ref": audit_ref, **_APPLIED_DETAIL[applied]}
+            "INDETERMINATE", {"audit_ref": audit_ref, **APPLIED_DETAIL[applied]}
         )
-    return _with_audit_ref(result, audit_ref)
+    return with_audit_ref(result, audit_ref)
 
 
 async def _end_entry(
@@ -527,7 +517,7 @@ async def _end_entry(
     """Write how the call ended; a lost answer leaves the entry open for a person."""
     if reservation is None:
         return
-    if result.code in _LOST:
+    if result.code in LOST:
         await effects.lose(reservation.reference)
         return
     await effects.complete(reservation.reference, kept_outcome(result))
@@ -538,42 +528,18 @@ def _took_effect(call: _Call, outcome: OpResult | OpError) -> bool:
     return isinstance(outcome, OpResult) and call.op.effect != Effect.READ
 
 
-def _with_audit_ref(result: OpResult | OpError, audit_ref: str) -> OpResult | OpError:
-    """A recorded success carries the audit reference of its own call.
-
-    ``_record`` is the one place the audit entry is written, so it is the one
-    place its reference is attached: every in-process caller (plan steps
-    included) reads ``details['audit_ref']``. The effect journal stored the
-    bare result first, so a replay is stamped with the replaying call's own
-    reference.
-    """
-    if not audit_ref or not isinstance(result, OpResult):
-        return result
-    return replace(result, details={**result.details, "audit_ref": audit_ref})
-
-
 def _class_evidence(call: _Call) -> dict[str, str]:
     """The called tool of a connector call, for the audit entry (ARBORA-OPS-R867.4)."""
     judged = call.action_class
     return {} if judged == call.op.id else {"action_class": judged}
 
 
-def _release_evidence(decision: FleetCallDecision | None) -> dict[str, str]:
-    """The mark of a connector whose release is not proven (ARBORA-FLEET-R101.27)."""
-    return {"release": decision.release} if decision and decision.release else {}
-
-
-def _client_evidence(call: _Call) -> dict[str, str]:
-    """The client of a person's own decision (ARBORA-OPS-R918.27)."""
-    return {"client": call.caller.client} if call.caller.client else {}
-
-
 def _evidence(call: _Call, extra: Mapping[str, str] | None) -> dict[str, str]:
     """Counts and identifiers only: screening fields and the hook decisions."""
     named = {
         **_class_evidence(call),
-        **_client_evidence(call),
-        **_release_evidence(call.decision),
+        **client_evidence(call.caller.client),
+        **release_evidence(call.decision),
         **confirmation_evidence(call.caller),
     }
     merged = {**named, **call.admission_evidence, **(extra or {})}
@@ -1025,12 +991,6 @@ async def _unacquired(
     return OpError(code, {"audit_ref": audit_ref})
 
 
-#: What a conflict in the journal can come from beside a key that was used before.
-_PLAN_CONFLICTS: Mapping[str, str] = MappingProxyType(
-    {code: code for code in ("PLAN_MISMATCH", "UNAVAILABLE")}
-)
-
-
 async def _conflict_code(call: _Call) -> str:
     """The code of a call whose key has another request.
 
@@ -1039,7 +999,7 @@ async def _conflict_code(call: _Call) -> str:
     be read says neither, so the call is refused as unavailable.
     """
     refused = await _live_plan_refusal(call)
-    return _PLAN_CONFLICTS.get(getattr(refused, "code", ""), "INVALID_ARGUMENT")
+    return conflict_code(getattr(refused, "code", ""))
 
 
 def _is_mismatch(refused: OpError) -> bool:
@@ -1084,26 +1044,12 @@ async def _reserve_authorized_call(call: _Call) -> Reserved | OpResult | OpError
     return audit_ref, reservation
 
 
-def _unsettled(call: _Call, audit_ref: str, ungoverned_code: str) -> OpError:
-    return OpError(
-        "INDETERMINATE" if call.governed else ungoverned_code,
-        {"audit_ref": audit_ref} if audit_ref else {},
-    )
-
-
-def _with_handle(refusal: OpError, audit_ref: str) -> OpError:
-    """A lost answer names the audit entry with which a person checks the target."""
-    if not audit_ref or refusal.code not in _LOST:
-        return refusal
-    return replace(refusal, details={**refusal.details, "audit_ref": audit_ref})
-
-
 def _refused_dispatch(call: _Call, audit_ref: str, refusal: OpError) -> OpError:
     """The refusal, unless the engine's store failed under a write: then nobody knows."""
-    refusal = _with_handle(refusal, audit_ref)
+    refusal = with_handle(refusal, audit_ref)
     if call.governed and refusal.code in UNSETTLED_REFUSALS:
         _logger.warning("the engine's store failed under %s: %s", call.op.id, refusal)
-        return _unsettled(call, audit_ref, refusal.code)
+        return unsettled(call.governed, audit_ref, refusal.code)
     return refusal
 
 
@@ -1134,7 +1080,7 @@ async def _dispatch_outcome(call: _Call, audit_ref: str) -> OpResult | OpError:
             DISPATCH_TIMEOUT_SECONDS,
             call.caller.request_id,
         )
-        return _unsettled(call, audit_ref, "TIMEOUT")
+        return unsettled(call.governed, audit_ref, "TIMEOUT")
     except Exception as exc:
         refused = settled_refusal(exc)
         if refused is not None:
@@ -1147,7 +1093,7 @@ async def _dispatch_outcome(call: _Call, audit_ref: str) -> OpResult | OpError:
             # The text of a connector's failure can hold a secret (ARBORA-OPS-R918.28).
             exc_info=not connector_asked(),
         )
-        return _unsettled(call, audit_ref, "INTERNAL")
+        return unsettled(call.governed, audit_ref, "INTERNAL")
     return OpResult(value=value)
 
 
@@ -1206,20 +1152,7 @@ async def _output_hooks(
     outcome = await chain.run_output(
         call.op.id, result, call.caller.tenant, call.caller.request_id, call.surface
     )
-    return _hooked(result, outcome), outcome.records
-
-
-def _hooked(result: OpResult | OpError, outcome: HookOutcome) -> OpResult | OpError:
-    """What the caller reads after the hooks have seen the result."""
-    if result.code in _LOST:
-        # The hook has seen it, but nobody may read "nothing was done" in its place.
-        return result
-    if outcome.error is not None:
-        applied = _APPLIED_DETAIL[not isinstance(result, OpError)]
-        return OpError(outcome.error.code, {**outcome.error.details, **applied})
-    if isinstance(result, OpError):
-        return result
-    return replace(result, value=outcome.subject)
+    return hooked(result, outcome), outcome.records
 
 
 #: The refusals of a plan that say nothing about the plan itself, only about this moment.
@@ -1270,16 +1203,6 @@ async def _give_back(call: _Call, reservation: EffectReservation | None) -> None
         _logger.warning("the entry of %s stays taken", call.op.id, exc_info=True)
 
 
-@contextmanager
-def _attempt(effects: Any, reservation: EffectReservation | None) -> Iterator[None]:
-    """One attempt at an entry; a stop in the middle leaves it to the next one."""
-    try:
-        yield
-    finally:
-        if reservation is not None and effects is not None:
-            effects.let_go(reservation.reference)
-
-
 async def _execute(
     call: _Call, audit_ref: str, reservation: EffectReservation | None
 ) -> OpResult | OpError:
@@ -1297,7 +1220,7 @@ async def _execute(
         raise
     applied = _took_effect(call, result)
     result = gate_result(call.op.id, result)
-    result = _require_source_block(call.op, result)
+    result = require_source_block(call.op, result)
     result, evidence = _screen_outcome(call, result)
     result, hook_records = await _output_hooks(call, result)
     if hook_records:
@@ -1305,20 +1228,6 @@ async def _execute(
     return await _record(
         call, audit_ref, reservation, result, evidence, applied=applied
     )
-
-
-def _require_source_block(op: Any, result: OpResult | OpError) -> OpResult | OpError:
-    """A ``source_authority`` operation's result carries the engine's sources block."""
-    from arbora.api.ops._common import require_sources_block
-    from arbora.api.registry.spec import SOURCE_AUTHORITY
-
-    if SOURCE_AUTHORITY not in op.tags or isinstance(result, OpError):
-        return result
-    try:
-        require_sources_block(result.value)
-    except OperationRefused as exc:
-        return typed_refusal(exc)
-    return result
 
 
 def _static_refusal(op: Any, surface: Surface, params: Any) -> OpError | None:
@@ -1581,10 +1490,7 @@ async def invoke(
     reserved = await _reserve(call)
     if not isinstance(reserved, tuple):
         return reserved
-    with (
-        connector_mark(asked=call.op.id == CALLED_TOOL_OPERATION),
-        _attempt(services.effects, reserved[1]),
-    ):
+    with connector_mark(asked=call.op.id == CALLED_TOOL_OPERATION):
         answer = await _execute(call, *reserved)
     await services.answered_calls.note(call, answer)
     return answer

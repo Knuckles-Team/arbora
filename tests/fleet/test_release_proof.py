@@ -864,12 +864,12 @@ async def test_an_index_that_does_not_answer_leaves_the_connector_served(
 
 @pytest.mark.spec("ARBORA-FLEET-R101.27")
 def test_the_audit_entry_of_a_call_carries_the_mark() -> None:
-    from arbora.api.invoke.pipeline import _release_evidence
+    from arbora.api.invoke.audit_evidence import release_evidence
 
     marked: Any = SimpleNamespace(release="unproven")
-    assert _release_evidence(marked) == {"release": "unproven"}
-    assert _release_evidence(None) == {}
-    assert _release_evidence(SimpleNamespace(release="")) == {}  # type: ignore[arg-type]
+    assert release_evidence(marked) == {"release": "unproven"}
+    assert release_evidence(None) == {}
+    assert release_evidence(SimpleNamespace(release="")) == {}  # type: ignore[arg-type]
 
 
 @pytest.mark.spec("ARBORA-FLEET-R101.27")

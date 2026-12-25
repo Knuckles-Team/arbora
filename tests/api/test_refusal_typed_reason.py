@@ -97,6 +97,12 @@ def test_an_unreadable_verdict_without_a_known_cause_still_carries_its_reason() 
     assert _details(error) == {"reason": REASON_UNAVAILABLE}
 
 
+_ASK_FOR_PLAN = (
+    "Nothing has run. Send exactly this call by itself with require_plan set to true. "
+    "The answer has the plan that confirms it."
+)
+
+
 def _confirmation(verdict: str) -> OpError | None:
     async def ask(op_id: str, tenant: str, irreversible: bool) -> str:
         return verdict
@@ -127,6 +133,7 @@ def test_a_confirmation_the_engine_requires_names_its_reason_and_how_to_preview(
     assert _confirmation_details(_confirmation("require_confirmation")) == {
         "reason": REASON_CONFIRMATION,
         "hint": HINT_PREVIEW,
+        "next_step": _ASK_FOR_PLAN,
     }
 
 
@@ -137,6 +144,7 @@ def test_an_uncalibrated_engine_says_so_in_the_confirmation() -> None:
         "reason": REASON_CONFIRMATION,
         "hint": HINT_PREVIEW,
         "cause": CAUSE_UNCALIBRATED,
+        "next_step": _ASK_FOR_PLAN,
     }
 
 

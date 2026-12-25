@@ -30,13 +30,31 @@ async def _released(journal, key):
     await journal.complete(first.reference, OpResult({"proof": key}))
 
 
+async def _attempts(*attempts):
+    """Attempts at once, whose tasks go on after the answers of the journal."""
+    answers = asyncio.Queue()
+
+    async def stay(asked):
+        await answers.put(await asked)
+        await asyncio.Event().wait()
+
+    tasks = [asyncio.create_task(stay(asked)) for asked in attempts]
+    return tasks, [await answers.get() for _ in tasks]
+
+
 async def _taken_over(journal, key):
     """An entry whose attempt was stopped goes to one caller; the old one is fenced out."""
     binding = "synthetic-effect-binding"
-    stopped = await journal.reserve(key, binding)
+    [living], [stopped] = await _attempts(journal.reserve(key, binding))
     assert (await journal.take_over(key, binding)).state == "pending"
-    journal.let_go(stopped.reference)
-    found = await asyncio.gather(*(journal.take_over(key, binding) for _ in "abc"))
+    living.cancel()
+    await asyncio.wait([living])
+    takers, found = await _attempts(
+        journal.take_over(key, binding),
+        journal.take_over(key, binding),
+        journal.take_over(key, binding),
+    )
+    assert len(takers) == 3
     states = sorted(one.state for one in found)
     assert states == ["acquired", "pending", "pending"], states
     try:
