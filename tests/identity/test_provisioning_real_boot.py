@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import subprocess
@@ -12,6 +13,7 @@ from typing import Any
 import pytest
 
 from arbora.deployment.config_generator import PROCESS_IDENTITY_ROLES
+from arbora.identity.disabling import ENDED_EVENT
 from arbora.identity.scim import SCIM_PATCH_SCHEMA, SCIM_USER_SCHEMA
 from tests.identity.test_provider_sign_in_real_boot import (
     CLIENT,
@@ -21,7 +23,8 @@ from tests.identity.test_provider_sign_in_real_boot import (
     enter,
 )
 from tests.identity.test_sessions_end_real_boot import _set_up
-from tests.test_real_boot import HEAVY_BOOT_TEST_TIMEOUT_S
+from tests.test_real_boot import HEAVY_BOOT_TEST_TIMEOUT_S, PROCESS_SUBJECT
+from tests.test_real_boot_everyday_person import _as
 
 pytestmark = [
     pytest.mark.real_boot,
@@ -93,6 +96,16 @@ def _second_directory(who: str) -> list[Any]:
     ]
 
 
+async def _ends_of_a_word(stack: dict[str, Any]) -> list[str]:
+    """The lines of the audit about an administrator who ended a directory's word."""
+
+    async def read(client: Any) -> Any:
+        return await client.admin.audit_list(chain="graph", op=ENDED_EVENT)
+
+    page = await _as(stack, PROCESS_SUBJECT, ("audit:operator",), read)
+    return [str(record["event_line"]) for record in page["records"]]
+
+
 def _is_in(stack: dict[str, Any], person: Any, token: str) -> None:
     assert call(person, "agents.tasks.list", {})[0] == 200
     assert _api(stack, token).status_code == 200
@@ -140,6 +153,18 @@ def _named_before_the_sign_in(stack: Any, env: Any, sign_in: Any) -> None:
     status, bodies = _calls(env, "own", disable)
     assert (status, bodies[0]["active"]) == ([200], False)
     _is_gone(stack, *cleo)
+    _an_administrator_ends_the_word(stack, env, account)
+    sign_in("cleo")
+
+
+def _an_administrator_ends_the_word(stack: Any, env: Any, account: str) -> None:
+    """The directory of a person is gone; the audit names who let them in again."""
+    assert asyncio.run(_ends_of_a_word(stack)) == []
+    assert _ordered(env, "enable", account) == {"status": "active"}
+    lines = asyncio.run(_ends_of_a_word(stack))
+    assert len(lines) == 2 and all(account in line for line in lines), lines
+    # Her tokens ended with the disabling, with room for clocks that differ.
+    time.sleep(32)
 
 
 def _named_after_the_sign_in(stack: Any, env: Any, bob: Any) -> None:

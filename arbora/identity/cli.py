@@ -23,6 +23,7 @@ import sys
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from functools import partial
 from types import MappingProxyType
 from typing import Any
 
@@ -490,7 +491,13 @@ def _parser() -> argparse.ArgumentParser:
     commands.add_parser("reset-admin")
     whom = "a directory id or a user name"
     commands.add_parser("disable").add_argument("--person", required=True, help=whom)
-    commands.add_parser("enable").add_argument("--person", required=True, help=whom)
+    enable = commands.add_parser("enable")
+    enable.add_argument("--person", required=True, help=whom)
+    enable.add_argument(
+        "--directory-too",
+        action="store_true",
+        help="also end the disabling by a directory that is gone",
+    )
     commands.add_parser("end-sessions").add_argument(
         "--person", required=True, help=whom
     )
@@ -532,12 +539,14 @@ async def _set_up(env: Environment, args: argparse.Namespace) -> dict[str, Any]:
 async def _set_admission(env: Environment, args: argparse.Namespace) -> dict[str, Any]:
     from arbora.identity import host_people
 
-    act = {
+    acts: dict[str, Callable[..., Awaitable[dict[str, Any]]]] = {
         "disable": host_people.disable,
-        "enable": host_people.enable,
+        "enable": partial(
+            host_people.enable, directory_too=getattr(args, "directory_too", False)
+        ),
         "end-sessions": host_people.end_sessions,
-    }[args.command]
-    return await act(env, args.person)
+    }
+    return await acts[args.command](env, args.person)
 
 
 async def _nothing() -> None:

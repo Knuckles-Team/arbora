@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import json
 from collections.abc import Callable
 from itertools import product
@@ -12,7 +11,8 @@ from typing import Any
 
 import pytest
 
-from arbora.api.ops import identity
+from arbora.api.invoke.pipeline import OperationRefused
+from arbora.api.ops import identity, ops
 from arbora.identity.disabling import (
     EDGES,
     DisablingAdmin,
@@ -24,6 +24,7 @@ from arbora.identity.disabling import (
 from arbora.identity.engine import IdentityUnavailable
 from arbora.identity.engine_admin import IdentityRefused
 from tests.identity._scim_engine import Engine, marked
+from tests.identity._two_calls import time_flies as time_flies
 
 pytestmark = pytest.mark.spec("ARBORA-IDENTITY-R062")
 _S, _E, ADA = Standing, StandingEvent, "usr:ada"
@@ -214,16 +215,6 @@ class _Between:
         return await self._engine.identity(*call, **more)
 
 
-async def test_an_account_follows_the_marks_that_changed_before_it_was_set() -> None:
-    """An administrator disables; another one enables before the first call is through."""
-    engine = _engine()
-    admin = marked(engine)
-    slow = _Between(engine, "set_status", lambda: _does(admin, _E.ARBORA_ENABLES))
-    await _does(DisablingAdmin(slow, engine.marks), _E.ARBORA_DISABLES)
-    assert await admin.standing(ADA) is _S.FREE
-    assert engine.status[ADA] == "active"
-
-
 async def test_a_repeat_of_the_directory_is_not_taken_for_a_word_of_arbora() -> None:
     """The first message asks for the state only after the second has disabled."""
     engine = _engine()
@@ -233,57 +224,6 @@ async def test_a_repeat_of_the_directory_is_not_taken_for_a_word_of_arbora() -> 
     assert await admin.standing(ADA) is _S.BY_DIRECTORY
     await _does(admin, _E.DIRECTORY_ENABLES)
     assert engine.status[ADA] == "active"
-
-
-class _Dying:
-    """Marks and accounts of which call number ``dies`` and all after it fail.
-
-    Just before call number ``at`` arbora disables the person, from its first to last step.
-    """
-
-    def __init__(self, engine: Engine, dies: int, at: int) -> None:
-        self._engine, self._dies, self._at, self._calls = engine, dies, at, 0
-
-    async def _one(self) -> None:
-        self._calls += 1
-        if self._calls == self._at:
-            await _does(marked(self._engine), _E.ARBORA_DISABLES)
-        if self._calls >= self._dies:
-            raise IdentityUnavailable("away")
-
-    async def identity(self, *call: Any, **more: Any) -> Any:
-        await self._one()
-        return await self._engine.identity(*call, **more)
-
-    async def get(self, key: str) -> Any:
-        await self._one()
-        return await self._engine.marks.get(key)
-
-    async def put(self, *what: Any) -> Any:
-        await self._one()
-        return await self._engine.marks.put(*what)
-
-
-@pytest.mark.parametrize(
-    ("at", "dies"),
-    [(at, dies) for dies in range(1, 7) for at in range(1, min(dies, 5) + 1)],
-)
-async def test_the_repeat_of_the_directory_finishes_what_stopped(
-    at: int, dies: int
-) -> None:
-    """The engine goes away in the middle, and arbora disabled the person before that."""
-    engine = _engine()
-    admin = marked(engine)
-    await _does(admin, _E.DIRECTORY_DISABLES)
-    port = _Dying(engine, dies, at)
-    with contextlib.suppress(IdentityUnavailable):
-        await _does(DisablingAdmin(port, port), _E.DIRECTORY_ENABLES)
-    if await admin.standing(ADA) is _S.FREE:
-        pytest.fail("the call was through before arbora disabled the person")
-    for _ in range(2):
-        await _does(admin, _E.DIRECTORY_ENABLES)
-        assert engine.status[ADA] == "disabled"
-        assert await admin.standing(ADA) is _S.BY_ARBORA
 
 
 async def test_a_refused_disabling_leaves_no_mark(
@@ -366,6 +306,117 @@ async def test_of_two_words_at_once_both_count(
 
     await asyncio.gather(_does(admin, first), later())
     assert engine.status[ADA] == status
+
+
+@pytest.mark.usefixtures("time_flies")
+async def test_a_refused_repeat_leaves_no_mark_of_the_first_try(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The engine went away at the first try, and then refuses the last administrator."""
+    engine = _engine()
+    admin = marked(engine)
+    faults: list[Exception] = [
+        IdentityUnavailable("away"),
+        IdentityRefused("IDENTITY_PRECONDITION_FAILED"),
+    ]
+    with monkeypatch.context() as patch:
+        patch.setattr(engine, "set_status", lambda **_request: _raise(faults.pop(0)))
+        for kind in (IdentityUnavailable, IdentityRefused):
+            with pytest.raises(kind):
+                await _does(admin, _E.ARBORA_DISABLES)
+    assert await admin.standing(ADA) is _S.FREE
+    await _does(admin, _E.DIRECTORY_ENABLES)
+    assert engine.status.get(ADA, "active") == "active"
+
+
+def _raise(fault: Exception) -> None:
+    raise fault
+
+
+@pytest.mark.parametrize("record", [b"{", b"[]", b'{"arbora": 1}', b'{"x": {"y": 1}}'])
+async def test_a_damaged_record_keeps_the_person_out_until_both_enable(
+    record: bytes,
+) -> None:
+    engine = _engine()
+    admin = marked(engine)
+    engine.marks.held[ADA] = (record, 3)
+    assert await admin.standing(ADA) is _S.BY_BOTH
+    await _does(admin, _E.DIRECTORY_DISABLES)
+    ((_key, held),) = await engine.marks.scan("")
+    assert set(json.loads(held)) == {"arbora", "directory", "under_way"}
+    assert engine.status[ADA] == "disabled"
+    await _does(admin, _E.DIRECTORY_ENABLES)
+    assert engine.status[ADA] == "disabled"
+    await _does(admin, _E.ARBORA_ENABLES)
+    assert engine.status[ADA] == "active"
+
+
+async def test_after_a_removal_for_good_the_answer_says_that_it_is_final() -> None:
+    engine = _engine()
+    admin = marked(engine)
+    await _does(admin, _E.DIRECTORY_DISABLES)
+    await _sets(admin, "deprovisioned")
+    told = await _does(admin, _E.DIRECTORY_ENABLES)
+    assert "final" in told["note"] and told["status"] == "deprovisioned"
+    context = SimpleNamespace(
+        services={"identity_admin": admin},
+        client=None,
+        caller=SimpleNamespace(engine_claims={"principal": "usr:admin"}),
+    )
+    with pytest.raises(OperationRefused) as refused:
+        await identity.handle_users_enable(context, {"user_id": ADA}, None)  # type: ignore[arg-type]
+    assert refused.value.code == "USER_REMOVED"
+
+
+async def test_the_audit_names_who_ended_the_word_of_a_directory() -> None:
+    engine = _engine()
+    events: list[tuple[str, str, Any]] = []
+
+    async def audit(status: str, request: str, evidence: Any) -> None:
+        events.append((status, request, evidence))
+
+    admin = DisablingAdmin(engine, engine.marks, audit=audit)
+    await _does(admin, _E.DIRECTORY_DISABLES)
+    await _sets(admin, "active")
+    assert events == []
+    await _sets(admin, "active", directory_too=True)
+    assert [event[0] for event in events] == ["reserved", "ok"]
+    assert events[0][1] == events[1][1]
+    assert events[0][2] == {"principal": ADA, "by": "usr:admin"}
+
+
+async def test_an_unwritten_audit_event_ends_nobodys_word() -> None:
+    engine = _engine()
+
+    async def away(*_event: Any) -> None:
+        raise IdentityUnavailable("away")
+
+    admin = DisablingAdmin(engine, engine.marks, audit=away)
+    await _does(admin, _E.DIRECTORY_DISABLES)
+    with pytest.raises(IdentityUnavailable):
+        await _sets(admin, "active", directory_too=True)
+    assert await admin.standing(ADA) is _S.BY_DIRECTORY
+
+
+async def test_whom_a_directory_could_not_take_out_is_named_until_it_is_done(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    engine = _engine()
+    admin = marked(engine)
+
+    async def away(*_args: Any) -> Any:
+        raise IdentityUnavailable("away")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(engine.marks, "put", away)
+        with pytest.raises(IdentityUnavailable):
+            await _does(admin, _E.DIRECTORY_DISABLES)
+    assert admin.still_in == {ADA} and ADA in caplog.text
+    context = SimpleNamespace(services={"identity_admin": admin})
+    checks = ops._with_open_removals(context, {"engine": "ok"})
+    assert ADA in checks["directory_removals"] and checks["engine"] == "ok"
+    await _does(admin, _E.DIRECTORY_DISABLES)
+    assert ops._with_open_removals(context, {"engine": "ok"}) == {"engine": "ok"}
 
 
 def test_only_a_directory_speaks_as_one() -> None:

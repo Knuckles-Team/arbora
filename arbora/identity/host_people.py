@@ -12,6 +12,7 @@ from typing import Any
 from arbora.security.token_age import PROVIDER_SESSION_STAYS
 
 from .cli import BOOTSTRAP_PRINCIPAL, CommandRefused, Environment
+from .disabling import DIRECTORY_TOO
 
 __all__ = ["disable", "enable", "end_sessions"]
 
@@ -71,9 +72,18 @@ def _now_active(person: str, done: Mapping[str, Any] | None) -> dict[str, Any]:
     return {"person": person, "status": "active", **(done or {})}
 
 
-async def enable(env: Environment, named: str) -> dict[str, Any]:
-    """Let the person sign in again, with the rights that their provider states then."""
+async def enable(
+    env: Environment, named: str, directory_too: bool = False
+) -> dict[str, Any]:
+    """Let the person sign in again, with the rights that their provider states then.
+
+    ``directory_too`` also ends the word of a directory that is gone.
+    """
     person = await _person(env, named)
-    status = {"principal_id": person, "status": "active"}
+    status = {
+        "principal_id": person,
+        "status": "active",
+        DIRECTORY_TOO: directory_too,
+    }
     done = await env.identity("user", "set_status", status, "done")
     return _now_active(person, done)

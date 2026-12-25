@@ -172,6 +172,10 @@ def secret_status(rows: Any) -> list[dict[str, Any]]:
     ]
 
 
+#: The most people one line of the report names.
+_MOST_NAMED = 20
+
+
 def _bound_store(context: Any) -> OpsAdminStore:
     return bound_service(
         context, "ops_admin_store", reason="operational-admin store is not composed"
@@ -215,7 +219,18 @@ async def handle_ops_doctor(
     value["checks"] = _with_ranking_check(
         context.services.get("health"), value["checks"]
     )
+    value["checks"] = _with_open_removals(context, value["checks"])
     return {"value": value}
+
+
+def _with_open_removals(context: Any, checks: Mapping[str, Any]) -> dict[str, Any]:
+    """Name by id whom a directory wants out and who still has access (R062)."""
+    still_in = sorted(getattr(context.services.get("identity_admin"), "still_in", ()))
+    if not still_in:
+        return dict(checks)
+    named = ", ".join(still_in[:_MOST_NAMED])
+    said = f"{len(still_in)} not taken out yet, the directory must repeat it: {named}"
+    return {**checks, "directory_removals": said}
 
 
 async def handle_ops_config(

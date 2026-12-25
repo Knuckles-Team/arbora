@@ -11,7 +11,7 @@ import time
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import lru_cache, partial
 from typing import Any, Protocol
 
 from arbora.observability.state import IdentityContract
@@ -325,10 +325,13 @@ def ending_tokens(admin: Any, cutoffs: Any) -> Any:
 
     It also keeps apart who disabled a person: arbora or their directory (R062).
     """
-    from .disabling import NAMESPACE, DisablingAdmin
+    from .disabling import ENDED_EVENT, NAMESPACE, DisablingAdmin
     from .token_cutoffs import CutoffAdmin
 
-    return DisablingAdmin(CutoffAdmin(admin, cutoffs), cutoffs.beside(NAMESPACE))
+    records = cutoffs.beside(NAMESPACE)
+    return DisablingAdmin(
+        CutoffAdmin(admin, cutoffs), records, audit=partial(records.audit, ENDED_EVENT)
+    )
 
 
 def identity_read_port(

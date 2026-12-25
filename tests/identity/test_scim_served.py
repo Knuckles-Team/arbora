@@ -15,6 +15,7 @@ from arbora.identity.scim import SCIM_PATCH_SCHEMA, SCIM_USER_SCHEMA
 from arbora.identity.scim_people import ScimPeople
 from arbora.identity.scim_routes import ERROR_SCHEMA, scim_app
 from tests.identity._scim_engine import Engine, disable_by_arbora, scim
+from tests.identity._two_calls import time_flies as time_flies
 
 ONLY_HERE = pytest.mark.spec("ARBORA-IDENTITY-R011.3")
 
@@ -176,6 +177,7 @@ def test_an_account_that_lost_its_link_is_out_of_reach() -> None:
     "fails", ["create", "set_status", "revoke_all", "link", "keep"]
 )
 @pytest.mark.parametrize("before", [True, False])
+@pytest.mark.usefixtures("time_flies")
 def test_a_creation_that_stopped_is_finished_by_the_repeat(
     monkeypatch: pytest.MonkeyPatch, fails: str, before: bool
 ) -> None:

@@ -2,7 +2,8 @@
 
 ``python -m tests.identity._provision_once disable NAME`` runs the sync, and
 ``… scim WHO CALLS`` sends a JSON list of ``[method, path, query, body]``. ``{id}`` in
-a path is the person that the last answer named.
+a path is the person that the last answer named. ``… enable ID`` ends the word of a
+directory about a person, as arbora does it for an administrator.
 Only the directory is a stand-in. The process has the rights that an installation gives it,
 so the administration of people is no right of its own (ARBORA-IDENTITY-R060).
 """
@@ -112,6 +113,14 @@ async def _sent(ports: Any, provider: str, calls: list[Any]) -> list[Any]:
     return answers
 
 
+async def _enabled(port: Any, person: str) -> Any:
+    """The state that arbora answers, for the end of a directory's word."""
+    request = {"principal_id": person, "status": "active", "directory_too": True}
+    return dict(
+        await port.identity(None, {}, "user", "set_status", request, expect="done")
+    )
+
+
 async def _obey(port: Any, ports: Any, order: str, *said: str) -> Any:
     if order == "scim":
         return await _sent(ports, said[0], json.loads(said[1]))
@@ -124,7 +133,13 @@ async def _obey(port: Any, ports: Any, order: str, *said: str) -> Any:
     return report.deprovisioned
 
 
+async def _commanded(port: Any, ports: Any, order: str, *said: str) -> Any:
+    if order == "enable":
+        return await _enabled(port, said[0])
+    return await _obey(port, ports, order, *said)
+
+
 if __name__ == "__main__":
     _provisioning, _ports, _process = _port()
     assert "identity:admin" not in _process["scopes"]
-    print(json.dumps(asyncio.run(_obey(_provisioning, _ports, *sys.argv[1:]))))
+    print(json.dumps(asyncio.run(_commanded(_provisioning, _ports, *sys.argv[1:]))))

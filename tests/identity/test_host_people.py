@@ -20,7 +20,7 @@ ROOT = {"principal_id": cli.BOOTSTRAP_PRINCIPAL, "username": "root"}
 
 
 def _run(
-    capsys: pytest.CaptureFixture[str], command: str, person: str
+    capsys: pytest.CaptureFixture[str], command: str, person: str, *more: str
 ) -> tuple[int, dict[str, Any], list[Any]]:
     admin = Admin(
         {
@@ -30,7 +30,7 @@ def _run(
         }
     )
     env = cli.Environment(admin=admin, client=object(), claims={})
-    code = cli.main([command, "--person", person], environment=lambda: env)
+    code = cli.main([command, "--person", person, *more], environment=lambda: env)
     changes = [sent for sent in admin.sent if sent[1] != "list"]
     return code, json.loads(capsys.readouterr().out)["detail"], changes
 
@@ -47,7 +47,10 @@ def test_a_disabled_person_is_refused_and_their_sessions_end(
     ]
     code, detail, changes = _run(capsys, "enable", "usr:1")
     assert (code, detail) == (0, {"person": "usr:1", "status": "active"})
-    assert changes == [("user", "set_status", {**status, "status": "active"})]
+    active = {**status, "status": "active", "directory_too": False}
+    assert changes == [("user", "set_status", active)]
+    _code, _detail, changes = _run(capsys, "enable", "usr:1", "--directory-too")
+    assert changes == [("user", "set_status", {**active, "directory_too": True})]
 
 
 def test_all_sessions_end_and_the_person_stays_active(

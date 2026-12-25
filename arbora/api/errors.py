@@ -73,6 +73,8 @@ class ArboraErrorCode(StrEnum):
     USER_NOT_FOUND = "USER_NOT_FOUND"
     WORKSTREAM_NOT_FOUND = "WORKSTREAM_NOT_FOUND"
     USER_EXISTS = "USER_EXISTS"
+    #: Removed for good; no account comes back from that.
+    USER_REMOVED = "USER_REMOVED"
     LAST_ADMIN_PROTECTED = "LAST_ADMIN_PROTECTED"
     ROLE_UNKNOWN = "ROLE_UNKNOWN"
     PROVIDER_INVALID = "PROVIDER_INVALID"
@@ -344,6 +346,7 @@ _ARBORA_STATUS: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.USER_NOT_FOUND: 404,
         ArboraErrorCode.WORKSTREAM_NOT_FOUND: 404,
         ArboraErrorCode.USER_EXISTS: 409,
+        ArboraErrorCode.USER_REMOVED: 409,
         ArboraErrorCode.LAST_ADMIN_PROTECTED: 409,
         ArboraErrorCode.ROLE_UNKNOWN: 400,
         ArboraErrorCode.PROVIDER_INVALID: 400,
@@ -1226,6 +1229,7 @@ _RPC_CODES: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.USER_NOT_FOUND: -32002,
         ArboraErrorCode.WORKSTREAM_NOT_FOUND: -32002,
         ArboraErrorCode.USER_EXISTS: -32009,
+        ArboraErrorCode.USER_REMOVED: -32009,
         ArboraErrorCode.LAST_ADMIN_PROTECTED: -32009,
         ArboraErrorCode.ROLE_UNKNOWN: -32602,
         ArboraErrorCode.PROVIDER_INVALID: -32602,

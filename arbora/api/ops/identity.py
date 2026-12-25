@@ -445,21 +445,45 @@ async def handle_service_accounts_create(
     return await _create(context, request, "service")
 
 
+async def _refused_status(
+    context: Any, principal_id: str, refused: OperationRefused
+) -> OperationRefused:
+    """Why the engine takes no other state for this account, read after its refusal."""
+    if refused.details.get("engine_code") != "IDENTITY_PRECONDITION_FAILED":
+        return refused
+    user = {"id": principal_id}
+    held = await _send(context, "user", "get", user, expect="user")
+    reasons = {"active": "LAST_ADMIN_PROTECTED", "deprovisioned": "USER_REMOVED"}
+    code = reasons.get(str((held or {}).get("status")), "INVALID_ARGUMENT")
+    return OperationRefused(code, refused.details if code == refused.code else {})
+
+
 async def _set_status(
     context: Any, principal_id: str, status: str, **more: bool
 ) -> Any:
+    request = {"principal_id": principal_id, "status": status, **more}
+    return await _changed_status(context, request)
+
+
+async def _changed_status(context: Any, request: dict[str, Any]) -> Any:
+    try:
+        return await _sent_status(context, request)
+    except OperationRefused as refused:
+        why = await _refused_status(context, request["principal_id"], refused)
+        raise why from None
+
+
+async def _sent_status(context: Any, request: dict[str, Any]) -> Any:
     done = await _send(
         context,
         "user",
         "set_status",
-        {"principal_id": principal_id, "status": status, **more},
+        request,
         expect="done",
-        refusals={
-            "IDENTITY_NOT_FOUND": "USER_NOT_FOUND",
-            "IDENTITY_PRECONDITION_FAILED": "LAST_ADMIN_PROTECTED",
-        },
+        refusals=_NOT_FOUND,
     )
-    return {"value": {"user_id": principal_id, "status": status, **done}}
+    who, status = request["principal_id"], request["status"]
+    return {"value": {"user_id": who, "status": status, **done}}
 
 
 async def handle_users_disable(

@@ -7,11 +7,13 @@ else can read or write them, whatever rights they hold.
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 from collections.abc import Awaitable, Callable, Mapping
 from importlib import import_module
 from typing import Any
 
-__all__ = ["ANSWER_S", "ProcessRecords", "client_is_loaded"]
+__all__ = ["ANSWER_S", "ProcessRecords", "append_event", "client_is_loaded"]
 
 ANSWER_S = 2.0
 _SCAN_PAGE = 1000
@@ -24,6 +26,22 @@ async def client_is_loaded() -> None:
     only a few calls, so its first one never came in time.
     """
     await asyncio.to_thread(import_module, "medulla.generated.models")
+
+
+async def append_event(
+    client: Any, op: str, status: str, request_id: str, evidence: Mapping[str, str]
+) -> None:
+    """One line of the identity audit; the claims of ``client`` are bound already."""
+    text = json.dumps(dict(evidence), sort_keys=True)
+    await client.admin.audit_append(
+        op=op,
+        surface="identity",
+        params_sha256=hashlib.sha256(text.encode()).hexdigest(),
+        status=status,
+        request_id=request_id,
+        audit_class="identity_chain",
+        evidence=dict(evidence),
+    )
 
 
 class ProcessRecords:
@@ -51,6 +69,18 @@ class ProcessRecords:
             client = await self._connect()
             with client_scope(client, dict(self._process())):
                 return await send(client, {**where, **more}, self._graph)
+
+    async def audit(
+        self, op: str, status: str, request_id: str, evidence: Mapping[str, str]
+    ) -> None:
+        """Write one audit event as arbora's process, or raise."""
+        from arbora.security.anonymous import client_scope
+
+        await client_is_loaded()
+        async with asyncio.timeout(ANSWER_S):
+            client = await self._connect()
+            with client_scope(client, dict(self._process())):
+                await append_event(client, op, status, request_id, evidence)
 
     async def get(self, key: str) -> tuple[Any, int]:
         """The stored value and its version; ``None`` and 0 where there is none."""

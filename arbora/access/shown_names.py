@@ -44,7 +44,7 @@ _DEFINED = MappingProxyType(
         "identity.users.create": "username display_name roles groups",
         "identity.users.deprovision": "user_id",
         "identity.users.disable": "user_id",
-        "identity.users.enable": "user_id",
+        "identity.users.enable": "user_id directory_too",
         "identity.users.force_logout": "user_id",
         "identity.users.unlock": "user_id",
         "messaging.send": "platform channel_id text",

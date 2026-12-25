@@ -123,12 +123,16 @@ async def test_user_create_names_a_taken_username() -> None:
 
 @pytest.mark.spec("ARBORA-IDENTITY-R018.3")
 async def test_disable_names_the_last_administrator_and_unknown_user() -> None:
-    op = _op("identity.users.disable")
-    for engine, expected in (
-        ("IDENTITY_PRECONDITION_FAILED", "LAST_ADMIN_PROTECTED"),
-        ("IDENTITY_NOT_FOUND", "USER_NOT_FOUND"),
+    op, state = _op("identity.users.disable"), "IDENTITY_PRECONDITION_FAILED"
+    for engine, status, expected in (
+        (state, "active", "LAST_ADMIN_PROTECTED"),
+        (state, "deprovisioned", "USER_REMOVED"),
+        (state, "pending_reset", "INVALID_ARGUMENT"),
+        ("IDENTITY_NOT_FOUND", "", "USER_NOT_FOUND"),
     ):
-        port = RecordingPort({("user", "set_status"): engine})
+        port = RecordingPort(
+            {("user", "set_status"): engine, ("user", "get"): {"status": status}}
+        )
         with pytest.raises(OperationRefused) as refused:
             await identity.handle_users_disable(_context(port), {"user_id": "u"}, op)
         assert refused.value.code == expected

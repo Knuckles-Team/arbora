@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import json
 import logging
 import secrets
 from collections.abc import Awaitable, Callable, Mapping
@@ -24,6 +23,7 @@ from arbora.security.token_age import Cutoff
 from .deployment_settings import own_issuer, provider_of
 from .engine import IdentityUnavailable
 from .present_person import PresentPerson, present_person
+from .process_records import append_event
 from .steady_directory import SteadyDirectory
 from .token_cutoffs import TokenCutoffs
 
@@ -180,21 +180,12 @@ class EngineDirectory:
         }
         if note:
             evidence["note"] = note
-        text = json.dumps(evidence, sort_keys=True)
         async with asyncio.timeout(READ_S):
             client = await self._connect()
             with client_scope(client, dict(self._process())):
                 request = secrets.token_hex(12)
                 for status in ("reserved", "ok"):  # the chain takes no outcome alone
-                    await client.admin.audit_append(
-                        op=ROLES_EVENT,
-                        surface="identity",
-                        params_sha256=hashlib.sha256(text.encode()).hexdigest(),
-                        status=status,
-                        request_id=request,
-                        audit_class="identity_chain",
-                        evidence=evidence,
-                    )
+                    await append_event(client, ROLES_EVENT, status, request, evidence)
 
 
 def _bounded(names: str) -> str:
