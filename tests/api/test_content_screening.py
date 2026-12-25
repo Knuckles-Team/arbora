@@ -246,3 +246,57 @@ def test_audit_holds_fields_and_no_secret_text() -> None:
     assert isinstance(refused, OpError)
     assert audit.events[-1]["screen_verdict"] == "quarantined"
     assert audit.events[-1]["result_status"] == "CONTENT_QUARANTINED"
+
+
+def _key(start: str, length: int) -> str:
+    """An invented key of the right form; no real one stands in the source."""
+    return start + ("a1B2c3D4" * 12)[:length]
+
+
+@pytest.mark.spec("ARBORA-OPS-R042.7")
+@pytest.mark.parametrize(
+    ("start", "length"),
+    [
+        *((f"gh{kind}_", 36) for kind in "pousr"),
+        ("github_" + "pat_", 82),
+        *((f"gl{kind}-", 20) for kind in ("pat", "dt", "rt", "ptt", "cbt", "agent")),
+        *((f"xox{kind}-", 40) for kind in "abeoprs"),
+        ("xoxe" + ".xoxp-", 40),
+        ("xapp" + "-1-", 40),
+        ("https://hooks.slack.com/" + "services/", 44),
+        ("Bear" + "er ", 8),
+        ("bear" + "er ", 40),
+    ],
+)
+def test_a_key_in_running_text_is_masked(start: str, length: int) -> None:
+    key = _key(start, length)
+    text = f"the build printed {key}, then it ended"
+    masked, count = default_output_redactor({"log": [text]})
+    assert count == 1 and key[len(start) :] not in str(masked)
+    assert masked["log"][0].startswith("the build printed ")
+    assert masked["log"][0].endswith(", then it ended")
+
+
+@pytest.mark.spec("ARBORA-OPS-R042.7")
+def test_ordinary_text_stays_as_it_is() -> None:
+    import base64
+    import hashlib
+    import random
+    import uuid
+
+    chance = random.Random(7)
+    picture = b"\x89PNG\r\n\x1a\n" + chance.randbytes(1_000_000)
+    ordinary = [
+        *(
+            hashlib.sha1(bytes([n]), usedforsecurity=False).hexdigest()
+            for n in range(99)
+        ),
+        *(hashlib.sha256(bytes([n])).hexdigest() for n in range(99)),
+        *(str(uuid.UUID(int=chance.getrandbits(128))) for _ in range(99)),
+        base64.b64encode(picture).decode(),
+        "ghp_ and glpat- are the beginnings of keys; xoxb- is one of Slack",
+        "https://hooks.slack.com/ is documented at https://api.slack.com/messaging",
+        "Use bearer authentication. Delegated bearer authentication uses HTTP",
+        "the glossary-of-terms-for-newcomers, a high_level_description_of_everything",
+    ]
+    assert default_output_redactor(ordinary) == (ordinary, 0)

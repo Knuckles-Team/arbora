@@ -141,6 +141,7 @@
 
 ### Fixed
 
+- Results of tools and operations mask keys of GitHub, GitLab and Slack in running text too.
 - `evolution.schedules.list` shows a schedule that waits for its owner as `awaiting_owner`. Before, one such schedule failed the whole list.
 - The engine that arbora starts itself listens on port 27980 in place of 47980. The operating system could give the old port to any outgoing connection, and arbora then did not start. A taken port is named now, with the setting `ENGINE_LOCAL_PORT`. An installation that sets the port keeps it. When the engine ends early for another reason, arbora quotes what it said.
 - A delivery write to a code host is not sent twice when its answer is lost. Its step stays reserved while the call may run, and after that only the same request can go out again. `development.delivery.effect.reconcile` answers `repeatable` in place of `absent`.
