@@ -19,6 +19,7 @@ from arbora.api.domain.finance.order_outlet import guard_child_call
 from arbora.api.domain.fleet.approval_meta import approval_call_kwargs
 from arbora.api.domain.fleet.approval_proof_models import ProofRefused
 from arbora.core.connector_calls import error_text_logged
+from arbora.fleet.admitted_lists import serves_tool
 from arbora.fleet.approval_voucher import voucher_for
 from arbora.fleet.child_outcome import (
     CallEvent,
@@ -125,6 +126,13 @@ def _gate_state(
     if call_needs_approval(server_name, tool, arguments) and not approval_ref:
         return "approval"
     return "send"
+
+
+def _way_of(cfg: _typing.Any, server_name: str, tool: str, *call: _typing.Any) -> str:
+    """``off`` for a tool that the deployment does not let the server serve (R101.60)."""
+    if cfg is not None and not serves_tool(cfg, tool):
+        return "off"
+    return _gate_state(server_name, tool, *call)
 
 
 def _marked(server_name: str, result: _typing.Any) -> _typing.Any:
@@ -691,11 +699,13 @@ class ProxiedCalls:
 
         The send itself is :meth:`_send_admitted_child_once`.
         """
+        cfg = self.load_catalog().get(server_name)
         sent = {
+            "off": self._refuse_switched_off_call,
             "send": self._send_admitted_child_once,
             "pending": self._refuse_pending_child_call,
             "approval": self._refuse_unapproved_child_call,
-        }[_gate_state(server_name, original_name, approval_ref, _told(arguments))]
+        }[_way_of(cfg, server_name, original_name, approval_ref, _told(arguments))]
         result = await _refused_before_the_send(
             sent(
                 server_name,
@@ -706,6 +716,13 @@ class ProxiedCalls:
             )
         )
         return _marked(server_name, result)
+
+    async def _refuse_switched_off_call(
+        self, *_call: _typing.Any, **_options: _typing.Any
+    ) -> MCPCallToolResult:
+        return _classified_child_error(
+            "PERMISSION_DENIED", "the deployment switched this tool off"
+        )
 
     async def _refuse_pending_child_call(
         self,

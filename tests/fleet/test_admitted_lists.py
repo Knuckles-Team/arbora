@@ -25,6 +25,7 @@ from arbora.fleet.asked_calls import AskedCalls
 from arbora.fleet.catalog_items import CatalogItem
 from arbora.fleet.catalog_sources import CombinedFleetSource, tools_told_to_one
 from arbora.fleet.listener_key import _note_sign_in
+from arbora.fleet.proxied_calls import ProxiedCalls
 from arbora.fleet.release_proof import tool_effect
 from arbora.fleet.server_registry import (
     RegistryRefused,
@@ -323,6 +324,29 @@ async def test_a_tool_that_the_file_switches_off_is_on_no_way(
     await house.admits({"read": "read", "write": "write"})
     assert (await house.catalog()).keys() == {"read"}
     assert _told(_tool("read"), _tool("write")).keys() == {"read"}
+
+
+class _Calls(ProxiedCalls):
+    """The one governed call of a child; what it sends is kept."""
+
+    def __init__(self, entry: dict[str, Any]) -> None:
+        self.load_catalog: Any = lambda: {"notes": entry}
+        self.sent: list[Any] = []
+
+    async def _send_admitted_child_once(self, *call: Any, **_options: Any) -> Any:
+        self.sent.append(call[1])
+        return SimpleNamespace(is_error=False)
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.60")
+async def test_no_call_from_inside_arbora_reaches_a_tool_that_is_switched_off() -> None:
+    install_registry_view(None)
+    calls = _Calls({**NOTES, "disabledTools": ["wr*"]})
+    refused = await calls.call_admitted_child_once("notes", "write", {})
+    assert refused.structured_content is not None
+    assert refused.structured_content["error"]["code"] == "PERMISSION_DENIED"
+    await calls.call_admitted_child_once("notes", "read", {})
+    assert calls.sent == ["read"]
 
 
 @pytest.mark.spec("ARBORA-OPS-R918.72")
