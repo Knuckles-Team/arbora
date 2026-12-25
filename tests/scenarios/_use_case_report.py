@@ -138,6 +138,7 @@ def arrived(
             "server": call["connector"],
             "tool": call["tool"],
             "arguments": redact_result(call["arguments"], settings)[0],
+            "answer": redact_result(call["answer"], settings)[0],
             "case": whose.get(number),
             "steps": steps.get(number, []),
         }

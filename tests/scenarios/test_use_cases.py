@@ -48,6 +48,7 @@ from tests.access.test_approval_decision_real_engine import (
     enter_people,
 )
 from tests.scenarios import _use_case_sources as sources
+from tests.scenarios._use_case_again import judged_again, keep
 from tests.scenarios._use_case_fleet import CapturedFleet, server_of
 from tests.scenarios._use_case_judge import (
     Approved,
@@ -252,6 +253,7 @@ def _turn(
     with room.turn():
         task = person.start(part, text, context)
         held.tasks.append(task["id"])
+        held.began.append(began)
         state = _ended(person, task["id"], room)
     assert (state["template"] or {}).get("template_id") == part.template, state
     failed = state["state"] == "failed"
@@ -310,14 +312,18 @@ class _Round:
         systems: Systems,
         room: Courtesy,
         cases: list[UsecaseCase] = _CASES,
+        name: str = "refused",
     ) -> None:
         self._person, self._fleet, self._systems = person, fleet, systems
         self._room, self._cases, self._began = room, cases, time.time()
         self.judged: dict[str, Judged] = {}
         self.reached: list[dict[str, Any]] = []
         self.rans: list[Ran] = []
+        self._name, self._kept = name, dict[str, Any]()
 
-    def run(self) -> None:
+    def run(self, room: Path) -> None:
+        """All cases once; what they worked with stays in a folder of this round."""
+        self._kept = keep(room, self._name)
         with ThreadPoolExecutor(max(1, len(self._cases))) as pool:
             self.rans = list(pool.map(self._case, self._cases))
         self.reached = self._came()
@@ -327,7 +333,9 @@ class _Round:
     def told(self) -> dict[str, Any]:
         """This round in the report."""
         return {
-            # With these two, anybody can make the values again and judge once more.
+            **self._kept,
+            "began": self._began,
+            # With the seed and the time, anybody can make the values again.
             "seed": self._systems.seed,
             "drawn_at": self._systems.now.isoformat(),
             "cases": [overview(ran, self.judged) for ran in self.rans],
@@ -336,12 +344,18 @@ class _Round:
                 self.reached, self.judged, owners_of(self.rans, self.reached)
             ),
             "runs": self.measured,
+            "told": self.said,
         }
 
     @property
     def measured(self) -> dict[str, Any]:
         """What was measured in each part of each case."""
         return {r.case.id: [asdict(held) for _, held in r.done] for r in self.rans}
+
+    @property
+    def said(self) -> dict[str, str]:
+        """What the person said in each case."""
+        return {ran.case.id: ran.told for ran in self.rans}
 
     def _came(self) -> list[dict[str, Any]]:
         """The calls of this round that came to the systems."""
@@ -459,14 +473,15 @@ def rounds(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_Rounds]:
             asyncio.run(_attach(held["runtime"], room))
             courtesy = _courtesy(models)
             with courtesy.watching():
-                for _ in range(_ROUNDS):
-                    done.append(_Round(person, fleet, systems, courtesy))
-                    done[-1].run()
+                for number in range(1, _ROUNDS + 1):
+                    name = f"round-{number}"
+                    done.append(_Round(person, fleet, systems, courtesy, name=name))
+                    done[-1].run(room)
                     systems = draw()
                 (room / "refuses").write_text(_REFUSES)
                 one = [case for case in _CASES if case.id == _REFUSED_CASE]
                 refused = _Round(person, fleet, systems, courtesy, one)
-                refused.run()
+                refused.run(room)
             _keep_log(stack, room)
             run = _run_of(run, models, room, fleet.names)
             yield _Rounds(done, refused, run)
@@ -543,6 +558,15 @@ def test_a_use_case_runs_by_its_steps(case: UsecaseCase, rounds: _Rounds) -> Non
         print(case.id, number, "findings", found.findings, "failures", found.failures)
     passed = [found for found in judged if not found.failures]
     assert len(passed) == len(judged), [found.failures for found in judged]
+
+
+def test_the_report_alone_gives_the_same_verdicts(rounds: _Rounds) -> None:
+    for each in rounds.cases:
+        told = json.loads(json.dumps(each.told))
+        again = judged_again(told, _CASES, _PACKS)
+        assert {case: asdict(found) for case, found in again.items()} == {
+            case: asdict(found) for case, found in each.judged.items()
+        }
 
 
 @pytest.mark.skipif(not _RELEASE, reason="this run does not stand for a release")

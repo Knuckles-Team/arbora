@@ -55,6 +55,8 @@ class Asked:
     """What happened in one part, as the record of its runs says it."""
 
     tasks: list[str] = field(default_factory=list)
+    #: When each run began, in seconds.
+    began: list[float] = field(default_factory=list)
     calls: list[dict[str, Any]] = field(default_factory=list)
     questions: list[str] = field(default_factory=list)
     #: What a person approved, by the id of the question.
