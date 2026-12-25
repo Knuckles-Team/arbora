@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from arbora.api.registry import Confirm, Effect, PrincipalRule
+from arbora.api.registry import Confirm, Effect, FreeInRun, PrincipalRule
 from arbora.fleet import asked_calls, release_proof
 from arbora.fleet.asked_calls import AskedCalls
 from arbora.fleet.declarations import Declarations
@@ -126,7 +126,6 @@ def test_a_pack_from_before_the_proof_of_now_covers_nothing(
     proof[OWN] = now
     for destroys in (True, False):
         assert _asks(held=held, destroys=destroys) is True
-    assert _asks("emerald_orders_halt", held=held, destroys=False) is True
 
 
 def test_a_pack_that_was_read_without_a_proof_covers_nothing(
@@ -254,15 +253,162 @@ def test_a_stop_and_a_look_of_an_order_tool_wait_for_nobody(
     tool: str, action: Any, waits: bool
 ) -> None:
     calls = AskedCalls(lambda _: "", _declared(effects={tool: "irreversible"}))
-    asked = calls.judged(OWN, tool, PLAIN, {"action": action}) != PLAIN
+    given = [{}, {"action": action}][action is not None]
+    asked = calls.judged(OWN, tool, PLAIN, given) != PLAIN
     assert asked is waits
 
 
-@pytest.mark.parametrize("tool", ["emerald_orders", "emerald_orders_halt"])
-@pytest.mark.parametrize("missing", ["pack", "proof", "own"])
-def test_a_stop_is_milder_only_with_a_proven_declaration(
-    tool: str, missing: str, monkeypatch: pytest.MonkeyPatch
+GRAVE = (Effect.DESTRUCTIVE, Confirm.PLAN, PrincipalRule.ANY)
+STOPS = [
+    ("emerald_orders", {"action": "halt"}),
+    ("emerald_orders", {"action": "cancel", "order_id": "7"}),
+    ("emerald_orders_halt", {"reason": "buy signal was wrong"}),
+    ("emerald_orders_cancel", {"order_id": "7", "side": "buy"}),
+    ("emerald_payments_halt", {}),
+    ("emerald_xrpl_halt", {}),
+]
+
+
+@pytest.mark.parametrize("declared", [PLAIN, GRAVE], ids=["write", "destroys"])
+@pytest.mark.parametrize("evidence", ["", "evidence:0"], ids=["none", "dropped"])
+@pytest.mark.parametrize(("tool", "arguments"), STOPS)
+def test_a_reviewed_stop_runs_at_once_also_without_a_proof(
+    tool: str, arguments: Any, evidence: str, declared: Any, proof: dict[str, str]
 ) -> None:
+    """A brake that waits for a person is none, whether the bypass is on or off."""
+    proof.clear()
+    held = _declared(effects={tool: "irreversible"}, evidence=evidence)
+    calls = AskedCalls(lambda _: "", held)
+    assert calls.judged(OWN, tool, declared, arguments) == PLAIN
+    assert _asks(tool, held=held, destroys=True, arguments=arguments) is False
+    assert calls.free_in_run(OWN, tool, arguments) is FreeInRun.ALWAYS
+    more = {**arguments, "operation": "buy"}
+    assert calls.judged(OWN, tool, declared, more) != PLAIN
+    assert _asks(tool, held=held, destroys=True, arguments=more) is True
+    assert calls.free_in_run(OWN, tool, more) is None
+
+
+@pytest.mark.parametrize(("tool", "arguments"), STOPS)
+def test_a_stop_waits_where_the_operator_or_nobody_knows_the_server(
+    tool: str, arguments: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    held = _declared(effects={tool: "irreversible"})
+    listed = AskedCalls(lambda _: "changes", held)
+    assert listed.judged(OWN, tool, PLAIN, arguments) != PLAIN
+    policy = SimpleNamespace(server_class=ServerClass.EXTERNAL)
+    monkeypatch.setattr(asked_calls, "policy_for", lambda _server: policy)
+    foreign = AskedCalls(lambda _: "", held)
+    assert foreign.judged(OWN, tool, GRAVE, arguments) == GRAVE
+    assert _asks(tool, held=held, destroys=False, arguments=arguments) is True
+    assert [each.free_in_run(OWN, tool, arguments) for each in (listed, foreign)] == [
+        None,
+        None,
+    ]
+
+
+def test_the_cancel_of_an_offer_on_a_chain_is_no_reviewed_stop() -> None:
+    """It signs and pays a transaction."""
+    calls = AskedCalls(lambda _: "", _declared())
+    assert calls.judged(OWN, "emerald_xrpl_offer_cancel", GRAVE, {}) == GRAVE
+    assert calls.free_in_run(OWN, "emerald_xrpl_offer_cancel", {}) is None
+
+
+FALSE_HITS = [
+    "firefly_iii_store_bill",
+    "delete_queue_bulk",
+    "radarr_put_delayprofile_reorder_id",
+]
+
+
+@pytest.mark.spec("ARBORA-FLEET-R103.8")
+@pytest.mark.parametrize("tool", FALSE_HITS)
+@pytest.mark.parametrize("missing", ["", "proof", "list", "no money"])
+def test_a_false_hit_is_known_only_with_a_proven_pack_without_money(
+    tool: str, missing: str
+) -> None:
+    held = _declared(
+        effects={tool: "irreversible"},
+        said={"list": {}, "no money": {tool: ("money",)}}.get(missing, {tool: ()}),
+        evidence={"proof": "evidence:0"}.get(missing, PROOF),
+    )
+    waits = bool(missing)
+    for destroys in (True, False):
+        assert _asks(tool, held=held, destroys=destroys) is waits
+    bought = {"action": "purchase"}
+    assert _asks(tool, held=held, arguments=bought) is True
+    other = {tool: ()}
+    longer = _declared(effects={f"{tool}_and_pay": "irreversible"}, said=other)
+    assert _asks(f"{tool}_and_pay", held=longer) is True
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments", "waits"),
+    [
+        ("batch", {}, True),
+        ("batch_request", {}, True),
+        ("notes_batch", {}, True),
+        ("notes_graph_batch", {}, True),
+        ("notes_composite", {}, True),
+        ("notes_bulk_delete_users", {"ids": [1, 2]}, False),
+        ("notes_bulk_delete_users", {"requests": [{"id": 1}]}, True),
+        ("notes_bulk_delete_users", {"body": {"operations": []}}, True),
+        ("notes_bulk_delete_users", {"payload": '{"urls": ["x"]}'}, True),
+        ("notes_bulk_run_command", {}, True),
+    ],
+)
+def test_a_batch_is_general_only_when_it_holds_other_calls(
+    tool: str, arguments: Any, waits: bool
+) -> None:
+    held = _declared(effects={tool: "irreversible"})
+    assert _asks(tool, held=held, arguments=arguments) is waits
+
+
+@pytest.mark.parametrize(
+    ("effect", "reading", "evidence", "refused"),
+    [
+        (Effect.DESTRUCTIVE, True, "evidence:0", True),
+        (Effect.ADMIN, True, "", True),
+        (Effect.DESTRUCTIVE, True, PROOF, False),
+        (Effect.DESTRUCTIVE, False, "evidence:0", False),
+        (Effect.WRITE, True, "evidence:0", False),
+    ],
+)
+def test_nobody_is_asked_while_the_connector_is_being_read(
+    effect: Effect, reading: bool, evidence: str, refused: bool
+) -> None:
+    """A person is asked only when the reading has ended without a proof (R103.8)."""
+    from arbora.api.invoke.pipeline import OperationRefused
+
+    held = _declared(evidence=evidence)
+    held.being_read = {OWN: reading}.__getitem__
+    calls = AskedCalls(lambda _: "", held)
+    if not refused:
+        calls.require_pack(OWN, effect)
+        return
+    with pytest.raises(OperationRefused) as refusal:
+        calls.require_pack(OWN, effect)
+    assert refusal.value.code == "UNAVAILABLE"
+    assert refusal.value.details["reason"] == asked_calls.BEING_READ
+
+
+def test_a_connector_is_being_read_until_the_pass_is_through_with_it() -> None:
+    from arbora.fleet.onboarding_service import ConnectorsInHand
+
+    hand = ConnectorsInHand()
+    assert hand.works_on(OWN), "before the first pass"
+    hand.take([OWN, "other"])
+    assert hand.works_on(OWN)
+    hand.give_back([OWN])
+    assert (hand.works_on(OWN), hand.works_on("other")) == (False, True)
+    hand.take(())  # a pass that failed
+    assert not hand.works_on("other")
+
+
+@pytest.mark.parametrize("missing", ["pack", "proof", "own"])
+def test_a_look_is_milder_only_with_a_proven_declaration(
+    missing: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tool = "emerald_orders"
     held = {
         "pack": _declared(effects={tool: "irreversible"}, admitted=False),
         "proof": _declared(effects={tool: "irreversible"}, evidence="evidence:0"),
@@ -271,8 +417,8 @@ def test_a_stop_is_milder_only_with_a_proven_declaration(
     if missing == "own":
         policy = SimpleNamespace(server_class=ServerClass.PENDING)
         monkeypatch.setattr(asked_calls, "policy_for", lambda _server: policy)
-    judged = AskedCalls(lambda _: "", held).judged(OWN, tool, PLAIN, {"action": "halt"})
-    assert judged != PLAIN
+    calls = AskedCalls(lambda _: "", held)
+    assert calls.judged(OWN, tool, PLAIN, {"action": "status"}) != PLAIN
 
 
 @pytest.mark.parametrize(

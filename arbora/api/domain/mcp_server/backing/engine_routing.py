@@ -116,20 +116,6 @@ _TOGGLE_NODE_ID_PREFIX: Mapping[str, str] = MappingProxyType(
 )
 
 
-def _trino_principal_ref() -> str:
-    """Resolve the current verified caller's opaque persistence reference."""
-
-    from scion_sdk.privacy import persistence_reference
-
-    from arbora.security.actor_context import current_actor
-
-    actor = current_actor()
-    actor.ensure_credential_current()
-    if not actor.authenticated or not str(actor.actor_id or "").strip():
-        raise PermissionError("verified Trino principal identity is unavailable")
-    return persistence_reference("delegated_actor", actor.actor_id)
-
-
 def get_tabular_query_service() -> Any:
     """Compose the one tabular query application service for MCP/REST callers.
 

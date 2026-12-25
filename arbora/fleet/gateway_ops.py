@@ -25,7 +25,7 @@ from arbora.api.registry import Confirm, Effect, Executor, PrincipalRule
 from arbora.core.claims import claim_values
 from arbora.core.connector_calls import mark_connector_call
 from arbora.core.fleet_errors import ToolNotCallable
-from arbora.fleet.asked_calls import UNLISTED, AskedCalls, shown_target
+from arbora.fleet.asked_calls import BEING_READ, UNLISTED, AskedCalls, shown_target
 from arbora.fleet.catalog_items import definition_digest
 from arbora.fleet.release_proof import EFFECT_ORDER, proven_evidence
 from arbora.fleet.server_class import policy_for
@@ -531,8 +531,7 @@ def _refuse_unread(server: str, descriptor: AdmittedTool) -> None:
     from arbora.fleet.release_proof import UNREAD
 
     if descriptor.release == UNREAD:
-        reason = "nothing was sent; the connector is being read, try again in a moment"
-        raise OperationRefused("UNAVAILABLE", {"server": server, "reason": reason})
+        raise OperationRefused("UNAVAILABLE", {"server": server, "reason": BEING_READ})
 
 
 def _attended_only(item: Any) -> bool:
@@ -540,9 +539,12 @@ def _attended_only(item: Any) -> bool:
     return (getattr(item, "details", None) or {}).get("attended_only") is True
 
 
-def _attended_confirm(descriptor: Any, confirm: Confirm) -> Confirm:
-    """A plan, approved by a person, gates each call of an attended-only external tool."""
-    if not descriptor.attended_only:
+def _attended_confirm(descriptor: Any, confirm: Confirm, stops: Any = None) -> Confirm:
+    """A plan, approved by a person, gates each call of an attended-only tool.
+
+    ``stops`` is set for a reviewed stop of an own connector, which waits for nobody.
+    """
+    if not all((descriptor.attended_only, stops is None)):
         return confirm
     return {Confirm.NONE: Confirm.PLAN}.get(confirm, confirm)
 
@@ -968,12 +970,14 @@ class FleetGateway:
         effect, confirm, principal = self._judged(
             server, tool, descriptor, params.get("arguments")
         )
+        self._asked_calls.require_pack(server, effect)
+        stops = self._asked_calls.free_in_run(server, tool, params.get("arguments"))
         service = descriptor.credential_mode == "service"
         if service and self._service_call is None:
             raise RuntimeError("owner-stamped service child adapter is unavailable")
         return FleetCallDecision(
             effect=effect,
-            confirm=_attended_confirm(descriptor, confirm),
+            confirm=_attended_confirm(descriptor, confirm, stops),
             principals=principal,
             executor=Executor.SERVICE if service else Executor.CALLER,
             required_scopes=descriptor.required_scopes,
@@ -989,6 +993,7 @@ class FleetGateway:
             built_in_rule=self._asked_calls.built_in(
                 server, tool, effect, params.get("arguments")
             ),
+            free_in_run=stops,
             only_a_person=self._asked_calls.only_a_person(
                 server,
                 tool,
@@ -1085,7 +1090,8 @@ class FleetGateway:
         judged = self._judged(server, tool, descriptor, arguments)
         if judged[0] is not expected_effect:
             raise RuntimeError("fleet effect changed before dispatch")
-        confirm = _attended_confirm(descriptor, judged[1])
+        stops = self._asked_calls.free_in_run(server, tool, arguments)
+        confirm = _attended_confirm(descriptor, judged[1], stops)
         _refuse_unasked(server, tool, confirm, fleet_decision)
         arguments = _confirmed_arguments(tool, descriptor, arguments)
         # The proof binds the arguments exactly as they leave arbora.

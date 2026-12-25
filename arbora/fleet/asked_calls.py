@@ -17,12 +17,15 @@ from arbora.access.shown_targets import TargetNotShown, names_its_target, target
 from arbora.api.domain.finance.order_outlet import moves_money, only_cancels
 from arbora.api.domain.finance.released_money_tools import (
     asks_as_money,
+    is_stop,
     moves_nothing,
 )
-from arbora.api.registry import Confirm, Effect, PrincipalRule
+from arbora.api.registry import Confirm, Effect, FreeInRun, PrincipalRule
 from arbora.core.tool_words import (
     choices_in,
     has_other_sense,
+    is_open_batch,
+    named_as_batch,
     named_as_general,
     named_as_spending,
 )
@@ -33,9 +36,11 @@ from arbora.fleet.server_class import (
     policy_for,
 )
 
-__all__ = ["UNLISTED", "AskedCalls", "shown_target"]
+__all__ = ["BEING_READ", "UNLISTED", "AskedCalls", "shown_target"]
 
 _GRAVE = frozenset({Effect.DESTRUCTIVE, Effect.ADMIN})
+#: The refusal of a call before arbora has read what the connector declares.
+BEING_READ = "nothing was sent; the connector is being read, try again in a moment"
 #: What an accepted pack calls a tool that is no read (``tool_effects``).
 _WRITING = frozenset({"irreversible"})
 
@@ -68,6 +73,17 @@ class AskedCalls:
         arguments: Any = None,
     ) -> tuple[Effect, Confirm, PrincipalRule]:
         """``declared``, or destructive with a plan when a person has to approve the call."""
+        if self._runs_at_once(server, tool, declared[0], arguments):
+            return Effect.WRITE, Confirm.NONE, declared[2]
+        return self._asked(server, tool, declared, arguments)
+
+    def _asked(
+        self,
+        server: str,
+        tool: str,
+        declared: tuple[Effect, Confirm, PrincipalRule],
+        arguments: Any,
+    ) -> tuple[Effect, Confirm, PrincipalRule]:
         effect, _, principals = declared
         if effect in _GRAVE:
             return declared
@@ -79,6 +95,49 @@ class AskedCalls:
         if any(asks):
             return Effect.DESTRUCTIVE, Confirm.PLAN, principals
         return declared
+
+    def _runs_at_once(
+        self, server: str, tool: str, effect: Effect, arguments: Any
+    ) -> bool:
+        """Whether the call is a reviewed stop of an own connector (R918.29).
+
+        A brake that waits is none, so it needs no proof of the release and no person. Only
+        the operator's own list still holds it.
+        """
+        return is_stop(tool, arguments) and all(
+            (
+                effect is not Effect.READ,
+                _own_connector(server),
+                not self._listed_asks(server, effect),
+            )
+        )
+
+    def free_in_run(self, server: str, tool: str, arguments: Any) -> FreeInRun | None:
+        """A reviewed stop also runs at once for an agent run (ARBORA-OPS-R867.14)."""
+        stops = self._runs_at_once(server, tool, Effect.WRITE, arguments)
+        return FreeInRun.ALWAYS if stops else None
+
+    def require_pack(self, server: str, effect: Effect) -> None:
+        """Ask nobody about a grave call while the pack of the server is being read.
+
+        After a start arbora holds the proof of a connector before it has read again what
+        the connector declares. Nothing was sent, and the same call can come again.
+        """
+        if effect not in _GRAVE or not self._is_being_read(server):
+            return
+        from arbora.api.invoke.pipeline import OperationRefused
+
+        raise OperationRefused("UNAVAILABLE", {"server": server, "reason": BEING_READ})
+
+    def _is_being_read(self, server: str) -> bool:
+        from arbora.fleet.release_proof import proven_evidence
+
+        held = self._declarations
+        if held is None or not _own_connector(server):
+            return False
+        known = held.deployed_pack(server) is not None
+        current = held.evidence_of(server) == proven_evidence(server)
+        return not (known and current) and held.being_read(server)
 
     def built_in(
         self, server: str, tool: str, effect: Effect, arguments: Any = None
@@ -96,16 +155,25 @@ class AskedCalls:
         ``destroys`` is the tool's own ``destructiveHint``. A call is left to the bypass
         only when an own connector with a readable declaration says what the tool does.
         """
+        left = (
+            self._runs_at_once(server, tool, Effect.WRITE, arguments),
+            self._is_covered(server, tool, destroys, arguments),
+        )
+        return not any(left)
+
+    def _is_covered(
+        self, server: str, tool: str, destroys: Any, arguments: Any
+    ) -> bool:
         said = (
             self._proven(server),
             self._says_it_writes(server, tool) and isinstance(destroys, bool),
             not self._level(server),
             self._takes_standing(server, tool),
-            not _is_general(tool, arguments),
+            not self._stays_general(server, tool, arguments),
             self._costs_nothing(server, tool, destroys, arguments),
             not moves_money(self._declarations, server, tool, arguments),
         )
-        return not all(said)
+        return all(said)
 
     def _costs_nothing(
         self, server: str, tool: str, destroys: Any, arguments: Any
@@ -131,12 +199,42 @@ class AskedCalls:
         excused = self._proven(server) and any(
             (
                 _is_known_stop(tool, arguments),
-                has_other_sense(tool),
+                all((has_other_sense(tool), self._rules_money_out(server, tool))),
                 only_cancels(self._declarations, server, tool),
                 self._declarations.effect_class(server, tool) == "read_only",
             )
         )
         return named_as_spending({True: "", False: tool}[excused], arguments)
+
+    def _stays_general(self, server: str, tool: str, arguments: Any) -> bool:
+        """A tool whose arguments decide whether it moves money, or one that does.
+
+        One call for many things of one kind is as grave as its declaration says, once the
+        proven pack rules money out.
+        """
+        connector = str(self._declaration(server).get("connector") or "")
+        known = (
+            self._proven(server),
+            self._rules_money_out(server, tool),
+            not is_open_batch(tool, connector, arguments),
+        )
+        names = (
+            names_its_target(tool),
+            named_as_general(tool),
+            named_as_batch(tool) and not all(known),
+        )
+        return any(names) or asks_as_money(tool, arguments)
+
+    def _declaration(self, server: str) -> Mapping[str, Any]:
+        held = self._declarations
+        said = None if held is None else held.declaration_of(server)
+        return said if isinstance(said, Mapping) else {}
+
+    def _rules_money_out(self, server: str, tool: str) -> bool:
+        """Whether the pack says what the calls of the tool lead to, and no money."""
+        held = self._declarations
+        said = None if held is None else held.consequences_of(server, tool)
+        return said is not None and "money" not in said
 
     def _takes_standing(self, server: str, tool: str) -> bool:
         """Whether the connector itself did not refuse an approval of arbora before."""
@@ -178,12 +276,6 @@ def _own_connector(server: str) -> bool:
 def _is_known_stop(tool: str, arguments: Any) -> bool:
     """The reviewed tool with exactly a free action, and nothing else that chooses."""
     return moves_nothing(tool, arguments) and choices_in(arguments) == 1
-
-
-def _is_general(tool: str, arguments: Any) -> bool:
-    """A tool whose arguments decide whether it moves money, or one that does."""
-    names = (names_its_target(tool), named_as_general(tool))
-    return any(names) or asks_as_money(tool, arguments)
 
 
 def _asks_by_itself(server: str, tool: str, arguments: Any) -> bool:

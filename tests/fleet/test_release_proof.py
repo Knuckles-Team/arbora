@@ -853,7 +853,7 @@ async def test_an_unproven_pack_is_neither_captured_nor_imported(tmp_path) -> No
         raise AssertionError("the pack of an unproven release was read")
 
     onboarding: Any = SimpleNamespace(
-        _admit_release=unproven, capture=capture, surfaces={}
+        _admit_release=unproven, capture=capture, surfaces={}, read_under={}
     )
     onboarding._pack_waits = partial(FleetOnboarding._pack_waits, onboarding)
     endpoint = FleetEndpoint(name="one", url=ONE)
@@ -932,6 +932,11 @@ async def test_a_path_without_an_approval_calls_no_asking_tool_of_an_unproven_co
     await _tool(_info(_evidence()))  # the catalog holds it as a declared read
     assert call_needs_approval("one", "wipe")
     assert call_needs_approval("one", "another")
+    # A reviewed stop is known by its arguments, so a path that names none waits.
+    assert call_needs_approval("one", "emerald_orders_halt")
+    assert not call_needs_approval("one", "emerald_orders_halt", {})
+    assert not call_needs_approval("one", "emerald_orders", {"action": "halt"})
+    assert call_needs_approval("one", "emerald_orders", {"action": "submit"})
     await release_proof.prove(_gate(_Recorder()), "one", _evidence())
     assert not call_needs_approval("one", "another")
     assert not call_needs_approval("never-registered", "wipe")

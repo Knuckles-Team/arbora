@@ -210,18 +210,27 @@ def tool_needs_approval(registration: ServerRegistration, tool: str) -> bool:
     return effect != "read" and tool not in registration.unattended
 
 
-def call_needs_approval(server: str, tool: str) -> bool:
+def call_needs_approval(server: str, tool: str, arguments: Any = None) -> bool:
     """:func:`tool_needs_approval` for the server's current registration.
 
     A tool of a connector whose release is not proven yet needs one when it is
-    destructive, admin or undeclared.
+    destructive, admin or undeclared. A reviewed stop needs none there; only a caller that
+    says the ``arguments`` can make one (ARBORA-OPS-R918.29).
     """
     from arbora.fleet.release_proof import asks_until_proven
 
     registration = policy_for(server).registration
     if registration is None or registration.kind != "external":
-        return asks_until_proven(server, tool)
+        return all(
+            (not _is_told_stop(tool, arguments), asks_until_proven(server, tool))
+        )
     return tool_needs_approval(registration, tool)
+
+
+def _is_told_stop(tool: str, arguments: Any) -> bool:
+    from arbora.api.domain.finance.released_money_tools import is_stop
+
+    return arguments is not None and is_stop(tool, arguments)
 
 
 def mark_description(server: str, description: str) -> str:

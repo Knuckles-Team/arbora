@@ -17,12 +17,13 @@ import pytest
 
 from arbora.api.domain.fleet.approval_scope import VOUCHERS_BINDING
 from arbora.api.registry import Effect
+from arbora.fleet import release_proof
 from arbora.fleet.asked_calls import AskedCalls
 from arbora.mcp_server.approval_proofs import LateApprovals
 from arbora.run_origin import agent_run
 from tests.api.test_bypass_approvals import DAY, Mode, Unreadable, _session
 from tests.api.test_inner_calls import CALL, CREATE, RULE, TOOL, _Host
-from tests.fleet.test_only_a_person import OWN, _declared, _money_tools
+from tests.fleet.test_only_a_person import OWN, PROOF, _declared, _money_tools
 
 pytestmark = pytest.mark.spec("ARBORA-FLEET-R103.5")
 
@@ -246,8 +247,11 @@ POSTS = [
 
 @pytest.mark.spec("ARBORA-FLEET-R103.7")
 @pytest.mark.parametrize("destroys", [True, False])
-def test_arbora_signs_no_money_by_itself(tmp_path: Path, destroys: bool) -> None:
+def test_arbora_signs_no_money_by_itself(
+    tmp_path: Path, destroys: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The library asks nothing for a tool that does not say that it destroys."""
+    monkeypatch.setattr(release_proof, "proven_evidence", lambda _server: PROOF)
     tools = {tool for tool, _ in POSTS} | {"delete_note"}
     calls = AskedCalls(
         lambda _: "", _declared(effects=dict.fromkeys(tools, "irreversible"))

@@ -131,8 +131,16 @@ def test_the_arguments_that_choose_are_counted(arguments: Any, count: int) -> No
     assert choices_in(arguments) == count
 
 
+def test_the_table_of_other_senses_holds_whole_tool_names_that_need_it() -> None:
+    from arbora.core.tool_words import _OTHER_SENSE
+
+    for tool in _OTHER_SENSE:
+        assert tool.count("_") >= 1, tool
+        assert named_as_spending(tool, {}), f"{tool} needs no entry"
+
+
 def test_another_sense_of_a_word_holds_for_the_exact_tool_only() -> None:
-    assert has_other_sense("emerald_orders_halt")
-    assert has_other_sense("Emerald-Orders-Halt")
-    assert not has_other_sense("rebuy_emerald_orders_halt")
-    assert not has_other_sense("emerald_orders_halt_and_rebuy")
+    assert has_other_sense("edge_update_rate_limit_rule")
+    assert has_other_sense("Edge-Update-Rate-Limit-Rule")
+    assert not has_other_sense("rebuy_edge_update_rate_limit_rule")
+    assert not has_other_sense("edge_update_rate_limit_rule_and_rebuy")

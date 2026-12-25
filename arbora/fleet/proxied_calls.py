@@ -112,11 +112,17 @@ def _require_unattended(server_name: str, tool: str) -> None:
         raise _fastmcp_exceptions.ToolError("this tool needs approval for each call")
 
 
-def _gate_state(server_name: str, tool: str, approval_ref: str) -> str:
+def _told(arguments: _typing.Any) -> dict[str, _typing.Any]:
+    return dict(arguments or {})
+
+
+def _gate_state(
+    server_name: str, tool: str, approval_ref: str, arguments: _typing.Any = None
+) -> str:
     """Which path a governed child call takes: send it, or refuse it and why."""
     if not policy_for(server_name).callable:
         return "pending"
-    if call_needs_approval(server_name, tool) and not approval_ref:
+    if call_needs_approval(server_name, tool, arguments) and not approval_ref:
         return "approval"
     return "send"
 
@@ -680,7 +686,7 @@ class ProxiedCalls:
             "send": self._send_admitted_child_once,
             "pending": self._refuse_pending_child_call,
             "approval": self._refuse_unapproved_child_call,
-        }[_gate_state(server_name, original_name, approval_ref)]
+        }[_gate_state(server_name, original_name, approval_ref, _told(arguments))]
         result = await _refused_before_the_send(
             sent(
                 server_name,

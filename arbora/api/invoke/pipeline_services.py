@@ -28,6 +28,7 @@ from arbora.api.registry import (
     Effect,
     EgSchemaRef,
     Executor,
+    FreeInRun,
     Idempotency,
     PrincipalRule,
     Registry,
@@ -72,6 +73,8 @@ class FleetCallDecision:
     built_in_rule: bool = False
     #: Only a person approves this call, also while the bypass is on (ARBORA-OPS-R918.29).
     only_a_person: bool = True
+    #: A stop that an agent run makes without a question (ARBORA-OPS-R867.14).
+    free_in_run: FreeInRun | None = None
 
 
 FleetEffect = Callable[

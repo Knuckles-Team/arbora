@@ -159,6 +159,7 @@ class Declarations:
         "_lock",
         "_refused_standing",
         "_tool_effects",
+        "being_read",
         "operator_choices",
     )
 
@@ -168,6 +169,8 @@ class Declarations:
         #: The operator's chosen provider per sensitive capability (ARBORA-FLEET-R126);
         #: composition sets it to read ``capability_providers`` from the live config.
         self.operator_choices: Callable[[], Mapping[str, str]] = dict
+        #: Whether a pass still works on this connector; the onboarding service sets it.
+        self.being_read: Callable[[str], bool] = lambda _connector: False
         self._declarations: dict[str, Mapping[str, Any]] = {}
         self._deployed: dict[str, Any] = {}
         #: The release evidence under which each pack was read.

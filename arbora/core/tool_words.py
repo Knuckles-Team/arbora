@@ -12,7 +12,14 @@ import re
 from collections.abc import Iterator, Mapping
 from typing import Any
 
-__all__ = ["choices_in", "has_other_sense", "named_as_general", "named_as_spending"]
+__all__ = [
+    "choices_in",
+    "has_other_sense",
+    "is_open_batch",
+    "named_as_batch",
+    "named_as_general",
+    "named_as_spending",
+]
 
 
 def _set(text: str) -> frozenset[str]:
@@ -68,7 +75,7 @@ _PAIRS = (
 #: A tool whose arguments decide what it does.
 _GENERAL = _set(
     "raw graphql shell bash powershell terminal ssh exec execute eval command commands cmd "
-    "script sql cypher gql browser click navigate batch bulk multicall proxy passthrough "
+    "script sql cypher gql browser click navigate multicall proxy passthrough "
     "rpc kubectl"
 )
 #: In this order: to cancel a run of a workflow is no call to run one.
@@ -78,6 +85,18 @@ _GENERAL_PHRASE = re.compile(
     r"|(?:query|sql) (?:\w+ )?(?:db|database)"
     r"|(?:api|https?|rest) (?:request|call|send)|https? (?:get|post|put|patch|delete)"
     r"|send (?:\w+ )?request|terraform apply|playbook (?:apply|run))\b"
+)
+#: One call for many things. It is general only when those are other calls.
+_BATCH = _set("batch bulk composite")
+#: What such a name says of other calls; any other word names the kind of thing.
+_ANY_CALL = _set(
+    "graph api rest http json sql run execute send post submit do call calls request "
+    "requests operation operations command commands query queries job"
+)
+#: Arguments that carry other calls.
+_CARRIES = _set(
+    "requests subrequests restrequests batchrequests compositerequest operations methods "
+    "urls tools toolnames calls commands queries steps"
 )
 #: Arguments with which one tool chooses among several operations.
 _CHOOSES = _set(
@@ -89,15 +108,88 @@ _DEPTH = 5
 _TOO_DEEP = "pay"
 #: Arguments that may hold the real ones as one text.
 _HOLDS_JSON = ("json", "params", "arguments", "args", "payload", "input", "body")
-#: Tools of our own connectors that have such a word for something else.
+#: Reviewed tools of our own connectors that move no money and have such a word for
+#: something else: an order of rows, a subscription to events, a limit of a rate, a transfer
+#: of data, and the bookkeeping of money that has moved.
 _OTHER_SENSE = frozenset(
     {
+        "audiobookshelf_order_libraries",
+        "chaptarr_put_delayprofile_reorder_id",
+        "ciso_assistant_api_pmbok_responsibility_matrices_reorder_activities_create",
+        "ciso_assistant_api_pmbok_responsibility_matrices_reorder_actors_create",
+        "ciso_assistant_api_privacy_data_transfers_batch_action_create",
+        "ciso_assistant_api_privacy_data_transfers_create",
+        "ciso_assistant_api_privacy_data_transfers_delete",
+        "ciso_assistant_api_privacy_data_transfers_partial_update",
+        "ciso_assistant_api_privacy_data_transfers_update",
         "craft_suite_enqueue_video_style_transfer_handler",
         "craft_suite_enqueue_video_style_transfer_workflow_handler",
+        "dlp_cloud_reorder",
         "edge_update_rate_limit_rule",
-        # A brake must work at once.
-        "emerald_orders_halt",
-        "emerald_payments_halt",
+        "firefly_iii_delete_bill",
+        "firefly_iii_get_bill",
+        "firefly_iii_get_subscriptions_ac",
+        "firefly_iii_insight_expense_bill",
+        "firefly_iii_insight_expense_no_bill",
+        "firefly_iii_insight_transfer_category",
+        "firefly_iii_insight_transfer_no_category",
+        "firefly_iii_insight_transfer_no_tag",
+        "firefly_iii_insight_transfer_tag",
+        "firefly_iii_insight_transfer_total",
+        "firefly_iii_insight_transfers",
+        "firefly_iii_list_attachment_by_bill",
+        "firefly_iii_list_bill",
+        "firefly_iii_list_bill_by_currency",
+        "firefly_iii_list_bill_by_object_group",
+        "firefly_iii_list_rule_by_bill",
+        "firefly_iii_list_transaction_by_bill",
+        "firefly_iii_store_bill",
+        "firefly_iii_update_bill",
+        "firefly_iii_update_budget",
+        "firefly_iii_update_budget_limit",
+        "freshrss_ingest_subscriptions",
+        "freshrss_subscribe",
+        "home_assistant_subscribe_events",
+        "home_assistant_subscribe_trigger",
+        "jira_reorder_custom_field_options",
+        "jira_reorder_issue_types_in_issue_type_scheme",
+        "k8s_update_resource_quota",
+        "kafka_subscribe_consumer",
+        "lidarr_put_delayprofile_reorder_id",
+        "mattermost_reload_config",
+        "mattermost_update_channel_bookmark_sort_order",
+        "mattermost_update_channel_view_sort_order",
+        "mattermost_update_sidebar_category_order_for_team_for_user",
+        "microsoft_create_subscription",
+        "microsoft_delete_subscription",
+        "microsoft_get_subscription",
+        "microsoft_list_subscriptions",
+        "microsoft_update_subscription",
+        "onetrust_request_bulk_add_domain_using_post",
+        "onetrust_withdraw_preferences_api_using_delete",
+        "onetrust_withdraw_transaction_behalf_of_datasubject_using_put",
+        "onetrust_withdraw_transaction_by_purpose_and_identifier_using_get",
+        "openbao_auth_token_renew",
+        "plane_transfer_cycle_work_items",
+        "qbittorrent_torrents_set_download_limit",
+        "qbittorrent_torrents_set_share_limits",
+        "qbittorrent_torrents_set_upload_limit",
+        "qbittorrent_transfer_ban_peers",
+        "qbittorrent_transfer_set_download_limit",
+        "qbittorrent_transfer_set_speed_limits_mode",
+        "qbittorrent_transfer_set_upload_limit",
+        "qbittorrent_transfer_toggle_speed_limits_mode",
+        "radarr_put_delayprofile_reorder_id",
+        "rm_merge_queue_withdraw",
+        "seerr_delete_user_id_push_subscription_endpoint",
+        "seerr_get_user_id_push_subscription_endpoint",
+        "seerr_get_user_id_push_subscriptions",
+        "seerr_post_user_register_push_subscription",
+        "servicenow_get_activity_subscriptions",
+        "sonarr_put_delayprofile_reorder_id",
+        "vaultwarden_get_billing_metadata",
+        "vaultwarden_get_billing_warnings",
+        "vaultwarden_get_self_host_billing_metadata",
     }
 )
 
@@ -186,3 +278,28 @@ def named_as_general(tool: str) -> bool:
     """Whether the tool passes on what its arguments say: a raw request, a command, SQL."""
     spaced = _spaced(tool)
     return bool(_set(spaced) & _GENERAL or _GENERAL_PHRASE.search(spaced))
+
+
+def named_as_batch(tool: str) -> bool:
+    return bool(_words(tool) & _BATCH)
+
+
+def is_open_batch(tool: str, connector: str, arguments: Any) -> bool:
+    """Whether one call for many things may hold any other call.
+
+    ``batch_request`` says no kind of thing, ``delete_users_bulk`` does. One word alone may
+    also be the name of the product, so it counts as none.
+    """
+    left = _words(tool) - _BATCH - _ANY_CALL
+    things = left - _words(connector)
+    alone = things == left and len(left) == 1
+    return not things or alone or _carries_calls(arguments)
+
+
+def _carries_calls(value: Any) -> bool:
+    """Whether an argument holds requests, operations, addresses or names of tools."""
+    return any(
+        re.sub(r"[^a-z]", "", key.lower()) in _CARRIES
+        or _carries_calls(_read(key, item))
+        for key, item in _parts(value)
+    )

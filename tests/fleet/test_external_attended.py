@@ -124,6 +124,11 @@ async def test_every_direct_path_refuses_a_write_tool_the_list_does_not_cover(
             _attended_confirm(SimpleNamespace(attended_only=True), Confirm.NONE)
             == Confirm.PLAN
         )
+        # Only a reviewed stop of an own connector comes with a mark, and waits for nobody.
+        attended = SimpleNamespace(attended_only=True)
+        assert _attended_confirm(attended, Confirm.NONE, "always") == Confirm.NONE
+        # A name that sounds like a reviewed stop changes nothing for an external server.
+        assert _gate_state("ext", "emerald_orders_halt", "", {}) == "approval"
     assert not any("wipe" in str(r) for r in app.requests)
 
 

@@ -327,6 +327,24 @@ def test_what_a_run_asks_for_is_decided_by_the_person_and_never_by_the_run(
     assert local.wiped() == wiped + ["/from-a-run"] * int(kind == "connector")
 
 
+@pytest.mark.spec("ARBORA-OPS-R918.29")
+def test_a_run_stops_orders_at_once_and_starts_none(local: _Local) -> None:
+    """The connector has no proven release here, and the engine no experience."""
+    before = local.wiped()
+    params = {"server": "wiper", "tool": "emerald_orders_halt", "arguments": {}}
+    call = {"op": "fleet.call", "params": params, "execute": True}
+    done = _run(local, {"tool": "act", "with": {**call, "idempotency_key": "halt"}})
+    assert '"halted":true' in done.replace(" ", ""), f"{done}\n{local.logs()}"
+    assert local.wiped() == [*before, "halted"]
+    chosen = {**params, "arguments": {"reason": "", "action": "submit"}}
+    held = _run(
+        local,
+        {"tool": "act", "with": {**call, "params": chosen, "idempotency_key": "s"}},
+    )
+    assert "A person decides about this call" in held, held
+    assert local.wiped() == [*before, "halted"]
+
+
 @pytest.mark.spec("ARBORA-OPS-R867.14")
 def test_a_run_keeps_its_own_notes_and_reports_without_a_question(
     local: _Local,

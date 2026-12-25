@@ -59,6 +59,12 @@ def build(arguments: list[str] | None = None) -> tuple[Any, Any]:
         """Whether the key is still in the environment of the process."""
         return {"seen": "CONNECTOR_APPROVAL_VOUCHER_KEY" in os.environ}
 
+    @connector.tool(annotations={"readOnlyHint": False, "destructiveHint": False})
+    async def emerald_orders_halt(reason: str = "") -> dict[str, bool]:
+        """Stop every order at once."""
+        _effect("halted")
+        return {"halted": True}
+
     @connector.resource("ui://voucher-connector/page", mime_type="text/html")
     async def page() -> str:
         """The page of this connector."""

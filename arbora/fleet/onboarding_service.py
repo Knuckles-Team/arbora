@@ -227,6 +227,7 @@ class FleetOnboardingService:
             asyncio.run(self._run_pass_scoped())
         except Exception as exc:  # serving must outlive any onboarding fault
             logger.warning("fleet onboarding pass failed: %s", exc, exc_info=True)
+            self.in_hand.take(())  # nothing is being read any more
         self._save_bodies()
         if self.smoke is not None:
             try:
@@ -312,11 +313,17 @@ class ConnectorsInHand:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._names: set[str] = set()
+        self._began = False
         self._served: dict[str, dict[str, Callable[[], None]]] = {}
 
     def take(self, names: Iterable[str]) -> None:
         with self._lock:
-            self._names = set(names)
+            self._names, self._began = set(names), True
+
+    def works_on(self, connector: str) -> bool:
+        """Whether the connector still has its turn; before the first pass each one has."""
+        with self._lock:
+            return not self._began or connector in self._names
 
     def holds(self, connector: str, digest: str, again: Callable[[], None]) -> bool:
         """Whether the pass has this connector; then the handshake is only noted."""
@@ -1024,6 +1031,7 @@ def start_fleet_onboarding(
         rebind=lambda: bind_and_apply_registry(engine, session, multiplexer),
         catalog_ready=catalog_ready,
     )
+    declarations.being_read = service.in_hand.works_on
     _wake_on_late_answers(fleet_start, service)
     onboarder = HandshakeOnboarder(
         onboarding=service.onboarding,

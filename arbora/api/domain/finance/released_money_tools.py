@@ -13,8 +13,9 @@ from types import MappingProxyType
 from typing import Any
 
 from arbora.core.tool_names import row_of
+from arbora.core.tool_words import choices_in
 
-__all__ = ["asks_as_money", "moves_nothing", "refused_as_money"]
+__all__ = ["asks_as_money", "is_stop", "moves_nothing", "refused_as_money"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -23,6 +24,8 @@ class _Tool:
     refused: bool = True
     #: The ``action`` values that move nothing: a stop, a cancel and the reads.
     free: frozenset[str] = frozenset()
+    #: Those of them that only stop or cancel.
+    stops: frozenset[str] = frozenset()
 
 
 _REFUSED, _ASKS = _Tool(), _Tool(refused=False)
@@ -33,7 +36,10 @@ _RELEASED: Mapping[str, _Tool] = MappingProxyType(
         "emerald_exchange_merge_positions": _REFUSED,
         "emerald_exchange_submit_order": _REFUSED,
         "emerald_merge_positions": _REFUSED,
-        "emerald_orders": _Tool(free=frozenset({"status", "cancel", "halt"})),
+        "emerald_orders": _Tool(
+            free=frozenset({"status", "cancel", "halt"}),
+            stops=frozenset({"cancel", "halt"}),
+        ),
         "emerald_orders_resume": _REFUSED,
         "emerald_orders_submit": _REFUSED,
         "emerald_payments_send": _REFUSED,
@@ -68,6 +74,17 @@ _RELEASED: Mapping[str, _Tool] = MappingProxyType(
 )
 
 
+#: Tools that do nothing but stop or cancel.
+_BRAKES = frozenset(
+    {
+        "emerald_orders_cancel",
+        "emerald_orders_halt",
+        "emerald_payments_halt",
+        "emerald_xrpl_halt",
+    }
+)
+
+
 def _moves(row: _Tool, arguments: Any) -> bool:
     action = arguments.get("action") if isinstance(arguments, Mapping) else None
     return not _is_one_of(action, row.free)
@@ -88,6 +105,20 @@ def asks_as_money(tool: str, arguments: Any) -> bool:
     """Whether the call asks one person each time, whatever its tool declares."""
     row = row_of(tool, _RELEASED)
     return row is not None and _moves(row, arguments)
+
+
+def is_stop(tool: str, arguments: Any) -> bool:
+    """Whether the call is one of the reviewed stops, and can be nothing else.
+
+    It has to be the very name of a brake, or exactly a stopping action of a reviewed tool.
+    Another argument that chooses an operation makes it an ordinary call.
+    """
+    name = tool.lower().replace("-", "_")
+    if name in _BRAKES:
+        return choices_in(arguments) == 0
+    stops = _RELEASED.get(name, _ASKS).stops
+    action = arguments.get("action") if isinstance(arguments, Mapping) else None
+    return _is_one_of(action, stops) and choices_in(arguments) == 1
 
 
 def moves_nothing(tool: str, arguments: Any) -> bool:
