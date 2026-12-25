@@ -20,6 +20,7 @@ from arbora.core.bypass_answers import note_bypass
 from arbora.core.run_end import RunEnd, RunEnded
 from arbora.core.settings import RuntimeConfig
 from arbora.core.tool_work import current_tool_work, tool_scope
+from arbora.fleet.unsent import Why, unsent
 from arbora.mcp_server import patient_calls, runtime
 from arbora.mcp_server.harness_host import _call_intent
 from arbora.mcp_server.host_caches import ToolTable
@@ -76,6 +77,18 @@ async def test_a_run_waits_and_the_model_gets_the_answer(pauses: list[float]) ->
     assert await _call(door, op="fleet.call") == ANSWER
     assert pauses == [3.0, 5.0, 4.0]
     assert len(door.asked) == 4
+
+
+@pytest.mark.parametrize(
+    "why", [why for why in Why if "retry_after_s" in unsent("x", why).told()]
+)
+async def test_a_run_waits_after_each_stop_that_passes(
+    pauses: list[float], why: Why
+) -> None:
+    """Every stop before the send that says "come again" makes the run come again."""
+    door = _Door(_refused(why.value, retry_after_s=2), ANSWER)
+    assert await _call(door, op="fleet.call") == ANSWER
+    assert pauses == [2.0]
 
 
 def _host(monkeypatch: pytest.MonkeyPatch, verb: Any, **bounds: Any) -> ToolTable:

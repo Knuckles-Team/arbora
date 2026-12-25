@@ -24,13 +24,18 @@ __all__ = ["require_ready", "settled"]
 _PAUSE_S = 1.0
 _LONGEST_PAUSE_S = 5.0
 
-#: The refusals of arbora after which nothing was sent and the same call may come again.
+#: The refusals of arbora after which the same call may come again: nothing was sent, or
+#: it only reads.
 _IN_A_MOMENT = frozenset(
     {
         "connector_is_being_read",
         "release_is_being_checked",
         "changed_while_it_was_checked",
         "changed_since_it_was_admitted",
+        "connection_not_opened",
+        "connection_took_too_long",
+        "connector_at_its_limit",
+        "read_not_repeated",
     }
 )
 
