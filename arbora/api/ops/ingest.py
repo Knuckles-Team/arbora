@@ -107,7 +107,8 @@ class IngestSourceSyncParams(_Params):
 
 
 class IngestSyncResult(_Params):
-    value: dict[str, str]
+    #: Text fields; only ``unknown_words`` is a mapping (ARBORA-OPS-R905).
+    value: dict[str, str | dict[str, str]]
 
 
 class IngestRepositoryIndexParams(_Params):

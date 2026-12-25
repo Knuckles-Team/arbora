@@ -656,7 +656,7 @@ class ConnectorIngestRunner:
             submitter=_principal(caller),
         )
         if claim is None:
-            return self._receipt(item_id, source_id, tenant, mode, "queued")
+            return self._receipt(item_id, source_id, tenant, mode, "ready")
         client = self._data
         watch = ContractWatch(self._ingest_for(client, tenant))
         try:
@@ -776,20 +776,18 @@ class ConnectorIngestRunner:
         engine_code: str | None = None,
         detail: str | None = None,
     ) -> IngestSyncReceipt:
-        mapped: dict[str, IngestJobStatus] = {
-            "succeeded": "completed",
-            "failed": "failed",
-            "running": "running",
-        }
-        return IngestSyncReceipt(
-            job_id=item_id,
-            source_id=source_id,
-            tenant=tenant,
-            mode="full" if mode == "full" else "incremental",
-            status=mapped.get(str(status), "queued"),
-            reason=reason,
-            engine_code=engine_code,
-            detail=detail,
+        word = str(status)
+        return IngestSyncReceipt.model_validate(
+            {
+                "job_id": item_id,
+                "source_id": source_id,
+                "tenant": tenant,
+                "mode": "full" if mode == "full" else "incremental",
+                "status": _JOB_STATUS.get(word, word),
+                "reason": reason,
+                "engine_code": engine_code,
+                "detail": detail,
+            }
         )
 
     async def index_repository(self, **_: Any) -> Any:

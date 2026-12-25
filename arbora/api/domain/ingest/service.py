@@ -36,16 +36,17 @@ class IngestSourceState(StrEnum):
     ERROR = "error"
 
 
-class IngestSyncReceipt(BaseModel):
+class IngestSyncReceipt(ForeignWords):
     """A durable record of one accepted source-sync request."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
+    foreign = ("status",)
 
     job_id: str
     source_id: str
     tenant: str
     mode: IngestSyncMode
-    status: IngestJobStatus
+    status: IngestJobStatus | Unknown
     #: Why a failed sync failed: the SDK reason code, never a payload
     #: (ARBORA-OPS-R020.6.8).
     reason: str | None = None

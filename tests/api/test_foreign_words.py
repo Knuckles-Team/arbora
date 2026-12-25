@@ -16,6 +16,7 @@ from arbora.api.domain.finance.read_models import Freshness, OrderItem
 from arbora.api.domain.ingest.service import (
     DriftRecord,
     IngestJobRecord,
+    IngestSyncReceipt,
     QuarantineRecord,
     job_value,
 )
@@ -24,8 +25,9 @@ from arbora.api.ops.development import ProposalEntry
 from arbora.api.ops.ecosystem import IncidentRow
 from arbora.api.ops.evolution import ProposalItem, ScheduleItem
 from arbora.api.ops.finance_receipts import LedgerEntry, ReceiptItem
-from arbora.api.ops.ingest import IngestJobRecordValue
+from arbora.api.ops.ingest import IngestJobRecordValue, IngestSyncResult
 from arbora.api.ops.registry_factory import get_registry
+from arbora.api.ops.sessions import DiscoveryProgress
 from arbora.api.ops.usage import TurnTiming
 from arbora.core.foreign_words import UNKNOWN, ForeignWords, _note
 from arbora.core.work_item_status import WorkItemStatus
@@ -36,12 +38,14 @@ pytestmark = pytest.mark.spec("ARBORA-OPS-R905")
 
 #: Every row whose words another system chooses.
 FOREIGN: tuple[type[ForeignWords], ...] = (
+    DiscoveryProgress,
     DriftRecord,
     ElevationView,
     Freshness,
     IncidentRow,
     IngestJobRecord,
     IngestJobRecordValue,
+    IngestSyncReceipt,
     LedgerEntry,
     OrderItem,
     ProposalEntry,
@@ -57,7 +61,6 @@ FOREIGN: tuple[type[ForeignWords], ...] = (
 OWN = frozenset(
     {
         "ApprovalItem",
-        "DiscoveryProgress",
         "DesignAgent",
         "ExecutionChildRun",
         "ExecutionStep",
@@ -177,6 +180,19 @@ def test_every_status_of_a_job_is_mapped_and_a_new_one_is_unknown() -> None:
     value = IngestJobRecordValue.model_validate(job_value(record))
     assert value.state == UNKNOWN and value.finished_at_ms is None
     assert value.unknown_words == {"state": "parked"}
+
+
+@pytest.mark.parametrize(
+    ("word", "status"),
+    [("dead_letter", "failed"), ("cancelled", "failed"), ("parked", UNKNOWN)],
+)
+def test_the_same_key_again_never_calls_a_dead_job_queued(
+    word: str, status: str
+) -> None:
+    receipt = ConnectorIngestRunner._receipt("j1", "s1", "t", "full", word)
+    assert receipt.status == status
+    served = receipt.model_dump(mode="json", exclude_none=True)
+    IngestSyncResult.model_validate({"value": served})
 
 
 def _shown(model: type[ForeignWords], row: dict[str, Any]) -> dict[str, Any]:
