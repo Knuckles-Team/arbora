@@ -1,0 +1,212 @@
+"""A lost answer of a connector on a port is told as unknown, never as a refusal (R103.6).
+
+The server is a plain socket, so each kind of loss is what the network really gives: the
+call has arrived each time, and the client library makes another error of each one.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+from collections.abc import AsyncIterator
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import mcp.types
+import pytest
+
+from arbora.fleet.child_outcome import (
+    CallEvent,
+    CallState,
+    ChildCall,
+    ChildCallTransitionIllegal,
+)
+from arbora.fleet.child_resilience import MCPError
+from arbora.fleet.gateway_ops import _child_error_code as _code
+from arbora.fleet.server_registry import install_registry_view
+from tests.fleet.conftest import stdio_fleet_authority  # noqa: F401
+from tests.fleet.test_approval_voucher import Host
+
+pytestmark = [
+    pytest.mark.spec("ARBORA-FLEET-R103.6"),
+    pytest.mark.usefixtures("stdio_fleet_authority"),
+]
+
+SSE = b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n"
+#: What the server writes after the call has arrived; then it closes the connection.
+LOST = {
+    "the stream ends": SSE + b"connection: close\r\n\r\n: hi\n\n",
+    "the stream breaks off": SSE + b"transfer-encoding: chunked\r\n\r\n5\r\n: hi\n\r\n",
+    "the connection drops": b"",
+    "a proxy says 502": b"HTTP/1.1 502 Bad Gateway\r\ncontent-length: 2\r\n\r\nno",
+    "a proxy says 504": b"HTTP/1.1 504 Gateway Timeout\r\ncontent-length: 0\r\n\r\n",
+    "the text is cut": b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n"
+    b'content-length: 4\r\n\r\n{"js',
+}
+
+
+def _json(body: dict[str, Any], status: str = "200 OK") -> bytes:
+    text = json.dumps(body).encode()
+    head = f"HTTP/1.1 {status}\r\nmcp-session-id: s\r\ncontent-type: application/json"
+    return f"{head}\r\ncontent-length: {len(text)}\r\n\r\n".encode() + text
+
+
+def _tool(name: str, reads: bool) -> dict[str, Any]:
+    hints = {"readOnlyHint": reads, "destructiveHint": not reads}
+    return {"name": name, "inputSchema": {"type": "object"}, "annotations": hints}
+
+
+class Server:
+    """An MCP server that answers everything but the call."""
+
+    def __init__(self) -> None:
+        self.arrived: list[str] = []
+        self.writes: bytes | dict[str, Any] = b""
+
+    def _answer(self, asked: dict[str, Any]) -> bytes:
+        known = {
+            "initialize": {
+                "protocolVersion": "2025-06-18",
+                "capabilities": {"tools": {}},
+                "serverInfo": {"name": "x", "version": "1"},
+            },
+            "tools/list": {"tools": [_tool("wipe", False), _tool("look", True)]},
+        }
+        if asked.get("method") == "tools/call":
+            self.arrived.append(asked["params"]["name"])
+            if isinstance(self.writes, bytes):
+                return self.writes
+            error = {"jsonrpc": "2.0", "id": asked["id"], "error": self.writes}
+            return _json(error, "400 Bad Request")
+        if asked.get("method") in known:
+            result = known[asked["method"]]
+            return _json({"jsonrpc": "2.0", "id": asked["id"], "result": result})
+        return b"HTTP/1.1 202 Accepted\r\ncontent-length: 0\r\n\r\n"
+
+    async def handle(self, r: asyncio.StreamReader, w: asyncio.StreamWriter) -> None:
+        with contextlib.suppress(Exception):
+            head = (await r.readuntil(b"\r\n\r\n")).decode().lower()
+            length = [
+                line.partition(":")[2]
+                for line in head.split("\r\n")
+                if line.startswith("content-length")
+            ]
+            asked = json.loads(await r.readexactly(int(length[0]))) if length else {}
+            w.write(
+                self._answer(asked)
+                if head.startswith("post")
+                else b"HTTP/1.1 405 No\r\ncontent-length: 0\r\n\r\n"
+            )
+            await w.drain()
+        w.close()
+
+
+@pytest.fixture
+async def port(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[tuple[Host, Server]]:
+    server = Server()
+    listening = await asyncio.start_server(server.handle, "127.0.0.1", 0)
+    address = listening.sockets[0].getsockname()[1]
+    entry = {"url": f"http://127.0.0.1:{address}/mcp", "kind": "connector"}
+    async with listening:
+        yield await Host(tmp_path, monkeypatch, {"ported": entry}).start(), server
+    install_registry_view(None)
+
+
+@pytest.mark.parametrize("loss", LOST)
+async def test_a_call_that_arrived_and_brought_no_answer_is_unknown(
+    port: tuple[Host, Server], loss: str
+) -> None:
+    host, server = port
+    server.writes = LOST[loss]
+    answer = await host.call(server="ported", plan=None)
+    assert server.arrived == ["wipe"]
+    assert _code(answer) == "INDETERMINATE", answer
+    assert "may have run" in answer.structured_content["error"]["message"]
+
+
+@pytest.mark.parametrize("loss", LOST)
+async def test_the_lost_answer_of_a_read_is_an_ordinary_failure(
+    port: tuple[Host, Server], loss: str
+) -> None:
+    host, server = port
+    server.writes = LOST[loss]
+    answer = await host.call("look", server="ported", plan=None)
+    assert server.arrived == ["look"]
+    assert _code(answer) in {"CHILD_REFUSED", "UNAVAILABLE"}
+
+
+@pytest.mark.parametrize(
+    ("error", "code"),
+    [
+        ({"code": -32602, "message": "Invalid parameters"}, "CHILD_REFUSED"),
+        ({"code": -32601, "message": "Method not found"}, "CHILD_REFUSED"),
+        ({"code": -32600, "message": "Session not found"}, "UNAVAILABLE"),
+        (
+            {
+                "code": -32000,
+                "message": "no",
+                "data": {"stage": "before_effect", "reason": "approval_expired"},
+            },
+            "CHILD_NOT_EXECUTED",
+        ),
+        # Any other error can come after a part of the work.
+        ({"code": -32603, "message": "Internal error"}, "INDETERMINATE"),
+        ({"code": -32600, "message": "Invalid request"}, "INDETERMINATE"),
+    ],
+)
+async def test_only_a_server_that_began_nothing_gives_a_certain_refusal(
+    port: tuple[Host, Server], error: dict[str, Any], code: str
+) -> None:
+    host, server = port
+    server.writes = error
+    answer = await host.call(server="ported", plan=None)
+    assert (server.arrived, _code(answer)) == (["wipe"], code)
+
+
+async def test_a_connector_that_is_not_there_was_sent_nothing(
+    port: tuple[Host, Server], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    host, server = port
+    monkeypatch.setattr(Server, "_answer", lambda _self, _asked: b"")
+    answer = await host.call(server="ported", plan=None)
+    assert server.arrived == [] and _code(answer) in {"CHILD_REFUSED", "UNAVAILABLE"}
+
+
+WRITES = SimpleNamespace(annotations=None)
+LEGAL = {
+    ("prepared", "send"): "sent",
+    ("sent", "answer"): "answered",
+    ("sent", "lose"): "unknown",
+    ("answered", "lose"): "unknown",
+}
+
+
+@pytest.mark.parametrize("state", CallState)
+@pytest.mark.parametrize("event", CallEvent)
+def test_the_state_of_a_call_moves_only_along_its_edges(
+    state: CallState, event: CallEvent
+) -> None:
+    call = ChildCall()
+    call.state = state
+    wanted = LEGAL.get((state.value, event.value))
+    if wanted is not None:
+        call.fire(event)
+        assert call.state == wanted
+        return
+    with pytest.raises(ChildCallTransitionIllegal) as refused:
+        call.fire(event)
+    assert (refused.value.from_state, refused.value.event) == (state, event)
+    assert call.state is state
+
+
+def test_an_answer_that_is_lost_on_the_way_out_is_unknown() -> None:
+    """The session fails to close after the result was there: the call did run."""
+    call = ChildCall()
+    call.send(WRITES)
+    call.fire(CallEvent.ANSWER)
+    late = MCPError(mcp.types.INVALID_PARAMS, "of another request")
+    assert call.failed([late], refused=False) and call.state is CallState.UNKNOWN

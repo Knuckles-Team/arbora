@@ -279,7 +279,10 @@ def _render_child_failure_leaves(leaves: list[BaseException]) -> str:
 
 
 def _child_failure_result(
-    server_name: str, original_name: str, exc: BaseException
+    server_name: str,
+    original_name: str,
+    exc: BaseException,
+    call: _typing.Any = None,
 ) -> _typing.Any:
     """Classify a failed one-shot child call by its real cause (ARBORA-FLEET-R015.1).
 
@@ -289,8 +292,8 @@ def _child_failure_result(
     TaskGroup". The leaves are the cause:
 
     * a connector that says it refused before the call began: ``CHILD_NOT_EXECUTED``;
-    * a connection that ended after the call was sent: ``INDETERMINATE``
-      (ARBORA-FLEET-R103.6);
+    * any other error after the call was sent, unless the tool only reads or the server
+      says that it began nothing: ``INDETERMINATE`` (ARBORA-FLEET-R103.6);
     * a child protocol error from a live child that is not a dead-session
       signature means the child ran and refused: ``CHILD_REFUSED`` with the
       child's own message;
@@ -311,7 +314,7 @@ def _child_failure_result(
         original_name,
         _logged_causes(leaves, rendered or type(exc).__name__),
     )
-    settled = _told_outcome(server_name, leaves)
+    settled = _told_outcome(server_name, leaves, call)
     if settled is None:
         settled = _unreached(leaves, fleet_detail(rendered))
     if settled is not None:
@@ -336,23 +339,28 @@ def _unreached(leaves: list[BaseException], detail: str | None) -> _typing.Any:
     return None
 
 
-def _told_outcome(server_name: str, leaves: list[BaseException]) -> _typing.Any:
+_NO_ANSWER = "the connector did not answer; the call may have run"
+
+
+def _told_outcome(
+    server_name: str, leaves: list[BaseException], call: _typing.Any = None
+) -> _typing.Any:
     """The error of a call that surely did not run, or that may have; else ``None``."""
     from arbora.fleet.child_outcome import (
         NOT_EXECUTED,
         UNKNOWN,
-        AnswerLost,
+        ChildCall,
         in_words,
         not_executed,
     )
 
     reason = not_executed(server_name, leaves)
+    may_have_run = (call or ChildCall()).failed(leaves, refused=bool(reason))
     if reason:
         return _classified_child_error(
             NOT_EXECUTED, f"nothing was done: {in_words(reason)}"
         )
-    lost = next((leaf for leaf in leaves if isinstance(leaf, AnswerLost)), None)
-    return None if lost is None else _classified_child_error(UNKNOWN, str(lost))
+    return _classified_child_error(UNKNOWN, _NO_ANSWER) if may_have_run else None
 
 
 def _unclassified_text(exc: BaseException) -> str:

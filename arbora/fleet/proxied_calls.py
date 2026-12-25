@@ -21,7 +21,7 @@ from arbora.api.domain.fleet.approval_meta import approval_call_kwargs
 from arbora.api.domain.fleet.approval_proof_models import ProofRefused
 from arbora.core.connector_calls import error_text_logged
 from arbora.fleet.approval_voucher import voucher_for
-from arbora.fleet.child_outcome import answer_expected
+from arbora.fleet.child_outcome import CallEvent, ChildCall, followed, running_call
 from arbora.fleet.child_payload_bounds import (
     _child_error_result,
     _child_failure_result,
@@ -770,24 +770,25 @@ class ProxiedCalls:
         call_timeout = _child_call_timeout(cfg, timeout)
         if not 0.001 <= call_timeout <= 300.0:
             raise _fastmcp_exceptions.ToolError("Invalid call timeout")
-        try:
-            return await self._admitted_ephemeral_call(
-                server_name,
-                original_name,
-                cfg,
-                call_arguments,
-                approval_ref,
-                call_timeout,
-            )
-        except TimeoutError:
-            return _classified_child_error(
-                "TIMEOUT", f"no answer within {call_timeout:g} s; it may have run"
-            )
-        except Exception as e:
-            logger.warning(
-                "_call_service_child_once failed", exc_info=error_text_logged()
-            )
-            return self._failed_call(server_name, original_name, e)
+        with followed() as call:
+            try:
+                return await self._admitted_ephemeral_call(
+                    server_name,
+                    original_name,
+                    cfg,
+                    call_arguments,
+                    approval_ref,
+                    call_timeout,
+                )
+            except TimeoutError:
+                return _classified_child_error(
+                    "TIMEOUT", f"no answer within {call_timeout:g} s; it may have run"
+                )
+            except Exception as e:
+                logger.warning(
+                    "_call_service_child_once failed", exc_info=error_text_logged()
+                )
+                return self._failed_call(server_name, original_name, e, call)
 
     async def _admitted_ephemeral_call(
         self,
@@ -875,34 +876,37 @@ class ProxiedCalls:
         if not 0.001 <= call_timeout <= 300.0:
             raise _fastmcp_exceptions.ToolError("Invalid call timeout")
 
-        try:
-            return await asyncio.wait_for(
-                self._call_ephemeral_oauth_session(
-                    server_name,
-                    original_name,
-                    cfg,
-                    call_arguments,
-                    approval_ref,
-                ),
-                timeout=call_timeout,
-            )
-        except TimeoutError:
-            return _classified_child_error(
-                "TIMEOUT", f"no answer within {call_timeout:g} s; it may have run"
-            )
-        except Exception as e:
-            logger.warning("call_oauth_gated_tool failed", exc_info=error_text_logged())
-            return self._failed_call(server_name, original_name, e)
+        with followed() as call:
+            try:
+                return await asyncio.wait_for(
+                    self._call_ephemeral_oauth_session(
+                        server_name,
+                        original_name,
+                        cfg,
+                        call_arguments,
+                        approval_ref,
+                    ),
+                    timeout=call_timeout,
+                )
+            except TimeoutError:
+                return _classified_child_error(
+                    "TIMEOUT", f"no answer within {call_timeout:g} s; it may have run"
+                )
+            except Exception as e:
+                logger.warning(
+                    "call_oauth_gated_tool failed", exc_info=error_text_logged()
+                )
+                return self._failed_call(server_name, original_name, e, call)
 
     def _failed_call(
-        self, server_name: str, original_name: str, exc: Exception
+        self, server_name: str, original_name: str, exc: Exception, call: ChildCall
     ) -> _typing.Any:
         """The answer; a connector that wants a person gets one from the next call on."""
         from arbora.fleet.child_outcome import wants_a_person
 
         if wants_a_person(server_name, exc):
             self._fleet.declarations.refuse_standing(server_name, original_name)
-        return _child_failure_result(server_name, original_name, exc)
+        return _child_failure_result(server_name, original_name, exc, call)
 
     async def _assert_oauth_tool_admitted(
         self,
@@ -1112,9 +1116,12 @@ class ProxiedCalls:
         # ARBORA-FLEET-R077: a plan-confirmed call arms this dedicated session
         # to accept the connector's confirmation, as the pooled path does.
         async with self._fleet.confirmations.armed(session, original_name):
-            with answer_expected(descriptor):
-                return await session.call_tool(
-                    original_name,
-                    arguments,
-                    **approval_call_kwargs(approval_ref, voucher),
-                )
+            call = running_call()
+            call.send(descriptor)
+            result = await session.call_tool(
+                original_name,
+                arguments,
+                **approval_call_kwargs(approval_ref, voucher),
+            )
+            call.fire(CallEvent.ANSWER)
+            return result
