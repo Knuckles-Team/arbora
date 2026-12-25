@@ -21,7 +21,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from arbora.core.socket_folder import socket_folder
+from arbora.core.socket_folder import SocketFolderTooLong, socket_folder
 
 MANIFEST = "MANIFEST.json"
 #: The engine answers so when a backup took longer than one request may take.
@@ -215,6 +215,13 @@ def _wait_until_open(
     raise EngineBackupError("RESTORE_NOT_SERVED", f"no answer in {limit_s:.0f} s")
 
 
+def _restore_folder() -> Path:
+    try:
+        return socket_folder("arbora-restore-", "engine.sock")
+    except SocketFolderTooLong as refused:
+        raise EngineBackupError("RESTORE_NOT_SERVED", str(refused)) from None
+
+
 @contextmanager
 def scratch_engine(
     server_bin: str, store: Path, served: Mapping[str, str], *, limit_s: float
@@ -224,7 +231,7 @@ def scratch_engine(
     It shares nothing with the served engine but the keys: the socket, the state of the
     security checks and the log lie in a folder that is gone afterwards.
     """
-    private = socket_folder("arbora-restore-", "engine.sock")
+    private = _restore_folder()
     try:
         door, log = private / "engine.sock", private / "engine.log"
         with log.open("wb") as output:

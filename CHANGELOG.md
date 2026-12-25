@@ -21,7 +21,7 @@
 - `ops.doctor` lists by id whom a directory wants out and who still has access, because arbora could not write that down.
 - `confirm=true` in a connector call no longer replaces an approval. A tool that has this argument asks a person, and so does each call that brings it or a similar word such as `approved`, also when the tool calls itself a read. A tool without such an argument refuses it by name. Before, some of these calls ran without a question.
 - When arbora disables or removes a person and can not record that, the call refuses with `ACCOUNT_CHANGE_UNRECORDED`. The account is out then, and the same call sent again records it.
-- A program run also starts when the temporary folder has a long path. Before, it failed without a reason.
+- A program run also starts when the temporary folder has a long path: arbora then uses `XDG_RUNTIME_DIR`. Without a short folder the refusal says to set `TMPDIR`. Before, it failed without a reason.
 - A connector that is registered, changed or enabled while arbora runs is read at once. Before, it waited for its first use or up to 30 minutes.
 - `arbora-identity` ends the older tokens of a person who loses a right; its first call to the engine ran out of time before.
 - The health report says in `compute_capacity` how many processor cores arbora may use and what sets the limit: the processor affinity or the quota of the container.

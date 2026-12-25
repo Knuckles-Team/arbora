@@ -26,11 +26,13 @@ carries a tool name and arguments, never an approval reference.
 
 from __future__ import annotations
 
+import logging
 import re
 import time
 import uuid
 from collections import Counter
 from collections.abc import Mapping
+from types import MappingProxyType
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -51,6 +53,7 @@ from arbora.api.registry import (
     Verb,
 )
 from arbora.core.claims import params_digest
+from arbora.core.socket_folder import SocketFolderTooLong
 from arbora.execution.program_envelope import (
     ProgramEnvelope,
     read_envelope,
@@ -524,6 +527,26 @@ def _sandbox_refusal(exc: Any) -> OperationRefused:
     return OperationRefused("INTERNAL", {"reason": exc.code})
 
 
+logger = logging.getLogger(__name__)
+
+#: What the caller of a program reads; the log names the folder.
+_TOO_LONG = MappingProxyType(
+    {
+        "reason": "the temporary folder path is too long",
+        "next_step": "Set TMPDIR to a folder with a shorter path and restart arbora.",
+    }
+)
+
+
+async def _opened(door: RunDoor) -> dict[str, str]:
+    """Open the door; the operator reads which folder is too long, the caller why."""
+    try:
+        return await door.open()
+    except SocketFolderTooLong as refused:
+        logger.error("no program can run: %s", refused)
+        raise OperationRefused("UNAVAILABLE", _TOO_LONG) from None
+
+
 def _step_envelope(result: Any, budget: Mapping[str, Any]) -> ProgramEnvelope:
     """Read a completed step, or refuse how it ended (R004)."""
     if result.status == "completed":
@@ -567,7 +590,7 @@ async def _run_in_code_step(
         launch_ms=_LAUNCH_MS,
         max_calls=budget["max_tool_calls"],
     )
-    environment = await door.open()
+    environment = await _opened(door)
     try:
         sandbox = program_sandbox.ProgramSandbox(
             program_sandbox.SandboxLimits(
