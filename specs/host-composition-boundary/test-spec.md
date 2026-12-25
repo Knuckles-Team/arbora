@@ -368,6 +368,11 @@ Each row below has no bound `Spec:` trailer yet; the table names the proving tes
 | ARBORA-HOST-R042 | `tests/mcp_server/test_host_start_order.py::test_background_services_start_after_process_startup_and_share_the_client` and `tests/mcp_server/test_host_start_order.py::test_a_host_with_no_background_service_returns_none` (L1). | The background services start after the process start-up has ended, and one loop holds the engine client at a time. |
 | ARBORA-HOST-R051 | `tests/mcp_server/test_startup_publications.py` and `tests/test_served_notices_composition.py::test_the_start_that_arbora_waits_for_publishes_nothing` (unit). | The blocking start publishes nothing; a failed publication is visible, counted and tried again; its readers say that it is not ready yet. |
 | ARBORA-HOST-R051.1 | `tests/observability/test_start_machine.py` (unit). | Every pair of state and event moves as the table says or is refused with its code; the state decides what is served; a publication that ends beside the last answer is not lost. |
+| ARBORA-HOST-R052 | Planned: the tests of `.1` to `.3`. | One owner starts every worker process. |
+| ARBORA-HOST-R052.1 | Planned `tests/core/test_compute_capacity.py` (unit). | The smallest limit counts, a changed quota is seen, an unreadable one is one core. |
+| ARBORA-HOST-R052.2 | Planned `tests/core/test_compute_pool.py` (unit). | Each edge and each refusal of the machine; fairness between tenants; a dead worker loses no job. |
+| ARBORA-HOST-R052.3 | Planned `tests/core/test_compute_worker.py` (served by real processes). | The worker loads only the named modules, holds no secret and gives the same digest. |
+| ARBORA-HOST-R052.4 | Planned with the design that the security review accepts. | No conversation runs in a worker before the review. |
 
 ## Door-origin hosted pages (ARBORA-HOST-R043, R043.1)
 

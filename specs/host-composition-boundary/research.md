@@ -42,3 +42,43 @@ Governing plan: [plan.md](plan.md). This file holds the readiness record for row
 - Let the phone app accept the co-service origin. Rejected: that admits a second origin, which `UNDERSTORY-SURFACES-R010` refuses by design.
 - A reverse proxy in front of the door. Rejected: it is a deployment-specific second component; the door already holds the application in-process.
 - (R044) Keep a named-plan table in arbora. Rejected: which plan a name selects is a decision, and decisions are medulla's.
+
+## Computing capacity (ARBORA-HOST-R052)
+
+Measured on a development host with 56 cores under other load (load 19 to 24), Python 3.14.
+
+Own CPU time of a warm loading of 110 connectors, sampled, on an arbora of the afternoon of 24 December 2026, before later savings: 48 to 50 s in one process.
+
+| Kind of work | CPU s | Can move to a worker |
+|---|---|---|
+| Answers of connectors: protocol client, JSON, validation | 13 to 14 | only with the conversation itself (R052.4) |
+| Catalog: merge, search bodies | 7 to 8 | partly; it needs the common state |
+| Onboarding logic | 6.5 | partly |
+| Digests and fingerprints | 6 to 6.5 | yes |
+| Encoding of engine requests | 3.4 to 4.1 | runs beside Python already |
+
+Estimate, not measured: about half of the 45 s that are left without the ontology parsing, which arbora no longer does, could move. Asking for the release evidence first removes part of the same work, so it comes before a pool.
+
+| Work, wall time | Alone | 2 workers | 4 | 8 | CPU of the main process at 8 |
+|---|---|---|---|---|---|
+| Read 110 packs, the whole packs come back (55 MB) | 1.23 s | 1.49 s | 0.97 s | 0.81 s | 0.71 s |
+| Read and digest them, only the digest comes back | 1.01 s | 0.64 s | 0.39 s | 0.26 s | 0.02 s |
+| Headers of 296 skills | 0.33 s | 0.22 s | 0.13 s | 0.06 s | 0.04 s |
+
+| Handed over and back | 0 KiB | 128 KiB | 1 MiB | 8 MiB |
+|---|---|---|---|---|
+| Time | 0.2 ms | 0.8 ms | 5 ms | 43 ms |
+
+| Private memory of a worker | MB |
+|---|---|
+| Started, small worker module | 5 to 6 |
+| After digests | 26 |
+| After whole packs | 33 to 58 |
+| With the protocol types loaded | 66 |
+| With arbora's server module loaded | 145 |
+
+The first start of the pool takes about 1 s, a later one 0.13 s. It does not shorten the start of arbora: that is the loading of modules, which each process does for itself.
+
+Alternatives rejected: sub-interpreters, because the validation, cryptography, reference and XML packages refuse to load in one; the Python without the global lock, because the engine client and three other packages have no build for it.
+
+Not measured yet: large answers and schema checks under load.
