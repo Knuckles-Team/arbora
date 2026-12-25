@@ -337,6 +337,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T067 ARBORA-FLEET-R018 Multiplexer exposes four resident fleet tools over one catalog.
 - [ ] T068 ARBORA-FLEET-R019 Eunomia narrows authority at discover, load and call.
 - [ ] T069 ARBORA-FLEET-R021 Fleet capability checks require exact scopes and deny unknown tools.
+- [x] T9530 [US1] ARBORA-FLEET-R021.3 Rule: the rights of a caller are decided once, at the door.
 - [ ] T070 ARBORA-FLEET-R022 Catalog reconciliation re-ingests via durable replay.
 - [ ] T071 ARBORA-FLEET-R051 Catalog reload rejects invalid candidates, proves replica convergence (rollup).
 - [ ] T072 ARBORA-FLEET-R023 Connector count pins stay consistent across the fleet.

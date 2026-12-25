@@ -35,6 +35,7 @@ from arbora.fleet.child_runtime_policy import (
     _prepare_runtime_child_policy,
 )
 from arbora.fleet.fleet_capabilities import (
+    FleetRightMissing,
     require_fleet_capability,
 )
 from arbora.fleet.oauth_brokers import oauth_gated
@@ -132,6 +133,22 @@ def _refused_unsent(changed: str) -> MCPCallToolResult:
     )
 
 
+async def _refused_before_the_send(
+    call: _typing.Awaitable[MCPCallToolResult],
+) -> MCPCallToolResult:
+    """``call``, where an error that it raises says that nothing was sent.
+
+    Whatever happens once a connection was opened comes back as a result, so an error was
+    raised before that (ARBORA-FLEET-R021.3). The pipeline itself names a missing right.
+    """
+    try:
+        return await call
+    except FleetRightMissing:
+        raise
+    except _fastmcp_exceptions.ToolError as refused:
+        return _classified_child_error("UNAVAILABLE", f"nothing was sent: {refused}")
+
+
 def _refused_unproven(server: str, refused: ProofRefused) -> MCPCallToolResult:
     """The approval of this call does not count; the reason is for the log only."""
     logger.warning("%s: no voucher for the call: %s", server, refused.reason)
@@ -221,9 +238,7 @@ class ProxiedCalls:
         if child_config is None:
             raise _fastmcp_exceptions.ToolError("MCP child is no longer enabled")
         _require_callable(server_name, original_name)
-        require_fleet_capability(
-            "delegate", self._fleet.config, _child_required_scopes(child_config)
-        )
+        require_fleet_capability("delegate", _child_required_scopes(child_config))
         runtime = self.children.get(server_name)
         if runtime is None:
             raise RuntimeError("MCP child session is not active")
@@ -485,9 +500,7 @@ class ProxiedCalls:
         """Capture generation and authorization checks for queue and preflight waits."""
 
         def recheck(current_generation: int, _secret: str | None) -> None:
-            require_fleet_capability(
-                "delegate", self._fleet.config, _child_required_scopes(child_config)
-            )
+            require_fleet_capability("delegate", _child_required_scopes(child_config))
             if runtime.generation != current_generation or (
                 schema_bound and runtime.generation != generation
             ):
@@ -603,7 +616,7 @@ class ProxiedCalls:
         :meth:`start_children` and forwards the call to that child's live
         ``ClientSession``. Raises if the tool/server is unknown or inactive.
         """
-        require_fleet_capability("delegate", self._fleet.config)
+        require_fleet_capability("delegate")
         logger.info("Calling delegated MCP tool")
         call_arguments = arguments or {}
         assert_bounded_delegated_value(call_arguments)
@@ -662,12 +675,14 @@ class ProxiedCalls:
             "pending": self._refuse_pending_child_call,
             "approval": self._refuse_unapproved_child_call,
         }[_gate_state(server_name, original_name, approval_ref)]
-        result = await sent(
-            server_name,
-            original_name,
-            arguments,
-            timeout=timeout,
-            approval_ref=approval_ref,
+        result = await _refused_before_the_send(
+            sent(
+                server_name,
+                original_name,
+                arguments,
+                timeout=timeout,
+                approval_ref=approval_ref,
+            )
         )
         return _marked(server_name, result)
 
@@ -749,7 +764,7 @@ class ProxiedCalls:
         timeout: float | None,
         approval_ref: str = "",
     ) -> MCPCallToolResult:
-        require_fleet_capability("delegate", self._fleet.config)
+        require_fleet_capability("delegate")
         cfg = self.load_catalog().get(server_name)
         if cfg is None:
             # Nothing was sent to the child, so the outcome is certain: the
@@ -762,9 +777,7 @@ class ProxiedCalls:
             raise _fastmcp_exceptions.ToolError(
                 "Server is not a configured service-credential MCP child"
             )
-        require_fleet_capability(
-            "delegate", self._fleet.config, _child_required_scopes(cfg)
-        )
+        require_fleet_capability("delegate", _child_required_scopes(cfg))
         call_arguments = arguments or {}
         assert_bounded_delegated_value(call_arguments)
         call_timeout = _child_call_timeout(cfg, timeout)
@@ -861,15 +874,13 @@ class ProxiedCalls:
         :meth:`probe_server` call, which DOES run live and per-principal for
         an OAuth-gated server) can call this directly today.
         """
-        require_fleet_capability("delegate", self._fleet.config)
+        require_fleet_capability("delegate")
         cfg = self.load_catalog().get(server_name)
         if cfg is None or not oauth_gated(cfg):
             raise _fastmcp_exceptions.ToolError(
                 "Server is not a configured OAuth-gated remote MCP child"
             )
-        require_fleet_capability(
-            "delegate", self._fleet.config, _child_required_scopes(cfg)
-        )
+        require_fleet_capability("delegate", _child_required_scopes(cfg))
         call_arguments = arguments or {}
         assert_bounded_delegated_value(call_arguments)
         call_timeout = _child_call_timeout(cfg, timeout)
@@ -958,9 +969,7 @@ class ProxiedCalls:
         An unchanged entry stays the same object in a new catalog, so a change of
         another server refuses nothing here.
         """
-        require_fleet_capability(
-            "delegate", self._fleet.config, _child_required_scopes(cfg)
-        )
+        require_fleet_capability("delegate", _child_required_scopes(cfg))
         if (self._catalog() or {}).get(server_name) is not cfg:
             raise _fastmcp_exceptions.ToolError(
                 "MCP child admission changed before dispatch"

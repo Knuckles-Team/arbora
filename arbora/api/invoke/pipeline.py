@@ -104,7 +104,7 @@ from arbora.api.registry import (
 )
 from arbora.core.claims import claim_values, params_digest
 from arbora.core.connector_calls import connector_asked, connector_mark
-from arbora.core.fleet_errors import ToolNotCallable
+from arbora.core.fleet_errors import FleetScopeRequired, ToolNotCallable
 from arbora.security.audit_event import audit_event
 from arbora.security.operation_result import OpError, OpResult
 
@@ -1060,7 +1060,20 @@ async def _dispatch_outcome(call: _Call, audit_ref: str) -> OpResult | OpError:
 
 def _settled_refusal(exc: BaseException) -> OpError | None:
     """A refusal that is certain, however the dispatch path raised it."""
-    return _grouped_refusal(exc) or _engine_response_refusal(exc)
+    return _grouped_refusal(exc) or _single_refusal(exc)
+
+
+def _single_refusal(exc: BaseException) -> OpError | None:
+    """The refusal of the one fault behind a failed dispatch."""
+    return _missing_right(exc) or _engine_response_refusal(exc)
+
+
+def _missing_right(exc: BaseException) -> OpError | None:
+    """The fleet's last check of the caller's rights refused, before anything was sent."""
+    leaves = leaves_of(exc)
+    if len(leaves) != 1 or not isinstance(leaves[0], FleetScopeRequired):
+        return None
+    return OpError("SCOPE_REQUIRED", {"missing_scopes": list(leaves[0].missing)})
 
 
 def _engine_response_refusal(exc: BaseException) -> OpError | None:

@@ -1079,7 +1079,7 @@ class ChildMounts:
         self, server_name: str
     ) -> list[dict[str, _typing.Any]]:
         """Return one child's bounded tools through the served probe cache."""
-        require_fleet_capability("discover", self._fleet.config)
+        require_fleet_capability("discover")
         info = await self.probe_server(server_name)
         if info.get("error"):
             raise RuntimeError("MCP server probe failed")
@@ -1094,7 +1094,7 @@ class ChildMounts:
         timeout: float,
     ) -> _typing.Any:
         """Invoke one original child tool through this served child pool."""
-        require_fleet_capability("delegate", self._fleet.config)
+        require_fleet_capability("delegate")
         assert_bounded_delegated_value(arguments)
         await self.mount_child(server_name)
         public_name = next(
@@ -1116,7 +1116,7 @@ class ChildMounts:
         self, *, server_name: str, uri: str, timeout: float
     ) -> dict[str, str]:
         """Read one text resource through this served child connection."""
-        require_fleet_capability("delegate", self._fleet.config)
+        require_fleet_capability("delegate")
         if not uri or len(uri.encode("utf-8")) > 8_192:
             raise _fastmcp_exceptions.ToolError("MCP resource URI is invalid")
         await self.mount_child(server_name)
@@ -1146,7 +1146,7 @@ class ChildMounts:
         timeout: float,
     ) -> dict[str, _typing.Any]:
         """Render one child prompt through this served child connection."""
-        require_fleet_capability("delegate", self._fleet.config)
+        require_fleet_capability("delegate")
         if not name or len(name.encode("utf-8")) > 1_024:
             raise _fastmcp_exceptions.ToolError("MCP prompt name is invalid")
         assert_bounded_delegated_value(arguments)

@@ -1209,7 +1209,7 @@ class MCPMultiplexer:
         """Authorize one fleet operation kind (``discover``/``delegate``) for the
         current caller — the check the intent tools apply before they search
         or call the fleet."""
-        require_fleet_capability(kind, self._fleet.config)
+        require_fleet_capability(kind)
 
     def session_loaded(self, session_key: str) -> set[str]:
         """The set of prefixed tools loaded (visible) for one session."""
