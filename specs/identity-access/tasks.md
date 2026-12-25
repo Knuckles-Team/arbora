@@ -446,5 +446,12 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
   - Files: `arbora/fleet_tool_call.py`, `arbora/api/domain/mcp_server/backing/context_helpers.py`, `arbora/messaging/service.py`, new: `tests/security/test_caller_in_threads.py`.
   - Accept: `pytest tests/security/test_caller_in_threads.py -q`.
 - [ ] T209 [US1] ARBORA-IDENTITY-R053.1 Remove the fallback to the process session.
+- [ ] T9601 [US1] ARBORA-IDENTITY-R059.1 One sign-in at a provider is one state machine. Size: S, 1 PR, 3 hours.
+- [ ] T9602 [US1] ARBORA-IDENTITY-R059.2 Arbora serves the way back itself. Size: M, 1 PR, 4 hours.
+- [ ] T9603 [US1] ARBORA-IDENTITY-R059.3 The person who began gets the token, and nobody else. Size: M, 1 PR, 4 hours.
+- [ ] T9604 [US1] ARBORA-IDENTITY-R059.4 The token is kept where the installation keeps secrets. Size: M, 1 PR, 4 hours.
+- [ ] T9605 [US1] ARBORA-IDENTITY-R059.5 Every request to a provider goes to a judged address. Size: S, 1 PR, 2 hours.
+- [ ] T9606 [US1] ARBORA-IDENTITY-R059.6 A call without a sign-in says where to sign in, and does not wait. Size: S, 1 PR, 3 hours.
+- [ ] T9607 [US1] ARBORA-IDENTITY-R059 A person connects their account at a third-party server, with and without sign-in at arbora: the real boot in both modes. Size: S, 1 PR, 3 hours.
   - Files: `arbora/mcp_server/served_engine.py` and the background tasks of the host.
   - Release: the release after the current one.
