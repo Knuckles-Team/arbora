@@ -32,6 +32,7 @@ from arbora.fleet.release_gate import RELEASE_URI, ReleaseGate, release_view
 from arbora.fleet.server_class import ServerClass, held_items, policy_for
 from arbora.fleet.server_registry import (
     ServerRegistration,
+    record_refusal,
     registry_faults,
     registry_view,
 )
@@ -400,7 +401,7 @@ def _shown(view: ConfiguredView, name: str) -> dict[str, Any]:
     """The proof of a connector, and the tools that it says it does not serve."""
     withheld = view.withheld.get(name)
     more = {"tools_not_served": withheld} if withheld else {}
-    return {**_proof_row(view, name), **more}
+    return {**_proof_row(view, name), **more, **record_refusal(name)}
 
 
 def _proof_row(view: ConfiguredView, name: str) -> dict[str, Any]:

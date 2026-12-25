@@ -12,6 +12,11 @@ from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops.fleet import handle_fleet_operation, operations
 from arbora.api.registry import Registry
 from arbora.fleet.catalog_items import CatalogItem
+from arbora.fleet.server_registry import (
+    ServerRegistryView,
+    install_registry_view,
+    note_record_refusal,
+)
 from tests.fleet.test_fleet_census_summary import _rows, _served
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.spec("ARBORA-FLEET-R095")]
@@ -83,6 +88,22 @@ async def test_a_pack_that_this_start_has_not_compared_says_so(tmp_path) -> None
     waiting.clear()
     rows = {r["name"]: r for r in (await _call(served, "fleet.servers"))["servers"]}
     assert rows["alpha"]["pack"] == "admitted"
+
+
+@pytest.mark.spec("ARBORA-HOST-R037.7")
+async def test_a_server_says_why_its_release_is_not_recorded(tmp_path) -> None:
+    served, view = _served_two(tmp_path), ServerRegistryView()
+    install_registry_view(view)
+    why = "PACK_OWNER_MISMATCH: the pack is of 'a', the wheel declares ['b']"
+
+    async def told() -> dict[str, str | None]:
+        rows = (await _call(served, "fleet.servers"))["servers"]
+        return {row["name"]: row.get("record_refused") for row in rows}
+
+    note_record_refusal("alpha", why)
+    assert await told() == {"alpha": why, "beta": None, "gamma": None}
+    note_record_refusal("alpha")
+    assert set((await told()).values()) == {None}
 
 
 async def test_servers_query_filters_name_and_pages(tmp_path) -> None:

@@ -201,6 +201,7 @@
 - [ ] T200 [US1] ARBORA-HOST-R037.2 A release that does not match the index is not recorded. Size: S, 1 PR, 1 hour.
 - [ ] T201 [US1] ARBORA-HOST-R037.3 Every connector launch is verified at one gate and fails closed. Size: M, 1 PR, 4 hours.
 - [ ] T9535 [US1] ARBORA-HOST-R037.6 One release has one writer, and equal writes of one moment end well. Size: S, 1 PR, 2 hours.
+- [x] T9641 ARBORA-HOST-R037.7 The status of a server says why its release is not recorded. Bound to tests/fleet/test_delivered_pack.py::test_the_status_names_both_owners_of_a_pack_that_does_not_fit. Size: S.
 - [ ] T202 [US1] ARBORA-HOST-R041.1 The migration records are explicit state machines. Size: M, 1 PR, 4 hours.
 - [ ] T203 [US1] ARBORA-HOST-R041.2 The Web UI identity records are explicit state machines. Size: S, 1 PR, 2 hours.
 - [ ] T204 [US1] ARBORA-HOST-R042 One loop owns the engine client at start; background services start after process start-up. Size: S, 1 PR, 2 hours.

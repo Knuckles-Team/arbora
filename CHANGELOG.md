@@ -24,6 +24,7 @@
 - Arbora takes the finished pack that a connector release brings along, with one request, and checks it against the release. A pack with another digest is refused by name. A connector whose release has no pack is read as before.
 - Arbora refuses the pack of a connector whose wheel declares another connector (`PACK_OWNER_MISMATCH`), and a pack that
   a recorded release does not name (`PACK_NOT_RECORDED`).
+- `fleet.servers` and `fleet.status` say in `record_refused` why the release of a connector can not be recorded. For a pack of another connector both names are there. Before, only the log had them.
 - A start with an unchanged fleet lists no component again. Arbora keeps the list by connector and asks the engine once which packs have changed. A call is always judged by the engine's own record of the tool, never by the kept list.
 - `fleet.servers` shows `not_confirmed` for a connector whose pack this start has not compared with the engine yet. Its tools can be called in the meantime. A start compares all connectors with one answer of the engine and writes nothing when nothing changed.
 - An agent run no longer confirms its own plan, in every mode. While the engine has no experience with an ordinary write, the plan of a run files an approval item and its person decides, once, for exactly that call: in the inbox, or by sending the call with its `plan_ref` from the web client. The same question is one item, a refused call is not asked again, and a run asks about at most 20 calls. `find` shows in `free_in_run` which writes a run does without a question.

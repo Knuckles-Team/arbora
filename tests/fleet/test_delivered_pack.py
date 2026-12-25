@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 from typing import Any
 
@@ -20,6 +21,7 @@ from scion_sdk.artifacts.delivered_pack import (
 )
 from scion_sdk.artifacts.served_pack import build_served_pack
 from scion_sdk.ports.session import TransportEndpoint
+from scion_sdk.runner.errors import ReleaseVerificationError
 from scion_sdk.transports.mcp import McpTransport
 
 from arbora.fleet.delivered import delivered_pack
@@ -196,3 +198,39 @@ async def test_a_wheel_with_the_pack_of_another_connector_is_refused_by_name() -
     with pytest.raises(release_record.ReleaseRecordRefused) as refused:
         await recorder._published(served)
     assert refused.value.code == "PACK_OWNER_MISMATCH"
+
+
+class _Demo:
+    """A server that shows the release of the package ``demo``."""
+
+    async def list_resources(self) -> list[Any]:
+        return [SimpleNamespace(uri="connector://release")]
+
+    async def read_resource(self, _uri: str) -> str:
+        return json.dumps(
+            {"distribution": "demo", "version": "1.0.0", "content_sha256": "a" * 64}
+        )
+
+
+@pytest.mark.spec("ARBORA-HOST-R037.7")
+@pytest.mark.parametrize("way", ["prove", "admit"])
+async def test_the_status_names_both_owners_of_a_pack_that_does_not_fit(
+    way: str,
+) -> None:
+    from arbora.fleet.configured_fleet import ConfiguredView
+    from arbora.fleet.release_gate import ReleaseGate
+    from arbora.fleet.release_record import ReleaseRecorder
+    from arbora.fleet.server_registry import install_registry_view, record_refusal
+
+    async def none(*_asked: Any) -> frozenset[str]:
+        return frozenset()
+
+    install_registry_view(ConfiguredView({}))
+    recorder = ReleaseRecorder(index=_published(await _document(), "other-mcp"))
+    pins: Any = SimpleNamespace(pinned_digests=none)
+    gate = ReleaseGate(recorder, none, none, pins)
+    with pytest.raises(ReleaseVerificationError, match="RELEASE_PIN_MISSING"):
+        await getattr(gate, way)(_Demo(), "other-mcp")
+    told = record_refusal("other-mcp")["record_refused"]
+    assert told.startswith("PACK_OWNER_MISMATCH: ")
+    assert "'demo-mcp'" in told and "'other-mcp'" in told

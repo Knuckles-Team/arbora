@@ -46,6 +46,8 @@ from scion_sdk.manifest.release_digest import (
 )
 from scion_sdk.ports.release_pins import ReleasePins
 
+from arbora.fleet.server_registry import note_record_refusal
+
 logger = logging.getLogger(__name__)
 
 __all__ = [
@@ -69,17 +71,32 @@ GATHER_READS_S = 0.02
 _LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1"})
 _HEX = re.compile(r"[0-9a-f]{64}\Z")
 #: A git commit digest: 40 (SHA-1) or 64 (SHA-256) lowercase hex characters.
+#: The words of a refusal can hold names out of a wheel.
+_MAX_DETAIL = 300
 _COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 #: One ``Project-URL: <label>, <value>`` line of a wheel's METADATA.
 _PROJECT_URL = re.compile(r"^Project-URL:[ \t]*([^,]+),[ \t]*(.+)$", re.MULTILINE)
 
 
 class ReleaseRecordRefused(RuntimeError):
-    """A release could not be recorded; ``code`` is the stable reason."""
+    """A release could not be recorded; ``code`` is the stable reason.
 
-    def __init__(self, code: str) -> None:
+    ``detail`` says in words what does not fit, for the status (ARBORA-HOST-R037.7).
+    """
+
+    def __init__(self, code: str, detail: str = "") -> None:
         super().__init__(code)
         self.code = code
+        self.detail = detail[:_MAX_DETAIL]
+
+    @property
+    def text(self) -> str:
+        return ": ".join(filter(None, (self.code, self.detail)))
+
+    @property
+    def report(self) -> dict[str, str]:
+        told = {"detail": self.detail} if self.detail else {}
+        return {"state": "not_recorded", "code": self.code, **told}
 
 
 @dataclass(frozen=True, slots=True)
@@ -177,7 +194,8 @@ def _pack_pins(wheel: Path) -> Any:
     try:
         return wheel_pack_pins(wheel)
     except DeliveredPackError as fault:
-        raise ReleaseRecordRefused(fault.code) from None
+        detail = str(fault).removeprefix(f"{fault.code}: ")
+        raise ReleaseRecordRefused(fault.code, detail) from None
 
 
 def _normalised(name: str) -> str:
@@ -479,7 +497,9 @@ class ReleaseRecorder:
             release = self.pending.get(key) or await self._published(served)
         except ReleaseRecordRefused as refused:
             _not_recorded(served, refused)
+            note_record_refusal(connector, refused.text)
             return frozenset()
+        note_record_refusal(connector)
         release = self.pending.setdefault(key, release)
         release.connectors.add(connector)
         self.waiting = True
@@ -565,7 +585,7 @@ class ReleaseRecorder:
             await self.store(release, send, source_index)
         except ReleaseRecordRefused as refused:
             _not_recorded(served, refused)
-            return {"state": "not_recorded", "code": refused.code}
+            return refused.report
         return {"state": "recorded", "release": release.node}
 
 
@@ -588,5 +608,5 @@ def _not_recorded(served: ReleaseEvidence, refused: ReleaseRecordRefused) -> Non
         "%s %s: release not recorded: %s",
         served.distribution,
         served.version,
-        refused.code,
+        refused.text,
     )

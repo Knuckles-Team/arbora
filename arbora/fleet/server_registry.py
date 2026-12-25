@@ -56,6 +56,8 @@ __all__ = [
     "ServerRegistry",
     "ServerRegistryView",
     "install_registry_view",
+    "note_record_refusal",
+    "record_refusal",
     "registration_digest",
     "registration_node",
     "registry_view",
@@ -354,6 +356,8 @@ class ServerRegistryView:
         self.faults: dict[str, str] = {}
         #: The servers whose listener key is refused or missing, with the code.
         self.listener_keys: dict[str, str] = {}
+        #: Why the release of a server can not be recorded, in words (ARBORA-HOST-R037.7).
+        self.record_refused: dict[str, str] = {}
         #: The digest of each refused key, to notice when it was replaced.
         self.refused_keys: dict[str, bytes] = {}
         #: The tools that a connector says it does not serve, and why (R101.50).
@@ -376,6 +380,7 @@ class ServerRegistryView:
         """Take a new record; its server may be tried again with its key."""
         self.listener_keys.pop(registration.name, None)
         self.withheld.pop(registration.name, None)
+        self.record_refused.pop(registration.name, None)
         with self._lock:
             self._by_name[registration.name] = registration
 
@@ -414,6 +419,23 @@ def install_registry_view(view: ServerRegistryView | None) -> None:
 def registry_view() -> ServerRegistryView | None:
     """The process's registry view, or ``None`` when no registry is bound."""
     return _installed
+
+
+def note_record_refusal(server: str, why: str = "") -> None:
+    """Keep for the status why the release of a server can not be recorded; empty: it can."""
+    view = registry_view()
+    if view is None:
+        return
+    view.record_refused.pop(server, None)
+    if why:
+        view.record_refused[server] = why
+
+
+def record_refusal(server: str) -> dict[str, str]:
+    """The field ``record_refused`` for the status of a server; empty without a refusal."""
+    view = registry_view()
+    why = view.record_refused.get(server, "") if view is not None else ""
+    return {"record_refused": why} if why else {}
 
 
 def registered_names() -> frozenset[str]:

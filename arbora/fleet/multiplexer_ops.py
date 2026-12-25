@@ -32,6 +32,7 @@ from arbora.fleet.release_proof import (
     known_facts,
     release_fields,
 )
+from arbora.fleet.server_registry import record_refusal
 from arbora.fleet.server_report import class_row, no_probe, registered_names
 from arbora.fleet.session_loads import LoadCapExceeded, SessionLoads
 
@@ -763,7 +764,7 @@ class MultiplexerOps(PinOperations):
             if error is not None:
                 row["probe_error"] = error
             row.update(class_row(name, self._probe_for(name)))
-            row.update(release_fields(name))
+            row.update(release_fields(name) | record_refusal(name))
             terms = query.lower().split()
             if terms and not any(
                 t in f"{name} {row['description']}".lower() for t in terms
