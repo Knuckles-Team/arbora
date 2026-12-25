@@ -159,7 +159,7 @@ SENDERS = {
     "api/ops/development_effects.py::_sent": "unpacked for FleetCaller.call, so fleet.call checks it",
     "mcp_server/fleet_composition.py::LateFleetGateway.call": "the gateway itself, bound late",
     "fleet/child_mounts.py::ChildMounts.__init__": "the transport under the gateway",
-    "fleet/child_mounts.py::ChildMounts.delegate_server_tool": "the transport under the gateway",
+    "fleet/child_mounts.py::ChildMounts._call_shared": "the transport under the gateway",
     "fleet/child_resilience.py::ChildRuntime._send_tool.invoke": "the transport under the gateway",
     "fleet/multiplexer.py::MCPMultiplexer.__init__": "the transport under the gateway",
     "fleet/multiplexer.py::MCPMultiplexer.call_proxied_tool": "the transport under the gateway",
