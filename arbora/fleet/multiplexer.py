@@ -113,7 +113,7 @@ logger = logging.getLogger("mcp_multiplexer")
 _CONFIG_MAX_BYTES = 4 * 1024 * 1024
 #: What the record of a connector in the engine says about its connection; the fields are
 #: those of the fleet file (:mod:`arbora.fleet.entry_fields`).
-_ENGINE_CONFIG_FIELDS = CONNECTION_FIELDS.keys() | {
+_ENGINE_CONFIG_FIELDS = frozenset(CONNECTION_FIELDS) | {
     "transport",
     "headers",
     "oauth_provider",

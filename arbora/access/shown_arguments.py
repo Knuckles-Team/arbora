@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from functools import partial
 from heapq import nsmallest
 from itertools import accumulate, chain, filterfalse, starmap
+from types import MappingProxyType
 from typing import Any
 
 from scion_sdk.mcp.secret_arguments import (
@@ -88,11 +89,13 @@ _FLEET_CALL = "fleet.call"
 _ARGUMENTS = "arguments."
 _ADMIT = "fleet.server.admit"
 #: What else an administrator does with a confirmation of tools.
-_VISIBLE = {
-    "visible to everybody who may use the server": (
-        "the names, descriptions and parameters of the tools named here"
-    )
-}
+_VISIBLE = MappingProxyType(
+    {
+        "visible to everybody who may use the server": (
+            "the names, descriptions and parameters of the tools named here"
+        )
+    }
+)
 #: Rows that stand last among their like, behind the tools that run without a question.
 _EFFECTS = "effects."
 #: Stands beside a call whose values the approver can not read.

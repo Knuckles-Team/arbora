@@ -15,7 +15,6 @@ from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from arbora.core.environment import read_env
-from arbora.core.settings import RuntimeConfig
 
 if TYPE_CHECKING:
     import httpx
@@ -151,13 +150,12 @@ class RemoteOAuthBrokers:
         from arbora.fleet.remote_oauth_broker import RemoteOAuthBroker
         from arbora.fleet.remote_oauth_tokens import ProviderDescriptor
 
-        config = self._config or RuntimeConfig()
         store, accounts = self._kept()
         return RemoteOAuthBroker(
             str(cfg.get("name", "")),
             ProviderDescriptor(**cfg["oauth_provider"]),
             store,
-            partial(_provider_client, dict(cfg), config),
+            partial(_provider_client, dict(cfg), self._config),
             accounts=accounts,
         )
 

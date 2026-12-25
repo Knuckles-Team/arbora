@@ -160,6 +160,16 @@ def test_a_record_does_not_run_without_the_fields_of_its_lost_entry(
     assert known_missing(lost) == ("disabledTools",)
 
 
+def test_a_field_that_the_file_names_later_is_recorded_too(tmp_path: Path) -> None:
+    engine = FakeEngine()
+    registry = _registry(engine, _start(tmp_path, engine, notes=INSIDE))
+    registry.set_desired("notes", "disabled", actor="person:admin")
+    registry.set_desired("notes", "enabled", actor="person:admin")
+    _start(tmp_path, engine, notes={**INSIDE, "disabledTools": ["write"]})
+    body = json.loads(next(iter(engine.nodes.values()))["body_json"])
+    assert body["settings"] == ["disabledTools"]
+
+
 @pytest.mark.parametrize("params", [FleetServerRegisterParams, FleetServerUpdateParams])
 @pytest.mark.parametrize("field", ["credential_owner", "settings", "definitions"])
 def test_no_request_names_what_only_the_file_can(params: Any, field: str) -> None:

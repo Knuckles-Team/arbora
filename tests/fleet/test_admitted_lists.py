@@ -12,6 +12,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from starlette.responses import JSONResponse
@@ -23,12 +24,15 @@ from arbora.fleet.admitted_lists import admitted_lists, confirmed_definitions
 from arbora.fleet.asked_calls import AskedCalls
 from arbora.fleet.catalog_items import CatalogItem
 from arbora.fleet.catalog_sources import CombinedFleetSource, tools_told_to_one
+from arbora.fleet.listener_key import _note_sign_in
 from arbora.fleet.release_proof import tool_effect
 from arbora.fleet.server_registry import (
     RegistryRefused,
+    ServerRegistration,
     ServerRegistry,
     ServerRegistryView,
     install_registry_view,
+    registry_view,
 )
 from arbora.fleet.server_report import what_to_confirm
 from tests.fleet.external_support import FakeEngine, serve
@@ -154,6 +158,30 @@ async def test_the_list_is_there_after_a_restart(house) -> None:
     assert await house.catalog() == before
 
 
+async def test_an_admission_keeps_the_limits_of_the_file(house) -> None:
+    house.entry["timeout"] = 7
+    await house.admits({"read": "read"})
+    house.start()
+    assert house.registry.get("notes").child_config()["timeout"] == 7
+
+
+async def test_a_server_that_is_switched_off_lists_nothing(house) -> None:
+    await house.admits({"read": "read"})
+    house.registry.set_desired("notes", "disabled", actor="person:admin")
+    assert admitted_lists() == {}
+
+
+async def test_the_pack_of_a_connector_takes_the_place_of_the_list(
+    tmp_path: Path,
+) -> None:
+    house = _House(tmp_path, "connector")
+    await house.admits({"read": "read"})
+    view, found = registry_view(), house.registry.get("notes")
+    assert view is not None and found is not None and admitted_lists()
+    view.put(found.model_copy(update={"has_pack": True}))
+    assert admitted_lists() == {}
+
+
 async def test_another_address_has_to_be_confirmed_again(house) -> None:
     await house.admits({"read": "read"})
     moved = "https://other.example/mcp"
@@ -229,6 +257,35 @@ async def test_a_pending_server_is_never_asked_with_an_account(
     assert "mcp_config.json" in said["next_step"]
     assert said["class"] == "pending"
     assert closed.sent and all(b"authorization" not in sent for sent in closed.sent)
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.61")
+async def test_a_declared_login_provider_is_known_without_a_question(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    file = {"mcpServers": {"other": {**NOTES, "oauth_provider": PROVIDER}}}
+    (tmp_path / "mcp_config.json").write_text(json.dumps(file))
+    monkeypatch.setenv("ARBORA_CONFIG_DIR", str(tmp_path))
+    admin, mux = _admin(_empty_registry())
+    probe = AsyncMock()
+    monkeypatch.setattr(mux, "probe_server", probe)
+    auth = {"kind": "oauth", "oauth_provider": PROVIDER}
+    said = await admin.register(CALLER, {"name": "notes", **NOTES, "auth": auth})
+    assert said["reason"] == "tools are listed only after a sign-in"
+    probe.assert_not_called()
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.61")
+@pytest.mark.parametrize("kind", ["pending", "connector", "external"])
+def test_only_a_pending_server_is_noted_and_a_change_ends_it(kind: Any) -> None:
+    _empty_registry()
+    view = registry_view()
+    assert view is not None
+    found = ServerRegistration(name="notes", kind=kind, url=NOTES["url"])
+    _note_sign_in(found, SimpleNamespace(status_code=401))
+    assert view.asks_for_a_sign_in == {"pending": {"notes"}}.get(kind, set())
+    view.put(found)
+    assert view.asks_for_a_sign_in == set()
 
 
 @pytest.mark.spec("ARBORA-FLEET-R101.61")

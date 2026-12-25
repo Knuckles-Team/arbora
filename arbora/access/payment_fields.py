@@ -13,6 +13,7 @@ import re
 import unicodedata
 from collections.abc import Iterator, Mapping
 from itertools import chain
+from types import MappingProxyType
 from typing import Any, NamedTuple
 
 from arbora.access.currency_codes import CURRENCY_CODES
@@ -37,12 +38,14 @@ _NUMBER = re.compile(
 )
 _IS_CODE = re.compile(_CODE)
 _NOT_FOUND = "none found by its name; read the arguments"
-_NAMED = {
-    "amount": "Amount",
-    "currency": "Currency",
-    "recipient": "Recipient",
-    "paid_from": "Paid from",
-}
+_NAMED = MappingProxyType(
+    {
+        "amount": "Amount",
+        "currency": "Currency",
+        "recipient": "Recipient",
+        "paid_from": "Paid from",
+    }
+)
 _MOST_NAMES, _LONGEST_NAME = 3, 80
 
 

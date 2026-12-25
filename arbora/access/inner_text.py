@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Collection, Iterable, Iterator, Mapping
+from types import MappingProxyType
 from typing import Any
 
 from scion_sdk.mcp.secret_arguments import mask_values, secret_values
@@ -25,7 +26,7 @@ MASK = "[REDACTED_SECRET]"
 _HOLDS_VALUES = re.compile(r'\s*(?:\{|\[\s*[\[{"])')
 _IN_A_TEXT = re.compile(r'\s*"\s*(?:\{|\[)')
 #: A line break as an approval item writes it out.
-_WRITTEN_OUT = {"n": "\n", "r": "\r", "t": "\t"}
+_WRITTEN_OUT = MappingProxyType({"n": "\n", "r": "\r", "t": "\t"})
 #: An argument that holds all the others as one text.
 _WHOLE_BODY = "params_json"
 _DEEPEST = 64
