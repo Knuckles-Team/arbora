@@ -35,7 +35,15 @@ _SSE = "/sse"
 _REFERENCE = re.compile(r"^(?:env|vault|secret)://.+$", re.DOTALL)
 _TEMPLATE = re.compile(r"\$\{(?:env:)?([A-Za-z_][A-Za-z0-9_]*)\}")
 #: The parts of a declaration that arbora expands.
-_EXPANDED = ("url", "command", "args", "headers", "env", "listener_key_ref")
+_EXPANDED = (
+    "url",
+    "command",
+    "args",
+    "headers",
+    "env",
+    "listener_key_ref",
+    "voucher_key_ref",
+)
 
 #: What an operator changes when a server needs a secret.
 REFERENCE_HINT = (

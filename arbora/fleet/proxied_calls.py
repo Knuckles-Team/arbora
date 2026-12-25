@@ -18,7 +18,10 @@ if _typing.TYPE_CHECKING:
 import arbora.fleet.child_resilience as _child_resilience
 from arbora.api.domain.finance.order_outlet import guard_child_call
 from arbora.api.domain.fleet.approval_meta import approval_call_kwargs
+from arbora.api.domain.fleet.approval_proof_models import ProofRefused
 from arbora.core.connector_calls import error_text_logged
+from arbora.fleet.approval_voucher import voucher_for
+from arbora.fleet.child_outcome import answer_expected
 from arbora.fleet.child_payload_bounds import (
     _child_error_result,
     _child_failure_result,
@@ -126,6 +129,14 @@ def _refused_unsent(changed: str) -> MCPCallToolResult:
     return _classified_child_error(
         "UNAVAILABLE",
         f"nothing was sent; changed since the call was admitted: {changed}",
+    )
+
+
+def _refused_unproven(server: str, refused: ProofRefused) -> MCPCallToolResult:
+    """The approval of this call does not count; the reason is for the log only."""
+    logger.warning("%s: no voucher for the call: %s", server, refused.reason)
+    return _classified_child_error(
+        refused.code, "nothing was sent: the approval of this call does not count now"
     )
 
 
@@ -1023,6 +1034,25 @@ class ProxiedCalls:
             )
         return selected
 
+    async def _vouched(
+        self,
+        server_name: str,
+        session: _typing.Any,
+        original_name: str,
+        arguments: dict[str, _typing.Any],
+    ) -> tuple[str, MCPCallToolResult | None]:
+        """The voucher of the call, or why nothing may be sent now."""
+        from arbora.fleet.gateway_ops import changed_since_admission
+
+        try:
+            voucher = await voucher_for(
+                self._fleet.voucher_keys, session, original_name, arguments
+            )
+        except ProofRefused as refused:
+            return "", _refused_unproven(server_name, refused)
+        changed = await changed_since_admission()
+        return voucher, _refused_unsent(changed) if changed else None
+
     async def _invoke_oauth_tool(
         self,
         session: _typing.Any,
@@ -1045,7 +1075,6 @@ class ProxiedCalls:
         selected_disclosure = self._admitted_disclosure(descriptor, original_name)
 
         from arbora.fleet.gateway_ops import (
-            changed_since_admission,
             check_native_transport,
         )
 
@@ -1064,13 +1093,18 @@ class ProxiedCalls:
                 arguments,
                 before_oauth_provider_call,
             )
-        changed = await changed_since_admission()
-        if changed:
-            return _refused_unsent(changed)
+        voucher, refused = await self._vouched(
+            server_name, session, original_name, arguments
+        )
+        if refused is not None:
+            return refused
         before_oauth_provider_call()
         # ARBORA-FLEET-R077: a plan-confirmed call arms this dedicated session
         # to accept the connector's confirmation, as the pooled path does.
         async with self._fleet.confirmations.armed(session, original_name):
-            return await session.call_tool(
-                original_name, arguments, **approval_call_kwargs(approval_ref)
-            )
+            with answer_expected(descriptor):
+                return await session.call_tool(
+                    original_name,
+                    arguments,
+                    **approval_call_kwargs(approval_ref, voucher),
+                )

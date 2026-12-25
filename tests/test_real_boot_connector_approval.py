@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sys
 import uuid
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -40,11 +42,20 @@ from tests.test_real_boot_governance import PERSON_ROLES, Door
 
 __all__ = ["pytestmark"]
 
+#: A connector without an identity of its own, which believes only arbora's voucher.
+STARTED = "wiper"
 UNDECLARED = ("_boot_undeclared_connector.py", *FIXTURES[0][1:])
 
 
 @pytest.fixture(scope="module")
-def people() -> Iterator[dict[str, Any]]:
+def people(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, Any]]:
+    effects = tmp_path_factory.mktemp("wiper") / "effects"
+    effects.touch()
+    started = {
+        "command": sys.executable,
+        "args": [str(Path(__file__).parent / "_voucher_connector.py")],
+        "env": {"EFFECTS": str(effects)},
+    }
     held: dict[str, Any] = {}
 
     def two_people(value: dict[str, Any]) -> None:
@@ -54,6 +65,7 @@ def people() -> Iterator[dict[str, Any]]:
 
     with pytest.MonkeyPatch.context() as patched:
         patched.setattr(test_real_boot, "FIXTURES", (UNDECLARED, *FIXTURES[1:]))
+        patched.setattr(test_real_boot, "MORE_SERVERS", {STARTED: started})
         with _booted_stack(
             before_serve=two_people, signer_grants=(f"tenant:{TENANT}",)
         ) as stack:
@@ -66,11 +78,18 @@ def people() -> Iterator[dict[str, Any]]:
                 "asks": person(AGENT),
                 "decides": person(OWNER),
                 "stack": stack,
+                "effects": effects,
             }
 
 
 def call(name: str, tool: str = "erase") -> dict[str, Any]:
     params = {"server": CONNECTOR, "tool": tool, "arguments": {"name": name}}
+    return {**params, "require_plan": True}
+
+
+def wipe(path: str) -> dict[str, Any]:
+    """A destructive call of the connector that arbora starts itself."""
+    params = {"server": STARTED, "tool": "wipe", "arguments": {"path": path}}
     return {**params, "require_plan": True}
 
 
@@ -88,6 +107,11 @@ def runs(door: Door) -> str:
     return str(door.answer("fleet.call", params, **once()))
 
 
+def values_shown(read: dict[str, Any]) -> set[str]:
+    """What the approver reads as the values of the tool's own arguments."""
+    return {value for name, value in read.items() if name.startswith("arguments.")}
+
+
 def approved(people: dict[str, Any], arguments: dict[str, Any]) -> dict[str, str]:
     """The plan of ``arguments``, after the other person has read and approved it."""
     asks, decides = people["asks"], people["decides"]
@@ -101,9 +125,9 @@ def approved(people: dict[str, Any], arguments: dict[str, Any]) -> dict[str, str
     wanted = {"approval_id": waiting["details"]["approval_id"]}
     item = decides.answer("approvals.get", wanted)["item"]
     tool = arguments["tool"]
-    assert item["action_class"] == f"fleet.call:{CONNECTOR}:{tool}", item
+    assert item["action_class"] == f"fleet.call:{arguments['server']}:{tool}", item
     read = json.loads(item["request"]["arguments"])
-    assert (read["tool"], read["arguments.name"]) == (tool, "[NOT_SHOWN]"), read
+    assert (read["tool"], values_shown(read)) == (tool, {"[NOT_SHOWN]"}), read
     decision = {"decision": "approved", "reason": "checked"}
     decision["plan_digest"] = item["plan_digest"]
     decided = decides.answer("approvals.decide", {**wanted, **decision}, **once())
@@ -154,6 +178,20 @@ def test_a_person_approves_one_call_and_it_runs_once(people: dict[str, Any]) -> 
     note = "This call already ran. Its result is not kept."
     assert again == {"already_done": True, "note": note}
     assert "runs:1" in runs(asks)
+
+
+@pytest.mark.spec("ARBORA-FLEET-R103.5")
+def test_a_started_connector_believes_the_approval_of_the_other_person(
+    people: dict[str, Any],
+) -> None:
+    """Without the approval nothing happens; with it the connector does it once."""
+    asks, effects = people["asks"], people["effects"]
+    plan = approved(people, wipe("/one"))
+    assert effects.read_text() == ""
+    assert "wiped" in str(asks.answer("fleet.call", wipe("/one"), **plan, **once()))
+    again = asks.answer("fleet.call", wipe("/one"), **plan, **once())
+    assert again["already_done"] is True, again
+    assert effects.read_text().split() == ["/one"]
 
 
 @pytest.mark.spec("ARBORA-OPS-R070.1")

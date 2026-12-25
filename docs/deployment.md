@@ -241,6 +241,26 @@ address only. When the key is missing or wrong, only this connector is refused, 
 a minute, or use `fleet.server.enable`. The key is no
 sign-in: who may use the connector is decided as without it.
 
+### Approved calls of a connector
+
+A connector runs a tool that destroys something only with an approval that it can check.
+There are three ways:
+
+- Arbora starts the connector itself (`command`). There is nothing to set: arbora gives each
+  process a new key at its start and signs each approved call with it.
+- The connector listens on a port. Start it with a random key of 32 to 256 characters
+  (`A-Z a-z 0-9 _ -`) in its setting `CONNECTOR_APPROVAL_VOUCHER_KEY`, and name the Arbora
+  setting with the same key in the connector's entry as `voucher_key_ref`. Use another value
+  than the listener key, and one key for each connector. When the connector calls itself by
+  another name than its entry, set `CONNECTOR_APPROVAL_CONNECTOR` to the name of the entry.
+- The connector has an identity of its own (`connectorApprovals` of the chart). Then it asks
+  arbora for each approval, and no key is needed.
+
+Whoever has the key can approve every call of this connector. Without any of the three the
+connector refuses such a call, and arbora answers `CHILD_NOT_EXECUTED`: nothing was done.
+`INDETERMINATE` means that the connector stopped answering during the call. Look at the
+target before you repeat it.
+
 `tests/test_real_boot.py` runs these steps against a real engine.
 
 ## The key for reviewed calls

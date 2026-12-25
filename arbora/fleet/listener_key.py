@@ -36,6 +36,7 @@ __all__ = [
     "key_refusal",
     "keyed_auth",
     "names_key_refusal",
+    "read_named_key",
     "require_key_accepted",
     "take_replaced_key",
 ]
@@ -153,14 +154,18 @@ def _registered_at(url: str) -> ServerRegistration | None:
 
 
 def _read_key(registration: ServerRegistration, config: RuntimeConfig) -> str:
+    return read_named_key(registration, registration.listener_key_ref, config)
+
+
+def read_named_key(
+    registration: ServerRegistration, reference: str, config: RuntimeConfig
+) -> str:
     """The value of the setting; only the deployment's fleet file can name one."""
     from arbora.fleet.child_transport import resolve_runtime_value
 
     if undeclared_inputs(registration.child_config()):
         raise RuntimeError("the fleet file does not give this setting to the server")
-    key = resolve_runtime_value(
-        registration.listener_key_ref, sensitive=True, config=config
-    )
+    key = resolve_runtime_value(reference, sensitive=True, config=config)
     if not (key and key.isascii()):
         raise RuntimeError("the setting holds no usable key")
     return key

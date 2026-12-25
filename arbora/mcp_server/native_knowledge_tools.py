@@ -16,6 +16,7 @@ import functools
 import hashlib
 import json
 from collections.abc import Callable, Mapping
+from types import MappingProxyType
 from typing import Any
 
 from arbora.pin_lag.meristem import knowledge_tools as _harness_contract
@@ -29,13 +30,15 @@ _GO_ON = "The report is not filed. Go on with your task; do not send it again."
 
 #: The engine does not know a run of arbora before it ends (ARBORA-OPS-R950.2). The harness
 #: refuses a run without the tool, so it stays there and says so.
-_NOT_YET: Mapping[str, dict[str, str]] = {
-    "FLAG_RUN_UNKNOWN": {
-        "code": "NOT_AVAILABLE",
-        "next": "Flags can not be filed from a run in this version. Name what is wrong "
-        "in your answer instead, and do not send the flag again.",
+_NOT_YET: Mapping[str, dict[str, str]] = MappingProxyType(
+    {
+        "FLAG_RUN_UNKNOWN": {
+            "code": "NOT_AVAILABLE",
+            "next": "Flags can not be filed from a run in this version. Name what is wrong "
+            "in your answer instead, and do not send the flag again.",
+        }
     }
-}
+)
 
 #: One served call: ``(verb name, kwargs) -> envelope`` through the run's identity.
 IntentCall = Callable[[str, dict[str, Any]], Any]

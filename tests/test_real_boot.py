@@ -36,7 +36,7 @@ import threading
 import time
 import uuid
 import zipfile
-from collections.abc import AsyncIterator, Callable, Iterable, Iterator
+from collections.abc import AsyncIterator, Callable, Iterable, Iterator, Mapping
 from functools import partial
 from pathlib import Path
 from typing import Any, cast
@@ -97,6 +97,8 @@ FIXTURES: tuple[tuple[str, str, str], ...] = (
     ("_boot_connector.py", "boot_echo_mcp", "boot-echo-mcp"),
     ("_boot_ingest_connector.py", "boot_ingest_mcp", "boot-ingest-mcp"),
 )
+#: Further entries of the fleet file; a boot that wants some replaces this.
+MORE_SERVERS: Mapping[str, Any] = {}
 FIXTURE_WHEEL_VERSION = "0.1.0"
 PROCESS_SUBJECT = "arbora-process"
 #: Graph administration plus the exact capabilities Arbora needs to provision
@@ -1234,6 +1236,7 @@ def _do_booted_stack(
                             "url": f"http://127.0.0.1:{ingest_port}/mcp",
                             "transport": "streamable-http",
                         },
+                        **MORE_SERVERS,
                     }
                 }
             )

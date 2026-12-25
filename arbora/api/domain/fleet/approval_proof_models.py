@@ -36,6 +36,9 @@ class ApprovedPlan:
     binding: Any
     #: The class whose approval rule gated the plan, when it is not the operation itself.
     action_class: str = ""
+    #: The person at the machine of an installation without sign-in asked for the call,
+    #: not somebody on the network, and not a run.
+    by_local_person: bool = False
 
 
 class RedeemRequest(BaseModel):

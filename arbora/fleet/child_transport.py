@@ -21,6 +21,7 @@ from mcp.client.session import ClientSession, IncomingMessage, MessageHandlerFnT
 
 from arbora.core.environment import inherited_environment, read_reference
 from arbora.core.settings import RuntimeConfig
+from arbora.fleet.approval_voucher import new_key, with_child_key
 from arbora.fleet.listener_key import ListenerKeyAuth, names_key_refusal
 from arbora.fleet.protocol_compat import mcp_types_module
 
@@ -1084,6 +1085,7 @@ class ChildTransport:
         generation_secret: str | None,
         stack: contextlib.AsyncExitStack,
         policy: ConnectionPolicy = _CONNECTOR_POLICY,
+        voucher_key: str = "",
     ) -> tuple[_typing.Any, _typing.Any]:
         command, args, configured_env = self._validate_local_child_command_and_args(
             command, cfg, self._fleet.config
@@ -1097,7 +1099,9 @@ class ChildTransport:
             stack,
         )
         server_params = StdioServerParameters(
-            command=command, args=args, env=merged_env
+            command=command,
+            args=args,
+            env=with_child_key(merged_env, policy, voucher_key),
         )
         self._verify_child_runtime_policy_before_spawn(runtime_policy)
         return await self._open_stdio_child_transport(server_params, stack)
@@ -1262,6 +1266,7 @@ class ChildTransport:
             cfg, is_remote, stack, initialization_timeout
         )
 
+        voucher_key = ""
         if is_remote:
             read_stream, write_stream = await self._open_remote_child_session_streams(
                 {"name": server_name, **cfg},
@@ -1271,6 +1276,7 @@ class ChildTransport:
                 policy,
             )
         else:
+            voucher_key = new_key()
             read_stream, write_stream = await self._open_local_child_session_streams(
                 cfg,
                 command,
@@ -1279,6 +1285,7 @@ class ChildTransport:
                 generation_secret,
                 stack,
                 policy,
+                voucher_key,
             )
 
         holder: list[_typing.Any] = []
@@ -1305,6 +1312,7 @@ class ChildTransport:
         # Before any tool list or call: a connector passes the release gate; any
         # other server must not claim to be one.
         await self._admit_release(server_name, session, policy)
+        self._fleet.voucher_keys.keep(session, policy, voucher_key, self._fleet.config)
         # Production capability state is read directly from the live
         # _child_resilience.ChildRuntime session pool. A retired runtime can finish a late
         # reconnect after a catalog epoch changes, so this transport-open path

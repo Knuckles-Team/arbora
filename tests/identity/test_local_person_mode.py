@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import sys
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -32,6 +33,11 @@ SERVER = "tiny-local"
 PLAN = re.compile(r"arbora_plan:[0-9a-f]{48}")
 
 
+def _wipe(path: str) -> dict[str, Any]:
+    """A destructive call of the connector that arbora starts itself."""
+    return {"server": "wiper", "tool": "wipe", "arguments": {"path": path}}
+
+
 def _write(key: str) -> dict[str, Any]:
     return {"server": SERVER, "tool": "write_note", "arguments": {"key": key}}
 
@@ -43,6 +49,11 @@ class _Local:
     stack: dict[str, Any]
     page: httpx.Client
     calls: list[str] = field(default_factory=list)
+
+    def wiped(self) -> list[str]:
+        """What the destructive tool of the started connector has done."""
+        effects = Path(self.stack["root"]) / "effects"
+        return effects.read_text().split() if effects.exists() else []
 
     def ask(
         self, op: str, params: dict[str, Any], plan: str = "", *, page: bool = True
@@ -103,9 +114,14 @@ def local(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_Local]:
         "ARBORA_WEBUI_PORT": str(port),
     }
     address = f"http://127.0.0.1:{port}"
+    connector = {
+        "command": sys.executable,
+        "args": [str(Path(__file__).parent.parent / "_voucher_connector.py")],
+        "env": {"EFFECTS": str(root / "effects")},
+    }
     with (
         serve(mcp_app(_tiny_server(calls))) as server,
-        anonymous_boot(root, **settings) as stack,
+        anonymous_boot(root, servers={"wiper": connector}, **settings) as stack,
         httpx.Client(base_url=address, timeout=120, trust_env=False) as page,
     ):
         page.headers["origin"] = address
@@ -172,6 +188,32 @@ def test_a_write_needs_only_its_confirmation(local: _Local, page: bool) -> None:
     assert any("status=ok" in entry for entry in entries), entries
 
 
+@pytest.mark.spec("ARBORA-FLEET-R103.5")
+@pytest.mark.parametrize("page", [True, False], ids=["page", "secret"])
+def test_a_connector_believes_the_approval_of_the_local_person(
+    local: _Local, page: bool
+) -> None:
+    """The connector has no identity and no issuer; arbora signs the approved call."""
+    params = _wipe(f"/own-{page}")
+    asked: list[dict[str, Any]] = []
+
+    def known() -> bool:
+        asked.append(local.ask("fleet.call", params, page=page))
+        return asked[-1]["error"]["code"] not in {"UNAVAILABLE", "UNKNOWN_TOOL"}
+
+    _wait(known, timeout=120, what="the started connector")
+    assert asked[-1]["error"]["code"] == "CONFIRMATION_REQUIRED", asked[-1]
+    plan = asked[-1]["error"]["details"]["plan_ref"]
+    before = local.wiped()
+    done = local.ask("fleet.call", params, plan, page=page)
+    assert done["ok"] is True, f"{done}\n{local.logs()}"
+    assert local.wiped() == [*before, f"/own-{page}"]
+    again = local.ask("fleet.call", params, plan, page=page)
+    assert again["result"]["already_done"] is True, again
+    assert local.wiped() == [*before, f"/own-{page}"]
+    assert '"nonce"' not in (Path(local.stack["root"]) / "arbora.log").read_text()
+
+
 def _run(host: _Local, order: dict[str, Any]) -> str:
     """The end of an agent run that makes one tool call and repeats what it was told."""
     url, proof = f"{host.stack['url']}/a2a", host.stack["proof"]
@@ -210,6 +252,7 @@ ASKED = {
         '"version":1',
     ),
     "destructive": ("fleet.call", _write("from-a-run"), "wrote:from-a-run"),
+    "connector": ("fleet.call", _wipe("/from-a-run"), '"wiped":"/from-a-run"'),
 }
 
 
@@ -220,6 +263,7 @@ def test_what_a_run_asks_for_is_decided_by_the_person_and_never_by_the_run(
 ) -> None:
     op, params, proof = ASKED[kind]
     before, written = local.calls.count("write_note"), int(kind == "destructive")
+    wiped = local.wiped()
     key = f"run-{kind}"
     call = {"op": op, "params": params, "idempotency_key": key}
     asking = {**call, "require_plan": True}
@@ -251,6 +295,7 @@ def test_what_a_run_asks_for_is_decided_by_the_person_and_never_by_the_run(
     by_secret = local.ask("approvals.decide", decision, page=False)
     assert by_secret["ok"] is False, by_secret
     assert local.calls.count("write_note") == before
+    assert local.wiped() == wiped
 
     decided = local.ask("approvals.decide", decision)
     assert decided["ok"] is True, f"{decided}\n{local.logs()}"
@@ -258,6 +303,7 @@ def test_what_a_run_asks_for_is_decided_by_the_person_and_never_by_the_run(
     assert '"ok":true' in done.replace(" ", ""), f"{done}\n{local.logs()}"
     assert proof in done.replace(" ", ""), done
     assert local.calls.count("write_note") == before + written
+    assert local.wiped() == wiped + ["/from-a-run"] * int(kind == "connector")
 
 
 @pytest.mark.spec("ARBORA-OPS-R867.14")

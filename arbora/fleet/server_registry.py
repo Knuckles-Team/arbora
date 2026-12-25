@@ -149,6 +149,9 @@ class ServerRegistration(_Closed):
     #: The setting with the key that the server asks of every caller, as a reference
     #: (ARBORA-FLEET-R101.48).
     listener_key_ref: str = ""
+    #: The setting with the key that signs the approvals of its calls, as a reference
+    #: (ARBORA-FLEET-R103.5). A child process gets a new key at each start instead.
+    voucher_key_ref: str = ""
     #: The private hosts this one server may reach; empty keeps the protection.
     allowed_private_hosts: tuple[str, ...] = ()
     kind: Kind = "pending"
@@ -208,7 +211,7 @@ class ServerRegistration(_Closed):
             _check_hosts,
             _check_env,
             _check_effects,
-            _check_listener_key,
+            _check_named_keys,
         ):
             check(self)
 
@@ -239,7 +242,7 @@ class ServerRegistration(_Closed):
             cfg["transport"] = self.transport
             if self.allowed_private_hosts:
                 cfg["allowed_private_hosts"] = list(self.allowed_private_hosts)
-            cfg |= _named_key(self.listener_key_ref)
+            cfg |= _named_keys(self)
             if self.auth.kind == "header" and self.auth.header and self.auth.secret_ref:
                 cfg["headers"] = {self.auth.header: self.auth.secret_ref}
             if self.auth.kind == "oauth":
@@ -259,17 +262,23 @@ class ServerRegistration(_Closed):
             self.auth.model_dump_json(),
             self.allowed_private_hosts,
             self.listener_key_ref,
+            self.voucher_key_ref,
         )
 
 
-def _named_key(reference: str) -> dict[str, str]:
-    return {"listener_key_ref": reference} if reference else {}
+#: The keys that a server with a url shares with arbora, each named by a reference.
+_KEY_FIELDS = ("listener_key_ref", "voucher_key_ref")
 
 
-def _check_listener_key(registration: ServerRegistration) -> None:
-    named = registration.listener_key_ref
-    if named and not (registration.url and _REF.fullmatch(named)):
-        raise ValueError("listener_key_ref is a reference, for a server with a url")
+def _named_keys(registration: ServerRegistration) -> dict[str, str]:
+    named = {field: str(getattr(registration, field)) for field in _KEY_FIELDS}
+    return {field: reference for field, reference in named.items() if reference}
+
+
+def _check_named_keys(registration: ServerRegistration) -> None:
+    for field, named in _named_keys(registration).items():
+        if not (registration.url and _REF.fullmatch(named)):
+            raise ValueError(f"{field} is a reference, for a server with a url")
 
 
 def _check_endpoint(registration: ServerRegistration) -> None:
@@ -829,7 +838,7 @@ def _from_file_entry(
                 "name": name,
                 "env": _entry_env(entry),
                 "auth": _entry_auth(entry),
-                "listener_key_ref": _entry_key(entry),
+                **_entry_keys(entry),
                 "allowed_private_hosts": _entry_hosts(entry),
                 "refused": _entry_refused(entry),
                 "kind": "connector" if name in connectors else "pending",
@@ -883,15 +892,18 @@ def _entry_auth(entry: Mapping[str, Any]) -> DeclaredAuth:
     return DeclaredAuth()
 
 
-def _entry_key(entry: Mapping[str, Any]) -> str:
-    """The named setting of a server with a url; a literal key is not taken."""
-    named = entry.get("listener_key_ref")
-    return str(named) if entry.get("url") and _is_reference(named) else ""
+def _entry_keys(entry: Mapping[str, Any]) -> dict[str, str]:
+    """The named settings of a server with a url; a literal key is not taken."""
+    named = {field: entry.get(field) for field in _KEY_FIELDS if entry.get("url")}
+    return {field: str(ref) for field, ref in named.items() if _is_reference(ref)}
 
 
 def _refused_key(entry: Mapping[str, Any]) -> list[str]:
-    named = entry.get("listener_key_ref")
-    return ["listener_key_ref"] if named and not _entry_key(entry) else []
+    return sorted(_given_keys(entry) - _entry_keys(entry).keys())
+
+
+def _given_keys(entry: Mapping[str, Any]) -> set[str]:
+    return {field for field in _KEY_FIELDS if entry.get(field)}
 
 
 def _entry_refused(entry: Mapping[str, Any]) -> tuple[str, ...]:

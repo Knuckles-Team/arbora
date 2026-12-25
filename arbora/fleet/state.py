@@ -17,6 +17,7 @@ from arbora.api.domain.fleet.plan_confirmation import PlanConfirmations
 from arbora.api.domain.fleet.ranking import HostRanking
 from arbora.core.settings import RuntimeConfig
 from arbora.fleet.actor_exchange import ActorExchange
+from arbora.fleet.approval_voucher import SessionKeys
 from arbora.fleet.credential_reuse import CredentialReuse
 from arbora.fleet.declarations import Declarations, KnownBodies
 from arbora.fleet.gateway_ops import ConfirmingTools
@@ -57,6 +58,8 @@ class FleetState:
     multiplexers: LiveMultiplexers = field(default_factory=LiveMultiplexers)
     oauth_brokers: RemoteOAuthBrokers = field(default_factory=RemoteOAuthBrokers)
     confirmations: PlanConfirmations = field(default_factory=PlanConfirmations)
+    #: The keys that sign approvals, each with the one session it belongs to.
+    voucher_keys: SessionKeys = field(default_factory=SessionKeys)
     confirming_tools: ConfirmingTools = field(default_factory=ConfirmingTools)
     virtual_catalog: VirtualCatalog = field(default_factory=VirtualCatalog)
     declarations: Declarations = field(default_factory=Declarations)
