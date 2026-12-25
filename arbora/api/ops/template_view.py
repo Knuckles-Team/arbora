@@ -9,10 +9,10 @@ from arbora.api.domain.agent_host.agent_refusal import (
     refusal_sentence,
     template_refusal,
 )
+from arbora.security.run_limits import named_tool, only_told
 
 __all__ = ["template_details", "template_row"]
 
-_CALL = "call "
 _LEFT_OUT = "base"
 _RULES = ("never", "approval_required")
 
@@ -52,14 +52,9 @@ def _only_told(base: Mapping[str, Any]) -> dict[str, list[str]]:
     """The guardrails that name no tool: the agent reads them, arbora can not enforce them."""
     conduct = _mapping(_mapping(base.get("runtime")).get("conduct"))
     rules = _mapping(conduct.get("guardrails"))
-    return {
-        rule: [str(item) for item in _items(rules.get(rule)) if _names_no_tool(item)]
-        for rule in _RULES
-    }
-
-
-def _names_no_tool(item: Any) -> bool:
-    return not str(item).startswith(_CALL)
+    pins = _items(base.get("tools"))
+    tools = {named_tool(_mapping(pin).get("component_id")) for pin in pins}
+    return {rule: only_told(_items(rules.get(rule)), tools) for rule in _RULES}
 
 
 def _mapping(value: Any) -> Mapping[str, Any]:

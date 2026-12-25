@@ -53,7 +53,8 @@ async def test_templates_list_reads_engine_library_and_fails_closed(
 
 def _template(**changed: Any) -> dict[str, Any]:
     pins = [{"component_id": f"mcp:shop/tool/t{n}"} for n in range(1000)]
-    rules = {"never": ["call t1", "promise a price"], "approval_required": ["call t2"]}
+    broad = "call a write-capable tool without the operator's approval"
+    rules = {"never": ["call t1", broad], "approval_required": ["call t2", "call gone"]}
     return {
         "template_id": "shop/clerk",
         "title": "Clerk",
@@ -78,7 +79,10 @@ def test_a_row_says_whether_the_agent_starts_and_what_is_only_told() -> None:
     start = row["start"]
     assert (start["connector"], start["tools"]) == ("shop", 1000)
     assert (start["startable"], start["reason"], start["message"]) == (True, None, None)
-    assert start["only_told"] == {"never": ["promise a price"], "approval_required": []}
+    assert start["only_told"] == {
+        "never": ["call a write-capable tool without the operator's approval"],
+        "approval_required": ["call gone"],
+    }
 
 
 @pytest.mark.spec("ARBORA-OPS-R917.1")

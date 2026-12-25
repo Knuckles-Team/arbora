@@ -10,11 +10,10 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any
-from urllib.parse import unquote
 
 from arbora.api.domain.agent_host.agent_refusal import (
     AgentStartRefused,
@@ -23,7 +22,13 @@ from arbora.api.domain.agent_host.agent_refusal import (
 from arbora.builtin_agents.content import with_skill
 from arbora.run_origin import in_agent_run
 from arbora.security.actor_context import ActorType
-from arbora.security.run_limits import RunLimits, tool_name
+from arbora.security.run_limits import (
+    RunLimits,
+    named_tool,
+    only_told,
+    tool_name,
+    tools_of_rules,
+)
 from arbora.security.run_tool_subset import inside_agent_run
 
 from .library_reads import LibraryReads
@@ -44,7 +49,6 @@ TEMPLATE_MODE = "template"
 TEMPLATE_TOOLS = ("find", "act")
 #: Up to so many tools are named in the instructions; more are only found by search.
 _NAMED_TOOLS = 40
-_CALL = "call "
 _TOOLS_TEXT = """
 # Your tools
 
@@ -164,27 +168,17 @@ def _names(conduct: Mapping[str, Any], rule: str) -> list[str]:
 def _limits(
     connector: str, pins: Sequence[Mapping[str, Any]], conduct: Mapping[str, Any]
 ) -> RunLimits:
-    """The tools that the template pins, and its guardrails as far as they name a tool.
-
-    A tool named in a rule needs no pin: a rule about a tool that the agent has not got
-    changes nothing.
-    """
-
-    def named(rule: str) -> frozenset[str]:
-        return frozenset(
-            tool_name(connector, item.removeprefix(_CALL).strip())
-            for item in _names(conduct, rule)
-        )
-
-    tools = frozenset(tool_name(connector, _last_part(pin)) for pin in pins)
-    if not tools:
+    """The tools that the template pins, and its guardrails as far as they name a tool."""
+    own = {named_tool(pin["component_id"]) for pin in pins}
+    if not own:
         raise AgentStartRefused("agent_without_tools")
-    return RunLimits(tools, named("never") & tools, named("approval_required") & tools)
 
+    def full(tools: Iterable[str]) -> frozenset[str]:
+        return frozenset(tool_name(connector, tool) for tool in tools)
 
-def _last_part(pin: Mapping[str, Any]) -> str:
-    """The name of the tool of ``mcp:<connector>/tool/<name>``."""
-    return unquote(str(pin["component_id"]).rsplit("/", 1)[-1])
+    never = tools_of_rules(_names(conduct, "never"), own)
+    asks = tools_of_rules(_names(conduct, "approval_required"), own)
+    return RunLimits(full(own), full(never), full(asks))
 
 
 def _prompt_text(document: str) -> str:
@@ -217,17 +211,20 @@ def _instructions(
     parts = [
         _prompt_text(document),
         _TOOLS_TEXT.format(connector=connector, named=named).strip(),
-        _listed("What you never do", _names(conduct, "never")),
-        _listed("What needs a person first", _names(conduct, "approval_required")),
+        _told("What you never do", _names(conduct, "never"), tools),
+        _told("What needs a person first", _names(conduct, "approval_required"), tools),
         _listed("What you deliver", [str(i) for i in conduct.get("outputs") or ()]),
     ]
     return "\n\n".join(part for part in parts if part)
 
 
+def _told(title: str, rules: list[str], tools: Sequence[str]) -> str:
+    """The rules that name no tool; arbora itself holds the run to the ones that do."""
+    return _listed(title, only_told(rules, tools))
+
+
 def _listed(title: str, items: list[str]) -> str:
-    """Items that name no tool; arbora itself holds the run to the ones that do."""
-    told = [item for item in items if not item.startswith(_CALL)]
-    return "\n".join([f"# {title}", "", *(f"- {item}" for item in told)]) * bool(told)
+    return "\n".join([f"# {title}", "", *(f"- {item}" for item in items)]) * bool(items)
 
 
 def _record(entry: Mapping[str, Any]) -> dict[str, Any]:

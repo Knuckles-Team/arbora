@@ -11,11 +11,12 @@ operation id for an operation of arbora (ARBORA-A2A-R034.2).
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import unquote
 
 __all__ = [
     "NO_LIMITS",
@@ -25,11 +26,15 @@ __all__ = [
     "RunLimits",
     "bind_run_limits",
     "call_name",
+    "named_tool",
+    "only_told",
     "refuse_unnamed_call",
     "run_limits",
     "tool_name",
+    "tools_of_rules",
 ]
 
+_CALL = "call "
 RUN_LIMIT_EXCEEDED = "RUN_LIMIT_EXCEEDED"
 #: What a run does for itself: it reads what it waits for, and records how it went. These
 #: need no entry in a list, so every run can finish itself.
@@ -107,6 +112,32 @@ def bind_run_limits(limits: RunLimits) -> Iterator[None]:
 
 def tool_name(connector: str, tool: str) -> str:
     return f"{connector}/{tool}"
+
+
+def named_tool(component_id: Any) -> str:
+    """The name of the tool of ``mcp:<connector>/tool/<name>``."""
+    return unquote(str(component_id).rsplit("/", 1)[-1])
+
+
+def tool_of_rule(rule: Any, tools: Collection[str]) -> str | None:
+    """The one of ``tools`` that a guardrail names, or ``None`` when it names no single one.
+
+    ``call <tool>`` names a tool and arbora holds the run to it. Every other sentence, also
+    one that begins with "call", can only be told to the agent and shown to the person.
+    """
+    text = str(rule)
+    tool = text.removeprefix(_CALL).strip()
+    return tool if text.startswith(_CALL) and tool in tools else None
+
+
+def tools_of_rules(rules: Iterable[Any], tools: Collection[str]) -> set[str]:
+    """Those of ``tools`` that one of the guardrails names."""
+    return {tool for rule in rules if (tool := tool_of_rule(rule, tools))}
+
+
+def only_told(rules: Iterable[Any], tools: Collection[str]) -> list[str]:
+    """The guardrails that name none of ``tools``, so arbora can not enforce them."""
+    return [str(rule) for rule in rules if tool_of_rule(rule, tools) is None]
 
 
 def call_name(op_id: str, params: Mapping[str, Any], *, fleet_call: bool) -> str:
