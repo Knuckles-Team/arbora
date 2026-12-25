@@ -32,6 +32,7 @@ from arbora.api.invoke.gate_class import (
 from arbora.api.ops.approval_rule_admin import gate_subject
 from arbora.api.ops.registry_factory import get_registry
 from arbora.mcp_server.approval_seed import approval_seed_probe
+from arbora.mcp_server.process_send import require_own
 from arbora.observability.runtime_health import approval_seed_state, failing_checks
 from tests.api.test_single_person_approvals import Graph
 
@@ -51,6 +52,7 @@ class Engine:
         self.asked: list[tuple[str, str]] = []
 
     async def send(self, method: str, params: dict[str, Any], tenant: str) -> Any:
+        require_own(method, params)
         self.asked.append((tenant, method))
         if method == "GetNodePropertiesBatch":
             while not self.hold.is_set():

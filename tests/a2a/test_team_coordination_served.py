@@ -11,6 +11,7 @@ import pytest
 
 from arbora.api.domain.a2a.models import A2AMessage, A2ARouteDecision, A2ATextPart
 from arbora.api.domain.a2a.team import TeamCoordinator, bind_team_coordination
+from arbora.mcp_server.process_send import require_own
 from arbora.security.session import use_session
 from tests._support import unwrap_decide
 from tests.a2a.test_checkpoint_resume_served import Host, _world, lenient_decode
@@ -60,6 +61,7 @@ class _Graph:
         self.abstain = False
 
     async def send(self, method: str, params: dict[str, Any], tenant: str) -> Any:
+        require_own(method, params)
         if method == "CreateNodeIfAbsent":
             props = msgpack.unpackb(params["properties_msgpack"], raw=False)
             self.nodes.setdefault(params["node_id"], props)

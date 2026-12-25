@@ -11,6 +11,7 @@ import pytest
 
 from arbora.api.domain.fleet.throttle_service import CapacityThrottled, ModelCapacity
 from arbora.fleet.model_slots import ModelObservations, ModelSlots, NoPlaceAtModel
+from arbora.mcp_server.process_send import require_own
 
 
 class _Limit:
@@ -264,6 +265,7 @@ class _Store:
         self.rows: dict[str, bytes] = {}
 
     async def send(self, method: str, params: dict[str, Any], tenant: str) -> Any:
+        require_own(method, params)
         assert (params["namespace"], tenant) == ("model.process", "t1")
         if method == "KvPut":
             self.rows[params["key"]] = params["value"]

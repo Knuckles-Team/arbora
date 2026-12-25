@@ -20,6 +20,7 @@ from arbora.a2a.source_grant import SOURCE_GRANT_KEY, source_target
 from arbora.agent_host import changeset_seams as seams
 from arbora.agent_host.host_port_composition import PortBackends, compose_host_ports
 from arbora.api.domain.agent_host import host_port_adapters as adapters
+from arbora.mcp_server.process_send import require_own
 from tests.pin_lag.test_changeset_ports import (  # noqa: F401
     TARGET,
     _Pending,
@@ -65,6 +66,7 @@ def test_blob_staging_streams_chunks_and_answers_the_engine_digest(
     sent: list[tuple[str, dict[str, Any], str]] = []
 
     async def send(method: str, params: dict[str, Any], tenant: str) -> Any:
+        require_own(method, params)
         sent.append((method, params, tenant))
         return {"BlobBegin": "cur-1", "BlobCommit": "sha256:" + "a" * 64}.get(method)
 
@@ -153,6 +155,7 @@ def test_production_seams_read_the_run_owner_and_bind_both_ports(
         return {}
 
     async def send(method: str, params: dict[str, Any], tenant: str) -> Any:
+        require_own(method, params)
         return "x"
 
     built = seams.production_changeset_seams(call, send, resolve)

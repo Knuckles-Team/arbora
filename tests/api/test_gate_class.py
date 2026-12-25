@@ -17,6 +17,7 @@ from arbora.api.invoke.gate_class import (
     resolve_gate,
 )
 from arbora.api.invoke.plan import EgPlanStore, PlanBinding, approval_id_for
+from arbora.mcp_server.process_send import require_own
 
 
 class _Leases:
@@ -143,6 +144,7 @@ def test_engine_gate_reader_maps_the_decision_answer_and_unresolved_is_strict() 
     sent: list[tuple[str, dict[str, Any], str]] = []
 
     async def send(method: str, params: dict[str, Any], tenant: str) -> Any:
+        require_own(method, params)
         sent.append((method, params, tenant))
         return answers[params["request"]["operation"]]
 

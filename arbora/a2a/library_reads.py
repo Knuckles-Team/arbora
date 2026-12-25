@@ -8,6 +8,7 @@ from typing import Any
 
 from arbora.api.domain.agent_host.agent_refusal import AgentStartRefused
 from arbora.builtin_agents.content import sha256
+from arbora.core.own_question import OwnQuestionRefused
 
 __all__ = ["LibraryReads", "Send", "log_failed"]
 
@@ -23,6 +24,13 @@ def log_failed(asked: str, failed: Exception) -> None:
     logger.warning("an agent was not started: %s did not answer (%s)", asked, code)
 
 
+def _refusal(method: str, failed: Exception) -> AgentStartRefused:
+    if isinstance(failed, OwnQuestionRefused):
+        return AgentStartRefused("arbora_may_not_ask", failed.asked)
+    log_failed(method, failed)
+    return AgentStartRefused("agent_check_unavailable")
+
+
 class LibraryReads:
     """Reads of the library; unbound, each one refuses the start."""
 
@@ -35,8 +43,7 @@ class LibraryReads:
         try:
             return await self.send(method, {"op": op}, tenant)
         except Exception as failed:
-            log_failed(method, failed)
-            raise AgentStartRefused("agent_check_unavailable") from failed
+            raise _refusal(method, failed) from failed
 
     async def require_in_use(self, component_id: str, tenant: str) -> None:
         """The part is still published."""

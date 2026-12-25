@@ -36,6 +36,7 @@ from arbora.api.invoke.plan import (
 from arbora.api.ops import approvals
 from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import PrincipalRule, Surface
+from arbora.mcp_server.process_send import require_own
 from arbora.security import anonymous
 from arbora.security.local_access import ServedPage
 from tests.api.approval_support import EngineLeases, approval_check, person_context
@@ -196,6 +197,7 @@ def test_a_tenant_created_later_is_seeded_when_its_gate_is_first_read() -> None:
     graphs: dict[str, Graph] = {}
 
     async def send(method: str, params: dict[str, Any], tenant: str) -> Any:
+        require_own(method, params)
         return await graphs.setdefault(tenant, Graph()).send(method, params)
 
     read = engine_gate_reader(send, TenantSeeds(send, operations).ensure)
@@ -223,6 +225,7 @@ def test_a_failed_seed_is_logged_and_tried_again_after_a_pause(
     written: list[str] = []
 
     async def send(method: str, params: dict[str, Any], tenant: str) -> Any:
+        require_own(method, params)
         asked.append(method)
         if method == "ApprovalGateResolve":
             return {"gate": "unresolved"}

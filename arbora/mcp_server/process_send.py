@@ -2,16 +2,22 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Awaitable, Callable, Mapping
 from types import MappingProxyType
 from typing import Any
+
+from arbora.core.own_question import OwnQuestionRefused
 
 __all__ = [
     "PROCESS_METHODS",
     "PROCESS_NAMESPACES",
     "PROCESS_READS",
     "process_sender",
+    "require_own",
 ]
+
+logger = logging.getLogger(__name__)
 
 #: Arbora's own questions (verdict, approval rules, resource gate) and its own records
 #: (rule seeds, team coordination, critique of a held output). Beside them the receipt of a
@@ -42,12 +48,14 @@ PROCESS_METHODS = frozenset(
 
 
 #: Methods of which the process sends only these reads: the check of an agent before its run
-#: (``a2a/agent_start.py``). The name of the read stands in ``op`` under the given field. Each
-#: other operation of the method, a write above all, belongs to the caller.
+#: (``a2a/agent_start.py``, ``a2a/template_start.py``). The name of the read stands in
+#: ``op`` under the given field. Each other operation of the method, a write above all,
+#: belongs to the caller.
 PROCESS_READS = MappingProxyType(
     {
         "AgentLibrary": ("operation", frozenset({"current"})),
-        "AgentComponent": ("op", frozenset({"current", "history"})),
+        "AgentComponent": ("op", frozenset({"content", "current", "history"})),
+        "AgentTemplate": ("op", frozenset({"current"})),
     }
 )
 
@@ -71,9 +79,20 @@ def _reads_or_signs(method: str, params: Mapping[str, Any]) -> bool:
     return isinstance(op, Mapping) and op.get(field) in reads
 
 
-def _require_own(method: str, params: Mapping[str, Any]) -> None:
+def _named(method: str, params: Mapping[str, Any]) -> str:
+    """The method, with its operation when it is one of several."""
+    op = params.get("op")
+    if not isinstance(op, Mapping):
+        return method
+    field, _ = PROCESS_READS.get(method, ("op", None))
+    return f"{method} {op.get(field, '')}".strip()
+
+
+def require_own(method: str, params: Mapping[str, Any]) -> None:
     if not _is_own(method, params):
-        raise PermissionError(f"the process does not send {method}")
+        asked = _named(method, params)
+        logger.error("a fault of arbora: its process may not ask %s", asked)
+        raise OwnQuestionRefused(asked)
 
 
 def process_sender(
@@ -87,7 +106,7 @@ def process_sender(
     """
 
     async def send(method: str, params: dict[str, Any], tenant: str) -> Any:
-        _require_own(method, params)
+        require_own(method, params)
         from medulla.generated import send_by_id
 
         async with pool.bind(connect_context(tenant), graph) as client:

@@ -18,6 +18,7 @@ __all__ = [
 _TEXT: Mapping[str, str] = MappingProxyType(
     {
         "agent_check_unavailable": "The agent could not be checked, so it was not started. Try again later.",
+        "arbora_may_not_ask": "Arbora is not allowed to ask {what}. This is a fault in arbora, please report it. Nothing was started.",
         "agent_not_found": "There is no agent with this name.",
         "agent_not_set_up": "This built-in agent is not set up in this workspace, so it can not run.",
         "agent_being_set_up": "Arbora is still setting up this built-in agent. Try again in a moment.",
@@ -50,11 +51,17 @@ _TEXT: Mapping[str, str] = MappingProxyType(
 )
 
 
-#: Nothing is wrong with these agents; the same start can succeed a little later.
-_IN_A_MOMENT: Mapping[str, tuple[str, Mapping[str, Any]]] = MappingProxyType(
+_SENTENCES: Mapping[str, str] = MappingProxyType(
+    {reason: text.replace("{what}", "this") for reason, text in _TEXT.items()}
+)
+
+#: The refusals that are no decision about the agent. The first two can succeed a little
+#: later; the last is a fault of arbora, and another try never helps.
+_OTHER_CODES: Mapping[str, tuple[str, Mapping[str, Any]]] = MappingProxyType(
     {
         "agent_being_set_up": ("UNAVAILABLE", {"retry_after_s": 1}),
         "agent_check_unavailable": ("UNAVAILABLE", {"retry_after_s": 5}),
+        "arbora_may_not_ask": ("UNAVAILABLE", {}),
     }
 )
 
@@ -72,17 +79,17 @@ _BLOCKED: Mapping[str, str] = MappingProxyType(
 class AgentStartRefused(OperationRefused):
     """An agent that may not start; ``reason`` is a closed code with a plain text."""
 
-    def __init__(self, reason: str) -> None:
+    def __init__(self, reason: str, what: str = "this") -> None:
         self.reason = reason
-        self.text = _TEXT[reason]
+        self.text = _TEXT[reason].replace("{what}", what)
         details = {"reason": reason, "message": self.text, "next_step": self.text}
-        code, again = _IN_A_MOMENT.get(reason, ("POLICY_DENIED", {}))
+        code, again = _OTHER_CODES.get(reason, ("POLICY_DENIED", {}))
         super().__init__(code, {**details, **again})
 
 
 def refusal_sentence(reason: str) -> str | None:
     """The plain text of a closed start refusal, ``None`` for any other code."""
-    return _TEXT.get(reason)
+    return _SENTENCES.get(reason)
 
 
 def template_refusal(entry: Mapping[str, Any]) -> str | None:

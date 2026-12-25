@@ -15,6 +15,7 @@ from typing import Any
 
 from arbora.api.contracts.provisioning import opaque_principal
 from arbora.api.domain.agent_host.shipped_library import RUNTIME
+from arbora.mcp_server.process_send import require_own
 
 #: The principal under which arbora's process publishes.
 PROCESS = "arbora-process"
@@ -92,6 +93,11 @@ class Library:
         )
 
     async def send(self, method: str, params: dict[str, Any], tenant: str) -> Any:
+        """What the check of an agent asks, as arbora's process."""
+        require_own(method, params)
+        return await self.answer(method, params)
+
+    async def answer(self, method: str, params: dict[str, Any]) -> Any:
         if self.broken:
             raise ConnectionError("the engine is away")
         op = params["op"]
@@ -109,7 +115,7 @@ class Library:
         return self.head(method, name)
 
     async def publisher_send(self, method: str, op: dict[str, Any], key: Any) -> Any:
-        return await self.send(method, {"op": op}, "t")
+        return await self.answer(method, {"op": op})
 
     def _interrupt(self) -> None:
         if self.fail_after is None:

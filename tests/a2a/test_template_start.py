@@ -24,6 +24,7 @@ from arbora.a2a.agent_start import (
 from arbora.a2a.routing import OrchestratorA2ARouter
 from arbora.a2a.template_start import TEMPLATE_MODE, route_of
 from arbora.api.domain.a2a.models import A2AMessage, A2ARouteDecision
+from arbora.mcp_server.process_send import require_own
 from arbora.run_origin import agent_run
 from arbora.security.actor_context import ActorType
 from arbora.security.run_tool_subset import bind_run_tool_subset
@@ -96,6 +97,7 @@ class Store:
         return {"component_id": component, "definition_digest": digest}
 
     async def send(self, method: str, params: dict[str, Any], tenant: str) -> Any:
+        require_own(method, params)
         assert tenant == TENANT
         if self.away:
             raise ConnectionError("the engine is away")

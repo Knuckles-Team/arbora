@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
+from types import SimpleNamespace
 from typing import Any
 
 import medulla.generated as generated
@@ -15,6 +16,8 @@ from arbora.api.domain.fleet.error_budget import Partition
 from arbora.epistemic import EpistemicClientPool
 from arbora.fleet.capacity_binding import EngineCapacityPort
 from arbora.gateway.credential_engine import EngineReceiptSink
+from arbora.mcp_server import process_send
+from arbora.mcp_server.patient_calls import _comes_again, _refusal
 from arbora.mcp_server.process_send import process_sender
 from tests.test_epistemic_adapter import Client, context
 
@@ -173,6 +176,9 @@ async def test_the_check_of_an_agent_reads_its_entry_and_parts(sent: Any) -> Non
         ("AgentLibrary", {"op": {"operation": "publish", "agent_id": "a"}}),
         ("AgentLibrary", {"op": {"op": "current", "agent_id": "a"}}),
         ("AgentComponent", {"op": {"op": "publish", "component_id": "c"}}),
+        ("AgentTemplate", {"op": {"op": "publish", "request": {}}}),
+        ("AgentTemplate", {"op": {"op": "retire", "request": {}}}),
+        ("AgentTemplate", {"op": {"op": "instantiate", "request": {}}}),
         ("AgentComponent", {"op": "current"}),
         ("AgentComponent", {}),
     ],
@@ -183,3 +189,24 @@ async def test_no_write_of_an_agent_goes_out_as_the_process(
     send = process_sender(None, lambda _tenant: None, "graph")
     with pytest.raises(PermissionError, match=f"does not send {method}"):
         await send(method, params, "tenant:a")
+
+
+# spec: ARBORA-OPS-R036.2
+@pytest.mark.spec("ARBORA-OPS-R036.2")
+@pytest.mark.real_agent_check
+async def test_a_question_that_arbora_may_not_ask_is_a_fault_and_no_try_again(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(process_send, "PROCESS_READS", {})
+    send = process_sender(None, lambda _tenant: None, "graph")
+    route = SimpleNamespace(agent_name="papers/librarian", selection_mode="template")
+    with pytest.raises(AgentStartRefused) as refused:
+        await AgentStarts(send, lambda: "process").check_route(route, "tenant:a")
+    told = refused.value.details
+    assert told["reason"] == "arbora_may_not_ask" and "retry_after_s" not in told
+    assert "ask AgentTemplate current. This is a fault in arbora" in told["next_step"]
+    assert ("ERROR", "process_send") in {
+        (row.levelname, row.name.rsplit(".", 1)[-1]) for row in caplog.records
+    }
+    answer = {"error": {"source": "arbora", "details": told}}
+    assert not _comes_again({}, _refusal(answer))
