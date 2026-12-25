@@ -104,7 +104,7 @@ def test_an_agent_that_is_being_set_up_says_at_the_a2a_door_when_to_come_again()
     from arbora.a2a.application import _application_error
 
     answer = _application_error("1", AgentStartRefused("agent_being_set_up"))
-    said = json.loads(answer.body)["error"]["data"]
+    said = json.loads(bytes(answer.body))["error"]["data"]
     assert (answer.status_code, answer.headers["Retry-After"]) == (503, "1")
     assert (said["reason"], said["retry_after_s"]) == ("agent_being_set_up", 1)
     assert "Try again in a moment" in said["message"]

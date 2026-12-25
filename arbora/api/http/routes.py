@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 
 from arbora.api.http.held_write import OpenPlans, ask_or_plan, request_name
 from arbora.api.registry import Effect, Invoke
+from arbora.core.caller_line import on_a_line
 
 from .auth import HTTPAuthenticationError
 
@@ -279,7 +280,7 @@ def make_endpoint(
                 require_plan=require_plan,
             )
 
-        with caller_session_scope(caller):
+        with caller_session_scope(caller), on_a_line(op.id):
             outcome = await ask_or_plan(
                 run,
                 plans,

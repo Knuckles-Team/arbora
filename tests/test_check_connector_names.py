@@ -106,33 +106,33 @@ def test_docstrings_and_longer_tokens_are_not_findings(tmp_path: Path) -> None:
 
 
 @pytest.mark.spec("ARBORA-FLEET-R124")
-def test_a_missing_registry_cannot_run_and_never_passes_in_ci(tmp_path: Path) -> None:
-    missing = tmp_path / "absent.yml"
-    probe = "arbora/__init__.py"
+def test_a_missing_registry_fails_the_gate_and_is_said_on_a_plain_commit(
+    tmp_path: Path,
+) -> None:
     # An explicit registry that does not exist falls through to the other locations;
     # point the lookup at nothing by hiding every candidate.
     env = {
         **os.environ,
-        "ARBORA_CONNECTOR_REGISTRY": str(missing),
+        "ARBORA_CONNECTOR_REGISTRY": str(tmp_path / "absent.yml"),
         "ARBORA_CONFIG_DIR": str(tmp_path),
         "HOME": str(tmp_path),
+        "CI": "",
     }
-    local = subprocess.run(
-        [sys.executable, str(SCRIPT), probe],
-        cwd=ROOT,
-        env={**env, "CI": ""},
-        capture_output=True,
-        text=True,
-    )
-    assert local.returncode == 0 and "SKIPPED" in local.stderr
-    hosted = subprocess.run(
-        [sys.executable, str(SCRIPT), probe],
-        cwd=ROOT,
-        env={**env, "CI": "true"},
-        capture_output=True,
-        text=True,
-    )
-    assert hosted.returncode == 2 and "CANNOT RUN" in hosted.stderr
+    env.pop("GIT_INDEX_FILE", None)
+    commit = {"GIT_INDEX_FILE": ".git/index"}
+    for told, code, said in (
+        ({}, 2, "CANNOT RUN"),
+        (commit, 0, "NOT RUN"),
+        ({**commit, "CI": "true"}, 2, "CANNOT RUN"),
+    ):
+        ran = subprocess.run(
+            [sys.executable, str(SCRIPT), "arbora/__init__.py"],
+            cwd=ROOT,
+            env={**env, **told},
+            capture_output=True,
+            text=True,
+        )
+        assert ran.returncode == code and said in ran.stderr, (told, ran.stderr)
 
 
 @pytest.mark.spec("ARBORA-FLEET-R124")

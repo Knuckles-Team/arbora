@@ -6,8 +6,8 @@
 # The shared gates (`secrets`, `spec`) come from the hook repository
 # Knuckles-Team/pipelines at main; repository-specific inputs are
 # declared in pyproject.toml `[tool.pipelines_hooks]`. Hooks that need a
-# sibling checkout or a synced environment (scripts/local_hook.sh) print
-# `SKIPPED (<gate>): <reason>` in a fresh clone and fail closed under CI.
+# sibling checkout or a synced environment (scripts/local_hook.sh) fail with
+# `<gate>: CANNOT RUN: <reason>` without it, in a fresh clone and under CI alike.
 # Provision everything with scripts/bootstrap.sh.
 default_install_hook_types: [pre-commit, pre-push]
 default_stages: [pre-commit]
@@ -114,8 +114,8 @@ repos:
   hooks:
   # Release readiness checks the external package index, which may lag source
   # commits. The release workflow runs it on version tags only; run it
-  # explicitly before a release. Without a repository-manager checkout it is
-  # SKIPPED locally and CANNOT RUN (exit 2) under CI.
+  # explicitly before a release. Without a repository-manager checkout it
+  # CANNOT RUN (exit 2).
   - id: dependency-readiness
     name: Dependency readiness - declared and imported dependencies respect layer order
     entry: scripts/local_hook.sh dependency-readiness
@@ -135,7 +135,7 @@ repos:
     stages: [manual]
 
   # Needs the sibling source checkouts and the synced environment that
-  # scripts/bootstrap.sh provisions; SKIPPED locally without them.
+  # scripts/bootstrap.sh provisions; without them it CANNOT RUN (exit 2).
   - id: pytest
     name: pytest (full suite)
     entry: scripts/local_hook.sh pytest
@@ -180,10 +180,11 @@ repos:
   # ARBORA-FLEET-R124: product code names no connector. The forbidden names are the
   # server ids of the workspace manifest's connectors group, read at run time; there is
   # no list of names and no exceptions file here. Stdlib plus PyYAML; a missing
-  # registry prints SKIPPED locally and CANNOT RUN (exit 2) under $CI.
+  # registry is CANNOT RUN (exit 2), and NOT RUN in plain sight on a local commit.
   - id: check-connector-names
     name: Product code names no connector (capability, not name)
     entry: python3 scripts/check_connector_names.py
+    verbose: true
     language: system
     pass_filenames: false
     always_run: true

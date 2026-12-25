@@ -239,6 +239,7 @@ One task per active leaf row, in requirement order. A rollup parent is covered b
 - [x] T002 ARBORA-DEPLOY-R002 Executable release-qualification runbook.
 - [x] T003 ARBORA-DEPLOY-R003 Pre-push hooks always run the full gate suite.
 - [x] T004 ARBORA-DEPLOY-R004 mypy hook type-checks the test suite.
+- [x] T9597 ARBORA-DEPLOY-R004.1 A gate that can not run fails and says why.
 - [x] T005 ARBORA-DEPLOY-R005 Web UI keeps its component package name.
 - [x] T006 ARBORA-DEPLOY-R006 The base dependency pins a compatible connector-SDK floor.
 - [x] T007 ARBORA-DEPLOY-R007.1 arbora-doctor console-script collision resolved.

@@ -31,6 +31,7 @@ from arbora.core.a2a_errors import (
     A2ATaskUnknown,
 )
 from arbora.core.agent_names import OWN_WORK_SCOPE
+from arbora.core.caller_line import line_seconds_left
 from arbora.core.settings import RuntimeConfig
 from arbora.core.tool_work import tool_scope
 from arbora.core.work_item_errors import NativeWorkItemRequired
@@ -119,6 +120,18 @@ class TaskOutputs:
                 parts=[A2ATextPart(text=text)],
             )
         ]
+
+
+#: Stands in the answer to a start whose run still works.
+_STILL_RUNNING = (
+    "The run goes on. Read it with agents.tasks.get and this id as task_id, "
+    "or with tasks/get at the A2A door."
+)
+
+
+def _next_step(item: dict[str, Any]) -> dict[str, str]:
+    """How the caller follows a run that still works; nothing for one that ended."""
+    return {} if item.get("status") in _TERMINAL else {"nextStep": _STILL_RUNNING}
 
 
 class A2AContextUnavailable(RuntimeError):
@@ -1071,37 +1084,25 @@ class WorkItemA2AAuthority:
                 raise RuntimeError("admitted A2A task became unavailable")
             return recovered
         usage = None
+        run = self.runs._run(
+            work_engine,
+            item_id=item_id,
+            session=session,
+            agent_name=decision.agent_name,
+            task=description,
+            task_id=task_id,
+            context_id=context_id,
+            run_id=run_id,
+            media=media,
+        )
         if not blocking:
             # ARBORA-A2A-R001.6: answer with the admitted task now. The run
             # continues under that task; the caller follows it with
             # ``tasks/get``. The detached run inherits the caller's session
             # through the copied context.
-            self._detach(
-                self.runs._run(
-                    work_engine,
-                    item_id=item_id,
-                    session=session,
-                    agent_name=decision.agent_name,
-                    task=description,
-                    task_id=task_id,
-                    context_id=context_id,
-                    run_id=run_id,
-                    media=media,
-                ),
-                item_id,
-            )
+            self._detach(run, item_id)
         else:
-            usage = await self.runs._run(
-                work_engine,
-                item_id=item_id,
-                session=session,
-                agent_name=decision.agent_name,
-                task=description,
-                task_id=task_id,
-                context_id=context_id,
-                run_id=run_id,
-                media=media,
-            )
+            usage = await self._answer_in_time(run, item_id)
             refreshed = await asyncio.to_thread(
                 work_items.get_work_item, work_engine, item_id
             )
@@ -1122,6 +1123,7 @@ class WorkItemA2AAuthority:
     ) -> A2ATask:
         """Keep native receipt attachment separate from dispatch control flow."""
         task = self.project_held(item, task_id=task_id)
+        task.metadata["arbora"].update(_next_step(item))
         if self.task_plan_config is not None:
             await self._attach_run_usage(task, item, session)
         elif usage is not None:
@@ -1134,7 +1136,19 @@ class WorkItemA2AAuthority:
             }
         return task
 
-    def _detach(self, run: Any, item_id: str) -> None:
+    async def _answer_in_time(self, run: Any, item_id: str) -> Any:
+        """The usage of the run, or ``None`` when its caller has to be answered before.
+
+        The run then goes on, also when the caller closes the line (ARBORA-A2A-R001.8).
+        """
+        seconds = line_seconds_left(self._config.run_answer_seconds)
+        if seconds is None:
+            return await run
+        working = self._detach(run, item_id)
+        done, _ = await asyncio.wait({working}, timeout=seconds)
+        return working.result() if done else None
+
+    def _detach(self, run: Any, item_id: str) -> asyncio.Task[Any]:
         """Keep one non-blocking run alive until it commits its outcome."""
 
         def _done(finished: asyncio.Task[Any]) -> None:
@@ -1150,6 +1164,7 @@ class WorkItemA2AAuthority:
             task = asyncio.get_running_loop().create_task(run)
         self._detached.add(task)
         task.add_done_callback(_done)
+        return task
 
     def _authorized_item(self, task_id: str, scope: str) -> dict[str, Any] | None:
         from arbora import work_items

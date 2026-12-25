@@ -20,6 +20,7 @@ from arbora.api.mcp.discovery import (
 )
 from arbora.api.mcp.resolve import _READ_VERBS
 from arbora.api.registry import Invoke
+from arbora.core.caller_line import on_a_line
 from arbora.observability.state import SubsystemWindows
 
 VERBS = ("find", "ask", "why", "write", "act", "manage")
@@ -344,17 +345,18 @@ async def invoke_and_render(
 
     from arbora.api.registry import Surface
 
-    outcome = await projection.invoke(
-        op,
-        arguments,
-        caller,
-        Surface.MCP,
-        services=projection.services,
-        plan_ref=plan_ref,
-        idempotency_key=idempotency_key,
-        resolved_from_intent=resolution is not None,
-        require_plan=require_plan,
-    )
+    with on_a_line(op):
+        outcome = await projection.invoke(
+            op,
+            arguments,
+            caller,
+            Surface.MCP,
+            services=projection.services,
+            plan_ref=plan_ref,
+            idempotency_key=idempotency_key,
+            resolved_from_intent=resolution is not None,
+            require_plan=require_plan,
+        )
     if _is_op_error(outcome):
         from arbora.api.errors import to_envelope
 

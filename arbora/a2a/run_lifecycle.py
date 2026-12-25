@@ -14,6 +14,8 @@ from typing import Any, NamedTuple
 
 from scion_sdk.privacy import persistence_reference
 
+from arbora.core.caller_line import no_line
+
 logger = logging.getLogger(__name__)
 
 
@@ -357,6 +359,7 @@ class RunLifecycle:
 
         native = self._get_task_plan_config() is not None
         scopes.enter_context(acting_scope)
+        scopes.enter_context(no_line())
         scopes.enter_context(
             native_run_scope(
                 run_id=run_id or task_id,

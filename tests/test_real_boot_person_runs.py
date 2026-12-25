@@ -218,6 +218,10 @@ def test_a_person_stops_their_working_run_and_nobody_else_can(
     assert _read(stack, "ada", task)["result"]["status"]["state"] == "canceled"
 
 
+def _state(stack: dict[str, Any], who: str, task: str) -> str:
+    return str(_read(stack, who, task)["result"]["status"]["state"])
+
+
 def _lead(stack: dict[str, Any], who: str, op_id: str, params: dict[str, Any]) -> Any:
     answer = _as_person(stack, who, op_id, params)
     print(op_id, who, json.dumps(answer)[-900:])
@@ -248,6 +252,24 @@ def test_a_person_starts_a_run_and_leads_it_while_it_works(
         assert refused["error"]["code"] == "NOT_FOUND"
     done = _lead(stack, "ada", "agents.tasks.cancel", named)["result"]["value"]
     assert done["status"]["state"] == "canceled"
+
+
+@pytest.mark.spec("ARBORA-A2A-R001.8")
+def test_a_call_that_waits_is_answered_before_its_line_ends(
+    stack: dict[str, Any],
+) -> None:
+    text = f"{SLOW_REPLY_TRIGGER} {uuid.uuid4().hex}"
+    began = time.monotonic()
+    answer = _lead(stack, "ada", "agents.run", {"message": _message(text, {})})
+    task, waited = answer["result"]["value"], time.monotonic() - began
+    assert 20 < waited < 45, waited
+    assert task["status"]["state"] == "working"
+    assert "agents.tasks.get" in task["metadata"]["arbora"]["nextStep"]
+    ends = time.monotonic() + 90
+    while (state := _state(stack, "ada", task["id"])) == "working":
+        assert time.monotonic() < ends, "the run did not go on to its end"
+        time.sleep(2)
+    assert state == "completed"
 
 
 def test_a_person_has_answers_after_a_restart(stack: dict[str, Any]) -> None:

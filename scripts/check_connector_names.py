@@ -22,9 +22,9 @@ A finding is fixed by reading the capability or the pack data instead.
 
 The registry is exactly ``$ARBORA_CONNECTOR_REGISTRY`` when that is set, else ``../workspace.yml``
 of the checkout, else the runtime copy under ``$ARBORA_CONFIG_DIR`` or
-``~/.config/arbora``. Without one the gate cannot run: locally it prints SKIPPED and
-exits 0; under ``$CI`` it prints CANNOT RUN and exits 2, so a hosted run never passes
-a gate that did not run.
+``~/.config/arbora``. Without one the gate cannot run: it prints CANNOT RUN and exits 2.
+Only inside a plain ``git commit`` on a developer's machine it prints NOT RUN and lets the
+commit go on; git names its index to the hooks of a commit, and nothing else does.
 """
 
 from __future__ import annotations
@@ -42,12 +42,18 @@ _SUFFIXES = ("-mcp", "-agent", "-api")
 ROOT = Path(__file__).resolve().parent.parent
 
 
+def _in_a_plain_commit() -> bool:
+    """Whether a developer's ``git commit`` runs this hook, and nobody asked for the gate."""
+    hosted = os.environ.get("CI", "") not in ("", "0", "false", "no")
+    return "GIT_INDEX_FILE" in os.environ and not hosted
+
+
 def _unavailable(reason: str) -> int:
-    if os.environ.get("CI", "") not in ("", "0", "false", "no"):
-        print(f"{GATE}: CANNOT RUN: {reason}", file=sys.stderr)
-        return 2
-    print(f"SKIPPED ({GATE}): {reason}", file=sys.stderr)
-    return 0
+    if _in_a_plain_commit():
+        print(f"{GATE}: NOT RUN, this commit is not checked: {reason}", file=sys.stderr)
+        return 0
+    print(f"{GATE}: CANNOT RUN: {reason}", file=sys.stderr)
+    return 2
 
 
 def registry_path() -> Path | None:

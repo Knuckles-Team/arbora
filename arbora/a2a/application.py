@@ -36,6 +36,7 @@ from arbora.core.a2a_errors import (
     A2ARunLimitNotEnforced,
     A2ARunLimitReached,
 )
+from arbora.core.caller_line import RUN_OPERATION, on_a_line
 from arbora.modality.models import ModalityRefused
 from arbora.security.key_cache import JwksCache
 from arbora.security.people import SENTENCES, PersonRefused, directory_people
@@ -282,12 +283,13 @@ async def _send_message(
     refuse_unreviewed_send(
         service.authority, approvals, send_params.message, waits=blocking
     )
-    return await service.send_message(
-        message=send_params.message,
-        idempotency_key=key,
-        context_budget_tokens=send_params.context_budget_tokens,
-        blocking=blocking,
-    )
+    with on_a_line(RUN_OPERATION):
+        return await service.send_message(
+            message=send_params.message,
+            idempotency_key=key,
+            context_budget_tokens=send_params.context_budget_tokens,
+            blocking=blocking,
+        )
 
 
 async def _get_task(service: A2AService, raw_params: Any, request_id: Any) -> Any:

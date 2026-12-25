@@ -28,6 +28,7 @@ from pydantic import (
 )
 from scion_sdk.config import csv_values
 
+from arbora.core.caller_line import DEFAULT_ANSWER_SECONDS
 from arbora.core.environment import (
     read_env,
     read_text,
@@ -159,6 +160,12 @@ class ArboraConfig(BaseModel):
         RunBounds(**value)
         return value
 
+    run_answer_seconds: float = Field(
+        default=DEFAULT_ANSWER_SECONDS,
+        gt=0,
+        alias="ARBORA_RUN_ANSWER_S",
+        description='After this many seconds a call that waits for an agent run is answered with "still running" and the id of the run. The run goes on. Keep it below the limit that your clients have for an answer.',
+    )
     run_pause_max_s: float = Field(
         default=604_800.0,
         gt=0,

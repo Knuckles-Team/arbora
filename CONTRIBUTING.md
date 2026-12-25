@@ -15,9 +15,9 @@ sibling source checkout is needed. Run:
 scripts/bootstrap.sh              # uv >= 0.9, pinned Python, locked PyPI deps, git hooks
 ```
 
-Bootstrap is idempotent. A hook whose prerequisite is missing prints
-`SKIPPED (<gate>): <reason>` locally and fails closed (`CANNOT RUN`, exit 2)
-in CI, so a fresh clone can commit while CI still runs every gate.
+Bootstrap is idempotent. A gate whose prerequisite is missing fails with
+`<gate>: CANNOT RUN: <reason>` (exit 2), locally and in CI. A plain commit still
+works in a fresh clone; a check that it could not make prints `NOT RUN`.
 
 ## Before the operator push
 

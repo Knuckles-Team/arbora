@@ -106,5 +106,9 @@ stops, the run ends within about two minutes as failed (`RUN_INTERRUPTED`).
   `PAUSED_TOO_LONG`.
 - A pause means something only while the run is leased or running. A run that ends is no longer listed or held; if it goes back to pending for a retry it keeps the pause and is paused again once it is held, and it can be resumed then.
 - Every model request reads the record once. A failed read is retried 3 times; a run nobody paused then goes on, but a run last read as paused keeps holding while the read fails.
+- A call that waits for a run is answered after `ARBORA_RUN_ANSWER_S` seconds (default 25)
+  at the latest, with the id of the run and its state. The run goes on. Keep the value
+  below the limit that your clients have for an answer. With `blocking: false` the answer
+  comes at once.
 - A run that is not the caller's, or that is no longer running, answers `NOT_FOUND`
   without saying which; pausing a paused run, or resuming a running one, answers `CONFLICT`.

@@ -7,9 +7,9 @@
 #   scripts/local_hook.sh mypy-env                  mypy against the locked environment
 #   scripts/local_hook.sh dependency-readiness      release-tag index readiness
 #
-# A missing prerequisite prints "SKIPPED (<gate>): <reason>" and exits 0
-# locally; with $CI set it prints "<gate>: CANNOT RUN: <reason>" and exits 2,
-# so hosted CI never passes a gate that did not run.
+# These hooks run only when somebody calls them as a gate, never on a plain commit.
+# A missing prerequisite therefore prints "<gate>: CANNOT RUN: <reason>" and exits 2,
+# on every machine: a gate that did not run never passes (ARBORA-DEPLOY-R004.1).
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
@@ -18,16 +18,8 @@ gate="${1:-}"
 shift || true
 
 unavailable() {
-  case "${CI:-}" in
-    "" | 0 | false | no)
-      echo "SKIPPED ($gate): $1; run ${2:-scripts/bootstrap.sh}" >&2
-      exit 0
-      ;;
-    *)
-      echo "$gate: CANNOT RUN: $1" >&2
-      exit 2
-      ;;
-  esac
+  echo "$gate: CANNOT RUN: $1; run ${2:-scripts/bootstrap.sh}" >&2
+  exit 2
 }
 
 require_synced_env() {
