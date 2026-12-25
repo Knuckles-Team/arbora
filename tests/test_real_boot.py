@@ -39,6 +39,7 @@ import zipfile
 from collections.abc import AsyncIterator, Callable, Iterable, Iterator, Mapping
 from functools import partial
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, cast
 
 import pytest
@@ -814,6 +815,20 @@ async def _initialize_tenant_identity(socket_path: Path, secret: str) -> None:
 
 #: By ``claim_tenant``: how a booted stack admits its process.
 _ADMIT = {True: _admit_process_identity, False: _admit_process_only}
+
+
+def _register_broker(bindir: str, env: dict[str, str]) -> None:
+    """Give the broker its entry with the command that an installation runs."""
+    command = [str(Path(bindir) / "arbora-identity"), "register-broker"]
+    done = subprocess.run(command, env=env, capture_output=True, text=True, timeout=300)
+    assert done.returncode == 0, done.stdout + done.stderr[-4000:]
+
+
+def _leave_the_broker(_bindir: str, _env: dict[str, str]) -> None:
+    """A caller that claims the store itself registers the broker with it."""
+
+
+_BROKER = {True: _register_broker, False: _leave_the_broker}
 #: The client people sign in with: only its tokens set the roles of a person. A caller
 #: that claims the store itself names its own client.
 _SIGN_IN = {True: {"ARBORA_SIGN_IN_CLIENTS": PAGE_CLIENT}, False: {}}
@@ -1009,6 +1024,7 @@ def _provision_and_onboard(
 def _booted_stack(
     extra_config: dict[str, str] | None = None,
     extra_env: dict[str, str] | None = None,
+    engine_env: Mapping[str, str] = MappingProxyType({}),
     extra_token_roles: tuple[str, ...] = (),
     process_token_roles: tuple[str, ...] | None = None,
     process_token_email: bool = True,
@@ -1031,6 +1047,7 @@ def _booted_stack(
         yield from _do_booted_stack(
             extra_config=extra_config,
             extra_env=extra_env,
+            engine_env=engine_env,
             extra_token_roles=extra_token_roles,
             process_token_roles=process_token_roles,
             process_token_email=process_token_email,
@@ -1063,6 +1080,7 @@ def _finished_pack() -> None:
 def _do_booted_stack(
     extra_config: dict[str, str] | None = None,
     extra_env: dict[str, str] | None = None,
+    engine_env: Mapping[str, str] = MappingProxyType({}),
     extra_token_roles: tuple[str, ...] = (),
     process_token_roles: tuple[str, ...] | None = None,
     process_token_email: bool = True,
@@ -1125,6 +1143,7 @@ def _do_booted_stack(
                     },
                 }
             ),
+            **engine_env,
         }
         processes.append(
             subprocess.Popen(
@@ -1342,6 +1361,7 @@ def _do_booted_stack(
             env=gos_env,
             record=lambda: _record_from_index(socket_path, secret, wheels),
         )
+        _BROKER[claim_tenant](bindir, gos_env)
         wait_served = {False: _wait, True: _no_wait}[empty_store]
         if before_serve is not None:
             # Test-only private setup seam: no production authority override.

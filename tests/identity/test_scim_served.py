@@ -7,6 +7,8 @@ from collections.abc import Mapping
 import pytest
 from starlette.testclient import TestClient
 
+from arbora.identity.engine import IdentityUnavailable
+from arbora.identity.engine_admin import IdentityRefused
 from arbora.identity.scim import SCIM_USER_SCHEMA, ScimServiceCredential
 from arbora.identity.scim_routes import ScimPorts, scim_app
 
@@ -59,3 +61,28 @@ def test_create_update_patch_deactivate_and_foreign_token() -> None:
     assert len(identity.calls) == 4  # the refusals wrote nothing
     assert all("tok-a" not in repr(event) for event in events)
     assert any(event.get("outcome") == "SCIM_PROVIDER_MISMATCH" for event in events)
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R060")
+@pytest.mark.parametrize(
+    ("fault", "status", "code"),
+    [
+        (IdentityUnavailable("away"), 503, "SCIM_TRY_AGAIN"),
+        (TimeoutError(), 503, "SCIM_TRY_AGAIN"),
+        (IdentityRefused("IDENTITY_NOT_FOUND"), 404, "SCIM_USER_UNKNOWN"),
+        (IdentityRefused("IDENTITY_COLLISION"), 409, "SCIM_USER_EXISTS"),
+        (IdentityRefused("ANOTHER"), 400, "SCIM_USER_INVALID"),
+    ],
+)
+def test_a_directory_learns_whether_to_send_a_call_again(
+    monkeypatch: pytest.MonkeyPatch, fault: Exception, status: int, code: str
+) -> None:
+    def fails(_self: _Identity, _user_id: str) -> None:
+        raise fault
+
+    monkeypatch.setattr(_Identity, "deactivate_user", fails)
+    credentials = {"tok-a": ScimServiceCredential("okta", "t1")}
+    client = TestClient(scim_app(ScimPorts(credentials, _Identity())))
+    auth = {"Authorization": "Bearer tok-a"}
+    answer = client.delete("/okta/Users/u-1", headers=auth)
+    assert (answer.status_code, answer.json()["scimType"]) == (status, code)

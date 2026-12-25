@@ -122,7 +122,7 @@ async def ensure_broker(env: Environment, broker: str) -> bool:
 
 
 async def _fault_at_start(read: Callable[[str], Awaitable[Any]], broker: str) -> str:
-    """Why nobody can sign in with a local account, or an empty text."""
+    """Why nobody can sign in, or an empty text."""
     try:
         return entry_fault(await read(broker), broker) or ""
     except Exception as error:
@@ -144,7 +144,7 @@ async def report_missing_entry(
     """
     if fault := await _fault_at_start(read, broker):
         logger.warning(
-            "Nobody can sign in with a local account: %s. Run on this host: %s",
+            "Nobody can sign in: %s. Run on this host: %s",
             fault,
             REGISTER_COMMAND,
         )

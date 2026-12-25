@@ -84,7 +84,7 @@ _FAULTS = (RuntimeError, OSError, ValueError, TypeError)
 #: What the person is told. Each sentence names a next step and no detail of the account.
 SENTENCES = MappingProxyType(
     {
-        "SIGN_IN_NOT_SET_UP": "Sign-in is not set up yet. Ask the administrator to finish the setup.",
+        "SIGN_IN_NOT_SET_UP": "Sign-in is not set up yet. Ask the administrator to run this command on the host: arbora-identity setup",
         "PERSON_NOT_ADMITTED": "Your account may not use this installation. Ask the administrator for access.",
         "PERSON_REFUSED": "Your account is disabled or was not accepted. Ask the administrator.",
         "SECOND_FACTOR_REQUIRED": "Your account needs a second factor. Sign in with the browser.",

@@ -77,6 +77,8 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
 - **ARBORA-IDENTITY-R011.2.2:** SCIM credential check via `ScimServiceCredential.authorizes`
 - **ARBORA-IDENTITY-R011.2.3:** SCIM create/patch/deactivate handlers through an injected identity port
 - **ARBORA-IDENTITY-R011.2.4:** SCIM route registration
+- **ARBORA-IDENTITY-R060:** A right for one call for SCIM and the directory sync
+- **ARBORA-IDENTITY-R061:** A store without a sign-in goes on with one
 - **ARBORA-IDENTITY-R012:** Native SAML service provider (rollup)
 - **ARBORA-IDENTITY-R012.1:** Typed SAML service-provider model with refusal tests
 - **ARBORA-IDENTITY-R012.2:** Assertion verification and SAML sign-in (rollup)
@@ -448,3 +450,11 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
 - [ ] T209 [US1] ARBORA-IDENTITY-R053.1 Remove the fallback to the process session.
   - Files: `arbora/mcp_server/served_engine.py` and the background tasks of the host.
   - Release: the release after the current one.
+- [x] T9598 [US1] ARBORA-IDENTITY-R060 SCIM and the directory sync administer people with a right for one call.
+  - Files: `arbora/identity/host_services.py`, `arbora/identity/ports.py` and `arbora/identity/scim_routes.py`.
+  - Accept: `pytest tests/identity/test_host_services_served.py tests/identity/test_provisioning_real_boot.py -q`.
+- [ ] T9599 [US1] ARBORA-IDENTITY-R061 Name the one call for a converted store, document the steps and walk them.
+  - Files: `arbora/mcp_server/process_identity.py`, `docs/identity.md` and new: `tests/test_real_boot_converted_store.py`.
+  - Outcome: A converted store must start with a sign-in after the one named call.
+  - Refusal triggers: n/a: the row states no refusal of its own.
+  - Accept: `pytest tests/mcp_server/test_process_identity_startup.py tests/test_real_boot_converted_store.py -q`.

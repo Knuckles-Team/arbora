@@ -338,23 +338,21 @@ def identity_read_port(
     )
 
 
-def service_identity_port(
-    admin: Any, runtime: Any, service_claims: Any, tenant: Callable[[], str]
+def provisioning_port(
+    admin: Any, connect: Any, process: Callable[[], Mapping[str, Any]]
 ) -> Any:
-    """The administration port as the host service identity of one tenant (R010.2.3.2).
+    """The administration port of SCIM and the directory sync, and of nothing else (R060)."""
+    from .host_services import ProvisioningPort
 
-    Served packages build the SCIM and directory-sync identity port only through here.
-    """
-    from .host_services import ServiceIdentityPort
-
-    return ServiceIdentityPort(admin, runtime, service_claims, tenant)
+    return ProvisioningPort(admin, connect, process)
 
 
-def scim_ports_from_store(store: Any, port: Any) -> Any:
+def scim_ports_from_store(store: Any, port: Any, config: Any) -> Any:
     """The SCIM ports of the host, or ``None`` when no credential is delivered (R011.2.4)."""
+    from .deployment_settings import provider_of
     from .host_services import scim_ports_from_store as build
 
-    return build(store, port)
+    return build(store, port, provider_of(config)[0])
 
 
 def directory_sync_service(

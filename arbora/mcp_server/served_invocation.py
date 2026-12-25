@@ -1141,8 +1141,10 @@ def compose_served_invocation(
         bindings=bindings,
     )
     # ARBORA-IDENTITY-R011.2.4, R010.2.3.2: the SCIM routes and the directory sync job
-    # make their engine ``Identity`` requests as the host service identity of this tenant.
-    identity_port = _identity_port(bindings, runtime, service_claims, session)
+    # make their engine ``Identity`` requests as the process, with one right for each call.
+    identity_port = _identity_port(
+        bindings, service_client, lambda: connect_context(session().tenant).to_claims()
+    )
 
     registry = served_registry()
     changes: dict[str, Any] = {"schema_validate": validate_provider_schema}
@@ -1353,7 +1355,7 @@ def compose_served_invocation(
             directory_factory=directory_factory,
             clock=scheduler_clock,
         ),
-        scim_ports=_scim_ports(identity_port, scim_store),
+        scim_ports=_scim_ports(identity_port, config, scim_store),
         decide_ask=build_ask_decide(
             gate_send,
             graph=graph,

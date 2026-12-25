@@ -23,10 +23,12 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from arbora.identity.engine import IdentityUnavailable
+from arbora.identity.engine_admin import IdentityRefused
 from arbora.identity.scim import (
     ScimCredentialRefused,
     ScimIdentityPort,
     ScimServiceCredential,
+    ScimUserInvalid,
     check_scim_credential,
     scim_create_user,
     scim_deactivate_user,
@@ -89,10 +91,10 @@ async def _body(request: Request) -> dict[str, Any]:
         return {}
     raw = await request.body()
     if len(raw) > _MAX_BODY:
-        raise IdentityUnavailable("SCIM body too large")
+        raise ValueError("SCIM body too large")
     body = json.loads(raw or b"{}")
     if not isinstance(body, dict):
-        raise IdentityUnavailable("SCIM body must be an object")
+        raise ValueError("SCIM body must be an object")
     return body
 
 
@@ -145,6 +147,28 @@ _DISPATCH: Mapping[tuple[str, bool], tuple[Callable[..., Awaitable[Response]], s
 )
 
 
+#: What a directory reads when the engine refuses: a name in use, or nobody of this id.
+_REFUSED = MappingProxyType(
+    {
+        "IDENTITY_COLLISION": (409, "SCIM_USER_EXISTS", "the user name is in use"),
+        "IDENTITY_NOT_FOUND": (404, "SCIM_USER_UNKNOWN", "nobody has this id"),
+    }
+)
+
+
+def _refusal_of(refused: Exception) -> tuple[int, str, str]:
+    """The answer to a call that did nothing, or not everything.
+
+    A directory sends a call again after 503 and drops it after 400. A removal that the
+    engine could not finish has to come again.
+    """
+    away = isinstance(refused, (IdentityUnavailable, OSError))
+    if away and not isinstance(refused, ScimUserInvalid):
+        return 503, "SCIM_TRY_AGAIN", "not done; send this call again"
+    invalid = (400, "SCIM_USER_INVALID", "user resource invalid")
+    return _REFUSED.get(getattr(refused, "code", ""), invalid)
+
+
 def scim_app(ports: ScimPorts) -> Starlette:
     async def handle(request: Request) -> Response:
         provider = request.path_params["provider_id"]
@@ -160,11 +184,10 @@ def scim_app(ports: ScimPorts) -> Starlette:
         action, outcome = route
         try:
             response = await action(ports.identity, user_id, await _body(request))
-        except (IdentityUnavailable, ValueError):
-            ports.emit(
-                {"op": "scim", "provider": provider, "outcome": "SCIM_USER_INVALID"}
-            )
-            return _error(400, "SCIM_USER_INVALID", "user resource invalid")
+        except (IdentityRefused, IdentityUnavailable, OSError, ValueError) as refused:
+            answer = _refusal_of(refused)
+            ports.emit({"op": "scim", "provider": provider, "outcome": answer[1]})
+            return _error(*answer)
         ports.emit(
             {
                 "op": "scim",

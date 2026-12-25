@@ -120,23 +120,18 @@ def _chained_startup(
 
 
 def _identity_port(
-    bindings: Mapping[str, Any] | None,
-    runtime: Any,
-    service_claims: Any,
-    session: Callable[[], Any],
+    bindings: Mapping[str, Any] | None, connect: Any, process: Callable[[], Any]
 ) -> Any:
-    """The service identity port, or ``None`` when no administration port is bound."""
-    from arbora.identity.ports import service_identity_port
+    """The port of SCIM and the directory sync; ``None`` without an administration port."""
+    from arbora.identity.ports import provisioning_port
 
     admin = (bindings or {}).get("identity_admin")
     if admin is None:
         return None
-    return service_identity_port(
-        admin, runtime, service_claims, lambda: str(session().tenant)
-    )
+    return provisioning_port(admin, connect, process)
 
 
-def _scim_ports(identity_port: Any, store: Any = None) -> Any:
+def _scim_ports(identity_port: Any, config: Any, store: Any = None) -> Any:
     """The SCIM ports the API application mounts, or ``None`` without a delivered credential."""
     if identity_port is None:
         return None
@@ -148,7 +143,7 @@ def _scim_ports(identity_port: Any, store: Any = None) -> Any:
         from arbora.security.secrets import create_secrets_client
 
         store = create_secrets_client().backend
-    return scim_ports_from_store(store, identity_port)
+    return scim_ports_from_store(store, identity_port, config)
 
 
 def _directory_sync(

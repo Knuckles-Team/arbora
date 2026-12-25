@@ -11,9 +11,11 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Iterator, Mapping
+from contextlib import contextmanager
 from typing import Any
 
+from arbora.identity.cli import BOOTSTRAP_PRINCIPAL
 from arbora.identity.directory_sync import (
     JOB_ID,
     Directory,
@@ -40,7 +42,20 @@ __all__ = [
 #: The secret-backend path of the SCIM service credentials: a JSON object of provider id to
 #: bearer token. Each provider has its own token (ARBORA-IDENTITY-R011.1).
 SCIM_CREDENTIALS_PATH = "arbora/identity/scim-credentials"
-SERVICE_SCOPES = frozenset({"identity:admin"})
+_ADMINISTRATION = "identity:admin"
+#: The engine calls that SCIM and the directory sync make, and no other.
+PROVISIONING_CALLS = frozenset(
+    {
+        ("access", "change_user_role"),
+        ("access", "list_roles"),
+        ("idp", "link"),
+        ("idp", "resolve_link"),
+        ("session", "revoke_all"),
+        ("user", "create"),
+        ("user", "list"),
+        ("user", "set_status"),
+    }
+)
 _log = logging.getLogger("arbora.audit.identity")
 
 
@@ -51,8 +66,8 @@ def _emit(event: Mapping[str, str]) -> None:
 class ServiceIdentityPort:
     """``IdentityAdminPort.identity`` as the host service identity of one tenant.
 
-    The runtime mints exactly ``scopes`` for the tenant (``identity:admin`` by default), so the
-    port takes no client or claims from a caller.
+    The runtime mints exactly ``scopes`` for the tenant, so the port takes no client or
+    claims from a caller. The scopes are some that the process holds.
     """
 
     def __init__(
@@ -61,7 +76,7 @@ class ServiceIdentityPort:
         runtime: Any,
         service_claims: Callable[[str, frozenset[str]], Awaitable[Mapping[str, Any]]],
         tenant: Callable[[], str],
-        scopes: frozenset[str] = SERVICE_SCOPES,
+        scopes: frozenset[str],
     ) -> None:
         self._scopes = scopes
         self._admin = admin
@@ -93,13 +108,121 @@ class ServiceIdentityPort:
         return set(await self._admin.reached(principal))
 
 
-class EngineScimIdentity:
-    """The SCIM identity port over the engine ``Identity`` ``user`` family."""
+def _require_provisioning(family: str, op: str) -> None:
+    from arbora.run_origin import in_agent_run
 
-    def __init__(self, port: Any) -> None:
+    if (family, op) not in PROVISIONING_CALLS or in_agent_run():
+        raise PermissionError("this call is not one of the provisioning of people")
+
+
+class ProvisioningPort:
+    """The administration port of SCIM and the directory sync (ARBORA-IDENTITY-R060).
+
+    The process does not hold the right to administer people. Each call here makes itself a
+    credential with that one right, for one of ``PROVISIONING_CALLS``, and forgets it with
+    the call. Only the host hands this port to its two users: no binding, operation or
+    connector can reach it, and inside an agent run it refuses.
+    """
+
+    def __init__(
+        self,
+        admin: Any,
+        connect: Callable[[], Awaitable[Any]],
+        process: Callable[[], Mapping[str, Any]],
+        *,
+        emit: Callable[[Mapping[str, str]], None] = _emit,
+    ) -> None:
+        self._admin = admin
+        self._connect = connect
+        self._process = process
+        self._emit = emit
+
+    async def identity(
+        self,
+        client: Any,
+        claims: Mapping[str, Any],
+        family: str,
+        op: str,
+        request: Mapping[str, Any] | None = None,
+        *,
+        expect: str,
+    ) -> Any:
+        """One call as the process with one right; ``client`` and ``claims`` are not used."""
+        with self._noted(f"{family}.{op}"):
+            _require_provisioning(family, op)
+            own = {**self._process(), "roles": [], "delegation": []}
+            own["scopes"] = [_ADMINISTRATION]
+            return await self._admin.identity(
+                await self._connect(), own, family, op, request, expect=expect
+            )
+
+    @contextmanager
+    def _noted(self, call: str) -> Iterator[None]:
+        """Write down the call and how it ended; the evidence names no person."""
+        outcome = "done"
+        try:
+            yield
+        except BaseException as error:
+            outcome = str(getattr(error, "code", type(error).__name__))
+            raise
+        finally:
+            self._emit({"op": "provisioning", "call": call, "outcome": outcome})
+
+    async def reached(self, principal: str) -> set[str]:
+        """The roles that count for an active person now."""
+        return set(await self._admin.reached(principal))
+
+
+class EngineScimIdentity:
+    """The SCIM identity port over the engine ``Identity`` ``user`` family.
+
+    ``idp_id`` is the provider that people sign in with. A directory names a person there
+    with ``externalId``; the account that it creates is then the one of the sign-in.
+    """
+
+    def __init__(self, port: Any, idp_id: str) -> None:
         self._port = port
+        self._idp_id = idp_id
 
     async def create_user(self, user: ScimUser) -> str:
+        held = await self._linked(user.external_id)
+        if held:  # the person signed in before the directory named them
+            await self.update_user(held, user)
+            return held
+        principal_id = await self._create(user)
+        if user.external_id:
+            link = {"idp_id": self._idp_id, "subject": user.external_id}
+            await self._port.identity(
+                None,
+                {},
+                "idp",
+                "link",
+                {**link, "principal_id": principal_id},
+                expect="done",
+            )
+        if not user.active:
+            await self.deactivate_user(principal_id)
+        return principal_id
+
+    async def _linked(self, subject: str | None) -> str:
+        """Whom the sign-in provider links ``subject`` to, or an empty text."""
+        if not subject:
+            return ""
+        request = {"idp_id": self._idp_id, "subject": subject}
+        try:
+            found = await self._port.identity(
+                None, {}, "idp", "resolve_link", request, expect="linked_principal"
+            )
+        except IdentityRefused as refused:
+            if refused.code != "IDENTITY_NOT_FOUND":
+                raise
+            return ""
+        held = str((found or {}).get("principal_id") or "")
+        if held == BOOTSTRAP_PRINCIPAL:
+            raise IdentityRefused("EMERGENCY_ACCOUNT")
+        return held
+
+    async def _create(self, user: ScimUser) -> str:
         principal = await self._port.identity(
             None,
             {},
@@ -112,8 +235,6 @@ class EngineScimIdentity:
         principal_id = value.get("principal_id") or value.get("id")
         if not isinstance(principal_id, str) or not principal_id:
             raise IdentityUnavailable("identity create answered no principal")
-        if not user.active:
-            await self.deactivate_user(principal_id)
         return principal_id
 
     async def update_user(self, user_id: str, user: ScimUser) -> None:
@@ -158,6 +279,7 @@ def _delivered_credentials(raw: Any) -> dict[str, ScimServiceCredential]:
 def scim_ports_from_store(
     store: Any,
     port: Any,
+    idp_id: str,
     *,
     emit: Callable[[Mapping[str, str]], None] = _emit,
 ) -> ScimPorts | None:
@@ -170,8 +292,17 @@ def scim_ports_from_store(
     if not credentials:
         return None
     return ScimPorts(
-        credentials=credentials, identity=EngineScimIdentity(port), emit=emit
+        credentials=credentials, identity=EngineScimIdentity(port, idp_id), emit=emit
     )
+
+
+_NOT_APPLIED = (
+    SyncRefused,
+    IdentityRefused,
+    IdentityUnavailable,
+    OSError,
+    RuntimeError,
+)
 
 
 class DirectorySyncService:
@@ -210,7 +341,9 @@ class DirectorySyncService:
                 self._config,
                 emit=self._emit,
             )
-        except (SyncRefused, IdentityRefused, IdentityUnavailable):
+        except _NOT_APPLIED as error:
+            # The next run tries again; an ended job would leave people their rights.
+            _log.warning("a directory sync did not apply: %s", type(error).__name__)
             return False
         return True
 

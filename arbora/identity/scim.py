@@ -13,6 +13,10 @@ from typing import Any, Protocol
 from .engine import IdentityUnavailable
 
 
+class ScimUserInvalid(IdentityUnavailable):
+    """The sent user is no valid SCIM user; the same call would fail again."""
+
+
 @dataclass(frozen=True, slots=True)
 class ScimServiceCredential:
     """A SCIM service credential, scoped to exactly one provider."""
@@ -44,25 +48,25 @@ class ScimUser:
 
     def __post_init__(self) -> None:
         if not isinstance(self.user_name, str) or not self.user_name.strip():
-            raise IdentityUnavailable("SCIM user requires a userName")
+            raise ScimUserInvalid("SCIM user requires a userName")
         if not isinstance(self.active, bool):
-            raise IdentityUnavailable("SCIM user active must be a boolean")
+            raise ScimUserInvalid("SCIM user active must be a boolean")
         if self.external_id is not None and (
             not isinstance(self.external_id, str) or not self.external_id
         ):
-            raise IdentityUnavailable("SCIM user externalId must be non-empty")
+            raise ScimUserInvalid("SCIM user externalId must be non-empty")
 
     @classmethod
     def from_payload(cls, payload: Mapping[str, object]) -> ScimUser:
         """Parse a SCIM User payload, refusing a malformed one."""
         schemas = payload.get("schemas")
         if not isinstance(schemas, list) or SCIM_USER_SCHEMA not in schemas:
-            raise IdentityUnavailable("SCIM payload lacks the User schema")
+            raise ScimUserInvalid("SCIM payload lacks the User schema")
         user_name = payload.get("userName")
         external_id = payload.get("externalId")
         active = payload.get("active", True)
         if not isinstance(active, bool):
-            raise IdentityUnavailable("SCIM user active must be a boolean")
+            raise ScimUserInvalid("SCIM user active must be a boolean")
         return cls(
             user_name=user_name if isinstance(user_name, str) else "",
             active=active,

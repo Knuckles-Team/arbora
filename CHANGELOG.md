@@ -4,6 +4,7 @@
 
 ### Added
 
+- The directory sync (`ARBORA_LDAP_HOST`) and SCIM work with the documented rights of arbora. Before, both were refused at every change, so nobody lost a session or a role through them. Whom the directory disables or SCIM takes out now loses the sessions and tokens at once. Do not grant `identity:admin` to the arbora service identity for this: arbora makes the right for each single call. A SCIM user with an `externalId` is the same account as the person who signs in with this subject.
 - The health report says in `compute_capacity` how many processor cores arbora may use and what sets the limit: the processor affinity or the quota of the container.
 - Arbora serves while it still publishes its decision schemas, deployment library and built-in agents. `/health/ready` names in `publications` how many are open. What needs one of them says that it is not ready yet. A failed publication is tried again until it succeeds.
 - Arbora also serves before it has compared the default approval rules. `/health/ready` names the state in `approval_seed` (`not_attempted`, `seeding`, `seeded`, `retry`). A plan that needs a rule waits for them; while they are missing it cannot be confirmed, and an approval rule cannot be changed. `retry` keeps the host not ready, as before.
