@@ -39,6 +39,7 @@ from typing import Any
 from medulla import EngineResponseError
 
 from arbora.access.action_policy import ActionPolicies
+from arbora.core.pack_digests import catalog_content_digest
 from arbora.core.turns import in_turn, turns_of
 from arbora.observability.boot_phases import boot_phase
 from arbora.security.anonymous import session_context
@@ -50,8 +51,6 @@ from arbora.semantic_content import (
     verify_semantic_content,
 )
 
-#: The pack index URI prefix of a seed part (``seed://identity``, ``seed://catalog``).
-SEED_URI_PREFIX = "seed://"
 #: How many servers are registered at the same time.
 REGISTRATIONS_AT_ONCE = 16
 COMMONS_GRAPH = "__commons__"
@@ -106,16 +105,6 @@ def registration_config_digest(url: str, resources: Any) -> str:
     """EG's identity of a registration's served configuration (URL + resources)."""
 
     return _sha256_json({"resources": resources, "url": url})
-
-
-def catalog_content_digest(pack: Any) -> str:
-    """Digest of every served entry (tools, prompts, resources, templates)."""
-
-    entries = sorted(
-        (entry.model_dump(mode="json") for entry in pack.archive.entries),
-        key=lambda entry: entry["uri"],
-    )
-    return _sha256_json(entries)
 
 
 def shell_context(tenant_id: str, key: str) -> Any:
@@ -993,7 +982,6 @@ __all__ = [
     "attest_self_served_catalog",
     "published_server_components",
     "ensure_base_graphs",
-    "catalog_content_digest",
     "ensure_registrations",
     "ensure_server_registrations",
     "import_attested_pack",

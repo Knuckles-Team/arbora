@@ -48,6 +48,7 @@ from arbora.core.turns import in_turn
 from arbora.fleet.declarations import (
     Declarations,
     KnownBodies,
+    pack_declaration,
     tool_effects,
 )
 from arbora.fleet.fleet_import import GroupImport, Prepared
@@ -58,7 +59,6 @@ from arbora.fleet.onboarding_capture import (
     OtherReleaseServed,
     capture_server_pack,
     open_release_session,
-    pack_declaration,
     served_tools,
 )
 from arbora.fleet.onboarding_steps import (
@@ -553,10 +553,8 @@ class FleetOnboarding:
 
         The conformance check (ARBORA-OPS-R067.10) and the execution door read it.
         """
-        from arbora.api.domain.fleet.conformance import (
-            DeployedPack,
-            live_tool_fingerprints,
-        )
+        from arbora.api.domain.fleet.conformance import DeployedPack
+        from arbora.core.pack_digests import live_tool_fingerprints
 
         if revision is None or not digest:
             return

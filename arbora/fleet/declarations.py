@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import logging
 import threading
 from collections import OrderedDict
 from collections.abc import Callable, Mapping
@@ -18,11 +19,14 @@ from typing import Any
 
 from scion_sdk.manifest.resource_descriptor import RESOURCES_URI
 
+logger = logging.getLogger(__name__)
+
 __all__ = [
     "RESOURCES_URI",
     "Declarations",
     "KnownBodies",
     "entry_bytes",
+    "pack_declaration",
     "parse_declaration",
     "tool_effects",
 ]
@@ -117,6 +121,19 @@ def parse_declaration(body: str | bytes) -> Mapping[str, Any]:
     if not isinstance(value, dict):
         raise ValueError("connector://resources must be a JSON object")
     return value
+
+
+def pack_declaration(connector: str, pack: Any) -> Mapping[str, Any] | None:
+    """The pack's ``connector://resources`` declaration, when it has a readable one."""
+
+    for entry in pack.archive.entries:
+        if str(getattr(entry, "uri", "")) == RESOURCES_URI:
+            try:
+                return parse_declaration(entry_bytes(pack.archive, entry))
+            except (ValueError, TypeError) as exc:
+                logger.warning("%s: unreadable %s: %s", connector, RESOURCES_URI, exc)
+            break
+    return None
 
 
 class Declarations:
