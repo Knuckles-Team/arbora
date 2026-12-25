@@ -22,9 +22,7 @@ from functools import partial
 from typing import Any
 
 from arbora.access.action_policy import ActionPolicies
-from arbora.api.domain.fleet.catalog_reader import forget_snapshots
 from arbora.core.environment import read_env
-from arbora.fleet.catalog_refresh import newly_through, refresh_serving_catalog
 from arbora.fleet.declarations import (
     RESOURCES_URI,
     Declarations,
@@ -48,9 +46,17 @@ from arbora.fleet.onboarding_machine import (
     OnboardingState,
     transition,
 )
+from arbora.fleet.pack_overview import read_overview
+from arbora.fleet.pack_projection import (
+    failed_projection,
+    late_projection,
+    projection_of,
+)
+from arbora.fleet.pack_showing import ShowState
 from arbora.fleet.release_gate import install_release_gate
 from arbora.fleet.release_record import ReleaseRecorder
 from arbora.fleet.server_registry import registry_faults, registry_view
+from arbora.fleet.serving_catalog import ServingCatalog
 from arbora.fleet.smoke_sweep import FleetSmokeService
 from arbora.fleet.tool_rows import listed_digest
 from arbora.observability.boot_phases import boot_mark
@@ -65,10 +71,6 @@ PASS_INTERVAL_S = 1800.0
 FAULT_RETRY_S = 60.0
 #: How soon a server that answered late gets its pass.
 WAKE_STEP_S = 1.0
-#: The pauses of the pass while the catalog can not be read yet, and after a refusal.
-CATALOG_PAUSE_S = 0.1
-CATALOG_RETRY_S = 1.0
-CATALOG_TRIES = 5
 
 
 #: A burst of handshakes for one connector inside this window is one pass.
@@ -127,6 +129,10 @@ class FleetOnboardingService:
     rebind: Callable[[], object] | None = None
     #: What the last pass did not finish; the engine may serve it already.
     _unfinished: set[str] = field(default_factory=set)
+    #: Imported, and not in the catalog when the last pass ended.
+    _not_shown: set[str] = field(default_factory=set)
+    #: How soon the next pass looks for those; it doubles up to the interval.
+    _look_again_s: float = FAULT_RETRY_S
 
     def endpoints(self) -> tuple[FleetEndpoint, ...]:
         exclude = {*self_served_connectors(), *self._skipped()}
@@ -152,7 +158,13 @@ class FleetOnboardingService:
         self.wake.clear()
         endpoints = self.endpoints()
         names = [item.name for item in endpoints]
-        serving = ServingCatalog(self.multiplexer, names, self.catalog_ready)
+        serving = ServingCatalog(
+            self.multiplexer,
+            names,
+            self.catalog_ready,
+            held=self._held_now,
+            missing=self._note_missing,
+        )
         self.in_hand.take(names)
         progress = partial(self._follow, serving)
         async with serving, self.in_hand:
@@ -165,9 +177,40 @@ class FleetOnboardingService:
             )
             progress(report)
         self.multiplexer.fleet.connectors_imported.set()
-        self._end_pass(set(report.failed))
+        self._name_missing(serving, report)
+        # One that the catalog holds with the pack before this one is not finished.
+        old = self._not_shown & self.multiplexer.admitted_connectors()
+        self._end_pass({*report.failed, *old})
         logger.info("fleet onboarding pass: %s", report.as_dict())
         return report
+
+    def _name_missing(self, serving: ServingCatalog, report: OnboardingReport) -> None:
+        """Show in the status which imported connectors the catalog lacks, and why."""
+        self._not_shown = serving.shows.among(ShowState.FAILED, ShowState.LATE)
+        surfaces = self.onboarding.surfaces
+        report.surfaces |= {name: surfaces[name] for name in self._not_shown}
+        self._publish(report)
+
+    async def _held_now(self) -> Mapping[str, Any]:
+        """What the engine holds of every pack at this moment."""
+        from arbora.security.anonymous import session_context
+        from arbora.semantic_provisioning import bind_session_graph
+
+        session = self.onboarding.session
+        tenant, graph = str(session_context(session)["tenant"]), str(session.graph)
+        with bind_session_graph(graph):
+            return await read_overview(self.onboarding.tenant_client, tenant, graph)
+
+    def _note_missing(self, name: str, state: ShowState, row: Any) -> None:
+        """Say in the status of the connector why the catalog does not show it."""
+        graph = str(self.onboarding.session.graph)
+        note = (
+            failed_projection(name, projection_of(row), graph)
+            if state is ShowState.FAILED
+            else late_projection(name, graph)
+        )
+        self.onboarding.surfaces.setdefault(name, {}).update(note)
+        logger.warning("%s is imported and not in the catalog: %s", name, state.value)
 
     def _finished(self) -> set[str]:
         """The connectors that the catalog serves and that this start has confirmed."""
@@ -210,7 +253,7 @@ class FleetOnboardingService:
 
     def _stopped_before_next_pass(self) -> bool:
         """Wait for the next pass; a repaired registry starts it at once."""
-        left = self.interval_s
+        left = self._until_next_pass()
         while left > 0:
             step = min(left, FAULT_RETRY_S if registry_faults() else WAKE_STEP_S)
             if self.stop.wait(step):
@@ -220,6 +263,15 @@ class FleetOnboardingService:
                 return False
             self._record_waiting_releases()
         return self.stop.is_set()
+
+    def _until_next_pass(self) -> float:
+        """The interval; soon when the engine did not show a connector, then rarer."""
+        if not self._not_shown:
+            self._look_again_s = FAULT_RETRY_S
+            return self.interval_s
+        soon = min(self._look_again_s, self.interval_s)
+        self._look_again_s = soon * 2
+        return soon
 
     def _repaired(self) -> bool:
         """Bind a faulted registry again; return whether its faults are gone."""
@@ -355,76 +407,6 @@ class ConnectorsInHand:
 
     async def __aexit__(self, *_exc: Any) -> None:
         self.give_back(tuple(self._names))
-
-
-class ServingCatalog:
-    """Reads the catalog again while a pass goes on (ARBORA-FLEET-R041.17.6).
-
-    A connector is found and usable as soon as its own part is through. The reads run
-    beside the imports, one at a time, and one read covers every group that is through.
-    """
-
-    def __init__(
-        self, multiplexer: Any, fleet: Collection[str], ready: Callable[[], bool]
-    ) -> None:
-        self._multiplexer = multiplexer
-        self._fleet = fleet
-        self._ready = ready
-        self._report = OnboardingReport()
-        self._read_for: set[str] = set()
-        self._replaced: set[str] = set()
-        self._changed = asyncio.Event()
-        self._over = False
-        self._reads: asyncio.Task[None] | None = None
-
-    def follow(self, report: OnboardingReport) -> None:
-        """Another group is through."""
-        self._report = report
-        replaced = report.changed - self._replaced
-        self._replaced |= replaced
-        if replaced.intersection(self._multiplexer.admitted_connectors()):
-            # Nobody is served the pack before this one any longer.
-            forget_snapshots(self._multiplexer._fleet_catalog_reader)
-        self._changed.set()
-
-    async def __aenter__(self) -> ServingCatalog:
-        self._reads = asyncio.create_task(self._read())
-        return self
-
-    async def __aexit__(self, failed: Any, *_rest: Any) -> None:
-        assert self._reads is not None  # nosec B101 - entered before
-        self._over = True
-        self._changed.set()
-        if failed is not None:
-            self._reads.cancel()
-        await asyncio.gather(self._reads, return_exceptions=True)
-
-    async def _read(self) -> None:
-        while not self._over or self._unread():
-            await self._changed.wait()
-            self._changed.clear()
-            while self._unread() and not self._ready():
-                await asyncio.sleep(CATALOG_PAUSE_S)
-            if not await self._read_until_current() and self._over:
-                return
-
-    def _unread(self) -> set[str]:
-        """The imported connectors that no read has covered yet."""
-        return self._report.imported - self._read_for
-
-    async def _read_until_current(self) -> bool:
-        """A read is refused when the catalog moves under it; then it is tried again."""
-        for _ in range(CATALOG_TRIES):
-            covered = self._unread()
-            seen = (self._multiplexer, self._report, self._fleet)
-            replaced = covered & self._report.changed
-            known = not covered or not (replaced or newly_through(*seen))
-            if known or await refresh_serving_catalog(*seen, replaced):
-                self._read_for |= covered
-                boot_mark("connectors_served")
-                return True
-            await asyncio.sleep(CATALOG_RETRY_S)
-        return False
 
 
 def merge_handshake_records(

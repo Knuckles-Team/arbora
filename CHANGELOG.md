@@ -158,6 +158,7 @@
 
 ### Fixed
 
+- A connector can be used shortly after the engine has projected its pack. Before, a connector that the first read of the catalog lacked appeared only after Arbora's own packs. One that the engine does not show within two minutes is named in the status with `PACK_NOT_SHOWN_IN_TIME`, and Arbora looks for it again after a minute.
 - A call that is refused while the connectors still come up says after how many seconds to try again.
 - A person who sees less in a source no longer makes later syncs of other people skip records. Where a connector is reached with the caller's own credential, each person has a checkpoint of their own; the first sync after the update reads such a source again.
 - What an imported pack declares counts from its import on. Before, arbora took the revision and the declared effects of a new pack over only at the next pass.

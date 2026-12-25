@@ -762,7 +762,10 @@ async def import_attested_pack(
 #: How long one connector's automatic projection may take before provisioning
 #: re-projects it; the projection worker runs right after the import commits.
 PROJECTION_WAIT_SECS = 120.0
+#: The engine has no wait for a projection that also ends when it fails. So the status is
+#: read, soon at first and then once a second.
 _PROJECTION_POLL_SECS = 0.1
+_PROJECTION_POLL_MOST_SECS = 1.0
 
 
 async def _projection_state(
@@ -784,13 +787,15 @@ async def _await_projection(
     """Wait for the import's automatic projection to settle; return its state."""
 
     deadline = time.monotonic() + PROJECTION_WAIT_SECS
+    pause = _PROJECTION_POLL_SECS
     while True:
         state = await _projection_state(
             client, tenant_id=tenant_id, graph=graph, connector=connector
         )
         if state in {"applied", "failed"} or time.monotonic() >= deadline:
             return state
-        await asyncio.sleep(_PROJECTION_POLL_SECS)
+        await asyncio.sleep(pause)
+        pause = min(2 * pause, _PROJECTION_POLL_MOST_SECS)
 
 
 async def reproject_connector(

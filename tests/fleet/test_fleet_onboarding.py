@@ -12,6 +12,7 @@ import json
 import threading
 import time
 from collections.abc import Callable
+from functools import partial
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -24,6 +25,7 @@ from arbora.api.contracts.provisioning import _import_request
 from arbora.fleet import onboarding as _onboarding_module
 from arbora.fleet import onboarding_capture as _onboarding_capture
 from arbora.fleet import onboarding_service as _onboarding_service
+from arbora.fleet import serving_catalog
 from arbora.fleet.catalog_refresh import refresh_serving_catalog
 from arbora.fleet.declarations import Declarations
 from arbora.fleet.onboarding import (
@@ -37,6 +39,7 @@ from arbora.fleet.onboarding_service import (
     FleetOnboardingService,
     start_fleet_onboarding,
 )
+from arbora.fleet.pack_showing import PackShowing
 from arbora.fleet.state import FleetState
 from arbora.fleet.virtual_catalog import VirtualCatalog
 from arbora.gateway.state import GatewayState
@@ -682,6 +685,8 @@ class _Mux:
         self.refreshes = 0
         #: What a kept snapshot holds, with the proofs that came after it was read.
         self.kept: dict[str, Any] = {}
+        #: What a read of the engine's catalog adds.
+        self.stored: dict[str, Any] = {}
         self._skip_servers = {"mcp-multiplexer", "arbora"}
         self._fleet_onboarding: dict[str, Any] | None = None
 
@@ -702,6 +707,7 @@ class _Mux:
         self.refreshes += 1
         if self.error is not None:
             raise self.error
+        self.catalog |= self.stored
         return self.catalog
 
 
@@ -711,7 +717,7 @@ async def test_a_replaced_pack_of_a_served_connector_drops_the_kept_catalog() ->
     mux: Any = _Mux({"alpha-mcp": {}})
     mux._fleet_catalog_reader = SimpleNamespace(forget=lambda: dropped.append("old"))
     fleet = ["alpha-mcp", "beta-mcp"]
-    serving = _onboarding_service.ServingCatalog(mux, fleet, lambda: False)
+    serving = serving_catalog.ServingCatalog(mux, fleet, lambda: False)
     report = OnboardingReport(changed={"beta-mcp"})
     serving.follow(report)  # nobody was served the first pack of a connector before
     assert dropped == []
@@ -762,6 +768,7 @@ def test_service_pass_publishes_its_report_to_multiplexer_status(
         _onboarding_service, "configured_fleet_endpoints", lambda **_kwargs: (ALPHA,)
     )
     mux = _Mux({})
+    mux.stored["alpha-mcp"] = {}
     onboarding = _onboarding(eg)
     service = FleetOnboardingService(onboarding=onboarding, multiplexer=mux)
 
@@ -783,6 +790,8 @@ def test_a_registered_connector_is_onboarded_until_the_engine_holds_it(
     )
     mux = _Mux({"alpha-mcp": {}})  # the registry mounted it
     mux.admitted = lambda: frozenset()  # the engine does not hold it
+    no_wait = partial(PackShowing, wait_s=0)
+    monkeypatch.setattr(serving_catalog, "PackShowing", no_wait)
     service = FleetOnboardingService(onboarding=_onboarding(eg), multiplexer=mux)
     assert _run_in_session(service.run_pass()).onboarded == ["alpha-mcp"]
     assert mux.refreshes == 1
