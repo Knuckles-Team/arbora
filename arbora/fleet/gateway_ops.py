@@ -419,6 +419,12 @@ def _order(effect: Effect) -> int:
     return EFFECT_ORDER.index(effect.value)
 
 
+def _address_digest(tool: AdmittedTool) -> str:
+    """The facts of the server without its proof, which can still arrive."""
+    known = repr(tool.connection[:-1])
+    return hashlib.sha256(known.encode()).hexdigest() if tool.connection else ""
+
+
 def _strictness(tool: AdmittedTool) -> int:
     effect = annotation_effect(tool.annotations, override=tool.effect_override)[0]
     return _order(effect)
@@ -1059,6 +1065,7 @@ class FleetGateway:
             secret_arguments=descriptor.secret_arguments,
             fixed_values=descriptor.fixed_values | target,
             definition=descriptor.definition,
+            address=_address_digest(descriptor),
             built_in_rule=self._asked_calls.built_in(
                 server, tool, effect, params.get("arguments")
             ),

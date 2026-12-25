@@ -69,6 +69,8 @@ class FleetCallDecision:
     fixed_values: frozenset[tuple[str, str]] = frozenset()
     #: The digest of the tool's definition; a plan is bound to it (ARBORA-OPS-R918.54).
     definition: str = ""
+    #: The digest of the server's address and class, so that a changed one is seen.
+    address: str = ""
     #: The call asks a person also while no approval rule covers it (ARBORA-OPS-R918.28).
     built_in_rule: bool = False
     #: Only a person approves this call, also while the bypass is on (ARBORA-OPS-R918.29).

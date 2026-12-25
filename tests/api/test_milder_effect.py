@@ -17,7 +17,7 @@ from arbora.api.error_texts import (
 )
 from arbora.api.errors import _DETAIL_PROJECTORS, ArboraErrorCode
 from arbora.api.invoke.milder_effect import changed_meanwhile
-from arbora.api.registry import Effect
+from arbora.api.registry import Confirm, Effect
 from arbora.core.connector_calls import bound_tool
 from arbora.fleet.asked_calls import BEING_READ
 from tests.api.test_inner_calls import CALL, CREATE, RULE, TOOL, _Host
@@ -107,37 +107,56 @@ def test_the_last_look_before_the_call_follows_the_same_rule(
 
 
 def _decision(**said: Any) -> Any:
-    unproven = {"release": "unproven", "definition": bound_tool("first", "r1")}
+    unproven = {
+        "release": "unproven",
+        "definition": bound_tool("first", "r1"),
+        "address": "one",
+    }
     return fleet_decision(**{**unproven, **said})
 
 
+PROVEN = {"release": "", "secret_arguments": frozenset({"token"})}
+
+
 @pytest.mark.spec("ARBORA-FLEET-R101.55")
-@pytest.mark.parametrize("definition", ["first", "second"])
 def test_the_proof_of_the_same_release_may_come_while_a_call_is_checked(
-    definition: str,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Else the first call after a start is refused for nothing that a person did."""
-    now = _decision(release="", definition=bound_tool(definition, "r1"))
-    assert changed_meanwhile(_decision(), now) is None
+    caplog.set_level("INFO")
+    assert changed_meanwhile(_decision(), _decision(**PROVEN)) is None
+    assert "changed=release,secret_arguments goes_on=True" in caplog.text
 
 
+@pytest.mark.spec("ARBORA-FLEET-R101.55")
 @pytest.mark.parametrize(
     ("now", "named"),
     [
-        ({"release": "", "definition": bound_tool("first", "r2")}, "definition"),
-        ({"release": "", "effect": Effect.DESTRUCTIVE}, "effect"),
-        ({"release": "", "pays": True}, "pays"),
+        ({"definition": bound_tool("first", "r2")}, "definition"),
+        ({"definition": bound_tool("second", "r1")}, "definition"),
+        ({"effect": Effect.DESTRUCTIVE, "confirm": Confirm.PLAN}, "effect"),
+        ({"address": "another"}, "address"),
+        ({"required_scopes": frozenset({"more"})}, "required scopes"),
+        ({"fixed_values": frozenset({("mode", "all")})}, "fixed values"),
+        ({"pays": True}, "pays"),
         ({"subject_id": "another"}, "subject id"),
     ],
 )
-def test_any_other_change_is_refused_and_named(now: dict[str, Any], named: str) -> None:
-    refused = changed_meanwhile(
-        _decision(pays=False), _decision(**{"pays": False, **now})
-    )
+@pytest.mark.parametrize("proof", [PROVEN, {}], ids=["with the proof", "alone"])
+def test_any_other_change_is_refused_and_named(
+    proof: dict[str, Any], now: dict[str, Any], named: str
+) -> None:
+    before = _decision(pays=False)
+    refused = changed_meanwhile(before, _decision(**{"pays": False, **proof, **now}))
     assert refused is not None and refused.code == "UNAVAILABLE"
     told = _DETAIL_PROJECTORS[ArboraErrorCode.UNAVAILABLE](refused.details)
     assert told["reason"] == "changed_while_it_was_checked"
     assert named in told["next_step"]
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.55")
+def test_a_lost_proof_is_a_change() -> None:
+    assert changed_meanwhile(_decision(**PROVEN), _decision()) is not None
 
 
 @pytest.mark.parametrize("text", [TOOL_CHANGED, CONNECTOR_CHANGED, CONNECTOR_UNREAD])

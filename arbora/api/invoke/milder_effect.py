@@ -7,6 +7,7 @@ may then run as a write. A stricter effect than the approved one needs a new que
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping
 from dataclasses import fields, replace
 from types import MappingProxyType
@@ -15,7 +16,6 @@ from typing import Any
 from arbora.api.invoke.pipeline_services import FleetCallDecision
 from arbora.api.invoke.run_requests import by_run_rule, grant_of
 from arbora.api.registry import Confirm, Effect
-from arbora.core.connector_calls import bound_release
 from arbora.security.operation_result import OpError
 
 __all__ = ["as_approved", "changed_meanwhile", "covers"]
@@ -32,14 +32,11 @@ _ORDER = tuple(_CONFIRMS)
 #: What makes a call stricter beside its effect. An approval that had it covers a call
 #: that no longer has it, and never the other way round.
 _STRICTER = ("only_a_person", "pays")
-#: What the proof of a release settles: until then the connector's own word counts.
-_OF_THE_PROOF = (
-    "release",
-    "required_scopes",
-    "secret_arguments",
-    "fixed_values",
-    "definition",
-)
+#: What the proof of a release settles. Until it is there no secret argument can be read,
+#: which hides more than the declaration does. Nothing else may differ.
+_OF_THE_PROOF = ("release", "secret_arguments")
+
+_logger = logging.getLogger(__name__)
 
 
 def _still(op: Any, grant: Mapping[str, Any], name: str) -> bool:
@@ -78,16 +75,21 @@ async def as_approved(call: Any) -> Any:
 def _proven_meanwhile(
     admitted: FleetCallDecision, now: FleetCallDecision
 ) -> FleetCallDecision:
-    """``now`` as admitted, when only the proof of the same release came in between.
+    """``now`` as admitted, when the proof of its release is all that came in between.
 
-    The transport judges the call the same way before it sends (ARBORA-FLEET-R101.27).
+    The connector, its address, the tool, the release and the effect are the same. The
+    release is a part of ``definition``.
     """
     proven = (bool(admitted.release), bool(now.release)) == (True, False)
-    if not proven or bound_release(admitted.definition) != bound_release(
-        now.definition
-    ):
+    if not proven or admitted.secret_arguments is not None:
         return now
     return replace(now, **{name: getattr(admitted, name) for name in _OF_THE_PROOF})
+
+
+def _moved(admitted: FleetCallDecision, now: FleetCallDecision | None) -> list[str]:
+    """The names of the facts that differ, never a value."""
+    names = (field.name for field in fields(FleetCallDecision))
+    return [n for n in names if getattr(admitted, n) != getattr(now, n, None)]
 
 
 def changed_meanwhile(
@@ -97,17 +99,19 @@ def changed_meanwhile(
 
     It names what changed: a refusal that says nothing helps nobody (ARBORA-OPS-R867.1).
     """
-    if covers(admitted, now):
+    if now == admitted:
         return None
-    names = (field.name for field in fields(FleetCallDecision))
-    moved = [n for n in names if getattr(admitted, n) != getattr(now, n, None)]
+    moved, goes_on = _moved(admitted, now), covers(admitted, now)
+    _logger.warning("judged again: changed=%s goes_on=%s", ",".join(moved), goes_on)
+    if goes_on:
+        return None
     said = ", ".join(name.replace("_", " ") for name in moved)
     return OpError(
         "UNAVAILABLE",
         {
             "reason": "changed_while_it_was_checked",
-            "next_step": f"The tool changed meanwhile: {said}. Send the call again "
-            "with a new key.",
+            "next_step": f"Nothing was sent. The tool changed meanwhile: {said}. "
+            "Send the call again with a new key.",
         },
     )
 
