@@ -1,4 +1,4 @@
-"""The census read of ``up`` proves itself at the local door (ARBORA-DEPLOY-R019.8)."""
+"""The parts of a run may reach each other over loopback (ARBORA-DEPLOY-R019.8)."""
 
 from __future__ import annotations
 
@@ -12,7 +12,9 @@ from typing import Any
 
 import pytest
 
+from arbora.core.transport import create_async_http_client
 from arbora.deployment import arbora_city
+from arbora.deployment.arbora_city_fleet import load_arbora_city_profile, on_ports
 from arbora.security.local_access import LocalAccess, LocalSecretRequired
 
 PAGE = {
@@ -71,3 +73,23 @@ def test_the_census_read_sends_the_local_secret(
     monkeypatch.setenv("XDG_DATA_HOME", data + "-other")
     with pytest.raises(urllib.error.HTTPError, match="401"):
         arbora_city._catalog_tools(url)
+
+
+@pytest.mark.spec("ARBORA-DEPLOY-R019.8")
+async def test_the_serving_process_may_reach_each_connector_of_the_run(
+    door: int, tmp_path: Path
+) -> None:
+    """The outbound client of the serving process refuses loopback that no entry names."""
+    profile = load_arbora_city_profile()
+    placed = on_ports(profile, [door] * len(profile.connectors))
+    arbora_city._write_mcp_config(tmp_path, placed)
+    servers = json.loads((tmp_path / "mcp_config.json").read_text())["mcpServers"]
+    assert set(servers) == profile.connectors
+    for server in servers.values():
+        async with create_async_http_client(
+            trust_env=False,
+            pin_egress=True,
+            allowed_private_hosts=server["allowed_private_hosts"],
+        ) as client:
+            # Any answer of the listener shows that the request left the client.
+            assert (await client.post(server["url"], content=b"{}")).status_code == 401

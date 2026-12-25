@@ -64,6 +64,9 @@ def test_down_stops_last_started_first_and_leaves_no_process_port_or_store(
     record = json.loads((root / arbora_city.STATE_FILE).read_text())
     store = Path(record["store"])
     assert store.is_dir() and (root / RUN_STATE_FILE).is_file()
+    # The engine keeps its own files beside the store.
+    store.with_name(f"{store.name}.open").touch()
+    store.with_name(f"{store.name}-backups").mkdir()
     assert {19300, 19301, 19302} <= set(record["ports"])
     stopped: list[int] = []
     assert arbora_city.down(
@@ -72,7 +75,7 @@ def test_down_stops_last_started_first_and_leaves_no_process_port_or_store(
     assert stopped == list(reversed(record["processes"]))
     assert not store.exists()
     assert not (root / arbora_city.STATE_FILE).exists()
-    assert not (root / RUN_STATE_FILE).exists()
+    assert list(root.iterdir()) == []
     # A second down reports that nothing runs and applies no event.
     assert arbora_city.down(_args(root), engine) is False
     assert not (root / RUN_STATE_FILE).exists()
