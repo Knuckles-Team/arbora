@@ -294,6 +294,7 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
 - [ ] T125 ARBORA-IDENTITY-R004.5 Same-owner HTTP dispatch fence.
 - [x] T126 ARBORA-IDENTITY-R004.6 A write needs only its confirmation.
 - [ ] T9505 ARBORA-IDENTITY-R004.6.1 The terminal client works in a session of the local person.
+- [x] T9540 ARBORA-IDENTITY-R004.6.2 Each arbora without sign-in has a page on which its person decides.
 - [x] T127 ARBORA-IDENTITY-R004.7.1 Host mode configuration source contract.
 - [ ] T128 ARBORA-IDENTITY-R004.7.2 Installed identity-mode startup qualification.
 - [x] T129 ARBORA-IDENTITY-R004.4.1 Bound HTTP adapter source contract.

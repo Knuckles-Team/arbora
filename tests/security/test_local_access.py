@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import os
 import stat
 import time
 from argparse import Namespace
+from pathlib import Path
 
 import pytest
 
+from arbora.api.errors import _approval_details
 from arbora.mcp_server.backing import server_parser
 from arbora.security import anonymous, local_exchange, local_open
 from arbora.security.local_access import (
@@ -18,6 +21,7 @@ from arbora.security.local_access import (
     LocalSecretRequired,
     issue_code,
     secret_for,
+    served_pages,
 )
 from arbora.security.run_rights import without_approvals
 
@@ -26,6 +30,7 @@ pytestmark = pytest.mark.spec("ARBORA-IDENTITY-R004.1")
 PORT = 8000
 HOST = "127.0.0.1:8000"
 ORIGIN = "http://127.0.0.1:8000"
+ARBORA = Path(anonymous.__file__).parents[1]
 
 
 @pytest.fixture
@@ -342,20 +347,120 @@ def test_the_network_listener_takes_the_operators_host_list(wide):
     assert args.allowed_hosts == "localhost:8000"
 
 
-@pytest.mark.parametrize(("serving", "port"), [((8000, 8080), 8080), ((8000,), 8000)])
-def test_open_takes_the_page_port_while_a_page_serves(
-    monkeypatch, capsys, tmp_path, serving, port
-):
-    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
-    monkeypatch.delenv("ARBORA_WEBUI_PORT", raising=False)
-    holder = LocalAccess(serving[0])
-    for other in serving[1:]:
+def _running(*ports, full):
+    """One arbora: its listeners, of which the last one serves the page."""
+    holder = LocalAccess(ports[0])
+    for other in ports[1:]:
         holder.also_serve(other)
+    holder.note_page(ports[-1], full=full)
+    return holder
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R004.6")
+def test_open_finds_the_page_of_the_running_arbora(monkeypatch, capsys, tmp_path):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    assert local_open.main([]) == 1
+    assert "arbora[overstory]" in capsys.readouterr().err
+
+    whole = _running(18765, 8080, full=True)
+    stdio = _running(40001, full=False)
+    for given in ([], ["--port", "18765"], ["--port", "8080"]):
+        assert local_open.main(given) == 0
+        assert capsys.readouterr().out.startswith("http://127.0.0.1:8080/#code=")
+    waits = ["--port", "40001", "--approval", "action_approval:x"]
+    assert local_open.main(waits) == 0
+    printed = capsys.readouterr().out
+    page = "http://127.0.0.1:40001/console/approve/action_approval:x#code="
+    assert printed.startswith(page)
+    whole.close()
 
     assert local_open.main([]) == 0
-    holder.close()
+    assert capsys.readouterr().out.startswith("http://127.0.0.1:40001/approvals#code=")
+    other = _running(40002, full=False)
+    assert local_open.main([]) == 1
+    told = capsys.readouterr().err
+    assert "--port 40001" in told and "--port 40002" in told
+    stdio.close()
+    other.close()
 
-    assert capsys.readouterr().out.startswith(f"http://127.0.0.1:{port}/#code=")
+
+@pytest.mark.spec("ARBORA-IDENTITY-R004.6")
+def test_nothing_is_kept_of_a_page_that_had_a_port_for_one_run(tmp_path):
+    directory = tmp_path / "access"
+    ended, killed = LocalAccess(40001, directory), LocalAccess(40002, directory)
+    ended.note_page(40001, full=False)
+    killed.note_page(40002, full=False)
+    ended.close()
+    for lock in killed._locks:  # what the system does when a process is killed
+        lock.release()
+    assert not served_pages(directory)
+
+    after = LocalAccess(18765, directory)
+    after.also_serve(8080)
+    after.note_page(8080, full=True)
+    after.close()
+    kept = {path.name for path in directory.iterdir()}
+    assert not [name for name in kept if "4000" in name]
+    assert {"secret-18765", "secret-8080"} <= kept and "page-8080" not in kept
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R004.6")
+def test_a_page_that_nobody_uses_has_to_be_opened_again(access, monkeypatch, tmp_path):
+    from arbora.security import local_access
+
+    now = [1000.0]
+    clock = Namespace(monotonic=lambda: now[0], time=time.time)
+    monkeypatch.setattr(local_access, "time", clock)
+    session = access.redeem(issue_code(PORT, tmp_path / "access"))
+    page = {local_access.PAGE_HEADER: session}
+    for _ in range(3):  # each use starts the time again
+        now[0] += local_access.PAGE_IDLE_S - 1
+        assert access.admit(page) == "page"
+    now[0] += local_access.PAGE_IDLE_S
+    for _ in range(2):
+        with pytest.raises(LocalSecretRequired):
+            access.admit(page)
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R004.6")
+@pytest.mark.parametrize(
+    ("transport", "start"),
+    [
+        ("stdio", "arbora --transport stdio"),
+        ("streamable-http", "--host 127.0.0.1 --port 18765 --auth-type none"),
+    ],
+)
+def test_without_a_page_the_refusal_says_so_and_how_to_start_one(
+    access, monkeypatch, transport, start
+):
+    given = Namespace(transport=transport, host="127.0.0.1", port=18765)
+    monkeypatch.setattr(anonymous, "_COMMAND", anonymous._own_command(given))
+    told = _approval_details(anonymous.how_to_decide("action_approval:x"))
+    assert "no page of this arbora runs" in told["next_step"]
+    assert start in told["start_command"] and "console_url" not in told
+    assert "arbora[overstory]" in told["install_command"]
+
+    with anonymous.page_served(40001, full=False):
+        told = _approval_details(anonymous.how_to_decide("action_approval:x"))
+        command = "arbora open --port 40001 --approval action_approval:x"
+        assert told["open_command"] == command and "start_command" not in told
+    assert "console_url" not in anonymous.how_to_decide("action_approval:x")
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R004.6")
+def test_the_page_for_decisions_is_on_loopback_beside_a_wide_listener(
+    wide, access, monkeypatch
+):
+    monkeypatch.setattr(anonymous, "_ACCESS", access)
+    scope = _scope(authorization=_bearer(access))
+    scope["headers"][0] = (b"host", b"127.0.0.1:40001")
+    with pytest.raises(PermissionError, match="not listed"):
+        anonymous.validate_request(scope)
+    with anonymous.page_served(40001, full=False):
+        assert anonymous.validate_request(scope) == "secret"
+        scope["client"] = ("192.0.2.7", 1)
+        with pytest.raises(PermissionError, match="loopback peer"):
+            anonymous.validate_request(scope)
 
 
 def test_the_secret_stays_over_a_restart_and_deleting_it_renews_it(tmp_path):
@@ -383,11 +488,12 @@ def test_a_secret_others_can_read_is_refused(tmp_path, mode):
 
 
 def test_the_client_lines_are_stdio_first_then_http(tmp_path, monkeypatch, capsys):
-    from arbora.security import local_open
+    from arbora.security import local_access
 
     directory = tmp_path / "installation"
     holder = LocalAccess(8000, directory)
     monkeypatch.setattr(local_open, "access_dir", lambda: directory)
+    monkeypatch.setattr(local_access, "access_dir", lambda: directory)
     assert local_open.main(["--client"]) == 0
     lines = [line for line in capsys.readouterr().out.splitlines() if line[0] == "{"]
     stdio, http = (json.loads(line)["mcpServers"]["arbora"] for line in lines)
@@ -427,6 +533,7 @@ def test_the_browser_is_never_given_the_code_as_an_argument(
 
     directory = tmp_path / "installation"
     holder = LocalAccess(8000, directory)
+    holder.note_page(8000, full=True)
     for module in (local_open, local_access):
         monkeypatch.setattr(module, "access_dir", lambda: directory)
     monkeypatch.setattr(local_open.sys.stdout, "isatty", lambda: True)
@@ -445,3 +552,33 @@ def test_the_browser_is_never_given_the_code_as_an_argument(
     assert code in page and mode == 0o600
     assert not (directory / "open-8000.html").exists()
     holder.close()
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R004.6")
+async def test_the_secret_alone_opens_no_page_session(access):
+    """Else a program could make itself the page, and the page would prove nothing."""
+    secret = access.secret_path.read_text()
+    headers = {"origin": ORIGIN, "authorization": f"Bearer {secret}"}
+    for given in ({}, {"code": ""}, {"code": secret}, {"code": None}):
+        status, answer = await _exchange(headers, json.dumps(given).encode())
+        assert status in {401, 403} and "session" not in answer, given
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R004.6")
+def test_only_the_command_of_this_computer_makes_a_code():
+    """No operation, tool or route hands one out: only ``arbora open`` makes one."""
+    texts = {
+        path.relative_to(ARBORA).as_posix(): path.read_text(encoding="utf-8")
+        for path in ARBORA.rglob("*.py")
+    }
+    users = {
+        name
+        for name, text in texts.items()
+        if "issue_code" in text
+        for node in ast.walk(ast.parse(text))
+        if "issue_code" in {getattr(node, "id", ""), getattr(node, "attr", "")}
+    }
+    assert users == {"security/local_open.py"}
+    # The table of environment names lists the module; the command line runs it.
+    known = {"console.py", "core/environment_manifest.py"}
+    assert {name for name, text in texts.items() if "local_open" in text} == known

@@ -9,13 +9,15 @@ from __future__ import annotations
 import atexit
 import ipaddress
 from argparse import Namespace
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from typing import Any
 from urllib.parse import urlsplit
 
 from arbora.core.settings import RuntimeConfig
 from arbora.security.key_cache import JwksCache
-from arbora.security.local_access import LocalAccess, LocalSecretRequired
+from arbora.security.local_access import LocalAccess, LocalSecretRequired, serving
 from arbora.security.signed_ingress import SignedIngressSlot
 
 PRINCIPAL = "anonymous"
@@ -24,6 +26,8 @@ POLICY = "no-auth"
 AUDIENCE = "medulla"
 _ACTIVE_MODE: str | None = None
 _ACCESS: LocalAccess | None = None
+#: The command that starts this arbora again, for the person whom no page can answer.
+_COMMAND = "arbora --transport stdio"
 
 #: The operator's list of Host names; it is what permits a non-loopback bind.
 HOSTS_KEY = "ARBORA_AUTH_NONE_HOSTS"
@@ -84,7 +88,7 @@ def loopback(value: str) -> bool:
 
 def validate_startup(args: Any, runtime: RuntimeConfig) -> None:
     """Reject unsafe or ambiguous anonymous configuration before minting state."""
-    global _ACTIVE_MODE
+    global _ACTIVE_MODE, _COMMAND
     mode = runtime.arbora_auth_mode
     if _ACTIVE_MODE is not None and _ACTIVE_MODE != mode:
         raise ValueError("Authentication mode changes require a new serving process")
@@ -95,7 +99,7 @@ def validate_startup(args: Any, runtime: RuntimeConfig) -> None:
     validate_configuration(runtime)
     _require_local_profile(runtime)
 
-    _ACTIVE_MODE = mode
+    _ACTIVE_MODE, _COMMAND = mode, _own_command(args)
     _serve_local_access(args)
     _announce()
 
@@ -110,8 +114,18 @@ def _announce() -> None:
     )
 
 
+def _own_command(args: Any) -> str:
+    if getattr(args, "transport", "stdio") == "stdio":
+        return "arbora --transport stdio"
+    host, port = getattr(args, "host", "127.0.0.1"), int(getattr(args, "port", 8000))
+    return (
+        f"arbora --transport streamable-http --host {host} --port {port} "
+        "--auth-type none"
+    )
+
+
 def _serve_local_access(args: Any) -> None:
-    """Write this serving process's secret; stdio has no listener and needs none."""
+    """Write this serving process's secret; stdio alone has no listener for one."""
     global _ACCESS
     if _ACCESS is not None or getattr(args, "transport", "stdio") == "stdio":
         return
@@ -119,12 +133,66 @@ def _serve_local_access(args: Any) -> None:
     atexit.register(_ACCESS.close)
 
 
-def serve_page(port: int) -> None:
+def serve_page(port: int, *, full: bool = True) -> None:
     """Let the web page's listener on ``port`` admit the local person too."""
     if _ACCESS is None:
         _serve_local_access(Namespace(transport="http", port=port))
-    else:
-        _ACCESS.also_serve(port)
+    access = local_access()
+    access.also_serve(port)
+    access.note_page(port, full=full)
+
+
+@contextmanager
+def page_served(port: int, *, full: bool) -> Iterator[None]:
+    """The page's listener on ``port``; afterwards no refusal names the page any more."""
+    serve_page(port, full=full)
+    try:
+        yield
+    finally:
+        local_access().forget_page()
+
+
+def page_port() -> str:
+    """The port of this process's page as text, or empty: with sign-in there is none."""
+    page = _ACCESS.page if _ACCESS is not None else None
+    return str(page.port) if page is not None else ""
+
+
+def another_page(asked_at: str) -> bool:
+    """Whether another arbora that still runs asked this on its own page."""
+    if not asked_at or _ACCESS is None or _ACCESS.serves(int(asked_at)):
+        return False
+    return serving(int(asked_at))
+
+
+_ON_THE_PAGE = (
+    "the person decides on the page of this arbora, which the open_command shows on "
+    "this computer. Then send the same call again with the same plan"
+)
+_NO_PAGE = (
+    "no page of this arbora runs, so nobody can decide this. The person installs the "
+    "web interface with the install_command if it is missing, and starts arbora again "
+    "with the start_command"
+)
+
+
+def how_to_decide(approval_id: str) -> dict[str, str]:
+    """Where the person decides about a call that a program of theirs has asked for.
+
+    The page is the one of this process: no other process can check its decisions.
+    """
+    page = _ACCESS.page if _ACCESS is not None else None
+    if page is None:
+        return {
+            "next_step": _NO_PAGE,
+            "install_command": "pip install 'arbora[overstory]'",
+            "start_command": _COMMAND,
+        }
+    return {
+        "next_step": _ON_THE_PAGE,
+        "console_url": f"/console/approve/{approval_id}",
+        "open_command": f"arbora open --port {page.port} --approval {approval_id}",
+    }
 
 
 def listener_admitted(host: str) -> bool:
@@ -268,6 +336,16 @@ def _request_headers(scope: Any) -> dict[str, str]:
     return found
 
 
+def _decisions_host() -> str | None:
+    """The page for decisions is on loopback also where the listener is not."""
+    page = _ACCESS.page if _ACCESS is not None else None
+    return f"127.0.0.1:{page.port}" if page and not page.full else None
+
+
+def _beyond_loopback(host: str) -> bool:
+    return bool(_WIDE_HOSTS) and host != _decisions_host()
+
+
 def _check_caller(scope: Any, headers: dict[str, str]) -> None:
     """A loopback caller and Host, or on a wide bind a listed Host.
 
@@ -276,7 +354,7 @@ def _check_caller(scope: Any, headers: dict[str, str]) -> None:
     host = headers.get("host")
     if host is None:
         raise PermissionError("One loopback Host is required")
-    if _WIDE_HOSTS:
+    if _beyond_loopback(host):
         if host.lower() not in _WIDE_HOSTS:
             raise PermissionError("Anonymous Host is not listed")
         return

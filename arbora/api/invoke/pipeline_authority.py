@@ -6,6 +6,7 @@ import logging
 import time
 from collections.abc import Mapping
 from dataclasses import replace
+from types import MappingProxyType
 from typing import Any, cast
 
 from arbora.api.invoke.action_class import action_class, shown_class
@@ -39,6 +40,7 @@ from arbora.api.invoke.run_requests import (
     waiting_words,
 )
 from arbora.api.invoke.steps import (
+    LOCAL_PAGE,
     AnonymousCaller,
     RequestCaller,
     authenticate,
@@ -387,9 +389,13 @@ def _confirming_person(
     )
 
 
+#: Without sign-in only the page shows that a person acts; every other way is a program.
+_LOCAL_STANDING = MappingProxyType({LOCAL_PAGE: PersonStanding.LOCAL})
+
+
 def _standing(caller: RequestCaller, surface: Surface, plan_ref: str) -> PersonStanding:
     if isinstance(caller, AnonymousCaller):
-        return PersonStanding.LOCAL
+        return _LOCAL_STANDING.get(caller.local_way, PersonStanding.PROGRAM)
     if _console_ready(caller, surface, plan_ref):
         return PersonStanding.CONSOLE
     return PersonStanding.SESSION
@@ -399,6 +405,7 @@ def _confirms_at(caller: RequestCaller, surface: Surface, plan_ref: str) -> int 
     """When the person confirmed the plan: on the console, or with this very request.
 
     Without sign-in the local person confirms a plan by sending it (ARBORA-IDENTITY-R004.6).
+    What a program of theirs may confirm in this way, the plan judges by its effect.
     """
     if _console_ready(caller, surface, plan_ref):
         return confirmed_at(caller, plan_ref)

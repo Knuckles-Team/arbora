@@ -68,6 +68,7 @@ STATIC_SCAN_TESTS: tuple[str, ...] = (
     "tests/messaging/test_import_boundary.py",
     "tests/pin_lag/test_question_kind_wire.py",
     "tests/security/test_credential_lease_machine.py",
+    "tests/security/test_local_access.py",
     "tests/security/test_own_credential_at_the_door.py",
     "tests/test_bound_client.py",
     "tests/test_component_registry_boundary_seeds.py",

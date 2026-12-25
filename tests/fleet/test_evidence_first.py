@@ -515,7 +515,7 @@ def test_effects_of_a_pack_without_its_release_end_the_recorded_release(
 def test_the_stored_pack_counts_for_the_release_that_its_record_names(
     view: ConfiguredView, served: str, effect: str
 ) -> None:
-    """A start asks no tool again for the pack of a release that it has proven."""
+    """The pack of another release says nothing; a tool without a newer word asks."""
     view.keep_proof(view.get("one"), _evidence(served))
     look = CatalogItem(
         id="fleet:tool:one/look",

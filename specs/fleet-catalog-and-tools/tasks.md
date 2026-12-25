@@ -622,6 +622,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T9489 [US1] ARBORA-FLEET-R041.28 A start compares the whole fleet with one answer of the engine.
 - [ ] T329 [US1] ARBORA-FLEET-R101 Rollup: both server classes (rollup).
 - [ ] T330 [US1] ARBORA-FLEET-R101.1 Behavior: the class is decided before any connection.
+- [ ] T9541 [US1] ARBORA-FLEET-R101.54 A person states the effect of an outside tool whose server states none.
 - [ ] T331 [US1] ARBORA-FLEET-R101.2 Behavior: an operator admits a pending server as external.
 - [ ] T332 [US1] ARBORA-FLEET-R101.3 Behavior: a changed definition holds its tool.
 - [ ] T333 [US1] ARBORA-FLEET-R101.4 Behavior: the operator declares the upstream auth.

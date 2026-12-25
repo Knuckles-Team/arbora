@@ -26,13 +26,17 @@ from arbora.access.approval_decision import (
     Way,
     _Person,
 )
-from arbora.security.anonymous import PRINCIPAL
+from arbora.security.anonymous import PRINCIPAL, another_page
 
 logger = logging.getLogger(__name__)
 
 __all__ = ["LocalApprovalAuthority"]
 
 _MARK = "mark"
+_DECIDE_THERE = (
+    "decide on the page of the arbora that asked. Send the call there again, and the "
+    "answer names the page"
+)
 _PERSON = _Person(PRINCIPAL, "the local person", frozenset())
 
 
@@ -85,6 +89,14 @@ class _MarkedRecords:
         return await self._records.newest_auto(tenant, person, since_ms, limit)
 
 
+def _require_asked_here(expected: Mapping[str, Any]) -> None:
+    """Refuse what another running arbora asked: it does not know this process's mark."""
+    if another_page(str(expected.get("asked_at") or "")):
+        raise ApprovalRefusal(
+            "APPROVAL_REQUIRED", "asked_by_another_arbora", _DECIDE_THERE
+        )
+
+
 class LocalApprovalAuthority(ApprovalAuthority):
     """The one check of approvals, with the local person as the only decider."""
 
@@ -108,6 +120,7 @@ class LocalApprovalAuthority(ApprovalAuthority):
             raise ApprovalRefusal("APPROVAL_REQUIRED", "two_people_not_recordable")
         if gate.money:
             raise ApprovalRefusal("APPROVAL_REQUIRED", "money_needs_a_signed_in_person")
+        _require_asked_here(expected)
         if not (way.here and subject == PRINCIPAL):
             raise ApprovalRefusal("APPROVAL_REQUIRED", "decider_not_a_person")
         # Nobody signs in here, so a request that names a way in came from a run.

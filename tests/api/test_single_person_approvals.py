@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import time
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -18,7 +19,11 @@ import msgpack
 import pytest
 
 from arbora.access.approval_decision import principal_fingerprint
+from arbora.access.local_approval import LocalApprovalAuthority
+from arbora.api.errors import _approval_details
+from arbora.api.invoke import pipeline_authority
 from arbora.api.invoke.approval_rules import default_rules, seed_default_rules
+from arbora.api.invoke.inner_calls import InnerPlan
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.invoke.pipeline_authority import _console_ready, approval_wait
 from arbora.api.invoke.plan import (
@@ -31,6 +36,8 @@ from arbora.api.invoke.plan import (
 from arbora.api.ops import approvals
 from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import PrincipalRule, Surface
+from arbora.security import anonymous
+from arbora.security.local_access import ServedPage
 from tests.api.approval_support import EngineLeases, approval_check, person_context
 
 NOW = 1_000_000
@@ -467,7 +474,6 @@ async def test_the_own_confirmation_never_stands_for_money_two_persons_or_a_deni
 
 def _held_call(door: Door, monkeypatch: pytest.MonkeyPatch, roles: Any) -> Any:
     """The call of the person who just confirmed the plan of ``door`` on the page."""
-    from arbora.api.invoke import pipeline_authority
     from arbora.api.invoke.steps import PlanConfirmation
 
     monkeypatch.setattr(time, "time", lambda: NOW / 1000)
@@ -530,6 +536,55 @@ async def test_a_plan_that_somebody_else_must_approve_stays_open(
     await door.decide("person:two")
     assert await approval_wait(_held_call(door, monkeypatch, (ROLE,))) is None
     assert await door.confirm() is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.spec("ARBORA-IDENTITY-R004.6")
+@pytest.mark.parametrize("way", ["page", "secret", "stdio"])
+@pytest.mark.parametrize(
+    ("effect", "inner"),
+    [("write", ""), ("destructive", ""), ("admin", ""), ("write", "destructive")],
+)
+async def test_without_sign_in_only_the_page_confirms_what_asks_for_a_person(
+    monkeypatch: pytest.MonkeyPatch,
+    way: str,
+    effect: str,
+    inner: str,
+) -> None:
+    """Also an ordinary write, which comes here only because a stored rule asks."""
+    running = SimpleNamespace(page=ServedPage(4711, (4711,), full=False))
+    monkeypatch.setattr(anonymous, "_ACCESS", running)
+    door = Door("fleet.call", effect, _gate(), {"anonymous": ()})
+    covered = InnerPlan(
+        "fleet.call", "t", inner, "d", "files", "wipe", only_a_person=False, pays=False
+    )
+    text = covered.as_text() if inner else ""
+    door.binding = replace(door.binding, principal="anonymous", inner=text)
+    records = door.check.records
+    door.store._authority = LocalApprovalAuthority(None, records, key=b"k" * 32)
+    await door.propose()
+    call = _held_call(door, monkeypatch, ())
+    caller = _caller(credential_kind="none", local_way=way, principal="anonymous")
+    monkeypatch.setattr(pipeline_authority, "AnonymousCaller", SimpleNamespace)
+
+    async def gate(*_asked: Any) -> Any:
+        return door.gate  # which rules a covered call has is tested with the gates
+
+    monkeypatch.setattr(pipeline_authority, "_gate_now", gate)
+    held = SimpleNamespace(**{**vars(call.caller), **vars(caller)})
+    call = SimpleNamespace(**{**vars(call), "caller": held})
+    refused = await approval_wait(call)
+    if way == "page":
+        assert refused is None
+        return
+    assert refused is not None and refused.code == "APPROVAL_REQUIRED"
+    assert refused.details["reason"] == "approval_pending"
+    waits = approval_id_for(door.ref)
+    shown = _approval_details(refused.details)
+    assert shown["open_command"] == f"arbora open --port 4711 --approval {waits}"
+    assert shown["console_url"] == f"/console/approve/{waits}"
+    assert "the page of this arbora" in shown["next_step"]
+    assert door.item["status"] == "active" and not records.rows
 
 
 def _caller(**changes: Any) -> Any:
