@@ -8,7 +8,7 @@ it was last probed counts too, because the engine catalog can be older than the 
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
@@ -30,6 +30,7 @@ __all__ = [
     "ask_until_settled",
     "counted_effects",
     "hold_effects",
+    "note_shown",
     "settle_effects",
     "with_settled_effects",
 ]
@@ -49,15 +50,30 @@ def hold_effects(connector: str) -> None:
     elif connector in view.settled:
         view.held_effects[connector] = present
     view.settled.discard(connector)
+    view.settled_pack.pop(connector, None)
+    view.shown.discard(connector)
 
 
-def settle_effects(connector: str, evidence: str | None = None) -> None:
+def note_shown(connectors: Iterable[str]) -> None:
+    """A read of the engine catalog held the present packs of these connectors."""
+    view = configured_view()
+    if view is not None:
+        view.shown.update(connectors)
+
+
+def settle_effects(
+    connector: str, evidence: str | None = None, pack_digest: str = ""
+) -> None:
     """The pack is through: from now on its own effects count.
 
     ``evidence`` is the release that the pack came from; without it, the proven one.
+    ``pack_digest`` is the digest under which the engine holds the pack.
     """
     view = configured_view()
-    if view is not None and _settles(view, connector, evidence):
+    if view is None:
+        return
+    view.settled_pack[connector] = pack_digest
+    if _settles(view, connector, evidence):
         view.settled.add(connector)
         view.held_effects.pop(connector, None)
         view.proof_mark = object()

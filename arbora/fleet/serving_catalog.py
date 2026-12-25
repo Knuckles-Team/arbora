@@ -12,6 +12,7 @@ from arbora.api.domain.fleet.catalog_reader import forget_snapshots
 from arbora.fleet.catalog_refresh import refresh_serving_catalog
 from arbora.fleet.onboarding_pass import OnboardingReport
 from arbora.fleet.pack_showing import PackShowing, ShowState
+from arbora.fleet.settled_effects import note_shown
 from arbora.observability.boot_phases import boot_mark
 
 __all__ = ["ServingCatalog"]
@@ -74,6 +75,8 @@ class ServingCatalog:
         if replaced.intersection(self._multiplexer.admitted_connectors()):
             # Nobody is served the pack before this one any longer.
             forget_snapshots(self._multiplexer._fleet_catalog_reader)
+        self.shows.imported(report.recorded, ())
+        self.shows.replaced(replaced)
         self.shows.imported(report.imported, report.changed)
         self._changed.set()
 
@@ -148,6 +151,7 @@ class ServingCatalog:
             self._give_up(covered - held)
             covered = held
         self.shows.read(covered, held)
+        note_shown(held)
         boot_mark("connectors_served")
 
     def _give_up(self, names: set[str]) -> None:

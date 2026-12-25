@@ -8,6 +8,7 @@
 - Arbora serves while it still publishes its decision schemas, deployment library and built-in agents. `/health/ready` names in `publications` how many are open. What needs one of them says that it is not ready yet. A failed publication is tried again until it succeeds.
 - Arbora also serves before it has compared the default approval rules. `/health/ready` names the state in `approval_seed` (`not_attempted`, `seeding`, `seeded`, `retry`). A plan that needs a rule waits for them; while they are missing it cannot be confirmed, and an approval rule cannot be changed. `retry` keeps the host not ready, as before.
 - `/health/ready` names `content` while the prompts, skills and ontologies of the installed packages are not there yet, or cannot be read.
+- After a restart with an unchanged fleet, arbora lists the tools of its connectors before their servers have answered. Each server first proves its release; `fleet.servers` shows `proof_running` until then, and a call waits for the proof. Afterwards arbora compares the lists of each server with its pack and shows the result in `compared`.
 - Arbora takes the finished pack that a connector release brings along, with one request, and checks it against the release. A pack with another digest is refused by name. A connector whose release has no pack is read as before.
 - Arbora refuses the pack of a connector whose wheel declares another connector (`PACK_OWNER_MISMATCH`), and a pack that
   a recorded release does not name (`PACK_NOT_RECORDED`).

@@ -9,6 +9,7 @@ are read before the first contact; until then every configured server is switche
 
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 import logging
 import re
@@ -160,6 +161,11 @@ async def _nothing(_name: str) -> None:
     """Nobody records the outcome of a check yet."""
 
 
+def release_digest(evidence: str) -> str:
+    """The digest under which the record of a connector names a release."""
+    return hashlib.sha256(evidence.encode()).hexdigest()
+
+
 class ConfiguredView(ServerRegistryView):
     """The registry view of a deployment: its fleet file under the engine's records."""
 
@@ -198,6 +204,12 @@ class ConfiguredView(ServerRegistryView):
         self.held_effects: dict[str, Mapping[str, str]] = {}
         #: The release evidence of the pack that came through last, for each connector.
         self.settled_release: dict[str, str] = {}
+        #: The digest of that pack in the engine, and the connectors whose present pack a
+        #: read of the engine catalog held.
+        self.settled_pack: dict[str, str] = {}
+        self.shown: set[str] = set()
+        #: The servers that this start asks for their release first.
+        self.release_first: Any = None
         #: The scopes that each of these packs asks of a caller, where they are known.
         self.pack_scopes: Mapping[str, frozenset[str]] = {}
         #: The connectors that are not served because of a damaged record, each with the
@@ -265,6 +277,22 @@ class ConfiguredView(ServerRegistryView):
         named = {item.name for item in self.snapshot()} | set(self_served_connectors())
         for name in raw_catalog.keys() - named:
             del raw_catalog[name]
+
+    def recorded_release(self, name: str) -> tuple[str, str]:
+        """The release of the last pack and its digest, for the present address."""
+        found = self.get(name)
+        if found is None or not (found.pack_release and found.pack_digest):
+            return "", ""
+        return found.pack_release, found.pack_digest
+
+    def shown_release(self, name: str) -> tuple[str, str] | None:
+        """The proven release and its pack, once the pack is through and was read back."""
+        evidence = self.proven_evidence(name)
+        through = name in self.settled & self.shown
+        if not (through and evidence and self.settled_release.get(name) == evidence):
+            return None
+        pack = self.settled_pack.get(name)
+        return (release_digest(evidence), pack) if pack else None
 
     def proven_evidence(self, name: str) -> str:
         """The release evidence proven for this name at its present address."""
@@ -444,7 +472,15 @@ def _confirmation(
     """Who confirmed it and how its release was found, at this address only (R101.40)."""
     if stored.endpoint_fields() != named.endpoint_fields():
         return {}
-    return stored.model_dump(include={"approved", "approved_by", "proof_failed"})
+    return stored.model_dump(
+        include={
+            "approved",
+            "approved_by",
+            "proof_failed",
+            "pack_release",
+            "pack_digest",
+        }
+    )
 
 
 def _desired(stored: ServerRegistration, named: ServerRegistration) -> str:
@@ -601,10 +637,36 @@ class ConfiguredRegistry(ServerRegistry):
 
     def _lacking(self) -> Iterator[tuple[ServerRegistration, dict[str, Any]]]:
         """The proven connectors whose record lacks what their pack says."""
+        for current, pack in self._recorded_packs():
+            said = pack | self._release_of(current, pack)
+            if _lacks_pack(current, said):
+                yield current, said
+
+    def _recorded_packs(self) -> Iterator[tuple[ServerRegistration, dict[str, Any]]]:
+        """The proven packs with their present record, once it may be written."""
         for name, pack in self._proven_packs().items():
             current = self._view.get(name)
-            if current is not None and _lacks_pack(current, pack):
+            if current is not None and not self._comes_later(current):
                 yield current, pack
+
+    def _comes_later(self, current: ServerRegistration) -> bool:
+        """Whether the first record of a pack waits until the pack is through.
+
+        It then names the release too, with one write. A start that ends before finds no
+        record, and every tool asks (ARBORA-FLEET-R101.37).
+        """
+        on_its_way = current.name in self._view.held_effects
+        return on_its_way and not current.has_pack
+
+    def _release_of(
+        self, current: ServerRegistration, pack: Mapping[str, Any]
+    ) -> dict[str, str]:
+        """The release for the record; none beside effects that came from another pack."""
+        known = self._view.shown_release(current.name)
+        if known is None and not _lacks_pack(current, pack):
+            return {}
+        release, digest = known or ("", "")
+        return {"pack_release": release, "pack_digest": digest}
 
     def _proven_packs(self) -> dict[str, dict[str, Any]]:
         """What a record keeps of each pack; never the effects without the scopes.

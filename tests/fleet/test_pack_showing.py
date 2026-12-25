@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import itertools
 from collections.abc import Callable
 from functools import partial
 from types import SimpleNamespace
@@ -249,4 +250,8 @@ def test_every_edge_of_the_machine_and_every_refusal(
 
 def test_the_machine_has_no_state_without_a_way_in_or_out() -> None:
     assert {*INITIAL, *SHOW_EDGES.values()} == set(ShowState)
-    assert {state for state, _ in SHOW_EDGES} == set(ShowState) - set(TERMINALS)
+    # Only another pack opens a connector again that the pass has done with.
+    again = set(itertools.product(ShowState, [ShowEvent.REPLACED]))
+    assert again <= SHOW_EDGES.keys()
+    goes_on = dict(SHOW_EDGES.keys() - again).keys()
+    assert goes_on == set(ShowState) - set(TERMINALS)

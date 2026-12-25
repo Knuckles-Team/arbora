@@ -51,6 +51,7 @@ from arbora.fleet.declarations import (
     pack_declaration,
     tool_effects,
 )
+from arbora.fleet.evidence_first import note_compared
 from arbora.fleet.fleet_import import GroupImport, Prepared
 from arbora.fleet.handed_packs import HandedPacks, HandedSession
 from arbora.fleet.kept_refusals import KeptRefusals, content_key
@@ -796,6 +797,7 @@ class FleetOnboarding:
         receipts = await self._admit_definitions(endpoint, pack)
         item = Prepared(endpoint, pack, receipts, evidence=evidence)
         item.differences = await self._differences(endpoint, pack, auth)
+        note_compared(endpoint.name, differs=bool(item.differences))
         return item
 
     async def _differences(
@@ -980,7 +982,7 @@ class FleetOnboarding:
         with onboarding_step("contracts"):
             await self.approve_contracts(item.endpoint, item.pack, item.mappings)
         self._finish_report(item.name, item.projection_failure)
-        settle_effects(item.name, item.evidence)
+        settle_effects(item.name, item.evidence, item.pack_digest)
 
     def _finish_report(self, connector: str, failure: Exception | None) -> None:
         """Close the report of a pass, or raise what fails a run-time server."""

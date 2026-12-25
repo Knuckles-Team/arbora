@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from functools import partial
 from typing import Any
 
+from arbora.fleet.evidence_first import is_recorded
 from arbora.fleet.fleet_import import Prepared, import_fleet
 from arbora.fleet.onboarding import FleetOnboarding, _failure
 from arbora.fleet.onboarding_capture import (
@@ -39,6 +40,8 @@ class OnboardingReport:
     #: The connectors that one read of the catalog can cover now, and those whose pack
     #: this pass replaced or brought in.
     imported: set[str] = field(default_factory=set)
+    #: The connectors whose recorded pack the engine confirms; they are listed at once.
+    recorded: set[str] = field(default_factory=set)
     changed: set[str] = field(default_factory=set)
     #: The connectors that this pass has finished, whatever came out.
     through: set[str] = field(default_factory=set)
@@ -125,6 +128,24 @@ async def _onboard_all(
         progress()
 
 
+async def _list_recorded(
+    onboarding: FleetOnboarding,
+    pending: Sequence[FleetEndpoint],
+    report: OnboardingReport,
+    progress: Callable[[], None],
+) -> None:
+    """List every connector whose pack the engine still holds as it was recorded.
+
+    Its server has said nothing yet; a call waits for the proof (ARBORA-FLEET-R101.30.2).
+    """
+    rows = await onboarding.overview.rows()
+    report.recorded |= {
+        item.name for item in pending if is_recorded(item.name, rows.get(item.name))
+    }
+    if report.recorded:
+        progress()
+
+
 def _note_names(
     names: set[str], which: Callable[[Prepared], bool], group: Iterable[Prepared]
 ) -> None:
@@ -177,8 +198,8 @@ async def onboard_fleet(
                     onboarding, endpoints, served_url=served_url, report=report
                 )
             )
-            steps.create_task(
-                _onboard_all(onboarding, pending, report, lambda: progress(report))
-            )
+            told = partial(progress, report)
+            steps.create_task(_list_recorded(onboarding, pending, report, told))
+            steps.create_task(_onboard_all(onboarding, pending, report, told))
         await onboarding.keep_refusals()
     return report

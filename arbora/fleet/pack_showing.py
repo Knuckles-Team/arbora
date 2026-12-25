@@ -27,6 +27,7 @@ __all__ = [
     "ShowEvent",
     "ShowState",
     "ShowTransitionRefused",
+    "event_of",
     "transition",
 ]
 
@@ -54,11 +55,14 @@ class ShowEvent(StrEnum):
     READ_REFUSED = "read_refused"
     REFUSED = "refused"
     TIME_OVER = "time_over"
+    #: The pass imported another pack of a connector that was listed from its record.
+    REPLACED = "replaced"
 
 
 _S, _E = ShowState, ShowEvent
 #: An unchanged pack is read at once, a new one when the engine has projected it.
 INITIAL = (_S.READABLE, _S.PROJECTING)
+#: The states in which a pass looks no further; only another pack opens them again.
 TERMINALS = (_S.SERVED, _S.FAILED, _S.LATE)
 SHOW_EDGES: Mapping[tuple[ShowState, ShowEvent], ShowState] = MappingProxyType(
     {
@@ -68,6 +72,11 @@ SHOW_EDGES: Mapping[tuple[ShowState, ShowEvent], ShowState] = MappingProxyType(
         (_S.READABLE, _E.READ_HOLDS): _S.SERVED,
         (_S.READABLE, _E.READ_LACKS): _S.PROJECTING,
         (_S.READABLE, _E.READ_REFUSED): _S.LATE,
+        (_S.READABLE, _E.REPLACED): _S.PROJECTING,
+        (_S.PROJECTING, _E.REPLACED): _S.PROJECTING,
+        (_S.SERVED, _E.REPLACED): _S.PROJECTING,
+        (_S.FAILED, _E.REPLACED): _S.PROJECTING,
+        (_S.LATE, _E.REPLACED): _S.PROJECTING,
     }
 )
 
@@ -97,7 +106,7 @@ def transition(state: ShowState, event: ShowEvent) -> ShowState:
     return after
 
 
-def _event_of(status: Any) -> ShowEvent | None:
+def event_of(status: Any) -> ShowEvent | None:
     """What the engine's row of a pack says; ``None``: it is not through yet."""
     if getattr(status, "head", None) is None:
         return None
@@ -125,6 +134,13 @@ class PackShowing:
             self._states[name] = INITIAL[name in changed]
             self._since[name] = self.clock()
 
+    def replaced(self, names: Iterable[str]) -> None:
+        """The pass has just imported another pack of these; those listed before start anew."""
+        for name in self._states.keys() & set(names):
+            self._lacked.discard(name)
+            self._since[name] = self.clock()
+            self._send(name, _E.REPLACED)
+
     def among(self, *states: ShowState) -> set[str]:
         return {name for name, state in self._states.items() if state in states}
 
@@ -150,7 +166,7 @@ class PackShowing:
         """
         waiting = self.among(_S.PROJECTING)
         for name in waiting:
-            said = _E.SHOWN if rows is None else _event_of(rows.get(name))
+            said = _E.SHOWN if rows is None else event_of(rows.get(name))
             event = self._in_time(name, said)
             if event is not None:
                 self._send(name, event)
