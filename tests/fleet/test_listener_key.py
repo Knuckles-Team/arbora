@@ -12,11 +12,8 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
-from scion_sdk.mcp.listener_key import (
-    LISTENER_KEY_HEADER,
-    LISTENER_KEY_REFUSED,
-    _ListenerKeyMiddleware,
-)
+from scion_sdk.mcp.listener_key import LISTENER_KEY_HEADER, LISTENER_KEY_REFUSED
+from scion_sdk.mcp.network import NetworkServingConfig
 
 from arbora.api.domain.fleet.plan_confirmation import PlanConfirmations
 from arbora.core.settings import RuntimeConfig, mcp_config_path
@@ -51,11 +48,25 @@ HEADER = LISTENER_KEY_HEADER.lower()
 REF = "env://GUARDED_LISTENER"
 
 
+def _with_boundary(app: Any) -> Any:
+    """The app as the connector library serves it with a listener key."""
+    boundary = NetworkServingConfig(
+        transport="streamable-http",
+        host="127.0.0.1",
+        port=0,
+        auth_type="none",
+        allowed_hosts=(),
+        listener_key=hashlib.sha256(KEY.encode()).digest(),
+    )
+    for layer in reversed(boundary.fastmcp_run_kwargs()["middleware"]):
+        app = layer.cls(app, *layer.args, **layer.kwargs)
+    return app
+
+
 @pytest.fixture
 def door() -> Iterator[tuple[str, SpyApp]]:
-    """A connector behind the filter of the connector library."""
-    digest = hashlib.sha256(KEY.encode()).digest()
-    app = SpyApp(_ListenerKeyMiddleware(mcp_app(tool_server()), digest=digest))
+    """A connector behind the listener boundary of the connector library."""
+    app = SpyApp(_with_boundary(mcp_app(tool_server())))
     with _served(app) as url:
         yield url, app
 
