@@ -7,7 +7,7 @@ import string
 
 from scion_sdk.credentials.runtime_references import (
     RuntimeSecretReferenceError,
-    _validated_reference,
+    validate_runtime_secret_reference,
 )
 
 from arbora.mcp_server.backing.server_filters import (
@@ -36,11 +36,11 @@ def test_secret_reference_parser_fuzz_is_bounded_and_scheme_closed():
     for _ in range(512):
         value = _random_text(randomizer)
         try:
-            scheme, rendered = _validated_reference(value)
+            rendered = validate_runtime_secret_reference(value)
         except RuntimeSecretReferenceError as exc:
             assert "runtime secret reference" in str(exc)
             continue
-        assert scheme in {"env", "vault", "secret"}
+        assert rendered.partition("://")[0] in {"env", "vault", "secret"}
         assert rendered == value.strip()
         assert len(rendered.encode("utf-8")) <= 1_024
         assert not any(
@@ -49,10 +49,8 @@ def test_secret_reference_parser_fuzz_is_bounded_and_scheme_closed():
 
     for index in range(256):
         expected = f"FUZZ_SECRET_{index}"
-        assert _validated_reference(f"env://{expected}") == (
-            "env",
-            f"env://{expected}",
-        )
+        reference = f"env://{expected}"
+        assert validate_runtime_secret_reference(reference) == reference
 
 
 def test_visibility_filter_parser_fuzz_never_broadens_or_exceeds_limits():
