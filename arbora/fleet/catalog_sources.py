@@ -990,10 +990,11 @@ class CombinedFleetSource:
         read = self._kept_records(_Read.of(named))
         digests = self._record_digest.each(read)
         redeployed = self._redeployed(digests)
+        # First, so that this merge does not judge a tool by the answer before.
+        self._drop_answers(redeployed)
         probe = {k: v for k, v in probe.items() if k not in redeployed}
         found = self._found(read, probe, blind=blind)
         self._digests = digests
-        self._drop_answers(redeployed)
         self._note(found)
         merged = dict(found.items)
         _merge_sdk_items(merged, sdk)

@@ -31,6 +31,7 @@ __all__ = [
     "ask_until_settled",
     "counted_effects",
     "hold_effects",
+    "is_settled",
     "note_shown",
     "settle_effects",
     "with_settled_effects",
@@ -60,6 +61,12 @@ def note_shown(connectors: Iterable[str]) -> None:
     view = configured_view()
     if view is not None:
         view.shown.update(connectors)
+
+
+def is_settled(connector: str) -> bool:
+    """Whether the effects of its present pack count, and not those before it."""
+    view = configured_view()
+    return view is None or connector in view.settled
 
 
 def settle_effects(
@@ -171,7 +178,9 @@ def _is_stricter(live: _Effects, pack: _Effects) -> bool:
 
 
 def _forget_declared(view: ConfiguredView, name: str) -> None:
-    if view.proven_evidence(name):
+    """The pack says the same; what another release than the proven one said stays."""
+    proven = view.proven_evidence(name)
+    if all((proven, view.served.get(name) == proven)):
         del view.live_effects[name]
 
 

@@ -75,6 +75,23 @@ def test_a_failed_first_read_is_no_answer(tmp_path: Any) -> None:
     assert release_proof.is_unread("one")
 
 
+@pytest.mark.spec("ARBORA-FLEET-R101.55")
+def test_a_proven_connector_whose_answer_was_dropped_asks_no_person(
+    tmp_path: Any,
+) -> None:
+    """The engine holds another pack, so the answer before it says nothing any more."""
+    _view(tmp_path, one=ONE).replace(())
+    release_proof.keep_proof("one", "evidence:1")
+    started = _Started()
+    with pytest.raises(OperationRefused) as refused:
+        _refuse_unread("one", started.tool())
+    assert refused.value.details["reason"] == "connector_is_being_read"
+
+    release_proof.note_live_effects("one", _info())
+    _refuse_unread("one", started.tool())
+    assert started.tool().attended_only is False
+
+
 def test_a_server_that_the_deployment_does_not_name_is_not_waited_for(
     tmp_path: Any,
 ) -> None:

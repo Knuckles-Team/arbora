@@ -39,6 +39,7 @@ from arbora.fleet.local_skill_catalog import (
     build_local_skill_catalog,
     missing_core_pack_names,
 )
+from arbora.fleet.not_ready import note_answer
 from arbora.fleet.oauth_brokers import (
     answers_per_person,
     called_as_the_person,
@@ -324,6 +325,7 @@ class FleetProbe:
         # for a later catalog snapshot.
         self._drop_discovery_bindings_for_server(server_name)
         info["probed_at"] = time.time()
+        note_answer(server_name, info)
         info.update(self.transport.instruction_fields(server_name))
         info.update(self._definition_fields(server_name, info))
         # A late answer of the release before is not kept; nobody is judged by it.

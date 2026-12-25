@@ -17,9 +17,10 @@ from arbora.api.error_texts import (
 )
 from arbora.api.errors import _DETAIL_PROJECTORS, ArboraErrorCode
 from arbora.api.invoke.milder_effect import changed_meanwhile
+from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.registry import Confirm, Effect
 from arbora.core.connector_calls import bound_tool
-from arbora.fleet.asked_calls import BEING_READ
+from arbora.fleet.not_ready import refuse_not_ready
 from tests.api.test_inner_calls import CALL, CREATE, RULE, TOOL, _Host
 from tests.api.test_invoke_governance import fleet_decision
 
@@ -165,8 +166,14 @@ def test_a_stale_plan_tells_its_person_why(text: str) -> None:
     assert told == {"reason": STALE_REASONS[text], "next_step": text}
 
 
+def _refused_as_not_ready() -> dict[str, Any]:
+    with pytest.raises(OperationRefused) as refused:
+        refuse_not_ready("crm")
+    return _DETAIL_PROJECTORS[ArboraErrorCode.UNAVAILABLE](refused.value.details)
+
+
 def test_a_connector_that_is_being_read_says_so() -> None:
-    told = _DETAIL_PROJECTORS[ArboraErrorCode.UNAVAILABLE](
-        {"server": "crm", **BEING_READ}
-    )
-    assert told == dict(BEING_READ)
+    told = _refused_as_not_ready()
+    assert told["reason"] == "connector_is_being_read"
+    assert told["retry_after_s"] == 1
+    assert "try again" in told["next_step"]

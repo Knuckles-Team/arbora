@@ -237,6 +237,15 @@ class ConfiguredView(ServerRegistryView):
         self.repair_tried: dict[str, str] = {}
         #: The effects each connector declared before its proof, by tool.
         self.live_effects: dict[str, dict[str, str]] = {}
+        #: The connectors whose tool list arbora has read since the start, and since the
+        #: engine holds their present pack.
+        self.heard: set[str] = set()
+        #: The connectors that did not answer the last question, and how the last import
+        #: of a pack ended without it (ARBORA-FLEET-R101.56).
+        self.silent: set[str] = set()
+        self.stopped: dict[str, Any] = {}
+        #: Whether arbora still has to finish a connector; bound with the onboarding.
+        self.works_on: Callable[[str], bool] = lambda _name: False
         #: The tools of each unproven connector that run without a question.
         self.unasked: Mapping[str, frozenset[str]] = {}
         #: The proven connectors whose release the engine is still to record, each with
@@ -369,6 +378,8 @@ class ConfiguredView(ServerRegistryView):
         """Forget the proof and all that the connector said under it (R101.52)."""
         self._proofs.pop(name, None)
         self.served.pop(name, None)
+        self.stopped.pop(name, None)
+        self.heard.discard(name)
         self.live_effects.pop(name, None)
         self.proof_mark = object()
         self.proof_dropped(name)

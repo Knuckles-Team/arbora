@@ -28,6 +28,12 @@ from arbora.fleet.declarations import (
     RESOURCES_URI,
     Declarations,
 )
+from arbora.fleet.not_ready import (
+    awaits_approval,
+    bind_work,
+    note_stopped,
+    note_through,
+)
 from arbora.fleet.onboarding import (
     FleetOnboarding,
     OnboardingTrigger,
@@ -98,15 +104,6 @@ CHANGES_FORGOTTEN_S = 1800.0
 
 #: The states in which a new handshake joins the worker that is already running.
 _JOINABLE = frozenset({OnboardingState.DEBOUNCING, OnboardingState.RUNNING})
-
-
-#: The engine code that holds a large pack shrink for operator approval.
-MASS_WITHDRAWAL_CODE = "PACK_MASS_WITHDRAWAL"
-
-
-def _awaits_approval(fault: Exception) -> bool:
-    """Whether an approval lifts everything that stopped the pack."""
-    return set(getattr(fault, "violations", ())) == {MASS_WITHDRAWAL_CODE}
 
 
 @dataclass(slots=True)
@@ -804,7 +801,8 @@ class HandshakeOnboarder:
             with use_actor(session.actor), use_session(session):
                 outcome = asyncio.run(self._pass(endpoint, info, trigger))
         except Exception as exc:
-            if _awaits_approval(exc):
+            note_stopped(endpoint.name, exc)
+            if awaits_approval(exc):
                 logger.warning(
                     "%s: handshake pass awaits mass-withdrawal approval", endpoint.name
                 )
@@ -813,6 +811,7 @@ class HandshakeOnboarder:
                 "%s: handshake onboarding failed: %s", endpoint.name, exc, exc_info=True
             )
             return "error", _failure(exc)
+        note_through(endpoint.name)
         return "ok", outcome
 
     async def _pass(
@@ -1129,6 +1128,7 @@ def start_fleet_onboarding(
         catalog_ready=catalog_ready,
     )
     declarations.being_read = service.in_hand.works_on
+    bind_work(service.in_hand.works_on)
     _wake_on_late_answers(fleet_start, service)
     onboarder = HandshakeOnboarder(
         onboarding=service.onboarding,

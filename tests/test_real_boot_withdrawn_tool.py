@@ -377,7 +377,7 @@ def test_a_connector_switched_off_in_one_process_is_refused_in_the_other(
     assert second.reached("five") == 1, refused
     assert "switched the connector off" in refused
     switch("enable")
-    # Its new handshake runs beside the first calls; until then the tool asks.
+    # Its new handshake runs beside the first calls; until then nobody is asked.
     test_real_boot._wait(
         lambda: "five:2" in second.call("five"),
         timeout=30,

@@ -37,8 +37,14 @@ from arbora.fleet.multiplexer_ops import (
     SessionKeyFor,
     UnadmittedServers,
 )
+from arbora.fleet.not_ready import note_answer
 from arbora.fleet.pin_store import PinStore
-from arbora.fleet.release_proof import has_told_its_lists, is_replaced, known_facts
+from arbora.fleet.release_proof import (
+    forget_answer,
+    has_told_its_lists,
+    is_replaced,
+    known_facts,
+)
 from arbora.fleet.server_report import serving_names
 from arbora.fleet.session_loads import SessionLoads
 
@@ -216,6 +222,7 @@ class ProbePrimer:
                 type(exc).__name__,
                 exc_info=True,
             )
+            note_answer(server, {"error": "no answer in time"})
             info = None
         self._keep_last_good(server, previous)
         if self._answered_well(server, info):
@@ -369,6 +376,7 @@ def compose_multiplexer_ops(
     def drop_probe(server: str) -> None:
         # ARBORA-FLEET-R040.3: a redeployed connector's cached probe is stale.
         mux._probe_cache.pop(server, None)
+        forget_answer(server)
 
     async def verified() -> Any:
         """The engine's catalog; the last one, or none, while the engine has no answer.

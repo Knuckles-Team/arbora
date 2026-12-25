@@ -58,6 +58,7 @@ __all__ = [
     "waits_for_its_pack",
     "drop_replaced_proof",
     "failed_proof",
+    "forget_answer",
     "is_proven",
     "is_late",
     "is_replaced",
@@ -819,9 +820,17 @@ def note_live_effects(server: str, info: Mapping[str, Any]) -> None:
     if view is None or not has_told_its_lists(info):
         return
     view.served[server] = _told_release(info)
+    view.heard.add(server)
     if _answer_counts(server, info):
         view.live_effects[server] = declared_effects(info)
         view.proof_mark = object()
+
+
+def forget_answer(server: str) -> None:
+    """The engine holds another pack, so the last answer is older than it."""
+    view = configured_view()
+    if view is not None:
+        view.heard.discard(server)
 
 
 def _answer_counts(server: str, info: Mapping[str, Any]) -> bool:
@@ -840,9 +849,10 @@ def declared_effects(info: Mapping[str, Any]) -> dict[str, str]:
 def live_effect(server: str, tool: str) -> str:
     """The effect the server declares now; one that it does not say is undeclared.
 
-    :data:`UNREAD` until the connector has told its list for the first time.
+    :data:`UNREAD` until the connector has told its list, and again after its answer was
+    dropped because the engine holds another pack: nobody knows then what it declares.
     """
-    if is_unread(server):
+    if _has_told_nothing(server):
         return UNREAD
     return stated_effects(server).get(tool, "destructive")
 
@@ -852,15 +862,15 @@ def is_unread(server: str) -> bool:
 
     Its proof comes with the same first read, so a proven one was read.
     """
+    return _has_told_nothing(server) and not proven_evidence(server)
+
+
+def _has_told_nothing(server: str) -> bool:
+    """Whether arbora holds no answer of this connector that names its tools."""
     view = configured_view()
-    if policy_for(server).server_class is not ServerClass.CONNECTOR:
-        return False
-    return (
-        view is not None
-        and is_configured(server)
-        and server not in view.live_effects
-        and not view.proven_evidence(server)
-    )
+    own = policy_for(server).server_class is ServerClass.CONNECTOR
+    known = view is None or server in view.heard
+    return own and is_configured(server) and not known
 
 
 #: Until it is read a connector's tools count as undeclared, and no call asks a person.

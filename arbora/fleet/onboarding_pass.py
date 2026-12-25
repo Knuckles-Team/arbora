@@ -16,6 +16,7 @@ from typing import Any
 
 from arbora.fleet.evidence_first import is_recorded
 from arbora.fleet.fleet_import import Prepared, import_fleet
+from arbora.fleet.not_ready import note_stopped, note_through
 from arbora.fleet.onboarding import FleetOnboarding, _failure
 from arbora.fleet.onboarding_capture import (
     FleetEndpoint,
@@ -162,11 +163,13 @@ def _report(
     """Note how the pass ended for one connector."""
     report.through.add(connector)
     if fault is not None:
+        note_stopped(connector, fault)
         report.failed[connector] = _failure(fault)
         logger.warning(
             "fleet onboarding of %s failed: %s", connector, fault, exc_info=fault
         )
     else:
+        note_through(connector)
         (report.onboarded if changed else report.renewed).append(connector)
     surfaces = onboarding.surfaces.get(connector)
     if surfaces is not None:

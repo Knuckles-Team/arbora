@@ -9,7 +9,6 @@ credentials or rights, and the servers that the operator lists.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from types import MappingProxyType
 from typing import Any
 
 from arbora.access.fixed_values import FixedValues
@@ -44,23 +43,16 @@ from arbora.core.tool_words import (
     statements_of,
 )
 from arbora.fleet.listed_servers import require_direct
+from arbora.fleet.not_ready import is_stopped, refuse_not_ready
 from arbora.fleet.server_class import (
     ServerClass,
     call_needs_approval,
     policy_for,
 )
 
-__all__ = ["BEING_READ", "UNLISTED", "AskedCalls", "shown_target"]
+__all__ = ["UNLISTED", "AskedCalls", "shown_target"]
 
 _GRAVE = frozenset({Effect.DESTRUCTIVE, Effect.ADMIN})
-#: The refusal of a call before arbora has read what the connector declares.
-BEING_READ = MappingProxyType(
-    {
-        "reason": "connector_is_being_read",
-        "next_step": "Nothing was sent. The connector is being read, try again in a moment.",
-        "retry_after_s": 1,
-    }
-)
 #: What an accepted pack calls a tool that is no read (``tool_effects``).
 _WRITING = frozenset({"irreversible"})
 
@@ -150,23 +142,35 @@ class AskedCalls:
         """Ask nobody about a grave call while the pack of the server is being read.
 
         After a start arbora holds the proof of a connector before it has read again what
-        the connector declares. Nothing was sent, and the same call can come again.
+        the connector declares. Nothing was sent, and the same call can come again. The
+        same holds when the import of its pack ended before the pack counted; the call
+        then says why.
         """
-        if effect not in _GRAVE or not self._is_being_read(server):
-            return
-        from arbora.api.invoke.pipeline import OperationRefused
+        if effect in _GRAVE and any(
+            (self._is_being_read(server), self._is_left_unsettled(server))
+        ):
+            refuse_not_ready(server)
 
-        raise OperationRefused("UNAVAILABLE", {"server": server, **BEING_READ})
+    def _is_left_unsettled(self, server: str) -> bool:
+        """Whether a pack was imported and its last check did not pass."""
+        from arbora.fleet.settled_effects import is_settled
+
+        held = self._declarations
+        known = held is not None and held.deployed_pack(server) is not None
+        return known and is_stopped(server) and not is_settled(server)
 
     def _is_being_read(self, server: str) -> bool:
         from arbora.fleet.release_proof import proven_evidence
+        from arbora.fleet.settled_effects import is_settled
 
         held = self._declarations
         if held is None or not _own_connector(server):
             return False
         known = held.deployed_pack(server) is not None
         current = held.evidence_of(server) == proven_evidence(server)
-        return not (known and current) and held.being_read(server)
+        # Between the import and the settling of a pack each tool still counts as unknown.
+        through = all((known, current, is_settled(server)))
+        return not through and held.being_read(server)
 
     def built_in(
         self, server: str, tool: str, effect: Effect, arguments: Any = None

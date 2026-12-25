@@ -29,7 +29,7 @@ from arbora.core.connector_calls import (
     mark_connector_call,
 )
 from arbora.core.fleet_errors import ToolNotCallable
-from arbora.fleet.asked_calls import BEING_READ, UNLISTED, AskedCalls, shown_target
+from arbora.fleet.asked_calls import UNLISTED, AskedCalls, shown_target
 from arbora.fleet.catalog_items import definition_digest
 from arbora.fleet.listed_servers import unregistered_payment_servers
 from arbora.fleet.release_proof import EFFECT_ORDER, proven_evidence, states_more
@@ -588,11 +588,11 @@ def _release_mark(item: Any) -> str:
 
 def _refuse_unread(server: str, descriptor: AdmittedTool) -> None:
     """Ask nobody about a tool while arbora does not know what it declares (R101.27)."""
-    from arbora.api.invoke.pipeline import OperationRefused
+    from arbora.fleet.not_ready import refuse_not_ready
     from arbora.fleet.release_proof import UNREAD
 
     if descriptor.release == UNREAD:
-        raise OperationRefused("UNAVAILABLE", {"server": server, **BEING_READ})
+        refuse_not_ready(server)
 
 
 def _attended_only(item: Any) -> bool:

@@ -471,7 +471,30 @@ def test_nobody_is_asked_while_the_connector_is_being_read(
     with pytest.raises(OperationRefused) as refusal:
         calls.require_pack(OWN, effect)
     assert refusal.value.code == "UNAVAILABLE"
-    assert refusal.value.details["reason"] == asked_calls.BEING_READ["reason"]
+    assert refusal.value.details["reason"] == "connector_is_being_read"
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.55")
+def test_nobody_is_asked_between_the_import_of_a_pack_and_its_settling(
+    tmp_path: Any,
+) -> None:
+    """The pack is held and proven, and its own effects do not count yet."""
+    from arbora.api.invoke.pipeline import OperationRefused
+    from arbora.fleet.settled_effects import hold_effects, settle_effects
+    from tests.fleet.test_release_proof import ONE, _view
+
+    view = _view(tmp_path, **{OWN: ONE})
+    view.replace(())
+    release_proof.keep_proof(OWN, PROOF)
+    held = _declared(evidence=PROOF)
+    held.being_read = lambda _server: True
+    calls = AskedCalls(lambda _: "", held)
+    hold_effects(OWN)
+    with pytest.raises(OperationRefused) as refusal:
+        calls.require_pack(OWN, Effect.DESTRUCTIVE)
+    assert refusal.value.details["reason"] == "connector_is_being_read"
+    settle_effects(OWN, PROOF, "digest")
+    calls.require_pack(OWN, Effect.DESTRUCTIVE)
 
 
 def test_a_connector_is_being_read_until_the_pass_is_through_with_it() -> None:

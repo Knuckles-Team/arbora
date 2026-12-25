@@ -24,6 +24,7 @@ from types import MappingProxyType
 from typing import Any
 
 from arbora.fleet.configured_fleet import ConfiguredView, release_digest
+from arbora.fleet.not_ready import refuse_silent
 from arbora.fleet.pack_showing import ShowEvent, event_of
 from arbora.fleet.server_registry import registry_view
 from arbora.fleet.server_states import ServerStates
@@ -172,6 +173,9 @@ class ReleaseFirst(ServerStates[ReleaseState, ReleaseEvent]):
     def is_unproven(self, name: str) -> bool:
         return self.state(name) in UNPROVEN_STATES
 
+    def is_silent(self, name: str) -> bool:
+        return self.state(name) is _S.SILENT
+
     def leave(self, name: str) -> None:
         """This server is not asked any more."""
         waiting = (_S.SILENT, _S.NOT_COMPARED, _S.UNREACHABLE)
@@ -275,6 +279,7 @@ def refuse_unproven(name: str) -> None:
 
     if _ASKING.get() or release_state(name) not in UNPROVEN_STATES:
         return
+    refuse_silent(name)
     raise OperationRefused(
         "UNAVAILABLE",
         {

@@ -17,6 +17,7 @@ import pytest
 from scion_sdk.artifacts import served_pack
 from scion_sdk.transports.mcp import McpTransport
 
+from arbora.api.invoke.pipeline import OperationRefused
 from arbora.fleet import release_proof
 from arbora.fleet.catalog_sources import CombinedFleetSource
 from arbora.fleet.configured_fleet import ConfiguredView
@@ -95,12 +96,27 @@ class _Door:
             return ()
 
         source = CombinedFleetSource(
-            verified=verified, live=live, sdk=sdk, asks_alone=lambda _name: self.alone
+            verified=verified,
+            live=live,
+            sdk=sdk,
+            on_redeploy=self._ask_again,
+            asks_alone=lambda _name: self.alone,
         )
         self._served = _served(tmp_path, source, registered=["one"])
         caller = self._served.caller
         caller.effective_scopes |= {"mcp:delegate"}
         caller.session, caller.direct = object(), True
+
+    def _ask_again(self, _name: str) -> None:
+        """Arbora dropped the answer; the next one is new, also with the same tools."""
+        self.listed = list(self.listed)
+        release_proof.forget_answer("one")
+
+    async def unread(self, tool: str = "wipe") -> bool:
+        """Whether a call of this tool is told that the connector is being read."""
+        with pytest.raises(OperationRefused) as refused:
+            await self.effect(tool)
+        return refused.value.details["reason"] == "connector_is_being_read"
 
     async def effect(self, tool: str = "wipe") -> str:
         """What the gateway decides about a call of this tool."""
@@ -153,6 +169,7 @@ async def test_a_changed_effect_counts_milder_only_once_the_pack_is_through(
 
     update = _Pass(door, _pack(wipe=after, new="read"))
     await update.once(refused=True)  # the pack is in, its catalog is not
+    assert await door.unread()  # until the connector has answered again
     assert await door.effect() == "destructive"
     assert await door.effect("new") == "destructive"  # only the new pack allows it
     await update.once(refused=False)
