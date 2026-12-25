@@ -162,12 +162,12 @@ class _PacedSession:
 
 def _in_pack(uri: str) -> bool:
     """Whether a capture reads this resource: one of the pack, or the file of a skill."""
-    from scion_sdk.artifacts.resources import _RESOURCE_SCHEMES
+    from scion_sdk.pack_place import PACK_SCHEMES
 
     scheme, _, path = uri.partition("://")
     if scheme == "skill":
         return path.count("/") == 1 and path.endswith("/SKILL.md")
-    return scheme in _RESOURCE_SCHEMES or uri == RESOURCES_URI
+    return scheme in PACK_SCHEMES or uri == RESOURCES_URI
 
 
 def pack_declaration(connector: str, pack: Any) -> Mapping[str, Any] | None:

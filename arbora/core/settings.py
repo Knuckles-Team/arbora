@@ -1369,9 +1369,9 @@ def read_config_document(path: Path) -> dict[str, str]:
     reference).
     """
     # The SDK's one document reader; load_config applies the same function.
-    from scion_sdk.config import _read_document
+    from scion_sdk.config import read_document
 
-    return _read_document(Path(path))
+    return read_document(Path(path))
 
 
 def config_from_document(document: Mapping[str, str]) -> ArboraConfig:
