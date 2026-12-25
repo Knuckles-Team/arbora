@@ -79,17 +79,22 @@ async def test_who_asked_pays_only_as_the_one_person_of_the_installation(
         assert (await free.decide("person:one"))["changed"] is True
 
 
+@pytest.mark.parametrize(
+    ("named", "reason"),
+    [("", "second_factor_not_set_up"), ("mfa", "second_factor_too_old")],
+)
 @pytest.mark.parametrize("kind", PAYS)
 async def test_what_an_agent_asked_for_pays_only_with_a_second_factor(
-    kind: str, monkeypatch: pytest.MonkeyPatch
+    kind: str, named: str, reason: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setenv("ARBORA_CONFIRM_ACR", named)
     known = SimpleNamespace(actor=SimpleNamespace(person_id="person:one"))
     page = {"credential_kind": "bearer", "client": "page", "mfa_at_ms": None}
     door = await _asked(PAYS[kind], asked_over="agent run")
     monkeypatch.setattr(door.check.authority, "_provider", "idp")
     monkeypatch.setattr(door.check.authority, "_clients", frozenset({"page"}))
     refused = await _refused(door, "person:one", session=known, **page)
-    assert refused.details["reason"] == "second_factor_too_old"
+    assert refused.details["reason"] == reason
 
 
 @pytest.mark.parametrize("kind", PAYS)

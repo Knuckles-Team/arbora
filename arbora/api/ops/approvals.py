@@ -28,6 +28,7 @@ from arbora.access.approval_leases import (
     approval_lease_to_props,
 )
 from arbora.api.invoke.action_class import shown_class
+from arbora.api.invoke.attended import own_factor
 from arbora.api.invoke.gate_class import GATE_CLASSES, GateClass
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.invoke.steps import LOCAL_PAGE
@@ -104,6 +105,8 @@ class DecisionAnswer(Params):
     code: str | None = None
     reason: str | None = None
     next_step: str | None = None
+    #: The page on which a sign-in lets the person approve (R918.12.3).
+    console_url: str | None = None
 
 
 class DecideAnswers(Params):
@@ -530,7 +533,7 @@ async def handle_approvals_digest_send(
 
 def _reauthenticated(done: Any, caller: Any) -> bool:
     """Whether an own request was approved with a fresh second factor."""
-    return done.sole_approver and caller.mfa_at_ms is not None
+    return done.sole_approver and own_factor(caller) is not None
 
 
 async def _recorded_own(context: Any, lease: Mapping[str, Any]) -> bool:

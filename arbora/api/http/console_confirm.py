@@ -1,20 +1,24 @@
-"""The page on which a person confirms one held plan (ARBORA-OPS-R918.12.2).
+"""The page on which a person confirms one held plan or one approval (R918.12.2, .3).
 
 ``GET /console/confirmations/{ref}`` shows the person their own plan. ``POST .../sign-in`` sends
 them to the identity provider, which brings them back to :func:`callback_route`, and
 ``POST .../confirm`` runs the held call. The page sends only the reference: the operation
-and its arguments come from the sealed plan. No token of a program and no agent gets here,
+and its arguments come from the sealed plan. ``/console/approvals/{id}`` is the same for a
+request that the person approves: its confirmation is ``approvals.decide`` for exactly the
+content that the page showed. No token of a program and no agent gets here,
 because the door admits only what a person sends from arbora's own page.
 """
 
 from __future__ import annotations
 
 import html
+import json
 import logging
 import secrets
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import replace
+from types import MappingProxyType
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -22,7 +26,12 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Resp
 
 from arbora.api.invoke.steps import AnonymousCaller, PlanConfirmation
 from arbora.identity.engine import IdentityUnavailable
-from arbora.identity.plan_sign_in import PlanSignInRefused, ShownPlan
+from arbora.identity.plan_sign_in import (
+    APPROVE,
+    CALL,
+    PlanSignInRefused,
+    ShownPlan,
+)
 from arbora.security.operation_result import OpError
 
 from .auth import HTTPAuthenticationError
@@ -42,8 +51,23 @@ BROWSER_COOKIE = "__Host-arbora_fresh"
 PROOF_COOKIE = "__Host-arbora_confirmed"
 _OP = "console.confirm"
 _BROWSER_S, _PROOF_S = 600, 300
+#: Where the page of each purpose lies, for the way back from the provider.
+_PAGES: Mapping[str, str] = MappingProxyType(
+    {CALL: "/console/confirm/", APPROVE: "/console/approve/"}
+)
 _NOT_CHECKED = "The confirmation could not be checked now. Nothing was changed."
 _NOT_THE_PAGE = "Open this confirmation in the web interface of arbora."
+
+#: What the page shows of a request, whose it is included; the sign-in covers all of it.
+_ITEM_FACTS = (
+    "approval_id",
+    "op",
+    "call",
+    "money",
+    "asked_by",
+    "asked_at_ms",
+    "why_asked",
+)
 
 logger = logging.getLogger(__name__)
 type _Handler = Callable[[Request], Awaitable[Response]]
@@ -151,7 +175,60 @@ class ConsolePage:
             raise self._told(403, "POLICY_DENIED", "not_the_page", _NOT_THE_PAGE)
         return caller
 
-    async def _shown(self, request: Request, caller: Any, plan_ref: str) -> ShownPlan:
+    async def _shown(
+        self, request: Request, caller: Any, purpose: str, reference: str
+    ) -> ShownPlan:
+        shown = {CALL: self._shown_plan, APPROVE: self._shown_item}[purpose]
+        return await shown(request, caller, reference)
+
+    async def _asked(self, request: Request, caller: Any) -> ShownPlan:
+        """The plan or the approval that the address of this request names."""
+        ((name, reference),) = request.path_params.items()
+        purpose = {"plan_ref": CALL, "approval_id": APPROVE}[name]
+        return await self._shown(request, caller, purpose, reference)
+
+    async def _served(
+        self, op_id: str, params: Mapping[str, Any], caller: Any, **more: Any
+    ) -> tuple[Any, Response]:
+        """What an operation answers as this person, and the same as a response."""
+        from arbora.api.registry import Surface
+
+        services = self._services
+        with caller_session_scope(caller):
+            outcome = await self._invoke(
+                op_id, dict(params), caller, Surface.HTTP, services=services, **more
+            )
+        op = services.registry.get(op_id)
+        return outcome, self._respond(outcome, op, caller.request_id)
+
+    async def _item(self, caller: Any, approval_id: str) -> dict[str, Any]:
+        """The request as ``approvals.get`` shows it to this person."""
+        given = {"approval_id": approval_id}
+        outcome, answer = await self._served("approvals.get", given, caller)
+        if isinstance(outcome, OpError):
+            raise _Refused(answer)
+        return dict(outcome.value["item"])
+
+    async def _shown_item(
+        self, request: Request, caller: Any, approval_id: str
+    ) -> ShownPlan:
+        """An open request that a sign-in of this person can approve."""
+        item = await self._item(caller, approval_id)
+        may = item["decide"]["approve"]
+        if not (may["allowed"] or may.get("console_url")):
+            # A sign-in changes nothing here, so nobody is sent to the provider for it.
+            told = may.get("next_step") or "This request can not be approved here."
+            raise self._told(403, may["code"], may["reason"], told)
+        content = {name: item.get(name) for name in _ITEM_FACTS}
+        content |= {"plan_digest": item["plan_digest"], "decision": "approved"}
+        subject = _subject(caller, request)
+        return ShownPlan(
+            caller.tenant, approval_id, content, caller.principal, subject, APPROVE
+        )
+
+    async def _shown_plan(
+        self, request: Request, caller: Any, plan_ref: str
+    ) -> ShownPlan:
         digest = self._services.registry.digest
         try:
             plan, refusal = await self._services.plans.get_console_plan(
@@ -167,7 +244,7 @@ class ConsolePage:
 
     async def show(self, request: Request) -> Response:
         caller = await self._caller(request)
-        plan = await self._shown(request, caller, request.path_params["plan_ref"])
+        plan = await self._asked(request, caller)
         op = self._services.registry.get(str(plan.content["op"]))
         local = isinstance(caller, AnonymousCaller)
         return self._answer(
@@ -184,9 +261,36 @@ class ConsolePage:
             }
         )
 
+    async def show_item(self, request: Request) -> Response:
+        caller = await self._caller(request)
+        item = await self._asked(request, caller)
+        op = self._services.registry.get(str(item.content["op"]))
+        local = isinstance(caller, AnonymousCaller)
+        way = {
+            "title": op.summary if op else "",
+            "way": "here" if local else "sign_in",
+            "signed_in": local or PROOF_COOKIE in request.cookies,
+        }
+        return self._answer({"result": {**item.content, **way}})
+
+    async def approve(self, request: Request) -> Response:
+        """Approve the request, once, as the person who signed in for it."""
+        caller = await self._person(request)
+        item = await self._asked(request, caller)
+        if await _digest_sent(request) != item.content["plan_digest"]:
+            raise self._code("PLAN_MISMATCH")
+        given = await self._confirmation(request, caller, item)
+        names = ("approval_id", "plan_digest", "decision")
+        _outcome, answer = await self._served(
+            "approvals.decide",
+            {name: item.content[name] for name in names},
+            replace(caller, confirmation=given),
+        )
+        return _without_cookies(answer)
+
     async def sign_in(self, request: Request) -> Response:
         caller = await self._person(request)
-        plan = await self._shown(request, caller, request.path_params["plan_ref"])
+        plan = await self._asked(request, caller)
         cookie = secrets.token_urlsafe(32)
         address = await self._sign_in().start(plan, cookie)
         answer = self._answer({"result": {"address": address}})
@@ -198,33 +302,38 @@ class ConsolePage:
         """The provider's answer: a proof for the browser, and the page again."""
         caller = await self._caller(request)
 
-        async def shown(plan_ref: str) -> ShownPlan:
-            return await self._shown(request, caller, plan_ref)
+        async def shown(purpose: str, reference: str) -> ShownPlan:
+            return await self._shown(request, caller, purpose, reference)
 
         cookie = request.cookies.get(BROWSER_COOKIE, "")
         query = dict(request.query_params)
-        plan_ref, proof = await self._sign_in().complete(query, cookie, shown)
-        answer = RedirectResponse(f"/console/confirm/{plan_ref}", status_code=303)
+        done, proof = await self._sign_in().complete(query, cookie, shown)
+        page = _PAGES[done.purpose] + done.reference
+        answer = RedirectResponse(page, status_code=303)
         _keep(answer, PROOF_COOKIE, proof, _PROOF_S)
         return answer
 
     async def _confirmation(
         self, request: Request, caller: Any, plan: ShownPlan
     ) -> PlanConfirmation:
+        now_ms = int(time.time() * 1000)
+        named = {CALL: (plan.plan_ref, ""), APPROVE: ("", plan.plan_ref)}
+        plan_ref, approval_id = named[plan.purpose]
         if isinstance(caller, AnonymousCaller):
-            now_ms = int(time.time() * 1000)
-            return PlanConfirmation(plan.plan_ref, now_ms, "local page")
+            return PlanConfirmation(plan_ref, now_ms, "local page", approval_id)
         proof = request.cookies.get(PROOF_COOKIE, "")
         cookie = request.cookies.get(BROWSER_COOKIE, "")
-        at_ms, method = await self._sign_in().spend(plan, proof, cookie)
-        return PlanConfirmation(plan.plan_ref, at_ms, method)
+        at_ms, method, second = await self._sign_in().spend(plan, proof, cookie)
+        # The clock of the provider may be a little ahead.
+        at_ms = min(at_ms, now_ms)
+        return PlanConfirmation(plan_ref, at_ms, method, approval_id, second)
 
     async def confirm(self, request: Request) -> Response:
         """Run the held call, once, as the person who confirmed it."""
         from arbora.api.registry import Surface
 
         caller = await self._person(request)
-        plan = await self._shown(request, caller, request.path_params["plan_ref"])
+        plan = await self._asked(request, caller)
         given = await self._confirmation(request, caller, plan)
         logger.info(
             "%s confirmed %s of %s (%s)",
@@ -252,23 +361,42 @@ class ConsolePage:
                 require_plan=False,
             )
         answer = self._respond(outcome, services.registry.get(op_id), caller.request_id)
-        for name in (PROOF_COOKIE, BROWSER_COOKIE):
-            answer.delete_cookie(name, secure=True, httponly=True)
-        return answer
+        return _without_cookies(answer)
 
     def mount(self, app: FastAPI) -> None:
-        path = "/console/confirmations/{plan_ref}"
-        for suffix, method, handler in (
-            ("", "GET", self.show),
-            ("/sign-in", "POST", self.sign_in),
-            ("/confirm", "POST", self.confirm),
+        plan, item = (
+            "/console/confirmations/{plan_ref}",
+            "/console/approvals/{approval_id}",
+        )
+        for path, method, handler in (
+            (plan, "GET", self.show),
+            (f"{plan}/sign-in", "POST", self.sign_in),
+            (f"{plan}/confirm", "POST", self.confirm),
+            (item, "GET", self.show_item),
+            (f"{item}/sign-in", "POST", self.sign_in),
+            (f"{item}/confirm", "POST", self.approve),
         ):
             app.add_api_route(
-                path + suffix,
+                path,
                 self._guarded(handler),
                 methods=[method],
                 include_in_schema=False,
             )
+
+
+async def _digest_sent(request: Request) -> Any:
+    """The digest of what the page showed; without sign-in nothing else says it."""
+    try:
+        sent = json.loads(await request.body())
+    except ValueError:
+        return None
+    return sent.get("plan_digest") if isinstance(sent, dict) else None
+
+
+def _without_cookies(answer: Response) -> Response:
+    for name in (PROOF_COOKIE, BROWSER_COOKIE):
+        answer.delete_cookie(name, secure=True, httponly=True)
+    return answer
 
 
 def _keep(answer: Response, name: str, value: str, seconds: int) -> None:

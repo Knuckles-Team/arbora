@@ -13,9 +13,16 @@ from typing import Any, Literal
 
 from pydantic import Field
 
+from arbora.access.shown_arguments import is_cut
 from arbora.api.ops._common import Params
 
-__all__ = ["ApprovalCall", "AskedBy", "call_of", "circumstances"]
+__all__ = [
+    "ApprovalCall",
+    "AskedBy",
+    "call_of",
+    "circumstances",
+    "shows_every_value",
+]
 
 _FLEET_CALL = "fleet.call"
 _ARGUMENTS = "arguments."
@@ -133,6 +140,13 @@ def call_of(grant: Mapping[str, Any]) -> ApprovalCall:
     """What ``grant`` asks a person to approve."""
     read, _ = _form(grant)
     return _all_said(read(grant))
+
+
+def shows_every_value(grant: Mapping[str, Any]) -> bool:
+    """Whether a person can read each argument; a declared secret is named as one."""
+    call = call_of(grant)
+    whole = call.note != _SHORTENED and _LEFT_OUT not in call.arguments
+    return whole and not any(map(is_cut, call.arguments.values()))
 
 
 def circumstances(lease: Mapping[str, Any]) -> dict[str, Any]:

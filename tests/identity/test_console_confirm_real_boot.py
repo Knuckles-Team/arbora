@@ -165,6 +165,43 @@ def test_an_administrator_confirms_changes_of_five_kinds() -> None:
         waits = _sent_with_its_plan(root, "schedules.delete", {"name": "hourly"})
         assert waits.json()["error"]["code"] == "APPROVAL_REQUIRED", waits.text
         assert "hourly" in _schedules(root)
+        _approved_by_who_asked(provider, root, waits.json()["error"]["details"])
+        plan = {"Arbora-Plan-Ref": waits.request.headers["Arbora-Plan-Ref"]}
+        plan["Idempotency-Key"] = secrets.token_hex(8)
+        path = "/api/v1/ops/schedules.delete"
+        done = root.send("POST", path, json={"name": "hourly"}, headers=plan)
+        assert done.status_code == 200, done.text
+        assert "hourly" not in _schedules(root)
+
+
+def _approved_by_who_asked(provider: Any, person: Any, waits: Any) -> None:
+    """The only approver decides about their own request (ARBORA-OPS-R918.12.3)."""
+    given = {"approval_id": waits["approval_id"]}
+    status, answer = call(person, "approvals.get", given)
+    assert status == 200, answer
+    item = answer["result"]["value"]["item"]
+    decision = {**given, "plan_digest": item["plan_digest"], "decision": "approved"}
+    status, answer = call(person, "approvals.decide", decision)
+    assert (status, answer["error"]["code"]) == (403, "SELF_APPROVAL"), answer
+    told = answer["error"]["details"]
+    assert told["reason"] == "second_factor_too_old", answer
+    assert told["console_url"] == item["decide"]["approve"]["console_url"], item
+    assert told["console_url"] == f"/console/approve/{waits['approval_id']}"
+
+    page = f"/api/v1/console/approvals/{waits['approval_id']}"
+    shown = person.send("GET", page)
+    assert shown.status_code == 200, shown.text
+    assert shown.json()["result"]["plan_digest"] == item["plan_digest"]
+    refused = person.send("POST", f"{page}/confirm")
+    assert refused.json()["error"]["details"]["reason"] == "fresh_sign_in_spent"
+    started = person.send("POST", f"{page}/sign-in")
+    assert started.status_code == 200, started.text
+    query = provider.approve(started.json()["result"]["address"], "root", {})
+    back = person.send("GET", "/auth/fresh/callback", params=query)
+    assert (back.status_code, back.headers["location"]) == (303, told["console_url"])
+    decided = person.send("POST", f"{page}/confirm")
+    assert decided.status_code == 200, decided.text
+    assert decided.json()["result"]["value"]["single_operator_reauth"] is True
 
 
 def test_nothing_but_the_person_who_signs_in_again_confirms() -> None:

@@ -124,9 +124,10 @@ class _World:
         )
 
     async def binding_of(
-        self, reference: str, cookie: str, started: int
+        self, purpose: str, reference: str, cookie: str, started: int
     ) -> FreshBinding:
-        assert (reference, started) == ("item-1", int(NOW * 1000))
+        said = (purpose, reference, started)
+        assert said == ("approve", "item-1", int(NOW * 1000))
         found: FreshBinding = self.binding()
         assert found.cookie_sha256 == cookie
         return found

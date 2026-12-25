@@ -31,6 +31,7 @@ from arbora.access.shown_targets import names_its_target
 
 __all__ = [
     "declared_secret_arguments",
+    "is_cut",
     "shown_arguments",
     "shown_plan_arguments",
 ]
@@ -41,6 +42,7 @@ _MASK = "[REDACTED_SECRET]"
 #: Most arguments one approval item lists, and the longest text it shows of one.
 _MAX_SHOWN = 64
 _MAX_TEXT = 500
+_CUT = " more characters not shown]"
 _FLEET_CALL = "fleet.call"
 _ADMIT = "fleet.server.admit"
 #: Rows that stand last among their like, behind the tools that run without a question.
@@ -134,7 +136,12 @@ def _leaves(value: Any, path: str = "") -> Iterator[tuple[str, Any]]:
 def _bounded(value: Any) -> Any:
     if not isinstance(value, str) or len(value) <= _MAX_TEXT:
         return value
-    return f"{value[:_MAX_TEXT]} [{len(value) - _MAX_TEXT} more characters not shown]"
+    return f"{value[:_MAX_TEXT]} [{len(value) - _MAX_TEXT}{_CUT}"
+
+
+def is_cut(shown: Any) -> bool:
+    """Whether an item leaves out a value or a part of it."""
+    return isinstance(shown, str) and (shown == NOT_SHOWN or shown.endswith(_CUT))
 
 
 def _note(target_shown: bool) -> str:

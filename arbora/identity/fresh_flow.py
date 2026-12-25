@@ -196,9 +196,9 @@ def fresh_client(config: Any) -> FreshClient:
     )
 
 
-#: The binding of ``(reference, cookie digest, start time)`` as arbora's own record
+#: The binding of ``(purpose, reference, cookie digest, start time)`` as arbora's own record
 #: states it now. A changed request has another digest, and the old sign-in ends there.
-BindingOf = Callable[[str, str, int], Awaitable["FreshBinding"]]
+BindingOf = Callable[[str, str, str, int], Awaitable["FreshBinding"]]
 
 
 class FreshFlow:
@@ -238,6 +238,7 @@ class FreshFlow:
         verifier = secrets.token_urlsafe(48)
         content = {
             "verifier": verifier,
+            "purpose": binding.purpose,
             "reference": binding.reference,
             "started_at_ms": binding.started_at_ms,
         }
@@ -284,6 +285,7 @@ class FreshFlow:
         nonce, content = held[0], json.loads(held[1])
         claims = await self._claims(query["code"], str(content["verifier"]), nonce)
         binding = await binding_of(
+            str(content["purpose"]),
             str(content["reference"]),
             cookie_digest(cookie),
             int(content["started_at_ms"]),

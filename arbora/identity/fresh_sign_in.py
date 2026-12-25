@@ -24,6 +24,7 @@ __all__ = [
     "RequiredMethods",
     "check_fresh",
     "fresh_from_claims",
+    "proves_second_factor",
 ]
 
 #: How old a sign-in may be when the confirmation takes effect.
@@ -54,6 +55,10 @@ class RequiredMethods:
 
     acr: tuple[str, ...] = ()
     amr: tuple[str, ...] = ()
+
+    @property
+    def demands(self) -> bool:
+        return bool(self.acr or self.amr)
 
 
 @dataclass(frozen=True, slots=True)
@@ -206,11 +211,19 @@ def _require_fresh(auth_time_ms: int, binding: FreshBinding, now_ms: int) -> Non
         raise FreshSignInRefused("auth_time_old")
 
 
+def _meets(proof: FreshSignIn, required: RequiredMethods) -> bool:
+    level = not required.acr or proof.acr in required.acr
+    return level and set(required.amr) <= set(proof.amr)
+
+
 def _require_methods(proof: FreshSignIn, required: RequiredMethods) -> None:
-    if required.acr and proof.acr not in required.acr:
+    if not _meets(proof, required):
         raise FreshSignInRefused("strength_missing")
-    if not set(required.amr) <= set(proof.amr):
-        raise FreshSignInRefused("strength_missing")
+
+
+def proves_second_factor(proof: FreshSignIn, required: RequiredMethods) -> bool:
+    """Whether the provider named what the installation demands; no demand proves nothing."""
+    return required.demands and _meets(proof, required)
 
 
 def _method(value: Any) -> str | None:

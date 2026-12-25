@@ -26,7 +26,7 @@ from arbora.access.approval_leases import ACTION_APPROVAL_KIND
 from arbora.access.asking_run import RUN_ENDED, RUN_UNFINISHED, run_did_not_finish
 from arbora.access.bypass_approvals import BypassApprovals
 from arbora.api.invoke.approval_rules import OPERATOR_ROLE
-from arbora.api.invoke.attended import own_factor
+from arbora.api.invoke.attended import approval_factor
 from arbora.api.invoke.gate_class import (
     MAX_EXPIRY_MS,
     GateReader,
@@ -43,6 +43,7 @@ from arbora.api.invoke.plan import (
     deciding_gate,
 )
 from arbora.api.invoke.steps import LOCAL_PAGE
+from arbora.api.ops.approval_content import shows_every_value
 from arbora.api.ops.approval_ports import ExpectedGrants
 
 __all__ = [
@@ -108,6 +109,56 @@ def approvals_of(context: Any) -> Approvals:
             },
         )
     return bound
+
+
+#: What a sign-in for the one approval changes; every other reason stays.
+_SIGN_IN_HELPS = frozenset({"second_factor_too_old", "approval_client_unknown"})
+
+
+#: Why a sign-in can not open a payment, and what to do about it.
+_NO_FACTOR = (
+    "second_factor_not_set_up",
+    "set up a second factor at your sign-in provider and name it in ARBORA_CONFIRM_ACR "
+    "or ARBORA_CONFIRM_AMR",
+)
+_NOT_READABLE = (
+    "payment_not_shown",
+    "the request does not show every value of this payment; update the connector",
+)
+
+
+def _payment_stays_closed(grant: Mapping[str, Any]) -> tuple[str, str] | None:
+    """Why no sign-in opens this payment, or ``None`` (ARBORA-OPS-R918.12.4)."""
+    from arbora.identity.plan_sign_in import required
+
+    if not required().demands:
+        return _NO_FACTOR
+    return None if shows_every_value(grant) else _NOT_READABLE
+
+
+def _next_for(
+    refusal: ApprovalRefusal, lease: Mapping[str, Any], caller: Any, request: Request
+) -> ApprovalRefusal:
+    """``refusal`` with the page where the person can go on (ARBORA-OPS-R918.12.3).
+
+    A session of arbora's own sign-in has a second factor already.
+    """
+    helps = refusal.reason in _SIGN_IN_HELPS and caller.credential_kind == "bearer"
+    if not helps:
+        return refusal
+    closed = _payment_stays_closed(request.grant) if request.gate.money else None
+    if closed is not None:
+        return ApprovalRefusal(refusal.code, *closed)
+    return refusal.at_page(f"/console/approve/{lease.get('lease_id')}")
+
+
+def _factor_of(caller: Any, lease: Mapping[str, Any], request: Request) -> int | None:
+    """When the person proved it is them; a payment has to be readable as well."""
+    money = request.gate.money
+    found = approval_factor(caller, str(lease.get("lease_id")), money=money)
+    by_page = getattr(caller, "confirmation", None) is not None
+    hidden = money and by_page and _payment_stays_closed(request.grant) is not None
+    return None if hidden else found
 
 
 def refused(refusal: ApprovalRefusal, **details: Any) -> OperationRefused:
@@ -404,7 +455,7 @@ class Approvals:
                 way=Way(
                     client=caller.client,
                     here=_known_here(caller),
-                    mfa_at_ms=own_factor(caller),
+                    mfa_at_ms=_factor_of(caller, lease, request),
                 ),
                 now_ms=self._clock_ms(),
             )
@@ -413,7 +464,7 @@ class Approvals:
                 refusal.code == "APPROVAL_REQUIRED"
                 and request.proposer == caller.principal
             ):
-                raise ApprovalRefusal(
+                refusal = ApprovalRefusal(
                     "SELF_APPROVAL", refusal.reason, refusal.next_step
-                ) from refusal
-            raise
+                )
+            raise _next_for(refusal, lease, caller, request) from None

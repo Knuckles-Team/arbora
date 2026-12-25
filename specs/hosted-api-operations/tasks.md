@@ -798,6 +798,8 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Refusal triggers: RELEASE_EVIDENCE_MISSING: the engine found no passed validation or build record, or the release evidence rule fails (declared in `arbora/api/engine_errors.py`); RELEASE_ARTIFACT_SET_INCOMPLETE: a required target has no passing build for the source tree of the Release (declared in `arbora/api/engine_errors.py`); RELEASE_ARTIFACT_DIGEST_DIFFERS: two passing builds of one target hold different member digests (declared in `arbora/api/engine_errors.py`); JOB_RECORD_CREDENTIAL_PRESENT: a field of the record carries a secret value (declared in `arbora/api/engine_errors.py`)
 - [ ] T9470 [US1] ARBORA-OPS-R918.12.1 A sign-in counts for exactly the confirmation it was made for. Bound to tests/identity/test_fresh_sign_in.py.
 - [ ] T9474 [US1] ARBORA-OPS-R918.12.2 A person confirms a change of the installation by signing in again. Bound to tests/api/test_console_confirm.py. Size: M, 1 PR, 6 hours.
+- [ ] T9527 [US1] ARBORA-OPS-R918.12.3 The only approver approves their own request by signing in again for it.
+- [x] T9534 [US1] ARBORA-OPS-R918.12.4 A sign-in opens an own payment only when it proves a second factor. Bound to tests/api/test_single_person_approvals.py. Size: S, 1 PR, 2 hours.
   - Machine: n/a: the row holds no lifecycle and stores no state of its own
   - Storage: n/a: the row writes no record of its own Migration: none.
   - Flags: no feature flag and no setting; the code ships in every arbora build profile.
