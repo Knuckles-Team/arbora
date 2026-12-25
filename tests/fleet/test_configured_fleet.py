@@ -397,12 +397,21 @@ async def test_a_stored_server_is_read_once_however_often_the_fleet_is_merged(
 
     monkeypatch.setattr(catalog_sources, "_read_server", reading)
 
-    def stored(name: str) -> Any:
-        component = SimpleNamespace(server_name=name)
-        return SimpleNamespace(registration=object(), component=component, provides=())
+    def stored(name: str, body: bytes = b"{}") -> Any:
+        return SimpleNamespace(
+            registration=object(),
+            component=SimpleNamespace(server_name=name),
+            content=SimpleNamespace(body=body),
+            provides=(),
+        )
 
     kept, replaced = stored("two"), stored("three")
-    snapshots = [(kept, replaced), (kept, replaced), (kept, stored("three"))]
+    # Each read of the engine makes new records, also of what has not changed.
+    snapshots = [
+        (kept, replaced),
+        (stored("two"), stored("three")),
+        (stored("two"), stored("three", b'{"changed": 1}')),
+    ]
     probes = [{"one": _info(text)} for text in ("a", "b", "c")]
 
     async def verified() -> Any:
