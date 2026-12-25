@@ -1,4 +1,4 @@
-"""One judgement of what pays, at every place that treats money apart (R918.61).
+"""One judgement of what pays, at every place that treats money apart (R918.72).
 
 A payment of a connector is an ordinary connector call by its operation. The tests ask for
 one that a stored rule covers, or that has the built-in one.
@@ -39,7 +39,7 @@ from tests.api.test_single_person_approvals import (
     _refused,
 )
 
-pytestmark = pytest.mark.spec("ARBORA-OPS-R918.61")
+pytestmark = pytest.mark.spec("ARBORA-OPS-R918.72")
 
 #: A tool that pays, an operation that calls one, and the same two that cost nothing.
 PAYS: dict[str, dict[str, str]] = {

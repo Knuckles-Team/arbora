@@ -1,6 +1,6 @@
 """The servers that the operator lists by name.
 
-``FLEET_ALWAYS_ASK`` (ARBORA-OPS-R918.28) and ``FLEET_PAYMENT_SERVERS`` (ARBORA-OPS-R918.61).
+``FLEET_ALWAYS_ASK`` (ARBORA-OPS-R918.28) and ``FLEET_PAYMENT_SERVERS`` (ARBORA-OPS-R918.72).
 """
 
 from __future__ import annotations

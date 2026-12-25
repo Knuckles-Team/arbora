@@ -1,4 +1,4 @@
-"""What pays although its tool says less, and which servers move money (R918.61)."""
+"""What pays although its tool says less, and which servers move money (R918.72)."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from arbora.fleet.declarations import Declarations
 from arbora.fleet.listed_servers import is_payment_server
 from arbora.fleet.server_class import ServerClass
 
-pytestmark = pytest.mark.spec("ARBORA-OPS-R918.61")
+pytestmark = pytest.mark.spec("ARBORA-OPS-R918.72")
 
 SHOP, PROOF = "shop", "evidence:1"
 READ = (Effect.READ, Confirm.NONE, PrincipalRule.ANY)

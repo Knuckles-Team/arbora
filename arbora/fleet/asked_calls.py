@@ -204,7 +204,7 @@ class AskedCalls:
         arguments: Any,
         effect: Effect = Effect.DESTRUCTIVE,
     ) -> bool:
-        """Whether the call pays, as far as anybody says (ARBORA-OPS-R918.61).
+        """Whether the call pays, as far as anybody says (ARBORA-OPS-R918.72).
 
         The declared class of the tool, what its pack says that it leads to, and its words
         each count by themselves. Every rule about money reads this one answer. A tool that

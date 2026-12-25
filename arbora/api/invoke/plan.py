@@ -193,7 +193,7 @@ class PlanBinding:
     asked_by_run: str = ""
     #: The digest of the called tool's definition, or empty (ARBORA-OPS-R918.54).
     definition: str = ""
-    #: ``yes`` when the called tool pays (ARBORA-OPS-R918.61).
+    #: ``yes`` when the called tool pays (ARBORA-OPS-R918.72).
     pays: str = ""
     #: The port of the page of the arbora that asked, without sign-in only
     #: (ARBORA-IDENTITY-R004.6.2).

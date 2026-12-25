@@ -151,7 +151,7 @@ def _judge(case: dict[str, Any]) -> tuple[AskedCalls, str, Any]:
     return calls, case.get("tool", "delete_note"), case.get("arguments")
 
 
-@pytest.mark.spec("ARBORA-OPS-R918.61")
+@pytest.mark.spec("ARBORA-OPS-R918.72")
 @pytest.mark.parametrize("case", PAYMENTS)
 def test_a_call_that_pays_says_so_and_always_asks(case: dict[str, Any]) -> None:
     calls, tool, arguments = _judge(case)
@@ -160,7 +160,7 @@ def test_a_call_that_pays_says_so_and_always_asks(case: dict[str, Any]) -> None:
     assert calls.judged(OWN, tool, plain, arguments)[1] is Confirm.PLAN
 
 
-@pytest.mark.spec("ARBORA-OPS-R918.61")
+@pytest.mark.spec("ARBORA-OPS-R918.72")
 @pytest.mark.parametrize("held", [_declared(), Declarations()])
 def test_an_unknown_tool_with_a_plain_name_is_no_payment(held: Any) -> None:
     """Else a person without sign-in could no longer delete anything through a connector."""
@@ -247,7 +247,7 @@ def test_a_plain_write_named_after_spending_asks_with_and_without_the_bypass(
     calls = AskedCalls(lambda _: "", held)
     judged = calls.judged(OWN, tool, (Effect.WRITE, Confirm.NONE, PrincipalRule.ANY))
     assert judged[:2] == (Effect.DESTRUCTIVE, Confirm.PLAN)
-    # Calling itself a read does not help (R918.61).
+    # Calling itself a read does not help (R918.72).
     reads = (Effect.READ, Confirm.NONE, PrincipalRule.ANY)
     assert calls.judged(OWN, tool, reads) == judged
 
@@ -326,7 +326,7 @@ def test_a_reviewed_stop_runs_at_once_also_without_a_proof(
     assert calls.free_in_run(OWN, tool, more) is None
 
 
-@pytest.mark.spec("ARBORA-OPS-R918.61")
+@pytest.mark.spec("ARBORA-OPS-R918.72")
 @pytest.mark.parametrize(("tool", "arguments"), STOPS)
 def test_a_reviewed_stop_is_no_payment(tool: str, arguments: Any) -> None:
     calls = AskedCalls(lambda _: "", _declared(said={tool: ("money",)}))

@@ -808,7 +808,7 @@ class ArboraConfig(BaseModel):
     fleet_payment_servers: list[str] = Field(
         default_factory=lambda: [],
         alias="FLEET_PAYMENT_SERVERS",
-        description="Servers that move money, by registered name (ARBORA-OPS-R918.61). arbora knows most of them by what they declare; name one here that declares nothing. Each call to it that is no read counts as a payment: a signed-in person approves it with a second factor, and without sign-in it is refused.",
+        description="Servers that move money, by registered name (ARBORA-OPS-R918.72). arbora knows most of them by what they declare; name one here that declares nothing. Each call to it that is no read counts as a payment: a signed-in person approves it with a second factor, and without sign-in it is refused.",
     )
     capability_providers: dict[str, str] = Field(
         default_factory=lambda: {},
