@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
+import sys
 import time
 from typing import Any
 
@@ -11,7 +11,7 @@ import pytest
 
 from arbora.access.masked_rows import Masked, Row, in_plain_signs
 from arbora.access.shown_arguments import shown_arguments, shown_plan_arguments
-from arbora.api.invoke.plan import bound_plan
+from arbora.api.invoke.plan import bind_plan, bound_plan
 from arbora.api.ops.approval_content import call_of
 from tests.access.test_shown_arguments import CALLER
 from tests.api.test_readable_payment import _Tool
@@ -155,31 +155,67 @@ def test_an_action_shows_its_values_without_such_signs() -> None:
     assert call.arguments == {"to\\u200b": "bob\\u202e", "deep": {"a": ["x\\u2066", 5]}}
 
 
-async def _longest_pause(work: Any) -> float:
-    """The longest time for which the serving loop did nothing else during ``work``."""
-    running = asyncio.ensure_future(work)
-    longest, last = 0.0, time.perf_counter()
-    while not running.done():
-        await asyncio.sleep(0.005)
-        now = time.perf_counter()
-        longest, last = max(longest, now - last), now
-    await running
-    return longest
+class _StepsHere:
+    """Counts what this thread does: each call of a function, written in Python or not."""
+
+    def __init__(self) -> None:
+        self.count = 0
+
+    def _step(self, _frame: Any, event: str, _arg: Any) -> None:
+        self.count += event in {"call", "c_call"}
+
+    def __enter__(self) -> _StepsHere:
+        sys.setprofile(self._step)
+        return self
+
+    def __exit__(self, *_fault: object) -> None:
+        sys.setprofile(None)
 
 
-LONG: dict[str, dict[str, Any]] = {
-    "one text": {"text": "pay the bill " * 80_000},
-    "many texts": {"x": ["ab"] * 250_000},
-    "many names": {f"k{i}": "v" for i in range(120_000)},
-    "signs of an address": {"text": "a@" * 500_000},
-}
+def _long(part: int) -> dict[str, dict[str, Any]]:
+    """Long arguments of each kind, and the same kinds with one ``part`` of the size."""
+    return {
+        "one text": {"text": "pay the bill " * (80_000 // part)},
+        "many texts": {"x": ["ab"] * (250_000 // part)},
+        "many names": {f"k{i}": "v" for i in range(120_000 // part)},
+        "signs of an address": {"text": "a@" * (500_000 // part)},
+    }
 
 
-@pytest.mark.parametrize("arguments", LONG.values(), ids=LONG)
-@pytest.mark.parametrize("declared", [frozenset({"api_key"}), None])
-async def test_long_arguments_hold_up_nobody_else(
-    arguments: dict[str, Any], declared: frozenset[str] | None
+def _asked_with(arguments: dict[str, Any]) -> dict[str, Any]:
+    return {"server": "s", "tool": "t", "arguments": arguments}
+
+
+SECRETS = [frozenset({"api_key"}), None]
+
+
+@pytest.mark.parametrize("kind", _long(1_000))
+@pytest.mark.parametrize("declared", SECRETS)
+async def test_long_arguments_are_not_read_where_everybody_waits(
+    kind: str, declared: frozenset[str] | None
 ) -> None:
-    params = {"server": "s", "tool": "t", "arguments": arguments}
-    pause = await _longest_pause(bound_plan(_Tool(declared), params, CALLER, "g"))
-    assert pause < 0.5
+    """The serving loop does a few steps; to read the arguments takes many thousands."""
+    params = _asked_with(_long(1)[kind])
+    with _StepsHere() as steps:
+        await bound_plan(_Tool(declared), params, CALLER, "g")
+    assert steps.count < 500
+
+
+def _work_of(arguments: dict[str, Any], declared: frozenset[str] | None) -> float:
+    """The time that this thread computes; the time that it waits does not count."""
+    began = time.thread_time()
+    bind_plan(_Tool(declared), _asked_with(arguments), CALLER, "g")
+    return time.thread_time() - began
+
+
+@pytest.mark.parametrize("kind", _long(1_000))
+@pytest.mark.parametrize("declared", SECRETS)
+def test_four_times_the_arguments_are_about_four_times_the_work(
+    kind: str, declared: frozenset[str] | None
+) -> None:
+    """Work that grew with the square of the size would be sixteen times as much."""
+    small, long = _long(4)[kind], _long(1)[kind]
+    before = _work_of(small, declared)
+    work = _work_of(long, declared)
+    after = _work_of(small, declared)
+    assert work < 8 * max(before, after)
