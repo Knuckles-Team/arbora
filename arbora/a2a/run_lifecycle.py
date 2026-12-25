@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 _WORK_ITEM_PREFIX = "workitem:orchestrator:"
 
 
-from arbora.core.run_end import RunEnded
+from arbora.core.run_end import RunEnd, RunEnded
 from arbora.work_items import RUN_HOLD_SECONDS as _RUN_HOLD_SECONDS
 from arbora.work_items import RequestedOutcome
 
@@ -141,6 +141,12 @@ def _submitter_of(item: _Mapping[str, Any]) -> str:
 
 #: The A2A state of a run's last event by the outcome of its attempt; the rest failed.
 _END_STATE = MappingProxyType({"succeeded": "completed", "cancelled": "canceled"})
+
+
+#: The end of an attempt that names no reason of its own.
+_UNNAMED = MappingProxyType(
+    {"failed": RunEnd.RUN_FAILED, "cancelled": RunEnd.RUN_CANCELLED}
+)
 
 
 class _Attempt(NamedTuple):
@@ -788,9 +794,7 @@ class RunLifecycle:
         reply = attempt.reply
         if reply is not None:
             reply = reply[:_MAX_OUTPUT_CHARS]
-        answered = await self._finish_reply(
-            observer, session, task_id, reply, attempt.outcome
-        )
+        answered = await self._end_stream(observer, session, task_id, reply, attempt)
         if reply is not None and not answered:
             await self._publish(
                 item_id,
@@ -940,28 +944,40 @@ class RunLifecycle:
                 _refusal_reason(exc),
             )
 
-    async def _finish_reply(
+    async def _end_stream(
         self,
         observer: Any,
         session: Any,
         task_id: str,
         reply: str | None,
-        outcome: str,
+        attempt: _Attempt,
     ) -> bool:
-        """Hold the reply as an output (R022.1), then finish its stream; was it answered."""
-        if (
-            reply
-            and outcome == "succeeded"
-            and self._get_held_output_source() is not None
-        ):
-            await self._get_held_output_source().produce(
+        """End the stream of the attempt; whether the reply is published with it."""
+        if attempt.outcome == "succeeded":
+            return await self._finish_reply(observer, session, task_id, reply)
+        if observer is not None:
+            await observer.give_up(attempt.failure or _UNNAMED[attempt.outcome])
+        return False
+
+    async def _finish_reply(
+        self, observer: Any, session: Any, task_id: str, reply: str | None
+    ) -> bool:
+        """Hold the reply as an output (R022.1), then finish its stream."""
+        if reply:
+            await self._hold_output(session, task_id, reply)
+        return await observer.finish(reply) if observer is not None else False
+
+    async def _hold_output(self, session: Any, task_id: str, reply: str) -> None:
+        """Hold the reply as an output, where outputs are held (R022.1)."""
+        source = self._get_held_output_source()
+        if source is not None:
+            await source.produce(
                 self._engine()[0],
                 tenant=str(session.tenant),
                 task_id=task_id,
                 text=reply,
                 graph=self._get_held_output_graph(),
             )
-        return await observer.finish(reply) if observer is not None else False
 
     async def _commit_outcome(
         self,

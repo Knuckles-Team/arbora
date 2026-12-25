@@ -6,7 +6,15 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from meristem.graph import RunBudget, RunPlan, RunRequest, RunResult, RunStatus, run
+from meristem.graph import (
+    RunBudget,
+    RunFailed,
+    RunPlan,
+    RunRequest,
+    RunResult,
+    RunStatus,
+    run,
+)
 from pydantic_ai import FunctionToolset
 from pydantic_ai.messages import ModelResponse, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
@@ -182,3 +190,28 @@ async def test_a_run_whose_answer_was_cut_off_is_recorded_as_failed() -> None:
     door, (state, reason, _text) = await _recorded(_CutOff())
     assert door.log == ["claim", "commit:failed"]
     assert (state, reason) == ("failed", "ANSWER_CUT_OFF")
+
+
+class _Filtered:
+    """A harness whose run failed, because the model did not end its answer itself."""
+
+    async def execute_agent(
+        self, request: Any, *, session: Any, stream_observer: Any = None
+    ) -> Any:
+        said = "AnswerFiltered: the answer of the model was ended by its content filter"
+        raise RunFailed(
+            RunResult(request.run_id, "", RunStatus.FAILED, 1, {}, error=said)
+        )
+
+
+@pytest.mark.asyncio
+async def test_a_run_whose_answer_was_filtered_says_so() -> None:
+    door, (state, reason, _text) = await _recorded(_Filtered())
+    assert door.log == ["claim", "commit:failed"]
+    assert (state, reason) == ("failed", "ANSWER_FILTERED")
+
+
+def test_an_answer_that_an_error_ended_has_its_own_reason() -> None:
+    said = "AnswerBroken: the answer of the model was ended by an error"
+    assert end_of("failed", said) is RunEnd.ANSWER_BROKEN
+    assert end_of("completed", said) is RunEnd.COMPLETED

@@ -79,6 +79,8 @@ _TEXT: Mapping[str, str] = MappingProxyType(
         RunEnd.WAITED_TOO_LONG: _reached("the time that it may wait"),
         RunEnd.OPEN_TOO_LONG: _reached("the time from its start to its end"),
         RunEnd.ANSWER_CUT_OFF: _reached("the length of one answer of the model"),
+        RunEnd.ANSWER_FILTERED: "The content filter of the model ended its answer, so the run has no answer.",
+        RunEnd.ANSWER_BROKEN: "The model ended its answer with an error, so the run has no answer.",
         RunEnd.BOUND_MET: _reached("one that its harness did not name"),
         RunEnd.STOPPED_BY_RULE: "A rule of its plan stopped the run before it had an answer.",
         RunEnd.RUN_CANCELLED: "The run was cancelled.",

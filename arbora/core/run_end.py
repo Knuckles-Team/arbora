@@ -28,6 +28,9 @@ class RunEnd(StrEnum):
     WAITED_TOO_LONG = "WAITED_TOO_LONG"
     OPEN_TOO_LONG = "OPEN_TOO_LONG"
     ANSWER_CUT_OFF = "ANSWER_CUT_OFF"
+    #: The content filter of the model, or an error of it, ended the answer.
+    ANSWER_FILTERED = "ANSWER_FILTERED"
+    ANSWER_BROKEN = "ANSWER_BROKEN"
     #: A bound that the harness names in words that arbora does not know.
     BOUND_MET = "BOUND_MET"
     STOPPED_BY_RULE = "STOPPED_BY_RULE"
@@ -47,6 +50,8 @@ RUN_END_STATES: Mapping[RunEnd, EndState] = MappingProxyType(
         RunEnd.WAITED_TOO_LONG: "failed",
         RunEnd.OPEN_TOO_LONG: "failed",
         RunEnd.ANSWER_CUT_OFF: "failed",
+        RunEnd.ANSWER_FILTERED: "failed",
+        RunEnd.ANSWER_BROKEN: "failed",
         RunEnd.BOUND_MET: "failed",
         RunEnd.STOPPED_BY_RULE: "failed",
         RunEnd.RUN_CANCELLED: "cancelled",
@@ -76,6 +81,17 @@ _BOUNDS = (
     ("was open too long", RunEnd.OPEN_TOO_LONG),
 )
 
+#: What the harness writes about an answer that the model did not end itself.
+_FAULTS = (
+    ("ended by its content filter", RunEnd.ANSWER_FILTERED),
+    ("ended by an error", RunEnd.ANSWER_BROKEN),
+)
+
+#: The ends that a text of the harness says more about.
+_NAMED: Mapping[RunEnd, tuple[tuple[str, RunEnd], ...]] = MappingProxyType(
+    {RunEnd.BOUND_MET: _BOUNDS, RunEnd.RUN_FAILED: _FAULTS}
+)
+
 
 class RunEnded(RuntimeError):
     """A run ended without a result; ``reason`` says why."""
@@ -95,9 +111,8 @@ def end_of(status: Any, error: Any = None) -> RunEnd:
     """The end that a harness result names, from its status and the text of its stop."""
     said = str(getattr(status, "value", status))
     end = _OF_STATUS.get(said, RunEnd.END_UNKNOWN)
-    if end is not RunEnd.BOUND_MET:
-        return end
-    return next((met for part, met in _BOUNDS if part in str(error)), end)
+    named = _NAMED.get(end, ())
+    return next((met for part, met in named if part in str(error)), end)
 
 
 def require_completed(result: Any) -> Any:

@@ -22,6 +22,7 @@ from arbora.a2a.application import _event_frames
 from arbora.a2a.event_log import A2AEventConsumerTooSlow, A2AEventStreams
 from arbora.a2a.run_events import RunEventObserver
 from arbora.api.invoke.screening import screen_settings
+from arbora.core.run_end import RunEnd
 from arbora.core.settings import RuntimeConfig
 from tests.a2a.test_event_log import (
     ITEM,
@@ -144,6 +145,40 @@ def test_a_reply_that_differs_from_the_streamed_text_replaces_the_artifact(
         (False, True),
     ]
     assert published[-1]["artifact"]["parts"][0]["text"] == "the real answer"
+
+
+@pytest.mark.spec("ARBORA-A2A-R038")
+@pytest.mark.parametrize("streamed", ["Pay 100 EUR to Ada, but only if she", ""])
+def test_a_part_of_an_answer_is_never_closed_as_the_answer(streamed: str) -> None:
+    published: list[dict[str, Any]] = []
+
+    async def publish(draft: dict[str, Any]) -> None:
+        published.append(draft)
+
+    async def scenario() -> None:
+        observer = RunEventObserver(
+            publish,
+            task_id=TASK,
+            context_id="c",
+            screen=screen_settings(RuntimeConfig()),
+        )
+        if streamed:
+            await observer(PartStartEvent(index=0, part=TextPart(streamed)))
+            await observer.flush()
+        await observer.give_up(RunEnd.TOKENS_USED_UP)
+
+    asyncio.run(scenario())
+    assert not any(draft["last_chunk"] for draft in published)
+    if not streamed:
+        assert published == []
+        return
+    end = published[-1]
+    assert end["append"] is False
+    assert end["artifact"]["parts"][0]["text"].startswith("This answer is incomplete")
+    assert end["artifact"]["metadata"] == {
+        "incomplete": True,
+        "endReason": "TOKENS_USED_UP",
+    }
 
 
 async def _nobody_to_ask() -> None:

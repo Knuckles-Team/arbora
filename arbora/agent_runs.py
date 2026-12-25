@@ -739,6 +739,21 @@ class AgentRunPort:
             self._built = AgentRunExecutor(run_config(self._config), ports=ports)
         return self._built
 
+    async def _completed(
+        self, request: AgentExecutionRequest, kwargs: dict[str, Any]
+    ) -> Any:
+        """The result of the harness, from a run that it completed."""
+        from meristem.graph import RunFailed
+
+        try:
+            result = await self._executor.execute_agent(request, **kwargs)
+        except RunFailed as failed:
+            end = end_of(failed.result.status, failed.result.error)
+            if end is RunEnd.RUN_FAILED:
+                raise
+            raise RunEnded(end, failed.result.usage) from None
+        return require_completed(result)
+
     async def execute_agent(
         self, request: AgentExecutionRequest, *, session: GraphSession
     ) -> AgentExecutionResult:
@@ -764,9 +779,7 @@ class AgentRunPort:
                     session, request.agent_name, request.run_id
                 ),
             ):
-                result = require_completed(
-                    await self._executor.execute_agent(request, **kwargs)
-                )
+                result = await self._completed(request, kwargs)
         finished = AgentExecutionResult(
             run_id=result.run_id,
             output=result.output,
