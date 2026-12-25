@@ -677,6 +677,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [x] T9514 [US1] ARBORA-FLEET-R103.5 Behavior: arbora signs an approved call for a connector that shares a key with it.
 - [x] T9515 [US1] ARBORA-FLEET-R103.6 Rule: a connector call without a result says whether it may have run.
 - [x] T9517 [US1] ARBORA-FLEET-R103.7 Behavior: a connector learns that nobody looked at a call that arbora approved by itself.
+- [ ] T9518 [US1] ARBORA-FLEET-R103.8 Rule: the bypass covers only a connector that says of each tool whether it moves money.
 - [ ] T9105 [US1] ARBORA-FLEET-R130 Drop or map the manifest actions the installed client does not serve. Size: S, 1 PR, 4 hours.
 - [ ] T9106 [US1] ARBORA-FLEET-R131 Re-anchor the city coverage fixture on classes the installed engine serves. Size: S, 1 PR, 4 hours.
 - [ ] T9107 [US1] ARBORA-FLEET-R132 Bind the engine's reconciliation receipt in the deployed-surface composition. Size: S, 1 PR, 4 hours.

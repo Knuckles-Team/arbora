@@ -581,6 +581,7 @@ async def handle_rlm(
     from pydantic import TypeAdapter
 
     from arbora.api.contracts import GraphRlmRequest, compose_agent_control_plane
+    from arbora.security.run_rights import without_approvals
 
     if context.caller.session is None:
         raise RuntimeError("RLM operation requires a verified session")
@@ -594,7 +595,7 @@ async def handle_rlm(
     ports = context.services.get("run_ports")
     control_plane = compose_agent_control_plane(
         context.client,
-        context.caller.session,
+        without_approvals(context.caller.session),
         origins=origins,
         agent_executor=port_of(context, "run_executors")(
             origins=origins, ports=ports, config=context.services["config"]

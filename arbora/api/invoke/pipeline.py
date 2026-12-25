@@ -739,7 +739,7 @@ async def _plan_not_usable(call: _Call) -> OpError | None:
     waits = await approval_wait(call)
     if waits is not None:
         return waits
-    return OpError("PLAN_MISMATCH") if await _plan_binding_changed(call) else None
+    return await _plan_binding_fault(call)
 
 
 async def _cleared(call: _Call, approved: bool) -> OpError | None:
@@ -948,32 +948,35 @@ async def _unacquired(
         if reservation.state == ReservationState.PENDING
         else "INVALID_ARGUMENT"
     )
-    if reservation.state == ReservationState.CONFLICT and await _plan_binding_changed(
-        call
-    ):
-        code = "PLAN_MISMATCH"
+    if reservation.state == ReservationState.CONFLICT:
+        code = await _conflict_code(call)
     return OpError(code, {"audit_ref": audit_ref})
 
 
-async def _plan_binding_changed(call: _Call) -> bool:
-    """Whether a journal conflict is a live plan shown for a different request.
+async def _conflict_code(call: _Call) -> str:
+    fault = await _plan_binding_fault(call)
+    return "INVALID_ARGUMENT" if fault is None else fault.code
+
+
+async def _plan_binding_fault(call: _Call) -> OpError | None:
+    """Why the plan of the call does not stand for this request, or ``None``.
 
     A plan reference keys the journal, so a changed request under a plan that is
-    still live is a changed plan binding, not a replayed key.
+    still live is a changed plan binding, not a replayed key. A plan that can not
+    be read says neither, so the call is refused as unavailable.
     """
     if call.plan_ref is None:
-        return False
+        return None
     binding = bind_plan(
         call.op, call.arguments, call.caller, call.services.registry.digest, call.inner
     )
     try:
         _, refusal = await call.services.plans.validate(call.plan_ref, binding)
     except Exception:
-        logging.getLogger(__name__).debug(
-            "an unreadable plan keeps the conflict as is", exc_info=True
-        )
-        return False
-    return refusal is not None and refusal.code == "PLAN_MISMATCH"
+        _logger.warning("the plan of a call can not be read", exc_info=True)
+        return OpError("UNAVAILABLE", {"reason": "the plan can not be read"})
+    changed = refusal is not None and refusal.code == "PLAN_MISMATCH"
+    return OpError("PLAN_MISMATCH") if changed else None
 
 
 async def _reserve_authorized_call(call: _Call) -> Reserved | OpResult | OpError:
@@ -1006,8 +1009,16 @@ def _unsettled(call: _Call, audit_ref: str, ungoverned_code: str) -> OpError:
     )
 
 
+def _with_handle(refusal: OpError, audit_ref: str) -> OpError:
+    """A lost answer names the audit entry with which a person checks the target."""
+    if not audit_ref or refusal.code not in {"INDETERMINATE", "TIMEOUT"}:
+        return refusal
+    return replace(refusal, details={**refusal.details, "audit_ref": audit_ref})
+
+
 def _refused_dispatch(call: _Call, audit_ref: str, refusal: OpError) -> OpError:
     """The refusal, unless the engine's store failed under a write: then nobody knows."""
+    refusal = _with_handle(refusal, audit_ref)
     if call.governed and refusal.code in UNSETTLED_REFUSALS:
         _logger.warning("the engine's store failed under %s: %s", call.op.id, refusal)
         return _unsettled(call, audit_ref, refusal.code)

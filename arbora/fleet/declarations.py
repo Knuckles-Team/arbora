@@ -18,6 +18,8 @@ from typing import Any
 
 from scion_sdk.manifest.resource_descriptor import RESOURCES_URI
 
+from arbora.fleet.standing_refusals import StandingRefusals
+
 __all__ = [
     "RESOURCES_URI",
     "Declarations",
@@ -122,7 +124,7 @@ class Declarations:
         "_declarations",
         "_deployed",
         "_lock",
-        "_refused_standing",
+        "_refusals",
         "_tool_effects",
         "operator_choices",
     )
@@ -134,23 +136,24 @@ class Declarations:
         self.operator_choices: Callable[[], Mapping[str, str]] = dict
         self._declarations: dict[str, Mapping[str, Any]] = {}
         self._deployed: dict[str, Any] = {}
-        #: Tools whose connector took no approval that was given beforehand.
-        self._refused_standing: set[tuple[str, str]] = set()
+        #: The calls that arbora does not approve by itself.
+        self._refusals = StandingRefusals()
         self._lock = threading.Lock()
 
     def refuse_standing(self, connector: str, tool: str) -> None:
         """The running connector wants a person to look at each call of ``tool``."""
         with self._lock:
-            self._refused_standing.add((connector, tool))
+            self._refusals.refuse_tool(connector, tool)
 
-    def _forget_refusals(self, connector: str) -> None:
-        kept = {item for item in self._refused_standing if item[0] != connector}
-        self._refused_standing = kept
+    def refuse_repeat(self, connector: str, tool: str, arguments: Any) -> None:
+        """The connector said that it did not run this call; a person sees the next one."""
+        with self._lock:
+            self._refusals.refuse_call(connector, tool, arguments)
 
-    def takes_standing(self, connector: str, tool: str) -> bool:
+    def takes_standing(self, connector: str, tool: str, arguments: Any) -> bool:
         """Whether nothing said yet that a person has to look at the call."""
         with self._lock:
-            return (connector, tool) not in self._refused_standing
+            return not self._refusals.refuses(connector, tool, arguments)
 
     def remember(self, connector: str, declaration: Mapping[str, Any] | None) -> None:
         """Keep the latest captured declaration; ``None`` forgets it."""
@@ -198,7 +201,7 @@ class Declarations:
         with self._lock:
             self._deployed[connector] = deployed
             self._tool_effects[connector] = dict(effects)
-            self._forget_refusals(connector)
+            self._refusals.drop(connector)
             self._declarations.pop(connector, None)
             if declaration is not None:
                 self._declarations[connector] = declaration
@@ -219,7 +222,7 @@ class Declarations:
             self._declarations.pop(connector, None)
             self._deployed.pop(connector, None)
             self._tool_effects.pop(connector, None)
-            self._forget_refusals(connector)
+            self._refusals.drop(connector)
 
     def deployed_pack(self, connector: str) -> Any | None:
         """The ``DeployedPack`` onboarding recorded for ``connector``, if any."""

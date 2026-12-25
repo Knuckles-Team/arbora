@@ -9,6 +9,7 @@ from contextlib import nullcontext
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from _support import make_verified_caller
@@ -16,7 +17,7 @@ from test_inner_calls import CREATE, NONE, RULE, TOOL, _Host, _shown
 
 from arbora.access.fixed_values import fixed_values
 from arbora.access.shown_arguments import shown_plan_arguments
-from arbora.api.errors import FleetRefusal, _policy_details
+from arbora.api.errors import FleetRefusal, _policy_details, to_envelope
 from arbora.api.invoke.action_class import action_class
 from arbora.api.invoke.attended import with_own_client
 from arbora.api.invoke.gate_class import GateUnreadable, current_gate, resolve_gate
@@ -74,6 +75,26 @@ def test_a_refused_attempt_with_other_arguments_costs_nothing(restarted: bool) -
     assert host.confirm("fleet.call", ERASE, ref).code == "OK"
     assert host.confirm("fleet.call", other, ref).code != "OK"
     assert host.connector.sent == [("shop", "erase", {"id": "7"})]
+
+
+@pytest.mark.spec("ARBORA-OPS-R009.16")
+def test_a_plan_that_can_not_be_read_refuses_and_costs_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The engine fails while arbora compares the call with the approved one."""
+    host = _Host({}, {"erase": Effect.DESTRUCTIVE}, built_in=True)
+    ref = host.planned("fleet.call", ERASE)
+    host.approve(ref, "operator")
+
+    async def failing(*_asked: Any) -> Any:
+        raise ConnectionError("the engine is gone")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(host.services.plans, "validate", failing)
+        refused = host.confirm("fleet.call", ERASE, ref)
+    assert (refused.code, host.connector.sent) == ("UNAVAILABLE", [])
+    assert host.journal.rows == {} and host.status(ref) == "active"
+    assert host.confirm("fleet.call", ERASE, ref).code == "OK"
 
 
 def test_a_money_tool_stays_refused_without_a_rule() -> None:
@@ -317,6 +338,21 @@ def test_what_a_connector_answers_is_kept_nowhere(
         assert "not kept" in again.value["note"]
     kept = [host.journal.__dict__, host.audit.__dict__, host.leases.rows, again]
     assert SECRET not in f"{kept}" and SECRET not in caplog.text
+
+
+@pytest.mark.parametrize("code", ["INDETERMINATE", "TIMEOUT"])
+@pytest.mark.spec("ARBORA-FLEET-R103.6")
+def test_a_lost_answer_says_what_to_check_and_with_what(code: str) -> None:
+    host = _Host({}, {"erase": Effect.WRITE}, built_in=True)
+    host.connector.failure = FleetRefusal(code, "shop", "erase", detail="no answer")
+    reference = json.dumps(["a" * 64, 7])
+    preflight = AsyncMock(return_value=reference)
+    host.services = replace(host.services, audit_preflight=preflight)
+    lost = host.ask("fleet.call", ERASE, idempotency_key="request-1")
+    said = to_envelope(lost, op="fleet.call", request_id="r", registry_digest="d")[1]
+    told = said["error"]["details"]
+    assert (lost.code, told["server"], told["tool"]) == (code, "shop", "erase")
+    assert told["audit_ref"] == f"arbora_audit:{'a' * 64}:7"
 
 
 @pytest.mark.parametrize("fails", [False, True])

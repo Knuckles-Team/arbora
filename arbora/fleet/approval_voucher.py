@@ -80,7 +80,7 @@ class _Running:
     """The connector at the other end of one session, as it was when the session opened."""
 
     registration: ServerRegistration
-    #: Reads the key; a named one may be in a remote store.
+    #: Reads the key; a named one may be in a remote store. Empty: it shares none.
     read_key: Callable[[], str]
 
     @property
@@ -126,17 +126,23 @@ class SessionKeys:
     def keep(
         self, session: Any, policy: ConnectionPolicy, key: str, config: RuntimeConfig
     ) -> None:
-        """Remember the key of a started child, or where the one of a port is named."""
+        """Remember the connector, with its key or where the one of a port is named."""
         found = policy.registration
         if policy.server_class is not ServerClass.CONNECTOR or found is None:
             return
-        if key:
-            self._held[session] = _Running(found, lambda: key)
-        elif found.voucher_key_ref:
-            self._held[session] = _Running(found, lambda: _named(found, config))
+        self._held[session] = _Running(found, _key_reader(found, key, config))
 
     def of(self, session: Any) -> _Running | None:
         return self._held.get(session)
+
+
+def _key_reader(
+    found: ServerRegistration, key: str, config: RuntimeConfig
+) -> Callable[[], str]:
+    """The key of a started child, the one that a port names, or none."""
+    if found.voucher_key_ref and not key:
+        return lambda: _named(found, config)
+    return lambda: key
 
 
 def _named(registration: ServerRegistration, config: RuntimeConfig) -> str:
@@ -155,14 +161,17 @@ async def voucher_for(
 ) -> str:
     """The voucher of the running call for exactly this open session, or empty.
 
+    A connector that shares no key gets none, but its call is judged the same way.
     It uses the approval up, so it is asked for once, directly before the call.
 
     Raises:
         ProofRefused: the approval does not count, or was used before. Nothing was sent.
     """
     sign, running = _SIGNER.get(), keys.of(session)
-    if sign is None or running is None:
+    if sign is None:
         return ""
+    if running is None:
+        raise ProofRefused("POLICY_DENIED", "not a session of a deployed connector")
     return await sign(running, tool, arguments)
 
 
@@ -235,7 +244,11 @@ class ApprovalVouchers(ApprovalUse):
         arguments: Mapping[str, Any],
         lifetime_s: int,
     ) -> str:
-        """Use the approval up, then sign; the key is read first, because it can fail."""
+        """Use the approval up, then sign; the key is read first, because it can fail.
+
+        Whether the approval counts is judged once more here, directly before the call.
+        So this also happens for a connector without a key, which then gets no voucher.
+        """
         key = await _read(running)
         issued, _evidence = await self._issue(
             plan, running, tool, arguments, lifetime_s
@@ -245,20 +258,31 @@ class ApprovalVouchers(ApprovalUse):
         except ProofRefused:
             await self._void(issued)
             raise
-        try:
-            return issue_voucher(
-                key,
-                connector=running.connector,
-                tenant=plan.tenant,
-                actor=_actor(plan),
-                tool=tool,
-                arguments=arguments,
-                approval_id=plan.approval_id,
-                plan_digest=str(getattr(plan.binding, "params_digest", "") or ""),
-                verdict=_verdict(answer),
-            )
-        except ValueError:  # its text can hold the values
-            raise ProofRefused("APPROVAL_REQUIRED", "no voucher can be made") from None
+        return _voucher(key, plan, running, tool, arguments, answer) if key else ""
+
+
+def _voucher(
+    key: str,
+    plan: ApprovedPlan,
+    running: _Running,
+    tool: str,
+    arguments: Mapping[str, Any],
+    answer: Redeemed,
+) -> str:
+    try:
+        return issue_voucher(
+            key,
+            connector=running.connector,
+            tenant=plan.tenant,
+            actor=_actor(plan),
+            tool=tool,
+            arguments=arguments,
+            approval_id=plan.approval_id,
+            plan_digest=str(getattr(plan.binding, "params_digest", "") or ""),
+            verdict=_verdict(answer),
+        )
+    except ValueError:  # its text can hold the values
+        raise ProofRefused("APPROVAL_REQUIRED", "no voucher can be made") from None
 
 
 async def _read(running: _Running) -> str:

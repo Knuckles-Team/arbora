@@ -131,4 +131,17 @@ def test_a_tool_whose_connector_wanted_a_person_waits() -> None:
     held.refuse_standing(OWN, "delete_note")
     assert _asks(held=held) is True
     held.forget(OWN)
-    assert held.takes_standing(OWN, "delete_note")
+    assert held.takes_standing(OWN, "delete_note", {})
+
+
+def test_a_call_that_its_connector_did_not_run_waits_and_after_many_the_tool() -> None:
+    held = _declared()
+    held.refuse_repeat(OWN, "delete_note", {"id": "0"})
+    asked = AskedCalls(lambda _: "", held)
+    assert asked.only_a_person(OWN, "delete_note", True, {"id": "0"}) is True
+    assert asked.only_a_person(OWN, "delete_note", True, {"id": "new"}) is False
+    for number in range(1, 21):
+        held.refuse_repeat(OWN, "delete_note", {"id": str(number)})
+    assert asked.only_a_person(OWN, "delete_note", True, {"id": "new"}) is True
+    held.forget(OWN)
+    assert held.takes_standing(OWN, "delete_note", {"id": "0"})

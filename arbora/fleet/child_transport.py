@@ -22,6 +22,7 @@ from mcp.client.session import ClientSession, IncomingMessage, MessageHandlerFnT
 from arbora.core.environment import inherited_environment, read_reference
 from arbora.core.settings import RuntimeConfig
 from arbora.fleet.approval_voucher import new_key, with_child_key
+from arbora.fleet.client_log import keep_messages_out_of_the_log
 from arbora.fleet.listener_key import ListenerKeyAuth, names_key_refusal
 from arbora.fleet.protocol_compat import mcp_types_module
 
@@ -56,6 +57,7 @@ from arbora.security.log_redaction import redact_for_log
 from arbora.security.own_secrets import is_own_value, names_own_secret
 
 logger = logging.getLogger("mcp_multiplexer")
+keep_messages_out_of_the_log()
 
 _CONNECTOR_POLICY = ConnectionPolicy(ServerClass.CONNECTOR)
 

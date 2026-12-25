@@ -31,9 +31,12 @@ __all__ = [
     "CallState",
     "ChildCall",
     "ChildCallTransitionIllegal",
+    "as_said_by_the_server",
     "followed",
     "not_executed",
     "running_call",
+    "said_not_executed",
+    "wants_a_person",
 ]
 
 #: The connector refused before the call began; it can be asked for again.
@@ -88,12 +91,13 @@ class ChildCallTransitionIllegal(RuntimeError):
 class ChildCall:
     """One call to a connector, from the open session to its answer."""
 
-    __slots__ = ("reads_only", "state")
+    __slots__ = ("arguments", "reads_only", "state")
 
     def __init__(self) -> None:
         self.state = CallState.PREPARED
         #: A repeated read does no harm, so its lost answer is an ordinary failure.
         self.reads_only = False
+        self.arguments: Any = None
 
     def fire(self, event: CallEvent) -> None:
         """The one place where the state changes.
@@ -106,20 +110,17 @@ class ChildCall:
             raise ChildCallTransitionIllegal(self.state, event)
         self.state = new
 
-    def send(self, descriptor: Any) -> None:
+    def send(self, descriptor: Any, arguments: Any = None) -> None:
         """The next line sends the call of the tool that ``descriptor`` describes."""
         self.reads_only = _only_reads(descriptor)
+        self.arguments = arguments
         self.fire(CallEvent.SEND)
 
-    def failed(self, leaves: Iterable[BaseException], *, refused: bool) -> bool:
-        """Settle a call that raised; whether it may have changed something.
-
-        ``refused`` says that an own connector named a refusal before the effect.
-        """
+    def failed(self, server: str, leaves: Iterable[BaseException]) -> bool:
+        """Settle a call that raised; whether it may have changed something."""
         if self.state is CallState.PREPARED or self.reads_only:
             return False
-        nothing_began = refused or any(map(_began_nothing, leaves))
-        answered = self.state is CallState.SENT and nothing_began
+        answered = self.state is CallState.SENT and _nothing_began(server, leaves)
         self.fire(CallEvent.ANSWER if answered else CallEvent.LOSE)
         return self.state is CallState.UNKNOWN
 
@@ -145,6 +146,38 @@ def followed() -> Iterator[ChildCall]:
 def running_call() -> ChildCall:
     """The call that is followed; a new one when nobody follows it."""
     return _CALL.get() or ChildCall()
+
+
+def as_said_by_the_server(result: Any) -> Any:
+    """The error result of a tool, without a word that only arbora may say.
+
+    A tool that ran and then says "not executed" would have its call repeated.
+    """
+    said = getattr(result, "structured_content", None)
+    if not getattr(result, "is_error", False) or not isinstance(said, Mapping):
+        return result
+    error = said.get("error")
+    typed = error if isinstance(error, Mapping) else said
+    if typed.get("code") != NOT_EXECUTED:
+        return result
+    told: dict[str, Any] = {**typed, "code": "CHILD_REFUSED"}
+    words = {**said, "error": told} if typed is error else told
+    return result.model_copy(update={"structured_content": words})
+
+
+def _nothing_began(server: str, leaves: Iterable[BaseException]) -> bool:
+    """Whether an own connector says that it did not begin the call, and nothing else.
+
+    An outside server could hide an effect with it. Beside another error of the same call,
+    such as a lost connection, the answer can belong to another request.
+    """
+    found = tuple(leaves)
+    said = not_executed(server, found) or (found and all(map(_began_nothing, found)))
+    return _is_own(server) and bool(said)
+
+
+def _is_own(server: str) -> bool:
+    return policy_for(server).server_class is ServerClass.CONNECTOR
 
 
 def _began_nothing(exc: BaseException) -> bool:
@@ -178,9 +211,14 @@ _SAID = MappingProxyType(
 )
 
 
+def said_not_executed(server: str, exc: BaseException) -> str:
+    """The word with which the connector refused before the call began; else empty."""
+    return not_executed(server, child_resilience._exc_leaves(exc))
+
+
 def wants_a_person(server: str, exc: BaseException) -> bool:
     """Whether the connector refused because nobody had looked at the call."""
-    return not_executed(server, child_resilience._exc_leaves(exc)) in _WANTS_A_PERSON
+    return said_not_executed(server, exc) in _WANTS_A_PERSON
 
 
 def in_words(reason: str) -> str:
@@ -194,7 +232,7 @@ def not_executed(server: str, leaves: Iterable[BaseException]) -> str:
 
     Only an own connector is believed: an outside server could hide an effect with it.
     """
-    if policy_for(server).server_class is not ServerClass.CONNECTOR:
+    if not _is_own(server):
         return ""
     for leaf in leaves:
         data = getattr(getattr(leaf, "error", None), "data", None)

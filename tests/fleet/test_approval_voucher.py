@@ -39,6 +39,7 @@ pytestmark = [
 
 SCRIPT = Path(__file__).parent.parent / "_voucher_connector.py"
 KEY = "v" * 43
+ANY_FILE = {"path": "/any"}
 
 
 class Host:
@@ -261,18 +262,18 @@ async def test_a_connector_that_wants_a_person_gets_one_from_then_on(
     strict = _child(tmp_path, CONNECTOR_APPROVAL_ACCEPT_STANDING="false")
     host = await Host(tmp_path, monkeypatch, {"wiper": strict}).start()
     held = host.mux.fleet.declarations
-    assert held.takes_standing("wiper", "wipe")
+    assert held.takes_standing("wiper", "wipe", ANY_FILE)
     host.approval.standing = True
     refused = await host.call(plan=1)
     assert _code(refused) == "CHILD_NOT_EXECUTED"
     assert "then a person decides it" in str(refused.structured_content)
-    assert not held.takes_standing("wiper", "wipe")
-    assert held.takes_standing("wiper", "wipe_twice")
+    assert not held.takes_standing("wiper", "wipe", ANY_FILE)
+    assert held.takes_standing("wiper", "wipe_twice", ANY_FILE)
     host.approval.standing = False
     assert _code(await host.call(plan=2)) == ""
     assert host.done() == ["/file-2"]
     held.forget("wiper")
-    assert held.takes_standing("wiper", "wipe")
+    assert held.takes_standing("wiper", "wipe", ANY_FILE)
     install_registry_view(None)
 
 
@@ -307,9 +308,17 @@ def _on_port(
     return connector.http_app(path="/mcp", stateless_http=True), restart
 
 
+def _logged_nothing(text: str, host: Host) -> bool:
+    """No voucher and no argument of a call is in the log."""
+    signatures = [made.split(".")[1] for made in host.made]
+    return bool(signatures) and not any(s in text for s in ("/file-1", *signatures))
+
+
 async def test_a_connector_on_a_port_takes_the_key_that_the_fleet_file_names(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
+    caplog.set_level(logging.DEBUG)
+    logging.getLogger("mcp.client.streamable_http").setLevel(logging.DEBUG)
     app, restart = _on_port(tmp_path, monkeypatch, KEY, "ported")
     port = free_port()
     monkeypatch.setenv("PORTED_VOUCHERS", KEY)
@@ -321,7 +330,7 @@ async def test_a_connector_on_a_port_takes_the_key_that_the_fleet_file_names(
     with serve(app, port):
         host = await Host(tmp_path, monkeypatch, servers).start()
         assert _code(await host.call(server="ported")) == ""
-        # Without a named key the call goes as before, and the connector refuses it.
+        # Without a named key there is no voucher, and the connector refuses the call.
         refused = await host.call(server="keyless", plan=2)
         assert _code(refused) == "CHILD_NOT_EXECUTED" and len(host.made) == 1
         # The connector came back with another key; arbora's setting is the old one.
@@ -335,7 +344,43 @@ async def test_a_connector_on_a_port_takes_the_key_that_the_fleet_file_names(
         monkeypatch.delenv("PORTED_VOUCHERS")
         assert _code(await host.call(server="ported", plan=5)) == "APPROVAL_REQUIRED"
     assert host.done() == ["/file-1", "/file-4"]
+    # The client library logs each message at DEBUG, with the voucher and the arguments.
+    assert _logged_nothing(caplog.text, host)
     install_registry_view(None)
+
+
+@pytest.mark.spec("ARBORA-FLEET-R103.7")
+async def test_a_connector_without_a_key_is_judged_in_the_same_way(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The approval ended while the session opened: nothing is sent, key or no key."""
+    app, _restart = _on_port(tmp_path, monkeypatch, KEY, "keyless")
+    port = free_port()
+    entry = {"url": f"http://127.0.0.1:{port}/mcp", "kind": "connector"}
+    with serve(app, port):
+        host = await Host(tmp_path, monkeypatch, {"keyless": entry}).start()
+        held, host.approval = host.approval, None
+        assert _code(await host.call(server="keyless")) == "APPROVAL_REQUIRED"
+        host.approval = held
+        # The connector is asked, and the approval counts once as with a key.
+        asked = await host.call(server="keyless", plan=2)
+        assert _code(asked) == "CHILD_NOT_EXECUTED"
+        again = await host.call(server="keyless", plan=2)
+        assert _code(again) == "APPROVAL_REQUIRED"
+    assert host.made == [] and host.done() == []
+    install_registry_view(None)
+
+
+@pytest.mark.spec("ARBORA-FLEET-R103.7")
+async def test_a_call_that_the_connector_did_not_run_waits_for_a_person(
+    host: Host,
+) -> None:
+    held = host.mux.fleet.declarations
+    refused = {"path": "/a"}
+    assert _code(await host.call(plan=None, **refused)) == "CHILD_NOT_EXECUTED"
+    assert not held.takes_standing("wiper", "wipe", refused)
+    assert held.takes_standing("wiper", "wipe", ANY_FILE)
+    assert held.takes_standing("wiper", "wipe_twice", refused)
 
 
 async def test_an_outside_server_gets_no_key_and_no_voucher(

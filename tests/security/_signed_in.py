@@ -10,9 +10,11 @@ from arbora.security.scope_registry import approver_groups, scope_classes
 from arbora.security.session import GraphSession
 
 #: Each scope that decides, and each built-in group that stands for one.
-DECIDING = frozenset(
-    name for name, kind in scope_classes().items() if kind == "approver"
-) | frozenset(approver_groups().values())
+DECIDING = (
+    frozenset(name for name, kind in scope_classes().items() if kind == "approver")
+    | frozenset(approver_groups().values())
+    | {"knowledge:approve"}
+)
 
 
 def approver(tenant: str = "tenant:one") -> GraphSession:

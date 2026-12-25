@@ -355,7 +355,7 @@ def _told_outcome(
     )
 
     reason = not_executed(server_name, leaves)
-    may_have_run = (call or ChildCall()).failed(leaves, refused=bool(reason))
+    may_have_run = (call or ChildCall()).failed(server_name, leaves)
     if reason:
         return _classified_child_error(
             NOT_EXECUTED, f"nothing was done: {in_words(reason)}"

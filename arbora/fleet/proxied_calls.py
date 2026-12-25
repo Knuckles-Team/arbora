@@ -21,7 +21,13 @@ from arbora.api.domain.fleet.approval_meta import approval_call_kwargs
 from arbora.api.domain.fleet.approval_proof_models import ProofRefused
 from arbora.core.connector_calls import error_text_logged
 from arbora.fleet.approval_voucher import voucher_for
-from arbora.fleet.child_outcome import CallEvent, ChildCall, followed, running_call
+from arbora.fleet.child_outcome import (
+    CallEvent,
+    ChildCall,
+    as_said_by_the_server,
+    followed,
+    running_call,
+)
 from arbora.fleet.child_payload_bounds import (
     _child_error_result,
     _child_failure_result,
@@ -912,12 +918,23 @@ class ProxiedCalls:
     def _failed_call(
         self, server_name: str, original_name: str, exc: Exception, call: ChildCall
     ) -> _typing.Any:
-        """The answer; a connector that wants a person gets one from the next call on."""
-        from arbora.fleet.child_outcome import wants_a_person
+        """The answer; the next call can need a person because of it."""
+        result = _child_failure_result(server_name, original_name, exc, call)
+        self._note_refusal(server_name, original_name, exc, call)
+        return result
+
+    def _note_refusal(
+        self, server_name: str, original_name: str, exc: Exception, call: ChildCall
+    ) -> None:
+        """Which calls arbora no longer approves by itself after this one."""
+        from arbora.fleet.child_outcome import said_not_executed, wants_a_person
 
         if wants_a_person(server_name, exc):
             self._fleet.declarations.refuse_standing(server_name, original_name)
-        return _child_failure_result(server_name, original_name, exc, call)
+        if said_not_executed(server_name, exc):
+            self._fleet.declarations.refuse_repeat(
+                server_name, original_name, call.arguments
+            )
 
     async def _assert_oauth_tool_admitted(
         self,
@@ -1126,11 +1143,11 @@ class ProxiedCalls:
         # to accept the connector's confirmation, as the pooled path does.
         async with self._fleet.confirmations.armed(session, original_name):
             call = running_call()
-            call.send(descriptor)
+            call.send(descriptor, arguments)
             result = await session.call_tool(
                 original_name,
                 arguments,
                 **approval_call_kwargs(approval_ref, voucher),
             )
             call.fire(CallEvent.ANSWER)
-            return result
+            return as_said_by_the_server(result)

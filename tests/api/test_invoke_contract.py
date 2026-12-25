@@ -147,12 +147,18 @@ class FixtureLeases:
         return {"outcome": "applied"}
 
 
+def _not_approved(lease):
+    if lease and lease["status"] == "revoked":
+        return ApprovalRefusal("APPROVAL_DENIED", "approval_denied")
+    return ApprovalRefusal("APPROVAL_REQUIRED", "approval_pending")
+
+
 class FixtureAuthority:
     """The approval check for a test that is not about it: a closed item counts."""
 
     async def verify(self, lease, **_facts):
         if not lease or lease["status"] != "consumed":
-            raise ApprovalRefusal("APPROVAL_REQUIRED", "approval_pending")
+            raise _not_approved(lease)
         return Approved("person:ed", "Ed", "person:ed", 1, False)
 
 

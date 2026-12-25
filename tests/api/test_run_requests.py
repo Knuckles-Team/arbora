@@ -156,6 +156,20 @@ async def test_a_refused_question_is_not_answered_with_the_plan() -> None:
     assert not host.runtime.calls
 
 
+async def test_a_run_reads_the_answer_without_a_right_over_approvals() -> None:
+    """It sends the held call again: that names the no and changes nothing."""
+    host, who = _Host(), caller()
+    assert not {name for name in who.effective_scopes if name.startswith("approvals:")}
+    plan_ref = (await host.ask()).details["plan_ref"]
+    host.decide(plan_ref, "revoked")
+    told = await host.call("item-1", plan_ref=plan_ref, require_plan=True, who=who)
+    assert (told.code, told.details.get("reason")) == (
+        "APPROVAL_DENIED",
+        "approval_denied",
+    )
+    assert not host.runtime.calls
+
+
 @pytest.mark.parametrize(
     "changes",
     [

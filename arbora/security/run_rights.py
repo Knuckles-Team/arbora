@@ -3,7 +3,9 @@
 A plan, a process, an agent run and a run that arbora takes up again work for a person and
 are not that person: none of them decides about an approval. So the session that they work
 in loses each scope that decides one, and the roles that stand for these scopes, whatever
-way the person signed in. All other rights stay.
+way the person signed in. A run also proposes shared knowledge and does not approve it. All
+other rights stay. The state of its own request a run reads by sending the held call again
+with its ``plan_ref``: that needs no right over approvals.
 """
 
 from __future__ import annotations
@@ -13,23 +15,26 @@ from typing import Any
 
 from .scope_registry import approver_groups, scope_classes
 
-__all__ = ["without_approvals"]
+__all__ = ["deciding", "without_approvals"]
+
+#: Rights of another class that decide what somebody else proposed.
+_ALSO = frozenset({"knowledge:approve"})
 
 
-def _deciding() -> frozenset[str]:
+def deciding() -> frozenset[str]:
     """The names that stand for a decision: the scopes and their built-in groups."""
     scopes = (name for name, kind in scope_classes().items() if kind == "approver")
-    return frozenset(scopes) | frozenset(approver_groups().values())
+    return frozenset(scopes) | _ALSO | frozenset(approver_groups().values())
 
 
 def without_approvals(session: Any) -> Any:
     """``session`` for a run; the same object when it decides nothing anyway."""
     if session is None:
         return None
-    deciding, actor = _deciding(), session.actor
-    roles = tuple(name for name in actor.roles if name not in deciding)
-    groups = tuple(name for name in actor.groups if name not in deciding)
-    scopes = session.scopes - deciding
+    names, actor = deciding(), session.actor
+    roles = tuple(name for name in actor.roles if name not in names)
+    groups = tuple(name for name in actor.groups if name not in names)
+    scopes = session.scopes - names
     kept = (actor.roles, actor.groups, session.scopes)
     if kept == (roles, groups, scopes):
         return session

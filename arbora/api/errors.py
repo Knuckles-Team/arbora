@@ -667,9 +667,12 @@ def _fleet_details(code: str, details: Mapping[str, Any]) -> dict[str, str]:
         return {}
     projected = {"server": server, "tool": tool}
     detail = fleet_detail(details.get("detail"))
-    if detail is not None:
-        projected["detail"] = detail
-    return projected
+    reference = _audit_reference(details.get("audit_ref"))
+    return projected | _known(detail=detail, audit_ref=reference)
+
+
+def _known(**texts: str | None) -> dict[str, str]:
+    return {name: text for name, text in texts.items() if text is not None}
 
 
 #: Field-name lists an ``INVALID_ARGUMENT`` refusal may name (ARBORA-OPS-R009.4).
@@ -950,7 +953,7 @@ def _indeterminate_details(details: Mapping[str, Any]) -> dict[str, Any]:
         projected["audit_ref"] = reference
     projected.update(_applied_marker(details))
     projected.update(_forwarded_message(details))
-    return projected
+    return projected | _fleet_details("INDETERMINATE", details)
 
 
 def _forwarded_message(details: Mapping[str, Any]) -> dict[str, Any]:

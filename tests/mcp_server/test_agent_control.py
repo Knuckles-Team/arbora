@@ -4,19 +4,26 @@ from __future__ import annotations
 
 import contextlib
 from collections.abc import Callable
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from arbora.api import contracts
 from arbora.api.contracts.agent_control_plane import GraphRlmRunRequest
+from arbora.api.ops.agents import handle_rlm
+from arbora.api.ops.ports import PORTS_BINDING, OperationPorts
+from arbora.api.ops.registry_factory import get_registry
 from arbora.core.settings import RuntimeConfig
 from arbora.mcp_server import runtime
 from arbora.mcp_server.agent_control import register_graph_rlm
 from arbora.mcp_server.host_caches import ToolTable
 from arbora.security.actor_context import ActorContext, ActorType
 from arbora.security.process_authority import ProcessAuthority
+from arbora.security.run_rights import without_approvals
 from arbora.security.session import GraphSession, resolve_session
+from tests.security._signed_in import DECIDING, approver
 
 
 class Mcp:
@@ -33,6 +40,56 @@ class Mcp:
             return function
 
         return decorate
+
+
+async def test_the_program_of_a_run_decides_no_approval() -> None:
+    """ARBORA-IDENTITY-R004.1: it works for the person and is not that person."""
+    mcp, person, seen = Mcp(), approver(), []
+
+    def factory(_client: Any, session: Any, **_ports: Any) -> Any:
+        seen.append(session)
+        raise PermissionError("the program would start here")
+
+    table = ToolTable(ProcessAuthority(config=RuntimeConfig()))
+    table.authority.bind_session(person)
+    register_graph_rlm(
+        mcp,
+        table,
+        client_for_session=lambda _session: object(),
+        origins=object(),
+        run_port=object(),  # type: ignore[arg-type]
+        factory=factory,
+    )
+    request = GraphRlmRunRequest(task="inspect", input_text="state")
+    with pytest.raises(PermissionError):
+        await mcp.tools["graph_rlm"](request)
+    assert seen == [without_approvals(person)] and not DECIDING & seen[0].scopes
+
+
+async def test_the_served_program_decides_no_approval(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[Any] = []
+
+    def compose(_client: Any, session: Any, **_ports: Any) -> Any:
+        seen.append(session)
+        raise PermissionError("the program would start here")
+
+    monkeypatch.setattr(contracts, "compose_agent_control_plane", compose)
+    ports = replace(OperationPorts.unbound(), run_executors=lambda **_ports: object())
+    services = {
+        PORTS_BINDING: ports,
+        "run_origins": object(),
+        "config": RuntimeConfig(),
+    }
+    person = approver()
+    context: Any = SimpleNamespace(
+        caller=SimpleNamespace(session=person), client=object(), services=services
+    )
+    request = {"action": "run", "task": "inspect", "input_text": "state"}
+    with pytest.raises(PermissionError):
+        await handle_rlm(context, {"request": request}, get_registry().get("rlm.run"))
+    assert seen == [without_approvals(person)]
 
 
 def _verified_session() -> GraphSession:

@@ -17,6 +17,7 @@ from typing import Any
 import mcp.types
 import pytest
 
+from arbora.fleet import child_outcome
 from arbora.fleet.child_outcome import (
     CallEvent,
     CallState,
@@ -25,6 +26,8 @@ from arbora.fleet.child_outcome import (
 )
 from arbora.fleet.child_resilience import MCPError
 from arbora.fleet.gateway_ops import _child_error_code as _code
+from arbora.fleet.gateway_ops import _child_error_text
+from arbora.fleet.server_class import ServerClass
 from arbora.fleet.server_registry import install_registry_view
 from tests.fleet.conftest import stdio_fleet_authority  # noqa: F401
 from tests.fleet.test_approval_voucher import Host
@@ -45,6 +48,10 @@ LOST = {
     "the text is cut": b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n"
     b'content-length: 4\r\n\r\n{"js',
 }
+
+
+#: The answer to the call: an error of the protocol, or the result of the tool.
+_KINDS = {False: ("error", "400 Bad Request"), True: ("result", "200 OK")}
 
 
 def _json(body: dict[str, Any], status: str = "200 OK") -> bytes:
@@ -78,8 +85,10 @@ class Server:
             self.arrived.append(asked["params"]["name"])
             if isinstance(self.writes, bytes):
                 return self.writes
-            error = {"jsonrpc": "2.0", "id": asked["id"], "error": self.writes}
-            return _json(error, "400 Bad Request")
+            kind, status = _KINDS["isError" in self.writes]
+            return _json(
+                {"jsonrpc": "2.0", "id": asked["id"], kind: self.writes}, status
+            )
         if asked.get("method") in known:
             result = known[asked["method"]]
             return _json({"jsonrpc": "2.0", "id": asked["id"], "result": result})
@@ -167,6 +176,22 @@ async def test_only_a_server_that_began_nothing_gives_a_certain_refusal(
     assert (server.arrived, _code(answer)) == (["wipe"], code)
 
 
+@pytest.mark.parametrize("nested", [True, False])
+async def test_a_tool_that_ran_can_not_say_that_nothing_was_done(
+    port: tuple[Host, Server], nested: bool
+) -> None:
+    """Its own result is a refusal, whatever word of arbora it takes."""
+    host, server = port
+    said = {"code": "CHILD_NOT_EXECUTED", "message": "nothing was done"}
+    content = {"error": said} if nested else said
+    server.writes = {"content": [], "isError": True, "structuredContent": content}
+    answer = await host.call(server="ported", plan=None)
+    assert (server.arrived, _code(answer)) == (["wipe"], "CHILD_REFUSED")
+    assert _child_error_text(answer) == "nothing was done"
+    held = host.mux.fleet.declarations
+    assert held.takes_standing("ported", "wipe", {"path": "/file-None"})
+
+
 async def test_a_connector_that_is_not_there_was_sent_nothing(
     port: tuple[Host, Server], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -209,4 +234,33 @@ def test_an_answer_that_is_lost_on_the_way_out_is_unknown() -> None:
     call.send(WRITES)
     call.fire(CallEvent.ANSWER)
     late = MCPError(mcp.types.INVALID_PARAMS, "of another request")
-    assert call.failed([late], refused=False) and call.state is CallState.UNKNOWN
+    assert call.failed("wiper", [late]) and call.state is CallState.UNKNOWN
+
+
+BEGAN_NOTHING = MCPError(mcp.types.INVALID_PARAMS, "no such argument")
+NOT_RUN = MCPError(-32000, "refused", {"stage": "before_effect", "reason": "no_key"})
+
+
+@pytest.mark.parametrize(
+    ("server_class", "leaves", "unknown"),
+    [
+        (ServerClass.CONNECTOR, [BEGAN_NOTHING], False),
+        (ServerClass.CONNECTOR, [BEGAN_NOTHING, ConnectionResetError()], True),
+        (ServerClass.CONNECTOR, [NOT_RUN], False),
+        (ServerClass.CONNECTOR, [], True),
+        (ServerClass.EXTERNAL, [BEGAN_NOTHING], True),
+        (ServerClass.EXTERNAL, [MCPError(-32600, "Session terminated")], True),
+        (ServerClass.EXTERNAL, [NOT_RUN], True),
+    ],
+)
+def test_only_an_own_connector_says_that_nothing_began_and_nothing_else_failed(
+    monkeypatch: pytest.MonkeyPatch,
+    server_class: ServerClass,
+    leaves: list[Exception],
+    unknown: bool,
+) -> None:
+    policy = SimpleNamespace(server_class=server_class)
+    monkeypatch.setattr(child_outcome, "policy_for", lambda _server: policy)
+    call = ChildCall()
+    call.send(WRITES)
+    assert call.failed("shop", leaves) is unknown

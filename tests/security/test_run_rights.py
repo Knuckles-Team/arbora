@@ -25,7 +25,9 @@ pytestmark = pytest.mark.spec("ARBORA-IDENTITY-R004.1")
 def test_every_name_that_stands_for_a_decision_goes_and_nothing_else() -> None:
     person = approver()
     scopes = {name for name, kind in scope_classes().items() if kind == "approver"}
-    assert scopes and scopes | set(approver_groups().values()) == DECIDING
+    assert scopes and "knowledge:approve" in person.scopes
+    scopes.add("knowledge:approve")  # it decides what somebody else proposed
+    assert scopes | set(approver_groups().values()) == DECIDING
     run = without_approvals(person)
     assert person.scopes - run.scopes == scopes
     assert run.actor.roles == ("kg:read", "operator")

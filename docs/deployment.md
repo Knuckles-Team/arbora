@@ -253,16 +253,19 @@ There are three ways:
   setting with the same key in the connector's entry as `voucher_key_ref`. Use another value
   than the listener key, and one key for each connector. When the connector calls itself by
   another name than its entry, set `CONNECTOR_APPROVAL_CONNECTOR` to the name of the entry.
+  Run one process of the connector for each key. A process remembers itself which approvals it
+  has used, so two processes with the same key could each run the same approved call once.
 - The connector has an identity of its own (`connectorApprovals` of the chart). Then it asks
   arbora for each approval, and no key is needed.
 
 While `arbora-identity bypass` is on, arbora tells the connector that nobody looked at the
 call. A connector with `CONNECTOR_APPROVAL_ACCEPT_STANDING=false` refuses that, and then a
-person decides each call of this tool.
+person decides each call of this tool. After `CHILD_NOT_EXECUTED` a person decides the next
+call with the same arguments.
 
 Whoever has the key can approve every call of this connector. Without any of the three the
 connector refuses such a call, and arbora answers `CHILD_NOT_EXECUTED`: nothing was done.
-`INDETERMINATE` means that the connector stopped answering during the call. Look at the
+`INDETERMINATE` means that arbora sent the call and got no readable answer. Look at the
 target before you repeat it.
 
 `tests/test_real_boot.py` runs these steps against a real engine.
