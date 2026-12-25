@@ -663,6 +663,11 @@ def _check_start(cfg: Any) -> dict[str, Any]:
     return _bound_probe(cfg.health, "arbora_start", mandatory=False)
 
 
+def _check_installed_content(cfg: Any) -> dict[str, Any]:
+    """Whether the content of the installed packages is there (ARBORA-HOST-R051.2)."""
+    return _bound_probe(cfg.health, "installed_content", mandatory=False)
+
+
 def start_field(report: Mapping[str, Any]) -> dict[str, Any]:
     """What ``/health/ready`` says about the start: the name of its state."""
     for check in report.get("checks") or ():
@@ -727,6 +732,7 @@ _CHECKS: tuple[tuple[str, Callable[[Any], dict[str, Any]]], ...] = (
     ("embedding_endpoint", _check_embedding_endpoint),
     ("ranking", _check_ranking),
     ("arbora_start", _check_start),
+    ("installed_content", _check_installed_content),
     ("startup_publications", _check_startup_publications),
     ("shipped_agents", _check_shipped_agents),
     ("code_step", _check_code_step),

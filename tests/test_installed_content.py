@@ -18,6 +18,7 @@ from fastmcp import Client, FastMCP
 from arbora import content
 from arbora.content import (
     EG_CONNECTOR,
+    InstalledContentError,
     content_providers,
     eg_core_ontology_resources,
     register_installed_content,
@@ -277,3 +278,13 @@ async def test_arbora_serves_its_own_prompts_with_meta() -> None:
         prompts["cq-b"].meta["team.knuckles/prompt"]["topic"] == "cross-connector-proof"
     )
     assert prompts["cq-b"].title
+
+
+@pytest.mark.spec("ARBORA-HOST-R051.2")
+def test_a_package_with_content_that_cannot_be_read_is_named(installed: Path) -> None:
+    prompt = next((installed / "fixture_skills" / "prompts").glob("*.json"))
+    prompt.write_text("{")
+    keep = tuple(p for p in content_providers() if p().connector.startswith("fixture-"))
+    with pytest.raises(InstalledContentError) as refused:
+        register_installed_content(FastMCP("t"), keep)
+    assert refused.value.connector == "fixture-skills"

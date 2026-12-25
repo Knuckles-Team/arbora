@@ -58,6 +58,10 @@
 
 - A start also checks the variables of the connector SDK and names those with a value that the SDK cannot read, for
   example a word where a number belongs. In this release it is a warning; the next release refuses such a start.
+- Arbora serves its tools before it has read the skills, prompts and ontologies of the installed packages. A request for
+  one of them waits until all are there, and is refused as `CONTENT_LOADING` after 20 seconds. Before, a package with
+  unreadable content stopped the start. Now the tools work, requests for content are refused as `CONTENT_NOT_LOADED`,
+  and the check `installed_content` of the health report names the package.
 - The installation instructions for `uv` compile the Python files at once (`--compile-bytecode`). Without it the first
   start is several seconds slower, and every start where the installation cannot be written to.
 - A connector call that only reads and brings no idempotency key is written to the audit only. Sent twice, it reads twice. With a key it is answered from the first answer, as before.

@@ -58,15 +58,24 @@ def _changeset_seams(invocation: Any) -> Any:
     )
 
 
-def _register_semantic_content(mcp: Any) -> None:
+def _register_semantic_content(mcp: Any, probes: Any) -> Any:
     """Expose independently owned semantic artifacts through the SDK contract.
+
+    The content loads once arbora serves (ARBORA-HOST-R051.2); requests for it wait.
 
     ConnectorPack capture consumes these MCP resources and EG ``AttachPack``
     remains the sole authority that interprets/activates their SHACL content.
     Arbora deliberately performs no local shape parsing or attachment.
     """
 
-    register_installed_content(mcp, default_content_providers())
+    from arbora.mcp_server.content_start import HEALTH_PROBE, ContentStart
+
+    def build(target: Any) -> None:
+        register_installed_content(target, default_content_providers())
+
+    content = ContentStart(mcp, build).attach()
+    probes.bind(HEALTH_PROBE, content.probe)
+    return content
 
 
 def _configure_arbora_otel(telemetry: Telemetry) -> None:
@@ -699,7 +708,7 @@ def mcp_server(
     from arbora.security.anonymous import validate_startup
 
     validate_startup(args, host_context.config)
-    _register_semantic_content(mcp)
+    content = _register_semantic_content(mcp, host_context.observability.health.probes)
     fleet_catalog_reader = host_context.fleet.catalog_reader
 
     # Apply the middleware stack assembled by the factory.
@@ -963,6 +972,7 @@ def mcp_server(
 
         boot_mark("serving")
         arbora_start.fire(StartEvent.SERVE)
+        content.begin()
         if transport == "stdio":
             mcp.run(transport="stdio", show_banner=False)
         elif transport == "streamable-http":

@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import hashlib
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
+from fastmcp import FastMCP
 
 from arbora.access.action_policy import ActionPolicies
 from arbora.browser_control.browser_state import BrowserState
@@ -21,10 +23,11 @@ from arbora.mcp_server.composition import (
     install_gateway_application,
     start_composed_services,
 )
+from arbora.mcp_server.content_start import ContentStart, ContentState
 from arbora.mcp_server.host_caches import ToolTable, build_host_caches
 from arbora.mcp_server.server import _register_semantic_content
 from arbora.mcp_server.webui_mcp_delegation import webui_mcp_delegation_helpers
-from arbora.observability.state import Telemetry
+from arbora.observability.state import Telemetry, build_health_state
 from arbora.security.process_authority import ProcessAuthority
 
 
@@ -420,13 +423,20 @@ def test_arbora_runtime_shapes_use_connector_content_contract() -> None:
     )
 
 
+def _load(content: ContentStart) -> None:
+    content.begin()
+    while content.state is ContentState.LOADING:
+        time.sleep(0.01)
+
+
 def test_public_mcp_serves_every_declared_provider_without_relabelling(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     arbora = object()
     au = object()
     calls: list[tuple[object, object]] = []
-    mcp = object()
+    mcp = FastMCP("t")
+    probes = build_health_state().probes
     monkeypatch.setattr(
         "arbora.mcp_server.server.default_content_providers",
         lambda: (lambda: arbora, lambda: au),
@@ -436,10 +446,12 @@ def test_public_mcp_serves_every_declared_provider_without_relabelling(
         lambda target, providers: calls.append((target, providers)),
     )
 
-    _register_semantic_content(mcp)
+    content = _register_semantic_content(mcp, probes)
 
+    assert calls == []  # it loads once arbora serves (ARBORA-HOST-R051.2)
+    _load(content)
     assert len(calls) == 1
-    assert calls[0][0] is mcp
+    assert probes.get("installed_content") == content.probe
     assert [provider() for provider in cast(Any, calls[0][1])] == [arbora, au]
 
 
