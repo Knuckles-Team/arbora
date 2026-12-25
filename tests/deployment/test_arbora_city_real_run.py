@@ -41,6 +41,8 @@ START_S = 420
 MEMORY_LIMIT_MB = 6_500
 SERVER = "fixture-bank"
 CALL = {"server": SERVER, "tool": "describe_role", "arguments": {}}
+#: A tool that changes something, so arbora asks the person first.
+WRITE = {"server": "fixture-post-office", "tool": "send_message", "arguments": {}}
 
 
 class _Index:
@@ -222,25 +224,27 @@ def run(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_Run]:
     assert list(root.iterdir()) == []
 
 
-async def _act(run: _Run, params: Mapping[str, Any]) -> dict[str, Any]:
-    """``fleet.call`` as an agent does it: the preview first, then the same with its plan."""
+async def _act(
+    run: _Run, params: Mapping[str, Any], **options: Any
+) -> tuple[bool, dict[str, Any]]:
+    """``fleet.call`` as an agent does it: whether arbora asked first, and the answer."""
     from fastmcp import Client
     from fastmcp.client.transports import StreamableHttpTransport
 
     url = f"{run.url}/mcp"
     secret = secret_for(url, run.access)
     door = StreamableHttpTransport(url, headers={"Authorization": f"Bearer {secret}"})
-    call = {"op": "fleet.call", "params": dict(params), "execute": True}
+    call = {"op": "fleet.call", "params": dict(params)}
     async with Client(door) as client:
-        first = await client.call_tool("act", call, raise_on_error=False)
+        first = await client.call_tool("act", {**call, **options}, raise_on_error=False)
         answer = dict(first.structured_content or {})
         plan = (answer.get("meta") or {}).get("plan")
         if plan:
-            assert answer["result"] is None, "the preview already ran the tool"
-            again = {**call, "plan_ref": plan["plan_ref"]}
+            assert answer.get("result") is None, "the preview already ran the tool"
+            again = {**call, "plan_ref": plan["plan_ref"], "execute": True}
             done = await client.call_tool("act", again, raise_on_error=False)
             answer = dict(done.structured_content or {})
-    return answer
+    return plan is not None, answer
 
 
 def _post(
@@ -268,6 +272,12 @@ def _page_headers(run: _Run) -> dict[str, str]:
     return {"origin": page, "x-arbora-page-session": session["session"]}
 
 
+def _confirmed(page: Mapping[str, str], preview: Mapping[str, Any]) -> dict[str, str]:
+    """The headers with which the page sends a call again after the person confirmed."""
+    plan = preview["error"]["details"]["plan_ref"]
+    return {**page, "arbora-plan-ref": plan, "idempotency-key": plan[-32:]}
+
+
 @pytest.mark.spec("ARBORA-DEPLOY-R019.25")
 def test_the_start_names_a_real_fleet_and_a_live_city(run: _Run) -> None:
     assert run.printed.count("\n") == 1
@@ -281,12 +291,27 @@ def test_the_start_names_a_real_fleet_and_a_live_city(run: _Run) -> None:
 def test_an_agent_calls_a_connector_to_the_end_and_a_wrong_call_refuses(
     run: _Run,
 ) -> None:
-    answer = asyncio.run(_act(run, CALL))
-    assert answer["ok"] is True, answer
+    asked, answer = asyncio.run(_act(run, CALL))
+    assert (asked, answer["ok"]) == (False, True), answer
     assert "bank" in json.dumps(answer["result"])
 
-    refused = asyncio.run(_act(run, {**CALL, "tool": "no_such_tool"}))
+    _, refused = asyncio.run(_act(run, {**CALL, "tool": "no_such_tool"}))
     assert (refused["ok"], refused["error"]["code"]) == (False, "UNKNOWN_TOOL")
+
+
+@pytest.mark.spec("ARBORA-DEPLOY-R019.25")
+def test_a_write_runs_after_the_confirmation_of_the_person(run: _Run) -> None:
+    _, unplanned = asyncio.run(_act(run, WRITE))
+    assert unplanned["error"]["code"] == "CONFIRMATION_REQUIRED", unplanned
+    asked, answer = asyncio.run(_act(run, WRITE, require_plan=True))
+    assert (asked, answer["ok"]) == (True, True), json.dumps(answer)
+
+    url = f"http://{run.line['webui']}/api/v1/ops/fleet.call"
+    page = _page_headers(run)
+    status, preview = _post(url, WRITE, {**page, "idempotency-key": "write-once"})
+    assert status == 428, json.dumps(preview)
+    status, answer = _post(url, WRITE, _confirmed(page, preview))
+    assert status == 200, json.dumps(answer)
 
 
 @pytest.mark.spec("ARBORA-DEPLOY-R019.25")
@@ -294,10 +319,6 @@ def test_the_page_of_the_web_ui_calls_a_connector_to_the_end(run: _Run) -> None:
     url = f"http://{run.line['webui']}/api/v1/ops/fleet.call"
     page = _page_headers(run)
     status, answer = _post(url, CALL, page)
-    if status == 428:
-        plan = answer["error"]["details"]["plan_ref"]
-        confirmed = {**page, "arbora-plan-ref": plan, "idempotency-key": plan[-32:]}
-        status, answer = _post(url, CALL, confirmed)
     assert status == 200 and "bank" in json.dumps(answer), (status, answer)
 
     origin = {"origin": page["origin"]}
