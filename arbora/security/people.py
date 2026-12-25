@@ -831,7 +831,7 @@ class DirectoryPeople:
         from .token_rights import names_only_pages
 
         key = (person.principal_id, client_of(claims), sign_in_of(claims))
-        if key in self._noted or not names_only_pages(actor.roles):
+        if key in self._noted or not names_only_pages(*_said(actor, claims)):
             return
         roles = ",".join(sorted(person.roles))
         await self._ask(
@@ -853,11 +853,28 @@ class DirectoryPeople:
             EDITOR_CLAIM,
         )
 
-    def _report_limit(self, client: str, left: int, held: int) -> None:
+    @staticmethod
+    def _name_unknown(client: str, scopes: tuple[str, ...]) -> None:
+        """Name the scopes that limit people although arbora knows no such right."""
+        from .token_rights import unknown_rights
+
+        if unknown := [name[:80] for name in unknown_rights(scopes)[:5]]:
+            logger.warning(
+                "tokens of the client %r carry scopes in the form of a right that arbora "
+                "does not know: %s. They count as a limit. Take them out of the client, "
+                "or name rights of arbora",
+                client,
+                unknown,
+            )
+
+    def _report_limit(
+        self, client: str, left: int, held: int, scopes: tuple[str, ...]
+    ) -> None:
         """Say once for each client that its tokens open less than the person may do."""
         if left >= held or client in self._limiting or len(self._limiting) >= _MAX_HELD:
             return
         self._limiting.add(client)
+        self._name_unknown(client, scopes)
         logger.info(
             "tokens of the client %r limit people: %d of %d rights are left. Such a token "
             "names single rights of arbora, or its client is not in %s",
@@ -872,10 +889,12 @@ class DirectoryPeople:
     ) -> ActorContext:
         from .token_rights import effective_scopes, role_names
 
+        stated, roles = _said(actor, claims)
         scopes = effective_scopes(
-            person.scopes, actor.roles, trusted=self._sets_roles(claims)
+            person.scopes, stated, trusted=self._sets_roles(claims), roles=roles
         )
-        self._report_limit(client_of(claims), len(scopes), len(set(person.scopes)))
+        held = len(set(person.scopes))
+        self._report_limit(client_of(claims), len(scopes), held, stated)
         return dataclasses.replace(
             actor,
             actor_id=person.principal_id,
@@ -887,6 +906,16 @@ class DirectoryPeople:
             groups=tuple(person.groups),
             verified_service=False,
         )
+
+
+def _said(
+    actor: ActorContext, claims: Mapping[str, Any]
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """The scopes of the token, and apart from them its roles and groups."""
+    from .identity import token_scopes
+
+    scopes = token_scopes(claims)
+    return scopes, tuple(role for role in actor.roles if role not in scopes)
 
 
 class PeopleSlot:

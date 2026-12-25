@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import collections.abc as _collections_abc
+import contextlib
 import logging
+import secrets
 import typing as _typing
 from collections.abc import Awaitable, Callable
 from functools import partial
@@ -22,6 +24,7 @@ from arbora.fleet.child_payload_bounds import (
 from arbora.fleet.fleet_capabilities import (
     require_fleet_capability,
 )
+from arbora.fleet.oauth_brokers import answers_per_person
 from arbora.security.run_token import RunTokenSigner
 
 logger = logging.getLogger("mcp_multiplexer")
@@ -56,6 +59,7 @@ class _TaskRoute(_typing.TypedDict):
     server: str
     mutation: bool
     is_remote: bool
+    shared: bool
     identity: dict[str, _typing.Any]
     params_type: _typing.Any
     result_type: _typing.Any
@@ -262,6 +266,7 @@ class TaskForwarding:
         catalog_epoch: _typing.Any,
         load_catalog: _typing.Any,
         mount_child: _typing.Any,
+        own_session: _typing.Any,
     ) -> None:
         self._fleet = fleet
         self._signer = signer
@@ -269,9 +274,14 @@ class TaskForwarding:
         self._catalog_epoch = catalog_epoch
         self.load_catalog = load_catalog
         self.mount_child = mount_child
+        self._own_session = own_session
         #: Why nothing goes to a server now, asked of the engine. The host binds it with
         #: the gateway; a process without one has no records to ask for.
         self.refusal_of: Callable[[str], Awaitable[str]] = _no_records
+
+    def _serving(self, route: _TaskRoute, runtime: _typing.Any) -> _typing.Any:
+        """The connection that serves the route now; one of the caller serves itself."""
+        return self.children.get(route["server"]) if route["shared"] else runtime
 
     def _task_route_retired(self, route: _TaskRoute, runtime: _typing.Any) -> bool:
         """True when the child pool this route was admitted against is gone.
@@ -284,7 +294,7 @@ class TaskForwarding:
         check.
         """
         server_name = route["server"]
-        live = self.children.get(server_name)
+        live = self._serving(route, runtime)
         return (
             self._catalog_epoch() != route["admission_epoch"]
             or live is None
@@ -383,16 +393,47 @@ class TaskForwarding:
             "delegate", _child_required_scopes(catalog[server_name])
         )
 
-        runtime = await self._admit_tasks_owner(server_name)
-        _assert_tasks_caller_present(caller, route_data)
-        task_route = self._build_task_route(
-            method,
-            params,
-            _typing.cast("_collections_abc.Mapping[str, _typing.Any]", caller),
-            server_name,
-            runtime,
-        )
-        return await self._send_task_request(params, task_route, runtime)
+        async with self._tasks_owner(server_name, catalog[server_name]) as runtime:
+            _assert_tasks_caller_present(caller, route_data)
+            task_route = self._build_task_route(
+                method,
+                params,
+                _typing.cast("_collections_abc.Mapping[str, _typing.Any]", caller),
+                server_name,
+                runtime,
+            )
+            return await self._send_task_request(params, task_route, runtime)
+
+    @contextlib.asynccontextmanager
+    async def _tasks_owner(
+        self, server_name: str, cfg: dict
+    ) -> _typing.AsyncIterator[_typing.Any]:
+        """The connection to ask: the shared one, or one of the caller alone.
+
+        A server that is called as the person who asks never shares its connection
+        (ARBORA-FLEET-R021.4).
+        """
+        if not answers_per_person(cfg):
+            yield await self._admit_tasks_owner(server_name)
+            return
+        secret = secrets.token_urlsafe(48)
+        async with self._own_session(server_name, cfg, secret) as session:
+            runtime = _child_resilience.ChildRuntime(
+                server_name,
+                cfg,
+                confirmations=self._fleet.confirmations,
+                config=self._fleet.config,
+            )
+            runtime.adopt_sessions([session])
+            runtime._task_generation_secret = secret
+            self._require_tasks(server_name, runtime)
+            yield runtime
+
+    def _require_tasks(self, server_name: str, runtime: _typing.Any) -> None:
+        if not self._tasks_runtime_capable(server_name, runtime):
+            raise _fastmcp_exceptions.ToolError(
+                "Tasks owning server did not advertise native Tasks"
+            )
 
     async def _admit_tasks_owner(self, server_name: str) -> _typing.Any:
         """Mount (once) and verify the child that owns this task.
@@ -405,10 +446,7 @@ class TaskForwarding:
         runtime = self.children.get(server_name)
         if runtime is None:
             raise _fastmcp_exceptions.ToolError("Tasks owning server is unavailable")
-        if not self._tasks_runtime_capable(server_name, runtime):
-            raise _fastmcp_exceptions.ToolError(
-                "Tasks owning server did not advertise native Tasks"
-            )
+        self._require_tasks(server_name, runtime)
         return runtime
 
     def _build_task_route(
@@ -443,6 +481,7 @@ class TaskForwarding:
             "server": server_name,
             "mutation": method in _TASKS_MUTATIONS,
             "is_remote": is_remote,
+            "shared": not answers_per_person(child_cfg),
             "identity": _tasks_caller_identity(caller),
             "params_type": params_type,
             "result_type": result_type,

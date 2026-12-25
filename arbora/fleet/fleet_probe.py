@@ -37,7 +37,7 @@ from arbora.fleet.local_skill_catalog import (
     build_local_skill_catalog,
     missing_core_pack_names,
 )
-from arbora.fleet.oauth_brokers import oauth_gated
+from arbora.fleet.oauth_brokers import called_as_the_person, oauth_gated
 from arbora.fleet.release_proof import EVIDENCE, note_live_effects, read_evidence
 from arbora.security.log_redaction import redact_for_log
 
@@ -541,6 +541,20 @@ class FleetProbe:
         read: _typing.Callable[[_typing.Any], _typing.Awaitable[_typing.Any]],
         timeout: float,
     ) -> _typing.Any:
+        """Run one idempotent relay read, on the connection that its server may use."""
+        from arbora.fleet.gateway_ops import require_admission
+
+        await require_admission(server_name)
+        alone = called_as_the_person(self._load_catalog(), server_name)
+        send = {True: self._read_alone, False: self._read_shared}[alone]
+        return await send(server_name, read, timeout)
+
+    async def _read_shared(
+        self,
+        server_name: str,
+        read: _typing.Callable[[_typing.Any], _typing.Awaitable[_typing.Any]],
+        timeout: float,
+    ) -> _typing.Any:
         """Run one idempotent relay read on the child's live primary session.
 
         ARBORA-FLEET-R040.2: a child that restarted no longer knows the session.
@@ -551,7 +565,6 @@ class FleetProbe:
         """
         from arbora.fleet.gateway_ops import require_admission
 
-        await require_admission(server_name)
         session = self._live_primary_session(server_name)
         try:
             return await asyncio.wait_for(read(session), timeout=timeout)
@@ -567,6 +580,18 @@ class FleetProbe:
         await require_admission(server_name)
         session = self._live_primary_session(server_name)
         return await asyncio.wait_for(read(session), timeout=timeout)
+
+    async def _read_alone(
+        self,
+        server_name: str,
+        read: _typing.Callable[[_typing.Any], _typing.Awaitable[_typing.Any]],
+        timeout: float,
+    ) -> _typing.Any:
+        """Run one relay read on a connection of the caller (ARBORA-FLEET-R021.4)."""
+        cfg = self._load_catalog()[server_name]
+        async with asyncio.timeout(timeout):
+            async with self.transport.own_session(server_name, cfg) as session:
+                return await read(session)
 
     def _live_primary_session(self, server_name: str) -> _typing.Any:
         session = self.sessions.get(server_name)

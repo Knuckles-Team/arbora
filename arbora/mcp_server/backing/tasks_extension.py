@@ -912,6 +912,22 @@ class WorkItemTasksExtension(ServerExtension):
         self._validate_delegated_caller(route, session)
         return session
 
+    @staticmethod
+    def _require_own_request(session: Any) -> None:
+        """Refuse the second hop of a task request (ARBORA-FLEET-R021.4).
+
+        The proof of a request that another server passed on covers one hop. It names no
+        rights that could be checked for the next one.
+        """
+        from arbora.security.session import GraphSession
+
+        if not isinstance(session, GraphSession):
+            raise mcp_protocol_exception(
+                -32001,
+                "A task that another server passed on is not passed on again; "
+                "ask the server that owns it",
+            )
+
     async def _forward(
         self,
         method: str,
@@ -928,6 +944,7 @@ class WorkItemTasksExtension(ServerExtension):
         from arbora.security.actor_context import use_actor
         from arbora.security.session import use_session
 
+        self._require_own_request(session)
         # The router asks for the rights of the caller whom this request was admitted for.
         with use_actor(session.actor), use_session(session):
             return await router.forward_task_method(

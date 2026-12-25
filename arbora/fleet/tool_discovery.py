@@ -18,6 +18,7 @@ from arbora.fleet.fleet_probe import FleetProbe
 from arbora.fleet.local_skill_catalog import (
     LOCAL_SKILLS_SERVER,
 )
+from arbora.fleet.oauth_brokers import called_as_the_person
 
 logger = logging.getLogger("mcp_multiplexer")
 
@@ -527,8 +528,14 @@ class ToolDiscovery:
                 continue
             # Mount failed — surface *why* via a targeted probe (cached).
             info = await self._probe.probe_server(server)
-            failed[server] = info.get("error") or "could not mount (unreachable?)"
+            failed[server] = info.get("error") or self._why_not_mounted(server)
         return mounted
+
+    def _why_not_mounted(self, server: str) -> str:
+        """Why a server that answers a probe has no shared connection."""
+        if called_as_the_person(self._load_catalog(), server):
+            return "answers each person separately: use fleet.call"
+        return "could not mount (unreachable?)"
 
     def _condensed_server_surface(self, mounted: list[str]) -> set[str]:
         """The prefixed names a SERVER-level load exposes.

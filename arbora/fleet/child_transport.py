@@ -41,6 +41,8 @@ from arbora.fleet.child_runtime_policy import (
     _PROVIDER_CHILD_ENV_KEYS,
     _RUNTIME_CHILD_POLICY_INTERNAL_KEY,
     _RUNTIME_REF_RE,
+    _close_runtime_child_policy,
+    _prepare_runtime_child_policy,
     _runtime_materialized,
     _selected_child_provider_profile,
     _sensitive_config_key,
@@ -1239,6 +1241,23 @@ class ChildTransport:
                 task.add_done_callback(self._list_changed_tasks.discard)
 
         return handler
+
+    @contextlib.asynccontextmanager
+    async def own_session(
+        self, server_name: str, cfg: dict, generation_secret: str | None = None
+    ) -> _typing.AsyncIterator[ClientSession]:
+        """One connection of the caller alone, closed afterwards (ARBORA-FLEET-R021.4)."""
+        runtime_cfg, runtime_policy = _prepare_runtime_child_policy(
+            cfg, self._fleet.config
+        )
+        try:
+            async with contextlib.AsyncExitStack() as stack:
+                yield await self._open_one_session(
+                    server_name, runtime_cfg, stack, generation_secret
+                )
+        finally:
+            if runtime_policy is not None:
+                _close_runtime_child_policy(runtime_policy)
 
     @names_key_refusal
     async def _open_one_session(

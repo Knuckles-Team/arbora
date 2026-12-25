@@ -32,6 +32,7 @@ from arbora.fleet.child_payload_bounds import (
 from arbora.fleet.fleet_capabilities import (
     require_fleet_capability,
 )
+from arbora.fleet.oauth_brokers import called_as_the_person
 from arbora.fleet.session_keys import (
     ambient_session_key,
 )
@@ -418,6 +419,7 @@ class ChildMounts:
         probe_prompts: _typing.Any,
         probe_skills: _typing.Any,
         relay_read: _typing.Any,
+        call_alone: _typing.Any,
         start_child: _typing.Any,
         store_aggregated_tools: _typing.Any,
         store_prefix_maps: _typing.Any,
@@ -460,6 +462,7 @@ class ChildMounts:
         self._probe_prompts = probe_prompts
         self._probe_skills = probe_skills
         self._relay_read = relay_read
+        self._call_alone = call_alone
         self._start_child = start_child
         self._store_aggregated_tools = store_aggregated_tools
         self._store_prefix_maps = store_prefix_maps
@@ -1093,9 +1096,23 @@ class ChildMounts:
         arguments: dict[str, _typing.Any],
         timeout: float,
     ) -> _typing.Any:
-        """Invoke one original child tool through this served child pool."""
+        """Invoke one original child tool, on the connection that its server may use."""
         require_fleet_capability("delegate")
         assert_bounded_delegated_value(arguments)
+        alone = called_as_the_person(self.load_catalog(), server_name)
+        call = {True: self._call_alone, False: self._call_shared}[alone]
+        result = await call(server_name, tool_name, arguments, timeout=timeout)
+        return child_result_payload(result)
+
+    async def _call_shared(
+        self,
+        server_name: str,
+        tool_name: str,
+        arguments: dict[str, _typing.Any],
+        *,
+        timeout: float,
+    ) -> _typing.Any:
+        """One tool call through the served child pool."""
         await self.mount_child(server_name)
         public_name = next(
             (
@@ -1107,10 +1124,9 @@ class ChildMounts:
         )
         if public_name is None:
             raise _fastmcp_exceptions.ToolError("MCP child tool is not available")
-        result = await asyncio.wait_for(
+        return await asyncio.wait_for(
             self.call_proxied_tool(public_name, arguments), timeout=timeout
         )
-        return child_result_payload(result)
 
     async def read_server_resource(
         self, *, server_name: str, uri: str, timeout: float
