@@ -26,22 +26,24 @@ __all__ = [
 
 _WHOM = "payee|recipient|receiver|beneficiary|creditor|destination|dest|iban"
 _AMOUNT = "amount|price|total|sum|quantity"
+#: ``total_recipients`` counts something, so a sum has to end the name.
+_SUM = r"amount|price|cost|notional|(?:total|sum)(?=$|_cents$)"
 _MONEY = "currency|currencies|ccy|coin|asset"
 _KNOWN = (
     "account|address|wallet|target|customer|supplier|vendor|merchant"
     "|party|user|employee|email"
 )
 _OF_THE_PAYMENT = re.compile(rf"(?:^|_)(?:to|{_WHOM}|{_AMOUNT}|{_MONEY})(?:_|$)")
-_HOW_MUCH = re.compile(rf"(?:^|_)(?:{_AMOUNT}|cost|notional)(?:_|$)")
-_MAY_SAY_HOW_MUCH = re.compile(
-    rf"(?:^|_)(?:{_AMOUNT}|cost|notional|qty|value|units|drops|credits)(?:_|$)"
-)
+_HOW_MUCH = re.compile(rf"(?:^|_)(?:{_SUM})(?:_|$)")
+_MAY_SAY_HOW_MUCH = re.compile(rf"(?:^|_)(?:{_SUM}|value|drops|credits)(?:_|$)")
 _CURRENCY = re.compile(rf"(?:^|_)(?:{_MONEY})(?:_|$)")
 _TO = r"^to(?:_|$)|(?:pay|payable|send|transfer|ship)_to$"
 _SAYS_WHOM = re.compile(rf"(?:^|_)(?:{_WHOM}|{_KNOWN})(?:_|$)|{_TO}")
 _WHO_GETS = re.compile(rf"(?:^|_)(?:{_WHOM})(?:_|$)|{_TO}")
 _WHO_PAYS = re.compile(r"(?:^|_)(?:from|source|sender|payer|debit|debtor)(?:_|$)")
-_PAYER = re.compile(r"from|sender|payer|debtor")
+#: Beside a name of who pays, this alone already speaks of the other side too.
+_ANY_TO = re.compile(rf"(?:^|_)(?:to|{_WHOM})(?:_|$)")
+_PAYER = re.compile(r"from|source|sender|payer|debtor")
 _DATE = re.compile(r"(?:^|_)(?:date|dates)(?:_|$)")
 _ACCOUNT = re.compile(rf"(?:^|_)(?:{_WHOM}|{_KNOWN})(?:_|$)")
 _TARGETS = frozenset({"server", "tool", "calls.server", "calls.tool"})
@@ -77,14 +79,25 @@ def _is_whom(path: str) -> bool:
     return _is_said(_SAYS_WHOM, path)
 
 
+def _last(path: str) -> str:
+    """The last name of ``path``; the place in a list is none."""
+    names = [part for part in _parts(path) if part and not part.isdecimal()]
+    return words_of(names[-1]) if names else ""
+
+
+def _says_a_sum(words: re.Pattern[str], path: str) -> bool:
+    """``amount_date`` says when."""
+    return _is_said(words, path) and not _DATE.search(_last(path))
+
+
 def names_an_amount(path: str) -> bool:
     """Whether ``path`` says how much, whatever stands there."""
-    return _is_said(_HOW_MUCH, path)
+    return _says_a_sum(_HOW_MUCH, path)
 
 
 def may_be_an_amount(path: str) -> bool:
     """The same with the names that say it only when a number stands there."""
-    return _is_said(_MAY_SAY_HOW_MUCH, path)
+    return _says_a_sum(_MAY_SAY_HOW_MUCH, path)
 
 
 def names_a_currency(path: str) -> bool:
@@ -92,24 +105,34 @@ def names_a_currency(path: str) -> bool:
 
 
 def _side(words: str) -> str:
-    """Which side of a payment one name speaks of; who pays comes before who gets it."""
+    """Which side of a payment one name speaks of; ``both`` when nobody can tell."""
     if _WHO_PAYS.search(words):
-        return "paid_from"
+        return {True: "both", False: "paid_from"}[bool(_ANY_TO.search(words))]
     return "recipient" if _WHO_GETS.search(words) else ""
 
 
+def _takes_no_side(last: str) -> bool:
+    """``to_date`` names a day, ``payee_amount`` a sum: neither says who gets it."""
+    return any(words.search(last) for words in (_DATE, _HOW_MUCH, _CURRENCY))
+
+
 def side_of(path: str) -> str:
-    """``recipient`` or ``paid_from``, or nothing when ``path`` names neither.
+    """``recipient`` or ``paid_from``, or nothing when ``path`` names neither or both.
 
     The innermost name that takes a side decides: ``source.payee`` gets the money and
     ``payer.account`` does not. An account that takes no side counts as the recipient.
     """
-    names = list(map(words_of, _parts(path)))
-    if any(map(_DATE.search, names)):
+    if _takes_no_side(_last(path)):
         return ""
+    names = list(map(words_of, _parts(path)))
     side = next(filter(None, map(_side, reversed(names))), "")
     account = any(map(_ACCOUNT.search, names))
-    said = {"": account, "recipient": True, "paid_from": account or _is_payer(names)}
+    said = {
+        "": account,
+        "recipient": True,
+        "paid_from": account or _is_payer(names),
+        "both": False,
+    }
     return (side or "recipient") if said[side] else ""
 
 

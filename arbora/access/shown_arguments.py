@@ -11,6 +11,7 @@ schema fixes: an enum, a constant and a boolean (ARBORA-OPS-R918.28).
 from __future__ import annotations
 
 import json
+import math
 import re
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass
@@ -79,6 +80,8 @@ _CUT = " more characters not shown]"
 #: So many of the longest arguments are read to name the largest one.
 _MOST_TRIED = 4
 _LONGEST_NAME = 80
+#: Every larger whole number can be another one in a browser.
+_MOST_EXACT = 2**53
 #: The name under which an item says how many arguments it leaves out.
 LEFT_OUT = "..."
 _FLEET_CALL = "fleet.call"
@@ -218,10 +221,18 @@ class _Listed:
         return in_plain_signs(_bounded(name, _START)), in_shown_signs(name, value)
 
 
+def _exact(value: Any) -> Any:
+    """A number that an answer can not hold, or a browser would round, as its text."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
+    large = isinstance(value, int) and abs(value) > _MOST_EXACT
+    return str(value) if large else value
+
+
 def in_shown_signs(name: str, value: Any) -> Any:
     """``value`` of the argument ``name`` without a sign that nobody sees."""
     if not isinstance(value, str):
-        return value
+        return _exact(value)
     # Who gets what is compared sign by sign, so there not even an emoji hides one.
     return {True: in_plain_signs, False: in_free_text}[says_who_or_what(name)](value)
 

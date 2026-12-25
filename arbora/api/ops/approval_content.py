@@ -29,6 +29,7 @@ __all__ = [
 
 _FLEET_CALL = "fleet.call"
 _ARGUMENTS = "arguments."
+_NO_ARGUMENTS = "arguments"
 _NOT_ALL = "Not all arguments are shown."
 _SHORTENED = "The arguments are longer than what is shown here."
 _WHY: Mapping[str, str] = MappingProxyType(
@@ -61,10 +62,13 @@ class Payment(Params):
     currency: list[PaymentValue]
     recipient: list[PaymentValue]
     paid_from: list[PaymentValue]
-    #: Arguments that are called an amount and hold no number.
+    #: Arguments that are called an amount and that arbora could not read as a number.
     no_number: list[str]
     #: Arguments with a text that holds more values, which arbora did not read.
     not_read: list[str]
+    #: Every argument that stands in no list above. Arbora goes by the names, so an amount
+    #: or a recipient can be among them: a surface shows how many there are.
+    not_assigned: list[str]
 
 
 class ApprovalCall(Params):
@@ -118,6 +122,8 @@ def _tool_call(grant: Mapping[str, Any]) -> ApprovalCall:
     rows = _object(grant.get("arguments"))
     note = rows.pop("note", None)
     server, tool = rows.pop("server", None), rows.pop("tool", None)
+    # Without its prefix the name stands for a call that has no arguments at all.
+    rows.pop(_NO_ARGUMENTS, None)
     named = {name.removeprefix(_ARGUMENTS): value for name, value in rows.items()}
     return ApprovalCall(
         kind="connector_tool",
@@ -198,6 +204,7 @@ def _payment(fields: PaymentFields) -> Payment:
         paid_from=_listed(fields.paid_from),
         no_number=_paths(fields.no_number),
         not_read=_paths(fields.not_read),
+        not_assigned=_paths(fields.not_assigned),
     )
 
 

@@ -7,16 +7,19 @@ import json
 from typing import Any
 
 import pytest
+from fastapi import Request
 
 from arbora.access.approval_refusal import ApprovalRefusal
 from arbora.access.shown_names import SHOWN_NAMES
 from arbora.access.shown_payment import require_readable_payment
 from arbora.api.domain.finance.money_operations import MONEY_OPERATIONS
+from arbora.api.http.routes import _json_body_params
 from arbora.api.invoke.plan import approval_id_for, bind_plan
 from arbora.api.ops import approvals
 from arbora.api.ops.approval_content import call_of
 from arbora.api.ops.registry_factory import get_registry
 from tests.access.test_shown_arguments import CALLER
+from tests.api._served_pair import serve_both
 from tests.api.approval_support import person_context
 from tests.api.test_single_person_approvals import (
     ALONE,
@@ -84,6 +87,10 @@ READABLE: dict[str, Given] = {
     "a long prompt": ({**PAID, "prompt": "x" * 8_192}, set()),
     "many arguments": ({**PAID, **{f"a{i}": i for i in range(250)}}, set()),
     "a real key": ({**PAID, "api_key": "k-123456"}, {"api_key"}),
+    "a real key in a free body": (
+        {"params_json": {**PAID, "api_key": "k-123456"}},
+        {"api_key"},
+    ),
     "a real key in each entry": (
         {"pay": [{**PAID, "auth": {"access_token": "k-123456"}}]},
         {"pay.auth.access_token"},
@@ -191,6 +198,26 @@ async def test_a_connector_that_declares_nothing_is_named_as_what_to_update() ->
 
 
 @pytest.mark.parametrize(
+    ("more", "declared", "said"),
+    [
+        ({"order": "to=bob"}, "order.key", True),
+        ({"order": ["to=bob"]}, "order.key", True),
+        ({"params_json": "to=bob"}, "key", True),
+        ({"params_json": '{"key": "a", "key": "b"}'}, "key", True),
+        ({"wallet": "abc"}, "wallet", False),
+    ],
+)
+async def test_a_text_with_a_secret_somewhere_is_asked_for_as_an_object(
+    more: dict[str, Any], declared: str, said: bool
+) -> None:
+    door = await _paying(({**PAID, **more}, {declared}))
+    refused = await _refused(door, "person:one", mfa_at_ms=NOW)
+    step = refused.details["next_step"]
+    assert " is hidden, so nobody can see everything" in step
+    assert ("send this argument as an object, not as a text" in step) is said
+
+
+@pytest.mark.parametrize(
     ("more", "said"),
     [
         (
@@ -284,3 +311,54 @@ def test_every_argument_of_an_own_payment_is_shown(op_id: str) -> None:
     assert op is not None and isinstance(op.params, type)
     in_the_plan = set(op.params.model_fields) - set(op.envelope)
     assert in_the_plan == SHOWN_NAMES[op_id]
+
+
+async def _over_http(door: Door, op: Any, handler: Any, params: dict[str, Any]) -> Any:
+    """The answer of the served route, with the caller that ``door`` knows."""
+    ctx = person_context(door.leases, door.check.host, "person:one", ROLE, tenant="t1")
+
+    async def handle(_op: Any, arguments: Any, _execution: Any) -> Any:
+        return await handler(ctx, arguments, op)
+
+    headers = {"Idempotency-Key": "k-1"}
+    answer, _mcp, _caller = await serve_both(
+        op, handle, params, scopes=op.scopes, headers=headers
+    )
+    assert answer.status_code == 200, answer.text
+    return answer.json()["result"]
+
+
+async def test_a_payment_with_no_number_in_it_is_read_and_denied_over_http() -> None:
+    order = '{"amount": NaN, "total": 1e400}'
+    door = await _paying(({**PAID, "fee": 2**60, "order": order}, set()))
+    asked = {"approval_id": approval_id_for(door.ref)}
+    get = next(op for op in get_registry() if op.id == "approvals.get")
+    read = await _over_http(door, get, approvals.handle_approvals_get, asked)
+    call = read["item"]["call"]
+    assert (
+        call["arguments"]["fee"] == str(2**60) and call["arguments"]["order"] == order
+    )
+    assert call["payment"]["not_read"] == ["order"]
+    assert call["payment"]["not_assigned"] == ["fee"]
+    params = {**asked, "decision": "denied", "plan_digest": "d", "reason": "no"}
+    done = await _over_http(door, DECIDE, approvals.handle_approvals_decide, params)
+    assert done["changed"] is True
+
+
+@pytest.mark.parametrize("number", ["NaN", "-Infinity", "1e400"])
+async def test_a_request_with_no_number_in_it_is_refused_at_the_door(
+    number: str,
+) -> None:
+    body = f'{{"approval_id": "a", "n": [{number}]}}'.encode()
+    with pytest.raises(ValueError, match="is no number that can be passed on"):
+        await _json_body_params(_posted(body))
+    fine = await _json_body_params(_posted(body.replace(number.encode(), b"1.5")))
+    assert fine["n"] == [1.5]
+
+
+def _posted(body: bytes) -> Request:
+    async def receive() -> dict[str, Any]:
+        return {"type": "http.request", "body": body, "more_body": False}
+
+    kind = [(b"content-type", b"application/json")]
+    return Request({"type": "http", "method": "POST", "headers": kind}, receive)

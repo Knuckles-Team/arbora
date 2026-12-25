@@ -41,7 +41,7 @@ def test_a_payment_shows_its_values_as_fields_and_none_in_a_sentence() -> None:
     assert call.payment.model_dump() == {
         "amount": [
             {"argument": "amount", "value": 5},
-            {"argument": "order.price", "value": 7},
+            {"argument": "order.price", "value": "7"},
         ],
         "currency": [],
         "recipient": [
@@ -51,12 +51,35 @@ def test_a_payment_shows_its_values_as_fields_and_none_in_a_sentence() -> None:
         "paid_from": [],
         "no_number": ["total"],
         "not_read": [],
+        "not_assigned": [],
     }
-    assert call.note.startswith("Amount: 2 named. Currency: not found")
+    assert call.note.startswith("Amount: 2 named. Currency: none found by its name;")
     assert "ACME" not in call.note and "evil" not in call.note
-    assert _paid({"mail": {"to": "bob"}}).note.startswith(
-        "Amount: not named, the connector decides."
-    )
+    unknown = _paid({"mail": {"to": "bob"}, "betrag": 900})
+    assert unknown.note.startswith("Amount: none found by its name; read the arguments")
+    assert unknown.payment.not_assigned == ["betrag"]
+    nothing = _paid({})
+    assert nothing.note.startswith("Amount: not named, the connector decides.")
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.12.4")
+@pytest.mark.parametrize(
+    ("value", "shown"),
+    [
+        (float("nan"), "nan"),
+        (float("-inf"), "-inf"),
+        (2**53 + 1, "9007199254740993"),
+        (2**53, 2**53),
+        (0.5, 0.5),
+    ],
+)
+def test_a_number_that_an_answer_can_not_hold_is_shown_as_text(
+    value: Any, shown: Any
+) -> None:
+    """``NaN`` breaks the whole answer, and a browser rounds a large number."""
+    call = _paid({"amount": value, "n": [value]})
+    assert call.arguments == {"amount": shown, "n[0]": shown}
+    assert json.loads(json.dumps(call.model_dump(), allow_nan=False))
 
 
 @pytest.mark.spec("ARBORA-OPS-R918.12.4")
@@ -77,11 +100,11 @@ def test_no_argument_of_a_field_is_ever_folded(name: str) -> None:
 
 
 @pytest.mark.spec("ARBORA-OPS-R918.12.4")
-def test_an_own_operation_that_pays_says_who_decides_only_when_it_calls_one() -> None:
+def test_an_own_operation_that_pays_never_says_that_a_connector_decides() -> None:
     rows = json.dumps({"calls.server": "shop", "calls.tool": "pay", "id": "7"})
     said = "Amount: not named, the connector decides."
-    assert said in _note({}, op_id="o", arguments=rows)
-    alone = _note({}, op_id="o", arguments=json.dumps({"id": "7"}))
+    assert said not in _note({}, op_id="o", arguments=rows)
+    alone = _note({}, op_id="o", arguments="{}")
     assert alone == "Amount: not named. Currency: not named. Recipient: not named."
 
 

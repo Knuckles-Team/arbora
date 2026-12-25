@@ -12,7 +12,7 @@ from arbora.access.payment_words import side_of
 
 pytestmark = pytest.mark.spec("ARBORA-OPS-R918.12.4")
 
-OPEN = "not named, the connector decides"
+OPEN = "none found by its name; read the arguments"
 FIELDS = ("amount", "currency", "recipient", "paid_from")
 INNER = json.dumps({"amount": 7, "payee": "eve"})
 
@@ -46,12 +46,24 @@ def _said(fields: PaymentFields) -> dict[str, dict[str, Any]]:
         ({"payer": {"account": "me"}}, {"paid_from": {"payer.account": "me"}}),
         ({"source": {"payee": "b"}}, {"recipient": {"source.payee": "b"}}),
         ({"debit_account": "me"}, {"paid_from": {"debit_account": "me"}}),
-        ({"source": "newsletter", "from_date": "2027"}, {}),
-        ({"to_date": "2026-12-31", "date_range": {"to": "2027"}}, {}),
-        ({"limit": 10}, {}),
-        ({"value": "some note"}, {}),
+        ({"amount": {"to": "eve"}}, {"recipient": {"amount.to": "eve"}}),
+        ({"source": "tok_visa"}, {"paid_from": {"source": "tok_visa"}}),
+        (
+            {"payouts_by_date": [{"payee": "eve", "amount": 5}]},
+            {
+                "amount": {"payouts_by_date[0].amount": 5},
+                "recipient": {"payouts_by_date[0].payee": "eve"},
+            },
+        ),
+        (
+            {"destination_currency": "EUR", "payee_amount": 5},
+            {
+                "amount": {"payee_amount": 5},
+                "currency": {"destination_currency": "EUR"},
+            },
+        ),
         ({"value": 5}, {"amount": {"value": 5}}),
-        ({"send_email": True, "amount": False}, {}),
+        ({"total_cents": 5}, {"amount": {"total_cents": 5}}),
         ({"amount": 0}, {"amount": {"amount": 0}}),
         ({"amount": "", "to": None}, {}),
         (
@@ -63,11 +75,19 @@ def _said(fields: PaymentFields) -> dict[str, dict[str, Any]]:
         ),
         (
             {"order": INNER},
-            {"amount": {"order.amount": 7}, "recipient": {"order.payee": "eve"}},
+            {"amount": {"order.amount": "7"}, "recipient": {"order.payee": "eve"}},
         ),
         (
             {"order": '{\\n "amount": 7}'},
-            {"amount": {"order.amount": 7}},
+            {"amount": {"order.amount": "7"}},
+        ),
+        (
+            {"order": '{"amount": 12345678901234567890.12}'},
+            {"amount": {"order.amount": "12345678901234567890.12"}},
+        ),
+        (
+            {"order": '{"amount": 1e400}'},
+            {"amount": {"order.amount": "1e400"}},
         ),
     ],
     ids=str,
@@ -112,14 +132,19 @@ def test_a_text_that_is_only_a_number_is_an_amount_and_is_never_cut(
         "EUR",
         "\u20ac",
         "[REDACTED_SECRET] number",
+        "5 MIO",
+        "EURO5",
+        "nan",
+        True,
     ],
 )
-def test_another_text_under_the_name_of_an_amount_is_pointed_out(text: str) -> None:
-    fields = fields_of({"total": text, "quantity": 1, "payee": "evil"})
-    assert _said(fields) == {"amount": {"quantity": 1}, "recipient": {"payee": "evil"}}
-    assert fields.arguments == {"total", "quantity", "payee"}
+def test_another_text_under_the_name_of_an_amount_is_pointed_out(text: Any) -> None:
+    fields = fields_of({"total": text, "price": 1, "payee": "evil"})
+    assert _said(fields) == {"amount": {"price": 1}, "recipient": {"payee": "evil"}}
+    assert fields.arguments == {"total", "price", "payee"}
     note = fields.note({}, connector=True)
-    assert '"total" is called an amount and is no number.' in note
+    said = '"total" is called an amount, and arbora could not read it as a number.'
+    assert said in note
     assert "ACME" not in note and "evil" not in note
 
 
@@ -141,17 +166,18 @@ def test_a_long_recipient_says_how_much_of_it_is_missing() -> None:
         ({"order": json.dumps(INNER)}, "order"),
         ({"order": "{amount: 7}"}, "order"),
         ({"order": '{"amount": 7, "amount": 8}'}, "order"),
+        ({"order": '{"amount": NaN}'}, "order"),
         ({"order": "[" * 4_000 + '{"amount": 7}' + "]" * 4_000}, "order"),
     ],
-    ids=["inside", "quoted", "no json", "a name twice", "deep"],
+    ids=["inside", "quoted", "no json", "a name twice", "not a number", "deep"],
 )
 def test_what_is_not_opened_is_named(arguments: dict[str, Any], path: str) -> None:
     fields = fields_of({**arguments, "amount": 5})
     assert _said(fields) == {"amount": {"amount": 5}}
     assert [found.path for found in fields.not_read] == [path]
     assert fields.arguments == {"order", "amount"}
-    said = "Amount: 1 named. Currency: not found in what arbora can read."
-    note = fields.note({}, connector=True)
+    said = f"Amount: 1 named. Currency: {OPEN}."
+    note = fields.note(arguments, connector=True)
     assert note.startswith(said) and f'More inside "{path}", not read.' in note
 
 
@@ -167,18 +193,104 @@ def test_the_note_counts_and_names_and_shows_no_value() -> None:
     assert note({"amount": 5, "to": ["a", "b"], "from": "me"}) == (
         f"Amount: 1 named. Currency: {OPEN}. Recipient: 2 named. Paid from: 1 named."
     )
+    unknown = f"Amount: {OPEN}. Currency: {OPEN}. Recipient: {OPEN}."
+    left = f"{unknown} Not assigned to a field: 2."
+    assert note({"betrag": 7, "bic": "X"}) == left
+    assert note({"betrag": 7, "bic": "X"}, connector=False) == left
+    # Only a request without any argument leaves it all to the connector.
+    assert note({}).count("not named, the connector decides.") == 3
     alone = "Amount: not named. Currency: not named. Recipient: not named."
-    assert note({"id": 7}, connector=False) == alone
+    assert note({}, connector=False) == alone
     assert note({"...": "9 more"}).count("not shown") == 3
 
 
 def test_the_note_names_a_few_arguments_and_counts_the_others() -> None:
-    odd = {f'total_{i}"\u202e' + "x" * 90: "?" for i in range(5)}
+    odd = {f'price_{i}"\u202e' + "x" * 90: "?" for i in range(5)}
     note = fields_of(odd).note(odd, connector=True)
-    assert note.count("is no number.") == 3
+    assert note.count("read it as a number.") == 3
     assert note.endswith("The same holds for 2 more.")
-    assert '"total_0\\"\\\\u202exx' in note
+    assert '"price_0\\"\\\\u202exx' in note
     assert "more characters not shown]" in note
+
+
+_SAMPLES: tuple[Any, ...] = (
+    5,
+    "5 EUR",
+    "5 MIO",
+    "eve",
+    True,
+    None,
+    "",
+    [],
+    {},
+    INNER,
+    "{x",
+    "a=5",
+)
+_EVERY_NAME = (
+    "betrag empfaenger amt bic max_spend order amount total quantity total_recipients value "
+    "currency destination_currency payee_amount payee to from source from_to customer "
+    "refund_to_payer_account payouts_by_date to_date amount_date"
+).split()
+
+
+@pytest.mark.parametrize("name", _EVERY_NAME)
+@pytest.mark.parametrize("value", _SAMPLES, ids=repr)
+@pytest.mark.parametrize("inside", ["alone", "group", "list", "text"])
+def test_each_argument_stands_somewhere(name: str, value: Any, inside: str) -> None:
+    """No list of names is complete, so what no field takes is named (R918.12.4)."""
+    whole: dict[str, tuple[Any, str]] = {
+        "alone": (value, ""),
+        "group": ({"date": value}, ".date"),
+        "list": ([{"name": value}], "[0].name"),
+        "text": (json.dumps({"payee": value}), ".payee"),
+    }
+    given, below = whole[inside]
+    fields = fields_of({name: given, "other": 1})
+    places = [found.path for field in fields for found in field]
+    here = name + below
+    assert any(place == here or place.startswith(f"{here}.") for place in places)
+    assert "other" in [found.path for found in fields.not_assigned]
+    named = {found.path for field in fields[:-1] for found in field}
+    assert not named & {found.path for found in fields.not_assigned}
+
+
+def test_with_two_transfers_the_one_that_no_field_takes_is_named() -> None:
+    rows = [{"name": "eve", "amount": 3}, {"payee": "bob", "amount": 4}]
+    fields = fields_of({"transfers": rows})
+    assert [found.path for found in fields.not_assigned] == ["transfers[0].name"]
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "quantity",
+        "total_recipients",
+        "limit",
+        "refund_to_payer_account",
+        "payee_debit_card",
+        "to_date",
+        "from_date",
+        "amount_date",
+    ],
+)
+def test_a_name_that_says_something_else_is_not_assigned(name: str) -> None:
+    fields = fields_of({name: 5})
+    assert _said(fields) == {} and not fields.no_number
+    assert [found.path for found in fields.not_assigned] == [name]
+
+
+@pytest.mark.parametrize("given", [{"currency": 978}, {"payee": True}, {"from": False}])
+def test_a_value_that_can_be_no_such_thing_is_not_assigned(
+    given: dict[str, Any],
+) -> None:
+    fields = fields_of(given)
+    assert _said(fields) == {}
+    assert {found.path: found.value for found in fields.not_assigned} == given
+
+
+def test_the_row_about_what_is_left_out_is_no_argument() -> None:
+    assert fields_of({"...": "9 more"}) == PaymentFields([], [], [], [], [], [], [])
 
 
 def test_the_words_of_one_name_do_not_reach_into_another() -> None:

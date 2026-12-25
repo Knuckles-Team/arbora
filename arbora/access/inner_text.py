@@ -38,6 +38,10 @@ def _once(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return read
 
 
+def _no_number(name: str) -> Any:
+    raise ValueError(f"{name} is no JSON")
+
+
 def _is_deep(value: Any) -> bool:
     """Whether ``value`` holds more groups inside each other than anybody reads."""
     level = [value]
@@ -49,7 +53,15 @@ def _is_deep(value: Any) -> bool:
 def _parsed(text: str) -> Any:
     try:
         # Not strict: a line break inside a value is still one value.
-        read = json.loads(text, object_pairs_hook=_once, strict=False)
+        read = json.loads(
+            text,
+            object_pairs_hook=_once,
+            strict=False,
+            # A number stays the text that was sent: a float would change its digits.
+            parse_float=str,
+            parse_int=str,
+            parse_constant=_no_number,
+        )
     except (ValueError, RecursionError):
         return None
     return None if _is_deep(read) else read

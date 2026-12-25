@@ -42,6 +42,10 @@ _UNREAD = "{what}, so nobody can see everything that this payment does. Nothing 
 _ASK_AGAIN = (
     "Ask for it again with values that can be read, and without a secret in their place"
 )
+#: The connector declares a secret below an argument that came as a text, and arbora
+#: could not say for certain where in the text it stands.
+_AS_OBJECT = "Ask for it again and send this argument as an object, not as a text"
+_FREE_BODY = "params_json"
 #: The person can not change this one: only a release of the connector does.
 _UPDATE = (
     "The connector {server} does not say which values of this tool are secret, so arbora "
@@ -71,7 +75,7 @@ def _is_closed(name: str, value: Any, declared: frozenset[str]) -> bool:
     text = f"{name} {json.dumps(value, default=str)}"
     if IN_EVERY_MASK not in text:
         return False
-    path = _INDEX.sub("", name.removeprefix(_ARGUMENTS))
+    path = _path(name)
     credential = path in declared and _is_credential(path)
     return not (credential and value in _ONE_VALUE)
 
@@ -108,12 +112,39 @@ def _said_of(name: str, value: Any) -> str:
     return f"{in_plain_signs(name)[:_LONGEST]} is {fault}"
 
 
+def _path(name: str) -> str:
+    """The argument of a row, as a connector declares it, also inside a free body."""
+    path = _INDEX.sub("", name.removeprefix(_ARGUMENTS))
+    return path.removeprefix(f"{_FREE_BODY}.")
+
+
+def _holds_a_secret_as_text(name: str, declared: frozenset[str]) -> bool:
+    path = _path(name)
+    below = any(one.startswith(f"{path}.") for one in declared)
+    return below or (path == _FREE_BODY and bool(declared))
+
+
+def _is_unread_text(grant: Mapping[str, Any]) -> bool:
+    """Whether the first closed argument is a text with a declared secret in it."""
+    rows, declared = _rows(grant) or {}, _declared(grant)
+    if LEFT_OUT in rows:
+        return False
+    closed = (item for item in rows.items() if _is_closed(*item, declared))
+    name, value = next(closed, ("", ""))
+    return value == f"{MASK} text" and _holds_a_secret_as_text(name, declared)
+
+
 def _next_step(grant: Mapping[str, Any]) -> str:
     """What helps: another request, or first a release of the connector."""
     rows = _rows(grant) or {}
     if not {"server", "tool"} <= rows.keys() or grant.get("declared_secrets"):
         return _ASK_AGAIN
     return _UPDATE.format(server=in_plain_signs(str(rows.get("server")))[:_LONGEST])
+
+
+def _what_helps(grant: Mapping[str, Any]) -> str:
+    """The same, and first what the caller alone can change."""
+    return _AS_OBJECT if _is_unread_text(grant) else _next_step(grant)
 
 
 def require_readable_payment(grant: Mapping[str, Any]) -> None:
@@ -124,5 +155,5 @@ def require_readable_payment(grant: Mapping[str, Any]) -> None:
     """
     what = _hidden(grant)
     if what is not None:
-        said = _UNREAD.format(what=what) + _next_step(grant)
+        said = _UNREAD.format(what=what) + _what_helps(grant)
         raise ApprovalRefusal("APPROVAL_REQUIRED", _REASON, said)

@@ -2,7 +2,8 @@
 
 Each value stands on its own beside the argument that holds it, and arbora writes none of
 them into a sentence: a text could else say what only arbora may say. Arbora goes by the
-names of the arguments, shows every one it finds and chooses none.
+names of the arguments, shows every one it finds and chooses none. No list of names is ever
+complete, so each argument that stands in no field is named as such.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from collections.abc import Iterator, Mapping
 from itertools import chain
 from typing import Any, NamedTuple
 
+from arbora.access.currency_codes import CURRENCY_CODES
 from arbora.access.inner_text import hides_more, inner_of
 from arbora.access.masked_rows import in_plain_signs, rows_of
 from arbora.access.payment_words import (
@@ -34,6 +36,7 @@ _NUMBER = re.compile(
     rf"(?:{_CODE})?"
 )
 _IS_CODE = re.compile(_CODE)
+_NOT_FOUND = "none found by its name; read the arguments"
 _NAMED = {
     "amount": "Amount",
     "currency": "Currency",
@@ -62,23 +65,25 @@ class PaymentFields(NamedTuple):
     not_read: list[Found]
     #: Arguments that are called an amount and hold no number.
     no_number: list[Found]
+    #: Every other one. Arbora does not know what it says about the payment.
+    not_assigned: list[Found]
 
     @property
     def arguments(self) -> set[str]:
-        """The arguments of the item in which any of it stands."""
-        return {found.argument for field in self for found in field}
+        """The arguments of the item in which a value of a field stands."""
+        return {found.argument for field in self[:-1] for found in field}
 
     def note(self, arguments: Mapping[str, Any], *, connector: bool) -> str:
-        """How many values each field has and what is not named; never a value."""
+        """How many values each field has and what was not found; never a value."""
         missing = self._missing(arguments, connector=connector)
         counts = [
             f"{said}: {self._count(field) or missing}."
             for field, said in _NAMED.items()
             if field != "paid_from" or self.paid_from
         ]
-        odd = _of_each(self.no_number, "{} is called an amount and is no number.")
+        odd = _of_each(self.no_number, _NO_NUMBER)
         more = _of_each(self.not_read, "More inside {}, not read.")
-        return " ".join([*counts, *odd, *more])
+        return " ".join([*counts, *_how_many(self.not_assigned), *odd, *more])
 
     def _count(self, field: str) -> str:
         found = getattr(self, field)
@@ -87,9 +92,16 @@ class PaymentFields(NamedTuple):
     def _missing(self, arguments: Mapping[str, Any], *, connector: bool) -> str:
         if LEFT_OUT in arguments:
             return "not shown"
-        if self.not_read or self.no_number:
-            return "not found in what arbora can read"
+        if arguments:
+            return _NOT_FOUND
         return "not named, the connector decides" if connector else "not named"
+
+
+_NO_NUMBER = "{} is called an amount, and arbora could not read it as a number."
+
+
+def _how_many(left: list[Found]) -> list[str]:
+    return [f"Not assigned to a field: {len(left)}."] if left else []
 
 
 def _of_each(found: list[Found], said: str) -> Iterator[str]:
@@ -115,7 +127,7 @@ def _is_closed(found: Found) -> bool:
 
 
 def _is_empty(value: Any) -> bool:
-    return value in (None, "", [], {}) or isinstance(value, bool)
+    return value in (None, "", [], {})
 
 
 def _without_symbols(text: str) -> str:
@@ -126,14 +138,19 @@ def _without_symbols(text: str) -> str:
 
 def _is_number(value: Any) -> bool:
     if isinstance(value, str):
-        return _NUMBER.fullmatch(_without_symbols(value.strip())) is not None
-    return isinstance(value, int | float)
+        return _is_number_text(_without_symbols(value.strip()))
+    return type(value) in (int, float)
+
+
+def _is_number_text(text: str) -> bool:
+    known = CURRENCY_CODES.issuperset(_IS_CODE.findall(text))
+    return known and _NUMBER.fullmatch(text) is not None
 
 
 def _is_no_number(found: Found) -> bool:
-    """Whether a value that has to be a number is another text."""
-    named = names_an_amount(found.path) and not names_a_currency(found.path)
-    return named and not _is_number(found.value)
+    """Whether a value that has to be a number is something else."""
+    other = (names_a_currency(found.path), side_of(found.path), _is_number(found.value))
+    return names_an_amount(found.path) and not any(other)
 
 
 def _codes(amount: Found) -> Iterator[Found]:
@@ -157,11 +174,30 @@ def _values(read: list[tuple[list[Found], list[Found]]]) -> list[Found]:
 
 
 def _on(side: str, values: list[Found]) -> list[Found]:
-    return [_readable(one) for one in values if side_of(one.path) == side]
+    return [_readable(one) for one in values if _side_of(one) == side]
+
+
+def _side_of(found: Found) -> str:
+    """Yes and no is nobody."""
+    return "" if isinstance(found.value, bool) else side_of(found.path)
+
+
+def _rest(
+    read: list[tuple[list[Found], list[Found]]], used: list[Found]
+) -> list[Found]:
+    """What stands in no field, also an empty value; the row about cut ones is none."""
+    taken = {(one.argument, one.path) for one in used}
+    every = [one for found, _ in read for one in found]
+    left = [one for one in every if (one.argument, one.path) not in taken]
+    return [one for one in left if one.argument != LEFT_OUT]
+
+
+def _is_a_currency(found: Found) -> bool:
+    return isinstance(found.value, str) and names_a_currency(found.path)
 
 
 def _currencies(values: list[Found], amounts: list[Found]) -> list[Found]:
-    named = [_readable(one) for one in values if names_a_currency(one.path)]
+    named = [_readable(one) for one in values if _is_a_currency(one)]
     return named + [code for one in amounts for code in _codes(one)]
 
 
@@ -171,11 +207,13 @@ def fields_of(arguments: Mapping[str, Any]) -> PaymentFields:
     values = _values(read)
     said = [one for one in values if may_be_an_amount(one.path)]
     amounts = [one for one in said if _is_number(one.value)]
-    return PaymentFields(
+    found = PaymentFields(
         amount=amounts,
         currency=_currencies(values, amounts),
         recipient=_on("recipient", values),
         paid_from=_on("paid_from", values),
         no_number=list(filter(_is_no_number, said)),
         not_read=list(chain.from_iterable(closed for _, closed in read)),
+        not_assigned=[],
     )
+    return found._replace(not_assigned=_rest(read, list(chain(*found))))
