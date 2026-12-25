@@ -638,6 +638,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T345 [US1] ARBORA-FLEET-R101.16 Planned: removal deletes the record through DeregisterServer.
 - [ ] T9122 [US1] ARBORA-FLEET-R101.30 Every server that the deployment names is served as soon as its handshake succeeds.
 - [ ] T9492 [US1] ARBORA-FLEET-R101.30.1 Decide the first answer of each server in one state machine.
+- [ ] T9560 [US1] ARBORA-FLEET-R101.30.2 Ask a server whose pack arbora holds for its release first.
   - Files: `arbora/fleet/first_answer_machine.py`, `arbora/fleet/fleet_start.py`.
   - Docs: n/a: no new way to use arbora
 - [ ] T9123 [US1] ARBORA-FLEET-R101.31 The cost of one fleet call does not grow with the fleet.

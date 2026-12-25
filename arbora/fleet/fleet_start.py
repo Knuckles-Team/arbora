@@ -8,10 +8,11 @@ holds up no other one; it is tried again with a longer limit until it answers.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import threading
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from functools import partial
 from typing import Any
 
@@ -22,9 +23,17 @@ from arbora.fleet.configured_fleet import (
     configured_registrations,
     is_configured,
 )
+from arbora.fleet.evidence_first import (
+    ReleaseEvent,
+    ReleaseFirst,
+    ReleaseState,
+    install_release_first,
+    known_release,
+)
 from arbora.fleet.first_answer_machine import AnswerEvent, AnswerState, FirstAnswers
 from arbora.fleet.handed_packs import HandedPacks
 from arbora.fleet.listener_key import key_refused, take_replaced_key
+from arbora.fleet.release_proof import EVIDENCE, failed_proof, proven_evidence
 from arbora.fleet.server_registry import install_registry_view, registry_view
 from arbora.observability.boot_phases import boot_mark
 from arbora.observability.start_machine import ArboraStart, StartEvent
@@ -36,6 +45,8 @@ logger = logging.getLogger(__name__)
 
 #: How many handshakes run at the same time.
 WIDTH = 32
+#: How many servers give their lists for the comparison at the same time.
+COMPARE_WIDTH = 8
 #: How long the first try of one server may take, and each later one. A dead address
 #: refuses at once; the limit is for a server that accepts and then says nothing.
 FIRST_LIMIT_S = 10.0
@@ -88,6 +99,12 @@ class FleetStart:
         self._loop: asyncio.AbstractEventLoop | None = None
         #: What each server said so far; the onboarding waits for it.
         self.answers = FirstAnswers()
+        #: The servers whose pack arbora holds; they show their release first.
+        self.release_first = ReleaseFirst(known_release)
+        self._compare_slots = asyncio.Semaphore(COMPARE_WIDTH)
+        #: Set once every server had its first try; the comparisons wait for that.
+        self._all_tried = asyncio.Event()
+        self._tries: asyncio.TaskGroup | None = None
         #: Holds the releases this start has checked, for the pass that records them.
         self.release_recorder: Any = None
 
@@ -102,7 +119,14 @@ class FleetStart:
             self._loop.call_soon_threadsafe(self._stopped.set)
 
     async def _settled(self, name: str) -> None:
-        """What follows once the server is served, such as the proof of its release.
+        """What follows once the server is served, such as the proof of its release."""
+        if self.release_first.is_unproven(name):
+            await self._proves_first(name)
+        else:
+            await self._settles(name)
+
+    async def _settles(self, name: str) -> None:
+        """Prove a server that told its lists.
 
         After the last pause the onboarding passes go on trying.
         """
@@ -114,6 +138,77 @@ class FleetStart:
             if done:
                 return
             done = await self._settles_after(name, pause_s)
+
+    async def _proves_first(self, name: str) -> None:
+        """Prove a server that showed its release only; its lists are compared later.
+
+        A proof that cannot be made yet holds nobody up: the server tells everything now.
+        """
+        await self._try_to_settle(name)
+        if failed_proof(name):
+            self.release_first.fire(name, ReleaseEvent.REFUSE)
+            self.answers.fire(name, AnswerEvent.ANSWER)
+        elif proven_evidence(name):
+            self.release_first.fire(name, ReleaseEvent.PROVEN)
+            self._go_on(self._compared(name))
+        else:
+            self.release_first.fire(name, ReleaseEvent.OTHER)
+            await self._asks_in_full(name)
+
+    async def _asks_in_full(self, name: str) -> None:
+        if await self._answers(name, FIRST_LIMIT_S, self._later_slots):
+            await self._settles(name)
+        else:
+            self._go_on(self._again(name))
+
+    def _go_on(self, work: Coroutine[Any, Any, None]) -> None:
+        assert self._tries is not None  # nosec B101 - only while the start runs
+        self._tries.create_task(work)
+
+    async def _compared(self, name: str) -> None:
+        """Have a proven server tell its lists; the onboarding compares them (R041.29)."""
+        await self._all_tried.wait()
+        pause_s = PAUSE_S
+        while self._may_try(name):
+            self.release_first.fire(name, ReleaseEvent.COMPARE)
+            evidence = await self._tells_its_lists(name)
+            if evidence is not None:
+                await self._hand_over(name, evidence)
+                return
+            self.release_first.fire(name, ReleaseEvent.NO_ANSWER)
+            self.answers.move(name, AnswerEvent.NO_ANSWER, AnswerState.ASKING)
+            if await self._stops_within(pause_s):
+                return
+            pause_s = min(pause_s * 2, LAST_PAUSE_S)
+        self._leaves(name)
+
+    async def _tells_its_lists(self, name: str) -> str | None:
+        """The release that came with the lists; ``None`` when the server is silent."""
+        self.packs.want_of(name)
+        async with self._compare_slots:
+            info = await self._mux.probe_server(name, timeout=LATER_LIMIT_S)
+        if not info.get("error"):
+            return str(info.get(EVIDENCE) or "")
+        # The proof still counts; a kept failure would take it from the tools.
+        self._mux.probe.keep_release(name, proven_evidence(name))
+        return None
+
+    async def _hand_over(self, name: str, evidence: str) -> None:
+        """The pass compares now; a server that changed its release is proven again."""
+        if evidence and evidence == proven_evidence(name):
+            self.answers.fire(name, AnswerEvent.ANSWER)
+            return
+        self.release_first.fire(name, ReleaseEvent.OTHER)
+        await self._settled(name)
+
+    def _leaves(self, name: str) -> None:
+        """The server is not asked any more: arbora stops, or no longer serves it."""
+        if self._stopped.is_set():
+            self.answers.move(name, AnswerEvent.STOP, AnswerState.SILENT)
+            return
+        self.release_first.leave(name)
+        self.answers.move(name, AnswerEvent.NO_ANSWER, AnswerState.ASKING)
+        self.answers.move(name, AnswerEvent.LEAVE, AnswerState.SILENT)
 
     async def _settles_after(self, name: str, pause_s: float) -> bool:
         """Whether nothing is left to try for a served server, after a pause."""
@@ -131,9 +226,37 @@ class FleetStart:
     ) -> bool:
         # A kept failure would be returned instead of a new try.
         self._mux._probe_cache.pop(name, None)
-        async with slots:
-            info = await self._mux.probe_server(name, timeout=limit_s)
+        async with self._turn(name, slots):
+            ask = {True: self._shows_its_release, False: self._tells_all}
+            return await ask[self.release_first.is_unproven(name)](name, limit_s)
+
+    @contextlib.asynccontextmanager
+    async def _turn(self, name: str, slots: asyncio.Semaphore) -> AsyncIterator[None]:
+        """A place; none is needed for a server that a call waits for."""
+        place = asyncio.ensure_future(slots.acquire())
+        wanted = asyncio.ensure_future(self.release_first.wanted(name))
+        try:
+            await asyncio.wait({place, wanted}, return_when=asyncio.FIRST_COMPLETED)
+            yield
+        finally:
+            wanted.cancel()
+            if not place.cancel():
+                slots.release()
+
+    async def _tells_all(self, name: str, limit_s: float) -> bool:
+        info = await self._mux.probe_server(name, timeout=limit_s)
         return not info.get("error")
+
+    async def _shows_its_release(self, name: str, limit_s: float) -> bool:
+        """Ask for the release only; one that arbora does not know is asked for all."""
+        evidence = await self._mux.probe.read_release(name, limit_s)
+        if evidence is None:
+            return False
+        if self.release_first.is_known(name, evidence):
+            self._mux.probe.keep_release(name, evidence)
+            return True
+        self.release_first.fire(name, ReleaseEvent.OTHER)
+        return await self._tells_all(name, limit_s)
 
     def _may_try(self, name: str) -> bool:
         """Whether the server is still served and has not refused its listener key."""
@@ -141,13 +264,15 @@ class FleetStart:
 
     async def _again(self, name: str) -> None:
         """Go on with a server that did not answer its first try."""
-        self.answers.fire(name, AnswerEvent.NO_ANSWER)
+        self.release_first.move(name, ReleaseEvent.NO_ANSWER, ReleaseState.PROVING)
+        self.answers.move(name, AnswerEvent.NO_ANSWER, AnswerState.ASKING)
         await self._until_it_answers(name)
 
     async def _with_its_new_key(self, name: str) -> None:
         """Ask a server again that had refused its key."""
         if self.answers.state(name) is AnswerState.GONE:
             self.answers.fire(name, AnswerEvent.RETURN)
+            self.release_first.move(name, ReleaseEvent.RETURN, ReleaseState.GONE)
             await self._until_it_answers(name)
 
     async def _until_it_answers(self, name: str) -> None:
@@ -159,7 +284,7 @@ class FleetStart:
                 await self._settled(name)
                 return
             pause_s = min(pause_s * 2, LAST_PAUSE_S)
-        self.answers.end(name, stopped=self._stopped.is_set())
+        self._leaves(name)
 
     async def _stops_within(self, seconds: float) -> bool:
         try:
@@ -208,9 +333,12 @@ class FleetStart:
         """Ask every configured server at once; then only those that did not answer."""
         self._loop = asyncio.get_running_loop()
         names, began = list(self._mux.load_catalog()), time.monotonic()
+        self.release_first.expect(names)
+        install_release_first(self.release_first)
         self.answers.expect(names)
         self.packs.wanted = True
         async with asyncio.TaskGroup() as tries:
+            self._tries = tries
 
             async def serve(name: str) -> str | None:
                 missing = await self._first(name)
@@ -223,6 +351,7 @@ class FleetStart:
             asked = [tries.create_task(serve(name)) for name in names]
             left = [name for name in await asyncio.gather(*asked) if name]
             self.packs.wanted = False
+            self._all_tried.set()
             self._start.tell(StartEvent.ASKED_FLEET)
             boot_mark("fleet_asked")
             logger.log(
@@ -265,6 +394,7 @@ class FleetStart:
                 logger.exception("the handshakes of the configured servers stopped")
             finally:  # nobody waits for a start that has ended
                 self.answers.stop()
+                self.release_first.stop()
 
         threading.Thread(
             target=carry_errors(run), name="fleet-start", daemon=True
@@ -365,7 +495,7 @@ def start_configured_fleet(
 async def settle_server(multiplexer: Any, name: str) -> bool:
     """Prove the release of a served connector, or record an outside server's texts."""
     from arbora.fleet.release_gate import installed_gate
-    from arbora.fleet.release_proof import EVIDENCE, note_check
+    from arbora.fleet.release_proof import note_check
     from arbora.fleet.server_class import policy_for
 
     if not policy_for(name).sends_arbora_credentials:
@@ -391,7 +521,7 @@ async def _prove_release(gate: Any, name: str, evidence: str) -> bool:
     """Prove one release; ``False`` when a later try can still succeed."""
     from scion_sdk.runner.errors import ReleaseVerificationError
 
-    from arbora.fleet.release_proof import failed_proof, prove
+    from arbora.fleet.release_proof import prove
 
     try:
         await prove(gate, name, evidence)

@@ -23,6 +23,7 @@ from arbora.fleet.catalog_items import CatalogItem, FleetCatalog
 from arbora.fleet.catalog_sources import CombinedFleetSource, SdkRead
 from arbora.fleet.configured_fleet import learn_registration
 from arbora.fleet.engine_standing import EngineStanding, Part, Standing
+from arbora.fleet.evidence_first import wait_for_proofs
 from arbora.fleet.multiplexer_ops import (
     CoverageEndpoints,
     CoverageRegistry,
@@ -37,7 +38,7 @@ from arbora.fleet.multiplexer_ops import (
     UnadmittedServers,
 )
 from arbora.fleet.pin_store import PinStore
-from arbora.fleet.release_proof import known_facts
+from arbora.fleet.release_proof import has_told_its_lists, known_facts
 from arbora.fleet.server_report import serving_names
 from arbora.fleet.session_loads import SessionLoads
 
@@ -179,8 +180,8 @@ class ProbePrimer:
 
         Nothing is asked in the name of a person after their request has ended.
         """
-        kept = self._mux._probe_cache.get(server)
-        return _good(kept) and not self._asks_as_the_person(server)
+        told = has_told_its_lists(self._mux._probe_cache.get(server))
+        return told and not self._asks_as_the_person(server)
 
     def _keep_last_good(self, server: str, previous: Any) -> None:
         if _good(previous) and not _good(self._mux._probe_cache.get(server)):
@@ -349,7 +350,12 @@ def compose_multiplexer_ops(
     async def live() -> Mapping[str, Mapping[str, Any]]:
         return await _cached_protocol(mux)
 
-    prime = probe_primer(mux)
+    primer = probe_primer(mux)
+
+    async def prime(servers: Iterable[str]) -> None:
+        named = _named(servers)
+        await wait_for_proofs(named)
+        await primer(named)
 
     def drop_probe(server: str) -> None:
         # ARBORA-FLEET-R040.3: a redeployed connector's cached probe is stale.
@@ -421,7 +427,7 @@ def compose_multiplexer_ops(
         native_name=native_name,
         read_item=read_item,
         prime=prime,
-        refresh=prime.refresh,
+        refresh=primer.refresh,
         pin_store=pin_store,
         coverage_registry=coverage_registry,
         coverage_endpoints=coverage_endpoints,

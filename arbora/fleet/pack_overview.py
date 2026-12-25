@@ -89,22 +89,31 @@ class PackOverview:
 
     def __init__(self) -> None:
         self._asked: asyncio.Task[dict[str, Any]] | None = None
+        self._taken: set[str] = set()
 
     def ask(self, client: Any, tenant_id: str, graph: str) -> None:
         """Ask the engine now; the comparisons wait for this one answer."""
         self._asked = asyncio.create_task(read_overview(client, tenant_id, graph))
+        self._taken = set()
 
-    async def take(self, connector: str) -> Any | None:
-        """The state of one pack; ``None`` when it has to be read alone."""
+    async def rows(self) -> dict[str, Any]:
+        """Every row, for a look that uses none up; empty when there is no answer."""
         if self._asked is None:
-            return None
+            return {}
         try:
-            rows = await asyncio.shield(self._asked)
+            return await asyncio.shield(self._asked)
         except Exception:  # each connector then reads its own state
             logger.warning("the overview of the packs is not readable", exc_info=True)
             self._asked = None
+            return {}
+
+    async def take(self, connector: str) -> Any | None:
+        """The state of one pack; ``None`` when it has to be read alone."""
+        rows = await self.rows()
+        if connector in self._taken:
             return None
-        return rows.pop(connector, None)
+        self._taken.add(connector)
+        return rows.get(connector)
 
     def close(self) -> None:
         """The pass is over; what it did not use is old."""

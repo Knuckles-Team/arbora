@@ -34,6 +34,7 @@ from arbora.fleet.child_transport import (
     _CURRENT_DISCOVERY_BINDING,
 )
 from arbora.fleet.configured_fleet import note_first_sight
+from arbora.fleet.evidence_first import asks_for_the_proof
 from arbora.fleet.local_skill_catalog import (
     build_local_skill_catalog,
     missing_core_pack_names,
@@ -47,6 +48,7 @@ from arbora.fleet.person_questions import LIVE_QUESTION_S, PersonQuestions, Told
 from arbora.fleet.release_proof import (
     EVIDENCE,
     PER_PERSON,
+    RELEASE_ONLY,
     note_live_effects,
     proven_evidence,
     read_evidence,
@@ -223,6 +225,11 @@ def _tenant_local_discovery_binding() -> _typing.Any | None:
         return None
 
 
+def _with_lists(info: dict | None) -> dict | None:
+    """The kept answer; none for a server that has shown its release only."""
+    return None if (info or {}).get(RELEASE_ONLY) else info
+
+
 class FleetProbe:
     """Probes each fleet server and caches what it harvested.
 
@@ -351,7 +358,7 @@ class FleetProbe:
         return {
             server: info
             for server, info in self._probe_cache.items()
-            if not info.get(PER_PERSON)
+            if not info.keys() & {PER_PERSON, RELEASE_ONLY}
         }
 
     def _resident(self, server_name: str, info: dict) -> dict:
@@ -524,7 +531,7 @@ class FleetProbe:
         :meth:`_cache_probe`): each question to it is asked live, as that person."""
         if self.asks_as_the_person(server_name):
             return None
-        return self.kept_fresh(server_name, now)
+        return _with_lists(self.kept_fresh(server_name, now))
 
     def kept_fresh(self, server_name: str, now: float | None = None) -> dict | None:
         """What the process keeps of the server, while it is inside the TTL."""
@@ -535,7 +542,12 @@ class FleetProbe:
             now = time.time()
         if (now - info.get("probed_at", now)) > self._probe_ttl():
             return None
-        return info
+        return self._with_known_tools(server_name, info)
+
+    def _with_known_tools(self, server_name: str, info: dict) -> dict | None:
+        """The answer, unless it is a release whose tools the engine does not hold."""
+        known = not info.get(RELEASE_ONLY) or self._rows_in_engine(server_name)
+        return info if known else None
 
     @staticmethod
     def _probe_age_and_staleness(
@@ -655,9 +667,34 @@ class FleetProbe:
         """The answer of one server; one that answers each person is asked within the
         bounds of :class:`PersonQuestions`. See :meth:`_probe_now`."""
         question = partial(self._probe_now, server_name, force, timeout)
-        if not self.asks_as_the_person(server_name):
-            return await question()
-        return await self.questions.ask(server_name, question, force=force)
+        with asks_for_the_proof():
+            if not self.asks_as_the_person(server_name):
+                return await question()
+            return await self.questions.ask(server_name, question, force=force)
+
+    async def read_release(self, server_name: str, limit_s: float) -> str | None:
+        """The release evidence of a connector and nothing else; ``None``: no answer."""
+        cfg = self._load_catalog()[server_name]
+
+        async def ask() -> str:
+            async with self.transport.own_session(server_name, cfg) as session:
+                return await read_evidence(server_name, session)
+
+        try:
+            with asks_for_the_proof(), self.transport.instructions_apart():
+                return await within_own_time(ask(), limit_s)
+        except Exception:  # it is asked again
+            logger.warning("%s did not show its release", server_name, exc_info=True)
+            return None
+
+    def keep_release(self, server_name: str, evidence: str) -> None:
+        """Keep that the server answered with this release; its lists are not known."""
+        self._probe_cache[server_name] = {
+            "error": None,
+            "probed_at": time.time(),
+            EVIDENCE: evidence,
+            RELEASE_ONLY: True,
+        }
 
     async def effects_for_the_caller(
         self, server_name: str

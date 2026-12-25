@@ -18,8 +18,9 @@ def newly_through(
     multiplexer: Any, report: OnboardingReport, fleet: Collection[str]
 ) -> set[str]:
     """The connectors that a pass got through and that the running catalog lacks."""
-    through = {*report.onboarded, *report.renewed, *report.imported} & set(fleet)
-    return through - set(multiplexer.admitted_connectors())
+    through = {*report.onboarded, *report.renewed, *report.imported}
+    known = (through | report.recorded) & set(fleet)
+    return known - set(multiplexer.admitted_connectors())
 
 
 def _nothing_new(

@@ -42,12 +42,23 @@ class HandedPacks:
         self._max_bytes = max_bytes
         self._lock = threading.Lock()
         self._kept: OrderedDict[str, tuple[str, bytes]] = OrderedDict()
-        #: Only the first handshakes ask; a later probe of a server needs no pack.
+        #: The first handshakes ask; a later probe of a server needs no pack.
         self.wanted = False
+        #: The servers whose lists are compared later, each asked once more for its pack.
+        self._later: set[str] = set()
+
+    def want_of(self, server: str) -> None:
+        """The next question to this server also asks for its pack."""
+        self._later.add(server)
+
+    def _wants(self, server: str) -> bool:
+        asked = self.wanted or server in self._later
+        self._later.discard(server)
+        return asked
 
     async def ask(self, server: str, session: Any) -> bytes | None:
         """The file, when this start wants it; a server without one is no fault."""
-        if not self.wanted:
+        if not self._wants(server):
             return None
         try:
             return await _file(session)

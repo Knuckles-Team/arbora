@@ -260,7 +260,10 @@ async def _admit_configured(
     session: Any, _label: str, policy: Any
 ) -> Mapping[str, Any]:
     """A configured server is served without a proof; a changed one loses its proof."""
+    from arbora.fleet.evidence_first import refuse_unproven
     from arbora.fleet.release_proof import drop_changed_proof
+
+    refuse_unproven(policy.registration.name)
 
     states = {True: "changed", False: "configured"}
     changed = await drop_changed_proof(policy.registration.name, session)
