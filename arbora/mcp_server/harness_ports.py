@@ -62,6 +62,7 @@ def build_host_ports(
     from arbora.agent_host.port_backends import TERMINALS
     from arbora.agent_runs import decide_run, record_run_event
     from arbora.api.domain.agent_host.host_port_adapters import bind_host_ports
+    from arbora.core.tool_work import tool_scope
     from arbora.current_plan_publication import publication_scope
     from arbora.fleet import client_toolsets
     from arbora.fleet.gated_model import model_resolver
@@ -100,6 +101,7 @@ def build_host_ports(
         "tool_client": partial(client_toolsets.open_tool_client, config=host.config),
         "keepalive": partial(harness_host.keepalive, host.authority),
         "probe": HostProbeProvider(slot.current),
+        "tool_scope": tool_scope,
     }
     if services is None:
         return bind_host_ports(**base, checkpoint_store=store, events=record_events)

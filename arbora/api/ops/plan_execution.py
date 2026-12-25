@@ -24,6 +24,7 @@ from arbora.api.ops.plan_fleet_steps import (
 from arbora.core.run_bounds import RunBounds, within_bounds
 from arbora.core.run_end import end_of
 from arbora.core.settings import RuntimeConfig
+from arbora.core.tool_work import current_tool_work
 
 
 def _task_call(task: Mapping[str, Any]) -> Any:
@@ -197,7 +198,12 @@ def _run_request(plan: Mapping[str, Any], run_id: str, ports: Any) -> Any:
     from meristem.graph import RunRequest
 
     extra = {} if ports is None else {"ports": ports}
-    return RunRequest(task=plan["output_task_id"], run_id=run_id, **extra)
+    return RunRequest(
+        task=plan["output_task_id"],
+        run_id=run_id,
+        outer=current_tool_work(),
+        **extra,
+    )
 
 
 def _ports_with_caller(plan: Mapping[str, Any], ports: Any) -> Any:

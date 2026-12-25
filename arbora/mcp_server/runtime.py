@@ -47,7 +47,7 @@ import json
 import logging
 import re
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from functools import partial
 from typing import TYPE_CHECKING, Any, cast
 
@@ -454,6 +454,21 @@ async def _call_native_intent(
     for an MCP client. Each call is one ``tool_call`` RunEvent naming the op
     and, for ``fleet.call``, the connector tool.
     """
+    from arbora.mcp_server.patient_calls import settled
+
+    async def once(asked: Mapping[str, Any]) -> Any:
+        return await _native_intent_answer(name, verb, run_id, dict(asked))
+
+    payload = await settled(once, kwargs)
+    if run_id:
+        _emit_native_intent_event(name, run_id, kwargs, payload, emit)
+    return payload
+
+
+async def _native_intent_answer(
+    name: str, verb: Any, run_id: str, kwargs: dict[str, Any]
+) -> Any:
+    """One try of the call, after the question whether the run may still act."""
     import uuid as _uuid
 
     from arbora.agent_runs import require_run_effect
@@ -465,10 +480,7 @@ async def _call_native_intent(
         use_request_ref(f"run:{run_id or '-'}:{_uuid.uuid4().hex}"),
         native_call_origin_scope(run_id),
     ):
-        payload = await _intent_answer(name, verb, kwargs)
-    if run_id:
-        _emit_native_intent_event(name, run_id, kwargs, payload, emit)
-    return payload
+        return await _intent_answer(name, verb, kwargs)
 
 
 async def _intent_answer(name: str, verb: Any, kwargs: dict[str, Any]) -> Any:

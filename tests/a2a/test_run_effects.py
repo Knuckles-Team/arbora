@@ -59,7 +59,7 @@ PORTS = {
     "run_history": "unbound",
     "run_checkpoints": "unbound",
     "media_resolver": "unbound",
-    "tool_scope": "unbound",
+    "tool_scope": "reads",
 }
 
 
