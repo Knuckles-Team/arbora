@@ -202,7 +202,7 @@ async def test_a_connector_that_declares_nothing_is_named_as_what_to_update() ->
 
 async def test_what_is_left_out_is_named_before_a_text_with_a_secret() -> None:
     many = {f"a{i}": i for i in range(260)}
-    door = await _paying(({**PAID, **many, "order": "to=bob"}, {"order.key"}))
+    door = await _paying(({"order": "to=bob", **PAID, **many}, {"order.key"}))
     refused = await _refused(door, "person:one", mfa_at_ms=NOW)
     assert "more than an approval can show" in refused.details["next_step"]
     assert "as an object" not in refused.details["next_step"]
