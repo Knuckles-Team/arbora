@@ -10,7 +10,10 @@ from typing import Any
 import pytest
 
 from arbora.epistemic import EpistemicClientPool
-from arbora.mcp_server.host_start import start_host_processes
+from arbora.mcp_server.host_start import (
+    run_process_startup,
+    start_background_services,
+)
 from arbora.observability.state import Errors
 from tests.test_epistemic_adapter import Client, context
 
@@ -55,7 +58,9 @@ def test_background_services_start_after_process_startup_and_share_the_client() 
     invocation = SimpleNamespace(
         process_startup=process_startup, background_services=[Service()]
     )
-    host = start_host_processes(invocation, Errors())
+    run_process_startup(invocation)
+    assert events == ["startup-used-client"]
+    host = start_background_services(invocation, Errors())
     try:
         assert used.wait(10)
     finally:
@@ -75,6 +80,8 @@ def test_a_host_with_no_background_service_returns_none() -> None:
     invocation = SimpleNamespace(
         process_startup=process_startup, background_services=[]
     )
-    assert start_host_processes(invocation, Errors()) is None
+    run_process_startup(invocation)
+    assert start_background_services(invocation, Errors()) is None
     assert ran == ["startup"]
-    assert start_host_processes(None, Errors()) is None
+    run_process_startup(None)
+    assert start_background_services(None, Errors()) is None

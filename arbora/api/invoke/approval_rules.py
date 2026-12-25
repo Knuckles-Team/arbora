@@ -22,10 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import math
-import time
 from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping
-from types import MappingProxyType
 from typing import Any
 
 from arbora.api.domain.finance.money_operations import MONEY_OPERATIONS
@@ -40,7 +37,6 @@ __all__ = [
     "seed_marker",
     "SeedUnavailable",
     "seed_default_rules",
-    "tenant_seeder",
 ]
 
 logger = logging.getLogger(__name__)
@@ -233,43 +229,3 @@ async def seed_default_rules(
         "kept": len(kept_ops),
         "retry": False,
     }
-
-
-#: The pause after a seed that stopped.
-SEED_PAUSE_S = 60.0
-_PAUSE_AFTER = MappingProxyType({True: math.inf, False: SEED_PAUSE_S})
-
-
-def tenant_seeder(
-    send: Callable[[str, dict[str, Any], str], Awaitable[Any]],
-    operations: Iterable[Any],
-    clock: Callable[[], float] = time.monotonic,
-) -> Callable[[str], Awaitable[None]]:
-    """``seed(tenant)``: seed a tenant once per process, the first time its gate is read.
-
-    A tenant graph is created by whoever first uses the tenant, not by a start of this
-    process, so the seed cannot run only for the start-up tenant. The seed is attempted
-    again only after ``SEED_PAUSE_S``: a seed that stops is logged as an error and not
-    repeated before every later gate question. Without the seed the strict default gate
-    applies.
-    """
-    ops = tuple(operations)
-    #: When the seed of a tenant may run again; never after one that succeeded.
-    next_at: dict[str, float] = {}
-    locks: dict[str, asyncio.Lock] = {}
-
-    async def seed(tenant: str) -> None:
-        if clock() < next_at.get(tenant, 0.0):
-            return
-        async with locks.setdefault(tenant, asyncio.Lock()):
-            if clock() < next_at.get(tenant, 0.0):
-                return
-            next_at[tenant] = clock() + SEED_PAUSE_S
-
-            async def bound(method: str, params: dict[str, Any]) -> Any:
-                return await send(method, params, tenant)
-
-            done = await seed_default_rules(bound, tenant, ops)
-            next_at[tenant] = _PAUSE_AFTER[done["seeded"]] + clock()
-
-    return seed

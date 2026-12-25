@@ -28,9 +28,11 @@ from functools import partial
 from typing import Any
 
 from arbora.access.action_policy import ActionPolicies
+from arbora.api.invoke.approval_seeding import TenantSeeds
 from arbora.core.environment import read_env
 from arbora.core.settings import RuntimeConfig
 from arbora.identity.ports import BrowserBoundaryFactory, web_page
+from arbora.mcp_server.approval_seed import add_approval_rules
 from arbora.mcp_server.served_background import (
     _background_services,
     _chained_startup,
@@ -56,6 +58,7 @@ from arbora.mcp_server.served_schema import (
     validate_provider_schema,
 )
 from arbora.mcp_server.startup_publications import (
+    _bound_to_process,
     _publication_probes,
     _with_startup_publications,
 )
@@ -1247,8 +1250,10 @@ def compose_served_invocation(
         config, bindings, runtime=runtime, service_claims=service_claims, graph=graph
     )
     bypass = _bypass_of(authority, bindings, runtime, graph)
+    seeds = TenantSeeds(gate_send, registry)
     services = build_invoke_services(
         gate_send=gate_send,
+        seeds=seeds,
         registry=registry,
         runtime=runtime,
         plans=leases.store(
@@ -1331,6 +1336,15 @@ def compose_served_invocation(
 
         services.hooks.bind(host_hook_invoker(services, hook_caller))
     health_probes = _publication_probes(bindings, publications)
+    # A fresh store holds no approval rule, so every destructive, admin and money plan
+    # would refuse for ever: the defaults go in once arbora serves (ARBORA-HOST-R051.3).
+    health_probes["approval_seed"] = add_approval_rules(
+        publications,
+        seeds,
+        lambda: str(session().tenant),
+        services.approvals,
+        partial(_bound_to_process, session),
+    )
     outbox_runner = (bindings or {}).get("outbox_runner")
     if outbox_runner is not None:
         health_probes["outbox_consumers"] = outbox_runner.probe

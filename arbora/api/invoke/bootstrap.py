@@ -360,6 +360,15 @@ def build_operation_runtime(
     )
 
 
+def _seeded_gate_reader(gate_send: Any, seeds: Any, registry: Any) -> Any:
+    """Read the gates; the host seeds its own tenant and shares ``seeds`` with it."""
+    from arbora.api.invoke.approval_seeding import TenantSeeds
+    from arbora.api.invoke.gate_class import engine_gate_reader
+
+    seeds = seeds or TenantSeeds(gate_send, registry)
+    return engine_gate_reader(gate_send, seeds.ensure)
+
+
 def build_invoke_services(
     *,
     registry: Registry,
@@ -369,6 +378,7 @@ def build_invoke_services(
     process_audit: ProcessAudit,
     config: RuntimeConfig,
     gate_send: Any = None,
+    seeds: Any = None,
     admission_sources: tuple[Any, Any] = (None, None),
     **changes: Any,
 ) -> InvokeServices:
@@ -383,11 +393,8 @@ def build_invoke_services(
     check_person_clients(config)
     audit = EgAuditAdapter(process_audit)
     if gate_send is not None:
-        from arbora.api.invoke.approval_rules import tenant_seeder
-        from arbora.api.invoke.gate_class import engine_gate_reader
-
-        seed = tenant_seeder(gate_send, registry)
-        changes = {"gate_reader": engine_gate_reader(gate_send, seed), **changes}
+        reader = _seeded_gate_reader(gate_send, seeds, registry)
+        changes = {"gate_reader": reader, **changes}
     # ARBORA-OPS-R009.6: the operator hooks are validated against the registry
     # here; an invalid configuration stops the host start (``hook_invalid``).
     changes.setdefault("hooks", load_hooks(registry))

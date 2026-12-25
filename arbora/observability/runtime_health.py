@@ -679,6 +679,23 @@ def start_field(report: Mapping[str, Any]) -> dict[str, Any]:
     return {}
 
 
+def content_field(report: Mapping[str, Any]) -> dict[str, Any]:
+    """What ``/health/ready`` says while arbora's own content is not there (R051.2).
+
+    Prompts, resources and skills are refused then, so "ready" alone would say too much.
+    """
+    for check in report.get("checks") or ():
+        if isinstance(check, Mapping) and check.get("name") == "installed_content":
+            detail = check.get("detail")
+            state = detail.get("state") if isinstance(detail, Mapping) else None
+            return {"content": state} if state in _CONTENT_NOT_THERE else {}
+    return {}
+
+
+#: Loaded content is there: the first request hands it over.
+_CONTENT_NOT_THERE = frozenset({"waiting", "loading", "failed"})
+
+
 def pending_publications(report: Mapping[str, Any]) -> int:
     """How many components of its own the host has still to publish."""
     for check in report.get("checks") or ():
@@ -1041,13 +1058,17 @@ def identity_readiness(health: HealthState) -> dict[str, Any]:
     }
 
 
+#: The route is open to everybody: only a name of the closed set gets out.
+_SEED_STATES = frozenset({"not_attempted", "seeding", "seeded", "retry"})
+
+
 def approval_seed_state(report: Mapping[str, Any]) -> str | None:
-    """``seeded``, ``retry`` or ``failed`` from the ``approval_seed`` check, else ``None``."""
+    """The name of the state in the ``approval_seed`` check, else ``None``."""
     for check in report.get("checks") or ():
         if isinstance(check, Mapping) and check.get("name") == "approval_seed":
             detail = check.get("detail")
             state = detail.get("approval_seed") if isinstance(detail, Mapping) else None
-            return state if state in ("seeded", "retry", "failed") else None
+            return state if state in _SEED_STATES else None
     return None
 
 

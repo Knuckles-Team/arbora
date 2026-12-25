@@ -800,6 +800,7 @@ def _build_server(
         from arbora.observability.runtime_health import (
             approval_seed_state,
             collect_health_async,
+            content_field,
             failing_checks,
             identity_readiness,
             is_overall_healthy,
@@ -836,6 +837,7 @@ def _build_server(
         # Reported, never gating (ARBORA-HOST-R051): arbora serves people while it
         # still publishes components of its own.
         body.update(publications_field(report) | start_field(report))
+        body.update(content_field(report))
         catalog = host.caches.warmup.state()
         if catalog is not None:
             # Reported, never gating (ARBORA-FLEET-R078): arbora serves while

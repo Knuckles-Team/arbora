@@ -35,7 +35,7 @@ from arbora.api.invoke.gate_class import (
     GateClass,
     GateReader,
     GateResolution,
-    resolve_gate,
+    current_gate,
 )
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import _common
@@ -140,7 +140,7 @@ async def _removal_weakens(
     rule is compared with that one; any other operation falls back to the strict default.
     """
     parent = parent_class(kind)
-    next_gate = None if parent is None else await resolve_gate(reader, parent, tenant)
+    next_gate = None if parent is None else await current_gate(reader, parent, tenant)
     if next_gate is None or next_gate.source == "default":
         return weakens(existing, role=None, quorum=1, gate_class=None, expiry_ms=None)
     if next_gate.source == "none":
@@ -163,7 +163,8 @@ async def gate_subject(
     kind = str(params.get("action_kind", ""))
     if not kind:
         return op_id
-    existing = await resolve_gate(reader, kind, tenant)
+    # A rule that cannot be read is not "no rule": the change then waits.
+    existing = await current_gate(reader, kind, tenant)
     if op_id == "approvals.rules.remove":
         changed = await _removal_weakens(kind, existing, reader, tenant)
     else:

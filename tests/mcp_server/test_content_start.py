@@ -173,3 +173,24 @@ async def test_the_skills_methods_are_announced_before_the_content_is_there(
         assert SKILLS_EXTENSION in str(client.server_capabilities)
         assert host.content.state is S.WAITING
     assert host.content.probe()["status"] == "ok"
+
+
+@pytest.mark.spec("ARBORA-HOST-R051.2")
+@pytest.mark.parametrize("state", ContentState)
+def test_ready_names_content_that_is_not_there(state: ContentState) -> None:
+    """Loaded content is there: the first request hands it over."""
+    from arbora.observability.runtime_health import content_field
+
+    there = state in (ContentState.LOADED, ContentState.SERVED)
+    check = {"name": "installed_content", "detail": {"state": state.value}}
+    report = {"checks": [{"name": "engine"}, check]}
+    assert content_field(report) == ({} if there else {"content": state.value})
+
+
+@pytest.mark.spec("ARBORA-HOST-R051.2")
+def test_ready_says_nothing_that_it_does_not_know() -> None:
+    from arbora.observability.runtime_health import content_field
+
+    check = {"name": "installed_content", "detail": {"state": "/a/path"}}
+    assert content_field({"checks": [check]}) == {}
+    assert content_field({"checks": []}) == {}

@@ -125,6 +125,19 @@ class StartupPublications:
         }
 
 
+def _bound_to_process(
+    session: Callable[[], Any], publish: Callable[[], Awaitable[Any]]
+) -> Callable[[], Awaitable[Any]]:
+    """``publish`` with the session of the process, on a thread that has none."""
+    from arbora.security.session import use_session
+
+    async def attempt() -> None:
+        with use_session(session()):
+            await publish()
+
+    return attempt
+
+
 def _with_startup_publications(
     bindings: Mapping[str, Any] | None,
     pool: Any,
@@ -138,15 +151,7 @@ def _with_startup_publications(
     They run beside the server, where nothing has bound a session, so each try binds
     the one of the process (ARBORA-HOST-R051).
     """
-    from arbora.security.session import use_session
-
-    def bound_to_process(publish: Callable[[], Awaitable[Any]]) -> Any:
-        async def attempt() -> None:
-            with use_session(session()):
-                await publish()
-
-        return attempt
-
+    bound_to_process = partial(_bound_to_process, session)
     publications = StartupPublications()
     if bindings is None:
         return None, publications

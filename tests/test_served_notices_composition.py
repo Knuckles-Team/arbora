@@ -234,6 +234,13 @@ def test_the_start_that_arbora_waits_for_publishes_nothing(
     asyncio.run(invocation.process_startup())
     assert published == []
     assert invocation.publication_waits("shipped_agents")
+    # ARBORA-HOST-R051.3: nobody has read a rule yet, and the report says so.
+    assert invocation.publication_waits("approval_rules")
+    seed = invocation.health_probes["approval_seed"]()
+    assert (seed["status"], seed["detail"]["approval_seed"]) == (
+        "degraded",
+        "not_attempted",
+    )
 
     publications = invocation.background_services[0]
     tries = iter([False] * 3 + [True] * 9)
