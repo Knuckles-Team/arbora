@@ -652,6 +652,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T9494 [US1] ARBORA-FLEET-R067.4 The list of components is read again only for a connector whose pack has changed. Size: M, 1 PR, 5 hours.
 - [ ] T9488 [US1] ARBORA-FLEET-R101.42 What one process takes from a connector counts in every process. Size: S, 1 PR, 3 hours.
 - [ ] T9489 [US1] ARBORA-FLEET-R101.43 Only who could use a tool learns why nobody can use it now. Size: S, 1 PR, 2 hours.
+- [x] T9539 [US1] ARBORA-FLEET-R101.52 What a connector said before it was replaced decides about no call. Size: S, 1 PR, 3 hours.
 - [ ] T9490 [US1] ARBORA-FLEET-R101.44 A Python child loads no module from the folder in which arbora runs. Size: S, 1 PR, 1 hour.
 - [ ] T9491 [US1] ARBORA-FLEET-R101.45 A running call ends when its connector is switched off. Size: M, 1 PR, 6 hours.
 - [ ] T9492 [US1] ARBORA-FLEET-R101.46 Calls of one person to one connector share a session. Size: M, 1 PR, 8 hours.

@@ -379,9 +379,9 @@ async def test_an_answer_dropped_by_the_merge_does_not_end_a_read() -> None:
 @pytest.mark.spec("ARBORA-FLEET-R101.31")
 def test_an_answer_dropped_by_the_merge_does_not_end_the_shared_view() -> None:
     class Answer(dict[str, Any]):
-        def get(self, *asked: Any) -> Any:
+        def keys(self) -> Any:
             cache.pop("gone", None)
-            return super().get(*asked)
+            return super().keys()
 
     cache: dict[str, Any] = {"one": Answer(), "gone": Answer(), "two": Answer()}
     probe: Any = SimpleNamespace(_probe_cache=cache)

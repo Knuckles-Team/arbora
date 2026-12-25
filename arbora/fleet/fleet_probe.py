@@ -49,9 +49,13 @@ from arbora.fleet.release_proof import (
     EVIDENCE,
     PER_PERSON,
     RELEASE_ONLY,
+    is_late,
+    is_unread,
     note_live_effects,
     proven_evidence,
     read_evidence,
+    release_seen,
+    served_release,
 )
 from arbora.fleet.settled_effects import counted_effects
 from arbora.security.log_redaction import redact_for_log
@@ -302,7 +306,9 @@ class FleetProbe:
             return {}
         return {"definition_digests": external_definitions(server_name, info)[1]}
 
-    def _cache_probe(self, server_name: str, info: dict) -> dict:
+    def _cache_probe(
+        self, server_name: str, info: dict, asked: int | None = None
+    ) -> dict:
         """Stamp ``probed_at`` (epoch seconds) and store ONE probe result.
 
         Every write to ``self._probe_cache`` goes through here so age/staleness
@@ -320,13 +326,21 @@ class FleetProbe:
         info["probed_at"] = time.time()
         info.update(self.transport.instruction_fields(server_name))
         info.update(self._definition_fields(server_name, info))
+        # A late answer of the release before is not kept; nobody is judged by it.
+        if not is_late(server_name, info, asked):
+            self._keep(server_name, info)
+        return info
+
+    def _keep(self, server_name: str, info: dict) -> None:
         if self.asks_as_the_person(server_name):
             self._keep_without_lists(server_name, info)
-            return info
+        else:
+            self._keep_with_lists(server_name, info)
+
+    def _keep_with_lists(self, server_name: str, info: dict) -> None:
         note_first_sight(server_name, info)
         note_live_effects(server_name, info)
         self._probe_cache[server_name] = self._resident(server_name, info)
-        return info
 
     def _present_release(self, server_name: str) -> tuple[_typing.Any, ...]:
         """Where a server is, what it last served and what of that is proven."""
@@ -568,10 +582,22 @@ class FleetProbe:
         age_s = round(now - info.get("probed_at", now), 3)
         return age_s, bool(info.get("stale")) or age_s > ttl
 
+    async def _relist_unread(self, server_name: str) -> None:
+        """Read the tools again when the server can be another one than at the mount."""
+        if is_unread(server_name):
+            await self._mounts()._relist_live_child(server_name)
+
+    async def _relist_changed(self, server_name: str, evidence: str) -> None:
+        """Read the tools again when the server serves another release than before."""
+        if served_release(server_name) not in {"", evidence}:
+            await self._mounts()._relist_live_child(server_name)
+
     async def _live_child_probe(self, server_name: str) -> dict:
         """The probe answer for an ALREADY-MOUNTED child — read from its live
         session rather than paying a fresh connect."""
         session = self._live_primary_session(server_name)
+        asked = release_seen(server_name)
+        await self._relist_unread(server_name)
         (
             resources,
             templates,
@@ -581,6 +607,7 @@ class FleetProbe:
             family_errors,
         ) = await self._probe_protocol_families(server_name, session)
         evidence = await read_evidence(server_name, session)
+        await self._relist_changed(server_name, evidence)
         info: dict[str, _typing.Any] = {
             "tools": self._mounts()._live_tools_for_server(server_name),
             "resources": resources,
@@ -592,7 +619,7 @@ class FleetProbe:
             EVIDENCE: evidence,
             "error": None,
         }
-        result = self._cache_probe(server_name, info)
+        result = self._cache_probe(server_name, info, asked)
         self._record_discovery_binding(
             server_name, result, _tenant_local_discovery_binding()
         )
@@ -833,9 +860,10 @@ class FleetProbe:
                     _close_runtime_child_policy(runtime_policy)
                     self._child_policy_admitted_tools.pop(server_name, None)
 
+        asked = release_seen(server_name)
         with self.transport.instructions_apart():
             info, discovery_binding = await _run_bounded_probe(_probe, probe_to)
-            result = self._cache_probe(server_name, info)
+            result = self._cache_probe(server_name, info, asked)
         if discovery_binding is not None and info.get("error") is None:
             self._record_discovery_binding(server_name, result, discovery_binding)
         return result

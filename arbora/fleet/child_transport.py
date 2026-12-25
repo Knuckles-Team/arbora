@@ -94,6 +94,7 @@ mcp_types = mcp_types_module()
 StdioServerParameters = _mcp.StdioServerParameters
 
 
+# release-gate: a name only; who calls it is an opener of its own
 stdio_client = _mcp.stdio_client
 
 

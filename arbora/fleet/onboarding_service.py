@@ -453,7 +453,7 @@ def handshake_catalog_digest(
 ) -> str:
     """A content digest of the served lists and the data-source declaration.
 
-    Covers each tool (name and input schema), prompt (name, description,
+    Covers each tool (name, input schema and annotations, in which its effect travels), prompt (name, description,
     arguments, tags, meta) and resource (uri, mime type) the server lists, plus
     the body of ``connector://resources``. The ``serverInfo`` version is not an
     input: a release that changes nothing served changes nothing here.
@@ -464,6 +464,9 @@ def handshake_catalog_digest(
             return item.model_dump(mode="json", by_alias=True, exclude_none=True)
         return str(item)
 
+    def said(annotations: Any) -> Any:
+        return dump(annotations) if annotations else None
+
     return _digest_rows(
         {
             "tools": sorted(
@@ -471,6 +474,7 @@ def handshake_catalog_digest(
                     str(getattr(t, "name", "")),
                     getattr(t, "inputSchema", None),
                     getattr(t, "meta", None) or getattr(t, "_meta", None),
+                    said(getattr(t, "annotations", None)),
                 )
                 for t in tools
             ),

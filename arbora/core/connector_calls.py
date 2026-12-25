@@ -8,6 +8,7 @@ and threads that the operation starts copy the context and share the same mark.
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -15,10 +16,13 @@ from dataclasses import dataclass
 
 __all__ = [
     "ConnectorMark",
+    "bound_release",
+    "bound_tool",
     "connector_asked",
     "connector_mark",
     "error_text_logged",
     "mark_connector_call",
+    "same_tool",
 ]
 
 
@@ -70,3 +74,22 @@ def connector_asked() -> bool:
     """Whether the running operation asked a connector."""
     found = _mark.get()
     return found is not None and found.asked
+
+
+def bound_tool(definition: str, release: str) -> str:
+    """What a plan of a connector call is bound to: the tool, and the release that has it.
+
+    ``release`` is the evidence that the connector serves, or empty for one without any.
+    """
+    served = hashlib.sha256(release.encode()).hexdigest() if release else ""
+    return f"{definition}@{served}"
+
+
+def bound_release(binding: str) -> str:
+    """The part of a binding that names the release; empty when it names none."""
+    return binding.partition("@")[2]
+
+
+def same_tool(issued: str, now: str) -> bool:
+    """Whether two bindings name the same definition, whatever release it is from."""
+    return issued.partition("@")[0] == now.partition("@")[0]

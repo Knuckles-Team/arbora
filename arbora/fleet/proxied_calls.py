@@ -145,6 +145,15 @@ def _refused_unsent(changed: str) -> MCPCallToolResult:
     )
 
 
+async def _changed_for_tool(server: str, listed: _typing.Any) -> str:
+    """What changed for a call of the tool as the open session lists it now."""
+    from arbora.fleet.gateway_ops import changed_since_admission
+
+    if listed is None:
+        return "the connector no longer offers this tool"
+    return await changed_since_admission(server, listed)
+
+
 async def _refused_before_the_send(
     call: _typing.Awaitable[MCPCallToolResult],
 ) -> MCPCallToolResult:
@@ -1081,17 +1090,16 @@ class ProxiedCalls:
         session: _typing.Any,
         original_name: str,
         arguments: dict[str, _typing.Any],
+        descriptor: _typing.Any,
     ) -> tuple[str, MCPCallToolResult | None]:
         """The voucher of the call, or why nothing may be sent now."""
-        from arbora.fleet.gateway_ops import changed_since_admission
-
         try:
             voucher = await voucher_for(
                 self._fleet.voucher_keys, session, original_name, arguments
             )
         except ProofRefused as refused:
             return "", _refused_unproven(server_name, refused)
-        changed = await changed_since_admission()
+        changed = await _changed_for_tool(server_name, descriptor)
         return voucher, _refused_unsent(changed) if changed else None
 
     async def _invoke_oauth_tool(
@@ -1135,7 +1143,7 @@ class ProxiedCalls:
                 before_oauth_provider_call,
             )
         voucher, refused = await self._vouched(
-            server_name, session, original_name, arguments
+            server_name, session, original_name, arguments, descriptor
         )
         if refused is not None:
             return refused

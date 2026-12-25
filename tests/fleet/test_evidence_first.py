@@ -15,6 +15,7 @@ import pytest
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.fleet import evidence_first, fleet_start, settled_effects
 from arbora.fleet.catalog_composition import probe_primer
+from arbora.fleet.catalog_items import CatalogItem
 from arbora.fleet.configured_fleet import (
     ConfiguredRegistry,
     ConfiguredView,
@@ -46,6 +47,7 @@ from arbora.fleet.release_proof import (
     recorded_effects,
     release_fields,
     release_refused,
+    tool_effect,
 )
 from arbora.fleet.server_registry import install_registry_view
 from tests.fleet._support import serving_start
@@ -507,6 +509,24 @@ def test_effects_of_a_pack_without_its_release_end_the_recorded_release(
     [seen] = registry.written
     assert (seen.pack_release, seen.pack_digest) == ("", "")
     assert view.recorded_release("one") == ("", "")
+
+
+@pytest.mark.parametrize(("served", "effect"), [("a", "read"), ("b", "destructive")])
+def test_the_stored_pack_counts_for_the_release_that_its_record_names(
+    view: ConfiguredView, served: str, effect: str
+) -> None:
+    """A start asks no tool again for the pack of a release that it has proven."""
+    view.keep_proof(view.get("one"), _evidence(served))
+    look = CatalogItem(
+        id="fleet:tool:one/look",
+        kind="tool",
+        name="look",
+        server="one",
+        annotations={"readOnlyHint": True, "destructiveHint": False},
+    )
+    merged = {look.id: look}
+    settled_effects.with_settled_effects(merged, {"one": {"look": "read"}})
+    assert tool_effect(merged[look.id]) == effect
 
 
 def test_a_release_counts_only_at_the_address_of_its_record(

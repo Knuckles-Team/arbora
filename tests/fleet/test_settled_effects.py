@@ -222,6 +222,8 @@ async def test_what_a_server_declares_counts_until_the_catalog_has_its_new_pack(
     assert await door.effect() == "destructive"
     door.pack = _pack(wipe="destructive")
     assert await door.effect() == "destructive"
+    settle_effects("one")
+    assert await door.effect() == "destructive"
     assert not view.live_effects  # the pack says it itself now
 
 
@@ -275,6 +277,9 @@ async def test_a_connector_that_begins_to_answer_per_person_is_judged_again(
     _proven(tmp_path)
     door = _Door(tmp_path, _pack(wipe="read"))
     settle_effects("one", "an older release")
+    # The present release says of itself that the tool only reads.
+    said = {"tools": [{"name": "wipe", "annotations": HINTS["read"]}]}
+    release_proof.note_live_effects("one", said | {release_proof.EVIDENCE: _evidence()})
     assert await door.effect() == "read"
     door.alone = True
     assert await door.effect() == "destructive"
@@ -360,6 +365,9 @@ async def test_the_pack_of_a_release_that_came_after_the_proof_waits(
         "code": "RELEASE_CHANGED",
         "verified": False,
     }
+    # The status names the same: the proof of the release before does not stay.
+    assert release_proof.proven_evidence("crm") == ""
+    assert release_proof.release_proofs()["crm"]["state"] != "proven"
     # The next pass proves the release that is served by then, and reads its pack.
     item = await onboarding.prepare(ENDPOINT, auth=None)
     assert item is not None and item.evidence == _evidence("b")

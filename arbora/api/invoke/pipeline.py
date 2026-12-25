@@ -750,7 +750,14 @@ async def _plan_not_usable(call: _Call) -> OpError | None:
     waits = await approval_wait(call)
     if waits is not None:
         return waits
-    return await _plan_binding_fault(call)
+    return _before_use(await _live_plan_refusal(call))
+
+
+def _before_use(refused: OpError | None) -> OpError | None:
+    """The refusal of a plan that nobody has used yet: one for a used plan names no reason."""
+    if refused is None or _is_mismatch(refused):
+        return refused and OpError("PLAN_MISMATCH")
+    return refused if refused.details.get("reason") else None
 
 
 async def _cleared(call: _Call, approved: bool) -> OpError | None:
@@ -972,18 +979,29 @@ async def _unacquired(
     return OpError(code, {"audit_ref": audit_ref})
 
 
+#: What a conflict in the journal can come from beside a key that was used before.
+_PLAN_CONFLICTS: Mapping[str, str] = MappingProxyType(
+    {code: code for code in ("PLAN_MISMATCH", "UNAVAILABLE")}
+)
+
+
 async def _conflict_code(call: _Call) -> str:
-    fault = await _plan_binding_fault(call)
-    return "INVALID_ARGUMENT" if fault is None else fault.code
-
-
-async def _plan_binding_fault(call: _Call) -> OpError | None:
-    """Why the plan of the call does not stand for this request, or ``None``.
+    """The code of a call whose key has another request.
 
     A plan reference keys the journal, so a changed request under a plan that is
     still live is a changed plan binding, not a replayed key. A plan that can not
     be read says neither, so the call is refused as unavailable.
     """
+    refused = await _live_plan_refusal(call)
+    return _PLAN_CONFLICTS.get(getattr(refused, "code", ""), "INVALID_ARGUMENT")
+
+
+def _is_mismatch(refused: OpError) -> bool:
+    return refused.code == "PLAN_MISMATCH"
+
+
+async def _live_plan_refusal(call: _Call) -> OpError | None:
+    """Why the plan does not fit this call; one with a reason is of a plan never used."""
     if call.plan_ref is None:
         return None
     binding = bind_plan(
@@ -994,8 +1012,7 @@ async def _plan_binding_fault(call: _Call) -> OpError | None:
     except Exception:
         _logger.warning("the plan of a call can not be read", exc_info=True)
         return OpError("UNAVAILABLE", {"reason": "the plan can not be read"})
-    changed = refusal is not None and refusal.code == "PLAN_MISMATCH"
-    return OpError("PLAN_MISMATCH") if changed else None
+    return cast("OpError | None", refusal)
 
 
 async def _reserve_authorized_call(call: _Call) -> Reserved | OpResult | OpError:

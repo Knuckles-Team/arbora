@@ -94,7 +94,7 @@ def test_unconfigured_server_refuses(monkeypatch: pytest.MonkeyPatch, tmp_path) 
 
 def test_a_call_without_the_view_of_the_host_refuses() -> None:
     """The process environment is no substitute for it (ARBORA-HOST-R039.11)."""
-    with pytest.raises(FleetToolCallError, match="no host configuration"):
+    with pytest.raises(FleetToolCallError, match="HOST_CONFIG_MISSING"):
         run_coroutine(
             call_fleet_tool(
                 read_only=False,

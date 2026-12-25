@@ -53,8 +53,15 @@ __all__ = [
     "confirmed_effects",
     "declared_effects",
     "drop_changed_proof",
+    "served_release",
+    "waits_for_its_pack",
+    "drop_replaced_proof",
     "failed_proof",
     "is_proven",
+    "is_late",
+    "is_replaced",
+    "release_seen",
+    "is_unread",
     "keep_proof",
     "known_effect",
     "note_catalog",
@@ -73,6 +80,7 @@ __all__ = [
     "fleet_faults",
     "release_fields",
     "stated_effects",
+    "states_more",
     "release_refused",
     "unproven",
     "with_known_effect",
@@ -158,7 +166,7 @@ def is_proven(server: str, info: Mapping[str, Any]) -> bool:
     view = configured_view()
     if view is None or not is_configured(server):
         return True
-    evidence = str(info.get(EVIDENCE) or "")
+    evidence = _told_release(info)
     return bool(evidence) and view.proven_evidence(server) == evidence
 
 
@@ -419,21 +427,56 @@ def keep_proof(server: str, evidence: str) -> None:
         publish_fleet_faults(fleet_faults())
 
 
-async def _still_serves(server: str, session: Any, known: str) -> bool:
-    """Whether the server serves this evidence; one failed read alone says nothing."""
+def served_release(server: str) -> str:
+    """The release that arbora knows a connector by: the proven one, or the last seen.
+
+    Empty while it was not read since it changed, and for a server without evidence.
+    """
+    view = configured_view()
+    if view is None:
+        return ""
+    return view.proven_evidence(server) or view.served.get(server, "")
+
+
+def waits_for_its_pack(server: str) -> bool:
+    """Whether the proven release is another one than that of the last pack.
+
+    Until then the pack is of the release before, so it does not say what the tools do.
+    """
+    view = configured_view()
+    if view is None:
+        return False
+    proven = view.proven_evidence(server)
+    return bool(proven) and not view.is_pack_release(server, proven)
+
+
+async def _serves_now(server: str, session: Any, known: str) -> str:
+    """The evidence that the server serves; one failed read alone says nothing."""
     first = await read_evidence(server, session)
-    return first == known or await read_evidence(server, session) == known
+    return first if first == known else await read_evidence(server, session)
 
 
 async def drop_changed_proof(server: str, session: Any) -> bool:
-    """Drop the proof of a server that now serves another release; whether it did."""
-    view = configured_view()
-    known = view.proven_evidence(server) if view is not None else ""
-    if view is None or not known or await _still_serves(server, session, known):
+    """Drop what is known of a server that now serves another release; whether it does.
+
+    Without a proof it is the release of the last answer: its list is as old.
+    """
+    known = served_release(server)
+    now = await _serves_now(server, session, known) if known else ""
+    if now == known:
         return False
-    logger.warning("%s serves another release than the proven one", server)
-    view.drop_proof(server)
+    drop_replaced_proof(server, known, now)
     return True
+
+
+def drop_replaced_proof(server: str, evidence: str, now: str = "") -> None:
+    """Drop the proof of ``evidence``: the server was seen to serve the release ``now``."""
+    view = configured_view()
+    if view is None or not evidence or served_release(server) != evidence:
+        return
+    logger.warning("%s serves another release than before", server)
+    view.note_replaced(server, evidence, now)
+    view.drop_proof(server)
 
 
 async def release_refused(server: str, reason: str, took_s: float = 0.0) -> None:
@@ -594,18 +637,89 @@ def has_told_its_lists(info: Mapping[str, Any] | None) -> bool:
     return not (said.get("error") or said.get(RELEASE_ONLY))
 
 
+def _told_release(info: Mapping[str, Any]) -> str:
+    """The release evidence in an answer; empty without one."""
+    return str(info.get(EVIDENCE) or "")
+
+
+def is_replaced(server: str, info: Mapping[str, Any]) -> bool:
+    """Whether this answer is of a release that the connector no longer serves.
+
+    An answer without evidence can be such a one too (ARBORA-FLEET-R101.52).
+    """
+    view = configured_view()
+    before = view.replaced.get(server, ()) if view is not None else ()
+    return bool(before) and _told_release(info) in {"", *before}
+
+
+def release_seen(server: str) -> int:
+    """How often arbora learned something new about the release of this server."""
+    view = configured_view()
+    return view.release_seen.get(server, 0) if view is not None else 0
+
+
+def is_late(server: str, info: Mapping[str, Any], asked: int | None) -> bool:
+    """Whether an answer is of a former release and tells nothing about the present one.
+
+    ``asked`` is :func:`release_seen` from before the question. When nothing was learned
+    since, a former release in the answer means that the server went back to it.
+    """
+    if not is_replaced(server, info):
+        return False
+    now = _told_release(info)
+    view = configured_view()
+    if view is None or not now or asked != release_seen(server):
+        return True
+    known = served_release(server)
+    logger.warning("%s serves a former release again", server)
+    view.note_replaced(server, known, now)
+    view.drop_proof(server)
+    return False
+
+
+def _pack_counts(server: str, info: Mapping[str, Any]) -> bool:
+    """Whether the pack of the release that gave this answer says what its tools do."""
+    return is_proven(server, info) and not waits_for_its_pack(server)
+
+
+def _session_counts(server: str) -> bool:
+    """Whether what a connector's own session states counts beside what arbora holds."""
+    settled = bool(proven_evidence(server)) and not waits_for_its_pack(server)
+    own = policy_for(server).server_class is ServerClass.CONNECTOR
+    return own and is_configured(server) and not settled
+
+
+def states_more(server: str, tool: Any, agreed: str) -> str:
+    """The effect that the open session states for ``tool``, when it is stricter.
+
+    Only while no pack of the proven release counts: then what the connector says now
+    does, and the list that the call was judged by can be older (ARBORA-FLEET-R101.52).
+    """
+    if not _session_counts(server):
+        return ""
+    stated = _effect(_own_effect(getattr(tool, "annotations", None)))
+    order = EFFECT_ORDER.index
+    return stated if order(stated) > order(agreed) else ""
+
+
 def note_live_effects(server: str, info: Mapping[str, Any]) -> None:
-    """Keep the effect each tool declares now, until the release is proven.
+    """Keep the effect each tool declares now, until the pack of its release is in.
 
     The engine holds the rows of a connector with a pack, so a probe keeps none. Without
     this a stricter new declaration would not be seen (ARBORA-FLEET-R101.27).
     """
     view = configured_view()
-    if view is None or not has_told_its_lists(info) or not is_configured(server):
+    if view is None or not has_told_its_lists(info):
         return
-    if not is_proven(server, info):
+    view.served[server] = _told_release(info)
+    if _answer_counts(server, info):
         view.live_effects[server] = declared_effects(info)
         view.proof_mark = object()
+
+
+def _answer_counts(server: str, info: Mapping[str, Any]) -> bool:
+    """Whether what a connector says of itself counts, as its pack does not yet."""
+    return is_configured(server) and not _pack_counts(server, info)
 
 
 def declared_effects(info: Mapping[str, Any]) -> dict[str, str]:
