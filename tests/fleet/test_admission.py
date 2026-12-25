@@ -23,6 +23,7 @@ TABLE: tuple[tuple[dict[str, Any], Admission], ...] = (
     ({"switched_off": True}, Admission.SWITCHED_OFF),
     ({"release": "RELEASE_DIGEST_MISMATCH"}, Admission.RELEASE_REFUSED),
     ({"missing": ("env://TOKEN",)}, Admission.SETTINGS_MISSING),
+    ({"listener_key": "LISTENER_KEY_REFUSED"}, Admission.KEY_REFUSED),
 )
 
 

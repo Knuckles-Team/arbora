@@ -146,6 +146,9 @@ class ServerRegistration(_Closed):
     #: Environment names to values; a sensitive name must hold a reference.
     env: dict[str, str] = Field(default_factory=dict)
     auth: DeclaredAuth = Field(default_factory=DeclaredAuth)
+    #: The setting with the key that the server asks of every caller, as a reference
+    #: (ARBORA-FLEET-R101.48).
+    listener_key_ref: str = ""
     #: The private hosts this one server may reach; empty keeps the protection.
     allowed_private_hosts: tuple[str, ...] = ()
     kind: Kind = "pending"
@@ -205,6 +208,7 @@ class ServerRegistration(_Closed):
             _check_hosts,
             _check_env,
             _check_effects,
+            _check_listener_key,
         ):
             check(self)
 
@@ -235,6 +239,7 @@ class ServerRegistration(_Closed):
             cfg["transport"] = self.transport
             if self.allowed_private_hosts:
                 cfg["allowed_private_hosts"] = list(self.allowed_private_hosts)
+            cfg |= _named_key(self.listener_key_ref)
             if self.auth.kind == "header" and self.auth.header and self.auth.secret_ref:
                 cfg["headers"] = {self.auth.header: self.auth.secret_ref}
             if self.auth.kind == "oauth":
@@ -253,7 +258,18 @@ class ServerRegistration(_Closed):
             tuple(sorted(self.env.items())),
             self.auth.model_dump_json(),
             self.allowed_private_hosts,
+            self.listener_key_ref,
         )
+
+
+def _named_key(reference: str) -> dict[str, str]:
+    return {"listener_key_ref": reference} if reference else {}
+
+
+def _check_listener_key(registration: ServerRegistration) -> None:
+    named = registration.listener_key_ref
+    if named and not (registration.url and _REF.fullmatch(named)):
+        raise ValueError("listener_key_ref is a reference, for a server with a url")
 
 
 def _check_endpoint(registration: ServerRegistration) -> None:
@@ -321,6 +337,8 @@ class ServerRegistryView:
         #: What keeps the fleet from its full state, by source, for the operator
         #: (ARBORA-FLEET-R101.18). Readiness and ``fleet.status`` report it.
         self.faults: dict[str, str] = {}
+        #: The servers whose listener key is refused or missing, with the code.
+        self.listener_keys: dict[str, str] = {}
         #: The recorded servers of the fleet file that it names no longer.
         self.gone: frozenset[str] = frozenset()
 
@@ -330,6 +348,8 @@ class ServerRegistryView:
             self.loaded = True
 
     def put(self, registration: ServerRegistration) -> None:
+        """Take a new record; its server may be tried again with its key."""
+        self.listener_keys.pop(registration.name, None)
         with self._lock:
             self._by_name[registration.name] = registration
 
@@ -807,6 +827,7 @@ def _from_file_entry(
                 "name": name,
                 "env": _entry_env(entry),
                 "auth": _entry_auth(entry),
+                "listener_key_ref": _entry_key(entry),
                 "allowed_private_hosts": _entry_hosts(entry),
                 "refused": _entry_refused(entry),
                 "kind": "connector" if name in connectors else "pending",
@@ -860,13 +881,26 @@ def _entry_auth(entry: Mapping[str, Any]) -> DeclaredAuth:
     return DeclaredAuth()
 
 
+def _entry_key(entry: Mapping[str, Any]) -> str:
+    """The named setting of a server with a url; a literal key is not taken."""
+    named = entry.get("listener_key_ref")
+    return str(named) if entry.get("url") and _is_reference(named) else ""
+
+
+def _refused_key(entry: Mapping[str, Any]) -> list[str]:
+    named = entry.get("listener_key_ref")
+    return ["listener_key_ref"] if named and not _entry_key(entry) else []
+
+
 def _entry_refused(entry: Mapping[str, Any]) -> tuple[str, ...]:
     """The names of the secret-bearing inputs a file entry gave as literals.
 
     A literal secret is never taken. Its name is kept so the server row and the
     log can say what to give as a reference instead.
     """
-    return tuple(sorted((*_refused_env(entry), *_refused_headers(entry))))
+    return tuple(
+        sorted((*_refused_env(entry), *_refused_headers(entry), *_refused_key(entry)))
+    )
 
 
 def _is_reference(value: Any) -> bool:

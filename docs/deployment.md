@@ -224,6 +224,22 @@ Pass each host with `--allowed-private-host` and `setup-config
 engine-admission` prints the value under `arbora_config`. A connector entry
 can also name its own host in `allowed_private_hosts`.
 
+A connector that listens on a network port can demand a key of every caller. Start the
+connector with the key in its setting `MCP_LISTENER_KEY`, and name the Arbora setting that
+holds the same key in the connector's entry:
+
+```json
+{"mcpServers": {"my-connector": {
+  "url": "http://127.0.0.1:8101/mcp",
+  "listener_key_ref": "env://MY_CONNECTOR_LISTENER_KEY"
+}}}
+```
+
+The reference can also be `vault://PATH` or `secret://NAME`. Arbora sends the key to this
+address only. When the key is missing or wrong, only this connector is refused, and
+`fleet.servers` says so. Correct the key, then use `fleet.server.enable`. The key is no
+sign-in: who may use the connector is decided as without it.
+
 `tests/test_real_boot.py` runs these steps against a real engine.
 
 ## The key for reviewed calls

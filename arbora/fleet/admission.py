@@ -27,6 +27,7 @@ class Admission(StrEnum):
     SWITCHED_OFF = "switched_off"
     RELEASE_REFUSED = "release_refused"
     SETTINGS_MISSING = "settings_missing"
+    KEY_REFUSED = "listener_key_refused"
     ADMITTED = "admitted"
 
 
@@ -44,6 +45,8 @@ class Facts:
     release: str = ""
     #: The settings that the deployment does not give the connector.
     missing: tuple[str, ...] = ()
+    #: Why the listener key does not open the connector.
+    listener_key: str = ""
 
     def __or__(self, other: Facts) -> Facts:
         """What both know together."""
@@ -138,6 +141,14 @@ ADMISSION_ORDER: Final = (
         lambda facts: facts.missing,
         "the connector lacks settings that its entry names",
         "An operator gives arbora these settings and starts it again.",
+    ),
+    _Rule(
+        Admission.KEY_REFUSED,
+        lambda facts: facts.listener_key,
+        "the listener key of the connector is missing or wrong",
+        "An operator corrects the key in the setting that the entry of the connector "
+        "names, then an administrator uses fleet.server.enable.",
+        lambda facts: facts.listener_key,
     ),
 )
 _ADMITTED: Final = Verdict(Admission.ADMITTED)

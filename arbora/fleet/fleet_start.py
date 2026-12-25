@@ -23,6 +23,7 @@ from arbora.fleet.configured_fleet import (
     configured_registrations,
     is_configured,
 )
+from arbora.fleet.listener_key import key_refused
 from arbora.fleet.server_registry import install_registry_view, registry_view
 from arbora.observability.boot_phases import boot_mark
 from arbora.security.error_surface import carry_errors
@@ -142,13 +143,15 @@ class FleetStart:
             info = await self._mux.probe_server(name, timeout=limit_s)
         return not info.get("error")
 
+    def _may_try(self, name: str) -> bool:
+        """Whether the server is still served and has not refused its listener key."""
+        return name in self._mux.load_catalog() and not key_refused(name)
+
     async def _again(self, name: str) -> None:
         """Try one server until it answers, is no longer served, or arbora stops."""
         self._told(name, False)
         pause_s = PAUSE_S
-        while (
-            not await self._stops_within(pause_s) and name in self._mux.load_catalog()
-        ):
+        while not await self._stops_within(pause_s) and self._may_try(name):
             if await self._answers(name, LATER_LIMIT_S, self._later_slots):
                 logger.info("the configured server %s answered", name)
                 self._firsts[name] = Future()  # known again after the proof

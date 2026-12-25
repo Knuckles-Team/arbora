@@ -710,7 +710,12 @@ class ChildRuntime:
         return True
 
     def _log_reconnect_failure(self, exc: BaseException) -> None:
-        """Log a reconnect failure without exposing provider-owned details."""
+        """Log a reconnect failure without exposing provider-owned details.
+
+        A refusal that no new try can change uses up the whole restart budget.
+        """
+        final = bool(getattr(exc, "final", False))
+        self._restart_times.extend([time.monotonic()] * final * (self.max_restarts + 1))
         logger.warning(
             "Reconnect to child server failed (%s: %s)",
             type(exc).__name__,

@@ -11,6 +11,7 @@ import pytest
 from arbora.api.domain.fleet import acceptance
 from arbora.api.ops import fleet as fleet_ops
 from arbora.api.ops.ports import PORTS_BINDING, OperationPorts
+from arbora.core.settings import RuntimeConfig
 from arbora.fleet.acceptance_source import OnboardingAcceptance
 from arbora.security.operation_result import OpResult
 
@@ -31,6 +32,8 @@ class Gateway:
 
 class Onboarding:
     """The connector's own pack digest equals the engine's only for ``alpha``."""
+
+    config = RuntimeConfig()
 
     async def pack_unchanged(self, endpoint: Any, pack: Any) -> bool:
         return endpoint.name == "alpha"

@@ -21,6 +21,7 @@ from mcp.client.session import ClientSession, IncomingMessage, MessageHandlerFnT
 
 from arbora.core.environment import inherited_environment, read_reference
 from arbora.core.settings import RuntimeConfig
+from arbora.fleet.listener_key import ListenerKeyAuth, names_key_refusal
 from arbora.fleet.protocol_compat import mcp_types_module
 
 if _typing.TYPE_CHECKING:
@@ -801,6 +802,8 @@ class ChildTransport:
             from arbora.security.client_credentials import child_auth
 
             _svc_auth = child_auth(headers, self._fleet.config)
+        # The key goes also to a server without arbora's login (ARBORA-FLEET-R101.48).
+        _svc_auth = ListenerKeyAuth(_svc_auth, self._fleet.config)
         use_sse = explicit_transport == "sse" or url.rstrip("/").endswith("/sse")
         if use_sse:
             # D-MTT-1: `_svc_auth` is a local `httpx.Auth` (see
@@ -1231,6 +1234,7 @@ class ChildTransport:
 
         return handler
 
+    @names_key_refusal
     async def _open_one_session(
         self,
         server_name: str,

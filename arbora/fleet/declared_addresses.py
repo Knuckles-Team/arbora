@@ -24,6 +24,7 @@ __all__ = [
     "REFERENCE_HINT",
     "bind_launch_addresses",
     "declares",
+    "same_server",
     "undeclared_inputs",
 ]
 
@@ -34,7 +35,7 @@ _SSE = "/sse"
 _REFERENCE = re.compile(r"^(?:env|vault|secret)://.+$", re.DOTALL)
 _TEMPLATE = re.compile(r"\$\{(?:env:)?([A-Za-z_][A-Za-z0-9_]*)\}")
 #: The parts of a declaration that arbora expands.
-_EXPANDED = ("url", "command", "args", "headers", "env")
+_EXPANDED = ("url", "command", "args", "headers", "env", "listener_key_ref")
 
 #: What an operator changes when a server needs a secret.
 REFERENCE_HINT = (
@@ -94,6 +95,14 @@ def _same_stream(address: Address, named: Address) -> bool:
     if not named[3].endswith(_SSE) or address[:3] != named[:3]:
         return False
     return address[3].startswith(named[3].removesuffix(_SSE) + "/")
+
+
+def same_server(url: str, registered: str) -> bool:
+    """Whether ``url`` is the registered address or a message path of its event stream."""
+    address, named = _address(url), _address(registered)
+    if address is None or named is None:
+        return False
+    return address == named or _same_stream(address, named)
 
 
 def declares(url: str) -> bool:

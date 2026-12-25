@@ -20,7 +20,7 @@ Planned state machine types: `OnboardingState` (`arbora/fleet/onboarding_machine
 
 ## FleetServerRegistration
 
-A generic engine node with id `fleet-server:<name>`. It holds `body_json` and a `revision` that every write compares and sets. Fields of the body: `name`, `kind` (`connector`, `pending` or `external`), `desired` (`enabled`, `disabled` or `removed`), `transport`, `url`, `command`, `args`, `env` (references only for sensitive names), `auth` (`kind`, `header`, `secret_ref`, `oauth_provider`), `allowed_private_hosts`, `approved` (definition digests, including `instructions:`), `effects`, `unattended`, `approved_by`, `refused` (names of seed inputs refused as literal secrets) and `revision`. The body never holds a secret value.
+A generic engine node with id `fleet-server:<name>`. It holds `body_json` and a `revision` that every write compares and sets. Fields of the body: `name`, `kind` (`connector`, `pending` or `external`), `desired` (`enabled`, `disabled` or `removed`), `transport`, `url`, `command`, `args`, `env` (references only for sensitive names), `auth` (`kind`, `header`, `secret_ref`, `oauth_provider`), `listener_key_ref` (a reference), `allowed_private_hosts`, `approved` (definition digests, including `instructions:`), `effects`, `unattended`, `approved_by`, `refused` (names of seed inputs refused as literal secrets) and `revision`. The body never holds a secret value.
 
 ## FleetServerRegistrationEvent
 

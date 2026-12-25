@@ -31,9 +31,10 @@ async def _asked_call(_ctx: Any, call_tool: Any, name: str, arguments: Any) -> A
 
 
 def _service_auth(config: RuntimeConfig) -> Any:
+    from arbora.fleet.listener_key import ListenerKeyAuth
     from arbora.security.client_credentials import child_auth
 
-    return child_auth(None, config)
+    return ListenerKeyAuth(child_auth(None, config), config)
 
 
 def _http_client_factory(trust: Any, default_timeout: float) -> Any:

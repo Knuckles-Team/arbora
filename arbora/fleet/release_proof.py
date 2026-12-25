@@ -437,10 +437,12 @@ def asked_scopes(server: str) -> frozenset[str] | None:
 def known_facts(server: str) -> Facts:
     """What this process knows about the use of a server; nothing without a registry."""
     view = registry_view()
-    found = view.get(server) if view is not None else None
-    if isinstance(view, ConfiguredView):
-        return view.known(server)
-    return found.facts() if found is not None else Facts()
+    if view is None:
+        return Facts()
+    found = view.get(server)
+    said = found.facts() if found is not None else Facts()
+    known = view.known(server) if isinstance(view, ConfiguredView) else said
+    return known | Facts(listener_key=view.listener_keys.get(server, ""))
 
 
 def taken_out(server: str) -> str:
@@ -485,14 +487,21 @@ def _unrecorded() -> list[str]:
     return sorted(name for name, why in late.items() if why)
 
 
+def _keys_refused() -> list[str]:
+    view = registry_view()
+    return sorted(view.listener_keys) if view is not None else []
+
+
 def fleet_faults() -> dict[str, str]:
     """What an operator is alerted to: the registry's faults, a failed proof, a proof
-    that a connector had before and has no more, and damaged records in the engine."""
+    that a connector had before and has no more, damaged records in the engine, and a
+    connector that its listener key does not open."""
     named = {
         "release_failed": _in_state("failed"),
         "release_lost": _in_state(_LOST),
         "release_unrecorded": _unrecorded(),
         "catalog_damaged": _damaged(),
+        "listener_key_refused": _keys_refused(),
     }
     lost = {source: ", ".join(names) for source, names in named.items() if names}
     return registry_faults() | lost

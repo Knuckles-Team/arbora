@@ -31,5 +31,7 @@ class OnboardingAcceptance:
         )
         if recorded is None or endpoint is None:
             return None
-        pack = await _onboarding_capture.capture_server_pack(endpoint)
+        pack = await _onboarding_capture.capture_server_pack(
+            endpoint, auth=_onboarding_capture._child_auth(recorded.config)
+        )
         return bool(await recorded.pack_unchanged(endpoint, pack))
