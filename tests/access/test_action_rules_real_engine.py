@@ -23,8 +23,13 @@ from tests.access.test_governance_writers_real_engine import (
     _engine_process,
     _prepare,
 )
+from tests.test_real_boot import HEAVY_BOOT_TEST_TIMEOUT_S
 
-pytestmark = pytest.mark.spec("ARBORA-OPS-R918.34")
+pytestmark = [
+    pytest.mark.real_boot,
+    pytest.mark.timeout(HEAVY_BOOT_TEST_TIMEOUT_S),
+    pytest.mark.spec("ARBORA-OPS-R918.34"),
+]
 
 COUNT = 250
 
