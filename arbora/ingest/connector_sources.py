@@ -561,6 +561,7 @@ class ConnectorIngestRunner:
                     if declaration.sources
                 }.items()
             }
+        connections = self._fleet.connection_states(caller)
         return {
             server: [
                 self._record(
@@ -573,6 +574,7 @@ class ConnectorIngestRunner:
                         declaration.connector,
                         spec.source_id,
                     ),
+                    connections.get(server),
                 )
                 for spec in declaration.sources
             ]
@@ -581,7 +583,12 @@ class ConnectorIngestRunner:
 
     @staticmethod
     def _record(
-        tenant: str, server: str, connector: str, spec: Any, state: Any
+        tenant: str,
+        server: str,
+        connector: str,
+        spec: Any,
+        state: Any,
+        connection: str | None,
     ) -> IngestSourceRecord:
         return IngestSourceRecord(
             source_id=f"{server}/{spec.source_id}",
@@ -600,6 +607,7 @@ class ConnectorIngestRunner:
             sync_state=state.state,
             sync_reason=(state.last_report or {}).get("reason"),
             sync_engine_code=(state.last_report or {}).get("engine_code"),
+            connector_state=connection,
         )
 
     async def list_sources(
@@ -620,7 +628,10 @@ class ConnectorIngestRunner:
         checkpoints = self._checkpoints(server, caller)
         with _caller_session(caller):
             state, _ = await checkpoints.load(declaration.connector, spec.source_id)
-        return self._record(tenant, server, declaration.connector, spec, state)
+        connection = self._fleet.connection_states(caller).get(server)
+        return self._record(
+            tenant, server, declaration.connector, spec, state, connection
+        )
 
     async def sync_source(
         self,
@@ -871,6 +882,7 @@ class ConnectorIngestRunner:
         """
         declarations = await self._declarations(caller)
         packs = []
+        connections = self._fleet.connection_states(caller)
         sources = await self._records(tenant, declarations.of, caller)
         for server, records in sources.items():
             failed = any(record.state == IngestSourceState.ERROR for record in records)
@@ -881,6 +893,7 @@ class ConnectorIngestRunner:
                     state=(
                         IngestSourceState.ERROR if failed else IngestSourceState.ACTIVE
                     ),
+                    connector_state=connections.get(server),
                 )
             )
         return IngestPackInventory(

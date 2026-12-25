@@ -150,7 +150,7 @@ def _patch_delegation(monkeypatch: pytest.MonkeyPatch) -> None:
     import contextlib
 
     @contextlib.contextmanager
-    def passthrough(_caller: Any) -> Any:
+    def passthrough(_caller: Any, **_: Any) -> Any:
         yield
 
     monkeypatch.setattr("arbora.fleet.gateway_ops._verified_delegation", passthrough)
@@ -515,6 +515,19 @@ async def test_only_a_read_decides_about_a_server_with_secrets_or_taken_out(
     ops: Any = gone._catalog_ops
     ops._standing._known = lambda _server: REFUSED
     assert await gone.declarations(person) == {FULL: None}
+
+
+@pytest.mark.spec("ARBORA-OPS-R020.6.16")
+def test_the_state_of_a_connection_is_the_one_of_the_fleet_status(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_delegation(monkeypatch)
+    gateway, _ = _gateway()
+    ops: Any = gateway._catalog_ops
+    ops._health = lambda: {FULL: {"state": "failed"}, BARE: {}}
+    assert gateway.connection_states(_caller("mcp:discover")) == {FULL: "failed"}
+    with pytest.raises(PermissionError, match="mcp:discover"):
+        gateway.connection_states(_caller())
 
 
 @pytest.mark.spec("ARBORA-OPS-R020.6.16")

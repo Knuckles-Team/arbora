@@ -621,6 +621,32 @@ async def test_new_surface_relays_refuse_anonymous_before_child(local_mode, surf
             )
 
 
+@pytest.mark.spec("ARBORA-OPS-R020.6.16")
+async def test_the_local_person_sees_what_connectors_declare(local_mode) -> None:
+    """The list of the sources reaches no connector, so it needs no sign-in."""
+    from arbora.api.mcp.caller import caller_from_session
+    from arbora.fleet.gateway_ops import ConfirmingTools, FleetGateway
+
+    async def held(_caller):
+        return {"server": "{}"}
+
+    async def unused(*_args, **_kwargs):
+        pytest.fail("a list asked a connector")
+
+    gateway = FleetGateway(
+        tool_for=unused,
+        policy_check=unused,
+        delegated_call=unused,
+        catalog_ops=SimpleNamespace(declarations=held),
+        confirming_tools=ConfirmingTools(),
+    )
+    caller = caller_from_session(anonymous.session(), credential_kind="none")
+    assert await gateway.declarations(caller) == {"server": "{}"}
+    object.__setattr__(caller.session, "policy_version", "foreign")
+    with pytest.raises(PermissionError):
+        await gateway.declarations(caller)
+
+
 @pytest.mark.parametrize("fail", [False, True])
 def test_delegation_restores_context_on_success_and_error(local_mode, fail):
     from arbora.api.mcp.caller import caller_from_session

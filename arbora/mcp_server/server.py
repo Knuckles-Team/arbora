@@ -719,6 +719,9 @@ def mcp_server(
     _configure_telemetry_engine_otel(telemetry)
     boot_mark("telemetry_configured")
     write_env("IS_KG_SERVER", "true")
+    from arbora.mcp_server.shared_modules import load_shared_modules
+
+    load_shared_modules()  # before the first thread
     args, mcp, middlewares = runtime._build_server(
         invocation=invocation, host=host_context
     )

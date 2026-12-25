@@ -914,10 +914,14 @@ class FleetGateway:
         A server that holds secrets is left to :meth:`resources_read`, which decides
         who may read its content (ARBORA-FLEET-R040.5).
         """
-        with _verified_delegation(caller):
+        with _verified_delegation(caller, allow_admitted_anonymous=True):
             found = await self._catalog(caller, "mcp:delegate").declarations(caller)
         secret = self._asked_calls.holds_secrets
         return {name: None if secret(name) else text for name, text in found.items()}
+
+    def connection_states(self, caller: Any) -> dict[str, str]:
+        """The state of arbora's connection to each connector, without a call to any."""
+        return self._catalog(caller, "mcp:discover").connection_states(caller)
 
     async def resources_read(self, caller: Any, *, server: str, uri: str) -> Any:
         ops = self._catalog(caller, "mcp:delegate")

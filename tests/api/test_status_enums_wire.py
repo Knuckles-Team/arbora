@@ -126,6 +126,7 @@ def test_fleet_and_ingest_records_dump_the_old_json() -> None:
         "pack_id": "p",
         "tenant": "t",
         "state": "error",
+        "connector_state": None,
     }
     assert json.loads(
         Freshness(state=FreshnessState("stale"), age_seconds=None).model_dump_json()

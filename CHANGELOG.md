@@ -168,6 +168,8 @@
 
 ### Fixed
 
+- A start no longer ends now and then with `_DeadlockError`, when the import of connectors or the web UI began while arbora still loaded the same library.
+- `ingest.sources.list` and `ingest.packs.list` show in `connector_state` whether arbora has a connection to the connector now, as `fleet.status` does. `state` is about the last sync only.
 - A connector can be used shortly after the engine has projected its pack. Before, a connector that the first read of the catalog lacked appeared only after Arbora's own packs. One that the engine does not show within two minutes is named in the status with `PACK_NOT_SHOWN_IN_TIME`, and Arbora looks for it again after a minute.
 - An approved plan that somebody sent once with other arguments still runs. Before, the refused attempt used up the plan, and the right call answered `UNAVAILABLE`.
 - A call of a connector directly after a start no longer asks a person about a tool that only reads. Until arbora has read the connector, the call answers that it is being read and can be sent again, and the list shows `not_read`.

@@ -84,6 +84,9 @@ class IngestSourceRecord(BaseModel):
     sync_state: str | None = None
     sync_reason: str | None = None
     sync_engine_code: str | None = None
+    #: How arbora's connection to the connector is now, as in ``fleet.status``; ``None``
+    #: when there is none. ``state`` is about the last sync only.
+    connector_state: str | None = None
 
 
 class IngestSourceInventory(BaseModel):
@@ -104,6 +107,9 @@ class IngestPackRecord(BaseModel):
     pack_id: str
     tenant: str
     state: IngestSourceState
+    #: How arbora's connection to the connector is now, as in ``fleet.status``; ``None``
+    #: when there is none. ``state`` is about the last sync only.
+    connector_state: str | None = None
 
 
 class IngestPackInventory(BaseModel):

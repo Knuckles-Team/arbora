@@ -98,7 +98,9 @@ async def _cached_protocol(mux: CachedProbe) -> Mapping[str, Mapping[str, Any]]:
     # A server an operator registered at run time has no started child yet; its
     # probe is served all the same (ARBORA-FLEET-R101.10).
     registered = {*mux.status_snapshot().get("children", {}), *serving_names()}
-    return dict(filter(lambda entry: entry[0] in registered, mux._probe_cache.items()))
+    # A copy: the thread that merges the catalog drops the answers of a changed server.
+    held = dict(mux._probe_cache)
+    return dict(filter(lambda entry: entry[0] in registered, held.items()))
 
 
 #: A server whose probe failed or is never cached (an OAuth-gated child) is

@@ -472,6 +472,15 @@ class MultiplexerOps(PinOperations):
             if await self._loadable(item, caller)
         }
 
+    def connection_states(self, caller: Any) -> dict[str, str]:
+        """The state of each connection as :meth:`status` shows it; nothing is asked."""
+        _require_discover_scope(caller)
+        return {
+            name: str(child["state"])
+            for name, child in self._health().items()
+            if child.get("state")
+        }
+
     async def _require_shown(
         self, caller: Any, family: str, server: str, item: CatalogItem | None
     ) -> None:

@@ -29,7 +29,7 @@ import pytest
 from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import PrincipalRule, Surface
 from tests.api.test_offered_operations_real_engine import _ask_all
-from tests.test_real_boot import HEAVY_BOOT_TEST_TIMEOUT_S, _free_port, _terminate
+from tests.test_real_boot import HEAVY_BOOT_TEST_TIMEOUT_S, _free_ports, _terminate
 
 ROOT = Path(__file__).resolve().parents[2]
 START_LIMIT_S = 240.0
@@ -78,19 +78,24 @@ def _installed(folder: Path) -> Path:
 
 
 class Fresh:
-    """The installed package, started once in an empty home without a setting."""
+    """The installed package, started once in an empty home.
+
+    Its one setting is the port of its engine: the usual one may be taken on a machine
+    that runs another arbora.
+    """
 
     def __init__(self, folder: Path) -> None:
         self.programs = _installed(folder)
         self.home = folder / "home"
         self.home.mkdir()
         self.log = folder / "arbora.log"
-        self.port = _free_port()
+        self.port, engine = _free_ports(2)
         self.url = f"http://127.0.0.1:{self.port}"
         self.env = {
             "HOME": str(self.home),
             "PATH": f"{self.programs}:/usr/bin:/bin",
             "LANG": os.environ.get("LANG", "C.UTF-8"),
+            "ENGINE_LOCAL_PORT": str(engine),
         }
 
     def start(self) -> subprocess.Popen[bytes]:

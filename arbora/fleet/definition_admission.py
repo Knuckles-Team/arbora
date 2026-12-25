@@ -41,7 +41,8 @@ from arbora.fleet.catalog_graph import (
 
 __all__ = ["DefinitionAdmission", "definitions_from_pack", "receipt_triples"]
 
-#: The native loader reads the same documents about ten times as fast.
+#: The native loader builds the same plain types about ten times as fast. It is as safe,
+#: not identical: a few malformed headers, mostly with tabs, are read or refused otherwise.
 _YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 
 _KINDS = frozenset({"tool", "prompt", "skill"})

@@ -17,6 +17,7 @@ from arbora.core.settings import RuntimeConfig
 from arbora.fleet.catalog_sources import CombinedFleetSource, external_definitions
 from arbora.fleet.client_toolsets import open_tool_client
 from arbora.fleet.configured_fleet import ConfiguredView, configured_registrations
+from arbora.fleet.fleet_probe import FleetProbe
 from arbora.fleet.gateway_ops import _attended_confirm
 from arbora.fleet.proxied_calls import _gate_state
 from arbora.fleet.server_class import (
@@ -343,3 +344,41 @@ async def test_the_live_probe_of_a_run_time_registered_server_is_served_before_a
         status_snapshot=lambda: {"children": {}},
     )
     assert set(await _cached_protocol(mux)) == {"fresh"}
+
+
+class _Withdrawing(str):
+    """A server whose kept answer another thread drops while the answers are read."""
+
+    __slots__ = ("cache",)
+
+    def __hash__(self) -> int:
+        getattr(self, "cache", {}).pop("gone", None)
+        return super().__hash__()
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.31")
+async def test_an_answer_dropped_by_the_merge_does_not_end_a_read() -> None:
+    from arbora.fleet.catalog_composition import _cached_protocol
+
+    one, answer = _Withdrawing("one"), {"error": None}
+    cache: dict[str, Any] = {one: answer, "gone": answer, "two": answer}
+    one.cache = cache
+    names = {"one": {}, "gone": {}, "two": {}}
+    mux: Any = SimpleNamespace(
+        status_snapshot=lambda: {"children": names}, _probe_cache=cache
+    )
+    assert {"one", "two"} <= set(await _cached_protocol(mux))
+    assert set(cache) == {"one", "two"}
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.31")
+def test_an_answer_dropped_by_the_merge_does_not_end_the_shared_view() -> None:
+    class Answer(dict[str, Any]):
+        def get(self, *asked: Any) -> Any:
+            cache.pop("gone", None)
+            return super().get(*asked)
+
+    cache: dict[str, Any] = {"one": Answer(), "gone": Answer(), "two": Answer()}
+    probe: Any = SimpleNamespace(_probe_cache=cache)
+    assert {"one", "two"} <= set(FleetProbe.shared_view(probe))
+    assert set(cache) == {"one", "two"}

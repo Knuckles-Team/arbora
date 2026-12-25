@@ -91,6 +91,8 @@ The first start of the pool takes about 1 s, a later one 0.13 s. It does not sho
 | Modules that one worker loads first | 1.6 to 2.2 |
 | A copy of a process that has loaded them (120 MB) | 0.005 |
 
+The native parser is as safe as the one before, but not identical: 508 of 150,000 random texts gave another result. Most of these hold tabs. A header with very deep nesting is read now, or counts as empty.
+
 These times were taken on a loaded host (load 42 to 48), so the ratios say more than the seconds. A pool saves the main process the work less the way back: 1.1 to 1.9 s. That is a calculated upper bound, not a measured loading. It is the same at a limit of 4, 8 or 16 cores, because three workers finish the work in about a second and the rest belongs to the main process. It counts in full only while the loading waits for arbora's core and not for the engine.
 
 A pool would pay again when work of clearly more than 3 s that needs little way back can move: when the packs are several times larger or more, or when the review of R052.4 lets the conversation with connectors move. The processes should then be copies of one that has loaded the modules.
