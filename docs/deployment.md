@@ -222,6 +222,10 @@ service name of a cluster. **Name every such host before you upgrade:** earlier 
 reached it without the setting. After a start, `address_refused` in `fleet.status` and one
 line of the log name all servers that the setting shuts out.
 
+These connections do not go through a proxy, because the proxy would connect to an address
+that arbora has not judged. A TLS profile that names one is refused with
+`PROXY_NOT_ALLOWED`.
+
 | Arbora setting | Value |
 |---|---|
 | `MCP_HTTP_ALLOWED_PRIVATE_HOSTS` | The exact connector hostnames, comma-separated or as a JSON list, for example `connector-a.example,connector-b.example` |

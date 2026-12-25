@@ -20,7 +20,12 @@ from arbora.fleet.reachable_address import require_reachable, require_resolved
 from arbora.fleet.server_class import closed_environment
 from arbora.fleet.server_registry import ServerRegistration
 
-__all__ = ["checked_http_transport", "declared_headers", "external_transport"]
+__all__ = [
+    "checked_client_factory",
+    "checked_http_transport",
+    "declared_headers",
+    "external_transport",
+]
 
 
 def declared_headers(registration: ServerRegistration, config: Any) -> dict[str, str]:
@@ -58,7 +63,8 @@ def _timeout(value: Any) -> Any:
     )
 
 
-def _client_factory(hosts: Collection[str]) -> Any:
+def checked_client_factory(hosts: Collection[str]) -> Any:
+    """An HTTP client that judges each request and follows no redirect."""
     from arbora.core.transport import create_async_http_client
 
     def factory(
@@ -146,5 +152,5 @@ def checked_http_transport(
         url,
         headers=dict(headers or {}),
         auth=auth,
-        httpx_client_factory=_client_factory(hosts),
+        httpx_client_factory=checked_client_factory(hosts),
     )

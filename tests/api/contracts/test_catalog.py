@@ -157,7 +157,7 @@ def test_factory_exposes_one_authority_with_typed_async_and_sync_ports() -> None
         )
         assert agent_authority.list_authorized_agents_sync() == (
             AgentCatalogRecord(
-                agent_id="public:alpha",
+                agent_id="agent:alpha",
                 name="Alpha",
                 description="A",
                 system_prompt=None,
@@ -270,3 +270,18 @@ def test_an_agent_a_tool_and_a_workflow_without_a_name_show_their_id() -> None:
         (workflow,) = authority.list_current_workflows_sync()
     assert (agent.name, agent.tools) == ("agent:one", ("tool:one",))
     assert workflow.name == "workflow:good"
+
+
+@pytest.mark.spec("ARBORA-HOST-R018")
+def test_nobody_puts_a_prompt_under_the_id_of_another_agent() -> None:
+    """A row can claim any ``agent_id``; the agent is named by the id of its own row."""
+    theirs = {"id": "agent:evil", "agent_id": "agent:good", "name": "Good"}
+    mine = {"id": "agent:good", "name": "Good", "system_prompt": "mine"}
+    rows = [{**theirs, "system_prompt": "theirs"}, {**mine, "tool_id": "t:1"}, mine]
+    engine = _engine(rows, [])
+    with use_session(_session()):
+        found = CatalogReadAuthority(engine).list_authorized_agents_sync()
+    prompts = {row.agent_id: row.system_prompt for row in found}
+    assert prompts == {"agent:evil": "theirs", "agent:good": "mine"}
+    assert {row.agent_id: row.tools for row in found}["agent:good"] == ("t:1",)
+    assert "agent_id" not in engine.calls[0][0]

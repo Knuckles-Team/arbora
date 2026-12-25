@@ -18,6 +18,7 @@ from arbora.access.approval_decision import ApprovalRefusal, Gate, Way
 from arbora.access.bypass import Bypass
 from arbora.access.bypass_approvals import BypassApprovals
 from arbora.api.invoke.gate_class import GateResolution
+from arbora.api.invoke.open_calls import OpenCalls
 from arbora.api.invoke.plan import EgPlanStore, PlanBinding
 from arbora.api.ops.approval_ports import (
     ExpectedGrants,
@@ -346,6 +347,17 @@ async def _bypass(stack: dict[str, Any], _patch: pytest.MonkeyPatch) -> None:
     runtime = Runtime(stack)
     await _prepare(runtime, stack["signer_key"])
     await _make_an_approver(runtime)
+    scopes = ("work:read", "work:write")
+    async with runtime.as_principal(PROCESS_SUBJECT, *scopes) as client:
+
+        async def process() -> Any:
+            return client
+
+        claims = runtime.claims(PROCESS_SUBJECT, scopes)
+        await _approved_by_bypass(runtime, OpenCalls(process, lambda: claims))
+
+
+async def _approved_by_bypass(runtime: Runtime, open_calls: OpenCalls) -> None:
     authority = _authority_of(runtime)
     until = int(time.time() * 1000) + 600_000
     switch: list[Any] = [Bypass(TENANT, "usr:bootstrap", ("editor",), 1, until)]
@@ -357,6 +369,7 @@ async def _bypass(stack: dict[str, Any], _patch: pytest.MonkeyPatch) -> None:
         authority=authority,
         expected=lambda _tenant: grants,
         bypass=bypass,
+        open_calls=open_calls,
     )
     gate = GateResolution("production_qa", ("operator",), 600_000, "engine")
     binding = PlanBinding(

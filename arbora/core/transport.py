@@ -57,6 +57,13 @@ def _package_version() -> str:
         return "0"
 
 
+#: Names what to change; the address of the proxy stays out of it.
+PROXY_REFUSED = (
+    "PROXY_NOT_ALLOWED: a client that checks the address of each request can not go "
+    "through a proxy; take the proxy out of the TLS profile of this service"
+)
+
+
 def standard_headers() -> dict[str, str]:
     """The headers every outbound Arbora call carries."""
     return {"User-Agent": f"arbora/{_package_version()}"}
@@ -115,6 +122,12 @@ def _client_kwargs(
     if "transport" not in kwargs:
         kwargs["verify"] = verify
     return kwargs
+
+
+def refuse_proxy(extra: Mapping[str, Any]) -> None:
+    """A proxy dials for arbora and would go past the check of each address."""
+    if extra.get("proxy") or extra.get("mounts"):
+        raise ValueError(PROXY_REFUSED)
 
 
 def _egress(
@@ -221,6 +234,7 @@ def create_http_client(
     kwargs = _client_kwargs(timeout, verify, headers, httpx_kwargs)
     options = _egress(pin_egress, allowed_private_hosts, allow_loopback)
     if options is not None:
+        refuse_proxy(httpx_kwargs)
         inner = kwargs.pop("transport", None) or httpx.HTTPTransport(verify=verify)
         kwargs["transport"] = _CheckedTransport(inner, options)
     return httpx.Client(**kwargs)
@@ -240,6 +254,7 @@ def create_async_http_client(
     kwargs = _client_kwargs(timeout, verify, headers, httpx_kwargs)
     options = _egress(pin_egress, allowed_private_hosts, allow_loopback)
     if options is not None:
+        refuse_proxy(httpx_kwargs)
         inner = kwargs.pop("transport", None) or httpx.AsyncHTTPTransport(verify=verify)
         kwargs["transport"] = _AsyncCheckedTransport(inner, options)
     return httpx.AsyncClient(**kwargs)

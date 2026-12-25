@@ -44,6 +44,8 @@ __all__ = ["pytestmark"]
 
 #: A connector without an identity of its own, which believes only arbora's voucher.
 STARTED = "wiper"
+#: In the operator's list of payment servers; no server has this name.
+NOBODY = "wipper"
 UNDECLARED = ("_boot_undeclared_connector.py", *FIXTURES[0][1:])
 
 
@@ -67,7 +69,9 @@ def people(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, Any]]
         patched.setattr(test_real_boot, "FIXTURES", (UNDECLARED, *FIXTURES[1:]))
         patched.setattr(test_real_boot, "MORE_SERVERS", {STARTED: started})
         with _booted_stack(
-            before_serve=two_people, signer_grants=(f"tenant:{TENANT}",)
+            before_serve=two_people,
+            signer_grants=(f"tenant:{TENANT}",),
+            extra_env={"FLEET_PAYMENT_SERVERS": NOBODY},
         ) as stack:
             issuer = held["issuer"]
 
@@ -215,3 +219,13 @@ def test_no_work_item_holds_what_a_connector_answered(people: dict[str, Any]) ->
     broken = call("a", "wreck")
     refusal(asks.post("fleet.call", broken, **approved(people, broken), **once()))
     assert ANSWER not in kept(people["stack"])[1]
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.72")
+def test_the_operator_reads_which_payment_server_nobody_has(
+    people: dict[str, Any],
+) -> None:
+    status = people["asks"].answer("fleet.status", {})
+    assert status["unregistered_payment_servers"] == [NOBODY]
+    log = people["stack"]["log_path"].read_text(errors="replace")
+    assert f"FLEET_PAYMENT_SERVERS names no registered server: {NOBODY}" in log

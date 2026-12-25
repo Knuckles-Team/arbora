@@ -51,20 +51,22 @@ def _http_client_factory(
     Each request goes only to an address that was judged for it; ``hosts`` are the named
     private ones.
     """
-    from arbora.core.transport import create_async_http_client
+    from arbora.core.transport import create_async_http_client, refuse_proxy
+
+    refuse_proxy(trust.httpx_kwargs())
 
     def factory(
         headers: dict[str, str] | None = None,
         timeout: Any | None = None,
         auth: Any | None = None,
-        follow_redirects: bool = True,
-        **_forward_compat: Any,
+        **_ignored: Any,
     ) -> Any:
         return create_async_http_client(
             headers=headers,
             auth=auth,
             timeout=_local_timeout(timeout, default_timeout),
-            follow_redirects=follow_redirects,
+            # Never: another port of the host would get the headers and the key.
+            follow_redirects=False,
             pin_egress=True,
             allowed_private_hosts=hosts,
             **trust.httpx_kwargs(),
@@ -143,15 +145,44 @@ def _asking(toolsets: list[Any]) -> list[Any]:
     return toolsets
 
 
-def load_config_toolsets(config_path: Path) -> list[Any]:
+def load_config_toolsets(config_path: Path, *, config: RuntimeConfig) -> list[Any]:
     """The toolsets a client configuration file (``mcpServers``) declares."""
     from pydantic_ai.mcp import load_mcp_toolsets
 
     from arbora.fleet.protocol_compat import force_legacy_protocol_mode
 
-    return _asking(
-        list(force_legacy_protocol_mode(load_mcp_toolsets(Path(config_path))))
-    )
+    loaded = list(force_legacy_protocol_mode(load_mcp_toolsets(Path(config_path))))
+    return _asking(_judged_toolsets(loaded, config))
+
+
+def _judged_toolsets(toolsets: list[Any], config: RuntimeConfig) -> list[Any]:
+    """Every server of the file goes through the same HTTP client as a toolset of a URL."""
+    from arbora.core.transport import resolve_configured_tls_profile
+
+    trust = resolve_configured_tls_profile("mcp")
+    try:
+        for toolset in toolsets:
+            toolset.apply(functools.partial(_judge_toolset, trust=trust, config=config))
+    finally:
+        trust.cleanup()
+    return toolsets
+
+
+def _judge_toolset(toolset: Any, *, trust: Any, config: RuntimeConfig) -> None:
+    from arbora.fleet.client_config import judge_transport
+
+    transport = toolset.client.transport
+    url = getattr(transport, "url", "")
+    if url:
+        hosts = _hosts_of(url, config)
+        factory = _http_client_factory(trust, DEFAULT_MCP_TIMEOUT, hosts)
+        judge_transport(transport, factory=factory, config=config)
+
+
+def _hosts_of(url: str, config: RuntimeConfig) -> tuple[str, ...]:
+    from arbora.fleet.server_class import policy_for_url
+
+    return _named_hosts(policy_for_url(url), config)
 
 
 def _ask_first(toolset: Any) -> None:
@@ -283,8 +314,7 @@ async def _client_for(
     registration = (
         policy.registration if policy.server_class.value == "external" else None
     )
-    judged = functools.partial(_judged_transport, hosts=_named_hosts(policy, config))
-    own: Any = {True: judged, False: _plain_transport}[_is_url(target)]
+    own = _own_transport(target, _named_hosts(policy, config))
     scope: Any = {True: external_transport, False: own}[registration is not None]
     async with scope(registration or target, config=config) as transport:
         auth = _service_credential(target, policy, config)
@@ -292,6 +322,23 @@ async def _client_for(
             # release-gate: covered by arbora.fleet.client_toolsets._admit_launched
             await _admit_launched(target, client, policy)
             yield client
+
+
+def _own_transport(target: Any, hosts: tuple[str, ...]) -> Any:
+    """How a target that is no registered external server is opened."""
+    if _is_url(target):
+        return functools.partial(_judged_transport, hosts=hosts)
+    return {True: _judged_mapping, False: _plain_transport}[isinstance(target, dict)]
+
+
+@contextlib.asynccontextmanager
+async def _judged_mapping(
+    target: dict[str, Any], *, config: RuntimeConfig
+) -> AsyncIterator[Any]:
+    from arbora.fleet.client_config import judged_config
+
+    hosts_of = functools.partial(_hosts_of, config=config)
+    yield await judged_config(target, hosts_of=hosts_of, config=config)
 
 
 @contextlib.asynccontextmanager
@@ -339,7 +386,7 @@ def remote_toolset_provider(config: RuntimeConfig) -> Any:
 
     return RemoteToolsetProvider(
         build_url_toolset=functools.partial(build_url_toolset, config=config),
-        load_config_toolsets=load_config_toolsets,
+        load_config_toolsets=functools.partial(load_config_toolsets, config=config),
     )
 
 
