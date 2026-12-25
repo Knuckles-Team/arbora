@@ -33,6 +33,7 @@ def healthy_probes(**overrides: Any) -> StackProbes:
     manifest = city_manifest()
     fields: dict[str, Any] = {
         "listening": lambda port: True,
+        "alive": lambda pid: True,
         "fetch": lambda url: (200, '<div id="root"></div>'),
         "run": lambda command, environment: 0,
         "manifest": lambda: manifest,

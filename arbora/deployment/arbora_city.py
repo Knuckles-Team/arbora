@@ -28,6 +28,7 @@ import urllib.request
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from itertools import islice
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -74,6 +75,11 @@ logger = logging.getLogger(__name__)
 LOOPBACK = "127.0.0.1"
 #: The file descriptor the children write to (ARBORA-DEPLOY-R019.22).
 STDERR = 2
+#: Free ports are chosen from ``LOWEST_PORT`` up to the range for outgoing connections;
+#: ``FIRST_OUTGOING_PORT`` is the start of that range where the system does not tell it.
+LOWEST_PORT = 10_000
+FIRST_OUTGOING_PORT = 32_768
+PORT_TRIES = 50
 STATE_FILE = "arbora-city.json"
 #: The explicit no-auth mode of the serving process and of the web UI co-service.
 NO_AUTH_MODE = "none"
@@ -214,18 +220,44 @@ def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def _free_ports(count: int) -> list[int]:
-    """``count`` different free loopback ports; all are held until the last one is chosen."""
-    import socket
-
-    held = [socket.socket() for _ in range(count)]
+def _first_outgoing_port() -> int:
+    """The first port the system gives to outgoing connections."""
     try:
-        for probe in held:
-            probe.bind((LOOPBACK, 0))
-        return [int(probe.getsockname()[1]) for probe in held]
-    finally:
-        for probe in held:
-            probe.close()
+        return int(
+            Path("/proc/sys/net/ipv4/ip_local_port_range").read_text().split()[0]
+        )
+    except (OSError, ValueError, IndexError):
+        return FIRST_OUTGOING_PORT
+
+
+def _hold_a_free_port(first: int) -> socket.socket | None:
+    """A socket bound to a random loopback port from ``LOWEST_PORT`` up to ``first``."""
+    held = socket.socket()
+    try:
+        held.bind((LOOPBACK, LOWEST_PORT + secrets.randbelow(first - LOWEST_PORT)))
+    except OSError:
+        held.close()
+        return None
+    return held
+
+
+def _free_ports(count: int) -> list[int]:
+    """``count`` different free loopback ports; all are held until the last one is chosen.
+
+    ARBORA-DEPLOY-R019.24: none is in the range for outgoing connections, where one of
+    arbora-city's own requests could take it before the process that needs it binds it.
+    """
+    first = max(_first_outgoing_port(), LOWEST_PORT + 1)
+    tries = (_hold_a_free_port(first) for _ in range(count * PORT_TRIES))
+    held = list(islice(filter(None, tries), count))
+    ports = [int(probe.getsockname()[1]) for probe in held]
+    for probe in held:
+        probe.close()
+    if len(ports) < count:
+        raise ArboraCityPrincipalRefusal(
+            "ARBORA_CITY_PROCESS_ENDED", "no free loopback port was found"
+        )
+    return ports
 
 
 def _free_port() -> int:
@@ -333,6 +365,23 @@ CITY_ROUTE = "/apps/city"
 CITY_SHELL_MARKER = '<div id="root"'
 #: How long ``up`` waits for a listener or the city route before it refuses.
 READY_TIMEOUT_S = 300.0
+
+
+def _alive(pid: int) -> bool:
+    """True when ``pid`` runs; a terminated child nobody has reaped yet runs nothing."""
+    if pid <= 0:
+        return False  # not a process; kill(0, 0) would probe the whole group
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text()
+        return stat.rsplit(")", 1)[1].split()[0] != "Z"
+    except (OSError, IndexError):
+        return True
 
 
 def _listening(port: int) -> bool:
@@ -495,6 +544,7 @@ class StackProbes:
     """
 
     listening: Callable[[int], bool] = _listening
+    alive: Callable[[int], bool] = _alive
     fetch: Callable[[str], tuple[int | None, str]] = _http_get
     run: Callable[[Sequence[str], Mapping[str, str]], int] = _run_one_shot
     manifest: Callable[[], Mapping[str, Any]] = _city_manifest
@@ -908,6 +958,38 @@ def _launch_stack(
     _add_processes(record, state, [serving_pid])
 
 
+def _prove_running(
+    record: Mapping[str, Any], profile: ArboraCityFleetProfile, probes: StackProbes
+) -> None:
+    """Refuse when a process of this run ended, though its port may answer (R019.24)."""
+    names = [*_fleet_names(profile), "arbora"]
+    ended = [
+        name
+        for name, pid in zip(names, record["processes"], strict=True)
+        if not (probes.alive(pid) and _is_recorded(record, pid))
+    ]
+    if ended:
+        raise ArboraCityPrincipalRefusal(
+            "ARBORA_CITY_PROCESS_ENDED", ", ".join(ended) + "; see the output above"
+        )
+
+
+def _await_serving(
+    record: Mapping[str, Any],
+    profile: ArboraCityFleetProfile,
+    port: int,
+    probes: StackProbes,
+) -> None:
+    """Wait until the serving process listens; its end, or a deadline, refuses."""
+    pid = record["processes"][-1]
+    listens = _await(lambda: not probes.alive(pid) or probes.listening(port), probes)
+    _prove_running(record, profile, probes)
+    if not listens:
+        raise ArboraCityPrincipalRefusal(
+            "ARBORA_CITY_FLEET_INCOMPLETE", "the serving process does not listen"
+        )
+
+
 def _start(
     args: argparse.Namespace,
     engine: LocalEngine,
@@ -945,7 +1027,7 @@ def _start(
         record, state, (profile, probes, launcher), (root, ports, rendered), base
     )
     serving_url = f"http://{LOOPBACK}:{ports['serving']}"
-    _listens_on(ports["serving"], probes)
+    _await_serving(record, profile, ports["serving"], probes)
     _serve_and_onboard(
         (serving_url, ports["webui"]),
         profile,
@@ -954,6 +1036,7 @@ def _start(
         rendered["environment"],
         getattr(args, "release_index", None),
     )
+    _prove_running(record, profile, probes)
     return {
         "address": endpoint.address,
         "serving": f"{LOOPBACK}:{ports['serving']}",
@@ -1093,23 +1176,6 @@ TEARDOWN_WAIT_S = 30.0
 
 Alive = Callable[[int], bool]
 Listening = Callable[[int], bool]
-
-
-def _alive(pid: int) -> bool:
-    """True when ``pid`` runs; a terminated child nobody has reaped yet runs nothing."""
-    if pid <= 0:
-        return False  # not a process; kill(0, 0) would probe the whole group
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    try:
-        stat = Path(f"/proc/{pid}/stat").read_text()
-        return stat.rsplit(")", 1)[1].split()[0] != "Z"
-    except (OSError, IndexError):
-        return True
 
 
 def _remaining(
