@@ -133,3 +133,30 @@ def test_a_guardrail_makes_a_call_ask_and_changes_nothing_about_who_may_answer()
         assert calls.judged("mail", "send", write) == write
     assert ways == [write, (Effect.DESTRUCTIVE, Confirm.PLAN, PrincipalRule.ANY)]
     assert who[0] == who[1]
+
+
+@pytest.mark.spec("ARBORA-A2A-R034.2")
+async def test_a_limited_run_finds_only_the_tools_that_it_may_call() -> None:
+    from arbora.fleet.catalog_items import CatalogItem, FleetCatalog
+
+    async def offered() -> list[CatalogItem]:
+        return [
+            CatalogItem(id=f"{server}:{tool}", kind="tool", name=tool, server=server)
+            for server, tool in (
+                ("papers", "find"),
+                ("papers", "delete"),
+                ("m", "find"),
+            )
+        ]
+
+    async def visible(_item: CatalogItem, _caller: Any) -> bool:
+        return True
+
+    catalog = FleetCatalog([offered], visible)
+    caller = SimpleNamespace(tenant="t", effective_scopes=frozenset({"mcp:discover"}))
+    assert len(await catalog.tool_counts()) == 2
+    everything = await catalog.tool_names(caller)
+    with bind_run_limits(RunLimits(tools=frozenset({FIND}))):
+        assert await catalog.tool_names(caller) == {"papers": ["find"]}
+        assert await catalog.get("papers:delete", caller) is None
+    assert sum(map(len, everything.values())) == 3
