@@ -391,11 +391,12 @@ async def test_a_sign_in_for_another_thing_approves_nothing() -> None:
     assert (await door.back(ASKED)).status_code == 303
     for name, now in (("plan_digest", "d2"), ("asked_by", {"id": "somebody"})):
         door.item[name] = now
-        assert await door.confirm(ASKED) == (403, "changed")
+        shown = door.item["plan_digest"]
+        assert await door.confirm(ASKED, shown) == (403, "changed")
         assert (await door.back(ASKED)).status_code == 303
     assert (await door.back(ASKED)).status_code == 303
     door.now += 301
-    assert await door.confirm(ASKED) == (403, "auth_time_old")
+    assert await door.confirm(ASKED, "d2") == (403, "auth_time_old")
     assert door.calls == []
 
 
