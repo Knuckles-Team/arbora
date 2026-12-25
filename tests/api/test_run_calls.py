@@ -10,12 +10,16 @@ from typing import Any
 import pytest
 
 from arbora.agent_runs import record_run_event
+from arbora.api.errors import EngineRefusal, FleetRefusal, to_envelope
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops.run_calls import handle_runs_calls, operations
+from arbora.core.call_ending import CallEnding, ending_of
 from arbora.core.settings import RuntimeConfig
+from arbora.fleet.unsent import Why, unsent
 from arbora.mcp_server.run_reader import NativeRunReader
 from arbora.mcp_server.runtime import _emit_native_intent_event
 from arbora.run_origin import RunOriginRegistry
+from arbora.security.operation_result import OpError
 from tests.api.test_run_replay import reader_context
 
 pytestmark = [pytest.mark.spec("ARBORA-OPS-R916.2"), pytest.mark.asyncio]
@@ -119,3 +123,71 @@ async def test_without_a_reader_the_operation_is_unavailable() -> None:
     with pytest.raises(OperationRefused) as refused:
         await handle_runs_calls(SimpleNamespace(services={}), {"run_id": RUN}, op)
     assert refused.value.code == "UNAVAILABLE"
+
+
+def _from(source: str, code: str, **details: Any) -> dict[str, Any]:
+    error: Exception | OpError = OpError(code, details)
+    if source == "fleet":
+        error = FleetRefusal(code, "shop", "change", told=details)
+    if source == "engine":
+        error = EngineRefusal(code)
+    _status, envelope = to_envelope(
+        error, op="fleet.call", request_id="r", registry_digest="d"
+    )
+    return envelope
+
+
+def _plan(**facts: Any) -> dict[str, Any]:
+    return {"ok": True, "result": None, "meta": {"plan": {"plan_ref": "p", **facts}}}
+
+
+ENDINGS = {
+    "done": ({"ok": True, "result": 1}, "ok", None),
+    "a question as the answer": (_plan(approval_id="ask-1"), "asked", "ask-1"),
+    "a plan": (_plan(), "planned", None),
+    "a limit": (
+        _from("arbora", "RUN_LIMIT_EXCEEDED", field="x"),
+        "beyond_limits",
+        None,
+    ),
+    "a person said no": (_from("arbora", "APPROVAL_DENIED"), "denied", None),
+    "a rule": (_from("arbora", "POLICY_DENIED"), "refused", None),
+    "not opened": (
+        _from("arbora", "UNAVAILABLE", **unsent("x", Why.NOT_OPENED).told()),
+        "not_sent",
+        None,
+    ),
+    "no entry": (
+        _from("fleet", "UNAVAILABLE", **unsent("x", Why.NOT_CONFIGURED).told()),
+        "not_sent",
+        None,
+    ),
+    "a lost answer": (_from("arbora", "INDETERMINATE"), "unknown", None),
+    "a read that is not repeated": (
+        _from("arbora", "UNAVAILABLE", **unsent("x", Why.NOT_REPEATED).told()),
+        "unknown",
+        None,
+    ),
+    "the connector says no": (_from("fleet", "CHILD_REFUSED"), "failed", None),
+    "the engine says no": (_from("engine", "NOT_FOUND"), "failed", None),
+    "no answer at all": ("text", "unknown", None),
+}
+
+
+@pytest.mark.parametrize("end", ENDINGS)
+async def test_only_a_call_that_was_done_is_ok(
+    end: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    answer, outcome, question = ENDINGS[end]
+    kept = _Records()
+    _call(kept, "change", answer)
+    [call] = (await _read(kept, monkeypatch))["calls"]
+    assert (call["outcome"], call["approval_id"]) == (outcome, question)
+    assert kept.rows[0]["ok"] is (outcome == "ok")
+
+
+async def test_each_reason_of_a_stopped_call_has_an_end() -> None:
+    """A new reason without an entry would read as a failure of the connector."""
+    for why in Why:
+        answer = _from("fleet", "UNAVAILABLE", **unsent("x", why).told())
+        assert ending_of(answer)[0] in {CallEnding.NOT_SENT, CallEnding.UNKNOWN}, why

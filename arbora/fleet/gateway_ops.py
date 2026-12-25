@@ -35,7 +35,7 @@ from arbora.fleet.catalog_items import definition_digest
 from arbora.fleet.listed_servers import unregistered_payment_servers
 from arbora.fleet.release_proof import EFFECT_ORDER, proven_evidence, states_more
 from arbora.fleet.server_class import policy_for
-from arbora.fleet.unsent import Unsent, Why, unsent
+from arbora.fleet.unsent import Unsent, unsent
 from arbora.security.anonymous import admitted_actor
 from arbora.security.person_reading import require_present_rights
 
@@ -369,19 +369,27 @@ def _what_changed(admitted: AdmittedTool, now: AdmittedTool | None) -> str:
     )
 
 
-def _refuse_changed(server: str, changed: str) -> NoReturn:
-    """Refuse a call whose admission does not hold any more; nothing was sent (R101.26)."""
+def _refuse_for_a_moment(server: str, stopped: Unsent) -> NoReturn:
+    """Refuse a call that is worth another try (R101.26).
+
+    Arbora says so itself, so a run comes back by itself.
+    """
     from arbora.api.invoke.pipeline import OperationRefused
 
-    raise OperationRefused("UNAVAILABLE", {"server": server, **unsent(changed).told()})
+    raise OperationRefused("UNAVAILABLE", {"server": server, **stopped.told()})
+
+
+def _refuse_changed(server: str, changed: str) -> NoReturn:
+    """Refuse a call whose admission does not hold any more; nothing was sent (R101.26)."""
+    _refuse_for_a_moment(server, unsent(changed))
 
 
 def _refuse_unsent(server: str, tool: str, stopped: Any) -> None:
     """Refuse a call that was stopped before it was sent, with the reason of that place."""
     if not isinstance(stopped, Unsent):
         return
-    if stopped.why is Why.CHANGED:
-        _refuse_changed(server, stopped.what)
+    if "retry_after_s" in stopped.told():
+        _refuse_for_a_moment(server, stopped)
     raise FleetRefusal(
         "UNAVAILABLE",
         server,

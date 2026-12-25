@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from typing import Any, Literal
+from typing import Any
 
 from pydantic import Field
 
@@ -16,6 +16,7 @@ from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, bound_service, build_read_op
 from arbora.api.ops.run_replay import MAX_HISTORY_EVENTS, RunReadParams
 from arbora.api.registry import OpSpec
+from arbora.core.call_ending import CallEnding
 
 __all__ = [
     "RunCall",
@@ -26,8 +27,6 @@ __all__ = [
     "project_call",
     "specs",
 ]
-
-CallOutcome = Literal["ok", "asked", "refused"]
 
 
 class RunCallsParams(RunReadParams):
@@ -44,8 +43,8 @@ class RunCall(Params):
     #: The connector and its tool; empty for an operation of arbora.
     server: str = Field(max_length=256)
     tool: str = Field(max_length=256)
-    #: ``asked``: a person has to decide first, and nothing was done.
-    outcome: CallOutcome
+    #: Only ``ok`` is a call that was done.
+    outcome: CallEnding
     #: The code of a call that was not done.
     error_code: str | None = None
     approval_id: str | None = None
@@ -60,24 +59,17 @@ class RunCallsResult(Params):
     has_more: bool
 
 
-def _outcome(ok: bool, approval_id: str | None) -> CallOutcome:
-    if ok:
-        return "ok"
-    return "asked" if approval_id else "refused"
-
-
 def project_call(payload: str) -> dict[str, Any]:
     """The public facts of one kept ``tool_call`` record."""
     kept = json.loads(payload)
-    question = kept.get("approval_id") or None
     return RunCall(
         name=str(kept.get("tool_name") or ""),
         op=str(kept.get("op") or ""),
         server=str(kept.get("server") or ""),
         tool=str(kept.get("tool") or ""),
-        outcome=_outcome(bool(kept.get("ok")), question),
+        outcome=CallEnding(kept["outcome"]),
         error_code=kept.get("error") or None,
-        approval_id=question,
+        approval_id=kept.get("approval_id") or None,
         bypass_of=kept.get("bypass_of") or None,
         at_ms=int(kept.get("at_ms") or 0),
     ).model_dump(mode="json")

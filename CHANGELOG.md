@@ -4,6 +4,7 @@
 
 ### Added
 
+- `runs.calls` says for each call of a run how it ended, from a closed list: done, asked a person, only planned, outside the limits of the run, denied, refused, not sent, failed at the system, or unknown.
 - The directory sync (`ARBORA_LDAP_HOST`) and SCIM work with the documented rights of arbora. Before, both were refused at every change, so nobody lost a session or a role through them. Whom the directory disables or SCIM takes out now loses the sessions and tokens at once. Do not grant `identity:admin` to the arbora service identity for this: arbora makes the right for each single call. A SCIM user with an `externalId` is the same account as the person who signs in with this subject. SCIM now finds a person by `userName` or `externalId` and disables with the PATCH message of the standard; both were missing. `externalId` is required, the name of the credential is the id of the sign-in provider (`AUTH_IDP_ID`), a directory reaches only the people that it named itself at this provider and never the emergency account or a service, and what arbora does not support is answered with 501. The guide on identity lists every call that works.
 - `arbora-identity` ends the older tokens of a person who loses a right; its first call to the engine ran out of time before.
 - The health report says in `compute_capacity` how many processor cores arbora may use and what sets the limit: the processor affinity or the quota of the container.
@@ -188,6 +189,7 @@
 ### Fixed
 
 - An agent from a connector's template starts. Arbora did not allow itself two of the questions that the start needs, and answered "try again later". A question that arbora stops itself is now reported as a fault of arbora.
+- A run comes back by itself after a connection that could not be opened. Before, it took such a stop for an answer of the connector.
 - Retiring an agent or a role instance works without its revision. Arbora reads the revision, shows it in the preview, and retires nothing when the agent changed after that.
 - Properties of a node or an edge that are no map are refused with `INVALID_ARGUMENT` and the name of the field.
 - `source.land` says what to do when no gates run in this process.

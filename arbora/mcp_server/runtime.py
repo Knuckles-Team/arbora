@@ -518,13 +518,6 @@ async def _intent_answer(name: str, verb: Any, kwargs: dict[str, Any]) -> Any:
         return {"ok": False, "error": {"code": code, "details": {"tool": name}}}
 
 
-def _question_of(error: Any) -> str | None:
-    """The approval item that this call waits for, so that a chat can show the question."""
-    details = error.get("details") if isinstance(error, dict) else None
-    found = details.get("approval_id") if isinstance(details, dict) else None
-    return found if isinstance(found, str) else None
-
-
 def _emit_native_intent_event(
     name: str,
     run_id: str,
@@ -533,8 +526,11 @@ def _emit_native_intent_event(
     emit: Callable[[dict[str, Any]], None] = discard_event,
     bypass_of: Sequence[str] = (),
 ) -> None:
+    from arbora.core.call_ending import CallEnding, ending_of
+
     params = kwargs.get("params")
     params = params if isinstance(params, dict) else {}
+    ending, question = ending_of(payload)
     error = payload.get("error") if isinstance(payload, dict) else None
     emit(
         {
@@ -544,9 +540,10 @@ def _emit_native_intent_event(
             "op": kwargs.get("op") or "",
             "server": params.get("server") or "",
             "tool": params.get("tool") or "",
-            "ok": bool(isinstance(payload, dict) and payload.get("ok")),
-            "error": (error or {}).get("code") if isinstance(error, dict) else None,
-            "approval_id": _question_of(error),
+            "ok": ending is CallEnding.OK,
+            "outcome": ending.value,
+            "error": error.get("code") if isinstance(error, dict) else None,
+            "approval_id": question,
             # Nobody was asked: the bypass of this person answered the question.
             "bypass_of": ", ".join(bypass_of),
             "at_ms": time.time_ns() // 1_000_000,

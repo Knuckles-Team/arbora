@@ -21,6 +21,7 @@ from arbora.core.bypass_answers import note_bypass
 from arbora.core.run_end import RunEnd, RunEnded
 from arbora.core.settings import RuntimeConfig
 from arbora.core.tool_work import current_tool_work, tool_scope
+from arbora.fleet.gateway_ops import _refuse_unsent
 from arbora.fleet.unsent import Why, unsent
 from arbora.mcp_server import patient_calls, runtime
 from arbora.mcp_server.harness_host import _call_intent
@@ -34,7 +35,10 @@ ANSWER = {"ok": True, "result": "an answer"}
 
 
 def _refused(reason: str = "connector_is_being_read", **details: Any) -> dict[str, Any]:
-    refusal = OperationRefused("UNAVAILABLE", {"reason": reason, **details})
+    return _told(OperationRefused("UNAVAILABLE", {"reason": reason, **details}))
+
+
+def _told(refusal: OperationRefused) -> dict[str, Any]:
     _, told = to_envelope(refusal, request_id="r", op="fleet.call", registry_digest="d")
     return {"ok": False, "error": told["error"]}
 
@@ -88,9 +92,12 @@ async def test_a_run_waits_after_each_stop_that_passes(
     pauses: list[float], why: Why
 ) -> None:
     """Every stop before the send that says "come again" makes the run come again."""
-    door = _Door(_refused(why.value, retry_after_s=2), ANSWER)
+    stopped = unsent("the address", why)
+    with pytest.raises(OperationRefused) as refused:
+        _refuse_unsent("one", "read", stopped)
+    door = _Door(_told(refused.value), ANSWER)
     assert await _call(door, op="fleet.call") == ANSWER
-    assert pauses == [2.0]
+    assert pauses == [float(stopped.told()["retry_after_s"])]
 
 
 def _host(monkeypatch: pytest.MonkeyPatch, verb: Any, **bounds: Any) -> ToolTable:
