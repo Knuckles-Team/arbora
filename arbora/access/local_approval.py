@@ -15,6 +15,7 @@ import hashlib
 import hmac
 import json
 import logging
+import re
 from collections.abc import Collection, Mapping
 from typing import Any
 
@@ -37,6 +38,9 @@ _DECIDE_THERE = (
     "decide on the page of the arbora that asked. Send the call there again, and the "
     "answer names the page"
 )
+_ASK_AGAIN = "send the call again without its plan. The answer names the page that decides about it"
+#: A port, as ``asked_at`` holds it.
+_PORT = re.compile(r"[1-9][0-9]{0,4}", re.ASCII)
 _PERSON = _Person(PRINCIPAL, "the local person", frozenset())
 
 
@@ -91,10 +95,22 @@ class _MarkedRecords:
 
 def _require_asked_here(expected: Mapping[str, Any]) -> None:
     """Refuse what another running arbora asked: it does not know this process's mark."""
-    if another_page(str(expected.get("asked_at") or "")):
+    if another_page(_page_asked_at(str(expected.get("asked_at") or ""))):
         raise ApprovalRefusal(
             "APPROVAL_REQUIRED", "asked_by_another_arbora", _DECIDE_THERE
         )
+
+
+def _page_asked_at(asked_at: str) -> int:
+    """The port of the page that a request names.
+
+    One that names none may come from another arbora too, and its call would go on waiting
+    after a decision here.
+    """
+    if _PORT.fullmatch(asked_at):
+        return int(asked_at)
+    reason = "asked_at_unreadable" if asked_at else "asked_without_a_page"
+    raise ApprovalRefusal("APPROVAL_REQUIRED", reason, _ASK_AGAIN)
 
 
 class LocalApprovalAuthority(ApprovalAuthority):

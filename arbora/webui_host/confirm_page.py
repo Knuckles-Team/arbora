@@ -16,6 +16,7 @@ import logging
 import re
 import socket
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
@@ -37,6 +38,8 @@ logger = logging.getLogger(__name__)
 _LOOPBACK = "127.0.0.1"
 _STOP_POLL_S = 0.5
 _START = "/approvals"
+#: How long a page that could not be built is not tried again.
+_RETRY_S = 60.0
 #: The page of one waiting request, as the web interface lists it.
 _ONE_REQUEST = "/console/approve/:approvalId"
 #: The two pages, the files they load and their question who is there.
@@ -88,6 +91,10 @@ def _serves(scope: Any) -> bool:
     return is_page_read(scope) and _READS.fullmatch(path) is not None
 
 
+class _CanNotStart(RuntimeError):
+    """The web interface could not be built."""
+
+
 class DecisionsOnly:
     """The web interface, of which nothing is reachable but the page for decisions."""
 
@@ -95,12 +102,27 @@ class DecisionsOnly:
         self._build = build
         self._app: Any = None
         self._building = asyncio.Lock()
+        self._failed: tuple[float, Exception] | None = None
 
     async def _built(self) -> Any:
         async with self._building:
             if self._app is None:
-                self._app = await asyncio.to_thread(self._build)
+                self._require_retry()
+                self._app = await self._try()
         return self._app
+
+    def _require_retry(self) -> None:
+        """Building takes long, so a failure counts for each request of the next minute."""
+        if self._failed and time.monotonic() - self._failed[0] < _RETRY_S:
+            raise _CanNotStart from self._failed[1]
+
+    async def _try(self) -> Any:
+        try:
+            return await asyncio.to_thread(self._build)
+        except Exception as exc:
+            logger.exception("the page for decisions can not start")
+            self._failed = (time.monotonic(), exc)
+            raise _CanNotStart from exc
 
     async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
         if scope["type"] == "websocket":
@@ -117,8 +139,7 @@ class DecisionsOnly:
     async def _pass_on(self, scope: Any, receive: Any, send: Any) -> None:
         try:
             app = await self._built()
-        except Exception:
-            logger.exception("the page for decisions can not start")
+        except _CanNotStart:
             await _answer(send, 503, _NOT_BUILT)
             return
         await app(scope, receive, send)

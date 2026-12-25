@@ -6,6 +6,8 @@ import ast
 import json
 import os
 import stat
+import subprocess
+import sys
 import time
 from argparse import Namespace
 from pathlib import Path
@@ -13,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from arbora.api.errors import _approval_details
+from arbora.api.refusal_shapes import SENTENCE
 from arbora.mcp_server.backing import server_parser
 from arbora.security import anonymous, local_exchange, local_open
 from arbora.security.local_access import (
@@ -365,16 +368,16 @@ def test_open_finds_the_page_of_the_running_arbora(monkeypatch, capsys, tmp_path
     whole = _running(18765, 8080, full=True)
     stdio = _running(40001, full=False)
     for given in ([], ["--port", "18765"], ["--port", "8080"]):
-        assert local_open.main(given) == 0
+        assert local_open.main([*given, "--print"]) == 0
         assert capsys.readouterr().out.startswith("http://127.0.0.1:8080/#code=")
-    waits = ["--port", "40001", "--approval", "action_approval:x"]
+    waits = ["--print", "--port", "40001", "--approval", "action_approval:x"]
     assert local_open.main(waits) == 0
     printed = capsys.readouterr().out
     page = "http://127.0.0.1:40001/console/approve/action_approval:x#code="
     assert printed.startswith(page)
     whole.close()
 
-    assert local_open.main([]) == 0
+    assert local_open.main(["--print"]) == 0
     assert capsys.readouterr().out.startswith("http://127.0.0.1:40001/approvals#code=")
     other = _running(40002, full=False)
     assert local_open.main([]) == 1
@@ -420,6 +423,54 @@ def test_a_page_that_nobody_uses_has_to_be_opened_again(access, monkeypatch, tmp
     for _ in range(2):
         with pytest.raises(LocalSecretRequired):
             access.admit(page)
+
+
+def _opened(access, monkeypatch, tmp_path):
+    """A page session at a clock that the test moves."""
+    from arbora.security import local_access
+
+    now = [1000.0]
+    clock = Namespace(monotonic=lambda: now[0], time=time.time)
+    monkeypatch.setattr(local_access, "time", clock)
+    return now, access.redeem(issue_code(PORT, tmp_path / "access"))
+
+
+def _page_request(session, method, path):
+    scope = _scope(method, path, origin=ORIGIN)
+    scope["headers"].append((b"x-arbora-page-session", session.encode()))
+    return anonymous.validate_request(scope)
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R004.6.2")
+def test_what_the_page_reads_by_a_timer_does_not_keep_its_session(
+    access, monkeypatch, tmp_path
+):
+    now, session = _opened(access, monkeypatch, tmp_path)
+    timer = [
+        ("POST", "/api/v1/ops/approvals.list"),
+        ("GET", "/api/v1/ops/approvals.bypass.get"),
+    ]
+    for _ in range(6):  # the page stays open for an hour, and nobody is there
+        for method, path in timer:
+            assert _page_request(session, method, path) == "page"
+        now[0] += 600
+    with pytest.raises(LocalSecretRequired):
+        _page_request(session, *timer[0])
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R004.6.2")
+def test_a_page_session_in_use_ends_after_its_absolute_time(
+    access, monkeypatch, tmp_path
+):
+    from arbora.security import local_access
+
+    now, session = _opened(access, monkeypatch, tmp_path)
+    for each in range(24):  # another request is opened every half an hour
+        path = f"/api/v1/console/approvals/action_approval:{each}"
+        assert _page_request(session, "GET", path) == "page"
+        now[0] += local_access.PAGE_ABSOLUTE_S / 24
+    with pytest.raises(LocalSecretRequired):
+        _page_request(session, "POST", "/chat")
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R004.6")
@@ -552,6 +603,66 @@ def test_the_browser_is_never_given_the_code_as_an_argument(
     assert code in page and mode == 0o600
     assert not (directory / "open-8000.html").exists()
     holder.close()
+
+
+_OPENS_IT = """#!{python}
+import pathlib, re, sys, urllib.request
+page = pathlib.Path(sys.argv[-1].removeprefix("file://")).read_text()
+print(page)
+print(page, file=sys.stderr)
+code = re.search("#code=([\\w-]+)", page)[1]
+(pathlib.Path(__file__).parent / "seen").write_text(code)
+"""
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R004.6.2")
+@pytest.mark.parametrize("words", [[], ["--print"]])
+def test_a_program_that_runs_the_command_does_not_get_the_code(
+    tmp_path, monkeypatch, words
+):
+    """A real process with a piped output, and a browser that prints what it shows."""
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    browser = tmp_path / "browser"
+    browser.write_text(_OPENS_IT.replace("{python}", sys.executable))
+    browser.chmod(0o700)
+    monkeypatch.setenv("BROWSER", f"{browser} %s")
+    holder = LocalAccess(PORT)
+    holder.note_page(PORT, full=True)
+    command = "import sys; from arbora.security.local_open import main; "
+    with subprocess.Popen(
+        [sys.executable, "-c", command + "sys.exit(main(sys.argv[1:]))", *words],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    ) as run:
+        seen = tmp_path / "seen"
+        while run.poll() is None:  # the page uses the code that the browser gave it
+            if seen.exists() and seen.read_text():
+                holder.redeem(seen.read_text())
+                seen.unlink()
+            time.sleep(0.05)
+        told = run.stdout.read()
+    holder.close()
+    assert run.returncode == 0, told
+    assert ("#code=" in told) is bool(words), told
+    assert ("is open in the browser" in told) is not bool(words)
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R004.6.2")
+def test_without_a_browser_a_program_is_told_that_the_person_runs_it(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    holder = LocalAccess(PORT)
+    holder.note_page(PORT, full=True)
+    monkeypatch.setattr(local_open.webbrowser, "open", lambda _address: False)
+    assert local_open.main([]) == 1
+    told = capsys.readouterr()
+    assert "The person runs this command in a terminal" in told.err
+    assert "#code=" not in told.out + told.err
+    holder.close()
+    named = anonymous._ON_THE_PAGE
+    assert "the person runs the open_command" in named and SENTENCE.fullmatch(named)
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R004.6")

@@ -17,7 +17,7 @@ import secrets
 import stat
 import time
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -48,6 +48,29 @@ _MAX_PAGES = 16
 #: A page that nobody used for this long has to be opened again. The engine ends the
 #: session of a signed-in person with the same rights after the same time.
 PAGE_IDLE_S = 60 * 60
+#: And after this long in any case, again as the engine does it.
+PAGE_ABSOLUTE_S = 12 * 60 * 60
+
+
+@dataclass(slots=True)
+class _PageSession:
+    """One session of the page, and what shows that a person is there."""
+
+    begun: float
+    used: float
+    #: What the page has asked already; asking it again may be its timer.
+    asked: set[str] = field(default_factory=set)
+
+    def ended(self, now: float) -> bool:
+        return now - self.used >= PAGE_IDLE_S or now - self.begun >= PAGE_ABSOLUTE_S
+
+    def note(self, now: float, repeated: str) -> None:
+        """Keep the session for another while, unless a timer may have sent this."""
+        if repeated in self.asked:
+            return
+        self.used = now
+        if repeated:
+            self.asked.add(repeated)
 
 
 class LocalSecretRequired(PermissionError):
@@ -247,8 +270,7 @@ class LocalAccess:
         self._directory = directory or access_dir()
         self._ports = [port]
         self._secret = ""
-        #: Each page session, with the moment it was last used.
-        self._pages: dict[str, float] = {}
+        self._pages: dict[str, _PageSession] = {}
         self._page: ServedPage | None = None
         self._locks: list[FileLock] = []
         _private_dir(self._directory)
@@ -347,31 +369,36 @@ class LocalAccess:
         if self._take_code(code) > CODE_TTL_S:
             raise LocalSecretRequired("The code has expired")
         value = secrets.token_urlsafe(32)
-        self._pages[value] = time.monotonic()
+        now = time.monotonic()
+        self._pages[value] = _PageSession(now, now)
         while len(self._pages) > _MAX_PAGES:
             del self._pages[next(iter(self._pages))]
         return value
 
-    def admit(self, headers: Mapping[str, str]) -> str:
-        """``"secret"`` or ``"page"`` for a request that proves itself."""
+    def admit(self, headers: Mapping[str, str], *, repeated: str = "") -> str:
+        """``"secret"`` or ``"page"`` for a request that proves itself.
+
+        ``repeated`` names a request that a page may also send by a timer. The same one
+        again does not count as use of the page session.
+        """
         presented = headers.get("authorization", "")
         if presented and secrets.compare_digest(
             presented.encode(), f"Bearer {self._secret}".encode()
         ):
             return "secret"
         page = headers.get(PAGE_HEADER, "")
-        if not presented and self._knows(page):
+        if not presented and self._knows(page, repeated):
             return "page"
         raise LocalSecretRequired("The local secret is required")
 
-    def _knows(self, page: str) -> bool:
-        """Whether this is a page session in use; using it keeps it for another while."""
+    def _knows(self, page: str, repeated: str) -> bool:
+        """Whether this is a page session that has not ended."""
         now = time.monotonic()
-        for known, used in list(self._pages.items()):
-            if now - used >= PAGE_IDLE_S:
+        for known, session in list(self._pages.items()):
+            if session.ended(now):
                 del self._pages[known]
-        for known in self._pages:
+        for known, session in self._pages.items():
             if secrets.compare_digest(page.encode(), known.encode()):
-                self._pages[known] = now
+                session.note(now, repeated)
                 return True
         return False
