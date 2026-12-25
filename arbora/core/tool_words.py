@@ -257,6 +257,7 @@ _OTHER_SENSE = frozenset(
         "home_assistant_subscribe_trigger",
         "jira_reorder_custom_field_options",
         "jira_reorder_issue_types_in_issue_type_scheme",
+        "k8s_update_resource_quota",
         "kafka_subscribe_consumer",
         "lidarr_put_delayprofile_reorder_id",
         "mattermost_reload_config",

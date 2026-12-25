@@ -90,6 +90,20 @@ def test_only_one_readable_value_of_a_short_call_is_shown(
     assert rows.get("arguments.wallet_token") != "w"
 
 
+def test_one_hidden_entry_closes_the_identifier_for_the_whole_list() -> None:
+    entries = [{"wallet_token": "bob"}, {"wallet_token": WALLET}]
+    given = {"to": entries, "api_key": WALLET}
+    assert _row({"to": entries}, "to[0].wallet_token", plain="to.wallet_token") == "bob"
+    shown = _row(given, "to[0].wallet_token", plain="to.wallet_token")
+    assert shown == f"{MASK} text"
+
+
+def test_in_a_very_long_call_no_declaration_counts() -> None:
+    more = {f"z{i}": i for i in range(1_100)}
+    assert _row({"wallet_token": WALLET, "z": 1}) == WALLET
+    assert _row({"wallet_token": WALLET, **more}) == f"{MASK} text"
+
+
 def test_a_name_beside_a_value_still_says_that_it_is_a_secret() -> None:
     headers = {"headers": [{"name": "api_key", "value": "k-1"}]}
     shown = _row(headers, "headers[0].value", plain="headers.value")
