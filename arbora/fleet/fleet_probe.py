@@ -47,9 +47,10 @@ from arbora.fleet.release_proof import (
     EVIDENCE,
     PER_PERSON,
     note_live_effects,
+    proven_evidence,
     read_evidence,
-    unproven_effects,
 )
+from arbora.fleet.settled_effects import counted_effects
 from arbora.security.log_redaction import redact_for_log
 
 logger = logging.getLogger("mcp_multiplexer")
@@ -268,7 +269,9 @@ class FleetProbe:
         #: ONE semaphore for the instance's lifetime, so a probe still running from
         #: an earlier call counts against the same cap as a newer call's probes.
         self._probe_semaphore = asyncio.Semaphore(_PROBE_CONCURRENCY)
-        self.questions = PersonQuestions(probe_tasks, unproven_effects)
+        self.questions = PersonQuestions(
+            probe_tasks, counted_effects, self._present_release
+        )
         #: The part of ``probe_tasks`` that asks in the name of a person.
         self._person_tasks: set[asyncio.Task] = set()
         #: The one local skill entry, built lazily and cached like the probe cache.
@@ -316,6 +319,12 @@ class FleetProbe:
         note_live_effects(server_name, info)
         self._probe_cache[server_name] = self._resident(server_name, info)
         return info
+
+    def _present_release(self, server_name: str) -> tuple[_typing.Any, ...]:
+        """Where a server is, what it last served and what of that is proven."""
+        cfg = self._load_catalog().get(server_name) or {}
+        kept = self._probe_cache.get(server_name) or {}
+        return cfg.get("url"), kept.get(EVIDENCE), proven_evidence(server_name)
 
     def asks_as_the_person(self, server_name: str) -> bool:
         """Whether an answer of this server belongs to the person who asked."""
@@ -654,7 +663,8 @@ class FleetProbe:
     ) -> _collections_abc.Mapping[str, str] | None:
         """What the server declares to the person who asks now (ARBORA-FLEET-R101.27).
 
-        Empty when it said nothing; ``None`` when it declares the same to everybody."""
+        Empty when it said nothing; ``None`` when it declares the same to everybody. An
+        answer counts for a minute, unless the address or the release changes."""
         if not self.asks_as_the_person(server_name):
             return None
         told = await self.outcome_for_the_caller(server_name)

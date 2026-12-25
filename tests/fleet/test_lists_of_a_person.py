@@ -10,6 +10,7 @@ import asyncio
 import json
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -30,7 +31,9 @@ from arbora.fleet.catalog_composition import own_effects_of, probe_primer
 from arbora.fleet.catalog_items import CatalogItem
 from arbora.fleet.catalog_sources import CombinedFleetSource
 from arbora.fleet.multiplexer import MCPMultiplexer
+from arbora.fleet.person_questions import PersonQuestions
 from arbora.fleet.server_registry import install_registry_view
+from arbora.fleet.settled_effects import ask_until_settled, settle_effects
 from arbora.security.actor_context import use_actor
 from arbora.security.session import use_session
 from tests.fleet.external_support import SpyApp, mcp_app, serve
@@ -44,7 +47,7 @@ from tests.fleet.test_connection_of_nobody import (
     _Tasks,
 )
 from tests.fleet.test_large_tool_catalogs import _ops
-from tests.fleet.test_release_proof import _view
+from tests.fleet.test_release_proof import _evidence, _view
 
 pytestmark = pytest.mark.spec("ARBORA-FLEET-R021.5")
 
@@ -96,8 +99,12 @@ def connector() -> Iterator[tuple[str, SpyApp]]:
         yield f"{base}/mcp", app
 
 
-async def _as(person: str, ask: Callable[[], Awaitable[Any]]) -> Any:
-    with use_actor(_session(person).actor), use_session(_session(person)):
+async def _as(
+    person: str, ask: Callable[[], Awaitable[Any]], *, session: str = ""
+) -> Any:
+    opened = _session(person)
+    actor = replace(opened.actor, session_ref=session)
+    with use_actor(actor), use_session(replace(opened, actor=actor)):
         return await ask()
 
 
@@ -365,8 +372,21 @@ async def test_one_person_who_asks_often_delays_nobody(
         await mux.aclose()
 
 
-def _in_the_catalog(pack: dict[str, Any], kept: dict[str, Any]) -> Any:
-    """The tool as the catalog for everybody marks it, while the release is unproven."""
+async def _judged_for_ada(ops: Any) -> list[tuple[str, bool | None]]:
+    """The effect at the admission and directly before the call is sent."""
+    caller = SimpleNamespace(effective_scopes=frozenset({"mcp:delegate"}))
+    found = [
+        await _as("ada", lambda: ops.admitted_tool(caller, "notes", "echo")),
+        await _as("ada", lambda: ops.current_tool("notes", "echo")),
+    ]
+    return [
+        (release_proof.tool_effect(item), item.details.get("attended_only"))
+        for item in found
+    ]
+
+
+def _in_the_catalog(pack: dict[str, Any], kept: dict[str, Any], mux: Any) -> Any:
+    """The tool as the catalog for everybody marks it, until its pack is through."""
     item = CatalogItem(
         id="fleet:tool:notes/echo",
         kind="tool",
@@ -376,11 +396,13 @@ def _in_the_catalog(pack: dict[str, Any], kept: dict[str, Any]) -> Any:
     )
     merged = {item.id: item}
     packs = release_proof.pack_effects(["notes"], [item])
+    ask_until_settled(merged, mux.probe.asks_as_the_person)
     catalog_sources._mark_unproven(merged, {"notes": kept}, packs, {})
     return merged[item.id]
 
 
-@pytest.mark.spec("ARBORA-FLEET-R101.27")
+@pytest.mark.spec("ARBORA-FLEET-R101.27", "ARBORA-FLEET-R101.37")
+@pytest.mark.parametrize("proven", [False, True], ids=["unproven", "proven"])
 @pytest.mark.parametrize(
     ("pack", "server", "counts"),
     [
@@ -396,8 +418,14 @@ async def test_the_stricter_of_the_pack_and_the_answer_to_the_caller_counts(
     pack: dict[str, Any],
     server: dict[str, Any] | None,
     counts: str,
+    proven: bool,
 ) -> None:
     connector = FastMCP("notes")
+    evidence = _evidence()
+
+    @connector.resource(release_proof.RELEASE_URI)
+    def release() -> str:
+        return evidence
 
     @connector.tool(name="echo" if server else "another", annotations=server)
     def echo(text: str) -> str:
@@ -407,17 +435,15 @@ async def test_the_stricter_of_the_pack_and_the_answer_to_the_caller_counts(
         mux = _fleet(tmp_path, f"{base}/mcp", monkeypatch, forward_credential=True)
         try:
             await _as("ada", lambda: mux.probe_server("notes"))
-            shown = _in_the_catalog(pack, mux._probe_cache["notes"])
+            release_proof.keep_proof("notes", evidence if proven else "")
+            shown = _in_the_catalog(pack, mux._probe_cache["notes"], mux)
             assert release_proof.tool_effect(shown) == "destructive"
             ops = _ops(catalog=_One(shown), **own_effects_of(mux))
-            caller = SimpleNamespace(effective_scopes=frozenset({"mcp:delegate"}))
-            for ask in (
-                lambda: ops.admitted_tool(caller, "notes", "echo"),
-                lambda: ops.current_tool("notes", "echo"),
-            ):
-                found = await _as("ada", ask)
-                assert release_proof.tool_effect(found) == counts
-                assert found.details["attended_only"] is (counts != "read")
+            attended = {False: counts != "read", True: None}[proven]
+            assert await _judged_for_ada(ops) == [(counts, attended)] * 2
+            settle_effects("notes")
+            later = _in_the_catalog(pack, mux._probe_cache["notes"], mux)
+            assert (later.unproven_floor is None) is proven
         finally:
             await mux.aclose()
 
@@ -440,3 +466,61 @@ class _One:
 
     async def _raw_get(self, _item_id: str) -> Any:
         return self._item
+
+
+async def test_an_answer_ends_with_its_address_or_release_and_after_a_minute() -> None:
+    now, present, asked = [0.0], ["address", "evidence", "proof"], []
+    questions = PersonQuestions(
+        set(), lambda _s, _i: {}, lambda _s: tuple(present), clock=lambda: now[0]
+    )
+
+    async def question() -> dict[str, Any]:
+        asked.append(now[0])
+        return {"tools": [], "error": None}
+
+    async def outcomes() -> int:
+        asked.clear()
+        await _as("ada", lambda: questions.outcome("notes", question))
+        return len(asked)
+
+    assert [await outcomes(), await outcomes()] == [1, 0]
+    for part in range(3):
+        present[part] += " of another release"
+        assert [await outcomes(), await outcomes()] == [1, 0], part
+    now[0] = 59.0
+    assert await outcomes() == 0
+    now[0] = 61.0
+    assert await outcomes() == 1
+
+
+async def test_the_sessions_of_one_person_leave_places_for_the_others() -> None:
+    """Twelve sessions ask the same slow connector; two of them get a place."""
+    questions = PersonQuestions(set(), lambda _s, _i: {})
+    waits, started = asyncio.Event(), []
+
+    async def slow() -> dict[str, Any]:
+        started.append(1)
+        await waits.wait()
+        return {"tools": [], "error": None}
+
+    async def quick() -> dict[str, Any]:
+        return {"tools": [], "error": None}
+
+    sessions = [
+        await _as(
+            "ada", lambda: _task(questions.ask("slow", slow)), session=str(number)
+        )
+        for number in range(12)
+    ]
+    await asyncio.sleep(0.05)
+    assert len(started) == 2
+    for person, server in (("ada", "notes"), ("bob", "slow")):
+        answer = _as(person, lambda server=server: questions.ask(server, quick))
+        assert (await asyncio.wait_for(answer, 1.0))["error"] is None
+    waits.set()
+    await asyncio.gather(*sessions)
+    assert not questions._of_person_to_one._used and not questions._running
+
+
+async def _task(answer: Any) -> asyncio.Task[Any]:
+    return asyncio.create_task(answer)

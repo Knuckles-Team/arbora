@@ -32,6 +32,8 @@ TOLD_S = 60.0
 MAX_TOLD = 4096
 #: Running questions of one person, to one connector, and in all.
 OF_A_PERSON, TO_A_CONNECTOR, IN_ALL = 8, 4, 24
+#: Of these, what all sessions of one person together ask one connector.
+OF_A_PERSON_TO_ONE = 2
 
 Question = Callable[[], Awaitable[dict[str, Any]]]
 
@@ -43,8 +45,10 @@ class Told:
     at: float
     tools: int
     error: str | None
-    #: The effect that each tool declared to this person, while the release is unproven.
+    #: The effect that each tool declared to this person, while it counts.
     effects: Mapping[str, str]
+    #: The address and the release that gave the answer.
+    of: tuple[Any, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,14 +103,18 @@ class PersonQuestions:
         self,
         tasks: set[asyncio.Task[Any]],
         effects_of: Callable[[str, Mapping[str, Any]], Mapping[str, str]],
+        present: Callable[[str], tuple[Any, ...]] = lambda _server: (None,),
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         #: The tasks that end with the multiplexer.
         self._tasks = tasks
         self._effects_of = effects_of
+        #: The address and the release of a connector now.
+        self._present = present
         self._clock = clock
         self._running: dict[tuple[_Asker, str, bool], _Running] = {}
         self._told: OrderedDict[tuple[_Asker, str], Told] = OrderedDict()
+        self._of_person_to_one = _Places(OF_A_PERSON_TO_ONE)
         self._of_person = _Places(OF_A_PERSON)
         self._to_connector = _Places(TO_A_CONNECTOR)
         self._in_all = _Places(IN_ALL)
@@ -128,7 +136,7 @@ class PersonQuestions:
             return await asyncio.wait_for(asyncio.shield(running.task), limit)
         except TimeoutError:
             info = {"tools": [], "error": f"timeout after {WHOLE_QUESTION_S:g}s"}
-            self._note(asker, server, info)
+            self._note(asker, server, info, self._present(server)[0])
             return info
         finally:
             running.waiting -= 1
@@ -136,25 +144,35 @@ class PersonQuestions:
                 self._end(key, running)
 
     async def outcome(self, server: str, question: Question) -> Told | None:
-        """What came of the last question within a minute, else of a new one."""
+        """What came of the last question within a minute, else of a new one.
+
+        So a change that a connector makes without a new release is seen after a minute.
+        Another address or another release ends the minute at once.
+        """
         asker = _asker()
         if asker is None:
             return None
         told = self._told.get((asker, server))
-        if told is None or self._clock() - told.at >= TOLD_S:
+        if told is None or not self._counts(server, told):
             await self.ask(server, question)
             told = self._told.get((asker, server))
         return told
 
+    def _counts(self, server: str, told: Told) -> bool:
+        recent = self._clock() - told.at < TOLD_S
+        return recent and told.of == self._present(server)
+
     def _start(self, asker: _Asker, server: str, question: Question) -> _Running:
         async def run() -> dict[str, Any]:
             async with (
+                self._of_person_to_one.one_of((asker.person, server)),
                 self._of_person.one_of(asker.person),
                 self._to_connector.one_of(server),
                 self._in_all.one_of(""),
             ):
+                address = self._present(server)[0]
                 info = await question()
-            self._note(asker, server, info)
+            self._note(asker, server, info, address)
             return info
 
         task = asyncio.create_task(run())
@@ -173,13 +191,17 @@ class PersonQuestions:
         if self._running.get(key) is running:
             del self._running[key]
 
-    def _note(self, asker: _Asker, server: str, info: Mapping[str, Any]) -> None:
+    def _note(
+        self, asker: _Asker, server: str, info: Mapping[str, Any], address: Any
+    ) -> None:
         now = self._clock()
         error = info.get("error")
         tools = int(info.get("tool_count", len(info.get("tools") or ())))
         effects = {} if error else self._effects_of(server, info)
         self._told.pop((asker, server), None)
-        self._told[asker, server] = Told(now, tools, error, effects)
+        self._told[asker, server] = Told(
+            now, tools, error, effects, (address, *self._present(server)[1:])
+        )
         oldest = next(iter(self._told.values()))
         while len(self._told) > MAX_TOLD or now - oldest.at >= TOLD_S:
             self._told.popitem(last=False)

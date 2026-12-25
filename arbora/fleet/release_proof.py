@@ -49,6 +49,7 @@ __all__ = [
     "awaits_confirmation",
     "changed_tools",
     "confirmed_effects",
+    "declared_effects",
     "drop_changed_proof",
     "failed_proof",
     "is_proven",
@@ -72,7 +73,6 @@ __all__ = [
     "stated_effects",
     "release_refused",
     "unproven",
-    "unproven_effects",
     "with_known_effect",
 ]
 
@@ -538,20 +538,16 @@ def note_live_effects(server: str, info: Mapping[str, Any]) -> None:
     if view is None or info.get("error") or not is_configured(server):
         return
     if not is_proven(server, info):
-        view.live_effects[server] = _declared_effects(info)
+        view.live_effects[server] = declared_effects(info)
         view.proof_mark = object()
 
 
-def _declared_effects(info: Mapping[str, Any]) -> dict[str, str]:
+def declared_effects(info: Mapping[str, Any]) -> dict[str, str]:
+    """The effect of each tool as one answer of its server declares it."""
     return {
         str(row.get("name")): _effect(_own_effect(row.get("annotations")))
         for row in info.get("tools") or ()
     }
-
-
-def unproven_effects(server: str, info: Mapping[str, Any]) -> dict[str, str]:
-    """The effects in one answer, when they count beside the pack."""
-    return {} if is_proven(server, info) else _declared_effects(info)
 
 
 def live_effect(server: str, tool: str) -> str:
@@ -617,9 +613,9 @@ def unproven(
 
 
 def as_declared_to(item: CatalogItem, effects: Mapping[str, str]) -> CatalogItem:
-    """An unproven tool with what its connector declares to the person who calls it.
+    """A tool with a floor, with what its connector declares to the person who calls it.
 
-    The stricter of that and of its last proven pack counts. A tool that the connector
+    The stricter of that and of the pack that arbora holds counts. A tool that the connector
     does not name to this person counts as destructive (ARBORA-FLEET-R101.27).
     """
     floor = item.unproven_floor
@@ -627,11 +623,19 @@ def as_declared_to(item: CatalogItem, effects: Mapping[str, str]) -> CatalogItem
         return item
     declared = effects.get(item.name, "destructive")
     effect = max(declared, floor, key=EFFECT_ORDER.index)
-    details = {**(item.details or {}), "attended_only": effect in _ASKS}
-    if effects:
-        details["release"] = UNPROVEN
     override = None if effect == _effect(item.annotations) else effect
+    details = _asked_details(item.details or {}, effect, answered=bool(effects))
     return replace(item, effect_override=override, details=details)
+
+
+def _asked_details(
+    details: Mapping[str, Any], effect: str, *, answered: bool
+) -> dict[str, Any]:
+    """The details after the question; those of a proven release stay as they are."""
+    if "release" not in details:
+        return dict(details)
+    mark = UNPROVEN if answered else details["release"]
+    return {**details, "attended_only": effect in _ASKS, "release": mark}
 
 
 #: The effect of each tool in the last proven pack of each connector.

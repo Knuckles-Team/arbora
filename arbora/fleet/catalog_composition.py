@@ -14,6 +14,7 @@ from collections.abc import (
     MutableMapping,
     Sequence,
 )
+from functools import partial
 from types import SimpleNamespace
 from typing import Any, Protocol, cast
 
@@ -124,6 +125,11 @@ def _summary(info: Mapping[str, Any] | None) -> dict[str, Any]:
     }
 
 
+def _asks_as_the_person(mux: Any, server: str) -> bool:
+    asks = getattr(getattr(mux, "probe", None), "asks_as_the_person", None)
+    return asks is not None and asks(server)
+
+
 class ProbePrimer:
     """Keep the probed half of the fleet catalog current.
 
@@ -166,8 +172,7 @@ class ProbePrimer:
         return fresh is None or fresh(server) is not None
 
     def _asks_as_the_person(self, server: str) -> bool:
-        asks = getattr(getattr(self._mux, "probe", None), "asks_as_the_person", None)
-        return asks is not None and asks(server)
+        return _asks_as_the_person(self._mux, server)
 
     def _may_refresh_later(self, server: str) -> bool:
         """Whether an older answer serves while a task without the person asks again.
@@ -361,7 +366,11 @@ def compose_multiplexer_ops(
             return last
 
     source = CombinedFleetSource(
-        verified=verified, live=live, sdk=sdk_entries, on_redeploy=drop_probe
+        verified=verified,
+        live=live,
+        sdk=sdk_entries,
+        on_redeploy=drop_probe,
+        asks_alone=partial(_asks_as_the_person, mux),
     )
     virtual = getattr(getattr(mux, "fleet", None), "virtual_catalog", None)
     catalog = FleetCatalog(
