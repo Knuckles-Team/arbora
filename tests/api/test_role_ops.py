@@ -10,7 +10,6 @@ import pytest
 from arbora.api.errors import EngineRefusal
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import operator_surface as surface
-from arbora.api.ops.operator_surface import PROFILE_NAMESPACE
 from tests.api._engine_double import EngineDouble, context
 
 _OPS = {op.id: op for op in surface.operations()}
@@ -69,7 +68,6 @@ async def test_instance_binds_template_to_profile_and_refuses_widening(
             else None
         ),
     )
-    assert PROFILE_NAMESPACE == "business.profile"
 
     def template(p: dict[str, Any]) -> Any:
         request = p["op"]["request"]
@@ -87,7 +85,6 @@ async def test_instance_binds_template_to_profile_and_refuses_widening(
     assert kv[0] == "KvGet" and kv[1] == {
         "namespace": "business.profile",
         "key": "profile",
-        "shared": True,
     }
     # The other tenant still has no profile: its answer is the same refusal.
     with pytest.raises(OperationRefused) as other:

@@ -30,6 +30,7 @@ exist: search with `find(intent="...")`.
 |---|---|
 | Is it healthy | `ops.doctor`, `fleet.status` |
 | Settings of this arbora and what differs from the default | `ops.config`, `config.layers.get`, `ops.config.set` |
+| The model route and the business profile that role runs follow | `roles.settings.get`, `roles.settings.set` |
 | Runs and their failures | `runs.metrics`, `runs.events`, `runs.execution_graph` |
 | Harness sessions and their cost | `sessions.browse`, `sessions.search`, `sessions.costs`, `usage.read` |
 | Audit trail and whether it is intact | `identity.audit.list`, `identity.audit.verify`, `identity.audit.export` |

@@ -16,7 +16,7 @@ from arbora.core.model_registry import longest_wait_seconds
 if TYPE_CHECKING:
     from arbora.core.settings import RuntimeConfig
 
-__all__ = ["NO_BOUND", "RunBounds", "lower", "within_bounds"]
+__all__ = ["NO_BOUND", "RunBounds", "configured", "lower", "within_bounds"]
 
 #: A count that no run reaches, for a harness field that needs a number.
 NO_BOUND = 2**31 - 1
@@ -50,9 +50,14 @@ class RunBounds(BaseModel):
     ready_seconds: float = Field(default=60.0, ge=0, allow_inf_nan=False)
 
 
+def configured(config: RuntimeConfig) -> RunBounds:
+    """What the operator allows a run."""
+    return RunBounds(**config.run_bounds)
+
+
 def within_bounds(plan: Any, config: RuntimeConfig) -> Any:
     """``plan`` with the bounds of the operator (ARBORA-CAPACITY-R752.7)."""
-    bounds = RunBounds(**config.run_bounds)
+    bounds = configured(config)
     return replace(
         plan,
         budget=replace(

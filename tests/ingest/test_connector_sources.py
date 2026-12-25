@@ -103,11 +103,16 @@ class _Fleet:
         return {"data": ITEMS}
 
 
+def _space(params: Mapping[str, Any]) -> str:
+    """The engine keeps the keys of each identity apart, and the shared ones too."""
+    return "shared" if params.get("shared") else _who()
+
+
 class _Engine:
     """Engine KV (``_send``) and WorkItem (``work_items``) edges."""
 
     def __init__(self) -> None:
-        self.kv: dict[tuple[str, str, bool], tuple[bytes, int]] = {}
+        self.kv: dict[tuple[str, str, str], tuple[bytes, int]] = {}
         self.items: dict[str, dict[str, Any]] = {}
         self.claims: list[Mapping[str, Any]] = []
         self.asked: list[str] = []
@@ -126,7 +131,7 @@ class _Engine:
         return self._scan(params) if method == "KvScan" else self._one(method, params)
 
     def _one(self, method: str, params: Any) -> Any:
-        key = (params["namespace"], params["key"], bool(params.get("shared")))
+        key = (params["namespace"], params["key"], _space(params))
         if method == "KvGet":
             row = self.kv.get(key)
             return None if row is None else {"value": row[0], "version": row[1]}
@@ -141,8 +146,8 @@ class _Engine:
         assert 1 <= params["limit"] <= 1000
         rows = [
             {"key": key, "value": value, "version": version}
-            for (space, key, shared), (value, version) in sorted(self.kv.items())
-            if (space, shared) == (params["namespace"], bool(params.get("shared")))
+            for (name, key, whose), (value, version) in sorted(self.kv.items())
+            if (name, whose) == (params["namespace"], _space(params))
             and key.startswith(params["prefix"])
             and key > params.get("cursor", "")
         ]
@@ -710,7 +715,7 @@ def _stored(engine: _Engine, connector: str, person: str = "", **state: Any) -> 
 
     held = SourceCheckpointState(connector=connector, source_id="items", **state)
     space = connector_sources._checkpoint_namespace(person or None)
-    key = (space, checkpoint_key(connector, "items"), True)
+    key = (space, checkpoint_key(connector, "items"), "")
     engine.kv[key] = (held.model_dump_json().encode(), 1)
 
 

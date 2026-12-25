@@ -1576,8 +1576,8 @@ Each entry names the test that proves the row Outcome.
 - `ARBORA-OPS-R918.72`: `tests/api/test_connector_payments.py`; `tests/fleet/test_only_a_person.py::test_a_call_that_pays_says_so_and_always_asks`; `::test_an_unknown_tool_with_a_plain_name_is_no_payment`; `tests/fleet/test_payment_systems.py`.
 - `ARBORA-OPS-R918.73`: `tests/api/test_approval_items.py::test_an_open_effect_is_named` (planned).
 - `ARBORA-OPS-R918.74`: `tests/api/test_person_records.py`; `tests/test_usecase_run_gate.py::test_the_record_round_trips_and_a_stale_write_is_refused`; `tests/api/test_ingest_grants_served.py`.
-- `ARBORA-OPS-R918.75`: `tests/api/test_role_records.py::test_only_an_administrator_sets_the_route_and_the_profile` (planned).
-- `ARBORA-OPS-R918.76`: `tests/ingest/test_source_checkpoints.py::test_a_checkpoint_is_in_the_space_of_the_process` (planned).
+- `ARBORA-OPS-R918.75`: `tests/api/test_role_settings.py`.
+- `ARBORA-OPS-R918.76`: `tests/ingest/test_source_checkpoints.py::test_a_checkpoint_is_in_the_space_of_the_process`.
 - `ARBORA-OPS-R918.60`: `tests/api/test_run_requests.py::test_one_approval_covers_one_desktop_session` (planned).
 - `ARBORA-OPS-R918.16`: `tests/access/test_governance_writers_real_engine.py::test_a_persons_operation_writes_each_record_as_the_process`; `tests/api/test_governance_writes_by_process.py::test_a_deployment_covers_each_operation_that_writes_a_record`; `tests/api/test_governance_writes_by_process.py::test_each_operation_on_the_own_tenant_is_listed_and_refused`; `tests/access/test_approval_leases.py::test_a_used_approval_is_won_once_and_a_lost_answer_refuses`; `tests/test_real_boot_governance.py::test_a_served_arbora_refuses_the_operation_and_changes_no_rule`.
 - `ARBORA-OPS-R918.17`: `tests/api/test_governance_writes_by_process.py::test_the_role_list_covers_all_work_of_the_service_identity`; `tests/api/test_governance_writes_by_process.py::test_the_role_list_never_lets_the_process_act_for_a_person`.

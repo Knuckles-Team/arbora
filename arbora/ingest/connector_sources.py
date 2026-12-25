@@ -293,7 +293,10 @@ async def _still_allowed(caller: Any) -> None:
 
 
 class _HostCheckpoints(KvSourceCheckpoints):
-    """Source checkpoints that the host writes; a person has no right to shared records.
+    """Source checkpoints in the key space of the host, where nobody else reads or writes.
+
+    In the shared space an editor could move them, and the next run would then miss
+    records (ARBORA-OPS-R918.76).
 
     A run with the connector's own credential moves the checkpoint of the source. A run
     with a person's credential sees what that person sees, so it has a checkpoint of its
@@ -303,8 +306,12 @@ class _HostCheckpoints(KvSourceCheckpoints):
     def __init__(
         self, client: Any, as_host: Callable[[], Any], person: str | None
     ) -> None:
-        super().__init__(client, namespace=_checkpoint_namespace(person))
+        super().__init__(client, namespace=_checkpoint_namespace(person), shared=False)
         self._as_host = as_host
+
+    async def load(self, connector: str, source_id: str) -> Any:
+        with self._as_host():
+            return await super().load(connector, source_id)
 
     async def store(self, state: Any, version: int) -> int:
         with self._as_host():
@@ -319,12 +326,11 @@ class _HostCheckpoints(KvSourceCheckpoints):
             "namespace": self._namespace,
             "prefix": checkpoint_key("", "").rstrip("/") + "/",
             "limit": _CHECKPOINT_PAGE,
-            "shared": True,
         }
         while True:
-            page = storage.decode_kv_scan(
-                await storage.send_kv_scan(self._client, dict(request))
-            )
+            with self._as_host():
+                answer = await storage.send_kv_scan(self._client, dict(request))
+            page = storage.decode_kv_scan(answer)
             found.update((row.key, row.value) for row in page.entries)
             if not page.next_cursor:
                 return found
@@ -926,7 +932,7 @@ class ConnectorIngestRunner:
 
     @contextmanager
     def _as_host(self) -> Iterator[None]:
-        """Send as the host: the work on a job, and the shared checkpoint of a source."""
+        """Send as the host: the work on a job, and the checkpoint of a source."""
         if self._work_session is None:
             yield
             return

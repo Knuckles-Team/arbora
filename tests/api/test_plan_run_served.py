@@ -103,6 +103,14 @@ def _run_value(payload: Any) -> dict[str, Any]:
     return value
 
 
+def _finished(loop: Loopback, refused: Any) -> dict[str, Any]:
+    """The steps that a plan without a result had finished, as its person reads them."""
+    error = refused.json()["error"]
+    assert (refused.status_code, error["code"]) == (409, "RUN_NOT_COMPLETED")
+    asked = {name: error["details"][name] for name in ("run_id", "attempt")}
+    return {"run": Loopback.value(loop.call("runs.steps", asked, key="steps-1"))}
+
+
 def _step(value: dict[str, Any], task: str) -> dict[str, Any]:
     (step,) = [s for s in value["run"]["steps"] if s["task_id"] == task]
     return step
@@ -149,12 +157,13 @@ def test_binding_to_a_missing_path_fails_the_step_and_starts_nothing_served(
         _call_task("link", "b", "attach", {}, "open"),
         output="link",
     )
-    value = Loopback.value(loopback.call(OP, {"plan": missing}, key="plan-missing-1"))
+    refused = loopback.call(OP, {"plan": missing}, key="plan-missing-1")
+    value = _finished(loopback, refused)
     assert loopback.steps.effects == []
     assert _step(value, "open")["outcome"] == "failed"
     assert _step(value, "open")["failed_reference"]
     assert _step(value, "link")["outcome"] == "refused"
-    assert value["run"]["status"] != "completed"
+    assert value["run"]["end_reason"] == "RUN_FAILED"
 
 
 @pytest.mark.spec("ARBORA-RELEASE-R003.4.17")
@@ -188,10 +197,10 @@ def test_foreach_duplicate_id_fails_at_the_second_equal_item_served(
         {**each, "call": {**each["call"], "arguments": {"id": {"$ref": "item.id"}}}},
         output="each",
     )
-    http = Loopback.value(loopback.call(OP, {"plan": plan}, key="dup-http-1"))
-    assert http["run"]["status"] != "completed"
+    refused = loopback.call(OP, {"plan": plan}, key="dup-http-1")
+    assert refused.json()["error"]["details"]["end_reason"] == "RUN_FAILED"
     assert len([e for e in loopback.steps.effects if e[0] == "write"]) == 2
     ask = _mcp(loopback, monkeypatch)
-    over_mcp = _run_value(_mcp_run(ask, plan, "dup-mcp-1"))
-    assert over_mcp["run"]["status"] != "completed"
+    over_mcp = _mcp_run(ask, plan, "dup-mcp-1")
+    assert over_mcp["error"]["details"]["end_reason"] == "RUN_FAILED"
     assert len([e for e in loopback.steps.effects if e[0] == "write"]) == 4

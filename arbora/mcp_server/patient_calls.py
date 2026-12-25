@@ -15,7 +15,6 @@ from typing import Any
 
 from arbora.core.run_bounds import RunBounds
 from arbora.core.run_end import RunEnd, RunEnded
-from arbora.core.settings import RuntimeConfig
 from arbora.core.tool_work import only_waits
 from arbora.fleet.gated_model import current_run
 
@@ -74,16 +73,13 @@ def _pause(refusal: Mapping[str, Any], attempt: int) -> float:
     return max(float(refusal.get("retry_after_s") or 0), grown)
 
 
-async def settled(
-    call: Call, asked: Mapping[str, Any], bounds: RunBounds | None = None
-) -> Any:
+async def settled(call: Call, asked: Mapping[str, Any], bounds: RunBounds) -> Any:
     """The answer of ``call``, sent again while arbora only asks to come back.
 
-    ``bounds`` are those of the operator; without them the configured ones count.
+    ``bounds`` say how often and how long.
     """
-    most = bounds or RunBounds(**RuntimeConfig().run_bounds)
-    payload, until = await call(asked), time.monotonic() + most.ready_seconds
-    for attempt in range(1, most.ready_tries + 1):
+    payload, until = await call(asked), time.monotonic() + bounds.ready_seconds
+    for attempt in range(1, bounds.ready_tries + 1):
         refusal = _refusal(payload)
         pause = _pause(refusal, attempt)
         if not _comes_again(asked, refusal) or time.monotonic() + pause > until:

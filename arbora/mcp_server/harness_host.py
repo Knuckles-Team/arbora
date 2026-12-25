@@ -30,6 +30,7 @@ from collections.abc import Callable, Mapping
 from functools import partial
 from typing import Any
 
+from arbora.core.run_bounds import configured
 from arbora.mcp_server.host_caches import ToolTable
 from arbora.mcp_server.native_knowledge_tools import (
     KNOWLEDGE_TOOL_NAMES,
@@ -79,7 +80,14 @@ async def _call_intent(
     verb = tools.verbs.get(verb_name)
     if verb is None:
         raise RuntimeError("requested native Arbora tool is unavailable")
-    return await _runtime()._call_native_intent(verb_name, verb, run_id, kwargs, emit)
+    return await _runtime()._call_native_intent(
+        verb_name,
+        verb,
+        run_id,
+        kwargs,
+        emit,
+        bounds=configured(tools.authority.config),
+    )
 
 
 def keepalive(authority: Any) -> contextlib.AbstractAsyncContextManager[None]:

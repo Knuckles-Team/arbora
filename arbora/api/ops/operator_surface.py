@@ -34,6 +34,7 @@ from arbora.api.ops._common import Params, build_read_op, build_write_op
 from arbora.api.ops.engine_calls import engine_send, engine_send_as_process
 from arbora.api.ops.knowledge import EngineReply
 from arbora.api.ops.nested_invoke import connector_answer, invoke_registered
+from arbora.api.ops.role_settings import role_setting
 from arbora.api.registry import Effect, OpSpec, Verb
 from arbora.core.agent_names import with_own_work
 
@@ -279,22 +280,6 @@ _ENGINE: Mapping[str, Engine] = MappingProxyType(
     }
 )
 
-#: Engine methods a role binding needs before it may bind a template (R917.2).
-PROFILE_METHOD = "KvGet"
-#: The tenant business profile is one tenant-shared KV record (R917).
-PROFILE_NAMESPACE = "business.profile"
-PROFILE_KEY = "profile"
-PROFILE_FIELDS = frozenset(
-    {
-        "entity",
-        "brand",
-        "products",
-        "policies",
-        "owners",
-        "approval_matrix",
-        "claim_rules",
-    }
-)
 #: The maintenance cycle runs as one engine schedule of this name.
 MAINTENANCE_SCHEDULE = "maintenance"
 SERVER_TTL_SECS = 3600
@@ -319,73 +304,19 @@ async def handle_engine(
     return spec.project(await _send(context, spec, params), params)
 
 
-def _entry_value(entry: Any) -> Any:
-    """The decoded JSON a KV entry holds, or ``None`` for an absent key."""
-    import json
-
-    if not isinstance(entry, Mapping) or "value" not in entry:
-        return None
-    raw = entry["value"]
-    if isinstance(raw, (list, tuple)):
-        raw = bytes(raw)
-    if isinstance(raw, (bytes, bytearray, memoryview)):
-        try:
-            return json.loads(bytes(raw))
-        except ValueError:
-            return None
-    return raw
-
-
 async def read_profile(context: Any) -> tuple[dict[str, Any], int]:
-    """The tenant business profile and its KV version; ``PROFILE_UNSET`` when absent."""
-    entry = await engine_send(
-        context,
-        PROFILE_METHOD,
-        {"namespace": PROFILE_NAMESPACE, "key": PROFILE_KEY, "shared": True},
-    )
-    profile = _entry_value(entry)
-    if not isinstance(profile, dict) or not profile:
+    """The tenant's business profile and its version; ``PROFILE_UNSET`` when absent."""
+    kept = await role_setting(context, "business_profile")
+    if kept.value is None:
         raise OperationRefused("PROFILE_UNSET")
-    return profile, int(entry.get("version", 0))
-
-
-async def _profile_set(context: Any) -> int:
-    return (await read_profile(context))[1]
-
-
-async def write_profile(
-    context: Any, profile: Mapping[str, Any], expected_version: int
-) -> int:
-    """Compare-and-set the profile on its KV version (``0`` means it must not exist)."""
-    import json
-
-    unknown = sorted(set(profile) - PROFILE_FIELDS)
-    if unknown:
-        raise OperationRefused("INVALID_ARGUMENT", {"field": unknown[0]})
-    answer = await engine_send(
-        context,
-        "KvCas",
-        {
-            "namespace": PROFILE_NAMESPACE,
-            "key": PROFILE_KEY,
-            "shared": True,
-            "expected_version": expected_version,
-            "new": json.dumps(dict(profile), sort_keys=True).encode(),
-        },
-        idempotent=True,
-    )
-    if not (isinstance(answer, Mapping) and answer.get("swapped")):
-        raise OperationRefused(
-            "REVISION_CONFLICT", {"expected_version": expected_version}
-        )
-    return int(answer.get("version", 0))
+    return dict(kept.value), kept.version
 
 
 async def handle_instance_bind(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     """Bind one template to the tenant profile; the engine refuses a widening binding."""
-    await _profile_set(context)
+    await read_profile(context)
     request = _instantiate(context, params)
     answer = await engine_send(context, "AgentTemplate", request, idempotent=True)
     entry = answer.get("entry", answer) if isinstance(answer, Mapping) else {}

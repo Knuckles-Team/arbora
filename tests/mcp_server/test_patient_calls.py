@@ -17,8 +17,12 @@ from arbora.a2a.run_worker import CANCELLED, RunWorkerRefused, refusal_text
 from arbora.api.errors import to_envelope
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.core.run_end import RunEnd, RunEnded
+from arbora.core.settings import RuntimeConfig
 from arbora.core.tool_work import current_tool_work, tool_scope
 from arbora.mcp_server import patient_calls, runtime
+from arbora.mcp_server.harness_host import _call_intent
+from arbora.mcp_server.host_caches import ToolTable
+from arbora.security.process_authority import ProcessAuthority
 from tests.test_native_run_scope import scope
 
 pytestmark = pytest.mark.spec("ARBORA-A2A-R038.3")
@@ -73,9 +77,12 @@ async def test_a_run_waits_and_the_model_gets_the_answer(pauses: list[float]) ->
     assert len(door.asked) == 4
 
 
-def _allow(monkeypatch: pytest.MonkeyPatch, **bounds: Any) -> None:
-    """What the operator allows, as the configuration says it."""
+def _host(monkeypatch: pytest.MonkeyPatch, verb: Any, **bounds: Any) -> ToolTable:
+    """A host with this verb, whose operator allows these bounds."""
     monkeypatch.setenv("ARBORA_RUN_BOUNDS", json.dumps(bounds))
+    tools = ToolTable(ProcessAuthority(config=RuntimeConfig()))
+    tools.bind_verb("ask", verb)
+    return tools
 
 
 @pytest.mark.parametrize(
@@ -95,14 +102,12 @@ async def test_the_wait_ends_where_the_operator_says_and_the_run_names_it(
     refusal: Any,
     tries: int,
 ) -> None:
-    _allow(monkeypatch, **bounds)
     door, told = _Door(refusal), []
+    tools = _host(monkeypatch, door, **bounds)
     with scope():
         run = agent_runs.NATIVE_RUN.get().ownership  # type: ignore[union-attr]
         with pytest.raises(RunEnded) as ended:
-            await runtime._call_native_intent(
-                "ask", door, "run-1", {"op": "fleet.call"}, told.append
-            )
+            await _call_intent(tools, "run-1", told.append, "ask", {"op": "fleet.call"})
     assert ended.value.reason is RunEnd.CONNECTOR_NOT_READY
     assert run.ended == [ended.value]
     assert "not ready" in refusal_text(ended.value.reason, worked=True)

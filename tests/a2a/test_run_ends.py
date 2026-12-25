@@ -26,6 +26,7 @@ from arbora.agent_runs import (
     failed_run_usage,
     replying_run_statuses,
 )
+from arbora.core.run_bounds import RunBounds
 from arbora.core.run_end import (
     RUN_END_STATES,
     RunEnd,
@@ -171,7 +172,10 @@ class _NotReady:
             return {"ok": False, "error": error}
 
         async def ask(op: str) -> Any:
-            return await _call_native_intent("ask", verb, request.run_id, {"op": op})
+            asked, bounds = {"op": op}, RunBounds(ready_tries=1)
+            return await _call_native_intent(
+                "ask", verb, request.run_id, asked, bounds=bounds
+            )
 
         return await run(
             RunRequest(task=request.task, run_id=request.run_id),
@@ -185,10 +189,7 @@ class _NotReady:
 
 @pytest.mark.asyncio
 @pytest.mark.spec("ARBORA-A2A-R038.3")
-async def test_a_run_whose_connector_was_not_ready_says_so(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("ARBORA_RUN_BOUNDS", '{"ready_tries": 1}')
+async def test_a_run_whose_connector_was_not_ready_says_so() -> None:
     door, (state, reason, text) = await _recorded(_NotReady())
     assert door.log[-1] == "commit:failed"
     assert (state, reason) == ("failed", "CONNECTOR_NOT_READY")

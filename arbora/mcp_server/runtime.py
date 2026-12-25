@@ -54,6 +54,7 @@ from typing import TYPE_CHECKING, Any, cast
 from arbora.api.domain.fleet.ranking import FLOOR_ONLY
 from arbora.core.agent_names import FLEET_TOOLS
 from arbora.core.environment import read_env
+from arbora.core.run_bounds import RunBounds, configured
 from arbora.core.settings import RuntimeConfig
 from arbora.mcp_server.host_caches import HostCaches, ToolTable
 from arbora.observability.state import SubsystemWindows
@@ -411,7 +412,14 @@ def build_native_arbora_toolset(
     for name, function in registered:
         schema_source = Tool(function, name=name)
 
-        dispatch = _intent_dispatch(name, function, run_id, emit)
+        dispatch = partial(
+            _dispatched,
+            name,
+            function,
+            run_id,
+            configured(tools.authority.config),
+            emit,
+        )
         bound.append(
             Tool.from_schema(
                 dispatch,
@@ -429,16 +437,20 @@ def build_native_arbora_toolset(
     )
 
 
-def _intent_dispatch(
+async def _dispatched(
     name: str,
     verb: Any,
     run_id: str,
-    emit: Callable[[dict[str, Any]], None] = discard_event,
+    bounds: RunBounds,
+    emit: Callable[[dict[str, Any]], None],
+    /,
+    **kwargs: Any,
 ) -> Any:
-    async def dispatch(**kwargs: Any) -> Any:
-        return await _call_native_intent(name, verb, run_id, kwargs, emit)
+    return await _call_native_intent(name, verb, run_id, kwargs, emit, bounds=bounds)
 
-    return dispatch
+
+#: The bounds of a run where no host has configured any.
+_USUAL_BOUNDS = RunBounds()
 
 
 async def _call_native_intent(
@@ -447,19 +459,22 @@ async def _call_native_intent(
     run_id: str,
     kwargs: dict[str, Any],
     emit: Callable[[dict[str, Any]], None] = discard_event,
+    *,
+    bounds: RunBounds = _USUAL_BOUNDS,
 ) -> Any:
     """Call one served intent verb for an agent run and record the call.
 
     The verb resolves its caller from the run's verified session, exactly as
     for an MCP client. Each call is one ``tool_call`` RunEvent naming the op
-    and, for ``fleet.call``, the connector tool.
+    and, for ``fleet.call``, the connector tool. Without ``bounds`` the defaults of
+    arbora hold for the wait at a connector that is not ready.
     """
     from arbora.mcp_server.patient_calls import require_ready, settled
 
     async def once(asked: Mapping[str, Any]) -> Any:
         return await _native_intent_answer(name, verb, run_id, dict(asked))
 
-    payload = await settled(once, kwargs)
+    payload = await settled(once, kwargs, bounds)
     if run_id:
         _emit_native_intent_event(name, run_id, kwargs, payload, emit)
     require_ready(kwargs, payload)
