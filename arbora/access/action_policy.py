@@ -39,9 +39,8 @@ Decision pipeline (most-specific rule wins; KG rules beat file rules):
 Every decision is audit-logged as an ``ActionDecision`` KG node; rate/blast
 accounting reads those same nodes back, so the ledger is durable and shared
 across processes. Queue-approval files an engine ``action.approval`` control lease
-(:mod:`arbora.access.approval_leases`) that ``GET /api/fleet/approvals`` and
-``approvals.list`` list and ``POST /api/fleet/approvals/grant`` and
-``approvals.grant``/``deny`` decide; the fleet reconciler tick
+(:mod:`arbora.access.approval_leases`) that ``approvals.list`` lists and
+``approvals.decide`` decides; the fleet reconciler tick
 executes granted entries through the durable action-outbox fence
 (CONCEPT:MERISTEM-OS.config.desired-state-fleet-reconciler).
 """

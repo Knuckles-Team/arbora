@@ -7,13 +7,12 @@ one execution of exactly that action.
 
 from __future__ import annotations
 
+import re
 from types import SimpleNamespace
 from typing import Any
 
-import httpx
 import pytest
 from starlette.applications import Starlette
-from starlette.routing import Route
 
 from arbora.access.action_policy import (
     DECISION_ALLOW,
@@ -309,67 +308,15 @@ def test_a_hold_that_cannot_be_filed_fails_closed(failure: str) -> None:
     assert expected in decision.reason
 
 
-class _Application:
-    """The gateway's application: records operations and answers or refuses them."""
-
-    def __init__(self) -> None:
-        self.calls: list[tuple[str, dict[str, Any], str | None]] = []
-        self.refusal: OperationRefused | None = None
-
-    async def invoke_operation(
-        self, op_id: str, params: Any, *, request: Any, idempotency_key: Any = None
-    ) -> Any:
-        self.calls.append((op_id, dict(params), idempotency_key))
-        item = {"approval_id": "action_approval:7", "plan_digest": "d"}
-        if op_id == "approvals.list":
-            return {"items": [item]}
-        if op_id == "approvals.get":
-            return {"item": item}
-        if self.refusal is not None:
-            raise self.refusal
-        return {"item": item, "changed": True}
-
-
 @pytest.mark.spec("ARBORA-IDENTITY-R019.9")
-async def test_the_fleet_routes_are_the_served_operations(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from arbora.gateway import fleet
+def test_the_fleet_view_has_no_door_of_its_own_for_approvals() -> None:
+    from arbora.gateway.fleet import mount_fleet_routes
 
-    application = _Application()
-    gateway = SimpleNamespace(application=lambda: application)
-    monkeypatch.setattr(fleet, "gateway_of", lambda _request: gateway)
-    app = Starlette(
-        routes=[
-            Route("/approvals", fleet.fleet_approvals, methods=["GET"]),
-            Route("/grant", fleet.fleet_grant_approval, methods=["POST"]),
-        ]
-    )
-    transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://h") as client:
-        listed = (await client.get("/approvals")).json()
-        body = {"job_id": "action_approval:7", "decision": "denied"}
-        decided = await client.post("/grant", json=body)
-        application.refusal = OperationRefused(
-            "SELF_APPROVAL", {"reason": "another_approver_exists"}
-        )
-        own = await client.post("/grant", json={"approval_id": "action_approval:7"})
-        application.refusal = OperationRefused("ALREADY_DECIDED", {})
-        late = await client.post("/grant", json=body)
-        empty = await client.post("/grant", json={})
-
-    assert [row["id"] for row in listed["pending"]] == ["action_approval:7"]
-    assert decided.json()["result"]["changed"] is True
-    op_id, params, key = application.calls[2]
-    assert (op_id, params["decision"], params["plan_digest"]) == (
-        "approvals.decide",
-        "denied",
-        "d",
-    )
-    assert key == "fleet-approval:action_approval:7:denied"
-    assert (own.status_code, own.json()["message"]) == (403, "SELF_APPROVAL")
-    assert own.json()["details"] == {"reason": "another_approver_exists"}
-    assert (late.status_code, empty.status_code) == (409, 400)
+    app = Starlette()
+    mount_fleet_routes(app, "/api")
+    paths = {str(getattr(route, "path", "")) for route in app.routes}
+    assert "/api/fleet/health" in paths
+    assert not list(filter(re.compile("approv|grant").search, paths))
 
 
 @pytest.mark.spec("ARBORA-OPS-R918.15")

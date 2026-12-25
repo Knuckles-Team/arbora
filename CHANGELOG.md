@@ -164,6 +164,7 @@
 
 ### Removed
 
+- `GET /api/fleet/approvals` and `POST /api/fleet/approvals/grant` are gone. Use the operations `approvals.list` and `approvals.decide`. The desktop app still calls the two until its own next release: decide in the web interface until then.
 - `messaging.alert` is gone, and the alert intake sends nothing to a chat. Arbora keeps each alert as an event. A later release lets an agent read the alerts first and tell a person what matters. Remove a row for `messaging.alert` from `standing_authorizations.json`: arbora does not start with a row for an operation it does not have.
 - `POST /api/fleet/pause` and `POST /api/fleet/kill` are gone. They changed the state of sessions without asking whose they are. Stop a run with `agents.tasks.cancel` or in the web interface.
 - `federation.sources.register` and query plans no longer take a Cypher text for a database outside. Reach a graph database through its connector with `fleet.call`, and another engine with UQL.

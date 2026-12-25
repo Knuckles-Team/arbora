@@ -13,9 +13,6 @@ no separate supervisor service. Everything here surfaces state the ecosystem
   Aggregations run in SQL (``COUNT``/``GROUP BY``) and listings are paginated
   + status-filterable, so the handlers stay O(page), not O(fleet)
   (CONCEPT:MERISTEM-OS.state.fleet-supervisory-plane-at).
-* **approvals** — pending mutation/risk approvals stored as engine ``action.approval`` control leases,
-  read and decided through the parity-covered ``graph_query`` / ``graph_governance``
-  tools.
 
 These handlers are plain Starlette callables mounted by the gateway; the
 ``overstory`` Fleet Dashboard consumes them.
@@ -24,8 +21,6 @@ These handlers are plain Starlette callables mounted by the gateway; the
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
-from types import MappingProxyType
 from typing import Any
 
 from starlette.requests import Request
@@ -263,95 +258,6 @@ def _group_sessions(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     return domains
 
 
-#: The HTTP status of a refused approval call; any other refusal answers 403.
-_APPROVAL_STATUS: Mapping[str, int] = MappingProxyType(
-    {
-        "INVALID_ARGUMENT": 400,
-        "NOT_FOUND": 409,
-        "ALREADY_DECIDED": 409,
-        "PLAN_EXPIRED": 409,
-        "PLAN_MISMATCH": 409,
-        "REVISION_CONFLICT": 409,
-        "UNAVAILABLE": 503,
-    }
-)
-
-
-async def _approval_call(
-    request: Request, op_id: str, params: Mapping[str, Any], key: str | None = None
-) -> Any:
-    """One ``approvals.*`` operation as the verified caller of ``request``."""
-    application = gateway_of(request).application()
-    return await application.invoke_operation(
-        op_id, params, request=request, idempotency_key=key
-    )
-
-
-async def fleet_approvals(request: Request) -> JSONResponse:
-    """List the pending approval items the caller may see (``approvals.list``)."""
-
-    payload: dict[str, Any] = {"status": "success", "pending": []}
-    try:
-        page = await _approval_call(request, "approvals.list", {"state": "pending"})
-        payload["pending"] = [
-            {**item, "id": item["approval_id"]} for item in page["items"]
-        ]
-    except Exception as exc:
-        logger.warning("Fleet approval source unavailable: %s", exc, exc_info=True)
-        payload["note"] = "approval_source_unavailable"
-    return JSONResponse(payload)
-
-
-def _refused_decision(exc: Any) -> JSONResponse:
-    """The answer to a refused decision, with its code and next step."""
-    status = getattr(exc, "status_code", None) or _APPROVAL_STATUS.get(exc.code, 403)
-    details = dict(getattr(exc, "details", None) or {})
-    return JSONResponse(
-        {"status": "error", "message": exc.code, "details": details}, status_code=status
-    )
-
-
-async def _decide_item(request: Request, body: dict[str, Any]) -> Any:
-    """Send one decision; the digest is the caller's, or that of the item as it is now."""
-    approval_id = str(body.get("job_id") or body.get("approval_id"))
-    decision = str(body.get("decision") or "approved")
-    found = await _approval_call(request, "approvals.get", {"approval_id": approval_id})
-    return await _approval_call(
-        request,
-        "approvals.decide",
-        {
-            "approval_id": approval_id,
-            "decision": decision,
-            "plan_digest": body.get("plan_digest") or found["item"]["plan_digest"],
-            "reason": body.get("reason") or f"{decision} in the fleet view",
-        },
-        f"fleet-approval:{approval_id}:{decision}",
-    )
-
-
-async def fleet_grant_approval(request: Request) -> JSONResponse:
-    """Approve or deny one item through ``approvals.decide`` as the signed-in person."""
-    from arbora.api.http.auth import HTTPAuthenticationError
-    from arbora.api.invoke.pipeline import OperationRefused
-
-    try:
-        body = await request.json()
-    except ValueError:
-        body = {}
-    if not (body.get("job_id") or body.get("approval_id")):
-        return JSONResponse(
-            {"status": "error", "message": "job_id is required"}, status_code=400
-        )
-    try:
-        result = await _decide_item(request, body)
-    except (HTTPAuthenticationError, OperationRefused) as exc:
-        return _refused_decision(exc)
-    except Exception as exc:
-        logger.warning("gateway boundary failed", exc_info=True)
-        return JSONResponse(public_error_payload(exc, logger=logger), status_code=500)
-    return JSONResponse({"status": "success", "result": result})
-
-
 async def fleet_verify_action(request: Request) -> JSONResponse:
     """Pre-execution assurance check for a proposed ActionPolicy payload.
 
@@ -500,8 +406,6 @@ def mount_fleet_routes(app, prefix: str = "") -> None:
     route("/fleet/health", fleet_health, ["GET"])
     route("/fleet/events", fleet_events_receive, ["POST"])
     route("/fleet/topology", fleet_topology, ["GET"])
-    route("/fleet/approvals", fleet_approvals, ["GET"])
-    route("/fleet/approvals/grant", fleet_grant_approval, ["POST"])
     route("/fleet/actions/verify", fleet_verify_action, ["POST"])
     route("/fleet/trace", fleet_trace, ["GET"])
     route("/fleet/touched", fleet_touched, ["GET"])
