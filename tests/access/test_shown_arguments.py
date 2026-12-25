@@ -539,12 +539,17 @@ def test_a_masked_argument_shows_its_name_and_its_kind() -> None:
     }
 
 
-@pytest.mark.parametrize(("op_id", "whole"), [("fleet.call", True), ("w.op", False)])
+@pytest.mark.parametrize(("texts", "whole"), [(1, True), (3, False)])
 def test_an_own_payment_holds_less_because_its_arguments_are_stored_too(
-    op_id: str, whole: bool
+    texts: int, whole: bool
 ) -> None:
-    """The engine's record takes 64 KiB, and an own operation keeps its sealed call in it."""
-    long = {f"text{i}": "w" * 8_000 for i in range(3)}
-    params = {"server": "s", "tool": "t", "arguments": long}
-    rows = json.loads(shown_plan_arguments(op_id, params, frozenset(), pays=True))
-    assert ("w" * 8_000 in json.dumps(rows)) is whole
+    """The engine's record takes 64 KiB, and an own operation keeps its sealed call in it.
+
+    A connector's call with the same three texts is shown whole.
+    """
+    long = "w" * 8_000
+    own = dict.fromkeys(["platform", "channel_id", "text"][:texts], long)
+    rows = shown_plan_arguments("messaging.send", own, frozenset(), pays=True)
+    assert (long in rows) is whole
+    call = {"server": "s", "tool": "t", "arguments": own}
+    assert long in shown_plan_arguments("fleet.call", call, frozenset(), pays=True)
