@@ -35,7 +35,7 @@ def _codec(monkeypatch: pytest.MonkeyPatch) -> None:
         return "graph"
 
     monkeypatch.setattr("medulla.generated.send_by_id", send)
-    monkeypatch.setattr(engine_calls, "_caller_graph", graph)
+    monkeypatch.setattr(engine_calls, "caller_graph", graph)
     monkeypatch.setattr(lifecycle, "caller_dispatch_graph", graph)
 
 

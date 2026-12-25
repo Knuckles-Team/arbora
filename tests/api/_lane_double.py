@@ -74,3 +74,23 @@ def context(
         idempotency_key="key-1",
         services=_services(config, services),
     )
+
+
+class ProcessDouble:
+    """Opens the engine client as arbora's own process and records with which rights."""
+
+    def __init__(self, client: Any) -> None:
+        self.client = client
+        self.opened: list[tuple[str, frozenset[str]]] = []
+
+    @contextlib.asynccontextmanager
+    async def as_service(self, tenant: str, *, required_scopes: frozenset[str]) -> Any:
+        self.opened.append((tenant, required_scopes))
+        yield self.client
+
+
+def with_process(served: Any, client: Any = None) -> Any:
+    """``served`` in an arbora that has a process identity, on a client of its own."""
+    process = ProcessDouble(served.client if client is None else client)
+    served.operation_services = SimpleNamespace(runtime=process)
+    return served

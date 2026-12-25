@@ -63,7 +63,7 @@ def node_rows(raw: Any) -> list[tuple[str, dict[str, Any]]]:
     return rows
 
 
-async def _caller_graph(context: Any) -> str:
+async def caller_graph(context: Any) -> str:
     """The caller's graph, also inside an operation that the service identity executes.
 
     ``caller_dispatch_graph`` refuses a service context, because an engine method that is
@@ -81,7 +81,7 @@ async def engine_send(
 ) -> Any:
     """Send one engine method as the verified caller and return plain data."""
     _require_method(method)
-    graph = await _caller_graph(context)
+    graph = await caller_graph(context)
     key = context.idempotency_key if idempotent else None
     with client_scope(context.client, claim_values(context.caller.engine_claims)):
         return await send_on_client(context.client, method, params, graph, key=key)
@@ -134,7 +134,7 @@ async def engine_send_as_process(
     principal for everybody, so equal keys of two callers must not meet there.
     """
     _require_method(method)
-    graph = await _caller_graph(context)
+    graph = await caller_graph(context)
     key = _key_of_caller(context) if idempotent else None
     async with process_client(context, scope) as client:
         if client is not None:
@@ -264,7 +264,7 @@ async def engine_graph_op(
     context: Any, method: str, op: dict[str, Any], *, idempotent: bool = False
 ) -> Any:
     """Send one ``{op: ...}`` engine method with the caller's graph in the op."""
-    graph = await _caller_graph(context)
+    graph = await caller_graph(context)
     return await engine_send(
         context, method, {"op": {**op, "graph": graph}}, idempotent=idempotent
     )

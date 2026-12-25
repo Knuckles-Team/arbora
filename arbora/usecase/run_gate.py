@@ -3,8 +3,8 @@
 ``begin`` loads or opens the run record, reads the approval of the act steps the
 phase holds from their plan leases (R901), fires the events they bring, admits
 the phase and starts the run. ``settle`` records how the phase ended. The record
-is the caller's own KV entry ``usecase-run/<run id>`` until the engine holds a
-run node.
+is an entry of arbora's own process, one for each person and run, until the engine
+holds a run node. The person whose run it bounds can not change it.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from typing import Any, Protocol
 from arbora.api.invoke.pipeline import OperationRefused, effect_key
 from arbora.api.invoke.plan import PlanState
 from arbora.api.invoke.plan_outcome import plan_outcome
+from arbora.api.ops.person_records import PersonRecords
 from arbora.api.ops.usecase_phase import PhaseApproval, PhaseRequest
 from arbora.core.claims import params_digest
 from arbora.usecase.catalogue import UsecaseCatalogue
@@ -37,8 +38,6 @@ __all__ = ["KvRunStore", "RunStore", "UsecaseRunGate"]
 
 RUN_NAMESPACE = "usecase-run"
 CLAIM_NAMESPACE = "usecase-run-plan"
-#: The memory handlers never read their operation argument.
-_NO_OP: Any = None
 _S, _E = UsecaseRunState, UsecaseRunEvent
 
 
@@ -60,18 +59,13 @@ class RunStore(Protocol):
 
 
 class KvRunStore:
-    """The run record in the caller's memory, under ``usecase-run/<run id>``."""
+    """The run record under ``usecase-run/<person>/<run id>``, kept by arbora itself."""
 
     async def get(self, context: Any, run_id: str) -> UsecaseRunRecord | None:
-        from arbora.api.ops.memory import handle_memory_read
-
-        answer = await handle_memory_read(
-            context, {"namespace": RUN_NAMESPACE, "key": run_id}, _NO_OP
-        )
-        value = answer["value"]
-        if not value["found"]:
+        kept = await PersonRecords(context, RUN_NAMESPACE).read(run_id)
+        if kept.value is None:
             return None
-        raw = value["value"]
+        raw = kept.value
         return UsecaseRunRecord(
             tenant=str(raw["tenant"]),
             run_id=run_id,
@@ -83,58 +77,34 @@ class KvRunStore:
                 int(k): {str(s): ref for s, ref in v.items()}
                 for k, v in raw.get("acts", {}).items()
             },
-            revision=int(value["version"]),
+            revision=kept.version,
         )
 
     async def put(self, context: Any, record: UsecaseRunRecord) -> UsecaseRunRecord:
-        from arbora.api.ops.memory import handle_memory_write
-
-        answer = await handle_memory_write(
-            context,
-            {
-                "namespace": RUN_NAMESPACE,
-                "key": record.run_id,
-                "value": {
-                    "tenant": record.tenant,
-                    "case_id": record.case_id,
-                    "phases": record.phases,
-                    "state": record.state.value,
-                    "phase": record.phase,
-                    "acts": {str(k): dict(v) for k, v in record.acts.items()},
-                },
-                # Version 0 is "only when absent"; a new record starts there.
-                "expected_version": record.revision,
-            },
-            _NO_OP,
-        )
-        written = answer["value"]
-        if not written["swapped"]:
+        value = {
+            "tenant": record.tenant,
+            "case_id": record.case_id,
+            "phases": record.phases,
+            "state": record.state.value,
+            "phase": record.phase,
+            "acts": {str(k): dict(v) for k, v in record.acts.items()},
+        }
+        records = PersonRecords(context, RUN_NAMESPACE)
+        # Version 0 is "only when absent"; a new record starts there.
+        written = await records.swap(record.run_id, value, record.revision)
+        if written.value is None:
             raise OperationRefused(
                 "REVISION_CONFLICT",
                 {"run_id": record.run_id, "expected": record.revision},
             )
-        return replace(record, revision=int(written["version"]))
+        return replace(record, revision=written.version)
 
     async def claim(self, context: Any, plan_ref: str, owner: str) -> bool:
-        from arbora.api.ops.memory import handle_memory_read, handle_memory_write
-
         key = plan_ref.removeprefix("arbora_plan:")
-        written = await handle_memory_write(
-            context,
-            {
-                "namespace": CLAIM_NAMESPACE,
-                "key": key,
-                "value": {"owner": owner},
-                "expected_version": 0,
-            },
-            _NO_OP,
-        )
-        if written["value"]["swapped"]:
-            return True
-        held = await handle_memory_read(
-            context, {"namespace": CLAIM_NAMESPACE, "key": key}, _NO_OP
-        )
-        return bool(held["value"]["value"].get("owner") == owner)
+        records = PersonRecords(context, CLAIM_NAMESPACE)
+        await records.swap(key, {"owner": owner}, 0)
+        held = (await records.read(key)).value or {}
+        return held.get("owner") == owner
 
 
 def _now_ms() -> int:

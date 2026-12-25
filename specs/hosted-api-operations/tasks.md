@@ -692,6 +692,9 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [x] T9520 [US1] ARBORA-OPS-R918.59 In a run, a person decides each action on a desktop. Bound to tests/api/test_run_requests.py. Size: XS, 1 PR, 1 hour.
 - [x] T9529 [US1] ARBORA-OPS-R918.72 One judgement says whether a call pays. Bound to tests/api/test_connector_payments.py. Size: S, 1 PR, 3 hours.
 - [ ] T9533 [US1] ARBORA-OPS-R918.73 The question says when the connector does not know what its tool does. Size: S, 1 PR, 3 hours.
+- [x] T9591 [US1] ARBORA-OPS-R918.74 A record that limits a person is out of that person's reach. Bound to tests/api/test_person_records.py. Size: M, 1 PR, 5 hours.
+- [ ] T9592 [US1] ARBORA-OPS-R918.75 The model route and the business profile are set by an administrator alone. Size: M, 1 PR, 5 hours.
+- [ ] T9593 [US1] ARBORA-OPS-R918.76 The checkpoint of a source is moved by arbora alone. Size: S, 1 PR, 3 hours.
 - [ ] T9521 [US1] ARBORA-OPS-R918.60 One approval for one desktop session. Size: S, 1 PR, 4 hours.
 - [ ] T9195 [US1] ARBORA-OPS-R918.16 A governance record of a person's operation is written and read back by the process.
 - [ ] T9196 [US1] ARBORA-OPS-R918.17 The deployment's role list names each scope that the service identity works with.

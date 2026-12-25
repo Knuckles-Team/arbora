@@ -227,38 +227,23 @@ def test_the_run_fields_come_together() -> None:
 async def test_the_record_round_trips_and_a_stale_write_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from arbora.api.ops import memory
     from arbora.usecase.runs import open_run, usecase_run_plan
+    from tests.api.test_person_records import KeySpace, served
 
-    kv: dict[str, tuple[int, Any]] = {}
-
-    async def read(context: Any, params: Any, op: Any) -> dict[str, Any]:
-        version, value = kv.get(f"{params['namespace']}/{params['key']}", (0, None))
-        return {"value": {"found": version > 0, "value": value, "version": version}}
-
-    async def write(context: Any, params: Any, op: Any) -> dict[str, Any]:
-        key = f"{params['namespace']}/{params['key']}"
-        version = kv.get(key, (0, None))[0]
-        if version != params["expected_version"]:
-            return {"value": {"swapped": False, "version": version}}
-        kv[key] = (version + 1, params["value"])
-        return {"value": {"swapped": True, "version": version + 1}}
-
-    monkeypatch.setattr(memory, "handle_memory_read", read)
-    monkeypatch.setattr(memory, "handle_memory_write", write)
+    context = served(monkeypatch, KeySpace())
     catalogue = _catalogue(tmp_path, monkeypatch)
     compiled = usecase_run_plan(catalogue, "ticket-to-code").compiled
     store = KvRunStore()
-    assert await store.get(None, "run-9") is None
-    first = await store.put(None, open_run("tenant:one", "run-9", compiled))
-    assert first.revision == 1 and await store.get(None, "run-9") == first
-    second = await store.put(None, first)
+    assert await store.get(context, "run-9") is None
+    first = await store.put(context, open_run("tenant:one", "run-9", compiled))
+    assert first.revision == 1 and await store.get(context, "run-9") == first
+    second = await store.put(context, first)
     with pytest.raises(OperationRefused) as stale:
-        await store.put(None, first)  # a writer still holding revision 1
+        await store.put(context, first)  # a writer still holding revision 1
     assert stale.value.code == "REVISION_CONFLICT" and second.revision == 2
-    assert await store.claim(None, "arbora_plan:x", "run-9/1/link")
-    assert await store.claim(None, "arbora_plan:x", "run-9/1/link")
-    assert not await store.claim(None, "arbora_plan:x", "run-8/1/link")
+    assert await store.claim(context, "arbora_plan:x", "run-9/1/link")
+    assert await store.claim(context, "arbora_plan:x", "run-9/1/link")
+    assert not await store.claim(context, "arbora_plan:x", "run-8/1/link")
 
 
 def test_every_phase_request_of_a_rendered_run_carries_its_run_and_phase(
