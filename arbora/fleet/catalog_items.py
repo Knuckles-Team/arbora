@@ -11,9 +11,10 @@ from types import MappingProxyType
 from typing import Any, Literal
 
 from arbora.access.shown_arguments import declared_secret_arguments
-from arbora.api.domain.fleet.ranking import FLOOR_ONLY, RankCandidate, RankingPort
+from arbora.api.domain.fleet.ranking import FLOOR_ONLY, RankingPort
 from arbora.fleet.declarations import RESOURCES_URI
 from arbora.fleet.surfaces import count_items, surface_report
+from arbora.fleet.tool_search import AskTools, Usable, arranged
 
 ItemKind = Literal[
     "tool", "prompt", "resource", "resource_template", "skill", "connector_item"
@@ -119,15 +120,12 @@ def _passes_filters(
     kind_filter: set[ItemKind],
     server_filter: set[str],
     group_filter: set[str],
-    query: str,
 ) -> bool:
     if kind_filter and item.kind not in kind_filter:
         return False
     if server_filter and item.server not in server_filter:
         return False
-    if group_filter and item.group not in group_filter:
-        return False
-    return not (query and not _mentions(item, query))
+    return not group_filter or item.group in group_filter
 
 
 def _paginate(
@@ -142,15 +140,6 @@ def _paginate(
     page = items[start : start + limit]
     next_cursor = page[-1].id if start + limit < len(items) and page else None
     return page, next_cursor
-
-
-async def _order_from_port(
-    port: RankingPort, query: str, candidates: list[RankCandidate]
-) -> list[str]:
-    arank = getattr(port, "arank", None)
-    if arank is not None:
-        return await arank("catalog.catalog_item_rank", query, candidates)
-    return port.rank("catalog.catalog_item_rank", query, candidates)
 
 
 def _tenant_sees(item: CatalogItem, caller: Any) -> bool:
@@ -220,6 +209,7 @@ class FleetCatalog:
         cursor: str | None = None,
         limit: int = 20,
         context_budget_tokens: int | None = None,
+        ask_tools: AskTools | None = None,
     ) -> dict[str, Any]:
         servers = tuple(servers)
         groups = tuple(groups)
@@ -227,36 +217,58 @@ class FleetCatalog:
         # it is a browse, not a malformed search.
         browse = browse or (not query and bool(servers or groups))
         _validate_search_request(query, browse, limit, context_budget_tokens)
-        matched = await self._matching_items(caller, query, kinds, servers, groups)
-        items = await self._ordered(matched.values(), query)
+        matched, ranking = await self._ordered(
+            caller, query, tuple(kinds), servers, groups, ask_tools
+        )
         if context_budget_tokens is not None:
             limit = min(limit, max(1, context_budget_tokens // 80))
-        page, next_cursor = _paginate(items, cursor, limit)
+        page, next_cursor = _paginate(list(matched.values()), cursor, limit)
         return {
             "items": [item.public() for item in page],
             "next_cursor": next_cursor,
             "servers": await self._server_surfaces(caller, matched, servers, page),
+            **ranking,
         }
 
-    async def _ordered(
-        self, matched: Iterable[CatalogItem], query: str
-    ) -> list[CatalogItem]:
-        """The matched items in the ranking port's order (by id with no query)."""
-        by_id = sorted(matched, key=lambda item: item.id)
-        if not query:
-            return by_id
-        candidates = [
-            RankCandidate(
-                item.id,
-                item.name,
-                f"{item.description} {item.server or ''}".strip(),
-                "catalog_item",
+    async def _usable(
+        self,
+        caller: Any,
+        kinds: Iterable[ItemKind],
+        servers: Iterable[str],
+        groups: Iterable[str],
+    ) -> Usable:
+        """Every item that the caller may use within the filters, whatever the query."""
+        found = await self._matching_items(caller, kinds, servers, groups)
+        usable = Usable(found)
+        within = {item.server for item in usable.tools().values()}
+        for source in self._sources:
+            usable.partly.update(
+                str(item.server)
+                for item in await source()
+                if item.kind == "tool"
+                and item.server in within
+                and item.id not in found
             )
-            for item in by_id
-        ]
-        order = await _order_from_port(self._ranking, query, candidates)
-        index = {item.id: item for item in by_id}
-        return [index[i] for i in order]
+        return usable
+
+    async def _ordered(
+        self,
+        caller: Any,
+        query: str,
+        kinds: Iterable[ItemKind],
+        servers: Iterable[str],
+        groups: Iterable[str],
+        ask: AskTools | None,
+    ) -> tuple[dict[str, CatalogItem], dict[str, Any]]:
+        """Every item of the search in its order (by id with no query), and who ordered."""
+        if not query:
+            found = await self._matching_items(caller, kinds, servers, groups)
+            return dict(sorted(found.items())), {}
+        usable = await self._usable(caller, kinds, servers, groups)
+        items, ranking = await arranged(
+            usable, lambda item: _mentions(item, query), query, self._ranking, ask
+        )
+        return {item.id: item for item in items}, {"ranking": ranking}
 
     async def with_capability(
         self, caller: Any, capability: str
@@ -358,7 +370,7 @@ class FleetCatalog:
 
     async def tool_names(self, caller: Any) -> dict[str, list[str]]:
         """The tools that ``caller`` sees, by server, from one read of the catalog."""
-        matched = await self._matching_items(caller, "", ("tool",), ())
+        matched = await self._matching_items(caller, ("tool",), ())
         names: dict[str, list[str]] = {}
         for _, item in sorted(matched.items()):
             names.setdefault(str(item.server), []).append(item.name)
@@ -414,7 +426,6 @@ class FleetCatalog:
     async def _matching_items(
         self,
         caller: Any,
-        query: str,
         kinds: Iterable[ItemKind],
         servers: Iterable[str],
         groups: Iterable[str] = (),
@@ -423,9 +434,7 @@ class FleetCatalog:
         matched: dict[str, CatalogItem] = {}
         for source in self._sources:
             for item in await source():
-                if not _passes_filters(
-                    item, kind_filter, server_filter, group_filter, query
-                ):
+                if not _passes_filters(item, kind_filter, server_filter, group_filter):
                     continue
                 if await self._authorized(item, caller):
                     previous = matched.get(item.id)

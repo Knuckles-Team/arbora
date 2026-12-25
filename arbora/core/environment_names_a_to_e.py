@@ -728,14 +728,6 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         True,
     ),
     (
-        "ARBORA_TOOL_SEARCH_CONTEXT_BUDGET_TOKENS",
-        "int",
-        "4000",
-        "ARBORA-OPS-R866",
-        ("arbora.fleet.tool_ranking",),
-        False,
-    ),
-    (
         "ARBORA_URL",
         "string",
         None,

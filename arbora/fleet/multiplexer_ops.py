@@ -996,51 +996,31 @@ class MultiplexerOps(PinOperations):
         snapshot["release_proofs"] = release_proofs()
         return snapshot
 
-    #: ``async (caller, query, role, context_budget_tokens) -> ordered item ids``: the
-    #: sealed ``ToolRelevance`` record of the engine ``Decide`` (ARBORA-OPS-R866). Arbora
-    #: ranks nothing locally; without one the catalog order stands.
+    #: ``async (caller, query, servers, tools, role, context_budget_tokens) -> ordered item
+    #: ids``: the sealed ``ToolRelevance`` record of the engine ``Decide`` (ARBORA-OPS-R866).
+    #: Without one the catalog's own order by words stands, and the answer says so.
     tool_ranker: Callable[..., Awaitable[Sequence[str]]] | None = None
 
-    async def _in_engine_order(
-        self, caller: Any, params: Mapping[str, Any], result: dict[str, Any]
-    ) -> dict[str, Any]:
-        """Order the items by the engine's sealed ranking; a failed call refuses."""
-        from arbora.api.invoke.pipeline import OperationRefused
-
-        assert self.tool_ranker is not None
-        try:
-            order = list(
-                await self.tool_ranker(
-                    caller,
-                    query=params["query"],
-                    role=params.get("role"),
-                    context_budget_tokens=params.get("context_budget_tokens"),
-                )
-            )
-        except Exception as error:
-            raise OperationRefused(
-                "UNAVAILABLE", {"reason": "tool_ranking_unavailable"}
-            ) from error
-        rank = {item_id: index for index, item_id in enumerate(order)}
-        items = sorted(
-            result["items"], key=lambda row: rank.get(row.get("id"), len(rank))
-        )
-        # ARBORA-CATALOG-PROJECTION-R003: the result names the engine ranking
-        # that ordered it, so a projection seam can refuse a query search that
-        # carries no engine ranking instead of passing an unranked list off
-        # as ranked. Arbora still computes no ranking: the order is the
-        # engine's, unchanged.
-        return {**result, "items": items, "ranking": {"source": "engine"}}
-
     async def _searched(self, caller: Any, params: Mapping[str, Any]) -> dict[str, Any]:
-        """The catalog search, ordered by the engine ranking for a ``query`` search.
+        """The catalog search; the engine chooses the tools of a ``query`` search.
 
         ``role`` steers only the ranking; the catalog search never reads it."""
         search = {key: value for key, value in params.items() if key != "role"}
-        result = await self.catalog.search(caller, **search)
-        if params.get("query") and self.tool_ranker is not None:
-            result = await self._in_engine_order(caller, params, result)
-        return result
+        if not params.get("query") or self.tool_ranker is None:
+            return await self.catalog.search(caller, **search)
+        ranker = self.tool_ranker
+
+        async def ask(servers: Sequence[str], tools: Sequence[str]) -> Sequence[str]:
+            return await ranker(
+                caller,
+                query=params["query"],
+                servers=servers,
+                tools=tools,
+                role=params.get("role"),
+                context_budget_tokens=params.get("context_budget_tokens"),
+            )
+
+        return await self.catalog.search(caller, **search, ask_tools=ask)
 
     async def find_tools(self, caller: Any, **params: Any) -> dict[str, Any]:
         """Forward to the one typed catalog search; see ``FleetCatalog.search``

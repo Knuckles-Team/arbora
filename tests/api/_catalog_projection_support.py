@@ -217,6 +217,8 @@ async def projection_harness(
         _caller: Any,
         *,
         query: str,
+        servers: Any,
+        tools: Any,
         role: str | None = None,
         context_budget_tokens: int | None = None,
     ) -> list[str]:

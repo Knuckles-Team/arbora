@@ -5,11 +5,12 @@ L2: search is backed by the engine ranking of the served ``fleet.catalog.search`
 of the seam:
 
 * the served engine-ranked path names the engine ranking on its result, and a
-  ranker failure refuses ``UNAVAILABLE`` with reason ``tool_ranking_unavailable``
-  (the refusal at ``arbora/fleet/multiplexer_ops.py``);
-* the projection seam predicate in ``arbora/client/tools_cli.py`` refuses a query
-  search whose result carries no engine ranking, and never returns an unranked
-  list as if ranked. A ranking outage never answers silent-empty.
+  ranker failure gives the order of the words and names it with the reason
+  ``tool_ranking_unavailable`` (``arbora/fleet/tool_search.py``);
+* the projection seam in ``arbora/client/tools_cli.py`` says when the engine did
+  not rank, and refuses a query search whose result names no ranking. An
+  unranked list is never shown as if ranked, and a ranking outage never answers
+  silent-empty.
 
 Universe: a ranked fixture of five tools (``widget1``..``widget5``) on one member
 ``m``. The empty-universe rule holds: a search over no matching items is asserted
@@ -22,7 +23,7 @@ from typing import Any
 
 import pytest
 
-from arbora.client.tools_cli import _require_engine_ranking, _SearchRefusal
+from arbora.client.tools_cli import _ranking_notice, _SearchRefusal
 from tests.api._catalog_projection_support import projection_harness, search, tool_item
 
 # spec: ARBORA-CATALOG-PROJECTION-R003
@@ -40,7 +41,7 @@ def _value(result: Any) -> dict[str, Any]:
 
 
 @pytest.mark.spec("ARBORA-CATALOG-PROJECTION-R003")
-async def test_unranked_and_failed_search_refuse() -> None:
+async def test_a_failed_ranking_gives_the_word_order_and_says_so() -> None:
     items = [tool_item("m", name) for name in UNIVERSE_NAMES]
 
     # A ranked fixture passes through in engine order, naming the ranking.
@@ -49,23 +50,26 @@ async def test_unranked_and_failed_search_refuse() -> None:
     assert page["ranking"] == {"source": "engine"}
     assert [row["name"] for row in page["items"]] == list(reversed(UNIVERSE_NAMES))
 
-    # A ranker failure refuses UNAVAILABLE with the typed reason; never silent-empty.
+    # Without the engine the words order the list, and the answer says why.
     failing = await projection_harness(items, ranker=RANKED_ORDER)
     failing.ranker_raises = True
-    refused = await search(failing, failing.caller, query="widget", limit=50)
-    assert refused.code == "UNAVAILABLE"
-    assert dict(getattr(refused, "details", {}) or {}).get("reason") == (
-        "tool_ranking_unavailable"
-    )
+    page = _value(await search(failing, failing.caller, query="widget", limit=50))
+    assert [row["name"] for row in page["items"]] == list(UNIVERSE_NAMES)
+    assert page["ranking"] == {
+        "source": "words",
+        "reason": "tool_ranking_unavailable",
+    }
 
 
 @pytest.mark.spec("ARBORA-CATALOG-PROJECTION-R003")
-def test_the_seam_predicate_refuses_an_unranked_result() -> None:
-    """The projection seam: an unranked result refuses; a ranked one passes."""
-    # A ranked value passes the seam.
-    _require_engine_ranking({"ranking": {"source": "engine"}, "items": []})
+def test_the_seam_names_the_order_and_refuses_a_nameless_one() -> None:
+    """The projection seam: the engine's order passes, any other is named."""
+    assert _ranking_notice({"ranking": {"source": "engine"}, "items": []}) == ""
+    words = {"source": "words", "reason": "tool_ranking_unavailable"}
+    notice = _ranking_notice({"ranking": words, "items": []})
+    assert "tool_ranking_unavailable" in notice
 
-    # Known-bad: an unranked result must fail the seam, not pass as ranked.
+    # Known-bad: a result that names no known order must fail the seam.
     unranked_values: tuple[dict[str, Any], ...] = (
         {"items": [{"name": "widget1"}]},  # no ranking marker at all
         {"ranking": {"source": "local"}, "items": []},  # not the engine's ranking
@@ -73,6 +77,6 @@ def test_the_seam_predicate_refuses_an_unranked_result() -> None:
     )
     for unranked in unranked_values:
         with pytest.raises(_SearchRefusal) as raised:
-            _require_engine_ranking(unranked)
+            _ranking_notice(unranked)
         assert raised.value.code == "UNAVAILABLE"
-        assert raised.value.details.get("reason") == "tool_ranking_unavailable"
+        assert raised.value.details.get("reason") == "tool_ranking_unnamed"

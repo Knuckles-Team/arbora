@@ -10,7 +10,7 @@ import pytest
 
 from arbora.fleet.catalog_items import CatalogItem, FleetCatalog
 from arbora.fleet.multiplexer_ops import MultiplexerOps
-from arbora.fleet.tool_ranking import DEFAULT_BUDGET_TOKENS
+from arbora.fleet.tool_ranking import NO_BUDGET, component_id_of, item_id_of
 from arbora.mcp_server.fleet_composition import tool_ranker_for
 from tests._support import unwrap_decide
 from tests.question_kinds import declare_question_kinds
@@ -104,7 +104,7 @@ async def test_host_ranker_orders_search_by_the_engine_record(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     declare_question_kinds(monkeypatch, "tool_relevance")
-    engine = _Engine(_advisory("fleet:tool:s/gamma", "fleet:tool:s/alpha"))
+    engine = _Engine(_advisory("mcp:s/tool/gamma", "mcp:s/tool/alpha"))
     ranker = engine.ranker()
     assert ranker is not None
     ops = _ops(ranker)
@@ -132,47 +132,52 @@ def _assert_asked(params: dict[str, Any], *, role: str, budget: int) -> None:
 
 
 @pytest.mark.spec("ARBORA-OPS-R866")
-async def test_host_ranker_failure_refuses_unavailable_not_a_local_ranking(
+async def test_a_failed_or_malformed_answer_is_named_and_the_words_order(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from arbora.api.invoke.pipeline import OperationRefused
-
     declare_question_kinds(monkeypatch, "tool_relevance")
-    ops = _ops(_Engine(RuntimeError("down")).ranker())
-    with pytest.raises(OperationRefused) as refused:
-        await ops.find_tools(_caller(), query="alpha")
-    assert refused.value.details == {"reason": "tool_ranking_unavailable"}
-    malformed = _ops(_Engine({"outcome": "acted"}).ranker())
-    with pytest.raises(OperationRefused):
-        await malformed.find_tools(_caller(), query="alpha")
+    for outcome in (RuntimeError("down"), {"outcome": "acted"}):
+        found = await _ops(_Engine(outcome).ranker()).find_tools(
+            _caller(), query="alpha"
+        )
+        assert [row["name"] for row in found["items"]] == ["alpha"]
+        assert found["ranking"] == {
+            "source": "words",
+            "reason": "tool_ranking_unavailable",
+        }
 
 
 @pytest.mark.spec("ARBORA-OPS-R866")
-async def test_a_budgetless_search_is_asked_with_the_configured_budget(
+async def test_a_budgetless_search_is_asked_without_a_budget(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     declare_question_kinds(monkeypatch, "tool_relevance")
-    monkeypatch.setenv("ARBORA_TOOL_SEARCH_CONTEXT_BUDGET_TOKENS", "1234")
-    engine = _Engine(_advisory("fleet:tool:s/beta"))
+    engine = _Engine(_advisory("mcp:s/tool/beta"))
     found = await _ops(engine.ranker()).find_tools(_caller(), query="beta")
     assert [row["name"] for row in found["items"]][0] == "beta"
     asked = unwrap_decide(engine.sent[0][1])["params"][0]["value"]["value"]
-    # The role the engine requires is empty (the whole catalog); the budget is supplied.
-    assert asked["agent_role_iri"] == "" and asked["context_budget_tokens"] == 1234
-    monkeypatch.delenv("ARBORA_TOOL_SEARCH_CONTEXT_BUDGET_TOKENS")
-    default = _Engine(_advisory())
-    await _ops(default.ranker()).find_tools(_caller(), query="beta")
-    budget = unwrap_decide(default.sent[0][1])["params"][0]["value"]["value"][
-        "context_budget_tokens"
-    ]
-    assert budget == DEFAULT_BUDGET_TOKENS
+    # The role the engine requires is empty (the whole catalog); no budget cuts the answer.
+    assert asked["agent_role_iri"] == ""
+    assert asked["context_budget_tokens"] == NO_BUDGET
+    assert asked["servers"] == ["s"] and asked["tools"] == []
 
 
 @pytest.mark.spec("ARBORA-OPS-R866")
-async def test_an_abstained_ranking_keeps_the_catalog_order(
+def test_the_ids_of_the_engine_and_of_the_catalog_name_the_same_tool() -> None:
+    assert component_id_of("fleet:tool:s/a b~c/d.e_f-g") == (
+        "mcp:s/tool/a%20b%7Ec%2Fd.e_f-g"
+    )
+    for item in ("fleet:tool:s/a b~c/d.e_f-g", "fleet:tool:s/plain"):
+        assert item_id_of(component_id_of(item)) == item
+    assert item_id_of("component:other") == "component:other"
+
+
+@pytest.mark.spec("ARBORA-OPS-R866")
+async def test_an_abstained_ranking_leaves_the_order_to_the_words(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     declare_question_kinds(monkeypatch, "tool_relevance")
     engine = _Engine({"outcome": "abstained", "reasons": []})
     found = await _ops(engine.ranker()).find_tools(_caller(), query="tool")
     assert [row["name"] for row in found["items"]] == ["alpha", "beta", "gamma"]
+    assert found["ranking"] == {"source": "words", "reason": "no_tool_ranked"}

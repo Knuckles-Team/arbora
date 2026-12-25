@@ -74,7 +74,7 @@ No unknowns. The options behind the decisions below are recorded in
 | Catalog search and list (`FIND`, READ, `mcp:discover`) and their params `FleetCatalogParams` | `arbora/api/ops/fleet.py` |
 | Prompt and resource reads (`fleet.prompts.get`, `fleet.resources.read`) | `arbora/api/ops/fleet.py` |
 | One caller-filtered catalog view across kinds | ARBORA-FLEET-R018; `arbora/fleet/multiplexer_ops.py` |
-| Engine-ranked search; `tool_ranking_unavailable` refusal | `arbora/fleet/multiplexer_ops.py::_in_engine_order` |
+| Engine-ranked search; the order of the words with its reason | `arbora/fleet/tool_search.py::arranged` |
 | Console root and subcommand dispatch | `arbora/console.py::main` |
 | Python client transport and registry-digest check | `arbora/client/http.py`; `arbora/client/_models.py`; ARBORA-OPS-R025.1 |
 | Invoke pipeline entry and request identity | `arbora/api/invoke/pipeline.py::invoke`; ARBORA-OPS-R009.2 |

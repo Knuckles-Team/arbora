@@ -321,20 +321,22 @@ def _value(response: Mapping[str, Any]) -> Any:
     return result
 
 
-def _require_engine_ranking(value: Any) -> None:
-    """The R003 seam predicate: refuse a query search with no engine ranking.
+def _ranking_notice(value: Any) -> str:
+    """What to say about the order of a query search (R003); empty when the engine's.
 
-    The served ``fleet.catalog.search`` orders a query search by the engine
-    ranking and names that ranking on the result (ARBORA-FLEET-R037: arbora
-    computes no ranking). A query search whose result carries no engine
-    ranking refuses here with ``UNAVAILABLE``, reason ``tool_ranking_unavailable``
-    — the same refusal the served engine-ranked path answers. It never returns
-    an unranked list as if ranked, and a ranking outage never answers
-    silent-empty.
+    The served ``fleet.catalog.search`` names who ordered a query search. The order of
+    the words stands in when the engine ranked nothing, and it is shown as such. A
+    result that names nobody refuses with ``UNAVAILABLE``, reason
+    ``tool_ranking_unnamed``: a list is never shown as if ranked.
     """
     ranking = value.get("ranking") if isinstance(value, Mapping) else None
-    if not isinstance(ranking, Mapping) or ranking.get("source") != "engine":
-        raise _SearchRefusal("UNAVAILABLE", {"reason": "tool_ranking_unavailable"})
+    source = ranking.get("source") if isinstance(ranking, Mapping) else None
+    if source == "engine":
+        return ""
+    if source == "words":
+        assert isinstance(ranking, Mapping)
+        return f"ordered by words, not ranked by the engine: {ranking.get('reason')}\n"
+    raise _SearchRefusal("UNAVAILABLE", {"reason": "tool_ranking_unnamed"})
 
 
 def _parse_path(path: str) -> tuple[str, str, str]:
@@ -504,10 +506,11 @@ async def _search(
         transport, "fleet.catalog.search", {"query": args.query, "limit": args.limit}
     )
     value = _value(response)
-    _require_engine_ranking(value)
+    notice = _ranking_notice(value)
     if args.json:
         _print_envelope(response)
         return EXIT_OK
+    print(notice, end="", file=sys.stderr)
     items = value.get("items", ()) if isinstance(value, Mapping) else ()
     for item in items:
         if not isinstance(item, Mapping):
