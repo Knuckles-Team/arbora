@@ -339,20 +339,32 @@ def identity_read_port(
 
 
 def provisioning_port(
-    admin: Any, connect: Any, process: Callable[[], Mapping[str, Any]]
+    admin: Any, connect: Any, process: Callable[[], Mapping[str, Any]], user: str
 ) -> Any:
-    """The administration port of SCIM and the directory sync, and of nothing else (R060)."""
-    from .host_services import ProvisioningPort
+    """The administration port of one ``user``, ``scim`` or ``sync``, and of nobody else."""
+    from .host_services import SCIM_CALLS, SYNC_CALLS, ProvisioningPort
 
-    return ProvisioningPort(admin, connect, process)
+    calls = {"scim": SCIM_CALLS, "sync": SYNC_CALLS}[user]
+    return ProvisioningPort(admin, connect, process, calls)
 
 
-def scim_ports_from_store(store: Any, port: Any, config: Any) -> Any:
+def scim_people(
+    connect: Callable[[], Awaitable[Any]],
+    graph: str,
+    process: Callable[[], Mapping[str, Any]],
+) -> Any:
+    """Whom each directory named over SCIM, kept by arbora's process (R011.3)."""
+    from .process_records import ProcessRecords
+    from .scim_people import NAMESPACE, ScimPeople
+
+    return ScimPeople(ProcessRecords(NAMESPACE, connect, graph, process))
+
+
+def scim_ports_from_store(store: Any, port: Any, people: Any) -> Any:
     """The SCIM ports of the host, or ``None`` when no credential is delivered (R011.2.4)."""
-    from .deployment_settings import provider_of
     from .host_services import scim_ports_from_store as build
 
-    return build(store, port, provider_of(config)[0])
+    return build(store, port, people)
 
 
 def directory_sync_service(

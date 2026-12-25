@@ -30,7 +30,7 @@ class _A2A:
 
 def _run_context(tenant: str, a2a: _A2A) -> Any:
     base = context(tenant)
-    base.caller.session = object()
+    base.caller.session = SimpleNamespace(tenant="t")
 
     async def definition(_agent: str) -> dict[str, Any]:
         """The run's definition node: it names no skill, so nothing needs attesting."""

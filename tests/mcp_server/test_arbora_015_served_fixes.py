@@ -214,6 +214,12 @@ def test_an_in_process_request_names_itself() -> None:
 # ── agent runs: native verbs, RunEvents, the reply ───────────────────────────
 
 
+def _without_time(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The events as they were written, after a look that each says when."""
+    assert all(event["at_ms"] > 0 for event in events)
+    return [{k: v for k, v in event.items() if k != "at_ms"} for event in events]
+
+
 def test_the_fleet_agent_toolset_binds_the_served_intent_verbs(monkeypatch) -> None:
     """0.1.4: 'requested native Arbora tool is unavailable' for find/act."""
     from arbora.mcp_server import runtime
@@ -262,7 +268,7 @@ def test_the_fleet_agent_toolset_binds_the_served_intent_verbs(monkeypatch) -> N
     assert result["ok"] is True
     assert calls[0][:2] == ("act", "fleet.call")
     assert calls[0][2].startswith("run:a2a-1:")
-    assert events == [
+    assert _without_time(events) == [
         {
             "type": "tool_call",
             "run_id": "a2a-1",
@@ -273,6 +279,7 @@ def test_the_fleet_agent_toolset_binds_the_served_intent_verbs(monkeypatch) -> N
             "ok": True,
             "error": None,
             "approval_id": None,
+            "bypass_of": "",
         }
     ]
 
@@ -388,7 +395,7 @@ def test_native_intent_event_emitted(monkeypatch) -> None:
         {"ok": False, "error": {"code": "UNAVAILABLE"}},
         events.append,
     )
-    assert events == [
+    assert _without_time(events) == [
         {
             "type": "tool_call",
             "run_id": "run-1",
@@ -399,5 +406,6 @@ def test_native_intent_event_emitted(monkeypatch) -> None:
             "ok": False,
             "error": "UNAVAILABLE",
             "approval_id": None,
+            "bypass_of": "",
         }
     ]

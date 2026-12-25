@@ -745,3 +745,12 @@ tasks:
     op: design.artifacts.get
     params_match: {}
   budget: 3
+- id: roles-settings
+  area: records
+  family: roles.settings
+  prompt: 'Which defaults does my organization use when somebody takes on a role?'
+  expect:
+    kind: op_call
+    op: roles.settings.get
+    params_match: {}
+  budget: 3

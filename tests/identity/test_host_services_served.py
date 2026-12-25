@@ -19,16 +19,19 @@ from arbora.access.action_policy import ActionPolicies
 from arbora.core.settings import RuntimeConfig
 from arbora.deployment.config_generator import PROCESS_IDENTITY_ROLES
 from arbora.identity.directory_sync import JOB_ID
-from arbora.identity.engine_admin import IdentityRefused
 from arbora.identity.host_services import (
+    SCIM_CALLS,
     SCIM_CREDENTIALS_PATH,
+    SYNC_CALLS,
     DirectorySyncService,
-    EngineScimIdentity,
     ProvisioningPort,
     scim_ports_from_store,
 )
 from arbora.identity.ldap import DirectoryUser
-from arbora.identity.scim import ScimUser
+from arbora.identity.process_records import ProcessRecords
+from arbora.identity.scim import SCIM_PATCH_SCHEMA, ScimUser
+from arbora.identity.scim_engine import EngineScimIdentity
+from arbora.identity.scim_people import ScimPeople
 from arbora.mcp_server.served_invocation import (
     compose_served_invocation,
     refused_fleet_effect,
@@ -37,12 +40,14 @@ from arbora.run_origin import agent_run
 from arbora.security import request_identity
 from arbora.security.actor_context import ActorContext, ActorType
 from arbora.security.key_cache import JwksCache
+from tests.identity._scim_engine import Engine, Records
 from tests.schema_pins import SchemaPins
 from tests.test_served_operation_api import FakeClient, FakePool
 
 USER = {
     "schemas": ["urn:ietf:params:scim:schemas:core:2.0:User"],
     "userName": "ada",
+    "externalId": "s-ada",
     "active": True,
 }
 
@@ -60,8 +65,6 @@ class _Admin:
         self.rights.append((tuple(claims["roles"]), tuple(claims["scopes"])))
         if (family, op) == ("user", "list"):
             return self.existing
-        if (family, op) == ("user", "create"):
-            return {"principal_id": "p-new"}
         return {}
 
 
@@ -106,7 +109,7 @@ class _Clock:
         return None
 
 
-def _compose(monkeypatch: pytest.MonkeyPatch, admin: _Admin, **changes: Any) -> Any:
+def _compose(monkeypatch: pytest.MonkeyPatch, admin: Any, **changes: Any) -> Any:
     monkeypatch.setenv("AUTH_JWT_AUDIENCE", "arbora-fixture")
     monkeypatch.setenv("KG_POLICY_VERSION", "policy:fixture")
     actor = ActorContext(
@@ -135,29 +138,32 @@ def _compose(monkeypatch: pytest.MonkeyPatch, admin: _Admin, **changes: Any) -> 
 def test_served_api_mounts_scim_over_the_service_identity(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    admin = _Admin()
-    store = _Store(json.dumps({"okta": "tok-okta"}))
+    kept: dict[str, Records] = {}
+
+    def of(records: ProcessRecords) -> Records:
+        return kept.setdefault(records._namespace, Records())
+
+    monkeypatch.setattr(ProcessRecords, "get", lambda one, key: of(one).get(key))
+    monkeypatch.setattr(ProcessRecords, "put", lambda one, *new: of(one).put(*new))
+    admin = _Engine()  # it refuses a call with any other right than the one
+    store = _Store(json.dumps({"one": "tok-one"}))
     invocation = _compose(monkeypatch, admin, scim_store=store)
     client = TestClient(invocation.http_application())
-    auth = {"Authorization": "Bearer tok-okta"}
-    created = client.post("/scim/v2/okta/Users", json=USER, headers=auth)
-    assert created.status_code == 201 and created.json() == {"id": "p-new"}
-    # One right for one call, and never those of the process (ARBORA-IDENTITY-R060).
-    assert set(admin.rights) == {((), ("identity:admin",))}
-    off = {**USER, "active": False}
-    assert (
-        client.patch("/scim/v2/okta/Users/p-new", json=off, headers=auth).status_code
-        == 200
-    )
-    assert client.delete("/scim/v2/okta/Users/p-new", headers=auth).status_code == 204
-    assert ("user", "create", {"username": "ada", "roles": [], "kind": "human"}) in (
-        admin.calls
-    )
-    assert admin.calls.count(("session", "revoke_all", {"id": "p-new"})) == 2
-    assert (
-        client.post("/scim/v2/other/Users", json=USER, headers=auth).status_code == 403
-    )
-    assert client.post("/scim/v2/okta/Users", json=USER).status_code == 401
+    auth = {"Authorization": "Bearer tok-one"}
+    created = client.post("/scim/v2/one/Users", json=USER, headers=auth)
+    assert created.status_code == 201
+    ada = created.json()["id"]
+    assert admin.linked == {("one", "s-ada"): ada}
+    change = {"op": "replace", "value": {"active": False}}
+    off = {"schemas": [SCIM_PATCH_SCHEMA], "Operations": [change]}
+    path = f"/scim/v2/one/Users/{ada}"
+    assert client.patch(path, json=off, headers=auth).status_code == 200
+    assert client.delete(path, headers=auth).status_code == 204
+    assert admin.calls.count("user.create") == 1
+    assert admin.calls.count("session.revoke_all") == 2
+    foreign = client.post("/scim/v2/other/Users", json=USER, headers=auth)
+    assert foreign.status_code == 403
+    assert client.post("/scim/v2/one/Users", json=USER).status_code == 401
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R011.2.4")
@@ -168,8 +174,8 @@ def test_no_delivered_credential_mounts_no_scim_route(
     assert invocation.scim_ports is None
     client = TestClient(invocation.http_application())
     assert client.post("/scim/v2/okta/Users", json=USER).status_code == 404
-    assert scim_ports_from_store(_Store("not json"), object(), "idp") is None
-    assert scim_ports_from_store(_Store("{}"), object(), "idp") is None
+    assert scim_ports_from_store(_Store("not json"), object(), None) is None
+    assert scim_ports_from_store(_Store("{}"), object(), None) is None
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R010.2.3.2")
@@ -223,28 +229,24 @@ def test_no_ldap_settings_schedule_no_job(monkeypatch: pytest.MonkeyPatch) -> No
     ]
 
 
-class _Engine:
-    """The engine's answers to SCIM; ``linked`` is whom the provider's subject leads to."""
+class _Engine(Engine):
+    """The accounts of SCIM; each call brings the one right and nothing else."""
 
-    def __init__(self, linked: str = "") -> None:
-        self.calls: list[str] = []
-        self.answers = {"resolve_link": {"principal_id": linked}}
-
-    async def identity(self, _client, claims, family, op, request=None, *, expect):
+    async def identity(self, client, claims, family, op, request=None, *, expect):
         assert claims["scopes"] == ["identity:admin"] and claims["roles"] == []
-        self.calls.append(f"{family}.{op}")
-        answer = self.answers.get(op, {"principal_id": "usr:new"})
-        if not answer["principal_id"]:
-            raise IdentityRefused("IDENTITY_NOT_FOUND")
-        return answer
+        return await super().identity(
+            client, claims, family, op, request, expect=expect
+        )
 
 
-def _provisioning(engine: _Engine, seen: list[Any]) -> ProvisioningPort:
+def _provisioning(
+    engine: _Engine, seen: list[Any], calls: Any = SCIM_CALLS
+) -> ProvisioningPort:
     async def connect() -> object:
         return object()
 
     held = {"principal": "proc", "roles": ["kg:read"], "scopes": ["kg:read"]}
-    return ProvisioningPort(engine, connect, lambda: held, emit=seen.append)
+    return ProvisioningPort(engine, connect, lambda: held, calls, emit=seen.append)
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R060")
@@ -256,24 +258,69 @@ async def test_provisioning_makes_only_its_calls_and_writes_each_down() -> None:
         with pytest.raises(PermissionError):
             await port.identity(None, {}, family, op, {}, expect="done")
     with agent_run(), pytest.raises(PermissionError):
-        await port.identity(None, {}, "user", "list", {}, expect="users")
+        await port.identity(None, {}, "idp", "list", expect="idps")
     assert engine.calls == []
-    await port.identity(None, {}, "user", "list", {}, expect="users")
+    await port.identity(None, {}, "idp", "list", expect="idps")
     assert [event["outcome"] for event in seen] == [*["PermissionError"] * 3, "done"]
-    assert seen[-1] == {"op": "provisioning", "call": "user.list", "outcome": "done"}
+    assert seen[-1] == {"op": "provisioning", "call": "idp.list", "outcome": "done"}
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R060")
+@pytest.mark.parametrize(
+    ("calls", "family", "op"),
+    [
+        (SCIM_CALLS, "access", "change_user_role"),
+        (SCIM_CALLS, "access", "list_roles"),
+        (SCIM_CALLS, "user", "list"),
+        (SYNC_CALLS, "user", "create"),
+        (SYNC_CALLS, "idp", "link"),
+    ],
+)
+async def test_each_user_of_the_port_has_its_own_calls(
+    calls: Any, family: str, op: str
+) -> None:
+    engine = _Engine()
+    with pytest.raises(PermissionError):
+        await _provisioning(engine, [], calls).identity(
+            None, {}, family, op, {}, expect="done"
+        )
+    assert engine.calls == []
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R060")
+@pytest.mark.parametrize(
+    "more",
+    [
+        {"roles": ["administrator"]},
+        {"kind": "service"},
+        {"groups": ["staff"]},
+        {"password": "x"},
+    ],
+)
+async def test_scim_creates_only_a_person_without_rights(more: Any) -> None:
+    engine = _Engine()
+    plain = {"principal_id": "usr:1", "username": "u", "roles": [], "kind": "human"}
+    port = _provisioning(engine, [])
+    with pytest.raises(PermissionError):
+        await port.identity(
+            None, {}, "user", "create", {**plain, **more}, expect="principal"
+        )
+    assert engine.calls == []
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R060")
 async def test_scim_and_the_sign_in_lead_to_one_account() -> None:
+    def scim(engine: _Engine) -> EngineScimIdentity:
+        return EngineScimIdentity(
+            _provisioning(engine, []),
+            ScimPeople(Records()),  # type: ignore[arg-type]
+            "one",
+        )
+
     ada = ScimUser("ada", external_id="subject-1")
     new = _Engine()
-    scim = EngineScimIdentity(_provisioning(new, []), "idp")
-    assert await scim.create_user(ada) == "usr:new"
-    assert new.calls == ["idp.resolve_link", "user.create", "idp.link"]
-    known = _Engine("usr:ada")
-    scim = EngineScimIdentity(_provisioning(known, []), "idp")
-    assert await scim.create_user(ada) == "usr:ada"
+    made = await scim(new).create_user(ada)
+    assert new.linked == {("one", "subject-1"): made.principal}
+    known = _Engine(**{"subject-1": "usr:ada"})
+    assert (await scim(known).create_user(ada)).principal == "usr:ada"
     assert "user.create" not in known.calls
-    chief = EngineScimIdentity(_provisioning(_Engine("usr:bootstrap"), []), "idp")
-    with pytest.raises(IdentityRefused, match="EMERGENCY_ACCOUNT"):
-        await chief.create_user(ada)

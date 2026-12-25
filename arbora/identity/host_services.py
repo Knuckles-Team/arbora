@@ -15,7 +15,6 @@ from collections.abc import Awaitable, Callable, Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any
 
-from arbora.identity.cli import BOOTSTRAP_PRINCIPAL
 from arbora.identity.directory_sync import (
     JOB_ID,
     Directory,
@@ -27,7 +26,8 @@ from arbora.identity.directory_sync import (
 from arbora.identity.engine import IdentityUnavailable
 from arbora.identity.engine_admin import IdentityRefused
 from arbora.identity.ldap import LdapBindConfig
-from arbora.identity.scim import ScimServiceCredential, ScimUser
+from arbora.identity.scim import ScimServiceCredential
+from arbora.identity.scim_engine import EngineScimIdentity
 from arbora.identity.scim_routes import ScimPorts
 
 __all__ = [
@@ -43,19 +43,29 @@ __all__ = [
 #: bearer token. Each provider has its own token (ARBORA-IDENTITY-R011.1).
 SCIM_CREDENTIALS_PATH = "arbora/identity/scim-credentials"
 _ADMINISTRATION = "identity:admin"
-#: The engine calls that SCIM and the directory sync make, and no other.
-PROVISIONING_CALLS = frozenset(
+#: The engine calls of SCIM, and no other. It gives nobody a role and reads no list of people.
+SCIM_CALLS = frozenset(
     {
-        ("access", "change_user_role"),
-        ("access", "list_roles"),
         ("idp", "link"),
+        ("idp", "list"),
         ("idp", "resolve_link"),
         ("session", "revoke_all"),
         ("user", "create"),
+        ("user", "get"),
+        ("user", "set_status"),
+    }
+)
+#: The engine calls of the directory sync, and no other. It makes no account.
+SYNC_CALLS = frozenset(
+    {
+        ("access", "change_user_role"),
+        ("access", "list_roles"),
+        ("session", "revoke_all"),
         ("user", "list"),
         ("user", "set_status"),
     }
 )
+_CREATED_WITH = frozenset({"principal_id", "username", "roles", "kind"})
 _log = logging.getLogger("arbora.audit.identity")
 
 
@@ -108,19 +118,18 @@ class ServiceIdentityPort:
         return set(await self._admin.reached(principal))
 
 
-def _require_provisioning(family: str, op: str) -> None:
-    from arbora.run_origin import in_agent_run
-
-    if (family, op) not in PROVISIONING_CALLS or in_agent_run():
-        raise PermissionError("this call is not one of the provisioning of people")
+def _is_plain_person(request: Mapping[str, Any]) -> bool:
+    """Whether a creation makes a person without any right."""
+    plain = request.get("kind") == "human" and request.get("roles") == []
+    return plain and request.keys() <= _CREATED_WITH
 
 
 class ProvisioningPort:
     """The administration port of SCIM and the directory sync (ARBORA-IDENTITY-R060).
 
     The process does not hold the right to administer people. Each call here makes itself a
-    credential with that one right, for one of ``PROVISIONING_CALLS``, and forgets it with
-    the call. Only the host hands this port to its two users: no binding, operation or
+    credential with that one right, for one of its ``calls``, and forgets it with the call.
+    The two users have a port each, with the calls that they need. Only the host hands it over: no binding, operation or
     connector can reach it, and inside an agent run it refuses.
     """
 
@@ -129,9 +138,11 @@ class ProvisioningPort:
         admin: Any,
         connect: Callable[[], Awaitable[Any]],
         process: Callable[[], Mapping[str, Any]],
+        calls: frozenset[tuple[str, str]],
         *,
         emit: Callable[[Mapping[str, str]], None] = _emit,
     ) -> None:
+        self._calls = calls
         self._admin = admin
         self._connect = connect
         self._process = process
@@ -149,12 +160,19 @@ class ProvisioningPort:
     ) -> Any:
         """One call as the process with one right; ``client`` and ``claims`` are not used."""
         with self._noted(f"{family}.{op}"):
-            _require_provisioning(family, op)
+            self._require_own(family, op, request)
             own = {**self._process(), "roles": [], "delegation": []}
             own["scopes"] = [_ADMINISTRATION]
             return await self._admin.identity(
                 await self._connect(), own, family, op, request, expect=expect
             )
+
+    def _require_own(self, family: str, op: str, request: Any) -> None:
+        from arbora.run_origin import in_agent_run
+
+        known = (family, op) in self._calls and not in_agent_run()
+        if not known or (op == "create" and not _is_plain_person(request or {})):
+            raise PermissionError("this call is not one of the provisioning of people")
 
     @contextmanager
     def _noted(self, call: str) -> Iterator[None]:
@@ -171,94 +189,6 @@ class ProvisioningPort:
     async def reached(self, principal: str) -> set[str]:
         """The roles that count for an active person now."""
         return set(await self._admin.reached(principal))
-
-
-class EngineScimIdentity:
-    """The SCIM identity port over the engine ``Identity`` ``user`` family.
-
-    ``idp_id`` is the provider that people sign in with. A directory names a person there
-    with ``externalId``; the account that it creates is then the one of the sign-in.
-    """
-
-    def __init__(self, port: Any, idp_id: str) -> None:
-        self._port = port
-        self._idp_id = idp_id
-
-    async def create_user(self, user: ScimUser) -> str:
-        held = await self._linked(user.external_id)
-        if held:  # the person signed in before the directory named them
-            await self.update_user(held, user)
-            return held
-        principal_id = await self._create(user)
-        if user.external_id:
-            link = {"idp_id": self._idp_id, "subject": user.external_id}
-            await self._port.identity(
-                None,
-                {},
-                "idp",
-                "link",
-                {**link, "principal_id": principal_id},
-                expect="done",
-            )
-        if not user.active:
-            await self.deactivate_user(principal_id)
-        return principal_id
-
-    async def _linked(self, subject: str | None) -> str:
-        """Whom the sign-in provider links ``subject`` to, or an empty text."""
-        if not subject:
-            return ""
-        request = {"idp_id": self._idp_id, "subject": subject}
-        try:
-            found = await self._port.identity(
-                None, {}, "idp", "resolve_link", request, expect="linked_principal"
-            )
-        except IdentityRefused as refused:
-            if refused.code != "IDENTITY_NOT_FOUND":
-                raise
-            return ""
-        held = str((found or {}).get("principal_id") or "")
-        if held == BOOTSTRAP_PRINCIPAL:
-            raise IdentityRefused("EMERGENCY_ACCOUNT")
-        return held
-
-    async def _create(self, user: ScimUser) -> str:
-        principal = await self._port.identity(
-            None,
-            {},
-            "user",
-            "create",
-            {"username": user.user_name, "roles": [], "kind": "human"},
-            expect="principal",
-        )
-        value = principal if isinstance(principal, Mapping) else {}
-        principal_id = value.get("principal_id") or value.get("id")
-        if not isinstance(principal_id, str) or not principal_id:
-            raise IdentityUnavailable("identity create answered no principal")
-        return principal_id
-
-    async def update_user(self, user_id: str, user: ScimUser) -> None:
-        if user.active:
-            await self._set_status(user_id, "active")
-        else:
-            await self.deactivate_user(user_id)
-
-    async def deactivate_user(self, user_id: str) -> None:
-        """Disable and revoke every session; owned data is kept (ARBORA-IDENTITY-R011)."""
-        await self._set_status(user_id, "disabled")
-        await self._port.identity(
-            None, {}, "session", "revoke_all", {"id": user_id}, expect="done"
-        )
-
-    async def _set_status(self, user_id: str, status: str) -> None:
-        await self._port.identity(
-            None,
-            {},
-            "user",
-            "set_status",
-            {"principal_id": user_id, "status": status},
-            expect="done",
-        )
 
 
 def _delivered_credentials(raw: Any) -> dict[str, ScimServiceCredential]:
@@ -279,7 +209,7 @@ def _delivered_credentials(raw: Any) -> dict[str, ScimServiceCredential]:
 def scim_ports_from_store(
     store: Any,
     port: Any,
-    idp_id: str,
+    people: Any,
     *,
     emit: Callable[[Mapping[str, str]], None] = _emit,
 ) -> ScimPorts | None:
@@ -292,7 +222,9 @@ def scim_ports_from_store(
     if not credentials:
         return None
     return ScimPorts(
-        credentials=credentials, identity=EngineScimIdentity(port, idp_id), emit=emit
+        credentials=credentials,
+        identity=lambda provider: EngineScimIdentity(port, people, provider),
+        emit=emit,
     )
 
 

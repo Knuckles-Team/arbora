@@ -77,6 +77,11 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
 - **ARBORA-IDENTITY-R011.2.2:** SCIM credential check via `ScimServiceCredential.authorizes`
 - **ARBORA-IDENTITY-R011.2.3:** SCIM create/patch/deactivate handlers through an injected identity port
 - **ARBORA-IDENTITY-R011.2.4:** SCIM route registration
+- **ARBORA-IDENTITY-R011.3:** A directory finds, disables and removes its own people
+- **ARBORA-IDENTITY-R011.4:** A directory asks with every filter
+- **ARBORA-IDENTITY-R011.5:** A PATCH changes each kept field
+- **ARBORA-IDENTITY-R011.6:** A directory gives rights through its groups
+- **ARBORA-IDENTITY-R011.7:** SCIM works with each way of delivering a secret
 - **ARBORA-IDENTITY-R060:** A right for one call for SCIM and the directory sync
 - **ARBORA-IDENTITY-R061:** A store without a sign-in goes on with one
 - **ARBORA-IDENTITY-R012:** Native SAML service provider (rollup)
@@ -458,3 +463,28 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
   - Outcome: A converted store must start with a sign-in after the one named call.
   - Refusal triggers: n/a: the row states no refusal of its own.
   - Accept: `pytest tests/mcp_server/test_process_identity_startup.py tests/test_real_boot_converted_store.py -q`.
+- [x] T9615 [US1] ARBORA-IDENTITY-R011.3 Answer the look-up and the PATCH of a directory, for its own people only.
+  - Files: `arbora/identity/scim.py`, `arbora/identity/scim_routes.py`, `arbora/identity/host_services.py`, new: `arbora/identity/scim_people.py` and `arbora/identity/process_records.py`.
+  - Outcome: A directory must find, disable and remove its own people and nobody else.
+  - Refusal triggers: n/a: covered by the row.
+  - Accept: `pytest tests/identity/test_scim_served.py tests/identity/test_scim_handlers.py -q`.
+- [ ] T9616 [US1] ARBORA-IDENTITY-R011.4 Answer every filter of the standard.
+  - Files: `arbora/identity/scim_routes.py`, `arbora/identity/scim_people.py`.
+  - Outcome: Each filter must find its own people.
+  - Refusal triggers: a filter that is no filter.
+  - Accept: `pytest tests/identity/test_scim_served.py -q`.
+- [ ] T9612 [US1] ARBORA-IDENTITY-R011.5 Change each kept field with a PATCH.
+  - Files: `arbora/identity/scim.py`, `arbora/identity/scim_people.py`.
+  - Outcome: A sent field must be kept.
+  - Refusal triggers: a field that arbora does not keep.
+  - Accept: `pytest tests/identity/test_scim_handlers.py -q`.
+- [ ] T9613 [US1] ARBORA-IDENTITY-R011.6 Serve the groups of a directory.
+  - Files: `arbora/identity/scim_routes.py`, `arbora/identity/host_services.py`.
+  - Outcome: Who leaves a group must lose its rights.
+  - Refusal triggers: a group of another provider.
+  - Accept: `pytest tests/identity/test_scim_served.py -q`.
+- [ ] T9614 [US1] ARBORA-IDENTITY-R011.7 Take the credentials of the directories by reference.
+  - Files: `arbora/mcp_server/served_background.py`, `arbora/identity/host_services.py`.
+  - Outcome: SCIM must be served without the secret store.
+  - Refusal triggers: n/a: the row states no refusal.
+  - Accept: `pytest tests/identity/test_host_services_served.py -q`.

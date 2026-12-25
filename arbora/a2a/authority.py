@@ -9,7 +9,8 @@ import logging
 import threading
 import time
 from collections import OrderedDict
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from types import MappingProxyType
 from typing import Any, Protocol, runtime_checkable
 
 from scion_sdk.privacy import persistence_reference
@@ -215,12 +216,14 @@ AGENT_LIMITS_TIGHTENED = "AGENT_LIMITS_TIGHTENED"
 
 
 #: What an engine code means to the person who starts an agent.
-_START_REASONS = {
-    # The person may not write work of her own: the engine does not know her in this
-    # tenant, or an administrator took her access away.
-    "ACCESS_DENIED": "person_without_access",
-    AGENT_LIMITS_TIGHTENED: "agent_limits_tightened",
-}
+_START_REASONS: Mapping[str, str] = MappingProxyType(
+    {
+        # The person may not write work of her own: the engine does not know her in this
+        # tenant, or an administrator took her access away.
+        "ACCESS_DENIED": "person_without_access",
+        AGENT_LIMITS_TIGHTENED: "agent_limits_tightened",
+    }
+)
 
 
 def _refuse_submission(refused: Any) -> None:

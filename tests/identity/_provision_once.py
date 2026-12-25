@@ -1,6 +1,8 @@
 """One order to SCIM or the directory sync, over the port that the served host gives them.
 
-``python -m tests.identity._provision_once <disable NAME|create NAME SUBJECT|remove ID>``.
+``python -m tests.identity._provision_once disable NAME`` runs the sync, and
+``… scim WHO CALLS`` sends a JSON list of ``[method, path, query, body]``. ``{id}`` in
+a path is the person that the last answer named.
 Only the directory is a stand-in. The process has the rights that an installation gives it,
 so the administration of people is no right of its own (ARBORA-IDENTITY-R060).
 """
@@ -12,17 +14,20 @@ import json
 import sys
 from typing import Any
 
+import httpx
+
 from arbora.core.settings import RuntimeConfig, load_config
 from arbora.identity.directory_sync import SyncConfig, run_sync
-from arbora.identity.host_services import EngineScimIdentity
 from arbora.identity.ldap import DirectoryUser, LdapBindConfig
 from arbora.identity.ports import (
     ending_tokens,
     engine_identity_admin,
     provisioning_port,
+    scim_people,
+    scim_ports_from_store,
     token_cutoffs,
 )
-from arbora.identity.scim import ScimUser
+from arbora.identity.scim_routes import scim_app
 from arbora.mcp_server import bootstrap
 from arbora.mcp_server.served_engine import EngineHandles
 from arbora.security.anonymous import session_context
@@ -46,7 +51,20 @@ class Entries:
         return self._entries
 
 
-def _port() -> tuple[Any, dict[str, Any]]:
+class Delivered:
+    """The secret store with the credentials of two directories.
+
+    The first belongs to the provider that people sign in with, the other to nobody.
+    """
+
+    def __init__(self, own: str) -> None:
+        self._own = own
+
+    def get(self, _name: str) -> str:
+        return json.dumps({self._own: "tok-own", "two": "tok-two"})
+
+
+def _port() -> tuple[Any, Any, dict[str, Any]]:
     load_config()
     config = RuntimeConfig()
     session = bootstrap._mint_process_session("http", JwksCache(config), config)
@@ -63,15 +81,40 @@ def _port() -> tuple[Any, dict[str, Any]]:
     admin = ending_tokens(
         engine_identity_admin(graph, 60.0), token_cutoffs(connect, graph, process)
     )
-    return provisioning_port(admin, connect, process), process()
+    sync = provisioning_port(admin, connect, process, "sync")
+    scim = provisioning_port(admin, connect, process, "scim")
+    people = scim_people(connect, graph, process)
+    delivered = Delivered(config.auth_idp_id)
+    return sync, scim_ports_from_store(delivered, scim, people), process()
 
 
-async def _obey(port: Any, order: str, *said: str) -> Any:
-    scim = EngineScimIdentity(port, RuntimeConfig().auth_idp_id)
-    if order == "create":
-        return await scim.create_user(ScimUser(said[0], external_id=said[1]))
-    if order == "remove":
-        return await scim.deactivate_user(said[0])
+def _named(answer: Any) -> str:
+    """The person whom an answer names, alone or as the only one of a list."""
+    rows = answer.get("Resources", [answer])
+    return str(rows[0].get("id") or "") if rows else ""
+
+
+async def _sent(ports: Any, provider: str, calls: list[Any]) -> list[Any]:
+    """The status and the body of each call, sent as this directory sends it."""
+    answers, last = [], ""
+    headers = {"Authorization": f"Bearer tok-{provider}"}
+    transport = httpx.ASGITransport(app=scim_app(ports))
+    name = RuntimeConfig().auth_idp_id if provider == "own" else provider
+    address = f"https://arbora.example/{name}"
+    async with httpx.AsyncClient(transport=transport, headers=headers) as client:
+        for method, path, query, body in calls:
+            answer = await client.request(
+                method, address + path.format(id=last), params=query, json=body
+            )
+            read = answer.json() if answer.content else {}
+            last = _named(read) or last
+            answers.append([answer.status_code, read])
+    return answers
+
+
+async def _obey(port: Any, ports: Any, order: str, *said: str) -> Any:
+    if order == "scim":
+        return await _sent(ports, said[0], json.loads(said[1]))
     bind = LdapBindConfig(host="ldap.example.org", port=636, bind_dn="cn=arbora")
     mapping = {_PEOPLE: [PERSON]}
     config = SyncConfig(
@@ -82,6 +125,6 @@ async def _obey(port: Any, order: str, *said: str) -> Any:
 
 
 if __name__ == "__main__":
-    _provisioning, _process = _port()
+    _provisioning, _ports, _process = _port()
     assert "identity:admin" not in _process["scopes"]
-    print(json.dumps(asyncio.run(_obey(_provisioning, *sys.argv[1:]))))
+    print(json.dumps(asyncio.run(_obey(_provisioning, _ports, *sys.argv[1:]))))

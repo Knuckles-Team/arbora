@@ -107,7 +107,7 @@ async def _run_carries_the_profile_reference(monkeypatch: pytest.MonkeyPatch) ->
 
     op = next(op for op in agents.operations() if op.id == "agents.run")
     context = caller_context()
-    context.caller.session = object()
+    context.caller.session = SimpleNamespace(tenant="t")
     context.idempotency_key = "key-1"
     context.operation_services = None
 

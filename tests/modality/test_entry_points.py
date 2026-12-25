@@ -140,7 +140,7 @@ async def test_agents_run_maps_a_modality_refusal_to_a_typed_operation_refusal(
             raise ModalityRefused("MEDIA_TOO_LONG", "audio exceeds 60 seconds")
 
     context = SimpleNamespace(
-        caller=SimpleNamespace(session=object(), tenant="t"),
+        caller=SimpleNamespace(session=SimpleNamespace(tenant="t"), tenant="t"),
         services={"a2a": _Service()},
         operation_services=None,
         idempotency_key="k",

@@ -479,3 +479,21 @@ tasks:
     op: capacity.agents.running
     params_match: {}
   budget: 3
+- id: runs-calls
+  area: agents
+  family: runs.calls
+  prompt: 'Which tools did my agent use in its last job, and did each of them succeed or need a person to say yes?'
+  expect:
+    kind: op_call
+    op: runs.calls
+    params_match: {}
+  budget: 3
+- id: runs-steps
+  area: agents
+  family: runs.steps
+  prompt: 'Show me what my agent has done so far, one stage after the other.'
+  expect:
+    kind: op_call
+    op: runs.steps
+    params_match: {}
+  budget: 3

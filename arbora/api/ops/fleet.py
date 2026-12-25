@@ -715,10 +715,12 @@ def _capacity_partition(context: Any, params: Mapping[str, Any], op: OpSpec) -> 
     )
 
 
-_NOT_COUNTED = {
-    "reason": "approval_does_not_count_now",
-    "next_step": "Nothing was sent. Ask for the call again, and a person decides.",
-}
+_NOT_COUNTED: Mapping[str, str] = MappingProxyType(
+    {
+        "reason": "approval_does_not_count_now",
+        "next_step": "Nothing was sent. Ask for the call again, and a person decides.",
+    }
+)
 
 
 @contextmanager

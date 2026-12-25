@@ -31,7 +31,7 @@ from arbora.access.action_policy import ActionPolicies
 from arbora.api.invoke.approval_seeding import TenantSeeds
 from arbora.core.environment import read_env
 from arbora.core.settings import RuntimeConfig
-from arbora.identity.ports import BrowserBoundaryFactory, web_page
+from arbora.identity.ports import BrowserBoundaryFactory, scim_people, web_page
 from arbora.mcp_server.approval_seed import add_approval_rules
 from arbora.mcp_server.served_background import (
     _background_services,
@@ -1140,11 +1140,17 @@ def compose_served_invocation(
         check_access=_delegated_subject_check(pool, graph, connect_context, session),
         bindings=bindings,
     )
+
     # ARBORA-IDENTITY-R011.2.4, R010.2.3.2: the SCIM routes and the directory sync job
     # make their engine ``Identity`` requests as the process, with one right for each call.
-    identity_port = _identity_port(
-        bindings, service_client, lambda: connect_context(session().tenant).to_claims()
+    def provisioning_claims() -> Any:
+        return connect_context(session().tenant).to_claims()
+
+    provisioning = partial(
+        _identity_port, bindings, service_client, provisioning_claims
     )
+    sync_port, scim_port = provisioning("sync"), provisioning("scim")
+    named_people = scim_people(service_client, graph, provisioning_claims)
 
     registry = served_registry()
     changes: dict[str, Any] = {"schema_validate": validate_provider_schema}
@@ -1351,11 +1357,11 @@ def compose_served_invocation(
             graph,
             session,
             health_probes,
-            identity_port=identity_port,
+            identity_port=sync_port,
             directory_factory=directory_factory,
             clock=scheduler_clock,
         ),
-        scim_ports=_scim_ports(identity_port, config, scim_store),
+        scim_ports=_scim_ports(scim_port, named_people, scim_store),
         decide_ask=build_ask_decide(
             gate_send,
             graph=graph,

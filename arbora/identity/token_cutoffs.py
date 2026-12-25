@@ -12,7 +12,6 @@ import logging
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import asdict
-from importlib import import_module
 from types import MappingProxyType
 from typing import Any
 
@@ -20,23 +19,14 @@ from arbora.security.token_age import ALWAYS, Cutoff
 
 from .engine import IdentityUnavailable
 from .present_person import reached_roles
+from .process_records import ANSWER_S, ProcessRecords, client_is_loaded
 
 logger = logging.getLogger(__name__)
 
 __all__ = ["CutoffAdmin", "TokenCutoffs"]
 
 _NAMESPACE = "arbora.identity.token-cutoff"
-_ANSWER_S = 2.0
 _TRIES = 5
-
-
-async def _client_is_loaded() -> None:
-    """Load the client's models before the time of an answer runs.
-
-    The first call of a process loads them, and that takes seconds. A host command makes
-    only a few calls, so its first one never came in time and left older tokens valid.
-    """
-    await asyncio.to_thread(import_module, "medulla.generated.models")
 
 
 class TokenCutoffs:
@@ -48,32 +38,20 @@ class TokenCutoffs:
         graph: str,
         process: Callable[[], Mapping[str, Any]],
     ) -> None:
-        self._connect, self._graph, self._process = connect, graph, process
-
-    async def _send(self, send: Any, principal: str, **more: Any) -> Any:
-        from arbora.security.anonymous import client_scope
-
-        where = {"namespace": _NAMESPACE, "key": principal, "shared": False}
-        await _client_is_loaded()
-        async with asyncio.timeout(_ANSWER_S):
-            client = await self._connect()
-            with client_scope(client, dict(self._process())):
-                answer = await send(client, {**where, **more}, self._graph)
-        return answer.payload
+        self._connect, self._process = connect, process
+        self._records = ProcessRecords(_NAMESPACE, connect, graph, process)
 
     async def _stored(self, principal: str) -> tuple[Cutoff | None, int]:
         """The record and its version; ``None`` for one that is damaged."""
-        from medulla.generated.storage import send_kv_get
-
-        entry = await self._send(send_kv_get, principal)
-        if entry is None:
+        value, version = await self._records.get(principal)
+        if value is None:
             return ALWAYS, 0
         try:
-            stated = json.loads(bytes(entry["value"]))
+            stated = json.loads(bytes(value))
             held = Cutoff(**{k: int(v) for k, v in stated.items()})
         except (KeyError, TypeError, ValueError, AttributeError):
             held = None
-        return held, int(entry["version"])
+        return held, version
 
     async def read(self, principal: str) -> Cutoff:
         """The person's times; an unreadable record raises and so refuses."""
@@ -86,8 +64,8 @@ class TokenCutoffs:
         """The roles that count for an active person now, from wherever they have them."""
         from arbora.security.anonymous import client_scope
 
-        await _client_is_loaded()
-        async with asyncio.timeout(_ANSWER_S):
+        await client_is_loaded()
+        async with asyncio.timeout(ANSWER_S):
             client = await self._connect()
             with client_scope(client, dict(self._process())):
                 answer = await client.consensus.get_identity(principal)
@@ -102,8 +80,6 @@ class TokenCutoffs:
         Raises:
             IdentityUnavailable: the record could not be written.
         """
-        from medulla.generated.storage import send_kv_cas
-
         for _ in range(_TRIES):
             held, version = await self._stored(principal)
             if held is None:
@@ -113,10 +89,7 @@ class TokenCutoffs:
             if wanted == held:
                 return
             new = json.dumps(asdict(wanted)).encode()
-            done = await self._send(
-                send_kv_cas, principal, expected_version=version, new=new
-            )
-            if done["swapped"]:
+            if await self._records.put(principal, version, new):
                 return
         raise IdentityUnavailable("a person's record is written by others all the time")
 

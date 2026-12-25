@@ -160,7 +160,7 @@ def test_whatever_stops_a_call_before_it_is_sent_says_so(
         result = asyncio.run(calls.call_admitted_child_once("desk", "read"))
         assert result.structuredContent["error"] == {
             "code": "UNAVAILABLE",
-            "message": "nothing was sent: Invalid call timeout",
+            "message": "nothing was sent; call could not be made: Invalid call timeout",
         }
         calls = _Calls(FleetRightMissing("needed", ["mcp:delegate"]))
         with pytest.raises(FleetRightMissing):

@@ -87,7 +87,7 @@ async def test_a_host_operation_is_for_arbora_and_the_local_person_only(local_mo
     op = SimpleNamespace(principals=PrincipalRule.HOST_ONLY, scopes=frozenset())
     item = PolicyItem("op:x", frozenset(), principal_rule="host_only")
     facts = {"authenticated": True, "delegated": False, "effective_scopes": frozenset()}
-    facts["local_way"] = ""
+    facts |= {"local_way": "", "host_record": False}
     local = caller_from_session(anonymous.session(), credential_kind="none")
     for caller, admitted in (
         (local, True),

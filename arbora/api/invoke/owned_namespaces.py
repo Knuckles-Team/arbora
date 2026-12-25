@@ -25,6 +25,7 @@ OWNED_NAMESPACES = frozenset(
         "approval.bypass",
         "approval.expected",
         "approval.spent",
+        "arbora.identity.scim-person",
         "arbora.identity.token-cutoff",
         "arbora.fleet-catalog",
         "business.profile",

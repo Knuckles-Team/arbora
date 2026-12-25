@@ -467,10 +467,11 @@ def test_a_server_with_secrets_answers_only_a_direct_call(
     ):
         with pytest.raises((OperationRefused, PermissionError)) as caught:
             asyncio.run(attempt())
-        assert isinstance(caught.value, OperationRefused) is refused
-        if isinstance(caught.value, OperationRefused):
-            assert caught.value.details["reason"] == "direct_call_required"
-            shown = _policy_details(caught.value.details)
+        # Without the rule the call goes on, until the gateway finds no such tool.
+        details = getattr(caught.value, "details", {})
+        assert (details.get("reason") == "direct_call_required") is refused
+        if refused:
+            shown = _policy_details(details)
             assert "Call the tool directly" in str(shown)
             assert SECRET not in str(shown)
 

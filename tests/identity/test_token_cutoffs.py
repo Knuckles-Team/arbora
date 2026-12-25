@@ -167,7 +167,7 @@ import asyncio, sys, time
 from importlib.abc import Loader, MetaPathFinder
 from importlib.util import spec_from_loader
 from types import SimpleNamespace
-from arbora.identity import token_cutoffs
+from arbora.identity import process_records, token_cutoffs
 from arbora.security import anonymous
 
 class Slow(MetaPathFinder, Loader):
@@ -175,7 +175,7 @@ class Slow(MetaPathFinder, Loader):
     def find_spec(self, name, path=None, target=None):
         return spec_from_loader(name, self) if name == "medulla.generated.models" else None
     def exec_module(self, module):
-        time.sleep(token_cutoffs._ANSWER_S * 3)
+        time.sleep(process_records.ANSWER_S * 3)
 
 async def get(client, params, graph):
     import medulla.generated.models
@@ -186,7 +186,7 @@ from medulla.generated import storage
 storage.send_kv_get = get
 sys.modules.pop("medulla.generated.models", None)
 sys.meta_path.insert(0, Slow())
-token_cutoffs._ANSWER_S = 0.2
+process_records.ANSWER_S = 0.2
 from contextlib import nullcontext
 anonymous.client_scope = lambda client, claims: nullcontext()
 

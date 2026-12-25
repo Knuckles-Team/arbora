@@ -578,6 +578,36 @@ strict. A tenant is 1 to 128 characters of `A-Z a-z 0-9 . _ : -`. Refusals are H
 - `TENANT_RULE_INVALID`: the configured list is not valid (unknown kind, bad pattern,
   not a JSON list). It is refused at start.
 
+## People from a directory over SCIM
+
+Your directory can create, disable and remove people in arbora over SCIM 2.0. Arbora serves
+this only when `SECRETS_VAULT_URL` is set and the secret store holds the entry
+`arbora/identity/scim-credentials`: one JSON object from the id of a sign-in provider to
+the token of its directory, for example `{"primary-oidc": "<token>"}`. The id is the one of
+`AUTH_IDP_ID` (`primary-oidc` unless you set it). The address for that directory is then `https://<arbora>/scim/v2/primary-oidc`.
+A directory under another name creates nobody: arbora answers with 403
+`SCIM_PROVIDER_UNKNOWN`.
+
+These calls work, and no others:
+
+| Call | What it does |
+|---|---|
+| `GET /Users` with `startIndex` and `count` | Lists the people of this directory, 100 for each page at most |
+| `GET /Users?filter=userName eq "..."` or `externalId eq "..."` | Finds one person |
+| `GET /Users/{id}` | Reads one person |
+| `POST /Users` | Creates a person, or finds the account of somebody who signed in before |
+| `PUT /Users/{id}` | Changes `userName` and `active` |
+| `PATCH /Users/{id}` | Changes `active` |
+| `DELETE /Users/{id}` | Takes the person out and keeps what they own |
+
+- Send `externalId`, and send in it exactly what your sign-in provider states as `sub`. This is how arbora knows whose sessions to end. Without it arbora refuses to create the person, and with another value the person who signs in is somebody else.
+- Whoever is disabled or removed loses the sessions and tokens at once.
+- A directory sees and changes only the people that it named itself and that sign in at its provider. For all others it gets the answer for an unknown person. The emergency account and services are always among the others.
+- Arbora keeps `userName`, `externalId` and `active`. The answer shows what is kept; other fields that you send are not there. `userName` is the name for your directory and does not rename the account in arbora.
+- Arbora keeps no groups of a directory: `GET /Groups` answers with an empty list, and to create one is answered with 501. Switch the provisioning of groups off. Another filter is answered with 400 `invalidFilter`, and every other call, for example a bulk call or the schema discovery, with 501.
+- A PATCH that changes another field than `active` is answered with 400. In a directory that sends single fields, send only `userName`, `externalId` and `active`, and only when a person is created. A PATCH that also disables the person disables them all the same.
+- After 503 send the same call again: it was not finished. A creation that stopped halfway is then completed, with the same account.
+
 ## Work without approvals for a while
 
 By default a person approves each critical operation. One person can let arbora approve in

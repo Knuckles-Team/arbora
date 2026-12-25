@@ -314,7 +314,7 @@ async def test_role_run_refuses_missing_profile_and_narrows_tools(
 
     def ctx() -> Any:
         base = context(scopes=frozenset({"fleet:read"}))
-        base.caller.session = object()
+        base.caller.session = SimpleNamespace(tenant="tenant")
         base.services = {"a2a": a2a}
         return base
 

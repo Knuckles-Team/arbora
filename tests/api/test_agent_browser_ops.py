@@ -16,7 +16,7 @@ from arbora.api.registry import Effect, PrincipalRule, Registry, Surface
 
 def _context(**services: object) -> SimpleNamespace:
     return SimpleNamespace(
-        caller=SimpleNamespace(session=object(), tenant="t"),
+        caller=SimpleNamespace(session=SimpleNamespace(tenant="t"), tenant="t"),
         client=object(),
         idempotency_key="key-1",
         services=services,
@@ -70,6 +70,7 @@ async def test_agent_run_uses_the_existing_a2a_service(
             "message": {"parts": []},
             "idempotency_key": "key-1",
             "context_budget_tokens": None,
+            "blocking": True,
         }
     ]
 

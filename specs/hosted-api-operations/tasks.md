@@ -1394,6 +1394,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T9496 [US1] ARBORA-OPS-R036.8 The outcome of an effect and its end are one engine call. Size: S, 1 PR, 2 hours.
 - [ ] T9558 [US1] ARBORA-OPS-R036.9 What holds for a connector call is one question, asked twice. Size: M, 1 PR, 6 hours.
 - [ ] T9498 [US1] ARBORA-OPS-R896.15 A delivery write whose answer is lost is unknown, never absent. Size: S, 1 PR, 4 hours.
+- [ ] T9623 [US1] ARBORA-OPS-R896.16 Keep the record of a delivery step in the space of the process. Size: S, 1 PR, 2 hours.
 - [ ] T9501 [US1] ARBORA-OPS-R042.7 One list names the keys that are secret in any text. Size: S, 1 PR, 2 hours.
 - [ ] T9502 [US1] ARBORA-OPS-R042.8 The list of key forms comes from the SDK. Size: S, 1 PR, 2 hours.
 - [ ] T9503 [US1] ARBORA-OPS-R905 A word of another system that this version does not know never hides a list. Size: S, 1 PR, 4 hours.

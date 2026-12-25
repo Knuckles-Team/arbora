@@ -66,6 +66,7 @@ OWN = frozenset(
         "ExecutionStep",
         "PolicyEntity",
         "ReplicaGeneration",
+        "RunCall",
         "RunningAgent",
     }
 )
