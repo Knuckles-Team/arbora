@@ -19,6 +19,7 @@ Each task names exactly one row and lands with its proof. Tasks run producer fir
 - [ ] T013 [P] [US3] ARBORA-PTE-R006 Bind the isolation tests: program text that escapes the language surface reaches no host file, socket but the run door, or server variable.
 - [ ] T015 [US3] ARBORA-PTE-R007 Implement the run door: one door-issued, opaque, revocable run credential, issued after the caller's token is verified, bound to the caller, the run, the admitted set, the write list, the door audience and the wall time, checked on every use and revoked at disposal.
 - [ ] T016 [P] [US3] ARBORA-PTE-R007 Bind the credential test: only the minted credential reaches the gate, as the caller, and nothing does after disposal.
+- [x] T9646 ARBORA-PTE-R007.1 A socket opens however long the temporary folder is. Bound to tests/core/test_socket_folder.py. Size: S.
 - [ ] T014 [P] [US1] ARBORA-PTE-R001 Run the repository gate set over the family: the commit and pre-push stages, the public-spec check and the pipelines spec group, with no suppression and no ratchet.
 - [ ] T017 [US3] ARBORA-PTE-R008 Probe the code step sandbox layers once at startup and report execution.run available or UNAVAILABLE in the runtime health check `code_step`.
 - [ ] T018 [P] [US3] ARBORA-PTE-R008 Bind the probe tests: a missing namespace, every layer present and a raising probe.

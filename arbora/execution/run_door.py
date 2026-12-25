@@ -27,11 +27,12 @@ import hmac
 import json
 import secrets
 import shutil
-import tempfile
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 from typing import Any
+
+from arbora.core.socket_folder import socket_folder
 
 #: The script's variable carrying the run credential; the sandbox names the
 #: door socket itself.
@@ -88,7 +89,7 @@ class RunDoor:
         self._credential = secrets.token_urlsafe(32)
         self._expires_at = None
         self._cap_at = self._clock() + (self._launch_ms + self._wall_time_ms) / 1000
-        self._directory = Path(tempfile.mkdtemp(prefix="arbora-run-door-"))
+        self._directory = socket_folder("arbora-run-door-", _SOCKET_NAME)
         self._server = await asyncio.start_unix_server(
             self._serve, path=str(self.socket_path)
         )

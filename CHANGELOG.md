@@ -19,6 +19,7 @@
 - A person whom arbora or a directory disabled can be removed for good. `identity.users.enable` takes `directory_too` for a person whom a directory disabled that no longer exists; `arbora-identity enable` has `--directory-too`.
 - Enabling a person who was removed for good refuses with `USER_REMOVED`. Before, it named the last administrator.
 - `ops.doctor` lists by id whom a directory wants out and who still has access, because arbora could not write that down.
+- A program run also starts when the temporary folder has a long path. Before, it failed without a reason.
 - A connector that is registered, changed or enabled while arbora runs is read at once. Before, it waited for its first use or up to 30 minutes.
 - `arbora-identity` ends the older tokens of a person who loses a right; its first call to the engine ran out of time before.
 - The health report says in `compute_capacity` how many processor cores arbora may use and what sets the limit: the processor affinity or the quota of the container.

@@ -15,12 +15,13 @@ import secrets
 import shutil
 import socket
 import subprocess  # nosec B404 -- fixed-argv engine binary
-import tempfile
 import time
 from collections.abc import Awaitable, Callable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
+
+from arbora.core.socket_folder import socket_folder
 
 MANIFEST = "MANIFEST.json"
 #: The engine answers so when a backup took longer than one request may take.
@@ -223,8 +224,8 @@ def scratch_engine(
     It shares nothing with the served engine but the keys: the socket, the state of the
     security checks and the log lie in a folder that is gone afterwards.
     """
-    with tempfile.TemporaryDirectory(prefix="arbora-restore-") as folder:
-        private = Path(folder)
+    private = socket_folder("arbora-restore-", "engine.sock")
+    try:
         door, log = private / "engine.sock", private / "engine.log"
         with log.open("wb") as output:
             process = subprocess.Popen(  # nosec B603 -- validated server and local args
@@ -243,3 +244,5 @@ def scratch_engine(
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait(timeout=10)
+    finally:
+        shutil.rmtree(private, ignore_errors=True)
