@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import subprocess
+import sys
 from contextlib import nullcontext
 from types import SimpleNamespace
 from typing import Any
@@ -158,3 +160,47 @@ def test_two_writers_at_once_lose_nothing(monkeypatch: pytest.MonkeyPatch) -> No
     store.between = another
     asyncio.run(cutoffs.move("usr:1", Cutoff(tokens=1_000)))
     assert asyncio.run(cutoffs.read("usr:1")) == Cutoff(tokens=1_000, roles=900)
+
+
+_FIRST_CALL = """
+import asyncio, sys, time
+from importlib.abc import Loader, MetaPathFinder
+from importlib.util import spec_from_loader
+from types import SimpleNamespace
+from arbora.identity import token_cutoffs
+from arbora.security import anonymous
+
+class Slow(MetaPathFinder, Loader):
+    # The models of the client take longer to load than an answer may take.
+    def find_spec(self, name, path=None, target=None):
+        return spec_from_loader(name, self) if name == "medulla.generated.models" else None
+    def exec_module(self, module):
+        time.sleep(token_cutoffs._ANSWER_S * 3)
+
+async def get(client, params, graph):
+    import medulla.generated.models
+    await asyncio.sleep(0.01)
+    return SimpleNamespace(payload=None)
+
+from medulla.generated import storage
+storage.send_kv_get = get
+sys.modules.pop("medulla.generated.models", None)
+sys.meta_path.insert(0, Slow())
+token_cutoffs._ANSWER_S = 0.2
+from contextlib import nullcontext
+anonymous.client_scope = lambda client, claims: nullcontext()
+
+async def connect():
+    return None
+
+held = token_cutoffs.TokenCutoffs(connect, "main", dict).read("usr:1")
+assert asyncio.run(held) == token_cutoffs.ALWAYS
+"""
+
+
+def test_the_first_call_of_a_process_is_not_too_late() -> None:
+    """A host command loads the client; that time is not the time of the engine."""
+    done = subprocess.run(
+        [sys.executable, "-c", _FIRST_CALL], capture_output=True, text=True, check=False
+    )
+    assert done.returncode == 0, done.stderr

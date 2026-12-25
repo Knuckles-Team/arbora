@@ -12,6 +12,7 @@ import logging
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import asdict
+from importlib import import_module
 from types import MappingProxyType
 from typing import Any
 
@@ -29,6 +30,15 @@ _ANSWER_S = 2.0
 _TRIES = 5
 
 
+async def _client_is_loaded() -> None:
+    """Load the client's models before the time of an answer runs.
+
+    The first call of a process loads them, and that takes seconds. A host command makes
+    only a few calls, so its first one never came in time and left older tokens valid.
+    """
+    await asyncio.to_thread(import_module, "medulla.generated.models")
+
+
 class TokenCutoffs:
     """The records, read and written as arbora's process."""
 
@@ -44,6 +54,7 @@ class TokenCutoffs:
         from arbora.security.anonymous import client_scope
 
         where = {"namespace": _NAMESPACE, "key": principal, "shared": False}
+        await _client_is_loaded()
         async with asyncio.timeout(_ANSWER_S):
             client = await self._connect()
             with client_scope(client, dict(self._process())):
@@ -75,6 +86,7 @@ class TokenCutoffs:
         """The roles that count for an active person now, from wherever they have them."""
         from arbora.security.anonymous import client_scope
 
+        await _client_is_loaded()
         async with asyncio.timeout(_ANSWER_S):
             client = await self._connect()
             with client_scope(client, dict(self._process())):
