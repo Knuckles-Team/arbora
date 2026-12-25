@@ -74,6 +74,14 @@ def _is_kept_key(reference: str) -> bool:
     return any(parts[-len(place) :] == place for place in places)
 
 
+def _kept_file(key: str) -> str:
+    """The key as arbora keeps it in a file; empty when it was never made."""
+    with suppress(FileNotFoundError):
+        path = kept_key_folder() / key.rsplit("/", 1)[-1]
+        return path.read_text(encoding="ascii").strip()
+    return ""
+
+
 def _kept_values() -> Iterator[str]:
     """The keys that arbora made; one that was never made holds nothing."""
     if str(read_reference("SECRETS_VAULT_URL", None) or "").strip():
@@ -82,10 +90,7 @@ def _kept_values() -> Iterator[str]:
         read = create_secrets_client().backend.get
         yield from (str(read(key) or "").strip() for key in KEPT_KEYS)
         return
-    for key in KEPT_KEYS:
-        with suppress(FileNotFoundError):
-            name = key.rsplit("/", 1)[-1]
-            yield (kept_key_folder() / name).read_text(encoding="ascii").strip()
+    yield from map(_kept_file, KEPT_KEYS)
 
 
 def _references(config: Any) -> Iterator[str]:

@@ -9,10 +9,12 @@ import pytest
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.fleet.multiplexer_ops import MultiplexerOps
 
+_TOOLS = [{"id": name, "kind": "tool"} for name in "abc"]
+
 
 class _Catalog:
     async def search(self, caller, **params):
-        return {"items": [{"id": "a"}, {"id": "b"}, {"id": "c"}]}
+        return {"items": _TOOLS}
 
 
 def _ops(ranker):
@@ -36,6 +38,7 @@ async def test_order_equals_sealed_record() -> None:
     ops = _ops(ranker)
     ranked = await ops.find_tools(None, query="deploy", context_budget_tokens=500)
     assert [row["id"] for row in ranked["items"]] == ["c", "a", "b"]
+    assert seen["tools"] == ["a", "b", "c"]  # the ones that the caller sees
     assert seen["query"] == "deploy" and seen["context_budget_tokens"] == 500
     browse = await ops.find_tools(None)
     assert [row["id"] for row in browse["items"]] == ["a", "b", "c"]
