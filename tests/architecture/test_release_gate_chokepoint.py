@@ -151,7 +151,7 @@ def test_the_enumeration_finds_the_known_launch_paths() -> None:
         "arbora.fleet.child_transport.ChildTransport._open_one_session",
         "arbora.fleet.child_transport.ChildTransport._open_stdio_child_transport",
         "arbora.fleet.onboarding_capture.capture_server_pack",
-        "arbora.fleet_tool_call._call_connector",
+        "arbora.fleet_tool_call._connector_client",
         "arbora.fleet_tool_call._call_external",
         "arbora.fleet.client_toolsets._client_for",
         "arbora.connector_runner.ConnectorRunnerComposition.services",
@@ -236,6 +236,17 @@ def test_the_gate_runs_before_the_session_is_used() -> None:
     )
     # Fleet tool calls admit before the tool call.
     order("arbora.fleet_tool_call._gated_call", "admit_connection", "call_tool")
+    order("arbora.fleet_tool_call._call_connector", "_connector_client", "_gated_call")
+
+
+@pytest.mark.spec("ARBORA-HOST-R037.3")
+def test_the_client_of_a_connector_call_goes_to_the_gated_call_only() -> None:
+    users = {
+        f"{function.module}.{function.qualname}"
+        for function in _functions()
+        if "_connector_client" in {name for name, _ in function.calls()}
+    }
+    assert users == {"arbora.fleet_tool_call._call_connector"}
 
 
 @pytest.mark.spec("ARBORA-HOST-R037.3")

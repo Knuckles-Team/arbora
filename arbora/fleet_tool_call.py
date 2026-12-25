@@ -19,7 +19,6 @@ from types import MappingProxyType
 from typing import Any
 
 from arbora.core.environment import read_env
-from arbora.core.settings import RuntimeConfig
 from arbora.fleet.listener_key import key_refusal, keyed_auth
 from arbora.fleet.server_class import ConnectionPolicy, ServerClass
 from arbora.security.forward_credential import (
@@ -96,7 +95,8 @@ async def call_fleet_tool(
 ) -> Any:
     """Call ``tool`` once on a fleet server and return the decoded result.
 
-    ``client`` replaces the FastMCP client (tests). ``actor`` is the verified
+    ``client`` replaces the FastMCP client (tests); without one, the call needs ``config``,
+    the host's own view. ``actor`` is the verified
     caller: a connector call carries a credential bound to this server's
     audience, and a call with no actor refuses ``FORWARD_ACTOR_MISSING`` before
     any network I/O (ARBORA-IDENTITY-R032.2). The class of the server is decided
@@ -171,7 +171,9 @@ def _connector_client(server: str, url: str, timeout: float, config: Any) -> Any
     """The client of a connector; its requests carry the listener key."""
     from fastmcp import Client
 
-    auth = keyed_auth(None, config or RuntimeConfig())
+    if config is None:
+        raise FleetToolCallError("no host configuration to call under")
+    auth = keyed_auth(None, config)
     mounted: Any = url or {"mcpServers": {server: _with_key(server, auth)}}
     # release-gate: covered by arbora.fleet_tool_call._gated_call
     return Client(mounted, timeout=timeout, auth=auth if url else None)
