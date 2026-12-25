@@ -238,6 +238,7 @@ async def test_governed_call_hands_children_plain_json_for_nested_objects(
             effect_override=Effect.WRITE,
             attended_only=False,
             credential_mode="delegated",
+            release="",
         )
 
     gateway._admitted_tool = admitted

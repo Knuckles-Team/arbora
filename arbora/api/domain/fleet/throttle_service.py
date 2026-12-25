@@ -166,13 +166,33 @@ _POLICY_CODES = frozenset(
     {"SCOPE_REQUIRED", "POLICY_DENIED", "ACCESS_DENIED", "SUBJECT_ACCESS_DENIED"}
 )
 _CALLER_CODES = frozenset({"INVALID_ARGUMENT", "UNKNOWN_TOOL", "NOT_FOUND"})
+#: Arbora stopped the call by itself, so the connector has failed in nothing.
+STOPPED_HERE = frozenset(
+    {
+        "changed_since_it_was_admitted",
+        "read_not_repeated",
+        "connector_is_being_read",
+        "connector_not_in_the_catalog",
+        "call_could_not_be_made",
+    }
+)
+
+
+def _stopped_here(error: BaseException) -> bool:
+    told = getattr(error, "told", None) or getattr(error, "details", None) or {}
+    return told.get("reason") in STOPPED_HERE
 
 
 def classify_outcome(error: BaseException | None) -> OutcomeClass:
     """Classify one governed call: only a child's own failure is eligible."""
     if error is None:
         return OutcomeClass.SUCCESS
-    code = str(getattr(error, "code", ""))
+    if _stopped_here(error):
+        return OutcomeClass.POLICY_DENIAL
+    return _outcome_of_code(error, str(getattr(error, "code", "")))
+
+
+def _outcome_of_code(error: BaseException, code: str) -> OutcomeClass:
     if code in _POLICY_CODES:
         return OutcomeClass.POLICY_DENIAL
     if code in _CALLER_CODES:
@@ -192,7 +212,13 @@ class CapacityThrottled(Exception):
     @classmethod
     def for_partition(cls, partition: Partition) -> CapacityThrottled:
         refusal = cls(CAPACITY_THROTTLED)
-        refusal.details = {"child": partition.child, "retry_after_s": 1}
+        refusal.details = {
+            "child": partition.child,
+            "reason": "connector_at_its_limit",
+            "next_step": "Nothing was sent. The connector works on as many calls as it "
+            "may have now. Send the call again with a new key.",
+            "retry_after_s": 1,
+        }
         return refusal
 
 

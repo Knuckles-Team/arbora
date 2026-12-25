@@ -13,6 +13,7 @@ import pytest
 
 from arbora.api.domain.fleet.service_child import ServiceChildOutcomeUnknown
 from arbora.api.errors import FleetRefusal
+from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import fleet
 from arbora.api.registry import (
     Confirm,
@@ -217,7 +218,7 @@ async def test_gateway_rechecks_child_scope_and_policy_before_delegation() -> No
     gateway, caller = _gateway_and_caller(
         tool_for=tool_for, policy=_allow_all_policy, delegate=delegate
     )
-    with pytest.raises(PermissionError, match="child scopes"):
+    with pytest.raises(OperationRefused, match="UNAVAILABLE"):
         await gateway.call(caller, "s", "t", {}, expected_effect=Effect.WRITE)
     assert dispatched == []
     caller.effective_scopes = frozenset({"mcp:delegate", "finance:read"})
@@ -239,7 +240,7 @@ async def test_service_credential_child_fails_closed() -> None:
     gateway, caller = _gateway_and_caller(
         tool_for=tool_for, policy=_allow_all_policy, delegate=delegate
     )
-    with pytest.raises(PermissionError, match="authority changed"):
+    with pytest.raises(OperationRefused, match="UNAVAILABLE"):
         await gateway.call(caller, "s", "t", {}, expected_effect=Effect.ADMIN)
 
 
@@ -255,7 +256,7 @@ async def test_effect_change_after_preview_refuses_dispatch() -> None:
     gateway, caller = _gateway_and_caller(
         tool_for=tool_for, policy=_allow_all_policy, delegate=delegate, principal=None
     )
-    with pytest.raises(RuntimeError, match="effect changed"):
+    with pytest.raises(OperationRefused, match="UNAVAILABLE"):
         await gateway.call(caller, "s", "t", {}, expected_effect=Effect.WRITE)
 
 
@@ -544,7 +545,7 @@ async def test_service_child_requires_resolved_decision_and_owner(
     decision = await gateway.effect(None, {"server": "s", "tool": "t"}, caller)
     assert decision.executor is Executor.SERVICE
     owner_ref = "principal:sha256:" + hashlib.sha256(b"alice").hexdigest()
-    with pytest.raises(PermissionError, match="authority changed"):
+    with pytest.raises(OperationRefused, match="UNAVAILABLE"):
         await gateway.call(
             caller,
             "s",
@@ -556,7 +557,7 @@ async def test_service_child_requires_resolved_decision_and_owner(
             owner_ref=owner_ref,
             fleet_decision=decision,
         )
-    with pytest.raises(PermissionError, match="authority changed"):
+    with pytest.raises(OperationRefused, match="UNAVAILABLE"):
         await gateway.call(
             caller,
             "s",

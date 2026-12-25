@@ -93,7 +93,7 @@ def typed_refusal(exc: OperationRefused | EngineRefusal | FleetRefusal) -> OpErr
         # Error envelope validates against canonical generated evidence. No
         # handwritten code table or import-time generated metadata fallback.
         return engine_answer(exc)
-    details = {"server": exc.server, "tool": exc.tool}
+    details = {"server": exc.server, "tool": exc.tool, **exc.told}
     if exc.detail is not None:
         details["detail"] = exc.detail
     return OpError(exc.code, details, source="fleet")

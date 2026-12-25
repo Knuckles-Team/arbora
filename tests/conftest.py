@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
@@ -218,6 +220,29 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
         if module is not None and boots_a_full_stack(vars(module)):
             item.add_marker(pytest.mark.heavy_engine)
             item.add_marker(pytest.mark.xdist_group(HEAVY_ENGINE_GROUP))
+
+
+def installed_arbora(python: str = sys.executable) -> Path:
+    """Where a child of ``python`` finds arbora that gets no ``PYTHONPATH`` of ours."""
+    find = "from importlib.util import find_spec as f; print(f('arbora').origin)"
+    env = {name: text for name, text in os.environ.items() if name != "PYTHONPATH"}
+    said = subprocess.check_output([python, "-P", "-c", find], env=env, text=True)
+    return Path(said.strip()).resolve().parent
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _children_load_this_tree(request: pytest.FixtureRequest) -> None:
+    """A real boot starts children, and each must load the arbora of these tests.
+
+    Some children drop or replace ``PYTHONPATH``. An environment that is installed from
+    another tree then starts that tree's code without a word.
+    """
+    boots = any(item.get_closest_marker("real_boot") for item in request.session.items)
+    ours = Path(__file__).resolve().parents[1] / "arbora"
+    if boots and (ours / "__init__.py").is_file():
+        assert installed_arbora() == ours, (
+            "give each worktree an environment of its own"
+        )
 
 
 @pytest.fixture

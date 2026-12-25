@@ -403,7 +403,7 @@ def _child_failure_result(
         original_name,
         _logged_causes(leaves, rendered or type(exc).__name__),
     )
-    settled = _told_outcome(server_name, leaves, call)
+    settled = _not_sent(server_name, leaves, exc, call)
     if settled is None:
         settled = _unreached(leaves, fleet_detail(rendered))
     if settled is not None:
@@ -415,9 +415,63 @@ def _child_failure_result(
     return _child_error_result(_unclassified_text(exc))
 
 
+def _not_sent(
+    server_name: str,
+    leaves: list[BaseException],
+    exc: BaseException,
+    call: _typing.Any,
+) -> _typing.Any:
+    """What is known from where the call was when it failed; else ``None``."""
+    return (
+        _told_outcome(server_name, leaves, call)
+        or _stopped_before_the_send(leaves)
+        or _never_sent(leaves, exc, call)
+    )
+
+
 def _unreached(leaves: list[BaseException], detail: str | None) -> _typing.Any:
     """The error of a connector that could not be reached; else ``None``."""
     return _address_refused(leaves) or _transport_failed(leaves, detail)
+
+
+def _never_sent(
+    leaves: list[BaseException], exc: BaseException, call: _typing.Any
+) -> _typing.Any:
+    """The answer of a followed call that failed before it was sent; else ``None``.
+
+    What a connector says while the connection opens is no answer to the call.
+    """
+    from arbora.fleet.child_outcome import CallState
+    from arbora.fleet.unsent import Why, unsent
+
+    if call is None or call.state is not CallState.PREPARED:
+        return None
+    if _from_outside(leaves):
+        return unsent(_render_child_failure_leaves(leaves), Why.NOT_OPENED)
+    own = [str(e) for e in leaves if isinstance(e, _fastmcp_exceptions.ToolError)]
+    return unsent(own[0] if own else _unclassified_text(exc), Why.NOT_MADE)
+
+
+def _from_outside(leaves: list[BaseException]) -> bool:
+    """Whether the connector or the way to it failed, and not arbora itself."""
+    from arbora.fleet.reachable_address import AddressRefused
+
+    outside = (
+        AddressRefused,
+        _child_resilience.MCPError,
+        *_child_resilience.TRANSPORT_EXCEPTIONS,
+    )
+    return any(
+        isinstance(leaf, outside) or _child_resilience.is_session_dead(leaf)
+        for leaf in leaves
+    )
+
+
+def _stopped_before_the_send(leaves: list[BaseException]) -> _typing.Any:
+    from arbora.fleet.unsent import AdmissionChanged, unsent
+
+    changed = [leaf for leaf in leaves if isinstance(leaf, AdmissionChanged)]
+    return unsent(str(changed[0])) if changed else None
 
 
 def _address_refused(leaves: list[BaseException]) -> _typing.Any:

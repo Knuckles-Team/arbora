@@ -21,6 +21,7 @@ from arbora.api.domain.fleet.approval_proof_models import ProofRefused
 from arbora.core.connector_calls import error_text_logged
 from arbora.fleet.approval_voucher import voucher_for
 from arbora.fleet.child_outcome import (
+    CallState,
     ChildCall,
     answer_in_the_pool,
     answer_of_the_server,
@@ -54,6 +55,7 @@ from arbora.fleet.server_class import (
 from arbora.fleet.session_keys import (
     ambient_session_key,
 )
+from arbora.fleet.unsent import AdmissionChanged, Why, unsent
 from arbora.security.error_surface import public_error_text
 from arbora.security.log_redaction import redact_for_log
 
@@ -134,17 +136,6 @@ def _marked(server_name: str, result: _typing.Any) -> _typing.Any:
     return result
 
 
-class _AdmissionChanged(Exception):
-    """What a call rests on changed before one of its sends."""
-
-
-def _refused_unsent(changed: str) -> MCPCallToolResult:
-    return _classified_child_error(
-        "UNAVAILABLE",
-        f"nothing was sent; changed since the call was admitted: {changed}",
-    )
-
-
 async def _changed_for_tool(server: str, listed: _typing.Any) -> str:
     """What changed for a call of the tool as the open session lists it now."""
     from arbora.fleet.gateway_ops import changed_since_admission
@@ -167,21 +158,35 @@ async def _refused_before_the_send(
     except FleetRightMissing:
         raise
     except _fastmcp_exceptions.ToolError as refused:
-        return _classified_child_error("UNAVAILABLE", f"nothing was sent: {refused}")
+        return unsent(str(refused), Why.NOT_MADE)
+
+
+def _out_of_time(call: ChildCall, limit: float) -> MCPCallToolResult:
+    """The time ran out: before the send nothing ran, after it nobody knows."""
+    if call.state is CallState.PREPARED:
+        return unsent(f"no connection within {limit:g} s", Why.TOO_SLOW)
+    return _classified_child_error(
+        "TIMEOUT", f"no answer within {limit:g} s; it may have run"
+    )
 
 
 def _refused_unproven(server: str, refused: ProofRefused) -> MCPCallToolResult:
     """The approval of this call does not count; the reason is for the log only."""
     logger.warning("%s: no voucher for the call: %s", server, refused.reason)
     return _classified_child_error(
-        refused.code, "nothing was sent: the approval of this call does not count now"
+        refused.code,
+        "nothing was sent: the approval of this call does not count now; "
+        "ask for the call again, and a person decides",
     )
 
 
 def _asked_at_each_send(
     preflight: _typing.Callable[[_typing.Any], _typing.Awaitable[None]] | None,
+    tries: list[str],
 ) -> _typing.Callable[[_typing.Any], _typing.Awaitable[None]]:
     """Ask before every send, a repeated one too, whether the call is still allowed.
+
+    ``tries`` gets an entry for each send that follows.
 
     A connection can take seconds to come back, and an administrator may have switched
     the connector off meanwhile (ARBORA-FLEET-R101.26).
@@ -193,9 +198,22 @@ def _asked_at_each_send(
         if preflight is not None:
             await preflight(session)
         if changed := await changed_since_admission():
-            raise _AdmissionChanged(changed)
+            raise AdmissionChanged(changed)
+        tries.append("sent")
 
     return ask
+
+
+async def _as_its_try(
+    answer: _typing.Awaitable[_typing.Any], tries: list[str]
+) -> _typing.Any:
+    """``answer``; a stop after a first try does not say that nothing was sent."""
+    try:
+        return await answer
+    except AdmissionChanged as changed:
+        if tries:
+            raise AdmissionChanged(str(changed), Why.NOT_REPEATED) from changed
+        raise
 
 
 class ProxiedCalls:
@@ -502,9 +520,7 @@ class ProxiedCalls:
             or server_name in self._child_schema_refresh_errors
             or self._child_schema_revisions.get(server_name, 0) != revision
         ):
-            raise _fastmcp_exceptions.ToolError(
-                "MCP child admission changed before dispatch"
-            )
+            raise AdmissionChanged("the connection or the tools of the connector")
 
     def _proxied_admission_checker(
         self,
@@ -525,9 +541,7 @@ class ProxiedCalls:
             if runtime.generation != current_generation or (
                 schema_bound and runtime.generation != generation
             ):
-                raise _fastmcp_exceptions.ToolError(
-                    "MCP child admission changed before dispatch"
-                )
+                raise AdmissionChanged("the connection of the connector")
             self._assert_proxied_catalog(
                 prefixed_name, server_name, original_name, runtime, epoch, revision
             )
@@ -559,8 +573,8 @@ class ProxiedCalls:
         """:meth:`_send_proxied_call`, refused when its admission changed before a send."""
         try:
             return await self._send_proxied_call(*call, **named)
-        except _AdmissionChanged as changed:
-            return _refused_unsent(str(changed))
+        except AdmissionChanged as changed:
+            return unsent(str(changed), changed.why)
 
     async def _send_proxied_call(
         self,
@@ -596,7 +610,8 @@ class ProxiedCalls:
             arguments,
             lambda: recheck_admission(runtime.generation, None),
         )
-        result = await runtime.call_tool(
+        tries: list[str] = []
+        sending = runtime.call_tool(
             original_name,
             arguments,
             retry_on_transient=(
@@ -605,8 +620,9 @@ class ProxiedCalls:
             ),
             generation_marker=generation_before,
             before_send=recheck_admission,
-            preflight=_asked_at_each_send(preflight),
+            preflight=_asked_at_each_send(preflight, tries),
         )
+        result = await _as_its_try(sending, tries)
         result = answer_in_the_pool(server_name, descriptor, result)
         return await self._finalize_proxied_result(server_name, revision_before, result)
 
@@ -718,7 +734,7 @@ class ProxiedCalls:
         approval_ref: str = "",
     ) -> MCPCallToolResult:
         return _classified_child_error(
-            "PERMISSION_DENIED", "server is pending: not callable"
+            "PERMISSION_DENIED", "nothing was sent: the server is pending, not callable"
         )
 
     async def _refuse_unapproved_child_call(
@@ -731,7 +747,8 @@ class ProxiedCalls:
         approval_ref: str = "",
     ) -> MCPCallToolResult:
         return _classified_child_error(
-            "PERMISSION_DENIED", "this tool needs approval for each call"
+            "PERMISSION_DENIED",
+            "nothing was sent: this tool needs approval for each call",
         )
 
     async def _send_admitted_child_once(
@@ -789,12 +806,7 @@ class ProxiedCalls:
         require_fleet_capability("delegate")
         cfg = self.load_catalog().get(server_name)
         if cfg is None:
-            # Nothing was sent to the child, so the outcome is certain: the
-            # child is not mountable (disabled, or refused at catalog
-            # admission). Answer UNAVAILABLE, never an unsettled outcome.
-            return _classified_child_error(
-                "UNAVAILABLE", "child is not mountable in the current catalog"
-            )
+            return unsent("it has no usable entry", Why.NOT_CONFIGURED)
         if oauth_gated(cfg):
             raise _fastmcp_exceptions.ToolError(
                 "Server is not a configured service-credential MCP child"
@@ -816,9 +828,7 @@ class ProxiedCalls:
                     call_timeout,
                 )
             except TimeoutError:
-                return _classified_child_error(
-                    "TIMEOUT", f"no answer within {call_timeout:g} s; it may have run"
-                )
+                return _out_of_time(call, call_timeout)
             except Exception as e:
                 logger.warning(
                     "_call_service_child_once failed", exc_info=error_text_logged()
@@ -856,7 +866,8 @@ class ProxiedCalls:
                 )
         except CredentialRefusal as refused:
             return _classified_child_error(
-                "PERMISSION_DENIED", f"credential access denied: {refused.code}"
+                "PERMISSION_DENIED",
+                f"nothing was sent: credential access denied: {refused.code}",
             )
 
     async def call_oauth_gated_tool(
@@ -922,9 +933,7 @@ class ProxiedCalls:
                     timeout=call_timeout,
                 )
             except TimeoutError:
-                return _classified_child_error(
-                    "TIMEOUT", f"no answer within {call_timeout:g} s; it may have run"
-                )
+                return _out_of_time(call, call_timeout)
             except Exception as e:
                 logger.warning(
                     "call_oauth_gated_tool failed", exc_info=error_text_logged()
@@ -999,9 +1008,7 @@ class ProxiedCalls:
         """
         require_fleet_capability("delegate", _child_required_scopes(cfg))
         if (self._catalog() or {}).get(server_name) is not cfg:
-            raise _fastmcp_exceptions.ToolError(
-                "MCP child admission changed before dispatch"
-            )
+            raise AdmissionChanged("the entry of the server")
 
     async def _call_ephemeral_child_session(
         self,
@@ -1101,7 +1108,7 @@ class ProxiedCalls:
         except ProofRefused as refused:
             return "", _refused_unproven(server_name, refused)
         changed = await _changed_for_tool(server_name, descriptor)
-        return voucher, _refused_unsent(changed) if changed else None
+        return voucher, unsent(changed) if changed else None
 
     async def _invoke_oauth_tool(
         self,
