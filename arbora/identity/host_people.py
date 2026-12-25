@@ -6,6 +6,7 @@ when an administrator can not sign in.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from arbora.security.token_age import PROVIDER_SESSION_STAYS
@@ -65,9 +66,14 @@ async def end_sessions(env: Environment, named: str) -> dict[str, Any]:
     return {"person": person, "sessions": "ended", "note": PROVIDER_SESSION_STAYS}
 
 
+def _now_active(person: str, done: Mapping[str, Any] | None) -> dict[str, Any]:
+    """The answer; the port says so when the person stays out all the same."""
+    return {"person": person, "status": "active", **(done or {})}
+
+
 async def enable(env: Environment, named: str) -> dict[str, Any]:
     """Let the person sign in again, with the rights that their provider states then."""
     person = await _person(env, named)
     status = {"principal_id": person, "status": "active"}
-    await env.identity("user", "set_status", status, "done")
-    return {"person": person, "status": "active"}
+    done = await env.identity("user", "set_status", status, "done")
+    return _now_active(person, done)

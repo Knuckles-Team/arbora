@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
+import httpx
 import pytest
 from starlette.testclient import TestClient
 
@@ -12,7 +14,7 @@ from arbora.identity.engine_admin import IdentityRefused
 from arbora.identity.scim import SCIM_PATCH_SCHEMA, SCIM_USER_SCHEMA
 from arbora.identity.scim_people import ScimPeople
 from arbora.identity.scim_routes import ERROR_SCHEMA, scim_app
-from tests.identity._scim_engine import Engine, scim
+from tests.identity._scim_engine import Engine, disable_by_arbora, scim
 
 ONLY_HERE = pytest.mark.spec("ARBORA-IDENTITY-R011.3")
 
@@ -189,9 +191,9 @@ def test_a_creation_that_stopped_is_finished_by_the_repeat(
             works(*args, **said)
         raise IdentityUnavailable("away")
 
-    async def stops_writing(*args: Any) -> None:
+    async def stops_writing(*args: Any, **new: Any) -> None:
         if not before:
-            await works(*args)
+            await works(*args, **new)
         raise IdentityUnavailable("away")
 
     with monkeypatch.context() as patch:
@@ -201,6 +203,129 @@ def test_a_creation_that_stopped_is_finished_by_the_repeat(
     assert (made.status_code, made.json()["active"]) == (201, False)
     assert engine.status == {made.json()["id"]: "disabled"}
     assert engine.linked == {("one", "s-ada"): made.json()["id"]}
+
+
+_BACK = (
+    ("PUT", _user()),
+    ("PUT", _user(active=True)),
+    ("PATCH", _active(True)),
+    ("POST", _user()),
+    ("POST", _user(active=True)),
+)
+
+
+@ONLY_HERE
+@pytest.mark.parametrize(("method", "body"), _BACK)
+@pytest.mark.parametrize("past_arbora", [True, False])
+@pytest.mark.parametrize("directory_first", [True, False])
+def test_whom_arbora_disabled_no_directory_brings_back(
+    method: str, body: Any, past_arbora: bool, directory_first: bool
+) -> None:
+    """Also when the directory disabled them before, or does so later."""
+    engine = Engine()
+    one, _other, _client, _events = _two(engine)
+    ada = one("POST", body=_user()).json()["id"]
+    path = "" if method == "POST" else f"/{ada}"
+    if past_arbora:
+        # Somebody asked the engine itself; an earlier word of the directory hides that.
+        engine.status[ada] = "disabled"
+    else:
+        if directory_first:
+            one("PATCH", f"/{ada}", _active(False))
+        disable_by_arbora(engine, ada)
+    for _ in range(2):
+        answer = one(method, path, body)
+        assert (answer.is_success, answer.json()["active"]) == (True, False)
+        assert one("GET", f"/{ada}").json()["active"] is False
+        assert one("GET").json()["Resources"][0]["active"] is False
+        assert engine.status[ada] == "disabled"
+        assert one("PATCH", f"/{ada}", _active(False)).status_code == 200
+
+
+@ONLY_HERE
+@pytest.mark.parametrize(("method", "body"), _BACK)
+def test_whom_the_directory_disabled_it_brings_back(method: str, body: Any) -> None:
+    engine = Engine()
+    one, _other, _client, _events = _two(engine)
+    ada = one("POST", body=_user()).json()["id"]
+    for _ in range(2):  # A directory sends a call again when it got no answer.
+        one("PATCH", f"/{ada}", _active(False))
+    asked = body.get("active") is True or method == "PATCH"
+    answer = one(method, "" if method == "POST" else f"/{ada}", body)
+    assert answer.json()["active"] is asked
+    assert engine.status[ada] == ("active" if asked else "disabled")
+
+
+@ONLY_HERE
+def test_a_person_who_was_disabled_before_the_directory_named_them_stays_so() -> None:
+    engine = Engine(**{"s-ada": "usr:ada"})
+    engine.status["usr:ada"] = "disabled"
+    one, _other, _client, _events = _two(engine)
+    made = one("POST", body=_user(active=True))
+    assert (made.status_code, made.json()["active"]) == (201, False)
+    assert engine.status["usr:ada"] == "disabled"
+
+
+@ONLY_HERE
+@pytest.mark.parametrize("elsewhere", [True, False])
+def test_an_account_whose_link_was_taken_away_is_not_taken_back(
+    elsewhere: bool,
+) -> None:
+    engine = Engine()
+    one, _other, _client, _events = _two(engine)
+    ada = one("POST", body=_user()).json()["id"]
+    engine.status[ada] = "disabled"
+    engine.linked = {("two", "s-new"): ada} if elsewhere else {}
+    before = dict(engine.linked)
+    assert one("POST", body=_user(active=True)).status_code == 409
+    assert (engine.linked, engine.status[ada]) == (before, "disabled")
+
+
+async def _at_once(engine: Any, *calls: tuple[str, str, str, Any]) -> list[Any]:
+    """What the directories get whose calls (provider, method, path, body) meet."""
+    app = scim_app(scim(engine, "one", "two")[0])
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://arbora"
+    ) as client:
+        return await asyncio.gather(
+            *(
+                client.request(
+                    method,
+                    f"/{provider}/Users{path}",
+                    json=body,
+                    headers={"Authorization": f"Bearer tok-{provider}"},
+                )
+                for provider, method, path, body in calls
+            )
+        )
+
+
+@ONLY_HERE
+@pytest.mark.parametrize("active", [True, False])
+async def test_a_creation_that_is_sent_twice_at_once_makes_one_person(
+    active: bool,
+) -> None:
+    engine, call = Engine(), ("one", "POST", "", _user(active=active))
+    answers = await _at_once(engine, call, call)
+    assert [answer.status_code for answer in answers] == [201, 201]
+    (ada,) = {answer.json()["id"] for answer in answers}
+    assert engine.linked == {("one", "s-ada"): ada}
+    assert engine.status == {ada: "active" if active else "disabled"}
+
+
+@ONLY_HERE
+async def test_of_two_directories_at_once_one_gets_the_person() -> None:
+    engine = Engine(**{"s-ada": "usr:ada"})
+    engine.linked["two", "s-ada"] = "usr:ada"
+    answers = await _at_once(
+        engine,
+        ("one", "POST", "", _user(active=True)),
+        ("two", "POST", "", _user(active=False)),
+    )
+    assert sorted(answer.status_code for answer in answers) == [201, 409]
+    (won,) = (answer for answer in answers if answer.status_code == 201)
+    status = engine.status.get("usr:ada", "active")
+    assert (status == "active") is won.json()["active"]
 
 
 @ONLY_HERE
@@ -238,6 +363,9 @@ def test_an_old_name_and_a_removed_person_are_not_found() -> None:
     assert one.finds("ada.b") == []
     assert one("GET", f"/{ada}").status_code == 404
     again = one("POST", body=_user())
+    assert (again.status_code, again.json()["id"]) == (201, ada)
+    assert engine.status[ada] == "disabled"
+    again = one("POST", body=_user(active=True))
     assert (again.status_code, again.json()["id"]) == (201, ada)
     assert engine.status[ada] == "active"
 

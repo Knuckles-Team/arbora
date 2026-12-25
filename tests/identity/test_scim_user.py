@@ -19,8 +19,8 @@ def test_scim_user_parses_valid_payload() -> None:
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R011.2.1")
-def test_scim_user_defaults_active() -> None:
-    assert ScimUser.from_payload(_payload()).active is True
+def test_scim_user_keeps_an_unsaid_state_apart() -> None:
+    assert ScimUser.from_payload(_payload()).active is None
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R011.2.1")
@@ -38,9 +38,9 @@ def test_scim_user_refuses_blank_user_name() -> None:
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R011.2.1")
-def test_scim_user_refuses_non_boolean_active() -> None:
+def test_scim_user_refuses_an_unreadable_active() -> None:
     with pytest.raises(IdentityUnavailable):
-        ScimUser.from_payload(_payload(active="false"))
+        ScimUser.from_payload(_payload(active="perhaps"))
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R011.2.1")

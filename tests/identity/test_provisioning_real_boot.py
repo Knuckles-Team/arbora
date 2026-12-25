@@ -150,6 +150,22 @@ def _named_after_the_sign_in(stack: Any, env: Any, bob: Any) -> None:
     _is_gone(stack, *bob)
 
 
+def _arbora_disabled_stays_out(stack: Any, env: Any, provider: Any, dora: Any) -> None:
+    """A directory can not bring back whom somebody else disabled."""
+    status, bodies = _calls(env, "own", _first_directory("dora")[3])
+    assert status == [201]
+    _is_in(stack, *dora)
+    assert _ordered(env, "disable", "dora") == 1
+    _is_gone(stack, *dora)
+    on = _patch({"op": "replace", "path": "active", "value": True})
+    enable: list[Any] = ["PATCH", f"/Users/{bodies[0]['id']}", {}, on]
+    status, bodies = _calls(env, "own", enable)
+    assert (status, bodies[0]["active"]) == ([200], False)
+    time.sleep(1.1)  # a token states whole seconds
+    new = {"azp": CLIENT, "iat": int(time.time())}
+    _is_out(stack, provider._token("dora", new), 403, "PERSON_REFUSED")
+
+
 def test_who_is_taken_out_at_the_provider_loses_the_sessions() -> None:
     assert "identity:admin" not in PROCESS_IDENTITY_ROLES
     with _set_up() as (stack, env, provider, browser):
@@ -164,3 +180,4 @@ def test_who_is_taken_out_at_the_provider_loses_the_sessions() -> None:
         _the_sync_disables(stack, env, provider, ada, bob)
         _named_before_the_sign_in(stack, env, signed_in)
         _named_after_the_sign_in(stack, env, bob)
+        _arbora_disabled_stays_out(stack, env, provider, signed_in("dora"))

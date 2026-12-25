@@ -18,6 +18,7 @@ from .scim import ScimPage, ScimPerson, ScimUser, ScimUserInvalid
 __all__ = ["EngineScimIdentity"]
 
 _NOBODY = "IDENTITY_NOT_FOUND"
+_IN_USE = "IDENTITY_COLLISION"
 #: The kinds of provider that people sign in with; only these can link an account.
 _SIGN_IN = frozenset({"oidc", "saml", "ldap"})
 
@@ -52,77 +53,87 @@ class EngineScimIdentity:
         self._port, self._people, self._provider = port, people, provider
 
     async def create_user(self, user: ScimUser) -> ScimPerson:
-        """Create the person, or finish a creation that stopped halfway.
-
-        The state is set before the link, so nobody signs in to an account that the
-        directory wants disabled.
-        """
+        """Create the person, or finish a creation that stopped halfway."""
         subject = _subject(user)
         await self._require_free_name(user, subject)
-        linked = await self._linked(subject)
-        principal = linked or await self._account(subject, user)
-        await self._people.require_free(self._provider, principal)
-        await self._set_active(principal, user.active)
-        if not linked:
-            link = self._link(subject)
-            await self._call("idp", "link", **link, principal_id=principal)
-        names = (user.user_name, subject)
-        person = ScimPerson(self._provider, principal, *names, user.active)
-        await self._people.keep(person)
-        return person
+        principal = await self._linked(subject)
+        if not principal:
+            principal = await self._account(subject, user)
+        names: dict[str, Any] = {
+            "user_name": user.user_name,
+            "external_id": subject,
+        }
+        first = ScimPerson(self._provider, principal, **names)
+        # The record comes before the state: of two directories only one gets that far.
+        held = await self._people.keep(first, **names, removed=False)
+        return await self._as_told(held, user.active)
 
     async def list_users(self, start: int, count: int) -> ScimPage:
         """The people of this provider from the place ``start`` on, counted from 1."""
-        return await self._people.page(self._provider, start, count)
+        page = await self._people.page(self._provider, start, count)
+        return replace(page, people=await self._all_shown(page.people))
 
     async def find_user(self, field: str, value: str) -> ScimPerson | None:
         """The person of this provider with this name, unless it removed them."""
         named = await self._people.find(self._provider, field, value)
-        return named if named is not None and await self._is_ours(named) else None
+        if named is None or not await self._is_ours(named):
+            return None
+        return await self._shown(named)
 
     async def get_user(self, user_id: str) -> ScimPerson:
         """The person, if this provider may change the account now."""
+        return await self._shown(await self._held(user_id))
+
+    async def update_user(self, user_id: str, user: ScimUser) -> ScimPerson:
+        held = await self._held(user_id)
+        _require_same_subject(held, user)
+        await self._require_free_name(user, held.external_id)
+        held = await self._people.keep(held, user_name=user.user_name)
+        return await self._as_told(held, user.active)
+
+    async def set_active(self, user_id: str, active: bool) -> ScimPerson:
+        return await self._as_told(await self._held(user_id), active)
+
+    async def deactivate_user(self, user_id: str) -> None:
+        """Take the person out; owned data is kept (ARBORA-IDENTITY-R011)."""
+        await self.set_active(user_id, False)
+        await self._people.keep(await self._held(user_id), removed=True)
+
+    async def _held(self, user_id: str) -> ScimPerson:
+        """The record of a person whom this provider may change now."""
         held = await self._people.of(self._provider, user_id)
         if held is None or held.removed or not await self._is_ours(held):
             raise IdentityRefused(_NOBODY)
         return held
 
-    async def update_user(self, user_id: str, user: ScimUser) -> ScimPerson:
-        held = await self.get_user(user_id)
-        if not user.active:
-            held = await self._switched(held, False)
-        _require_same_subject(held, user)
-        await self._require_free_name(user, held.external_id)
-        return await self._switched(
-            replace(held, user_name=user.user_name), user.active
-        )
+    async def _all_shown(self, held: tuple[ScimPerson, ...]) -> tuple[ScimPerson, ...]:
+        return tuple([await self._shown(one) for one in held])
 
-    async def set_active(self, user_id: str, active: bool) -> ScimPerson:
-        return await self._switched(await self.get_user(user_id), active)
+    async def _shown(self, held: ScimPerson) -> ScimPerson:
+        """The person as the directory reads them: with the state of the account."""
+        account = await self._read(held.principal) or {}
+        return replace(held, active=account.get("status") == "active")
 
-    async def deactivate_user(self, user_id: str) -> None:
-        """Take the person out; owned data is kept (ARBORA-IDENTITY-R011)."""
-        held = await self.set_active(user_id, False)
-        await self._people.keep(replace(held, removed=True))
+    async def _as_told(self, held: ScimPerson, active: bool | None) -> ScimPerson:
+        """Do what the directory says of the state; without a word nothing changes.
 
-    async def _switched(self, person: ScimPerson, active: bool) -> ScimPerson:
-        await self._set_active(person.principal, active)
-        new = replace(person, active=active)
-        await self._people.keep(new)
-        return new
+        The port keeps the word of the directory apart from that of arbora, so nobody comes
+        back here whom arbora disabled (ARBORA-IDENTITY-R062).
+        """
+        if active is not None:
+            await self._set_status(held.principal, "active" if active else "disabled")
+        if active is False:
+            await self._call("session", "revoke_all", id=held.principal)
+        return await self._shown(held)
 
-    async def _set_active(self, principal: str, active: bool) -> None:
-        """Let the person in, or keep them out and end every session."""
-        status = "active" if active else "disabled"
+    async def _set_status(self, principal: str, status: str) -> None:
         await self._call("user", "set_status", principal_id=principal, status=status)
-        if not active:
-            await self._call("session", "revoke_all", id=principal)
 
     async def _require_free_name(self, user: ScimUser, subject: str) -> None:
         """Refuse a ``userName`` that this provider gave to somebody else."""
         named = await self._people.find(self._provider, "userName", user.user_name)
         if named is not None and named.external_id != subject:
-            raise IdentityRefused("IDENTITY_COLLISION")
+            raise IdentityRefused(_IN_USE)
 
     async def _is_ours(self, held: ScimPerson) -> bool:
         """Whether the engine still links the account to this provider, as a person's."""
@@ -151,25 +162,42 @@ class EngineScimIdentity:
         """The new account of ``subject``, also when an earlier call made it already.
 
         Its id is written down before the account is made. A repeat therefore finishes this
-        account, and it never takes over another one of the same name.
+        account, and it never takes over another one of the same name. The state is set
+        before the link, so nobody signs in to an account that the directory wants disabled.
+
+        Raises:
+            IdentityRefused: a directory named the account before, and its link is gone.
+                Only an administrator of arbora gives it back.
         """
         await self._require_registered()
         principal = await self._people.reserved(self._provider, subject)
+        if not await self._people.is_named(principal):
+            await self._make(principal, user.user_name)
+            if user.active is False:
+                await self._set_status(principal, "disabled")
+            await self._make_link(subject, principal)
+        elif await self._linked(subject) != principal:
+            raise IdentityRefused(_IN_USE)
+        return principal
+
+    async def _make(self, principal: str, name: str) -> None:
+        account = {"principal_id": principal, "username": name, "roles": []}
         try:
             await self._call(
-                "user",
-                "create",
-                expect="principal",
-                principal_id=principal,
-                username=user.user_name,
-                roles=[],
-                kind="human",
+                "user", "create", expect="principal", **account, kind="human"
             )
         except IdentityRefused as refused:
-            made = refused.code == "IDENTITY_COLLISION" and await self._read(principal)
-            if not made:
+            if refused.code != _IN_USE or not await self._read(principal):
                 raise
-        return str(principal)
+
+    async def _make_link(self, subject: str, principal: str) -> None:
+        """Link the account; a call that ran beside this one may have done it already."""
+        link = self._link(subject)
+        try:
+            await self._call("idp", "link", **link, principal_id=principal)
+        except IdentityRefused as refused:
+            if refused.code != _IN_USE or await self._linked(subject) != principal:
+                raise
 
     async def _require_registered(self) -> None:
         """Refuse before an account is made that could not be linked to anything."""

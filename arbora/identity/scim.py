@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, Protocol
 
@@ -33,7 +33,10 @@ class ScimUserInvalid(IdentityUnavailable):
 
 @dataclass(frozen=True, slots=True)
 class ScimPerson:
-    """Somebody whom one provider named, with the fields that it sent."""
+    """Somebody whom one provider named, with the fields that it sent.
+
+    ``active`` is the state of the account at the time of an answer; no record holds it.
+    """
 
     provider: str
     principal: str
@@ -94,8 +97,17 @@ def _changes(operation: object) -> list[tuple[str, object]]:
     return [(_attribute(key), one) for key, one in value.items()]
 
 
+def _single(value: object) -> object:
+    """The one value of a list; anything else as it is."""
+    match value:
+        case [{"value": one}]:
+            return one
+    return value
+
+
 def _truth(value: object) -> bool:
-    """``active`` as directories send it; some write the word as text."""
+    """``active`` as directories send it: some write a text, some a list of one value."""
+    value = _single(value)
     known = {"true": True, "false": False}
     text = str(value).casefold() if isinstance(value, (bool, str)) else ""
     if text not in known:
@@ -103,9 +115,14 @@ def _truth(value: object) -> bool:
     return known[text]
 
 
+def _lower(payload: Mapping[str, object]) -> dict[str, object]:
+    """The attributes by their name in lower case; the standard reads each case alike."""
+    return {_attribute(key): value for key, value in payload.items()}
+
+
 def _operations(payload: Mapping[str, object]) -> list[object]:
     """The operations of a PATCH message; a message of another kind is refused."""
-    said = {key.casefold(): value for key, value in payload.items()}
+    said = _lower(payload)
     schemas, operations = said.get("schemas"), said.get("operations")
     if not isinstance(schemas, list) or SCIM_PATCH_SCHEMA not in schemas:
         raise ScimUserInvalid("the call lacks the PatchOp schema", "invalidSyntax")
@@ -114,11 +131,45 @@ def _operations(payload: Mapping[str, object]) -> list[object]:
     return operations
 
 
-def patched_active(payload: Mapping[str, object]) -> tuple[bool | None, bool]:
-    """What a PATCH does to ``active``, and whether it asks for anything else."""
-    changes = [change for one in _operations(payload) for change in _changes(one)]
-    values = [_truth(value) for name, value in changes if name == "active"]
-    return (values[-1] if values else None), len(values) < len(changes)
+def _set_active(operation: object) -> list[bool]:
+    """What one operation says of ``active``; it must say nothing else."""
+    changes = _changes(operation)
+    if any(name != "active" for name, _value in changes):
+        raise ScimUserInvalid("only active can be changed", "invalidPath")
+    return [_truth(value) for _name, value in changes]
+
+
+def _said_beside(operation: object) -> list[bool]:
+    """What an operation that is refused still says readably of ``active``."""
+    try:
+        return [
+            _truth(value) for name, value in _changes(operation) if name == "active"
+        ]
+    except ScimUserInvalid:
+        return []
+
+
+def patched_active(
+    payload: Mapping[str, object],
+) -> tuple[bool | None, ScimUserInvalid | None]:
+    """What a PATCH does to ``active``, and why the rest of it is refused, if it is."""
+    values: list[bool] = []
+    refusal: ScimUserInvalid | None = None
+    for operation in _operations(payload):
+        try:
+            values += _set_active(operation)
+        except ScimUserInvalid as refused:
+            refusal = refusal or refused
+            values += _said_beside(operation)
+    return (values[-1] if values else None), refusal
+
+
+def _disables(payload: Mapping[str, object]) -> bool:
+    """Whether a sent user is to go out, however the rest of it reads."""
+    try:
+        return not _truth(_lower(payload).get("active"))
+    except ScimUserInvalid:
+        return False
 
 
 def page_of(start: str, count: str) -> tuple[int, int]:
@@ -175,13 +226,14 @@ class ScimUser:
     """A validated SCIM 2.0 User resource (ARBORA-IDENTITY-R011.2.1)."""
 
     user_name: str
-    active: bool = True
+    #: ``None`` when the directory did not say it; then nobody's state changes.
+    active: bool | None = None
     external_id: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.user_name, str) or not self.user_name.strip():
             raise ScimUserInvalid("SCIM user requires a userName")
-        if not isinstance(self.active, bool):
+        if not isinstance(self.active, bool | None):
             raise ScimUserInvalid("SCIM user active must be a boolean")
         if self.external_id is not None and (
             not isinstance(self.external_id, str) or not self.external_id
@@ -191,14 +243,13 @@ class ScimUser:
     @classmethod
     def from_payload(cls, payload: Mapping[str, object]) -> ScimUser:
         """Parse a SCIM User payload, refusing a malformed one."""
-        schemas = payload.get("schemas")
+        said = _lower(payload)
+        schemas = said.get("schemas")
         if not isinstance(schemas, list) or SCIM_USER_SCHEMA not in schemas:
             raise ScimUserInvalid("SCIM payload lacks the User schema", "invalidSyntax")
-        user_name = payload.get("userName")
-        external_id = payload.get("externalId")
-        active = payload.get("active", True)
-        if not isinstance(active, bool):
-            raise ScimUserInvalid("SCIM user active must be a boolean")
+        user_name = said.get("username")
+        external_id = said.get("externalid")
+        active = _truth(said["active"]) if "active" in said else None
         return cls(
             user_name=user_name if isinstance(user_name, str) else "",
             active=active,
@@ -256,33 +307,22 @@ async def scim_create_user(
     return await port.create_user(ScimUser.from_payload(payload))
 
 
-async def _with_state(
+async def _take_out(
     port: ScimIdentityPort, user_id: str, payload: Mapping[str, object]
-) -> ScimUser:
-    """The sent user; without ``active`` the state stays, so nobody is let in again."""
-    user = ScimUser.from_payload(payload)
-    if "active" in payload:
-        return user
-    return replace(user, active=(await port.get_user(user_id)).active)
+) -> None:
+    if _disables(payload):
+        await port.set_active(user_id, False)
 
 
 async def scim_update_user(
     port: ScimIdentityPort, user_id: str, payload: Mapping[str, object]
 ) -> ScimPerson:
-    """Apply a whole SCIM User (``PUT``) to an existing person."""
-    return await port.update_user(user_id, await _with_state(port, user_id, payload))
+    """Apply a whole SCIM User (``PUT``) to an existing person.
 
-
-async def _with_active(
-    port: ScimIdentityPort, user_id: str, active: bool | None, more: bool
-) -> ScimPerson:
-    if active is None or (active and more):
-        raise ScimUserInvalid("only active can be changed", "invalidPath")
-    person = await port.set_active(user_id, active)
-    if more:
-        refusal = "the person is disabled; only active can be changed"
-        raise ScimUserInvalid(refusal, "invalidPath")
-    return person
+    Whoever is to go out goes out first, also when the rest is refused afterwards.
+    """
+    await _take_out(port, user_id, payload)
+    return await port.update_user(user_id, ScimUser.from_payload(payload))
 
 
 async def scim_patch_user(
@@ -293,7 +333,23 @@ async def scim_patch_user(
     A PATCH that takes somebody out does so also when it asks for something else. It is
     refused afterwards, so that the directory learns that the rest was not done.
     """
-    return await _with_active(port, user_id, *patched_active(payload))
+    return await _apply(port, user_id, *patched_active(payload))
+
+
+async def _apply(
+    port: ScimIdentityPort,
+    user_id: str,
+    active: bool | None,
+    refusal: ScimUserInvalid | None,
+) -> ScimPerson:
+    """Do what is allowed, then say what is refused."""
+    if active is None or (active and refusal):
+        raise refusal or ScimUserInvalid("only active can be changed", "invalidPath")
+    person = await port.set_active(user_id, active)
+    if refusal:
+        done = f"the person is disabled; {refusal.detail}"
+        raise ScimUserInvalid(done, refusal.kind)
+    return person
 
 
 async def scim_deactivate_user(port: ScimIdentityPort, user_id: str) -> None:

@@ -321,10 +321,14 @@ def token_cutoffs(
 
 
 def ending_tokens(admin: Any, cutoffs: Any) -> Any:
-    """``admin``, which ends a person's tokens when it takes a right (R055)."""
+    """``admin``, which ends a person's tokens when it takes a right (R055).
+
+    It also keeps apart who disabled a person: arbora or their directory (R062).
+    """
+    from .disabling import NAMESPACE, DisablingAdmin
     from .token_cutoffs import CutoffAdmin
 
-    return CutoffAdmin(admin, cutoffs)
+    return DisablingAdmin(CutoffAdmin(admin, cutoffs), cutoffs.beside(NAMESPACE))
 
 
 def identity_read_port(
@@ -341,11 +345,16 @@ def identity_read_port(
 def provisioning_port(
     admin: Any, connect: Any, process: Callable[[], Mapping[str, Any]], user: str
 ) -> Any:
-    """The administration port of one ``user``, ``scim`` or ``sync``, and of nobody else."""
+    """The administration port of one ``user``, ``scim`` or ``sync``, and of nobody else.
+
+    SCIM speaks for the directory itself, which can take back what it did. The sync is a
+    job of arbora that only disables, so an administrator ends that.
+    """
     from .host_services import SCIM_CALLS, SYNC_CALLS, ProvisioningPort
 
     calls = {"scim": SCIM_CALLS, "sync": SYNC_CALLS}[user]
-    return ProvisioningPort(admin, connect, process, calls)
+    sides = {"scim": admin.for_directory, "sync": lambda: admin}
+    return ProvisioningPort(sides[user](), connect, process, calls)
 
 
 def scim_people(

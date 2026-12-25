@@ -61,7 +61,7 @@ def _patch(*operations: Any) -> dict[str, Any]:
 async def test_create_calls_port_with_validated_user() -> None:
     port = _Port()
     assert await scim_create_user(port, _PAYLOAD) == _ADA
-    assert port.calls == [("create", ScimUser(user_name="ada"))]
+    assert port.calls == [("create", ScimUser(user_name="ada", active=True))]
 
 
 async def test_deactivate_calls_port() -> None:
@@ -75,7 +75,7 @@ async def test_a_change_without_active_brings_nobody_back() -> None:
     without = {key: value for key, value in _PAYLOAD.items() if key != "active"}
     await scim_update_user(port, "u1", without)
     await scim_update_user(port, "u1", _PAYLOAD)
-    assert port.calls == [("update", "u1", False), ("update", "u1", True)]
+    assert port.calls == [("update", "u1", None), ("update", "u1", True)]
 
 
 @pytest.mark.parametrize(
@@ -96,6 +96,7 @@ async def test_invalid_payload_refused_before_port(payload: dict[str, Any]) -> N
         {"op": "Replace", "path": "active", "value": "False"},
         {"op": "replace", "path": f"{SCIM_USER_SCHEMA}:active", "value": False},
         {"op": "add", "path": "Active", "value": "false"},
+        {"op": "Replace", "path": "active", "value": [{"value": "False"}]},
     ],
 )
 async def test_a_patch_disables_in_each_form_that_directories_send(
@@ -103,6 +104,36 @@ async def test_a_patch_disables_in_each_form_that_directories_send(
 ) -> None:
     port = _Port()
     await scim_patch_user(port, "u1", _patch(operation))
+    assert port.calls == [("active", "u1", False)]
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R011.3")
+@pytest.mark.parametrize("said", [{"Active": False}, {"active": "False"}])
+@pytest.mark.parametrize("name", ["ada", None])
+async def test_a_put_disables_in_each_form_and_before_it_is_refused(
+    said: dict[str, Any], name: str | None
+) -> None:
+    port = _Port()
+    without = {key: value for key, value in _PAYLOAD.items() if key != "active"}
+    asked = scim_update_user(port, "u1", {**without, "userName": name, **said})
+    if name is None:
+        with pytest.raises(ScimUserInvalid):
+            await asked
+    else:
+        await asked
+    assert port.calls[0] == ("active", "u1", False)
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R011.3")
+@pytest.mark.parametrize("beside", [7, {"op": "replace", "value": "x"}])
+@pytest.mark.parametrize("first", [True, False])
+async def test_a_patch_disables_beside_an_operation_that_nobody_can_read(
+    beside: Any, first: bool
+) -> None:
+    port, off = _Port(), {"op": "replace", "path": "active", "value": False}
+    with pytest.raises(ScimUserInvalid, match="the person is disabled"):
+        both = [off, beside] if first else [beside, off]
+        await scim_patch_user(port, "u1", _patch(*both))
     assert port.calls == [("active", "u1", False)]
 
 

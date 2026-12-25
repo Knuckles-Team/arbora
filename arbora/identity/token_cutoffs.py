@@ -39,7 +39,12 @@ class TokenCutoffs:
         process: Callable[[], Mapping[str, Any]],
     ) -> None:
         self._connect, self._process = connect, process
-        self._records = ProcessRecords(_NAMESPACE, connect, graph, process)
+        self._graph = graph
+        self._records = self.beside(_NAMESPACE)
+
+    def beside(self, namespace: str) -> ProcessRecords:
+        """The records of another ``namespace``, kept in the same place by the same process."""
+        return ProcessRecords(namespace, self._connect, self._graph, self._process)
 
     async def _stored(self, principal: str) -> tuple[Cutoff | None, int]:
         """The record and its version; ``None`` for one that is damaged."""

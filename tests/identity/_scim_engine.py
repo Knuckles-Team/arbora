@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Mapping
 from typing import Any
 
+from arbora.identity.disabling import DisablingAdmin
 from arbora.identity.engine_admin import IdentityRefused
 from arbora.identity.scim import ScimServiceCredential
 from arbora.identity.scim_engine import EngineScimIdentity
@@ -44,6 +46,8 @@ class Engine:
         self.accounts = {who: _person(who) for who in linked.values()}
         self.status: dict[str, str] = {}
         self.calls: list[str] = []
+        #: The marks of both sides, shared by every port over this engine.
+        self.marks = Records()
 
     async def identity(
         self,
@@ -57,6 +61,7 @@ class Engine:
     ) -> Any:
         self.calls.append(f"{family}.{op}")
         assert request != {}, "the engine refuses an empty request"
+        await asyncio.sleep(0)  # Another call may run in between, as with the engine.
         return getattr(self, op)(**(request or {}))
 
     def list(self) -> Any:
@@ -65,7 +70,10 @@ class Engine:
     def get(self, id: str) -> Mapping[str, Any]:
         if id not in self.accounts:
             raise IdentityRefused("IDENTITY_NOT_FOUND")
-        return self.accounts[id]
+        return self.accounts[id] | self._status_of(id)
+
+    def _status_of(self, id: str) -> dict[str, str]:
+        return {"status": self.status.get(id, "active")}
 
     def resolve_link(self, idp_id: str, subject: str) -> dict[str, str]:
         if (idp_id, subject) not in self.linked:
@@ -73,7 +81,12 @@ class Engine:
         return {"principal_id": self.linked[idp_id, subject]}
 
     def link(self, idp_id: str, subject: str, principal_id: str) -> None:
+        self._require_no_link(idp_id, subject)
         self.linked[idp_id, subject] = principal_id
+
+    def _require_no_link(self, idp_id: str, subject: str) -> None:
+        if (idp_id, subject) in self.linked:
+            raise IdentityRefused("IDENTITY_COLLISION")
 
     def create(self, principal_id: str, username: str, **_more: Any) -> dict[str, str]:
         names = {one["username"] for one in self.accounts.values()}
@@ -83,9 +96,10 @@ class Engine:
         self.status[principal_id] = "active"
         return {"principal_id": principal_id}
 
-    def set_status(self, principal_id: str, status: str) -> None:
+    def set_status(self, principal_id: str, status: str) -> dict[str, Any]:
         self.get(principal_id)
         self.status[principal_id] = status
+        return {}
 
     def revoke_all(self, **_who: str) -> None:
         return None
@@ -95,12 +109,30 @@ def _person(name: str) -> dict[str, Any]:
     return {"username": name, "kind": "human", "is_bootstrap": False}
 
 
+def marked(engine: Any) -> DisablingAdmin:
+    """Arbora's own port over ``engine``, with the marks that every port of it shares."""
+    return DisablingAdmin(engine, engine.marks)
+
+
+def disable_by_arbora(engine: Any, principal: str) -> None:
+    """What an administrator of arbora does."""
+    request = {"principal_id": principal, "status": "disabled"}
+    claims = {"principal": "usr:admin"}
+    asyncio.run(
+        marked(engine).identity(
+            None, claims, "user", "set_status", request, expect="done"
+        )
+    )
+
+
 def scim(engine: Any, *providers: str) -> tuple[ScimPorts, list[Mapping[str, str]]]:
     """The ports of these providers over one engine; the token is the provider's name."""
     people, events = ScimPeople(Records()), list[Mapping[str, str]]()  # type: ignore[arg-type]
     credentials = {f"tok-{one}": ScimServiceCredential(one, one) for one in providers}
 
+    port = marked(engine).for_directory()
+
     def of(provider: str) -> EngineScimIdentity:
-        return EngineScimIdentity(engine, people, provider)
+        return EngineScimIdentity(port, people, provider)
 
     return ScimPorts(credentials, of, events.append), events

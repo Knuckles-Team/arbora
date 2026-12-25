@@ -602,6 +602,8 @@ These calls work, and no others:
 
 - Send `externalId`, and send in it exactly what your sign-in provider states as `sub`. This is how arbora knows whose sessions to end. Without it arbora refuses to create the person, and with another value the person who signs in is somebody else.
 - Whoever is disabled or removed loses the sessions and tokens at once.
+- Whom you disabled in arbora stays disabled. The directory can send `active: true`; it then reads `active: false`. Enable the person in arbora. When both disabled a person, both have to enable them, in any order. `users.enable` tells you when the directory still keeps the person out.
+- When an administrator takes the link of a person away, the directory does not get the account back. It is answered with 409.
 - A directory sees and changes only the people that it named itself and that sign in at its provider. For all others it gets the answer for an unknown person. The emergency account and services are always among the others.
 - Arbora keeps `userName`, `externalId` and `active`. The answer shows what is kept; other fields that you send are not there. `userName` is the name for your directory and does not rename the account in arbora.
 - Arbora keeps no groups of a directory: `GET /Groups` answers with an empty list, and to create one is answered with 501. Switch the provisioning of groups off. Another filter is answered with 400 `invalidFilter`, and every other call, for example a bulk call or the schema discovery, with 501.

@@ -8,8 +8,8 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Callable
-from dataclasses import asdict
+from dataclasses import asdict, replace
+from typing import Any
 from uuid import uuid4
 
 from .engine import IdentityUnavailable
@@ -48,6 +48,15 @@ def _names(person: ScimPerson) -> tuple[str, str]:
         _key("userName", person.provider, person.user_name),
         _key("externalId", person.provider, person.external_id),
     )
+
+
+def _reserved(provider: str, subject: str) -> str:
+    return _under("reserved", provider) + _digest(subject)
+
+
+def _kept(person: ScimPerson) -> dict[str, Any]:
+    """What the record holds; the state of the account is the engine's to say."""
+    return {name: value for name, value in asdict(person).items() if name != "active"}
 
 
 class ScimPeople:
@@ -89,19 +98,17 @@ class ScimPeople:
         people = tuple(person for person in read if person is not None)
         return ScimPage(people, len(named), start)
 
-    async def require_free(self, provider: str, principal: str) -> None:
-        """Refuse an account that another provider named."""
-        held, _version = await self._read(principal)
-        if held is not None and held.provider != provider:
-            raise IdentityRefused("IDENTITY_COLLISION")
+    async def is_named(self, principal: str) -> bool:
+        """Whether any provider named this account, now or before."""
+        return (await self._read(principal))[0] is not None
 
     async def reserved(self, provider: str, subject: str) -> str:
         """The id for the account of ``subject``; the same at each call.
 
         It is written before the account is made, so a creation that stopped halfway is
-        known by it.
+        known by it. It counts only until the person has a record.
         """
-        key = _under("reserved", provider) + _digest(subject)
+        key = _reserved(provider, subject)
         for _ in range(_TRIES):
             held, version = await self._records.get(key)
             if held is not None:
@@ -109,29 +116,31 @@ class ScimPeople:
             await self._records.put(key, version, f"usr:{uuid4()}".encode())
         raise IdentityUnavailable("the id of a new account could not be written")
 
-    async def keep(self, person: ScimPerson) -> None:
-        """Write the person down; no name leads to somebody who was removed.
+    async def keep(self, person: ScimPerson, **new: Any) -> ScimPerson:
+        """Change these fields of the person's record, or begin it with ``person``.
+
+        The change is made to what is written now, so a call that ran beside this one
+        keeps its part. No name leads to somebody who was removed.
 
         Raises:
             IdentityRefused: another provider named this account.
             IdentityUnavailable: the record could not be written.
         """
+        kept = await self._changed(person, new)
+        for name in _names(kept):
+            await self._lead(name, "" if kept.removed else kept.principal)
+        return kept
 
-        def new(held: ScimPerson | None) -> bytes:
-            if held is not None and held.provider != person.provider:
-                raise IdentityRefused("IDENTITY_COLLISION")
-            return json.dumps(asdict(person)).encode()
-
-        await self._write(person, new)
-        for name in _names(person):
-            await self._lead(name, "" if person.removed else person.principal)
-
-    async def _write(self, person: ScimPerson, new: Callable[..., bytes]) -> None:
+    async def _changed(self, person: ScimPerson, new: dict[str, Any]) -> ScimPerson:
         key = _person(person.principal)
         for _ in range(_TRIES):
             held, version = await self._read(person.principal)
-            if held == person or await self._records.put(key, version, new(held)):
-                return
+            if held is not None and held.provider != person.provider:
+                raise IdentityRefused("IDENTITY_COLLISION")
+            wanted = replace(held or person, **new)
+            written = json.dumps(_kept(wanted)).encode()
+            if held == wanted or await self._records.put(key, version, written):
+                return wanted
         raise IdentityUnavailable("a person's record is written by others all the time")
 
     async def _lead(self, name: str, principal: str) -> None:
