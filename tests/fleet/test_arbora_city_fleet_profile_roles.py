@@ -30,7 +30,9 @@ def _shipped() -> dict[str, Any]:
 
 def _write(tmp_path: Path, fleet: list[dict[str, Any]]) -> Path:
     path = tmp_path / "profile.json"
-    path.write_text(json.dumps({"version": 3, "fleet": fleet}), encoding="utf-8")
+    path.write_text(
+        json.dumps({"version": 4, "base": [], "fleet": fleet}), encoding="utf-8"
+    )
     return path
 
 
@@ -114,5 +116,5 @@ def test_the_profile_names_data_only_and_needs_no_credential() -> None:
     text = PROFILE_PATH.read_text(encoding="utf-8").lower()
     for word in ("token", "secret", "password", "credential", "http"):
         assert word not in text
-    assert set(_shipped()) == {"version", "fleet"}
-    assert arbora_city_fleet.PROFILE_VERSION == 3
+    assert set(_shipped()) == {"version", "base", "fleet"}
+    assert arbora_city_fleet.PROFILE_VERSION == 4

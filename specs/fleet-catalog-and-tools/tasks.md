@@ -575,7 +575,8 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T292 [US1] ARBORA-FLEET-R091 A multiplexer child connection is an explicit state machine. Size: M, 1 PR, 3 hours.
 - [ ] T293 [US1] ARBORA-FLEET-R091.1 The child transport circuit breaker is an explicit state machine. Size: S, 1 PR, 2 hours.
 - [x] T282 [US1] ARBORA-FLEET-R085.2 The arbora-city fleet profile holds one fixture profile per city role. Size: S, 1 PR, 2 hours.
-- [ ] T9509 [US1] ARBORA-FLEET-R085.3 The profile names the base connectors beside the fixtures. Size: S, 1 PR, 2 hours.
+- [x] T9509 [US1] ARBORA-FLEET-R085.3 The profile names the base connectors beside the fixtures. Size: S, 1 PR, 2 hours.
+- [ ] T9512 [US1] ARBORA-FLEET-R085.4 A data analysis connector can join the base connectors. Size: S, 1 PR, 2 hours.
 - [x] T294 [US1] ARBORA-FLEET-R092 Every ecosystem capability runs correctly on the first try from a small model (rollup). Size: S, 1 PR, 2 hours.
 - [x] T295 [US1] ARBORA-FLEET-R092.1 The find tool returns a ready-to-copy minimal example call for every operation. Size: S, 1 PR, 2 hours.
 - [x] T296 [US1] ARBORA-FLEET-R092.2 A refusal names the exact fix: the expected shape, the missing param and the valid values. Size: S, 1 PR, 2 hours.

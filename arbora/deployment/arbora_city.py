@@ -15,6 +15,7 @@ import contextlib
 import json
 import logging
 import os
+import secrets
 import shutil
 import signal
 import socket
@@ -32,11 +33,26 @@ from typing import Any, Protocol
 
 from arbora.core.environment import read_env
 from arbora.core.own_python import installed_only, python_command
+from arbora.deployment.arbora_city_base import (
+    BASE_DIR,
+    BaseRun,
+    Runner,
+    base_command,
+    base_environment,
+    cleanups,
+    failed_cleanups,
+    prepare,
+)
 from arbora.deployment.arbora_city_fleet import (
     ArboraCityFleetProfile,
     FixtureEntry,
     load_arbora_city_profile,
     on_ports,
+)
+from arbora.deployment.arbora_city_packages import (
+    PackagesRefused,
+    PackagesUnavailable,
+    ensure_packages,
 )
 from arbora.deployment.arbora_city_run import (
     RUN_STATE_FILE,
@@ -51,15 +67,21 @@ from arbora.identity.arbora_city_principal import (
     ArboraCityPrincipalRefusal,
     mint_arbora_city_principals,
 )
+from arbora.security.local_access import bearer_for
 
 logger = logging.getLogger(__name__)
 
 LOOPBACK = "127.0.0.1"
+#: The file descriptor the children write to (ARBORA-DEPLOY-R019.22).
+STDERR = 2
 STATE_FILE = "arbora-city.json"
 #: The explicit no-auth mode of the serving process and of the web UI co-service.
 NO_AUTH_MODE = "none"
 #: The mode arbora-city reports in its health: ``arbora-evals`` refuses any other target.
 ARBORA_CITY_MODE = "arbora-city"
+#: Where a connector of the fleet comes from: recorded answers, or a real bounded connector.
+ORIGIN_FIXTURE = "fixture"
+ORIGIN_BASE = "base"
 #: The web UI co-service's own listener; never the serving process's port.
 DEFAULT_WEBUI_PORT = 8080
 #: The arbora-city-local configuration directory name, inside the arbora-city state directory.
@@ -112,6 +134,8 @@ CHILD_ENVIRONMENT_ALLOWED = (
     "TZ",
     "VIRTUAL_ENV",
     "PYTHONPATH",
+    # Where the serving process keeps the secret its local clients read.
+    "XDG_DATA_HOME",
 )
 
 
@@ -128,6 +152,8 @@ def _launch(command: Sequence[str], environment: Mapping[str, str]) -> int:
         list(command),
         env=child_environment(environment),
         stdin=subprocess.DEVNULL,
+        # The standard output of ``up`` holds its one summary line and nothing else.
+        stdout=STDERR,
         start_new_session=True,
     )
     return process.pid
@@ -329,7 +355,7 @@ def _http_get(url: str) -> tuple[int | None, str]:
 def _run_one_shot(command: Sequence[str], environment: Mapping[str, str]) -> int:
     """Run one operator command to its end under the arbora-city environment."""
     return subprocess.run(  # nosec B603 - fixed argv, no shell
-        list(command), env=child_environment(environment), check=False
+        list(command), env=child_environment(environment), check=False, stdout=STDERR
     ).returncode
 
 
@@ -403,7 +429,11 @@ def _fetch_census_page(
     request = urllib.request.Request(  # nosec B310 - loopback http URL built here
         f"{serving_url}/api/v1/ops/fleet.catalog.list",
         data=json.dumps(body).encode(),
-        headers={"content-type": "application/json"},
+        headers={
+            "content-type": "application/json",
+            # The door asks its own local clients for the secret of the installation.
+            "authorization": f"Bearer {bearer_for(serving_url, '')}",
+        },
         method="POST",
     )
     with urllib.request.urlopen(request, timeout=30) as reply:  # nosec B310 - loopback
@@ -470,6 +500,7 @@ class StackProbes:
     manifest: Callable[[], Mapping[str, Any]] = _city_manifest
     catalog_tools: Callable[[str], Mapping[str, int]] = _catalog_tools
     fixture_mode: Callable[[FixtureEntry], bool] = _fixture_mode
+    packages: Callable[[str | None], Path] = ensure_packages
     timeout_s: float = READY_TIMEOUT_S
     pause_s: float = 1.0
     covered: Callable[[Mapping[str, Any], ArboraCityFleetProfile], None] = (
@@ -507,13 +538,13 @@ def fixture_fleet_command(entry: FixtureEntry) -> list[str]:
 
 
 def _write_mcp_config(config_dir: Path, profile: ArboraCityFleetProfile) -> None:
-    """The MCP config the onboarding reads: each fixture connector at its loopback URL."""
+    """The MCP config the onboarding reads: each connector of the run at its loopback URL."""
     servers = {
         e.server: {
             "url": f"http://{LOOPBACK}:{e.port}/mcp",
             "transport": "streamable-http",
         }
-        for e in profile.entries
+        for e in (*profile.entries, *profile.base)
     }
     config_dir.mkdir(parents=True, exist_ok=True)
     (config_dir / "mcp_config.json").write_text(json.dumps({"mcpServers": servers}))
@@ -523,7 +554,7 @@ def _arbora_city_policy(profile: ArboraCityFleetProfile) -> dict[str, Any]:
     """The policy arbora-city renders for its own start-up work (ARBORA-DEPLOY-R019.11).
 
     Built from the shipped default policy with one addition: an auto-notify
-    ``connector_pack_import`` rule per declared fixture connector, each carrying
+    ``connector_pack_import`` rule per declared connector, each carrying
     the declared fleet size as its rule-level blast-radius target cap so the
     closed set fits one window, and an end after 24 hours, because a wider cap
     without an end does not apply (ARBORA-IDENTITY-R019.10). The start-up publications of Arbora's own
@@ -536,7 +567,7 @@ def _arbora_city_policy(profile: ArboraCityFleetProfile) -> dict[str, Any]:
     from arbora.access.action_policy import DEFAULT_POLICY, TIER_AUTO_NOTIFY
     from arbora.access.shipped_publications import PACK_IMPORT_KIND
 
-    fleet_size = len(profile.entries)
+    fleet_size = len(profile.connectors)
     until = datetime.now(UTC) + timedelta(hours=24)
     return {
         **DEFAULT_POLICY,
@@ -544,12 +575,12 @@ def _arbora_city_policy(profile: ArboraCityFleetProfile) -> dict[str, Any]:
             *(
                 {
                     "kind": PACK_IMPORT_KIND,
-                    "target": entry.server,
+                    "target": server,
                     "tier": TIER_AUTO_NOTIFY,
                     "blast_radius": {"max_targets": fleet_size, "window_s": 3600},
                     "until": until.isoformat(timespec="seconds"),
                 }
-                for entry in profile.entries
+                for server in _fleet_names(profile)
             ),
             *DEFAULT_POLICY["rules"],
         ],
@@ -573,13 +604,37 @@ def start_fixture_fleet(
     """Start one fixture connector per profile entry, each on its own loopback port.
 
     ARBORA-DEPLOY-R019.8: the connectors are the bundled fixture profiles of the connector
-    SDK, one process each; the MCP config lists exactly them. A connector that does not
+    SDK, one process each; the MCP config lists the fleet. A connector that does not
     listen refuses ``ARBORA_CITY_FLEET_INCOMPLETE`` naming it. Registrations are written by the
     onboarding step into the arbora-city store only.
     """
     _write_mcp_config(config_dir, profile)
     pids = [launcher(fixture_fleet_command(e), {}) for e in profile.entries]
     down = [f"{e.role} (down)" for e in profile.entries if not _listens(e, probes)]
+    if down:
+        raise ArboraCityPrincipalRefusal(
+            "ARBORA_CITY_FLEET_INCOMPLETE", ", ".join(down)
+        )
+    return pids
+
+
+def start_base_fleet(
+    profile: ArboraCityFleetProfile,
+    run: BaseRun | None,
+    launcher: Launcher,
+    probes: StackProbes,
+) -> list[int]:
+    """Start each base connector, bounded to its folder; none without a base run (R019.14)."""
+    if run is None:
+        return []
+    prepare(profile.base, run)
+    pids = [
+        launcher(base_command(entry), base_environment(entry, run))
+        for entry in profile.base
+    ]
+    down = [
+        f"{e.server} (down)" for e in profile.base if not _listens_on(e.port, probes)
+    ]
     if down:
         raise ArboraCityPrincipalRefusal(
             "ARBORA_CITY_FLEET_INCOMPLETE", ", ".join(down)
@@ -625,11 +680,21 @@ def _census_when_ready(
     def complete() -> bool:
         nonlocal census
         census = _census_or_none(serving_url, probes) or {}
-        return all(census.get(entry.server) for entry in profile.entries)
+        return all(census.get(server) for server in profile.connectors)
 
     if not _await(complete, probes):
         logger.warning("the fleet census is not complete at the deadline")
     return census
+
+
+def _base_faults(
+    profile: ArboraCityFleetProfile, tools: Mapping[str, int], probes: StackProbes
+) -> list[str]:
+    """Each base connector that the served catalog lacks or that does not listen."""
+    missing = [f"{e.server} (missing)" for e in profile.base if not tools.get(e.server)]
+    return missing + [
+        f"{e.server} (down)" for e in profile.base if not probes.listening(e.port)
+    ]
 
 
 def prove_fixture_fleet(
@@ -652,6 +717,7 @@ def prove_fixture_fleet(
     faults += [
         f"{e.role} (down)" for e in profile.entries if not probes.listening(e.port)
     ]
+    faults += _base_faults(profile, tools, probes)
     faults += [
         f"{e.role} (not fixture mode)"
         for e in profile.entries
@@ -692,16 +758,25 @@ def start_web_ui(webui_port: int, probes: StackProbes) -> str:
 DEFAULT_PROBES = StackProbes()
 
 
+def _origins(profile: ArboraCityFleetProfile) -> dict[str, str]:
+    fixtures = {e.server: ORIGIN_FIXTURE for e in profile.entries}
+    return fixtures | {e.server: ORIGIN_BASE for e in profile.base}
+
+
 def arbora_city_health(profile: ArboraCityFleetProfile) -> dict[str, Any]:
-    """The arbora-city health read: the mode, and a fleet that is fixture-only by construction."""
+    """The arbora-city health read: the mode, and where each connector of the fleet comes from."""
     return {
         "mode": ARBORA_CITY_MODE,
-        "fleet": {"fixture_only": True, "connectors": sorted(profile.connectors)},
+        "fleet": {
+            "fixture_only": not profile.base,
+            "connectors": sorted(profile.connectors),
+            "origins": _origins(profile),
+        },
     }
 
 
-def _fixture_ports(profile: ArboraCityFleetProfile) -> dict[str, int]:
-    return {e.server: e.port for e in profile.entries}
+def _fleet_ports(profile: ArboraCityFleetProfile) -> dict[str, int]:
+    return {e.server: e.port for e in (*profile.entries, *profile.base)}
 
 
 def _ports(args: argparse.Namespace, profile: ArboraCityFleetProfile) -> dict[str, int]:
@@ -710,7 +785,7 @@ def _ports(args: argparse.Namespace, profile: ArboraCityFleetProfile) -> dict[st
         "serving": getattr(args, "serving_port", 0) or _free_port(),
         "webui": getattr(args, "webui_port", DEFAULT_WEBUI_PORT),
     }
-    return ports | _fixture_ports(profile)
+    return ports | _fleet_ports(profile)
 
 
 def _checked_binds(
@@ -746,6 +821,42 @@ def _record(state: Path, record: Mapping[str, Any]) -> None:
     state.write_text(json.dumps(record))
 
 
+def _started(pid: int) -> str:
+    """When ``pid`` started, or ``""``: a process number alone can belong to another process."""
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text()
+        return stat.rsplit(")", 1)[1].split()[19]
+    except (OSError, IndexError):
+        return ""
+
+
+def _add_processes(record: dict[str, Any], state: Path, pids: Sequence[int]) -> None:
+    record["processes"] += pids
+    record["started"] |= {str(pid): _started(pid) for pid in pids}
+    _record(state, record)
+
+
+def _own_processes(record: Mapping[str, Any]) -> list[int]:
+    """The processes the run started, without a number that another process has now."""
+    pids = [int(pid) for pid in record.get("processes", [])]
+    return [pid for pid in pids if _is_recorded(record, pid)]
+
+
+def _base_record(
+    profile: ArboraCityFleetProfile, base: BaseRun | None
+) -> dict[str, Any]:
+    """What the record keeps to remove the work of the base connectors (R019.16)."""
+    if base is None:
+        return {"folders": [], "cleanup": []}
+    return {"folders": [str(base.folder)], "cleanup": cleanups(profile.base, base)}
+
+
+def _is_recorded(record: Mapping[str, Any], pid: int) -> bool:
+    """False when ``pid`` now names a process that is not the one the run started."""
+    then, now = record.get("started", {}).get(str(pid)), _started(pid)
+    return not then or not now or then == now
+
+
 def _onboarding_commands(
     serving_url: str, release_index: str | None
 ) -> tuple[list[str], list[str]]:
@@ -777,7 +888,7 @@ def _serve_and_onboard(
 
 
 def _fleet_names(profile: ArboraCityFleetProfile) -> list[str]:
-    return [e.server for e in profile.entries]
+    return [e.server for e in (*profile.entries, *profile.base)]
 
 
 def _launch_stack(
@@ -785,18 +896,16 @@ def _launch_stack(
     state: Path,
     fleet: tuple[ArboraCityFleetProfile, StackProbes, Launcher],
     serving: tuple[Path, Mapping[str, int], Mapping[str, Any]],
+    base: BaseRun | None,
 ) -> None:
-    """Launch the fixture fleet, then the serving process, recording each as it starts."""
+    """Launch the fleet, then the serving process, recording each as it starts."""
     profile, probes, launcher = fleet
     root, ports, rendered = serving
-    record["processes"] += start_fixture_fleet(
-        profile, root / DEFAULT_CONFIG_DIR, launcher, probes
-    )
-    _record(state, record)
-    record["processes"].append(
-        launcher(serving_command(ports["serving"]), rendered["environment"])
-    )
-    _record(state, record)
+    fixtures = start_fixture_fleet(profile, root / DEFAULT_CONFIG_DIR, launcher, probes)
+    _add_processes(record, state, fixtures)
+    _add_processes(record, state, start_base_fleet(profile, base, launcher, probes))
+    serving_pid = launcher(serving_command(ports["serving"]), rendered["environment"])
+    _add_processes(record, state, [serving_pid])
 
 
 def _start(
@@ -805,19 +914,23 @@ def _start(
     launcher: Launcher,
     ports: Mapping[str, int],
     stack: tuple[ArboraCityFleetProfile, Mapping[str, Any], StackProbes],
+    base: BaseRun | None,
 ) -> dict[str, Any]:
-    """The work of the ``start`` event: the engine, the fixture fleet, the serving process."""
+    """The work of the ``start`` event: the engine, the fleet, the serving process."""
     profile, manifest, probes = stack
     root = _root(args.root)
     state = root / STATE_FILE
     store = Path(tempfile.mkdtemp(prefix="store-", dir=root))
     record: dict[str, Any] = {
         "pid": os.getpid(),
+        "started": {str(os.getpid()): _started(os.getpid())},
         "store": str(store),
         "address": None,
         "processes": [],
         "ports": sorted(set(ports.values())),
+        **_base_record(profile, base),
     }
+    _record(state, record)
     rendered = render_arbora_city(
         engine_port=ports["engine"],
         webui_port=ports["webui"],
@@ -828,7 +941,9 @@ def _start(
     endpoint = engine.ensure(ports["engine"], store, ("--auth-mode", "none"))
     record["address"] = endpoint.address
     _record(state, record)
-    _launch_stack(record, state, (profile, probes, launcher), (root, ports, rendered))
+    _launch_stack(
+        record, state, (profile, probes, launcher), (root, ports, rendered), base
+    )
     serving_url = f"http://{LOOPBACK}:{ports['serving']}"
     _listens_on(ports["serving"], probes)
     _serve_and_onboard(
@@ -854,6 +969,43 @@ def _start(
     }
 
 
+def _base_run(
+    profile: ArboraCityFleetProfile, root: Path, probes: StackProbes, index: str | None
+) -> tuple[ArboraCityFleetProfile, BaseRun | None]:
+    """The base connectors of this run; none when their packages can not be fetched now."""
+    if not profile.base:
+        return profile, None
+    try:
+        packages = probes.packages(index)
+    except PackagesRefused as refused:
+        raise ArboraCityPrincipalRefusal(refused.code, refused.detail) from None
+    except PackagesUnavailable as missing:
+        names = ", ".join(entry.server for entry in profile.base)
+        print(f"{missing}; starting without {names}", file=sys.stderr, flush=True)
+        return profile.without_base(), None
+    return profile, BaseRun(root / BASE_DIR, secrets.token_hex(8), packages)
+
+
+def _holder_lives(record: Mapping[str, Any]) -> bool:
+    pid = int(record.get("pid", 0))
+    return _alive(pid) and _is_recorded(record, pid)
+
+
+def _clean_dead_run(root: Path, engine: LocalEngine, ending: Ending) -> None:
+    """End a run whose holding process is gone, or refuse while it lives (R019.16)."""
+    record = _stored(root)
+    if not record:
+        return
+    if _holder_lives(record):
+        raise ArboraCityPrincipalRefusal(
+            "ARBORA_CITY_PRINCIPAL_DUPLICATE",
+            "an arbora-city is already up; run down first",
+        )
+    print("cleaning an earlier run that ended early", file=sys.stderr, flush=True)
+    run = ArboraCityRun.resume(root)
+    _stop(run, root, record, engine, ending)
+
+
 def up(
     args: argparse.Namespace,
     engine: LocalEngine,
@@ -862,8 +1014,9 @@ def up(
     launcher: Launcher = _launch,
     listener_hosts: Mapping[str, str] | None = None,
     probes: StackProbes = DEFAULT_PROBES,
+    ending: Ending | None = None,
 ) -> dict[str, Any]:
-    """Start the engine, the fixture fleet, the serving process and its web UI co-service.
+    """Start the engine, the fleet, the serving process and its web UI co-service.
 
     ARBORA-DEPLOY-R019: the serving process starts in the rendered no-auth
     environment on loopback with the web UI co-service enabled; its PID is
@@ -874,26 +1027,29 @@ def up(
     ARBORA-DEPLOY-R019.7 and R019.8: the fixture fleet, the onboarding and the city route.
     ``listener_hosts`` can only name an address for the bind plan to check; the plan
     refuses any that is not loopback, so it never widens a bind.
+    ARBORA-DEPLOY-R019.14 to R019.16: the base connectors start beside the fixtures, and a
+    dead earlier run is ended first.
+    ARBORA-DEPLOY-R019.22: standard output gets one line, the summary, once all of it serves.
     """
     resolve_engine()
     manifest = probes.manifest()
     profile = load_arbora_city_profile(manifest=manifest)
-    profile = on_ports(profile, _free_ports(len(profile.entries)))
     root = _root(args.root)
+    index = getattr(args, "release_index", None)
+    _checked_release_index(index)
+    _clean_dead_run(root, engine, ending or Ending())
+    profile, base = _base_run(profile, root, probes, index)
+    profile = on_ports(profile, _free_ports(len(profile.connectors)))
     ports = _ports(args, profile)
     _checked_binds(ports, listener_hosts)
-    _checked_release_index(getattr(args, "release_index", None))
-    if (root / STATE_FILE).exists():
-        raise ArboraCityPrincipalRefusal(
-            "ARBORA_CITY_PRINCIPAL_DUPLICATE",
-            "an arbora-city is already up; run down first",
-        )
     _principals(args)
     run = ArboraCityRun.resume(root)
     root.mkdir(parents=True, exist_ok=True)
     run.apply(ArboraCityEvent.START)
     try:
-        summary = _start(args, engine, launcher, ports, (profile, manifest, probes))
+        summary = _start(
+            args, engine, launcher, ports, (profile, manifest, probes), base
+        )
         run.apply(ArboraCityEvent.READY)
     except BaseException:
         run.apply(ArboraCityEvent.FAIL)
@@ -918,9 +1074,13 @@ def _hold() -> None:
         time.sleep(0.5)
 
 
+def _held_elsewhere(record: Mapping[str, Any]) -> bool:
+    return bool(record) and record["pid"] != os.getpid() and _holder_lives(record)
+
+
 def _signalled_holder(record: Mapping[str, Any]) -> bool:
     """True when another live process holds arbora-city and was asked to stop it."""
-    if not record or record["pid"] == os.getpid():
+    if not _held_elsewhere(record):
         return False
     with contextlib.suppress(ProcessLookupError):
         os.kill(int(record["pid"]), signal.SIGTERM)
@@ -956,9 +1116,18 @@ def _remaining(
     record: Mapping[str, Any], alive: Alive, listening: Listening
 ) -> list[str]:
     """Each process of the record that still runs and each arbora-city port that still listens."""
-    return [
-        f"process {pid}" for pid in record.get("processes", []) if alive(int(pid))
-    ] + [f"port {port}" for port in record.get("ports", []) if listening(int(port))]
+    return [f"process {pid}" for pid in _own_processes(record) if alive(pid)] + [
+        f"port {port}" for port in record.get("ports", []) if listening(int(port))
+    ]
+
+
+@dataclass(frozen=True)
+class Ending:
+    """How a run is ended: how a process is stopped, what proves it gone, how a cleanup runs."""
+
+    terminate: Terminator = _terminate
+    proof: tuple[Alive, Listening] = (_alive, _listening)
+    cleanup: Runner = _run_one_shot
 
 
 def _prove_gone(record: Mapping[str, Any], proof: tuple[Alive, Listening]) -> None:
@@ -979,20 +1148,35 @@ def _prove_gone(record: Mapping[str, Any], proof: tuple[Alive, Listening]) -> No
         )
 
 
+def _remove_base_work(record: Mapping[str, Any], cleanup: Runner) -> None:
+    """Remove what the base connectors made, or refuse naming what is left (R019.16)."""
+    left = failed_cleanups(record, cleanup)
+    if left:
+        raise ArboraCityPrincipalRefusal(
+            "ARBORA_CITY_TEARDOWN_INCOMPLETE", "not removed: " + ", ".join(left)
+        )
+    for folder in record.get("folders", []):
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 def _teardown(
     record: Mapping[str, Any],
     engine: LocalEngine,
-    terminate: Terminator,
-    proof: tuple[Alive, Listening] = (_alive, _listening),
+    ending: Ending,
 ) -> None:
-    """Stop everything last-started first, delete the store, then prove it is gone."""
-    for pid in reversed(record.get("processes", [])):
-        terminate(int(pid))
+    """Stop everything last-started first, delete the store, then prove it is gone.
+
+    ARBORA-DEPLOY-R019.16: a base connector's own cleanup runs once its process has ended;
+    one that can not finish keeps the record, so the next ``up`` or ``down`` tries again.
+    """
+    for pid in reversed(_own_processes(record)):
+        ending.terminate(pid)
     if record.get("address"):
         engine.stand_down(record["address"])
     if record.get("store"):
         shutil.rmtree(record["store"], ignore_errors=True)
-    _prove_gone(record, proof)
+    _prove_gone(record, ending.proof)
+    _remove_base_work(record, ending.cleanup)
 
 
 def _stored(root: Path) -> dict[str, Any]:
@@ -1001,18 +1185,24 @@ def _stored(root: Path) -> dict[str, Any]:
     return record
 
 
+def _begin_stop(run: ArboraCityRun) -> None:
+    """Take a run to ``Stopping``; one that was killed while starting has failed first."""
+    if run.state is ArboraCityState.STARTING:
+        run.apply(ArboraCityEvent.FAIL)
+    if run.state is not ArboraCityState.STOPPING:
+        run.apply(ArboraCityEvent.STOP)
+
+
 def _stop(
     run: ArboraCityRun,
     root: Path,
     record: Mapping[str, Any],
     engine: LocalEngine,
-    terminate: Terminator,
-    proof: tuple[Alive, Listening] = (_alive, _listening),
+    ending: Ending,
 ) -> bool:
-    if run.state is not ArboraCityState.STOPPING:
-        run.apply(ArboraCityEvent.STOP)
+    _begin_stop(run)
     try:
-        _teardown(record, engine, terminate, proof)
+        _teardown(record, engine, ending)
         (root / STATE_FILE).unlink(missing_ok=True)
     except BaseException:
         run.apply(ArboraCityEvent.FAIL)
@@ -1028,6 +1218,7 @@ def down(
     *,
     terminate: Terminator = _terminate,
     proof: tuple[Alive, Listening] = (_alive, _listening),
+    cleanup: Runner = _run_one_shot,
 ) -> bool:
     """Stop the holding process, the processes ``up`` launched, and the engine; delete the store.
 
@@ -1041,9 +1232,9 @@ def down(
     if run.state is ArboraCityState.IDLE and not record:
         print("nothing runs", flush=True)
         return False
-    return _signalled_holder(record) or _stop(
-        run, root, record, engine, terminate, proof
-    )
+    if _signalled_holder(record):
+        return True
+    return _stop(run, root, record, engine, Ending(terminate, proof, cleanup))
 
 
 def main(argv: Sequence[str] | None, engine: LocalEngine) -> int:
