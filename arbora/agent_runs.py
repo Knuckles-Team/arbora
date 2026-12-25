@@ -41,6 +41,7 @@ from arbora.api.contracts.agent_control_contracts import (
 from arbora.core.agent_names import OWN_WORK_SCOPE
 from arbora.core.environment import read_reference
 from arbora.core.model_registry import model_registry as _registry
+from arbora.core.run_end import RunEnd, RunEnded, end_of, require_completed
 from arbora.core.settings import RuntimeConfig
 from arbora.run_origin import RunOriginRegistry
 from arbora.security.run_rights import run_session, without_approvals
@@ -473,13 +474,11 @@ def canonical_run_statuses() -> tuple[str, ...]:
 
 
 def replying_run_statuses() -> frozenset[str]:
-    """The terminal statuses whose result carries a reply: completed or stopped, any reason."""
-    from meristem.graph.state import RunStatus
-
+    """The statuses whose result carries a reply: a run that was cut off has none."""
     return frozenset(
-        status.value
-        for status in RunStatus
-        if status is RunStatus.COMPLETED or status.stop_reason is not None
+        status
+        for status in canonical_run_statuses()
+        if end_of(status) is RunEnd.COMPLETED
     )
 
 
@@ -650,6 +649,13 @@ def _status_value(status: Any) -> Any:
 
 
 def failed_run_usage(error: Exception, run_id: str) -> dict[str, int] | None:
+    """What a run without a result used, from a checked receipt of the harness."""
+    if isinstance(error, RunEnded):
+        return _usage_receipt(run_id, error.usage)
+    return _failed_receipt(error, run_id)
+
+
+def _failed_receipt(error: Exception, run_id: str) -> dict[str, int] | None:
     """Project only AU's validated failed receipt, never exception-shaped data."""
     from meristem import graph
 
@@ -662,13 +668,18 @@ def failed_run_usage(error: Exception, run_id: str) -> dict[str, int] | None:
             canonical_run_status("failed")
         ):
             return None
-        # Revalidate the public snapshot and enforce the narrower wire bounds.
-        receipt = AgentExecutionResult(
-            run_id=result.run_id, output="", usage=dict(result.usage)
-        )
-        return cast(dict[str, int] | None, receipt.usage)
+        return _usage_receipt(run_id, result.usage)
     except (AttributeError, TypeError, ValueError):
         return None
+
+
+def _usage_receipt(run_id: str, usage: Any) -> dict[str, int] | None:
+    """Revalidate a usage snapshot within the narrower wire bounds; ``None`` if it has none."""
+    try:
+        receipt = AgentExecutionResult(run_id=run_id, output="", usage=dict(usage))
+    except (TypeError, ValueError):
+        return None
+    return cast(dict[str, int] | None, receipt.usage)
 
 
 @contextlib.asynccontextmanager
@@ -753,7 +764,9 @@ class AgentRunPort:
                     session, request.agent_name, request.run_id
                 ),
             ):
-                result = await self._executor.execute_agent(request, **kwargs)
+                result = require_completed(
+                    await self._executor.execute_agent(request, **kwargs)
+                )
         finished = AgentExecutionResult(
             run_id=result.run_id,
             output=result.output,

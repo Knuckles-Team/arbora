@@ -67,15 +67,12 @@ def read(records: list[dict[str, Any]], status: str = "succeeded") -> Any:
 
 
 @pytest.mark.parametrize("character", ["a", "漢", "\x00", "😀", '"'])
-@pytest.mark.parametrize(
-    "status", ["completed", "stopped_requested", "stopped_budget", "stopped_cancelled"]
-)
 def test_maximum_reply_roundtrips_without_mutating_event(
-    monkeypatch: pytest.MonkeyPatch, character: str, status: str
+    monkeypatch: pytest.MonkeyPatch, character: str
 ) -> None:
     records = sink(monkeypatch)
     output = character * 65_536
-    event = terminal(output, status)
+    event = terminal(output)
     original = deepcopy(event)
     emit(records, event)
     assert event == original
@@ -91,6 +88,19 @@ def test_maximum_reply_roundtrips_without_mutating_event(
     cached_artifacts = outputs.artifacts(TASK)
     assert cached_artifacts is not None
     assert cached_artifacts[0].parts[0].text == output
+
+
+@pytest.mark.spec("ARBORA-A2A-R038")
+@pytest.mark.parametrize(
+    "status", ["stopped_requested", "stopped_budget", "stopped_cancelled", "failed"]
+)
+def test_what_a_stopped_run_wrote_is_never_read_as_its_reply(
+    monkeypatch: pytest.MonkeyPatch, status: str
+) -> None:
+    records = sink(monkeypatch)
+    emit(records, terminal("a part", status))
+    with pytest.raises(RuntimeError, match="reply is unavailable"):
+        read(records)
 
 
 def at_limit(extra: int = 0) -> dict[str, Any]:

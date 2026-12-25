@@ -68,6 +68,8 @@ class ProcessRunResult(Params):
     run_id: str
     plan_digest: str
     status: str
+    #: Why the run ended, from one closed list; empty when an earlier run is shown.
+    end_reason: str = ""
     output: Any = None
     error: Any = None
     tasks: dict[str, Any] = Field(default_factory=dict)
@@ -309,6 +311,7 @@ async def handle_process_run(
         "run_id": key.run_id,
         "plan_digest": planned["plan_digest"],
         "status": status,
+        "end_reason": run["end_reason"],
         "output": run.get("output"),
         "error": run.get("error"),
         "tasks": run.get("tasks") or {},

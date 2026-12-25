@@ -20,6 +20,7 @@ logger = logging.getLogger(__name__)
 _WORK_ITEM_PREFIX = "workitem:orchestrator:"
 
 
+from arbora.core.run_end import RunEnded
 from arbora.work_items import RUN_HOLD_SECONDS as _RUN_HOLD_SECONDS
 from arbora.work_items import RequestedOutcome
 
@@ -70,9 +71,14 @@ def _refusal_reason(failed: Exception) -> str | None:
     from .agent_start import AgentStartRefused
     from .run_worker import RunWorkerRefused
 
-    if isinstance(failed, AgentStartRefused | RunWorkerRefused):
+    if isinstance(failed, AgentStartRefused | RunWorkerRefused | RunEnded):
         return failed.reason
     return None
+
+
+def _state_of(failed: Exception) -> RequestedOutcome:
+    """The state of a run without a result, from the closed list of its ends."""
+    return failed.state if isinstance(failed, RunEnded) else "failed"
 
 
 def _refusal_part(task_id: str, claim: Any, failure: str | None) -> dict[str, Any]:
@@ -924,7 +930,7 @@ class RunLifecycle:
 
             self.outputs.forget(task_id)
             return _Attempt(
-                "failed",
+                _state_of(exc),
                 None,
                 persistence_reference(
                     "error", type(exc).__name__, namespace="arbora-a2a"

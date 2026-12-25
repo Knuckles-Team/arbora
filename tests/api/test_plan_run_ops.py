@@ -742,6 +742,7 @@ async def test_native_plan_commits_success_and_failed_terminal_results(monkeypat
     async def publish_and_execute(*_args, **_kwargs):
         return {"plan_digest": _canonical(TRIAGE_DAG)["plan_digest"]}, {
             "status": "completed",
+            "end_reason": "COMPLETED",
             "error": None,
             "output": None,
             "started_order": [],
@@ -758,8 +759,9 @@ async def test_native_plan_commits_success_and_failed_terminal_results(monkeypat
 
     async def failed(*_args, **_kwargs):
         return {"plan_digest": _canonical(TRIAGE_DAG)["plan_digest"]}, {
-            "status": "failed",
-            "error": "bounded failure",
+            "status": "stopped_budget",
+            "end_reason": "TIME_USED_UP",
+            "error": "budget: run timed out",
             "output": None,
             "started_order": [],
             "tasks": {},
@@ -772,7 +774,8 @@ async def test_native_plan_commits_success_and_failed_terminal_results(monkeypat
 
     async def cancelled(*_args, **_kwargs):
         return {"plan_digest": _canonical(TRIAGE_DAG)["plan_digest"]}, {
-            "status": "cancelled",
+            "status": "stopped_cancelled",
+            "end_reason": "RUN_CANCELLED",
             "error": None,
             "output": None,
             "started_order": [],
@@ -868,6 +871,7 @@ async def test_native_plan_refuses_noncommitted_terminal_status(monkeypatch):
     async def publish_and_execute(*_args, **_kwargs):
         return {"plan_digest": _canonical(TRIAGE_DAG)["plan_digest"]}, {
             "status": "completed",
+            "end_reason": "COMPLETED",
             "error": None,
             "output": None,
             "started_order": [],

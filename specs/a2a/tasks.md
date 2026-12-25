@@ -190,6 +190,11 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
   - Refusal triggers: n/a: the row states no refusal.
   - Accept: `pytest tests/integration/test_run_limits.py::test_each_generated_agent_call_is_accepted -q`.
   - Accept: `uv run pytest tests/a2a/test_run_suspend_served.py tests/a2a/test_run_suspend_bench.py tests/processes/test_run_journal.py`.
+- [x] T9549 [US1] ARBORA-A2A-R038 Record a run that was cut off as failed.
+  - Files: new: `arbora/core/run_end.py`, `tests/a2a/test_run_ends.py`; edits: `arbora/agent_runs.py`, `arbora/a2a/run_lifecycle.py`, `arbora/a2a/run_worker.py`, `arbora/api/ops/plan_execution.py`, `arbora/api/ops/plans.py`, `arbora/api/ops/processes.py`.
+  - Outcome: A run that the harness stopped must be recorded with the state and the reason of its end.
+  - Refusal triggers: none.
+  - Accept: `pytest tests/a2a/test_run_ends.py -q`.
 - [ ] T9014 [US1] ARBORA-A2A-R002.2.3.2 Start the tool-task consumer only where an admitter is composed.
   - Files: `arbora/mcp_server/served_background.py`, `tests/a2a/test_tool_task_served.py`, `tests/test_real_boot.py`.
   - Accept: `pytest tests/a2a/test_tool_task_served.py -q`.

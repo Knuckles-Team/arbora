@@ -77,6 +77,7 @@ from arbora.api.registry import (
     Verb,
 )
 from arbora.core.claims import claim_values
+from arbora.core.run_end import RUN_END_STATES, RunEnd
 
 #: The engine release that serves ``TaskPlan``. Arbora's floor moves to it once
 #: it is on PyPI (ARBORA-RELEASE-R003.4.3).
@@ -985,14 +986,7 @@ async def _run_task_plan(context: Any, parsed: PlanRunParams) -> dict[str, Any]:
         # always uses the caller-bound replay identity above.
         run = await _execute_plan(context, parsed, plan, _native_plan_run_id(plan))
     if native is not None:
-        status = run.get("status")
-        outcome = (
-            "succeeded"
-            if status == "completed"
-            else "cancelled"
-            if status in {"cancelled", "canceled"}
-            else "failed"
-        )
+        outcome = RUN_END_STATES[RunEnd(run["end_reason"])]
         await _settle_native_plan_run(
             context,
             native,
