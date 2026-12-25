@@ -126,8 +126,8 @@ def _host_only_names() -> list[str]:
     return [row["id"] for row in _host_only_rows()]
 
 
-def _host_only(registry: Any) -> set[str]:
-    return {op.id for op in registry if op.principals is PrincipalRule.HOST_ONLY}
+def _ruled(registry: Any, rule: PrincipalRule) -> set[str]:
+    return {op.id for op in registry if op.principals is rule}
 
 
 def _engine_scope_rows(listed_rows: list[dict]) -> list[dict]:
@@ -230,7 +230,8 @@ def test_no_argument_factory_is_deterministic_and_complete(
     generated = {"eg.query.Read", "eg.query.Service", *_HOST_ONLY_METHODS}
     assert {op.id for op in first} == served.keys() | generated
     # What the engine gives to its administrator only is kept from signed-in people.
-    assert _host_only(first) == HOST_ONLY | _HARNESS_RECORDS
+    assert _ruled(first, PrincipalRule.HOST_ONLY) == HOST_ONLY
+    assert _ruled(first, PrincipalRule.PROCESS_ONLY) == _HARNESS_RECORDS
     assert all(first[op_id] == served[op_id] for op_id in served.keys() - HOST_ONLY)
     # An operation whose engine permission does not exist yet is not offered.
     assert "process.plan" not in served

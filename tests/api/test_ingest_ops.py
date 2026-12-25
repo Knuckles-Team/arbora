@@ -259,7 +259,14 @@ async def test_list_packs_returns_the_tenant_inventory() -> None:
     result = await list_packs(_context(runner=runner), {}, None)
     assert result == {
         "value": {
-            "packs": [{"pack_id": "pack-1", "tenant": "tenant-a", "state": "active"}],
+            "packs": [
+                {
+                    "pack_id": "pack-1",
+                    "tenant": "tenant-a",
+                    "state": "active",
+                    "connector_state": None,
+                }
+            ],
             "unavailable": [],
         }
     }

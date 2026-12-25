@@ -36,15 +36,17 @@ def family_of(op_id: str) -> str:
     return ".".join(op_id.split(".")[:2])
 
 
-def registry_families(registry: Iterable[Any]) -> set[str]:
-    """Families with at least one MCP-surface operation."""
-    from arbora.api.registry import Surface
+def _is_offered(op: Any) -> bool:
+    """Whether a model can choose the operation: arbora alone uses its own records."""
+    from arbora.api.registry import PrincipalRule, Surface
 
-    return {
-        family_of(str(op.id))
-        for op in registry
-        if Surface.MCP in getattr(op, "surfaces", ())
-    }
+    own = getattr(op, "principals", None) is PrincipalRule.PROCESS_ONLY
+    return Surface.MCP in getattr(op, "surfaces", ()) and not own
+
+
+def registry_families(registry: Iterable[Any]) -> set[str]:
+    """Families with at least one MCP-surface operation that a caller can use."""
+    return {family_of(str(op.id)) for op in filter(_is_offered, registry)}
 
 
 def check_coverage(families: Iterable[str], suite: Suite) -> None:

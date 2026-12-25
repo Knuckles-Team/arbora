@@ -48,17 +48,10 @@ class RecordResult(Params):
     value: Any = None
 
 
-def _require_host(context: Any) -> None:
-    """The local person of an installation without sign-in passes the principal rule."""
-    if context.caller.own_process is not True:
-        raise OperationRefused("PRINCIPAL_NOT_ALLOWED", {})
-
-
 async def handle_envelope_record(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     """Keep one envelope of the harness cycle; an equal one is there already."""
-    _require_host(context)
     try:
         said = msgpack.unpackb(bytes(params["properties_msgpack"]), raw=False)
     except (ValueError, TypeError, msgpack.exceptions.UnpackException):
@@ -76,7 +69,6 @@ async def handle_result_record(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     """Settle the work item of the run that is working here, and of no other."""
-    _require_host(context)
     if params["work_item_id"] != asking_run_item():
         raise OperationRefused("INVALID_ARGUMENT", {"field": "work_item_id"})
     body = {
@@ -108,7 +100,7 @@ def operations() -> tuple[OpSpec, ...]:
             result=RecordResult,
             handler="arbora.api.ops.run_records.handle_envelope_record",
             scope="node:write",
-            principals=PrincipalRule.HOST_ONLY,
+            principals=PrincipalRule.PROCESS_ONLY,
             free_in_run=FreeInRun.ALWAYS,
         ),
         build_write_op(
@@ -119,7 +111,7 @@ def operations() -> tuple[OpSpec, ...]:
             result=RecordResult,
             handler="arbora.api.ops.run_records.handle_result_record",
             scope="work:write",
-            principals=PrincipalRule.HOST_ONLY,
+            principals=PrincipalRule.PROCESS_ONLY,
             free_in_run=FreeInRun.ALWAYS,
         ),
     )

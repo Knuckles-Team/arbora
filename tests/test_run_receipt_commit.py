@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from arbora.api.domain.agent_host.port_services import RunTraceReceipts
+from arbora.api.ops.run_records import ResultParams
 
 RUN = "run:r36"
 OWNER = SimpleNamespace(
@@ -45,7 +46,9 @@ def test_terminal_commit_carries_run_trace_nodes() -> None:
     assert [n["kind"] for n in nodes] == ["run_trace", "tool_call", "tool_call"]
     assert nodes[0]["node_id"] == f"receipt:{RUN}:0"
     assert {n["fence_token"] for n in nodes} == {7}
-    assert sent[0]["outcome"] == "completed"
+    # The operation takes exactly these fields and states the outcome itself.
+    assert ResultParams.model_validate(sent[0]).model_dump() == sent[0]
+    assert "outcome" not in sent[0]
 
 
 @pytest.mark.spec("ARBORA-HOST-R036")

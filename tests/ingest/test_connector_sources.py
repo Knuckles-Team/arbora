@@ -67,6 +67,11 @@ class _Fleet:
         #: What the admitted pack of each server declares; None without such a pack.
         self.held: dict[str, str | None] = {"fixture": json.dumps(DECLARATION)}
         self.looks = 0
+        #: The connections that ``fleet.status`` shows.
+        self.connections: dict[str, str] = {}
+
+    def connection_states(self, caller: Any) -> dict[str, str]:
+        return dict(self.connections)
 
     async def declarations(self, caller: Any) -> dict[str, str | None]:
         self.looks += 1
@@ -267,8 +272,9 @@ async def test_packs_list_serves_one_pack_per_declaring_connector(wired: Any) ->
     """Acceptance c18: ``ingest.packs.list`` answered 503 "not composed"."""
     runner = wired.build(_Fleet())
     listed = (await service.list_packs(_context(runner), {}, None))["value"]
+    pack = {"pack_id": "fixture", "tenant": "tenant-a", "state": "active"}
     assert listed == {
-        "packs": [{"pack_id": "fixture", "tenant": "tenant-a", "state": "active"}],
+        "packs": [pack | {"connector_state": None}],
         "unavailable": [],
     }
     failing = wired.build(_Fleet(fail_tool=True))
@@ -726,6 +732,23 @@ async def test_a_list_of_the_whole_fleet_is_one_look_and_one_question(
     packs = (await service.list_packs(_context(runner), {}, None))["value"]["packs"]
     assert [p["pack_id"] for p in packs if p["state"] == "error"] == ["s100"]
     assert (fleet.looks, wired.engine.asked) == (2, ["KvScan"])
+
+
+@pytest.mark.spec("ARBORA-OPS-R020.6.16")
+async def test_a_list_shows_that_a_connector_is_down_without_asking_it(
+    wired: Any,
+) -> None:
+    fleet = _large_fleet(3)
+    fleet.connections = {"s000": "up", "s001": "failed"}
+    runner = wired.build(fleet, per_person=lambda _name: False)
+    listed = (await service.list_sources(_context(runner), {}, None))["value"]
+    shown = [(s["state"], s.get("connector_state")) for s in listed["sources"]]
+    assert shown == [("active", "up"), ("active", "failed"), ("active", None)]
+    packs = (await service.list_packs(_context(runner), {}, None))["value"]["packs"]
+    assert [p["connector_state"] for p in packs] == ["up", "failed", None]
+    one = await runner.get_source_status(tenant="t", source_id="s001/items")
+    assert one.connector_state == "failed"
+    assert fleet.reads == []
 
 
 @pytest.mark.spec("ARBORA-OPS-R020.6.16")

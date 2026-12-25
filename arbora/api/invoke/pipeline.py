@@ -7,7 +7,7 @@ import hashlib
 import json
 import logging
 import secrets
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any, cast
@@ -17,7 +17,6 @@ from pydantic import BaseModel
 from arbora.access.person_clients import person_clients
 from arbora.api.domain.fleet.admission_models import AdmissionRefused
 from arbora.api.engine_refusals import UNSETTLED_REFUSALS
-from arbora.api.engine_rights import engine_answer
 from arbora.api.errors import EngineRefusal, FleetRefusal
 from arbora.api.invoke.action_class import (
     CALLED_TOOL_OPERATION,
@@ -46,7 +45,7 @@ from arbora.api.invoke.call_keys import derived_fleet_key, own_key, usable_key
 from arbora.api.invoke.executor import (
     execution_context,
 )
-from arbora.api.invoke.fault_causes import cause_classes, leaves_of
+from arbora.api.invoke.fault_causes import cause_classes
 from arbora.api.invoke.hooks import HookRecord
 from arbora.api.invoke.inner_calls import (
     ApprovedInner,
@@ -79,7 +78,12 @@ from arbora.api.invoke.pipeline_services import (
     _valid_key,
 )
 from arbora.api.invoke.plan import bind_plan
-from arbora.api.invoke.privacy import mask_persisted_arguments
+from arbora.api.invoke.privacy import PERSISTED_FIELDS, mask_persisted_arguments
+from arbora.api.invoke.raised_refusals import (
+    OperationRefused,
+    settled_refusal,
+    typed_refusal,
+)
 from arbora.api.invoke.recommendation_gate import gate_result
 from arbora.api.invoke.refusal_fix import names_the_fix
 from arbora.api.invoke.run_requests import run_clears, with_run_rule
@@ -106,7 +110,7 @@ from arbora.api.registry import (
 )
 from arbora.core.claims import claim_values, params_digest
 from arbora.core.connector_calls import connector_asked, connector_mark
-from arbora.core.fleet_errors import FleetScopeRequired, ToolNotCallable
+from arbora.core.fleet_errors import ToolNotCallable
 from arbora.security.audit_event import audit_event
 from arbora.security.operation_result import OpError, OpResult
 
@@ -152,15 +156,6 @@ def effect_key(tenant: str, principal: str, op_id: str, *source: str) -> str:
 def may_change(op: Any) -> bool:
     """Whether the operation is no read by its declaration, or a connector call."""
     return bool(op.effect != Effect.READ or op.id == "fleet.call")
-
-
-class OperationRefused(Exception):
-    """A composite handler refusal retained by the shared invoke boundary."""
-
-    def __init__(self, code: str, details: Mapping[str, Any] | None = None) -> None:
-        self.code = code
-        self.details = details or {}
-        super().__init__(code)
 
 
 def _refused_effect(exc: OperationRefused, not_ready: Mapping[str, Any]) -> OpError:
@@ -597,7 +592,7 @@ def _arguments(
     )
     masked = mask_persisted_arguments(op.id, plain)
     if masked is None:
-        return OpError("INVALID_ARGUMENT")
+        return OpError("INVALID_ARGUMENT", {"field": PERSISTED_FIELDS[op.id][0]})
     try:
         arguments = freeze_claims(masked)
         params_digest(arguments)
@@ -1068,7 +1063,7 @@ async def _dispatch_outcome(call: _Call, audit_ref: str) -> OpResult | OpError:
             timeout=DISPATCH_TIMEOUT_SECONDS,
         )
     except (OperationRefused, EngineRefusal, FleetRefusal) as exc:
-        return _refused_dispatch(call, audit_ref, _typed_refusal(exc))
+        return _refused_dispatch(call, audit_ref, typed_refusal(exc))
     except TimeoutError:
         _logger.warning(
             "operation %s dispatch timed out after %ss (%s)",
@@ -1078,7 +1073,7 @@ async def _dispatch_outcome(call: _Call, audit_ref: str) -> OpResult | OpError:
         )
         return _unsettled(call, audit_ref, "TIMEOUT")
     except Exception as exc:
-        refused = _settled_refusal(exc)
+        refused = settled_refusal(exc)
         if refused is not None:
             return _refused_dispatch(call, audit_ref, refused)
         _logger.warning(
@@ -1091,79 +1086,6 @@ async def _dispatch_outcome(call: _Call, audit_ref: str) -> OpResult | OpError:
         )
         return _unsettled(call, audit_ref, "INTERNAL")
     return OpResult(value=value)
-
-
-def _settled_refusal(exc: BaseException) -> OpError | None:
-    """A refusal that is certain, however the dispatch path raised it."""
-    return _grouped_refusal(exc) or _single_refusal(exc)
-
-
-def _single_refusal(exc: BaseException) -> OpError | None:
-    """The refusal of the one fault behind a failed dispatch."""
-    return _missing_right(exc) or _engine_response_refusal(exc)
-
-
-def _missing_right(exc: BaseException) -> OpError | None:
-    """The fleet's last check of the caller's rights refused, before anything was sent."""
-    leaves = leaves_of(exc)
-    if len(leaves) != 1 or not isinstance(leaves[0], FleetScopeRequired):
-        return None
-    return OpError("SCOPE_REQUIRED", {"missing_scopes": list(leaves[0].missing)})
-
-
-def _engine_response_refusal(exc: BaseException) -> OpError | None:
-    """An engine refusal raised past the typed engine helpers keeps the engine's code.
-
-    A dispatch path that calls the engine client directly (the WorkItem
-    reads of the task authority run through the blocking bridge) raises the
-    client's own ``EngineResponseError``. The engine refused, so the outcome
-    is certain: it answers with the engine's registered code and its contract
-    status, never ``INTERNAL`` (ARBORA-OPS-R009.11). The engine's diagnostic
-    detail stays in the server log. An unregistered code stays ``INTERNAL``.
-    """
-    from medulla import EngineResponseError
-
-    from arbora.api.engine_errors import ENGINE_ERRORS
-    from arbora.api.ops.engine_calls import refusal_code
-
-    leaves = leaves_of(exc)
-    if len(leaves) != 1 or not isinstance(leaves[0], EngineResponseError):
-        return None
-    code = refusal_code(leaves[0].code, leaves[0].detail)
-    if code not in ENGINE_ERRORS:
-        return None
-    _logger.warning("engine refused the dispatch with %s: %s", code, leaves[0].detail)
-    return _typed_refusal(EngineRefusal(code))
-
-
-def _grouped_refusal(exc: BaseException) -> OpError | None:
-    """A typed refusal the transport task group wrapped is still that refusal.
-
-    An ``ExceptionGroup`` whose leaves are exactly one typed refusal answers
-    with that refusal's code (ARBORA-FLEET-R015.1) instead of an unsettled
-    outcome: the refusal is certain, only the wrapper made it look unknown.
-    """
-    if not isinstance(exc, BaseExceptionGroup):
-        return None
-    leaves = leaves_of(exc)
-    if len(leaves) != 1:
-        return None
-    if isinstance(leaves[0], (OperationRefused, EngineRefusal, FleetRefusal)):
-        return _typed_refusal(leaves[0])
-    return None
-
-
-def _typed_refusal(exc: OperationRefused | EngineRefusal | FleetRefusal) -> OpError:
-    if isinstance(exc, OperationRefused):
-        return OpError(exc.code, exc.details)
-    if isinstance(exc, EngineRefusal):
-        # Error envelope validates against canonical generated evidence. No
-        # handwritten code table or import-time generated metadata fallback.
-        return engine_answer(exc)
-    details = {"server": exc.server, "tool": exc.tool}
-    if exc.detail is not None:
-        details["detail"] = exc.detail
-    return OpError(exc.code, details, source="fleet")
 
 
 def _screen_params_refusal(call: _Call) -> tuple[OpError, dict[str, str]] | None:
@@ -1266,7 +1188,7 @@ def _require_source_block(op: Any, result: OpResult | OpError) -> OpResult | OpE
     try:
         require_sources_block(result.value)
     except OperationRefused as exc:
-        return _typed_refusal(exc)
+        return typed_refusal(exc)
     return result
 
 
@@ -1301,6 +1223,56 @@ async def _input_hooks(
     if isinstance(revalidated, OpError):
         return revalidated
     return revalidated, outcome.records
+
+
+_Resolved = tuple[Any, RequestCaller, FleetCallDecision | None]
+
+
+async def _derived(
+    resolved: _Resolved,
+    services: InvokeServices,
+    derive: Callable[[Any], Awaitable[Any]],
+    what: str,
+) -> Any:
+    """What arbora reads as the caller before a plan is made, or the refusal."""
+    op, caller, decision = resolved
+    try:
+        async with execution_context(
+            op, caller, services.runtime, None, decision, services.registry.digest
+        ) as context:
+            return await derive(replace(context, operation_services=services))
+    except (OperationRefused, EngineRefusal, FleetRefusal) as refused:
+        return typed_refusal(refused)
+    except Exception:
+        _logger.warning("%s of %s is unknown", what, op.id, exc_info=True)
+        return OpError("UNAVAILABLE", {"reason": f"{what} is not known"})
+
+
+async def _settled_arguments(
+    op: Any,
+    given: Mapping[str, Any],
+    resolved: _Resolved,
+    surface: Surface,
+    services: InvokeServices,
+    enabled: bool,
+) -> tuple[Mapping[str, Any], tuple[HookRecord, ...]] | OpError:
+    """The arguments after the input hooks, with what arbora reads for the caller."""
+    from arbora.api.ops.completed_arguments import COMPLETED
+
+    hooked = await _input_hooks(op, given, resolved[1], surface, services, enabled)
+    complete = COMPLETED.get(op.id)
+    if complete is None or isinstance(hooked, OpError):
+        return hooked
+    arguments, records = hooked
+    found = await _derived(
+        resolved,
+        services,
+        lambda context: complete(context, claim_values(arguments)),
+        "an argument",
+    )
+    if not isinstance(found, OpError):
+        found = _arguments(op, found, services)
+    return found if isinstance(found, OpError) else (found, records)
 
 
 async def _prepared(
@@ -1338,12 +1310,12 @@ async def _prepared(
     if isinstance(bound_arguments, OpError):
         return bound_arguments
     enabled = options.get("hooks_enabled", True)
-    hooked = await _input_hooks(
-        op, bound_arguments, verified, surface, services, enabled
+    settled = await _settled_arguments(
+        op, bound_arguments, resolved, surface, services, enabled
     )
-    if isinstance(hooked, OpError):
-        return hooked
-    arguments, input_records = hooked
+    if isinstance(settled, OpError):
+        return settled
+    arguments, input_records = settled
     call = _Call(
         effective_op,
         arguments,
@@ -1379,23 +1351,13 @@ async def _declared_inner(call: _Call) -> InnerCall | OpError | None:
 
     if call.op.id not in INNER_CALLS:
         return None
-    services = call.services
-    try:
-        async with execution_context(
-            call.op,
-            call.caller,
-            services.runtime,
-            None,
-            call.decision,
-            services.registry.digest,
-        ) as context:
-            context = replace(context, operation_services=services)
-            return await inner_call_of(context, call.op.id, call.arguments)
-    except (OperationRefused, EngineRefusal, FleetRefusal) as refused:
-        return _typed_refusal(refused)
-    except Exception:
-        _logger.warning("the inner call of %s is unknown", call.op.id, exc_info=True)
-        return OpError("UNAVAILABLE", {"reason": "the inner call is not known"})
+    found: InnerCall | OpError | None = await _derived(
+        (call.op, call.caller, call.decision),
+        call.services,
+        lambda context: inner_call_of(context, call.op.id, call.arguments),
+        "the inner call",
+    )
+    return found
 
 
 async def _with_inner(call: _Call) -> _Call | OpError:

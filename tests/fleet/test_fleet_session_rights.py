@@ -15,7 +15,7 @@ import pytest
 from fastmcp.exceptions import ToolError
 
 from arbora.api.invoke.eg_audit import _outcome_status
-from arbora.api.invoke.pipeline import _settled_refusal
+from arbora.api.invoke.raised_refusals import settled_refusal
 from arbora.core.settings import RuntimeConfig
 from arbora.fleet.fleet_capabilities import FleetRightMissing, require_fleet_capability
 from arbora.fleet.proxied_calls import ProxiedCalls
@@ -130,7 +130,7 @@ def test_a_request_without_a_session_has_no_rights(
 def test_a_right_of_the_connector_itself_is_named() -> None:
     with use_session(_session()), pytest.raises(FleetRightMissing) as no:
         require_fleet_capability("delegate", ["finance:read"])
-    refusal = _settled_refusal(ExceptionGroup("calls", [no.value]))
+    refusal = settled_refusal(ExceptionGroup("calls", [no.value]))
     assert refusal is not None
     assert refusal.code == "SCOPE_REQUIRED"
     assert refusal.details == {"missing_scopes": ["finance:read"]}

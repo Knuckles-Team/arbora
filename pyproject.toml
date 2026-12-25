@@ -62,7 +62,7 @@ dependencies = [
     "pydantic>=2.14.4,<3.0.0",
     "PyYAML>=6.0.3",
     "starlette>=1.10.0",
-    "fastmcp>=4.2.2",
+    "fastmcp>=4.2.10",
     "mcp>=2.3.0,<3.0.0",
     # The bundled use-case catalogue is validated against the provider's own
     # JSON Schema (ARBORA-FLEET-R099.5 / ORG-CATALOGUE-R012.3): the schema is

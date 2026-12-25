@@ -168,6 +168,23 @@ def _flatten(node: Mapping[str, Any], defs: Mapping[str, Any]) -> Mapping[str, A
     return node
 
 
+#: Arguments that hold the properties of a node or an edge, as the engine packs them.
+_PACKED_MAPS = (
+    "props_msgpack",
+    "properties_msgpack",
+    "updates_msgpack",
+    "conditions_msgpack",
+)
+
+
+def _field(
+    name: str, node: Mapping[str, Any], defs: Mapping[str, Any], depth: int
+) -> Any:
+    """The value of one field; octets that hold properties are an empty map."""
+    value = _value(node, defs, depth)
+    return [0x80] if value == [0] and name.endswith(_PACKED_MAPS) else value
+
+
 def _object(
     node: Mapping[str, Any], defs: Mapping[str, Any], depth: int
 ) -> dict[str, Any]:
@@ -176,7 +193,7 @@ def _object(
     node = _flatten(node, defs)
     properties = node.get("properties", {})
     built = {
-        name: _value(properties.get(name, {}), defs, depth - 1)
+        name: _field(name, properties.get(name, {}), defs, depth - 1)
         for name in node.get("required", ())
     }
     extra = node.get("additionalProperties")

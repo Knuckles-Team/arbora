@@ -24,6 +24,7 @@ Frozen pydantic model in `arbora/ingest/service.py`. It is one ingestion source'
 | `source_id`, `tenant`, `state` | Source identity (`<server>/<source>` for connector sources), owning tenant and state. |
 | `connector`, `record_type`, `incremental`, `cursor`, `records`, `last_job_id` | Connector source declaration and progress. |
 | `sync_state`, `sync_reason`, `sync_engine_code` | Outcome of the last sync. |
+| `connector_state` | State of arbora's connection to the connector, as in `fleet.status`; empty without one. |
 
 `ConnectorIngestRunner` in `arbora/ingest/connector_sources.py` produces these records for connector sources.
 

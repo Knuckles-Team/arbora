@@ -42,6 +42,8 @@ class PrincipalRule(StrEnum):
     SERVICE_ONLY = "service_only"
     #: Arbora itself, or the one local person of an installation without sign-in.
     HOST_ONLY = "host_only"
+    #: Arbora itself alone, for what it records of its own work.
+    PROCESS_ONLY = "process_only"
 
     def admits(
         self,
@@ -64,6 +66,7 @@ class PrincipalRule(StrEnum):
             PrincipalRule.HUMAN_UNDELEGATED: "human" not in kinds or delegated,
             PrincipalRule.SERVICE_ONLY: kind != "service",
             PrincipalRule.HOST_ONLY: (host, kind == "anonymous") == (False, False),
+            PrincipalRule.PROCESS_ONLY: not host,
         }
         return not refused[self]
 

@@ -8,6 +8,7 @@ import pytest
 from medulla import EngineResponseError
 from pydantic import ValidationError
 
+from arbora.api.errors import _public_details
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import source as source_ops
 from arbora.api.ops import source_landing
@@ -219,6 +220,10 @@ async def test_landing_needs_a_runner_and_a_bounded_timeout(recorded) -> None:
             service_context(tenant="t"), repository="r", branch="b", changeset="c"
         )
     assert none.value.code == "UNAVAILABLE"
+    assert _public_details("UNAVAILABLE", none.value.details) == {
+        "reason": "no_gates_run_here",
+        "next_step": "run the gates and land the branch where the repository is kept",
+    }
     runner = _Runner([])
     with pytest.raises(OperationRefused) as bad:
         await _land(runner, source_land_fast_gate_timeout_s=5)

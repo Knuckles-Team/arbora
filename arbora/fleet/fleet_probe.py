@@ -354,10 +354,13 @@ class FleetProbe:
         self._probe_cache[server_name] = kept
 
     def shared_view(self) -> dict[str, dict]:
-        """The kept answers that hold for everybody."""
+        """The kept answers that hold for everybody.
+
+        Read from a copy: the thread that merges the catalog drops some meanwhile.
+        """
         return {
             server: info
-            for server, info in self._probe_cache.items()
+            for server, info in dict(self._probe_cache).items()
             if not info.keys() & {PER_PERSON, RELEASE_ONLY}
         }
 

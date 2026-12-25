@@ -12,6 +12,7 @@ from fastmcp.exceptions import ToolError
 
 from arbora.api.errors import FleetRefusal
 from arbora.api.invoke import pipeline
+from arbora.api.invoke.raised_refusals import grouped_refusal
 from arbora.fleet import child_payload_bounds, gateway_ops, proxied_calls
 from arbora.fleet import child_payload_bounds as _child_payload_bounds
 from arbora.fleet.child_resilience import MCPError
@@ -110,7 +111,7 @@ async def test_unmountable_child_answers_unavailable_without_dispatch(monkeypatc
     ],
 )
 def test_pipeline_unwraps_a_single_grouped_refusal(leaf, code, source):
-    refused = pipeline._grouped_refusal(_group(leaf))
+    refused = grouped_refusal(_group(leaf))
 
     assert refused is not None
     assert refused.code == code
@@ -119,8 +120,8 @@ def test_pipeline_unwraps_a_single_grouped_refusal(leaf, code, source):
 
 
 def test_pipeline_keeps_unsettled_for_an_unknown_grouped_cause():
-    assert pipeline._grouped_refusal(_group(ValueError("x"))) is None
-    assert pipeline._grouped_refusal(ValueError("x")) is None
+    assert grouped_refusal(_group(ValueError("x"))) is None
+    assert grouped_refusal(ValueError("x")) is None
     assert (
         pipeline.cause_classes(_group(OSError("a"), ValueError("b")))
         == "OSError,ValueError"

@@ -10,7 +10,8 @@ no queue and decides no revert.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from types import MappingProxyType
 from typing import Any, Protocol, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -47,6 +48,15 @@ class GateRunner(Protocol):
     ) -> Sequence[GateResult]: ...
 
 
+#: Arbora lands nothing that its gates have not checked.
+_NO_GATES: Mapping[str, str] = MappingProxyType(
+    {
+        "reason": "no gates run here",
+        "next_step": "run the gates and land the branch where the repository is kept",
+    }
+)
+
+
 def fast_gate_timeout(context: Any) -> int:
     configured = context.services.get("source_land_fast_gate_timeout_s")
     low, high = FAST_GATE_TIMEOUT_RANGE
@@ -65,7 +75,7 @@ async def land_changeset(
     """Gate, record and report; nothing is recorded unless every gate ran."""
     runner = context.services.get("gate_runner")
     if runner is None:
-        raise OperationRefused("UNAVAILABLE", {"reason": "gate runner is not composed"})
+        raise OperationRefused("UNAVAILABLE", _NO_GATES)
     timeout = fast_gate_timeout(context)
     try:
         results = await asyncio.wait_for(

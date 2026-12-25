@@ -75,11 +75,9 @@ def test_an_engine_refusal_keeps_its_reason_code_not_its_text() -> None:
     detail = "NlQuery produced invalid UQL: UQL_TRAILING_TOKENS at 1:51, found `(` near 'db01'"
     details = engine_reason_details(detail)
     assert details == {"reason_code": "UQL_TRAILING_TOKENS", "at": "1:51"}
-    from arbora.api.invoke.pipeline import _typed_refusal
+    from arbora.api.invoke.raised_refusals import typed_refusal
 
-    error = _envelope(
-        _typed_refusal(EngineRefusal("INVALID_ARGUMENT", details=details))
-    )
+    error = _envelope(typed_refusal(EngineRefusal("INVALID_ARGUMENT", details=details)))
     assert error["source"] == "engine"
     assert error["details"] == details
     assert "db01" not in str(error)
@@ -125,13 +123,13 @@ def test_an_engine_refusal_keeps_its_reason_code_not_its_text() -> None:
 def test_a_right_that_the_engine_misses_is_named(
     detail: str, code: str, said: dict[str, str]
 ) -> None:
-    from arbora.api.invoke.pipeline import _typed_refusal
+    from arbora.api.invoke.raised_refusals import typed_refusal
     from arbora.api.ops.engine_calls import _refusal
 
     refusal = _refusal("AnalyticsJob", "ACCESS_DENIED", detail)
     # A handler still sees the engine's own code.
     assert refusal.code == "ACCESS_DENIED"
-    error = _envelope(_typed_refusal(refusal))
+    error = _envelope(typed_refusal(refusal))
     assert error["code"] == code
     assert said.items() <= error["details"].items()
     assert "'x'" not in str(error)

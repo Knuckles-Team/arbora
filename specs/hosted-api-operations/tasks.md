@@ -519,6 +519,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T414 [US1] ARBORA-OPS-R910 Workspace file operations with path-escape refusal. Size: M, 1 PR, 5 hours.
 - [ ] T415 [US1] ARBORA-OPS-R911 Atlas source connections and mapping operations. Size: M, 2 PRs, 6 hours.
 - [ ] T416 [US1] ARBORA-OPS-R912 Agent library, prompts and goal operations. Size: L, 3 PRs, 1 day.
+- [ ] T9622 [US1] ARBORA-OPS-R912.1 Read the revision for the person who retires an agent. Size: S, 1 PR, 3 hours.
 - [ ] T417 [US1] ARBORA-OPS-R913 Fleet management, schedule, maintenance, workflow, code, command and resource operations. Size: L, 4 PRs, 1.5 days.
 - [ ] T418 [US1] ARBORA-OPS-R914 Ecosystem widgets and media transcription. Size: M, 2 PRs, 5 hours.
 - [ ] T420 ARBORA-OPS-R024.5.1 Model list read for ordinary users.
@@ -1383,7 +1384,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T9554 [US1] ARBORA-OPS-R022.2.23 One admission and one stop for all starts. Bound to tests/api/test_agent_starts_served.py. Size: M, 1 PR, 6 hours
 - [ ] T9476 [US1] ARBORA-OPS-R020.6.13.1 Store a text in one plain call, private by default.
 - [ ] T9494 [US1] ARBORA-OPS-R020.6.15 Who sees less in a source never moves the common checkpoint. Size: S, 1 PR, 2 hours.
-- [ ] T9562 [US1] ARBORA-OPS-R020.6.16 A list of the sources asks no connector. Size: S, 1 PR, 3 hours.
+- [ ] T9620 [US1] ARBORA-OPS-R020.6.16 A list of the sources asks no connector. Size: S, 1 PR, 3 hours.
 - [ ] T9495 [US1] ARBORA-OPS-R036.7 A connector call that only reads needs no effect record. Size: S, 1 PR, 2 hours.
 - [ ] T9496 [US1] ARBORA-OPS-R036.8 The outcome of an effect and its end are one engine call. Size: S, 1 PR, 2 hours.
 - [ ] T9558 [US1] ARBORA-OPS-R036.9 What holds for a connector call is one question, asked twice. Size: M, 1 PR, 6 hours.

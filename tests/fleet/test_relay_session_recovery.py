@@ -176,7 +176,7 @@ async def test_a_prompt_called_without_its_arguments_is_a_typed_refusal(
 ) -> None:
     """G10: the child answers -32603 "Missing required arguments"; arbora names them."""
     from arbora.api.errors import to_envelope
-    from arbora.api.invoke.pipeline import OperationRefused, _typed_refusal
+    from arbora.api.invoke.raised_refusals import OperationRefused, typed_refusal
     from arbora.fleet.gateway_ops import _prompt_refusal
 
     port, _ = child_port
@@ -193,7 +193,7 @@ async def test_a_prompt_called_without_its_arguments_is_a_typed_refusal(
         )
         assert isinstance(refusal, OperationRefused)
         _, envelope = to_envelope(
-            cast(Any, _typed_refusal(refusal)),
+            cast(Any, typed_refusal(refusal)),
             op="fleet.prompts.get",
             request_id="r",
             registry_digest="d" * 64,

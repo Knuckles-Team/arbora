@@ -267,6 +267,7 @@
 - [ ] T9208 [US1] ARBORA-HOST-R051.2 Load arbora's own content once it serves.
   - Files: `arbora/mcp_server/content_start.py`, `arbora/content.py`, `arbora/mcp_server/server.py`, `arbora/observability/runtime_health.py`.
   - Docs: the change log names the order and the two refusals.
+- [ ] T9621 [US1] ARBORA-HOST-R042.1 Load what two threads share before the first thread starts. Size: S, 1 PR, 2 hours.
 - [ ] T9209 [US1] ARBORA-HOST-R051.3 Seed the default approval rules once arbora serves.
   - Files: `arbora/api/invoke/approval_seeding.py`, `arbora/mcp_server/approval_seed.py`, `arbora/api/invoke/gate_class.py`, `arbora/mcp_server/host_start.py`, `arbora/mcp_server/server.py`.
   - Docs: the change log names the order, the states and what a missing rule refuses.

@@ -30,13 +30,22 @@ PERSISTED_FIELDS: Mapping[str, tuple[str, str]] = MappingProxyType(
 )
 
 
+def _properties(octets: Any) -> Mapping[str, Any] | None:
+    """The one property map in ``octets``; anything else would be an unreadable row."""
+    try:
+        decoded = msgpack.unpackb(bytes(octets), raw=False)
+    except (ValueError, TypeError, msgpack.exceptions.UnpackException):
+        return None
+    return decoded if isinstance(decoded, Mapping) else None
+
+
 def mask_persisted_arguments(
     op_id: str, arguments: Mapping[str, Any]
 ) -> dict[str, Any] | None:
     """Return ``arguments`` with the persisted field masked.
 
-    ``None`` means the persisted field could not be decoded for masking, so the
-    call is refused rather than stored unmasked.
+    ``None`` means the persisted field could not be decoded for masking, or holds no
+    properties, so the call is refused rather than stored.
     """
     declared = PERSISTED_FIELDS.get(op_id)
     masked = dict(arguments)
@@ -48,9 +57,8 @@ def mask_persisted_arguments(
     if encoding == "json":
         masked[name], _report = sanitize_for_persistence(masked[name])
         return masked
-    try:
-        decoded = msgpack.unpackb(bytes(masked[name]), raw=False)
-    except (ValueError, TypeError, msgpack.exceptions.UnpackException):
+    decoded = _properties(masked[name])
+    if decoded is None:
         return None
     clean, _report = sanitize_for_persistence(decoded)
     masked[name] = list(msgpack.packb(clean))

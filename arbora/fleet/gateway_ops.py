@@ -919,6 +919,10 @@ class FleetGateway:
         secret = self._asked_calls.holds_secrets
         return {name: None if secret(name) else text for name, text in found.items()}
 
+    def connection_states(self, caller: Any) -> dict[str, str]:
+        """The state of arbora's connection to each connector, without a call to any."""
+        return self._catalog(caller, "mcp:discover").connection_states(caller)
+
     async def resources_read(self, caller: Any, *, server: str, uri: str) -> Any:
         ops = self._catalog(caller, "mcp:delegate")
         mux = self._relay_mux()
