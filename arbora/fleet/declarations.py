@@ -274,6 +274,17 @@ class Declarations:
         with self._lock:
             return self._consequences.get(connector, {}).get(tool)
 
+    def names_money(self, connector: str) -> bool:
+        """Whether the admitted pack says of any tool that it leads to spending money."""
+        with self._lock:
+            said = self._consequences.get(connector, {}).values()
+            return any("money" in each for each in said)
+
+    def tools_of(self, connector: str) -> tuple[str, ...]:
+        """The tools that the latest pack of the connector names."""
+        with self._lock:
+            return tuple(self._tool_effects.get(connector, {}))
+
     def remember_deployed(self, connector: str, deployed: Any) -> None:
         """Keep the pack revision, digest and tool fingerprints onboarding deployed."""
         with self._lock:

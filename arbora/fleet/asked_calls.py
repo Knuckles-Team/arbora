@@ -17,17 +17,25 @@ from arbora.access.shown_targets import TargetNotShown, names_its_target, target
 from arbora.api.domain.finance.order_outlet import moves_money, only_cancels
 from arbora.api.domain.finance.released_money_tools import (
     asks_as_money,
+    asks_or_refuses,
     is_stop,
     moves_nothing,
+    orders_or_transfers,
 )
 from arbora.api.registry import Confirm, Effect, FreeInRun, PrincipalRule
+from arbora.core.capability_definitions import MONEY_CAPABILITIES
 from arbora.core.tool_words import (
+    carries_spending,
+    changes_by_arguments,
     choices_in,
     has_other_sense,
     is_open_batch,
+    may_name_spending,
     named_as_batch,
-    named_as_general,
     named_as_spending,
+    only_looks,
+    passes_on,
+    reads_and_spends,
 )
 from arbora.fleet.listed_servers import require_direct
 from arbora.fleet.server_class import (
@@ -48,9 +56,16 @@ _WRITING = frozenset({"irreversible"})
 class AskedCalls:
     """The effect that arbora judges a call by, and whether it has the built-in rule."""
 
-    def __init__(self, level: Callable[[str], str], declarations: Any) -> None:
+    def __init__(
+        self,
+        level: Callable[[str], str],
+        declarations: Any,
+        marked: Callable[[str], bool] = lambda _server: False,
+    ) -> None:
         self._level = level
         self._declarations = declarations
+        #: The payment systems that the operator names.
+        self._marked = marked
 
     def _listed_asks(self, server: str, effect: Effect) -> bool:
         level = self._level(server)
@@ -90,7 +105,9 @@ class AskedCalls:
         asks = (
             self._listed_asks(server, effect),
             _asks_by_itself(server, tool, arguments),
-            effect is not Effect.READ and self.pays(server, tool, arguments),
+            self.pays(server, tool, arguments, effect),
+            not is_read(tool, arguments, effect)
+            and self._is_open(server, tool, arguments),
         )
         if any(asks):
             return Effect.DESTRUCTIVE, Confirm.PLAN, principals
@@ -142,7 +159,13 @@ class AskedCalls:
     def built_in(
         self, server: str, tool: str, effect: Effect, arguments: Any = None
     ) -> bool:
-        """Whether a person can approve the call without a stored rule; never for money."""
+        """Whether a person can approve the call without a stored rule.
+
+        A call that pays has this rule as well, because money always asks a person and is
+        not refused; its item is one of money, with the rules for money. An order, a
+        transfer and what the connector declares under a money capability have none: they
+        stay refused until the administrator stores a rule.
+        """
         return effect in _GRAVE and not moves_money(
             self._declarations, server, tool, arguments
         )
@@ -174,22 +197,105 @@ class AskedCalls:
         )
         return all(said)
 
-    def pays(self, server: str, tool: str, arguments: Any) -> bool:
-        """Whether the call pays, as far as anybody says (ARBORA-OPS-R918.61).
+    def pays(
+        self,
+        server: str,
+        tool: str,
+        arguments: Any,
+        effect: Effect = Effect.DESTRUCTIVE,
+    ) -> bool:
+        """Whether the call pays, as far as anybody says (ARBORA-OPS-R918.72).
 
         The declared class of the tool, what its pack says that it leads to, and its words
-        each count by themselves. Every rule about money reads this one answer.
+        each count by themselves. Every rule about money reads this one answer. A tool that
+        calls itself a read is believed unless one of them says otherwise.
         """
+        reads = is_read(tool, arguments, effect)
+        by_name = {True: self._reads_and_spends, False: self._changes_money}[reads]
         held = self._declarations
         said = None if held is None else held.consequences_of(server, tool)
         says = (
             moves_money(held, server, tool, arguments),
             "money" in (said or ()),
-            self._spends(server, tool, arguments),
+            by_name(server, tool, arguments),
             asks_as_money(tool, arguments),
         )
         stops = self._runs_at_once(server, tool, Effect.WRITE, arguments)
         return any(says) and not stops
+
+    def _changes_money(self, server: str, tool: str, arguments: Any) -> bool:
+        """Whether a call that is no read is about spending, by its words or its server."""
+        return any(
+            (
+                self._spends(server, tool, arguments),
+                carries_spending(tool, arguments),
+                self._changes_a_payment_system(server, tool, arguments),
+                self._may_book_a_payment(server, tool, arguments),
+            )
+        )
+
+    def _may_book_a_payment(self, server: str, tool: str, arguments: Any) -> bool:
+        """Whether a tool for anything pays at a server that has any tool for money.
+
+        Such a call counts when its arguments name a payment or can not be read.
+        """
+        general = names_its_target(tool) or self._is_open(server, tool, arguments)
+        return (
+            general
+            and self._has_money_tools(server)
+            and may_name_spending(tool, arguments)
+        )
+
+    def _has_money_tools(self, server: str) -> bool:
+        held = self._declarations
+        return held is not None and any(
+            (
+                self.is_payment_system(server),
+                held.names_money(server),
+                any(asks_or_refuses(name) for name in held.tools_of(server)),
+            )
+        )
+
+    def _changes_a_payment_system(self, server: str, tool: str, arguments: Any) -> bool:
+        """Whether the server moves money and no proven pack says that this tool does not."""
+        excused = self._proven(server) and any(
+            (_is_known_stop(tool, arguments), self._rules_money_out(server, tool))
+        )
+        milder = excused or only_looks(tool)
+        return not milder and self.is_payment_system(server)
+
+    def is_payment_system(self, server: str) -> bool:
+        """Whether moving money is what the server is for.
+
+        It declares a money capability, it has a reviewed tool that orders or transfers, or
+        the operator names it in ``FLEET_PAYMENT_SERVERS``. What a pack or the table says of
+        any other single tool counts for that tool alone.
+        """
+        held = self._declarations
+        if self._marked(server) or held is None:
+            return self._marked(server)
+        rows = self._declaration(server).get("capabilities")
+        declared = {
+            str(row.get("id"))
+            for row in (rows if isinstance(rows, list) else ())
+            if isinstance(row, Mapping)
+        }
+        return any(
+            (
+                not MONEY_CAPABILITIES.isdisjoint(declared),
+                any(orders_or_transfers(name) for name in held.tools_of(server)),
+            )
+        )
+
+    def _reads_and_spends(self, server: str, tool: str, arguments: Any) -> bool:
+        """The same for a tool that calls itself a read: an act of spending is none."""
+        excused = self._proven(server) and any(
+            (
+                _is_known_stop(tool, arguments),
+                all((has_other_sense(tool), self._rules_money_out(server, tool))),
+            )
+        )
+        return reads_and_spends({True: "", False: tool}[excused], arguments)
 
     def _costs_nothing(
         self, server: str, tool: str, destroys: Any, arguments: Any
@@ -220,6 +326,12 @@ class AskedCalls:
         )
         return named_as_spending({True: "", False: tool}[excused], arguments)
 
+    def _is_open(self, server: str, tool: str, arguments: Any) -> bool:
+        """Whether the arguments decide what the call does."""
+        connector = str(self._declaration(server).get("connector") or "")
+        batch = named_as_batch(tool) and is_open_batch(tool, connector, arguments)
+        return batch or passes_on(tool, arguments)
+
     def _stays_general(self, server: str, tool: str, arguments: Any) -> bool:
         """A tool whose arguments decide whether it moves money, or one that does.
 
@@ -234,7 +346,7 @@ class AskedCalls:
         )
         names = (
             names_its_target(tool),
-            named_as_general(tool),
+            passes_on(tool, arguments),
             named_as_batch(tool) and not all(known),
         )
         return any(names) or asks_as_money(tool, arguments)
@@ -281,6 +393,11 @@ class AskedCalls:
                 isinstance(held.declaration_of(server), Mapping),
             )
         )
+
+
+def is_read(tool: str, arguments: Any, effect: Effect) -> bool:
+    """Whether the call only reads: it says so, and passes on no change."""
+    return effect is Effect.READ and not changes_by_arguments(tool, arguments)
 
 
 def _own_connector(server: str) -> bool:

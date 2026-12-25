@@ -277,7 +277,7 @@ class OpSpec(BaseModel):
     #: A called tool that only a person approves, whatever is switched on (R918.29), or an
     #: operation of which each call in a run is decided by its person (R918.59).
     only_a_person: bool = Field(default=False, exclude=True)
-    #: A called tool that pays (ARBORA-OPS-R918.61); arbora's own payments are a fixed list.
+    #: A called tool that pays (ARBORA-OPS-R918.72); arbora's own payments are a fixed list.
     pays: bool = Field(default=False, exclude=True)
 
     @field_validator("tags")

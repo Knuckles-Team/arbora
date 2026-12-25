@@ -124,8 +124,9 @@ def _hosts_of(view: Any, registration: Any) -> tuple[str, ...] | None:
 async def address_refusal(view: Any, registration: Any) -> str:
     """What to tell the caller of a server whose address arbora may not reach, else nothing.
 
-    The address that its name resolves to is judged too, and what was found is kept for the
-    status of the server until the name leads elsewhere.
+    The address that its name resolves to is judged too. What was found is kept: whoever
+    asks here only reads that the name leads elsewhere, and the watcher of the start takes
+    the entry away once the server is up again.
     """
     hosts = _hosts_of(view, registration)
     if hosts is None:
@@ -134,7 +135,6 @@ async def address_refusal(view: Any, registration: Any) -> str:
     if found:
         view.leads_inside[registration.name] = (registration.url, hosts)
         return str(AddressRefused())
-    view.leads_inside.pop(registration.name, None)
     return ""
 
 

@@ -18,6 +18,7 @@ from typing import Any
 
 from arbora.access.shipped_publications import bind_configured_servers
 from arbora.api.domain.fleet.catalog_reader import forget_snapshots
+from arbora.fleet.child_machines import ChildState
 from arbora.fleet.configured_fleet import (
     ConfiguredView,
     configured_registrations,
@@ -42,6 +43,7 @@ from arbora.fleet.release_proof import (
     proven_evidence,
 )
 from arbora.fleet.server_registry import install_registry_view, registry_view
+from arbora.fleet.shared_multiplexer import apply_where_served
 from arbora.observability.boot_phases import boot_mark
 from arbora.observability.start_machine import ArboraStart, StartEvent
 from arbora.security.error_surface import carry_errors
@@ -112,6 +114,8 @@ class FleetStart:
         #: Set once every server had its first try; the comparisons wait for that.
         self._all_tried = asyncio.Event()
         self._tries: asyncio.TaskGroup | None = None
+        #: Servers whose name led inside and leads out again, until they are up.
+        self._reopening: set[str] = set()
         #: Holds the releases this start has checked, for the pass that records them.
         self.release_recorder: Any = None
 
@@ -233,6 +237,7 @@ class FleetStart:
     ) -> bool:
         """Whether the server answers at an address that arbora may reach."""
         if await _leads_inside(name, limit_s):
+            self._reopening.discard(name)
             return False
         return await self._answers(name, limit_s, slots)
 
@@ -275,7 +280,10 @@ class FleetStart:
 
     def _may_try(self, name: str) -> bool:
         """Whether the server is still served and a new try can end otherwise."""
-        return name in self._mux.load_catalog() and not _needs_a_person(name)
+        return name in self._mux.load_catalog() and not self._stays_shut(name)
+
+    def _stays_shut(self, name: str) -> bool:
+        return _needs_a_person(name) and name not in self._reopening
 
     async def _again(self, name: str) -> None:
         """Go on with a server that did not answer its first try."""
@@ -289,6 +297,31 @@ class FleetStart:
             self.answers.fire(name, AnswerEvent.RETURN)
             self.release_first.move(name, ReleaseEvent.RETURN, ReleaseState.GONE)
             await self._until_it_answers(name)
+        await self._is_reopened(name)
+
+    async def _is_reopened(self, name: str) -> None:
+        """Forget that the name led inside, once the server is up.
+
+        Only this step forgets it. Where the server does not come up, the next look at the
+        name tries it again.
+        """
+        while name in self._reopening and self._is_connecting(name):
+            if await self._stops_within(PAUSE_S):
+                return
+        if name in self._reopening and self._is_up(name):
+            view: Any = registry_view()
+            view.leads_inside.pop(name, None)
+        self._reopening.discard(name)
+
+    def _is_connecting(self, name: str) -> bool:
+        child = self._mux.children.get(name)
+        return child is not None and child.state is ChildState.RESTARTING
+
+    def _is_up(self, name: str) -> bool:
+        """Whether it answered, and a connection that is mounted runs again."""
+        child = self._mux.children.get(name)
+        runs = child is None or child.state is ChildState.UP
+        return runs and self.answers.state(name) is not AnswerState.GONE
 
     async def _until_it_answers(self, name: str) -> None:
         """Try one server until it answers, is no longer served, or arbora stops."""
@@ -338,9 +371,10 @@ class FleetStart:
             return []
         closed = filter(key_refused, tuple(view.listener_keys))
         opened = [name for name in closed if await self._new_key_for(name)]
-        for name in tuple(view.leads_inside):
+        for name in set(view.leads_inside) - self._reopening:
             if await self._leads_out(name):
-                _try_again(view, name)
+                self._reopening.add(name)
+                await _begin_again(view, name)
                 opened.append(name)
         return opened
 
@@ -356,7 +390,7 @@ class FleetStart:
         if not await asyncio.to_thread(take_replaced_key, name, config):
             return False
         logger.info("%s: the listener key was replaced", name)
-        _try_again(registry_view(), name)
+        await _begin_again(registry_view(), name)
         return True
 
     async def _first(self, name: str) -> str | None:
@@ -440,10 +474,12 @@ class FleetStart:
         ).start()
 
 
-def _try_again(view: Any, name: str) -> None:
+async def _begin_again(view: Any, name: str) -> None:
     """A mounted connector that had failed gets one more restart budget."""
     if isinstance(view, ConfiguredView):
-        view.try_again(name)
+        begun = view.try_again(name)
+        if begun is not None:
+            await begun
 
 
 def _needs_a_person(name: str) -> bool:
@@ -503,7 +539,7 @@ def _bind_leave(multiplexer: Any) -> None:
 
     view = registry_view()
     if isinstance(view, ConfiguredView):
-        view.leave = partial(multiplexer.apply_registration, config=None)
+        view.leave = partial(apply_where_served, multiplexer, config=None)
         view.proof_dropped = partial(_forget_what_it_said, multiplexer)
         view.ask_again = partial(multiplexer.probe_server, force=True)
         bind_release_question(learned_by_asking)

@@ -63,6 +63,7 @@ STATIC_SCAN_TESTS: tuple[str, ...] = (
     "tests/mcp_server/test_engine_wiring_gate.py",
     "tests/mcp_server/test_harness_ports.py",
     "tests/mcp_server/test_late_gateway_parity.py",
+    "tests/mcp_server/test_shared_modules.py",
     "tests/mcp_server/test_task_plan_receipts.py",
     "tests/mcp_server/test_using_arbora_matches_served_contract.py",
     "tests/messaging/test_import_boundary.py",

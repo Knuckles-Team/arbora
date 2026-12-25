@@ -61,7 +61,7 @@ class InnerPlan:
     only_a_person: bool = True
     #: The digest of the called tool's definition (ARBORA-OPS-R918.54).
     definition: str = ""
-    #: The inner call pays, unless it is known otherwise (ARBORA-OPS-R918.61).
+    #: The inner call pays, unless it is known otherwise (ARBORA-OPS-R918.72).
     pays: bool = True
 
     @classmethod
@@ -173,7 +173,7 @@ def _moves_money(op: Any) -> bool:
 
 
 def is_payment(grant: Mapping[str, Any]) -> bool:
-    """Whether the call of a plan pays, by its binding or its grant (ARBORA-OPS-R918.61).
+    """Whether the call of a plan pays, by its binding or its grant (ARBORA-OPS-R918.72).
 
     It is an own operation that moves money, a connector tool that pays, or an operation
     whose inner call does. A plan that does not say it counts as a payment.

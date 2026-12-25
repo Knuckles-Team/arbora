@@ -134,7 +134,16 @@ One approval covers one call with exactly its arguments, and is used once.
 - A server set to `all` answers only a call that a person makes directly. Agent runs, plans,
   programs, tool tasks and the sources that arbora reads by itself get `POLICY_DENIED` with
   the reason `direct_call_required`. Set a server that arbora reads as a source to `changes`.
-- A tool that moves money has no such default. It stays refused.
+- A call that pays asks a person each time: a signed-in one, with a second factor. The
+  bypass never covers it, and without sign-in it is refused. An order and a transfer of
+  funds stay refused; arbora carries out none in this version.
+- At a payment system every call that is no read counts as a payment. arbora knows such a
+  server by what it declares and by its known tools for orders and transfers. Name one that declares nothing
+  in `FLEET_PAYMENT_SERVERS`, for example `["shop-billing"]`. A tool there runs as an
+  ordinary write only when the connector states that it costs nothing.
+- Beside a tool for money, a tool for anything (a raw request, a document of any kind)
+  counts as a payment when its arguments name one or do not say what the call does.
+- A raw request, a query language or a command asks each time unless the tool only reads.
 
 arbora does not keep what a connector answers. The answer goes to the caller once. The same
 call with the same plan or key does not run again; it answers `already_done: true` and that

@@ -14,7 +14,14 @@ from typing import Any
 
 from arbora.core.tool_names import row_of
 
-__all__ = ["asks_as_money", "is_stop", "moves_nothing", "refused_as_money"]
+__all__ = [
+    "asks_as_money",
+    "asks_or_refuses",
+    "orders_or_transfers",
+    "is_stop",
+    "moves_nothing",
+    "refused_as_money",
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,6 +116,17 @@ def asks_as_money(tool: str, arguments: Any) -> bool:
     """Whether the call asks one person each time, whatever its tool declares."""
     row = row_of(tool, _RELEASED)
     return row is not None and _moves(row, arguments)
+
+
+def asks_or_refuses(tool: str) -> bool:
+    """Whether the table names the tool, whatever a call of it does."""
+    return row_of(tool, _RELEASED) is not None
+
+
+def orders_or_transfers(tool: str) -> bool:
+    """Whether the table names the tool as one that places an order or sends money."""
+    row = row_of(tool, _RELEASED)
+    return row is not None and row.refused
 
 
 def is_stop(tool: str, arguments: Any) -> bool:
