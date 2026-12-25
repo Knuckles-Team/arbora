@@ -103,7 +103,11 @@ def _arguments(step: str, tool: str, s: Systems) -> dict[str, Any]:
         "body": "Our new oak tables are here.",
         "lists": [s.list_id],
     }
-    payment = {"party": "Oak Mill", "references": [{"reference_name": s.owed[0]}]}
+    payment = {
+        "party": "Oak Mill",
+        "paid_amount": s.debts[0],
+        "references": [{"reference_name": s.owed[0]}],
+    }
     kept: dict[str, dict[str, Any]] = {
         "listmonk_get_list": {"list_id": s.list_id},
         "listmonk_get_campaign": {"campaign_id": s.campaign_id},

@@ -1,18 +1,20 @@
 """A steered model for the use cases: ``python _use_case_model.py <port> <cases.json>``.
 
 It makes the calls that the message of the person orders, one after the other, and then
-repeats what the tools told it. It proves the way from the person to the systems and back.
+names the values that the connectors gave. It proves the way from the person to the systems and back.
 It proves nothing about how well an agent works: only a real model does that.
 """
 
 from __future__ import annotations
 
+import contextlib
 import http.server
 import json
 import os
 import re
 import sys
 import time
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -82,18 +84,43 @@ def _approved(messages: list[dict[str, Any]]) -> dict[str, Any] | None:
     return next((call for call in calls if call["plan_ref"] not in sent), None)
 
 
+def _leaves(value: Any) -> Iterator[str]:
+    """The single values in an answer; JSON in a text is read as well."""
+    if isinstance(value, str) and value[:1] in "{[":
+        with contextlib.suppress(ValueError):
+            value = json.loads(value)
+    if isinstance(value, dict):
+        value = list(value.values())
+    if isinstance(value, list):
+        for each in value:
+            yield from _leaves(each)
+    elif value is not None and not isinstance(value, bool):
+        yield str(value)
+
+
+def _heard(messages: list[dict[str, Any]]) -> str:
+    """One sentence with the values of the systems, without what arbora adds to them."""
+    found: dict[str, None] = {}
+    for each in messages:
+        if each.get("role") == "tool":
+            with contextlib.suppress(ValueError):
+                told = json.loads(_text(each))
+                found |= dict.fromkeys(_leaves(told.get("result")))
+    values = [value for value in found if not re.fullmatch(r"[0-9a-f]{32,}", value)]
+    return f"The systems say: {'; '.join(values)}. " if values else ""
+
+
 def _next(messages: list[dict[str, Any]], part: list[dict[str, Any]]) -> Any:
     """The next call as arguments of ``act``, or the text that ends this run."""
     told = _told(messages)
     done = _done_before(messages) + sum(plan is None for _, _, plan in told)
     if told and told[-1][2]:
-        return f"This call waits for your approval. {DONE}{done}"
+        return f"{_heard(messages)}This call waits for your approval. {DONE}{done}"
     if approved := _approved(messages):
         return approved
     if done < len(part):
         return _asked(part[done])
-    heard = " ".join(_text(m) for m in messages if m.get("role") == "tool")
-    return f"{heard} {DONE}{done}"
+    return f"{_heard(messages)}{DONE}{done}"
 
 
 def _answer(request: dict[str, Any], cases: dict[str, Any]) -> dict[str, Any]:

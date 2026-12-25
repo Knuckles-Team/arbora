@@ -18,7 +18,13 @@ from arbora.a2a.template_start import _limits
 from arbora.usecase.catalogue import UsecaseCase
 from tests.scenarios import _use_case_sources as sources
 from tests.scenarios._use_case_fleet import pack_index
-from tests.scenarios._use_case_judge import Asked, Ran, judge, must_name
+from tests.scenarios._use_case_judge import (
+    Approved,
+    Asked,
+    Ran,
+    judge,
+    must_name,
+)
 from tests.scenarios._use_case_orders import catalogue, changes_something, ordered
 from tests.scenarios._use_case_parts import Part, missing_names
 from tests.scenarios._use_case_systems import ANSWERS, Systems
@@ -101,12 +107,16 @@ class _Done:
 
     def add(self, order: dict[str, Any], at: float) -> None:
         tool = order.get("tool") or order["op"]
-        call = {"tool": tool, "server": order.get("server", "")}
-        self.asked.calls.append({**call, "outcome": "ok", "at_ms": int(at * 1000)})
+        server, name = order.get("server", ""), f"q-{at}"
+        call = {"tool": tool, "server": server, "at_ms": int(at * 1000)}
         if changes_something(tool):
-            self.asked.approved.setdefault(tool, []).append(at - 0.5)
-        if "server" in order:
-            made = {"tool": tool, "at": at, "arguments": order["arguments"]}
+            asked = {**call, "outcome": "asked", "approval_id": name}
+            self.asked.calls.append(asked)
+            self.asked.approved[name] = Approved(server, tool, at - 0.5)
+        self.asked.calls.append({**call, "outcome": "ok", "answers": name})
+        if server:
+            made = {"connector": server, "tool": tool, "at": at}
+            made["arguments"] = order["arguments"]
             answer = ANSWERS[tool](self.systems, order["arguments"])
             self.rows.append({**made, "answer": answer})
 

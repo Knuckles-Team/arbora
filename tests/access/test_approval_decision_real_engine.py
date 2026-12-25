@@ -6,7 +6,7 @@ import asyncio
 import contextlib
 import time
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -155,7 +155,9 @@ COLLEAGUE = (
 )  # fmt: skip
 
 
-async def enter_people(runtime: Runtime, *subjects: str) -> None:
+async def enter_people(
+    runtime: Runtime, *subjects: str, rights: Iterable[str] = COLLEAGUE
+) -> None:
     """One directory entry for each subject, all of them operators who may approve."""
     admin = EngineIdentityAdmin(graph=TENANT_GRAPH)
     claims = runtime.claims(PROCESS_SUBJECT, ["identity:admin"])
@@ -169,7 +171,7 @@ async def enter_people(runtime: Runtime, *subjects: str) -> None:
 
         # A token narrows what the directory gives a person, and never adds to it.
         role = {"role_id": "colleague", "name": "colleague", "graph_grants": []}
-        await send("access", "upsert_role", {**role, "scopes": list(COLLEAGUE)})
+        await send("access", "upsert_role", {**role, "scopes": list(rights)})
         for number, subject in enumerate(subjects):
             person = {"principal_id": f"usr:person-{number}"}
             entry = {**person, "username": f"person-{number}", "kind": "human"}

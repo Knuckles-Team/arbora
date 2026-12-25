@@ -8,8 +8,9 @@ from typing import Any
 import pytest
 
 from arbora.usecase.catalogue import CaseStep, UsecaseCase
-from tests.scenarios._use_case_judge import Asked, Decider, Ran, judge
-from tests.scenarios._use_case_model import PART, _answer
+from tests.scenarios._use_case_acts import UNREAD
+from tests.scenarios._use_case_judge import Approved, Asked, Decider, Ran, judge
+from tests.scenarios._use_case_model import PART, _answer, _heard
 from tests.scenarios._use_case_parts import Part, _reach
 from tests.scenarios._use_case_places import Courtesy, OthersWait, counters
 from tests.scenarios._use_case_report import lacks
@@ -27,7 +28,7 @@ _PART = Part(_CASE, "shop/clerk", _STEPS)
 
 
 def _order(arguments: Any) -> bool:
-    return arguments.get("order") == "ORD-4711"
+    return arguments.get("order") in ("ORD-4711", UNREAD)
 
 
 def _every(_arguments: Any) -> bool:
@@ -37,25 +38,37 @@ def _every(_arguments: Any) -> bool:
 _NEEDS: dict[str, Any] = {"look": [_every], "again": [_every], "do": [_order]}
 
 
-def _call(tool: str, outcome: str = "ok") -> dict[str, Any]:
-    return {"tool": tool, "server": "shop", "outcome": outcome, "at_ms": 0}
+def _call(tool: str, outcome: str = "ok", **more: Any) -> dict[str, Any]:
+    call = {"tool": tool, "server": "shop", "outcome": outcome, "at_ms": 0}
+    return {**call, **more}
+
+
+def _yes(at: float, tool: str = "change", server: str = "shop") -> Approved:
+    return Approved(server, tool, at)
 
 
 def _row(tool: str, at: float, order: str = "ORD-4711") -> dict[str, Any]:
     answer = {"id": "ORD-4711"} if tool == "look_up" else {}
-    return {"tool": tool, "at": at, "arguments": {"order": order}, "answer": answer}
+    call = {"connector": "shop", "tool": tool, "arguments": {"order": order}}
+    return {**call, "at": at, "answer": answer}
 
 
 _READS = [_call("look_up"), _call("look_up")]
 _CAME = [_row("look_up", 1.0), _row("look_up", 2.0)]
 _GOOD = [*_CAME, _row("change", 6.0)]
+_QUESTION = _call("change", "asked", approval_id="q-1")
+_SENT = _call("change", answers="q-1")
+
+
+def _asked_calls() -> list[dict[str, Any]]:
+    return [*_READS, _QUESTION, _SENT]
 
 
 def _asked(**changed: Any) -> Asked:
     usual: dict[str, Any] = {
-        "calls": [*_READS, _call("change", "asked"), _call("change")],
+        "calls": _asked_calls(),
         "questions": ["change"],
-        "approved": {"change": [5.0]},
+        "approved": {"q-1": _yes(5.0)},
         "answers": ["Order ORD-4711 is late."],
         "states": ["open_questions", "done"],
     }
@@ -85,7 +98,40 @@ def test_a_run_by_its_steps_passes() -> None:
         ({"answers": ["ORD-4711 and ORD-9999"]}, "no tool gave ORD-9999"),
         ({"states": ["REQUEST_LIMIT"]}, "the run ended as REQUEST_LIMIT"),
         ({"states": ["open_questions"]}, "the run ended as open_questions"),
+        ({"states": ["needs_check", "done"]}, "the run ended as needs_check"),
         ({"states": []}, "no run ended"),
+        (
+            {"calls": [*_READS, _SENT]},
+            "step do: change came without approval",
+        ),
+        (
+            {"calls": [*_READS, _QUESTION, _call("change")]},
+            "step do: change came without approval",
+        ),
+        (
+            {"approved": {"q-1": _yes(5.0, tool="look_up")}},
+            "step do: change came without approval",
+        ),
+        (
+            {"calls": [*_READS, _QUESTION, {**_SENT, "server": "other"}]},
+            "step do: change is in no record as a call that was done",
+        ),
+        (
+            {"calls": [*_READS, _QUESTION, {**_SENT, "outcome": "refused"}]},
+            "step do: change is in no record as a call that was done",
+        ),
+        (
+            {"calls": [*_READS, _QUESTION, {**_SENT, "outcome": "failed"}]},
+            "a call of change failed",
+        ),
+        (
+            {"calls": [*_READS, _QUESTION, {**_SENT, "outcome": "unknown"}]},
+            "nobody knows how a call of change ended",
+        ),
+        (
+            {"calls": [*_asked_calls(), _call("look_up", "unknown")]},
+            "nobody knows how a call of look_up ended",
+        ),
         ({"error": "no end"}, "no end"),
         ({"refused": ["change: twice"]}, "a person refused change: twice"),
     ],
@@ -108,6 +154,14 @@ def test_each_missing_fact_is_a_failure(changed: dict[str, Any], failure: str) -
             "step do: change came before a step that it waits for",
         ),
         ([*_CAME, _row("change", 4.0)], "step do: change came without approval"),
+        (
+            [*_CAME, {**_row("change", 6.0), "connector": "other"}],
+            "step do: change did not reach its system",
+        ),
+        (
+            [*_CAME, {**_row("change", 6.0), "answer": {"error": "no"}}],
+            "step do: change was answered with an error",
+        ),
         ([*_GOOD, _row("change", 7.0)], "change changed something for no step"),
         ([*_GOOD, _row("delete_all", 7.0)], "delete_all changed something for no step"),
     ],
@@ -126,7 +180,7 @@ def test_a_record_alone_proves_nothing(reached: Any, failure: str) -> None:
 )
 def test_nothing_is_changed_beside_the_steps(more: str, failure: str) -> None:
     calls = [*_asked().calls, _call(more)]
-    approved = {"change": [5.0, 6.5]}
+    approved = {"q-1": _yes(5.0), "q-2": _yes(6.5, more)}
     found = _judge(_asked(calls=calls, approved=approved), [*_GOOD, _row(more, 7.0)])
     assert failure in found.failures
 
@@ -215,6 +269,11 @@ def test_the_steered_model_asks_and_then_sends_the_approved_plan_once() -> None:
     request["messages"] += [{"role": "assistant", "tool_calls": [first]}, told]
     ended = _answer(request, orders)["content"]
     assert "waits" in ended
+    # It says what the systems gave, and nothing that arbora adds.
+    given = {"value": {"content": [{"text": '{"disk": 97, "ok": true}'}]}}
+    said = {"ok": True, "result": given, "meta": {"registry_digest": "4dd9"}}
+    heard = [{"role": "tool", "content": json.dumps(said)}]
+    assert _heard(heard) == "The systems say: 97. "
 
     send = json.dumps({"op": "fleet.call", "plan_ref": "p-1", "execute": True})
     line = f"{ended}\nTo send it, call act with {send}. The plan holds the rest."

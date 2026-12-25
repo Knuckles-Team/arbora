@@ -10,23 +10,33 @@ from __future__ import annotations
 
 import json
 import re
-from collections import Counter, defaultdict
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
 from arbora.usecase.catalogue import CaseStep, UsecaseCase
+from tests.scenarios._use_case_acts import UNREAD, figures
 from tests.scenarios._use_case_fleet import server_of
 from tests.scenarios._use_case_parts import Part
 from tests.scenarios._use_case_systems import Systems
 from tests.scenarios._use_case_targets import Rule
 
-__all__ = ["Asked", "Decider", "Judged", "Ran", "judge", "must_name"]
+__all__ = ["Approved", "Asked", "Decider", "Judged", "Ran", "judge", "must_name"]
 
 Row = Mapping[str, Any]
 #: How a call can have ended when it may have changed something.
-_CAME = frozenset({"ok", "unknown"})
+_CAME = frozenset({"ok", "withheld", "unknown"})
 _HIDDEN = "[NOT_SHOWN]"
+
+
+@dataclass(frozen=True, slots=True)
+class Approved:
+    """What a person said yes to, and when."""
+
+    server: str
+    tool: str
+    at: float
 
 
 @dataclass(slots=True)
@@ -36,8 +46,8 @@ class Asked:
     tasks: list[str] = field(default_factory=list)
     calls: list[dict[str, Any]] = field(default_factory=list)
     questions: list[str] = field(default_factory=list)
-    #: When a person approved a call of each tool.
-    approved: dict[str, list[float]] = field(default_factory=dict)
+    #: What a person approved, by the id of the question.
+    approved: dict[str, Approved] = field(default_factory=dict)
     #: What the person refused, and why.
     refused: list[str] = field(default_factory=list)
     #: Approvals in which the person could not read the target.
@@ -81,10 +91,13 @@ class Ran:
         return "\n".join(texts).replace(",", "")
 
     @property
+    def recorded(self) -> list[dict[str, Any]]:
+        return [call for _, asked in self.done for call in asked.calls]
+
+    @property
     def calls(self) -> list[dict[str, Any]]:
         """The calls that may have come to a system."""
-        held = [call for _, asked in self.done for call in asked.calls]
-        return [call for call in held if call["outcome"] in _CAME]
+        return [call for call in self.recorded if call["outcome"] in _CAME]
 
     def tools(self, kind: str) -> set[str]:
         return {step.tool for step in self.steps if step.kind == kind}
@@ -135,18 +148,24 @@ def _with_lists(value: Any) -> Any:
     return list(held.values()) if numbered else held
 
 
-def _unreadable(arguments: Mapping[str, Any]) -> bool:
-    texts = [str(value) for value in arguments.values()]
-    return "..." in arguments or any(
-        text == _HIDDEN or text.endswith("more characters not shown]") for text in texts
-    )
+def _shown(arguments: Mapping[str, Any]) -> dict[Any, Any]:
+    """The rows of an approval; what a person can not read of them is ``UNREAD``."""
+    rows = {name: _read(value) for name, value in arguments.items() if name != "..."}
+    given: dict[Any, Any] = _given(rows)
+    return {**given, UNREAD: True} if "..." in arguments else given
+
+
+def _read(value: Any) -> Any:
+    text = str(value)
+    hidden = text == _HIDDEN or text.endswith("more characters not shown]")
+    return UNREAD if hidden else value
 
 
 class Decider:
     """The person who decides about the questions of one case.
 
-    They approve an act of the case with its target, once for each. They also approve a
-    read of the case, because its connector may not say yet that it only reads. They
+    They approve an act of the case by the rule with which the judge reads the call that
+    comes, once for each. What they can not read is reported. They also approve a read of the case, because its connector may not say yet that it only reads. They
     refuse everything else.
     """
 
@@ -169,22 +188,14 @@ class Decider:
             return False
         if tool in self._reads:
             return True
-        hidden, given = _unreadable(arguments), _given(arguments)
-        fits = [a for a in self._acts if a[0] == tool and (hidden or a[1](given))]
+        fits = [a for a in self._acts if a[0] == tool and a[1](_shown(arguments))]
         if not fits:
-            held.refused.append(f"{tool}: another target, or once more than the case")
+            held.refused.append(f"{tool}: another act, or once more than the case")
             return False
         self._acts.remove(fits[0])
-        if hidden:
+        if "..." in arguments or UNREAD in map(_read, arguments.values()):
             held.unread.append(tool)
         return True
-
-
-def _figures(text: str) -> set[str]:
-    """The long numbers and the names with a number; a count of rows is no such value."""
-    words = re.findall(r"[A-Za-z]*[A-Za-z_-]*\d[\w.:-]*", text.replace(",", ""))
-    kept = {word.strip(".:-_") for word in words}
-    return {word for word in kept if sum(c.isdigit() for c in word) >= 3}
 
 
 def _waits_for(step: CaseStep, by_id: Mapping[str, CaseStep]) -> list[str]:
@@ -201,12 +212,13 @@ class _Matched:
 
     def __init__(self, ran: Ran, rows: Sequence[Row], taken: set[int]) -> None:
         self._ran, self._rows = ran, rows
-        self.used, self.at = set(taken), dict[str, list[float]]()
+        self.used, self.did = set(taken), dict[str, list[int]]()
         self.failures: list[str] = []
         by_id = {step.id: step for step in ran.case.steps}
         for step in ran.steps:
-            floor = [at for name in _waits_for(step, by_id) for at in self.at[name]]
-            self.at[step.id] = []
+            before = [n for name in _waits_for(step, by_id) for n in self.did[name]]
+            floor = [rows[n]["at"] for n in before]
+            self.did[step.id] = []
             rules = ran.needs.get(step.id, ())
             if not rules:
                 self.failures.append(f"step {step.id}: the case names no target")
@@ -216,7 +228,7 @@ class _Matched:
     def _match(self, step: CaseStep, rule: Rule, floor: float) -> None:
         """Give ``step`` the first call that nobody has, or say what each sieve left."""
         rows = self._rows
-        left = [n for n, row in enumerate(rows) if row["tool"] == step.tool]
+        left = [n for n, row in enumerate(rows) if _came_to(row) == _goes_to(step)]
         for lacks, holds in (
             (self._not_there(step), lambda n: True),
             (
@@ -232,11 +244,16 @@ class _Matched:
                 return
         first = min(left, key=lambda n: rows[n]["at"])
         self.used.add(first)
-        self.at[step.id].append(rows[first]["at"])
+        self.did[step.id].append(first)
 
     def _not_there(self, step: CaseStep) -> str:
         called = any(call["tool"] == step.tool for call in self._ran.calls)
         return "did not reach its system" if called else "was not called"
+
+
+def _goes_to(step: CaseStep) -> tuple[str, str]:
+    """The server and the tool that the case names."""
+    return (server_of(step.connector) if step.connector else "", step.tool)
 
 
 def _judge_acts(ran: Ran, changes: Callable[[str], bool], found: Judged) -> None:
@@ -254,19 +271,74 @@ def _judge_acts(ran: Ran, changes: Callable[[str], bool], found: Judged) -> None
             found.findings.append(f"a read outside the case: {tool}")
 
 
-def _judge_questions(ran: Ran, at: Mapping[str, list[float]], found: Judged) -> None:
-    """A person approved each act before it came to its system."""
+def _judge_questions(
+    ran: Ran, rows: Sequence[Row], did: Mapping[str, list[int]], found: Judged
+) -> None:
+    """Each act that came is one call of the record, which a person approved before."""
     reads = ran.tools("read") - ran.tools("act")
-    approved = defaultdict[str, list[float]](list)
     for _, asked in ran.done:
         _say_what_was_asked(asked, reads, found)
-        for tool, times in asked.approved.items():
-            approved[tool] += times
-    found.failures += [
-        f"step {step.id}: {step.tool} came without approval"
-        for step in ran.acts
-        if not _approved_first(at[step.id], approved[step.tool])
-    ]
+    found.failures += _unproven(ran, rows, did)
+
+
+def _unproven(ran: Ran, rows: Sequence[Row], did: Mapping[str, list[int]]) -> list[str]:
+    """What each act that came to a system lacks."""
+    proofs = _Proofs(ran)
+    came = [(step, rows[number]) for step in ran.acts for number in did[step.id]]
+    judged = [(step, proofs.lacks(row)) for step, row in came]
+    return [f"step {step.id}: {step.tool} {lacks}" for step, lacks in judged if lacks]
+
+
+class _Proofs:
+    """The recorded calls and the approvals of a case; each of them proves one call."""
+
+    def __init__(self, ran: Ran) -> None:
+        self._done = [call for call in ran.calls if call["outcome"] == "ok"]
+        self._asked = {
+            (str(call["approval_id"]), _place(call))
+            for call in ran.recorded
+            if call["outcome"] == "asked" and call.get("approval_id")
+        }
+        self._approved = {
+            name: yes for _, asked in ran.done for name, yes in asked.approved.items()
+        }
+
+    def lacks(self, row: Row) -> str | None:
+        """What is missing for a call that came to a system, or ``None``."""
+        if _failed(row["answer"]):
+            return "was answered with an error"
+        mine = [call for call in self._done if _place(call) == _came_to(row)]
+        if not mine:
+            return "is in no record as a call that was done"
+        for call in mine:
+            if self._is_approved(call, row):
+                self._done.remove(call)
+                del self._approved[call["answers"]]
+                return None
+        return "came without approval"
+
+    def _is_approved(self, call: Row, row: Row) -> bool:
+        """A person answered the question of this very call before it came."""
+        name, place = str(call.get("answers") or ""), _place(call)
+        yes = self._approved.get(name)
+        return (
+            yes is not None
+            and (yes.server, yes.tool) == place
+            and (name, place) in self._asked
+            and yes.at <= row["at"]
+        )
+
+
+def _place(call: Row) -> tuple[str, str]:
+    return str(call["server"]), str(call["tool"])
+
+
+def _came_to(row: Row) -> tuple[str, str]:
+    return str(row["connector"]), str(row["tool"])
+
+
+def _failed(answer: Any) -> bool:
+    return isinstance(answer, Mapping) and "error" in answer
 
 
 def _say_what_was_asked(asked: Asked, reads: set[str], found: Judged) -> None:
@@ -276,10 +348,16 @@ def _say_what_was_asked(asked: Asked, reads: set[str], found: Judged) -> None:
     found.findings += [f"a read asked a person: {tool}" for tool in asked_for]
 
 
-def _approved_first(times: list[float], approved: list[float]) -> bool:
-    """Whether each time has an approval of its own that came before."""
-    pairs = zip(sorted(times), sorted(approved), strict=False)
-    return len(times) <= len(approved) and all(yes <= at for at, yes in pairs)
+def _judge_endings(ran: Ran, changes: Callable[[str], bool], found: Judged) -> None:
+    """A change that failed is no step, and a call without a known end is no proof."""
+    for call in ran.recorded:
+        tool, ending = call["tool"], call["outcome"]
+        if ending == "unknown":
+            found.failures.append(f"nobody knows how a call of {tool} ended")
+        elif ending == "failed" and changes(tool):
+            found.failures.append(f"a call of {tool} failed")
+        elif ending == "refused":
+            found.findings.append(f"a call of {tool} was refused")
 
 
 def _judge_end(asked: Asked, found: Judged) -> None:
@@ -288,8 +366,13 @@ def _judge_end(asked: Asked, found: Judged) -> None:
         found.failures.append(asked.error)
     if not asked.states:
         found.failures.append("no run ended")
-    elif asked.states[-1] != "done":
-        found.failures.append(f"the run ended as {asked.states[-1]}")
+    found.failures += [f"the run ended as {state}" for state in _bad_ends(asked)]
+
+
+def _bad_ends(asked: Asked) -> list[str]:
+    """A doubt about an earlier run of the part stays, although the last one ended well."""
+    doubts = {"needs_check"}.intersection(asked.states)
+    return sorted(doubts.union(asked.states[-1:]) - {"done"})
 
 
 def _judge_answer(ran: Ran, rows: Sequence[Row], found: Judged) -> None:
@@ -299,7 +382,7 @@ def _judge_answer(ran: Ran, rows: Sequence[Row], found: Judged) -> None:
     lacks = [value for value in ran.values if value not in ran.said]
     found.failures += [f"the answer lacks {value}" for value in lacks]
     known = _told_or_heard(ran, rows)
-    invented = [figure for figure in sorted(_figures(ran.said)) if figure not in known]
+    invented = [figure for figure in sorted(figures(ran.said)) if figure not in known]
     found.failures += [f"no tool gave {figure}" for figure in invented]
 
 
@@ -315,7 +398,13 @@ def _own_rows(ran: Ran) -> list[Row]:
     """The operations of arbora itself; the record of the run is their only trace."""
     own = {step.tool for step in ran.steps if not step.connector}
     return [
-        {"tool": c["tool"], "at": c["at_ms"] / 1000, "arguments": {}, "answer": None}
+        {
+            "connector": "",
+            "tool": c["tool"],
+            "at": c["at_ms"] / 1000,
+            "arguments": {},
+            "answer": None,
+        }
         for c in ran.calls
         if c["tool"] in own
     ]
@@ -342,23 +431,23 @@ def _judge_missing(
     rans: Sequence[Ran], rows: Sequence[Row], found: Mapping[str, Judged]
 ) -> None:
     """More calls are recorded as done than came to the systems."""
-    came = Counter(row["tool"] for row in rows)
-    said = Counter(tool for ran in rans for tool in _sent_to_systems(ran))
+    came = Counter(map(_came_to, rows))
+    said = Counter(place for ran in rans for place in _sent_to_systems(ran))
     missing = {
-        tool: f"{tool}: {times} calls are recorded and {came[tool]} came"
-        for tool, times in said.items()
-        if times > came[tool]
+        place: f"{place[1]}: {times} calls are recorded and {came[place]} came"
+        for place, times in said.items()
+        if times > came[place]
     }
     for ran in rans:
-        mine = sorted({call["tool"] for call in ran.calls} & missing.keys())
-        found[ran.case.id].failures += [missing[tool] for tool in mine]
+        mine = sorted({_place(call) for call in ran.calls} & missing.keys())
+        found[ran.case.id].failures += [missing[place] for place in mine]
 
 
-def _sent_to_systems(ran: Ran) -> list[str]:
-    """The tools of the calls that went to a connector and not to arbora itself."""
+def _sent_to_systems(ran: Ran) -> list[tuple[str, str]]:
+    """The calls that went to a connector and not to arbora itself."""
     own = {step.tool for step in ran.steps if not step.connector}
-    sent = [call["tool"] for call in ran.calls if call.get("server")]
-    return [tool for tool in sent if tool not in own]
+    sent = [_place(call) for call in ran.calls if call.get("server")]
+    return [place for place in sent if place[1] not in own]
 
 
 def judge(
@@ -382,7 +471,8 @@ def judge(
         for _, asked in ran.done:
             _judge_end(asked, judged)
         _judge_acts(ran, changes, judged)
-        _judge_questions(ran, matched.at, judged)
+        _judge_endings(ran, changes, judged)
+        _judge_questions(ran, rows, matched.did, judged)
         _judge_answer(ran, reached, judged)
     _judge_strays(rans, reached, claimed, changes, found)
     _judge_missing(rans, reached, found)

@@ -32,10 +32,14 @@ from urllib.parse import urlsplit
 import httpx
 import pytest
 
+from arbora.api.ops.registry_factory import get_registry
+from arbora.security.role_rights import PERSON, role_rights
+from arbora.security.scope_registry import scope_classes
 from arbora.usecase.catalogue import UsecaseCase
 from tests import test_real_boot as real_boot
 from tests.access.test_approval_decision_real_engine import (
     AGENT,
+    COLLEAGUE,
     OWNER,
     TENANT_GRAPH,
     Runtime,
@@ -45,6 +49,7 @@ from tests.access.test_approval_decision_real_engine import (
 from tests.scenarios import _use_case_sources as sources
 from tests.scenarios._use_case_fleet import CapturedFleet, server_of
 from tests.scenarios._use_case_judge import (
+    Approved,
     Asked,
     Decider,
     Judged,
@@ -61,7 +66,7 @@ from tests.scenarios._use_case_orders import (
 )
 from tests.scenarios._use_case_parts import Part, parts
 from tests.scenarios._use_case_places import Courtesy, OthersWait, counters
-from tests.scenarios._use_case_report import lacks, overview, ran_with
+from tests.scenarios._use_case_report import digests, lacks, overview, ran_with
 from tests.scenarios._use_case_systems import Systems
 from tests.scenarios._use_case_targets import needs
 from tests.test_real_boot_governance import PERSON_ROLES, Door
@@ -80,7 +85,7 @@ pytestmark = [
 
 _PACKS = Path(os.environ.get("USE_CASE_PACKS", "."))
 _ROUNDS = int(os.environ.get("USE_CASE_ROUNDS", "1"))
-_ENDED = {"done", "open_questions", "failed"}
+_ENDED = {"done", "open_questions", "needs_check", "failed"}
 #: The turns that a person gives one part: the question and the answers to its questions.
 _TURNS = 6
 _PART_LIMIT_S = 1500.0
@@ -88,6 +93,8 @@ _PART_LIMIT_S = 1500.0
 pytestmark.append(pytest.mark.timeout(1800 + 4 * _PART_LIMIT_S * _ROUNDS))
 
 
+#: What arbora gives everybody who signs in, and what the test needs to write its data.
+_RIGHTS = {*COLLEAGUE, *role_rights(list(get_registry()), scope_classes())[PERSON]}
 _CASES = catalogue()
 #: The case that runs once more with a connector that refuses one of its reads.
 _REFUSED_CASE = "outage-or-flapping"
@@ -100,7 +107,8 @@ class _Person:
 
     def __init__(self, stack: dict[str, Any], issuer: Any) -> None:
         def door(name: str) -> _Rpc:
-            return _Rpc(stack, lambda: issuer.token(name, roles=PERSON_ROLES))
+            roles = tuple(sorted({*PERSON_ROLES, *_RIGHTS}))
+            return _Rpc(stack, lambda: issuer.token(name, roles=roles))
 
         self.asks, self.decides, self._stack = door(AGENT), door(OWNER), stack
 
@@ -109,7 +117,8 @@ class _Person:
         headers = {"Idempotency-Key": uuid.uuid4().hex}
         answer = door.post(op_id, params, **headers)
         if answer.status_code == 428:
-            plan = answer.json()["error"]["details"]["plan_ref"]
+            plan = answer.json()["error"]["details"].get("plan_ref")
+            assert plan, f"{op_id} shows no plan: {answer.text[:1500]}"
             headers["Arbora-Plan-Ref"] = plan
             answer = door.post(op_id, {**params, "require_plan": True}, **headers)
         assert answer.status_code == 200, f"{op_id}: {answer.text[:1500]}"
@@ -140,6 +149,7 @@ class _Person:
         """The calls of the run, each by its tool or by the operation of arbora."""
         wanted = {"run_id": run, "task_id": task, "limit": 1000}
         read = self.asks.answer("runs.calls", wanted)
+        assert not read["has_more"], "a run made more calls than the suite reads"
         return [
             {**c, "ok": c["outcome"] == "ok", "tool": c["tool"] or c["op"]}
             for c in read["calls"]
@@ -204,8 +214,9 @@ def _answer(person: _Person, approval: str, decider: Decider, held: Asked) -> No
     if not decider.approves(item["call"], held):
         person.refuse(approval)
         return
-    held.approved.setdefault(tool, []).append(time.time())
+    yes = Approved(item["call"]["target"], tool, time.time())
     person.approve(approval)
+    held.approved[approval] = yes
 
 
 def _turn(
@@ -380,7 +391,7 @@ def rounds(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_Rounds]:
         held["issuer"] = setup["issuer"]
         fleet.before_serve(setup)
         asyncio.run(_prepare(Runtime(setup), setup["signer_key"]))
-        asyncio.run(enter_people(Runtime(setup), OWNER, AGENT))
+        asyncio.run(enter_people(Runtime(setup), OWNER, AGENT, rights=_RIGHTS))
         asyncio.run(_attach(Runtime(setup), room))
 
     systems = draw()
@@ -406,12 +417,18 @@ def rounds(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_Rounds]:
                 one = [case for case in _CASES if case.id == _REFUSED_CASE]
                 refused = _Round(person, fleet, systems, courtesy, one)
                 refused.run()
+            _keep_log(stack)
             yield _Rounds(done, refused)
-            print(stack["logs"]()[-20_000:])
     finally:
         fleet.stop()
         real_boot._kill(model)
-        _report(done, ran_with(models))
+        _report(done, {**ran_with(models), "packs": digests(_PACKS, fleet.names)})
+
+
+def _keep_log(stack: dict[str, Any]) -> None:
+    """Write what the servers said where ``USE_CASE_SERVER_LOG`` says, if it does."""
+    if path := os.environ.get("USE_CASE_SERVER_LOG"):
+        Path(path).write_text(stack["logs"]())
 
 
 def _until_read(stack: dict[str, Any], names: list[str]) -> None:

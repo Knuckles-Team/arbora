@@ -6,7 +6,7 @@ import hashlib
 import json
 import os
 import subprocess
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import asdict
 from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path
@@ -15,7 +15,7 @@ from urllib.parse import unquote, urlsplit
 
 from tests.scenarios._use_case_judge import Judged, Ran
 
-__all__ = ["lacks", "overview", "ran_with"]
+__all__ = ["digests", "lacks", "overview", "ran_with"]
 
 _PACKAGES = ("medulla", "meristem", "scion-sdk")
 _ROOT = Path(__file__).resolve().parents[2]
@@ -62,6 +62,14 @@ def ran_with(models: str) -> dict[str, Any]:
         "models": [entry["id"] for entry in json.loads(models)],
         "arbora": {"commit": _git("rev-parse", "HEAD"), "changed": bool(changed)},
         **{name: _package(name) for name in _PACKAGES},
+    }
+
+
+def digests(packs: Path, names: Iterable[str]) -> dict[str, str]:
+    """The digest of each pack that was served, by the name of its connector."""
+    return {
+        name: hashlib.sha256((packs / f"{name}.gz").read_bytes()).hexdigest()
+        for name in sorted(names)
     }
 
 

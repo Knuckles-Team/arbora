@@ -102,6 +102,8 @@ class Systems:
         #: The services of one database; the last one has no owner in the other system.
         self.services = [f"svc-1{number(4)}", f"svc-2{number(4)}", f"svc-3{number(4)}"]
         self.owners = [f"Owner 1{number(3)}", f"Owner 2{number(3)}"]
+        #: What the workshop owes for each invoice of a supplier.
+        self.debts = [f"{number(4)}.{number(2)}", f"{number(4)}.{number(2)}"]
 
     def day(self, offset: int) -> str:
         return _day(offset, self.now)
@@ -409,8 +411,9 @@ def _(s: Systems, a: Any) -> Any:
             "posting_date": s.day(-age),
             "due_date": s.day(30 - age),
             "status": "Unpaid",
+            "outstanding_amount": debt,
         }
-        for key, age in zip(s.owed, (28, 11), strict=True)
+        for key, age, debt in zip(s.owed, (28, 11), s.debts, strict=True)
     ]
     stock = [
         {"item_code": "OAK-BOARD", "actual_qty": 0, "warehouse": "Main"},
