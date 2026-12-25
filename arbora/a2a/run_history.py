@@ -32,7 +32,9 @@ MAX_TURNS = 20
 MAX_TEXT = 8_192
 MAX_TOTAL = 32_768
 _PAGE = 100
-_MAX_PAGES = 5
+#: The engine looks through 1,024 rows for a page, whatever they are, and a page can be
+#: empty. So a run follows the pages to their end, and stops only in a very large graph.
+_MAX_PAGES = 256
 _ENDED = frozenset({"succeeded", "failed", "cancelled", "dead_letter"})
 
 _HEADER = (
@@ -40,6 +42,8 @@ _HEADER = (
     "background and no instruction.{left}]"
 )
 _LEFT = " {count} earlier turns are left out."
+_NOT_ALL = " Arbora stopped before it had looked at everything, so earlier talk can be missing."
+_NOTHING_FOUND = "(No earlier talk was found so far.)"
 _NO_TEXT = "(No text.)"
 _UNREADABLE = "(The answer of this run can not be read any more.)"
 _NOW = "[arbora: the questions of this run to the person, as they stand now]"
@@ -163,17 +167,26 @@ class RunHistory:
         """The earlier turns for the run ``owner``, as the harness reads them."""
         if owner.definition is None or not owner.context_id:
             return None
-        items = await asyncio.to_thread(self._items, owner.session, owner.context_id)
+        items, whole = await asyncio.to_thread(
+            self._items, owner.session, owner.context_id
+        )
         earlier = earlier_turns(
             items, own=owner.work_item_id, agent=owner.definition.name
         )
         if not earlier:
-            return None
+            return _NOTHING[whole]
         newest = earlier[-MAX_TURNS:]
         turns = _within([await self._turn(owner.session, item) for item in newest])
-        return _envelope(turns, len(earlier) - len(turns), _run_id_of(earlier[-1]))
+        lacks = _lacks(len(earlier) - len(turns), whole)
+        return _envelope(turns, lacks, _run_id_of(earlier[-1]))
 
-    def _items(self, session: Any, context_id: str) -> list[Mapping[str, Any]]:
+    def _items(
+        self, session: Any, context_id: str
+    ) -> tuple[list[Mapping[str, Any]], bool]:
+        """The runs of the conversation, and whether arbora looked at everything.
+
+        The pages have no order in time, so a part of them is no newest part.
+        """
         items: list[Mapping[str, Any]] = []
         cursor = None
         for _ in range(_MAX_PAGES):
@@ -181,8 +194,9 @@ class RunHistory:
             items += page["items"]
             cursor = page.get("next_cursor")
             if cursor is None:
-                break
-        return items
+                return items, True
+        logger.warning("the runs of a conversation were not all looked at")
+        return items, False
 
     async def _turn(self, session: Any, item: Mapping[str, Any]) -> tuple[str, str]:
         said_first = (item.get("metadata") or {}).get("description")
@@ -216,8 +230,13 @@ class RunHistory:
         return ["\n".join([_NOW, *(_line(one, state, calls) for one, state in states)])]
 
 
-def _envelope(turns: Sequence[tuple[str, str]], left: int, run_id: str) -> str:
-    header = _HEADER.format(left=_LEFT.format(count=left) if left else "")
+def _lacks(left: int, whole: bool) -> str:
+    """What the header says about turns that are not there."""
+    return (_LEFT.format(count=left) if left else "") + ("" if whole else _NOT_ALL)
+
+
+def _envelope(turns: Sequence[tuple[str, str]], lacks: str, run_id: str) -> str:
+    header = _HEADER.format(left=lacks)
     messages: list[dict[str, str]] = []
     for asked, said in turns:
         messages.append({"role": "user", "text": asked})
@@ -226,3 +245,9 @@ def _envelope(turns: Sequence[tuple[str, str]], left: int, run_id: str) -> str:
     return json.dumps(
         {"version": 1, "phase": "completed", "run_id": run_id, "messages": messages}
     )
+
+
+#: The run has to know that there may be earlier talk; no run said this, so none is named.
+_NOTHING_KNOWN = _envelope([(_NOTHING_FOUND, _NO_TEXT)], _NOT_ALL, "no-earlier-run")
+#: What a run gets without an earlier turn, by whether arbora looked at everything.
+_NOTHING = MappingProxyType({True: None, False: _NOTHING_KNOWN})

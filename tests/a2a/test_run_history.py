@@ -109,6 +109,39 @@ async def test_the_talk_is_bounded_and_says_what_is_left_out() -> None:
     assert sum(map(len, texts)) < MAX_TOTAL + 1_000
 
 
+def _paged(history: RunHistory, *pages: list[dict[str, Any]]) -> None:
+    """Let the engine answer with these pages, one after the other."""
+
+    def page(*_a: Any, cursor: str | None, limit: int) -> dict[str, Any]:
+        at = int(cursor or 0)
+        more = str(at + 1) if at + 1 < len(pages) else None
+        return {"items": pages[at], "next_cursor": more}
+
+    history._list_page = page
+
+
+async def test_the_runs_are_found_behind_empty_pages() -> None:
+    """The engine counts every kind of row, so a page without a run is no end."""
+    history = _history([])
+    _paged(history, *([] for _ in range(6)), [_item("b", 2)], [], [_item("a", 1)])
+    texts = await _texts(history)
+    assert texts[1:] == ["answer a", "asked b", "answer b"]
+    assert "can be missing" not in texts[0]
+
+
+async def test_a_run_knows_when_not_everything_was_looked_at(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(run_history, "_MAX_PAGES", 2)
+    history = _history([])
+    _paged(history, [_item("a", 1)], [], [_item("b", 2)])
+    texts = await _texts(history)
+    assert "can be missing" in texts[0] and texts[1] == "answer a"
+    _paged(history, [], [], [_item("b", 2)])
+    texts = await _texts(history)
+    assert "can be missing" in texts[0] and "No earlier talk was found" in texts[0]
+
+
 async def test_secrets_are_masked_like_in_a_transcript(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
