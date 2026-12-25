@@ -16,7 +16,10 @@ from types import SimpleNamespace
 from typing import Any
 from urllib.parse import unquote
 
-from arbora.api.domain.agent_host.agent_refusal import AgentStartRefused
+from arbora.api.domain.agent_host.agent_refusal import (
+    AgentStartRefused,
+    template_refusal,
+)
 from arbora.builtin_agents.content import with_skill
 from arbora.run_origin import in_agent_run
 from arbora.security.actor_context import ActorType
@@ -42,12 +45,6 @@ TEMPLATE_TOOLS = ("find", "act")
 #: Up to so many tools are named in the instructions; more are only found by search.
 _NAMED_TOOLS = 40
 _CALL = "call "
-#: Why the engine says that no agent can be made of a template.
-_BLOCKED = {
-    "prompt_arguments": "agent_needs_arguments",
-    "no_tool": "agent_without_tools",
-    "no_skill": "agent_without_skill",
-}
 _TOOLS_TEXT = """
 # Your tools
 
@@ -112,7 +109,7 @@ class TemplateStarts:
         entry = _startable(
             await self._library.ask("AgentTemplate", op, tenant), template_id
         )
-        connector = _connector(entry)
+        connector = str(entry["origin"]["connector"])
         self._require_connector(connector)
         base = entry["base"]
         skills = {
@@ -148,21 +145,10 @@ def _startable(entry: Any, template_id: str) -> Mapping[str, Any]:
         raise AgentStartRefused("agent_template_not_found")
     if not isinstance(entry, Mapping) or entry.get("template_id") != template_id:
         raise AgentStartRefused("agent_check_unavailable")
-    if entry.get("lifecycle") != "published":
-        raise AgentStartRefused("agent_removed")
-    blocked = entry.get("blocked")
-    if blocked:
-        raise AgentStartRefused(_BLOCKED.get(str(blocked), "agent_not_startable"))
+    refused = template_refusal(entry)
+    if refused:
+        raise AgentStartRefused(refused)
     return entry
-
-
-def _connector(entry: Mapping[str, Any]) -> str:
-    origin = entry.get("origin")
-    connector = origin.get("connector") if isinstance(origin, Mapping) else None
-    if not isinstance(connector, str) or not connector:
-        # A template that somebody wrote by hand names no pack that arbora could prove.
-        raise AgentStartRefused("agent_connector_not_proven")
-    return connector
 
 
 def _conduct(base: Mapping[str, Any]) -> Mapping[str, Any]:

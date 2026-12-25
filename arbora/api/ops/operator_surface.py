@@ -35,6 +35,7 @@ from arbora.api.ops.engine_calls import engine_send, engine_send_as_process
 from arbora.api.ops.knowledge import EngineReply
 from arbora.api.ops.nested_invoke import connector_answer, invoke_registered
 from arbora.api.ops.role_settings import role_setting
+from arbora.api.ops.template_view import template_details, template_row
 from arbora.api.registry import Effect, OpSpec, Verb
 from arbora.core.agent_names import with_own_work
 
@@ -177,11 +178,16 @@ def _maintain(_ctx: Any, params: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def _template_page(answer: Any) -> dict[str, Any]:
+    page = _page(answer, "templates")
+    return {**page, "templates": [template_row(row) for row in page["templates"]]}
+
+
 def _template_get(answer: Any, params: Mapping[str, Any]) -> dict[str, Any]:
     entry = answer.get("entry", answer) if isinstance(answer, Mapping) else None
     if not isinstance(entry, Mapping) or not entry.get("template_id"):
         raise OperationRefused("NOT_FOUND")
-    return {"value": dict(entry)}
+    return {"value": template_details(entry)}
 
 
 def _instantiate(ctx: Any, params: Mapping[str, Any]) -> dict[str, Any]:
@@ -263,7 +269,7 @@ _ENGINE: Mapping[str, Engine] = MappingProxyType(
                     },
                 }
             },
-            lambda answer, p: _page(answer, "templates"),
+            lambda answer, p: _template_page(answer),
             models=("AgentTemplateOpList",),
         ),
         "roles.templates.get": Engine(

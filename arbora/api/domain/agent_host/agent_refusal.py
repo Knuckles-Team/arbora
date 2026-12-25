@@ -8,7 +8,12 @@ from typing import Any
 
 from arbora.api.invoke.pipeline import OperationRefused
 
-__all__ = ["AgentStartRefused", "refusal_sentence", "refuse_named_workflow"]
+__all__ = [
+    "AgentStartRefused",
+    "refusal_sentence",
+    "refuse_named_workflow",
+    "template_refusal",
+]
 
 _TEXT: Mapping[str, str] = MappingProxyType(
     {
@@ -54,6 +59,16 @@ _IN_A_MOMENT: Mapping[str, tuple[str, Mapping[str, Any]]] = MappingProxyType(
 )
 
 
+#: Why the engine says that no agent can be made of a template.
+_BLOCKED: Mapping[str, str] = MappingProxyType(
+    {
+        "prompt_arguments": "agent_needs_arguments",
+        "no_tool": "agent_without_tools",
+        "no_skill": "agent_without_skill",
+    }
+)
+
+
 class AgentStartRefused(OperationRefused):
     """An agent that may not start; ``reason`` is a closed code with a plain text."""
 
@@ -68,6 +83,19 @@ class AgentStartRefused(OperationRefused):
 def refusal_sentence(reason: str) -> str | None:
     """The plain text of a closed start refusal, ``None`` for any other code."""
     return _TEXT.get(reason)
+
+
+def template_refusal(entry: Mapping[str, Any]) -> str | None:
+    """Why no run starts from this template, as far as the entry itself says it."""
+    if entry.get("lifecycle") != "published":
+        return "agent_removed"
+    if entry.get("blocked"):
+        return _BLOCKED.get(str(entry["blocked"]), "agent_not_startable")
+    origin = entry.get("origin")
+    if not (isinstance(origin, Mapping) and origin.get("connector")):
+        # A template that somebody wrote by hand names no pack that arbora could prove.
+        return "agent_connector_not_proven"
+    return None
 
 
 def refuse_named_workflow(metadata: Mapping[str, Any], *keys: str) -> None:

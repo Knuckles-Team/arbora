@@ -10,6 +10,7 @@ import pytest
 from arbora.api.errors import EngineRefusal
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import operator_surface as surface
+from arbora.api.ops.template_view import template_row
 from tests.api._engine_double import EngineDouble, context
 
 _OPS = {op.id: op for op in surface.operations()}
@@ -35,7 +36,9 @@ async def test_templates_list_reads_engine_library_and_fails_closed(
     )
     engine.install(surface)
     page = await surface.handle_engine(context(), {"limit": 10, "cursor": None}, listed)
-    assert page == {"templates": [{"template_id": "t1"}], "next_cursor": "c2"}
+    [row] = page["templates"]
+    assert row["template_id"] == "t1"
+    assert page["next_cursor"] == "c2"
     assert engine.sent[0][1]["op"]["request"]["tenant_id"] == "tenant:one"
     got = await surface.handle_engine(
         context(), {"template_id": "t1"}, _OPS["roles.templates.get"]
@@ -46,6 +49,62 @@ async def test_templates_list_reads_engine_library_and_fails_closed(
             context(), {"template_id": "nope"}, _OPS["roles.templates.get"]
         )
     assert unknown.value.code == "NOT_FOUND"
+
+
+def _template(**changed: Any) -> dict[str, Any]:
+    pins = [{"component_id": f"mcp:shop/tool/t{n}"} for n in range(1000)]
+    rules = {"never": ["call t1", "promise a price"], "approval_required": ["call t2"]}
+    return {
+        "template_id": "shop/clerk",
+        "title": "Clerk",
+        "goal": "Answers questions about orders.",
+        "lifecycle": "published",
+        "origin": {"source": "connector_pack", "connector": "shop"},
+        "missing_tools": ["t_old"],
+        "base": {
+            "tools": pins,
+            "skills": [],
+            "runtime": {"conduct": {"guardrails": rules}},
+        },
+        **changed,
+    }
+
+
+@pytest.mark.spec("ARBORA-OPS-R917.1")
+def test_a_row_says_whether_the_agent_starts_and_what_is_only_told() -> None:
+    row = template_row(_template())
+    assert "base" not in row
+    assert (row["title"], row["missing_tools"]) == ("Clerk", ["t_old"])
+    start = row["start"]
+    assert (start["connector"], start["tools"]) == ("shop", 1000)
+    assert (start["startable"], start["reason"], start["message"]) == (True, None, None)
+    assert start["only_told"] == {"never": ["promise a price"], "approval_required": []}
+
+
+@pytest.mark.spec("ARBORA-OPS-R917.1")
+@pytest.mark.parametrize(
+    ("changed", "reason"),
+    [
+        ({"blocked": "no_tool"}, "agent_without_tools"),
+        ({"blocked": "prompt_arguments"}, "agent_needs_arguments"),
+        ({"blocked": "a_new_word"}, "agent_not_startable"),
+        ({"lifecycle": "retired"}, "agent_removed"),
+        ({"origin": {"source": "request"}}, "agent_connector_not_proven"),
+        ({"base": None, "origin": 7}, "agent_connector_not_proven"),
+    ],
+)
+def test_a_row_that_does_not_start_says_why(
+    changed: dict[str, Any], reason: str
+) -> None:
+    start = template_row(_template(**changed))["start"]
+    assert (start["startable"], start["reason"]) == (False, reason)
+    assert start["message"].endswith(".")
+
+
+@pytest.mark.spec("ARBORA-OPS-R917.1")
+@pytest.mark.parametrize("odd", [None, "text", 7, [], {"base": {"tools": "x"}}])
+def test_an_odd_row_never_fails_the_page(odd: Any) -> None:
+    assert template_row(odd)["start"]["startable"] is False
 
 
 @pytest.mark.spec("ARBORA-OPS-R917.2")
