@@ -217,12 +217,13 @@ def test_reads_require_the_kg_read_scope() -> None:
 
 def test_authoritative_query_failure_is_propagated() -> None:
     class BrokenEngine(_Engine):
-        def _cypher_rows(self, *_args: Any) -> list[Any]:
+        @staticmethod
+        def _cypher_rows(client: Any, query: str, params: Any) -> list[Any]:
             raise RuntimeError("backend unavailable")
 
     session = _session()
     with use_session(session):
-        authority = CatalogReadAuthority(BrokenEngine([], []))
+        authority = CatalogReadAuthority(BrokenEngine(None))
         with pytest.raises(RuntimeError, match="backend unavailable"):
             authority.list_current_workflows_sync()
 

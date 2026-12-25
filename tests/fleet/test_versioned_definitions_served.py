@@ -102,8 +102,16 @@ class _Onboarding(FleetOnboarding):
     events: list[str]
     receipts: list[Any]
 
-    async def _import_pack(self, endpoint: Any, pack: Any, *_shared: Any) -> None:
+    async def _import_pack(
+        self,
+        endpoint: Any,
+        pack: Any,
+        decisions: Any = None,
+        components: Any = None,
+        terms: Any = None,
+    ) -> str:
         self.events.append("import")
+        return "7" * 64
 
 
 class _Stack:

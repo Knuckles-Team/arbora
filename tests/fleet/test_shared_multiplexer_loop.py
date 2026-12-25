@@ -133,7 +133,7 @@ def test_webui_helpers_use_one_owner_loop_for_inventory_call_and_resource() -> N
     owner.start()
     try:
         tools_of_host = ToolTable(ProcessAuthority(config=RuntimeConfig()))
-        answers = {
+        answers: dict[str, dict[str, Any]] = {
             "search": {"ok": True, "result": {"value": {"hits": 2}}, "meta": {}},
             "delete": {
                 "ok": True,

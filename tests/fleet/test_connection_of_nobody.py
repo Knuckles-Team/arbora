@@ -233,7 +233,7 @@ async def test_a_task_that_was_passed_on_is_not_passed_on_again() -> None:
     )
     with pytest.raises(Exception, match="is not passed on again") as refused:
         await tasks._forward(
-            "tasks/get", GetTaskParams(task_id="one"), passed_on, {"server": "notes"}
+            "tasks/get", GetTaskParams(taskId="one"), passed_on, {"server": "notes"}
         )
     assert not isinstance(refused.value, AttributeError | ToolError)
     assert asked == []

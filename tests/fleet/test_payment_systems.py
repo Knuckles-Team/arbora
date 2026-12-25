@@ -700,7 +700,9 @@ class _Slow(AskedCalls):
         super().__init__(lambda _: "", held, lambda _: False)
         self.begun, self.served = threading.Event(), threading.Event()
 
-    def judged(self, server: str, tool: str, declared: Any, arguments: Any) -> Any:
+    def judged(
+        self, server: str, tool: str, declared: Any, arguments: Any = None
+    ) -> Any:
         self.begun.set()
         assert self.served.wait(20), "the loop waited for the judgement"
         return super().judged(server, tool, declared, arguments)
@@ -742,7 +744,7 @@ NAMED = {"server": SHOP, "tool": "store_entry"}
 async def test_others_are_served_while_a_long_call_is_judged(door: str) -> None:
     calls = _Slow(Declarations())
     gateway, caller = _served(calls)
-    long = {**NAMED, "arguments": {"notes": ["a" * 1000] * 4_000}}
+    long: Any = {**NAMED, "arguments": {"notes": ["a" * 1000] * 4_000}}
     asked = {
         "effect": lambda: gateway.effect(None, long, caller),
         "call": lambda: gateway.call(

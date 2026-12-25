@@ -84,7 +84,7 @@ MOVES = {
 
 
 @pytest.mark.parametrize(("state", "event"), list(itertools.product(S, E)))
-def test_every_pair_moves_or_is_refused(state: S, event: E) -> None:
+def test_every_pair_moves_or_is_refused(state: Any, event: Any) -> None:
     if (state, event) in MOVES:
         assert transition(state, event) is MOVES[state, event]
         return
@@ -104,8 +104,17 @@ def _evidence(digit: str = "a") -> str:
     return json.dumps(said)
 
 
+def _held(view: ConfiguredView, name: str) -> ServerRegistration:
+    found = view.get(name)
+    assert found is not None
+    return found
+
+
 def _connector(name: str, release: str = "", pack: str = PACK) -> ServerRegistration:
-    known = {"pack_release": release_digest(release), "pack_digest": pack}
+    known: dict[str, Any] = {
+        "pack_release": release_digest(release),
+        "pack_digest": pack,
+    }
     return ServerRegistration(
         name=name,
         url=f"http://{name}:8000/mcp",
@@ -163,7 +172,7 @@ class _Fleet:
     async def probe_server(self, name: str, *, timeout: float) -> dict[str, Any]:
         evidence = await self.answer("all", name)
         error = "silent" if evidence is None else None
-        info = {"tools": [], "error": error, EVIDENCE: evidence or ""}
+        info: dict[str, Any] = {"tools": [], "error": error, EVIDENCE: evidence or ""}
         self._probe_cache[name] = info
         return info
 
@@ -176,7 +185,7 @@ def _start(fleet: _Fleet, view: ConfiguredView, **options: Any) -> Any:
         if "f" * 64 in evidence:
             await release_refused(name, "RELEASE_DIGEST_MISMATCH")
         elif "e" * 64 not in evidence:
-            view.keep_proof(view.get(name), evidence)
+            view.keep_proof(_held(view, name), evidence)
         return True
 
     return fleet_start.FleetStart(fleet, serving_start(), settle=settle, **options)
@@ -376,7 +385,7 @@ def test_what_a_server_did_not_say_is_not_taken_for_a_declaration(
     shown = {"error": None, EVIDENCE: _evidence(), RELEASE_ONLY: True}
     note_live_effects("one", shown)
     assert "one" not in view.live_effects and is_unread("one")
-    view.keep_proof(view.get("one"), _evidence())
+    view.keep_proof(_held(view, "one"), _evidence())
     assert not is_unread("one")
 
 
@@ -467,7 +476,8 @@ class _Registry(ConfiguredRegistry):
     """Writes nowhere, and counts the records."""
 
     def __init__(self, view: ConfiguredView) -> None:
-        self._view, self.written = view, []
+        self._view = view
+        self.written: list[Any] = []
 
     def _first_records(self, due: Any) -> Any:
         return list(due)
@@ -481,7 +491,7 @@ def test_the_release_is_recorded_once_its_pack_is_through_and_was_read_back(
     view: ConfiguredView,
 ) -> None:
     registry, evidence = _Registry(view), _evidence("b")
-    view.keep_proof(view.get("one"), evidence)
+    view.keep_proof(_held(view, "one"), evidence)
     view.pack_effects = {"one": {"look": "read"}}
     view.pack_scopes = {"one": frozenset()}
     settled_effects.hold_effects("one")
@@ -502,7 +512,7 @@ def test_effects_of_a_pack_without_its_release_end_the_recorded_release(
     view: ConfiguredView,
 ) -> None:
     registry = _Registry(view)
-    view.keep_proof(view.get("one"), _evidence())
+    view.keep_proof(_held(view, "one"), _evidence())
     view.pack_effects = {"one": {"look": "destructive"}}
     view.pack_scopes = {"one": frozenset()}
     registry.remember_packs()
@@ -516,7 +526,7 @@ def test_the_stored_pack_counts_for_the_release_that_its_record_names(
     view: ConfiguredView, served: str, effect: str
 ) -> None:
     """The pack of another release says nothing; a tool without a newer word asks."""
-    view.keep_proof(view.get("one"), _evidence(served))
+    view.keep_proof(_held(view, "one"), _evidence(served))
     look = CatalogItem(
         id="fleet:tool:one/look",
         kind="tool",

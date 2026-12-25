@@ -203,7 +203,7 @@ async def _judged_by_the_gateway(kind: str, monkeypatch: pytest.MonkeyPatch) -> 
         hints = {"readOnlyHint": tool in _READS, "destructiveHint": False}
         return AdmittedTool(hints, None, frozenset(), "caller")
 
-    async def allowed(*_asked: Any, **_more: Any) -> None:
+    async def allowed(*_asked: Any, **_more: Any) -> Any:
         return None
 
     gateway = FleetGateway(

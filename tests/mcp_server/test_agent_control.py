@@ -83,7 +83,7 @@ async def test_the_program_of_a_run_decides_no_approval(programs: list[Any]) -> 
         origins=object(),
         run_port=object(),  # type: ignore[arg-type]
     )
-    answer = await mcp.tools["graph_rlm"](GraphRlmRunRequest(**REQUEST))
+    answer = await mcp.tools["graph_rlm"](GraphRlmRunRequest.model_validate(REQUEST))
     assert json.loads(answer)["result"] == "done", answer
     assert programs == [without_approvals(person)]
     assert not DECIDING & programs[0].scopes
@@ -100,10 +100,10 @@ async def test_the_served_program_decides_no_approval(programs: list[Any]) -> No
     context: Any = SimpleNamespace(
         caller=SimpleNamespace(session=person), client=_Client(), services=services
     )
+    op = get_registry().get("rlm.run")
+    assert op is not None
     with use_session(person):
-        answer = await handle_rlm(
-            context, {"request": REQUEST}, get_registry().get("rlm.run")
-        )
+        answer = await handle_rlm(context, {"request": REQUEST}, op)
         assert current_session() is person
     assert answer["value"]["result"] == "done", answer
     assert programs == [without_approvals(person)]

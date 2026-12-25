@@ -282,7 +282,8 @@ def test_a_graph_is_replaced_or_deleted_only_with_a_confirmed_plan(
 ) -> None:
     app, client = _app(monkeypatch, WRITE, lambda made: with_plans(made)[0])
     path = "/api/v1/sparql/graphs?graph=urn:g"
-    given = {"content": "", "headers": {"Content-Type": "application/n-triples"}}
+    given: dict[str, Any] = {"content": ""}
+    given["headers"] = {"Content-Type": "application/n-triples"}
     asked = _request(app, method, path, **given)
     envelope = asked.json()
     assert "CONFIRMATION_REQUIRED" in asked.text, asked.text

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -279,9 +280,8 @@ def test_the_prepared_declarations_are_those_of_the_installed_libraries(
     prepared.write_prepared(
         em.PREPARED_OWNERS, em.owner_versions(), em.owner_rows(), tmp_path
     )
-    monkeypatch.setattr(
-        em, "read_prepared", lambda *a: prepared.read_prepared(*a, tmp_path)
-    )
+    here = partial(prepared.read_prepared, folder=tmp_path)
+    monkeypatch.setattr(em, "read_prepared", here)
 
     def read_source(_owners: object) -> list[EnvironmentDeclaration]:
         raise AssertionError("the source of the libraries was searched")

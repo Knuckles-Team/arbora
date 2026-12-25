@@ -60,9 +60,8 @@ async def test_the_harness_keeps_its_envelope_and_the_result_of_its_own_run(
     envelope = {"node_id": NODE, "properties_msgpack": _packed(kind="x")}
     await run_records.handle_envelope_record(_context(), envelope, None)  # type: ignore[arg-type]
     with bind_run_tool_subset((), "item-1"):
-        await run_records.handle_result_record(  # type: ignore[arg-type]
-            _context(), _result("item-1"), None
-        )
+        op: Any = None
+        await run_records.handle_result_record(_context(), _result("item-1"), op)
     assert [method for method, _ in sent] == [
         "CreateNodeIfAbsent",
         "CommitWorkItemResult",

@@ -122,7 +122,7 @@ class Engine:
             ConnectorPackRetireRequest,
         )
 
-        page = {
+        page: Any = {
             "position": 0,
             "previous_page_digest": "0" * 64,
             "entries": sorted(uris),

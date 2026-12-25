@@ -29,7 +29,7 @@ class Watch(MetaPathFinder):
         try:
             others = (finder for finder in sys.meta_path if finder is not self)
             found = (finder.find_spec(name, path, target) for finder in others)
-            spec = next((spec for spec in found if spec is not None), None)
+            spec: Any = next((spec for spec in found if spec is not None), None)
         finally:
             self._asks.on = False
         load = getattr(getattr(spec, "loader", None), "exec_module", None)

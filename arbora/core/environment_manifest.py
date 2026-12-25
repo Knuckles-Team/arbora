@@ -169,6 +169,7 @@ _PASS_THROUGH: frozenset[tuple[str, str]] = frozenset(
         ("arbora/security/local_open.py", "WEB_UI_PORT_ENV"),
         ("arbora/security/provider_claims.py", "GROUPS_CLAIMS"),
         ("arbora/security/tenant_rules.py", "setting"),
+        ("arbora/webui_host/confirm_page.py", "WEB_UI_PORT_ENV"),
         ("arbora/webui_host/webui_co_service.py", "WEB_UI_PORT_ENV"),
         ("arbora/observability/runtime_health.py", "IDENTITY_CONTRACT_KEY"),
         ("arbora/security/client_credentials.py", "name"),

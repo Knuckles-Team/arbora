@@ -73,11 +73,12 @@ def _onboarding(packs: HandedPacks, pins: set[str], monkeypatch: Any) -> Any:
         "arbora.fleet.release_proof.proven_report", lambda _evidence: {"verified": True}
     )
     recorder = SimpleNamespace(checked_digests=lambda _served: frozenset(pins))
+    nothing: Any = None
     return FleetOnboarding(
         engine=SimpleNamespace(),
         session=SimpleNamespace(),
-        declarations=None,
-        action_policies=None,
+        declarations=nothing,
+        action_policies=nothing,
         release_recorder=recorder,
         handed=packs,
     )

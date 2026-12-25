@@ -55,7 +55,8 @@ class _Keeper:
 def _host(rules: Mapping[str, Any], **options: Any) -> tuple[_Host, _Keeper]:
     keeper = _Keeper()
     options = {"effects": {"create": Effect.DESTRUCTIVE}, **options}
-    host = _Host(rules, **options, **{VOUCHERS_BINDING: keeper})
+    options |= {VOUCHERS_BINDING: keeper}
+    host = _Host(rules, **options)
     keeper.late.bind(host.services)
     forward = host.connector.call
 
@@ -63,7 +64,8 @@ def _host(rules: Mapping[str, Any], **options: Any) -> tuple[_Host, _Keeper]:
         async with facts["approval_scope"](sent):
             return await forward(who, server, tool, sent, **facts)
 
-    host.connector.call = call  # type: ignore[method-assign]
+    connector: Any = host.connector
+    connector.call = call
     host.connector.effect = host.services.fleet_effect  # type: ignore[attr-defined]
     return host, keeper
 
@@ -117,7 +119,7 @@ def test_what_a_run_asks_for_is_judged_by_its_own_built_in_rule() -> None:
     assert [said.person for said in keeper.said] == ["person:ed"]
 
 
-def _at_the_connector(host: _Host, change: Callable[[], None]) -> None:
+def _at_the_connector(host: _Host, change: Callable[[], object]) -> None:
     """``change`` happens when arbora's last look at the plan is over."""
     forward = host.connector.call
 
@@ -179,7 +181,7 @@ def test_what_changed_before_the_call_leaves_takes_the_approval_back(
 ) -> None:
     mode, keeper = stood_in
     ref = mode.host.planned("fleet.call", CALL)
-    _at_the_connector(mode.host, lambda: CHANGES[change](mode) and None)
+    _at_the_connector(mode.host, lambda: CHANGES[change](mode))
     assert mode.host.confirm("fleet.call", CALL, ref).code != "OK"
     assert keeper.said == [] and mode.sent == 0
 

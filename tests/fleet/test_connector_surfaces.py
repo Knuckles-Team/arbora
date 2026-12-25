@@ -406,8 +406,8 @@ def _taken_out(monkeypatch: pytest.MonkeyPatch, hidden: frozenset[str]) -> Any:
     async def held(_server: str, _part: Any) -> Standing:
         return Standing(None, None)
 
-    async def nothing() -> None:
-        return None
+    async def nothing() -> bool:
+        return False
 
     gateway, mux = _gateway(hidden=hidden)
     ops: Any = gateway._catalog_ops
@@ -445,14 +445,15 @@ async def test_a_connector_switched_off_during_the_mount_is_not_read(
     from arbora.fleet.gateway_ops import require_admission
 
     _patch_delegation(monkeypatch)
-    gateway, mux = _gateway()
+    gateway, served = _gateway()
+    mux: Any = served
     now = [Standing(None, None)]
 
     async def held(_server: str, _part: Any) -> Standing:
         return now[0]
 
-    async def nothing() -> None:
-        return None
+    async def nothing() -> bool:
+        return False
 
     ops: Any = gateway._catalog_ops
     ops._standing = EngineStanding(held, nothing)

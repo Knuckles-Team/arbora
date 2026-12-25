@@ -287,8 +287,9 @@ def test_reconnect_recaptures_only_on_content_digest_change(
 def test_another_effect_of_a_tool_is_another_catalog() -> None:
     """The effect of a tool travels in its annotations, and the pack keeps it."""
 
-    def digest(**hints: bool) -> str:
-        tool = Tool(name="lookup", inputSchema={}, annotations=ToolAnnotations(**hints))
+    def digest(**hints: Any) -> str:
+        notes = ToolAnnotations(**hints)
+        tool = Tool(name="lookup", input_schema={}, annotations=notes)
         return handshake_catalog_digest([tool])
 
     reads = digest(readOnlyHint=True, destructiveHint=False)

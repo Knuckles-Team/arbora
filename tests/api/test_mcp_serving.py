@@ -18,7 +18,7 @@ import pytest
 from pydantic import BaseModel, ConfigDict
 
 from arbora.api.invoke import InvokeServices, invoke
-from arbora.api.invoke.audit import EffectReservation, ReservationState
+from arbora.api.invoke.audit import EffectReservation, EffectRow, ReservationState
 from arbora.api.invoke.plan import EgPlanStore
 from arbora.api.mcp.resolve import IntentResolver
 from arbora.api.mcp.verbs import MCPProjection, dispatch_verb
@@ -124,7 +124,7 @@ class _FixtureJournal:
         self.rows: dict[str, Any] = {}
 
     async def reserve(
-        self, key: str, binding: Any, _asked: str = ""
+        self, key: str, binding: Any, asked: Any = None
     ) -> EffectReservation:
         if key in self.rows:
             return self.rows[key][1]
@@ -137,6 +137,13 @@ class _FixtureJournal:
             binding,
             EffectReservation(reference, ReservationState("completed"), outcome),
         )
+
+    async def lose(self, reference: str) -> None:
+        """The entry stays without an outcome, as in the engine."""
+
+    async def look(self, key: str) -> EffectRow | None:
+        row = self.rows.get(key)
+        return row and EffectRow(0, row[1].outcome)
 
 
 class _FixtureLeases:

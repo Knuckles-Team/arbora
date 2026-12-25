@@ -120,7 +120,7 @@ async def test_a_held_operation_is_refused_with_the_plan_of_exactly_this_call(
 
     caller = SimpleNamespace(tenant="t", principal="person")
     asked: list[tuple[bool, str | None]] = []
-    details = {
+    details: dict[bool, dict[str, Any]] = {
         False: {"hint": HINT_PREVIEW},
         True: {"plan_ref": "arbora_plan:1", "expires_at_ms": 1_900_000_000_000},
     }

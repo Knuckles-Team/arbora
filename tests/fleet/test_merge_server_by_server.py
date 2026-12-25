@@ -34,7 +34,7 @@ NAMES = ("a", "b", "c", "d", "out", "late", "a/b")
 INSIDE = {name: f"http://{name}.svc:8000/mcp" for name in ("a", "b", "c", "d")}
 OUTSIDE = "https://out.example.com/mcp"
 WORDS = ("list", "wipe", "b/x", "x")
-HINTS = (
+HINTS: tuple[dict[str, bool] | None, ...] = (
     None,
     {},
     {"readOnlyHint": True, "destructiveHint": False},
@@ -254,7 +254,9 @@ async def test_random_changes_give_what_one_merge_of_all_gives(
     view = _view(tmp_path, **INSIDE, out=OUTSIDE) if registry else None
     if view:
         view.replace(())
-    world, told, expected_told = _World(seed, view=view, sound=sound), [], []
+    world = _World(seed, view=view, sound=sound)
+    told: list[Any] = []
+    expected_told: list[Any] = []
     source = world.source(CombinedFleetSource, told)
     reference = world.source(_OneMerge, expected_told)
     for _ in range(120):

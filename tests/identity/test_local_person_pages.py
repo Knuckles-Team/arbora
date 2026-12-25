@@ -73,7 +73,7 @@ def _asking(client: Client[Any]) -> Ask:
             "idempotency_key": uuid.uuid4().hex,
         }
         given |= {"plan_ref": plan, "execute": True} if plan else {}
-        answer = await client.call_tool("act", given, raise_on_error=False)
+        answer: Any = await client.call_tool("act", given, raise_on_error=False)
         return json.dumps(answer.structured_content or answer.content[0].text).replace(
             '\\"', '"'
         )

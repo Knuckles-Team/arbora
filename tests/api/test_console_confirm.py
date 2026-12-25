@@ -472,7 +472,7 @@ async def test_nobody_signs_in_for_what_they_can_not_approve() -> None:
 async def test_without_sign_in_the_person_on_the_page_approves_with_one_click() -> None:
     door = _Door()
     signed_in = {name: getattr(door.caller, name) for name in _FACTS}
-    here = AnonymousCaller(
+    here: Any = AnonymousCaller(
         **{**signed_in, "credential_kind": "none", "admission": LOCAL_PAGE}
     )
     door.caller = here

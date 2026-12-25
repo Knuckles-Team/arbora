@@ -46,7 +46,8 @@ def _page(*rows: Any, **more: Any) -> dict[str, Any]:
 
 class _Client:
     def __init__(self, *pages: Any) -> None:
-        self.pages, self.asked = list(pages), []
+        self.pages = list(pages)
+        self.asked: list[Any] = []
 
     async def _send(self, method: str, params: Any, graph: str) -> Any:
         self.asked.append((method, params["op"]["request"].get("after"), graph))
@@ -64,7 +65,8 @@ async def test_the_pages_are_read_once_and_each_row_is_used_once() -> None:
     overview = PackOverview()
     assert await overview.take("a") is None  # nobody asked yet
     overview.ask(client, "t", "g")
-    first, unread, hidden, none = await asyncio.gather(*map(overview.take, "abcd"))
+    taken: Any = await asyncio.gather(*map(overview.take, "abcd"))
+    first, unread, hidden, none = taken
     assert first.head.content_digest == "1" * 64 and none is None
     assert projection_of(first).state == "applied"
     assert unread.head is None and projection_of(unread).state == "none"
@@ -114,4 +116,5 @@ def test_an_unchanged_fleet_is_compared_with_one_read(
     # Only what was sent is read again.
     assert asked[0] == "overview" and set(asked[1:]) == set(sent)
     for name in digests.keys() - set(sent):
-        assert onboarding.declarations.deployed_pack(name).pack_digest == "7" * 64
+        deployed: Any = onboarding.declarations.deployed_pack(name)
+        assert deployed.pack_digest == "7" * 64

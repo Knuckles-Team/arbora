@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any
 
@@ -19,7 +20,7 @@ from arbora.core.tool_words import (
 pytestmark = pytest.mark.spec("ARBORA-OPS-R918.29")
 
 #: What a review tried to get past the net.
-SPENDING: tuple[tuple[str, dict[str, Any]], ...] = (
+SPENDING: tuple[tuple[str, Mapping[str, Any]], ...] = (
     *((name, {}) for name in (
         "buy_credits", "add_credit", "top-up", "topUp", "TopUpWallet", "BUYCredits",
         "upgrade_plan", "change_plan", "raise_limit", "increase_quota", "set_budget",
