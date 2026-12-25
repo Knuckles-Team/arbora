@@ -25,7 +25,12 @@ from arbora.fleet.multiplexer_guards import (
 )
 from arbora.fleet.multiplexer_pins import PinOperations
 from arbora.fleet.pin_store import PinStore
-from arbora.fleet.release_proof import asked_scopes, known_facts, release_fields
+from arbora.fleet.release_proof import (
+    asked_scopes,
+    is_unread,
+    known_facts,
+    release_fields,
+)
 from arbora.fleet.server_report import class_row, no_probe, registered_names
 from arbora.fleet.session_loads import LoadCapExceeded, SessionLoads
 
@@ -124,8 +129,14 @@ def _schema_digest(item: CatalogItem) -> str:
 PACK_SERVED = "served"
 PACK_REGISTERED_UNPUBLISHED = "registered_unpublished"
 PACK_NOT_IN_FLEET = "not_in_fleet"
-#: Arbora has not read the engine's catalog yet, so it does not know the status.
+#: Arbora has not read the engine's catalog or the connector's own list yet, so it does
+#: not know the status.
 PACK_NOT_READ = "not_read"
+
+
+def _served_when_read(server: str) -> str:
+    """``served`` once arbora knows what the connector declares since the start."""
+    return {True: PACK_NOT_READ, False: PACK_SERVED}[is_unread(server)]
 
 
 def _one_line(text: str) -> str:
@@ -573,7 +584,7 @@ class MultiplexerOps(PinOperations):
         statuses: dict[str, str] = {}
         for name in names:
             if name in admitted and name not in unadmitted:
-                statuses[name] = PACK_SERVED
+                statuses[name] = _served_when_read(name)
             elif name in registered or name in endpoints:
                 statuses[name] = self._without_pack()
             else:

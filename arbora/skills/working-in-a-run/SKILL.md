@@ -9,7 +9,7 @@ description: >-
 license: MIT
 tags: [arbora, agents, runs]
 metadata:
-  version: '1.0.0'
+  version: '1.1.0'
 ---
 
 # Working in a run
@@ -30,8 +30,11 @@ were given. Answer without a tool when the question needs none.
 4. Call a connector tool with `act(op="fleet.call", params={"server": "<server>",
    "tool": "<tool>", "arguments": {...}}, idempotency_key="<unique text>")`.
 5. Change something in two calls. The first answer is a preview: nothing has
-   happened yet. Show the preview and wait for the person's yes. Then send the
-   arguments of `meta.plan.resubmit` unchanged, with the same `idempotency_key`.
+   happened yet, and you can not say yes to it yourself. Show the preview and say
+   that the person has to decide. Go on with other work or end; do not repeat or
+   change the call to get round the question. After the yes, send the arguments of
+   `meta.plan.resubmit` unchanged, with the same `idempotency_key`. An operation
+   that `find` marks with `free_in_run` needs no yes under the condition it names.
 6. An operation whose verb is not one of your tools is not yours to call. Name it
    and say that a person or another agent has to do it.
 

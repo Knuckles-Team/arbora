@@ -64,6 +64,17 @@ def test_a_refused_report_is_an_answer_and_ends_no_run() -> None:
     assert (answer["filed"], answer["code"]) == (False, "POLICY_DENIED")
 
 
+@pytest.mark.spec("ARBORA-OPS-R950.2")
+def test_a_flag_that_the_engine_can_not_take_yet_is_said_plainly() -> None:
+    async def call_intent(verb: str, kwargs: dict[str, Any]) -> dict[str, Any]:
+        return {"ok": False, "error": {"code": "FLAG_RUN_UNKNOWN"}}
+
+    functions = knowledge_tool_functions(call_intent, run_id="run-7")
+    answer = asyncio.run(functions["knowledge_flag"]("skill:demo", "wrong", "x"))
+    assert (answer["filed"], answer["code"]) == (False, "NOT_AVAILABLE")
+    assert "in this version" in answer["next"]
+
+
 @pytest.mark.parametrize("fault", [KeyError("x"), PermissionError("no")])
 def test_a_fault_of_a_tool_is_an_answer_and_ends_no_run(fault: Exception) -> None:
     from arbora.mcp_server.runtime import _call_native_intent

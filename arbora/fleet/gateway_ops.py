@@ -525,6 +525,16 @@ def _release_mark(item: Any) -> str:
     return str((getattr(item, "details", None) or {}).get("release") or "")
 
 
+def _refuse_unread(server: str, descriptor: AdmittedTool) -> None:
+    """Ask nobody about a tool while arbora does not know what it declares (R101.27)."""
+    from arbora.api.invoke.pipeline import OperationRefused
+    from arbora.fleet.release_proof import UNREAD
+
+    if descriptor.release == UNREAD:
+        reason = "nothing was sent; the connector is being read, try again in a moment"
+        raise OperationRefused("UNAVAILABLE", {"server": server, "reason": reason})
+
+
 def _attended_only(item: Any) -> bool:
     """Whether the admitted item is an external tool that needs approval per call."""
     return (getattr(item, "details", None) or {}).get("attended_only") is True
@@ -956,6 +966,7 @@ class FleetGateway:
         self._asked_calls.require_direct(server, caller)
         target = shown_target(tool, params.get("arguments"))
         descriptor = await self._admitted_tool(caller, server, tool)
+        _refuse_unread(server, descriptor)
         effect, confirm, principal = self._judged(
             server, tool, descriptor, params.get("arguments")
         )

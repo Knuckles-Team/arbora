@@ -27,6 +27,16 @@ KNOWLEDGE_TOOL_NAMES: tuple[str, ...] = (
 
 _GO_ON = "The report is not filed. Go on with your task; do not send it again."
 
+#: The engine does not know a run of arbora before it ends (ARBORA-OPS-R950.2). The harness
+#: refuses a run without the tool, so it stays there and says so.
+_NOT_YET: Mapping[str, dict[str, str]] = {
+    "FLAG_RUN_UNKNOWN": {
+        "code": "NOT_AVAILABLE",
+        "next": "Flags can not be filed from a run in this version. Name what is wrong "
+        "in your answer instead, and do not send the flag again.",
+    }
+}
+
 #: One served call: ``(verb name, kwargs) -> envelope`` through the run's identity.
 IntentCall = Callable[[str, dict[str, Any]], Any]
 
@@ -98,6 +108,11 @@ def _key(run_id: str, operation: str, params: Mapping[str, Any]) -> str:
     return "run:" + hashlib.sha256(text.encode()).hexdigest()
 
 
+def _said(code: str) -> dict[str, str]:
+    """What the run reads: the engine's code, or that this version can not do it."""
+    return _NOT_YET.get(code) or {"code": code, "next": _GO_ON}
+
+
 def _answering(function: Callable[..., Any]) -> Callable[..., Any]:
     """``function`` with its schema, answering a refusal instead of raising it."""
 
@@ -106,7 +121,7 @@ def _answering(function: Callable[..., Any]) -> Callable[..., Any]:
         try:
             return await function(*args, **kwargs)
         except _NotFiled as refused:
-            return {"filed": False, "code": refused.code, "next": _GO_ON}
+            return {"filed": False, **_said(refused.code)}
 
     return answer
 

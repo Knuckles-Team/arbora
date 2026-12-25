@@ -1434,6 +1434,8 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T9508 [US1] ARBORA-OPS-R867.16 A new private artifact of a run asks nobody. Bound to tests/api/test_run_requests.py. Size: S, 1 PR, 4 hours.
 - [ ] T9509 [US1] ARBORA-OPS-R867.17 A run starts and leads its own children without a question. Bound to tests/api/test_run_requests.py. Size: M, 1 PR, 8 hours.
 - [ ] T9510 [US1] ARBORA-OPS-R867.18 The decision log entries of the harness fit the engine's contract. Bound to tests/pin_lag/test_host_ports_pin_lag.py. Size: S, 1 PR, 4 hours.
+- [ ] T9512 [US1] ARBORA-OPS-R867.19 The answer of the run's person has a decision record. Bound to tests/api/test_run_requests.py. Size: S, 1 PR, 4 hours.
+- [ ] T9513 [US1] ARBORA-OPS-R867.20 A person allows a kind of call of an agent once and for all at the question. Bound to tests/api/test_run_requests.py. Size: L, 2 PRs, 24 hours.
 - [ ] T9238 [US1] ARBORA-OPS-R021.2.3 Join the ranked and the exact search.
   - Files: `arbora/api/ops/retrieval_text.py`, `arbora/api/ops/retrieval_space.py`, `arbora/api/ops/documents.py`, `tests/api/test_retrieval_text.py`, `tests/api/test_retrieval_text_real_engine.py`.
   - Outcome: The test must find rows by words, title and other scripts, keep each document once, keep an engine refusal, and give a stranger nothing.

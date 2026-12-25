@@ -98,6 +98,8 @@ _FAILED = frozenset(
 )
 #: The mark of an item, and the state of a connector that was proven before.
 UNPROVEN = "unproven"
+#: The mark of a tool whose connector has not told its list since the start.
+UNREAD = "unread"
 _LOST = "was_proven"
 
 
@@ -541,10 +543,34 @@ def note_live_effects(server: str, info: Mapping[str, Any]) -> None:
 
 
 def live_effect(server: str, tool: str) -> str:
-    """The effect the server declares now; one that it does not say is undeclared."""
+    """The effect the server declares now; one that it does not say is undeclared.
+
+    :data:`UNREAD` until the connector has told its list for the first time.
+    """
+    if is_unread(server):
+        return UNREAD
+    return stated_effects(server).get(tool, "destructive")
+
+
+def is_unread(server: str) -> bool:
+    """Whether arbora does not know yet what this connector declares since the start.
+
+    Its proof comes with the same first read, so a proven one was read.
+    """
     view = configured_view()
-    known = view.live_effects.get(server, {}) if view is not None else {}
-    return known.get(tool, "destructive")
+    if policy_for(server).server_class is not ServerClass.CONNECTOR:
+        return False
+    return (
+        view is not None
+        and is_configured(server)
+        and server not in view.live_effects
+        and not view.proven_evidence(server)
+    )
+
+
+#: Until it is read a connector's tools count as undeclared, and no call asks a person.
+_LIVE: Mapping[str, str] = MappingProxyType({UNREAD: "destructive"})
+_MARKS: Mapping[str, str] = MappingProxyType({UNREAD: UNREAD})
 
 
 def unproven(
@@ -561,7 +587,7 @@ def unproven(
     said, override = _own_effect(item.annotations), None
     if item.kind == "tool":
         own = _effect(said)
-        effect = max(own, live, known, key=EFFECT_ORDER.index)
+        effect = max(own, _LIVE.get(live, live), known, key=EFFECT_ORDER.index)
         # Without an override a tool with a confirm argument is still planned.
         override = None if effect == own else effect
         details["attended_only"] = effect in _ASKS
@@ -572,7 +598,7 @@ def unproven(
         credential_mode="delegated",
         executor_scopes=frozenset(),
         subject_id=None,
-        details={**details, "release": UNPROVEN},
+        details={**details, "release": _MARKS.get(live, UNPROVEN)},
     )
 
 
