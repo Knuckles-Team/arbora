@@ -410,15 +410,21 @@ class FleetOnboarding:
         the next pass tries again.
         """
         from arbora.fleet.release_gate import admit_release
-        from arbora.fleet.release_proof import keep_proof, read_evidence
+        from arbora.fleet.release_proof import (
+            keep_read_proof,
+            read_evidence,
+            registration_at,
+        )
 
+        # Before the read: the connector can move while it answers.
+        read_from = registration_at(endpoint.name, endpoint.url)
         opener = self.release_session or open_release_session
         async with opener(endpoint, auth=auth) as session:
             evidence = await read_evidence(endpoint.name, session)
             report = dict(
                 await admit_release(session, endpoint.name, gate=self.release_gate())
             )
-        keep_proof(endpoint.name, evidence)
+        keep_read_proof(read_from, evidence)
         return report
 
     async def _admit_release(

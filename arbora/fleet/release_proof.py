@@ -461,8 +461,28 @@ def _waits_for_catalog(view: ConfiguredView, name: str) -> dict[str, str]:
     return {"not_served": "ENGINE_CATALOG_NOT_READ"} if waits else {}
 
 
+def registration_at(server: str, url: str) -> ServerRegistration | None:
+    """How ``server`` is registered now; ``None`` when that is another address."""
+    view = configured_view()
+    found = view.get(server) if view is not None else None
+    return found if found is not None and found.url == url else None
+
+
+def keep_read_proof(read_from: ServerRegistration | None, evidence: str) -> None:
+    """Keep what an onboarding pass verified, for the connector that it read.
+
+    ``read_from`` is the registration from before the read. Whoever serves another address
+    since then has not proven anything (ARBORA-FLEET-R041.2.2).
+    """
+    if read_from is None:
+        return
+    now = registration_at(read_from.name, read_from.url)
+    if now is not None and now.endpoint_fields() == read_from.endpoint_fields():
+        keep_proof(now.name, evidence)
+
+
 def keep_proof(server: str, evidence: str) -> None:
-    """Keep the proof of a release that an onboarding pass has verified."""
+    """Keep the proof of a release for a connector as it is registered now."""
     view = configured_view()
     registration = view.get(server) if view is not None else None
     if view is not None and registration is not None and evidence:
