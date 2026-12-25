@@ -6,7 +6,13 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
-__all__ = ["capability_details", "matching_text", "short_names"]
+__all__ = [
+    "capability_details",
+    "group_details",
+    "load_cap_details",
+    "matching_text",
+    "short_names",
+]
 
 _CAPABILITY_ID = re.compile(r"[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){0,5}")
 _CAPABILITY_REASON = re.compile(r"[A-Z][A-Z_]{0,63}")
@@ -58,3 +64,27 @@ def capability_details(details: Mapping[str, Any]) -> dict[str, Any]:
         or None,
     }
     return {key: value for key, value in found.items() if value is not None}
+
+
+def group_details(details: Mapping[str, Any]) -> dict[str, Any]:
+    """The offending group name a group refusal carries, never a free text."""
+    group = details.get("group")
+    if not isinstance(group, str) or len(group) > 128:
+        return {}
+    return {"group": group}
+
+
+def load_cap_details(details: Mapping[str, Any]) -> dict[str, Any]:
+    """Which cap overflowed plus the bounded id lists it names.
+
+    A pinned-cap refusal names ``cap: pinned`` and the pinned list; a
+    session-cap refusal names the loaded items (ARBORA-FLEET-R059.6)."""
+    projected: dict[str, Any] = {}
+    cap = details.get("cap")
+    if cap in {"pinned", "session"}:
+        projected["cap"] = cap
+    for key in ("loaded_items", "pinned"):
+        names = short_names(details.get(key))
+        if names is not None:
+            projected[key] = names
+    return projected

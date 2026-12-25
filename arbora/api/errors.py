@@ -14,6 +14,8 @@ from typing import Any, Protocol, runtime_checkable
 
 from arbora.api.capability_details import (
     capability_details,
+    group_details,
+    load_cap_details,
     matching_text,
     short_names,
 )
@@ -830,30 +832,6 @@ def _approval_details(details: Mapping[str, Any]) -> dict[str, Any]:
     return projected
 
 
-def _group_details(details: Mapping[str, Any]) -> dict[str, Any]:
-    """The offending group name a group refusal carries, never a free text."""
-    group = details.get("group")
-    if not isinstance(group, str) or len(group) > 128:
-        return {}
-    return {"group": group}
-
-
-def _load_cap_details(details: Mapping[str, Any]) -> dict[str, Any]:
-    """Which cap overflowed plus the bounded id lists it names.
-
-    A pinned-cap refusal names ``cap: pinned`` and the pinned list; a
-    session-cap refusal names the loaded items (ARBORA-FLEET-R059.6)."""
-    projected: dict[str, Any] = {}
-    cap = details.get("cap")
-    if cap in {"pinned", "session"}:
-        projected["cap"] = cap
-    for key in ("loaded_items", "pinned"):
-        names = short_names(details.get(key))
-        if names is not None:
-            projected[key] = names
-    return projected
-
-
 #: The closed reason vocabulary a coverage offender may carry.
 _COVERAGE_REASONS = frozenset({"no_endpoint", "not_admitted"})
 
@@ -994,8 +972,8 @@ _DETAIL_PROJECTORS: Mapping[
         ArboraErrorCode.RUN_LIMIT_EXCEEDED: _argument_details,
         ArboraErrorCode.RUN_LIMIT_NOT_ENFORCED: _argument_details,
         ArboraErrorCode.RUN_NOT_COMPLETED: run_end_details,
-        ArboraErrorCode.FLEET_GROUP_INVALID: _group_details,
-        ArboraErrorCode.LOAD_CAP_EXCEEDED: _load_cap_details,
+        ArboraErrorCode.FLEET_GROUP_INVALID: group_details,
+        ArboraErrorCode.LOAD_CAP_EXCEEDED: load_cap_details,
         ArboraErrorCode.CAPACITY_THROTTLED: _coverage_details,
         ArboraErrorCode.UNAVAILABLE: _coverage_details,
         ArboraErrorCode.EFFECT_UNCERTAIN: _coverage_details,
