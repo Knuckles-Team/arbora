@@ -60,15 +60,18 @@ def _run_key(op_id: str, params: Mapping[str, Any], run_ref: str) -> str:
     return "run:" + hashlib.sha256(f"{run_ref}\0{op_id}\0{body}".encode()).hexdigest()
 
 
-#: What the host records about a run in the name of its person; no model reaches them.
+#: What the host records about a run in the name of its owner; no model reaches them.
 _HOST_RECORDS = frozenset({ENVELOPE_OP, RESULT_OP})
 
 
 def _as_host(op_id: str, caller: Any) -> Any:
-    """``caller`` as arbora itself, for those records and for nothing else."""
+    """``caller`` with the mark of the host, for those records and for nothing else.
+
+    A run can work as arbora itself, so the session of the run does not say it.
+    """
     if op_id not in _HOST_RECORDS:
         return caller
-    return dataclasses.replace(caller, own_process=True)
+    return dataclasses.replace(caller, host_record=True)
 
 
 def run_principal_call(

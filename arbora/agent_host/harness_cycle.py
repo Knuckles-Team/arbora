@@ -11,14 +11,12 @@ nothing; the engine owns every fact and refusal.
 
 from __future__ import annotations
 
-import hashlib
-import json
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 from arbora.api.domain.agent_host.host_port_adapters import RunCall
-from arbora.api.ops.run_records import ENVELOPE_OP
+from arbora.api.ops.run_records import ENVELOPE_OP, envelope_name
 
 __all__ = [
     "COMPONENTS_OP",
@@ -100,11 +98,6 @@ def _library_versions(rows: Sequence[Any], task_class: str) -> list[Mapping[str,
     return versions
 
 
-def _envelope_ref(envelope: Mapping[str, Any]) -> str:
-    body = json.dumps(envelope, sort_keys=True, default=repr, separators=(",", ":"))
-    return "harness-envelope:" + hashlib.sha256(body.encode()).hexdigest()[:32]
-
-
 class HostCycleProvider:
     """``HarnessCycleProvider``: one evolution tick under the run's principal."""
 
@@ -156,7 +149,7 @@ class HostCycleProvider:
         written: list[tuple[str, Mapping[str, Any]]] = []
 
         def write_envelope(envelope: Mapping[str, Any]) -> str:
-            ref = _envelope_ref(envelope)
+            ref = envelope_name(envelope)
             written.append((ref, dict(envelope)))
             return ref
 

@@ -56,6 +56,7 @@ class _FakeCaller:
     principal_kind: str
     delegated: bool = False
     own_process: bool = False
+    host_record: bool = False
 
 
 def _allow(_op: OpSpec, _caller: Any) -> bool:
@@ -104,6 +105,7 @@ def test_authority_matrix_row_matches_expected_outcome(case: dict[str, Any]) -> 
         principal_kind=case["caller_kind"],
         delegated=case["caller_delegated"],
         own_process=case.get("caller_own_process", False),
+        host_record=case.get("caller_host_record", False),
     )
     surface = Surface(case["caller_surface"])
     policy = _POLICIES[case["policy"]]

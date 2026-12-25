@@ -300,13 +300,26 @@
   policy: allow
   expected: false
 
-- name: process-only-rule-allows-arbora-itself
+- name: process-only-rule-denies-a-session-of-arbora-itself
   specs: [ARBORA-OPS-R867.15]
   principal_rule: process_only
   op_scopes: [ops:probe]
   op_surfaces: [mcp]
   caller_kind: service
   caller_own_process: true
+  caller_delegated: false
+  caller_scopes: [ops:probe]
+  caller_surface: mcp
+  policy: allow
+  expected: false
+
+- name: process-only-rule-allows-a-record-of-the-host
+  specs: [ARBORA-OPS-R867.15]
+  principal_rule: process_only
+  op_scopes: [ops:probe]
+  op_surfaces: [mcp]
+  caller_kind: human
+  caller_host_record: true
   caller_delegated: false
   caller_scopes: [ops:probe]
   caller_surface: mcp

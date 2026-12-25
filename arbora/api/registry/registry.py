@@ -49,6 +49,7 @@ def authorized(op: OpSpec, caller: Caller, *, policy: PolicyDecision) -> bool:
         delegated=caller.delegated,
         host=caller.own_process,
         page=getattr(caller, "local_way", "") == "page",
+        record=getattr(caller, "host_record", False) is True,
     ):
         return False
     if not op.scopes.issubset(with_own_work(caller.effective_scopes)):

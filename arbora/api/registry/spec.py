@@ -42,7 +42,7 @@ class PrincipalRule(StrEnum):
     SERVICE_ONLY = "service_only"
     #: Arbora itself, or the one local person of an installation without sign-in.
     HOST_ONLY = "host_only"
-    #: Arbora itself alone, for what it records of its own work.
+    #: The host's own record of a run, and nobody else, whatever session it works in.
     PROCESS_ONLY = "process_only"
 
     def admits(
@@ -52,12 +52,14 @@ class PrincipalRule(StrEnum):
         delegated: bool = False,
         host: bool = False,
         page: bool = False,
+        record: bool = False,
     ) -> bool:
         """Whether a caller of this kind may run such an operation.
 
         ``host`` says that the caller is the arbora process itself; every other service
         account is a guest. ``page`` says that the local person of an installation
         without sign-in asks on arbora's own page, which stands for a human there.
+        ``record`` says that the host makes just this call to record its run.
         """
         kinds = {kind, _ON_THE_PAGE[page]}
         refused = {
@@ -66,7 +68,7 @@ class PrincipalRule(StrEnum):
             PrincipalRule.HUMAN_UNDELEGATED: "human" not in kinds or delegated,
             PrincipalRule.SERVICE_ONLY: kind != "service",
             PrincipalRule.HOST_ONLY: (host, kind == "anonymous") == (False, False),
-            PrincipalRule.PROCESS_ONLY: not host,
+            PrincipalRule.PROCESS_ONLY: not record,
         }
         return not refused[self]
 

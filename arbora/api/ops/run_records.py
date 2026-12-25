@@ -2,12 +2,14 @@
 
 The host writes these records while the run works, in the name of the person of the run.
 They are operations of their own, with a fixed kind of record and a fixed run, so that they
-need no question and the engine's general writes still do. Only arbora's own process calls
-them; a model that names one is refused.
+need no question and the engine's general writes still do. Only the host port of the run
+calls them. A model that names one is refused, also in a run that works as arbora itself.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any
@@ -21,7 +23,14 @@ from arbora.api.ops.engine_calls import engine_send
 from arbora.api.registry import FreeInRun, OpSpec, PrincipalRule
 from arbora.security.run_tool_subset import asking_run_item
 
-__all__ = ["ENVELOPE_OP", "NATIVE_IDEMPOTENCY", "RESULT_OP", "operations", "specs"]
+__all__ = [
+    "ENVELOPE_OP",
+    "NATIVE_IDEMPOTENCY",
+    "RESULT_OP",
+    "envelope_name",
+    "operations",
+    "specs",
+]
 
 ENVELOPE_OP = "runs.envelope.record"
 RESULT_OP = "runs.result.record"
@@ -48,6 +57,18 @@ class RecordResult(Params):
     value: Any = None
 
 
+def envelope_name(envelope: Mapping[str, Any]) -> str:
+    """The name of an envelope: the digest of its content."""
+    body = json.dumps(envelope, sort_keys=True, default=repr, separators=(",", ":"))
+    return "harness-envelope:" + hashlib.sha256(body.encode()).hexdigest()[:32]
+
+
+def _require_own_name(node_id: str, envelope: Any) -> None:
+    """The name says what the envelope holds, so nothing takes the name of another one."""
+    if node_id != envelope_name(envelope):
+        raise OperationRefused("INVALID_ARGUMENT", {"field": "node_id"})
+
+
 async def handle_envelope_record(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
@@ -59,6 +80,7 @@ async def handle_envelope_record(
     named = said.get("type", "") if isinstance(said, dict) else None
     if named not in _ENVELOPE_TYPES:
         raise OperationRefused("INVALID_ARGUMENT", {"field": "properties_msgpack"})
+    _require_own_name(params["node_id"], said)
     answer = await engine_send(
         context, "CreateNodeIfAbsent", dict(params), idempotent=True
     )

@@ -138,8 +138,9 @@ def _principal_matches_rule(item: PolicyItem, caller: Any, kind: str) -> bool:
     delegated = bool(_caller_value(caller, "delegated", False))
     host = _caller_value(caller, "own_process", False) is True
     page = _caller_value(caller, "local_way", "") == "page"
+    record = _caller_value(caller, "host_record", False) is True
     return PrincipalRule(item.principal_rule).admits(
-        kind, delegated=delegated, host=host, page=page
+        kind, delegated=delegated, host=host, page=page, record=record
     )
 
 

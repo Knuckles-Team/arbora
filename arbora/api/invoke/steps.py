@@ -80,6 +80,9 @@ class _CallerFacts:
     confirmation: PlanConfirmation | None = None
     #: Whether this is arbora itself, by the credentials that the process holds.
     own_process: bool = False
+    #: Whether the host makes this one call to record its run (ARBORA-OPS-R867.15). Only the
+    #: host port says so; no session and no credential does, and no inner call keeps it.
+    host_record: bool = False
     session: Any = field(default=None, compare=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -325,6 +328,7 @@ def principal_rule(op: Any, caller: RequestCaller) -> OpError | None:
         delegated=caller.delegated,
         host=caller.own_process,
         page=caller.local_way == LOCAL_PAGE,
+        record=caller.host_record,
     ):
         return OpError("PRINCIPAL_NOT_ALLOWED")
     return None
