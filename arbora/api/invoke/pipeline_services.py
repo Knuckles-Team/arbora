@@ -68,6 +68,8 @@ class FleetCallDecision:
     secret_arguments: frozenset[str] | None = None
     #: The argument values that the tool's input schema fixes.
     fixed_values: frozenset[tuple[str, str]] = frozenset()
+    #: The tool takes a ``confirm`` argument, which arbora sets under a used plan.
+    confirm_argument: bool = False
     #: The digest of the tool's definition; a plan is bound to it (ARBORA-OPS-R918.54).
     definition: str = ""
     #: The digest of the server's address and class, so that a changed one is seen.

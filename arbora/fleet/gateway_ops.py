@@ -1119,6 +1119,7 @@ class FleetGateway:
             release=descriptor.release,
             secret_arguments=descriptor.secret_arguments,
             fixed_values=descriptor.fixed_values | target,
+            confirm_argument=descriptor.confirm_argument,
             definition=descriptor.definition,
             address=_address_digest(descriptor),
             built_in_rule=self._asked_calls.built_in(

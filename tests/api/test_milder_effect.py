@@ -140,6 +140,7 @@ def test_the_proof_of_the_same_release_may_come_while_a_call_is_checked(
         ({"required_scopes": frozenset({"more"})}, "required scopes"),
         ({"fixed_values": frozenset({("mode", "all")})}, "fixed values"),
         ({"pays": True}, "pays"),
+        ({"confirm_argument": True}, "confirm argument"),
         ({"subject_id": "another"}, "subject id"),
     ],
 )
