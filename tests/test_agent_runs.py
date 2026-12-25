@@ -5,8 +5,7 @@ from __future__ import annotations
 import json
 from functools import partial
 from pathlib import Path
-from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any
 
 import pytest
 from meristem.host_ports import HostPorts
@@ -20,7 +19,9 @@ from arbora.api.domain.agent_host.host_port_adapters import (
 from arbora.core.settings import RuntimeConfig
 from arbora.current_plan_publication import publication_scope
 from arbora.run_origin import RunOriginRegistry
+from arbora.security.session import use_session
 from tests._checked_agent import checked_agent
+from tests._eg_fakes import service_session
 from tests._support import run_events
 
 
@@ -42,21 +43,24 @@ def _model(model_id: str) -> Any:
 
 async def _run(ports: HostPortsSlot) -> Any:
     """One run of the checked agent ``helper``, which has no tools."""
-    session = cast(Any, SimpleNamespace(tenant="t"))
-    with agent_runs.native_run_scope(
-        run_id="run",
-        task_id="task",
-        context_id="context",
-        work_item_id="item",
-        session=session,
-        claim={
-            "claimed": True,
-            "tenant": "t",
-            "lease_holder_ref": "w",
-            "lease_epoch": 1,
-            "fencing_token": 1,
-        },
-        definition=checked_agent("helper", ()),
+    session = service_session("t", "graph")
+    with (
+        use_session(session),
+        agent_runs.native_run_scope(
+            run_id="run",
+            task_id="task",
+            context_id="context",
+            work_item_id="item",
+            session=session,
+            claim={
+                "claimed": True,
+                "tenant": "t",
+                "lease_holder_ref": "w",
+                "lease_epoch": 1,
+                "fencing_token": 1,
+            },
+            definition=checked_agent("helper", ()),
+        ),
     ):
         return await agent_runs.AgentRunPort(
             origins=RunOriginRegistry(), ports=ports, config=RuntimeConfig()
