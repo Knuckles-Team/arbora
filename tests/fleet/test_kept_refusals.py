@@ -12,7 +12,7 @@ from medulla import EngineResponseError
 
 from arbora.fleet import kept_refusals
 from arbora.fleet.kept_refusals import KeptRefusals, kept_form
-from arbora.fleet.onboarding import onboard_fleet
+from arbora.fleet.onboarding_pass import onboard_fleet
 from arbora.fleet.onboarding_steps import (
     IMPORT_STEP,
     OnboardingStepRefused,

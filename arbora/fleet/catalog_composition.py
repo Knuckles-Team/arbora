@@ -258,6 +258,12 @@ def probe_primer(
     return ProbePrimer(mux, retry_s=retry_s, timeout_s=timeout_s, clock=clock)
 
 
+def _unconfirmed(mux: Any) -> frozenset[str]:
+    from arbora.fleet.onboarding_service import unconfirmed_connectors
+
+    return unconfirmed_connectors(mux)
+
+
 def compose_multiplexer_ops(
     *,
     reader: VerifiedReader,
@@ -373,7 +379,7 @@ def compose_multiplexer_ops(
         pack_rejections=pack_rejections,
         served_unadmitted=lambda: source.unadmitted_served,
         catalog_read=lambda: getattr(mux, "_fleet_catalog", mux) is not None,
-        unconfirmed=getattr(mux, "unconfirmed_connectors", frozenset),
+        unconfirmed=lambda: _unconfirmed(mux),
         probe_for=lambda name: mux._probe_cache.get(name),
         tool_ranker=tool_ranker,
         tool_recorder=tool_recorder,

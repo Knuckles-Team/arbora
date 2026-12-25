@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 from scion_sdk.artifacts.delivered_pack import content_digest
 
-from arbora.fleet.onboarding import onboard_fleet
+from arbora.fleet.onboarding_pass import onboard_fleet
 from arbora.fleet.pack_overview import PackOverview
 from arbora.fleet.pack_projection import projection_of
 from tests.fleet.test_fleet_onboarding import (

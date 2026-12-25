@@ -438,11 +438,12 @@ async def _onboard_fleet(
     from arbora.fleet.declarations import Declarations
     from arbora.fleet.declared_addresses import bind_launch_addresses
     from arbora.fleet.host_composition import compose_definition_admission
-    from arbora.fleet.onboarding import FleetOnboarding, onboard_fleet
+    from arbora.fleet.onboarding import FleetOnboarding
     from arbora.fleet.onboarding_capture import (
         configured_fleet_endpoints,
         self_served_connectors,
     )
+    from arbora.fleet.onboarding_pass import onboard_fleet
     from arbora.fleet.virtual_catalog import VirtualCatalog
 
     recorder = _release_recorder(sandbox_release_index, sandbox=sandbox)

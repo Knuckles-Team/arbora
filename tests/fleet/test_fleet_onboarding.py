@@ -14,7 +14,7 @@ import time
 from collections.abc import Callable
 from functools import partial
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any
 
 import pytest
 from medulla import EngineResponseError
@@ -24,17 +24,14 @@ from arbora.access.action_policy import ActionPolicies
 from arbora.api.contracts.provisioning import _import_request
 from arbora.fleet import onboarding as _onboarding_module
 from arbora.fleet import onboarding_capture as _onboarding_capture
+from arbora.fleet import onboarding_pass as _onboarding_pass
 from arbora.fleet import onboarding_service as _onboarding_service
 from arbora.fleet import serving_catalog
 from arbora.fleet.catalog_refresh import refresh_serving_catalog
 from arbora.fleet.declarations import Declarations
-from arbora.fleet.onboarding import (
-    RENEW_MARGIN_MS,
-    FleetOnboarding,
-    OnboardingReport,
-    onboard_fleet,
-)
+from arbora.fleet.onboarding import RENEW_MARGIN_MS, FleetOnboarding
 from arbora.fleet.onboarding_capture import FleetEndpoint, fleet_endpoints
+from arbora.fleet.onboarding_pass import OnboardingReport, onboard_fleet
 from arbora.fleet.onboarding_service import (
     FleetOnboardingService,
     start_fleet_onboarding,
@@ -258,9 +255,9 @@ def eg(monkeypatch: pytest.MonkeyPatch) -> _Registry:
         "scion_sdk.sinks.medulla.MedullaSink",
         _RecordingSink,
     )
-    monkeypatch.setattr(_onboarding_module, "_child_auth", lambda *_: None)
+    monkeypatch.setattr(_onboarding_pass, "_child_auth", lambda *_: None)
     monkeypatch.setattr(
-        _onboarding_module, "self_served_connectors", lambda: ("arbora", "meristem")
+        _onboarding_pass, "self_served_connectors", lambda: ("arbora", "meristem")
     )
     _RecordingSink.imported = []
     return registry
@@ -668,7 +665,7 @@ def test_missing_child_credential_reports_once(
     def no_identity() -> Any:
         raise RuntimeError("Outbound MCP service identity is incomplete")
 
-    monkeypatch.setattr(_onboarding_module, "_child_auth", no_identity)
+    monkeypatch.setattr(_onboarding_pass, "_child_auth", no_identity)
 
     report = _run_in_session(onboard_fleet(_onboarding(eg), (ALPHA, BETA)))
 
@@ -804,7 +801,6 @@ def test_a_registered_connector_is_onboarded_until_the_engine_holds_it(
 def test_a_pack_of_the_last_start_is_compared_before_it_counts_as_admitted(
     eg: _Registry, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from arbora.fleet.multiplexer import MCPMultiplexer
 
     monkeypatch.setattr(
         _onboarding_service, "configured_fleet_endpoints", lambda **_kwargs: (ALPHA,)
@@ -818,12 +814,12 @@ def test_a_pack_of_the_last_start_is_compared_before_it_counts_as_admitted(
     monkeypatch.setattr(
         _onboarding_service, "registered_fleet_endpoints", lambda **_kwargs: (ALPHA,)
     )
-    unconfirmed, shown = MCPMultiplexer.unconfirmed_connectors, cast(Any, mux)
-    assert unconfirmed(shown) == {"alpha-mcp"}
+    unconfirmed = _onboarding_service.unconfirmed_connectors
+    assert unconfirmed(mux) == {"alpha-mcp"}
     service = FleetOnboardingService(onboarding=onboarding, multiplexer=mux)
     report = _run_in_session(service.run_pass())
     assert "alpha-mcp" in report.renewed and report.onboarded == []
-    assert unconfirmed(shown) == frozenset() and eg.attested == []
+    assert unconfirmed(mux) == frozenset() and eg.attested == []
 
 
 @pytest.mark.spec("ARBORA-FLEET-R028")

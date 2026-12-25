@@ -193,8 +193,10 @@ async def test_catalog_detail_rows_carry_input_schema() -> None:
 
 @pytest.mark.spec("ARBORA-FLEET-R064")
 def test_onboarding_failure_names_step_and_engine_code(caplog) -> None:
-    from arbora.fleet.onboarding import FleetOnboarding, OnboardingReport, _onboard_all
+    from arbora.fleet import onboarding_pass
+    from arbora.fleet.onboarding import FleetOnboarding
     from arbora.fleet.onboarding_capture import FleetEndpoint
+    from arbora.fleet.onboarding_pass import OnboardingReport, _onboard_all
 
     class EngineResponseError(RuntimeError):
         def __init__(self, code: str, detail: str | None = None) -> None:
@@ -224,15 +226,15 @@ def test_onboarding_failure_names_step_and_engine_code(caplog) -> None:
     FleetOnboarding.pack_unchanged = refused  # type: ignore[method-assign]
     module_surface = module.pack_surface_report
     module.pack_surface_report = lambda pack: {}
-    module_auth = module._child_auth
-    module._child_auth = lambda *_: None
+    module_auth = onboarding_pass._child_auth
+    onboarding_pass._child_auth = lambda *_: None
     try:
         with caplog.at_level("WARNING"):
             asyncio.run(_onboard_all(onboarding, [endpoint], report))
     finally:
         FleetOnboarding.pack_unchanged = original  # type: ignore[method-assign]
         module.pack_surface_report = module_surface
-        module._child_auth = module_auth
+        onboarding_pass._child_auth = module_auth
 
     failure = report.failed["webarchiver-mcp"]
     assert failure.startswith(

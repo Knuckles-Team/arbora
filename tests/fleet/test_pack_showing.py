@@ -11,8 +11,8 @@ from typing import Any
 import pytest
 
 from arbora.fleet import onboarding_service, serving_catalog
-from arbora.fleet.onboarding import OnboardingReport
 from arbora.fleet.onboarding_capture import FleetEndpoint
+from arbora.fleet.onboarding_pass import OnboardingReport
 from arbora.fleet.onboarding_service import FAULT_RETRY_S, FleetOnboardingService
 from arbora.fleet.pack_showing import (
     INITIAL,

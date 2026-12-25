@@ -29,11 +29,9 @@ from arbora.fleet.declarations import (
 )
 from arbora.fleet.onboarding import (
     FleetOnboarding,
-    OnboardingReport,
     OnboardingTrigger,
     TriggerReason,
     _failure,
-    onboard_fleet,
 )
 from arbora.fleet.onboarding_capture import (
     FleetEndpoint,
@@ -46,6 +44,7 @@ from arbora.fleet.onboarding_machine import (
     OnboardingState,
     transition,
 )
+from arbora.fleet.onboarding_pass import OnboardingReport, onboard_fleet
 from arbora.fleet.pack_overview import read_overview
 from arbora.fleet.pack_projection import (
     failed_projection,
@@ -835,6 +834,19 @@ def registered_fleet_endpoints(
         and r.name not in exclude
     )
     return tuple(sorted(found, key=lambda e: e.name))
+
+
+def unconfirmed_connectors(multiplexer: Any) -> frozenset[str]:
+    """The connectors whose pack this start has not compared with the engine yet.
+
+    ARBORA-FLEET-R041.28: the catalog of the last start names them already. They
+    count as admitted once an onboarding pass has compared or imported their pack.
+    """
+    return frozenset(
+        endpoint.name
+        for endpoint in registered_fleet_endpoints() or ()
+        if multiplexer.fleet.declarations.deployed_pack(endpoint.name) is None
+    )
 
 
 #: The fault source of an unread registry in :attr:`ServerRegistryView.faults`.

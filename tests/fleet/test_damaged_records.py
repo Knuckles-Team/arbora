@@ -22,7 +22,7 @@ from arbora.fleet import release_proof
 from arbora.fleet.catalog_items import CatalogItem
 from arbora.fleet.catalog_sources import CombinedFleetSource
 from arbora.fleet.epistemic_adapter import _STORED_AS, _require_identity
-from arbora.fleet.onboarding import onboard_fleet
+from arbora.fleet.onboarding_pass import onboard_fleet
 from arbora.fleet.server_registry import install_registry_view
 from arbora.fleet.settled_effects import settle_effects
 from tests.fleet.external_support import FakeEngine

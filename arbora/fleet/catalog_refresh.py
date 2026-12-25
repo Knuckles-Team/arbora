@@ -7,7 +7,7 @@ from collections.abc import Collection
 from typing import Any
 
 from arbora.core.turns import in_turn
-from arbora.fleet.onboarding import OnboardingReport
+from arbora.fleet.onboarding_pass import OnboardingReport
 
 logger = logging.getLogger(__name__)
 

@@ -23,8 +23,8 @@ from scion_sdk.mcp.declaration_resource import register_live_declaration
 from scion_sdk.ports.session import TransportEndpoint
 from scion_sdk.transports.mcp import McpTransport
 
-from arbora.fleet.onboarding import onboard_fleet
 from arbora.fleet.onboarding_capture import FleetEndpoint
+from arbora.fleet.onboarding_pass import onboard_fleet
 from tests.fleet.test_fleet_onboarding import (  # noqa: F401
     _onboarding,
     _RecordingSink,

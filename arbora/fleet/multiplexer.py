@@ -67,7 +67,7 @@ import arbora.api.domain.fleet.catalog_reader as _catalog_reader
 import arbora.core.priority as _resource_priority
 import arbora.fleet.child_resilience as _child_resilience
 from arbora.api.domain.fleet import catalog_machine as _catalog_machine
-from arbora.core.admission_projection import Admission, admission
+from arbora.core.admission_projection import admitted_names
 from arbora.fleet.oauth_brokers import oauth_gated
 from arbora.fleet.session_notifications import ListChangeLedger
 from arbora.fleet.state import FleetState
@@ -1361,36 +1361,10 @@ class MCPMultiplexer:
         catalog = self._fleet_catalog
         if catalog is None:
             return frozenset()
-        mountable = set(self.load_catalog())
-        return frozenset(
-            server.registration.name
-            for server in catalog.servers
-            if server.registration is not None
-            and admission(
-                registered=True,
-                in_catalog=True,
-                # A disabled or removed server leaves the mountable set.
-                desired=(
-                    "enabled" if server.registration.name in mountable else "disabled"
-                ),
-                catalog=self._catalog_state.value,
-            )
-            is Admission.ADMITTED
-        )
-
-    def unconfirmed_connectors(self) -> frozenset[str]:
-        """The connectors whose pack this start has not compared with the engine yet.
-
-        ARBORA-FLEET-R041.28: the catalog of the last start names them already. They
-        count as admitted once an onboarding pass has compared or imported their pack.
-        """
-        from arbora.fleet.onboarding_service import registered_fleet_endpoints
-
-        known = self.fleet.declarations
-        return frozenset(
-            endpoint.name
-            for endpoint in registered_fleet_endpoints() or ()
-            if known.deployed_pack(endpoint.name) is None
+        return admitted_names(
+            (s.registration.name for s in catalog.servers if s.registration),
+            mountable=set(self.load_catalog()),
+            catalog=self._catalog_state.value,
         )
 
     def _unadmitted_servers(self) -> list[str]:

@@ -10,7 +10,7 @@ from typing import Any
 
 from arbora.api.domain.fleet.catalog_reader import forget_snapshots
 from arbora.fleet.catalog_refresh import refresh_serving_catalog
-from arbora.fleet.onboarding import OnboardingReport
+from arbora.fleet.onboarding_pass import OnboardingReport
 from arbora.fleet.pack_showing import PackShowing, ShowState
 from arbora.observability.boot_phases import boot_mark
 

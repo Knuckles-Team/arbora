@@ -10,6 +10,7 @@ a connector with a registration and no admitted pack is ``Registered``.
 
 from __future__ import annotations
 
+from collections.abc import Container, Iterable
 from enum import StrEnum
 
 #: The onboarding states in which a pass is under way or waiting on a person.
@@ -64,4 +65,20 @@ def admission(
     return Admission.REGISTERED
 
 
-__all__ = ["Admission", "admission"]
+def admitted_names(
+    in_catalog: Iterable[str], *, mountable: Container[str], catalog: str
+) -> frozenset[str]:
+    """Those of a catalog read that are admitted; one that is not mountable is off."""
+
+    def admitted(name: str) -> bool:
+        # A disabled or removed server leaves the mountable set.
+        desired = "enabled" if name in mountable else "disabled"
+        found = admission(
+            registered=True, in_catalog=True, desired=desired, catalog=catalog
+        )
+        return found is Admission.ADMITTED
+
+    return frozenset(filter(admitted, in_catalog))
+
+
+__all__ = ["Admission", "admission", "admitted_names"]
