@@ -240,17 +240,22 @@ class _HostToolClient:
         self._require_served(name, HostToolError)
         self._require_unattended(name, HostToolError)
         from arbora.agent_runs import require_run_effect
+        from arbora.fleet.child_send import send_to_child
 
         await require_run_effect()
         try:
-            return await self._client.call_tool(name, arguments or {}, **kwargs)
+            return await send_to_child(
+                self._client, name, arguments or {}, self._serves, **kwargs
+            )
         except ToolError as exc:
             raise HostToolError(str(exc)) from exc
 
     def _require_served(self, name: str, refusal: type[Exception]) -> None:
         """Refuse a tool that the deployment switched off."""
+        from arbora.fleet.child_send import SWITCHED_OFF
+
         if not self._serves(name):
-            raise refusal("the deployment switched this tool off")
+            raise refusal(SWITCHED_OFF)
 
     def _require_unattended(self, name: str, refusal: type[Exception]) -> None:
         """A direct toolset call carries no approval, so an attended-only tool refuses."""

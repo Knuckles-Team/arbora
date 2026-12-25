@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import collections.abc as _collections_abc
+import functools as _functools
 import json
 import logging
 import typing as _typing
@@ -40,6 +41,7 @@ from arbora.fleet.child_runtime_policy import (
     _close_runtime_child_policy,
     _prepare_runtime_child_policy,
 )
+from arbora.fleet.child_send import SWITCHED_OFF, send_to_child
 from arbora.fleet.connection_stack import connection_stack
 from arbora.fleet.fleet_capabilities import (
     FleetRightMissing,
@@ -720,9 +722,7 @@ class ProxiedCalls:
     async def _refuse_switched_off_call(
         self, *_call: _typing.Any, **_options: _typing.Any
     ) -> MCPCallToolResult:
-        return _classified_child_error(
-            "PERMISSION_DENIED", "the deployment switched this tool off"
-        )
+        return _classified_child_error("PERMISSION_DENIED", SWITCHED_OFF)
 
     async def _refuse_pending_child_call(
         self,
@@ -1170,9 +1170,11 @@ class ProxiedCalls:
         async with self._fleet.confirmations.armed(session, original_name):
             call = running_call()
             call.send(descriptor)
-            result = await session.call_tool(
+            result = await send_to_child(
+                session,
                 original_name,
                 arguments,
+                _functools.partial(serves_tool, cfg),
                 **approval_call_kwargs(approval_ref, voucher),
             )
             call.fire(CallEvent.ANSWER)

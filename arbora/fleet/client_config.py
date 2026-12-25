@@ -37,6 +37,7 @@ __all__ = [
     "judge_transport",
     "judged_config",
     "only_served",
+    "rule_of",
     "served_in",
     "served_of_file",
     "unquoted",
@@ -132,7 +133,7 @@ def _serves(entry: Mapping[str, Any], tool: str) -> bool:
     return entry.get("disabled") is not True and serves_tool(entry, tool)
 
 
-def _rule_of(entry: Any) -> Serves:
+def rule_of(entry: Any) -> Serves:
     """What the deployment says of the tools of one server (ARBORA-FLEET-R101.60).
 
     Raises:
@@ -153,7 +154,7 @@ def _servers_of(target: Mapping[str, Any]) -> dict[str, Any]:
 def served_of_file(text: bytes) -> dict[str, Serves]:
     """The rule of each server of a client configuration file, by the server's name."""
     return {
-        name: _rule_of(entry) for name, entry in _servers_of(json.loads(text)).items()
+        name: rule_of(entry) for name, entry in _servers_of(json.loads(text)).items()
     }
 
 
@@ -172,7 +173,7 @@ def served_in(target: Mapping[str, Any]) -> Serves:
     """
     servers = _servers_of(target)
     rules = [
-        ("" if len(servers) == 1 else f"{name}_", _rule_of(entry), _first_names(entry))
+        ("" if len(servers) == 1 else f"{name}_", rule_of(entry), _first_names(entry))
         for name, entry in servers.items()
     ]
 

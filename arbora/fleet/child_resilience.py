@@ -62,6 +62,7 @@ import time
 from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from functools import partial
 from types import MappingProxyType
 from typing import Any
 
@@ -1290,6 +1291,9 @@ class ChildRuntime:
         probe_claimed: bool,
     ) -> Any:
         """Retain the slot through preflight, dispatch and detached completion."""
+        from arbora.fleet.admitted_lists import serves_tool
+        from arbora.fleet.child_send import send_to_child
+
         self._in_flight += 1
         preflight_abandoned = False
         owner = asyncio.current_task()
@@ -1309,7 +1313,9 @@ class ChildRuntime:
             # ARBORA-FLEET-R015.2: a plan-confirmed destructive call arms this
             # session to answer the connector's confirmation request.
             async with self._confirmations.armed(session, original_name):
-                return await session.call_tool(original_name, arguments)
+                return await send_to_child(
+                    session, original_name, arguments, partial(serves_tool, self.cfg)
+                )
 
         inner = asyncio.ensure_future(invoke())
         inner.add_done_callback(self._finish_call)
