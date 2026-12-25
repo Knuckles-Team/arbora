@@ -520,6 +520,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [x] T234 ARBORA-FLEET-R067 A shielded, shared verified fleet read caches even when every caller deadline is shorter; stale-while-refresh.
 - [x] T235 ARBORA-FLEET-R068 Follow a child's tools/list pagination cursors to the last page.
 - [x] T236 ARBORA-FLEET-R069 Remove the per-connector tool cap; bound each descriptor on its own.
+- [ ] T9499 ARBORA-FLEET-R069.1 A sound tool descriptor is measured in one look. Size: S, 1 PR, 2 hours.
 - [x] T237 ARBORA-FLEET-R070 Refresh a connector's catalog on list_changed, on probe TTL and by an explicit op, without a restart.
 - [x] T238 ARBORA-FLEET-R071 Re-read a server once before refusing a fleet.call tool the cached catalog lacks.
 - [x] T239 ARBORA-FLEET-R072 Serve each tool's schema and behaviour hints from the engine catalog.

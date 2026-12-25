@@ -81,4 +81,14 @@ The first start of the pool takes about 1 s, a later one 0.13 s. It does not sho
 
 Alternatives rejected: sub-interpreters, because the validation, cryptography, reference and XML packages refuse to load in one; the Python without the global lock, because the engine client and three other packages have no build for it.
 
+The conversation with a connector stays in the main process (R052.4 is closed). The answer has to be checked where the decision is made, and a worker would need the credential or the open connection. Its cost was reduced instead:
+
+| Work for the 12,926 tools of 110 connectors | Before | After |
+|---|---|---|
+| Size check of each descriptor, one pass | 0.65 s | 0.40 s |
+| Whole projection of the tools, one pass | 0.75 s | 0.45 s |
+| Headers of 734 skills with the C parser | 0.53 s | 0.04 s |
+
+The old and the new size check gave the same judgment for 300,000 random values and for all of these tools. The protocol client also builds the text of its debug messages when nobody logs them. It has no public switch for that, so this stays.
+
 Not measured yet: large answers and schema checks under load.
