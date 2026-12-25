@@ -19,6 +19,7 @@ import pytest
 from medulla import MedullaClient
 
 from arbora.api.domain.mcp_server.effect_journal import EFFECT_KIND
+from arbora.fleet.asked_calls import BEING_READ
 from arbora.semantic_provisioning import CONTROL_GRAPH
 from tests import test_real_boot
 from tests._boot_undeclared_connector import ANSWER
@@ -36,6 +37,7 @@ from tests.test_real_boot import (
     ROLES,
     TENANT,
     _booted_stack,
+    _wait,
     pytestmark,
 )
 from tests.test_real_boot_governance import PERSON_ROLES, Door
@@ -116,10 +118,26 @@ def values_shown(read: dict[str, Any]) -> set[str]:
     return {value for name, value in read.items() if name.startswith("arguments.")}
 
 
+def once_read(people: dict[str, Any], arguments: dict[str, Any]) -> Any:
+    """The answer to a first call, after arbora has read the connector.
+
+    Until then arbora sends nothing, and its answer says to try again.
+    """
+    answers: list[Any] = []
+
+    def read() -> bool:
+        answers.append(people["asks"].post("fleet.call", arguments))
+        return BEING_READ not in answers[-1].text
+
+    logs = people["stack"]["logs"]
+    _wait(read, timeout=60, what="the first read of the connector", logs=logs)
+    return answers[-1]
+
+
 def approved(people: dict[str, Any], arguments: dict[str, Any]) -> dict[str, str]:
     """The plan of ``arguments``, after the other person has read and approved it."""
     asks, decides = people["asks"], people["decides"]
-    preview = refusal(asks.post("fleet.call", arguments))
+    preview = refusal(once_read(people, arguments))
     plan = {"Arbora-Plan-Ref": preview["details"]["plan_ref"]}
     for _ in range(2):  # asking again before the decision keeps the request open
         waiting = refusal(asks.post("fleet.call", arguments, **plan, **once()))
