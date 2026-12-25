@@ -27,12 +27,14 @@ from arbora.a2a.run_delegation import (
 from arbora.semantic_provisioning import CONTROL_GRAPH
 from tests.access.test_approval_decision_real_engine import Runtime
 from tests.test_real_boot import (
+    BOOT_TIMEOUT_S,
     OPERATOR_SUBJECT,
     PROCESS_SUBJECT,
     ROLES,
     TENANT,
     _boot_message,
     _person_id,
+    _wait,
     pytestmark,
     stack,
 )
@@ -82,11 +84,23 @@ async def _record_only(runtime: Runtime, run_id: str, like: dict[str, Any]) -> N
     await first_try.record(tenant=TENANT, principal=who, operations=operations, **ids)
 
 
+def _agents_published(booted: dict[str, Any]) -> None:
+    """Arbora serves before its own agents are there, and names the state of its start."""
+
+    def published() -> bool:
+        answer = httpx.get(f"{booted['base_url']}/health/ready", timeout=10)
+        return answer.json().get("start") == "complete"
+
+    _wait(published, timeout=BOOT_TIMEOUT_S, what="its agents", logs=booted["logs"])
+
+
 @pytest.mark.spec("ARBORA-A2A-R001.2.2")
 def test_a_second_try_runs_under_the_record_of_the_first(stack: dict[str, Any]) -> None:
+    _agents_published(stack)
     runtime = Runtime(stack)
     known, stopped = uuid.uuid4().hex, uuid.uuid4().hex
-    assert all("error" not in event for event in _stream(stack, known))
+    events = _stream(stack, known)
+    assert all("error" not in event for event in events), events
     like = asyncio.run(_recorded(runtime, _run_id(stack, known)))
 
     run_id = _run_id(stack, stopped)

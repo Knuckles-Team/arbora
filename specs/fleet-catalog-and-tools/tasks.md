@@ -622,6 +622,9 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T9489 [US1] ARBORA-FLEET-R041.28 A start compares the whole fleet with one answer of the engine.
 - [ ] T329 [US1] ARBORA-FLEET-R101 Rollup: both server classes (rollup).
 - [ ] T330 [US1] ARBORA-FLEET-R101.1 Behavior: the class is decided before any connection.
+- [x] T9588 [US1] ARBORA-FLEET-R101.55 A call that meets a change in the connector is told so. Size: S, 1 PR, 3 hours.
+  - Files: `arbora/api/invoke/milder_effect.py`, `arbora/api/invoke/pipeline.py`, `arbora/fleet/release_proof.py`, `arbora/fleet/asked_calls.py`, `arbora/fleet/gateway_ops.py`.
+  - Tests: `tests/api/test_milder_effect.py`, `tests/fleet/test_unread_connector.py`.
 - [ ] T9541 [US1] ARBORA-FLEET-R101.54 A person states the effect of an outside tool whose server states none.
 - [ ] T331 [US1] ARBORA-FLEET-R101.2 Behavior: an operator admits a pending server as external.
 - [ ] T332 [US1] ARBORA-FLEET-R101.3 Behavior: a changed definition holds its tool.

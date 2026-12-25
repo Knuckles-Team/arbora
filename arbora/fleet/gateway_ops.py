@@ -368,8 +368,14 @@ def _refuse_changed(server: str, changed: str) -> NoReturn:
     """Refuse a call whose admission does not hold any more; nothing was sent (R101.26)."""
     from arbora.api.invoke.pipeline import OperationRefused
 
-    reason = f"nothing was sent; changed since the call was admitted: {changed}"
-    raise OperationRefused("UNAVAILABLE", {"server": server, "reason": reason})
+    raise OperationRefused(
+        "UNAVAILABLE",
+        {
+            "server": server,
+            "reason": "changed_since_it_was_admitted",
+            "next_step": f"Nothing was sent. Changed since the call was admitted: {changed}.",
+        },
+    )
 
 
 def _as_admitted(admitted: AdmittedTool, now: AdmittedTool) -> AdmittedTool:
@@ -579,7 +585,7 @@ def _refuse_unread(server: str, descriptor: AdmittedTool) -> None:
     from arbora.fleet.release_proof import UNREAD
 
     if descriptor.release == UNREAD:
-        raise OperationRefused("UNAVAILABLE", {"server": server, "reason": BEING_READ})
+        raise OperationRefused("UNAVAILABLE", {"server": server, **BEING_READ})
 
 
 def _attended_only(item: Any) -> bool:

@@ -9,8 +9,19 @@ from typing import Any
 
 import pytest
 
+from arbora.api.error_texts import (
+    CONNECTOR_CHANGED,
+    CONNECTOR_UNREAD,
+    STALE_REASONS,
+    TOOL_CHANGED,
+)
+from arbora.api.errors import _DETAIL_PROJECTORS, ArboraErrorCode
+from arbora.api.invoke.milder_effect import changed_meanwhile
 from arbora.api.registry import Effect
+from arbora.core.connector_calls import bound_tool
+from arbora.fleet.asked_calls import BEING_READ
 from tests.api.test_inner_calls import CALL, CREATE, RULE, TOOL, _Host
+from tests.api.test_invoke_governance import fleet_decision
 
 pytestmark = pytest.mark.spec("ARBORA-OPS-R918.54")
 SENT = [("business-process", "create", CREATE)]
@@ -93,3 +104,50 @@ def test_the_last_look_before_the_call_follows_the_same_rule(
     done = host.confirm("fleet.call", CALL, ref)
     assert (done.code == "OK") is bool(sent), done
     assert host.connector.sent == sent
+
+
+def _decision(**said: Any) -> Any:
+    unproven = {"release": "unproven", "definition": bound_tool("first", "r1")}
+    return fleet_decision(**{**unproven, **said})
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.55")
+@pytest.mark.parametrize("definition", ["first", "second"])
+def test_the_proof_of_the_same_release_may_come_while_a_call_is_checked(
+    definition: str,
+) -> None:
+    """Else the first call after a start is refused for nothing that a person did."""
+    now = _decision(release="", definition=bound_tool(definition, "r1"))
+    assert changed_meanwhile(_decision(), now) is None
+
+
+@pytest.mark.parametrize(
+    ("now", "named"),
+    [
+        ({"release": "", "definition": bound_tool("first", "r2")}, "definition"),
+        ({"release": "", "effect": Effect.DESTRUCTIVE}, "effect"),
+        ({"release": "", "pays": True}, "pays"),
+        ({"subject_id": "another"}, "subject id"),
+    ],
+)
+def test_any_other_change_is_refused_and_named(now: dict[str, Any], named: str) -> None:
+    refused = changed_meanwhile(
+        _decision(pays=False), _decision(**{"pays": False, **now})
+    )
+    assert refused is not None and refused.code == "UNAVAILABLE"
+    told = _DETAIL_PROJECTORS[ArboraErrorCode.UNAVAILABLE](refused.details)
+    assert told["reason"] == "changed_while_it_was_checked"
+    assert named in told["next_step"]
+
+
+@pytest.mark.parametrize("text", [TOOL_CHANGED, CONNECTOR_CHANGED, CONNECTOR_UNREAD])
+def test_a_stale_plan_tells_its_person_why(text: str) -> None:
+    told = _DETAIL_PROJECTORS[ArboraErrorCode.PLAN_STALE]({"reason": text})
+    assert told == {"reason": STALE_REASONS[text], "next_step": text}
+
+
+def test_a_connector_that_is_being_read_says_so() -> None:
+    told = _DETAIL_PROJECTORS[ArboraErrorCode.UNAVAILABLE](
+        {"server": "crm", **BEING_READ}
+    )
+    assert told == dict(BEING_READ)

@@ -8,15 +8,17 @@ may then run as a write. A stricter effect than the approved one needs a new que
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import replace
+from dataclasses import fields, replace
 from types import MappingProxyType
 from typing import Any
 
 from arbora.api.invoke.pipeline_services import FleetCallDecision
 from arbora.api.invoke.run_requests import by_run_rule, grant_of
 from arbora.api.registry import Confirm, Effect
+from arbora.core.connector_calls import bound_release
+from arbora.security.operation_result import OpError
 
-__all__ = ["as_approved", "covers"]
+__all__ = ["as_approved", "changed_meanwhile", "covers"]
 
 _CONFIRMS: Mapping[str, Confirm] = MappingProxyType(
     {
@@ -30,6 +32,14 @@ _ORDER = tuple(_CONFIRMS)
 #: What makes a call stricter beside its effect. An approval that had it covers a call
 #: that no longer has it, and never the other way round.
 _STRICTER = ("only_a_person", "pays")
+#: What the proof of a release settles: until then the connector's own word counts.
+_OF_THE_PROOF = (
+    "release",
+    "required_scopes",
+    "secret_arguments",
+    "fixed_values",
+    "definition",
+)
 
 
 def _still(op: Any, grant: Mapping[str, Any], name: str) -> bool:
@@ -65,9 +75,50 @@ async def as_approved(call: Any) -> Any:
     )
 
 
+def _proven_meanwhile(
+    admitted: FleetCallDecision, now: FleetCallDecision
+) -> FleetCallDecision:
+    """``now`` as admitted, when only the proof of the same release came in between.
+
+    The transport judges the call the same way before it sends (ARBORA-FLEET-R101.27).
+    """
+    proven = (bool(admitted.release), bool(now.release)) == (True, False)
+    if not proven or bound_release(admitted.definition) != bound_release(
+        now.definition
+    ):
+        return now
+    return replace(now, **{name: getattr(admitted, name) for name in _OF_THE_PROOF})
+
+
+def changed_meanwhile(
+    admitted: FleetCallDecision, now: FleetCallDecision | None
+) -> OpError | None:
+    """Why a call is not dispatched as it was admitted; ``None`` when it may go on.
+
+    It names what changed: a refusal that says nothing helps nobody (ARBORA-OPS-R867.1).
+    """
+    if covers(admitted, now):
+        return None
+    names = (field.name for field in fields(FleetCallDecision))
+    moved = [n for n in names if getattr(admitted, n) != getattr(now, n, None)]
+    said = ", ".join(name.replace("_", " ") for name in moved)
+    return OpError(
+        "UNAVAILABLE",
+        {
+            "reason": "changed_while_it_was_checked",
+            "next_step": f"The tool changed meanwhile: {said}. Send the call again "
+            "with a new key.",
+        },
+    )
+
+
 def covers(admitted: FleetCallDecision, now: FleetCallDecision | None) -> bool:
     """Whether ``now`` is what was admitted, or the same call with a milder effect."""
-    if now is None or not _is_stricter(admitted.effect.value, now.effect.value):
+    return now is not None and _covers(admitted, _proven_meanwhile(admitted, now))
+
+
+def _covers(admitted: FleetCallDecision, now: FleetCallDecision) -> bool:
+    if not _is_stricter(admitted.effect.value, now.effect.value):
         return now == admitted
     if any(getattr(now, name) > getattr(admitted, name) for name in _STRICTER):
         return False

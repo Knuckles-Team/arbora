@@ -471,7 +471,7 @@ def test_nobody_is_asked_while_the_connector_is_being_read(
     with pytest.raises(OperationRefused) as refusal:
         calls.require_pack(OWN, effect)
     assert refusal.value.code == "UNAVAILABLE"
-    assert refusal.value.details["reason"] == asked_calls.BEING_READ
+    assert refusal.value.details["reason"] == asked_calls.BEING_READ["reason"]
 
 
 def test_a_connector_is_being_read_until_the_pass_is_through_with_it() -> None:

@@ -9,6 +9,7 @@ credentials or rights, and the servers that the operator lists.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from types import MappingProxyType
 from typing import Any
 
 from arbora.access.fixed_values import FixedValues
@@ -48,7 +49,13 @@ __all__ = ["BEING_READ", "UNLISTED", "AskedCalls", "shown_target"]
 
 _GRAVE = frozenset({Effect.DESTRUCTIVE, Effect.ADMIN})
 #: The refusal of a call before arbora has read what the connector declares.
-BEING_READ = "nothing was sent; the connector is being read, try again in a moment"
+BEING_READ = MappingProxyType(
+    {
+        "reason": "connector_is_being_read",
+        "next_step": "Nothing was sent. The connector is being read, try again in a moment.",
+        "retry_after_s": 1,
+    }
+)
 #: What an accepted pack calls a tool that is no read (``tool_effects``).
 _WRITING = frozenset({"irreversible"})
 
@@ -144,7 +151,7 @@ class AskedCalls:
             return
         from arbora.api.invoke.pipeline import OperationRefused
 
-        raise OperationRefused("UNAVAILABLE", {"server": server, "reason": BEING_READ})
+        raise OperationRefused("UNAVAILABLE", {"server": server, **BEING_READ})
 
     def _is_being_read(self, server: str) -> bool:
         from arbora.fleet.release_proof import proven_evidence

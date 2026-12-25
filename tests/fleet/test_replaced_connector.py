@@ -17,10 +17,10 @@ import pytest
 from fastmcp import FastMCP
 from fastmcp.server.middleware import Middleware
 
+from arbora.api.error_texts import CONNECTOR_CHANGED, CONNECTOR_UNREAD
 from arbora.api.errors import FleetRefusal
 from arbora.api.invoke.changed_connector import ask_which_release
 from arbora.api.invoke.pipeline import OperationRefused
-from arbora.api.invoke.plan import CONNECTOR_CHANGED, CONNECTOR_UNREAD
 from arbora.api.registry import Effect
 from arbora.core.connector_calls import bound_release, same_tool
 from arbora.fleet import catalog_sources, fleet_start, release_proof

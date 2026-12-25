@@ -417,10 +417,10 @@ def test_effective_fleet_metadata_is_checked_by_policy_and_at_dispatch():
     services = replace(
         services, fleet_effect=changing_effect, policy_gate=PolicyGate("none")
     )
-    assert (
-        run(services, op_id="fleet.call", idempotency_key="same").code
-        == "POLICY_DENIED"
-    )
+    changed = run(services, op_id="fleet.call", idempotency_key="same")
+    assert changed.code == "UNAVAILABLE"
+    assert changed.details["reason"] == "changed_while_it_was_checked"
+    assert "required scopes" in changed.details["next_step"]
     assert not runtime.calls
 
 

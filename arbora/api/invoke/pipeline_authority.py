@@ -75,7 +75,9 @@ async def _policy(
     except Exception:
         logging.getLogger(__name__).warning("authority call failed", exc_info=True)
         return OpError("POLICY_UNAVAILABLE")
-    return None if allowed is True else OpError("POLICY_DENIED")
+    if allowed is True:
+        return None
+    return OpError("POLICY_DENIED", {"reason": "not_allowed_by_policy"})
 
 
 async def _base_authority(

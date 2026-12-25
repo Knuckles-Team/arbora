@@ -918,11 +918,16 @@ def as_declared_to(item: CatalogItem, effects: Mapping[str, str]) -> CatalogItem
 def _asked_details(
     details: Mapping[str, Any], effect: str, *, answered: bool
 ) -> dict[str, Any]:
-    """The details after the question; those of a proven release stay as they are."""
+    """The details after the question; those of a proven release stay as they are.
+
+    A connector that said nothing in time is still being read: nobody is asked about a
+    tool of which arbora does not know what it does.
+    """
+    if not answered:
+        return {**details, "release": UNREAD}
     if "release" not in details:
         return dict(details)
-    mark = UNPROVEN if answered else details["release"]
-    return {**details, "attended_only": effect in _ASKS, "release": mark}
+    return {**details, "attended_only": effect in _ASKS, "release": UNPROVEN}
 
 
 #: The effect of each tool in the last proven pack of each connector.

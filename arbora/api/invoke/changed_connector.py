@@ -10,8 +10,8 @@ import logging
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
+from arbora.api.error_texts import CONNECTOR_CHANGED, CONNECTOR_UNREAD
 from arbora.api.invoke.inner_calls import InnerPlan
-from arbora.api.invoke.plan import CONNECTOR_CHANGED, CONNECTOR_UNREAD
 from arbora.security.operation_result import OpError
 
 __all__ = ["ask_which_release", "bind_release_question"]

@@ -22,6 +22,7 @@ from arbora.api.error_texts import (
     EFFECT_APPLIED_MESSAGE,
     INDETERMINATE_MESSAGE,
     REPLY_NOT_STORED_MESSAGE,
+    STALE_REASONS,
 )
 from arbora.api.refusal_shapes import APPROVAL_TEXTS, ROLE, SENTENCE
 from arbora.api.sandbox_details import sandbox_details
@@ -881,6 +882,14 @@ def _typed_reason(details: Mapping[str, Any]) -> dict[str, str]:
     return typed
 
 
+def _stale_details(details: Mapping[str, Any]) -> dict[str, str]:
+    """Why a plan does not hold any more; a fixed sentence also reaches the person."""
+    reason = details.get("reason")
+    if reason not in STALE_REASONS:
+        return _typed_reason(details)
+    return {"reason": STALE_REASONS[reason], "next_step": reason}
+
+
 def _retry_hint(details: Mapping[str, Any]) -> dict[str, int]:
     """After how many seconds the same call is worth another try (ARBORA-FLEET-R062)."""
     seconds = details.get("retry_after_s")
@@ -995,6 +1004,7 @@ _DETAIL_PROJECTORS: Mapping[
         ArboraErrorCode.UNAVAILABLE: _coverage_details,
         ArboraErrorCode.EFFECT_UNCERTAIN: _coverage_details,
         ArboraErrorCode.PLAN_MISMATCH: _typed_reason,
+        ArboraErrorCode.PLAN_STALE: _stale_details,
         ArboraErrorCode.POLICY_DENIED: _policy_details,
         ArboraErrorCode.APPROVAL_REQUIRED: _approval_details,
         ArboraErrorCode.SELF_APPROVAL: _approval_details,

@@ -165,12 +165,18 @@ class Person:
     def use(
         self, op: str, params: dict[str, Any], once: Mapping[str, str] | None = None
     ) -> str:
-        response = self._door.post(op, params, **(once or {}))
-        if response.status_code == 200:
-            return str(response.json()["result"])
-        error = response.json()["error"]
-        reason = str(error.get("details", {}).get("reason", ""))
-        return f"{error['code']}: {reason.replace('_', ' ')}"
+        return _told(self._settled(op, params, once or {}))
+
+    def _settled(
+        self, op: str, params: dict[str, Any], headers: Mapping[str, str]
+    ) -> Any:
+        """The answer; a caller who is told to try again in a moment does so."""
+        until = time.monotonic() + SETTLES_S
+        response = self._door.post(op, params, **headers)
+        while _come_again(response, until):
+            headers = {name: uuid.uuid4().hex for name in headers}
+            response = self._door.post(op, params, **headers)
+        return response
 
     def reached(self, tool: str) -> int:
         async def ask() -> Any:
@@ -179,6 +185,34 @@ class Person:
 
         answer = asyncio.run(ask()).content[0].text
         return int(json.loads(answer).get(tool, 0))
+
+
+#: How long arbora may take to read a connector again after a start or an import.
+SETTLES_S = 30.0
+#: The refusals that tell the caller to send the same call again. Nothing has run.
+_IN_A_MOMENT = (
+    "connector_is_being_read",
+    "release_is_being_checked",
+    "changed_while_it_was_checked",
+)
+
+
+def _come_again(response: Any, until: float) -> bool:
+    """Whether the caller was told to come again; it waits a moment first."""
+    details = response.json().get("error", {}).get("details", {})
+    if details.get("reason") not in _IN_A_MOMENT or time.monotonic() > until:
+        return False
+    time.sleep(0.2)
+    return True
+
+
+def _told(response: Any) -> str:
+    if response.status_code == 200:
+        return str(response.json()["result"])
+    error = response.json()["error"]
+    said = error.get("details", {})
+    reason = str(said.get("reason", "")).replace("_", " ")
+    return f"{error['code']}: {reason}. {said.get('next_step', '')}"
 
 
 @pytest.fixture(scope="module")

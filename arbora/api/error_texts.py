@@ -14,6 +14,27 @@ EFFECT_APPLIED_MESSAGE = (
     "verify the target, using the audit reference"
 )
 
+#: Why a plan is stale whose connector now serves the tool with another definition.
+TOOL_CHANGED = "the called tool has another definition than when the plan was made"
+#: The same, when the tool says what it said before.
+CONNECTOR_CHANGED = (
+    "the connector changed: it serves another release than when the plan was made; "
+    "ask for the call again, and a person decides about the present release"
+)
+#: The same, while arbora does not know which release is served, as after a restart.
+CONNECTOR_UNREAD = (
+    "the connector is being read, and its release is not known yet; "
+    "nothing was sent, try again in a moment"
+)
+#: What a stale plan tells the caller: a code to act on, and the sentence for a person.
+STALE_REASONS: Mapping[str, str] = MappingProxyType(
+    {
+        TOOL_CHANGED: "tool_changed",
+        CONNECTOR_CHANGED: "connector_changed",
+        CONNECTOR_UNREAD: "connector_is_being_read",
+    }
+)
+
 
 CODE_MESSAGES: Mapping[str, str] = MappingProxyType(
     {

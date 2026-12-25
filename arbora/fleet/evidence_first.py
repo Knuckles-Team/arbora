@@ -279,7 +279,9 @@ def refuse_unproven(name: str) -> None:
         "UNAVAILABLE",
         {
             "server": name,
-            "reason": "nothing was sent; the release of the connector is being checked",
+            "reason": "release_is_being_checked",
+            "next_step": "Nothing was sent. Arbora checks the release of the connector, "
+            "try again in a moment.",
             "retry_after_s": int(PROOF_WAIT_S),
         },
     )

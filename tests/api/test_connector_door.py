@@ -186,7 +186,7 @@ SENDERS = {
     "fleet/release_gate.py::ReleaseGate._served": "arbora reads the release evidence",
     "fleet/release_gate.py::_ReleaseView.read_resource": "arbora reads the release evidence",
     "fleet/withheld_tools.py::note_withheld_tools": "arbora reads which tools are left out",
-    "fleet/release_proof.py::read_evidence": "arbora reads the release evidence",
+    "fleet/release_proof.py::_evidence_or_fault": "arbora reads the release evidence",
     "fleet/client_toolsets.py::_HostToolClient.read_resource": "a port of the harness that no operation uses",
     "mcp_server/backing/eunomia_principal.py::JwtPrincipalEunomiaMiddleware.on_get_prompt": "the prompt list of the own process",
     "fleet_tool_call.py::_gated_call": "reads only, see the one caller in mining_tools",

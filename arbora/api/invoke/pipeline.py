@@ -57,7 +57,7 @@ from arbora.api.invoke.inner_calls import (
     nested_key,
 )
 from arbora.api.invoke.local_effect import local_effective_op
-from arbora.api.invoke.milder_effect import as_approved, covers
+from arbora.api.invoke.milder_effect import as_approved, changed_meanwhile
 from arbora.api.invoke.open_calls import Called
 from arbora.api.invoke.personal_acts import content_refusal
 from arbora.api.invoke.pipeline_authority import (
@@ -251,8 +251,9 @@ async def _recheck(
         )
         if isinstance(current, OpError):
             return current
-        if not covers(decision, current[1]):
-            return OpError("POLICY_DENIED")
+        moved = changed_meanwhile(decision, current[1])
+        if moved is not None:
+            return moved
     refreshed = await _refresh(caller, services)
     return refreshed if isinstance(refreshed, OpError) else None
 

@@ -28,6 +28,7 @@ from arbora.access.approval_decision import (
 from arbora.access.approval_leases import ACTION_APPROVAL_KIND, APPROVAL_ID_PREFIX
 from arbora.access.asking_run import RUN_ENDED, RUN_UNFINISHED, run_did_not_finish
 from arbora.access.shown_arguments import shown_plan_arguments
+from arbora.api.error_texts import CONNECTOR_CHANGED, CONNECTOR_UNREAD, TOOL_CHANGED
 from arbora.api.invoke.action_class import shown_class
 from arbora.api.invoke.approval_rules import OPERATOR_ROLE
 from arbora.api.invoke.gate_class import ASKING_SOURCES, GateResolution
@@ -313,20 +314,6 @@ def bind_plan(
         _yes(op.pays),
         page_port(),
     )
-
-
-#: Why a plan is stale whose connector now serves the tool with another definition.
-TOOL_CHANGED = "the called tool has another definition than when the plan was made"
-#: The same, when the tool says what it said before.
-CONNECTOR_CHANGED = (
-    "the connector changed: it serves another release than when the plan was made; "
-    "ask for the call again, and a person decides about the present release"
-)
-#: The same, while arbora does not know which release is served, as after a restart.
-CONNECTOR_UNREAD = (
-    "the connector is being read, and its release is not known yet; "
-    "nothing was sent, try again in a moment"
-)
 
 
 def _another_tool(grant: Mapping[str, Any], binding: PlanBinding) -> str:
