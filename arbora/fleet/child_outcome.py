@@ -31,6 +31,8 @@ __all__ = [
     "CallState",
     "ChildCall",
     "ChildCallTransitionIllegal",
+    "answer_in_the_pool",
+    "answer_of_the_server",
     "as_said_by_the_server",
     "followed",
     "not_executed",
@@ -160,6 +162,81 @@ def as_said_by_the_server(result: Any) -> Any:
     told: dict[str, Any] = {**typed, "code": "CHILD_REFUSED"}
     words = {**said, "error": told} if typed is error else told
     return result.model_copy(update={"structured_content": words})
+
+
+#: The codes of the first closed shape that a connector gives before it does anything.
+_REFUSED_BEFORE = frozenset(
+    {
+        "WRITE_NOT_APPROVED",
+        "SCOPE_NOT_ALLOWED",
+        "CREDENTIAL_UNSET",
+        "UPSTREAM_URL_UNSET",
+        # The reasons of the second closed shape.
+        "invalid_request",
+        "unsupported_capability",
+        "unsupported_operation",
+        "schema_mismatch",
+        "unauthorized",
+        "no_backend",
+        "egress_denied",
+    }
+)
+#: The codes for a failure of the system behind the connector.
+_FAILED_BEHIND = frozenset({"UPSTREAM_ERROR", "RATE_LIMITED"})
+
+
+def answer_of_the_server(server: str, call: ChildCall, result: Any) -> Any:
+    """The result of a sent call, where a returned refusal is the error that it is.
+
+    A generated connector returns a refusal as an ordinary result. Only two closed shapes
+    count, at the top level of the structured answer. A refusal says that nothing was
+    done, a failure behind the connector does not: a call that changes something is then
+    unknown (ARBORA-FLEET-R103.9).
+    """
+    call.fire(CallEvent.ANSWER)
+    code, words = _returned_refusal(result)
+    if not code:
+        return as_said_by_the_server(result)
+    if not (call.reads_only or _surely_undone(server, code, result)):
+        code, words = UNKNOWN, f"{code}: the connector failed; the call may have run"
+    told = {"error": {"code": code, "message": words}}
+    return as_said_by_the_server(
+        result.model_copy(update={"structured_content": told, "is_error": True})
+    )
+
+
+def answer_in_the_pool(server: str, descriptor: Any, result: Any) -> Any:
+    """:func:`answer_of_the_server` for a call that the shared connection made."""
+    call = ChildCall()
+    call.send(descriptor)
+    return answer_of_the_server(server, call, result)
+
+
+def _returned_refusal(result: Any) -> tuple[str, str]:
+    """The code and the words of a refusal in one of the two closed shapes; else empty."""
+    said = getattr(result, "structured_content", None)
+    if not isinstance(said, Mapping):
+        return "", ""
+    if said.get("refused") is True and isinstance(said.get("code"), str):
+        code = said["code"]
+        words = said.get("message") or said.get("detail") or said.get("reason")
+    elif said.get("outcome") == "refused":
+        code = words = said.get("reason") or said.get("code") or "CHILD_REFUSED"
+    else:
+        return "", ""
+    return str(code), str(words or code)
+
+
+def _surely_undone(server: str, code: str, result: Any) -> bool:
+    """Whether a refused call did nothing; an outside server is not believed.
+
+    A connector that marks its refusal as an error keeps its own code, unless the code
+    says that the system behind it failed.
+    """
+    if getattr(result, "is_error", False):
+        return code not in _FAILED_BEHIND
+    tried = result.structured_content.get("attempts")
+    return _is_own(server) and code in _REFUSED_BEFORE and not tried
 
 
 def _nothing_began(server: str, leaves: Iterable[BaseException]) -> bool:

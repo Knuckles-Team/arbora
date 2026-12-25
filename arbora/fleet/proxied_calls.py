@@ -21,9 +21,9 @@ from arbora.api.domain.fleet.approval_proof_models import ProofRefused
 from arbora.core.connector_calls import error_text_logged
 from arbora.fleet.approval_voucher import voucher_for
 from arbora.fleet.child_outcome import (
-    CallEvent,
     ChildCall,
-    as_said_by_the_server,
+    answer_in_the_pool,
+    answer_of_the_server,
     followed,
     running_call,
 )
@@ -607,6 +607,7 @@ class ProxiedCalls:
             before_send=recheck_admission,
             preflight=_asked_at_each_send(preflight),
         )
+        result = answer_in_the_pool(server_name, descriptor, result)
         return await self._finalize_proxied_result(server_name, revision_before, result)
 
     async def _finalize_proxied_result(
@@ -1158,5 +1159,4 @@ class ProxiedCalls:
                 arguments,
                 **approval_call_kwargs(approval_ref, voucher),
             )
-            call.fire(CallEvent.ANSWER)
-            return as_said_by_the_server(result)
+            return answer_of_the_server(server_name, call, result)

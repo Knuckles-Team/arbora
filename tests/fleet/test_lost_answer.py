@@ -264,3 +264,89 @@ def test_only_an_own_connector_says_that_nothing_began_and_nothing_else_failed(
     call = ChildCall()
     call.send(WRITES)
     assert call.failed("shop", leaves) is unknown
+
+
+def _refused(code: str) -> dict[str, Any]:
+    return {"refused": True, "code": code, "detail": "RuntimeError"}
+
+
+def _outcome(reason: str, *attempts: dict[str, Any]) -> dict[str, Any]:
+    return {"outcome": "refused", "reason": reason, "attempts": list(attempts)}
+
+
+TRIED = {"backend_id": "a", "outcome": "failed"}
+
+
+@pytest.mark.spec("ARBORA-FLEET-R103.9")
+@pytest.mark.parametrize(
+    ("said", "acting", "reading"),
+    [
+        (_refused("SCOPE_NOT_ALLOWED"), "SCOPE_NOT_ALLOWED", "SCOPE_NOT_ALLOWED"),
+        (_refused("UPSTREAM_ERROR"), "INDETERMINATE", "UPSTREAM_ERROR"),
+        (_refused("RATE_LIMITED"), "INDETERMINATE", "RATE_LIMITED"),
+        (_refused("SOMETHING_NEW"), "INDETERMINATE", "SOMETHING_NEW"),
+        (_outcome("no_backend"), "no_backend", "no_backend"),
+        (_outcome("timeout"), "INDETERMINATE", "timeout"),
+        (_outcome("unauthorized", TRIED), "INDETERMINATE", "unauthorized"),
+    ],
+)
+async def test_a_returned_refusal_is_an_error_with_its_code(
+    port: tuple[Host, Server], said: dict[str, Any], acting: str, reading: str
+) -> None:
+    """The connector marks no error; a failure behind it may have changed something."""
+    host, server = port
+    text = {"type": "text", "text": json.dumps(said)}
+    server.writes = {"content": [text], "isError": False, "structuredContent": said}
+    for tool, code in (("wipe", acting), ("look", reading)):
+        answer = await host.call(tool, server="ported", plan=None)
+        assert answer.is_error is True
+        assert _code(answer) == code
+    assert server.arrived == ["wipe", "look"]
+
+
+@pytest.mark.spec("ARBORA-FLEET-R103.9")
+@pytest.mark.parametrize(
+    "said",
+    [
+        {"error": "no"},
+        {"refused": "yes", "code": "UPSTREAM_ERROR"},
+        {"refused": True},
+        {"row": _refused("UPSTREAM_ERROR")},
+        {"rows": [{"outcome": "refused"}]},
+        None,
+    ],
+)
+async def test_nothing_else_is_taken_for_a_refusal(
+    port: tuple[Host, Server], said: dict[str, Any] | None
+) -> None:
+    host, server = port
+    text = {"type": "text", "text": json.dumps(_refused("UPSTREAM_ERROR"))}
+    server.writes = {"content": [text], "isError": False, "structuredContent": said}
+    answer = await host.call(server="ported", plan=None)
+    assert answer.is_error is False and answer.structured_content == said
+
+
+@pytest.mark.spec("ARBORA-FLEET-R103.9")
+@pytest.mark.parametrize(
+    ("server_class", "marked", "code", "told"),
+    [
+        (ServerClass.CONNECTOR, False, "WRITE_NOT_APPROVED", "WRITE_NOT_APPROVED"),
+        (ServerClass.EXTERNAL, False, "WRITE_NOT_APPROVED", "INDETERMINATE"),
+        (ServerClass.CONNECTOR, True, "APP_NOT_READY", "APP_NOT_READY"),
+        (ServerClass.CONNECTOR, True, "UPSTREAM_ERROR", "INDETERMINATE"),
+    ],
+)
+def test_who_is_believed_that_nothing_was_done(
+    monkeypatch: pytest.MonkeyPatch,
+    server_class: ServerClass,
+    marked: bool,
+    code: str,
+    told: str,
+) -> None:
+    policy = SimpleNamespace(server_class=server_class)
+    monkeypatch.setattr(child_outcome, "policy_for", lambda _server: policy)
+    result = mcp.types.CallToolResult.model_validate(
+        {"content": [], "isError": marked, "structuredContent": _refused(code)}
+    )
+    answer = child_outcome.answer_in_the_pool("shop", WRITES, result)
+    assert (answer.is_error, _code(answer)) == (True, told)
