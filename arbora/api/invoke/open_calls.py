@@ -3,7 +3,8 @@
 A call can end without anybody knowing whether it ran: its answer was lost, arbora died
 under it, or only the connector says that it did not begin. While such a call of a person
 is open, the bypass approves no other call of the same tool for that person, so an agent
-that makes a new plan does not do the same thing twice. The journal entry of the call is
+that makes a new plan does not do the same thing twice. A call that still runs holds the
+next one back as well, but asks nobody: it is over soon. The journal entry of the call is
 the record. It is closed when a person approved a later call of the tool.
 """
 
@@ -12,24 +13,30 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from collections.abc import Awaitable, Callable, Iterable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from enum import StrEnum
 from types import MappingProxyType
-from typing import Any
+from typing import Any, NamedTuple
 
-from arbora.api.invoke.action_class import parent_class, shown_class
+from arbora.api.invoke.action_class import joint_of, parent_class
 from arbora.api.invoke.audit import CALL_OVER_MS
 from arbora.security.anonymous import client_scope
 
 __all__ = [
+    "ALIKE",
     "ASKED",
     "CALL",
+    "PLAN",
     "EFFECT_KIND",
     "CallEvent",
     "CallEventIllegal",
+    "Called",
+    "Earlier",
     "OpenCall",
     "OpenCalls",
     "asked_by",
+    "asked_fields",
+    "connectors_of",
     "next_state",
 ]
 
@@ -39,6 +46,8 @@ logger = logging.getLogger(__name__)
 EFFECT_KIND = "arbora.effect"
 #: Fields of the journal entry: who called what, and where the call stands.
 ASKED, CALL = "asked", "call"
+#: The same with the connector instead of its server name, and the plan of the call.
+ALIKE, PLAN = "alike", "plan"
 _PAGE, _PAGES = 100, 20
 
 
@@ -49,6 +58,16 @@ class OpenCall(StrEnum):
     #: Nobody knows whether it ran, or only the connector says that it did not.
     TO_CHECK = "to_check"
     CLOSED = "closed"
+
+
+class Earlier(StrEnum):
+    """What earlier calls of the same person and tool say about the next one."""
+
+    NONE = "none"
+    #: One still runs, so the next one is tried again later.
+    RUNNING = "running"
+    #: Nobody knows how one ended, so a person looks first.
+    TO_CHECK = "to_check"
 
 
 class CallEvent(StrEnum):
@@ -91,11 +110,56 @@ def asked_by(tenant: str, principal: str, called: str) -> str:
     return hashlib.sha256(json.dumps([tenant, principal, called]).encode()).hexdigest()
 
 
-def _tools(grant: Mapping[str, Any]) -> list[str]:
-    """The connector calls that a plan covers, as the journal names them."""
-    whose = str(grant.get("tenant") or ""), str(grant.get("principal") or "")
-    named = shown_class(str(grant.get("gate_subject") or "")).split(" and ")
-    return [asked for name in named if (asked := asked_by(*whose, name))]
+class Called(NamedTuple):
+    """One call as its journal entry names it."""
+
+    tenant: str
+    principal: str
+    action_class: str
+    plan_ref: str = ""
+
+
+def _nobody_knows(_server: str) -> str:
+    return ""
+
+
+def connectors_of(declarations: Any) -> Callable[[str], str]:
+    """How to find the connector that a server states in its accepted pack."""
+
+    def connector_of(server: str) -> str:
+        said = None if declarations is None else declarations.declaration_of(server)
+        return str((said or {}).get("connector") or "")
+
+    return connector_of
+
+
+def _alike(called: Called, connector_of: Callable[[str], str]) -> str:
+    """The same connector under another server name; empty when it is not known."""
+    server, _, tool = called.action_class.partition(":")[2].partition(":")
+    connector = connector_of(server)
+    whose = [called.tenant, called.principal, "connector", connector, tool]
+    return hashlib.sha256(json.dumps(whose).encode()).hexdigest() if connector else ""
+
+
+def asked_fields(
+    called: Called | None, connector_of: Callable[[str], str] = _nobody_knows
+) -> dict[str, str]:
+    """What the entry of a connector call says besides its binding; else nothing."""
+    asked = "" if called is None else asked_by(*called[:3])
+    if called is None or not asked:
+        return {}
+    return {
+        ASKED: asked,
+        ALIKE: _alike(called, connector_of),
+        PLAN: called.plan_ref,
+        CALL: OpenCall.RUNNING.value,
+    }
+
+
+def _classes(subject: str) -> tuple[str, ...]:
+    """The classes that a plan covers; a tool may have any text in its name."""
+    joint = joint_of(subject)
+    return (subject,) if joint is None else (joint.outer, joint.inner)
 
 
 class OpenCalls:
@@ -109,19 +173,39 @@ class OpenCalls:
         self,
         client: Callable[[], Awaitable[Any]],
         claims: Callable[[], Mapping[str, Any]],
+        connector_of: Callable[[str], str] = _nobody_knows,
     ) -> None:
         self._client, self._claims = client, claims
+        self._connector_of = connector_of
 
-    async def any(self, grant: Mapping[str, Any], now_ms: int) -> bool:
-        """Whether a person has to look first; also when that can not be read."""
+    async def earlier(self, plan: Mapping[str, Any], now_ms: int) -> Earlier:
+        """What the calls before ``plan`` say; a person looks when that can not be read."""
         try:
             claims = dict(self._claims())
             client = await self._client()
             with client_scope(client, claims):
-                return bool(await _open(client.work_items, claims, grant, now_ms))
+                found = await self._entries_of(client.work_items, claims, plan["grant"])
         except Exception:
             logger.warning("the open calls of a tool can not be read", exc_info=True)
-            return True
+            return Earlier.TO_CHECK
+        if _doubtful(found, now_ms):
+            return Earlier.TO_CHECK
+        own = str(plan["lease_id"])
+        others = (item for item in found if item["metadata"].get(PLAN) != own)
+        return Earlier.RUNNING if any(others) else Earlier.NONE
+
+    async def _entries_of(
+        self, work_items: Any, claims: Mapping[str, Any], grant: Mapping[str, Any]
+    ) -> list[Mapping[str, Any]]:
+        """Every entry of the plan's calls that is not closed."""
+        whose = str(grant.get("tenant") or ""), str(grant.get("principal") or "")
+        found: dict[str, Mapping[str, Any]] = {}
+        for name in _classes(str(grant.get("gate_subject") or "")):
+            fields = asked_fields(Called(*whose, name), self._connector_of)
+            for match in _matches(fields):
+                for item in await _entries(work_items, claims, match):
+                    found[str(item["work_item_id"])] = item
+        return list(found.values())
 
     async def close(self, grant: Mapping[str, Any], now_ms: int) -> None:
         """A person approved a call of this tool, so they looked at the ones before."""
@@ -129,25 +213,25 @@ class OpenCalls:
             claims = dict(self._claims())
             client = await self._client()
             with client_scope(client, claims):
-                for item in await _open(client.work_items, claims, grant, now_ms):
+                found = await self._entries_of(client.work_items, claims, grant)
+                for item in _doubtful(found, now_ms):
                     await _look(client.work_items, claims, item, now_ms)
         except Exception:
             logger.warning("an open call stays open", exc_info=True)
 
 
-async def _open(
-    work_items: Any, claims: Mapping[str, Any], grant: Mapping[str, Any], now_ms: int
-) -> list[Mapping[str, Any]]:
-    found: list[Mapping[str, Any]] = []
-    for asked in _tools(grant):
-        found += await _entries(work_items, claims, asked, OpenCall.TO_CHECK)
-        running = await _entries(work_items, claims, asked, OpenCall.RUNNING)
-        found += _left_behind(running, now_ms)
-    return found
+def _matches(fields: Mapping[str, str]) -> list[dict[str, str]]:
+    """What the entries to look for say: by server name, and by connector if known."""
+    return [
+        {name: fields[name], CALL: state.value}
+        for name in (ASKED, ALIKE)
+        if fields.get(name)
+        for state in (OpenCall.TO_CHECK, OpenCall.RUNNING)
+    ]
 
 
 async def _entries(
-    work_items: Any, claims: Mapping[str, Any], asked: str, state: OpenCall
+    work_items: Any, claims: Mapping[str, Any], match: Mapping[str, str]
 ) -> list[Mapping[str, Any]]:
     found: list[Mapping[str, Any]] = []
     cursor: str | None = None
@@ -155,7 +239,7 @@ async def _entries(
         page = await work_items.list(
             tenant=str(claims["tenant"]),
             kind=EFFECT_KIND,
-            metadata_match={ASKED: asked, CALL: state.value},
+            metadata_match=dict(match),
             cursor=cursor,
             limit=_PAGE,
         )
@@ -183,9 +267,13 @@ async def _look(
         raise RuntimeError("the entry changed meanwhile")
 
 
-def _left_behind(
-    running: Iterable[Mapping[str, Any]], now_ms: int
-) -> list[Mapping[str, Any]]:
-    return [
-        item for item in running if now_ms - int(item["updated_at_ms"]) > CALL_OVER_MS
-    ]
+def _doubtful(found: list[Mapping[str, Any]], now_ms: int) -> list[Mapping[str, Any]]:
+    """Not one that still runs: nobody has looked at its end yet."""
+    return [item for item in found if _in_doubt(item, now_ms)]
+
+
+def _in_doubt(item: Mapping[str, Any], now_ms: int) -> bool:
+    """Whether nobody knows how the call ended; arbora may have died under it."""
+    if item["metadata"][CALL] == OpenCall.TO_CHECK:
+        return True
+    return now_ms - int(item["updated_at_ms"]) > CALL_OVER_MS

@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from arbora.api.registry import Confirm, Effect, PrincipalRule
-from arbora.fleet import asked_calls
+from arbora.fleet import asked_calls, release_proof
 from arbora.fleet.asked_calls import AskedCalls
 from arbora.fleet.declarations import Declarations
 from arbora.fleet.server_class import ServerClass
@@ -16,6 +16,15 @@ from arbora.fleet.server_class import ServerClass
 pytestmark = pytest.mark.spec("ARBORA-OPS-R918.29")
 
 OWN = "notes"
+PROOF = "evidence:1"
+
+
+@pytest.fixture(autouse=True)
+def proof(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
+    """The release that arbora holds a proof of, by server."""
+    held = {OWN: PROOF}
+    monkeypatch.setattr(release_proof, "proven_evidence", lambda s: held.get(s, ""))
+    return held
 
 
 TOOLS = (
@@ -35,6 +44,7 @@ def _declared(
     admitted: bool = True,
     effects: Any = None,
     said: Any = None,
+    evidence: str = PROOF,
 ) -> Declarations:
     held = Declarations()
     effects = effects or dict.fromkeys(TOOLS, "irreversible")
@@ -44,6 +54,7 @@ def _declared(
         declaration={"connector": OWN, "capabilities": list(capabilities)},
         effects=effects,
         consequences=dict.fromkeys(effects, ()) if said is None else said,
+        evidence=evidence,
     )
     held._deployed = {True: held._deployed, False: {}}[admitted]
     return held
@@ -104,6 +115,27 @@ def test_a_server_that_is_no_own_connector_waits(
     assert _asks() is True
 
 
+@pytest.mark.spec("ARBORA-FLEET-R103.8")
+@pytest.mark.parametrize("now", ["", "evidence:2"])
+def test_a_pack_from_before_the_proof_of_now_covers_nothing(
+    now: str, proof: dict[str, str]
+) -> None:
+    """The proof was dropped, or a new release is proven and its pack not yet read."""
+    held = _declared()
+    assert _asks(held=held) is False
+    proof[OWN] = now
+    for destroys in (True, False):
+        assert _asks(held=held, destroys=destroys) is True
+    assert _asks("emerald_orders_halt", held=held, destroys=False) is True
+
+
+def test_a_pack_that_was_read_without_a_proof_covers_nothing(
+    proof: dict[str, str],
+) -> None:
+    proof.clear()
+    assert _asks(held=_declared(evidence="")) is True
+
+
 def test_a_gateway_without_declarations_leaves_nothing_to_the_bypass() -> None:
     assert AskedCalls(lambda _: "", None).only_a_person(OWN, "delete_note", True, {})
 
@@ -146,6 +178,19 @@ def test_a_tool_that_destroys_is_covered_when_its_accepted_pack_rules_money_out(
     assert _asks(held=held, destroys=destroys) is waits
     held.forget(OWN)
     assert held.consequences_of(OWN, "delete_note") is None
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [("buy_credits", {}), ("delete_note", {"action": "buy_credits"})],
+)
+@pytest.mark.spec("ARBORA-FLEET-R103.8")
+def test_an_empty_list_does_not_hide_a_name_about_spending(
+    tool: str, arguments: Any
+) -> None:
+    held = _declared(effects={tool: "irreversible"})
+    for destroys in (True, False):
+        assert _asks(tool, held=held, destroys=destroys, arguments=arguments) is True
 
 
 @pytest.mark.parametrize("tool", ["graphql", "run_command", "browser_click", "batch"])
@@ -196,6 +241,8 @@ PLAIN = (Effect.WRITE, Confirm.NONE, PrincipalRule.ANY)
         ("emerald_orders", "status_upgrade", True),
         ("emerald_orders", "halt;submit", True),
         ("emerald_orders", ["halt"], True),
+        ("emerald_orders", "Cancel ", True),
+        ("emerald_orders", ["cancel"], True),
         ("emerald_orders_cancel_and_rebuy", None, True),
         ("emerald_orders_status_upgrade", None, True),
         ("emerald_orders_halt", "rebuy", True),
@@ -212,13 +259,13 @@ def test_a_stop_and_a_look_of_an_order_tool_wait_for_nobody(
 
 
 @pytest.mark.parametrize("tool", ["emerald_orders", "emerald_orders_halt"])
-@pytest.mark.parametrize("missing", ["pack", "tool", "own"])
+@pytest.mark.parametrize("missing", ["pack", "proof", "own"])
 def test_a_stop_is_milder_only_with_a_proven_declaration(
     tool: str, missing: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     held = {
         "pack": _declared(effects={tool: "irreversible"}, admitted=False),
-        "tool": _declared(effects={"other": "irreversible"}),
+        "proof": _declared(effects={tool: "irreversible"}, evidence="evidence:0"),
         "own": _declared(effects={tool: "irreversible"}),
     }[missing]
     if missing == "own":
@@ -226,6 +273,43 @@ def test_a_stop_is_milder_only_with_a_proven_declaration(
         monkeypatch.setattr(asked_calls, "policy_for", lambda _server: policy)
     judged = AskedCalls(lambda _: "", held).judged(OWN, tool, PLAIN, {"action": "halt"})
     assert judged != PLAIN
+
+
+@pytest.mark.parametrize(
+    "more",
+    [
+        {"operation": "buy"},
+        {"operation": "cancel"},
+        {"params": {"tool": "x"}},
+        {"params_json": '{"action": "submit"}'},
+    ],
+)
+def test_a_cancel_with_another_choice_beside_it_waits(more: dict[str, Any]) -> None:
+    held = _declared(effects={"emerald_orders": "irreversible"})
+    calls = AskedCalls(lambda _: "", held)
+    given = {"action": "cancel", "order_id": "7"}
+    assert calls.judged(OWN, "emerald_orders", PLAIN, given) == PLAIN
+    judged = calls.judged(OWN, "emerald_orders", PLAIN, {**given, **more})
+    assert judged != PLAIN
+
+
+@pytest.mark.parametrize(
+    ("capability", "waits"),
+    [
+        ("venue.orders.cancel", False),
+        ("venue.orders.submit", True),
+        ("venue.portfolio", True),
+    ],
+)
+def test_a_tool_that_its_pack_declares_as_the_cancel_of_an_order_runs(
+    capability: str, waits: bool
+) -> None:
+    tool = "withdraw_order"
+    held = _declared([{"tool": tool, "id": capability}], effects={tool: "irreversible"})
+    calls = AskedCalls(lambda _: "", held)
+    assert (calls.judged(OWN, tool, PLAIN, {"id": "7"}) != PLAIN) is waits
+    bought = {"id": "7", "action": "buy"}
+    assert calls.judged(OWN, tool, PLAIN, bought) != PLAIN
 
 
 def test_an_unknown_tool_of_a_connector_with_money_tools_waits() -> None:

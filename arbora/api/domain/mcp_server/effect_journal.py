@@ -28,11 +28,12 @@ from typing import Any
 
 from arbora.api.invoke.audit import EffectReservation, EffectRow, ReservationState
 from arbora.api.invoke.open_calls import (
-    ASKED,
     CALL,
     EFFECT_KIND,
+    Called,
     CallEvent,
     OpenCall,
+    asked_fields,
     next_state,
 )
 from arbora.security.anonymous import client_scope
@@ -87,11 +88,6 @@ def _ended(item: Mapping[str, Any]) -> OpResult | OpError | None:
     return _decode_outcome((item.get("metadata") or {}).get("outcome"))
 
 
-def _running(asked: str) -> dict[str, str]:
-    """What an entry says of a connector call, besides its binding."""
-    return {ASKED: asked, CALL: OpenCall.RUNNING.value} if asked else {}
-
-
 def _event_of(outcome: OpResult | OpError) -> CallEvent:
     """Only the connector says that it ran nothing, so a person looks before a repeat."""
     lost = outcome.code == "CHILD_NOT_EXECUTED"
@@ -136,8 +132,11 @@ class EgEffectJournal:
         client: Callable[[], Awaitable[Any]],
         *,
         claims: Callable[[], Mapping[str, Any]],
+        connector_of: Callable[[str], str] = lambda _server: "",
     ) -> None:
         self._client = client
+        #: Which connector stands behind a server name, empty when it is not known.
+        self._connector_of = connector_of
         self._claims = claims
         self._worker = f"arbora-effects-{secrets.token_hex(8)}"
 
@@ -146,12 +145,12 @@ class EgEffectJournal:
         return client, self._claims()
 
     async def reserve(
-        self, key: str, binding: str, asked: str = ""
+        self, key: str, binding: str, asked: Called | None = None
     ) -> EffectReservation:
         client, claims = await self._items()
         tenant = str(claims["tenant"])
         item_id = effect_work_item_id(key)
-        written = {"binding": binding, **_running(asked)}
+        written = {"binding": binding, **asked_fields(asked, self._connector_of)}
         with client_scope(client, dict(claims)):
             try:
                 submitted = await self._submit(client, claims, item_id, key, written)

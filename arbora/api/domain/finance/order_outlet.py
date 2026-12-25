@@ -17,13 +17,14 @@ from contextvars import ContextVar
 from typing import Any
 
 from arbora.api.domain.finance.released_money_tools import refused_as_money
-from arbora.api.domain.finance.venue_capabilities import ORDERS_SUBMIT
+from arbora.api.domain.finance.venue_capabilities import ORDERS_CANCEL, ORDERS_SUBMIT
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.core.capability_definitions import MONEY_CAPABILITIES, may_move_money
 
 __all__ = [
     "OrderOutletClosed",
     "guard_child_call",
+    "only_cancels",
     "moves_money",
     "paper_order_scope",
 ]
@@ -80,6 +81,12 @@ def moves_money(
     if tool in capabilities:
         return may_move_money(*capabilities[tool])
     return _hides_a_write(declarations, server, tool, capabilities)
+
+
+def only_cancels(declarations: Any, server: str, tool: str) -> bool:
+    """Whether the accepted pack declares the tool as the cancel of an order alone."""
+    declared = _declared_capabilities(declarations, server).get(tool)
+    return declared == {ORDERS_CANCEL}
 
 
 def _hides_a_write(

@@ -218,6 +218,8 @@ class FleetOnboarding:
     allow_mass_withdrawal: frozenset[str] = frozenset()
     #: The last captured surface report per connector, read by the pass.
     surfaces: dict[str, dict[str, Any]] = field(default_factory=dict)
+    #: The proven release evidence under which each pack was read.
+    read_under: dict[str, str] = field(default_factory=dict)
     #: The ``(content digest,)`` last onboarded per connector.
     seen: dict[str, tuple[str, ...]] = field(default_factory=dict)
     #: How the engine projected each unchanged pack, from the read that compared it.
@@ -585,6 +587,7 @@ class FleetOnboarding:
             declaration=pack_declaration(connector, pack),
             effects=tool_effects(pack.archive.entries),
             consequences=tool_consequences(pack.archive),
+            evidence=self.read_under.get(connector, ""),
         )
 
     def _record_import_receipt(self, connector: str, result: Any) -> None:
@@ -808,7 +811,7 @@ class FleetOnboarding:
                 "release_digest": trigger.release_digest,
             }
         receipts = await self._admit_definitions(endpoint, pack)
-        evidence = proven_evidence(endpoint.name)
+        evidence = self.read_under.get(endpoint.name, "")
         return Prepared(endpoint, pack, receipts, evidence=evidence)
 
     async def _captured(
@@ -822,7 +825,7 @@ class FleetOnboarding:
         from arbora.fleet.release_proof import proven_report
 
         capture = self.capture or capture_server_pack
-        evidence = proven_evidence(endpoint.name)
+        evidence = self.read_under[endpoint.name] = proven_evidence(endpoint.name)
         if evidence and self.capture is None:
             try:
                 with onboarding_step("capture"):
@@ -833,6 +836,7 @@ class FleetOnboarding:
         release = await self._admit_release(endpoint, auth=auth)
         if not release["verified"]:
             return release, None
+        self.read_under[endpoint.name] = proven_evidence(endpoint.name)
         with onboarding_step("capture"):
             return release, await capture(endpoint, auth=auth)
 

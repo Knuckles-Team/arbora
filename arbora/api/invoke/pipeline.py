@@ -57,7 +57,7 @@ from arbora.api.invoke.inner_calls import (
     nested_key,
 )
 from arbora.api.invoke.local_effect import local_effective_op
-from arbora.api.invoke.open_calls import asked_by
+from arbora.api.invoke.open_calls import Called
 from arbora.api.invoke.personal_acts import content_refusal
 from arbora.api.invoke.pipeline_authority import (
     _base_authority,
@@ -874,6 +874,13 @@ async def _reserve_effect(call: _Call) -> EffectReservation | OpError:
     return await _reserve_journal_entry(call)
 
 
+def _called(call: _Call) -> Called:
+    """The call as its entry names it; an inner call runs under the plan of the outer one."""
+    who, outer = call.caller, call.covered_by
+    plan_ref = str(call.plan_ref or getattr(outer, "plan_ref", ""))
+    return Called(who.tenant, who.principal, call.action_class, plan_ref)
+
+
 async def _reserve_journal_entry(call: _Call) -> EffectReservation | OpError:
     """Acquire or read the effect owner's durable reservation."""
     services = call.services
@@ -885,7 +892,7 @@ async def _reserve_journal_entry(call: _Call) -> EffectReservation | OpError:
             _journal_binding(
                 call.op, call.arguments, call.caller, services, call.decision
             ),
-            asked_by(call.caller.tenant, call.caller.principal, call.action_class),
+            _called(call),
         )
     except Exception:
         _logger.warning(

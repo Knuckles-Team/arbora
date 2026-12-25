@@ -7,12 +7,15 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from types import MappingProxyType
-from typing import Any, Final, Protocol
+from typing import TYPE_CHECKING, Any, Final, Protocol
 
 from arbora.api.invoke.steps import RequestCaller
 from arbora.core.claims import params_digest
 from arbora.core.connector_calls import connector_asked
 from arbora.security.operation_result import OpError, OpResult
+
+if TYPE_CHECKING:
+    from arbora.api.invoke.open_calls import Called
 
 
 def run_audit_event(
@@ -176,9 +179,9 @@ class EffectJournal(Protocol):
     """
 
     async def reserve(
-        self, key: str, binding: str, asked: str = ""
+        self, key: str, binding: str, asked: Called | None = None
     ) -> EffectReservation:
-        """``asked`` names the person and the connector tool of the call, if it is one."""
+        """``asked`` names the person, the tool and the plan of the call."""
         ...
 
     async def complete(self, reference: str, outcome: OpResult | OpError) -> None: ...

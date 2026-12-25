@@ -30,6 +30,7 @@ from arbora.api.ops import finance
 from arbora.api.ops import fleet as fleet_ops
 from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import Confirm, Effect, PrincipalRule
+from arbora.fleet import release_proof
 from arbora.fleet.asked_calls import AskedCalls
 from arbora.fleet.declarations import Declarations
 from arbora.fleet.gateway_ops import annotation_effect
@@ -380,8 +381,12 @@ def test_a_released_tool_with_actions_is_money_unless_the_action_places_nothing(
 
 @pytest.mark.spec("ARBORA-DATA-MARKET-R007.8")
 @pytest.mark.parametrize("action", ["status", "cancel", "halt"])
-def test_a_stop_of_a_released_order_tool_waits_for_nobody(action: str) -> None:
+def test_a_stop_of_a_released_order_tool_waits_for_nobody(
+    action: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     held = _venue("venue", capabilities=[], effects={"emerald_orders": "irreversible"})
+    held._evidence["venue"] = "evidence"
+    monkeypatch.setattr(release_proof, "proven_evidence", lambda _server: "evidence")
     calls = AskedCalls(lambda _: "", held)
     declared = (Effect.WRITE, Confirm.NONE, PrincipalRule.ANY)
     given = {"action": action}

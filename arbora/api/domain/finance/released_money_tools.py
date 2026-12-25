@@ -70,7 +70,12 @@ _RELEASED: Mapping[str, _Tool] = MappingProxyType(
 
 def _moves(row: _Tool, arguments: Any) -> bool:
     action = arguments.get("action") if isinstance(arguments, Mapping) else None
-    return str(action) not in row.free
+    return not _is_one_of(action, row.free)
+
+
+def _is_one_of(action: Any, free: frozenset[str]) -> bool:
+    """Exactly one of the texts; a list or a text with a blank is another value."""
+    return isinstance(action, str) and action in free
 
 
 def refused_as_money(tool: str, arguments: Any) -> bool:

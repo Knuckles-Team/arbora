@@ -27,6 +27,7 @@ from arbora.api.invoke.pipeline_services import (
     InvokeServices,
 )
 from arbora.api.invoke.plan import (
+    EARLIER_CALL_RUNS,
     ConfirmingPerson,
     PersonStanding,
     PlanBinding,
@@ -462,7 +463,15 @@ async def approval_wait(call: Any) -> OpError | None:
             "an unreadable lease is not a wait", exc_info=True
         )
         return OpError("UNAVAILABLE", {"reason": "plan lease unavailable"})
-    return None if found is None else OpError("APPROVAL_REQUIRED", found)
+    return None if found is None else _waiting(found)
+
+
+def _waiting(found: Mapping[str, Any]) -> OpError:
+    """A plan waits for a person, or only for an earlier call of the same tool to end."""
+    if found.get("reason") != EARLIER_CALL_RUNS:
+        return OpError("APPROVAL_REQUIRED", found)
+    kept = {name: found[name] for name in ("reason", "next_step")}
+    return OpError("CAPACITY_THROTTLED", kept)
 
 
 def _on_the_page(caller: RequestCaller, surface: Surface) -> bool:

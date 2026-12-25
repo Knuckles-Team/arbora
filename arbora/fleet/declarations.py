@@ -155,6 +155,7 @@ class Declarations:
         "_consequences",
         "_declarations",
         "_deployed",
+        "_evidence",
         "_lock",
         "_refused_standing",
         "_tool_effects",
@@ -169,6 +170,8 @@ class Declarations:
         self.operator_choices: Callable[[], Mapping[str, str]] = dict
         self._declarations: dict[str, Mapping[str, Any]] = {}
         self._deployed: dict[str, Any] = {}
+        #: The release evidence under which each pack was read.
+        self._evidence: dict[str, str] = {}
         #: Tools whose connector took no approval that was given beforehand.
         self._refused_standing: set[tuple[str, str]] = set()
         self._lock = threading.Lock()
@@ -225,14 +228,16 @@ class Declarations:
         declaration: Mapping[str, Any] | None,
         effects: Mapping[str, str],
         consequences: Mapping[str, tuple[str, ...]] = MappingProxyType({}),
+        evidence: str = "",
     ) -> None:
         """Keep a pack the engine admitted: what is deployed and what it declares.
 
         One step, so no call sees the new pack with the effects of the one before
-        (ARBORA-FLEET-R123).
+        (ARBORA-FLEET-R123). ``evidence`` is that of the release the pack was read from.
         """
         with self._lock:
             self._deployed[connector] = deployed
+            self._evidence[connector] = evidence
             self._tool_effects[connector] = dict(effects)
             self._consequences[connector] = dict(consequences)
             self._forget_refusals(connector)
@@ -260,9 +265,15 @@ class Declarations:
         with self._lock:
             self._declarations.pop(connector, None)
             self._deployed.pop(connector, None)
+            self._evidence.pop(connector, None)
             self._tool_effects.pop(connector, None)
             self._consequences.pop(connector, None)
             self._forget_refusals(connector)
+
+    def evidence_of(self, connector: str) -> str:
+        """The release evidence that the held pack was read under; empty without one."""
+        with self._lock:
+            return self._evidence.get(connector, "")
 
     def deployed_pack(self, connector: str) -> Any | None:
         """The ``DeployedPack`` onboarding recorded for ``connector``, if any."""

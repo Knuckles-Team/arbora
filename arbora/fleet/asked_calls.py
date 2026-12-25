@@ -14,13 +14,14 @@ from typing import Any
 from arbora.access.fixed_values import FixedValues
 from arbora.access.rights_tools import changes_of
 from arbora.access.shown_targets import TargetNotShown, names_its_target, target_values
-from arbora.api.domain.finance.order_outlet import moves_money
+from arbora.api.domain.finance.order_outlet import moves_money, only_cancels
 from arbora.api.domain.finance.released_money_tools import (
     asks_as_money,
     moves_nothing,
 )
 from arbora.api.registry import Confirm, Effect, PrincipalRule
 from arbora.core.tool_words import (
+    choices_in,
     has_other_sense,
     named_as_general,
     named_as_spending,
@@ -96,8 +97,7 @@ class AskedCalls:
         only when an own connector with a readable declaration says what the tool does.
         """
         said = (
-            _own_connector(server),
-            self._is_declared(server),
+            self._proven(server),
             self._says_it_writes(server, tool) and isinstance(destroys, bool),
             not self._level(server),
             self._takes_standing(server, tool),
@@ -112,30 +112,31 @@ class AskedCalls:
     ) -> bool:
         """Whether the call can not cost money, as far as anybody says (R103.8).
 
-        For a tool that destroys only the accepted pack says it, also with an empty list
-        of consequences. For another one its name must not be about spending either.
+        No name of the call may be about spending, whatever the pack says. For a tool that
+        destroys the accepted pack has to say it as well; an empty list is enough.
         """
         held = self._declarations
         said = None if held is None else held.consequences_of(server, tool)
-        if destroys is True:
-            return said is not None and "money" not in said
-        return "money" not in (said or ()) and not self._spends(server, tool, arguments)
+        silent = destroys is True and said is None
+        return not any(
+            (silent, "money" in (said or ()), self._spends(server, tool, arguments))
+        )
 
     def _spends(self, server: str, tool: str, arguments: Any) -> bool:
         """Whether the names of the call are about spending.
 
-        A name only makes a call stricter. The name of the tool is excused when the
-        accepted pack of an own connector names it as a write and arbora knows this very
-        tool and action as a stop, a look or another sense of the word. What the arguments
-        choose is judged by its words all the same.
+        A name only makes a call stricter; no word and no beginning of a name makes it
+        milder. What the arguments choose is judged by its words all the same.
         """
-        excused = (
-            _own_connector(server),
-            self._is_declared(server),
-            self._says_it_writes(server, tool),
-            has_other_sense(tool) or moves_nothing(tool, arguments),
+        excused = self._proven(server) and any(
+            (
+                _is_known_stop(tool, arguments),
+                has_other_sense(tool),
+                only_cancels(self._declarations, server, tool),
+                self._declarations.effect_class(server, tool) == "read_only",
+            )
         )
-        return named_as_spending({True: "", False: tool}[all(excused)], arguments)
+        return named_as_spending({True: "", False: tool}[excused], arguments)
 
     def _takes_standing(self, server: str, tool: str) -> bool:
         """Whether the connector itself did not refuse an approval of arbora before."""
@@ -150,15 +151,33 @@ class AskedCalls:
         held = self._declarations
         return held is not None and held.effect_class(server, tool) in _WRITING
 
-    def _is_declared(self, server: str) -> bool:
+    def _proven(self, server: str) -> bool:
+        """Whether an own connector still runs the release whose pack arbora holds.
+
+        A pack from before the proof was dropped or renewed says nothing of what runs now.
+        """
+        from arbora.fleet.release_proof import proven_evidence
+
         held = self._declarations
         if held is None or held.deployed_pack(server) is None:
             return False
-        return isinstance(held.declaration_of(server), Mapping)
+        read_under = held.evidence_of(server)
+        return all(
+            (
+                _own_connector(server),
+                bool(read_under) and read_under == proven_evidence(server),
+                isinstance(held.declaration_of(server), Mapping),
+            )
+        )
 
 
 def _own_connector(server: str) -> bool:
     return policy_for(server).server_class is ServerClass.CONNECTOR
+
+
+def _is_known_stop(tool: str, arguments: Any) -> bool:
+    """The reviewed tool with exactly a free action, and nothing else that chooses."""
+    return moves_nothing(tool, arguments) and choices_in(arguments) == 1
 
 
 def _is_general(tool: str, arguments: Any) -> bool:

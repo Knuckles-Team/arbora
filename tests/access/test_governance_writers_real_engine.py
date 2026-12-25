@@ -167,9 +167,9 @@ async def _registry(host: Host) -> None:
     admin = ServerAdmin(registry, mux, host.process)
     admin._apply = nothing  # type: ignore[method-assign]
     caller = SimpleNamespace(principal=OWNER)
-    params = {"name": "files-mcp", "url": "http://files.example.test/mcp"}
+    params = {"name": "files-mcp", "url": "https://files.example.test/mcp"}
     await admin.register(caller, params)
-    await admin.update(caller, {**params, "url": "http://files.example.test/v2/mcp"})
+    await admin.update(caller, {**params, "url": "https://files.example.test/v2/mcp"})
     await admin.set_desired(caller, params, "disabled")
     with use_session(host.process):
         kept = await asyncio.to_thread(registry.get, "files-mcp")

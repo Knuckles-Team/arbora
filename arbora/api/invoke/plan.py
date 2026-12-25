@@ -40,7 +40,7 @@ from arbora.api.invoke.inner_calls import (
     needs_a_person,
     shown_calls,
 )
-from arbora.api.invoke.open_calls import OpenCalls
+from arbora.api.invoke.open_calls import Earlier, OpenCalls
 from arbora.api.invoke.run_questions import RunQuestions
 from arbora.api.invoke.steps import RequestCaller
 from arbora.core.claims import claim_values, params_digest
@@ -672,8 +672,10 @@ class EgPlanStore:
             lease["grant"], plan_ref, binding, gate, person
         )
         auto = refusal is not None
-        refusal = await self._unless_auto_approved(
-            refusal, lease, binding, session
+        refusal = await self._still_runs(
+            await self._unless_auto_approved(refusal, lease, binding, session),
+            lease,
+            session,
         ) or await self._used(plan_ref, binding, lease)
         await self._close_answered(refusal, plan_ref, binding, gate, person)
         await self._close_calls(refusal, lease, gate, auto)
@@ -731,16 +733,29 @@ class EgPlanStore:
 
     async def _covered(self, session: Any, plan: Mapping[str, Any]) -> bool:
         """Whether arbora may approve ``plan`` in the place of the person of ``session``."""
-        if _only_a_person(plan["grant"]):
-            return False
-        return await self._covers_now(session, plan)
+        return await self._earlier(session, plan) is Earlier.NONE
 
-    async def _covers_now(self, session: Any, plan: Mapping[str, Any]) -> bool:
-        """The bypass is on for this session, and no call of the tool is in doubt."""
-        if self._open_calls is None:
-            return False
-        on = await self._bypass.covers(session, _asked_at(plan))
-        return on and not await self._open_calls.any(plan["grant"], self._clock_ms())
+    async def _earlier(self, session: Any, plan: Mapping[str, Any]) -> Earlier | None:
+        """What earlier calls say about a plan that the bypass covers; else ``None``."""
+        if self._open_calls is None or _only_a_person(plan["grant"]):
+            return None
+        if not await self._bypass.covers(session, _asked_at(plan)):
+            return None
+        return await self._open_calls.earlier(plan, self._clock_ms())
+
+    async def _still_runs(
+        self, refusal: OpError | None, lease: Mapping[str, Any], session: Any
+    ) -> OpError | None:
+        """``refusal``, or that an earlier call of the same tool is not over."""
+        if refusal is None or refusal.details.get("reason") not in _WAITS:
+            return refusal
+        return _still_running(await self._earlier(session, lease)) or refusal
+
+    async def _may_stand_in(self, session: Any, plan: Mapping[str, Any]) -> bool:
+        earlier = await self._earlier(session, plan)
+        if earlier is Earlier.RUNNING:
+            raise ApprovalRefusal("APPROVAL_REQUIRED", EARLIER_CALL_RUNS, _TRY_LATER)
+        return earlier is Earlier.NONE
 
     async def _unless_auto_approved(
         self,
@@ -781,24 +796,17 @@ class EgPlanStore:
         ):
             return None
         item = await self._leases.get(tenant=tenant, lease_id=approval_id_for(plan_ref))
-        if not _open(item, self._clock_ms()) or await self._covered(session, lease):
+        if not _open(item, self._clock_ms()):
+            return None
+        earlier = await self._earlier(session, lease)
+        if earlier is Earlier.NONE:
             return None
         if grant["principal"] != principal:
             return {}
         return {
             **_wait_details(grant, plan_ref),
-            **await self._look_first(session, lease),
+            **_BECAUSE_OF.get(earlier, {}),
         }
-
-    async def _look_first(
-        self, session: Any, plan: Mapping[str, Any]
-    ) -> dict[str, str]:
-        """Why a plan waits that the bypass would approve but for an open call."""
-        if _only_a_person(plan["grant"]) or not await self._bypass.covers(
-            session, _asked_at(plan)
-        ):
-            return {}
-        return {"next_step": _LOOK_FIRST}
 
     async def _gated_refusal(
         self,
@@ -898,7 +906,7 @@ class EgPlanStore:
         person, so who asks, for whom and through what is judged here again.
         """
         _used_at(plan)
-        if gate.two_person or not await self._covered(session, plan):
+        if gate.two_person or not await self._may_stand_in(session, plan):
             return None
         return await self._bypass.approved(
             binding.tenant, str(plan["lease_id"]), binding.params_digest
@@ -1147,6 +1155,22 @@ _LOOK_FIRST = (
     "An earlier call of this tool brought no certain answer. Look at the target first: "
     "the change may be there already."
 )
+#: The bypass covers the plan, and an earlier call of the same tool is not over.
+EARLIER_CALL_RUNS = "earlier_call_runs"
+_TRY_LATER = "An earlier call of this tool is still running. Try again later."
+_BECAUSE_OF: Mapping[Earlier | None, Mapping[str, str]] = MappingProxyType(
+    {
+        Earlier.TO_CHECK: {"next_step": _LOOK_FIRST},
+        Earlier.RUNNING: {"reason": EARLIER_CALL_RUNS, "next_step": _TRY_LATER},
+    }
+)
+
+
+def _still_running(earlier: Earlier | None) -> OpError | None:
+    """One call of a tool at a time under the bypass; a repeat asks nobody."""
+    if earlier is not Earlier.RUNNING:
+        return None
+    return OpError("CAPACITY_THROTTLED", dict(_BECAUSE_OF[earlier]))
 
 
 def _wait_details(grant: Mapping[str, Any], plan_ref: str) -> dict[str, Any]:

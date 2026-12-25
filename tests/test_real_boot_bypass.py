@@ -100,7 +100,16 @@ class Host:
     def restart(self) -> None:
         """Arbora starts again, and has read the connector."""
         self.held["restart_arbora"]()
-        _wait(self.read, timeout=120, what="the connector", logs=self.held["logs"])
+        logs = self.held["logs"]
+        _wait(self.read, timeout=120, what="the connector", logs=logs)
+        _wait(self.is_known, timeout=120, what="its pack", logs=logs)
+
+    def is_known(self) -> bool:
+        """Until arbora has read the pack again, every destructive call waits."""
+        census = {"summary": True, "limit": 100}
+        rows = self.person().answer("fleet.catalog.list", census)["servers"]
+        states = {row["server"]: row["pack_status"] for row in rows}
+        return bool(states.get(CONNECTOR) == "served")
 
     def read(self) -> bool:
         wanted = {"server": CONNECTOR, "tool": "runs", "arguments": {}}

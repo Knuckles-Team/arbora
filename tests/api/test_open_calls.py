@@ -14,14 +14,18 @@ from arbora.api.domain.mcp_server.effect_journal import EgEffectJournal
 from arbora.api.errors import FleetRefusal
 from arbora.api.invoke.audit import CALL_OVER_MS
 from arbora.api.invoke.open_calls import (
+    Called,
     CallEvent,
     CallEventIllegal,
+    Earlier,
     OpenCall,
+    OpenCalls,
     asked_by,
+    asked_fields,
     next_state,
 )
 from arbora.api.registry import Effect
-from tests.api._journal_items import PROCESS_CLAIMS
+from tests.api._journal_items import PROCESS_CLAIMS, JournalItems
 
 pytestmark = pytest.mark.spec("ARBORA-OPS-R918.58")
 
@@ -91,21 +95,91 @@ def test_an_answer_that_is_there_asks_nobody(shop: Shop) -> None:
     assert shop.call()[1].code == "OK"
 
 
-def test_a_call_that_arbora_died_under_waits_and_a_running_one_does_not(
-    shop: Shop,
-) -> None:
-    asked = asked_by("tenant:one", "person:ed", "fleet.call:shop:wipe")
-    asyncio.run(shop.host.services.effects.reserve("died", "binding", asked))
-    assert shop.call()[1].code == "OK"  # it can still be running
+def _reserved(shop: Shop, who: str = "person:ed", tool: str = "wipe") -> None:
+    """A call that began and has written nothing since."""
+    called = Called("tenant:one", who, f"fleet.call:shop:{tool}", "plan:other")
+    asyncio.run(shop.host.services.effects.reserve(f"{who}{tool}", "binding", called))
+
+
+def test_a_call_waits_while_another_one_of_the_tool_runs(shop: Shop) -> None:
+    """The one before may do the same, also when it is worded in another way."""
+    _reserved(shop)
+    ref = ""
+    for passed_ms in (0, 60_000, 240_000):
+        shop.host.clock.now += passed_ms
+        ref, waits = shop.call()
+        assert (waits.code, shop.sent) == ("CAPACITY_THROTTLED", 0)
+        assert waits.details["reason"] == "earlier_call_runs"
+        assert "Try again later" in waits.details["next_step"]
+    # Another tool does not wait, and nobody was asked meanwhile.
+    assert shop.call("sweep")[1].code == "OK"
+    assert shop.sent == 1
+    # The same plan runs as soon as the call before it is over.
+    row = next(iter(shop.host.items.rows.values()))
+    row["metadata"]["call"] = "closed"
+    assert shop.call(plan_ref=ref)[1].code == "OK"
+
+
+def test_a_call_that_arbora_died_under_waits_for_a_person(shop: Shop) -> None:
+    _reserved(shop)
     shop.host.clock.now += CALL_OVER_MS + 1
     assert shop.call()[1].code == "APPROVAL_REQUIRED"
 
 
+def test_a_person_who_approves_does_not_close_a_call_that_still_runs(
+    shop: Shop,
+) -> None:
+    _reserved(shop)
+    ref, _waits = shop.call()
+    shop.host.approve(ref, "operator")
+    assert shop.call(plan_ref=ref)[1].code == "OK"
+    assert shop.call()[1].code == "CAPACITY_THROTTLED"
+
+
 def test_the_open_call_of_another_person_does_not_count(shop: Shop) -> None:
-    asked = asked_by("tenant:one", "person:other", "fleet.call:shop:wipe")
-    asyncio.run(shop.host.services.effects.reserve("other", "binding", asked))
+    _reserved(shop, "person:other")
+    assert shop.call()[1].code == "OK"
     shop.host.clock.now += CALL_OVER_MS + 1
     assert shop.call()[1].code == "OK"
+
+
+@pytest.mark.parametrize("tool", ["wipe and sweep", "a and b and c"])
+def test_a_tool_may_have_the_word_and_in_its_name(shop: Shop, tool: str) -> None:
+    shop.host.effects[tool] = Effect.DESTRUCTIVE
+    _reserved(shop, tool=tool)
+    assert shop.call(tool)[1].code == "CAPACITY_THROTTLED"
+
+
+def test_a_connector_under_a_second_server_name_is_the_same_one() -> None:
+    names = {"shop": "shop-connector", "shop-2": "shop-connector", "else": "other"}
+    first, second, other, unknown = (
+        asked_fields(Called("t", "p", f"fleet.call:{server}:wipe"), known)
+        for server, known in (
+            ("shop", names.__getitem__),
+            ("shop-2", names.__getitem__),
+            ("else", names.__getitem__),
+            ("shop", lambda _server: ""),
+        )
+    )
+    assert first["asked"] != second["asked"] and first["alike"] == second["alike"]
+    assert other["alike"] != first["alike"] and unknown["alike"] == ""
+
+
+async def test_the_open_call_under_another_server_name_is_found() -> None:
+    items = JournalItems(lambda: 1_000)
+
+    def connector_of(_server: str) -> str:
+        return "shop-connector"
+
+    journal = EgEffectJournal(
+        items.client, claims=lambda: PROCESS_CLAIMS, connector_of=connector_of
+    )
+    await journal.reserve("k", "b", Called("t", "p", "fleet.call:shop:wipe", "plan:a"))
+    calls = OpenCalls(items.client, lambda: PROCESS_CLAIMS, connector_of)
+    grant = {"tenant": "t", "principal": "p", "gate_subject": "fleet.call:shop-2:wipe"}
+    plan = {"lease_id": "plan:b", "grant": grant}
+    assert await calls.earlier(plan, 1_000) is Earlier.RUNNING
+    assert await calls.earlier({**plan, "lease_id": "plan:a"}, 1_000) is Earlier.NONE
 
 
 def test_a_journal_that_can_not_be_read_leaves_the_call_to_a_person(

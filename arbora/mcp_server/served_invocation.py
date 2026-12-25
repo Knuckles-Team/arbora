@@ -1188,7 +1188,7 @@ def compose_served_invocation(
     # Every external effect, and every plan-gated one, is reserved and recorded
     # in EG before dispatch: one coordinator settles a confirmed replay.
     from arbora.api.domain.mcp_server.effect_journal import EgEffectJournal
-    from arbora.api.invoke.open_calls import OpenCalls
+    from arbora.api.invoke.open_calls import OpenCalls, connectors_of
     from arbora.semantic_provisioning import CONTROL_GRAPH
 
     async def control_client() -> Any:
@@ -1200,7 +1200,10 @@ def compose_served_invocation(
     def journal_claims() -> Mapping[str, Any]:
         return connect_context(session().tenant).to_claims()
 
-    changes["effects"] = EgEffectJournal(control_client, claims=journal_claims)
+    named = connectors_of(_fleet_declarations(bindings))
+    changes["effects"] = EgEffectJournal(
+        control_client, claims=journal_claims, connector_of=named
+    )
     # An alert send is an external effect too: the same journal holds it
     # at most once per idempotency key (ARBORA-MESSAGING-R008).
     # Awaited attended proposals share that owner; replay never sends a
@@ -1269,7 +1272,7 @@ def compose_served_invocation(
             authority=authority,
             expected=lambda tenant: ExpectedGrants.of(runtime, graph, tenant),
             bypass=bypass,
-            open_calls=OpenCalls(control_client, journal_claims),
+            open_calls=OpenCalls(control_client, journal_claims, named),
         ),
         policy_gate=PolicyGate(policy_mode),
         process_audit=process_audit,
