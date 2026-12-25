@@ -64,6 +64,9 @@ Released engine 3.3.4 refuses Arbora's provisioned content. It reports `ONTOLOGY
 - **Dependency direction.** `arbora_city.py` calls `production_ops.py` and the engine lifecycle. Nothing in `deployment` imports `mcp_server`.
 - **Interface depth.** Two subcommands, `up` and `down`. Internals stay private.
 - **Special cases.** None. A port or version is a config field, never a literal branch.
+- **Base connectors (R019.14 to R019.16, R019.21).** They are released packages, bounded by settings that they enforce themselves. A missing bound becomes a feature of that connector, with its own row there. arbora-city adds no filter in front of them, because a filter at the door does not protect the listener.
+- **Packages (R019.15).** A separate environment would repeat the engine package, about 340 MB to download. A folder with only the missing packages takes about 22 MB. An optional dependency group was rejected: it needs a second install step and ties the releases together.
+- **Existing Arbora (R019.17 to R019.20).** It is one more external server. Its door decides; arbora-city holds one token in memory and no connector credential.
 - **State.** `up` creates a fresh store. `down` deletes it. No state survives a restart.
 - **Environment.** arbora-city sets its own variables for one run. It reads no production secret.
 
