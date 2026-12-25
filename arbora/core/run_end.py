@@ -46,6 +46,10 @@ class RunEnd(StrEnum):
     ANSWER_BROKEN = "ANSWER_BROKEN"
     #: A bound that the harness names in words that arbora does not know.
     BOUND_MET = "BOUND_MET"
+    PLAN_TOO_LONG = "PLAN_TOO_LONG"
+    #: Arbora ended the run while it waited for a place, or while a person had paused it.
+    NO_PLACE_AT_MODEL = "NO_PLACE_AT_MODEL"
+    PAUSED_TOO_LONG = "PAUSED_TOO_LONG"
     STOPPED_BY_RULE = "STOPPED_BY_RULE"
     RUN_CANCELLED = "RUN_CANCELLED"
     #: The harness gave no end that arbora knows, so nobody may take it for a result.
@@ -66,6 +70,9 @@ RUN_END_STATES: Mapping[RunEnd, EndState] = MappingProxyType(
         RunEnd.ANSWER_FILTERED: "failed",
         RunEnd.ANSWER_BROKEN: "failed",
         RunEnd.BOUND_MET: "failed",
+        RunEnd.PLAN_TOO_LONG: "failed",
+        RunEnd.NO_PLACE_AT_MODEL: "failed",
+        RunEnd.PAUSED_TOO_LONG: "failed",
         RunEnd.STOPPED_BY_RULE: "failed",
         RunEnd.RUN_CANCELLED: "cancelled",
         RunEnd.END_UNKNOWN: "failed",
@@ -106,11 +113,21 @@ _NAMED: Mapping[RunEnd, tuple[tuple[str, RunEnd], ...]] = MappingProxyType(
 )
 
 
+def _said(reason: RunEnd, detail: str) -> str:
+    return detail or reason.value
+
+
 class RunEnded(RuntimeError):
     """A run ended without a result; ``reason`` says why."""
 
-    def __init__(self, reason: RunEnd, usage: Mapping[str, Any] | None = None) -> None:
-        super().__init__(reason.value)
+    def __init__(
+        self,
+        reason: RunEnd,
+        usage: Mapping[str, Any] | None = None,
+        *,
+        detail: str = "",
+    ) -> None:
+        super().__init__(_said(reason, detail))
         self.reason = reason
         self.usage = usage
 

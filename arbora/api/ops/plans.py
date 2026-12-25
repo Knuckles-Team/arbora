@@ -52,7 +52,6 @@ from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params
 from arbora.api.ops.plan_execution import (
     _host_ports,
-    _screen,
     execute_task_plan,
 )
 from arbora.api.ops.plan_fleet_steps import (
@@ -368,7 +367,7 @@ def _plan_model(context: Any) -> Any:
         raise OperationRefused(
             "UNAVAILABLE", {"reason": "no agent model is configured for task plans"}
         )
-    return settings.resolve_model(model_id, config=config)
+    return settings.resolve_model(model_id, context=context)
 
 
 async def _feature_schema(context: Any, tenant: str) -> Mapping[str, Any]:
@@ -879,7 +878,7 @@ async def _execute_plan(
             _plan_model(context),
             run_id=run_id,
             fleet=_fleet_step_tools(context, parsed.fleet_tools, caller, plan),
-            screen=_screen(context),
+            config=context.services["config"],
             ports=_host_ports(context),
         )
     return {**run, "run_id": run_id}

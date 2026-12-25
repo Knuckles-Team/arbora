@@ -1,5 +1,7 @@
+from arbora.core.run_bounds import RunBounds
 from arbora.core.settings import RuntimeConfig
 from arbora.run_origin import RunOriginRegistry
+from tests._model_door import bare_model
 
 """Invoked AU chain with a real model adapter and controlled EG transport."""
 
@@ -55,7 +57,9 @@ def chain_ports(**extra):
     """The ``HostPorts`` the chain runs on: the run decision and the chain's model."""
     return HostPorts(
         decide=partial(agent_runs.decide_run, config=RuntimeConfig()),
-        models=lambda name: agent_runs.resolve_model(name, config=RuntimeConfig()),
+        models=lambda name: agent_runs.resolve_model(
+            name, config=RuntimeConfig(), door=bare_model
+        ),
         **extra,
     )
 
@@ -128,7 +132,7 @@ def chain(bridge, monkeypatch):
         )
 
     model = FunctionModel(model)
-    monkeypatch.setattr(agent_runs, "resolve_model", lambda name, config: model)
+    monkeypatch.setattr(agent_runs, "resolve_model", lambda name, config, door: model)
     monkeypatch.setattr(
         agent_runs, "run_config", lambda config: {"agent_model": "test"}
     )
@@ -374,7 +378,8 @@ async def test_exhausted_budget_does_not_call_model(chain):
     ):
         with pytest.raises(Exception, match="BUDGET_EXHAUSTED"):
             await agent_runs.decide_run(
-                RunRequest(task="question", run_id="run"), config=RuntimeConfig()
+                RunRequest(task="question", run_id="run", ports=chain_ports()),
+                config=RuntimeConfig(),
             )
     assert not calls and not state["published"]
 
@@ -543,11 +548,14 @@ async def test_planner_consumption_preserves_original_bounds(chain):
         definition=checked_agent("helper", ()),
     ):
         plan = await agent_runs.decide_run(
-            RunRequest(task="question", run_id="run"), config=RuntimeConfig()
+            RunRequest(task="question", run_id="run", ports=chain_ports()),
+            config=RuntimeConfig(),
         )
     assert plan.budget.request_limit == host.task_plan_config.request_limit
     assert plan.budget.total_tokens_limit == host.task_plan_config.total_tokens_limit
-    assert plan.budget.timeout_seconds == host.task_plan_config.timeout_seconds
+    # The operator sets no time for plans here, so the time of each run counts.
+    assert host.task_plan_config.timeout_seconds is None
+    assert plan.budget.timeout_seconds == RunBounds().seconds
     assert plan.initial_usage.requests == 1
     assert plan.initial_usage.input_tokens == 7
     assert plan.initial_usage.output_tokens == 3

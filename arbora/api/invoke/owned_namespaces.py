@@ -32,6 +32,7 @@ OWNED_NAMESPACES = frozenset(
         "development.delivery.effect",
         "development.scm.cursor",
         "memory",
+        "model.process",
         "model.route",
         "object_edits",
         "object_sets",

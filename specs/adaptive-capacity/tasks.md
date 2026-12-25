@@ -34,6 +34,14 @@
 - [ ] T024 ARBORA-CAPACITY-R750.755 Wire the reservation and development-lane transports into the controller.
 - [ ] T025 ARBORA-CAPACITY-R751 Gate every limit raise on an engine `allow` verdict and record the receipt.
 - [ ] T026 ARBORA-CAPACITY-R752 Add `ModelCapacityGate` that applies the engine per-model decision with a fallback of 1.
+- [x] T9542 ARBORA-CAPACITY-R752.1 The places of a model go to the waiting runs in a fair order. Bound to tests/fleet/test_model_places.py::test_a_run_with_many_requests_does_not_keep_out_another_run.
+- [x] T9543 ARBORA-CAPACITY-R752.2 Every model request of arbora goes through one door. Bound to tests/architecture/test_one_model_door.py::test_nothing_in_arbora_reaches_a_model_past_the_door.
+- [x] T9544 ARBORA-CAPACITY-R752.3 Several arbora processes share the places of a model. Bound to tests/fleet/test_model_places.py::test_the_health_report_names_another_number_of_live_processes.
+- [x] T9545 ARBORA-CAPACITY-R752.4 Waiting is visible and has an end. Bound to tests/fleet/test_model_places.py::test_nobody_waits_for_ever_and_the_answer_has_a_name.
+- [x] T9546 ARBORA-CAPACITY-R752.5 A dependency plan runs no more steps at once than its model has places. Bound to tests/mcp_server/test_task_plan_settings.py::test_a_plan_runs_no_more_steps_at_once_than_its_model_has_places.
+- [ ] T9547 ARBORA-CAPACITY-R752.6 Arbora processes wait in one line for a model. Bound to tests/fleet/test_model_places.py::test_two_processes_wait_in_one_line.
+- [x] T9548 ARBORA-CAPACITY-R752.7 The bounds of a run come from the operator, and a run that meets one says which. Bound to tests/core/test_run_bounds.py::test_a_plan_has_no_fixed_number_of_steps.
+- [ ] T9589 ARBORA-CAPACITY-R752.8 A large plan reaches the engine in parts. Bound to tests/api/test_plan_run_ops.py::test_a_large_plan_runs_in_parts.
 - [ ] T027 ARBORA-CAPACITY-R753 Pass `max_working_bytes` from the host grant on each `IndexRepository` job.
 - [ ] T028 ARBORA-CAPACITY-R754 Build-slot leases are served through the one door, and one command runs a child under a lease (rollup).
 - [ ] T029 ARBORA-CAPACITY-R754.1 Six served operations request, start, renew, release, revoke and inspect a lease.

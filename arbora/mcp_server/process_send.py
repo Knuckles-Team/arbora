@@ -6,7 +6,12 @@ from collections.abc import Awaitable, Callable, Mapping
 from types import MappingProxyType
 from typing import Any
 
-__all__ = ["PROCESS_METHODS", "PROCESS_READS", "process_sender"]
+__all__ = [
+    "PROCESS_METHODS",
+    "PROCESS_NAMESPACES",
+    "PROCESS_READS",
+    "process_sender",
+]
 
 #: Arbora's own questions (verdict, approval rules, resource gate) and its own records
 #: (rule seeds, team coordination, critique of a held output). Beside them the receipt of a
@@ -47,9 +52,20 @@ PROCESS_READS = MappingProxyType(
 )
 
 
+#: The key-value methods that the process sends, and the one namespace they may name: the
+#: signs of life of the arbora processes (``fleet/model_processes.py``).
+PROCESS_NAMESPACES = MappingProxyType(
+    dict.fromkeys(("KvDelete", "KvPut", "KvScan"), "model.process")
+)
+
+
 def _is_own(method: str, params: Mapping[str, Any]) -> bool:
-    if method in PROCESS_METHODS:
-        return True
+    return method in PROCESS_METHODS or _reads_or_signs(method, params)
+
+
+def _reads_or_signs(method: str, params: Mapping[str, Any]) -> bool:
+    if method in PROCESS_NAMESPACES:
+        return bool(params.get("namespace") == PROCESS_NAMESPACES[method])
     field, reads = PROCESS_READS.get(method, ("", frozenset()))
     op = params.get("op")
     return isinstance(op, Mapping) and op.get(field) in reads

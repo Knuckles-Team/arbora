@@ -13,7 +13,7 @@ from typing import Any
 from arbora.mcp_server import harness_host
 from arbora.mcp_server.host_context import HostContext
 
-__all__ = ["bind_host_ports_of", "build_host_ports"]
+__all__ = ["bind_host_ports_of", "bound_service", "build_host_ports"]
 
 
 def shaped_run_plan(plan: Any, owner: Any) -> Any:
@@ -33,23 +33,10 @@ def _with_checked_instructions(plan: Any, definition: Any) -> Any:
     return dataclasses.replace(plan, instructions=definition.instructions)
 
 
-def _bound(services: Any, name: str) -> Any:
+def bound_service(services: Any, name: str) -> Any:
     """A capacity binding of the served composition, or ``None`` without it."""
     runtime = getattr(services, "runtime", None)
     return (getattr(runtime, "bindings", None) or {}).get(name)
-
-
-def _model_slots(services: Any) -> Any:
-    """The inference gateway slots the capacity composition bound, or ``None`` without them."""
-    return _bound(services, "model_slots")
-
-
-def _current_run() -> Any:
-    """The native run the calling task executes under, or ``None`` outside one."""
-    from arbora.agent_runs import NATIVE_RUN
-
-    scope = NATIVE_RUN.get()
-    return None if scope is None else scope.ownership
 
 
 def build_host_ports(
@@ -73,12 +60,11 @@ def build_host_ports(
     from arbora.a2a.checkpoint import checkpoint_store
     from arbora.agent_host.harness_cycle import HostProbeProvider
     from arbora.agent_host.port_backends import TERMINALS
-    from arbora.agent_runs import decide_run, record_run_event, resolve_model
+    from arbora.agent_runs import decide_run, record_run_event
     from arbora.api.domain.agent_host.host_port_adapters import bind_host_ports
     from arbora.current_plan_publication import publication_scope
     from arbora.fleet import client_toolsets
-    from arbora.fleet.gated_model import gated_models
-    from arbora.fleet.run_pauses import RunPauses
+    from arbora.fleet.gated_model import model_resolver
 
     slot = host.runs.ports
 
@@ -99,12 +85,7 @@ def build_host_ports(
     )
     base: dict[str, Any] = {
         "decide": partial(decide_run, config=host.config, shape_plan=shaped_run_plan),
-        "models": gated_models(
-            partial(resolve_model, config=host.config),
-            _model_slots(services),
-            RunPauses(lambda: _bound(services, "task_plan_work_engine")),
-            _current_run,
-        ),
+        "models": model_resolver(partial(bound_service, services), host.config),
         "scaffold_publication": publication_scope,
         "native": NativeToolsetProvider(
             available_tools=partial(harness_host.available_tools, host.caches.tools),

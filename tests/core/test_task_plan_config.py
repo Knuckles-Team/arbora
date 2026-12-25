@@ -48,10 +48,10 @@ def test_config_shape_validates_and_freezes_without_the_runtime() -> None:
     with pytest.raises(TypeError):
         config.policy["p"] = 1  # type: ignore[index]
     for bad in (
-        {"max_concurrency": 9, "max_steps": 1},
+        {"max_concurrency": 0, "max_steps": 1},
         {"max_concurrency": 1, "max_steps": 0},
     ):
-        with pytest.raises(ValueError, match="between"):
+        with pytest.raises(ValueError, match="positive"):
             TaskPlanConfig({}, {}, **bad)
 
 

@@ -14,7 +14,16 @@ from typing import Any
 
 from arbora.core.settings import RuntimeConfig
 
-__all__ = ["model_entries", "model_entry", "model_registry"]
+__all__ = [
+    "longest_wait_seconds",
+    "model_entries",
+    "model_entry",
+    "model_registry",
+    "wait_seconds",
+]
+
+#: How long a request waits for a place unless the registry entry says ``wait_seconds``.
+WAIT_SECONDS = 3600.0
 
 
 def _list_of(raw: Any) -> list[Any]:
@@ -84,3 +93,14 @@ def model_entries(config: RuntimeConfig) -> Mapping[str, Mapping[str, Any]]:
 def model_entry(model_id: str, *, config: RuntimeConfig) -> Mapping[str, Any] | None:
     """The registry entry of ``model_id``, or ``None`` when it names no registry endpoint."""
     return model_entries(config).get(model_id)
+
+
+def wait_seconds(entry: Mapping[str, Any] | None) -> float:
+    """How long a request waits for a place of this model (ARBORA-CAPACITY-R752.4)."""
+    capacity = (entry or {}).get("capacity") or {}
+    return float(capacity.get("wait_seconds") or WAIT_SECONDS)
+
+
+def longest_wait_seconds(config: RuntimeConfig) -> float:
+    """The longest wait for a place that any configured model allows."""
+    return max((WAIT_SECONDS, *map(wait_seconds, model_entries(config).values())))

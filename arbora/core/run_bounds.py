@@ -1,0 +1,68 @@
+"""What a run may use, from the configuration.
+
+``ARBORA_RUN_BOUNDS`` holds the bounds of the operator (ARBORA-CAPACITY-R752.7). Arbora
+has no bound of its own on the number of steps of a plan.
+"""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from typing import TYPE_CHECKING, Any
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from arbora.core.model_registry import longest_wait_seconds
+
+if TYPE_CHECKING:
+    from arbora.core.settings import RuntimeConfig
+
+__all__ = ["NO_BOUND", "RunBounds", "lower", "within_bounds"]
+
+#: A count that no run reaches, for a harness field that needs a number.
+NO_BOUND = 2**31 - 1
+
+
+def lower(*limits: Any) -> Any:
+    """The lowest limit that is set; ``None`` where none is."""
+    return min((limit for limit in limits if limit is not None), default=None)
+
+
+class RunBounds(BaseModel):
+    """The bounds of each run; ``None`` means that there is none."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    #: Model requests of the run.
+    requests: int | None = Field(default=50, ge=1)
+    #: Input and output tokens of the run together.
+    tokens: int | None = Field(default=None, ge=1)
+    #: Tool calls of the run.
+    tool_calls: int | None = Field(default=None, ge=1)
+    #: Seconds in which the run works. The time in which it only waits does not count.
+    seconds: float = Field(default=600.0, gt=0, allow_inf_nan=False)
+    #: Seconds from the start of the run to its end, with all its waiting.
+    open_seconds: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    #: Steps of a dependency plan.
+    steps: int | None = Field(default=None, ge=1)
+
+
+def within_bounds(plan: Any, config: RuntimeConfig) -> Any:
+    """``plan`` with the bounds of the operator (ARBORA-CAPACITY-R752.7)."""
+    bounds = RunBounds(**config.run_bounds)
+    return replace(
+        plan,
+        budget=replace(
+            plan.budget,
+            request_limit=bounds.requests,
+            tool_calls_limit=bounds.tool_calls or NO_BOUND,
+            total_tokens_limit=lower(plan.budget.total_tokens_limit, bounds.tokens),
+            timeout_seconds=bounds.seconds,
+            max_held_seconds=_longest_wait(config),
+            max_open_seconds=bounds.open_seconds,
+        ),
+    )
+
+
+def _longest_wait(config: RuntimeConfig) -> float:
+    """The door ends each wait with a reason of its own; the harness only catches the rest."""
+    return float(config.run_pause_max_s + longest_wait_seconds(config) + 60)

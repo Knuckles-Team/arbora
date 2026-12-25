@@ -123,6 +123,18 @@ async def test_a_paused_run_renews_its_lease_and_stops_loudly_when_it_loses_it(
         await asyncio.wait_for(held, 1)
 
 
+@pytest.mark.spec("ARBORA-CAPACITY-R752.4")
+async def test_a_pause_that_nobody_ends_ends_the_run_with_its_own_reason(store) -> None:
+    from arbora.fleet.run_pauses import PausedTooLong, RunPauses
+
+    engine = _engine(store)
+    work_items.write_pause(engine, "w1", paused=True)
+    pauses = RunPauses(lambda: engine, poll_s=0.01, max_s=0.05)
+    with pytest.raises(PausedTooLong) as ended:
+        await asyncio.wait_for(pauses.hold(_run()), 2)
+    assert ended.value.reason == "PAUSED_TOO_LONG"
+
+
 @pytest.mark.spec("ARBORA-CAPACITY-R756")
 async def test_a_paused_run_keeps_no_model_slot_from_others(store) -> None:
     from pydantic_ai.messages import ModelRequest
@@ -130,7 +142,7 @@ async def test_a_paused_run_keeps_no_model_slot_from_others(store) -> None:
     from pydantic_ai.models.test import TestModel
 
     from arbora.api.domain.fleet.throttle_service import ModelCapacity
-    from arbora.fleet.gated_model import GatedModel
+    from arbora.fleet.gated_model import ModelDoor
     from arbora.fleet.model_slots import ModelObservations, ModelSlots
 
     class OneSlot:
@@ -141,14 +153,9 @@ async def test_a_paused_run_keeps_no_model_slot_from_others(store) -> None:
     slots = ModelSlots(gate, ModelObservations())
     running = {"run": _run("w1")}
 
-    def model(run_key: str) -> GatedModel:
-        return GatedModel(
-            TestModel(),
-            endpoint="ep",
-            slots=slots,
-            pauses=_pauses(store),
-            run_of=lambda: running[run_key],
-        )
+    def model(run_key: str) -> Any:
+        door = ModelDoor(slots, _pauses(store), lambda: running[run_key])
+        return door("ep", TestModel())
 
     running["other"] = _run("w2")
     work_items.write_pause(_engine(store), "w1", paused=True)

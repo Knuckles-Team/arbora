@@ -207,32 +207,22 @@ def test_an_endpoint_without_declared_bounds_asks_no_engine() -> None:
 
 
 @pytest.mark.spec("ARBORA-CAPACITY-R752")
-async def test_the_host_models_port_gates_registry_endpoints_only() -> None:
+async def test_every_model_of_the_host_stands_behind_the_door(monkeypatch) -> None:
     from pydantic_ai.messages import ModelRequest
     from pydantic_ai.models import ModelRequestParameters
-    from pydantic_ai.models.test import TestModel
 
-    from arbora.fleet.gated_model import GatedModel, gated_models
+    from arbora.core.settings import RuntimeConfig
+    from arbora.fleet.gated_model import model_resolver
     from arbora.fleet.model_slots import ModelObservations, ModelSlots
-    from arbora.mcp_server.harness_ports import _model_slots
 
     gate: Any = _Gate((1, "closed", 1))
-    slots = ModelSlots(gate, ModelObservations())
-    resolve = gated_models(
-        lambda model_id: TestModel() if model_id == "ep" else model_id, slots
-    )
-    assert resolve("bare-id") == "bare-id"
-    model = resolve("ep")
-    assert isinstance(model, GatedModel)
+    observations = ModelObservations()
+    bound = {"model_slots": ModelSlots(gate, observations)}
+    model = model_resolver(bound.get, RuntimeConfig())("test")
     await model.request(
         [ModelRequest.user_text_prompt("hi")], None, ModelRequestParameters()
     )
-    assert len(slots._observations.recorded("ep")) == 1
-
-    from types import SimpleNamespace
-
-    served = SimpleNamespace(runtime=SimpleNamespace(bindings={"model_slots": slots}))
-    assert _model_slots(served) is slots and _model_slots(None) is None
+    assert len(observations.recorded("test")) == 1
 
 
 @pytest.mark.spec("ARBORA-CAPACITY-R752")
@@ -256,6 +246,7 @@ def test_an_endpoint_without_declared_capacity_warns_once_at_start(caplog) -> No
         for r in caplog.records
         if "declares no capacity" in r.getMessage()
     ]
+    assert '"capacity": {' in messages[0]  # the message says how to set it
     assert len(messages) == 2 and "b" in messages[0] and "c" in messages[1]
 
 

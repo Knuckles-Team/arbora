@@ -441,6 +441,16 @@ GATEWAY_IN_FLIGHT = _gauge(
     "arbora_gateway_in_flight_requests",
     "Gateway HTTP requests currently being handled by this process.",
 )
+MODEL_REQUESTS = _gauge(
+    "arbora_model_requests",
+    "Model requests of this process by endpoint and state (under_way | waiting).",
+    ("endpoint", "state"),
+)
+MODEL_WAIT_SECONDS = _histogram(
+    "arbora_model_wait_seconds",
+    "Seconds that a model request waited for a place, by endpoint.",
+    ("endpoint",),
+)
 GATEWAY_RATE_LIMITED = _counter(
     "arbora_gateway_rate_limited_total",
     "Requests rejected (429) by the per-tenant token-bucket rate limiter.",

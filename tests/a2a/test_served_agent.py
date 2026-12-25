@@ -179,7 +179,7 @@ def test_the_host_mounts_engine_storage_not_process_memory(
     import arbora.a2a.sdk_app as sdk_app
 
     monkeypatch.setattr(sdk_app, "create_admitted_a2a_app", create)
-    monkeypatch.setattr(host_bindings, "fleet_agent", lambda build: object())
+    monkeypatch.setattr(host_bindings, "fleet_agent", lambda build, resolve: object())
     monkeypatch.setattr(
         host_bindings, "prompt_normalizer", lambda _engine, _verbs: object()
     )
@@ -194,6 +194,7 @@ def test_the_host_mounts_engine_storage_not_process_memory(
         ToolTable(ProcessAuthority(config=RuntimeConfig())),
         build_toolset=lambda: None,
         engine_provider=lambda: None,
+        resolve_model=lambda model_id: model_id,
         keys=JwksCache(RuntimeConfig()),
     )
     assert isinstance(captured["storage"], EngineA2AStorage)
@@ -312,7 +313,7 @@ def test_the_host_hands_the_storage_list_to_the_served_app(
             captured.update(kwargs) or SimpleNamespace(app=SimpleNamespace())
         ),
     )
-    monkeypatch.setattr(host_bindings, "fleet_agent", lambda build: object())
+    monkeypatch.setattr(host_bindings, "fleet_agent", lambda build, resolve: object())
     monkeypatch.setattr(
         host_bindings, "prompt_normalizer", lambda _engine, _verbs: object()
     )
@@ -327,6 +328,7 @@ def test_the_host_hands_the_storage_list_to_the_served_app(
         ToolTable(ProcessAuthority(config=RuntimeConfig())),
         build_toolset=lambda: None,
         engine_provider=lambda: None,
+        resolve_model=lambda model_id: model_id,
         keys=JwksCache(RuntimeConfig()),
     )
     assert captured["list_contexts"].__self__ is captured["storage"]

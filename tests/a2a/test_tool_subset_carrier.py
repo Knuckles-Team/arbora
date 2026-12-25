@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import pytest
-from meristem.graph.state import RunRequest
+from meristem.graph.state import RunBudget, RunRequest, StopRule
 
 from arbora import agent_runs
 from arbora.a2a.tool_subset import (
@@ -41,6 +41,8 @@ def carrying_harness(monkeypatch: pytest.MonkeyPatch) -> None:
 @dataclass(frozen=True)
 class Plan:
     harness: Any
+    budget: Any = field(default_factory=RunBudget)
+    stop: Any = field(default_factory=StopRule)
 
 
 @pytest.mark.spec("ARBORA-A2A-R002.2.1")

@@ -40,6 +40,20 @@ class ModelLimit(_Model):
     )
     source: Literal["engine", "fallback", "unasked"]
     reason: str | None = None
+    in_use: int | None = Field(
+        default=None, description="requests under way in this arbora process"
+    )
+    waiting: int | None = Field(
+        default=None, description="requests that wait for a place in this process"
+    )
+
+
+class ModelWait(_Model):
+    """A run that waits for a place at a model (ARBORA-CAPACITY-R752.4)."""
+
+    endpoint: str
+    position: int = Field(ge=1, description="the place in the line; 1 is the next")
+    waiting_ms: int = Field(ge=0)
 
 
 class RunningAgent(_Model):
@@ -54,6 +68,9 @@ class RunningAgent(_Model):
         description="the served operations that apply to this agent now"
     )
     budget_draw: BudgetDraw
+    waits_for_model: ModelWait | None = Field(
+        default=None, description="none while the run does not wait for a model"
+    )
 
 
 class RunningAgentsResult(_Model):
@@ -67,6 +84,7 @@ __all__ = [
     "SCHEMA_VERSION",
     "BudgetDraw",
     "ModelLimit",
+    "ModelWait",
     "RunControlParams",
     "RunControlResult",
     "RunningAgent",

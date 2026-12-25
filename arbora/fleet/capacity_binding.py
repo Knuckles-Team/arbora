@@ -228,6 +228,19 @@ async def _no_model_decision(endpoint: str) -> Mapping[str, Any] | None:
     return None
 
 
+def _no_entry(_endpoint: str) -> None:
+    """No model registry is bound, so no endpoint declares anything."""
+
+
+def _slots_of(bindings: Mapping[str, Any], gate: Any, observations: Any) -> ModelSlots:
+    return ModelSlots(
+        gate,
+        observations,
+        entry_of=bindings.get("model_entry_of") or _no_entry,
+        processes=int(bindings.get("arbora_processes") or 1),
+    )
+
+
 def _section(raw: object) -> Mapping[str, Any]:
     if isinstance(raw, Mapping):
         return raw
@@ -278,7 +291,7 @@ def with_capacity(
         {
             **bindings,
             "model_observations": observations,
-            "model_slots": ModelSlots(model_gate, observations),
+            "model_slots": _slots_of(bindings, model_gate, observations),
             "throttle_registry": registry,
             "outcome_recorder": recorder,
             "partition_limiter": PartitionLimiter(registry),

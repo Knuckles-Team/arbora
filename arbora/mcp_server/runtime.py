@@ -1023,8 +1023,10 @@ def _register_graph_tool_surface(
 
     from arbora.a2a.mcp import register_a2a_tools
     from arbora.browser_control.mcp import register_browser_control_tools
+    from arbora.fleet.gated_model import model_resolver
     from arbora.host_bindings import mount_sdk_a2a
     from arbora.mcp_server.backing.arbora_surface import register_arbora_surface
+    from arbora.mcp_server.harness_ports import bound_service
 
     if invocation is not None:
         from arbora.mcp_server.hosted_invocation import HostedInvocation
@@ -1127,11 +1129,13 @@ def _register_graph_tool_surface(
 
         # ARBORA-A2A-R022.1: a finished run's reply becomes a held output.
         bind_held_output(host.runs.a2a.authority, invocation)
+    services = getattr(invocation, "services", None)
     mount_sdk_a2a(
         mcp,
         host.caches.tools,
         build_toolset=fleet_toolset(host.caches.tools),
         engine_provider=host.engine.served,
+        resolve_model=model_resolver(partial(bound_service, services), host.config),
         stream_handler=rpc_handler,
         keys=host.caches.jwks,
         fork_port=getattr(invocation, "fork_port", None),

@@ -35,6 +35,7 @@ from arbora.api.registry import Registry, Surface
 from arbora.core.settings import RuntimeConfig
 from arbora.mcp_server import runtime as mcp_runtime
 from arbora.run_origin import RunOriginRegistry
+from tests._model_door import bare_model
 from tests._support import FixedEngineHandles, run_events
 from tests.a2a._route_support import bind_route_decision, bind_route_to_host
 from tests.a2a._support import streaming_model
@@ -199,7 +200,9 @@ def engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     PORTS.bind(
         HostPorts(
             decide=partial(agent_runs.decide_run, config=RuntimeConfig()),
-            models=partial(agent_runs.resolve_model, config=RuntimeConfig()),
+            models=partial(
+                agent_runs.resolve_model, config=RuntimeConfig(), door=bare_model
+            ),
             events=run_events(fake),
         )
     )

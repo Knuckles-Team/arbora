@@ -61,14 +61,20 @@ class HostTools(Protocol):
     def verbs(self) -> Mapping[str, Any]: ...
 
 
-def fleet_agent(build_toolset: Callable[[], Any]) -> Any:
-    """Build the fleet agent; ``build_toolset`` is the host's toolset over its tool table."""
+def fleet_agent(
+    build_toolset: Callable[[], Any], resolve_model: Callable[[str], Any]
+) -> Any:
+    """Build the fleet agent; ``build_toolset`` is the host's toolset over its tool table.
+
+    ``resolve_model`` gives the model behind the one door (ARBORA-CAPACITY-R752.2).
+    """
     from pydantic_ai import Agent
 
     def toolset(_ctx: Any) -> Any:
         return build_toolset()
 
-    model = str(read_env(MODEL_SETTING, "") or "") or None
+    model_id = str(read_env(MODEL_SETTING, "") or "")
+    model = resolve_model(model_id) if model_id else None
     return Agent(model, name=FLEET_AGENT_NAME, toolsets=[toolset])
 
 
@@ -305,6 +311,7 @@ def mount_sdk_a2a(
     *,
     build_toolset: Callable[[], Any],
     engine_provider: Callable[[], Any],
+    resolve_model: Callable[[str], Any],
     stream_handler: Any = None,
     keys: JwksCache,
     fork_port: Any = None,
@@ -334,7 +341,7 @@ def mount_sdk_a2a(
     bind_fork_port(fork_port, storage, broker)
     admitted = create_admitted_a2a_app(
         agent=MediaNormalizingAgent(
-            fleet_agent(build_toolset),
+            fleet_agent(build_toolset, resolve_model),
             prompt_normalizer(engine_provider, tools.verbs),
         ),
         authenticator=AmbientA2AAuthenticator(keys),

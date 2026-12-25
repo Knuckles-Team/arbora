@@ -59,6 +59,7 @@ PORTS = {
     "run_history": "unbound",
     "run_checkpoints": "unbound",
     "media_resolver": "unbound",
+    "tool_scope": "unbound",
 }
 
 
@@ -88,9 +89,9 @@ def _owned() -> Any:
 
 
 async def _model(slots: Any, resolved: Any) -> None:
-    from arbora.fleet.gated_model import gated_models
+    from arbora.fleet.gated_model import ModelDoor
 
-    model = gated_models(lambda _id: resolved, slots, None, _owned)("m")
+    model = ModelDoor(slots, None, _owned)("m", resolved)
     await model.request([], None, None)
 
 
@@ -107,9 +108,9 @@ async def _model_by_its_id() -> None:
 async def _streamed_model() -> None:
     from pydantic_ai.models.test import TestModel
 
-    from arbora.fleet.gated_model import gated_models
+    from arbora.fleet.gated_model import ModelDoor
 
-    model = gated_models(lambda _id: TestModel(), None)("m")
+    model = ModelDoor(None)("m", TestModel())
     async with model.request_stream([], None, None):
         await _never()
 

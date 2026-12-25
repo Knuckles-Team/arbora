@@ -73,6 +73,7 @@ def test_build_host_ports_sets_every_named_provider_on_the_real_record() -> None
     ports = harness_ports.build_host_ports(host)
     from arbora.agent_host.port_backends import TERMINALS
     from arbora.agent_runs import decide_run, record_run_event, resolve_model
+    from arbora.fleet.gated_model import ModelDoor
 
     assert type(ports) is HostPorts
     assert isinstance(ports.decide, partial)
@@ -82,8 +83,9 @@ def test_build_host_ports_sets_every_named_provider_on_the_real_record() -> None
         "shape_plan": harness_ports.shaped_run_plan,
     }
     assert isinstance(ports.models, partial)
-    resolve = ports.models.keywords["resolve"]
-    assert (resolve.func, resolve.keywords) == (resolve_model, {"config": host.config})
+    assert ports.models.func is resolve_model
+    assert ports.models.keywords["config"] is host.config
+    assert isinstance(ports.models.keywords["door"], ModelDoor)
     assert isinstance(ports.events, partial)
     assert ports.events.func is record_run_event
     assert ports.events.keywords == {

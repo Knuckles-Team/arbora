@@ -8,8 +8,9 @@ import time
 from collections.abc import Callable
 from dataclasses import replace
 from importlib import import_module
-from typing import Any, Protocol
+from typing import Any
 
+from meristem.graph.run_clock import ClockedModel, RunClock, place_of
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from pydantic_ai import Agent
 from pydantic_ai.settings import ModelSettings
@@ -21,19 +22,21 @@ from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.invoke.pipeline_authority import authorize
 from arbora.api.mcp.caller import caller_from_session
 from arbora.core.claims import claim_values
+from arbora.core.run_bounds import lower
+from arbora.core.run_end import RunEnd, RunEnded
 from arbora.security.operation_result import OpError
 
 
 class ProposedTask(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     task_id: str = Field(min_length=1, max_length=128)
-    prompt: str = Field(min_length=1, max_length=8192)
-    depends_on: list[str] = Field(default_factory=list, max_length=64)
+    prompt: str = Field(min_length=1)
+    depends_on: list[str] = Field(default_factory=list)
 
 
 class Proposal(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    tasks: list[ProposedTask] = Field(min_length=1, max_length=64)
+    tasks: list[ProposedTask] = Field(min_length=1)
     output_task_id: str = Field(min_length=1, max_length=128)
 
 
@@ -107,14 +110,8 @@ async def _publish(
         raise OperationRefused(
             "UNAVAILABLE", {"reason": "native task-plan lease unavailable"}
         )
-    expires_at_ms = min(
-        now + int(host.task_plan_config.timeout_seconds * 1000),
-        lease_expires_at_ms,
-    )
-    if expires_at_ms <= now:
-        raise OperationRefused(
-            "UNAVAILABLE", {"reason": "native task-plan lease unavailable"}
-        )
+    # The time of the run is no bound here: a run that waits is open for longer.
+    expires_at_ms = lease_expires_at_ms
     snapshot = {
         "run_id": owner.run_id,
         "revision": 0,
@@ -232,29 +229,31 @@ def _decode_proposal(output: str) -> dict[str, Any]:
     return _validated_proposal(output)
 
 
-def _planning_limits(config: Any, budget: Any) -> tuple[int, int]:
+def _planning_limits(config: Any, budget: Any) -> tuple[int | None, int | None]:
     """Reserve a model request without expanding the caller or operator budgets."""
-    requests = min(
-        config.request_limit,
-        budget.request_limit
-        if budget.request_limit is not None
-        else config.request_limit,
-    )
-    tokens = min(
-        config.total_tokens_limit,
-        budget.total_tokens_limit
-        if budget.total_tokens_limit is not None
-        else config.total_tokens_limit,
-    )
-    if requests < 2 or tokens < 1:
+    requests = lower(config.request_limit, budget.request_limit)
+    tokens = lower(config.total_tokens_limit, budget.total_tokens_limit)
+    if requests is not None and requests < 2:
         raise OperationRefused("BUDGET_EXHAUSTED")
     return requests, tokens
 
 
-class ModelResolver(Protocol):
-    """The host's model provider: a model id and the runtime config, to a model."""
+def _worked(clock: RunClock, started: float) -> float:
+    """The seconds of planning, without the time in which it only waited for a place."""
+    return time.monotonic() - started - clock.held_s
 
-    def __call__(self, model_id: str, *, config: Any) -> Any: ...
+
+def _planner_settings(tokens: int | None) -> ModelSettings:
+    """Without a token bound the model's own limit of one answer counts."""
+    return ModelSettings() if tokens is None else ModelSettings(max_tokens=tokens)
+
+
+def _require_fit(owner: Any, base: Any, config: Any, steps: int) -> None:
+    """End a run whose plan has more steps than the operator allows."""
+    most = lower(config.max_steps, base.stop.max_steps)
+    if steps > most:
+        detail = f"the plan has {steps} steps, and the operator allows {most}"
+        raise owner.end(RunEnded(RunEnd.PLAN_TOO_LONG, detail=detail))
 
 
 async def admitted_run_plan(
@@ -263,7 +262,7 @@ async def admitted_run_plan(
     owner: Any,
     *,
     current_native_run: Callable[[Any], Any],
-    resolve_model: ModelResolver,
+    resolve_model: Callable[[str], Any],
 ) -> Any:
     """Only the private host scope may enable this execution path.
 
@@ -282,17 +281,19 @@ async def admitted_run_plan(
     await admit(host, caller, "agents.run")
     requests, tokens = _planning_limits(config, base.budget)
     started = time.monotonic()
-    timeout = min(config.timeout_seconds, base.budget.timeout_seconds)
+    timeout = lower(config.timeout_seconds, base.budget.timeout_seconds)
+    clock = RunClock(max_held_s=base.budget.max_held_seconds)
     measured_usage = None
     try:
-        async with asyncio.timeout(timeout):
+        async with clock.limited(asyncio.timeout(timeout)):
+            model, place = place_of(resolve_model(base.model))
             # Text output, no tools/toolsets or structured-output tools, no retries.
             planner = Agent(
-                resolve_model(base.model, config=host.services.config),
+                ClockedModel(model, clock, place),
                 output_type=str,
                 retries=0,
                 instructions=PLANNER_INSTRUCTIONS,
-                model_settings=ModelSettings(max_tokens=min(tokens, 16384)),
+                model_settings=_planner_settings(tokens),
             )
             result = await planner.run(
                 request.task,
@@ -314,17 +315,15 @@ async def admitted_run_plan(
                 }
             )
             proposal = _decode_proposal(result.output)
-            if len(proposal["tasks"]) > min(config.max_steps, base.stop.max_steps):
-                raise OperationRefused("BUDGET_EXHAUSTED")
-            if owner.planning_usage["total_tokens"] >= tokens:
+            _require_fit(owner, base, config, len(proposal["tasks"]))
+            if tokens is not None and owner.planning_usage["total_tokens"] >= tokens:
                 raise OperationRefused("BUDGET_EXHAUSTED")
             plan = await host.evaluate_task_plan(
                 caller, f"task-plan:{owner.run_id}", proposal
             )
             bounded_proposal = {
                 **proposal,
-                "max_concurrency": config.max_concurrency,
-                "max_steps": config.max_steps,
+                **config.engine_bounds(len(proposal["tasks"])),
             }
             canonical = await _publish(host, caller, owner, plan, bounded_proposal, eg)
             current_native_run(request)
@@ -348,9 +347,9 @@ async def admitted_run_plan(
                 input_tokens=owner.planning_usage.get("input_tokens", 0),
                 output_tokens=owner.planning_usage.get("output_tokens", 0),
             ),
-            initial_elapsed_seconds=time.monotonic() - started,
+            initial_elapsed_seconds=_worked(clock, started),
             stop=replace(
-                base.stop, max_steps=min(config.max_steps, base.stop.max_steps)
+                base.stop, max_steps=lower(config.max_steps, base.stop.max_steps)
             ),
             dependency_plan=au.DependencyPlan(
                 tasks=tuple(
@@ -372,5 +371,5 @@ async def admitted_run_plan(
         raise au.RunPlanFailure(
             error,
             initial_usage=measured_usage,
-            initial_elapsed_seconds=time.monotonic() - started,
+            initial_elapsed_seconds=_worked(clock, started),
         ) from error

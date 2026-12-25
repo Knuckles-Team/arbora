@@ -258,7 +258,9 @@ async def central(http_server, chain, monkeypatch):
         )
 
     controlled = FunctionModel(model)
-    monkeypatch.setattr(agent_runs, "resolve_model", lambda name, config: controlled)
+    monkeypatch.setattr(
+        agent_runs, "resolve_model", lambda name, config, door: controlled
+    )
     slot.bind(
         HostPorts(
             native=native,

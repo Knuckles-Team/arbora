@@ -15,6 +15,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from meristem.graph.state import RunBudget, StopRule
 
 from arbora.a2a.authority import WorkItemA2AAuthority
 from arbora.a2a.critique_gate import HeldOutput, output_digest, release_output
@@ -194,6 +195,8 @@ class _Harness:
 @dataclass(frozen=True)
 class _Plan:
     harness: Any = field(default_factory=_Harness)
+    budget: Any = field(default_factory=RunBudget)
+    stop: Any = field(default_factory=StopRule)
 
 
 @pytest.mark.spec("ARBORA-A2A-R022")
