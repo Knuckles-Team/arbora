@@ -33,7 +33,7 @@ def _decided(config: RuntimeConfig, max_steps: int | None = None) -> Any:
 
 
 def test_a_plan_has_no_fixed_number_of_steps(monkeypatch: pytest.MonkeyPatch) -> None:
-    plan = {"tasks": [{}] * 5_000}
+    plan: dict[str, Any] = {"tasks": [{}] * 5_000}
     _require_steps(plan, _config(monkeypatch))
     with pytest.raises(OperationRefused) as refused:
         _require_steps(plan, _config(monkeypatch, steps=100))

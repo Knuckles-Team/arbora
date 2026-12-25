@@ -216,7 +216,7 @@ async def test_a_run_that_waits_shows_its_place_in_the_line() -> None:
     requests = _Requests(_slots(1))
     for name in ("holds", "next", "last"):
         await requests.ask(name, f"run-{name}")
-    items = [
+    items: list[Mapping[str, Any]] = [
         {
             "work_item_id": f"work-item:{name}",
             "status": "running",

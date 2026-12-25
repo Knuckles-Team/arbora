@@ -190,11 +190,11 @@ class Silent(Server):
     async def handle(self, r: asyncio.StreamReader, w: asyncio.StreamWriter) -> None:
         kept, self.silent = w.write, False
 
-        def write(answer: bytes) -> None:
+        def write(answer: Any) -> None:
             self.silent = not answer
             kept(answer)
 
-        w.write = write  # type: ignore[method-assign]
+        w.write = write  # type: ignore[method-assign, assignment]
         close = w.close
         w.close = lambda: None  # type: ignore[method-assign]
         await super().handle(r, w)
@@ -360,12 +360,9 @@ def _outcome(reason: str, *attempts: dict[str, Any]) -> dict[str, Any]:
 def _enterprise(outcome: str, reason: str) -> dict[str, Any]:
     """A result of the SDK's own closed type, as a connector returns it."""
     request = ("request_id", "tenant", "company_id", "connector", "contract_revision")
-    return EnterpriseResult(
-        **dict.fromkeys(request, "one"),
-        operation="create_invoice",
-        outcome=outcome,
-        reason=reason,
-    ).model_dump(mode="json")
+    result: dict[str, Any] = dict.fromkeys(request, "one")
+    result |= {"operation": "create_invoice", "outcome": outcome, "reason": reason}
+    return EnterpriseResult(**result).model_dump(mode="json")
 
 
 TRIED = {"backend_id": "a", "outcome": "failed"}

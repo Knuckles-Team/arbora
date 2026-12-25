@@ -168,8 +168,8 @@ def test_a_run_gets_its_end_also_when_its_text_can_not_be_replaced(
     async def publish(_item: str, _claim: Any, **event: Any) -> None:
         written.append(event)
 
-    runs = object.__new__(RunLifecycle)
-    runs._publish = publish  # type: ignore[method-assign]
+    runs: Any = object.__new__(RunLifecycle)
+    runs._publish = publish
     ending = runs._publish_outcome(
         "i",
         {},

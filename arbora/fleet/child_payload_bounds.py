@@ -456,7 +456,7 @@ def _from_outside(leaves: list[BaseException]) -> bool:
     """Whether the connector or the way to it failed, and not arbora itself."""
     from arbora.fleet.reachable_address import AddressRefused
 
-    outside = (
+    outside: tuple[type[BaseException], ...] = (
         AddressRefused,
         _child_resilience.MCPError,
         *_child_resilience.TRANSPORT_EXCEPTIONS,

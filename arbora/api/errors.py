@@ -866,7 +866,7 @@ def _typed_reason(details: Mapping[str, Any]) -> dict[str, str]:
 
 def _stale_details(details: Mapping[str, Any]) -> dict[str, str]:
     """Why a plan does not hold any more; a fixed sentence also reaches the person."""
-    reason = details.get("reason")
+    reason = str(details.get("reason"))
     if reason not in STALE_REASONS:
         return _typed_reason(details)
     return {"reason": STALE_REASONS[reason], "next_step": reason}

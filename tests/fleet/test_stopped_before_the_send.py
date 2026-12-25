@@ -44,7 +44,7 @@ def _clean_view() -> Any:
     install_registry_view(None)
 
 
-def _raises(fault: Exception) -> Any:
+def _raises(fault: BaseException) -> Any:
     def opening() -> None:
         raise fault
 
@@ -116,8 +116,9 @@ async def test_a_stopped_call_names_its_reason_and_what_to_do(fleet, place) -> N
     stops(fleet)
     with pytest.raises((OperationRefused, FleetRefusal)) as refused:
         await fleet.call(Effect.READ)
+    raised: Any = refused.value
     _status, envelope = to_envelope(
-        typed_refusal(refused.value),
+        typed_refusal(raised),
         op="fleet.call",
         request_id="r",
         registry_digest="d",

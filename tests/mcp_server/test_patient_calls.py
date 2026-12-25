@@ -42,7 +42,8 @@ class _Door:
     """The verb of arbora: it gives these answers, the last one again and again."""
 
     def __init__(self, *answers: Any) -> None:
-        self.answers, self.asked = list(answers), []
+        self.answers = list(answers)
+        self.asked: list[Any] = []
 
     async def __call__(self, **asked: Any) -> Any:
         self.asked.append(asked)
@@ -116,7 +117,8 @@ async def test_the_wait_ends_where_the_operator_says_and_the_run_names_it(
     refusal: Any,
     tries: int,
 ) -> None:
-    door, told = _Door(refusal), []
+    door = _Door(refusal)
+    told: list[Any] = []
     tools = _host(monkeypatch, door, **bounds)
     with scope():
         run = agent_runs.NATIVE_RUN.get().ownership  # type: ignore[union-attr]
@@ -222,7 +224,8 @@ async def test_the_pause_is_no_work_of_the_run(monkeypatch: pytest.MonkeyPatch) 
 
 
 async def test_parallel_tools_do_not_see_each_other() -> None:
-    clock, seen = RunClock(tool_scope=tool_scope), []
+    clock = RunClock(tool_scope=tool_scope)
+    seen: list[Any] = []
 
     async def tool() -> None:
         with clock.tool():

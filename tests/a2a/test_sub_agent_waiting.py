@@ -44,7 +44,8 @@ class _Host:
     """Runs of checked agents over the harness; ``lead`` starts two sub-agents at once."""
 
     def __init__(self, sub_works: float = 0.0) -> None:
-        self.slots = ModelSlots(_OnePlace(), ModelObservations())
+        gate: Any = _OnePlace()
+        self.slots = ModelSlots(gate, ModelObservations())
         self._door = ModelDoor(self.slots, None, current_run)
         self._sub_works = sub_works
         self.ended: list[str] = []

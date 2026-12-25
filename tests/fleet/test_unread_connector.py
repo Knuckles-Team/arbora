@@ -149,6 +149,7 @@ async def test_only_arbora_can_say_that_nothing_was_sent(
     assert details["reason"] == "changed_since_it_was_admitted"
     assert details["retry_after_s"] == 1
     said = answer.model_dump(by_alias=True)
-    answer = type(answer).__mro__[1].model_validate(said)
+    plain: Any = type(answer).__mro__[1]
+    answer = plain.model_validate(said)
     with pytest.raises(FleetRefusal):
         await send("one", "read", {}, None)

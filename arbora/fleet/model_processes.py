@@ -77,13 +77,13 @@ class LiveProcesses:
         await self._send(
             "KvPut", self._address(key=self._name, value=value), self._tenant()
         )
-        page = await self._send(
+        page: Any = await self._send(
             "KvScan", self._address(prefix="", limit=_PAGE), self._tenant()
         )
-        page = getattr(page, "payload", page)
+        entries = getattr(page, "payload", page)["entries"]
         ages = {
             str(row["key"]): self._clock() - float(_record(row["value"]).get("at", 0))
-            for row in page["entries"]
+            for row in entries
         }
         self.live = sum(age <= SILENT_S for age in ages.values())
         for name in (name for name, age in ages.items() if age > SILENT_S):

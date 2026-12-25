@@ -131,7 +131,7 @@ async def _ended_after_restart(
         second = Host(engine, store, checkpoints, None, clock)
         clock.now = START + RUN_HOLD_SECONDS + 1
         await _consumer(second, engine, clock, who, resumes=False).run_once()
-        item = await second.authority.owned_item(task_id)
+        item: Any = await second.authority.owned_item(task_id)
         assert item["status"] == "failed"
         events = await second.authority.runs._get_events().read(item, 0)
     return [event["artifact"] for event in events if event.get("artifact")]

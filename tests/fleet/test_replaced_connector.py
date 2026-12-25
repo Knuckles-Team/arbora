@@ -482,7 +482,8 @@ async def test_a_tool_that_the_session_does_not_list_is_not_called(
         connector.offers = False
         with pytest.raises(REFUSED) as refused:
             await arbora.reads()
-        assert "no longer offers this tool" in str(refused.value.details)
+        raised: Any = refused.value
+        assert "no longer offers this tool" in str(raised.details)
         assert connector.ran == 1
 
 
