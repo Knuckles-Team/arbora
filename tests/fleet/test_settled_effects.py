@@ -65,7 +65,7 @@ def _pack(**effects: str) -> Any:
 class _Door:
     """Arbora's door to the tools of ``one``, over what the engine holds now."""
 
-    def __init__(self, tmp_path: Any, pack: Any) -> None:
+    def __init__(self, tmp_path: Any, pack: Any, *, alone: bool = False) -> None:
         self.pack = pack
         #: The server proved its release; the rows of its tools are in the engine.
         self.evidence = _evidence()
@@ -87,7 +87,9 @@ class _Door:
         async def sdk() -> Any:
             return ()
 
-        source = CombinedFleetSource(verified=verified, live=live, sdk=sdk)
+        source = CombinedFleetSource(
+            verified=verified, live=live, sdk=sdk, asks_alone=lambda _name: alone
+        )
         self._served = _served(tmp_path, source, registered=["one"])
         caller = self._served.caller
         caller.effective_scopes |= {"mcp:delegate"}
@@ -214,6 +216,34 @@ async def test_what_a_server_declares_counts_until_the_catalog_has_its_new_pack(
     door.pack = _pack(wipe="destructive")
     assert await door.effect() == "destructive"
     assert not view.live_effects  # the pack says it itself now
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.37")
+async def test_a_connector_that_answers_each_person_asks_until_its_new_pack_is_in(
+    tmp_path: Any,
+) -> None:
+    """Its declaration is kept for nobody, so the older pack alone would say "read"."""
+    _proven(tmp_path)
+    door = _Door(tmp_path, _pack(wipe="read"), alone=True)
+    first = _Pass(door, door.pack)
+    await first.once(refused=False)
+    assert await door.effect() == "read"
+
+    door.evidence = json.dumps(json.loads(_evidence("b")))
+    release_proof.note_live_effects(
+        "one", {release_proof.EVIDENCE: door.evidence, release_proof.PER_PERSON: True}
+    )
+    assert await door.effect() == "destructive"
+    release_proof.keep_proof("one", door.evidence)
+    assert await door.effect() == "destructive"
+
+    settle_effects("one", _evidence())  # a pass that still brought the old release
+    assert await door.effect() == "destructive"
+    update = _Pass(door, _pack(wipe="read"))
+    await update.once(refused=True)
+    assert await door.effect() == "destructive"
+    await update.once(refused=False)
+    assert await door.effect() == "read"
 
 
 @pytest.mark.spec("ARBORA-FLEET-R101.41")

@@ -27,7 +27,7 @@ from arbora.api.ops.question_round import (
     q32_permille,
     question_request,
 )
-from arbora.api.registry import Confirm, OpSpec
+from arbora.api.registry import AuditClass, Confirm, OpSpec
 
 SCOPE = "agent:decision-evaluate"
 #: A caller may evaluate a target only when it holds ``security:target:<id>``.
@@ -294,6 +294,7 @@ def operations() -> tuple[OpSpec, ...]:
             handler="arbora.api.ops.security_eval.handle_security_evaluate",
             scope=SCOPE,
             confirm=Confirm.PLAN,
+            audit=AuditClass.EVENT,
         ),
     )
 

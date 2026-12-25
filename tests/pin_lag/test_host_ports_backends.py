@@ -270,9 +270,9 @@ def test_run_trace_receipts_commit_with_the_run_fence() -> None:
     steps = [{"task_id": "t1", "name": "tool", "outcome": "ok"}]
     asyncio.run(receipts.commit(RUN, steps))
     op, params, ref = sent[0]
-    assert op == "eg.coordination.CommitWorkItemResult" and ref == RUN
+    assert op == "runs.result.record" and ref == RUN
     assert (params["lease_epoch"], params["fencing_token"]) == (3, 9)
-    assert params["idempotency_key"] == f"run-trace:{RUN}"
+    assert "idempotency_key" not in params  # the call has its own key
     nodes = params["outcome_extension"]["receipt_nodes"]
     assert [n["kind"] for n in nodes] == ["run_trace", "tool_call"]
     assert {n["fence_token"] for n in nodes} == {9}

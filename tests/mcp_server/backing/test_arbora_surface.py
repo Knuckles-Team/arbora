@@ -183,7 +183,6 @@ def test_describe_serves_one_operations_schema_on_demand(served):
     assert "action" not in out["params_schema"]["properties"]
     catalog = intent_tools._describe(mcp, "manage", {})
     assert "approve" in catalog["operations"]["host"]
-    assert "fleet.load" in catalog["operations"]["host"]
 
 
 def test_a_host_operation_is_reached_through_act_with_preview(served):

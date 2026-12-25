@@ -25,9 +25,22 @@ __all__ = [
 APPROVAL_META_KEY = "arbora/approval_ref"
 
 
-def approval_call_kwargs(approval_ref: str) -> dict[str, dict[str, str]]:
-    """The ``meta`` keyword of one connector ``tools/call``; empty without approval."""
-    return {"meta": {APPROVAL_META_KEY: approval_ref}} if approval_ref else {}
+def _carried(approval_ref: str, voucher: str) -> dict[str, str]:
+    from scion_sdk.mcp.approval_voucher import VOUCHER_META_KEY
+
+    fields = {APPROVAL_META_KEY: approval_ref, VOUCHER_META_KEY: voucher}
+    return {key: value for key, value in fields.items() if value}
+
+
+def approval_call_kwargs(
+    approval_ref: str, voucher: str = ""
+) -> dict[str, dict[str, str]]:
+    """The ``meta`` keyword of one connector ``tools/call``; empty without approval.
+
+    ``voucher`` opens this one call, so it is built in here and goes nowhere else.
+    """
+    meta = _carried(approval_ref, voucher)
+    return {"meta": meta} if meta else {}
 
 
 def approval_kwargs(approval_ref: str) -> dict[str, str]:

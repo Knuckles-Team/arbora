@@ -23,6 +23,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from arbora.api.invoke.pipeline import OperationRefused
+from arbora.core.foreign_words import ForeignWords, Unknown
 
 SCHEMA_VERSION = 1
 MAX_CURSOR_BYTES = 512
@@ -54,7 +55,7 @@ class FreshnessState(StrEnum):
     UNKNOWN = "unknown"
 
 
-class Freshness(_Closed):
+class Freshness(_Closed, ForeignWords):
     state: FreshnessState
     age_seconds: int | None = Field(ge=0)
 
@@ -104,10 +105,12 @@ class EventItem(_Item):
     updated_at: Instant | None
 
 
-class OrderItem(_Item):
+class OrderItem(_Item, ForeignWords):
+    foreign = ("side",)
+
     order_id: ResourceId
     market_id: ResourceId
-    side: Literal["buy", "sell"]
+    side: Literal["buy", "sell"] | Unknown
     outcome: str | None = Field(max_length=256)
     price: Decimal | None
     price_currency: Currency | None

@@ -610,7 +610,7 @@ async def _reconcile_served_catalog(request_id: str) -> dict[str, Any]:
 
     arbora's fleet catalog is the engine's verified snapshot, so a config
     change cannot re-derive it; what it can change is which tools the served
-    surface exposes (``MCP_ALWAYS_LOAD`` and friends). The exact multiplexer
+    surface exposes. The exact multiplexer
     arbora serves delivers the pending ``tools/list_changed`` notification.
     A process with no bound served authority reports that honestly rather
     than claiming a reconcile it never performed.

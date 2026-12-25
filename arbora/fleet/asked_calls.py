@@ -89,10 +89,16 @@ class AskedCalls:
             self._is_declared(server),
             self._says_it_writes(server, tool) and isinstance(destroys, bool),
             not self._level(server),
+            self._takes_standing(server, tool),
             not _is_general(tool, arguments),
             not moves_money(self._declarations, server, tool, arguments),
         )
         return not all(said)
+
+    def _takes_standing(self, server: str, tool: str) -> bool:
+        """Whether the connector itself did not refuse an approval of arbora before."""
+        held = self._declarations
+        return held is not None and held.takes_standing(server, tool)
 
     def _says_it_writes(self, server: str, tool: str) -> bool:
         """Whether the accepted pack names the tool, and as no read.

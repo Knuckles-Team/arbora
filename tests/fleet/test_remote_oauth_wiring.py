@@ -399,7 +399,7 @@ async def test_probe_server_with_grant_forwards_bearer_bound_to_the_endpoint(
     assert sent_headers.get("Authorization") == f"Bearer {ACCESS_TOKEN}"
     # Never carried a fleet-global service credential alongside the
     # per-principal grant (the two credential lifetimes are never merged).
-    assert remote_transport[0].get("auth") is None
+    assert remote_transport[0]["auth"].login is None
 
 
 def test_private_binding_sidechannel_rejects_public_catalog_spoof(tmp_path):

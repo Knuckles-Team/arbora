@@ -79,10 +79,14 @@ class JointClass(NamedTuple):
     inner_alone: bool
     #: Without a rule of its own the called tool has the built-in one.
     inner_built_in: bool = False
+    #: An agent run asks for the pair: without any rule it has the built-in one.
+    asked: bool = False
 
     def key(self) -> str:
         """The pair as one JSON array: a name inside it is never read as two."""
-        return json.dumps(self, ensure_ascii=False)
+        return json.dumps(
+            {True: self, False: self[:-1]}[self.asked], ensure_ascii=False
+        )
 
 
 def joint_of(name: str) -> JointClass | None:

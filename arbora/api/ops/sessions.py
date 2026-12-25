@@ -22,6 +22,7 @@ from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, bound_service, build_read_op
 from arbora.api.ops.engine_calls import engine_send, unavailable
 from arbora.api.registry import OpSpec
+from arbora.core.foreign_words import ForeignWords, Unknown
 
 SESSIONS_SCOPE = "sessions:read"
 STATEMENT = "harness_session_search"
@@ -256,10 +257,10 @@ class DiscoveryStatusParams(Params):
 JobState = Literal["not_started", "queued", "running", "completed", "failed"]
 
 
-class DiscoveryProgress(Params):
+class DiscoveryProgress(Params, ForeignWords):
     schema_version: int = Field(default=_SCHEMA_VERSION, ge=1)
     harness_id: str
-    state: JobState
+    state: JobState | Unknown
     reason: str | None = None
     indexed_session_revision: int | None = Field(default=None, ge=0)
 
@@ -304,7 +305,8 @@ async def handle_harness_manifest(
     return manifest.model_dump(mode="json")
 
 
-async def _job_state(context: Any, entry: HarnessEntry) -> tuple[JobState, str | None]:
+async def _job_state(context: Any, entry: HarnessEntry) -> tuple[str, str | None]:
+    """The state of the last sync, or the engine's own word when arbora knows no such state."""
     if entry.last_job_id is None:
         return "not_started", None
     runner = bound_service(
@@ -318,7 +320,7 @@ async def _job_state(context: Any, entry: HarnessEntry) -> tuple[JobState, str |
         if refusal.code != "NOT_FOUND":
             raise
         return "not_started", None
-    return job.status, job.reason
+    return job.unknown_words.get("status", job.status), job.reason
 
 
 async def handle_discovery_status(
@@ -337,13 +339,15 @@ async def handle_discovery_status(
         rows, _ = await _read(context, {"harness_id": entry.harness_id, "page_size": 1})
         summary = next((r for r in rows if r.get("kind") == "summary"), None)
         progress.append(
-            DiscoveryProgress(
-                harness_id=entry.harness_id,
-                state=state,
-                reason=reason,
-                indexed_session_revision=(
-                    _summary(summary)["index_revision"] if summary else None
-                ),
+            DiscoveryProgress.model_validate(
+                {
+                    "harness_id": entry.harness_id,
+                    "state": state,
+                    "reason": reason,
+                    "indexed_session_revision": (
+                        _summary(summary)["index_revision"] if summary else None
+                    ),
+                }
             )
         )
     return DiscoveryStatus(discovery=progress).model_dump(mode="json")

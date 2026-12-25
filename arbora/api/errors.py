@@ -929,6 +929,7 @@ def _coverage_details(details: Mapping[str, Any]) -> dict[str, Any]:
     if zero_tools is not None:
         projected["zero_tools"] = zero_tools
     projected.update(_typed_reason(details))
+    projected.update(_texts(details, {"next_step": _SENTENCE}))
     projected.update(_retry_hint(details))
     projected.update(sandbox_details(details, short_names(details.get("layers"))))
     return projected
@@ -1002,6 +1003,7 @@ _DETAIL_PROJECTORS: Mapping[
         ArboraErrorCode.FLEET_GROUP_INVALID: _group_details,
         ArboraErrorCode.LOAD_CAP_EXCEEDED: _load_cap_details,
         ArboraErrorCode.UNAVAILABLE: _coverage_details,
+        ArboraErrorCode.EFFECT_UNCERTAIN: _coverage_details,
         ArboraErrorCode.PLAN_MISMATCH: _typed_reason,
         ArboraErrorCode.POLICY_DENIED: _policy_details,
         ArboraErrorCode.APPROVAL_REQUIRED: _approval_details,

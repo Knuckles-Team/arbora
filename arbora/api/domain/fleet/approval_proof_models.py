@@ -5,7 +5,8 @@ The proofs themselves live in ``arbora.fleet.approval_proof`` (ARBORA-FLEET-R103
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from collections.abc import Awaitable, Callable
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -23,6 +24,10 @@ class ProofRefused(Exception):
         self.reason = reason
 
 
+async def _nothing_is_left() -> bool:
+    return False
+
+
 @dataclass(frozen=True, slots=True)
 class ApprovedPlan:
     """The consumed plan of the running call."""
@@ -36,6 +41,15 @@ class ApprovedPlan:
     binding: Any
     #: The class whose approval rule gated the plan, when it is not the operation itself.
     action_class: str = ""
+    #: The person at the machine of an installation without sign-in asked for the call,
+    #: not somebody on the network, and not a run.
+    by_local_person: bool = False
+    #: The verified session of the caller. An approval that arbora gave in a person's
+    #: place counts only in a session of that person, also when the call leaves.
+    session: Any = field(default=None, repr=False)
+    #: Whether arbora may still approve this call in a person's place, asked anew. Nobody
+    #: looked at such a call, so what it rests on is judged again before it leaves.
+    left_to_arbora: Callable[[], Awaitable[bool]] = _nothing_is_left
 
 
 class RedeemRequest(BaseModel):
@@ -65,6 +79,8 @@ class Redeemed:
     #: The approver is the person who started the call.
     own_approval: bool
     sole_approver_in_person: bool
+    #: Arbora approved in the person's place; nobody looked at the call.
+    standing_approval: bool
     verdict: str = "approved"
 
     def as_result(self) -> dict[str, Any]:

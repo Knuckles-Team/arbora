@@ -44,6 +44,7 @@ from arbora.api.registry import (
     Composite,
     Confirm,
     Effect,
+    FreeInRun,
     HttpShape,
     Idempotency,
     OpSpec,
@@ -683,6 +684,7 @@ def operations() -> tuple[OpSpec, ...]:
             effect=Effect.WRITE,
             idempotency=Idempotency.KEY_REQUIRED,
             audit=AuditClass.EVENT,
+            free_in_run=FreeInRun.READS_ONLY,
         ),
     )
 

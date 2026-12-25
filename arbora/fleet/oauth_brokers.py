@@ -14,7 +14,12 @@ import threading
 from collections.abc import Mapping
 from typing import Any
 
-__all__ = ["RemoteOAuthBrokers", "answers_per_person", "oauth_gated"]
+__all__ = [
+    "RemoteOAuthBrokers",
+    "answers_per_person",
+    "called_as_the_person",
+    "oauth_gated",
+]
 
 
 def oauth_gated(cfg: Mapping[str, Any]) -> bool:
@@ -40,6 +45,11 @@ def answers_per_person(cfg: Mapping[str, Any] | None) -> bool:
     if cfg is None or oauth_gated(cfg):
         return True
     return any(bool(cfg.get(name)) for name in _OF_THE_CALLER)
+
+
+def called_as_the_person(catalog: Mapping[str, Any], server: str) -> bool:
+    """Whether the catalog names ``server`` as one that is called as the person who asks."""
+    return server in catalog and answers_per_person(catalog[server])
 
 
 class RemoteOAuthBrokers:

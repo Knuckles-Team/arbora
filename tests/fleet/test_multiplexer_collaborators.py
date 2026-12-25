@@ -47,6 +47,7 @@ def _build_task_forwarding() -> TaskForwarding:
         catalog_epoch=lambda: 0,
         load_catalog=_no_publish,
         mount_child=_no_publish,
+        own_session=_no_publish,
     )
 
 

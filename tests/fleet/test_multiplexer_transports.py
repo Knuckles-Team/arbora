@@ -316,8 +316,8 @@ async def test_remote_child_gets_per_request_service_auth(
     # so the auth+header contract is asserted on the client the multiplexer
     # built and handed over — the object that actually signs each request.
     http_client = transports["http"][0]["kwargs"]["http_client"]
-    assert isinstance(http_client.auth, cc.DeploymentBoundAuth)
-    assert isinstance(http_client.auth.credential, cc.ClientCredentialsAuth)
+    assert isinstance(http_client.auth.login, cc.DeploymentBoundAuth)
+    assert isinstance(http_client.auth.login.credential, cc.ClientCredentialsAuth)
     # No baked-in (freezable) bearer in the session headers.
     assert "Authorization" not in http_client.headers
 
@@ -342,7 +342,7 @@ async def test_child_own_authorization_not_overridden(
     declare({"auth-mcp": child})
     await mux._start_child("auth-mcp", child)
     http_client = transports["http"][0]["kwargs"]["http_client"]
-    assert http_client.auth is None
+    assert http_client.auth.login is None
     assert http_client.headers["Authorization"] == "Bearer child-own"
 
 

@@ -964,7 +964,7 @@ class FleetOnboarding:
         with onboarding_step("contracts"):
             await self.approve_contracts(item.endpoint, item.pack, item.mappings)
         self._finish_report(item.name, item.projection_failure)
-        settle_effects(item.name)
+        settle_effects(item.name, item.evidence)
 
     def _finish_report(self, connector: str, failure: Exception | None) -> None:
         """Close the report of a pass, or raise what fails a run-time server."""

@@ -21,6 +21,8 @@ from mcp.client.session import ClientSession, IncomingMessage, MessageHandlerFnT
 
 from arbora.core.environment import inherited_environment, read_reference
 from arbora.core.settings import RuntimeConfig
+from arbora.fleet.approval_voucher import new_key, with_child_key
+from arbora.fleet.listener_key import ListenerKeyAuth, names_key_refusal
 from arbora.fleet.protocol_compat import mcp_types_module
 
 if _typing.TYPE_CHECKING:
@@ -38,12 +40,15 @@ from arbora.fleet.child_runtime_policy import (
     _PROVIDER_CHILD_ENV_KEYS,
     _RUNTIME_CHILD_POLICY_INTERNAL_KEY,
     _RUNTIME_REF_RE,
+    _close_runtime_child_policy,
+    _prepare_runtime_child_policy,
     _runtime_materialized,
     _selected_child_provider_profile,
     _sensitive_config_key,
 )
+from arbora.fleet.connection_stack import connection_stack
 from arbora.fleet.declared_addresses import REFERENCE_HINT, undeclared_inputs
-from arbora.fleet.oauth_brokers import oauth_gated
+from arbora.fleet.oauth_brokers import answers_per_person, oauth_gated
 from arbora.fleet.server_class import (
     ConnectionPolicy,
     ServerClass,
@@ -285,6 +290,10 @@ def _child_transport_values(
 # reached the ONE shared session-per-server pool every other caller also
 # uses, which this wiring never does.
 # ---------------------------------------------------------------------------
+#: The instructions that a server gave during one probe, apart from all others.
+_PROBED_INSTRUCTIONS: contextvars.ContextVar[dict[str, str] | None] = (
+    contextvars.ContextVar("mcp_probed_instructions", default=None)
+)
 _CURRENT_DISCOVERY_BINDING: contextvars.ContextVar[_typing.Any | None] = (
     contextvars.ContextVar("current_discovery_binding", default=None)
 )
@@ -801,6 +810,8 @@ class ChildTransport:
             from arbora.security.client_credentials import child_auth
 
             _svc_auth = child_auth(headers, self._fleet.config)
+        # The key goes also to a server without arbora's login (ARBORA-FLEET-R101.48).
+        _svc_auth = ListenerKeyAuth(_svc_auth, self._fleet.config)
         use_sse = explicit_transport == "sse" or url.rstrip("/").endswith("/sse")
         if use_sse:
             # D-MTT-1: `_svc_auth` is a local `httpx.Auth` (see
@@ -1081,6 +1092,7 @@ class ChildTransport:
         generation_secret: str | None,
         stack: contextlib.AsyncExitStack,
         policy: ConnectionPolicy = _CONNECTOR_POLICY,
+        voucher_key: str = "",
     ) -> tuple[_typing.Any, _typing.Any]:
         command, args, configured_env = self._validate_local_child_command_and_args(
             command, cfg, self._fleet.config
@@ -1094,7 +1106,9 @@ class ChildTransport:
             stack,
         )
         server_params = StdioServerParameters(
-            command=command, args=args, env=merged_env
+            command=command,
+            args=args,
+            env=with_child_key(merged_env, policy, voucher_key),
         )
         self._verify_child_runtime_policy_before_spawn(runtime_policy)
         return await self._open_stdio_child_transport(server_params, stack)
@@ -1129,9 +1143,22 @@ class ChildTransport:
 
     def _note_instructions(self, server_name: str, initialized: _typing.Any) -> None:
         """Keep the instructions a server named in its ``initialize`` result."""
-        self._instructions[server_name] = str(
+        self._instructions_now()[server_name] = str(
             getattr(initialized, "instructions", None) or ""
         )
+
+    def _instructions_now(self) -> dict[str, str]:
+        apart = _PROBED_INSTRUCTIONS.get()
+        return self._instructions if apart is None else apart
+
+    @contextlib.contextmanager
+    def instructions_apart(self) -> _typing.Iterator[None]:
+        """Keep what a server says about itself during one probe with that probe."""
+        token = _PROBED_INSTRUCTIONS.set({})
+        try:
+            yield
+        finally:
+            _PROBED_INSTRUCTIONS.reset(token)
 
     def instruction_fields(self, server_name: str) -> dict[str, str]:
         """``{"instructions": text}`` for a server that gave some; empty otherwise.
@@ -1139,7 +1166,7 @@ class ChildTransport:
         The text is never composed into a prompt. It exists so its digest can
         hold the server when it changes (ARBORA-FLEET-R101.3).
         """
-        text = self._instructions.get(server_name, "")
+        text = self._instructions_now().get(server_name, "")
         return {"instructions": text} if text else {}
 
     def set_handshake_listener(
@@ -1231,6 +1258,24 @@ class ChildTransport:
 
         return handler
 
+    @contextlib.asynccontextmanager
+    async def own_session(
+        self, server_name: str, cfg: dict, generation_secret: str | None = None
+    ) -> _typing.AsyncIterator[ClientSession]:
+        """One connection of the caller alone, closed afterwards (ARBORA-FLEET-R021.4)."""
+        runtime_cfg, runtime_policy = _prepare_runtime_child_policy(
+            cfg, self._fleet.config
+        )
+        try:
+            async with connection_stack(server_name) as stack:
+                yield await self._open_one_session(
+                    server_name, runtime_cfg, stack, generation_secret
+                )
+        finally:
+            if runtime_policy is not None:
+                _close_runtime_child_policy(runtime_policy)
+
+    @names_key_refusal
     async def _open_one_session(
         self,
         server_name: str,
@@ -1245,6 +1290,7 @@ class ChildTransport:
         # The class is decided from the registry BEFORE any connection opens,
         # so the credential below is chosen from it (ARBORA-FLEET-R101.5).
         policy = policy_for(server_name)
+        of_the_caller = answers_per_person(cfg)
         cfg = admitted_inputs(cfg, policy.server_class)
         command, url, explicit_transport, is_remote = (
             self._resolve_transport_kind_for_child(server_name, cfg)
@@ -1258,6 +1304,7 @@ class ChildTransport:
             cfg, is_remote, stack, initialization_timeout
         )
 
+        voucher_key = ""
         if is_remote:
             read_stream, write_stream = await self._open_remote_child_session_streams(
                 {"name": server_name, **cfg},
@@ -1267,6 +1314,7 @@ class ChildTransport:
                 policy,
             )
         else:
+            voucher_key = new_key()
             read_stream, write_stream = await self._open_local_child_session_streams(
                 cfg,
                 command,
@@ -1275,6 +1323,7 @@ class ChildTransport:
                 generation_secret,
                 stack,
                 policy,
+                voucher_key,
             )
 
         holder: list[_typing.Any] = []
@@ -1287,7 +1336,9 @@ class ChildTransport:
                 elicitation_callback=self._fleet.confirmations.answer_elicitation,
             )
         )
-        holder.append(session)
+        # What a list-changed notice brings is served to everybody, so the connection of
+        # one person brings none.
+        holder.extend({True: [], False: [session]}[of_the_caller])
         # Cold starts can legitimately exceed 30 seconds on constrained hosts
         # (for example, a Python MCP child importing from a WSL-mounted volume).
         # Keep the handshake bounded, but honor the same per-child connect
@@ -1301,6 +1352,7 @@ class ChildTransport:
         # Before any tool list or call: a connector passes the release gate; any
         # other server must not claim to be one.
         await self._admit_release(server_name, session, policy)
+        self._fleet.voucher_keys.keep(session, policy, voucher_key, self._fleet.config)
         # Production capability state is read directly from the live
         # _child_resilience.ChildRuntime session pool. A retired runtime can finish a late
         # reconnect after a catalog epoch changes, so this transport-open path

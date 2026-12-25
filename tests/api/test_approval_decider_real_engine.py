@@ -100,6 +100,7 @@ async def _host(stack: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> Any:
             auth_approval_clients=[],
             oidc_client_id=None,
             identity_broker_client_id=None,
+            arbora_auth_mode="external",
         ),
     )
     assert authority is not None

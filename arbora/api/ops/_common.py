@@ -25,6 +25,7 @@ from arbora.api.registry import (
     Composite,
     Confirm,
     Effect,
+    FreeInRun,
     HttpShape,
     Idempotency,
     OpSpec,
@@ -101,6 +102,7 @@ def _build_op(
     tags: frozenset[str] = frozenset(),
     envelope: tuple[str, ...] = (),
     engine_rights: tuple[str, ...] = (),
+    free_in_run: FreeInRun | None = None,
 ) -> OpSpec:
     """The one OpSpec constructor every builder below specializes.
 
@@ -125,6 +127,7 @@ def _build_op(
         http=http,
         tags=tags,
         envelope=envelope,
+        free_in_run=free_in_run,
     )
 
 

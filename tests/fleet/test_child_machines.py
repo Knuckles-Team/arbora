@@ -43,6 +43,7 @@ def _runtime(state: m.ChildState) -> ChildRuntime:
         pytest.param(CS.UP, CE.CLOSE, CS.CLOSED, id="up-close"),
         pytest.param(CS.RESTARTING, CE.CLOSE, CS.CLOSED, id="restarting-close"),
         pytest.param(CS.FAILED, CE.CLOSE, CS.CLOSED, id="failed-close"),
+        pytest.param(CS.FAILED, CE.RETRY, CS.RESTARTING, id="failed-retry"),
     ],
 )
 def test_child_legal_edge_succeeds(
@@ -69,8 +70,8 @@ def test_child_every_illegal_pair_is_refused_and_the_state_is_unchanged() -> Non
         assert (raised.value.from_state, raised.value.event) == (state, event)
         assert runtime.state is state
         refused += 1
-    assert len(CS) * len(CE) - len(legal) == 8
-    assert refused == 8 - len(CE)  # the four closed pairs are ignored, not refused
+    assert len(CS) * len(CE) - len(legal) == 12
+    assert refused == 12 - len(CE)  # the five closed pairs are ignored, not refused
 
 
 @pytest.mark.spec("ARBORA-FLEET-R091")

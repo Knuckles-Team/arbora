@@ -15,6 +15,7 @@ the entry's EG version.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Mapping
 from types import MappingProxyType
@@ -29,7 +30,8 @@ from arbora.api.ops.memory_files import (
     MemoryFilesRead,
     MemoryFilesSave,
 )
-from arbora.api.registry import ContentOrigin, Effect, OpSpec
+from arbora.api.registry import ContentOrigin, Effect, FreeInRun, OpSpec
+from arbora.security.run_tool_subset import asking_run_item
 
 #: The one EG KV namespace that holds every memory entry.
 EG_NAMESPACE = "memory"
@@ -38,7 +40,13 @@ SHARED_WRITE_SCOPE = "kv:shared:write"
 _NAME = r"^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,127}$"
 _MAX_VALUE_BYTES = 262_144
 
-Scope = Literal["principal", "shared"]
+#: ``run`` is the own scope of one agent run: only that run finds what it keeps there, and
+#: the entry ends by itself, so it asks nobody (ARBORA-OPS-R867.14).
+Scope = Literal["principal", "shared", "run"]
+#: How long an entry of a run stays when the run names no end.
+_KEPT_S: Mapping[str, int] = MappingProxyType({"run": 7 * 24 * 60 * 60})
+#: No namespace of a caller begins with this sign.
+_RUN_SPACE = "~run"
 
 #: EG replays each KV write by its idempotency key (``OperationIdentity``),
 #: so the engine owns these operations' replay.
@@ -53,7 +61,14 @@ NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
 
 class _Located(Params):
     namespace: str = Field(default="default", pattern=_NAME)
-    scope: Scope = "principal"
+    scope: Scope = Field(
+        default="principal",
+        description=(
+            "principal: the person's own memory, which stays; an agent run is asked about "
+            "a write there. run: notes of the present agent run, which end by themselves "
+            "and need no question. shared: for everybody in the installation."
+        ),
+    )
 
 
 class MemoryKeyParams(_Located):
@@ -84,6 +99,20 @@ class MemoryResult(Params):
 
 def _eg_key(namespace: str, key: str) -> str:
     return f"{namespace}/{key}"
+
+
+def _space(params: Mapping[str, Any]) -> str:
+    """The engine's name for the namespace; a run has its own ones."""
+    named = str(params.get("namespace", "default"))
+    if params.get("scope") != "run":
+        return named
+    from arbora.api.invoke.pipeline import OperationRefused
+
+    item = asking_run_item()
+    if not item:
+        reason = "only an agent run has a memory of its own"
+        raise OperationRefused("INVALID_ARGUMENT", {"field": "scope", "reason": reason})
+    return f"{_RUN_SPACE}/{hashlib.sha256(item.encode()).hexdigest()[:32]}/{named}"
 
 
 def _located(params: Mapping[str, Any]) -> dict[str, Any]:
@@ -160,7 +189,7 @@ async def handle_memory_read(
             "KvGet",
             {
                 "namespace": EG_NAMESPACE,
-                "key": _eg_key(params.get("namespace", "default"), key),
+                "key": _eg_key(_space(params), key),
                 "shared": _shared(params),
             },
             None,
@@ -258,7 +287,7 @@ async def _put_until(
 async def _empty_ended(context: Any, params: Mapping[str, Any], now: int) -> None:
     """Take the content out of the caller's ended entries in this namespace."""
     located = {"namespace": EG_NAMESPACE, "shared": _shared(params)}
-    prefix = _eg_key(params.get("namespace", "default"), "")
+    prefix = _eg_key(_space(params), "")
     request: dict[str, Any] = {
         **located,
         "prefix": prefix,
@@ -292,10 +321,10 @@ async def handle_memory_write(
     key = params["key"]
     target = {
         "namespace": EG_NAMESPACE,
-        "key": _eg_key(params.get("namespace", "default"), key),
+        "key": _eg_key(_space(params), key),
         "shared": _shared(params),
     }
-    seconds = params.get("expires_in_s")
+    seconds = params.get("expires_in_s", _KEPT_S.get(params.get("scope", "")))
     if seconds is None:
         now, new = memory_expiry.now_ms(context), _encode(_checked_value(params))
         written = await _put(context, target, params.get("expected_version"), new, now)
@@ -335,8 +364,7 @@ async def handle_memory_list(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     """List one namespace's entries (optionally under a key prefix)."""
-    namespace = params.get("namespace", "default")
-    base = f"{namespace}/"
+    base = f"{_space(params)}/"
     request: dict[str, Any] = {
         "namespace": EG_NAMESPACE,
         "prefix": base + str(params.get("prefix") or ""),
@@ -369,7 +397,7 @@ async def handle_memory_delete(
         "KvDelete",
         {
             "namespace": EG_NAMESPACE,
-            "key": _eg_key(params.get("namespace", "default"), key),
+            "key": _eg_key(_space(params), key),
             "shared": _shared(params),
         },
         context.idempotency_key,
@@ -506,6 +534,7 @@ def operations() -> tuple[OpSpec, ...]:
             result=MemoryResult,
             handler="arbora.api.ops.memory.handle_memory_write",
             scope="kv:write",
+            free_in_run=FreeInRun.RUN_SCOPE,
         ),
         build_write_op(
             op_id="memory.delete",

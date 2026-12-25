@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from arbora.api.registry import Confirm, Effect, PrincipalRule
 from arbora.fleet import asked_calls
 from arbora.fleet.asked_calls import AskedCalls
 from arbora.fleet.declarations import Declarations
@@ -96,3 +97,38 @@ def test_a_server_that_is_no_own_connector_waits(
 
 def test_a_gateway_without_declarations_leaves_nothing_to_the_bypass() -> None:
     assert AskedCalls(lambda _: "", None).only_a_person(OWN, "delete_note", True, {})
+
+
+def _money_tools() -> list[str]:
+    from arbora.api.domain.finance import released_money_tools
+
+    return sorted(released_money_tools._RELEASED)
+
+
+@pytest.mark.parametrize("tool", _money_tools())
+def test_no_tool_of_the_money_list_is_left_to_the_bypass(tool: str) -> None:
+    """No connector declares money to its library yet, so this list stands alone."""
+    held = _declared(effects={tool: "irreversible"})
+    for destroys in (True, False):
+        assert _asks(tool, held=held, destroys=destroys) is True
+    # Also when it declares a plain write, the call is asked about.
+    plain = (Effect.WRITE, Confirm.NONE, PrincipalRule.ANY)
+    judged = AskedCalls(lambda _: "", held).judged(OWN, tool, plain)
+    assert judged[:2] == (Effect.DESTRUCTIVE, Confirm.PLAN)
+
+
+def test_an_unknown_tool_of_a_connector_with_money_tools_waits() -> None:
+    held = _declared(
+        [{"tool": "pay", "id": "payment.send"}],
+        effects={"pay": "irreversible", "tidy_up": "irreversible"},
+    )
+    assert _asks("tidy_up", held=held) is True
+
+
+def test_a_tool_whose_connector_wanted_a_person_waits() -> None:
+    held = _declared()
+    assert _asks(held=held) is False
+    held.refuse_standing(OWN, "delete_note")
+    assert _asks(held=held) is True
+    held.forget(OWN)
+    assert held.takes_standing(OWN, "delete_note")

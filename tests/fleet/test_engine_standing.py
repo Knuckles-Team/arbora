@@ -11,6 +11,7 @@ import pytest
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.core.call_facts import call_facts
 from arbora.core.fleet_errors import ToolNotCallable
+from arbora.fleet.admission import Facts
 from arbora.fleet.catalog_items import CatalogItem
 from arbora.fleet.engine_standing import Component, EngineStanding, Standing
 
@@ -27,10 +28,10 @@ class Engine:
         self.item: CatalogItem | None = ITEM
         self.newer: CatalogItem | None = ITEM
         self.asked = self.reads = 0
-        self.out = ""
+        self.out = Facts()
         self._running: asyncio.Task[None] | None = None
         self.standing = EngineStanding(
-            self._ask, self._advance, out=lambda _server: self.out
+            self._ask, self._advance, known=lambda _server: self.out
         )
 
     async def _ask(self, _server: str, _part: Any) -> Standing:
@@ -135,15 +136,15 @@ async def _hidden(_item: Any) -> None:
 @pytest.mark.parametrize(
     ("now", "out"),
     [
-        (replace(HELD, part=Component("withdrawn", 4)), ""),
-        (replace(HELD, server=Component("withdrawn", 3)), ""),
-        (replace(HELD, barred="an administrator has switched the connector off"), ""),
-        (replace(HELD, server=Component("published", 9)), ""),
-        (HELD, "the connector is taken out"),
+        (replace(HELD, part=Component("withdrawn", 4)), Facts()),
+        (replace(HELD, server=Component("withdrawn", 3)), Facts()),
+        (replace(HELD, recorded=Facts(switched_off=True)), Facts()),
+        (replace(HELD, server=Component("published", 9)), Facts()),
+        (HELD, Facts(damaged=True)),
     ],
     ids=["tool", "pack", "switch", "changing", "this process"],
 )
-async def test_a_reason_is_given_only_to_who_may_use_it(now: Any, out: str) -> None:
+async def test_a_reason_is_given_only_to_who_may_use_it(now: Any, out: Facts) -> None:
     engine = Engine()
     engine.now, engine.out = now, out
     assert await engine.refused()
@@ -153,12 +154,12 @@ async def test_a_reason_is_given_only_to_who_may_use_it(now: Any, out: str) -> N
 
 async def test_the_engine_is_asked_before_the_memory_of_this_process() -> None:
     engine = Engine()
-    engine.out = "the connector is taken out"
-    assert "taken out" in await engine.refused() and engine.asked == 1
+    engine.out = Facts(damaged=True)
+    assert "damaged" in await engine.refused() and engine.asked == 1
 
     async def ended(_server: str, _part: Any) -> Standing:
-        engine.out = ""  # the newer record of the engine ends it
+        engine.out = Facts()  # the newer record of the engine ends it
         return HELD
 
-    standing = EngineStanding(ended, engine._advance, out=lambda _name: engine.out)
+    standing = EngineStanding(ended, engine._advance, known=lambda _name: engine.out)
     assert await standing.current("one", ("tool", "list"), engine._find) is ITEM

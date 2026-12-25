@@ -169,6 +169,28 @@ def mcp_request_ref() -> str:
     return f"mcp:{session_id or '-'}:{request_id}"[:256]
 
 
+def _local_way(caller: RequestCaller) -> str:
+    """How the local person of an installation without sign-in reached this door.
+
+    A request over HTTP proved itself with the secret: only such a session decides
+    approvals. A client that arbora serves over stdio is started by the person.
+    """
+    if caller.authenticated:
+        return ""
+    if "approvals:decide" in caller.effective_scopes:
+        return "secret"
+    return "stdio" if _served_over_stdio() else ""
+
+
+def _served_over_stdio() -> bool:
+    try:
+        from fastmcp.server.dependencies import get_context
+
+        return get_context().transport == "stdio"
+    except (ImportError, RuntimeError):  # no MCP request in scope
+        return False
+
+
 class VerifiedMCPCaller:
     """Synchronous callback compatible with ``MCPProjection``.
 
@@ -199,7 +221,9 @@ class VerifiedMCPCaller:
                 credential_kind=self._credential_kind_for_request(),
                 request_id=mcp_request_ref(),
             )
-            return replace(caller, own_request=not in_agent_run())
+            return replace(
+                caller, own_request=not in_agent_run(), local_way=_local_way(caller)
+            )
         except PermissionError as exc:
             # Static, non-secret reason, so a refused caller is diagnosable.
             logger.warning("MCP caller refused: %s", exc)

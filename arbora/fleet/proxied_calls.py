@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import collections.abc as _collections_abc
-import contextlib
 import json
 import logging
 import typing as _typing
@@ -18,7 +17,10 @@ if _typing.TYPE_CHECKING:
 import arbora.fleet.child_resilience as _child_resilience
 from arbora.api.domain.finance.order_outlet import guard_child_call
 from arbora.api.domain.fleet.approval_meta import approval_call_kwargs
+from arbora.api.domain.fleet.approval_proof_models import ProofRefused
 from arbora.core.connector_calls import error_text_logged
+from arbora.fleet.approval_voucher import voucher_for
+from arbora.fleet.child_outcome import answer_expected
 from arbora.fleet.child_payload_bounds import (
     _child_error_result,
     _child_failure_result,
@@ -31,7 +33,9 @@ from arbora.fleet.child_runtime_policy import (
     _close_runtime_child_policy,
     _prepare_runtime_child_policy,
 )
+from arbora.fleet.connection_stack import connection_stack
 from arbora.fleet.fleet_capabilities import (
+    FleetRightMissing,
     require_fleet_capability,
 )
 from arbora.fleet.oauth_brokers import oauth_gated
@@ -129,6 +133,30 @@ def _refused_unsent(changed: str) -> MCPCallToolResult:
     )
 
 
+async def _refused_before_the_send(
+    call: _typing.Awaitable[MCPCallToolResult],
+) -> MCPCallToolResult:
+    """``call``, where an error that it raises says that nothing was sent.
+
+    Whatever happens once a connection was opened comes back as a result, so an error was
+    raised before that (ARBORA-FLEET-R021.3). The pipeline itself names a missing right.
+    """
+    try:
+        return await call
+    except FleetRightMissing:
+        raise
+    except _fastmcp_exceptions.ToolError as refused:
+        return _classified_child_error("UNAVAILABLE", f"nothing was sent: {refused}")
+
+
+def _refused_unproven(server: str, refused: ProofRefused) -> MCPCallToolResult:
+    """The approval of this call does not count; the reason is for the log only."""
+    logger.warning("%s: no voucher for the call: %s", server, refused.reason)
+    return _classified_child_error(
+        refused.code, "nothing was sent: the approval of this call does not count now"
+    )
+
+
 def _asked_at_each_send(
     preflight: _typing.Callable[[_typing.Any], _typing.Awaitable[None]] | None,
 ) -> _typing.Callable[[_typing.Any], _typing.Awaitable[None]]:
@@ -210,9 +238,7 @@ class ProxiedCalls:
         if child_config is None:
             raise _fastmcp_exceptions.ToolError("MCP child is no longer enabled")
         _require_callable(server_name, original_name)
-        require_fleet_capability(
-            "delegate", self._fleet.config, _child_required_scopes(child_config)
-        )
+        require_fleet_capability("delegate", _child_required_scopes(child_config))
         runtime = self.children.get(server_name)
         if runtime is None:
             raise RuntimeError("MCP child session is not active")
@@ -474,9 +500,7 @@ class ProxiedCalls:
         """Capture generation and authorization checks for queue and preflight waits."""
 
         def recheck(current_generation: int, _secret: str | None) -> None:
-            require_fleet_capability(
-                "delegate", self._fleet.config, _child_required_scopes(child_config)
-            )
+            require_fleet_capability("delegate", _child_required_scopes(child_config))
             if runtime.generation != current_generation or (
                 schema_bound and runtime.generation != generation
             ):
@@ -592,7 +616,7 @@ class ProxiedCalls:
         :meth:`start_children` and forwards the call to that child's live
         ``ClientSession``. Raises if the tool/server is unknown or inactive.
         """
-        require_fleet_capability("delegate", self._fleet.config)
+        require_fleet_capability("delegate")
         logger.info("Calling delegated MCP tool")
         call_arguments = arguments or {}
         assert_bounded_delegated_value(call_arguments)
@@ -651,12 +675,14 @@ class ProxiedCalls:
             "pending": self._refuse_pending_child_call,
             "approval": self._refuse_unapproved_child_call,
         }[_gate_state(server_name, original_name, approval_ref)]
-        result = await sent(
-            server_name,
-            original_name,
-            arguments,
-            timeout=timeout,
-            approval_ref=approval_ref,
+        result = await _refused_before_the_send(
+            sent(
+                server_name,
+                original_name,
+                arguments,
+                timeout=timeout,
+                approval_ref=approval_ref,
+            )
         )
         return _marked(server_name, result)
 
@@ -738,7 +764,7 @@ class ProxiedCalls:
         timeout: float | None,
         approval_ref: str = "",
     ) -> MCPCallToolResult:
-        require_fleet_capability("delegate", self._fleet.config)
+        require_fleet_capability("delegate")
         cfg = self.load_catalog().get(server_name)
         if cfg is None:
             # Nothing was sent to the child, so the outcome is certain: the
@@ -751,9 +777,7 @@ class ProxiedCalls:
             raise _fastmcp_exceptions.ToolError(
                 "Server is not a configured service-credential MCP child"
             )
-        require_fleet_capability(
-            "delegate", self._fleet.config, _child_required_scopes(cfg)
-        )
+        require_fleet_capability("delegate", _child_required_scopes(cfg))
         call_arguments = arguments or {}
         assert_bounded_delegated_value(call_arguments)
         call_timeout = _child_call_timeout(cfg, timeout)
@@ -776,7 +800,7 @@ class ProxiedCalls:
             logger.warning(
                 "_call_service_child_once failed", exc_info=error_text_logged()
             )
-            return _child_failure_result(server_name, original_name, e)
+            return self._failed_call(server_name, original_name, e)
 
     async def _admitted_ephemeral_call(
         self,
@@ -849,15 +873,13 @@ class ProxiedCalls:
         :meth:`probe_server` call, which DOES run live and per-principal for
         an OAuth-gated server) can call this directly today.
         """
-        require_fleet_capability("delegate", self._fleet.config)
+        require_fleet_capability("delegate")
         cfg = self.load_catalog().get(server_name)
         if cfg is None or not oauth_gated(cfg):
             raise _fastmcp_exceptions.ToolError(
                 "Server is not a configured OAuth-gated remote MCP child"
             )
-        require_fleet_capability(
-            "delegate", self._fleet.config, _child_required_scopes(cfg)
-        )
+        require_fleet_capability("delegate", _child_required_scopes(cfg))
         call_arguments = arguments or {}
         assert_bounded_delegated_value(call_arguments)
         call_timeout = _child_call_timeout(cfg, timeout)
@@ -881,7 +903,17 @@ class ProxiedCalls:
             )
         except Exception as e:
             logger.warning("call_oauth_gated_tool failed", exc_info=error_text_logged())
-            return _child_failure_result(server_name, original_name, e)
+            return self._failed_call(server_name, original_name, e)
+
+    def _failed_call(
+        self, server_name: str, original_name: str, exc: Exception
+    ) -> _typing.Any:
+        """The answer; a connector that wants a person gets one from the next call on."""
+        from arbora.fleet.child_outcome import wants_a_person
+
+        if wants_a_person(server_name, exc):
+            self._fleet.declarations.refuse_standing(server_name, original_name)
+        return _child_failure_result(server_name, original_name, exc)
 
     async def _assert_oauth_tool_admitted(
         self,
@@ -933,9 +965,7 @@ class ProxiedCalls:
         An unchanged entry stays the same object in a new catalog, so a change of
         another server refuses nothing here.
         """
-        require_fleet_capability(
-            "delegate", self._fleet.config, _child_required_scopes(cfg)
-        )
+        require_fleet_capability("delegate", _child_required_scopes(cfg))
         if (self._catalog() or {}).get(server_name) is not cfg:
             raise _fastmcp_exceptions.ToolError(
                 "MCP child admission changed before dispatch"
@@ -959,7 +989,7 @@ class ProxiedCalls:
             cfg, self._fleet.config
         )
         try:
-            async with contextlib.AsyncExitStack() as stack:
+            async with connection_stack(server_name) as stack:
                 session = await self._open_one_session(server_name, runtime_cfg, stack)
                 return await self._invoke_oauth_tool(
                     session,
@@ -992,7 +1022,7 @@ class ProxiedCalls:
             cfg, self._fleet.config
         )
         try:
-            async with contextlib.AsyncExitStack() as stack:
+            async with connection_stack(server_name) as stack:
                 session = await self._open_one_session(server_name, runtime_cfg, stack)
 
                 return await self._invoke_oauth_tool(
@@ -1023,6 +1053,25 @@ class ProxiedCalls:
             )
         return selected
 
+    async def _vouched(
+        self,
+        server_name: str,
+        session: _typing.Any,
+        original_name: str,
+        arguments: dict[str, _typing.Any],
+    ) -> tuple[str, MCPCallToolResult | None]:
+        """The voucher of the call, or why nothing may be sent now."""
+        from arbora.fleet.gateway_ops import changed_since_admission
+
+        try:
+            voucher = await voucher_for(
+                self._fleet.voucher_keys, session, original_name, arguments
+            )
+        except ProofRefused as refused:
+            return "", _refused_unproven(server_name, refused)
+        changed = await changed_since_admission()
+        return voucher, _refused_unsent(changed) if changed else None
+
     async def _invoke_oauth_tool(
         self,
         session: _typing.Any,
@@ -1045,7 +1094,6 @@ class ProxiedCalls:
         selected_disclosure = self._admitted_disclosure(descriptor, original_name)
 
         from arbora.fleet.gateway_ops import (
-            changed_since_admission,
             check_native_transport,
         )
 
@@ -1064,13 +1112,18 @@ class ProxiedCalls:
                 arguments,
                 before_oauth_provider_call,
             )
-        changed = await changed_since_admission()
-        if changed:
-            return _refused_unsent(changed)
+        voucher, refused = await self._vouched(
+            server_name, session, original_name, arguments
+        )
+        if refused is not None:
+            return refused
         before_oauth_provider_call()
         # ARBORA-FLEET-R077: a plan-confirmed call arms this dedicated session
         # to accept the connector's confirmation, as the pooled path does.
         async with self._fleet.confirmations.armed(session, original_name):
-            return await session.call_tool(
-                original_name, arguments, **approval_call_kwargs(approval_ref)
-            )
+            with answer_expected(descriptor):
+                return await session.call_tool(
+                    original_name,
+                    arguments,
+                    **approval_call_kwargs(approval_ref, voucher),
+                )

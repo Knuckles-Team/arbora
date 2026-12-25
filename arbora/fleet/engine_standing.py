@@ -18,6 +18,7 @@ from typing import Any, NoReturn
 from urllib.parse import quote
 
 from arbora.core.call_facts import shared_fact, waiting_for
+from arbora.fleet.admission import Facts, Verdict, admission
 
 __all__ = [
     "EngineStanding",
@@ -60,24 +61,18 @@ class Standing:
     server: Component | None
     #: The text of the connector's registration; ``None`` when nothing was recorded.
     registration: str | None = field(default=None, compare=False)
-    #: Why that registration allows no use of the connector.
-    barred: str = ""
+    #: What that registration says about the use of the connector.
+    recorded: Facts = Facts()
 
-    def refusal(self) -> str:
-        """Why no use is allowed; empty when the engine does not object.
+    def facts(self) -> Facts:
+        """What the engine says against a use.
 
         A connector without any record never had a pack; its tools ask a person.
         """
-        return self.barred or self._taken_away()
-
-    def _taken_away(self) -> str:
-        if self.server is None:
-            return ""
-        if self.server.lifecycle != _PUBLISHED:
-            return "the engine no longer holds the pack of the connector"
-        if self.part is not None and self.part.lifecycle != _PUBLISHED:
-            return "the engine no longer holds it"
-        return ""
+        return self.recorded | Facts(
+            pack_withdrawn=_gone(self.server),
+            part_withdrawn=self.server is not None and _gone(self.part),
+        )
 
     def shows(self, item: Any) -> bool:
         """Whether a catalog that read these revisions shows the item as it is now."""
@@ -104,6 +99,10 @@ class Standing:
         )
 
 
+def _gone(component: Component | None) -> bool:
+    return component is not None and component.lifecycle != _PUBLISHED
+
+
 def component_of(server: str, part: Part) -> str:
     """The engine's id of the record of one part of a connector's pack."""
     kind, name = part
@@ -120,6 +119,13 @@ def _refuse(server: str, reason: str, retry_after_s: int | None = None) -> NoRet
     )
 
 
+def _refuse_use(server: str, found: Verdict) -> NoReturn:
+    """Refuse a connector that is out; the answer names its state and the way out."""
+    from arbora.api.invoke.pipeline import OperationRefused
+
+    raise OperationRefused("UNAVAILABLE", {"server": server, **found.details()})
+
+
 async def _anybody(_item: Any) -> None:
     """The caller has passed every check of rights already."""
 
@@ -131,15 +137,15 @@ class EngineStanding:
         self,
         ask: Callable[[str, Part], Awaitable[Standing]],
         advance: Callable[..., Awaitable[bool]],
-        learn: Callable[[str, str], str] = lambda _server, _registration: "",
-        out: Callable[[str], str] = lambda _server: "",
+        learn: Callable[[str, str], Facts] = lambda _server, _registration: Facts(),
+        known: Callable[[str], Facts] = lambda _server: Facts(),
     ) -> None:
         self._ask = ask
-        #: Takes the registration of a connector; answers why it allows no use.
+        #: Takes the registration of a connector; answers what it says about its use.
         self._learn = learn
-        #: Why this process serves the connector to nobody. It is asked after the engine,
-        #: whose newer record may have ended the reason.
-        self._out = out
+        #: What this process knows about the connector. It is asked after the engine,
+        #: whose newer record may have ended it.
+        self._known = known
         #: Waits until one more read of the catalog is over; whether it began afterwards.
         #: With ``doubt`` that read takes nothing from the kept list.
         self._advance = advance
@@ -150,7 +156,7 @@ class EngineStanding:
         """The answer with what the connector's registration says about its use."""
         if now.registration is None:
             return now
-        return replace(now, barred=self._learn(server, now.registration))
+        return replace(now, recorded=self._learn(server, now.registration))
 
     async def _asked(self, server: str, part: Part) -> Standing:
         try:
@@ -169,7 +175,10 @@ class EngineStanding:
             now = await self._asked(server, ("mcp_server", server))
         except OperationRefused as unknown:
             return str(unknown.details["reason"])
-        return now.refusal() or self._out(server)
+        return self._verdict(server, now).why
+
+    def _verdict(self, server: str, now: Standing) -> Verdict:
+        return admission(now.facts() | self._known(server))
 
     async def current(
         self,
@@ -213,9 +222,10 @@ class EngineStanding:
         admit: Callable[[Any], Awaitable[None]],
     ) -> None:
         """Refuse a connector that is out, with the reason for who may know it."""
-        if reason := now.refusal() or self._out(server):
+        found = self._verdict(server, now)
+        if not found.admitted:
             await admit(await find())
-            _refuse(server, reason)
+            _refuse_use(server, found)
 
     async def _after_reading(
         self,
@@ -266,7 +276,7 @@ class _Unasked(Standing):
 
 
 def or_unasked(
-    standing: EngineStanding | None, out: Callable[[str], str]
+    standing: EngineStanding | None, known: Callable[[str], Facts]
 ) -> EngineStanding:
     """``standing``, or for a host without the engine's catalog the process's memory."""
     if standing is not None:
@@ -278,4 +288,4 @@ def or_unasked(
     async def kept(**_again: Any) -> bool:
         return True
 
-    return EngineStanding(nothing, kept, out=out)
+    return EngineStanding(nothing, kept, known=known)

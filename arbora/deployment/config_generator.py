@@ -608,8 +608,8 @@ def config_reference() -> list[dict[str, Any]]:
         type_name = getattr(info.annotation, "__name__", str(info.annotation))
         # ``info.default`` is ``PydanticUndefined`` for a ``default_factory``
         # field, which every consumer renders as "unset". That is a lie for any
-        # factory with a NON-empty default (e.g. ``MCP_ALWAYS_LOAD``, which
-        # ships four servers): the generated configuration catalog would tell an
+        # factory with a NON-empty default (e.g. ``SENSITIVE_TOOL_PATTERNS``,
+        # which ships several patterns): the generated configuration catalog would tell an
         # operator the list is empty. Resolve the factory so the reported
         # default is the one the process actually starts with.
         default = info.get_default(call_default_factory=True)

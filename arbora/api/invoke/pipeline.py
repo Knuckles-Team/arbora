@@ -76,9 +76,11 @@ from arbora.api.invoke.pipeline_services import (
     _valid_key,
 )
 from arbora.api.invoke.plan import bind_plan
+from arbora.api.invoke.plan_outcome import DISPATCH_TIMEOUT_SECONDS
 from arbora.api.invoke.privacy import mask_persisted_arguments
 from arbora.api.invoke.recommendation_gate import gate_result
 from arbora.api.invoke.refusal_fix import names_the_fix
+from arbora.api.invoke.run_requests import run_clears, with_run_rule
 from arbora.api.invoke.screening import (
     ContentOrigin,
     ContentScreenVerdict,
@@ -102,13 +104,11 @@ from arbora.api.registry import (
 )
 from arbora.core.claims import claim_values, params_digest
 from arbora.core.connector_calls import connector_asked, connector_mark
-from arbora.core.fleet_errors import ToolNotCallable
+from arbora.core.fleet_errors import FleetScopeRequired, ToolNotCallable
 from arbora.security.audit_event import audit_event
 from arbora.security.operation_result import OpError, OpResult
 
 _logger = logging.getLogger(__name__)
-
-DISPATCH_TIMEOUT_SECONDS = 320
 
 
 def _request_caller(
@@ -134,12 +134,22 @@ def _request_caller(
         source = ("read", secrets.token_hex(16))
     else:
         return OpError("INVALID_ARGUMENT", {"field": "idempotency_key"})
+    return replace(
+        caller, request_id=effect_key(caller.tenant, caller.principal, op.id, *source)
+    )
+
+
+def effect_key(tenant: str, principal: str, op_id: str, *source: str) -> str:
+    """The journal key of one call; for a confirmed one ``source`` names its plan."""
     raw = json.dumps(
-        [caller.tenant, caller.principal, op.id, *source],
-        ensure_ascii=False,
-        separators=(",", ":"),
+        [tenant, principal, op_id, *source], ensure_ascii=False, separators=(",", ":")
     ).encode()
-    return replace(caller, request_id=hashlib.sha256(raw).hexdigest())
+    return hashlib.sha256(raw).hexdigest()
+
+
+def may_change(op: Any) -> bool:
+    """Whether the operation is no read by its declaration, or a connector call."""
+    return bool(op.effect != Effect.READ or op.id == "fleet.call")
 
 
 class OperationRefused(Exception):
@@ -340,6 +350,9 @@ class _Call:
     admission_evidence: Mapping[str, str] = field(default_factory=dict)
     #: The declared envelope fields, separated from the params before hashing.
     envelope: Mapping[str, Any] = field(default_factory=dict)
+    #: Whether the plan reference confirms the call: a run's own one does only when a
+    #: person decides about it (ARBORA-OPS-R867.14).
+    plan_counts: bool = True
     #: A handler of this process makes the call (ARBORA-OPS-R918.20).
     nested: bool = False
     #: The consumed plan of the outer operation that covers exactly this call.
@@ -369,7 +382,11 @@ class _Call:
     @property
     def plan_approved(self) -> bool:
         """An approved plan covers this call, its own or the outer operation's."""
-        return self.plan_ref is not None or self.covered_by is not None
+        return self._own_plan_counts or self.covered_by is not None
+
+    @property
+    def _own_plan_counts(self) -> bool:
+        return self.plan_ref is not None and self.plan_counts
 
     @property
     def reads_again(self) -> bool:
@@ -409,7 +426,8 @@ class _Call:
 
     @property
     def governed(self) -> bool:
-        return self.op.effect != Effect.READ or self.op.id == "fleet.call"
+        """Audited and settled by its record; so is a read that a person confirmed."""
+        return may_change(self.op) or self.needs_plan
 
     async def effect(self, plan_ref: str | None) -> OpError | OpResult | None:
         return await _effect(
@@ -705,18 +723,40 @@ async def _confirmation_gate(call: _Call) -> OpError | OpResult | None:
     refused = _execution_refusal(call)
     if refused is not None:
         return refused
-    cleared = await require_autonomy_clearance(
+    cleared = await _cleared(call, call.plan_approved)
+    if cleared is not None or call.plan_ref is None:
+        return cleared
+    return await _plan_not_usable(call)
+
+
+async def _plan_not_usable(call: _Call) -> OpError | None:
+    """Refuse what does not fit the plan, or waits, before anything is written for it.
+
+    The plan is the key of the one audit reservation and journal entry of its call. A
+    refused attempt must not take them from the call that was approved
+    (ARBORA-OPS-R009.16).
+    """
+    waits = await approval_wait(call)
+    if waits is not None:
+        return waits
+    return OpError("PLAN_MISMATCH") if await _plan_binding_changed(call) else None
+
+
+async def _cleared(call: _Call, approved: bool) -> OpError | None:
+    """What the engine's verdict still asks for, after everything that answers it."""
+    refusal = await require_autonomy_clearance(
         call.services.autonomy,
         op_id=call.action_class,
         tenant=call.caller.tenant,
         is_read=call.op.effect == Effect.READ,
-        plan_approved=call.plan_approved,
+        plan_approved=approved,
         irreversible=call.op.effect == Effect.DESTRUCTIVE,
     )
-    cleared = _standing_clears(call, _decision_clears(call, cleared))
-    if cleared is not None or call.plan_ref is None:
-        return cleared
-    return await approval_wait(call)
+    return _standing_clears(call, run_clears(call, _decision_clears(call, refusal)))
+
+
+async def _is_held(call: _Call) -> bool:
+    return await _cleared(call, approved=False) is not None
 
 
 def _decision_clears(call: _Call, refusal: OpError | None) -> OpError | None:
@@ -1020,7 +1060,20 @@ async def _dispatch_outcome(call: _Call, audit_ref: str) -> OpResult | OpError:
 
 def _settled_refusal(exc: BaseException) -> OpError | None:
     """A refusal that is certain, however the dispatch path raised it."""
-    return _grouped_refusal(exc) or _engine_response_refusal(exc)
+    return _grouped_refusal(exc) or _single_refusal(exc)
+
+
+def _single_refusal(exc: BaseException) -> OpError | None:
+    """The refusal of the one fault behind a failed dispatch."""
+    return _missing_right(exc) or _engine_response_refusal(exc)
+
+
+def _missing_right(exc: BaseException) -> OpError | None:
+    """The fleet's last check of the caller's rights refused, before anything was sent."""
+    leaves = leaves_of(exc)
+    if len(leaves) != 1 or not isinstance(leaves[0], FleetScopeRequired):
+        return None
+    return OpError("SCOPE_REQUIRED", {"missing_scopes": list(leaves[0].missing)})
 
 
 def _engine_response_refusal(exc: BaseException) -> OpError | None:
@@ -1389,6 +1442,7 @@ async def invoke(
     call = await _with_inner(prepared)
     if isinstance(call, OpError):
         return call
+    call = await with_run_rule(call, _is_held)
     early = await _confirmation_gate(call)
     if early is not None:
         return early

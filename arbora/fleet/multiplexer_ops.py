@@ -25,7 +25,13 @@ from arbora.fleet.multiplexer_guards import (
 )
 from arbora.fleet.multiplexer_pins import PinOperations
 from arbora.fleet.pin_store import PinStore
-from arbora.fleet.release_proof import asked_scopes, out_of_service, release_fields
+from arbora.fleet.release_proof import (
+    as_declared_to,
+    asked_scopes,
+    is_unread,
+    known_facts,
+    release_fields,
+)
 from arbora.fleet.server_report import class_row, no_probe, registered_names
 from arbora.fleet.session_loads import LoadCapExceeded, SessionLoads
 
@@ -108,6 +114,14 @@ async def _no_prime(_servers: Iterable[str]) -> None:
     return None
 
 
+#: What a server declares to the person who asks now; ``None`` when to all the same.
+OwnEffects = Callable[[str], Awaitable[Mapping[str, str] | None]]
+
+
+async def _same_for_everybody(_server: str) -> None:
+    return None
+
+
 ToolRecorder = Callable[[Any, list[dict[str, str]]], Awaitable[None]]
 
 
@@ -124,11 +138,17 @@ def _schema_digest(item: CatalogItem) -> str:
 PACK_SERVED = "served"
 PACK_REGISTERED_UNPUBLISHED = "registered_unpublished"
 PACK_NOT_IN_FLEET = "not_in_fleet"
-#: Arbora has not read the engine's catalog yet, so it does not know the status.
+#: Arbora has not read the engine's catalog or the connector's own list yet, so it does
+#: not know the status.
 PACK_NOT_READ = "not_read"
 #: The engine holds a pack of the last start; this start has not compared it yet. Its
 #: tools can be called, since each call asks the engine for them (ARBORA-FLEET-R041.28).
 PACK_NOT_CONFIRMED = "not_confirmed"
+
+
+def _served_when_read(server: str) -> str:
+    """``served`` once arbora knows what the connector declares since the start."""
+    return {True: PACK_NOT_READ, False: PACK_SERVED}[is_unread(server)]
 
 
 def _one_line(text: str) -> str:
@@ -258,9 +278,11 @@ class MultiplexerOps(PinOperations):
         tool_ranker: Callable[..., Awaitable[Sequence[str]]] | None = None,
         tool_recorder: ToolRecorder | None = None,
         standing: EngineStanding | None = None,
+        own_effects: OwnEffects = _same_for_everybody,
     ) -> None:
         self.catalog = catalog
-        self._standing = or_unasked(standing, out_of_service)
+        self._own_effects = own_effects
+        self._standing = or_unasked(standing, known_facts)
         #: Called with the caller and the tools one load made visible, so the
         #: attached workstream keeps them (ARBORA-HARNESS-PLUGINS-R017.1).
         self._tool_recorder = tool_recorder
@@ -317,6 +339,7 @@ class MultiplexerOps(PinOperations):
         if item is None:
             raise ToolNotCallable("fleet tool is unavailable")
         await self._require_callable(item, caller)
+        item = await self._as_declared(item)
         # A call is a use of the tool: the attached workstream keeps it (R017.1).
         await self._record_loaded_tools(caller, [item])
         return item
@@ -341,7 +364,22 @@ class MultiplexerOps(PinOperations):
 
     async def current_tool(self, server: str, tool: str) -> CatalogItem | None:
         """The tool as the engine holds it now; its server is not asked again."""
-        return await self.held_tool(server, tool, shared=False)
+        item = await self.held_tool(server, tool, shared=False)
+        return await self._if_held(item)
+
+    async def _if_held(self, item: CatalogItem | None) -> CatalogItem | None:
+        return None if item is None else await self._as_declared(item)
+
+    async def _as_declared(self, item: CatalogItem) -> CatalogItem:
+        """The tool as its connector declares it to the person who calls it now.
+
+        The catalog that everybody reads holds no word of one person, so there an
+        unproven tool of such a connector counts as destructive (R101.27).
+        """
+        if item.unproven_floor is None:
+            return item
+        effects = await self._own_effects(item.server or "")
+        return item if effects is None else as_declared_to(item, effects)
 
     async def held_tool(
         self, server: str, tool: str, **options: Any
@@ -579,7 +617,7 @@ class MultiplexerOps(PinOperations):
         statuses: dict[str, str] = {}
         for name in names:
             if name in admitted and name not in unadmitted:
-                statuses[name] = PACK_SERVED
+                statuses[name] = _served_when_read(name)
             elif name in registered or name in endpoints:
                 statuses[name] = self._without_pack()
             else:

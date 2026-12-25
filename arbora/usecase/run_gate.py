@@ -14,8 +14,9 @@ from collections.abc import Callable, Mapping
 from dataclasses import replace
 from typing import Any, Protocol
 
-from arbora.api.invoke.pipeline import OperationRefused
-from arbora.api.invoke.plan import PlanState, plan_state
+from arbora.api.invoke.pipeline import OperationRefused, effect_key
+from arbora.api.invoke.plan import PlanState
+from arbora.api.invoke.plan_outcome import plan_outcome
 from arbora.api.ops.usecase_phase import PhaseApproval, PhaseRequest
 from arbora.core.claims import params_digest
 from arbora.usecase.catalogue import UsecaseCatalogue
@@ -208,7 +209,7 @@ class UsecaseRunGate:
                 )
             lease = await self._lease(context, record, approval.plan_ref)
             await self._bind(context, record, request, approval, lease)
-            state = plan_state(lease, self._now_ms())
+            state = await self._outcome(context, approval, lease)
             if state is PlanState.DONE:
                 held[approval.step] = approval.plan_ref
             elif state is PlanState.FAILED:
@@ -265,6 +266,27 @@ class UsecaseRunGate:
             "tool": call["tool"],
             "arguments": approval.arguments,
         }
+
+    async def _outcome(
+        self, context: Any, approval: PhaseApproval, lease: Mapping[str, Any]
+    ) -> PlanState:
+        """How the approved call ended; an unknown end neither opens nor ends the run."""
+        grant = lease["grant"]  # its call is checked by ``_bind``
+        key = effect_key(
+            str(grant["tenant"]),
+            str(grant["principal"]),
+            str(grant["op_id"]),
+            "plan",
+            approval.plan_ref,
+        )
+        row = await context.operation_services.effects.look(key)
+        state = plan_outcome(lease, row, self._now_ms())
+        if state is PlanState.UNKNOWN:
+            raise OperationRefused(
+                "INDETERMINATE",
+                {"step": approval.step, "reason": "outcome of the step is unknown"},
+            )
+        return state
 
     async def _lease(
         self, context: Any, record: UsecaseRunRecord, plan_ref: str

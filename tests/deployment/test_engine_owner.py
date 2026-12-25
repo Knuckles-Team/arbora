@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import socket
 import stat
 import sys
 import textwrap
@@ -313,3 +314,65 @@ def test_a_start_waits_for_the_engine_that_still_closes_its_store(
     assert len(fake_engine[1].read_text().splitlines()) == 2
     assert attachments.attached[endpoint.address].process is not old
     assert stand_down_engine(endpoint, attachments) is True
+
+
+@pytest.mark.spec("ARBORA-DEPLOY-R018.11")
+@pytest.mark.parametrize("held_by", ["a server", "an outgoing connection"])
+def test_a_taken_port_is_named_with_the_setting_that_solves_it(
+    fake_engine: tuple[str, Path],
+    runtime_dir: Path,
+    tmp_path: Path,
+    attachments: EngineAttachments,
+    held_by: str,
+) -> None:
+    with socket.socket() as server, socket.socket() as holder:
+        server.bind(("127.0.0.1", 0))
+        server.listen()
+        holder.bind(("127.0.0.1", 0))
+        if held_by == "an outgoing connection":
+            holder.connect(server.getsockname())
+        port = holder.getsockname()[1]
+        with pytest.raises(EngineRefusal, match=str(port)) as refused:
+            ensure_local_engine(_config(fake_engine[0], tmp_path, port), attachments)
+    assert refused.value.code == "ENGINE_PORT_TAKEN"
+    told = composition._with_the_settings_that_help(refused.value)
+    assert "ENGINE_LOCAL_PORT" in told.detail and "MEDULLA_BIN" not in told.detail
+
+
+@pytest.mark.spec("ARBORA-DEPLOY-R018.11")
+def test_the_default_port_is_never_given_to_an_outgoing_connection() -> None:
+    assert 1024 <= composition.DEFAULT_ENGINE_PORT < 32768
+
+
+@pytest.mark.spec("ARBORA-DEPLOY-R018.11")
+@pytest.mark.parametrize(
+    ("said", "quoted"),
+    [
+        ("error: the store has another format\nError: Custom", "the store has another"),
+        ("the last line", 'said "the last line"'),
+        ("error: token ghp_" + "a1B2" * 9, "error: token"),
+        ("", "with status 3 while starting"),
+    ],
+    ids=["named", "last line", "secret", "silent"],
+)
+def test_an_engine_that_ends_early_is_quoted(
+    runtime_dir: Path,
+    tmp_path: Path,
+    attachments: EngineAttachments,
+    free_port: Callable[[], int],
+    said: str,
+    quoted: str,
+) -> None:
+    binary = tmp_path / "ends"
+    lines = ["#!/bin/sh", '[ "$1" = --help ] && echo --idle-shutdown-secs && exit 0']
+    lines += ["cat <<'TEXT'", said, "TEXT", "exit 3"]
+    binary.write_text("\n".join(lines))
+    binary.chmod(0o700)
+    config = _config(str(binary), tmp_path, free_port())
+    log = engine_lock.engine_log_path(config.endpoint.address)
+    log.write_text("error: from an earlier start\n")
+    with pytest.raises(EngineRefusal) as refused:
+        ensure_local_engine(config, attachments)
+    assert quoted in refused.value.detail
+    assert "ghp_" not in refused.value.detail
+    assert "earlier" not in refused.value.detail

@@ -1,7 +1,8 @@
 """The transport arbora opens to a registered external server (ARBORA-FLEET-R101.5, R101.8).
 
 An external server receives only the credential its registration declares.
-It never gets an arbora service credential or a caller token, and a redirect is
+It never gets an arbora service credential or a caller token, only the listener key that
+its own entry names (ARBORA-FLEET-R101.48), and a redirect is
 never followed, so a declared header cannot reach another host. The private
 hosts it may reach are the ones its own registration approved, never a
 process-wide setting.
@@ -14,6 +15,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
+from arbora.fleet.listener_key import ListenerKeyAuth
 from arbora.fleet.server_class import closed_environment
 from arbora.fleet.server_registry import ServerRegistration
 
@@ -117,5 +119,12 @@ async def external_transport(
         return
     headers = declared_headers(registration, config)
     factory = _client_factory(registration)
+    # The client of the factory is of the local HTTP library, and so is its auth.
+    auth: Any = ListenerKeyAuth(None, config)
     cls = SSETransport if registration.transport == "sse" else StreamableHttpTransport
-    yield cls(registration.url, headers=headers or None, httpx_client_factory=factory)
+    yield cls(
+        registration.url,
+        headers=headers or None,
+        auth=auth,
+        httpx_client_factory=factory,
+    )

@@ -10791,7 +10791,7 @@
             "type": "string",
             "required": false,
             "default": "",
-            "description": "AgentConfig env alias (MCP_ALWAYS_LOAD) or field name (mcp_always_load). Required for get/set; optional for describe."
+            "description": "AgentConfig env alias (DESIGN_EXECUTABLES) or field name (design_executables). Required for get/set; optional for describe."
           },
           {
             "name": "value",
@@ -10832,7 +10832,7 @@
             },
             "key": {
               "default": "",
-              "description": "AgentConfig env alias (MCP_ALWAYS_LOAD) or field name (mcp_always_load). Required for get/set; optional for describe.",
+              "description": "AgentConfig env alias (DESIGN_EXECUTABLES) or field name (design_executables). Required for get/set; optional for describe.",
               "type": "string"
             },
             "value": {

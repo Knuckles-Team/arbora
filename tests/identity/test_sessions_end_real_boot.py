@@ -272,3 +272,28 @@ def test_a_changing_tool_inside_a_run_still_asks_the_person() -> None:
         )
         kept = call(ada, "preferences.get", {})
         assert "dark" not in json.dumps(kept), kept
+
+
+@pytest.mark.spec("ARBORA-OPS-R867.14")
+def test_a_run_can_not_confirm_its_own_plan_and_its_person_can() -> None:
+    """Under a provider too: only the person of the run says yes to it."""
+    wish = {"op": "preferences.set", "params": {"value": {"theme": "dark"}}}
+    wish |= {"idempotency_key": "wish-1", "require_plan": True}
+
+    def order(**more: str) -> str:
+        call_ = {"tool": "act", "with": {**wish, **more}}
+        return f"{TOOL_CALL_TRIGGER} {json.dumps(call_)}"
+
+    with _set_up() as (stack, _env, provider, browser):
+        ada = enter(provider, browser, "ada")
+        _status, asked = _ask(ada, order())
+        plan = re.search(r"arbora_plan:[0-9a-f]+", asked)
+        assert plan is not None, f"{asked[-6000:]}\n{stack['logs']()[-8000:]}"
+        _status, sent_back = _ask(ada, order(plan_ref=plan[0]))
+        assert "approval_pending" in sent_back, sent_back[-6000:]
+        assert "dark" not in json.dumps(call(ada, "preferences.get", {}))
+        headers = {"Arbora-Plan-Ref": plan[0], "Idempotency-Key": "ada-says-yes"}
+        path = "/api/v1/ops/preferences.set"
+        done = ada.send("POST", path, json=wish["params"], headers=headers)
+        assert done.status_code == 200, f"{done.text}\n{stack['logs']()[-8000:]}"
+        assert "dark" in json.dumps(call(ada, "preferences.get", {}))

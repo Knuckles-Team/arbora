@@ -162,19 +162,23 @@ class _Host:
         self.bypass = check.host.bypass = BypassApprovals(
             bypass_folder, check.authority, clock_ms=clock, read=read_as_test_owner
         )
+        self.check, self.clock = check, clock
+        self.services = replace(services, approvals=check.host, runtime=self.runtime)
+        self.host, self.records = check.host, check.records
+        self.restart()
+
+    def restart(self) -> None:
+        """Arbora starts again: only what the engine holds is still there."""
         plans = EgPlanStore(
             SimpleNamespace(control_leases=self.leases),
             bypass=self.bypass,
             lease_kind="fixture.plan",
             seal_key=b"x" * 32,
-            clock_ms=clock,
-            authority=check.authority,
-            expected=lambda _tenant: check.expected,
+            clock_ms=self.clock,
+            authority=self.check.authority,
+            expected=lambda _tenant: self.check.expected,
         )
-        self.services = replace(
-            services, plans=plans, approvals=check.host, runtime=self.runtime
-        )
-        self.host, self.records = check.host, check.records
+        self.services = replace(self.services, plans=plans)
 
     def ask(self, op_id: str, params: dict[str, Any], **options: Any) -> Any:
         facts = {"principal": "agent:one", "session": service_session("agent:one")}

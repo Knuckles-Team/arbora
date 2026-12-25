@@ -14,7 +14,9 @@ import shutil
 import subprocess
 import sys
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
+from types import MappingProxyType
 
 import httpx
 import pytest
@@ -34,8 +36,17 @@ OWN_PACKS = "arbora=anonymous,scion-sdk=anonymous,universal-skills=anonymous"
 
 @pytest.fixture(scope="module")
 def anonymous_stack(tmp_path_factory):
+    with anonymous_boot(tmp_path_factory.mktemp("anonymous-real-boot")) as stack:
+        yield stack
+
+
+@contextmanager
+def anonymous_boot(root, *, servers=MappingProxyType({}), **settings):
+    """A served arbora without sign-in; ``settings`` go into its config file.
+
+    ``servers`` are the entries of its fleet file.
+    """
     binary = _server_binary()
-    root = tmp_path_factory.mktemp("anonymous-real-boot")
     ports = {key: _free_port() for key in ("engine", "model", "arbora")}
     base_url = f"http://127.0.0.1:{ports['arbora']}"
     base_env = {
@@ -76,10 +87,13 @@ def anonymous_stack(tmp_path_factory):
                         }
                     ]
                 ),
+                **settings,
             }
         )
     )
-    (config_dir / "mcp_config.json").write_text(json.dumps({"mcpServers": {}}))
+    (config_dir / "mcp_config.json").write_text(
+        json.dumps({"mcpServers": dict(servers)})
+    )
     env = {
         **base_env,
         "ARBORA_CONFIG_DIR": str(config_dir),

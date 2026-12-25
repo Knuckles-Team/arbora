@@ -169,7 +169,7 @@ class _Engine:
 
     def _commit(self, *, work_item_id: str, outcome: str, **kw: Any) -> dict[str, Any]:
         self.items[work_item_id].update(status=outcome, error_ref=kw.get("error_ref"))
-        return {"status": outcome}
+        return {"outcome": outcome}
 
 
 class _Ingest:

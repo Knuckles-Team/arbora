@@ -18,6 +18,7 @@ from typing import Any, NamedTuple
 from pydantic import BaseModel, ConfigDict, Field
 
 from arbora.api.registry.spec import ContentOrigin
+from arbora.security.secret_shapes import SECRET_SHAPES
 
 __all__ = [
     "ContentOrigin",
@@ -168,17 +169,6 @@ def default_screen_rules() -> tuple[ScreenRule, ...]:
 
 _REDACTED = "[REDACTED]"
 _SECRET_KEY = re.compile(r"password|secret|token", re.IGNORECASE)
-_SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(
-        r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?-----END [A-Z ]*PRIVATE KEY-----",
-        re.DOTALL,
-    ),
-    re.compile(r"\bBearer\s+[A-Za-z0-9._~+/=-]{8,}", re.IGNORECASE),
-    re.compile(r"\bsk-[A-Za-z0-9_-]{16,}"),
-    re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
-    re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b"),
-)
-
 Redactor = Callable[[Any], tuple[Any, int]]
 
 
@@ -200,7 +190,7 @@ def default_output_redactor(value: Any) -> tuple[Any, int]:
     if isinstance(value, str):
         count = 0
         text = value
-        for pattern in _SECRET_PATTERNS:
+        for pattern in SECRET_SHAPES:
             text, hits = pattern.subn(_REDACTED, text)
             count += hits
         return text, count

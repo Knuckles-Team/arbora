@@ -151,7 +151,7 @@ class ServerAdmin:
         view = registry_view()
         found = view.get(name) if view is not None else None
         try:
-            if found is None or found.desired != "enabled":
+            if found is None or not found.wanted:
                 await self._mux.apply_registration(name, None)
             else:
                 await self._serve_again(found)
@@ -188,7 +188,7 @@ class ServerAdmin:
 
     async def _apply(self, registration: ServerRegistration) -> None:
         """Make the running multiplexer follow the record, for this one server."""
-        enabled = registration.desired == "enabled"
+        enabled = registration.wanted
         await self._mux.apply_registration(
             registration.name, registration.child_config() if enabled else None
         )
@@ -220,7 +220,7 @@ class ServerAdmin:
         The probe sends no arbora credential. An unreachable server is listed
         without a digest and never fails the registration (rule 6).
         """
-        if registration.kind != "pending" or registration.desired != "enabled":
+        if registration.kind != "pending" or not registration.wanted:
             return
         try:
             await self._mux.probe_server(registration.name, force=True)
@@ -244,8 +244,31 @@ class ServerAdmin:
         changed = await self._write(
             self._registry.set_desired, params["name"], desired, actor=_actor(caller)
         )
-        await self._apply(changed)
+        await self._switch(changed)
         return self._report(changed)
+
+    async def _switch(self, registration: ServerRegistration) -> None:
+        """Try a failed server again, or connect or leave the server as recorded."""
+        if not self._tried_again(registration):
+            await self._apply(registration)
+
+    def try_again(self, name: str) -> None:
+        """Try a failed server again here, because a person did so in another process."""
+        view = registry_view()
+        found = view.get(name) if view is not None else None
+        if found is not None:
+            self._tried_again(found)
+
+    def _tried_again(self, registration: ServerRegistration) -> bool:
+        """Whether this server had failed and now gets one more restart budget.
+
+        The connection belongs to arbora: it takes nothing of the request that asked.
+        """
+        runtime = self._mux.children.get(registration.name)
+        if runtime is None or not registration.wanted:
+            return False
+        context = contextvars.Context()
+        return bool(context.run(self._as_process, runtime.retry))
 
     async def set_readers(
         self, caller: Any, name: str, readers: tuple[str, ...], *, revision: int

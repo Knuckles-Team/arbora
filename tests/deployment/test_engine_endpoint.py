@@ -19,10 +19,10 @@ def test_both_forms_parse_and_empty_or_malformed_is_rejected() -> None:
     assert parse_engine_endpoint("/run/engine/medulla.sock") == unix
     assert unix.client_kwargs() == {"socket_path": "/run/engine/medulla.sock"}
 
-    tcp = EngineEndpoint("tcp", "127.0.0.1:47980")
-    assert parse_engine_endpoint("tcp://127.0.0.1:47980") == tcp
-    assert parse_engine_endpoint(" 127.0.0.1:47980 ") == tcp
-    assert tcp.client_kwargs() == {"tcp_addr": "127.0.0.1:47980"}
+    tcp = EngineEndpoint("tcp", "127.0.0.1:27980")
+    assert parse_engine_endpoint("tcp://127.0.0.1:27980") == tcp
+    assert parse_engine_endpoint(" 127.0.0.1:27980 ") == tcp
+    assert tcp.client_kwargs() == {"tcp_addr": "127.0.0.1:27980"}
     assert (
         parse_engine_endpoint("engine.example.com:1").address == "engine.example.com:1"
     )
@@ -68,8 +68,8 @@ def test_an_engine_that_arbora_starts_is_used_like_a_configured_one(
     unset.graph_service_endpoints = []
     own = composition.local_engine_config(unset).endpoint
     assert parse_engine_endpoint(composition.served_engine_address(unset)) == own
-    configured.graph_service_endpoints = ["", "tcp://127.0.0.1:47980"]
-    assert composition.served_engine_address(configured) == "tcp://127.0.0.1:47980"
+    configured.graph_service_endpoints = ["", "tcp://127.0.0.1:27980"]
+    assert composition.served_engine_address(configured) == "tcp://127.0.0.1:27980"
 
     # The start uses that same endpoint, and a failure names both settings that help.
     asked: list[EngineEndpoint] = []

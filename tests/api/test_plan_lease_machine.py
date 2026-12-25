@@ -38,6 +38,10 @@ P, V = PlanState, PlanEvent
             P.CONSUMED, V.FINISH_ERR, P.FAILED, id="consumed-finish_err-failed"
         ),
         pytest.param(P.ISSUED, V.EXPIRE, P.EXPIRED, id="issued-expire-expired"),
+        pytest.param(P.CONSUMED, V.LOSE, P.UNKNOWN, id="consumed-lose-unknown"),
+        pytest.param(P.EXECUTING, V.LOSE, P.UNKNOWN, id="executing-lose-unknown"),
+        pytest.param(P.UNKNOWN, V.FINISH_OK, P.DONE, id="unknown-finish_ok-done"),
+        pytest.param(P.UNKNOWN, V.FINISH_ERR, P.FAILED, id="unknown-finish_err-failed"),
     ],
 )
 def test_legal_edge(state: PlanState, event: PlanEvent, target: PlanState) -> None:
@@ -50,7 +54,7 @@ def test_every_illegal_pair_is_refused() -> None:
         for pair in itertools.product(PlanState, PlanEvent)
         if pair not in PLAN_EDGES
     ]
-    assert len(PLAN_EDGES) == 6 and len(illegal) == 24
+    assert len(PLAN_EDGES) == 10 and len(illegal) == 32
     for state, event in illegal:
         with pytest.raises(IllegalPlanTransition) as refused:
             transition(state, event)
@@ -123,6 +127,10 @@ def test_the_table_is_exactly_the_designed_edges() -> None:
         (P.EXECUTING, V.FINISH_ERR): P.FAILED,
         (P.CONSUMED, V.FINISH_ERR): P.FAILED,
         (P.ISSUED, V.EXPIRE): P.EXPIRED,
+        (P.CONSUMED, V.LOSE): P.UNKNOWN,
+        (P.EXECUTING, V.LOSE): P.UNKNOWN,
+        (P.UNKNOWN, V.FINISH_OK): P.DONE,
+        (P.UNKNOWN, V.FINISH_ERR): P.FAILED,
     }
 
 
@@ -144,8 +152,8 @@ def test_the_initial_state_the_terminals_and_reachability() -> None:
 
 def test_the_wire_values_are_unchanged() -> None:
     assert [s.value for s in PlanState] == [
-        "issued", "consumed", "executing", "done", "failed", "expired",
+        "issued", "consumed", "executing", "done", "failed", "expired", "unknown",
     ]  # fmt: skip
     assert [e.value for e in PlanEvent] == [
-        "consume", "begin", "finish_ok", "finish_err", "expire",
+        "consume", "begin", "finish_ok", "finish_err", "expire", "lose",
     ]  # fmt: skip

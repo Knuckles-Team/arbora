@@ -10,10 +10,12 @@ from typing import Any
 
 import pytest
 
-from arbora.api.invoke.pipeline import OperationRefused
+from arbora.api.invoke.audit import EffectRow
+from arbora.api.invoke.pipeline import OperationRefused, effect_key
 from arbora.api.ops import plans
 from arbora.api.ops.plans import PlanRunParams, handle_plan_run
 from arbora.core.claims import params_digest
+from arbora.security.operation_result import OpError, OpResult
 from arbora.usecase.run_gate import KvRunStore, UsecaseRunGate
 from arbora.usecase.runs import UsecaseRunRecord, UsecaseRunState
 from tests.test_usecase_prompts import _catalogue
@@ -54,8 +56,18 @@ LINK_ARGUMENTS = {"ticket": "T-1"}
 LINK_CALL = {"server": "code-mcp", "tool": "link_project", "arguments": LINK_ARGUMENTS}
 
 
+#: What the engine stores for each fate of a plan.
+STORED = {"active": "active", "revoked": "revoked"} | dict.fromkeys(
+    ("done", "failed", "lost"), "consumed"
+)
+
+
 class Leases:
-    """The engine's plan leases: plan reference to its status and the call it was issued for."""
+    """The engine's plan leases, and the journal rows of the calls that used one.
+
+    The engine stores only that a lease was used. How the call ended (``done``,
+    ``failed``, or ``lost`` with its process) is in the journal.
+    """
 
     def __init__(self, **status: str) -> None:
         self.status = status
@@ -63,14 +75,23 @@ class Leases:
             "op_id": "fleet.call",
             "params_digest": params_digest(LINK_CALL),
             "tenant": "tenant:one",
+            "principal": "person",
         }
+
+    async def look(self, key: str) -> EffectRow | None:
+        ends = {"done": OpResult({}), "failed": OpError("INTERNAL"), "lost": None}
+        for plan_ref, how in self.status.items():
+            call = ("tenant:one", "person", "fleet.call", "plan", plan_ref)
+            if how in ends and effect_key(*call) == key:
+                return EffectRow(0, ends[how])
+        return None
 
     async def get(self, *, tenant: str, lease_id: str) -> dict[str, Any] | None:
         status = self.status.get(lease_id)
         if status is None:
             return None
         return {
-            "status": status,
+            "status": STORED[status],
             "hard_expires_at_ms": _NOW * 2,
             "revision": 1,
             "grant": self.grant,
@@ -87,6 +108,7 @@ def _run(
         services={"usecase_runs": gate},
         caller=SimpleNamespace(tenant="tenant:one"),
         client=SimpleNamespace(control_leases=leases),
+        operation_services=SimpleNamespace(effects=leases),
     )
     return context, runs
 
@@ -156,6 +178,21 @@ async def test_a_denied_or_lapsed_or_open_approval_does_not_open_the_phase(
         assert code == "USECASE_APPROVAL_DENIED"
         assert runs.records["run-1"].state is S.REFUSED
         assert await _refusal(context, _params(0)) == "USECASE_APPROVAL_DENIED"
+
+
+@pytest.mark.spec("ARBORA-OPS-R901.1")
+async def test_an_approved_step_with_an_unknown_end_neither_opens_nor_ends_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    leases = Leases(**{"plan:link": "lost"})
+    context, runs = _run(tmp_path, monkeypatch, leases)
+    await handle_plan_run(context, _params(0), None)  # type: ignore[arg-type]
+    approved = _params(1, **_approval("plan:link"))
+    assert await _refusal(context, approved) == "INDETERMINATE"
+    assert runs.records["run-1"].state is S.AWAITING_APPROVAL
+    leases.status["plan:link"] = "done"  # the journal learned how it ended
+    await handle_plan_run(context, approved, None)  # type: ignore[arg-type]
+    assert runs.records["run-1"].state is S.ANSWERED
 
 
 async def test_a_failed_plan_leaves_the_phase_to_retry(

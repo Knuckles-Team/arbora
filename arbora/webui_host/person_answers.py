@@ -18,6 +18,10 @@ from arbora.security.key_cache import JwksCache
 __all__ = ["page_refusals", "person_answers", "person_factory_kwargs"]
 
 _SIGN_IN_AGAIN = "Sign in again."
+_TOO_OLD = (
+    "The installed web interface can not ask arbora who a person is and whether "
+    "they are still signed in. Update overstory to 3.2.0 or newer."
+)
 
 
 def _reason(fault: Exception) -> tuple[int, str, str]:
@@ -80,19 +84,30 @@ def person_answers(keys: JwksCache) -> Callable[[str], Awaitable[Any]]:
     return person_of
 
 
-def person_factory_kwargs(factory: Any, mode: str, keys: JwksCache) -> dict[str, Any]:
-    """The argument for the web interface's factory; none where nobody signs in.
+def _local_person(factory: Any, port: int) -> dict[str, Any]:
+    """Who the one local person is, where arbora itself runs without sign-in."""
+    from arbora.security import anonymous
+    from arbora.webui_host.local_entry import LocalEntry
+
+    if not anonymous.enabled():
+        return {}
+    if "local_entry" not in inspect.signature(factory).parameters:
+        raise RuntimeError(_TOO_OLD)
+    return {"local_entry": LocalEntry(port)}
+
+
+def person_factory_kwargs(
+    factory: Any, mode: str, keys: JwksCache, *, port: int
+) -> dict[str, Any]:
+    """The argument for the web interface's factory, in every mode who a person is.
 
     Raises:
         RuntimeError: the installed web interface can not take arbora's answer.
     """
     if mode == "none":
-        return {}
+        return _local_person(factory, port)
     from arbora.webui_host.browser_sessions import BrowserSessions
 
     if not {"person_of", "host_sessions"} <= set(inspect.signature(factory).parameters):
-        raise RuntimeError(
-            "The installed web interface can not ask arbora who a person is and whether "
-            "they are still signed in. Update overstory to 3.2.0 or newer."
-        )
+        raise RuntimeError(_TOO_OLD)
     return {"person_of": person_answers(keys), "host_sessions": BrowserSessions(keys)}

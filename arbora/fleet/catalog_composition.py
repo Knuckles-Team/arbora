@@ -14,6 +14,7 @@ from collections.abc import (
     MutableMapping,
     Sequence,
 )
+from functools import partial
 from types import SimpleNamespace
 from typing import Any, Protocol, cast
 
@@ -36,7 +37,7 @@ from arbora.fleet.multiplexer_ops import (
     UnadmittedServers,
 )
 from arbora.fleet.pin_store import PinStore
-from arbora.fleet.release_proof import out_of_service
+from arbora.fleet.release_proof import known_facts
 from arbora.fleet.server_report import serving_names
 from arbora.fleet.session_loads import SessionLoads
 
@@ -124,6 +125,11 @@ def _summary(info: Mapping[str, Any] | None) -> dict[str, Any]:
     }
 
 
+def _asks_as_the_person(mux: Any, server: str) -> bool:
+    asks = getattr(getattr(mux, "probe", None), "asks_as_the_person", None)
+    return asks is not None and asks(server)
+
+
 class ProbePrimer:
     """Keep the probed half of the fleet catalog current.
 
@@ -162,13 +168,28 @@ class ProbePrimer:
     def _fresh(self, server: str) -> bool:
         if not _good(self._mux._probe_cache.get(server)):
             return False
-        hit = getattr(getattr(self._mux, "probe", None), "_probe_cache_hit", None)
-        return hit is None or hit(server) is not None
+        fresh = getattr(getattr(self._mux, "probe", None), "kept_fresh", None)
+        return fresh is None or fresh(server) is not None
+
+    def _asks_as_the_person(self, server: str) -> bool:
+        return _asks_as_the_person(self._mux, server)
+
+    def _may_refresh_later(self, server: str) -> bool:
+        """Whether an older answer serves while a task without the person asks again.
+
+        Nothing is asked in the name of a person after their request has ended.
+        """
+        kept = self._mux._probe_cache.get(server)
+        return _good(kept) and not self._asks_as_the_person(server)
 
     def _keep_last_good(self, server: str, previous: Any) -> None:
         if _good(previous) and not _good(self._mux._probe_cache.get(server)):
             logger.warning("fleet re-probe of %s failed; keeping its catalog", server)
             self._mux._probe_cache[server] = previous
+
+    def _answered_well(self, server: str, info: Any) -> bool:
+        """Whether this answer was good; a kept good record alone does not count."""
+        return _good(info) and _good(self._mux._probe_cache.get(server))
 
     async def _probe_once(self, server: str, *, force: bool) -> Any:
         """Probe one server; a good cached result clears its retry window."""
@@ -187,7 +208,7 @@ class ProbePrimer:
             )
             info = None
         self._keep_last_good(server, previous)
-        if _good(self._mux._probe_cache.get(server)):
+        if self._answered_well(server, info):
             # The window throttles failed and never-cached probes only.
             # A cached probe that a later schema refresh drops must be
             # re-primed on the next request, or its tools lose their
@@ -212,39 +233,64 @@ class ProbePrimer:
         self._background[server] = asyncio.ensure_future(self._reprobe_stale(server))
 
     async def __call__(self, servers: Iterable[str]) -> None:
-        if self._probe is None:
+        """Probe what is not known, all at once: a slow server costs its own time only."""
+        unknown = list(filter(self._must_wait, _named(servers)))
+        if self._probe is not None and unknown:
+            await asyncio.gather(*map(self._prime_one, unknown))
+
+    def _must_wait(self, server: str) -> bool:
+        """Whether nothing can be served yet; an older answer is, and is asked again."""
+        if self._probe is None or self._fresh(server):
+            return False
+        older = self._may_refresh_later(server)
+        if older:
+            self._refresh_in_background(server)
+        return not older
+
+    async def _prime_one(self, server: str) -> None:
+        if self._asks_as_the_person(server):
+            await self._mux.probe.outcome_for_the_caller(server)
             return
-        for server in _named(servers):
-            if self._fresh(server):
-                continue
-            if _good(self._mux._probe_cache.get(server)):
-                self._refresh_in_background(server)
-                continue
-            async with self._lock(server):
-                if _good(self._mux._probe_cache.get(server)) or self._throttled(
-                    self._attempted, server
-                ):
-                    continue
-                await self._probe_once(server, force=False)
+        async with self._lock(server):
+            if self._fresh(server) or self._throttled(self._attempted, server):
+                return
+            await self._probe_once(server, force=False)
+
+    async def _refreshed_now(self, server: str) -> Any:
+        """The new answer; within the retry window the kept one."""
+        if self._throttled(self._refreshed, server):
+            return self._mux._probe_cache.get(server)
+        self._refreshed[server] = self._clock()
+        info = await self._probe_once(server, force=True)
+        return self._mux._probe_cache.get(server, info)
 
     async def refresh(self, servers: Iterable[str]) -> dict[str, dict[str, Any]]:
         """Re-probe each named server now, at most once per retry window."""
-        outcome: dict[str, dict[str, Any]] = {}
         if self._probe is None:
-            return outcome
-        for server in _named(servers):
-            async with self._lock(server):
-                info: Any = self._mux._probe_cache.get(server)
-                if not self._throttled(self._refreshed, server):
-                    self._refreshed[server] = self._clock()
-                    info = await self._probe_once(server, force=True)
-                    info = self._mux._probe_cache.get(server, info)
-            outcome[server] = _summary(info)
-        return outcome
+            return {}
+        named = _named(servers)
+        told = await asyncio.gather(*map(self._refresh_one, named))
+        return dict(zip(named, told, strict=True))
+
+    async def _refresh_one(self, server: str) -> dict[str, Any]:
+        if self._asks_as_the_person(server):
+            # The window counts for this person and this connector.
+            told = await self._mux.probe.outcome_for_the_caller(server, force=True)
+            if told is None:
+                return _summary(None)
+            return {"tools": told.tools, "error": told.error}
+        async with self._lock(server):
+            return _summary(await self._refreshed_now(server))
 
 
 def _named(servers: Iterable[str]) -> list[str]:
-    return [server for server in servers if isinstance(server, str) and server]
+    """The usable names, each one once."""
+    return list(dict.fromkeys(s for s in servers if isinstance(s, str) and s))
+
+
+def own_effects_of(mux: Any) -> dict[str, Any]:
+    asks = getattr(getattr(mux, "probe", None), "effects_for_the_caller", None)
+    return {} if asks is None else {"own_effects": asks}
 
 
 def probe_primer(
@@ -326,7 +372,11 @@ def compose_multiplexer_ops(
             return last
 
     source = CombinedFleetSource(
-        verified=verified, live=live, sdk=sdk_entries, on_redeploy=drop_probe
+        verified=verified,
+        live=live,
+        sdk=sdk_entries,
+        on_redeploy=drop_probe,
+        asks_alone=partial(_asks_as_the_person, mux),
     )
     virtual = getattr(getattr(mux, "fleet", None), "virtual_catalog", None)
     catalog = FleetCatalog(
@@ -356,7 +406,7 @@ def compose_multiplexer_ops(
             reader.standing,
             reader.advance,
             learn_registration,
-            out_of_service,
+            known_facts,
         ),
         sessions=SessionLoads(
             cap=cap, pinned_cap=pinned_cap, idle_ttl_seconds=idle_ttl_seconds
@@ -383,4 +433,5 @@ def compose_multiplexer_ops(
         probe_for=lambda name: mux._probe_cache.get(name),
         tool_ranker=tool_ranker,
         tool_recorder=tool_recorder,
+        **own_effects_of(mux),
     )

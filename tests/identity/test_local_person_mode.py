@@ -1,0 +1,328 @@
+"""Without sign-in the local person does what a signed-in person does (ARBORA-IDENTITY-R004.6).
+
+The engine, arbora, its page, the external server and the agent run are real; only the
+model is simulated. The server is registered and admitted on the page, then its writing
+tool is called: by the person, and by a run that the person started.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+import sys
+import uuid
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+
+from arbora.security.local_access import issue_code
+from tests._boot_model import TOOL_CALL_TRIGGER
+from tests.fleet.external_support import mcp_app, serve
+from tests.test_real_anonymous_boot import anonymous_boot
+from tests.test_real_boot import _free_port, _wait
+from tests.test_real_boot_external import _tiny_server
+
+pytestmark = [pytest.mark.real_boot, pytest.mark.spec("ARBORA-IDENTITY-R004.6")]
+
+SERVER = "tiny-local"
+PLAN = re.compile(r"arbora_plan:[0-9a-f]{48}")
+
+
+def _wipe(path: str) -> dict[str, Any]:
+    """A destructive call of the connector that arbora starts itself."""
+    return {"server": "wiper", "tool": "wipe", "arguments": {"path": path}}
+
+
+def _write(key: str) -> dict[str, Any]:
+    return {"server": SERVER, "tool": "write_note", "arguments": {"key": key}}
+
+
+@dataclass
+class _Local:
+    """One installation without sign-in, its page and one external server."""
+
+    stack: dict[str, Any]
+    page: httpx.Client
+    calls: list[str] = field(default_factory=list)
+
+    def wiped(self) -> list[str]:
+        """What the destructive tool of the started connector has done."""
+        effects = Path(self.stack["root"]) / "effects"
+        return effects.read_text().split() if effects.exists() else []
+
+    def ask(
+        self, op: str, params: dict[str, Any], plan: str = "", *, page: bool = True
+    ) -> dict[str, Any]:
+        """One request of the page, or of a program that holds the local secret."""
+        headers = {"idempotency-key": f"key-{uuid.uuid4().hex}"}
+        if plan:
+            headers["arbora-plan-ref"] = plan
+        if page:
+            answer = self.page.post(f"/api/v1/ops/{op}", json=params, headers=headers)
+        else:
+            url = f"{self.stack['url']}/api/v1/ops/{op}"
+            proof = {**headers, **self.stack["proof"]}
+            answer = httpx.post(
+                url, json=params, headers=proof, timeout=120, trust_env=False
+            )
+        return dict(answer.json())
+
+    def confirmed(
+        self, op: str, params: dict[str, Any], *, page: bool = True
+    ) -> dict[str, Any]:
+        """The preview, and then the same request with its plan."""
+        first = self.ask(op, params, page=page)
+        found = PLAN.search(json.dumps(first))
+        return self.ask(op, params, found[0], page=page) if found else first
+
+    def audited(self) -> list[str]:
+        """The engine's own audit entries of the calls of the writing tool."""
+
+        async def read() -> list[str]:
+            from medulla import MedullaClient
+
+            client = await MedullaClient.connect(
+                auth_mode="none",
+                tcp_addr=self.stack["engine_addr"],
+                graph_name="tenant__local",
+            )
+            try:
+                page = await client.admin.audit_list(chain="graph", limit=200)
+            finally:
+                await client.close()
+            lines = [str(record["event_line"]) for record in page["records"]]
+            return [line for line in lines if "write_note" in line]
+
+        return asyncio.run(read())
+
+    def logs(self) -> str:
+        return (Path(self.stack["root"]) / "arbora.log").read_text()[-9000:]
+
+
+@pytest.fixture(scope="module")
+def local(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_Local]:
+    port, calls = _free_port(), []
+    root = tmp_path_factory.mktemp("local-person")
+    settings = {
+        "ENABLE_WEB_UI": True,
+        "WEBUI_AUTH_MODE": "none",
+        "ARBORA_WEBUI_PORT": str(port),
+    }
+    address = f"http://127.0.0.1:{port}"
+    connector = {
+        "command": sys.executable,
+        "args": [str(Path(__file__).parent.parent / "_voucher_connector.py")],
+        "env": {"EFFECTS": str(root / "effects")},
+    }
+    with (
+        serve(mcp_app(_tiny_server(calls))) as server,
+        anonymous_boot(root, servers={"wiper": connector}, **settings) as stack,
+        httpx.Client(base_url=address, timeout=120, trust_env=False) as page,
+    ):
+        page.headers["origin"] = address
+
+        def served() -> bool:
+            try:
+                return page.get("/health").status_code == 200
+            except httpx.TransportError:
+                return False
+
+        _wait(served, timeout=180, what="the page")
+        code = issue_code(port, root / "xdg-data" / "arbora" / "access")
+        session = page.post("/local/session", json={"code": code})
+        assert session.status_code == 200, session.text
+        page.headers["x-arbora-page-session"] = session.json()["session"]
+        host = _Local(stack, page, calls)
+        _admit(host, server)
+        yield host
+
+
+def _admit(host: _Local, server: str) -> None:
+    asked = {
+        "name": SERVER,
+        "url": f"{server}/mcp",
+        "allowed_private_hosts": ["127.0.0.1"],
+    }
+    answers: list[dict[str, Any]] = []
+
+    def registered() -> bool:
+        answers.append(host.confirmed("fleet.server.register", asked))
+        return answers[-1].get("error", {}).get("code") != "UNAVAILABLE"
+
+    _wait(registered, timeout=300, what="the server registry")
+    assert answers[-1]["ok"] is True, f"{answers[-1]}\n{host.logs()}"
+    listed = json.dumps(host.ask("fleet.servers", {}))
+    digest = re.search(r'"definitions_digest": "([^"]+)"', listed)
+    assert digest is not None, listed
+    effects = {"read_note": "read", "write_note": "write"}
+    admitted = host.confirmed(
+        "fleet.server.admit",
+        {"name": SERVER, "definitions_digest": digest[1], "effects": effects},
+    )
+    assert admitted["ok"] is True, f"{admitted}\n{host.logs()}"
+
+
+@pytest.mark.parametrize("page", [True, False], ids=["page", "secret"])
+def test_a_write_needs_only_its_confirmation(local: _Local, page: bool) -> None:
+    params, before = _write(f"own-{page}"), local.calls.count("write_note")
+    first = local.ask("fleet.call", params, page=page)
+    assert first["error"]["code"] == "CONFIRMATION_REQUIRED", first
+    plan = first["error"]["details"]["plan_ref"]
+    other = local.ask("fleet.call", _write("changed"), plan, page=page)
+    assert other["ok"] is False, other
+    assert local.calls.count("write_note") == before
+
+    done = local.ask("fleet.call", params, plan, page=page)
+    assert done["ok"] is True, f"{done}\n{local.logs()}"
+    assert f"wrote:own-{page}" in json.dumps(done)
+    again = local.ask("fleet.call", params, plan, page=page)
+    assert again["result"]["already_done"] is True, again
+    assert local.calls.count("write_note") == before + 1
+
+    entries = local.audited()
+    assert any("status=ok" in entry for entry in entries), entries
+
+
+@pytest.mark.spec("ARBORA-FLEET-R103.5")
+@pytest.mark.parametrize("page", [True, False], ids=["page", "secret"])
+def test_a_connector_believes_the_approval_of_the_local_person(
+    local: _Local, page: bool
+) -> None:
+    """The connector has no identity and no issuer; arbora signs the approved call."""
+    params = _wipe(f"/own-{page}")
+    asked: list[dict[str, Any]] = []
+
+    def known() -> bool:
+        asked.append(local.ask("fleet.call", params, page=page))
+        return asked[-1]["error"]["code"] not in {"UNAVAILABLE", "UNKNOWN_TOOL"}
+
+    _wait(known, timeout=120, what="the started connector")
+    assert asked[-1]["error"]["code"] == "CONFIRMATION_REQUIRED", asked[-1]
+    plan = asked[-1]["error"]["details"]["plan_ref"]
+    before = local.wiped()
+    done = local.ask("fleet.call", params, plan, page=page)
+    assert done["ok"] is True, f"{done}\n{local.logs()}"
+    assert local.wiped() == [*before, f"/own-{page}"]
+    again = local.ask("fleet.call", params, plan, page=page)
+    assert again["result"]["already_done"] is True, again
+    assert local.wiped() == [*before, f"/own-{page}"]
+    assert '"nonce"' not in (Path(local.stack["root"]) / "arbora.log").read_text()
+
+
+def _run(host: _Local, order: dict[str, Any]) -> str:
+    """The end of an agent run that makes one tool call and repeats what it was told."""
+    url, proof = f"{host.stack['url']}/a2a", host.stack["proof"]
+
+    def send(method: str, params: dict[str, Any]) -> dict[str, Any]:
+        body = {"jsonrpc": "2.0", "id": "1", "method": method, "params": params}
+        headers = {**proof, "Idempotency-Key": uuid.uuid4().hex}
+        answer = httpx.post(
+            url, json=body, headers=headers, timeout=120, trust_env=False
+        )
+        return dict(answer.json()["result"])
+
+    text = f"{TOOL_CALL_TRIGGER} {json.dumps(order)}"
+    message = {
+        "role": "user",
+        "messageId": uuid.uuid4().hex,
+        "parts": [{"kind": "text", "text": text}],
+    }
+    configuration = {"blocking": False}
+    sent = send("message/send", {"configuration": configuration, "message": message})
+    seen: dict[str, Any] = {}
+
+    def ended() -> bool:
+        seen.update(send("tasks/get", {"id": sent["id"]}))
+        return seen["status"]["state"] not in {"submitted", "working"}
+
+    _wait(ended, timeout=180, what="the agent run")
+    return json.dumps(seen).replace('\\"', '"')
+
+
+#: An ordinary write of arbora's own and a connector call that can not be undone.
+ASKED = {
+    "ordinary": (
+        "memory.write",
+        {"key": "from-a-run", "value": {"text": "kept"}, "scope": "principal"},
+        '"version":1',
+    ),
+    "destructive": ("fleet.call", _write("from-a-run"), "wrote:from-a-run"),
+    "connector": ("fleet.call", _wipe("/from-a-run"), '"wiped":"/from-a-run"'),
+}
+
+
+@pytest.mark.spec("ARBORA-OPS-R867.14")
+@pytest.mark.parametrize("kind", sorted(ASKED))
+def test_what_a_run_asks_for_is_decided_by_the_person_and_never_by_the_run(
+    local: _Local, kind: str
+) -> None:
+    op, params, proof = ASKED[kind]
+    before, written = local.calls.count("write_note"), int(kind == "destructive")
+    wiped = local.wiped()
+    key = f"run-{kind}"
+    call = {"op": op, "params": params, "idempotency_key": key}
+    asking = {**call, "require_plan": True}
+    held = _run(local, {"tool": "act", "with": asking})
+    assert "Do not repeat the call" in held, f"{held}\n{local.logs()}"
+    # The same call again, with the plan (over MCP a plan that was asked for says so).
+    call.update(execute=True, require_plan=True)
+    plan = PLAN.search(held)
+    assert plan is not None, f"{held}\n{local.logs()}"
+    waiting = json.dumps(local.ask("approvals.list", {"state": "pending"}))
+    item = re.search(r'"approval_id": "([^"]+)"', waiting)
+    assert item is not None, waiting
+    digest = re.search(r'"plan_digest": "([0-9a-f]{64})"', waiting)
+    assert digest is not None, waiting
+    decision = {
+        "approval_id": item[1],
+        "decision": "approved",
+        "plan_digest": digest[1],
+        "reason": "The note is wanted.",
+    }
+
+    by_run = {"op": "approvals.decide", "params": decision, "execute": True}
+    refused = _run(local, {"tool": "act", "with": {**by_run, "idempotency_key": key}})
+    assert "POLICY_DENIED" in refused or "PRINCIPAL_NOT_ALLOWED" in refused, refused
+    retry = {**call, "plan_ref": plan[0]}
+    waits = _run(local, {"tool": "act", "with": retry})
+    assert "approval_pending" in waits, waits
+    assert proof not in waits.replace(" ", ""), waits
+    by_secret = local.ask("approvals.decide", decision, page=False)
+    assert by_secret["ok"] is False, by_secret
+    assert local.calls.count("write_note") == before
+    assert local.wiped() == wiped
+
+    decided = local.ask("approvals.decide", decision)
+    assert decided["ok"] is True, f"{decided}\n{local.logs()}"
+    done = _run(local, {"tool": "act", "with": retry})
+    assert '"ok":true' in done.replace(" ", ""), f"{done}\n{local.logs()}"
+    assert proof in done.replace(" ", ""), done
+    assert local.calls.count("write_note") == before + written
+    assert local.wiped() == wiped + ["/from-a-run"] * int(kind == "connector")
+
+
+@pytest.mark.spec("ARBORA-OPS-R867.14")
+def test_a_run_keeps_its_own_notes_and_reports_without_a_question(
+    local: _Local,
+) -> None:
+    note = {"key": "found", "value": {"text": "own note"}, "scope": "run"}
+    call = {"op": "memory.write", "params": note, "execute": True}
+    kept = _run(local, {"tool": "act", "with": {**call, "idempotency_key": "n"}})
+    assert '"ok":true' in kept.replace(" ", ""), f"{kept}\n{local.logs()}"
+    lasting = {**call, "params": {**note, "scope": "principal"}}
+    held = _run(local, {"tool": "act", "with": {**lasting, "idempotency_key": "p"}})
+    assert "CONFIRMATION_REQUIRED" in held, held
+    # The engine answers both reports; what it refuses does not end the run.
+    report = {"skill_ref": "skill:demo", "skill_version": "1"}
+    report |= {"tried": "a", "expected": "b", "happened": "c"}
+    said = _run(local, {"tool": "skills_friction_report", "with": report})
+    assert '"state": "completed"' in said, f"{said}\n{local.logs()}"
+    assert "FRICTION_SKILL_UNKNOWN" in said, said
+    flag = {"target": "topic:demo", "kind": "missing", "observation": "it failed"}
+    said = _run(local, {"tool": "knowledge_flag", "with": flag})
+    assert '"state": "completed"' in said, f"{said}\n{local.logs()}"

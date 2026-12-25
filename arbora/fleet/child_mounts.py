@@ -32,6 +32,7 @@ from arbora.fleet.child_payload_bounds import (
 from arbora.fleet.fleet_capabilities import (
     require_fleet_capability,
 )
+from arbora.fleet.oauth_brokers import called_as_the_person
 from arbora.fleet.session_keys import (
     ambient_session_key,
 )
@@ -380,6 +381,13 @@ async def _notify_tools_changed(mcp) -> bool:
     return True
 
 
+def _no_answer(error: str) -> RuntimeError:
+    """The refusal of a page whose server gave no list; it names a slow server."""
+    slow = error.startswith("timeout")
+    why = "is slow: it did not answer in time" if slow else "probe failed"
+    return RuntimeError(f"MCP server {why}")
+
+
 class ChildMounts:
     """Mounts one child's tools on the host: the prefix map, forwarders, tool-list changes and the per-session notification queue."""
 
@@ -387,8 +395,6 @@ class ChildMounts:
         self,
         *,
         governed_fleet: _typing.Callable[[], _typing.Any],
-        always_load_servers: _typing.Any,
-        always_load_tool_specs: _typing.Any,
         auto_unload: _typing.Any,
         child_runtime_policies: _typing.Any,
         child_schema_refresh_errors: _typing.Any,
@@ -418,6 +424,7 @@ class ChildMounts:
         probe_prompts: _typing.Any,
         probe_skills: _typing.Any,
         relay_read: _typing.Any,
+        call_alone: _typing.Any,
         start_child: _typing.Any,
         store_aggregated_tools: _typing.Any,
         store_prefix_maps: _typing.Any,
@@ -428,8 +435,6 @@ class ChildMounts:
         prune_session_visibility: _typing.Any,
         tool_object: _typing.Any,
     ) -> None:
-        self._always_load_servers = always_load_servers
-        self._always_load_tool_specs = always_load_tool_specs
         self._auto_unload = auto_unload
         self._child_runtime_policies = child_runtime_policies
         self._child_schema_refresh_errors = child_schema_refresh_errors
@@ -460,6 +465,7 @@ class ChildMounts:
         self._probe_prompts = probe_prompts
         self._probe_skills = probe_skills
         self._relay_read = relay_read
+        self._call_alone = call_alone
         self._start_child = start_child
         self._store_aggregated_tools = store_aggregated_tools
         self._store_prefix_maps = store_prefix_maps
@@ -987,8 +993,8 @@ class ChildMounts:
 
         D-CDX-44: per-server singleflight. Multiple concurrent callers can
         legitimately request the SAME unmounted ``server_name`` at once (two
-        sessions calling ``load_tools`` back to back, two sessions racing the
-        ``ensure_always_loaded`` eager pass, ...). Without ownership, each
+        sessions calling ``load_tools`` back to back, two sessions racing to
+        mount it). Without ownership, each
         would independently observe ``server_name not in self.children`` and
         each would start its own child runtime — duplicate provider
         processes/connections, a registration race on the shared aggregation
@@ -1079,10 +1085,10 @@ class ChildMounts:
         self, server_name: str
     ) -> list[dict[str, _typing.Any]]:
         """Return one child's bounded tools through the served probe cache."""
-        require_fleet_capability("discover", self._fleet.config)
+        require_fleet_capability("discover")
         info = await self.probe_server(server_name)
         if info.get("error"):
-            raise RuntimeError("MCP server probe failed")
+            raise _no_answer(str(info["error"]))
         return await self._tool_rows().rows(server_name, info)
 
     async def delegate_server_tool(
@@ -1093,9 +1099,23 @@ class ChildMounts:
         arguments: dict[str, _typing.Any],
         timeout: float,
     ) -> _typing.Any:
-        """Invoke one original child tool through this served child pool."""
-        require_fleet_capability("delegate", self._fleet.config)
+        """Invoke one original child tool, on the connection that its server may use."""
+        require_fleet_capability("delegate")
         assert_bounded_delegated_value(arguments)
+        alone = called_as_the_person(self.load_catalog(), server_name)
+        call = {True: self._call_alone, False: self._call_shared}[alone]
+        result = await call(server_name, tool_name, arguments, timeout=timeout)
+        return child_result_payload(result)
+
+    async def _call_shared(
+        self,
+        server_name: str,
+        tool_name: str,
+        arguments: dict[str, _typing.Any],
+        *,
+        timeout: float,
+    ) -> _typing.Any:
+        """One tool call through the served child pool."""
         await self.mount_child(server_name)
         public_name = next(
             (
@@ -1107,16 +1127,15 @@ class ChildMounts:
         )
         if public_name is None:
             raise _fastmcp_exceptions.ToolError("MCP child tool is not available")
-        result = await asyncio.wait_for(
+        return await asyncio.wait_for(
             self.call_proxied_tool(public_name, arguments), timeout=timeout
         )
-        return child_result_payload(result)
 
     async def read_server_resource(
         self, *, server_name: str, uri: str, timeout: float
     ) -> dict[str, str]:
         """Read one text resource through this served child connection."""
-        require_fleet_capability("delegate", self._fleet.config)
+        require_fleet_capability("delegate")
         if not uri or len(uri.encode("utf-8")) > 8_192:
             raise _fastmcp_exceptions.ToolError("MCP resource URI is invalid")
         await self.mount_child(server_name)
@@ -1146,7 +1165,7 @@ class ChildMounts:
         timeout: float,
     ) -> dict[str, _typing.Any]:
         """Render one child prompt through this served child connection."""
-        require_fleet_capability("delegate", self._fleet.config)
+        require_fleet_capability("delegate")
         if not name or len(name.encode("utf-8")) > 1_024:
             raise _fastmcp_exceptions.ToolError("MCP prompt name is invalid")
         assert_bounded_delegated_value(arguments)
@@ -1209,47 +1228,6 @@ class ChildMounts:
             self._register_child_result(server_name, payload, tools, cfg)
         if self._catalog_state() is _catalog_machine.CatalogState.SNAPSHOT:
             self._catalog_event(_catalog_machine.CatalogEvent.CHILDREN_UP)
-
-    def always_load_tool_owner(self, spec: str) -> tuple[str | None, str | None]:
-        """Resolve one ``MCP_ALWAYS_LOAD_TOOLS`` entry to ``(server, original)``.
-
-        Two accepted forms (see ``AgentConfig.mcp_always_load_tools``):
-
-        * ``"<server>:<tool>"`` — server-qualified ORIGINAL tool name. Resolved
-          without consulting the derived prefix map, so a prefix that shifts
-          when a new server joins the catalog cannot silently break a
-          configured entry. ``original`` is the child's own tool name.
-        * ``"<prefix>__<tool>"`` — an aggregated prefixed name; the owner comes
-          from the reverse prefix map and ``original`` is ``None`` (the spec
-          IS the prefixed name).
-
-        Returns ``(None, None)`` for an entry that resolves to no known server.
-        """
-        text = str(spec or "").strip()
-        if not text:
-            return None, None
-        if ":" in text:
-            server, _, original = text.partition(":")
-            server = server.strip()
-            original = original.strip()
-            return (server or None), (original or None)
-        return self.server_for_prefixed(text), None
-
-    def prefixed_for_original(self, server_name: str, original: str) -> str | None:
-        """The aggregated prefixed name a child's ORIGINAL tool name maps to.
-
-        Only answerable once ``server_name`` is mounted (``tool_to_server`` is
-        populated by :meth:`_register_child_result`); returns ``None`` before
-        that, or when the child never registered a tool by that name.
-        """
-        for prefixed, entry in self.tool_to_server().items():
-            if entry == (server_name, original):
-                return prefixed
-        return None
-
-    def always_load_declared(self) -> bool:
-        """True when this multiplexer has any eager always-load declaration."""
-        return bool(self._always_load_servers or self._always_load_tool_specs)
 
     def server_for_prefixed(self, prefixed_name: str) -> str | None:
         """Resolve which child server owns a prefixed tool name, even before

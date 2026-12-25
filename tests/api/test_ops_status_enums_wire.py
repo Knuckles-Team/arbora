@@ -8,7 +8,7 @@ import pytest
 
 from arbora.api.ops.atlas import AtlasRunState, RunsListParams
 from arbora.api.ops.bundle import BundleUploadParams, BundleUploadPhase
-from arbora.api.ops.development_effects import EffectReceipt, EffectState
+from arbora.api.ops.development_effects import EffectReceipt
 from arbora.api.ops.graph_changes import GraphRecoverResult, GraphRecoverState
 from arbora.api.ops.policy import PolicyEntity, PolicyEntityState
 from arbora.api.ops.run_graph import ChildRunStatus, ExecutionChildRun
@@ -29,7 +29,6 @@ def test_enum_texts_are_the_old_literal_texts() -> None:
         "cancelled",
     ]
     assert [s.value for s in BundleUploadPhase] == ["begin", "chunk", "commit"]
-    assert [s.value for s in EffectState] == ["done", "absent"]
     assert [s.value for s in GraphRecoverState] == ["continue", "recover"]
     assert [s.value for s in PolicyEntityState] == ["active", "retired"]
     assert [s.value for s in ChildRunStatus] == ["unobserved"]

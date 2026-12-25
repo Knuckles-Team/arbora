@@ -1,8 +1,8 @@
 """The first answer of each configured server, one state machine per server (ARBORA-FLEET-R101.30.1).
 
 A server is asked once at the start. One that does not answer is ``silent``: it is asked
-again with a growing, bounded pause until it answers, is no longer served, or arbora
-stops. The onboarding waits here for both, on its own thread.
+again with a growing, bounded pause until it answers, is not to be asked any more, or
+arbora stops. One that is ``gone`` returns when its refused listener key was replaced. The onboarding waits here for both, on its own thread.
 """
 
 from __future__ import annotations
@@ -38,13 +38,14 @@ class AnswerEvent(StrEnum):
     ANSWER = "answer"
     NO_ANSWER = "no_answer"
     LEAVE = "leave"
+    RETURN = "return"
     STOP = "stop"
 
 
 _S, _E = AnswerState, AnswerEvent
 
 INITIAL = _S.ASKING
-TERMINALS = (_S.ANSWERED, _S.GONE, _S.STOPPED)
+TERMINALS = (_S.ANSWERED, _S.STOPPED)
 
 #: Every legal move. ``answer`` comes once the release of the server was checked.
 ANSWER_EDGES: Mapping[tuple[AnswerState, AnswerEvent], AnswerState] = MappingProxyType(
@@ -55,6 +56,8 @@ ANSWER_EDGES: Mapping[tuple[AnswerState, AnswerEvent], AnswerState] = MappingPro
         (_S.SILENT, _E.ANSWER): _S.ANSWERED,
         (_S.SILENT, _E.LEAVE): _S.GONE,
         (_S.SILENT, _E.STOP): _S.STOPPED,
+        (_S.GONE, _E.RETURN): _S.SILENT,
+        (_S.GONE, _E.STOP): _S.STOPPED,
     }
 )
 

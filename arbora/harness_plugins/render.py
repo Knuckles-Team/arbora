@@ -33,17 +33,24 @@ from arbora.harness_plugins.compose import (
     LocalDoor,
     RemoteDoor,
 )
+from arbora.security.secret_shapes import SECRET_SHAPES
 
 #: The hook runner of ``ARBORA-HARNESS-PLUGINS-R007``.
 RUNNER = "arbora plugin hook"
 HOOK_TIMEOUT_SECONDS = 10
 DESCRIPTION = "The arbora door: the ecosystem's operations, skills and agents, and a workstream shared across harnesses."
 
-_SECRET = re.compile(
-    r"(?i)(-----BEGIN [A-Z ]*PRIVATE KEY|\bgh[pousr]_[A-Za-z0-9]{20,}|\bsk-[A-Za-z0-9]{20,}"
-    r"|\bxox[abp]-[A-Za-z0-9-]{10,}|\"(client_secret|password|access_token|refresh_token)\"\s*:"
-    r"|\bBearer\s+[A-Za-z0-9._-]{16,})"
+#: A bundle may hold no key, and no field or cut-off block that belongs to one.
+_SECRET_PLACE = re.compile(
+    r"(?i)(-----BEGIN [A-Z ]*PRIVATE KEY"
+    r"|\"(client_secret|password|access_token|refresh_token)\"\s*:)"
 )
+
+
+def _holds_secret(text: str) -> bool:
+    return any(shape.search(text) for shape in (_SECRET_PLACE, *SECRET_SHAPES))
+
+
 _ABS_PATH = re.compile(
     r"(?<![\w:/.])(/(?:home|Users|var|tmp|root|mnt|srv|opt|etc)/[^\s\"'`)]+)"
 )
@@ -90,7 +97,7 @@ def check_tree(root: Path, *, allowed_urls: tuple[str, ...] = ()) -> None:
         text = path.read_text(encoding="utf-8", errors="replace")
         for url in allowed_urls:
             text = text.replace(url, "")
-        if _SECRET.search(text):
+        if _holds_secret(text):
             raise TreeRefused("SECRET_IN_BUNDLE", rel)
         match = _ABS_PATH.search(text)
         if match and not Path(match.group(1)).resolve().is_relative_to(root.resolve()):
@@ -448,7 +455,7 @@ def connector_recipe(registry: Sequence[Any]) -> str:
             "",
         ]
     text = "\n".join(lines)
-    if _SECRET.search(text):
+    if _holds_secret(text):
         raise TreeRefused("SECRET_IN_BUNDLE", RECIPE_FILE)
     return text
 

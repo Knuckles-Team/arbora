@@ -795,6 +795,39 @@ async def test_restart_budget_exhaustion_parks_child_as_failed():
     await runtime.aclose()
 
 
+@pytest.mark.spec("ARBORA-FLEET-R091")
+async def test_a_failed_child_is_tried_again_with_one_new_budget():
+    gone = ConnectionRefusedError("down")
+    connector = GenerationConnector([EchoSession(), *[gone] * 5, EchoSession()])
+    runtime = ChildRuntime(
+        "doomed",
+        {"max_concurrency": 2, "queue_timeout": 1, "max_restarts": 2},
+        connect=connector,
+        restart_backoff_base=0.01,
+        restart_backoff_cap=0.02,
+        confirmations=PlanConfirmations(),
+        config=RuntimeConfig(),
+    )
+    await runtime.start()
+    assert runtime.retry() is False  # it runs, so there is nothing to try
+    runtime.request_restart(reason="test crash")
+    await _wait_for(lambda: runtime.state == "failed")
+    assert connector.connects == 3
+
+    assert runtime.retry() is True
+    assert (runtime.state, runtime.retry()) == ("restarting", False)
+    await _wait_for(lambda: runtime.state == "failed")
+    assert connector.connects == 6  # the new budget has an end as well
+    with pytest.raises(MCPChildUnavailableError, match="fleet.server.enable"):
+        await runtime.call_tool("t", {})
+
+    assert runtime.retry() is True
+    result = await runtime.call_tool("t", {})
+    assert result.content[0].text.endswith(":t")
+    await runtime.aclose()
+    assert (runtime.state, runtime.retry()) == ("closed", False)
+
+
 async def test_zero_max_restarts_disables_auto_restart():
     connector = GenerationConnector([DeadPipeSession(), EchoSession()])
     runtime = ChildRuntime(
