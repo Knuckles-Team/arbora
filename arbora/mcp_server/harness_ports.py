@@ -60,7 +60,7 @@ def build_host_ports(
     from arbora.a2a.checkpoint import checkpoint_store
     from arbora.agent_host.harness_cycle import HostProbeProvider
     from arbora.agent_host.port_backends import TERMINALS
-    from arbora.agent_runs import decide_run, record_run_event
+    from arbora.agent_runs import decide_run, read_own_history, record_run_event
     from arbora.api.domain.agent_host.host_port_adapters import bind_host_ports
     from arbora.core.tool_work import tool_scope
     from arbora.current_plan_publication import publication_scope
@@ -102,6 +102,7 @@ def build_host_ports(
         "keepalive": partial(harness_host.keepalive, host.authority),
         "probe": HostProbeProvider(slot.current),
         "tool_scope": tool_scope,
+        "run_history": read_own_history,
     }
     if services is None:
         return bind_host_ports(**base, checkpoint_store=store, events=record_events)

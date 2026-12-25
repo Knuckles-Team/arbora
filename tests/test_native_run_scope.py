@@ -254,3 +254,31 @@ def test_native_scope_retains_exact_owner_graph(owner_graph: str | None) -> None
         owner = agent_runs.current_native_run(SimpleNamespace(run_id="run"))
         assert owner is not None
         assert owner.owner_graph == owner_graph
+
+
+@pytest.mark.spec("ARBORA-CAPACITY-R752.1")
+def test_a_run_that_another_run_starts_names_the_first_one_above_it() -> None:
+    from types import SimpleNamespace
+
+    from arbora.a2a.agent_start import ROOT_KEY
+    from arbora.a2a.authority import WorkItemA2AAuthority
+    from arbora.api.domain.a2a.models import A2AMessage, A2ARouteDecision
+
+    part = {"kind": "text", "text": "Do it."}
+    said = {"role": "user", "messageId": "m", "parts": [part]}
+
+    def admitted() -> dict[str, Any]:
+        return WorkItemA2AAuthority._metadata(
+            message=A2AMessage.model_validate(said),
+            context_id="c",
+            owner_ref="o",
+            request_digest="d",
+            decision=A2ARouteDecision(agent_name="arbora", selection_mode="named"),
+        )
+
+    assert ROOT_KEY not in admitted()
+    with scope(run_id="lead"):
+        assert admitted()[ROOT_KEY] == "lead"
+    below = SimpleNamespace(root_run="lead", limits=agent_runs.NO_LIMITS)
+    with scope(run_id="sub", definition=below):
+        assert admitted()[ROOT_KEY] == "lead"

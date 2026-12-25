@@ -164,10 +164,8 @@ def approval_ref_of(idempotency_key: str | None) -> str:
 MAX_SEALED_PLAN_BYTES = 16_384
 #: What a plan lease holds beside its binding and its gate.
 _SEALED = "sealed_params"
-#: Why a stored plan can not be shown: the key that sealed it is gone with its process.
-SEALED_BY_ANOTHER = (
-    "arbora has started again since this preview; preview the call again"
-)
+#: Why a stored plan can not be opened: the key that sealed it was replaced.
+SEALED_BY_ANOTHER = "arbora has another key since this preview; preview the call again"
 
 
 @dataclass(frozen=True, slots=True)
@@ -430,6 +428,11 @@ class EgPlanStore:
             raise ValueError("plan seal key must be 32 bytes")
         self._cipher = AESGCM(seal_key) if seal_key is not None else None
 
+    @property
+    def leases(self) -> Any:
+        """The engine's leases, for a reader of what became of a plan."""
+        return self._leases
+
     def _seal(self, plan_ref: str, params: Mapping[str, Any]) -> str:
         if self._cipher is None:
             raise RuntimeError("console plan seal key is unavailable")
@@ -445,6 +448,54 @@ class EgPlanStore:
         nonce = secrets.token_bytes(12)
         ciphertext = self._cipher.encrypt(nonce, raw, plan_ref.encode())
         return urlsafe_b64encode(nonce + ciphertext).decode("ascii")
+
+    def _sealed(
+        self,
+        plan_ref: str,
+        binding: PlanBinding,
+        params: Mapping[str, Any] | None,
+        gate: GateResolution | None,
+    ) -> dict[str, str]:
+        """The sealed arguments of a plan that is sent later without them."""
+        same = params is not None and params_digest(params) == binding.params_digest
+        if binding.confirm == "console":
+            if params is None or not same:
+                raise ValueError("console plan arguments do not match binding")
+            return {_SEALED: self._seal(plan_ref, params)}
+        asks = gate is not None and gate.asks
+        if params is None or not (same and asks and binding.asked_by_run):
+            return {}
+        return self._sealed_if_it_can_be(plan_ref, params)
+
+    def _sealed_if_it_can_be(
+        self, plan_ref: str, params: Mapping[str, Any]
+    ) -> dict[str, str]:
+        """Without a key, or when they are too large, the sender gives them again."""
+        if self._cipher is None:
+            return {}
+        try:
+            return {_SEALED: self._seal(plan_ref, params)}
+        except ValueError:
+            return {}
+
+    async def own_arguments(
+        self, plan_ref: str, caller: RequestCaller, op_id: str
+    ) -> dict[str, Any] | OpError | None:
+        """The arguments of the caller's own plan for a question of a run.
+
+        ``None`` when the plan keeps none or is not this caller's plan of ``op_id``.
+        """
+        grant = await self.grant_of(plan_ref, caller.tenant)
+        whose = (grant.get("principal"), grant.get("tenant"), grant.get("op_id"))
+        sealed = grant.get(_SEALED)
+        if whose != (caller.principal, caller.tenant, op_id):
+            return None
+        if not grant.get("asked_by_run") or not isinstance(sealed, str):
+            return None
+        try:
+            return self._open(plan_ref, sealed)
+        except (ValueError, TypeError, InvalidTag, Base64Error) as exc:
+            return _unopened(exc)
 
     def _open(self, plan_ref: str, sealed: str) -> dict[str, Any]:
         if self._cipher is None:
@@ -491,10 +542,7 @@ class EgPlanStore:
             grant.update(gate.as_grant())
             if gate.asks:
                 lifetime_ms = gate.expires_in_ms
-        if binding.confirm == "console":
-            if params is None or params_digest(params) != binding.params_digest:
-                raise ValueError("console plan arguments do not match binding")
-            grant[_SEALED] = self._seal(plan_ref, params)
+        grant.update(self._sealed(plan_ref, binding, params, gate))
         answer = await self._leases.issue(
             tenant=binding.tenant,
             lease_id=plan_ref,

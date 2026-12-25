@@ -39,9 +39,15 @@ from arbora.core.work_item_errors import NativeWorkItemRequired
 from arbora.run_origin import RunOriginRegistry
 from arbora.security.people import directory_people
 
-from .agent_start import AgentStartRefused, AgentStarts, admitted_definition
+from .agent_start import (
+    ROOT_KEY,
+    AgentStartRefused,
+    AgentStarts,
+    admitted_definition,
+)
 from .engine_principal import PRINCIPAL_UNKNOWN, acting_context
 from .held_output import held_metadata
+from .run_history import RunHistory
 from .run_lifecycle import (
     _MAX_OUTPUT_CHARS,
     _TERMINAL,
@@ -49,6 +55,7 @@ from .run_lifecycle import (
     RunLifecycle,
 )
 from .run_limit import RunLimit
+from .run_questions import open_questions
 from .task_projection import (
     _STATE_MAP,
     TaskProjection,
@@ -236,6 +243,14 @@ def _refuse_submission(refused: Any) -> None:
         raise AgentStartRefused(_START_REASONS[refused.code]) from refused
 
 
+def _root_part() -> dict[str, str]:
+    """The first run above a run that starts now; nothing when a person starts it."""
+    from arbora.agent_runs import root_run
+
+    root = root_run()
+    return {ROOT_KEY: root} if root else {}
+
+
 class WorkItemA2AAuthority:
     """A2A projection over AU's sole durable WorkItem and dispatch authorities."""
 
@@ -309,6 +324,8 @@ class WorkItemA2AAuthority:
         #: Writes the team records and applies the coordination decision at admission
         #: (ARBORA-OPS-R877); ``None`` until the host binds one.
         self.team: Any = None
+        #: Reads what became of a run's questions (ARBORA-A2A-R039); ``None`` shows none.
+        self.questions: Any = None
         self.runs = RunLifecycle(
             engine=lambda *a, **k: self._engine(*a, **k),
             executor=lambda: self._executor,
@@ -325,6 +342,13 @@ class WorkItemA2AAuthority:
             push=lambda: self.push,
             task_plan_config=lambda: self.task_plan_config,
             agents=self.agents,
+            history=RunHistory(
+                list_page=self._conversation_page,
+                reply=lambda *a, **k: self.projection._persisted_reply(*a, **k),
+                engine=lambda: self._engine()[0],
+                questions=lambda: self.questions,
+                config=config,
+            ),
         )
         self.projection = TaskProjection(
             work_item_id=lambda *a, **k: self._work_item_id(*a, **k),
@@ -507,6 +531,7 @@ class WorkItemA2AAuthority:
 
         protocol = native_stream_protocol()
         return {
+            **_root_part(),
             # Only the grant the verified admission bound; never message text.
             **work_item_grant_metadata(),
             **(
@@ -1211,6 +1236,7 @@ class WorkItemA2AAuthority:
             raise PermissionError("A2A caller changed during task read")
         task = self.project_held(item, task_id=task_id)
         await self._attach_run_usage(task, item, read_session)
+        await self._attach_questions(task, item, read_session)
         try:
             task.artifacts, held = await asyncio.to_thread(
                 self.projection._persisted_reply, task_id, item=item
@@ -1313,6 +1339,36 @@ class WorkItemA2AAuthority:
             limit=limit,
         )
 
+    def _conversation_page(
+        self, session: Any, context_id: str, *, cursor: str | None, limit: int
+    ) -> Any:
+        """One page of the caller's own runs in one conversation."""
+        return self._engine()[1].work_items.list(
+            tenant=session.tenant,
+            kind="orchestrator_task",
+            metadata_match={
+                "a2a_schema": _A2A_METADATA_SCHEMA,
+                "a2a_owner_ref": self._owner_ref(session),
+                "a2a_context_id": context_id,
+            },
+            cursor=cursor,
+            limit=limit,
+        )
+
+    async def _attach_questions(
+        self, task: A2ATask, item: dict[str, Any], session: Any
+    ) -> None:
+        """Say which questions to its person a finished run left open."""
+        task.metadata["arbora"].update(
+            await open_questions(self.questions, session, item)
+        )
+
+    async def _attach_all_questions(
+        self, tasks: list[A2ATask], rows: Any, session: Any
+    ) -> None:
+        for task, row in zip(tasks, rows, strict=True):
+            await self._attach_questions(task, row, session)
+
     def _project_list_row(self, row: Any, *, owner_ref: str) -> A2ATask:
         if not self._owned(row, owner_ref):
             raise RuntimeError("canonical WorkItem list crossed its authority scope")
@@ -1349,6 +1405,7 @@ class WorkItemA2AAuthority:
             page, limit, native_cursor
         )
         tasks = [self._project_list_row(row, owner_ref=owner_ref) for row in rows]
+        await self._attach_all_questions(tasks, rows, session)
         next_cursor = (
             self.projection._cursor(owner_ref, session.tenant, continuation)
             if continuation is not None

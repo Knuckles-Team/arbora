@@ -46,6 +46,8 @@ class HostedInvocation:
     background_services: tuple[Any, ...] = ()
     #: Whether the host still publishes the named components of its own.
     publication_waits: Callable[[str], bool] = lambda _name: False
+    #: Why a shipped agent is not in the library.
+    agents_missing: Callable[[], str] = lambda: "agent_not_set_up"
     #: Where the start of this process is (ARBORA-HOST-R051.1).
     start: ArboraStart = field(default_factory=ArboraStart)
     #: ``(method, params, tenant)`` to the decoded engine answer as the host service

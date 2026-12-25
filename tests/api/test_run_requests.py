@@ -9,6 +9,7 @@ from pydantic import ValidationError
 
 from arbora.api.domain.finance.money_operations import MONEY_OPERATIONS
 from arbora.api.invoke import invoke
+from arbora.api.invoke.asked_questions import AskedQuestions, QuestionState
 from arbora.api.invoke.autonomy import Verdict
 from arbora.api.invoke.eg_audit import EgAuditAdapter
 from arbora.api.invoke.gate_class import no_engine_answer
@@ -289,3 +290,92 @@ async def test_nothing_grave_can_be_marked_free(changes: dict[str, Any]) -> None
             **{"id": OP, "effect": Effect.WRITE, **changes},
             free_in_run=FreeInRun.ALWAYS,
         )
+
+
+@pytest.mark.spec("ARBORA-OPS-R867.22")
+async def test_the_plan_alone_sends_the_approved_call() -> None:
+    host = _Host()
+    ref = (await host.ask()).details["plan_ref"]
+    host.approve(ref)
+
+    async def send(params: dict[str, Any], who: Any = None) -> Any:
+        with agent_run(), bind_run_tool_subset((), "item-2"):
+            return await invoke(
+                host.op,
+                params,
+                who or caller(),
+                Surface.HTTP,
+                services=host.services,
+                plan_ref=ref,
+                idempotency_key="later",
+                require_plan=True,
+            )
+
+    other = await send({"subject": "another"})
+    assert other.code == "PLAN_MISMATCH"
+    foreign = await send({}, caller(principal="somebody-else"))
+    assert foreign.code == "PLAN_MISMATCH"
+    assert (await send({})).code == "OK"
+    await send({})
+    assert len(host.runtime.calls) == 1
+
+
+@pytest.mark.spec("ARBORA-OPS-R867.22")
+async def test_a_plan_that_no_run_asked_for_gives_no_arguments() -> None:
+    host = _Host()
+    ref = (await host.call(require_plan=True)).details["plan_ref"]
+    sent = await invoke(
+        host.op,
+        {},
+        caller(),
+        Surface.HTTP,
+        services=host.services,
+        plan_ref=ref,
+        idempotency_key="later",
+    )
+    assert sent.code == "PLAN_MISMATCH"
+    assert "sealed_params" not in host.leases.rows[ref]["grant"]
+
+
+@pytest.mark.spec("ARBORA-OPS-R867.23")
+async def test_the_asking_run_gets_the_line_of_a_call_that_another_run_sent() -> None:
+    host, lines = _Host(), []
+
+    async def write(_session: Any, item: str, event: Any) -> None:
+        lines.append((item, event["outcome"], event["answers"], event["op"]))
+
+    host.services.answered_calls.bind(write)
+    first = (await host.ask()).details["plan_ref"]
+    host.approve(first)
+    # The run that asked writes its own calls.
+    await host.call("item-1", plan_ref=first, require_plan=True)
+    assert lines == []
+    second = (await host.ask(name="b")).details["plan_ref"]
+    host.approve(second)
+    await host.call("item-2", "b", plan_ref=second, require_plan=True)
+    assert lines == [("item-1", "ok", approval_id_for(second), host.op)]
+
+
+@pytest.mark.spec("ARBORA-OPS-R867.21")
+async def test_the_state_of_a_question_is_one_word() -> None:
+    host = _Host()
+    ref = (await host.ask()).details["plan_ref"]
+    asked, wanted = AskedQuestions(host.leases), approval_id_for(ref)
+
+    async def state(run: str = "item-1", who: str = "") -> Any:
+        me = caller()
+        return await asked.state(me.tenant, who or me.principal, run, wanted)
+
+    assert await state() is QuestionState.OPEN
+    assert await state(run="item-2") is None
+    assert await state(who="somebody-else") is None
+    host.decide(ref, "revoked")
+    assert await state() is QuestionState.DENIED
+    host.approve(ref)
+    assert await state() is QuestionState.APPROVED
+    late = AskedQuestions(host.leases, clock_ms=lambda: 2**62)
+    me = caller()
+    at_end = await late.state(me.tenant, me.principal, "item-1", wanted)
+    assert at_end is QuestionState.EXPIRED
+    await host.call("item-2", plan_ref=ref, require_plan=True)
+    assert await state() is QuestionState.SENT

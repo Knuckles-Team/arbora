@@ -67,7 +67,9 @@ class ModelDoor:
     def _slot(self, endpoint: str, run: Any) -> AbstractAsyncContextManager[Any]:
         if self.slots is None:
             return nullcontext()
-        return self.slots.slot(endpoint, getattr(run, "run_id", None))
+        # A run and all runs below it are one in the line (ARBORA-CAPACITY-R752.1).
+        root = getattr(run, "root_run", None)
+        return self.slots.slot(endpoint, getattr(run, "run_id", None), root)
 
 
 async def _require_right() -> None:

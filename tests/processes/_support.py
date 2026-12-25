@@ -23,10 +23,18 @@ __all__ = [
     "PRINCIPAL",
     "Journal",
     "ProcessEngine",
+    "SeesTheTool",
     "main_run_task",
     "no_gate",
     "run_loop",
 ]
+
+
+class SeesTheTool:
+    """The fleet for a person who may see the one tool of :data:`PLAN`."""
+
+    async def catalog_item(self, _caller: Any, item_id: str) -> dict[str, Any] | None:
+        return {"id": item_id} if item_id == "fleet:tool:srv/fetch" else None
 
 
 class Journal:

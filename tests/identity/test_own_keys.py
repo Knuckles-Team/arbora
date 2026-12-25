@@ -24,6 +24,7 @@ from arbora.identity.own_keys import (
     OwnKeyUnavailable,
     RotationTooSoon,
     make_own_keys,
+    plan_seal_key,
     published_keys,
     replace_stolen_keys,
     rotate_signing_key,
@@ -76,7 +77,8 @@ def _accepted(token: str, public: dict[str, Any]) -> bool:
 # spec: ARBORA-IDENTITY-R056
 @pytest.mark.spec("ARBORA-IDENTITY-R056")
 def test_the_keys_are_made_once_and_closed_to_other_users(store: KeyFiles) -> None:
-    assert make_own_keys(store=store) == ["issuer-signing-keys", "web-session-key"]
+    made = ["issuer-signing-keys", "web-session-key", "plan-seal-key"]
+    assert make_own_keys(store=store) == made
     first = {path: store.get(path) for path in (ISSUER_KEY_RING_PATH, SESSION_KEY_PATH)}
     assert make_own_keys(store=store) == []
     assert first == {path: store.get(path) for path in first}
@@ -161,6 +163,7 @@ def test_after_a_rotation_the_old_key_signs_nothing_and_ends(store: KeyFiles) ->
 def test_nothing_made_with_a_stolen_key_is_accepted(store: KeyFiles) -> None:
     make_own_keys(store=store)
     old, cookie_key = _active(store)["active"], session_key(store)
+    sealed_with = plan_seal_key(store)
     rotate_signing_key(store, OVERLAP_SECONDS)
     second = _active(store)["active"]
     replace_stolen_keys(store)
@@ -168,6 +171,17 @@ def test_nothing_made_with_a_stolen_key_is_accepted(store: KeyFiles) -> None:
     assert not _accepted(_token(old), now) and not _accepted(_token(second), now)
     assert _accepted(_token(_active(store)["active"]), now)
     assert session_key(store) != cookie_key
+    assert plan_seal_key(store) != sealed_with
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R056.1")
+def test_the_key_of_held_calls_outlives_a_restart(store: KeyFiles) -> None:
+    """A person can approve a call today that a run sends after a restart."""
+    made = plan_seal_key(store)
+    assert len(made) == 32 and plan_seal_key(KeyFiles(store.root)) == made
+    (store.root / "plan-seal-key").unlink()
+    with pytest.raises(OwnKeyUnavailable, match="setup --new-keys"):
+        plan_seal_key(store)
 
 
 # spec: ARBORA-IDENTITY-R009.3

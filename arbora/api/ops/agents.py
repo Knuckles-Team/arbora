@@ -92,7 +92,9 @@ class RlmParams(Params):
     request: dict[str, Any]
 
 
-TaskState = Literal["queued", "pending_approval", "active", "done", "failed"]
+TaskState = Literal[
+    "queued", "pending_approval", "active", "open_questions", "done", "failed"
+]
 
 _TASK_STATE: Mapping[str, TaskState] = MappingProxyType(
     {
@@ -119,6 +121,17 @@ class MadeOf(Params):
     missing_skills: list[str] = Field(default_factory=list)
 
 
+class OpenQuestion(Params):
+    """One question of a finished run that is not done yet (ARBORA-A2A-R039)."""
+
+    approval_id: str = Field(min_length=1, max_length=256)
+    #: ``open`` waits for the person; ``approved`` was not sent yet.
+    state: Literal["open", "approved"]
+    op: str = Field(max_length=256)
+    server: str = Field(max_length=256)
+    tool: str = Field(max_length=256)
+
+
 class TaskRecord(Params, ForeignWords):
     """One agent task as list and get both serve it (ARBORA-OPS-R967)."""
 
@@ -131,6 +144,17 @@ class TaskRecord(Params, ForeignWords):
     run_id: str | None = Field(default=None, min_length=1, max_length=512)
     #: Set for a run that a person started from a template (ARBORA-BUILTIN-R096).
     template: MadeOf | None = None
+    #: What a finished run still waits for; its state is then ``open_questions``.
+    open_questions: list[OpenQuestion] = Field(default_factory=list, max_length=20)
+    #: The same as a sentence for the person.
+    message: str | None = Field(default=None, min_length=1, max_length=256)
+
+
+def _task_state(word: str, arbora: Mapping[str, Any]) -> str:
+    """A run that ended with an open question is not done."""
+    if word == "completed" and arbora.get("openQuestions"):
+        return "open_questions"
+    return _TASK_STATE.get(word, word)
 
 
 def task_record(task: Any) -> dict[str, Any]:
@@ -138,8 +162,7 @@ def task_record(task: Any) -> dict[str, Any]:
     body = task.model_dump(mode="json", by_alias=True)
     arbora = (body.get("metadata") or {}).get("arbora") or {}
     routing = arbora.get("routing") or {}
-    word = body["status"]["state"]
-    state = _TASK_STATE.get(word, word)
+    state = _task_state(body["status"]["state"], arbora)
     record = TaskRecord.model_validate(
         {
             "task_id": body["id"],
@@ -152,6 +175,8 @@ def task_record(task: Any) -> dict[str, Any]:
             ),
             "run_id": arbora.get("runId"),
             "template": arbora.get("template"),
+            "open_questions": arbora.get("openQuestions", []),
+            "message": arbora.get("message"),
         }
     )
     return record.model_dump(mode="json")

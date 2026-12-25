@@ -48,6 +48,8 @@ class RunCall(Params):
     #: The code of a call that was not done.
     error_code: str | None = None
     approval_id: str | None = None
+    #: The question whose approval this call used, also when another run sent it.
+    answers: str | None = None
     #: The person whose bypass answered a question of this call, so nobody was asked.
     bypass_of: str | None = None
     at_ms: int = Field(ge=0)
@@ -70,6 +72,7 @@ def project_call(payload: str) -> dict[str, Any]:
         outcome=CallEnding(kept["outcome"]),
         error_code=kept.get("error") or None,
         approval_id=kept.get("approval_id") or None,
+        answers=kept.get("answers"),
         bypass_of=kept.get("bypass_of") or None,
         at_ms=int(kept.get("at_ms") or 0),
     ).model_dump(mode="json")

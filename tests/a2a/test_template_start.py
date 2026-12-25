@@ -129,7 +129,7 @@ def person(**changes: Any) -> Any:
 
 def starts(store: Store, require: Callable[[str], None] | None = None) -> AgentStarts:
     held = AgentStarts()
-    held.bind(store.send, lambda: "process", bool, require or (lambda _name: None))
+    held.bind(store.send, lambda: "process", str, require or (lambda _name: None))
     return held
 
 

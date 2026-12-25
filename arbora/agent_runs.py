@@ -104,6 +104,10 @@ class NativeRunContext:
     planning_usage: dict[str, int] = field(default_factory=dict, repr=False)
     #: Why arbora ended the run, when it did: the harness hands on only a text.
     ended: list[RunEnded] = field(default_factory=list, repr=False)
+    #: Reads the earlier turns of the run's conversation (ARBORA-A2A-R040).
+    history: Any = field(default=None, repr=False)
+    #: The first run above this one; itself when no run started it.
+    root_run: str = ""
 
     def end(self, why: RunEnded) -> RunEnded:
         """Note why the run ends, for its record; the caller raises it."""
@@ -299,6 +303,17 @@ def _valid_native_claim(claim: Mapping[str, Any], session: GraphSession) -> bool
     )
 
 
+def root_run() -> str:
+    """The first run above the work of this context, or nothing outside a run."""
+    scope = NATIVE_RUN.get()
+    return "" if scope is None else scope.ownership.root_run
+
+
+def _root_of(definition: Any, run_id: str) -> str:
+    """The first run above ``run_id``, from its record or from here; else itself."""
+    return getattr(definition, "root_run", "") or root_run() or run_id
+
+
 @contextmanager
 def native_run_scope(
     *,
@@ -313,6 +328,7 @@ def native_run_scope(
     held_output: Any = None,
     tool_subset: tuple[str, ...] = (),
     definition: Any = None,
+    history: Any = None,
 ) -> Iterator[None]:
     """Bind only a claim obtained by the trusted A2A authority for this run."""
     # The run is owned by the session without the scopes that decide approvals.
@@ -335,6 +351,8 @@ def native_run_scope(
             tool_subset,
             definition,
             getattr(claim, "worker", None),
+            history=history,
+            root_run=_root_of(definition, run_id),
         )
     )
     token = NATIVE_RUN.set(scope)
@@ -346,6 +364,20 @@ def native_run_scope(
         # Context copies in child tasks share revocation, not an everlasting fence.
         scope.active = False
         NATIVE_RUN.reset(token)
+
+
+async def read_own_history(request: Any) -> str | None:
+    """The harness port ``run_history``: the earlier turns for the run of ``request``.
+
+    A step that the harness starts under another run id has none of its own.
+    """
+    scope = NATIVE_RUN.get()
+    owner = None if scope is None else scope.ownership
+    if owner is None or getattr(request, "run_id", None) != owner.run_id:
+        return None
+    if owner.history is None:
+        return None
+    return cast("str | None", await owner.history.of(current_native_run(request)))
 
 
 def _nothing_to_stop() -> None:

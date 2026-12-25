@@ -518,6 +518,14 @@ async def _intent_answer(name: str, verb: Any, kwargs: dict[str, Any]) -> Any:
         return {"ok": False, "error": {"code": code, "details": {"tool": name}}}
 
 
+def _answered_question(kwargs: Mapping[str, Any]) -> str | None:
+    """The approval item of the plan that a call sends back."""
+    from arbora.api.invoke.plan import approval_id_for
+
+    plan_ref = kwargs.get("plan_ref")
+    return approval_id_for(plan_ref) if isinstance(plan_ref, str) and plan_ref else None
+
+
 def _emit_native_intent_event(
     name: str,
     run_id: str,
@@ -544,6 +552,8 @@ def _emit_native_intent_event(
             "outcome": ending.value,
             "error": error.get("code") if isinstance(error, dict) else None,
             "approval_id": question,
+            # The question whose approval this call uses (ARBORA-OPS-R867.23).
+            "answers": _answered_question(kwargs),
             # Nobody was asked: the bypass of this person answered the question.
             "bypass_of": ", ".join(bypass_of),
             "at_ms": time.time_ns() // 1_000_000,
@@ -1157,9 +1167,12 @@ def _register_graph_tool_surface(
         host.runs.a2a.authority.agents.bind(
             invocation.engine_send,
             invocation.decision_principal,
-            partial(invocation.publication_waits, "shipped_agents"),
+            invocation.agents_missing,
             require_agent_connector,
         )
+        from arbora.a2a.run_questions import bind_questions
+
+        bind_questions(host.runs.a2a.authority, invocation.services)
         from arbora.a2a.held_output_source import bind_held_output
 
         # ARBORA-A2A-R022.1: a finished run's reply becomes a held output.

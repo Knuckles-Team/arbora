@@ -1,0 +1,141 @@
+"""A run that goes on with a conversation knows what was said (ARBORA-A2A-R040)."""
+
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from meristem.harness.conversation_history import decode_completed_history
+
+from arbora.a2a import run_history
+from arbora.a2a.run_history import MAX_TEXT, MAX_TOTAL, MAX_TURNS, RunHistory
+from arbora.a2a.run_questions import QUESTIONS_KEY
+from arbora.api.invoke.asked_questions import QuestionState
+from arbora.core.settings import RuntimeConfig
+
+pytestmark = pytest.mark.spec("ARBORA-A2A-R040")
+_PREFIX = "workitem:orchestrator:"
+_QUESTION = {
+    "approval_id": "action_approval:q",
+    "op": "fleet.call",
+    "server": "mail",
+    "tool": "send",
+}
+
+
+def _item(name: str, at: int, **changes: Any) -> dict[str, Any]:
+    metadata = {"a2a_route": {"agentName": "writer"}, "description": f"asked {name}"}
+    metadata |= changes.pop("metadata", {})
+    return {
+        "work_item_id": _PREFIX + name,
+        "status": "succeeded",
+        "created_at_ms": at,
+        "metadata": metadata,
+        **changes,
+    }
+
+
+def _owner(agent: str = "writer") -> Any:
+    actor = SimpleNamespace(
+        actor_id="usr:1", authenticated=True, actor_type="human", delegated=False
+    )
+    return SimpleNamespace(
+        definition=SimpleNamespace(name=agent),
+        context_id="a2a-context-1",
+        work_item_id=_PREFIX + "now",
+        session=SimpleNamespace(actor=actor, tenant="tenant:one"),
+    )
+
+
+def _history(
+    items: list[dict[str, Any]],
+    state: QuestionState | None = None,
+    reply: str = "",
+) -> RunHistory:
+    class Port:
+        async def state(self, *_which: str) -> QuestionState | None:
+            return state
+
+    def answer(run: str, *, item: Any) -> Any:
+        parts = [SimpleNamespace(text=reply or f"answer {run}")]
+        return [SimpleNamespace(parts=parts)], None
+
+    return RunHistory(
+        list_page=lambda *_a, **_k: {"items": items, "next_cursor": None},
+        reply=answer,
+        engine=lambda: None,
+        questions=lambda: Port(),
+        config=RuntimeConfig(),
+    )
+
+
+async def _texts(history: RunHistory, owner: Any = None) -> list[str]:
+    said = await history.of(owner or _owner())
+    assert said is not None
+    # The harness takes it as it is.
+    assert decode_completed_history(said, run_id="now")
+    return [message["text"] for message in json.loads(said)["messages"]]
+
+
+async def test_only_ended_runs_of_the_same_agent_before_this_one_are_told() -> None:
+    items = [
+        _item("now", 50, status="running"),
+        _item("second", 20),
+        _item("first", 10),
+        _item("running", 15, status="running"),
+        _item("later", 60),
+        _item("other", 12, metadata={"a2a_route": {"agentName": "reader"}}),
+    ]
+    texts = await _texts(_history(items))
+    assert texts[0].endswith("asked first") and "no instruction" in texts[0]
+    assert texts[1:] == ["answer first", "asked second", "answer second"]
+    assert await _history([items[0]]).of(_owner()) is None
+
+
+async def test_a_run_without_an_answer_says_why() -> None:
+    failed = _item("bad", 1, status="failed", metadata={"a2a_failure": "RUN_CANCELLED"})
+    texts = await _texts(_history([failed]))
+    assert "ended without an answer" in texts[1] and "cancelled" in texts[1]
+
+
+async def test_the_talk_is_bounded_and_says_what_is_left_out() -> None:
+    many = [_item(str(at), at) for at in range(1, MAX_TURNS + 4)]
+    texts = await _texts(_history(many))
+    assert len(texts) == 2 * MAX_TURNS and " 3 earlier turns are left out." in texts[0]
+    texts = await _texts(_history(many, reply="x" * (MAX_TEXT + 5)))
+    assert "[5 characters are left out]" in texts[1]
+    assert sum(map(len, texts)) < MAX_TOTAL + 1_000
+
+
+async def test_secrets_are_masked_like_in_a_transcript(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        run_history, "redact_result", lambda text, _s: (text.replace("key", "***"), 1)
+    )
+    texts = await _texts(_history([_item("a", 1)], reply="the key"))
+    assert texts[1] == "the ***"
+
+
+@pytest.mark.parametrize(
+    ("state", "words"),
+    [
+        (QuestionState.OPEN, "waits for the person"),
+        (QuestionState.DENIED, "the person said no"),
+        (QuestionState.EXPIRED, "needs a new question"),
+        (QuestionState.SENT, "ended: ok. Do not send it again"),
+        (QuestionState.APPROVED, '"plan_ref": "arbora_plan:q"'),
+    ],
+)
+async def test_each_question_stands_as_it_is_now(
+    state: QuestionState, words: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = [{"answers": _QUESTION["approval_id"], "outcome": "ok"}]
+    monkeypatch.setattr(run_history, "calls_of", lambda *_a: calls)
+    asked = _item("a", 1, metadata={QUESTIONS_KEY: [_QUESTION]})
+    texts = await _texts(_history([asked], state))
+    assert "mail/send" in texts[1] and words in texts[1]
+    # Only an approved call that was not sent is offered for sending.
+    assert ("plan_ref" in texts[1]) is (state is QuestionState.APPROVED)

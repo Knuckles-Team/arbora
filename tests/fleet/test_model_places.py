@@ -101,6 +101,29 @@ async def test_a_run_with_many_requests_does_not_keep_out_another_run() -> None:
 
 
 @pytest.mark.spec("ARBORA-CAPACITY-R752.1")
+async def test_a_lead_with_many_sub_agents_counts_as_one() -> None:
+    slots, order = _slots(2), []
+    asked = [("lead", "lead"), ("sub-1", "lead"), ("sub-2", "lead"), ("other", "other")]
+    ends = {run: asyncio.Event() for run, _root in asked}
+
+    async def ask(run: str, root: str) -> None:
+        async with slots.slot("m", run, root):
+            order.append(run)
+            await ends[run].wait()
+
+    tasks = [asyncio.create_task(ask(*pair)) for pair in asked]
+    await _settle()
+    assert order == ["lead", "sub-1"]
+    assert (slots.line_of("sub-2") or {})["position"] == 2
+    ends["lead"].set()
+    await _settle()
+    assert order[-1] == "other"
+    for end in ends.values():
+        end.set()
+    await asyncio.gather(*tasks)
+
+
+@pytest.mark.spec("ARBORA-CAPACITY-R752.1")
 async def test_a_place_goes_to_the_one_who_waits_and_not_to_a_newcomer() -> None:
     requests = _Requests(_slots(1))
     await requests.ask("first", "a")
@@ -243,16 +266,15 @@ async def test_a_run_and_its_sub_agents_count_as_one_run() -> None:
     asked: list[Any] = []
 
     class _Slots(ModelSlots):
-        def slot(self, endpoint: str, run: Any = None) -> Any:
-            asked.append((endpoint, run))
-            return super().slot(endpoint, run)
+        def slot(self, endpoint: str, run: Any = None, root: Any = None) -> Any:
+            asked.append((endpoint, run, root))
+            return super().slot(endpoint, run, root)
 
     gate: Any = _Limit(4)
-    door = ModelDoor(
-        _Slots(gate, ModelObservations()), run_of=lambda: SimpleNamespace(run_id="r1")
-    )
+    run = SimpleNamespace(run_id="r2", root_run="r1")
+    door = ModelDoor(_Slots(gate, ModelObservations()), run_of=lambda: run)
     async with door("m", TestModel()).place(), door("m", TestModel()).place():
-        assert asked == [("m", "r1"), ("m", "r1")]
+        assert asked == [("m", "r2", "r1")] * 2
 
 
 # --- several processes ---

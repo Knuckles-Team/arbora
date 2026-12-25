@@ -409,6 +409,13 @@ def web_sign_in(config: Any) -> bool:
     return complete(config)
 
 
+def kept_plan_seal_key() -> bytes:
+    """The installation's key for the arguments of held calls (ARBORA-IDENTITY-R056.1)."""
+    from .own_keys import plan_seal_key
+
+    return plan_seal_key()
+
+
 def issuer_public_keys() -> dict[str, Any] | None:
     """The public keys of arbora's own tokens; ``None`` when they can not be read.
 

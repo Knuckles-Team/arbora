@@ -27,6 +27,7 @@ from arbora.api.ops.approval_host import approvals_of
 from arbora.api.ops.approval_ports import ProcessKeyValues
 from arbora.api.ops.engine_calls import engine_send, unavailable
 from arbora.api.ops.run_steps import require_earlier_result, require_result
+from arbora.api.ops.tools_in_answers import require_seen_tools
 from arbora.api.registry import (
     AuditClass,
     Effect,
@@ -119,6 +120,7 @@ async def handle_process_plan(
     if not isinstance(plan, Mapping) or not plan.get("plan_digest"):
         raise unavailable("engine result malformed")
     premises = record.get("premises") or ()
+    await require_seen_tools(context, [plan, premises])
     return {
         "plan": dict(plan),
         "plan_digest": str(plan["plan_digest"]),

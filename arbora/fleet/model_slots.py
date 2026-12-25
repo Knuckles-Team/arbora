@@ -256,9 +256,11 @@ class ModelSlots:
             raise NoPlaceAtModel(ticket.endpoint, limit_s) from exc
 
     @asynccontextmanager
-    async def slot(self, endpoint: str, run: Hashable = None) -> AsyncIterator[None]:
-        """Hold one slot of ``endpoint`` for the length of one model request of ``run``."""
-        ticket = self._queue.ticket(endpoint, run)
+    async def slot(
+        self, endpoint: str, run: Hashable = None, root: Hashable = None
+    ) -> AsyncIterator[None]:
+        """Hold one slot of ``endpoint`` for one model request of ``run`` below ``root``."""
+        ticket = self._queue.ticket(endpoint, run, root)
         try:
             with _counted(endpoint, "waiting"):
                 await self._place(ticket)

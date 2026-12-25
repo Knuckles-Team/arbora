@@ -56,10 +56,10 @@ PORTS = {
     "caller": "unbound",
     "durable_run_events": "unbound",
     "active_child_input": "unbound",
-    "run_history": "unbound",
     "run_checkpoints": "unbound",
     "media_resolver": "unbound",
     "tool_scope": "reads",
+    "run_history": "reads",
 }
 
 

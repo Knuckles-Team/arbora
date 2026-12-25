@@ -142,7 +142,7 @@ async def test_run_binds_ports_and_starts_admitted_plan(
     main_shape: None,  # noqa: F811
     main_run_task: None,  # noqa: F811
 ) -> None:
-    from tests.processes._support import PLAN, ProcessEngine, run_loop
+    from tests.processes._support import PLAN, ProcessEngine, SeesTheTool, run_loop
 
     declare_question_kinds(
         monkeypatch, "process_plan", "branch_select", "decision_table_eval"
@@ -177,6 +177,7 @@ async def test_run_binds_ports_and_starts_admitted_plan(
     ctx.caller.session = person
     ctx.services.update(
         process_wait=wait,
+        fleet_gateway=SeesTheTool(),
         task_plan_model="model:one",
         process_question_schema=lambda _t, q: {"component_id": f"decide.schema.{q}"},
     )
@@ -214,7 +215,7 @@ async def test_run_binds_ports_and_starts_admitted_plan(
 async def test_run_refuses_before_any_step_when_a_prompt_is_missing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from tests.processes._support import PROMPTS, ProcessEngine
+    from tests.processes._support import PROMPTS, ProcessEngine, SeesTheTool
 
     declare_question_kinds(
         monkeypatch, "process_plan", "branch_select", "decision_table_eval"
@@ -224,7 +225,7 @@ async def test_run_refuses_before_any_step_when_a_prompt_is_missing(
     monkeypatch.setattr(processes, "engine_send", engine.send)
     params = {"workflow_id": "wf", "version": 2, "inputs": {}}
     ctx = context(key="k1")
-    ctx.services.update(task_plan_model="m")
+    ctx.services.update(task_plan_model="m", fleet_gateway=SeesTheTool())
     _bind_approvals(monkeypatch, ctx, None, engine)
     # An unresolved bound prompt refuses with its own code, before the ports bind.
     monkeypatch.delitem(PROMPTS, "prompt:ship")

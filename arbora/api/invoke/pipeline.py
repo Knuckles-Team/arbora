@@ -79,6 +79,7 @@ from arbora.api.invoke.pipeline_services import (
     _valid_key,
 )
 from arbora.api.invoke.plan import bind_plan
+from arbora.api.invoke.plan_arguments import with_planned_arguments
 from arbora.api.invoke.privacy import PERSISTED_FIELDS, mask_persisted_arguments
 from arbora.api.invoke.raised_refusals import (
     OperationRefused,
@@ -103,6 +104,7 @@ from arbora.api.invoke.steps import (
     freeze_claims,
     validate_params,
 )
+from arbora.api.invoke.tool_questions import about_every_tool
 from arbora.api.registry import (
     AuditClass,
     Effect,
@@ -601,6 +603,18 @@ def _arguments(
     except (TypeError, ValueError):
         return OpError("INVALID_ARGUMENT")
     return arguments
+
+
+async def _asked_arguments(
+    op: Any,
+    params: Mapping[str, Any],
+    caller: RequestCaller | None,
+    services: InvokeServices,
+    plan_ref: str | None,
+) -> Mapping[str, Any] | OpError:
+    """The validated arguments, completed from the caller's own plan (R867.22)."""
+    found = await with_planned_arguments(op, params, caller, services.plans, plan_ref)
+    return found if isinstance(found, OpError) else _arguments(op, found, services)
 
 
 async def _resolve(
@@ -1212,12 +1226,12 @@ def _require_source_block(op: Any, result: OpResult | OpError) -> OpResult | OpE
     return result
 
 
-def _static_refusal(op: Any, surface: Surface) -> OpError | None:
+def _static_refusal(op: Any, surface: Surface, params: Any) -> OpError | None:
     if not _effect_authority_valid(op.effect, op.confirm, op.principals):
         return OpError("UNAVAILABLE", {"reason": "invalid effect authority"})
     if surface not in op.surfaces:
         return OpError("SURFACE_NOT_ALLOWED")
-    return None
+    return about_every_tool(op.id, params)
 
 
 async def _input_hooks(
@@ -1308,7 +1322,7 @@ async def _prepared(
     op = services.registry.get(op_id)
     if op is None:
         return OpError("UNKNOWN_OP")
-    refused = _static_refusal(op, surface)
+    refused = _static_refusal(op, surface, params)
     if refused is not None:
         return refused
     params, envelope = split_envelope(op, params)
@@ -1319,7 +1333,9 @@ async def _prepared(
         nested=nested is not None,
         clients=person_clients(services.config),
     )
-    arguments = _arguments(op, params, services)
+    arguments = await _asked_arguments(
+        op, params, caller, services, options.get("plan_ref")
+    )
     if isinstance(arguments, OpError):
         return arguments
     resolved = await _resolve(op, arguments, caller, services)
@@ -1471,4 +1487,6 @@ async def invoke(
     if not isinstance(reserved, tuple):
         return reserved
     with connector_mark(asked=call.op.id == CALLED_TOOL_OPERATION):
-        return await _execute(call, *reserved)
+        answer = await _execute(call, *reserved)
+    await services.answered_calls.note(call, answer)
+    return answer

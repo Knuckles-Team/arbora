@@ -9,6 +9,7 @@ from types import MappingProxyType
 from typing import Any
 
 from arbora.api.domain.fleet.admission import AdmissionGate
+from arbora.api.invoke.answered_calls import AnsweredCalls
 from arbora.api.invoke.audit import EffectJournal
 from arbora.api.invoke.autonomy import AskVerdict
 from arbora.api.invoke.executor import (
@@ -298,6 +299,8 @@ class InvokeServices:
     standing: Any = None
     #: Says whether an approval item counts (ARBORA-OPS-R918.15); without one none does.
     approvals: Any = None
+    #: Writes an approved call into the record of the run that asked (R867.23).
+    answered_calls: AnsweredCalls = field(default_factory=AnsweredCalls)
 
     def __post_init__(self) -> None:
         self._cover_plan_gated_operations()

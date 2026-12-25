@@ -30,6 +30,8 @@ _RECORD_KEYS = {
     "error_code",
     "run_id",
     "template",
+    "open_questions",
+    "message",
 }
 
 

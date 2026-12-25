@@ -114,7 +114,9 @@ async def test_the_tool_ranking_question_is_sent_wrapped() -> None:
         principal=lambda: "principal:one",
     )
     with pytest.raises(_Stop):
-        await order(SimpleNamespace(tenant="tenant:one"), query="find a tool")
+        await order(
+            SimpleNamespace(tenant="tenant:one"), query="find a tool", tools=["s/t"]
+        )
     [(method, params)] = seen
     assert method == "Decide" and list(params) == ["request"]
 

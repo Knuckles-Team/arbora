@@ -12,7 +12,7 @@ from __future__ import annotations
 import asyncio
 from collections import OrderedDict
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any
 
@@ -49,12 +49,15 @@ __all__ = [
     "AgentStarts",
     "CheckedAgent",
     "admitted_definition",
+    "with_root",
 ]
 
 #: The key of the durable run record that names the definition the run was admitted with.
 DEFINITION_KEY = "a2a_agent_definition"
 #: The key that names the template of the run, its revision and what its pack lacked.
 TEMPLATE_KEY = "a2a_agent_template"
+#: The key that names the first run above a run that another run started.
+ROOT_KEY = "a2a_root_run"
 #: How many definitions are remembered as compared; a digest never changes its meaning.
 _REMEMBERED = 256
 
@@ -73,6 +76,13 @@ class CheckedAgent:
     limits: RunLimits = NO_LIMITS
     #: What the record of the run says about the template it was made from.
     template: Mapping[str, Any] | None = None
+    #: The first run above this one, which a person or a program started.
+    root_run: str = ""
+
+
+def with_root(checked: CheckedAgent, metadata: Mapping[str, Any]) -> CheckedAgent:
+    """The checked agent with the first run above it, as the durable record names it."""
+    return replace(checked, root_run=str(metadata.get(ROOT_KEY) or ""))
 
 
 class AgentStarts:
@@ -90,17 +100,17 @@ class AgentStarts:
         self,
         send: Send | None,
         principal: Callable[[], str] | None,
-        being_set_up: Callable[[], bool] = bool,
+        missing: Callable[[], str] = lambda: "agent_not_set_up",
         require_connector: Callable[[str], None] | None = None,
     ) -> None:
         """``principal`` names the process that publishes the shipped agents.
 
-        ``being_set_up`` says whether that process still publishes them.
+        ``missing`` says why one of them is not in the library.
         ``require_connector`` refuses a template whose connector arbora has not proven.
         """
         self._library.send = send
         self._principal = principal or str
-        self._being_set_up = being_set_up
+        self._missing = missing
         self.templates.use_check(require_connector)
 
     async def require_worker(self, caller: str, work_engine: Any = None) -> None:
@@ -197,9 +207,7 @@ class AgentStarts:
 
     def _absent(self, reserved: bool) -> str:
         """Why the library holds no entry of this name."""
-        if not reserved:
-            return "agent_not_found"
-        return "agent_being_set_up" if self._being_set_up() else "agent_not_set_up"
+        return self._missing() if reserved else "agent_not_found"
 
     async def _entry(
         self, name: str, tenant: str, *, reserved: bool

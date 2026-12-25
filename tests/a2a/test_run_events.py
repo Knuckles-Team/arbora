@@ -178,6 +178,7 @@ def test_a_run_gets_its_end_also_when_its_text_can_not_be_replaced(
         session=None,
         task_id=TASK,
         context_id="c",
+        run_id="run-1",
     )
     if lost is A2AEventFenceLost:
         with pytest.raises(A2AEventFenceLost):

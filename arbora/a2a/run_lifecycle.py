@@ -108,6 +108,11 @@ def _refusal_message(task_id: str, claim: Any, reason: str) -> dict[str, Any]:
     }
 
 
+def _note_of(failure: str | None, note: dict[str, Any] | None) -> dict[str, Any] | None:
+    """What the last event of a run says beside its state."""
+    return _failure_note(failure) or note or None
+
+
 def _failure_note(reason: str | None) -> dict[str, str] | None:
     from .event_log import FAILURE_KEY
 
@@ -217,8 +222,11 @@ class RunLifecycle:
         push: _Callable[[], Any],
         task_plan_config: _Callable[[], Any],
         agents: Any,
+        history: Any = None,
     ) -> None:
         self._engine = engine
+        #: Reads the earlier turns of a conversation (ARBORA-A2A-R040).
+        self._history = history
         self._get_executor = executor
         self._held_output_refs = held_output_refs
         self._get_clock = clock
@@ -256,7 +264,7 @@ class RunLifecycle:
         """
         from arbora import work_items
 
-        from .agent_start import DEFINITION_KEY, AgentStartRefused
+        from .agent_start import DEFINITION_KEY, AgentStartRefused, with_root
         from .template_start import route_of
         from .tool_subset import selected_tools_of
 
@@ -268,7 +276,7 @@ class RunLifecycle:
         checked = await self._agents.check_route(
             route_of(metadata, agent_name), str(session.tenant), admitted=admitted
         )
-        return selected_tools_of(item or {}), checked
+        return selected_tools_of(item or {}), with_root(checked, metadata)
 
     async def _execute_claimed_run(
         self,
@@ -375,6 +383,7 @@ class RunLifecycle:
                 held_output=self._held_refs(task_id, session),
                 tool_subset=subset,
                 definition=definition,
+                history=self._history,
             )
         )
         if native:
@@ -617,6 +626,7 @@ class RunLifecycle:
             session=session,
             task_id=task_id,
             context_id=context_id,
+            run_id=task_id,
         )
         await self._commit_outcome(
             worker or work_engine,
@@ -777,6 +787,7 @@ class RunLifecycle:
             # The run belongs to whoever claims it next; this worker writes nothing more.
             logger.warning("A2A run %s lost its lease and stopped here", item_id)
             return attempt.usage
+        own = run_id or task_id
         await self._publish_outcome(
             item_id,
             claim,
@@ -785,6 +796,7 @@ class RunLifecycle:
             session=session,
             task_id=task_id,
             context_id=context_id,
+            run_id=own,
         )
         await self._commit_outcome(
             worker or work_engine,
@@ -795,7 +807,7 @@ class RunLifecycle:
             error_ref=attempt.error_ref,
             task_id=task_id,
             context_id=context_id,
-            completion_kwargs=self._completion_kwargs(attempt.usage, run_id or task_id),
+            completion_kwargs=self._completion_kwargs(attempt.usage, own),
         )
         return attempt.usage
 
@@ -826,6 +838,7 @@ class RunLifecycle:
         session: Any,
         task_id: str,
         context_id: str,
+        run_id: str,
     ) -> None:
         """Write the reply and the final event of one finished attempt."""
         reply = attempt.reply
@@ -852,7 +865,23 @@ class RunLifecycle:
             state=_END_STATE.get(attempt.outcome, "failed"),
             final=True,
             failure=attempt.failure,
+            note=await self._questions_note(item_id, session, run_id, attempt),
         )
+
+    async def _questions_note(
+        self, item_id: str, session: Any, run_id: str, attempt: Any
+    ) -> dict[str, Any]:
+        """The questions that a finished run leaves to its person (ARBORA-A2A-R039)."""
+        from arbora.security.session import use_session
+
+        from .run_questions import questions_note
+
+        if attempt.outcome != "succeeded":
+            return {}
+        actor = {"principal": session.actor.actor_id, "tenant": session.tenant}
+        item = {"work_item_id": item_id, "submitter": actor}
+        with use_session(session):
+            return await questions_note(lambda: self._engine()[0], item, run_id)
 
     async def _stoppable_attempt(
         self,
@@ -1100,6 +1129,7 @@ class RunLifecycle:
         final: bool = False,
         reply: str | None = None,
         failure: str | None = None,
+        note: dict[str, Any] | None = None,
     ) -> None:
         """Write one A2A-visible run event under the run's lease fence."""
         if self._get_events() is not None:
@@ -1113,6 +1143,7 @@ class RunLifecycle:
                 final=final,
                 reply=reply,
                 failure=failure,
+                note=note,
             )
         if final and self._get_push() is not None:
             await self._push_terminal(item_id, task_id)
@@ -1145,6 +1176,7 @@ class RunLifecycle:
         final: bool,
         reply: str | None,
         failure: str | None,
+        note: dict[str, Any] | None = None,
     ) -> None:
         draft: dict[str, Any] = {
             "task_id": task_id,
@@ -1161,7 +1193,7 @@ class RunLifecycle:
                 "parts": [{"kind": "text", "text": reply}],
             }
         await self._get_events().publish(
-            item_id, draft, claim=claim, metadata=_failure_note(failure)
+            item_id, draft, claim=claim, metadata=_note_of(failure, note)
         )
 
     def _run_observer(

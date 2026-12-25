@@ -1,7 +1,8 @@
 """The keys that arbora makes for itself, in one place (ARBORA-IDENTITY-R056).
 
-Two keys belong to an installation: the ring that signs arbora's own tokens for connectors,
-and the key that seals the browser's sign-in cookie. Both lie in the vault when one is
+Three keys belong to an installation: the ring that signs arbora's own tokens for
+connectors, the key that seals the browser's sign-in cookie, and the key that seals the
+arguments of a call that waits for a person. They lie in the vault when one is
 configured, and otherwise in files that only arbora's user can read. ``arbora-identity
 setup`` or the first start makes them once, and ``arbora-identity rotate`` replaces the
 signing key. A key that is gone stops with a sentence and is never replaced in silence.
@@ -28,6 +29,7 @@ from .issuer import ISSUER_KEY_RING_PATH
 
 __all__ = [
     "OVERLAP_SECONDS",
+    "PLAN_SEAL_KEY_PATH",
     "SESSION_KEY_PATH",
     "KeyFiles",
     "KeyStore",
@@ -35,6 +37,7 @@ __all__ = [
     "RotationTooSoon",
     "make_own_keys",
     "own_key_store",
+    "plan_seal_key",
     "public_part",
     "published_keys",
     "replace_stolen_keys",
@@ -44,6 +47,8 @@ __all__ = [
 ]
 
 SESSION_KEY_PATH = "arbora/identity/web-session-key"
+#: Kept, because a restart must not lose a call that a person has approved.
+PLAN_SEAL_KEY_PATH = "arbora/identity/plan-seal-key"
 _PRIVATE_MEMBERS = frozenset({"d", "p", "q", "dp", "dq", "qi", "oth", "k"})
 #: How long the key before the present one still checks tokens. They live 300 seconds; the
 #: rest is for a connector that keeps the public keys for a while.
@@ -198,7 +203,7 @@ def _new_key(path: str) -> str:
 
 
 def make_own_keys(
-    paths: Iterable[str] = (ISSUER_KEY_RING_PATH, SESSION_KEY_PATH),
+    paths: Iterable[str] = (ISSUER_KEY_RING_PATH, SESSION_KEY_PATH, PLAN_SEAL_KEY_PATH),
     *,
     store: KeyStore | None = None,
     again: bool = False,
@@ -269,14 +274,10 @@ def _required(store: KeyStore, path: str) -> str:
     return held
 
 
-def session_key(store: KeyStore) -> str:
-    """The key that seals the browser's sign-in cookie.
-
-    Raises:
-        OwnKeyUnavailable: it is missing or no key of 32 bytes.
-    """
-    held = _required(store, SESSION_KEY_PATH).strip()
-    unfit = f"The key web-session-key in {_place(store)} is not a key of 32 bytes."
+def _of_32_bytes(store: KeyStore, path: str) -> str:
+    held = _required(store, path).strip()
+    name = path.rsplit("/", 1)[-1]
+    unfit = f"The key {name} in {_place(store)} is not a key of 32 bytes."
     try:
         size = len(base64.urlsafe_b64decode(held))
     except ValueError:
@@ -284,6 +285,26 @@ def session_key(store: KeyStore) -> str:
     if size != 32:
         raise OwnKeyUnavailable(unfit)
     return held
+
+
+def session_key(store: KeyStore) -> str:
+    """The key that seals the browser's sign-in cookie.
+
+    Raises:
+        OwnKeyUnavailable: it is missing or no key of 32 bytes.
+    """
+    return _of_32_bytes(store, SESSION_KEY_PATH)
+
+
+def plan_seal_key(store: KeyStore | None = None) -> bytes:
+    """The key that seals the arguments of a held call; made at the first use.
+
+    Raises:
+        OwnKeyUnavailable: it was lost, is no key of 32 bytes, or can not be written.
+    """
+    store = store or own_key_store()
+    make_own_keys((PLAN_SEAL_KEY_PATH,), store=store)
+    return base64.urlsafe_b64decode(_of_32_bytes(store, PLAN_SEAL_KEY_PATH))
 
 
 def published_keys(
@@ -343,9 +364,11 @@ def replace_stolen_keys(store: KeyStore) -> str:
     """Put new keys in force at once and answer the id of the signing key.
 
     Nothing of the old ones stays, so no token and no sign-in cookie made with them is
-    accepted any more. A damaged or missing key is replaced as well.
+    accepted any more, and a held call has to be sent again with its arguments. A damaged
+    or missing key is replaced as well.
     """
     fresh = _new_signing_key()
     store.set(ISSUER_KEY_RING_PATH, json.dumps({"active": fresh}))
     store.set(SESSION_KEY_PATH, _new_key(SESSION_KEY_PATH))
+    store.set(PLAN_SEAL_KEY_PATH, _new_key(PLAN_SEAL_KEY_PATH))
     return str(fresh["kid"])

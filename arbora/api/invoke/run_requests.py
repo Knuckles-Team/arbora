@@ -43,7 +43,8 @@ logger = logging.getLogger(__name__)
 RUN_WAITS = (
     "A person decides about this call; the question is in front of them. Do not repeat "
     "the call and do not change it to get round the question. Go on with other work, or "
-    "say what waits and end. After the approval send the same call with this plan_ref."
+    "say what waits and end. After the approval send the call with this plan_ref; the "
+    "plan has the arguments, so leave them out."
 )
 
 _FREE: Mapping[FreeInRun, Callable[[Mapping[str, Any]], bool]] = MappingProxyType(

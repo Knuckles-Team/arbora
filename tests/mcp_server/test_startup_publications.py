@@ -152,18 +152,21 @@ def test_a_built_in_agent_says_that_it_is_being_set_up() -> None:
     async def empty(*_args: Any) -> None:
         return None
 
-    waits = [True]
+    publications, publisher = _publications(), Publisher(10**6)
     starts = AgentStarts()
-    starts.bind(empty, lambda: "process", lambda: waits[0])
+    starts.bind(empty, lambda: "process", publications.agents_missing)
 
     async def reason() -> str:
         with pytest.raises(AgentStartRefused) as refused:
             await starts.check("arbora", "tenant")
         return refused.value.reason
 
-    assert asyncio.run(reason()) == "agent_being_set_up"
-    waits[0] = False
     assert asyncio.run(reason()) == "agent_not_set_up"
+    publications.add("shipped_agents", publisher.publish, publisher.owed)
+    assert asyncio.run(reason()) == "agent_being_set_up"
+    asyncio.run(publications.run(lambda: publisher.tries >= 3))
+    # The third failure is no matter of a moment: the refusal says where to look.
+    assert asyncio.run(reason()) == "agent_set_up_fails"
 
 
 def test_a_deployment_is_not_assembled_from_a_library_that_is_not_there_yet() -> None:

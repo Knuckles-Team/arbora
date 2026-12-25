@@ -2,6 +2,7 @@
 
 The queue holds what waits in this process. A place that frees is given to the chosen one
 directly: the run with the fewest requests under way comes first, then the earlier one.
+A run counts together with every run below it.
 """
 
 from __future__ import annotations
@@ -31,8 +32,10 @@ class Ticket:
     """One request that waits for a place, or holds one."""
 
     endpoint: str
-    run: Hashable
+    #: What counts as one in the line: the first run above the one that asks.
+    root: Hashable
     number: int
+    run: Hashable = None
     since: float = field(default_factory=time.monotonic)
     given: asyncio.Event = field(default_factory=asyncio.Event)
 
@@ -46,10 +49,11 @@ class PlaceQueue:
         self._waiting: list[Ticket] = []
         self._held: dict[str, Counter[Hashable]] = {}
 
-    def ticket(self, endpoint: str, run: Hashable) -> Ticket:
-        """A ticket for ``run``; a call outside of every run stands for itself."""
+    def ticket(self, endpoint: str, run: Hashable, root: Hashable = None) -> Ticket:
+        """A ticket for ``run`` below ``root``; a call outside of every run stands for itself."""
         number = next(self._numbers)
-        return Ticket(endpoint, ("alone", number) if run is None else run, number)
+        one = next(filter(None, (root, run)), ("alone", number))
+        return Ticket(endpoint, one, number, run)
 
     def set_pool(self, endpoint: str, pool: Pool) -> None:
         self._pools[endpoint] = pool
@@ -63,7 +67,7 @@ class PlaceQueue:
         return sorted(mine, key=self._turn)
 
     def _turn(self, ticket: Ticket) -> tuple[int, int]:
-        under_way = self._held.get(ticket.endpoint, Counter())[ticket.run]
+        under_way = self._held.get(ticket.endpoint, Counter())[ticket.root]
         return under_way, ticket.number
 
     def wait(self, ticket: Ticket) -> None:
@@ -76,7 +80,7 @@ class PlaceQueue:
         """Give every place that is free to the ticket whose turn it is."""
         while (chosen := self._next()) is not None:
             self._waiting.remove(chosen)
-            self._held.setdefault(chosen.endpoint, Counter())[chosen.run] += 1
+            self._held.setdefault(chosen.endpoint, Counter())[chosen.root] += 1
             chosen.given.set()
 
     def _next(self) -> Ticket | None:
@@ -102,7 +106,7 @@ class PlaceQueue:
         elif ticket.given.is_set():
             ticket.given.clear()
             held = self._held[ticket.endpoint]
-            held[ticket.run] -= 1
+            held[ticket.root] -= 1
             held += Counter()  # drops the runs without a request under way
         self.give()
 

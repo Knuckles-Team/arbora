@@ -35,6 +35,8 @@ AGENTS = "shipped_agents"
 #: The pause before a failed publication is tried again, and its bound, in seconds.
 FIRST_PAUSE_S = 5.0
 LONGEST_PAUSE_S = 300.0
+#: After so many failed tries nobody is told any more that it takes only a moment.
+TRIES_FOR_A_MOMENT = 3
 
 
 @dataclass(slots=True)
@@ -89,6 +91,13 @@ class StartupPublications:
         """Whether ``name`` is still being published, so its reader asks again later."""
         item = self._items.get(name)
         return item is not None and not item.finished and item.owed() > 0
+
+    def agents_missing(self) -> str:
+        """Why a shipped agent is not there, as a reason of ``AgentStartRefused``."""
+        if not self.waits_for(AGENTS):
+            return "agent_not_set_up"
+        failed = self._items[AGENTS].tries >= TRIES_FOR_A_MOMENT
+        return "agent_set_up_fails" if failed else "agent_being_set_up"
 
     async def run(self, should_stop: Callable[[], bool]) -> None:
         """Publish everything side by side; each one is tried until it is there."""
@@ -171,6 +180,7 @@ def _with_startup_publications(
     publications.add(AGENTS, agents, report.owed)
     bound["shipped_agents"] = report
     bound["publication_waits"] = publications.waits_for
+    bound["agents_missing"] = publications.agents_missing
     return bound, publications
 
 

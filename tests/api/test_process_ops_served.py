@@ -23,6 +23,7 @@ from tests.pin_lag.test_host_ports_pin_lag import main_shape  # noqa: F401
 from tests.processes._support import (
     PLAN,
     PROMPTS,
+    SeesTheTool,
     advisory,
     decide_record,
     main_run_task,  # noqa: F401
@@ -167,6 +168,16 @@ def stack(monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setattr(
         request_identity, "session_scopes", lambda: frozenset(known()) | set(SCOPES)
     )
+    import tests.test_served_operation_api as harness
+
+    compose_host = harness.compose_served_invocation
+
+    def with_fleet(*, bindings: Any, **kwargs: Any) -> Any:
+        return compose_host(
+            bindings={**bindings, "fleet_gateway": SeesTheTool()}, **kwargs
+        )
+
+    monkeypatch.setattr(harness, "compose_served_invocation", with_fleet)
     return confirmable_invocation(monkeypatch)
 
 

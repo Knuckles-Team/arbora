@@ -22,6 +22,7 @@ _TEXT: Mapping[str, str] = MappingProxyType(
         "agent_not_found": "There is no agent with this name.",
         "agent_not_set_up": "This built-in agent is not set up in this workspace, so it can not run.",
         "agent_being_set_up": "Arbora is still setting up this built-in agent. Try again in a moment.",
+        "agent_set_up_fails": "Arbora can not set up this built-in agent at the moment and keeps trying. An operator finds the cause under `publications` in /health/ready and in the log of arbora.",
         "agent_removed": "This agent was removed, so it can not run.",
         "agent_changed": "This name belongs to a built-in agent, which runs only as arbora ships it. Save your version under a new name.",
         "agent_name_not_exact": "This is not the exact name of a built-in agent. Use the name as it is listed.",
@@ -60,6 +61,7 @@ _SENTENCES: Mapping[str, str] = MappingProxyType(
 _OTHER_CODES: Mapping[str, tuple[str, Mapping[str, Any]]] = MappingProxyType(
     {
         "agent_being_set_up": ("UNAVAILABLE", {"retry_after_s": 1}),
+        "agent_set_up_fails": ("UNAVAILABLE", {"retry_after_s": 300}),
         "agent_check_unavailable": ("UNAVAILABLE", {"retry_after_s": 5}),
         "arbora_may_not_ask": ("UNAVAILABLE", {}),
     }
