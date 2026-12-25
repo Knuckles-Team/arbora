@@ -148,8 +148,8 @@ One approval covers one call with exactly its arguments, and is used once.
 - A document in ERPNext counts as a payment unless it is an address, a contact, a customer,
   an event, a lead, a note or a to-do.
 - Any other write counts as a payment when its arguments hold an IBAN, or an amount together
-  with its currency. Reviewed bookkeeping tools are excepted, for example an entry in a
-  household book or the value of a sales opportunity: they pay nothing.
+  with its currency. Reviewed bookkeeping tools of the released connectors are excepted, for
+  example an entry in a household book or the value of a sales opportunity: they pay nothing.
 - A raw request, a query language or a command asks each time unless the tool only reads. A shell, code
   and a browser never count as reading.
 
