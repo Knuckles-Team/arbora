@@ -380,6 +380,13 @@ def served_engine_address(settings: RuntimeConfig) -> str:
     )
 
 
+#: Written before each start, so that the words of an earlier engine are not quoted.
+_START_MARK = b"--- arbora starts the engine ---\n"
+_LOG_TAIL = 64 * 1024
+#: A long unbroken word can be a key of any kind; the words of an error are shorter.
+_KEY_LIKE = re.compile(r"[A-Za-z0-9_+=-]{24,}")
+_COLOUR = re.compile(r"\x1b\[[0-9;]*m")
+
 _OTHER_STORE = "ENGINE_STORE_DIFFERS"
 _PORT_TAKEN = "ENGINE_PORT_TAKEN"
 #: Refusals that already name the setting that solves them.
@@ -625,6 +632,8 @@ def _spawn_engine(
     ]
     _mark_store_open(config)
     with open(engine_lock.engine_log_path(endpoint.address), "ab") as log:
+        log.write(_START_MARK)
+        log.flush()
         process = subprocess.Popen(  # noqa: S603  # nosec B603 - fixed argv
             command,
             stdin=subprocess.DEVNULL,
@@ -655,6 +664,31 @@ def _port_is_taken(port: int) -> bool:
     return False
 
 
+def _quoted(said: str) -> str:
+    return f' and said "{said}"' if said else ""
+
+
+def _last_words(endpoint: EngineEndpoint) -> str:
+    """What the engine said last about its own fault, without any secret in it.
+
+    The log is shared by every start on this address, so only the text after the last
+    mark counts. An engine that names no error is quoted with its last line.
+    """
+    from arbora.api.invoke.screening import default_output_redactor
+    from arbora.deployment import engine_lock
+
+    path = engine_lock.engine_log_path(endpoint.address)
+    if not path.exists():
+        return ""
+    with path.open("rb") as log:
+        log.seek(max(0, log.seek(0, os.SEEK_END) - _LOG_TAIL))
+        text = log.read().rpartition(_START_MARK)[2].decode(errors="replace")
+    lines = [_COLOUR.sub("", line).strip() for line in text.splitlines()]
+    named = [line for line in lines if line.startswith("error:")]
+    said = next(iter([*named, *filter(None, reversed(lines))]), "")
+    return _KEY_LIKE.sub("[redacted]", str(default_output_redactor(said)[0]))[:300]
+
+
 def _ended_early(endpoint: EngineEndpoint, status: int) -> EngineRefusal:
     """Why an engine that arbora started ended before it answered."""
     port = int(endpoint.address.rpartition(":")[2])
@@ -666,7 +700,8 @@ def _ended_early(endpoint: EngineEndpoint, status: int) -> EngineRefusal:
         )
     return EngineRefusal(
         "ENGINE_START_TIMEOUT",
-        f"the engine exited with status {status} while starting",
+        f"the engine exited with status {status} while starting"
+        f"{_quoted(_last_words(endpoint))}",
     )
 
 

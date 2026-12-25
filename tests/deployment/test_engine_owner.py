@@ -342,3 +342,37 @@ def test_a_taken_port_is_named_with_the_setting_that_solves_it(
 @pytest.mark.spec("ARBORA-DEPLOY-R018.11")
 def test_the_default_port_is_never_given_to_an_outgoing_connection() -> None:
     assert 1024 <= composition.DEFAULT_ENGINE_PORT < 32768
+
+
+@pytest.mark.spec("ARBORA-DEPLOY-R018.11")
+@pytest.mark.parametrize(
+    ("said", "quoted"),
+    [
+        ("error: the store has another format\nError: Custom", "the store has another"),
+        ("the last line", 'said "the last line"'),
+        ("error: token ghp_" + "a1B2" * 9, "error: token"),
+        ("", "with status 3 while starting"),
+    ],
+    ids=["named", "last line", "secret", "silent"],
+)
+def test_an_engine_that_ends_early_is_quoted(
+    runtime_dir: Path,
+    tmp_path: Path,
+    attachments: EngineAttachments,
+    free_port: Callable[[], int],
+    said: str,
+    quoted: str,
+) -> None:
+    binary = tmp_path / "ends"
+    lines = ["#!/bin/sh", '[ "$1" = --help ] && echo --idle-shutdown-secs && exit 0']
+    lines += ["cat <<'TEXT'", said, "TEXT", "exit 3"]
+    binary.write_text("\n".join(lines))
+    binary.chmod(0o700)
+    config = _config(str(binary), tmp_path, free_port())
+    log = engine_lock.engine_log_path(config.endpoint.address)
+    log.write_text("error: from an earlier start\n")
+    with pytest.raises(EngineRefusal) as refused:
+        ensure_local_engine(config, attachments)
+    assert quoted in refused.value.detail
+    assert "ghp_" not in refused.value.detail
+    assert "earlier" not in refused.value.detail
