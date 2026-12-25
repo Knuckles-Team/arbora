@@ -22,6 +22,7 @@ __all__ = [
     "books_a_document",
     "orders_or_transfers",
     "is_stop",
+    "keeps_books",
     "moves_nothing",
     "refused_as_money",
 ]
@@ -90,6 +91,36 @@ _HARMLESS_DOCUMENTS = frozenset(
 )
 
 
+#: Reviewed one by one: each writes a figure down in its own system, and no bank, provider
+#: or exchange acts on it. A tool for any record, a rule and a webhook are left out, because
+#: their arguments can make something else act.
+_BOOKKEEPING = frozenset(
+    {
+        "erpnext_create_opportunity_from_lead",
+        "firefly_iii_delete_bill",
+        "firefly_iii_store_account",
+        "firefly_iii_store_bill",
+        "firefly_iii_store_budget",
+        "firefly_iii_store_budget_limit",
+        "firefly_iii_store_piggy_bank",
+        "firefly_iii_store_recurrence",
+        "firefly_iii_store_transaction",
+        "firefly_iii_update_account",
+        "firefly_iii_update_bill",
+        "firefly_iii_update_budget",
+        "firefly_iii_update_budget_limit",
+        "firefly_iii_update_piggy_bank",
+        "firefly_iii_update_recurrence",
+        "firefly_iii_update_transaction",
+        "servicenow_insert_cost_plans",
+        "twenty_create_company",
+        "twenty_create_opportunity",
+        "twenty_update_company",
+        "twenty_update_opportunity",
+    }
+)
+
+
 #: Tools that do nothing but stop or cancel.
 _BRAKES = frozenset(
     {
@@ -147,6 +178,11 @@ def books_a_document(arguments: Any) -> bool:
     told = told_by(arguments, everything=True)
     kinds = [one.value for one in told if one.key in DOCUMENT_KIND | {""}]
     return not kinds or any(kind not in _HARMLESS_DOCUMENTS for kind in kinds)
+
+
+def keeps_books(tool: str) -> bool:
+    """Whether the tool only writes a figure down; its caller knows whose tool it is."""
+    return tool.lower().replace("-", "_") in _BOOKKEEPING
 
 
 def is_stop(tool: str, arguments: Any) -> bool:
