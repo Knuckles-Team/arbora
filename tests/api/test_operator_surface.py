@@ -8,6 +8,7 @@ import pytest
 from pydantic import ValidationError
 
 from arbora.api.ops import operator_surface as surface
+from tests._declared_call import require_declared
 from tests.api._engine_double import context
 
 pytestmark = pytest.mark.spec("ARBORA-OPS-R913")
@@ -15,13 +16,12 @@ _OPS = {op.id: op for op in surface.operations()}
 
 
 def test_every_named_operation_is_registered_once() -> None:
-    assert len(_OPS) == len(surface.table_ids()) == 23
+    assert len(_OPS) == len(surface.table_ids()) == 21
     for expected in (
         "fleet.servers.register",
         "schedule.tasks.read",
         "workflows.run",
         "commands.autocomplete",
-        "resources.spawn",
         "roles.templates.list",
         "roles.instances.retire",
     ):
@@ -60,17 +60,27 @@ class Pipeline:
         return {"ok": op_id}
 
 
+#: One call of each name, with every parameter that it requires.
+_NAMED: dict[str, dict[str, Any]] = {
+    "ingest.pipeline.status": {},
+    "roles.instances.retire": {"instance_id": "r1"},
+}
+
+
+def test_each_name_has_a_call_here() -> None:
+    assert set(_NAMED) == set(surface._ALIAS)
+
+
+@pytest.mark.parametrize("op_id", sorted(_NAMED))
+def test_the_target_takes_what_its_other_name_sends(op_id: str) -> None:
+    require_declared(op_id, _NAMED[op_id])
+    require_declared(*surface.alias_call(op_id, _NAMED[op_id]))
+
+
 @pytest.mark.parametrize(
     ("op_id", "params", "target", "arguments"),
     [
         ("ingest.pipeline.status", {}, "ingest.jobs.list", {}),
-        ("resources.list", {}, "capacity.throttle.status", {}),
-        (
-            "resources.spawn",
-            {"kind": "agent", "config": {"text": "go"}},
-            "agents.run",
-            {"message": {"kind": "agent", "text": "go"}},
-        ),
         (
             "roles.instances.retire",
             {"instance_id": "r1"},

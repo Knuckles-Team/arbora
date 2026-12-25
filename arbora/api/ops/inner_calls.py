@@ -125,7 +125,6 @@ INNER_CALLS: Mapping[str, Derive] = MappingProxyType(
         "ingest.sources.mapping.propose": _mapping,
         "orders.change": _order_change,
         "orders.paper_submit": _paper_order,
-        "resources.spawn": _aliased("resources.spawn"),
         "roles.instances.retire": _aliased("roles.instances.retire"),
         "workflows.create": _workflow,
     }

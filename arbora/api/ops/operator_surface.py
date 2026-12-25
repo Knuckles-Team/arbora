@@ -558,11 +558,6 @@ _ALIAS: Mapping[str, Alias] = MappingProxyType(
         "roles.instances.retire": Alias(
             lambda p: "agents.library.delete", lambda p: {"id": p["instance_id"]}
         ),
-        "resources.list": Alias(lambda p: "capacity.throttle.status", lambda p: {}),
-        "resources.spawn": Alias(
-            lambda p: "agents.run",
-            lambda p: {"message": {"kind": p["kind"], **p["config"]}},
-        ),
     }
 )
 
@@ -848,22 +843,6 @@ _TABLE: Mapping[str, tuple[str, Verb, Effect, str, dict[str, Any], str]] = (
                 "registry:read",
                 {"prefix": (str, Field(default="", max_length=256))},
                 "handle_commands_autocomplete",
-            ),
-            "resources.list": (
-                "List resources",
-                Verb.FIND,
-                Effect.READ,
-                "ops:read",
-                {},
-                "handle_alias",
-            ),
-            "resources.spawn": (
-                "Spawn a resource",
-                Verb.WRITE,
-                Effect.WRITE,
-                "agent:component-write",
-                {"kind": _Name, "config": _Obj},
-                "handle_alias",
             ),
             "roles.templates.list": (
                 "List role templates",

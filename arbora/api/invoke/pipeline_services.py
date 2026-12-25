@@ -191,7 +191,6 @@ EXTERNAL_EFFECT_OPERATIONS: tuple[str, ...] = (
     "ontology.object_views.put",
     "ontology.objects.edit",
     "ontology.objects.revert",
-    "resources.spawn",
     "roles.instances.create",
     "roles.instances.retire",
     "roles.instances.update",
