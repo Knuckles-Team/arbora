@@ -336,9 +336,14 @@ that is known to sign in anybody, such as Google accounts, arbora does not start
 
 | Role | May |
 |---|---|
-| `person` | read shared data; keep their own chats, memory and settings; start agents |
+| `person` | read shared data; keep their own chats, memory and settings; start agents; use the tools of the connectors |
 | `editor` | also change shared data |
 | `administrator` | also manage the installation and its fleet |
+
+Each tool of a connector keeps its own rule: one that may destroy something asks before it runs,
+and a connector can name further rights that its callers need. The token does not have to name
+`mcp:delegate` for this. A token that names other rights only is limited to those, so a call
+through it is refused with `SCOPE_REQUIRED`.
 
 The exact rights of a role follow from what the operations of the installed version declare.
 Nobody gets a right to money or to other people's content through a role; those are given by

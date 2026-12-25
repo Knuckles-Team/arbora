@@ -925,15 +925,20 @@ class WorkItemTasksExtension(ServerExtension):
                 -32602,
                 "Task belongs to another server and no owning-server route is available",
             )
-        return await router.forward_task_method(
-            method,
-            params.model_dump(mode="json", by_alias=True, exclude_none=True),
-            caller=self._caller_metadata(
-                session,
-                required_scope=("kg:read" if method == "tasks/get" else "kg:write"),
-            ),
-            route=route,
-        )
+        from arbora.security.actor_context import use_actor
+        from arbora.security.session import use_session
+
+        # The router asks for the rights of the caller whom this request was admitted for.
+        with use_actor(session.actor), use_session(session):
+            return await router.forward_task_method(
+                method,
+                params.model_dump(mode="json", by_alias=True, exclude_none=True),
+                caller=self._caller_metadata(
+                    session,
+                    required_scope=("kg:read" if method == "tasks/get" else "kg:write"),
+                ),
+                route=route,
+            )
 
     def _engine(self) -> Any:
         engine = self._engine_provider()

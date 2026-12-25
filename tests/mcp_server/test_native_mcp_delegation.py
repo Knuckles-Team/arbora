@@ -50,9 +50,7 @@ def mux(monkeypatch: pytest.MonkeyPatch) -> _FakeMux:
         "unregistered_leak": SimpleNamespace(description="hidden", parameters={}),
     }
     monkeypatch.setattr(mcp_delegation, "run_on_served_multiplexer", run_on_served)
-    monkeypatch.setattr(
-        mcp_delegation, "require_fleet_capability", lambda kind, config: None
-    )
+    monkeypatch.setattr(mcp_delegation, "require_fleet_capability", lambda kind: None)
     monkeypatch.setattr(mcp_delegation, "provider_tools", lambda host: host_tools)
     return fake
 

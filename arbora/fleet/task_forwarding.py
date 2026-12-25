@@ -378,9 +378,9 @@ class TaskForwarding:
             )
         # Apply the same fleet/delegation authorization used by tool
         # forwarding before a task poll can lazily spawn a child.
-        require_fleet_capability("delegate", self._fleet.config)
+        require_fleet_capability("delegate")
         require_fleet_capability(
-            "delegate", self._fleet.config, _child_required_scopes(catalog[server_name])
+            "delegate", _child_required_scopes(catalog[server_name])
         )
 
         runtime = await self._admit_tasks_owner(server_name)

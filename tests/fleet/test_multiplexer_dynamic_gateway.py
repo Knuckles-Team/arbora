@@ -21,7 +21,6 @@ import pytest
 from fastmcp.exceptions import ToolError
 from fastmcp.tools import Tool
 
-from arbora.core.settings import RuntimeConfig
 from arbora.fleet.child_mounts import _make_forwarder, get_server_prefix
 from arbora.fleet.fleet_capabilities import fleet_required_capabilities
 from arbora.fleet.fleet_loader import _register_forwarder
@@ -1761,14 +1760,13 @@ async def test_aclose_cancels_a_forced_probe_too(tmp_path):
 
 
 def _mock_authenticated_http_caller(monkeypatch, *, scopes):
-    """Simulate a real, authenticated HTTP/remote caller with exactly ``scopes``."""
-    monkeypatch.setattr(
-        "fastmcp.server.dependencies.get_http_request", lambda: SimpleNamespace()
+    """A remote caller whose verified session holds exactly ``scopes``."""
+    session = SimpleNamespace(
+        actor=SimpleNamespace(authenticated=True),
+        scopes=frozenset(scopes),
+        ensure_authority_current=lambda: None,
     )
-    monkeypatch.setattr(
-        "fastmcp.server.dependencies.get_access_token",
-        lambda: SimpleNamespace(scopes=list(scopes), claims=None),
-    )
+    monkeypatch.setattr("arbora.security.session.current_session", lambda: session)
 
 
 def test_fleet_required_capabilities_rejects_generic_admin_for_discover_and_delegate():
@@ -1791,14 +1789,14 @@ def test_require_fleet_capability_denies_admin_only_caller_for_discover(monkeypa
     scope the requested action declares."""
     _mock_authenticated_http_caller(monkeypatch, scopes=["admin"])
     with pytest.raises(ToolError, match="MCP fleet discover capability required"):
-        require_fleet_capability("discover", RuntimeConfig())
+        require_fleet_capability("discover")
 
 
 def test_require_fleet_capability_allows_exact_scope_caller_for_discover(monkeypatch):
     """The correctly scoped path, still allowed: a caller holding the fleet's
     own ``mcp:discover`` scope passes with no administrative grant at all."""
     _mock_authenticated_http_caller(monkeypatch, scopes=["mcp:discover"])
-    require_fleet_capability("discover", RuntimeConfig())  # must not raise
+    require_fleet_capability("discover")  # must not raise
 
 
 def test_require_fleet_capability_enforces_extra_scopes_even_for_admin_caller(
@@ -1809,18 +1807,14 @@ def test_require_fleet_capability_enforces_extra_scopes_even_for_admin_caller(
     admin no longer bypasses a declared child capability-scope requirement."""
     _mock_authenticated_http_caller(monkeypatch, scopes=["mcp:delegate", "admin"])
     with pytest.raises(ToolError, match="Child MCP capability scope required"):
-        require_fleet_capability(
-            "delegate", RuntimeConfig(), extra_scopes=["child:special"]
-        )
+        require_fleet_capability("delegate", extra_scopes=["child:special"])
 
 
 def test_require_fleet_capability_allows_caller_holding_the_extra_scope(monkeypatch):
     _mock_authenticated_http_caller(
         monkeypatch, scopes=["mcp:delegate", "child:special"]
     )
-    require_fleet_capability(
-        "delegate", RuntimeConfig(), extra_scopes=["child:special"]
-    )  # no raise
+    require_fleet_capability("delegate", extra_scopes=["child:special"])  # no raise
 
 
 def test_require_fleet_capability_denies_stdio_caller_with_no_verified_actor():
@@ -1829,7 +1823,7 @@ def test_require_fleet_capability_denies_stdio_caller_with_no_verified_actor():
     applies and the call is refused, exactly as an unauthenticated remote
     caller would be."""
     with pytest.raises(ToolError, match="Authenticated local process context"):
-        require_fleet_capability("discover", RuntimeConfig())
+        require_fleet_capability("discover")
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R022")
@@ -1847,7 +1841,7 @@ def test_require_fleet_capability_denies_stdio_caller_missing_the_exact_scope():
     )
     with use_actor(actor):
         with pytest.raises(ToolError, match="MCP fleet discover capability required"):
-            require_fleet_capability("discover", RuntimeConfig())
+            require_fleet_capability("discover")
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R022")
@@ -1865,7 +1859,7 @@ def test_require_fleet_capability_allows_stdio_caller_with_exact_scope():
         authenticated=True,
     )
     with use_actor(actor):
-        require_fleet_capability("discover", RuntimeConfig())  # must not raise
+        require_fleet_capability("discover")  # must not raise
 
 
 @pytest.mark.spec("ARBORA-FLEET-R035")
