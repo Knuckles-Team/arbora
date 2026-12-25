@@ -15,8 +15,7 @@ from scion_sdk.contracts import ServerIdentity
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops.research import _require_declared_mappings
 from arbora.fleet import declarations
-from arbora.fleet.declarations import Declarations
-from arbora.fleet.onboarding_capture import pack_declaration
+from arbora.fleet.declarations import Declarations, pack_declaration
 
 
 class _Listing:

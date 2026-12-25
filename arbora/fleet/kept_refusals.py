@@ -22,13 +22,14 @@ from importlib.metadata import version as package_version
 from types import MappingProxyType
 from typing import Any, Final
 
+from arbora.core.pack_digests import catalog_content_digest
 from arbora.fleet.onboarding_steps import (
     IMPORT_STEP,
     OnboardingStepRefused,
     step_refusal,
 )
 from arbora.fleet.stored_bodies import BODIES_NAMESPACE
-from arbora.semantic_provisioning import bind_session_graph, catalog_content_digest
+from arbora.semantic_provisioning import bind_session_graph
 from arbora.version import __version__
 
 logger = logging.getLogger(__name__)

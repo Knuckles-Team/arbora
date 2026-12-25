@@ -6,17 +6,13 @@ import asyncio
 import contextlib
 import logging
 import time
-from collections.abc import AsyncIterator, Collection, Mapping
+from collections.abc import AsyncIterator, Collection
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
 from arbora.core.settings import RuntimeConfig
-from arbora.fleet.declarations import (
-    RESOURCES_URI,
-    entry_bytes,
-    parse_declaration,
-)
+from arbora.fleet.declarations import RESOURCES_URI
 from arbora.fleet.delivered import WheelDocument, delivered_pack
 from arbora.fleet.onboarding_steps import PACK_STEP, onboarding_step
 
@@ -168,19 +164,6 @@ def _in_pack(uri: str) -> bool:
     if scheme == "skill":
         return path.count("/") == 1 and path.endswith("/SKILL.md")
     return scheme in PACK_SCHEMES or uri == RESOURCES_URI
-
-
-def pack_declaration(connector: str, pack: Any) -> Mapping[str, Any] | None:
-    """The pack's ``connector://resources`` declaration, when it has a readable one."""
-
-    for entry in pack.archive.entries:
-        if str(getattr(entry, "uri", "")) == RESOURCES_URI:
-            try:
-                return parse_declaration(entry_bytes(pack.archive, entry))
-            except (ValueError, TypeError) as exc:
-                logger.warning("%s: unreadable %s: %s", connector, RESOURCES_URI, exc)
-            break
-    return None
 
 
 def _child_auth(config: RuntimeConfig) -> Any:
