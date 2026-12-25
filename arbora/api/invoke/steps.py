@@ -14,6 +14,7 @@ from arbora.api.registry.spec import CALLED
 from arbora.core.agent_names import with_own_work
 from arbora.core.claims import freeze_claims
 from arbora.security.operation_result import OpError
+from arbora.security.run_limits import RUN_LIMIT_EXCEEDED, RunLimits, call_name
 
 _logger = logging.getLogger(__name__)
 #: Bound on a logged diagnostic line (it may quote request content).
@@ -347,6 +348,17 @@ def refuse_host_read_in_run(op: Any, *, inside_run: bool) -> OpError | None:
 def require_scopes(op: Any, caller: RequestCaller) -> OpError | None:
     missing = sorted(set(op.scopes) - with_own_work(caller.effective_scopes))
     return OpError("SCOPE_REQUIRED", {"missing_scopes": missing}) if missing else None
+
+
+def require_within_limits(
+    op: Any, params: Mapping[str, Any], limits: RunLimits, *, fleet_call: bool
+) -> OpError | None:
+    """Refuse a call that the limits of its run do not hold (ARBORA-A2A-R034)."""
+    name = call_name(str(op.id), params, fleet_call=fleet_call)
+    if limits.allows(name):
+        return None
+    reason = "This agent run is not allowed to call this. Its limits do not change."
+    return OpError(RUN_LIMIT_EXCEEDED, {"field": name, "reason": reason})
 
 
 def require_tool_allowed(

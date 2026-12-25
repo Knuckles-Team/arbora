@@ -16,6 +16,7 @@ from arbora.a2a.run_stop import RunStop
 from arbora.a2a.run_worker import CANCELLED, RunWorkerRefused, refusal_text
 from arbora.api.errors import to_envelope
 from arbora.api.invoke.pipeline import OperationRefused
+from arbora.core.bypass_answers import note_bypass
 from arbora.core.run_end import RunEnd, RunEnded
 from arbora.core.settings import RuntimeConfig
 from arbora.core.tool_work import current_tool_work, tool_scope
@@ -222,3 +223,20 @@ async def test_parallel_tools_do_not_see_each_other() -> None:
     assert (seen[0], seen[2]) == (True, True)
     assert seen[1] is not seen[3]
     assert current_tool_work() is None
+
+
+@pytest.mark.spec("ARBORA-BUILTIN-R096")
+async def test_the_record_of_a_run_names_whose_bypass_answered() -> None:
+    """Nobody was asked, so the record of the run says who let the call through."""
+    events: list[dict[str, Any]] = []
+
+    async def answered(**_asked: Any) -> Any:
+        note_bypass("person:owner")
+        note_bypass("person:owner")
+        return ANSWER
+
+    params = {"server": "papers-mcp", "tool": "papers_send"}
+    asked = {"op": "fleet.call", "params": params}
+    for door in (answered, _Door(ANSWER)):
+        await runtime._call_native_intent("act", door, "run-1", asked, events.append)
+    assert [event["bypass_of"] for event in events] == ["person:owner", ""]

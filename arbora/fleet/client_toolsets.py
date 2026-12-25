@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from arbora.core.settings import RuntimeConfig
+from arbora.security.run_limits import refuse_unnamed_call
 
 DEFAULT_MCP_TIMEOUT = 60.0
 
@@ -26,6 +27,7 @@ async def _asked_call(_ctx: Any, call_tool: Any, name: str, arguments: Any) -> A
     """One remote tool call of a run, asked for first (ARBORA-OPS-R021.4.5.1.2.1)."""
     from arbora.agent_runs import require_run_effect
 
+    refuse_unnamed_call(name)
     await require_run_effect()
     return await call_tool(name, arguments)
 
@@ -175,6 +177,7 @@ class _HostToolClient:
         from fastmcp.exceptions import ToolError
         from meristem.host_ports import HostToolError
 
+        refuse_unnamed_call(name)
         self._require_unattended(name, HostToolError)
         from arbora.agent_runs import require_run_effect
 

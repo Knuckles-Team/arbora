@@ -96,7 +96,7 @@ def _checked_agents(
 
     async def require_worker(self, caller, work_engine=None):
         # A double without a library has no process either; a bound one is asked.
-        if self._send is not None:
+        if self._library.send is not None:
             await admit(self, caller, work_engine)
 
     monkeypatch.setattr(AgentStarts, "require_worker", require_worker)

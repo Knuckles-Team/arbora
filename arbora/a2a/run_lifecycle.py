@@ -255,14 +255,16 @@ class RunLifecycle:
         from arbora import work_items
 
         from .agent_start import DEFINITION_KEY, AgentStartRefused
+        from .template_start import route_of
         from .tool_subset import selected_tools_of
 
         item = await asyncio.to_thread(work_items.get_work_item, work_engine, item_id)
-        admitted = ((item or {}).get("metadata") or {}).get(DEFINITION_KEY)
+        metadata = (item or {}).get("metadata") or {}
+        admitted = metadata.get(DEFINITION_KEY)
         if not isinstance(admitted, str) or not admitted:
             raise AgentStartRefused("agent_definition_missing")
-        checked = await self._agents.check(
-            agent_name, str(session.tenant), admitted=admitted
+        checked = await self._agents.check_route(
+            route_of(metadata, agent_name), str(session.tenant), admitted=admitted
         )
         return selected_tools_of(item or {}), checked
 

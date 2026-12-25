@@ -14,6 +14,7 @@ from arbora.access.shown_arguments import declared_secret_arguments
 from arbora.api.domain.fleet.ranking import FLOOR_ONLY, RankCandidate, RankingPort
 from arbora.fleet.declarations import RESOURCES_URI
 from arbora.fleet.surfaces import count_items, surface_report
+from arbora.security.run_limits import NO_LIMITS, run_limits, tool_name
 
 ItemKind = Literal[
     "tool", "prompt", "resource", "resource_template", "skill", "connector_item"
@@ -169,6 +170,20 @@ def _tenant_scoped(visible: Visible) -> Visible:
     return scoped
 
 
+def _run_scoped(visible: Visible) -> Visible:
+    """An agent run finds only the tools that its limits hold (ARBORA-A2A-R034)."""
+
+    async def scoped(item: CatalogItem, caller: Any) -> bool:
+        limits = run_limits()
+        held = limits == NO_LIMITS or (
+            item.kind == "tool"
+            and limits.allows(tool_name(str(item.server), item.name))
+        )
+        return held and await visible(item, caller)
+
+    return scoped
+
+
 class FleetCatalog:
     """Merge EG, child and SDK descriptors through one visibility decision."""
 
@@ -182,7 +197,7 @@ class FleetCatalog:
         self._sources = tuple(sources)
         #: The host's ranking port (ARBORA-FLEET-R083.3); unbound it answers the floor.
         self._ranking: RankingPort = ranking
-        self._visible = _tenant_scoped(visible)
+        self._visible = _run_scoped(_tenant_scoped(visible))
         #: Per-connector source-approval evidence (ARBORA-FLEET-R042.5).
         self._source_approvals = source_approvals
 

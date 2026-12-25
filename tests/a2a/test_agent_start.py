@@ -50,7 +50,11 @@ async def library() -> Library:
 async def refused(starts: AgentStarts, name: str, **kwargs: Any) -> str:
     with pytest.raises(AgentStartRefused) as caught:
         await starts.check(name, TENANT, **kwargs)
-    assert caught.value.code == "POLICY_DENIED"
+    passes = caught.value.reason in ("agent_being_set_up", "agent_check_unavailable")
+    told = (caught.value.code, "retry_after_s" in caught.value.details)
+    assert (
+        told == {True: ("UNAVAILABLE", True), False: ("POLICY_DENIED", False)}[passes]
+    )
     assert caught.value.details["message"].endswith((".", "new name."))
     return caught.value.reason
 

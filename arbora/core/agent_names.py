@@ -15,6 +15,8 @@ __all__ = [
     "TOOL_REQUIRED_SCOPES",
     "WEBUI_AGENT_NAME",
     "named_agent",
+    "named_start",
+    "named_template",
     "with_own_work",
 ]
 
@@ -49,6 +51,7 @@ WEBUI_AGENT_NAME = "webui-assistant"
 
 #: Keys that look as if they named the agent. Nothing reads them.
 _OTHER_NAME_KEYS = ("agentName", "agentId", "agent", "agent_id")
+_OTHER_TEMPLATE_KEYS = ("agentTemplate", "template", "templateId", "template_id")
 
 
 def with_own_work(scopes: Collection[str]) -> frozenset[str]:
@@ -66,8 +69,40 @@ def named_agent(metadata: Mapping[str, Any]) -> str:
     A message that names another agent, or its only one, under a key that nothing reads
     is refused: no agent may ever run in place of the one a caller named.
     """
-    name = str(metadata.get("agent_name") or "").strip()
-    others = {str(metadata.get(key) or "").strip() for key in _OTHER_NAME_KEYS}
-    if others - {"", name}:
-        raise ValueError("a message names its agent in metadata.agent_name")
+    return _only_name(metadata, "agent_name", _OTHER_NAME_KEYS)
+
+
+def named_template(metadata: Mapping[str, Any]) -> str:
+    """The connector's template a message names in ``agent_template``; empty for none.
+
+    A message that names both an agent and a template is refused: it does not say which
+    of the two should run.
+    """
+    name = _only_name(metadata, "agent_template", _OTHER_TEMPLATE_KEYS)
+    if name and named_agent(metadata):
+        raise ValueError("a message names an agent or a template, not both")
     return name
+
+
+def _only_name(metadata: Mapping[str, Any], key: str, others: tuple[str, ...]) -> str:
+    name = str(metadata.get(key) or "").strip()
+    named = {str(metadata.get(other) or "").strip() for other in others}
+    if named - {"", name}:
+        raise ValueError(f"a message names its agent in metadata.{key}")
+    return name
+
+
+def named_start(metadata: Mapping[str, Any]) -> tuple[str, str]:
+    """The agent or the template that a start names, and how it was chosen.
+
+    A template is one entry of the engine, so there is nothing to decide between.
+
+    Raises:
+        ValueError: the start names both, or uses another spelling.
+    """
+    named = (
+        (named_template(metadata), "template"),
+        (named_agent(metadata), "named-agent"),
+        (FLEET_AGENT_NAME, "default-agent"),
+    )
+    return next((str(name), mode) for name, mode in named if name)

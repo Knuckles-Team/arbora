@@ -11,7 +11,7 @@ from pydantic import Field, field_validator
 
 from arbora.api.contracts.provisioning_capacity import ProvisionRequest
 from arbora.api.contracts.running_agents import RunControlParams, RunControlResult
-from arbora.api.domain.a2a.models import A2AMessage
+from arbora.api.domain.a2a.models import A2AMessage, A2ARouteDecision
 from arbora.api.invoke.certification_gate import MAX_RUN_SKILLS, SkillRef
 from arbora.api.ops._common import Params, bound_service
 from arbora.api.ops.engine_calls import engine_send
@@ -39,6 +39,9 @@ class AgentRunParams(Params):
             }
         ]
     )
+    #: The template of a connector, ``<connector>/<prompt>``, that a person starts as an
+    #: agent (ARBORA-BUILTIN-R096). Names the agent instead of ``metadata.agent_name``.
+    template: str | None = Field(default=None, min_length=1, max_length=256)
     context_budget_tokens: int | None = Field(default=None, ge=256, le=1_000_000)
     #: An assistant profile for the run (ARBORA-OPS-R897.6). Arbora forwards it
     #: in the message metadata and reads nothing of the profile: admission has
@@ -397,19 +400,39 @@ async def _attest_run(
     await require_run_attestation(context, others, workflow=workflow)
 
 
-async def _checked_agent(
-    context: Any, service: Any, metadata: Mapping[str, Any]
-) -> Any:
+def _asked_route(metadata: Mapping[str, Any]) -> A2ARouteDecision:
+    """The agent or the template that a message names, before the engine routes it."""
     from arbora.api.invoke.pipeline import OperationRefused
-    from arbora.core.agent_names import FLEET_AGENT_NAME, named_agent
+    from arbora.core.agent_names import named_start
 
     try:
-        name = named_agent(metadata) or FLEET_AGENT_NAME
+        name, mode = named_start(metadata)
     except ValueError:
         raise OperationRefused(
             "INVALID_ARGUMENT", {"field": "message.metadata.agent_name"}
         ) from None
-    return await service.authority.agents.check(name, str(context.caller.tenant))
+    return A2ARouteDecision(agent_name=name, selection_mode=mode)
+
+
+async def _checked_agent(
+    context: Any, service: Any, metadata: Mapping[str, Any]
+) -> Any:
+    route = _asked_route(metadata)
+    return await service.authority.agents.check_start(route, context.caller.session)
+
+
+def _with_template(params: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The message of the run, naming the template that the call names."""
+    message: Mapping[str, Any] = params["message"]
+    template = params.get("template")
+    if template is None:
+        return message
+    metadata = {**(message.get("metadata") or {})}
+    if metadata.setdefault("agent_template", template) != template:
+        from arbora.api.invoke.pipeline import OperationRefused
+
+        raise OperationRefused("INVALID_ARGUMENT", {"field": "template"})
+    return {**message, "metadata": metadata}
 
 
 def _skills_beside(
@@ -497,7 +520,7 @@ async def handle_agent(
             from arbora.modality.models import ModalityRefused
 
             _refuse_run_limits(params)
-            message = await _with_role_profile(context, params["message"])
+            message = await _with_role_profile(context, _with_template(params))
             message = await admit_workflow(context, message)
             await _attest_run(context, service, params, message)
             if params.get("assistant_profile_ref"):

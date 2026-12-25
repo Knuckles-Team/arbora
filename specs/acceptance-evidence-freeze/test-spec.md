@@ -47,8 +47,11 @@ Each entry names the test that proves the row Outcome.
   - Asserts: the answer rows include the recipe id named in `question.json`; `meta.answer_ref` is present; the explanation has at least one rule id with an allowed prefix and one source of kind `virtual_row`; every `write` and `manage` call went through preview then execute.
   - Negative: a fixture file altered by one byte fails with SCENARIO_FIXTURE_DIGEST_MISMATCH before any call, and so does an altered `digests.json`; with the schema detached the answer is empty and the scenario fails.
 
+- `ARBORA-ACCEPTANCE-R007`: `tests/scenarios/test_use_cases.py` (L5, planned) proves the Outcome. Each case runs twice: once with the approvals given and once without. Without them no act step reaches its system.
+
 ## Failure modes
 
 | Row | Invalid input | Missing dependency | Concurrency or race | Partial failure | Retry and idempotency | Timeout or limit | Authz boundary | Upgrade, migration, rollback |
 |---|---|---|---|---|---|---|---|---|
 | `ARBORA-ACCEPTANCE-R006.9` | ARBORA-ACCEPTANCE-R006.9 | n/a: covered by the dependency rows | ARBORA-ACCEPTANCE-R006.9 | n/a: the row reports the engine or connector answer unchanged | ARBORA-ACCEPTANCE-R006.9 | n/a: bounded by the limits of the row | ARBORA-ACCEPTANCE-R006.9 | n/a: no stored format of arbora changes |
+| `ARBORA-ACCEPTANCE-R007` | ARBORA-ACCEPTANCE-R007 (an unknown agent or tool fails with its name) | ARBORA-ACCEPTANCE-R007 (a connector that does not start fails its cases by name) | n/a: the cases run one after the other | ARBORA-ACCEPTANCE-R007 (a refused act step leaves the system unchanged) | ARBORA-ACCEPTANCE-R007 (a call that is confirmed twice reaches the system once) | n/a: each run has the limits of every run | ARBORA-ACCEPTANCE-R007 (without the approval no act step runs) | n/a: the suite stores nothing |

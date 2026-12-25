@@ -10,9 +10,8 @@ second time the entry must still be the one the run was admitted with.
 from __future__ import annotations
 
 import asyncio
-import logging
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
@@ -29,35 +28,35 @@ from arbora.api.domain.agent_host.shipped_library import (
 from arbora.builtin_agents.content import (
     Part,
     ShippedAgent,
-    sha256,
     shipped_agents,
     shipped_parts,
     with_skill,
 )
+from arbora.security.run_limits import NO_LIMITS, RunLimits
+
+from .library_reads import LibraryReads, Send, log_failed
+from .template_start import (
+    TEMPLATE_TOOLS,
+    TemplateStarts,
+    is_template_route,
+    require_person,
+)
 
 __all__ = [
     "DEFINITION_KEY",
+    "TEMPLATE_KEY",
     "AgentStartRefused",
     "AgentStarts",
     "CheckedAgent",
+    "admitted_definition",
 ]
 
 #: The key of the durable run record that names the definition the run was admitted with.
 DEFINITION_KEY = "a2a_agent_definition"
+#: The key that names the template of the run, its revision and what its pack lacked.
+TEMPLATE_KEY = "a2a_agent_template"
 #: How many definitions are remembered as compared; a digest never changes its meaning.
 _REMEMBERED = 256
-
-#: ``(method, params, tenant)`` as arbora's process.
-Send = Callable[[str, dict[str, Any], str], Awaitable[Any]]
-
-
-logger = logging.getLogger(__name__)
-
-
-def _log_failed(asked: str, failed: Exception) -> None:
-    """The person reads that the check did not run; the operator reads why, by code."""
-    code = getattr(failed, "code", None) or type(failed).__name__
-    logger.warning("an agent was not started: %s did not answer (%s)", asked, code)
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,6 +69,10 @@ class CheckedAgent:
     tools: tuple[str, ...]
     #: The component id and the digest of every skill in the instructions.
     skills: Mapping[str, str]
+    #: What the run may call; every call is compared with it (ARBORA-A2A-R034).
+    limits: RunLimits = NO_LIMITS
+    #: What the record of the run says about the template it was made from.
+    template: Mapping[str, Any] | None = None
 
 
 class AgentStarts:
@@ -78,6 +81,8 @@ class AgentStarts:
     def __init__(
         self, send: Send | None = None, principal: Callable[[], str] | None = None
     ) -> None:
+        self._library = LibraryReads()
+        self.templates = TemplateStarts(self._library)
         self.bind(send, principal)
         self._same: OrderedDict[tuple[str, str, str], None] = OrderedDict()
 
@@ -86,14 +91,17 @@ class AgentStarts:
         send: Send | None,
         principal: Callable[[], str] | None,
         being_set_up: Callable[[], bool] = bool,
+        require_connector: Callable[[str], None] | None = None,
     ) -> None:
         """``principal`` names the process that publishes the shipped agents.
 
         ``being_set_up`` says whether that process still publishes them.
+        ``require_connector`` refuses a template whose connector arbora has not proven.
         """
-        self._send = send
+        self._library.send = send
         self._principal = principal or str
         self._being_set_up = being_set_up
+        self.templates.use_check(require_connector)
 
     async def require_worker(self, caller: str, work_engine: Any = None) -> None:
         """Refuse a run that arbora could accept but not work on.
@@ -107,7 +115,7 @@ class AgentStarts:
         try:
             able = await asyncio.to_thread(works)
         except Exception as failed:
-            _log_failed("operations of the engine", failed)
+            log_failed("operations of the engine", failed)
             raise AgentStartRefused("agent_check_unavailable") from failed
         if not able:
             raise AgentStartRefused("person_runs_not_available")
@@ -118,6 +126,40 @@ class AgentStarts:
         if not process:
             raise AgentStartRefused("agent_check_unavailable")
         return process
+
+    async def check_start(
+        self, route: Any, session: Any, *, asked: Any = None
+    ) -> CheckedAgent:
+        """The agent of ``route`` for a new run that ``session`` asks for."""
+        if is_template_route(route):
+            require_person(session)
+        return await self.check_route(route, str(session.tenant), asked=asked)
+
+    async def check_route(
+        self,
+        route: Any,
+        tenant: str,
+        *,
+        asked: Any = None,
+        admitted: str | None = None,
+    ) -> CheckedAgent:
+        """The agent that ``route`` names: one of the library, or one of a template."""
+        if not is_template_route(route):
+            return await self.check(
+                route.agent_name, tenant, asked=asked, admitted=admitted
+            )
+        found = await self.templates.read(route.agent_name, tenant)
+        if admitted not in (None, found.digest):
+            raise AgentStartRefused("agent_moved")
+        return CheckedAgent(
+            route.agent_name,
+            found.digest,
+            found.instructions,
+            TEMPLATE_TOOLS,
+            found.skills,
+            found.limits,
+            found.record,
+        )
 
     async def check(
         self,
@@ -153,15 +195,6 @@ class AgentStarts:
             )
         return await self._saved(name, digest, entry, tenant)
 
-    async def _ask(self, method: str, op: dict[str, Any], tenant: str) -> Any:
-        if self._send is None or not tenant:
-            raise AgentStartRefused("agent_check_unavailable")
-        try:
-            return await self._send(method, {"op": op}, tenant)
-        except Exception as failed:
-            _log_failed(method, failed)
-            raise AgentStartRefused("agent_check_unavailable") from failed
-
     def _absent(self, reserved: bool) -> str:
         """Why the library holds no entry of this name."""
         if not reserved:
@@ -172,7 +205,7 @@ class AgentStarts:
         self, name: str, tenant: str, *, reserved: bool
     ) -> Mapping[str, Any]:
         op = {"operation": "current", "agent_id": name, "tenant_id": tenant}
-        entry = await self._ask("AgentLibrary", op, tenant)
+        entry = await self._library.ask("AgentLibrary", op, tenant)
         if entry is None:
             raise AgentStartRefused(self._absent(reserved))
         if not isinstance(entry, Mapping) or entry.get("agent_id") != name:
@@ -186,31 +219,10 @@ class AgentStarts:
     ) -> None:
         """Every part the entry names is still published; asked anew at every check."""
 
-        async def head(component_id: str) -> Any:
-            op = {"op": "current", "component_id": component_id, "tenant_id": tenant}
-            return await self._ask("AgentComponent", op, tenant)
-
-        names = sorted({str(pin["component_id"]) for pin in entry_pins(entry)})
-        for name, part in zip(
-            names, await asyncio.gather(*map(head, names)), strict=True
-        ):
-            if not isinstance(part, Mapping) or part.get("component_id") != name:
-                raise AgentStartRefused("agent_check_unavailable")
-            if part.get("lifecycle") != "published":
-                raise AgentStartRefused("agent_part_removed")
-
-    async def _pinned(self, pin: Mapping[str, Any], tenant: str) -> Mapping[str, Any]:
-        """The component revision a pin names, by its digest and not by its head."""
-        op = {
-            "op": "history",
-            "component_id": pin["component_id"],
-            "tenant_id": tenant,
-        }
-        rows = await self._ask("AgentComponent", op, tenant)
-        for row in rows if isinstance(rows, list) else ():
-            if row.get("definition_digest") == pin["definition_digest"]:
-                return dict(row)
-        raise AgentStartRefused("agent_check_unavailable")
+        names = {str(pin["component_id"]) for pin in entry_pins(entry)}
+        await asyncio.gather(
+            *(self._library.require_in_use(name, tenant) for name in sorted(names))
+        )
 
     async def _require_shipped(
         self, agent: ShippedAgent, entry: Mapping[str, Any], tenant: str
@@ -228,7 +240,7 @@ class AgentStarts:
                 "component_id": part.component_id,
                 "definition_digest": digests[part.component_id],
             }
-            stored = await self._pinned(pin, tenant)
+            stored = await self._library.pinned(pin, tenant)
             if not same_component(part_draft(part, tenant), stored):
                 raise AgentStartRefused("agent_changed")
             if not published_by(self._principal(), stored):
@@ -244,7 +256,7 @@ class AgentStarts:
         part = shipped_parts().get(pin["component_id"])
         if part is None or part.kind != kind:
             return None
-        stored = await self._pinned(pin, tenant)
+        stored = await self._library.pinned(pin, tenant)
         same = same_component(part_draft(part, tenant), stored)
         return part if same and published_by(self._principal(), stored) else None
 
@@ -301,21 +313,17 @@ class AgentStarts:
         shipped = await self._shipped_part("system_prompt", pin, tenant)
         if shipped is not None:
             return shipped.content.decode()
-        stored = await self._pinned(pin, tenant)
-        op = {
-            "op": "content",
-            "request": {
-                "tenant_id": tenant,
-                "component_id": pin["component_id"],
-                "entry_revision": stored["entry_revision"],
-            },
-        }
-        answer = await self._ask("AgentComponent", op, tenant)
-        body = answer.get("body") if isinstance(answer, Mapping) else None
-        data = bytes(body or b"")
-        if not data.strip() or sha256(data) != stored.get("content_digest"):
-            raise AgentStartRefused("agent_without_instructions")
-        return data.decode("utf-8", errors="strict")
+        return await self._library.text(pin, tenant)
+
+
+def admitted_definition(checked: CheckedAgent) -> dict[str, Any]:
+    """What the durable record of a run says about its agent.
+
+    The limits of the run are exactly the ones of this definition (ARBORA-A2A-R034.1): an
+    attempt reads them again by the digest, and a definition that changed starts nothing.
+    """
+    made_of = {} if checked.template is None else {TEMPLATE_KEY: dict(checked.template)}
+    return {DEFINITION_KEY: checked.definition_digest, **made_of}
 
 
 def _skills(entry: Mapping[str, Any]) -> Mapping[str, str]:

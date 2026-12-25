@@ -48,6 +48,7 @@ from arbora.api.invoke.steps import (
     refuse_host_read_in_run,
     require_scopes,
     require_tool_allowed,
+    require_within_limits,
 )
 from arbora.api.registry import (
     AuditClass,
@@ -58,6 +59,7 @@ from arbora.api.registry import (
     Surface,
 )
 from arbora.security.operation_result import OpError, OpResult
+from arbora.security.run_limits import run_limits
 from arbora.security.run_tool_subset import inside_agent_run, run_tool_subset
 
 _logger = logging.getLogger(__name__)
@@ -609,7 +611,16 @@ def _run_limits(
     refused = refuse_host_read_in_run(op, inside_run=inside_agent_run())
     if refused is not None:
         return refused
-    return require_tool_allowed(op, params, run_tool_subset(), fleet_call=fleet_call)
+    return _held_to_names(op, params, fleet_call=fleet_call)
+
+
+def _held_to_names(
+    op: Any, params: Mapping[str, Any], *, fleet_call: bool
+) -> OpError | None:
+    """The limits of the run around this call, then the tools of the run itself."""
+    return require_within_limits(
+        op, params, run_limits(), fleet_call=fleet_call
+    ) or require_tool_allowed(op, params, run_tool_subset(), fleet_call=fleet_call)
 
 
 async def authorize(

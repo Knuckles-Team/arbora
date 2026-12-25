@@ -122,15 +122,11 @@ class OrchestratorA2ARouter:
     async def route(
         self, message: A2AMessage, *, context_budget_tokens: int | None
     ) -> A2ARouteDecision:
-        from arbora.core.agent_names import FLEET_AGENT_NAME, named_agent
+        from arbora.core.agent_names import named_start
 
-        name = named_agent(message.metadata)
-        if not name:
-            return A2ARouteDecision(
-                agent_name=FLEET_AGENT_NAME, selection_mode="default-agent"
-            )
-        if self._decide is None:
-            return A2ARouteDecision(agent_name=name, selection_mode="named-agent")
+        name, mode = named_start(message.metadata)
+        if mode != "named-agent" or self._decide is None:
+            return A2ARouteDecision(agent_name=name, selection_mode=mode)
         return await self._a2a_route(name)
 
     async def _a2a_route(self, requested: str) -> A2ARouteDecision:

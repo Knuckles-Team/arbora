@@ -30,6 +30,7 @@ _IN_A_MOMENT = frozenset(
         "connector_is_being_read",
         "release_is_being_checked",
         "changed_while_it_was_checked",
+        "changed_since_it_was_admitted",
     }
 )
 

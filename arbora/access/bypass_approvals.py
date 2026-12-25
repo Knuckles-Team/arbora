@@ -22,6 +22,7 @@ from arbora.access.approval_decision import (
     is_directory_id,
 )
 from arbora.access.bypass import DAY_MS, Bypass, read_bypass
+from arbora.core.bypass_answers import note_bypass
 from arbora.security.proposer import HUMAN, proposer_of
 
 __all__ = ["MOST_COUNTED", "BypassApprovals", "remind"]
@@ -109,6 +110,7 @@ class BypassApprovals:
         except Exception:
             logger.warning("the bypass did not approve a request", exc_info=True)
             return False
+        note_bypass(switch.person)
         return True
 
     async def approved(self, tenant: str, ref: str, digest: str) -> Approved | None:

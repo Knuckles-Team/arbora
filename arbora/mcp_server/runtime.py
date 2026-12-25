@@ -47,7 +47,7 @@ import json
 import logging
 import re
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 from typing import TYPE_CHECKING, Any, cast
 
@@ -469,14 +469,16 @@ async def _call_native_intent(
     and, for ``fleet.call``, the connector tool. Without ``bounds`` the defaults of
     arbora hold for the wait at a connector that is not ready.
     """
+    from arbora.core.bypass_answers import bypass_answers
     from arbora.mcp_server.patient_calls import require_ready, settled
 
     async def once(asked: Mapping[str, Any]) -> Any:
         return await _native_intent_answer(name, verb, run_id, dict(asked))
 
-    payload = await settled(once, kwargs, bounds)
+    with bypass_answers() as bypass_of:
+        payload = await settled(once, kwargs, bounds)
     if run_id:
-        _emit_native_intent_event(name, run_id, kwargs, payload, emit)
+        _emit_native_intent_event(name, run_id, kwargs, payload, emit, bypass_of)
     require_ready(kwargs, payload)
     return payload
 
@@ -528,6 +530,7 @@ def _emit_native_intent_event(
     kwargs: dict[str, Any],
     payload: Any,
     emit: Callable[[dict[str, Any]], None] = discard_event,
+    bypass_of: Sequence[str] = (),
 ) -> None:
     params = kwargs.get("params")
     params = params if isinstance(params, dict) else {}
@@ -543,6 +546,8 @@ def _emit_native_intent_event(
             "ok": bool(isinstance(payload, dict) and payload.get("ok")),
             "error": (error or {}).get("code") if isinstance(error, dict) else None,
             "approval_id": _question_of(error),
+            # Nobody was asked: the bypass of this person answered the question.
+            "bypass_of": ", ".join(bypass_of),
         }
     )
 
@@ -1147,11 +1152,14 @@ def _register_graph_tool_surface(
             feature_schema=invocation.decision_feature_schema,
             principal=invocation.decision_principal,
         )
+        from arbora.mcp_server.template_connector import require_agent_connector
+
         # ARBORA-OPS-R872: without a sender every agent run is refused.
         host.runs.a2a.authority.agents.bind(
             invocation.engine_send,
             invocation.decision_principal,
             partial(invocation.publication_waits, "shipped_agents"),
+            require_agent_connector,
         )
         from arbora.a2a.held_output_source import bind_held_output
 

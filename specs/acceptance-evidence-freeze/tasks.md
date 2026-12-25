@@ -44,3 +44,8 @@ Governing spec: [spec.md](spec.md). Design: [plan.md](plan.md).
   - Out of scope: the engine methods themselves (MEDULLA-CQ-XSRC-R051.2), the fixture authoring (MEDULLA-CQ-XSRC-R051.1) and any answer from a source the caller cannot read.
   - Accept: `uv run pytest tests/scenarios/test_reasoning_any_data.py -k test_reasoning_over_any_data_answers_peanut_recipes_and_explains_the_first_row`.
   - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
+- [ ] T9570 [US1] ARBORA-ACCEPTANCE-R007 Run every use case of the catalogue through the real way.
+  - Files: new: `tests/scenarios/test_use_cases.py`, new: `tests/scenarios/use_case_support.py`, new: `tests/scenarios/fixtures/use_cases/catalogue.json`.
+  - Outcome: The suite must run each case that works today and compare the calls, the approvals, the answer and the record of the run.
+  - Refusal triggers: USE_CASE_NAME_UNKNOWN: a case names a connector, an agent or a tool that the installation does not serve (declared in `tests/scenarios/use_case_support.py`).
+  - Accept: `pytest tests/scenarios/test_use_cases.py -q`.

@@ -49,12 +49,18 @@ from arbora.fleet.server_class import (
     call_needs_approval,
     policy_for,
 )
+from arbora.security.run_limits import run_limits, tool_name
 
 __all__ = ["UNLISTED", "AskedCalls", "shown_target"]
 
 _GRAVE = frozenset({Effect.DESTRUCTIVE, Effect.ADMIN})
 #: What an accepted pack calls a tool that is no read (``tool_effects``).
 _WRITING = frozenset({"irreversible"})
+
+
+def _agent_asks(server: str, tool: str) -> bool:
+    """Whether the guardrail of the running agent asks a person for this tool."""
+    return tool_name(server, tool) in run_limits().asks
 
 
 class AskedCalls:
@@ -112,6 +118,9 @@ class AskedCalls:
             self.pays(server, tool, arguments, effect),
             not is_read(tool, arguments, effect)
             and self._is_open(server, tool, arguments),
+            # An agent's guardrail makes a call ask; a bypass treats it like any question
+            # of this tool, because ``only_a_person`` does not look at it.
+            _agent_asks(server, tool),
         )
         if any(asks):
             return Effect.DESTRUCTIVE, Confirm.PLAN, principals
@@ -123,13 +132,14 @@ class AskedCalls:
         """Whether the call is a reviewed stop of an own connector (R918.29).
 
         A brake that waits is none, so it needs no proof of the release and no person. Only
-        the operator's own list still holds it.
+        the operator's own list and the guardrail of the running agent still hold it.
         """
         return is_stop(tool, arguments) and all(
             (
                 effect is not Effect.READ,
                 _own_connector(server),
                 not self._listed_asks(server, effect),
+                not _agent_asks(server, tool),
             )
         )
 

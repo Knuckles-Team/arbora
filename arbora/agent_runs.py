@@ -45,6 +45,7 @@ from arbora.core.run_bounds import NO_BOUND, RunBounds, lower, within_bounds
 from arbora.core.run_end import RunEnd, RunEnded, end_of, require_completed
 from arbora.core.settings import RuntimeConfig
 from arbora.run_origin import RunOriginRegistry
+from arbora.security.run_limits import NO_LIMITS, bind_run_limits
 from arbora.security.run_rights import run_session, without_approvals
 from arbora.security.run_tool_subset import bind_run_tool_subset
 from arbora.security.session import (
@@ -336,8 +337,9 @@ def native_run_scope(
         )
     )
     token = NATIVE_RUN.set(scope)
+    limits = getattr(definition, "limits", NO_LIMITS)
     try:
-        with bind_run_tool_subset(tool_subset, work_item_id):
+        with bind_run_tool_subset(tool_subset, work_item_id), bind_run_limits(limits):
             yield
     finally:
         # Context copies in child tasks share revocation, not an everlasting fence.
@@ -654,7 +656,7 @@ def record_run_event(
     if properties["event_type"] == "tool_call":
         # Queryable provenance: which governed verb and connector tool the run
         # used (UQL filters on properties; the payload is an opaque string).
-        for key in ("tool_name", "op", "server", "tool"):
+        for key in ("tool_name", "op", "server", "tool", "bypass_of"):
             properties[key] = str(event.get(key) or "")[:256]
         properties["ok"] = bool(event.get("ok"))
     try:

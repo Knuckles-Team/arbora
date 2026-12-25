@@ -36,7 +36,7 @@ from arbora.core.work_item_errors import NativeWorkItemRequired
 from arbora.run_origin import RunOriginRegistry
 from arbora.security.people import directory_people
 
-from .agent_start import DEFINITION_KEY, AgentStartRefused, AgentStarts
+from .agent_start import AgentStartRefused, AgentStarts, admitted_definition
 from .engine_principal import PRINCIPAL_UNKNOWN, acting_context
 from .held_output import held_metadata
 from .run_lifecycle import (
@@ -196,16 +196,27 @@ def harness_metadata(harness: Any) -> dict[str, Any]:
     }
 
 
+#: The engine code for an agent that is looser than its template says today.
+AGENT_LIMITS_TIGHTENED = "AGENT_LIMITS_TIGHTENED"
+
+
+#: What an engine code means to the person who starts an agent.
+_START_REASONS = {
+    # The person may not write work of her own: the engine does not know her in this
+    # tenant, or an administrator took her access away.
+    "ACCESS_DENIED": "person_without_access",
+    AGENT_LIMITS_TIGHTENED: "agent_limits_tightened",
+}
+
+
 def _refuse_submission(refused: Any) -> None:
     """Raise what a caller is told when the engine does not take a run, if it is known."""
     if refused.code == "IDEMPOTENCY_CONFLICT":
         raise A2AIdempotencyConflict(
             "idempotency key conflicts with admission"
         ) from refused
-    if refused.code == "ACCESS_DENIED":
-        # The person may not write work of her own: the engine does not know her in this
-        # tenant, or an administrator took her access away.
-        raise AgentStartRefused("person_without_access") from refused
+    if refused.code in _START_REASONS:
+        raise AgentStartRefused(_START_REASONS[refused.code]) from refused
 
 
 class WorkItemA2AAuthority:
@@ -878,14 +889,14 @@ class WorkItemA2AAuthority:
             raise OperationRefused("CHILD_OWNER_MISMATCH", {})
         route = A2ARouteDecision.model_validate(predecessor["metadata"]["a2a_route"])
         # The agent as it is now; the predecessor's definition is not inherited.
-        checked = await self.agents.check(route.agent_name, str(session.tenant))
+        checked = await self.agents.check_start(route, session)
         context_id = str(predecessor["metadata"].get("a2a_context_id") or run_id)
         metadata: dict[str, Any] = {
             "a2a_schema": _A2A_METADATA_SCHEMA,
             "a2a_owner_ref": owner_ref,
             "a2a_context_id": context_id,
             "a2a_route": route.model_dump(mode="json", by_alias=True),
-            DEFINITION_KEY: checked.definition_digest,
+            **admitted_definition(checked),
             "a2a_request_digest": _digest(
                 {
                     "mode": "continuation",
@@ -989,10 +1000,8 @@ class WorkItemA2AAuthority:
         _engine, work_engine = self._engine()
         owner_ref = self._owner_ref(session)
         await self.agents.require_worker(str(session.actor.actor_id), work_engine)
-        checked = await self.agents.check(
-            decision.agent_name,
-            str(session.tenant),
-            asked=message.metadata.get("agent_name"),
+        checked = await self.agents.check_start(
+            decision, session, asked=message.metadata.get("agent_name")
         )
         task_id = self._task_id(session.tenant, owner_ref, idempotency_key)
         context_id = await asyncio.to_thread(
@@ -1007,7 +1016,7 @@ class WorkItemA2AAuthority:
             decision=decision,
             model_profile=model_profile,
         )
-        metadata[DEFINITION_KEY] = checked.definition_digest
+        metadata.update(admitted_definition(checked))
         if harness is not None:
             metadata["a2a_harness"] = harness_metadata(harness)
         metadata = await self._with_team(

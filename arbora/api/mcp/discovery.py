@@ -9,6 +9,7 @@ from pydantic import BaseModel
 
 from arbora.api.mcp.examples import execute_example, fleet_example, minimal_example
 from arbora.core.call_facts import waited_for
+from arbora.security.run_limits import run_limits
 
 FleetSearch = Callable[..., Awaitable[Sequence[Mapping[str, Any]]]]
 FleetCatalog = Callable[..., Awaitable[Mapping[str, Any]]]
@@ -48,6 +49,12 @@ def _fleet_not_ready(exc: BaseException) -> bool:
     return getattr(exc, "code", None) == "UNAVAILABLE"
 
 
+def _found_in_run(registry: Any) -> Iterable[Any]:
+    """The operations that the limits of the asking run hold; outside of a run all."""
+    limits = run_limits()
+    return (item for item in registry if limits.shows(item.id))
+
+
 async def visible_ops(
     registry: Any, caller: Any, policy_gate: Any, *, verb: str | None = None
 ) -> tuple[Any, ...]:
@@ -58,7 +65,7 @@ async def visible_ops(
 
     candidates = tuple(
         item
-        for item in registry
+        for item in _found_in_run(registry)
         if Surface.MCP in item.surfaces and (verb is None or item.verb.value == verb)
     )
     try:

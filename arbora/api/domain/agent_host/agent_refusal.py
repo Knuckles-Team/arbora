@@ -33,7 +33,23 @@ _TEXT: Mapping[str, str] = MappingProxyType(
         "person_without_access": "You have no access to start agents in this workspace. Ask an administrator to give you access.",
         "person_runs_not_available": "Agents can not run under your account with this version of the engine. Nothing was started. Ask an operator to update the engine.",
         "workflow_not_here": "This request can not name a workflow. Start the workflow with agents.run and its workflow_id.",
+        "agent_start_needs_a_person": "Only a person can start this agent. A schedule, a program or another agent can not.",
+        "agent_template_not_found": "There is no agent template with this name.",
+        "agent_connector_not_proven": "Arbora has not proven the connector of this agent, so the agent was not started.",
+        "agent_needs_arguments": "The prompt of this agent has arguments, and arbora can not ask for them yet. Nothing was started.",
+        "agent_without_tools": "This agent names no tool that its connector offers, so it can not run.",
+        "agent_not_startable": "The description of this agent holds something that arbora does not know, so it can not run.",
+        "agent_limits_tightened": "The template of this agent became stricter after the agent was made, so it takes no new work. Make it of its template again.",
         "agent_definition_missing": "This run does not say which version of the agent it was accepted with. Start a new run.",
+    }
+)
+
+
+#: Nothing is wrong with these agents; the same start can succeed a little later.
+_IN_A_MOMENT: Mapping[str, tuple[str, Mapping[str, Any]]] = MappingProxyType(
+    {
+        "agent_being_set_up": ("UNAVAILABLE", {"retry_after_s": 1}),
+        "agent_check_unavailable": ("UNAVAILABLE", {"retry_after_s": 5}),
     }
 )
 
@@ -44,7 +60,9 @@ class AgentStartRefused(OperationRefused):
     def __init__(self, reason: str) -> None:
         self.reason = reason
         self.text = _TEXT[reason]
-        super().__init__("POLICY_DENIED", {"reason": reason, "message": self.text})
+        details = {"reason": reason, "message": self.text, "next_step": self.text}
+        code, again = _IN_A_MOMENT.get(reason, ("POLICY_DENIED", {}))
+        super().__init__(code, {**details, **again})
 
 
 def refusal_sentence(reason: str) -> str | None:
