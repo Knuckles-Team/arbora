@@ -224,19 +224,28 @@ def test_the_gate_runs_before_the_session_is_used() -> None:
     )
     # Onboarding admits the release before it reads a pack, and only a read pack is
     # imported. A release that is proven already is compared in the capture's session.
-    order(
-        "arbora.fleet.onboarding.FleetOnboarding._captured",
-        "proven_evidence",
-        "capture",
-    )
+    captured = "arbora.fleet.onboarding.FleetOnboarding._captured"
+    order(captured, "proven_evidence", "_proven_pack")
+    order(captured, "_admit_release", "_pack_if_served")
     order("arbora.fleet.onboarding.FleetOnboarding._prepared", "_captured", "Prepared")
     order(
         "arbora.fleet.onboarding_capture.capture_server_pack",
         "_require_release",
-        "build_content_pack",
+        "_finished_or_read",
     )
     # Fleet tool calls admit before the tool call.
     order("arbora.fleet_tool_call._gated_call", "admit_connection", "call_tool")
+    order("arbora.fleet_tool_call._call_connector", "_connector_client", "_gated_call")
+
+
+@pytest.mark.spec("ARBORA-HOST-R037.3")
+def test_the_client_of_a_connector_call_goes_to_the_gated_call_only() -> None:
+    users = {
+        f"{function.module}.{function.qualname}"
+        for function in _functions()
+        if "_connector_client" in {name for name, _ in function.calls()}
+    }
+    assert users == {"arbora.fleet_tool_call._call_connector"}
 
 
 @pytest.mark.spec("ARBORA-HOST-R037.3")
@@ -260,7 +269,7 @@ def test_the_client_of_a_connector_goes_only_through_the_gated_call() -> None:
 def test_pack_capture_is_reached_only_from_the_gated_onboarding_pass() -> None:
     """The captures read a connector's surface; only the gated pass may call them."""
     allowed = {
-        "arbora.fleet.onboarding.FleetOnboarding._captured",
+        "arbora.fleet.onboarding.FleetOnboarding._pack_of",
         "arbora.fleet.onboarding.FleetOnboarding._admit_release",
         "arbora.fleet.onboarding_capture.capture_server_pack",
         "arbora.fleet.onboarding_capture.open_release_session",

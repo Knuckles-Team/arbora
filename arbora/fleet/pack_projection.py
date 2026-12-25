@@ -24,6 +24,9 @@ SCHEMA_TOO_LARGE = frozenset(
 )
 
 
+#: The pack is imported, and the engine's catalog did not hold it when the wait ended.
+NOT_SHOWN_IN_TIME = "PACK_NOT_SHOWN_IN_TIME"
+
 #: The code of a failed projection to which the engine gives none.
 UNNAMED_FAILURE = "PROJECTION_FAILED"
 
@@ -42,6 +45,12 @@ def failed_projection(connector: str, found: Projection, graph: str) -> dict[str
         "missing": ["source mappings", "typed queries"],
     }
     return {"onboarding_state": "imported_without_schema", "projection": note}
+
+
+def late_projection(connector: str, graph: str) -> dict[str, Any]:
+    """What the report of a connector says when the engine did not show it in time."""
+    note = {"connector": connector, "code": NOT_SHOWN_IN_TIME, "graph_name": graph}
+    return {"onboarding_state": "imported_not_shown", "projection": note}
 
 
 def projection_of(status: Any) -> Projection:

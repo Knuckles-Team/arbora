@@ -142,11 +142,13 @@ def note_refused(name: str, failure: BaseException) -> None:
     """Keep that the name of a served server led inside, so that it is tried again."""
     from arbora.fleet.server_registry import registry_view
 
-    view = registry_view()
-    held = view.get(name) if view is not None else None
+    if not isinstance(failure, AddressRefused):
+        return
+    view: Any = registry_view()
+    held: Any = view.get(name) if view is not None else None
     hosts = _hosts_of(view, held)
-    if isinstance(failure, AddressRefused) and hosts is not None:
-        view.leads_inside[name] = (held.url, hosts)  # type: ignore[union-attr]
+    if hosts is not None:
+        view.leads_inside[name] = (held.url, hosts)
 
 
 async def server_refusal(name: str) -> str:

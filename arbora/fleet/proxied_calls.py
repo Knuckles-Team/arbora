@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import collections.abc as _collections_abc
-import contextlib
 import json
 import logging
 import typing as _typing
@@ -40,6 +39,7 @@ from arbora.fleet.child_runtime_policy import (
     _close_runtime_child_policy,
     _prepare_runtime_child_policy,
 )
+from arbora.fleet.connection_stack import connection_stack
 from arbora.fleet.fleet_capabilities import (
     FleetRightMissing,
     require_fleet_capability,
@@ -1011,7 +1011,7 @@ class ProxiedCalls:
             cfg, self._fleet.config
         )
         try:
-            async with contextlib.AsyncExitStack() as stack:
+            async with connection_stack(server_name) as stack:
                 session = await self._open_one_session(server_name, runtime_cfg, stack)
                 return await self._invoke_oauth_tool(
                     session,
@@ -1044,7 +1044,7 @@ class ProxiedCalls:
             cfg, self._fleet.config
         )
         try:
-            async with contextlib.AsyncExitStack() as stack:
+            async with connection_stack(server_name) as stack:
                 session = await self._open_one_session(server_name, runtime_cfg, stack)
 
                 return await self._invoke_oauth_tool(

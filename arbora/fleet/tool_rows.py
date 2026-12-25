@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from typing import Any, Protocol, runtime_checkable
 
@@ -59,10 +59,18 @@ class ProbeToolRows:
         return info
 
 
-def tools_digest(rows: list[Mapping[str, Any]]) -> str:
+def tools_digest(rows: Sequence[Mapping[str, Any]]) -> str:
     """One digest of a server's tool names and descriptions, order independent."""
     material = sorted((str(r.get("name")), str(r.get("description", ""))) for r in rows)
     return hashlib.sha256(json.dumps(material).encode()).hexdigest()
+
+
+def listed_digest(info: Mapping[str, Any] | None) -> str | None:
+    """The digest of what a probe listed; ``None`` when it did not answer the list."""
+    if not info or info.get("error") or "tools" not in info:
+        return None
+    kept = info.get("tools_digest")
+    return str(kept) if kept else tools_digest(info["tools"])
 
 
 class EngineToolRows:
@@ -155,6 +163,7 @@ __all__ = [
     "EngineToolRows",
     "ProbeToolRows",
     "ToolRowReader",
+    "listed_digest",
     "tool_row_reader",
     "tools_digest",
 ]

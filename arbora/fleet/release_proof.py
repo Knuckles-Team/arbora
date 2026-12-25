@@ -25,6 +25,7 @@ from scion_sdk.runner.errors import ReleaseVerificationError
 from arbora.fleet.admission import Facts, admission
 from arbora.fleet.catalog_items import CatalogItem
 from arbora.fleet.configured_fleet import ConfiguredView, is_configured
+from arbora.fleet.evidence_first import UNPROVEN_STATES, ReleaseState, release_state
 from arbora.fleet.reachable_address import refused_address
 from arbora.fleet.release_gate import RELEASE_URI, ReleaseGate, release_view
 from arbora.fleet.server_class import ServerClass, held_items, policy_for
@@ -46,9 +47,11 @@ __all__ = [
     "asked_scopes",
     "asks_no_more",
     "asks_until_proven",
+    "as_declared_to",
     "awaits_confirmation",
     "changed_tools",
     "confirmed_effects",
+    "declared_effects",
     "drop_changed_proof",
     "failed_proof",
     "is_proven",
@@ -79,6 +82,10 @@ logger = logging.getLogger(__name__)
 
 #: The key of a probe that holds the release evidence the server gave with it.
 EVIDENCE = "release_evidence"
+#: The mark of a probe whose lists are not kept, because each person gets their own.
+PER_PERSON = "per_person"
+#: The mark of a probe that asked for the release only (ARBORA-FLEET-R101.30.2).
+RELEASE_ONLY = "release_only"
 #: The fields of a listed definition in which a server describes itself.
 _CLAIMS = frozenset({"_meta", "meta"})
 #: What a tool may say about its effect before the proof, in both spellings.
@@ -102,6 +109,16 @@ UNPROVEN = "unproven"
 #: The mark of a tool whose connector has not told its list since the start.
 UNREAD = "unread"
 _LOST = "was_proven"
+#: What the status says about a proven server that showed its release first.
+_COMPARED = frozenset(
+    {
+        ReleaseState.NOT_COMPARED,
+        ReleaseState.COMPARING,
+        ReleaseState.EQUAL,
+        ReleaseState.DIFFERENT,
+        ReleaseState.UNREACHABLE,
+    }
+)
 
 
 class _Kept:
@@ -323,6 +340,7 @@ def _proven_row(
     view: ConfiguredView, name: str, note: dict[str, Any]
 ) -> dict[str, Any]:
     note.pop("reason", None)
+    note |= _compared(name)
     if name in view.unrecorded:
         note["record"] = "pending"
     return {"state": "proven", **note}
@@ -343,10 +361,31 @@ def _proof_row(view: ConfiguredView, name: str) -> dict[str, Any]:
         return _proven_row(view, name, note)
     if failed:
         return {"state": "failed", **note, "reason": failed}
+    return _unproven_row(view, name, note)
+
+
+def _unproven_row(
+    view: ConfiguredView, name: str, note: dict[str, Any]
+) -> dict[str, Any]:
+    if release_state(name) in UNPROVEN_STATES:
+        return _proof_runs(name, note)
     # Every start proves again: before the first check nothing is lost.
     lost = name in view.pack_effects and "reason" in note
     state = {True: _LOST, False: UNPROVEN}[lost]
     return {"state": state, "reason": "NOT_CHECKED", **note}
+
+
+def _proof_runs(name: str, note: dict[str, Any]) -> dict[str, Any]:
+    """Listed from the pack that the engine confirms, while the proof is still to come."""
+    silent = release_state(name) is ReleaseState.SILENT
+    reason = {"reason": "SERVER_SILENT"} if silent else {}
+    return {"state": ReleaseState.PROVING.value, **note, **reason}
+
+
+def _compared(name: str) -> dict[str, str]:
+    """How far the lists of a server are compared with the pack that arbora holds."""
+    state = release_state(name)
+    return {"compared": state.value} if state in _COMPARED else {}
 
 
 def _not_served(view: ConfiguredView, name: str) -> dict[str, str]:
@@ -485,12 +524,10 @@ def release_fields(server: str) -> dict[str, Any]:
     if view is None or named is None or not _connects(named):
         return {}
     row = _proof_row(view, server)
-    shown = {"not_served"} | ({"reason"} if row["state"] == "failed" else set())
+    shown = {"not_served", "compared"}
+    if row["state"] in ("failed", ReleaseState.PROVING.value):
+        shown.add("reason")
     return {"release": row["state"], **{k: v for k, v in row.items() if k in shown}}
-
-
-def _in_state(state: str) -> list[str]:
-    return [name for name, row in release_proofs().items() if row["state"] == state]
 
 
 def _unrecorded() -> list[str]:
@@ -498,6 +535,14 @@ def _unrecorded() -> list[str]:
     view = configured_view()
     late = view.unrecorded if view is not None else {}
     return sorted(name for name, why in late.items() if why)
+
+
+def _states() -> dict[str, str]:
+    return {name: row["state"] for name, row in release_proofs().items()}
+
+
+def _in_state(states: Mapping[str, str], state: str) -> list[str]:
+    return [name for name, found in states.items() if found == state]
 
 
 def _keys_refused() -> list[str]:
@@ -515,9 +560,10 @@ def fleet_faults() -> dict[str, str]:
     """What an operator is alerted to: the registry's faults, a failed proof, a proof
     that a connector had before and has no more, damaged records in the engine, a server
     that arbora may not reach, and a connector that its listener key does not open."""
+    states = _states()
     named = {
-        "release_failed": _in_state("failed"),
-        "release_lost": _in_state(_LOST),
+        "release_failed": _in_state(states, "failed"),
+        "release_lost": _in_state(states, _LOST),
         "release_unrecorded": _unrecorded(),
         "catalog_damaged": _damaged(),
         "address_refused": _addresses_refused(),
@@ -542,6 +588,12 @@ def _effect(annotations: Any, override: str | None = None) -> str:
     return annotation_effect(annotations, override=override)[0].value
 
 
+def has_told_its_lists(info: Mapping[str, Any] | None) -> bool:
+    """Whether a kept answer holds what the server listed, not its release only."""
+    said = info or {"error": "never asked"}
+    return not (said.get("error") or said.get(RELEASE_ONLY))
+
+
 def note_live_effects(server: str, info: Mapping[str, Any]) -> None:
     """Keep the effect each tool declares now, until the release is proven.
 
@@ -549,15 +601,19 @@ def note_live_effects(server: str, info: Mapping[str, Any]) -> None:
     this a stricter new declaration would not be seen (ARBORA-FLEET-R101.27).
     """
     view = configured_view()
-    if view is None or info.get("error") or not is_configured(server):
+    if view is None or not has_told_its_lists(info) or not is_configured(server):
         return
     if not is_proven(server, info):
-        rows = info.get("tools") or ()
-        view.live_effects[server] = {
-            str(row.get("name")): _effect(_own_effect(row.get("annotations")))
-            for row in rows
-        }
+        view.live_effects[server] = declared_effects(info)
         view.proof_mark = object()
+
+
+def declared_effects(info: Mapping[str, Any]) -> dict[str, str]:
+    """The effect of each tool as one answer of its server declares it."""
+    return {
+        str(row.get("name")): _effect(_own_effect(row.get("annotations")))
+        for row in info.get("tools") or ()
+    }
 
 
 def live_effect(server: str, tool: str) -> str:
@@ -602,10 +658,11 @@ def unproven(
     effect the server declares now, when the item itself comes from the pack.
     """
     details = {k: v for k, v in (item.details or {}).items() if k not in _CLAIMS}
-    said, override = _own_effect(item.annotations), None
+    said, override, floor = _own_effect(item.annotations), None, None
     if item.kind == "tool":
         own = _effect(said)
-        effect = max(own, _LIVE.get(live, live), known, key=EFFECT_ORDER.index)
+        floor = max(own, known, key=EFFECT_ORDER.index)
+        effect = max(_LIVE.get(live, live), floor, key=EFFECT_ORDER.index)
         # Without an override a tool with a confirm argument is still planned.
         override = None if effect == own else effect
         details["attended_only"] = effect in _ASKS
@@ -617,7 +674,34 @@ def unproven(
         executor_scopes=frozenset(),
         subject_id=None,
         details={**details, "release": _MARKS.get(live, UNPROVEN)},
+        unproven_floor=floor,
     )
+
+
+def as_declared_to(item: CatalogItem, effects: Mapping[str, str]) -> CatalogItem:
+    """A tool with a floor, with what its connector declares to the person who calls it.
+
+    The stricter of that and of the pack that arbora holds counts. A tool that the connector
+    does not name to this person counts as destructive (ARBORA-FLEET-R101.27).
+    """
+    floor = item.unproven_floor
+    if floor is None:
+        return item
+    declared = effects.get(item.name, "destructive")
+    effect = max(declared, floor, key=EFFECT_ORDER.index)
+    override = None if effect == _effect(item.annotations) else effect
+    details = _asked_details(item.details or {}, effect, answered=bool(effects))
+    return replace(item, effect_override=override, details=details)
+
+
+def _asked_details(
+    details: Mapping[str, Any], effect: str, *, answered: bool
+) -> dict[str, Any]:
+    """The details after the question; those of a proven release stay as they are."""
+    if "release" not in details:
+        return dict(details)
+    mark = UNPROVEN if answered else details["release"]
+    return {**details, "attended_only": effect in _ASKS, "release": mark}
 
 
 #: The effect of each tool in the last proven pack of each connector.

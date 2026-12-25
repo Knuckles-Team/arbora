@@ -12,7 +12,6 @@ import pytest
 
 from arbora.api.domain.fleet.definitions import VersionedDefinition
 from arbora.api.domain.fleet.scaling import scaling_authority
-from arbora.fleet.catalog_replay import CatalogDeltaReceipt, receipts_from_rows
 from arbora.fleet.connect_contract import ConnectContract
 from arbora.fleet.onboarding_service import HandshakeOnboarder
 from tests.fleet.test_handshake_onboard import _Registry, _setup
@@ -40,13 +39,6 @@ def test_a_scale_intent_for_a_missing_pool_is_refused() -> None:
     intent = SimpleNamespace(unit_id="u1")
     with pytest.raises(ValueError, match="unknown resource pool"):
         scaling_authority._scale_intent_context(cast(Any, intent), cast(Any, authority))
-
-
-def test_receipts_decode_to_the_typed_operation() -> None:
-    receipt = CatalogDeltaReceipt("t", 1, 2, "item", "upsert", (("tool", "d1"),))
-    _, _, values = zip(*receipt.triples()[1:], strict=True)
-    row, *_ = zip(*values, strict=True)
-    assert receipts_from_rows([row])[0].op == "upsert"
 
 
 def test_a_connect_contract_round_trips_through_its_dict() -> None:

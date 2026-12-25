@@ -612,14 +612,14 @@ def test_generated_structured_settings_are_json_text(tmp_path):
     write_config("tiny", out)
     raw = json.loads(out.read_text())
     cfg = config_from_document(read_config_document(out))
-    assert json.loads(raw["MCP_ALWAYS_LOAD"]) == cfg.mcp_always_load
+    assert json.loads(raw["DESIGN_EXECUTABLES"]) == cfg.design_executables
     assert json.loads(raw["MCP_FLEET_SECRET_REFS"]) == cfg.mcp_fleet_secret_refs
 
 
 def test_doctor_refuses_what_the_runtime_loader_refuses(tmp_path):
     """A nested value fails load_config, so the doctor must not pass it."""
     cfg = generate_config("tiny")
-    cfg["MCP_ALWAYS_LOAD"] = ["graph"]
+    cfg["DESIGN_EXECUTABLES"] = ["graph"]
     out = tmp_path / "c.json"
     out.write_text(json.dumps(cfg))
     out.chmod(0o600)
@@ -633,7 +633,7 @@ def test_doctor_refuses_what_the_runtime_loader_refuses(tmp_path):
 
 def test_doctor_accepts_json_text_lists_like_the_runtime(tmp_path):
     cfg = generate_config("tiny")
-    cfg["MCP_ALWAYS_LOAD"] = json.dumps(["graph", "fleet"])
+    cfg["DESIGN_EXECUTABLES"] = json.dumps(["graph", "fleet"])
     cfg["SOURCE_HTTP_ALLOWED_PRIVATE_HOSTS"] = "a.example.test,b.example.test"
     out = tmp_path / "c.json"
     out.write_text(json.dumps(cfg))

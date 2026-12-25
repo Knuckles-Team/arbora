@@ -39,6 +39,7 @@ from typing import Any
 from medulla import EngineResponseError
 
 from arbora.access.action_policy import ActionPolicies
+from arbora.core.pack_digests import catalog_content_digest
 from arbora.core.turns import in_turn, turns_of
 from arbora.observability.boot_phases import boot_phase
 from arbora.security.anonymous import session_context
@@ -46,12 +47,11 @@ from arbora.semantic_content import (
     ContentProvider,
     ImportTerms,
     default_content_providers,
+    read_own_pack,
     read_pack_status,
     verify_semantic_content,
 )
 
-#: The pack index URI prefix of a seed part (``seed://identity``, ``seed://catalog``).
-SEED_URI_PREFIX = "seed://"
 #: How many servers are registered at the same time.
 REGISTRATIONS_AT_ONCE = 16
 COMMONS_GRAPH = "__commons__"
@@ -106,16 +106,6 @@ def registration_config_digest(url: str, resources: Any) -> str:
     """EG's identity of a registration's served configuration (URL + resources)."""
 
     return _sha256_json({"resources": resources, "url": url})
-
-
-def catalog_content_digest(pack: Any) -> str:
-    """Digest of every served entry (tools, prompts, resources, templates)."""
-
-    entries = sorted(
-        (entry.model_dump(mode="json") for entry in pack.archive.entries),
-        key=lambda entry: entry["uri"],
-    )
-    return _sha256_json(entries)
 
 
 def shell_context(tenant_id: str, key: str) -> Any:
@@ -762,7 +752,10 @@ async def import_attested_pack(
 #: How long one connector's automatic projection may take before provisioning
 #: re-projects it; the projection worker runs right after the import commits.
 PROJECTION_WAIT_SECS = 120.0
+#: The engine has no wait for a projection that also ends when it fails. So the status is
+#: read, soon at first and then once a second.
 _PROJECTION_POLL_SECS = 0.1
+_PROJECTION_POLL_MOST_SECS = 1.0
 
 
 async def _projection_state(
@@ -784,13 +777,15 @@ async def _await_projection(
     """Wait for the import's automatic projection to settle; return its state."""
 
     deadline = time.monotonic() + PROJECTION_WAIT_SECS
+    pause = _PROJECTION_POLL_SECS
     while True:
         state = await _projection_state(
             client, tenant_id=tenant_id, graph=graph, connector=connector
         )
         if state in {"applied", "failed"} or time.monotonic() >= deadline:
             return state
-        await asyncio.sleep(_PROJECTION_POLL_SECS)
+        await asyncio.sleep(pause)
+        pause = min(2 * pause, _PROJECTION_POLL_MOST_SECS)
 
 
 async def reproject_connector(
@@ -880,12 +875,6 @@ async def _attach_head(
         raise
 
 
-async def _build_here(content: Any) -> Any:
-    from scion_sdk.artifacts.pack import build_connector_content_pack
-
-    return await build_connector_content_pack(content)
-
-
 def _raise_first(ended: Iterable[BaseException | None]) -> None:
     for fault in filter(None, ended):
         raise fault
@@ -920,12 +909,12 @@ async def provision_semantic_content(
     pack_import_authority: Callable[..., Any],
     providers: Sequence[ContentProvider] | None = None,
     bind_graph: GraphBinder = bind_session_graph,
-    build: Callable[[Any], Awaitable[Any]] = _build_here,
+    read: Callable[[Any], Awaitable[Any]] = read_own_pack,
     decide: Callable[[Sequence[str]], Any] = lambda _connectors: None,
 ) -> dict[str, Any]:
     """Run every provisioning step; raise unless the semantic content verifies.
 
-    ``build`` makes the pack of one content; without it this process builds it.
+    ``read`` gives the pack of one content: the finished one that its package brings.
     ``decide`` judges all imports at once; without it each one is judged on its own.
     """
 
@@ -945,8 +934,8 @@ async def provision_semantic_content(
     created, control_created = base[graph], base[CONTROL_GRAPH]
     with bind_graph(COMMONS_GRAPH), boot_phase("registrations"):
         registered = await ensure_registrations(commons, connectors, served_url)
-    with boot_phase("pack_build"):
-        packs = await asyncio.gather(*map(build, contents))
+    with boot_phase("pack_read"):
+        packs = await asyncio.gather(*map(read, contents))
     decisions = decide(connectors)
 
     async def bring_in(pack: Any) -> str:
@@ -988,7 +977,6 @@ __all__ = [
     "attest_self_served_catalog",
     "published_server_components",
     "ensure_base_graphs",
-    "catalog_content_digest",
     "ensure_registrations",
     "ensure_server_registrations",
     "import_attested_pack",

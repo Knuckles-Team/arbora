@@ -12,7 +12,7 @@ nothing; no operator flag grants admission.
 from __future__ import annotations
 
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -29,18 +29,6 @@ class DeployedPack:
     revision: int
     pack_digest: str
     tool_fingerprints: Mapping[str, str]
-
-
-def live_tool_fingerprints(entries: Sequence[Any]) -> dict[str, str]:
-    """One fingerprint per served tool entry, keyed by its URI (the engine's own digest)."""
-    from medulla.connector_pack import _entry_digest
-    from medulla.generated.connector_pack import PackEntryKind
-
-    return {
-        str(entry.uri): _entry_digest(entry).hex()
-        for entry in entries
-        if getattr(entry, "kind", None) == PackEntryKind.TOOL
-    }
 
 
 def _denied(reason: str, connector: str) -> OperationRefused:
@@ -117,4 +105,4 @@ async def require_current_evidence(context: Any, connector: str) -> None:
         raise _denied("conformance_evidence_mismatch", connector)
 
 
-__all__ = ["DeployedPack", "live_tool_fingerprints", "require_current_evidence"]
+__all__ = ["DeployedPack", "require_current_evidence"]

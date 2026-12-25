@@ -8,11 +8,13 @@ from types import SimpleNamespace
 import pytest
 
 from arbora.core import environment_manifest as em
+from arbora.core import prepared
 from arbora.core.environment_manifest import (
     EnvironmentDeclaration,
     EnvironmentRefusal,
     HostEnvironmentManifest,
 )
+from arbora.core.shared_environment import CORRECTED_TYPES, SETTLED
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -204,3 +206,87 @@ def test_owner_exports_compose_without_arbora_adding_their_names() -> None:
     owned = [d for d in manifest.declarations if d.name == "OWNER_ONLY"]
     assert [d.component for d in owned] == ["fake"]
     assert "OWNER_ONLY" not in {d.name for d in em.arbora_declarations()}
+
+
+@pytest.mark.spec("ARBORA-HOST-R010.10")
+def test_every_difference_between_arbora_and_a_library_is_settled_by_name() -> None:
+    """The installed owners compose; the table names real differences and nothing else."""
+    declared = [*em.arbora_declarations(), *em._owner_declarations(em._OWNERS)]
+    shapes: dict[str, dict[str, tuple[object, ...]]] = {}
+    for d in declared:
+        shape = (d.type, d.required_when, d.default, d.sensitive)
+        shapes.setdefault(d.name, {})[d.component] = shape
+    differing = {n for n, by in shapes.items() if len(set(by.values())) > 1}
+    assert differing == set(SETTLED)
+    for name, settled in SETTLED.items():
+        assert set(shapes[name]) == set(settled.declared_by)
+        assert settled.reason
+    assert set(CORRECTED_TYPES) <= {d.name for d in declared if d.component != "arbora"}
+    assert len(em.load_environment_manifest().names()) == len(shapes)
+
+
+@pytest.mark.spec("ARBORA-HOST-R010.10")
+def test_a_value_that_only_a_library_cannot_read_is_named_and_stops_nothing(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    wrong = {
+        "SCION_BREAKER_FAILURES": "sentinel-1",
+        "MCP_MAX_CONNECTIONS": "sentinel-2",
+    }
+    em.validate_startup(wrong)
+    assert "MCP_MAX_CONNECTIONS, SCION_BREAKER_FAILURES" in caplog.text
+    assert "sentinel" not in caplog.text
+
+
+@pytest.mark.spec("ARBORA-HOST-R010.10")
+def test_the_values_of_a_working_installation_give_no_warning(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    em.validate_startup(
+        {
+            "TRANSPORT": "streamable-http",
+            "HOST": "127.0.0.1",
+            "PORT": "8000",
+            "AUTH_TYPE": "none",
+            "MCP_MAX_CONNECTIONS": "256",
+            "MCP_TLS_TERMINATED": "y",
+            "EMBEDDING_ALLOWED_PRIVATE_HOSTS": "one.example,two.example",
+            "SCION_UPSTREAMS_INHERIT_ENV": "PATH,HOME",
+            "SCION_UPSTREAMS_CALL_TIMEOUT_S": "2.5",
+            "TLS_CA_BUNDLE_REF": "openbao://apps/x#ca",
+        }
+    )
+    assert caplog.text == ""
+
+
+@pytest.mark.spec("ARBORA-HOST-R010.10")
+def test_a_new_difference_of_a_newer_library_is_named_and_the_start_goes_on(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def refused(**_: object) -> HostEnvironmentManifest:
+        raise EnvironmentRefusal("ENV_DECLARATION_CONFLICT", ["NEW_NAME"])
+
+    monkeypatch.setattr(em, "load_environment_manifest", refused)
+    assert em.enforce_startup().components == ("arbora",)
+    assert "ENV_DECLARATION_CONFLICT: NEW_NAME" in caplog.text
+
+
+@pytest.mark.spec("ARBORA-HOST-R010.10")
+def test_the_prepared_declarations_are_those_of_the_installed_libraries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    live = em.load_environment_manifest()
+    prepared.write_prepared(
+        em.PREPARED_OWNERS, em.owner_versions(), em.owner_rows(), tmp_path
+    )
+    monkeypatch.setattr(
+        em, "read_prepared", lambda *a: prepared.read_prepared(*a, tmp_path)
+    )
+
+    def read_source(_owners: object) -> list[EnvironmentDeclaration]:
+        raise AssertionError("the source of the libraries was searched")
+
+    monkeypatch.setattr(em, "_owner_declarations", read_source)
+    again = em.load_environment_manifest()
+    assert again == live
+    assert again.digest == live.digest

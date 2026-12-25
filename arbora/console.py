@@ -71,6 +71,13 @@ def _permanent_modules() -> Iterator[None]:
         gc.enable()
 
 
+def _load_operations() -> None:
+    """Build the registry of operations, whose models are most of what arbora loads."""
+    from arbora.api.ops.registry_factory import served_registry
+
+    served_registry()
+
+
 def _run_open(argv: list[str]) -> None:
     """``arbora open`` prints a one-time address for the local page."""
     if argv[1:2] == ["open"]:
@@ -172,6 +179,8 @@ def main() -> None:
         from arbora.mcp_server.browser_composition import configured_browser_boundary
         from arbora.mcp_server.browser_dispatch import dispatch_browser_request
         from arbora.mcp_server.server import mcp_server
+
+        _load_operations()
 
     mcp_server(
         browser_boundary_factory=partial(

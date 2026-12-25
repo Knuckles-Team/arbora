@@ -71,6 +71,20 @@ async def test_servers_lists_every_server_with_pack_and_reachability(tmp_path) -
     assert all(r["description"] and r["last_checked"] for r in rows.values())
 
 
+@pytest.mark.spec("ARBORA-FLEET-R041.28")
+async def test_a_pack_that_this_start_has_not_compared_says_so(tmp_path) -> None:
+    served = _served_two(tmp_path)
+    waiting = {"alpha", "gamma"}
+    served.gateway._catalog_ops._unconfirmed = lambda: waiting
+    rows = {r["name"]: r for r in (await _call(served, "fleet.servers"))["servers"]}
+    # Its tools stay listed: each call asks the engine for the tool anyway.
+    assert rows["alpha"]["pack"] == "not_confirmed" and rows["alpha"]["reachable"]
+    assert rows["gamma"]["pack"] == "registered_unpublished"
+    waiting.clear()
+    rows = {r["name"]: r for r in (await _call(served, "fleet.servers"))["servers"]}
+    assert rows["alpha"]["pack"] == "admitted"
+
+
 async def test_servers_query_filters_name_and_pages(tmp_path) -> None:
     served = _served_two(tmp_path)
     only = await _call(served, "fleet.servers", query="alp")

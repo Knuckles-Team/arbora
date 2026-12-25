@@ -47,10 +47,8 @@ def _mux(reader: ToolRowReader) -> Any:
         fleet=SimpleNamespace(config=RuntimeConfig()),
         children={},
         exposed=set(),
-        probe_cache={},
         probe=probe,  # type: ignore[arg-type]
         mounts=lambda: mounts,
-        tool_to_server=lambda: {},
         tool_rows=lambda: reader,
         load_catalog=lambda: {},
         tool_dispatchable=lambda name: True,

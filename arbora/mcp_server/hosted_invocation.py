@@ -10,6 +10,7 @@ from arbora.api.invoke.pipeline_services import InvokeServices
 from arbora.api.invoke.steps import RequestCaller
 from arbora.core.task_plan_config import TaskPlanConfig
 from arbora.mcp_server.task_plan import evaluate_task_plan
+from arbora.observability.start_machine import ArboraStart
 
 
 def _provider_return(page: Any) -> Any:
@@ -43,6 +44,10 @@ class HostedInvocation:
     #: Host-owned schedulers (``async run(should_stop)``), started with the
     #: process on :class:`~arbora.mcp_server.background.BackgroundHost`.
     background_services: tuple[Any, ...] = ()
+    #: Whether the host still publishes the named components of its own.
+    publication_waits: Callable[[str], bool] = lambda _name: False
+    #: Where the start of this process is (ARBORA-HOST-R051.1).
+    start: ArboraStart = field(default_factory=ArboraStart)
     #: ``(method, params, tenant)`` to the decoded engine answer as the host service
     #: identity; the host's run ports stage blobs through it.
     engine_send: Any = None

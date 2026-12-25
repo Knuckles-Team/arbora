@@ -11,16 +11,13 @@ import pytest
 from medulla import EngineResponseError
 
 from arbora.fleet import kept_refusals
-from arbora.fleet.catalog_write import CatalogWrite
 from arbora.fleet.kept_refusals import KeptRefusals, kept_form
-from arbora.fleet.onboarding import FleetOnboarding, onboard_fleet
+from arbora.fleet.onboarding_pass import onboard_fleet
 from arbora.fleet.onboarding_steps import (
-    CATALOG_STEP,
     IMPORT_STEP,
     OnboardingStepRefused,
     onboarding_step,
 )
-from arbora.security.session import use_session
 from arbora.semantic_provisioning import ConnectorPackRejected
 from tests.fleet.test_fleet_onboarding import (
     ALPHA,
@@ -28,7 +25,6 @@ from tests.fleet.test_fleet_onboarding import (
     _RecordingSink,
     _Registry,
     _run_in_session,
-    _session,
     eg,
 )
 from tests.fleet.test_fleet_onboarding import _onboarding as onboarding_of
@@ -42,7 +38,12 @@ SEED = "ConnectorPack import of 'c' was rejected: SEED_INVALID:seed://catalog:no
 
 def _rejected(detail: str) -> ConnectorPackRejected:
     """The rejection with the codes that the engine gave beside the text."""
-    codes = ("SEED_INVALID", "UNRESOLVED_REFERENCE", "CLASS_IN_USE")
+    codes = (
+        "SEED_INVALID",
+        "ONTOLOGY_INCONSISTENT",
+        "UNRESOLVED_REFERENCE",
+        "CLASS_IN_USE",
+    )
     return ConnectorPackRejected(detail, filter(detail.__contains__, codes))
 
 
@@ -106,11 +107,12 @@ async def _started(engine: _Engine) -> KeptRefusals:
             False,
             False,
         ),
+        (IMPORT_STEP, "", "ONTOLOGY_INCONSISTENT:x:y", True, False),
         (IMPORT_STEP, "", "no list of parts", False, False),
         (IMPORT_STEP, "WRITE_CONFLICT", "another writer", False, False),
         (IMPORT_STEP, "ACCESS_DENIED", "no right", False, False),
-        (CATALOG_STEP, "SHACL_VIOLATION", "<urn:x> has no owner", True, True),
-        (CATALOG_STEP, "UNAVAILABLE", "", False, False),
+        (IMPORT_STEP, "UNRESOLVED_REFERENCE", "no such class", True, True),
+        (IMPORT_STEP, "UNAVAILABLE", "", False, False),
     ],
 )
 def test_only_a_refusal_that_lasts_is_kept(
@@ -151,13 +153,12 @@ async def test_an_imported_pack_lifts_what_waited_for_the_others(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     refusals = await _started(_Engine(monkeypatch))
-    no_class = EngineResponseError("SHACL_VIOLATION", "no class")
-    refusals.note(CATALOG_STEP, "a", lambda: "x", no_class)
+    no_class = EngineResponseError("UNRESOLVED_REFERENCE", "no class")
+    refusals.note(IMPORT_STEP, "a", lambda: "x", no_class)
     refusals.note(IMPORT_STEP, "b", lambda: "y", _rejected(SEED))
-    refusals.note(CATALOG_STEP, "c", lambda: "z", None)
-    assert _said(refusals.of(CATALOG_STEP, "a", lambda: "x")) == "no class"
+    assert _said(refusals.of(IMPORT_STEP, "a", lambda: "x")) == "no class"
     refusals.note(IMPORT_STEP, "c", lambda: "z", None)
-    assert refusals.of(CATALOG_STEP, "a", lambda: "x") is None
+    assert refusals.of(IMPORT_STEP, "a", lambda: "x") is None
     assert _said(refusals.of(IMPORT_STEP, "b", lambda: "y")) == SEED
 
 
@@ -204,33 +205,3 @@ def test_a_refused_pack_is_sent_once_and_again_when_something_changed(
     assert ALPHA.name in sent
     engine.version = "3.3.7"
     assert start() == first and ALPHA.name in sent
-
-
-async def test_a_refused_catalog_is_not_written_again(
-    eg: _Registry, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    engine = _Engine(monkeypatch)
-    asked: list[str] = []
-
-    async def refuse(writes: list[CatalogWrite]) -> dict[str, Exception]:
-        asked.extend(write.connector for write in writes)
-        broken = EngineResponseError("SHACL_VIOLATION", "a rule")
-        return {w.connector: broken for w in writes if w.connector == "a"}
-
-    writes = [CatalogWrite(name, []) for name in ("a", "b")]
-    for expected in (["a", "b"], ["b"]):
-        onboarding = onboarding_of(eg)
-        onboarding.surfaces.update(a={}, b={})
-        monkeypatch.setattr(
-            FleetOnboarding,
-            "catalog_ledger",
-            lambda _self: SimpleNamespace(write=refuse),
-        )
-        asked.clear()
-        with use_session(_session()):
-            await onboarding.refusals.load(lambda: (engine, "g"))
-            failed = await onboarding.write_catalogs(writes)
-            await onboarding.keep_refusals()
-        assert asked == expected and list(failed) == ["a"]
-        assert "SHACL_VIOLATION" in onboarding.surfaces["a"]["catalog_error"]
-    assert engine.writes == 1

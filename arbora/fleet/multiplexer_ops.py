@@ -26,6 +26,7 @@ from arbora.fleet.multiplexer_guards import (
 from arbora.fleet.multiplexer_pins import PinOperations
 from arbora.fleet.pin_store import PinStore
 from arbora.fleet.release_proof import (
+    as_declared_to,
     asked_scopes,
     is_unread,
     known_facts,
@@ -113,6 +114,14 @@ async def _no_prime(_servers: Iterable[str]) -> None:
     return None
 
 
+#: What a server declares to the person who asks now; ``None`` when to all the same.
+OwnEffects = Callable[[str], Awaitable[Mapping[str, str] | None]]
+
+
+async def _same_for_everybody(_server: str) -> None:
+    return None
+
+
 ToolRecorder = Callable[[Any, list[dict[str, str]]], Awaitable[None]]
 
 
@@ -132,6 +141,9 @@ PACK_NOT_IN_FLEET = "not_in_fleet"
 #: Arbora has not read the engine's catalog or the connector's own list yet, so it does
 #: not know the status.
 PACK_NOT_READ = "not_read"
+#: The engine holds a pack of the last start; this start has not compared it yet. Its
+#: tools can be called, since each call asks the engine for them (ARBORA-FLEET-R041.28).
+PACK_NOT_CONFIRMED = "not_confirmed"
 
 
 def _served_when_read(server: str) -> str:
@@ -261,12 +273,15 @@ class MultiplexerOps(PinOperations):
         pack_rejections: Callable[[], Mapping[str, str]] | None = None,
         served_unadmitted: Callable[[], Iterable[str]] | None = None,
         catalog_read: Callable[[], bool] = lambda: True,
+        unconfirmed: Callable[[], Container[str]] = frozenset,
         probe_for: Callable[[str], Mapping[str, Any] | None] = no_probe,
         tool_ranker: Callable[..., Awaitable[Sequence[str]]] | None = None,
         tool_recorder: ToolRecorder | None = None,
         standing: EngineStanding | None = None,
+        own_effects: OwnEffects = _same_for_everybody,
     ) -> None:
         self.catalog = catalog
+        self._own_effects = own_effects
         self._standing = or_unasked(standing, known_facts)
         #: Called with the caller and the tools one load made visible, so the
         #: attached workstream keeps them (ARBORA-HARNESS-PLUGINS-R017.1).
@@ -299,6 +314,8 @@ class MultiplexerOps(PinOperations):
         self._served_unadmitted = served_unadmitted or (lambda: ())
         #: Whether the engine's catalog was read at least once since the start.
         self._catalog_read = catalog_read
+        #: The connectors that this start has not compared with the engine yet.
+        self._unconfirmed = unconfirmed
         self._probe_for = probe_for
         #: The last registry failure logged, so a repeated status call does not
         #: repeat the warning (ARBORA-FLEET-R060.6).
@@ -322,6 +339,7 @@ class MultiplexerOps(PinOperations):
         if item is None:
             raise ToolNotCallable("fleet tool is unavailable")
         await self._require_callable(item, caller)
+        item = await self._as_declared(item)
         # A call is a use of the tool: the attached workstream keeps it (R017.1).
         await self._record_loaded_tools(caller, [item])
         return item
@@ -346,7 +364,22 @@ class MultiplexerOps(PinOperations):
 
     async def current_tool(self, server: str, tool: str) -> CatalogItem | None:
         """The tool as the engine holds it now; its server is not asked again."""
-        return await self.held_tool(server, tool, shared=False)
+        item = await self.held_tool(server, tool, shared=False)
+        return await self._if_held(item)
+
+    async def _if_held(self, item: CatalogItem | None) -> CatalogItem | None:
+        return None if item is None else await self._as_declared(item)
+
+    async def _as_declared(self, item: CatalogItem) -> CatalogItem:
+        """The tool as its connector declares it to the person who calls it now.
+
+        The catalog that everybody reads holds no word of one person, so there an
+        unproven tool of such a connector counts as destructive (R101.27).
+        """
+        if item.unproven_floor is None:
+            return item
+        effects = await self._own_effects(item.server or "")
+        return item if effects is None else as_declared_to(item, effects)
 
     async def held_tool(
         self, server: str, tool: str, **options: Any
@@ -421,6 +454,23 @@ class MultiplexerOps(PinOperations):
         await self._prime((server,))
         item = await self._held_surface(caller, family, server, ident)
         return await self._require_readable(caller, family, server, item)
+
+    async def declarations(self, caller: Any) -> dict[str, str | None]:
+        """What each connector declares that the caller may read, by server.
+
+        The text comes from the pack that the engine admitted, in one look at the catalog.
+        ``None`` stands for a server without such a pack and for one that is taken out:
+        only a read of the server itself says what holds for it.
+        """
+        _require_discover_scope(caller)
+        require_delegate_scope(caller)
+        return {
+            str(item.server): (
+                None if self._standing.out(str(item.server)) else item.declaration
+            )
+            for item in await self.catalog.declaring(caller)
+            if await self._loadable(item, caller)
+        }
 
     async def _require_shown(
         self, caller: Any, family: str, server: str, item: CatalogItem | None
@@ -603,7 +653,11 @@ class MultiplexerOps(PinOperations):
             return f"rejected/{rejected[name]}"
         if name in unadmitted:
             return "unadmitted" if self._catalog_read() else PACK_NOT_READ
-        return "admitted" if status == PACK_SERVED else status
+        return self._served_pack(name) if status == PACK_SERVED else status
+
+    def _served_pack(self, name: str) -> str:
+        waits = name in self._unconfirmed()
+        return PACK_NOT_CONFIRMED if waits else "admitted"
 
     def _without_pack(self) -> str:
         """The status of a registered server that the catalog does not hold."""
@@ -673,8 +727,8 @@ class MultiplexerOps(PinOperations):
     ) -> dict[str, Any]:
         """One page of every configured fleet server (ARBORA-FLEET-R095).
 
-        Each row: name, reachable, tool count, pack status (``admitted`` or
-        ``rejected/<code>``, else the census status), a one-line description
+        Each row: name, reachable, tool count, pack status (``admitted``,
+        ``not_confirmed`` or ``rejected/<code>``, else the census status), a one-line description
         and when it was checked. ``query`` matches name and description."""
         _require_discover_scope(caller)
         if not 1 <= limit <= 100:

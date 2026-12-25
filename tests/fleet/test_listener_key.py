@@ -40,6 +40,7 @@ from arbora.fleet.release_proof import fleet_faults, known_facts
 from arbora.fleet.server_registry import registry_view
 from arbora.fleet_tool_call import FleetToolCallError, call_fleet_tool
 from arbora.security.actor_context import ActorContext
+from tests.fleet._support import serving_start
 from tests.fleet.catalog_fixture import multiplexer_from_fixture
 from tests.fleet.external_support import SpyApp, declare, mcp_app, serve, tool_server
 
@@ -296,7 +297,7 @@ async def test_the_start_asks_a_server_that_refused_the_key_only_once(
             return {"error": "refused"}
 
     async with asyncio.timeout(5):
-        await fleet_start.FleetStart(Mux()).run()
+        await fleet_start.FleetStart(Mux(), serving_start()).run()
     assert asked == ["guarded"]
 
 
@@ -307,7 +308,7 @@ async def test_a_replaced_key_is_tried_once_by_itself(
     monkeypatch.setattr(fleet_start, "KEY_PAUSE_S", 0.02)
     first, second = "w" * 40, "v" * 40
     monkeypatch.setenv("GUARDED_LISTENER", first)
-    start = fleet_start.FleetStart(fleet, remember=lambda: None)
+    start = fleet_start.FleetStart(fleet, serving_start(), remember=lambda: None)
     running = asyncio.create_task(start.run())
 
     async def asked_with(key: str) -> list[str | None]:

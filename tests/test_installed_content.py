@@ -18,6 +18,7 @@ from fastmcp import Client, FastMCP
 from arbora import content
 from arbora.content import (
     EG_CONNECTOR,
+    InstalledContentError,
     content_providers,
     eg_core_ontology_resources,
     register_installed_content,
@@ -96,6 +97,36 @@ def test_discovery_finds_content_only_package_and_arbora(installed: Path) -> Non
     assert {"fixture-skills", "fixture-more", "arbora"} <= names
     skills = {root.name for _owner, root in providers.resolve_skill_provider_dirs()}
     assert {"alpha", "beta", "gamma", "arbora-genesis"} <= skills
+
+
+@pytest.mark.spec("ARBORA-HOST-R001.10")
+def test_content_names_its_distribution_so_nothing_searches_the_installation(
+    installed: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import importlib.metadata
+
+    keep = tuple(p for p in content_providers() if p().connector.startswith("fixture-"))
+    assert {p().distribution for p in keep} == {"fixture_more", "fixture_skills"}
+
+    def search() -> None:
+        raise AssertionError("the whole installation was searched")
+
+    monkeypatch.setattr(importlib.metadata, "packages_distributions", search)
+    register_installed_content(FastMCP("t"), keep)
+
+
+@pytest.mark.spec("ARBORA-HOST-R001.10")
+def test_the_log_has_no_line_for_each_skill(
+    installed: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    skill = installed / "fixture_more" / "skills" / "gamma" / "SKILL.md"
+    skill.write_text(
+        "---\nname: gamma\ndescription: gamma\nmetadata:\n  tags: [a]\n---\n# g\n"
+    )
+    keep = tuple(p for p in content_providers() if p().connector.startswith("fixture-"))
+    with caplog.at_level("INFO"):
+        register_installed_content(FastMCP("t"), keep)
+    assert "metadata" not in caplog.text
 
 
 @pytest.mark.spec("ARBORA-HOST-R001.10")
@@ -247,3 +278,13 @@ async def test_arbora_serves_its_own_prompts_with_meta() -> None:
         prompts["cq-b"].meta["team.knuckles/prompt"]["topic"] == "cross-connector-proof"
     )
     assert prompts["cq-b"].title
+
+
+@pytest.mark.spec("ARBORA-HOST-R051.2")
+def test_a_package_with_content_that_cannot_be_read_is_named(installed: Path) -> None:
+    prompt = next((installed / "fixture_skills" / "prompts").glob("*.json"))
+    prompt.write_text("{")
+    keep = tuple(p for p in content_providers() if p().connector.startswith("fixture-"))
+    with pytest.raises(InstalledContentError) as refused:
+        register_installed_content(FastMCP("t"), keep)
+    assert refused.value.connector == "fixture-skills"

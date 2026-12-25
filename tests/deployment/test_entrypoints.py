@@ -55,6 +55,34 @@ def test_arbora_entrypoint_resolves_to_the_native_server() -> None:
 
 
 @pytest.mark.spec("ARBORA-HOST-R046")
+def test_the_operations_load_with_the_modules_and_only_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import gc
+    import sys
+
+    from arbora import console
+    from arbora.api.ops import registry_factory
+    from arbora.mcp_server import server
+
+    collecting: list[bool] = []
+
+    def compose() -> Any:
+        collecting.append(gc.isenabled())
+
+    monkeypatch.setattr(sys, "argv", ["arbora", "--transport", "stdio"])
+    monkeypatch.setattr(registry_factory, "get_registry", compose)
+    monkeypatch.setattr(server, "mcp_server", lambda **_kw: collecting.append(True))
+    try:
+        console.main()
+    finally:
+        gc.unfreeze()
+    assert collecting == [False, True]
+    monkeypatch.undo()
+    assert registry_factory.served_registry() is registry_factory.served_registry()
+
+
+@pytest.mark.spec("ARBORA-HOST-R046")
 def test_the_servers_modules_load_without_garbage_collection() -> None:
     """The loaded modules are out of every later collection, and collection is on again."""
     import gc

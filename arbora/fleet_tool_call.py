@@ -101,7 +101,8 @@ async def call_fleet_tool(
 ) -> Any:
     """Call ``tool`` once on a fleet server and return the decoded result.
 
-    ``client`` replaces the FastMCP client (tests). ``actor`` is the verified
+    ``client`` replaces the FastMCP client (tests); without one, the call needs ``config``,
+    the host's own view. ``actor`` is the verified
     caller: a connector call carries a credential bound to this server's
     audience, and a call with no actor refuses ``FORWARD_ACTOR_MISSING`` before
     any network I/O (ARBORA-IDENTITY-R032.2). The class of the server is decided

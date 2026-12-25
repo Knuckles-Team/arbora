@@ -12,7 +12,6 @@ from types import MappingProxyType
 from typing import Any, Literal
 
 from pydantic import Field
-from pydantic_ai import RunContext
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params
@@ -275,16 +274,9 @@ class FleetStepTools:
         return {"ok": True, "result": results}
 
     def toolset(self) -> Any:
-        from pydantic_ai.toolsets import FunctionToolset
+        from arbora.api.ops.plan_fleet_toolset import fleet_toolset
 
-        async def fleet_call(
-            ctx: RunContext[Any], server: str, tool: str, arguments: dict[str, Any]
-        ) -> dict[str, Any]:
-            """Call one governed fleet tool. Returns {ok, result} or {ok, error}."""
-            task_id = str(getattr(ctx.deps, "task_id", None) or "task")
-            return await self.call(task_id, server, tool, arguments)
-
-        return FunctionToolset([fleet_call])
+        return fleet_toolset(self.call)
 
 
 def _item_path(item: Any, tokens: list[str]) -> Any:

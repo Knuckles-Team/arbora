@@ -4,7 +4,7 @@ The served process exposes ``POST <prefix>/v1/ops/<op_id>`` and the hosted
 A2A operation bridge through one :class:`HostedInvocation`. This module joins
 the parts that already exist:
 
-* the generated operation registry (``registry_factory.get_registry``);
+* the generated operation registry (``registry_factory.served_registry``);
 * the caller and service EG client factories and the bound operation runtime
   (``arbora.api.invoke.bootstrap``) over one :class:`EpistemicClientPool`;
 * the EG control-lease plan store;
@@ -28,10 +28,11 @@ from functools import partial
 from typing import Any
 
 from arbora.access.action_policy import ActionPolicies
-from arbora.api.domain.agent_host.shipped_library import ShippedAgentsReport
+from arbora.api.invoke.approval_seeding import TenantSeeds
 from arbora.core.environment import read_env
 from arbora.core.settings import RuntimeConfig
 from arbora.identity.ports import BrowserBoundaryFactory, web_page
+from arbora.mcp_server.approval_seed import add_approval_rules
 from arbora.mcp_server.served_background import (
     _background_services,
     _chained_startup,
@@ -53,12 +54,13 @@ from arbora.mcp_server.served_finance import (
     _with_world_port,
 )
 from arbora.mcp_server.served_schema import (
-    _deployment_library_startup,
     _rank_schema_lookup,
-    _shipped_agents_probe,
-    _shipped_agents_startup,
-    _with_task_plan_schema,
     validate_provider_schema,
+)
+from arbora.mcp_server.startup_publications import (
+    _bound_to_process,
+    _publication_probes,
+    _with_startup_publications,
 )
 from arbora.security.key_cache import JwksCache
 
@@ -965,7 +967,7 @@ def compose_served_invocation(
     )
     from arbora.api.invoke.pipeline_services import EXTERNAL_EFFECT_OPERATIONS
     from arbora.api.invoke.plan import PLAN_LEASE_KIND, EgPlanStore
-    from arbora.api.ops.registry_factory import get_registry
+    from arbora.api.ops.registry_factory import served_registry
     from arbora.api.policy.eunomia import PolicyGate
     from arbora.epistemic import ClientContext
     from arbora.mcp_server.hosted_invocation import HostedInvocation
@@ -1013,28 +1015,14 @@ def compose_served_invocation(
     bindings = _with_security_evaluation(bindings)
     bindings = _with_host_adapters(bindings)
     bindings = _with_retriever(bindings)
-    bindings, process_startup = _with_task_plan_schema(
+    bindings, publications = _with_startup_publications(
         bindings, pool, graph, connect_context, session, action_policies
     )
+    process_startup: Callable[[], Coroutine[Any, Any, Any]] | None = None
     # A runner that owns a thread (and so its own event loop) starts after every
     # awaited start-up step: one loop drives the engine client at a time
     # (ARBORA-HOST-R042).
     thread_starters: list[Callable[[], Coroutine[Any, Any, Any]]] = []
-    if bindings is not None:
-        process_startup = _chained_startup(
-            process_startup,
-            _deployment_library_startup(
-                pool, graph, connect_context, session, action_policies
-            ),
-        )
-        shipped_agents = ShippedAgentsReport()
-        bindings = {**bindings, "shipped_agents": shipped_agents}
-        process_startup = _chained_startup(
-            process_startup,
-            _shipped_agents_startup(
-                pool, graph, connect_context, session, action_policies, shipped_agents
-            ),
-        )
     if bindings is not None:
         bindings, outbox_startup = _with_approval_notices(
             bindings, pool, graph, connect_context, session
@@ -1179,7 +1167,7 @@ def compose_served_invocation(
     # make their engine ``Identity`` requests as the host service identity of this tenant.
     identity_port = _identity_port(bindings, runtime, service_claims, session)
 
-    registry = get_registry()
+    registry = served_registry()
     changes: dict[str, Any] = {"schema_validate": validate_provider_schema}
     if registry.get("fleet.call") is not None:
         if fleet_effect is None:
@@ -1261,8 +1249,10 @@ def compose_served_invocation(
         config, bindings, runtime, service_claims, graph, key=plan_seal_key
     )
     bypass = _bypass_of(authority, bindings, runtime, graph)
+    seeds = TenantSeeds(gate_send, registry)
     services = build_invoke_services(
         gate_send=gate_send,
+        seeds=seeds,
         registry=registry,
         runtime=runtime,
         plans=leases.store(
@@ -1345,7 +1335,16 @@ def compose_served_invocation(
             return caller
 
         services.hooks.bind(host_hook_invoker(services, hook_caller))
-    health_probes = _shipped_agents_probe(bindings)
+    health_probes = _publication_probes(bindings, publications)
+    # A fresh store holds no approval rule, so every destructive, admin and money plan
+    # would refuse for ever: the defaults go in once arbora serves (ARBORA-HOST-R051.3).
+    health_probes["approval_seed"] = add_approval_rules(
+        publications,
+        seeds,
+        lambda: str(session().tenant),
+        services.approvals,
+        partial(_bound_to_process, session),
+    )
     outbox_runner = (bindings or {}).get("outbox_runner")
     if outbox_runner is not None:
         health_probes["outbox_consumers"] = outbox_runner.probe
@@ -1362,8 +1361,11 @@ def compose_served_invocation(
         task_plan_config=task_plan_config,
         process_startup=process_startup,
         health_probes=health_probes,
+        publication_waits=publications.waits_for,
+        start=publications.start,
         signed_ingress=_scm_ingress(bind_process, graph),
-        background_services=_background_services(
+        background_services=publications.services()
+        + _background_services(
             services,
             runtime,
             graph,

@@ -118,7 +118,7 @@ FREE_INNER_ACTIONS: Mapping[str, frozenset[str]] = MappingProxyType(
         "eg.security.GovernedChange": _free("propose revoke get list"),
         "eg.security.RbacElevation": _free("request revoke list"),
         "eg.storage.ConnectorPack": _free(
-            "status import unbind retire reproject reconcile_bodies reconcile_catalog"
+            "status overview import unbind retire reproject reconcile_bodies reconcile_catalog"
             " catalog_authority_status catalog_owner_principal catalog_binding_status"
             " catalog_request_owner_principal catalog_reconciliation_receipt"
             " conformance_evidence revoke_conformance_evidence"

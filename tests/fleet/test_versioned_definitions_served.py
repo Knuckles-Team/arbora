@@ -10,7 +10,6 @@ from __future__ import annotations
 import json
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock
 
 import pytest
 
@@ -18,7 +17,7 @@ from arbora.access.action_policy import ActionPolicies
 from arbora.api.domain.fleet.engine_admission import EngineAdmission
 from arbora.fleet.catalog_graph import to_ntriples
 from arbora.fleet.declarations import Declarations
-from arbora.fleet.definition_admission import DefinitionAdmission, admission_triples
+from arbora.fleet.definition_admission import DefinitionAdmission, receipt_triples
 from arbora.fleet.onboarding import FleetOnboarding
 from arbora.fleet.onboarding_capture import FleetEndpoint
 from arbora.fleet.onboarding_steps import OnboardingStepRefused
@@ -81,15 +80,11 @@ class _Onboarding(FleetOnboarding):
     async def published_components(self) -> dict[str, Any]:
         return {}
 
-    def catalog_ledger(self) -> Any:
-        return AsyncMock()
-
-    def catalog_of(self, item: Any) -> Any:
-        self.receipts = admission_triples("tenant-a", item.name, item.receipts)
+    async def describe(self, group: Any) -> dict[str, Exception]:
+        self.receipts = [
+            t for i in group for r in i.receipts for t in receipt_triples(r)
+        ]
         self.events.append("receipt")
-        return item
-
-    async def write_catalogs(self, writes: Any) -> dict[str, Exception]:
         return {}
 
     def _record_contract(self, connector: str, pack: Any) -> None:

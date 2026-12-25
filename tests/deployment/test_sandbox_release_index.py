@@ -14,7 +14,7 @@ import pytest
 
 from arbora.access.action_policy import ActionPolicies
 from arbora.deployment import production_ops, sandbox
-from arbora.fleet import onboarding, onboarding_capture, onboarding_service
+from arbora.fleet import onboarding_capture, onboarding_pass, onboarding_service
 from arbora.fleet.release_record import (
     PACKAGE_INDEX,
     PackageIndex,
@@ -117,7 +117,7 @@ def _onboard(monkeypatch: pytest.MonkeyPatch, *argv: str) -> PackageIndex:
         def action_policies(self, session: Any, engine: Any) -> ActionPolicies:
             return ActionPolicies()
 
-    monkeypatch.setattr(onboarding, "onboard_fleet", one_pass)
+    monkeypatch.setattr(onboarding_pass, "onboard_fleet", one_pass)
     monkeypatch.setattr(
         onboarding_capture, "configured_fleet_endpoints", lambda **_kwargs: ()
     )

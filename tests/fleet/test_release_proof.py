@@ -37,6 +37,7 @@ from arbora.fleet.gateway_ops import (
     annotation_effect,
     tool_for_multiplexer_ops,
 )
+from arbora.fleet.handed_packs import HandedPacks
 from arbora.fleet.release_gate import ReleaseGate, admit_connection
 from arbora.fleet.release_record import (
     CheckedRelease,
@@ -55,6 +56,7 @@ from arbora.fleet.server_registry import (
     install_registry_view,
     registry_view,
 )
+from arbora.observability.start_machine import ArboraStart, StartEvent
 from tests.fleet.external_support import FakeEngine
 from tests.fleet.test_fleet_onboarding import _session
 
@@ -174,6 +176,7 @@ class _Mux:
         self.fleet = SimpleNamespace(
             config=RuntimeConfig(),
             declarations=None,
+            packs=HandedPacks(),
         )
 
     def install_registered(self) -> None:
@@ -210,7 +213,7 @@ def _wait_for_first_answers(start: Any) -> None:
     view = registry_view()
     assert isinstance(view, ConfiguredView)
     for name in view.configured:
-        asyncio.run(asyncio.wait_for(start.first_answer(name), 10))
+        asyncio.run(asyncio.wait_for(start.answers.first(name), 10))
 
 
 def _start(engine: Any, mux: _Mux, monkeypatch: Any) -> None:
@@ -221,9 +224,12 @@ def _start(engine: Any, mux: _Mux, monkeypatch: Any) -> None:
     monkeypatch.setattr(fleet_start, "RECORDS_PAUSE_S", 0.01)
     monkeypatch.setattr(fleet_start, "SETTLE_PAUSES_S", (0.0,))
     session = _session()
+    arbora = ArboraStart()
+    arbora.fire(StartEvent.ENGINE_ANSWERED)
     start = fleet_start.start_configured_fleet(
-        mux, engine, session, action_policies=None
+        mux, engine, session, action_policies=None, arbora_start=arbora
     )
+    arbora.fire(StartEvent.SERVE)
     try:
         _wait_for_first_answers(start)
     finally:

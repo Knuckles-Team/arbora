@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 from types import SimpleNamespace
 from typing import Any
 
@@ -17,6 +18,7 @@ from arbora.fleet.configured_fleet import (
     ConfiguredView,
     configured_registrations,
 )
+from arbora.fleet.handed_packs import HandedPacks
 from arbora.fleet.multiplexer import MCPMultiplexer
 from arbora.fleet.server_class import ServerClass, policy_for
 from arbora.fleet.server_registry import (
@@ -31,6 +33,8 @@ from arbora.fleet.server_registry import (
     removed_servers,
 )
 from arbora.fleet.server_report import serving_names
+from arbora.observability.start_machine import ArboraStart, StartEvent
+from tests.fleet._support import serving_start
 from tests.fleet.external_support import EngineConflict, FakeEngine
 
 INSIDE = {"url": "http://github-mcp:8000/mcp"}
@@ -245,7 +249,7 @@ async def test_a_silent_or_dead_server_holds_up_no_other_and_is_asked_again(
 
     good = {f"good{n}": _answer for n in range(6)}
     mux = _Mux(silent=silent, dead=dead, **good)
-    start = fleet_start.FleetStart(mux, width=4)
+    start = fleet_start.FleetStart(mux, serving_start(), width=4)
     running = asyncio.create_task(start.run())
     async with asyncio.timeout(5):
         while not all(mux._probe_cache.get(name) for name in good):
@@ -283,6 +287,7 @@ async def test_a_slow_server_is_asked_for_all_its_lists_at_once() -> None:
 
     session = SimpleNamespace(**{method: answer(method) for method in lists})
     probe = FleetProbe.__new__(FleetProbe)
+    probe._fleet = SimpleNamespace(packs=HandedPacks())
     async with asyncio.timeout(5):
         tools, families, evidence = await probe._ask_for_everything("one", session)
     assert evidence == "" and tools == [] and families[-1] == {}
@@ -297,7 +302,7 @@ async def test_retries_of_silent_servers_never_take_the_place_of_a_first_try() -
         await release.wait()
 
     mux = _Mux(silent=silent, good=_answer)
-    start = fleet_start.FleetStart(mux, width=1)
+    start = fleet_start.FleetStart(mux, serving_start(), width=1)
     again = asyncio.create_task(start._answers("silent", 60, start._later_slots))
     await asyncio.sleep(0)
     async with asyncio.timeout(5):
@@ -307,11 +312,33 @@ async def test_retries_of_silent_servers_never_take_the_place_of_a_first_try() -
 
 
 @pytest.mark.spec("ARBORA-FLEET-R101.30")
+@pytest.mark.parametrize("serves", [True, False])
+def test_the_handshakes_wait_until_arbora_serves_or_stops(serves: bool) -> None:
+    read = threading.Event()
+    mux = _Mux(good=_answer)
+    arbora = ArboraStart()
+    arbora.fire(StartEvent.ENGINE_ANSWERED)
+    start = fleet_start.FleetStart(mux, arbora, read_records=lambda: read.set() or True)
+    start.start()
+    assert read.wait(5)  # the records are read beside the start
+    assert mux.asked == []
+    if serves:
+        arbora.fire(StartEvent.SERVE)
+        assert asyncio.run(asyncio.wait_for(start.answers.first("good"), 5))
+        start.stop()
+    else:
+        arbora.stop()
+        start.stop()
+        asyncio.run(asyncio.wait_for(start.answers.first("good"), 5))
+    assert mux.asked == (["good"] if serves else [])
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.30")
 async def test_the_handshakes_end_when_arbora_stops() -> None:
     async def dead() -> None:
         raise ConnectionRefusedError
 
-    start = fleet_start.FleetStart(_Mux(dead=dead))
+    start = fleet_start.FleetStart(_Mux(dead=dead), serving_start())
     running = asyncio.create_task(start.run())
     await asyncio.sleep(0.05)
     start.stop()
@@ -352,6 +379,59 @@ async def test_the_catalog_is_merged_again_only_after_a_change(tmp_path) -> None
     _registry(FakeEngine(), _view(tmp_path, one=INSIDE, two=INSIDE)).load()
     install_registry_view(ConfiguredView({}))  # both are now unknown to the registry
     assert await source() == ()
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.31")
+async def test_a_stored_server_is_read_once_however_often_the_fleet_is_merged(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from arbora.fleet import catalog_sources
+
+    _view(tmp_path, one=INSIDE)
+    policy = catalog_sources._ServerPolicy(
+        required_scopes=frozenset(),
+        credential_mode="user",
+        executor_scopes=frozenset(),
+        fleet_effects={},
+    )
+    read: list[Any] = []
+
+    def reading(server: Any) -> Any:
+        read.append(server)
+        return "subject", policy, ()
+
+    monkeypatch.setattr(catalog_sources, "_read_server", reading)
+
+    def stored(name: str, body: bytes = b"{}") -> Any:
+        return SimpleNamespace(
+            registration=object(),
+            component=SimpleNamespace(server_name=name),
+            content=SimpleNamespace(body=body),
+            provides=(),
+        )
+
+    kept, replaced = stored("two"), stored("three")
+    # Each read of the engine makes new records, also of what has not changed.
+    snapshots = [
+        (kept, replaced),
+        (stored("two"), stored("three")),
+        (stored("two"), stored("three", b'{"changed": 1}')),
+    ]
+    probes = [{"one": _info(text)} for text in ("a", "b", "c")]
+
+    async def verified() -> Any:
+        return SimpleNamespace(servers=snapshots.pop(0))
+
+    async def live() -> Any:
+        return probes.pop(0)
+
+    async def sdk() -> Any:
+        return []
+
+    source = CombinedFleetSource(verified=verified, live=live, sdk=sdk)
+    for text in ("a", "b", "c"):
+        assert [item.description for item in await source()] == [text]
+    assert read[:2] == [kept, replaced] and len(read) == 3
 
 
 @pytest.mark.spec("ARBORA-FLEET-R101.30")

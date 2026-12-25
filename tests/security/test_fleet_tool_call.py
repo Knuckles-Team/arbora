@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 from mcp.types import ToolAnnotations
 
+from arbora.core.settings import RuntimeConfig
 from arbora.fleet_tool_call import (
     FleetToolCallError,
     call_fleet_tool,
@@ -81,7 +82,27 @@ def test_unconfigured_server_refuses(monkeypatch: pytest.MonkeyPatch, tmp_path) 
     monkeypatch.setenv("MCP_CONFIG", str(config))
     with pytest.raises(FleetToolCallError):
         run_coroutine(
-            call_fleet_tool(read_only=False, tool="t", server="missing", actor=_ACTOR)
+            call_fleet_tool(
+                read_only=False,
+                tool="t",
+                server="missing",
+                actor=_ACTOR,
+                config=RuntimeConfig(),
+            )
+        )
+
+
+def test_a_call_without_the_view_of_the_host_refuses() -> None:
+    """The process environment is no substitute for it (ARBORA-HOST-R039.11)."""
+    with pytest.raises(FleetToolCallError, match="no host configuration"):
+        run_coroutine(
+            call_fleet_tool(
+                read_only=False,
+                tool="t",
+                url="https://conn.invalid/mcp",
+                actor=_ACTOR,
+                exchange=lambda _audience: "token",
+            )
         )
 
 

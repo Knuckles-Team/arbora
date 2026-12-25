@@ -11,6 +11,7 @@ record, drops the stale probed schema.
 from __future__ import annotations
 
 import json
+from hashlib import sha256
 from types import SimpleNamespace
 from typing import Any
 
@@ -177,6 +178,7 @@ async def test_per_server_read_matches_the_catalog_snapshot(tmp_path) -> None:
 
 
 def _snapshot(schema: dict[str, Any]) -> Any:
+    body = json.dumps({"input_schema": schema}).encode()
     tool = SimpleNamespace(
         entry=SimpleNamespace(
             entry_revision=1,
@@ -185,7 +187,7 @@ def _snapshot(schema: dict[str, Any]) -> Any:
             upstream_name="edit",
             summary="Edit",
         ),
-        content=SimpleNamespace(body=json.dumps({"input_schema": schema}).encode()),
+        content=SimpleNamespace(body=body, content_digest=sha256(body).hexdigest()),
     )
     server = SimpleNamespace(
         component=SimpleNamespace(entry_revision=1, server_name="craft"),

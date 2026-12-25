@@ -6,23 +6,28 @@ only the engine and the server are stand-ins.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from collections.abc import Iterator
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from scion_sdk.artifacts import served_pack
+from scion_sdk.transports.mcp import McpTransport
 
 from arbora.fleet import release_proof
 from arbora.fleet.catalog_sources import CombinedFleetSource
 from arbora.fleet.configured_fleet import ConfiguredView
+from arbora.fleet.onboarding import FleetOnboarding
 from arbora.fleet.server_registry import install_registry_view
 from arbora.fleet.settled_effects import hold_effects, settle_effects
 from tests.fleet.external_support import FakeEngine
 from tests.fleet.test_connect_contract import ENDPOINT, contract_pack, make_onboarding
 from tests.fleet.test_fleet_census_summary import _served
 from tests.fleet.test_fleet_import import _Onboarding, _run
-from tests.fleet.test_release_proof import ONE, _evidence, _registry, _view
+from tests.fleet.test_release_proof import ONE, _evidence, _registry, _Session, _view
 
 HINTS = {
     "read": {"readOnlyHint": True, "destructiveHint": False},
@@ -65,8 +70,10 @@ def _pack(**effects: str) -> Any:
 class _Door:
     """Arbora's door to the tools of ``one``, over what the engine holds now."""
 
-    def __init__(self, tmp_path: Any, pack: Any) -> None:
+    def __init__(self, tmp_path: Any, pack: Any, *, alone: bool = False) -> None:
         self.pack = pack
+        #: Whether the server is called as the person who asks.
+        self.alone = alone
         #: The server proved its release; the rows of its tools are in the engine.
         self.evidence = _evidence()
         #: What the server listed when arbora last asked it.
@@ -87,7 +94,9 @@ class _Door:
         async def sdk() -> Any:
             return ()
 
-        source = CombinedFleetSource(verified=verified, live=live, sdk=sdk)
+        source = CombinedFleetSource(
+            verified=verified, live=live, sdk=sdk, asks_alone=lambda _name: self.alone
+        )
         self._served = _served(tmp_path, source, registered=["one"])
         caller = self._served.caller
         caller.effective_scopes |= {"mcp:delegate"}
@@ -118,7 +127,7 @@ class _Pass(_Onboarding):
         settle_effects(item.name)
 
     async def once(self, *, refused: bool) -> None:
-        self.refused = {"one": "catalogs"} if refused else {}
+        self.refused = {"one": "describe"} if refused else {}
         await _run(self, [SimpleNamespace(name="one", url=ONE)])
 
 
@@ -216,6 +225,61 @@ async def test_what_a_server_declares_counts_until_the_catalog_has_its_new_pack(
     assert not view.live_effects  # the pack says it itself now
 
 
+@pytest.mark.spec("ARBORA-FLEET-R101.37")
+async def test_a_connector_that_answers_each_person_asks_until_its_new_pack_is_in(
+    tmp_path: Any,
+) -> None:
+    """Its declaration is kept for nobody, so the older pack alone would say "read"."""
+    _proven(tmp_path)
+    door = _Door(tmp_path, _pack(wipe="read"), alone=True)
+    first = _Pass(door, door.pack)
+    await first.once(refused=False)
+    assert await door.effect() == "read"
+
+    door.evidence = json.dumps(json.loads(_evidence("b")))
+    release_proof.note_live_effects(
+        "one", {release_proof.EVIDENCE: door.evidence, release_proof.PER_PERSON: True}
+    )
+    assert await door.effect() == "destructive"
+    release_proof.keep_proof("one", door.evidence)
+    assert await door.effect() == "destructive"
+
+    settle_effects("one", _evidence())  # a pass that still brought the old release
+    assert await door.effect() == "destructive"
+    update = _Pass(door, _pack(wipe="read"))
+    await update.once(refused=True)
+    assert await door.effect() == "destructive"
+    await update.once(refused=False)
+    assert await door.effect() == "read"
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.31")
+@pytest.mark.spec("ARBORA-FLEET-R101.37")
+async def test_another_release_of_the_last_pack_is_judged_again(tmp_path: Any) -> None:
+    """Nothing but the release of the pack changes; the part merged before is not kept."""
+    _proven(tmp_path)
+    door = _Door(tmp_path, _pack(wipe="read"), alone=True)
+    settle_effects("one", _evidence())
+    assert await door.effect() == "read"
+    settle_effects("one", "an older release")
+    assert await door.effect() == "destructive"
+    settle_effects("one", _evidence())
+    assert await door.effect() == "read"
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.31")
+@pytest.mark.spec("ARBORA-FLEET-R101.37")
+async def test_a_connector_that_begins_to_answer_per_person_is_judged_again(
+    tmp_path: Any,
+) -> None:
+    _proven(tmp_path)
+    door = _Door(tmp_path, _pack(wipe="read"))
+    settle_effects("one", "an older release")
+    assert await door.effect() == "read"
+    door.alone = True
+    assert await door.effect() == "destructive"
+
+
 @pytest.mark.spec("ARBORA-FLEET-R101.41")
 async def test_an_older_answer_of_the_server_makes_its_pack_no_milder(
     tmp_path: Any,
@@ -244,13 +308,13 @@ async def test_the_onboarding_holds_the_effects_until_the_catalog_is_stored(
         held_at["import"] = dict(view.held_effects)
         await step(*args)
 
-    async def refuse(writes: Any) -> dict[str, Exception]:
+    async def refuse(group: Any) -> dict[str, Exception]:
         held_at["catalog"] = dict(view.held_effects)
         return {"crm": ValueError("refused")}
 
     monkeypatch.setattr(onboarding, "_import_pack", import_pack)
     with monkeypatch.context() as refused:
-        refused.setattr(onboarding, "write_catalogs", refuse)
+        refused.setattr(onboarding, "describe", refuse)
         with pytest.raises(ValueError, match="refused"):
             await onboarding.onboard(ENDPOINT, auth=None)
     present = {"crm": {"wipe": "destructive"}}
@@ -258,6 +322,67 @@ async def test_the_onboarding_holds_the_effects_until_the_catalog_is_stored(
     assert "crm" not in view.settled and view.held_effects == present
     await onboarding.onboard(ENDPOINT, auth=None)
     assert "crm" in view.settled and not view.held_effects
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.37")
+async def test_the_pack_of_a_release_that_came_after_the_proof_waits(
+    tmp_path, monkeypatch
+) -> None:
+    """The connector is replaced between its proof and the capture of its pack."""
+    _view(tmp_path, crm=ENDPOINT.url).replace(())
+    served = [_evidence()]
+
+    async def admitted(_self: Any, endpoint: Any, *, auth: Any) -> dict[str, Any]:
+        release_proof.keep_proof(endpoint.name, served[0])
+        proven = {"state": "recorded", "verified": True}
+        served[:] = served[1:] or served
+        return proven
+
+    @asynccontextmanager
+    async def session(*_: Any) -> Any:
+        yield _Session(served[0])
+
+    async def pack(*_: Any, **__: Any) -> Any:
+        return contract_pack()
+
+    monkeypatch.setattr(FleetOnboarding, "_admit_release", admitted)
+    monkeypatch.setattr(McpTransport, "session", session)
+    monkeypatch.setattr(served_pack, "build_served_pack", pack)
+    doubles, _ = make_onboarding([], monkeypatch)
+    onboarding = dataclasses.replace(doubles, capture=None)
+
+    served.append(_evidence("b"))
+    assert await onboarding.prepare(ENDPOINT, auth=None) is None
+    note = onboarding.surfaces["crm"]
+    assert note["onboarding_state"] == "release_unproven"
+    assert note["release"] == {
+        "state": "unproven",
+        "code": "RELEASE_CHANGED",
+        "verified": False,
+    }
+    # The next pass proves the release that is served by then, and reads its pack.
+    item = await onboarding.prepare(ENDPOINT, auth=None)
+    assert item is not None and item.evidence == _evidence("b")
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.17.9")
+async def test_a_pack_keeps_the_release_that_it_was_captured_with(
+    tmp_path, monkeypatch
+) -> None:
+    """Another release is proven between the capture and the import (R101.37)."""
+    _view(tmp_path, crm=ENDPOINT.url).replace(())
+    release_proof.keep_proof("crm", _evidence())
+    onboarding, imports = make_onboarding([contract_pack()], monkeypatch)
+
+    async def proven_meanwhile(*_: Any) -> tuple[Any, ...]:
+        release_proof.keep_proof("crm", _evidence("b"))
+        return ()
+
+    monkeypatch.setattr(onboarding, "_admit_definitions", proven_meanwhile)
+    item = await onboarding.prepare(ENDPOINT, auth=None)
+    assert item.evidence == _evidence()
+    failed = await onboarding.import_group([item])
+    assert failed["crm"].code == "CONNECTOR_CHANGED" and not imports
 
 
 @pytest.mark.spec("ARBORA-FLEET-R041.17.9")

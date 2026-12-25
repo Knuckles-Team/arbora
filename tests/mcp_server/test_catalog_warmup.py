@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import json
-import sys
 import time
 from collections.abc import Callable
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Literal
 
@@ -267,40 +266,44 @@ async def test_a_start_imports_its_own_packs_only_when_the_store_lacks_them(
     assert imported == ([] if head else ["http://127.0.0.1:1/mcp"])
 
 
-@pytest.mark.spec("ARBORA-FLEET-R078")
-async def test_own_packs_are_built_in_processes_of_their_own() -> None:
-    from arbora.mcp_server.own_packs import _OwnPackBuilder
+def _refused_pack(_content: Any) -> Any:
+    from scion_sdk.artifacts.delivered_pack import DeliveredPackError
 
-    builder = _OwnPackBuilder(["scion-sdk", "nobody"])
-    try:
-        pack = await builder(SimpleNamespace(connector="scion-sdk"))
-        assert pack.connector == "scion-sdk" and pack.archive.entries
-        with pytest.raises(RuntimeError, match="the pack of nobody is not built"):
-            await builder(SimpleNamespace(connector="nobody"))
-    finally:
-        await builder.close()
+    raise DeliveredPackError("PACK_MISSING", "arbora: the package holds no pack")
 
 
-@pytest.mark.spec("ARBORA-FLEET-R078")
-async def test_a_build_process_gets_no_setting_of_this_process(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+@pytest.mark.spec("ARBORA-FLEET-R078.1")
+def test_a_pack_that_does_not_fit_is_named_by_code_and_nothing_is_built(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Only named variables pass, so a new secret is never handed on by omission."""
-    from arbora.mcp_server import own_packs
+    from arbora import semantic_content
 
-    program = tmp_path / "python"
-    program.write_text(
-        f"#!{sys.executable}\nimport json, os\nfrom pathlib import Path\n"
-        f"Path({str(tmp_path / 'seen')!r}).write_text(json.dumps(dict(os.environ)))\n"
+    built: list[Any] = []
+    monkeypatch.setattr(
+        "scion_sdk.artifacts.pack.build_connector_content_pack", built.append
     )
-    program.chmod(0o755)
-    monkeypatch.setattr(sys, "executable", str(program))
-    monkeypatch.setenv("ARBORA_MARKER", "only for the parent")
-    with pytest.raises(ValueError, match="validation error"):
-        await own_packs._build_in_child("scion-sdk")
-    seen = json.loads((tmp_path / "seen").read_text())
-    assert "ARBORA_MARKER" not in seen and "PATH" in seen
-    assert set(seen) <= {*own_packs.CHILD_ENVIRONMENT, "LC_CTYPE"}
+    monkeypatch.setattr(semantic_content, "read_content_pack", _refused_pack)
+
+    async def compose() -> None:
+        await semantic_content.read_own_pack(_own())
+
+    warmup = CatalogWarmup(compose)
+    assert warmup._attempt() is False
+    assert warmup.state()["last_error"] == "DeliveredPackError:PACK_MISSING"
+    assert built == []
+
+
+@pytest.mark.spec("ARBORA-FLEET-R078.1")
+def test_no_module_of_arbora_builds_a_content_pack() -> None:
+    import arbora
+
+    root = Path(arbora.__file__).parent
+    building = [
+        path.relative_to(root)
+        for path in root.rglob("*.py")
+        if "build_connector_content_pack" in path.read_text(encoding="utf-8")
+    ]
+    assert building == []
 
 
 @pytest.mark.spec("ARBORA-FLEET-R078")
@@ -316,19 +319,19 @@ async def test_own_packs_leave_the_engine_to_the_connectors_first(
     async def missing(*_args: Any) -> list[str]:
         return ["arbora"]
 
-    async def built(_connector: str) -> Any:
-        steps.append("built")
+    async def finished(_content: Any) -> Any:
+        steps.append("read")
         return SimpleNamespace(archive=object())
 
     async def connectors() -> None:
         steps.append("connectors are in")
 
-    async def provision(*, build: Any, **_kwargs: Any) -> None:
-        await build(content)
+    async def provision(*, read: Any, **_kwargs: Any) -> None:
+        await read(content)
         steps.append("imported")
 
     monkeypatch.setattr(own_packs, "_missing", missing)
-    monkeypatch.setattr(own_packs, "_build_in_child", built)
+    monkeypatch.setattr(own_packs, "read_own_pack", finished)
     monkeypatch.setattr(semantic_provisioning, "provision_semantic_content", provision)
     await own_packs.import_missing_own_packs(
         engine=object(),
@@ -338,7 +341,7 @@ async def test_own_packs_leave_the_engine_to_the_connectors_first(
         connectors_first=connectors,
         providers=[lambda: content],
     )
-    assert steps == ["built", "connectors are in", "imported"]
+    assert steps == ["read", "connectors are in", "imported"]
 
 
 @pytest.mark.spec("ARBORA-FLEET-R078")

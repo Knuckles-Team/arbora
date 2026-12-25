@@ -16,7 +16,7 @@ from arbora.api.domain.fleet.service_child import ServiceChildAdapter
 from arbora.api.invoke.plan import approval_id_for
 from arbora.api.ops import fleet
 from arbora.fleet import multiplexer as multiplexer_module
-from arbora.fleet import oauth_brokers, proxied_calls
+from arbora.fleet import proxied_calls
 from arbora.fleet.gateway_ops import (
     oauth_delegated_call_for_mux,
 )
@@ -69,7 +69,6 @@ def _mux(tmp_path: Any, monkeypatch: Any, *, oauth: bool) -> tuple[Any, _MetaSes
         "_prepare_runtime_child_policy",
         lambda current, config: (current, None),
     )
-    monkeypatch.setattr(oauth_brokers, "oauth_gated", lambda _cfg: oauth)
     monkeypatch.setattr(proxied_calls, "oauth_gated", lambda _cfg: oauth)
     return mux, session
 

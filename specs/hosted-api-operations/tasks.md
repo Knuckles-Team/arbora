@@ -671,7 +671,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T822 [US1] ARBORA-OPS-R918.10 Approval rules change through an operation that writes as the process identity; governance writes use the service client
 - [ ] T823 [US1] ARBORA-OPS-R918.8 Default approval rules are seeded once per tenant and a failed seed is logged. Bound to tests/api/test_single_person_approvals.py. Size: S, 1 PR, 2 hours.
 - [ ] T9130 [US1] ARBORA-OPS-R918.8.1 The seed writes every default rule and marker in one engine batch. Bound to tests/api/test_approval_seed_batch.py. Size: S, 1 PR, 2 hours.
-- [ ] T9131 [US1] ARBORA-OPS-R918.8.2 A refused seed is visible in readiness, and the seeded rules are proven in the real engine. Bound to tests/api/test_approval_seed_readiness.py. Size: S, 1 PR, 2 hours.
+- [ ] T9131 [US1] ARBORA-OPS-R918.8.2 A refused seed is visible in readiness, and the seeded rules are proven in the real engine. Bound to tests/api/test_tenant_seed_machine.py. Size: S, 1 PR, 2 hours.
 - [ ] T824 [US1] ARBORA-OPS-R918.9 A deployment of one person approves its own proposal after a fresh sign-in. Bound to tests/api/test_single_person_approvals.py. Size: S, 1 PR, 2 hours.
 - [ ] T9140 [US1] ARBORA-OPS-R918.15 One function decides whether an approval counts. Bound to tests/access/test_approval_decision.py. Size: M, 1 PR, 6 hours.
 - [ ] T9160 [US1] ARBORA-OPS-R918.18 An approver sees the arguments of a call, and a secret value is masked. Bound to tests/access/test_shown_arguments.py. Size: S, 1 PR, 4 hours.
@@ -1383,8 +1383,10 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T9554 [US1] ARBORA-OPS-R022.2.23 One admission and one stop for all starts. Bound to tests/api/test_agent_starts_served.py. Size: M, 1 PR, 6 hours
 - [ ] T9476 [US1] ARBORA-OPS-R020.6.13.1 Store a text in one plain call, private by default.
 - [ ] T9494 [US1] ARBORA-OPS-R020.6.15 Who sees less in a source never moves the common checkpoint. Size: S, 1 PR, 2 hours.
+- [ ] T9562 [US1] ARBORA-OPS-R020.6.16 A list of the sources asks no connector. Size: S, 1 PR, 3 hours.
 - [ ] T9495 [US1] ARBORA-OPS-R036.7 A connector call that only reads needs no effect record. Size: S, 1 PR, 2 hours.
 - [ ] T9496 [US1] ARBORA-OPS-R036.8 The outcome of an effect and its end are one engine call. Size: S, 1 PR, 2 hours.
+- [ ] T9558 [US1] ARBORA-OPS-R036.9 What holds for a connector call is one question, asked twice. Size: M, 1 PR, 6 hours.
 - [ ] T9498 [US1] ARBORA-OPS-R896.15 A delivery write whose answer is lost is unknown, never absent. Size: S, 1 PR, 4 hours.
 - [ ] T9501 [US1] ARBORA-OPS-R042.7 One list names the keys that are secret in any text. Size: S, 1 PR, 2 hours.
 - [ ] T9502 [US1] ARBORA-OPS-R042.8 The list of key forms comes from the SDK. Size: S, 1 PR, 2 hours.

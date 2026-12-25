@@ -318,8 +318,25 @@ jobs:
       - name: Bundle the pinned arbora-city coverage manifest
         run: uv run python scripts/bundle_city_coverage.py
 
+      # ARBORA-HOST-R010.10: what every start would work out again is worked out
+      # here, bound to the versions it was made from.
+      - name: Prepare what a start only reads
+        run: uv run python scripts/prepare_start.py
+
+      # ARBORA-FLEET-R078.1: a start reads the pack of arbora's own content and builds
+      # none. The oldest supported Python has to give the same bytes.
+      - name: Build the finished pack of arbora's content
+        run: |
+          set -euo pipefail
+          uv run connector-release-pack . --content
+          UV_PROJECT_ENVIRONMENT="$RUNNER_TEMP/pack-3.12" uv run --frozen --no-dev --python 3.12 \
+            connector-release-pack . --content --check
+
       - name: Build wheel and sdist
         run: uv build --out-dir dist
+
+      - name: The wheel brings its pack, as a start reads it
+        run: uv run connector-release-pack dist/arbora-*.whl
 
       # Release-blocking: every non-Python file tracked under arbora/ must be
       # package data. Source-tree tests cannot see a file the wheel leaves out

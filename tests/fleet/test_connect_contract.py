@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import enum
 from typing import Any, cast
-from unittest.mock import AsyncMock
 
 import pytest
 
@@ -200,13 +199,7 @@ class GroupSteps:
     async def published_components(self):
         return {}
 
-    def catalog_ledger(self):
-        return AsyncMock()
-
-    def catalog_of(self, item):
-        return item
-
-    async def write_catalogs(self, writes):
+    async def describe(self, group):
         return {}
 
 

@@ -182,7 +182,7 @@ def test_a_failed_read_stops_the_seed_loudly_and_is_retried(
 
 @pytest.mark.spec("ARBORA-OPS-R918.8")
 def test_a_tenant_created_later_is_seeded_when_its_gate_is_first_read() -> None:
-    from arbora.api.invoke.approval_rules import tenant_seeder
+    from arbora.api.invoke.approval_seeding import TenantSeeds
     from arbora.api.invoke.gate_class import engine_gate_reader
 
     operations = list(get_registry())
@@ -191,7 +191,7 @@ def test_a_tenant_created_later_is_seeded_when_its_gate_is_first_read() -> None:
     async def send(method: str, params: dict[str, Any], tenant: str) -> Any:
         return await graphs.setdefault(tenant, Graph()).send(method, params)
 
-    read = engine_gate_reader(send, tenant_seeder(send, operations))
+    read = engine_gate_reader(send, TenantSeeds(send, operations).ensure)
     answer = _run(read("deploy.manifest.apply", "later-tenant"))
     assert answer is not None and answer["approver_roles"] == [ROLE]
     assert set(graphs) == {"later-tenant"} and _rules(graphs["later-tenant"])
@@ -205,7 +205,7 @@ def test_a_tenant_created_later_is_seeded_when_its_gate_is_first_read() -> None:
 def test_a_failed_seed_is_logged_and_tried_again_after_a_pause(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    from arbora.api.invoke.approval_rules import SEED_PAUSE_S, tenant_seeder
+    from arbora.api.invoke.approval_seeding import SEED_PAUSE_S, TenantSeeds
     from arbora.api.invoke.gate_class import (
         STRICT_DEFAULT,
         engine_gate_reader,
@@ -225,8 +225,8 @@ def test_a_failed_seed_is_logged_and_tried_again_after_a_pause(
         return True
 
     now = [100.0]
-    seeder = tenant_seeder(send, list(get_registry()), clock=lambda: now[0])
-    read = engine_gate_reader(send, seeder)
+    seeds = TenantSeeds(send, list(get_registry()), clock=lambda: now[0])
+    read = engine_gate_reader(send, seeds.ensure)
     for _ in range(3):
         gate = _run(resolve_gate(read, "deploy.manifest.apply", "t1"))
         assert gate == STRICT_DEFAULT

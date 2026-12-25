@@ -12,30 +12,31 @@ import json
 import threading
 import time
 from collections.abc import Callable
+from functools import partial
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from medulla import EngineResponseError
+from scion_sdk.artifacts.delivered_pack import content_digest
 
 from arbora.access.action_policy import ActionPolicies
 from arbora.api.contracts.provisioning import _import_request
 from arbora.fleet import onboarding as _onboarding_module
 from arbora.fleet import onboarding_capture as _onboarding_capture
+from arbora.fleet import onboarding_pass as _onboarding_pass
 from arbora.fleet import onboarding_service as _onboarding_service
+from arbora.fleet import serving_catalog
 from arbora.fleet.catalog_refresh import refresh_serving_catalog
 from arbora.fleet.declarations import Declarations
-from arbora.fleet.onboarding import (
-    RENEW_MARGIN_MS,
-    FleetOnboarding,
-    OnboardingReport,
-    onboard_fleet,
-)
+from arbora.fleet.onboarding import RENEW_MARGIN_MS, FleetOnboarding
 from arbora.fleet.onboarding_capture import FleetEndpoint, fleet_endpoints
+from arbora.fleet.onboarding_pass import OnboardingReport, onboard_fleet
 from arbora.fleet.onboarding_service import (
     FleetOnboardingService,
     start_fleet_onboarding,
 )
+from arbora.fleet.pack_showing import PackShowing
 from arbora.fleet.state import FleetState
 from arbora.fleet.virtual_catalog import VirtualCatalog
 from arbora.gateway.state import GatewayState
@@ -146,6 +147,22 @@ class _Registry(FakeEgEngine):
     def _on_catalog_request_owner_principal(self, _params: Any, _key: Any) -> Any:
         return OWNER
 
+    def _on_describe(self, params: Any, _key: Any) -> Any:
+        request = params["op"]["request"]
+        return {
+            "schema_version": 1,
+            "tenant_id": TENANT,
+            "outcomes": [
+                {
+                    "outcome": "accepted",
+                    "connector": row["connector"],
+                    "pack_digest": row["pack_digest"],
+                    "agreement": "matches",
+                }
+                for row in request["statements"]
+            ],
+        }
+
     def _on_status(self, params: Any, _key: Any) -> Any:
         request = params["op"]["request"]
         connector = request["connector"]
@@ -189,7 +206,8 @@ class _RecordingSink:
         del allow_mass_withdrawal
         binding, _context = await self._authority(pack.connector)
         _RecordingSink.imported.append((pack.connector, binding))
-        return SimpleNamespace(result="imported")
+        receipt = SimpleNamespace(binding_revision=1, pack_digest="6" * 64)
+        return SimpleNamespace(result="imported", receipt=receipt)
 
 
 def _session() -> GraphSession:
@@ -200,7 +218,7 @@ async def _served_pack(endpoint: FleetEndpoint, *, auth: Any = None) -> Any:
     """Capture a child catalog from an in-process server via the real SDK."""
 
     from fastmcp import FastMCP
-    from scion_sdk.artifacts.pack import build_content_pack
+    from scion_sdk.artifacts.served_pack import build_served_pack
     from scion_sdk.ports.session import TransportEndpoint
     from scion_sdk.transports.mcp import McpTransport
 
@@ -215,9 +233,7 @@ async def _served_pack(endpoint: FleetEndpoint, *, auth: Any = None) -> Any:
         return query
 
     async with McpTransport().session(TransportEndpoint(in_process=server)) as session:
-        return await build_content_pack(
-            session, connector=endpoint.name, kinds=_onboarding_capture._capture_kinds()
-        )
+        return await build_served_pack(session, connector=endpoint.name)
 
 
 def _decide_each(policy: Any, requests: Any) -> list[Any]:
@@ -239,9 +255,9 @@ def eg(monkeypatch: pytest.MonkeyPatch) -> _Registry:
         "scion_sdk.sinks.medulla.MedullaSink",
         _RecordingSink,
     )
-    monkeypatch.setattr(_onboarding_module, "_child_auth", lambda *_: None)
+    monkeypatch.setattr(_onboarding_pass, "_child_auth", lambda *_: None)
     monkeypatch.setattr(
-        _onboarding_module, "self_served_connectors", lambda: ("arbora", "meristem")
+        _onboarding_pass, "self_served_connectors", lambda: ("arbora", "meristem")
     )
     _RecordingSink.imported = []
     return registry
@@ -471,16 +487,10 @@ _FAR_FUTURE_LEASE_MS = int(time.time() * 1000) + 30 * 86_400_000
 
 
 async def _head_digest(endpoint: FleetEndpoint, catalog: dict[str, Any]) -> str:
-    """The pack digest EG would already store for ``endpoint``'s served pack."""
+    """The content digest EG would already store for ``endpoint``'s served pack."""
 
-    from medulla.connector_pack import pack_digest
-    from medulla.generated.connector_pack import McpCatalogSnapshotBinding
-
-    pack = await _served_pack(endpoint)
-    binding = McpCatalogSnapshotBinding(**catalog)
-    return pack_digest(
-        endpoint.name, binding, pack.archive.server, pack.archive.entries
-    )
+    del catalog  # the binding is no part of what the connector declares
+    return content_digest(await _served_pack(endpoint))
 
 
 def test_admitted_server_with_unchanged_pack_renews_without_reattest(
@@ -655,7 +665,7 @@ def test_missing_child_credential_reports_once(
     def no_identity() -> Any:
         raise RuntimeError("Outbound MCP service identity is incomplete")
 
-    monkeypatch.setattr(_onboarding_module, "_child_auth", no_identity)
+    monkeypatch.setattr(_onboarding_pass, "_child_auth", no_identity)
 
     report = _run_in_session(onboard_fleet(_onboarding(eg), (ALPHA, BETA)))
 
@@ -672,6 +682,8 @@ class _Mux:
         self.refreshes = 0
         #: What a kept snapshot holds, with the proofs that came after it was read.
         self.kept: dict[str, Any] = {}
+        #: What a read of the engine's catalog adds.
+        self.stored: dict[str, Any] = {}
         self._skip_servers = {"mcp-multiplexer", "arbora"}
         self._fleet_onboarding: dict[str, Any] | None = None
 
@@ -692,6 +704,7 @@ class _Mux:
         self.refreshes += 1
         if self.error is not None:
             raise self.error
+        self.catalog |= self.stored
         return self.catalog
 
 
@@ -701,7 +714,7 @@ async def test_a_replaced_pack_of_a_served_connector_drops_the_kept_catalog() ->
     mux: Any = _Mux({"alpha-mcp": {}})
     mux._fleet_catalog_reader = SimpleNamespace(forget=lambda: dropped.append("old"))
     fleet = ["alpha-mcp", "beta-mcp"]
-    serving = _onboarding_service.ServingCatalog(mux, fleet, lambda: False)
+    serving = serving_catalog.ServingCatalog(mux, fleet, lambda: False)
     report = OnboardingReport(changed={"beta-mcp"})
     serving.follow(report)  # nobody was served the first pack of a connector before
     assert dropped == []
@@ -752,13 +765,17 @@ def test_service_pass_publishes_its_report_to_multiplexer_status(
         _onboarding_service, "configured_fleet_endpoints", lambda **_kwargs: (ALPHA,)
     )
     mux = _Mux({})
-    service = FleetOnboardingService(onboarding=_onboarding(eg), multiplexer=mux)
+    mux.stored["alpha-mcp"] = {}
+    onboarding = _onboarding(eg)
+    service = FleetOnboardingService(onboarding=onboarding, multiplexer=mux)
 
     report = _run_in_session(service.run_pass())
 
     assert report.onboarded == ["alpha-mcp"]
     assert mux.refreshes == 1
     assert mux._fleet_onboarding == report.as_dict()
+    deployed = onboarding.declarations.deployed_pack("alpha-mcp")
+    assert getattr(deployed, "pack_digest", "") == "6" * 64
 
 
 @pytest.mark.spec("ARBORA-FLEET-R041.23")
@@ -770,12 +787,39 @@ def test_a_registered_connector_is_onboarded_until_the_engine_holds_it(
     )
     mux = _Mux({"alpha-mcp": {}})  # the registry mounted it
     mux.admitted = lambda: frozenset()  # the engine does not hold it
+    no_wait = partial(PackShowing, wait_s=0)
+    monkeypatch.setattr(serving_catalog, "PackShowing", no_wait)
     service = FleetOnboardingService(onboarding=_onboarding(eg), multiplexer=mux)
     assert _run_in_session(service.run_pass()).onboarded == ["alpha-mcp"]
     assert mux.refreshes == 1
     mux.admitted = lambda: frozenset({"alpha-mcp"})
     assert _run_in_session(service.run_pass()).onboarded == []
     assert mux.refreshes == 1
+
+
+@pytest.mark.spec("ARBORA-FLEET-R041.28")
+def test_a_pack_of_the_last_start_is_compared_before_it_counts_as_admitted(
+    eg: _Registry, monkeypatch: pytest.MonkeyPatch
+) -> None:
+
+    monkeypatch.setattr(
+        _onboarding_service, "configured_fleet_endpoints", lambda **_kwargs: (ALPHA,)
+    )
+    digest = asyncio.run(_head_digest(ALPHA, _HEAD_CATALOG))
+    eg.leases["alpha-mcp"] = _FAR_FUTURE_LEASE_MS
+    eg.heads["alpha-mcp"] = (_HEAD_CATALOG, digest)
+    mux = _Mux({"alpha-mcp": {}})  # the engine's catalog holds it since the last start
+    onboarding = _onboarding(eg)
+    mux.fleet = FleetState(declarations=onboarding.declarations)
+    monkeypatch.setattr(
+        _onboarding_service, "registered_fleet_endpoints", lambda **_kwargs: (ALPHA,)
+    )
+    unconfirmed = _onboarding_service.unconfirmed_connectors
+    assert unconfirmed(mux) == {"alpha-mcp"}
+    service = FleetOnboardingService(onboarding=onboarding, multiplexer=mux)
+    report = _run_in_session(service.run_pass())
+    assert "alpha-mcp" in report.renewed and report.onboarded == []
+    assert unconfirmed(mux) == frozenset() and eg.attested == []
 
 
 @pytest.mark.spec("ARBORA-FLEET-R028")
@@ -916,7 +960,9 @@ def test_cli_runs_one_full_pass_and_fails_on_any_server(
     from arbora.mcp_server import bootstrap, runtime
     from arbora.mcp_server.served_engine import EngineHandles
 
-    async def capture(endpoint: FleetEndpoint, *, auth: Any = None) -> Any:
+    async def capture(
+        endpoint: FleetEndpoint, *, auth: Any = None, **_release: Any
+    ) -> Any:
         if endpoint is BETA:
             raise ConnectionError(f"{endpoint.url} refused the session")
         return await _served_pack(endpoint, auth=auth)

@@ -74,7 +74,7 @@ dependencies = [
     # content-only connector) resolves in THIS process through
     # ``installed_connectors()`` — see arbora/core/providers.py. The floor
     # moves to the first release that declares it once that release ships.
-    "universal-skills>=1.7.0,<2.0.0",
+    "universal-skills>=1.9.0,<2.0.0",
     "cryptography>=50.0.2",
     # The LDAPS transport of the directory sync job (arbora/identity/ldap_directory.py).
     "ldap3>=2.9.1",
@@ -279,6 +279,8 @@ exclude = ["tests*"]
 # release workflow's wheel boot gate (scripts/wheel_boot_check.py) fails when
 # any non-Python file tracked under arbora/ is missing from the built wheel.
 arbora = [
+    "**/*.gz",
+    "**/*.digest",
     "**/*.json",
     "**/*.yaml",
     "**/*.yml",

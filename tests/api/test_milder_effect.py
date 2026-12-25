@@ -1,0 +1,95 @@
+"""An approval for a stricter effect covers a milder one (ARBORA-OPS-R918.54).
+
+The invoke pipeline, the plan store and the decision of an approver are the real ones.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from arbora.api.registry import Effect
+from tests.api.test_inner_calls import CALL, CREATE, RULE, TOOL, _Host
+
+pytestmark = pytest.mark.spec("ARBORA-OPS-R918.54")
+SENT = [("business-process", "create", CREATE)]
+
+
+def _approved(built_in: bool) -> tuple[_Host, str]:
+    rules = {} if built_in else {TOOL: RULE}
+    host = _Host(rules, {"create": Effect.DESTRUCTIVE}, built_in=built_in)
+    ref = host.planned("fleet.call", CALL)
+    host.approve(ref, "operator" if built_in else "editors")
+    return host, ref
+
+
+@pytest.mark.parametrize("built_in", [True, False], ids=["built in", "stored rule"])
+@pytest.mark.parametrize("now", [Effect.WRITE, Effect.READ])
+def test_what_was_approved_as_destructive_runs_as_a_milder_call(
+    now: Effect, built_in: bool
+) -> None:
+    host, ref = _approved(built_in)
+    host.effects["create"] = now
+    done = host.confirm("fleet.call", CALL, ref)
+    assert done.code == "OK", done
+    # A repetition answers what the first one did, whatever the tool says by then.
+    assert host.confirm("fleet.call", CALL, ref).code == "OK"
+    assert host.connector.sent == SENT
+
+
+def test_a_milder_effect_does_not_replace_the_decision() -> None:
+    host = _Host({TOOL: RULE}, {"create": Effect.DESTRUCTIVE})
+    ref = host.planned("fleet.call", CALL)
+    host.effects["create"] = Effect.WRITE
+    waiting = host.confirm("fleet.call", CALL, ref)
+    assert (waiting.code, host.connector.sent) == ("APPROVAL_REQUIRED", [])
+
+
+_STRICTER_NOW: dict[str, tuple[str, Any]] = {
+    "definition": ("definition", "second"),
+    "only a person": ("only_a_person", True),
+    "pays": ("pays", True),
+}
+
+
+@pytest.mark.parametrize("change", ["arguments", "definition", "only a person", "pays"])
+def test_everything_else_stays_as_it_was_approved(change: str) -> None:
+    host, ref = _approved(built_in=False)
+    host.effects["create"] = Effect.WRITE
+    params: dict[str, Any] = CALL
+    if change == "arguments":
+        params = {**CALL, "arguments": {"definition": {"name": "another report"}}}
+    else:
+        name, value = _STRICTER_NOW[change]
+        setattr(host, name, value)
+    refused = host.confirm("fleet.call", params, ref)
+    assert refused.code in {"PLAN_MISMATCH", "PLAN_STALE"}, refused
+    assert host.connector.sent == []
+
+
+def test_a_stricter_effect_than_the_approved_one_asks_again() -> None:
+    host = _Host({TOOL: RULE}, {"create": Effect.WRITE})
+    ref = host.planned("fleet.call", CALL)
+    host.effects["create"] = Effect.DESTRUCTIVE
+    refused = host.confirm("fleet.call", CALL, ref)
+    assert refused.code in {"PLAN_MISMATCH", "PLAN_STALE", "APPROVAL_REQUIRED"}
+    assert host.connector.sent == []
+
+
+@pytest.mark.parametrize(("then", "sent"), [(Effect.WRITE, SENT), (Effect.ADMIN, [])])
+def test_the_last_look_before_the_call_follows_the_same_rule(
+    then: Effect, sent: list[Any]
+) -> None:
+    host, ref = _approved(built_in=False)
+    consume = host.services.plans.consume
+
+    async def consumed(*args: Any, **facts: Any) -> Any:
+        answer = await consume(*args, **facts)
+        host.effects["create"] = then
+        return answer
+
+    host.services.plans.consume = consumed  # type: ignore[method-assign]
+    done = host.confirm("fleet.call", CALL, ref)
+    assert (done.code == "OK") is bool(sent), done
+    assert host.connector.sent == sent

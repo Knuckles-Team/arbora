@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 from fastmcp import FastMCP
 from mcp_types import ToolAnnotations
-from scion_sdk.artifacts.pack import build_content_pack
+from scion_sdk.artifacts.served_pack import build_served_pack
 from scion_sdk.certify.certification import CertificationReport, certify_connector
 from scion_sdk.certify.read_only_check import ToolFixture
 from scion_sdk.ingest.live_declaration import source_meta
@@ -23,9 +23,8 @@ from scion_sdk.mcp.declaration_resource import register_live_declaration
 from scion_sdk.ports.session import TransportEndpoint
 from scion_sdk.transports.mcp import McpTransport
 
-from arbora.fleet import onboarding_capture as _onboarding_capture
-from arbora.fleet.onboarding import onboard_fleet
 from arbora.fleet.onboarding_capture import FleetEndpoint
+from arbora.fleet.onboarding_pass import onboard_fleet
 from tests.fleet.test_fleet_onboarding import (  # noqa: F401
     _onboarding,
     _RecordingSink,
@@ -84,9 +83,7 @@ async def _certify(server: FastMCP, *, proven: bool) -> CertificationReport:
 def _capture_from(server: FastMCP) -> Any:
     async def capture(endpoint: FleetEndpoint, *, auth: Any = None) -> Any:
         async with McpTransport().session(TransportEndpoint(in_process=server)) as s:
-            return await build_content_pack(
-                s, connector=endpoint.name, kinds=_onboarding_capture._capture_kinds()
-            )
+            return await build_served_pack(s, connector=endpoint.name)
 
     return capture
 

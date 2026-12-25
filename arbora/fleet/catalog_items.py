@@ -12,6 +12,7 @@ from typing import Any, Literal
 
 from arbora.access.shown_arguments import declared_secret_arguments
 from arbora.api.domain.fleet.ranking import FLOOR_ONLY, RankCandidate, RankingPort
+from arbora.fleet.declarations import RESOURCES_URI
 from arbora.fleet.surfaces import count_items, surface_report
 
 ItemKind = Literal[
@@ -38,6 +39,8 @@ class CatalogItem:
     params: Mapping[str, Any] = field(default_factory=dict)
     annotations: Mapping[str, Any] | None = field(default=None, repr=False)
     effect_override: str | None = field(default=None, repr=False)
+    #: The effect that an unproven tool has at least, whatever its connector declares.
+    unproven_floor: str | None = field(default=None, repr=False)
     credential_mode: CredentialMode = field(default="delegated", repr=False)
     executor_scopes: frozenset[str] = field(default=frozenset(), repr=False)
     subject_id: str | None = field(default=None, repr=False)
@@ -63,8 +66,13 @@ class CatalogItem:
     #: (ARBORA-FLEET-R101.41); ``None`` when the engine holds no record of the tool.
     #: A prompt or a resource has 0 for its own, because its connector's rules decide.
     held: tuple[int, int] | None = field(default=None, repr=False)
+    #: What the engine's record of a tool says about a use, as one digest (R101.41.1).
+    proof: str = field(default="", repr=False, compare=False)
     #: The kind and the name of a resource in its pack, which are not those of its URI.
     part: tuple[str, str] | None = field(default=None, repr=False, compare=False)
+    #: What the connector declares at ``connector://resources``, out of the pack that the
+    #: engine admitted; ``None`` for every other item and without such a pack.
+    declaration: str | None = field(default=None, repr=False)
 
     def public(self) -> dict[str, Any]:
         result: dict[str, Any] = {
@@ -270,6 +278,18 @@ class FleetCatalog:
                     matched[item.id] = item
         return tuple(sorted(matched.values(), key=lambda item: item.id))
 
+    async def declaring(self, caller: Any) -> tuple[CatalogItem, ...]:
+        """The declaration resource of each server that shows it to the caller."""
+        matched = {
+            item.id: item
+            for source in self._sources
+            for item in await source()
+            if item.kind == "resource"
+            and item.name == RESOURCES_URI
+            and await self._authorized(item, caller)
+        }
+        return tuple(sorted(matched.values(), key=lambda item: item.id))
+
     async def group_items(
         self, caller: Any, groups: Iterable[str]
     ) -> tuple[CatalogItem, ...]:
@@ -422,6 +442,12 @@ def items_from_eg_catalog(snapshot: Any) -> tuple[CatalogItem, ...]:
     )
 
 
+def _declaration(kind: ItemKind, provided: Any) -> str | None:
+    if kind != "resource" or provided.entry.upstream_name != RESOURCES_URI:
+        return None
+    return str(provided.content.body.decode("utf-8"))
+
+
 def items_of_server(server: Any) -> tuple[CatalogItem, ...]:
     """The items of one verified server; a text that is not UTF-8 raises."""
     kinds: dict[str, ItemKind] = {
@@ -449,6 +475,7 @@ def items_of_server(server: Any) -> tuple[CatalogItem, ...]:
             server=entry.server_name,
             body=body,
             held=(0, server.component.entry_revision),
+            declaration=_declaration(kind, provided),
         )
         items.append(
             _with_engine_tool_contract(item, provided, server)
@@ -495,6 +522,7 @@ def _with_engine_tool_contract(
             _engine_tool_body(provided.content.body), body=True
         ),
         held=(provided.entry.entry_revision, server.component.entry_revision),
+        proof=str(getattr(provided.entry, "proof", "")),
     )
 
 

@@ -315,7 +315,7 @@ def published_pin(pins: TaskPlanSchemaPins | None, tenant: str) -> dict[str, Any
         raise OperationRefused(
             "UNAVAILABLE",
             {
-                "reason": "the task-plan schema is not yet published for this tenant",
+                "reason": "the task plan schema is not yet published for this tenant",
                 "cause": CAUSE_UNPUBLISHED,
             },
         )
@@ -431,12 +431,11 @@ async def publish_all(
     publish: Publish,
     tenants: Sequence[str],
 ) -> dict[str, bool]:
-    """Publish the ranking schemas and the task-plan schema, once per tenant each."""
+    """Publish the task-plan schema and the ranking schemas, once per tenant each."""
     done: dict[str, bool] = {}
-    for rank in rank_pins.values():
-        done.update(await publish_at_startup(rank, publish, tenants))
-    if pins is not None:
-        done.update(await publish_at_startup(pins, publish, tenants))
+    # The task-plan schema is first: every write asks the engine a verdict that names it.
+    for pin in filter(None, (pins, *rank_pins.values())):
+        done.update(await publish_at_startup(pin, publish, tenants))
     return done
 
 

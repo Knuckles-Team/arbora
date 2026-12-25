@@ -7,6 +7,8 @@ import pytest
 from arbora.security.token_rights import (
     effective_scopes,
     names_only_pages,
+    resembling_rights,
+    role_names,
     unknown_rights,
 )
 from tests.security.test_people import Engine, _claims, _name
@@ -51,9 +53,12 @@ def test_the_names_of_a_sign_in_limit_nobody(scopes: tuple[str, ...]) -> None:
         "MCP:DISCOVER",
         "Mcp.Discover",
         "mcp.discover",
+        "mcp_discover",
+        "mcp-discover",
+        "mcp%3Adiscover",
+        "mcp\uff1adiscover",
         "arbora.mcp.discover",
         "api://arbora/mcp:discover",
-        "https://arbora.invalid:8443/mcp.discover",
         "urn:arbora:mcp:discover",
     ],
 )
@@ -73,7 +78,20 @@ def test_a_right_of_three_parts_is_read_whole() -> None:
         "mcp:nope",
         "api://arbora/read",
         "urn:arbora:nothing",
-        "mcp.kg.admin",
+        # A right behind a name that is not arbora's is somebody else's.
+        "mcp.kg.read",
+        "not:kg:read",
+        "deny.mcp.delegate",
+        "api://other/kg:read",
+        "https://arbora.invalid:8443/kg.read",
+        "urn:other:kg:read",
+        "kg:read:kg:write",
+        # What only opens arbora says more behind a right.
+        "kg:read/access",
+        "kg:read/.default",
+        "api://arbora/kg:read/access",
+        "kg:nope/access",
+        "kg:re\u0131d",
     ],
 )
 def test_a_scope_that_arbora_does_not_know_limits(scope: str) -> None:
@@ -87,6 +105,36 @@ def test_a_team_with_a_dot_in_its_name_limits_nobody() -> None:
     assert _left("openid", roles=teams) == HELD
     assert _left("openid", roles=("Mcp.Discover",)) == ("mcp:discover",)
     assert _left("openid", roles=("MCP:DELEGAT",)) == ()
+
+
+@pytest.mark.parametrize(
+    ("role", "left"),
+    [
+        ("KG:READ", ("kg:read",)),
+        ("kg.read", ("kg:read",)),
+        ("api://arbora/kg:read", ("kg:read",)),
+        ("urn:arbora:kg:read", ("kg:read",)),
+        ("api://other/kg:read", ()),
+        ("urn:other:kg:read", ()),
+        ("kg:nope", ()),
+        ("kg-read", HELD),
+        ("https://groups.example.invalid/team", HELD),
+    ],
+)
+def test_a_role_in_the_form_of_an_address(role: str, left: tuple[str, ...]) -> None:
+    assert _left("openid", roles=(role,)) == left
+    # What speaks of rights is never shown as a plain role.
+    assert role_names([role]) == ((role,) if left == HELD else ())
+
+
+def test_a_word_that_resembles_a_right_is_named_and_limits_nobody(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    assert _left("openid", "mcpdiscover") == HELD
+    assert resembling_rights(["openid", "read", "mcpdiscover"]) == ("mcpdiscover",)
+    assert resembling_rights(["mcp:discover", "mcp-fleet", "agent-services"]) == ()
+    _name(Engine(), _claims(scope="openid kgread"), "openid", "kgread")
+    assert "'kgread'" in caplog.text
 
 
 def test_only_pages() -> None:

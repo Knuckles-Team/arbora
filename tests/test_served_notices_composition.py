@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import threading
 import time
+from types import SimpleNamespace
 from typing import Any
 
 import msgpack
@@ -201,6 +202,55 @@ def test_process_startup_starts_the_runner_once(
     asyncio.run(invocation.process_startup())
 
     assert starts == ["start"]
+
+
+@pytest.mark.spec("ARBORA-HOST-R051")
+def test_the_start_that_arbora_waits_for_publishes_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from arbora.api import task_plan_schema
+    from arbora.api.domain.agent_host import shipped_library
+    from arbora.deployment import assembly_library
+    from arbora.fleet.loop_worker import LoopWorkerRunner
+    from arbora.security.session import resolve_session
+
+    published: list[str] = []
+
+    def record(name: str) -> Any:
+        async def publish(*_args: Any, **_kw: Any) -> Any:
+            resolve_session()  # a publication is approved for a bound session only
+            published.append(name)
+            return {"tenant:one": {}}
+
+        return publish
+
+    monkeypatch.setattr(task_plan_schema, "publish_all", record("schemas"))
+    monkeypatch.setattr(assembly_library, "publish_at_startup", record("library"))
+    monkeypatch.setattr(shipped_library, "publish_at_startup", record("agents"))
+    monkeypatch.setattr(OutboxRunner, "start", lambda self: None)
+    monkeypatch.setattr(LoopWorkerRunner, "start", lambda self: None)
+    invocation = _compose(NoticeClient(), monkeypatch, pins=False)
+
+    asyncio.run(invocation.process_startup())
+    assert published == []
+    assert invocation.publication_waits("shipped_agents")
+    # ARBORA-HOST-R051.3: nobody has read a rule yet, and the report says so.
+    assert invocation.publication_waits("approval_rules")
+    seed = invocation.health_probes["approval_seed"]()
+    assert (seed["status"], seed["detail"]["approval_seed"]) == (
+        "degraded",
+        "not_attempted",
+    )
+
+    publications = invocation.background_services[0]
+    tries = iter([False] * 3 + [True] * 9)
+    monkeypatch.setattr(publications, "_clock", SimpleNamespace(sleep=_no_wait))
+    asyncio.run(publications.run(lambda: next(tries)))
+    assert sorted(set(published)) == ["agents", "library", "schemas"]
+
+
+async def _no_wait(_seconds: float) -> None:
+    await asyncio.sleep(0)
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R026.9")

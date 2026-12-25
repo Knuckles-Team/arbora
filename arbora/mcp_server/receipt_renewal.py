@@ -12,7 +12,7 @@ import logging
 from collections.abc import AsyncIterator
 from typing import Any
 
-from arbora.semantic_content import default_content_providers
+from arbora.semantic_content import default_content_providers, read_own_pack
 
 logger = logging.getLogger(__name__)
 
@@ -20,18 +20,17 @@ __all__ = ["renew_receipt_from_own_content"]
 
 
 async def _own_packs() -> AsyncIterator[Any]:
-    """The packs of arbora's own contents, without one that cannot be built.
+    """The packs that arbora's own contents bring, without one that does not fit.
 
     The engine keeps the pack that it holds, and another own content renews the receipt.
     """
-    from scion_sdk.artifacts.pack import build_connector_content_pack
-    from scion_sdk.ports.errors import MalformedArtifactError
+    from scion_sdk.artifacts.delivered_pack import DeliveredPackError
 
     for provider in default_content_providers():
         try:
-            pack = await build_connector_content_pack(provider())
-        except MalformedArtifactError as refused:
-            logger.error("an own pack is not built, the stored one stays: %s", refused)
+            pack = await read_own_pack(provider())
+        except DeliveredPackError as refused:
+            logger.error("an own pack is not taken, the stored one stays: %s", refused)
         else:
             yield pack
 

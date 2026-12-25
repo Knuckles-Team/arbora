@@ -468,9 +468,14 @@ class ShippedAgentsReport:
         self.failed: Mapping[str, str] = dict.fromkeys(
             shipped_agents(), "arbora has not published it yet"
         )
+        self._complete = False
 
-    def record(self, failed: Mapping[str, str]) -> None:
-        self.failed = dict(failed)
+    def owed(self) -> int:
+        """How many agents another try can publish; a refused one stays refused."""
+        return 0 if self._complete else len(self.failed)
+
+    def record(self, failed: Mapping[str, str], *, complete: bool = True) -> None:
+        self.failed, self._complete = dict(failed), complete
         for name, reason in sorted(self.failed.items()):
             level = logging.INFO if reason == REMOVED else logging.ERROR
             logger.log(level, "shipped agent %s can not run: %s", name, reason)
@@ -514,7 +519,7 @@ async def publish_at_startup(
         if attempt < attempts:
             await sleep(initial_delay_s * 2 ** (attempt - 1))
     reason = f"the publication failed ({kind}); the start log holds the cause"
-    report.record(dict.fromkeys(shipped_agents(), reason))
+    report.record(dict.fromkeys(shipped_agents(), reason), complete=False)
 
 
 __all__ = [

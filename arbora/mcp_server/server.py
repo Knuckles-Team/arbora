@@ -58,15 +58,24 @@ def _changeset_seams(invocation: Any) -> Any:
     )
 
 
-def _register_semantic_content(mcp: Any) -> None:
+def _register_semantic_content(mcp: Any, probes: Any) -> Any:
     """Expose independently owned semantic artifacts through the SDK contract.
+
+    The content loads once arbora serves (ARBORA-HOST-R051.2); requests for it wait.
 
     ConnectorPack capture consumes these MCP resources and EG ``AttachPack``
     remains the sole authority that interprets/activates their SHACL content.
     Arbora deliberately performs no local shape parsing or attachment.
     """
 
-    register_installed_content(mcp, default_content_providers())
+    from arbora.mcp_server.content_start import HEALTH_PROBE, ContentStart
+
+    def build(target: Any) -> None:
+        register_installed_content(target, default_content_providers())
+
+    content = ContentStart(mcp, build).attach()
+    probes.bind(HEALTH_PROBE, content.probe)
+    return content
 
 
 def _configure_arbora_otel(telemetry: Telemetry) -> None:
@@ -565,12 +574,43 @@ def _start_catalog_warmup(
     )
 
 
+def _start_of(invocation: Any) -> Any:
+    """The start that the composed host reports on, or one of its own without a host."""
+    from arbora.observability.start_machine import ArboraStart
+
+    return ArboraStart() if invocation is None else invocation.start
+
+
+def _stop_start(arbora_start: Any, fleet_start: Any) -> None:
+    """End the start, and the handshakes if it came that far."""
+    arbora_start.stop()
+    if fleet_start is not None:
+        fleet_start.stop()
+
+
+def _report_cores(host_context: Any) -> None:
+    """Let the health report say how many cores arbora may use (ARBORA-HOST-R052.1)."""
+    from arbora.core.compute_capacity import HEALTH_PROBE, ComputeCapacity
+
+    probes = host_context.observability.health.probes
+    probes.bind(HEALTH_PROBE, ComputeCapacity().probe)
+
+
 def _announce(network_serving: Any, host: str, port: int) -> None:
     """Tell the web interface in this process where arbora listens."""
     from arbora.webui_host.own_address import announce_own_address
 
     if network_serving is not None:
         announce_own_address(host, port, tls=bool(network_serving.tls_certfile))
+
+
+def _log_to_stderr() -> None:
+    """The log of the start, on stderr: stdout belongs to the protocol."""
+    logging.basicConfig(
+        level=logging.INFO,
+        stream=sys.stderr,
+        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    )
 
 
 def mcp_server(
@@ -592,6 +632,7 @@ def mcp_server(
 
     if print_usage_or_version(sys.argv[1:]):
         return
+    _log_to_stderr()
     boot_mark("main_entered")
     from arbora.core.settings import load_config
 
@@ -685,7 +726,7 @@ def mcp_server(
     from arbora.security.anonymous import validate_startup
 
     validate_startup(args, host_context.config)
-    _register_semantic_content(mcp)
+    content = _register_semantic_content(mcp, host_context.observability.health.probes)
     fleet_catalog_reader = host_context.fleet.catalog_reader
 
     # Apply the middleware stack assembled by the factory.
@@ -765,13 +806,16 @@ def mcp_server(
     # ARBORA-FLEET-R101.30: every configured server is known from here on, and switched
     # off until the engine has said what was changed at run time.
     from arbora.fleet.fleet_start import (
-        FleetStart,
         install_configured_fleet,
         start_configured_fleet,
     )
 
     install_configured_fleet(fleet_mux)
-    fleet_start = FleetStart(fleet_mux)
+    from arbora.observability.start_machine import StartEvent
+
+    arbora_start = _start_of(invocation).bind(health.probes)
+    _report_cores(host_context)
+    fleet_start = None
     co_service_supervisor = None
     catalog_warmup = None
     background_host = None
@@ -832,6 +876,7 @@ def mcp_server(
             )
             logger.info("Arbora base graphs ensured: %s", base_graphs)
             boot_mark("base_graphs_ensured")
+            arbora_start.fire(StartEvent.ENGINE_ANSWERED)
 
             # The records first, then the handshakes, beside the rest of the start
             # (ARBORA-FLEET-R101.30): no switched-off server is ever contacted.
@@ -840,30 +885,15 @@ def mcp_server(
                 host_context.engine.served(),
                 bootstrap_session,
                 action_policies=host_context.policy.action_policies,
+                arbora_start=arbora_start,
             )
             boot_mark("fleet_started")
 
-            # A fresh store holds no approval rule, so every destructive, admin and
-            # money plan would refuse for ever: seed the defaults once (R918.8).
             from arbora.mcp_server.action_rule_probe import action_rules_probe
-            from arbora.mcp_server.approval_seed import (
-                approval_seed_probe,
-                report_missing_approver,
-                seed_approval_rules,
-            )
 
-            seeded = seed_approval_rules(
-                host_context.engine.served(), bootstrap_session, invocation
-            )
-            logger.info("Arbora approval rules: %s", seeded)
-            host_context.observability.health.probes.bind(
-                "approval_seed", approval_seed_probe(seeded)
-            )
             host_context.observability.health.probes.bind(
                 "action_rules", action_rules_probe(host_context.engine.served())
             )
-            report_missing_approver(bootstrap_session, invocation)
-            boot_mark("approval_rules_seeded")
 
             # Versioned data migrations of persisted records, under the process
             # authority, before any reader (the action-policy ledger) runs.
@@ -871,28 +901,6 @@ def mcp_server(
 
             run_data_migrations(host_context.engine.served())
             boot_mark("data_migrations_done")
-
-            # ARBORA-FLEET-R078: the catalog authorities compose on a
-            # background thread, so arbora binds and serves at once; a slow or
-            # failing engine call is retried there and never exits the process.
-            # Fleet onboarding runs beside it.
-            from arbora.mcp_server.own_packs import own_served_url
-
-            catalog_warmup = _start_catalog_warmup(
-                host_context.caches.warmup,
-                host_context.engine.served(),
-                bootstrap_session,
-                fleet_catalog_reader,
-                fleet_mux,
-                host_context.policy.action_policies,
-                host_context.authority,
-                host_context.gateway,
-                getattr(invocation, "decision_feature_schema", None),
-                after_pass=_after_pass(mcp, usecase_prompts, door),
-                served_url=own_served_url(host, port),
-                engine_address=served_engine_address(host_context.config),
-                fleet_start=fleet_start,
-            )
 
             graph_compute = host_context.engine.served().graph_compute
 
@@ -912,13 +920,14 @@ def mcp_server(
             logger.info("Decide consumers installed: %s", installed)
             boot_mark("decide_consumers_installed")
 
-            # Process-owned publications run first, then the host's own schedulers
-            # (ARBORA-HOST-R042; ARBORA-RELEASE-R003.4.4, ARBORA-OPS-R958).
-            from arbora.mcp_server.host_start import start_host_processes
-
-            background_host = start_host_processes(
-                invocation, host_context.observability.errors
+            # The checks that refuse a start run here; what the host does beside its
+            # callers starts once it serves (ARBORA-HOST-R042, ARBORA-HOST-R051.3).
+            from arbora.mcp_server.host_start import (
+                run_process_startup,
+                start_background_services,
             )
+
+            run_process_startup(invocation)
             boot_mark("host_processes_started")
 
             # Self-composing co-services, phase 2: messaging now that a real engine
@@ -944,6 +953,32 @@ def mcp_server(
             boot_mark("composed_services_started")
 
         boot_mark("serving")
+        arbora_start.fire(StartEvent.SERVE)
+        content.begin()
+        background_host = start_background_services(
+            invocation, host_context.observability.errors
+        )
+        # ARBORA-FLEET-R078: the catalog authorities compose on a
+        # background thread, so arbora binds and serves at once; a slow or
+        # failing engine call is retried there and never exits the process.
+        # Fleet onboarding runs beside it.
+        from arbora.mcp_server.own_packs import own_served_url
+
+        catalog_warmup = _start_catalog_warmup(
+            host_context.caches.warmup,
+            host_context.engine.served(),
+            bootstrap_session,
+            fleet_catalog_reader,
+            fleet_mux,
+            host_context.policy.action_policies,
+            host_context.authority,
+            host_context.gateway,
+            getattr(invocation, "decision_feature_schema", None),
+            after_pass=_after_pass(mcp, usecase_prompts, door),
+            served_url=own_served_url(host, port),
+            engine_address=served_engine_address(host_context.config),
+            fleet_start=fleet_start,
+        )
         if transport == "stdio":
             mcp.run(transport="stdio", show_banner=False)
         elif transport == "streamable-http":
@@ -965,7 +1000,7 @@ def mcp_server(
         else:
             raise ValueError("arbora transport must be 'stdio' or 'streamable-http'")
     finally:
-        fleet_start.stop()
+        _stop_start(arbora_start, fleet_start)
         if catalog_warmup is not None:
             catalog_warmup.stop()
         if background_host is not None:

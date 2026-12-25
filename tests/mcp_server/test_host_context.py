@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+from typing import Any
 
 import pytest
 
@@ -60,6 +61,7 @@ async def test_a_run_registered_on_one_context_is_invisible_to_the_other() -> No
 #: ``fleet.protocol_compat`` and around ``build_host_context``.
 _IMPORT_SURVEY = """
 import collections, collections.abc, importlib, json, pkgutil, threading, asyncio
+import logging
 import warnings
 warnings.simplefilter("ignore")
 import arbora
@@ -74,7 +76,12 @@ def fingerprint():
         name: id(value) for name, value in vars(MCPToolset).items()
     }
 
+def log_setup():
+    root = logging.getLogger()
+    return root.level, len(root.handlers)
+
 before = fingerprint()
+log_before = log_setup()
 state_types = (
     dict, list, set, bytearray, collections.deque,
     collections.abc.MutableMapping, collections.abc.MutableSequence,
@@ -101,6 +108,7 @@ for unit in pkgutil.walk_packages(arbora.__path__, "arbora."):
             found.append([unit.name, name, type(value).__name__])
 import arbora.fleet.protocol_compat as compat
 after_import = fingerprint()
+log_after = log_setup()
 from arbora.mcp_server.host_context import build_host_context
 build_host_context()
 print(json.dumps({
@@ -109,13 +117,14 @@ print(json.dumps({
     "imported": imported,
     "patched_at_import": before != after_import,
     "patched_by_build": after_import != fingerprint(),
+    "logging_changed_at_import": log_before != log_after,
     "compat_names": sorted(vars(compat)),
 }))
 """
 
 
-@pytest.mark.spec("ARBORA-HOST-R039.13")
-def test_import_of_every_unit_creates_no_mutable_module_state() -> None:
+@pytest.fixture(scope="module")
+def survey() -> dict[str, Any]:
     import json
     import os
     import subprocess
@@ -133,7 +142,19 @@ def test_import_of_every_unit_creates_no_mutable_module_state() -> None:
         timeout=600,
         check=True,
     )
-    survey = json.loads(done.stdout.strip().splitlines()[-1])
+    found: dict[str, Any] = json.loads(done.stdout.strip().splitlines()[-1])
+    return found
+
+
+@pytest.mark.spec("ARBORA-HOST-R039.13")
+def test_only_a_start_sets_up_the_log_of_a_process(survey: dict[str, Any]) -> None:
+    assert not survey["logging_changed_at_import"]
+
+
+@pytest.mark.spec("ARBORA-HOST-R039.13")
+def test_import_of_every_unit_creates_no_mutable_module_state(
+    survey: dict[str, Any],
+) -> None:
     assert survey["imported"] > 500
     assert survey["failed"] == []
     assert survey["found"] == [], survey["found"]

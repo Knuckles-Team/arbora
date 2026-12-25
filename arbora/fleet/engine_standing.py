@@ -49,6 +49,8 @@ class Component:
 
     lifecycle: str
     revision: int
+    #: What the record says about a use (``ComponentRecord.proof``).
+    proof: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,10 +76,27 @@ class Standing:
 
     def shows(self, item: Any) -> bool:
         """Whether a catalog that read these revisions shows the item as it is now."""
+        return self._has_revisions_of(item) and not self.contradicts(item)
+
+    def _has_revisions_of(self, item: Any) -> bool:
         if self.server is None or (item.kind == "tool" and self.part is None):
             return item.held is None
         own = self.part.revision if self.part and item.kind == "tool" else 0
         return bool(item.held == (own, self.server.revision))
+
+    def contradicts(self, item: Any) -> bool:
+        """Whether the item says something else than the engine's record of the tool.
+
+        One revision of a record never changes. So the catalog was not read from the
+        engine, and nothing that it says about the tool counts (R101.41.1).
+        """
+        return (
+            item.kind == "tool"
+            and self.part is not None
+            and item.held is not None
+            and item.held[0] == self.part.revision
+            and item.proof != self.part.proof
+        )
 
 
 def _gone(component: Component | None) -> bool:
@@ -128,6 +147,7 @@ class EngineStanding:
         #: whose newer record may have ended it.
         self._known = known
         #: Waits until one more read of the catalog is over; whether it began afterwards.
+        #: With ``doubt`` that read takes nothing from the kept list.
         self._advance = advance
         #: For each part the standing after which the catalog was last read again.
         self._read_for: dict[tuple[str, Part], Standing] = {}
@@ -146,6 +166,10 @@ class EngineStanding:
             logger.warning("the engine did not say whether %s is held", server)
             logger.debug("the question about %s failed", server, exc_info=True)
         _refuse(server, "the engine cannot be asked whether it still holds it", 5)
+
+    def out(self, server: str) -> bool:
+        """Whether this process serves the connector to nobody, as far as it knows."""
+        return not admission(self._known(server)).admitted
 
     async def refusal_of(self, server: str) -> str:
         """Why nothing goes to this connector now; empty when it may (R101.41)."""
@@ -229,14 +253,19 @@ class EngineStanding:
     async def _newer(self, now: Standing, find: Callable[[], Awaitable[Any]]) -> Any:
         began_after = await self._advance()
         item = await find()
-        if began_after or not _outdated(item, now):
+        if _is_enough(item, now, began_after):
             return item
-        await self._advance(again=True)
+        await self._advance(again=True, doubt=now.contradicts(item))
         return await find()
 
     def _has_no_pack(self, name: tuple[str, Part], now: Standing, item: Any) -> bool:
         """Whether a read after this very answer found the connector without a pack."""
         return item.held is None and self._read_for.get(name) == now
+
+
+def _is_enough(item: Any, now: Standing, began_after: bool) -> bool:
+    """Whether no other read can say more: a contradiction needs one without the list."""
+    return not _outdated(item, now) or (began_after and not now.contradicts(item))
 
 
 def _outdated(item: Any, now: Standing) -> bool:

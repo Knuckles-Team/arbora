@@ -49,6 +49,7 @@ from arbora.fleet_tool_call import (
 )
 from arbora.security.actor_context import use_actor
 from arbora.security.session import use_session
+from tests.fleet._support import serving_start
 from tests.fleet.catalog_fixture import multiplexer_from_fixture
 from tests.fleet.external_support import SpyApp, declare, mcp_app, serve, tool_server
 from tests.fleet.test_audience_forwarding import ACTOR
@@ -336,7 +337,7 @@ async def test_a_name_that_leads_inside_is_named_and_not_tried_again(
         return {"error": "", "tools": []}
 
     monkeypatch.setattr(started, "probe_server", probe)
-    start = fleet_start.FleetStart(started, remember=lambda: None)
+    start = fleet_start.FleetStart(started, serving_start(), remember=lambda: None)
     running = asyncio.create_task(start.run())
     async with asyncio.timeout(20):
         while not fleet_faults().get("address_refused"):
@@ -400,7 +401,9 @@ async def test_a_mistyped_address_ends_the_start_of_no_other_server(
         served.append(name)
         return True
 
-    start = fleet_start.FleetStart(mux, settle=settle, remember=lambda: None)
+    start = fleet_start.FleetStart(
+        mux, serving_start(), settle=settle, remember=lambda: None
+    )
     running = asyncio.create_task(start.run())
     try:
         await _until(lambda: served)
@@ -425,7 +428,7 @@ async def test_a_name_that_can_not_be_judged_holds_no_other_one(
     view.leads_inside = dict.fromkeys(("broken", "right"), ("", ()))
     tried: list[str] = []
     view.try_again = tried.append
-    start = fleet_start.FleetStart(None)
+    start = fleet_start.FleetStart(None, serving_start())
     assert await start._opened(view) == ["right"] == tried
 
 
@@ -451,7 +454,7 @@ async def test_a_served_connector_whose_name_led_inside_comes_back(
     child.restart_backoff_base = 0.01
     view: Any = registry_view()
     view.try_again = lambda _name: child.retry()
-    start = fleet_start.FleetStart(started, remember=lambda: None)
+    start = fleet_start.FleetStart(started, serving_start(), remember=lambda: None)
     running = asyncio.create_task(start.run())
     try:
         await child.start()

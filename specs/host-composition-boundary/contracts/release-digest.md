@@ -15,7 +15,7 @@ The SDK's `verify_release` (`scion_sdk/runner/provisioning.py`) is the one verif
 
 ## Refusal codes
 
-- Recording, reported by onboarding and never fatal to it: `RELEASE_SOURCE_UNKNOWN`, `RELEASE_INDEX_UNAVAILABLE`, `RELEASE_INDEX_INCOMPLETE`, `RELEASE_INDEX_DIGEST_MISMATCH`, `RELEASE_WHEEL_INVALID`, and the engine's `RELEASE_HEAD_UNKNOWN`, `RELEASE_VERSION_TAKEN`.
+- Recording, reported by onboarding and never fatal to it: `RELEASE_SOURCE_UNKNOWN`, `RELEASE_INDEX_UNAVAILABLE`, `RELEASE_INDEX_INCOMPLETE`, `RELEASE_INDEX_DIGEST_MISMATCH`, `RELEASE_WHEEL_INVALID`, for the pack in the wheel `PACK_INVALID`, `PACK_TOO_LARGE` and `PACK_OWNER_MISMATCH`, and the engine's `RELEASE_HEAD_UNKNOWN`, `RELEASE_VERSION_TAKEN`.
 - `RELEASE_DIGEST_UNREPORTED`, `RELEASE_EVIDENCE_INVALID`, `RELEASE_PIN_UNAVAILABLE`, `RELEASE_PIN_MISSING` and `RELEASE_DIGEST_MISMATCH` from the runner, per connector and cycle.
 - `ConnectorRunnerNotReadyError` when the injected sink is not ready.
 

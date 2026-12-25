@@ -12,37 +12,27 @@ import hashlib
 import json
 import logging
 from collections.abc import (
-    Awaitable,
     Callable,
     Iterable,
     Iterator,
     Mapping,
-    Sequence,
 )
 from dataclasses import asdict, dataclass, field
 from importlib.metadata import version as package_version
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Final
+from typing import Any, Final
 
+from arbora.core.pack_digests import catalog_content_digest
 from arbora.fleet.onboarding_steps import (
-    CATALOG_STEP,
     IMPORT_STEP,
     OnboardingStepRefused,
     step_refusal,
 )
 from arbora.fleet.stored_bodies import BODIES_NAMESPACE
-from arbora.semantic_provisioning import bind_session_graph, catalog_content_digest
+from arbora.semantic_provisioning import bind_session_graph
 from arbora.version import __version__
 
-if TYPE_CHECKING:
-    from arbora.fleet.catalog_write import CatalogWrite
-
 logger = logging.getLogger(__name__)
-
-#: What stopped each connector.
-type Faults = dict[str, Exception]
-#: Sends catalogs and answers which of them the engine refused.
-type SendCatalogs = Callable[[Sequence[CatalogWrite]], Awaitable[Faults]]
 
 #: Where the record lies in the key-value store.
 _WHERE: Final = MappingProxyType(
@@ -59,6 +49,7 @@ OF_THE_CONTENT: Final = frozenset(
         "MISSING_TOOL_SCHEMA",
         "OBJECT_MODEL_INVALID",
         "ONTOLOGY_CORE_CONFLICT",
+        "ONTOLOGY_INCONSISTENT",
         "ONTOLOGY_INVALID",
         "PACK_TOO_LARGE",
         "PROMPT_BLUEPRINT_INVALID",
@@ -70,8 +61,7 @@ OF_THE_CONTENT: Final = frozenset(
         "SHAPES_INVALID",
     }
 )
-#: Refusals that another pack can lift, so they count until another one is imported. Every
-#: refused catalog is one too: it is judged beside what the other packs declare.
+#: Refusals that another pack can lift, so they count until another one is imported.
 OF_THE_FLEET: Final = frozenset({"UNRESOLVED_REFERENCE"})
 
 
@@ -115,7 +105,7 @@ def kept_form(
     codes = set(seen.violations or (seen.code,))
     if not codes <= OF_THE_CONTENT | OF_THE_FLEET:
         return None
-    alone = step == IMPORT_STEP and codes <= OF_THE_CONTENT
+    alone = codes <= OF_THE_CONTENT
     return Refusal(
         content(), step, seen.code, seen.detail, not alone, tuple(seen.violations)
     )
@@ -155,21 +145,6 @@ class KeptRefusals:
         refusal = OnboardingStepRefused(kept.step, kept.code, kept.detail)
         refusal.violations = kept.violations
         return refusal
-
-    async def write(self, writes: Sequence[CatalogWrite], send: SendCatalogs) -> Faults:
-        """Send the catalogs that this engine did not refuse before; name every refusal."""
-        kept = {
-            w.connector: self.of(CATALOG_STEP, w.connector, w.whole) for w in writes
-        }
-        again: Faults = {
-            name: fault for name, fault in kept.items() if fault is not None
-        }
-        sent = [write for write in writes if write.connector not in again]
-        refused = again | await send(sent)
-        for write in sent:
-            fault = refused.get(write.connector)
-            self.note(CATALOG_STEP, write.connector, write.whole, fault)
-        return refused
 
     @contextlib.contextmanager
     def noting(self, connector: str, content: Callable[[], str]) -> Iterator[None]:

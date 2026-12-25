@@ -30,6 +30,8 @@ __all__ = [
     "RUN_WAITS",
     "answers_own_run",
     "asking_a_person",
+    "by_run_rule",
+    "grant_of",
     "run_clears",
     "waiting_words",
     "with_run_rule",
@@ -103,9 +105,9 @@ async def _is_held(call: Any, held: Callable[[Any], Awaitable[bool]]) -> bool:
 
 
 async def _as_planned(call: Any) -> Any:
-    grant = await _grant_of(call)
+    grant = await grant_of(call)
     asks = grant.get("gate_source") in ASKING_SOURCES
-    if _by_run_rule(str(grant.get("gate_subject") or "")):
+    if by_run_rule(str(grant.get("gate_subject") or "")):
         rule = call.op.model_copy(update={"built_in_rule": True})
         call = replace(call, op=rule)
     # What a run sends back confirms nothing by itself; the decision of a person does.
@@ -119,12 +121,13 @@ async def answers_own_run(call: Any) -> bool:
     """
     if call.plan_ref is None or not call.caller.in_person:
         return False
-    grant = await _grant_of(call)
+    grant = await grant_of(call)
     own = grant.get("principal") == call.caller.principal
     return own and is_run_question(grant)
 
 
-async def _grant_of(call: Any) -> Mapping[str, Any]:
+async def grant_of(call: Any) -> Mapping[str, Any]:
+    """What the plan of ``call`` was made for; empty when it can not be read."""
     read = getattr(call.services.plans, "grant_of", None)
     if read is None:
         return {}
@@ -135,6 +138,7 @@ async def _grant_of(call: Any) -> Mapping[str, Any]:
         return {}
 
 
-def _by_run_rule(subject: str) -> bool:
+def by_run_rule(subject: str) -> bool:
+    """Whether the plan was gated by a built-in rule."""
     joint = joint_of(subject)
     return joint is not None and (joint.asked or not joint.outer)

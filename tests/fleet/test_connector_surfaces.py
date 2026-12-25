@@ -2,25 +2,26 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock
 
 import pytest
 
 from arbora.access.action_policy import ActionPolicies
 from arbora.api.invoke.pipeline import OperationRefused
-from arbora.fleet import onboarding as _onboarding_module
+from arbora.fleet import onboarding_pass as _onboarding_pass
 from arbora.fleet.admission import Facts
 from arbora.fleet.asked_calls import AskedCalls
-from arbora.fleet.catalog_items import CatalogItem, FleetCatalog
+from arbora.fleet.catalog_items import CatalogItem, FleetCatalog, items_of_server
 from arbora.fleet.declarations import Declarations
 from arbora.fleet.engine_standing import EngineStanding, Standing
 from arbora.fleet.gateway_ops import ConfirmingTools, FleetGateway
 from arbora.fleet.listed_servers import DIRECT_CALL_REQUIRED
 from arbora.fleet.multiplexer_ops import MultiplexerOps
-from arbora.fleet.onboarding import FleetOnboarding, OnboardingReport, _onboard_all
+from arbora.fleet.onboarding import FleetOnboarding
 from arbora.fleet.onboarding_capture import FleetEndpoint
+from arbora.fleet.onboarding_pass import OnboardingReport, _onboard_all
 from arbora.fleet.session_loads import SessionLoads
 from arbora.fleet.surfaces import (
     NOT_SERVED,
@@ -52,6 +53,16 @@ def _items() -> tuple[CatalogItem, ...]:
             f"fleet:resource:{FULL}/{SHAPES_URI}", "resource", SHAPES_URI, server=FULL
         ),
         CatalogItem(f"fleet:tool:{BARE}/ping", "tool", "ping", server=BARE),
+    )
+
+
+DECLARED = "connector://resources"
+
+
+def _declaring(server: str, declaration: str | None) -> CatalogItem:
+    ident = f"fleet:resource:{server}/{DECLARED}"
+    return CatalogItem(
+        ident, "resource", DECLARED, server=server, declaration=declaration
     )
 
 
@@ -88,10 +99,13 @@ def _caller(*scopes: str) -> Any:
 
 
 def _gateway(
-    *, hidden: frozenset[str] = frozenset(), level: str = ""
+    *,
+    hidden: frozenset[str] = frozenset(),
+    level: str = "",
+    more: tuple[CatalogItem, ...] = (),
 ) -> tuple[FleetGateway, _Mux]:
     async def source() -> tuple[CatalogItem, ...]:
-        return _items()
+        return _items() + more
 
     async def visible(item: CatalogItem, _caller: Any) -> bool:
         return item.id not in hidden
@@ -227,13 +241,7 @@ async def test_onboarding_record_carries_surfaces_for_changed_and_unchanged(
         async def published_components(self) -> dict[str, Any]:
             return {}
 
-        def catalog_ledger(self) -> Any:
-            return AsyncMock()
-
-        def catalog_of(self, item: Any) -> Any:
-            return item
-
-        async def write_catalogs(self, writes: Any) -> dict[str, Exception]:
+        async def describe(self, group: Any) -> dict[str, Exception]:
             return {}
 
     onboarding = Onboarding(
@@ -244,7 +252,7 @@ async def test_onboarding_record_carries_surfaces_for_changed_and_unchanged(
         capture=capture,
     )
     report = OnboardingReport()
-    monkeypatch.setattr(_onboarding_module, "_child_auth", lambda *_: None)
+    monkeypatch.setattr(_onboarding_pass, "_child_auth", lambda *_: None)
     endpoint = FleetEndpoint(BARE, "http://bare/mcp")
     await _onboard_all(onboarding, [endpoint], report)
     assert report.renewed == [BARE]
@@ -471,3 +479,56 @@ async def test_a_connector_switched_off_during_the_mount_is_not_read(
             await call()
         assert "switched the connector off" in str(refused.value.details["reason"])
     assert mux.prompts == [] and mux.reads == []
+
+
+@pytest.mark.spec("ARBORA-OPS-R020.6.16")
+async def test_declarations_come_from_the_admitted_packs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_delegation(monkeypatch)
+    more = (
+        _declaring(FULL, "{}"),
+        _declaring(BARE, None),
+        _declaring("hidden-mcp", "{}"),
+        replace(_declaring("scoped-mcp", "{}"), required_scopes=frozenset({"x:read"})),
+    )
+    hidden = frozenset({f"fleet:resource:hidden-mcp/{DECLARED}"})
+    gateway, mux = _gateway(hidden=hidden, more=more)
+    person = _caller("mcp:discover", "mcp:delegate")
+    assert await gateway.declarations(person) == {FULL: "{}", BARE: None}
+    assert mux.reads == []
+    for one in ("mcp:discover", "mcp:delegate"):
+        with pytest.raises(PermissionError):
+            await gateway.declarations(_caller(one))
+
+
+@pytest.mark.spec("ARBORA-OPS-R020.6.16")
+async def test_only_a_read_decides_about_a_server_with_secrets_or_taken_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_delegation(monkeypatch)
+    person = _caller("mcp:discover", "mcp:delegate")
+    more = (_declaring(FULL, "{}"),)
+    secret, _ = _gateway(level="all", more=more)
+    assert await secret.declarations(person) == {FULL: None}
+    gone, _ = _gateway(more=more)
+    ops: Any = gone._catalog_ops
+    ops._standing._known = lambda _server: REFUSED
+    assert await gone.declarations(person) == {FULL: None}
+
+
+@pytest.mark.spec("ARBORA-OPS-R020.6.16")
+def test_an_item_keeps_the_declaration_and_no_other_body() -> None:
+    def provided(name: str) -> Any:
+        entry = SimpleNamespace(
+            kind="mcp_resource", server_name=FULL, upstream_name=name, summary=""
+        )
+        return SimpleNamespace(entry=entry, content=SimpleNamespace(body=b"{}"))
+
+    server = SimpleNamespace(
+        component=SimpleNamespace(entry_revision=1),
+        provides=(provided(DECLARED), provided("manifest://full")),
+    )
+    kept = {item.name: item.declaration for item in items_of_server(server)}
+    assert kept == {DECLARED: "{}", "manifest://full": None}
+    assert all("declaration" not in item.public() for item in items_of_server(server))

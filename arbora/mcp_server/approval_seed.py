@@ -1,54 +1,83 @@
-"""Seed a tenant's default approval rules on its first start (ARBORA-OPS-R918.8)."""
+"""Seed the host tenant's default approval rules once arbora serves (ARBORA-HOST-R051.3)."""
 
 from __future__ import annotations
 
-import asyncio
 import logging
+from collections.abc import Awaitable, Callable, Mapping
+from functools import partial
+from types import MappingProxyType
 from typing import Any
 
-from arbora.api.invoke.approval_rules import seed_default_rules
-from arbora.api.ops.engine_calls import send_on_client
-from arbora.security.anonymous import session_context
-from arbora.semantic_provisioning import bind_session_graph
+from arbora.api.invoke.approval_seeding import SeedState, TenantSeeds
 
-__all__ = ["approval_seed_probe", "report_missing_approver", "seed_approval_rules"]
+__all__ = [
+    "RULES",
+    "add_approval_rules",
+    "approval_seed_probe",
+    "report_missing_approver",
+]
 
 logger = logging.getLogger(__name__)
 
+#: The name of the publication, and of the readiness check.
+RULES = "approval_rules"
+HEALTH_PROBE = "approval_seed"
 
-async def _seed(engine: Any, session: Any, operations: Any) -> dict[str, Any]:
-    compute = getattr(engine, "graph_compute", None)
-    if compute is None:  # lightweight/non-native engines own no graphs
-        return {"seeded": False, "written": 0, "kept": 0}
-    graph = str(session.graph)
-    client = compute.for_graph(graph).async_client
-
-    async def send(method: str, params: dict[str, Any]) -> Any:
-        return await send_on_client(client, method, params, graph, key=None)
-
-    with bind_session_graph(graph):
-        return await seed_default_rules(
-            send, str(session_context(session)["tenant"]), operations
-        )
-
-
-def seed_approval_rules(engine: Any, session: Any, invocation: Any) -> dict[str, Any]:
-    """Seed once, idempotently, under the process session; never overwrites an operator."""
-    services = getattr(invocation, "services", None)
-    operations = getattr(services, "registry", None) or ()
-    return asyncio.run(_seed(engine, session, operations))
+#: How the check reads for each state of the host tenant. A seed that is not there yet
+#: does not gate: who needs a rule waits. One that stopped does (ARBORA-OPS-R918.8.2).
+_STATUS: Mapping[SeedState, str] = MappingProxyType(
+    {
+        SeedState.NOT_ATTEMPTED: "degraded",
+        SeedState.SEEDING: "degraded",
+        SeedState.SEEDED: "ok",
+        SeedState.STOPPED: "unhealthy",
+    }
+)
 
 
-def report_missing_approver(session: Any, invocation: Any) -> None:
+_UNSEEDED: Mapping[str, str] = MappingProxyType(
+    {"reason": "default approval rules are not seeded; what needs one is refused"}
+)
+#: A healthy check gives no reason.
+_REASON: Mapping[str, Mapping[str, str]] = MappingProxyType(
+    {"ok": MappingProxyType({})}
+)
+
+
+def add_approval_rules(
+    publications: Any,
+    seeds: TenantSeeds,
+    tenant: Callable[[], str],
+    approvals: Any,
+    bound: Callable[[Callable[[], Awaitable[Any]]], Any],
+) -> Callable[..., dict[str, Any]]:
+    """Publish the rules after the start; returns the readiness check of the seed."""
+
+    async def publish() -> None:
+        if await seeds.ensure(tenant(), at_once=True):
+            await report_missing_approver(tenant(), approvals)
+
+    def owed() -> int:
+        return int(seeds.state(tenant()) is not SeedState.SEEDED)
+
+    publications.add(RULES, bound(publish), owed)
+    return partial(approval_seed_probe, seeds, tenant)
+
+
+async def _missing_step(tenant: str, approvals: Any) -> Any:
+    try:
+        return await approvals.missing_step(tenant)
+    except Exception:
+        logger.warning("the approvers of the tenant could not be read", exc_info=True)
+        return None
+
+
+async def report_missing_approver(tenant: str, approvals: Any) -> None:
     """Say at the start that no approval can count yet, and what to do (R918.15).
 
     It is a warning and no refusal: reads and unapproved work go on without an approver.
     """
-    approvals = getattr(getattr(invocation, "services", None), "approvals", None)
-    if approvals is None:
-        return
-    tenant = str(session_context(session)["tenant"])
-    missing = asyncio.run(approvals.missing_step(tenant))
+    missing = None if approvals is None else await _missing_step(tenant, approvals)
     if missing is not None:
         logger.warning(
             "Nobody can approve an operation yet: %s. Next step: %s",
@@ -57,34 +86,26 @@ def report_missing_approver(session: Any, invocation: Any) -> None:
         )
 
 
-def approval_seed_probe(seeded: dict[str, Any]) -> Any:
-    """The ``approval_seed`` readiness check over one seed answer (ARBORA-OPS-R918.8.2).
+def _status_of(state: SeedState, others: int) -> str:
+    """The status; never ``ok`` once the seed of another tenant has stopped."""
+    status = _STATUS[state]
+    return "degraded" if status == "ok" and others else status
 
-    A seed the engine refused answers ``retry``: every gated plan would refuse until the
-    next start seeds again, so the check reports ``unhealthy`` with ``approval_seed: retry``
-    and a seed that never ran reports ``failed``; neither can pass as ready.
+
+def approval_seed_probe(
+    seeds: TenantSeeds, tenant: Callable[[], str], _session: Any = None
+) -> dict[str, Any]:
+    """The ``approval_seed`` readiness check (ARBORA-OPS-R918.8.2).
+
+    ``retry``: the engine refused the seed or did not answer, so every gated plan refuses
+    until a later try succeeds; that holds the host not ready.
     """
-
-    def probe(_session: Any = None) -> dict[str, Any]:
-        if seeded.get("seeded") is True:
-            detail = {
-                "approval_seed": "seeded",
-                "written": seeded.get("written", 0),
-                "kept": seeded.get("kept", 0),
-            }
-            return {"name": "approval_seed", "status": "ok", "detail": detail}
-        if "retry" not in seeded:  # an engine that owns no graphs seeds nothing
-            return {
-                "name": "approval_seed",
-                "status": "not_configured",
-                "reason": "the engine owns no graph to seed",
-            }
-        state = "retry" if seeded.get("retry") else "failed"
-        return {
-            "name": "approval_seed",
-            "status": "unhealthy",
-            "reason": "the default approval rules are not seeded",
-            "detail": {"approval_seed": state},
-        }
-
-    return probe
+    state = seeds.state(tenant())
+    others = seeds.stopped() - (state is SeedState.STOPPED)
+    status = _status_of(state, others)
+    return {
+        "name": HEALTH_PROBE,
+        "status": status,
+        "detail": {HEALTH_PROBE: state.value, "other_tenants_waiting": others},
+        **_REASON.get(status, _UNSEEDED),
+    }

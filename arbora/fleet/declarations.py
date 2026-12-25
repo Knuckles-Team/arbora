@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import logging
 import threading
 from collections import OrderedDict
 from collections.abc import Callable, Mapping
@@ -20,11 +21,14 @@ from typing import Any
 from scion_sdk.manifest.resource_descriptor import RESOURCES_URI
 from scion_sdk.mcp.declared_effects import CONSEQUENCE_VALUES
 
+logger = logging.getLogger(__name__)
+
 __all__ = [
     "RESOURCES_URI",
     "Declarations",
     "KnownBodies",
     "entry_bytes",
+    "pack_declaration",
     "parse_declaration",
     "tool_consequences",
     "tool_effects",
@@ -48,11 +52,15 @@ class KnownBodies:
         """Keep every body of one captured pack; a damaged one is left out."""
         for entry in (archive.server, *archive.entries):
             with contextlib.suppress(ValueError, TypeError, AttributeError):
-                self.put(entry_bytes(archive, entry))
+                # Its bytes were just checked against the digest of the section.
+                self._keep(str(entry.body.sha256), entry_bytes(archive, entry))
 
     def put(self, body: bytes) -> str:
         """Keep one body under the digest of its own bytes, which is returned."""
-        digest = f"sha256:{hashlib.sha256(body).hexdigest()}"
+        return self._keep(hashlib.sha256(body).hexdigest(), body)
+
+    def _keep(self, hexdigest: str, body: bytes) -> str:
+        digest = f"sha256:{hexdigest}"
         with self._lock:
             if digest not in self._bodies:
                 self._size += len(body)
@@ -146,6 +154,19 @@ def parse_declaration(body: str | bytes) -> Mapping[str, Any]:
     if not isinstance(value, dict):
         raise ValueError("connector://resources must be a JSON object")
     return value
+
+
+def pack_declaration(connector: str, pack: Any) -> Mapping[str, Any] | None:
+    """The pack's ``connector://resources`` declaration, when it has a readable one."""
+
+    for entry in pack.archive.entries:
+        if str(getattr(entry, "uri", "")) == RESOURCES_URI:
+            try:
+                return parse_declaration(entry_bytes(pack.archive, entry))
+            except (ValueError, TypeError) as exc:
+                logger.warning("%s: unreadable %s: %s", connector, RESOURCES_URI, exc)
+            break
+    return None
 
 
 class Declarations:

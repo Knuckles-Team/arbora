@@ -238,6 +238,8 @@ OPEN_ROUTES = {
         "approval_seed",
         "not_served",
         "identity",
+        "publications",
+        "start",
         "catalog",
         "fleet",
         "sign_in",

@@ -71,6 +71,7 @@ from concurrent.futures import TimeoutError as _FutureTimeoutError
 from typing import Any, NotRequired, TypedDict, cast
 from urllib.parse import urlsplit
 
+from arbora.observability.start_machine import SERVES
 from arbora.observability.state import IDENTITY_CONTRACT_KEY, HealthState
 from arbora.security.error_surface import carry_errors
 
@@ -647,6 +648,77 @@ def _check_code_step(cfg: Any) -> dict[str, Any]:
     return _bound_probe(cfg.health, "code_step", mandatory=False)
 
 
+def _check_startup_publications(cfg: Any) -> dict[str, Any]:
+    """What arbora still publishes of its own, with the count (ARBORA-HOST-R051)."""
+    return _bound_probe(cfg.health, "startup_publications", mandatory=False)
+
+
+def _check_shipped_agents(cfg: Any) -> dict[str, Any]:
+    """The shipped agents that can not run, with the reason (ARBORA-BUILTIN-R003)."""
+    return _bound_probe(cfg.health, "shipped_agents", mandatory=False)
+
+
+def _check_start(cfg: Any) -> dict[str, Any]:
+    """Where the start of arbora is, and what it serves there (ARBORA-HOST-R051.1)."""
+    return _bound_probe(cfg.health, "arbora_start", mandatory=False)
+
+
+def _check_installed_content(cfg: Any) -> dict[str, Any]:
+    """Whether the content of the installed packages is there (ARBORA-HOST-R051.2)."""
+    return _bound_probe(cfg.health, "installed_content", mandatory=False)
+
+
+def _check_compute_capacity(cfg: Any) -> dict[str, Any]:
+    """The processor cores arbora may use now (ARBORA-HOST-R052.1)."""
+    return _bound_probe(cfg.health, "compute_capacity", mandatory=False)
+
+
+def start_field(report: Mapping[str, Any]) -> dict[str, Any]:
+    """What ``/health/ready`` says about the start: the name of its state."""
+    for check in report.get("checks") or ():
+        if isinstance(check, Mapping) and check.get("name") == "arbora_start":
+            detail = check.get("detail")
+            state = detail.get("state") if isinstance(detail, Mapping) else None
+            # The route is open to everybody: only a name of the closed set gets out.
+            return {"start": state} if state in SERVES else {}
+    return {}
+
+
+def content_field(report: Mapping[str, Any]) -> dict[str, Any]:
+    """What ``/health/ready`` says while arbora's own content is not there (R051.2).
+
+    Prompts, resources and skills are refused then, so "ready" alone would say too much.
+    """
+    for check in report.get("checks") or ():
+        if isinstance(check, Mapping) and check.get("name") == "installed_content":
+            detail = check.get("detail")
+            state = detail.get("state") if isinstance(detail, Mapping) else None
+            return {"content": state} if state in _CONTENT_NOT_THERE else {}
+    return {}
+
+
+#: Loaded content is there: the first request hands it over.
+_CONTENT_NOT_THERE = frozenset({"waiting", "loading", "failed"})
+
+
+def pending_publications(report: Mapping[str, Any]) -> int:
+    """How many components of its own the host has still to publish."""
+    for check in report.get("checks") or ():
+        if isinstance(check, Mapping) and check.get("name") == "startup_publications":
+            detail = check.get("detail")
+            pending = detail.get("pending") if isinstance(detail, Mapping) else 0
+            return pending if isinstance(pending, int) else 0
+    return 0
+
+
+def publications_field(report: Mapping[str, Any]) -> dict[str, Any]:
+    """What ``/health/ready`` says about them: a count while one is open, else nothing."""
+    pending = pending_publications(report)
+    if not pending:
+        return {}
+    return {"publications": {"status": "pending", "pending": pending}}
+
+
 def run_bound_probe(health: HealthState, name: str) -> dict[str, Any] | None:
     """One host-bound probe's result, or ``None`` when the host bound none."""
     if health.probes.get(name) is None:
@@ -681,6 +753,11 @@ _CHECKS: tuple[tuple[str, Callable[[Any], dict[str, Any]]], ...] = (
     ("kg_mirrors", _check_kg_mirrors),
     ("embedding_endpoint", _check_embedding_endpoint),
     ("ranking", _check_ranking),
+    ("arbora_start", _check_start),
+    ("installed_content", _check_installed_content),
+    ("compute_capacity", _check_compute_capacity),
+    ("startup_publications", _check_startup_publications),
+    ("shipped_agents", _check_shipped_agents),
     ("code_step", _check_code_step),
 )
 
@@ -987,13 +1064,17 @@ def identity_readiness(health: HealthState) -> dict[str, Any]:
     }
 
 
+#: The route is open to everybody: only a name of the closed set gets out.
+_SEED_STATES = frozenset({"not_attempted", "seeding", "seeded", "retry"})
+
+
 def approval_seed_state(report: Mapping[str, Any]) -> str | None:
-    """``seeded``, ``retry`` or ``failed`` from the ``approval_seed`` check, else ``None``."""
+    """The name of the state in the ``approval_seed`` check, else ``None``."""
     for check in report.get("checks") or ():
         if isinstance(check, Mapping) and check.get("name") == "approval_seed":
             detail = check.get("detail")
             state = detail.get("approval_seed") if isinstance(detail, Mapping) else None
-            return state if state in ("seeded", "retry", "failed") else None
+            return state if state in _SEED_STATES else None
     return None
 
 

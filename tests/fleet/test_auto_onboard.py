@@ -9,9 +9,11 @@ import pytest
 
 from arbora.api.domain.fleet.conformance import DeployedPack
 from arbora.fleet import onboarding as onboarding_module
+from arbora.fleet import onboarding_pass
 from arbora.fleet import onboarding_service as _onboarding_service
-from arbora.fleet.onboarding import FleetOnboarding, OnboardingTrigger, onboard_fleet
+from arbora.fleet.onboarding import FleetOnboarding, OnboardingTrigger
 from arbora.fleet.onboarding_capture import FleetEndpoint
+from arbora.fleet.onboarding_pass import onboard_fleet
 from arbora.fleet.onboarding_service import FleetOnboardingService
 from arbora.fleet.pack_projection import SCHEMA_TOO_LARGE, Projection
 from tests.fleet.test_fleet_onboarding import (
@@ -75,9 +77,11 @@ import types  # noqa: E402
 
 from arbora.fleet.configured_fleet import ConfiguredView  # noqa: E402
 from arbora.fleet.onboarding import (  # noqa: E402
-    OnboardingReport,
     PackSurfaceCounts,
     ProjectionFailed,
+)
+from arbora.fleet.onboarding_pass import (  # noqa: E402
+    OnboardingReport,
     _onboard_all,
 )
 from arbora.fleet.server_registry import ServerRegistration  # noqa: E402
@@ -217,7 +221,7 @@ async def test_orphan_refusal_marks_contract_rejected_and_admits_no_tools(
     report = _fake_report()
     other = FleetEndpoint("other", "http://o/mcp")
     onboarding2, _ = make_onboarding([_counted_pack(), _counted_pack()], monkeypatch)
-    monkeypatch.setattr(onboarding_module, "_child_auth", lambda *_: None)
+    monkeypatch.setattr(onboarding_pass, "_child_auth", lambda *_: None)
     await _onboard_all(onboarding2, [ENDPOINT, other], report)
     assert report.onboarded == ["crm", "other"] and report.failed == {}
 
@@ -407,7 +411,7 @@ async def test_pass_longer_than_authority_lifetime_renews_between_imports(
     }
     onboarding = RecordingOnboarding(**fields, authority=authority)
     report = _fake_report()
-    monkeypatch.setattr(onboarding_module, "_child_auth", lambda *_: None)
+    monkeypatch.setattr(onboarding_pass, "_child_auth", lambda *_: None)
     other = FleetEndpoint("other", "http://o/mcp")
 
     original = onboarding_module.FleetOnboarding.import_prepared
@@ -473,7 +477,7 @@ def test_onboard_fleet_wires_the_session_lease_as_the_renew_authority(
         captured.append(onboarding)
         return SimpleNamespace(failed={}, as_dict=lambda **_kw: {})
 
-    monkeypatch.setattr(onboarding_module, "onboard_fleet", stub_pass)
+    monkeypatch.setattr(onboarding_pass, "onboard_fleet", stub_pass)
     monkeypatch.setattr(
         onboarding_capture, "configured_fleet_endpoints", lambda **_kwargs: ()
     )

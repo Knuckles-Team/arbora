@@ -26,14 +26,19 @@ import re
 import ssl
 import tempfile
 import zipfile
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from urllib.parse import urlsplit
 
 import httpx
+from scion_sdk.artifacts.delivered_pack import (
+    DeliveredPackError,
+    wheel_pack_document,
+    wheel_pack_pins,
+)
 from scion_sdk.manifest.release_digest import (
     ReleaseDigestError,
     ReleaseEvidence,
@@ -167,6 +172,14 @@ def _wheel_metadata(wheel: Path) -> str:
     raise ReleaseRecordRefused("RELEASE_WHEEL_INVALID")
 
 
+def _pack_pins(wheel: Path) -> Any:
+    """The digest of the wheel's pack; a pack at fault refuses under its own code."""
+    try:
+        return wheel_pack_pins(wheel)
+    except DeliveredPackError as fault:
+        raise ReleaseRecordRefused(fault.code) from None
+
+
 def _normalised(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
@@ -293,17 +306,20 @@ class PackageIndex:
 
 
 def release_request(
-    evidence: ReleaseEvidence, release: PublishedRelease, source: SourceCommit
+    evidence: ReleaseEvidence,
+    release: PublishedRelease,
+    source: SourceCommit,
+    pack_pins: Collection[str] = (),
 ) -> dict[str, Any]:
     """The engine ``RecordRelease`` request for one indexed release.
 
     ``artifact_digests`` are the strings ``connector-release-digest`` prints:
-    ``sha256:`` for the wheel and the sdist and ``content-sha256:`` for the wheel
-    content digest. ``changeset_head`` is the source commit the wheel's METADATA
+    ``sha256:`` for the wheel and the sdist, ``content-sha256:`` for the wheel content
+    digest and the ``pack_pins`` of the finished pack in the wheel. ``changeset_head`` is the source commit the wheel's METADATA
     names and the engine indexed before the write; ``git_ref`` is the wheel's
     ``Tag`` Project-URL when it has one.
     """
-    digests = {f"sha256:{release.wheel_sha256}", evidence.pin}
+    digests = {f"sha256:{release.wheel_sha256}", evidence.pin, *pack_pins}
     if release.sdist_sha256 is not None:
         digests.add(f"sha256:{release.sdist_sha256}")
     return {
@@ -390,6 +406,15 @@ RecordSender = Callable[[dict[str, Any]], Awaitable[Any]]
 SourceIndexer = Callable[[SourceCommit], Awaitable[Any]]
 
 
+_Release = tuple[str, str]
+#: How the engine refuses a release that somebody wrote since it looked.
+_WRITTEN_MEANWHILE = "RELEASE_SEALED"
+
+
+def _key(served: ReleaseEvidence) -> _Release:
+    return _normalised(served.distribution), served.version
+
+
 @dataclass(slots=True)
 class CheckedRelease:
     """A published release that arbora has read and the engine does not hold yet."""
@@ -426,13 +451,30 @@ class ReleaseRecorder:
     #: Set when a release became pending since they were last recorded.
     waiting: bool = False
     reads: ReleaseReads = field(default_factory=ReleaseReads)
+    #: The work on one release that several connectors wait for (ARBORA-HOST-R037.6).
+    running: dict[tuple[Any, ...], asyncio.Task[Any]] = field(default_factory=dict)
+
+    async def _once(self, work: str, key: _Release, start: Callable[[], Any]) -> Any:
+        """The answer of the one ``work`` for a release that runs now, or of a new one."""
+        place = (asyncio.get_running_loop(), work, key)
+        task = self.running.get(place)
+        if task is None:
+            task = self.running[place] = asyncio.ensure_future(start())
+            task.add_done_callback(functools.partial(self._ended, place))
+        # A connector that gives up does not take the answer from the others.
+        return await asyncio.shield(task)
+
+    def _ended(self, place: tuple[Any, ...], task: asyncio.Task[Any]) -> None:
+        self.running.pop(place, None)
+        if not task.cancelled():
+            task.exception()  # read here, also when nobody waits any more
 
     async def check(self, served: ReleaseEvidence, connector: str) -> frozenset[str]:
         """The digests of the published release; none when it can not be recorded.
 
         Nothing is written: the release stays pending until ``store``.
         """
-        key = (_normalised(served.distribution), served.version)
+        key = _key(served)
         try:
             release = self.pending.get(key) or await self._published(served)
         except ReleaseRecordRefused as refused:
@@ -448,17 +490,42 @@ class ReleaseRecorder:
     ) -> None:
         """Write one checked release; the engine refuses with ``ReleaseRecordRefused``."""
         await source_index(release.source)
-        await send(release.request)
+        await _written(release.request, send)
         served = release.evidence
-        self.recorded[_normalised(served.distribution), served.version] = release.node
+        self.recorded[_key(served)] = release.node
         self.forget(release)
 
     def forget(self, release: CheckedRelease) -> None:
         """The engine holds a record of this release; nothing is left to write."""
         served = release.evidence
-        self.pending.pop((_normalised(served.distribution), served.version), None)
+        self.pending.pop(_key(served), None)
+
+    async def pack_document(self, served: ReleaseEvidence) -> bytes | None:
+        """The finished pack in the published wheel; ``None`` when it holds none.
+
+        Whoever takes it compares it with the record of the release.
+        """
+        release = await self.index.release(served.distribution, served.version)
+        with tempfile.TemporaryDirectory(prefix="arbora-release-") as directory:
+            wheel = Path(directory) / "connector.whl"
+            await self.index.download_wheel(release, wheel)
+            return await asyncio.to_thread(wheel_pack_document, wheel)
+
+    def checked_digests(self, served: ReleaseEvidence) -> frozenset[str]:
+        """The digests of a release that this process has read from the index."""
+        found = self.pending.get((_normalised(served.distribution), served.version))
+        return frozenset(found.request["artifact_digests"]) if found else frozenset()
 
     async def _published(self, served: ReleaseEvidence) -> CheckedRelease:
+        """The release of the package index; a wheel is fetched once for all who ask."""
+        return cast(
+            "CheckedRelease",
+            await self._once(
+                "fetch", _key(served), functools.partial(self._fetched, served)
+            ),
+        )
+
+    async def _fetched(self, served: ReleaseEvidence) -> CheckedRelease:
         """Read the release from the package index and check its wheel."""
         release = await self.index.release(served.distribution, served.version)
         with tempfile.TemporaryDirectory(prefix="arbora-release-") as directory:
@@ -467,22 +534,32 @@ class ReleaseRecorder:
             try:
                 evidence = wheel_release_evidence(wheel)
                 source = source_commit(_wheel_metadata(wheel), release.published_at)
+                pack_pins = await asyncio.to_thread(_pack_pins, wheel)
             except ReleaseDigestError:
                 raise ReleaseRecordRefused("RELEASE_WHEEL_INVALID") from None
-        key = (_normalised(served.distribution), served.version)
+        key = _key(served)
         if (_normalised(evidence.distribution), evidence.version) != key:
             raise ReleaseRecordRefused("RELEASE_WHEEL_INVALID")
         return CheckedRelease(
-            evidence, source, release_request(evidence, release, source)
+            evidence, source, release_request(evidence, release, source, pack_pins)
         )
 
     async def record(
         self, served: ReleaseEvidence, send: RecordSender, source_index: SourceIndexer
     ) -> Mapping[str, Any]:
-        """Record ``served``'s release; return the report surface of the attempt."""
-        key = (_normalised(served.distribution), served.version)
+        """Record ``served``'s release; return the report surface of the attempt.
+
+        Connectors that serve the same release at one moment share one attempt.
+        """
+        key = _key(served)
         if key in self.recorded:
             return {"state": "recorded", "release": self.recorded[key]}
+        attempt = functools.partial(self._attempt, served, send, source_index)
+        return cast("Mapping[str, Any]", await self._once("record", key, attempt))
+
+    async def _attempt(
+        self, served: ReleaseEvidence, send: RecordSender, source_index: SourceIndexer
+    ) -> Mapping[str, Any]:
         try:
             release = await self._published(served)
             await self.store(release, send, source_index)
@@ -490,6 +567,20 @@ class ReleaseRecorder:
             _not_recorded(served, refused)
             return {"state": "not_recorded", "code": refused.code}
         return {"state": "recorded", "release": release.node}
+
+
+async def _written(request: dict[str, Any], send: RecordSender) -> None:
+    """Send one release, also when another arbora writes it at the same moment.
+
+    The engine then refuses the later write without a look at its content. Asked again,
+    it compares: the same release is done, another one is ``RELEASE_VERSION_TAKEN``.
+    """
+    try:
+        await send(request)
+    except ReleaseRecordRefused as refused:
+        if refused.code != _WRITTEN_MEANWHILE:
+            raise
+        await send(request)
 
 
 def _not_recorded(served: ReleaseEvidence, refused: ReleaseRecordRefused) -> None:

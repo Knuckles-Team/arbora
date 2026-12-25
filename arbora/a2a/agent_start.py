@@ -81,10 +81,19 @@ class AgentStarts:
         self.bind(send, principal)
         self._same: OrderedDict[tuple[str, str, str], None] = OrderedDict()
 
-    def bind(self, send: Send | None, principal: Callable[[], str] | None) -> None:
-        """``principal`` names the process that publishes the shipped agents."""
+    def bind(
+        self,
+        send: Send | None,
+        principal: Callable[[], str] | None,
+        being_set_up: Callable[[], bool] = bool,
+    ) -> None:
+        """``principal`` names the process that publishes the shipped agents.
+
+        ``being_set_up`` says whether that process still publishes them.
+        """
         self._send = send
         self._principal = principal or str
+        self._being_set_up = being_set_up
 
     async def require_worker(self, caller: str, work_engine: Any = None) -> None:
         """Refuse a run that arbora could accept but not work on.
@@ -153,15 +162,19 @@ class AgentStarts:
             _log_failed(method, failed)
             raise AgentStartRefused("agent_check_unavailable") from failed
 
+    def _absent(self, reserved: bool) -> str:
+        """Why the library holds no entry of this name."""
+        if not reserved:
+            return "agent_not_found"
+        return "agent_being_set_up" if self._being_set_up() else "agent_not_set_up"
+
     async def _entry(
         self, name: str, tenant: str, *, reserved: bool
     ) -> Mapping[str, Any]:
         op = {"operation": "current", "agent_id": name, "tenant_id": tenant}
         entry = await self._ask("AgentLibrary", op, tenant)
         if entry is None:
-            raise AgentStartRefused(
-                "agent_not_set_up" if reserved else "agent_not_found"
-            )
+            raise AgentStartRefused(self._absent(reserved))
         if not isinstance(entry, Mapping) or entry.get("agent_id") != name:
             raise AgentStartRefused("agent_check_unavailable")
         if entry.get("lifecycle") != "published":

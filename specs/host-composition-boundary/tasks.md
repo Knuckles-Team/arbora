@@ -200,6 +200,7 @@
 - [ ] T199 [US1] ARBORA-HOST-R037.1 Onboarding records the release the connector serves against the source commit the wheel's metadata names. Size: M, 1 PR, 3 hours.
 - [ ] T200 [US1] ARBORA-HOST-R037.2 A release that does not match the index is not recorded. Size: S, 1 PR, 1 hour.
 - [ ] T201 [US1] ARBORA-HOST-R037.3 Every connector launch is verified at one gate and fails closed. Size: M, 1 PR, 4 hours.
+- [ ] T9535 [US1] ARBORA-HOST-R037.6 One release has one writer, and equal writes of one moment end well. Size: S, 1 PR, 2 hours.
 - [ ] T202 [US1] ARBORA-HOST-R041.1 The migration records are explicit state machines. Size: M, 1 PR, 4 hours.
 - [ ] T203 [US1] ARBORA-HOST-R041.2 The Web UI identity records are explicit state machines. Size: S, 1 PR, 2 hours.
 - [ ] T204 [US1] ARBORA-HOST-R042 One loop owns the engine client at start; background services start after process start-up. Size: S, 1 PR, 2 hours.
@@ -256,4 +257,30 @@
   - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
 - [ ] T9134 [US1] ARBORA-HOST-R049 Write the engine's model settings from arbora's own.
   - Files: `arbora/deployment/config_generator.py`, `arbora/deployment/doctor.py`.
+  - Release: the release after the current one.
+- [ ] T9200 [US1] ARBORA-HOST-R051 Serve before the start-up publications.
+  - Files: `arbora/mcp_server/startup_publications.py`, `arbora/mcp_server/served_invocation.py`.
+  - Docs: n/a: the refusals and the health checks are documented by these rows
+- [ ] T9201 [US1] ARBORA-HOST-R051.1 Decide every step of the start in one state machine.
+  - Files: `arbora/observability/start_machine.py`, `arbora/mcp_server/server.py`.
+  - Docs: n/a: the state in the health report is documented by the row
+- [ ] T9208 [US1] ARBORA-HOST-R051.2 Load arbora's own content once it serves.
+  - Files: `arbora/mcp_server/content_start.py`, `arbora/content.py`, `arbora/mcp_server/server.py`, `arbora/observability/runtime_health.py`.
+  - Docs: the change log names the order and the two refusals.
+- [ ] T9209 [US1] ARBORA-HOST-R051.3 Seed the default approval rules once arbora serves.
+  - Files: `arbora/api/invoke/approval_seeding.py`, `arbora/mcp_server/approval_seed.py`, `arbora/api/invoke/gate_class.py`, `arbora/mcp_server/host_start.py`, `arbora/mcp_server/server.py`.
+  - Docs: the change log names the order, the states and what a missing rule refuses.
+- [ ] T9207 [US1] ARBORA-HOST-R010.10 Check both sets of variables from a prepared file.
+  - Files: `arbora/core/prepared.py`, `arbora/core/shared_environment.py`, `arbora/core/environment_manifest.py`, `scripts/prepare_start.py`.
+  - Docs: the change log names the warning.
+- [ ] T9202 [US1] ARBORA-HOST-R052 Say how many cores arbora may use, and why it computes on one.
+  - Files: `arbora/core/compute_capacity.py`.
+- [ ] T9203 [US1] ARBORA-HOST-R052.1 Read what the host may use, again and again.
+  - Files: `arbora/core/compute_capacity.py`.
+- [ ] T9204 [US1] ARBORA-HOST-R052.2 Measure whether a pool of workers pays, and record the numbers.
+  - Files: `specs/host-composition-boundary/research.md`.
+- [ ] T9205 [US1] ARBORA-HOST-R052.3 Keep the preparation of a pack a pure step.
+  - Files: n/a until a worker is allowed.
+- [ ] T9206 [US1] ARBORA-HOST-R052.4 Review the security of a conversation in a worker.
+  - Files: n/a until the review has decided.
   - Release: the release after the current one.

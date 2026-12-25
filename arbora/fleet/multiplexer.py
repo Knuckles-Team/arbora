@@ -25,7 +25,6 @@ import json
 import logging
 import re
 import secrets
-import sys
 import time
 import typing as _typing
 
@@ -67,21 +66,7 @@ import arbora.api.domain.fleet.catalog_reader as _catalog_reader
 import arbora.core.priority as _resource_priority
 import arbora.fleet.child_resilience as _child_resilience
 from arbora.api.domain.fleet import catalog_machine as _catalog_machine
-from arbora.core.admission_projection import Admission, admission
-from arbora.fleet.oauth_brokers import answers_per_person
-from arbora.fleet.session_notifications import ListChangeLedger
-from arbora.fleet.state import FleetState
-from arbora.fleet.tool_rows import ProbeToolRows, ToolRowReader
-from arbora.fleet.workflow_binding import WorkflowBindings
-from arbora.security.log_redaction import redact_for_log
-from arbora.security.run_token import RunTokenSigner
-
-# Direct all logs to stderr so stdout remains perfectly clean for stdio JSON-RPC
-logging.basicConfig(
-    level=logging.INFO,
-    stream=sys.stderr,
-    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-)
+from arbora.core.admission_projection import admitted_names
 from arbora.fleet.child_mounts import (
     ChildMounts,
     provider_tools,
@@ -105,16 +90,23 @@ from arbora.fleet.fleet_capabilities import (
     require_fleet_capability,
 )
 from arbora.fleet.fleet_probe import FleetProbe
+from arbora.fleet.oauth_brokers import answers_per_person
 from arbora.fleet.proxied_calls import (
     ProxiedCalls,
 )
 from arbora.fleet.session_keys import (
     ambient_session_key,
 )
+from arbora.fleet.session_notifications import ListChangeLedger
+from arbora.fleet.state import FleetState
 from arbora.fleet.task_forwarding import (
     TaskForwarding,
 )
 from arbora.fleet.tool_discovery import ToolDiscovery
+from arbora.fleet.tool_rows import ProbeToolRows, ToolRowReader
+from arbora.fleet.workflow_binding import WorkflowBindings
+from arbora.security.log_redaction import redact_for_log
+from arbora.security.run_token import RunTokenSigner
 
 logger = logging.getLogger("mcp_multiplexer")
 _CONFIG_MAX_BYTES = 4 * 1024 * 1024
@@ -393,7 +385,7 @@ class MCPMultiplexer:
         # ``verbose_tools.gated_tool_names`` post-build). Unlike ``_exposed``
         # (fleet forwarders that must be MOUNTED) these are already registered
         # local FastMCP tools that only need a session-visibility flip — no
-        # child process, no ``resolve_and_mount``. ``load_tools`` reveals them
+        # child process, no mount. ``load_tools`` reveals them
         # the same way it reveals a fleet tool: add to ``_session_loaded``.
         self._local_gated: set[str] = set()
         # CONCEPT:MERISTEM-ECO.mcp.intent-surface-tool-lifecycle (Seam 8) — session -> tool names
@@ -405,18 +397,6 @@ class MCPMultiplexer:
         # Serving composition replaces this no-op with the process singleton's
         # event-loop claim. Standalone multiplexers retain local-loop behavior.
         self._claim_serving_loop: _typing.Callable[[], None] = lambda: None
-        # CONCEPT:MERISTEM-ECO.multiplexer.tool-gateway-catalog — the ONE bounded eager posture.
-        # Catalog server names (``MCP_ALWAYS_LOAD``) and server-qualified or
-        # prefixed tool names (``MCP_ALWAYS_LOAD_TOOLS``) that are mounted on a
-        # session's FIRST contact instead of costing a ``find_tools`` round
-        # trip. Populated by :func:`attach_fleet_loader` from AgentConfig;
-        # empty (fully lazy) for a bare multiplexer.
-        self._always_load_servers: list[str] = []
-        self._always_load_tool_specs: list[str] = []
-        # Per-session "already attempted" marker. Eager mounting runs at most
-        # once per session even when every entry failed — a fleet outage must
-        # not turn every tools/list into a fresh round of doomed connections.
-        self._always_load_done: dict[str, dict[str, _typing.Any]] = {}
         # CONCEPT:MERISTEM-ECO.mcp.stable-dispatch-bounded-retry — `(server_name,
         # child_connection_generation)` -> retries already spent on an
         # "unknown tool" relist-and-retry for that exact child incarnation
@@ -490,18 +470,14 @@ class MCPMultiplexer:
             fleet=self._fleet,
             children=self.children,
             exposed=self._exposed,
-            probe_cache=self._probe_cache,
             probe=self.probe,
             mounts=lambda: self.mounts,
-            tool_to_server=lambda: self.tool_to_server,
             tool_rows=lambda: self._tool_rows,
             load_catalog=lambda *a, **k: self.load_catalog(*a, **k),
             tool_dispatchable=lambda *a, **k: self.tool_dispatchable(*a, **k),
         )
         self.mounts = ChildMounts(
             governed_fleet=lambda: getattr(self, "_governed_fleet", None),
-            always_load_servers=self._always_load_servers,
-            always_load_tool_specs=self._always_load_tool_specs,
             auto_unload=self._auto_unload,
             child_runtime_policies=self._child_runtime_policies,
             child_schema_refresh_errors=self._child_schema_refresh_errors,
@@ -617,18 +593,6 @@ class MCPMultiplexer:
     async def start_children(self):
         """Parse configuration and start all child processes concurrently"""
         return await self.mounts.start_children()
-
-    def always_load_tool_owner(self, spec: str) -> tuple[str | None, str | None]:
-        """Resolve one ``MCP_ALWAYS_LOAD_TOOLS`` entry to ``(server, original)``."""
-        return self.mounts.always_load_tool_owner(spec)
-
-    def prefixed_for_original(self, server_name: str, original: str) -> str | None:
-        """The aggregated prefixed name a child's ORIGINAL tool name maps to."""
-        return self.mounts.prefixed_for_original(server_name, original)
-
-    def always_load_declared(self) -> bool:
-        """True when this multiplexer has any eager always-load declaration."""
-        return self.mounts.always_load_declared()
 
     async def call_proxied_tool(
         self, prefixed_name: str, arguments: dict[str, _typing.Any] | None = None
@@ -1110,10 +1074,6 @@ class MCPMultiplexer:
         return self._catalog
 
     # ------------------------------------------------------------------
-    # Always-load (CONCEPT:MERISTEM-ECO.multiplexer.tool-gateway-catalog)
-    # ------------------------------------------------------------------
-
-    # ------------------------------------------------------------------
     # Dynamic tool gateway (CONCEPT:MERISTEM-ECO.multiplexer.tool-gateway-catalog)
     # ------------------------------------------------------------------
 
@@ -1183,31 +1143,12 @@ class MCPMultiplexer:
         """Browse configured fleet metadata without unnecessary child starts."""
         return await self.discovery.list_catalog(server, include_tools)
 
-    async def resolve_and_mount(
-        self, tools: list[str] | None = None, servers: list[str] | None = None
-    ) -> tuple[list[str], list[str], dict[str, str]]:
-        """Mount whatever children are needed to satisfy a ``load_tools`` request and compute the set of prefixed names to expose."""
-        return await self.discovery.resolve_and_mount(tools, servers)
-
     def tool_object(self, prefixed_name: str) -> MCPTool | None:
         """The aggregated ``_fastmcp_tools.Tool`` object for a prefixed name, if known."""
         for tool in self.aggregated_tools:
             if tool.name == prefixed_name:
                 return tool
         return None
-
-    def forget_tool(self, prefixed_name: str) -> str | None:
-        """Drop a prefixed tool from the aggregation maps (used by unload).
-        Returns the owning server name, if any."""
-        owner = None
-        mapping = self.tool_to_server.pop(prefixed_name, None)
-        if mapping:
-            owner = mapping[0]
-        self.aggregated_tools = [
-            t for t in self.aggregated_tools if t.name != prefixed_name
-        ]
-        self._exposed.discard(prefixed_name)
-        return owner
 
     def require_capability(self, kind: str) -> None:
         """Authorize one fleet operation kind (``discover``/``delegate``) for the
@@ -1325,21 +1266,6 @@ class MCPMultiplexer:
             if not self._session_notifications.has_pending(session_key):
                 self._session_loaded.pop(session_key, None)
 
-    def requested_prefixed(
-        self, tools: list[str] | None, servers: list[str] | None
-    ) -> list[str]:
-        """All catalog prefixed names a ``load_tools`` request resolves to.
-
-        Unlike ``resolve_and_mount`` (which returns only the *newly registerable*
-        names), this is the FULL set the requesting session should see — including
-        tools another session already registered. Call after ``resolve_and_mount``
-        so the owning children are mounted and known.
-        """
-        wanted: set[str] = set(tools or [])
-        for server in servers or []:
-            wanted.update(t.name for t in self.mounts.prefixed_tools_for_server(server))
-        return sorted(n for n in wanted if n in self.tool_to_server)
-
     def _mounted_tool_counts(self) -> dict[str, int]:
         """Live forwarding tools currently registered, per child server.
 
@@ -1365,27 +1291,20 @@ class MCPMultiplexer:
         catalog = self._fleet_catalog
         if catalog is None:
             return frozenset()
-        mountable = set(self.load_catalog())
-        return frozenset(
-            server.registration.name
-            for server in catalog.servers
-            if server.registration is not None
-            and admission(
-                registered=True,
-                in_catalog=True,
-                # A disabled or removed server leaves the mountable set.
-                desired=(
-                    "enabled" if server.registration.name in mountable else "disabled"
-                ),
-                catalog=self._catalog_state.value,
-            )
-            is Admission.ADMITTED
+        return admitted_names(
+            (s.registration.name for s in catalog.servers if s.registration),
+            mountable=set(self.load_catalog()),
+            catalog=self._catalog_state.value,
         )
 
     def _unadmitted_servers(self) -> list[str]:
         """Live registrations the last EG catalog read could not admit."""
         catalog = self._fleet_catalog
         return [] if catalog is None else list(catalog.unadmitted)
+
+    def probed(self, server_name: str) -> _typing.Mapping[str, _typing.Any] | None:
+        """What the process keeps of the last probe of a server."""
+        return self._probe_cache.get(server_name)
 
     def status_snapshot(self) -> dict[str, _typing.Any]:
         """Fleet health surface: per-child state, limits, load, restarts.

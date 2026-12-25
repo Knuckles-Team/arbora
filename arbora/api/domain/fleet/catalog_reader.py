@@ -14,6 +14,7 @@ composition-root adapter.
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import threading
 import time
@@ -146,6 +147,18 @@ class ComponentRecord:
     tool_hints: Mapping[str, bool] | None = None
     #: What the engine serves the content as.
     media_type: str = "application/octet-stream"
+
+    @property
+    def proof(self) -> str:
+        """What the record says about a use, as one digest (ARBORA-FLEET-R101.41.1)."""
+        said = [
+            self.component_id,
+            self.kind,
+            self.definition_digest,
+            self.content_digest,
+            sorted((self.tool_hints or {}).items()),
+        ]
+        return hashlib.sha256(json.dumps(said).encode()).hexdigest()
 
 
 @dataclass(frozen=True, slots=True)
@@ -410,6 +423,19 @@ type _CopyKey = tuple[ReadContext, tuple[ComponentKind, ...]]
 _MAX_CACHED_CONTENTS: Final = 50_000
 
 
+class ListingSource(Protocol):
+    """The kept list of components (ARBORA-FLEET-R067.4)."""
+
+    #: Set when the engine's own record of a tool says something else.
+    doubted: bool
+
+    def entries(
+        self, read: Callable[[str | None], AsyncIterator[ComponentPage]], /
+    ) -> AsyncIterator[ComponentPage | tuple[ComponentRecord, ...]]: ...
+
+    async def save(self) -> None: ...
+
+
 class _NoBodies:
     """The body source of a reader that has none: every body comes from the engine."""
 
@@ -427,6 +453,24 @@ class _NoBodies:
 
 
 _NO_BODIES: Final = _NoBodies()
+
+
+class _NoListing:
+    """The list of a reader that keeps none: every read lists everything."""
+
+    doubted = False
+
+    def entries(
+        self, read: Callable[[str | None], AsyncIterator[ComponentPage]], /
+    ) -> AsyncIterator[ComponentPage | tuple[ComponentRecord, ...]]:
+        return read(None)
+
+    async def save(self) -> None:
+        return None
+
+
+def _listing_or_none(listing: ListingSource | None) -> ListingSource:
+    return listing or _NoListing()
 
 
 def forget_snapshots(source: Any) -> None:
@@ -460,6 +504,7 @@ class FleetCatalogReader:
         replica: str = "local",
         clock: Callable[[], float] = time.monotonic,
         bodies: BodySource = _NO_BODIES,
+        listing: ListingSource | None = None,
     ) -> None:
         if page_size < 1 or page_size > 256:
             raise ValueError("page_size must be between 1 and 256")
@@ -470,6 +515,7 @@ class FleetCatalogReader:
         self._port = port
         # Bodies this process has already, by their own digest (ARBORA-FLEET-R067.1).
         self._bodies = bodies
+        self._listing = _listing_or_none(listing)
         self._page_size = page_size
         self._max_pages = max_pages
         # A full read is one EG round trip per component whose body this process does
@@ -608,13 +654,15 @@ class FleetCatalogReader:
             self.forget()
             raise
 
-    async def advance(self, *, again: bool = False) -> bool:
+    async def advance(self, *, again: bool = False, doubt: bool = False) -> bool:
         """Wait until one more read is over; whether it began after this call.
 
-        See :meth:`CatalogCopy.advance` (ARBORA-FLEET-R067.3).
+        See :meth:`CatalogCopy.advance` (ARBORA-FLEET-R067.3). With ``doubt`` it takes
+        nothing from the kept list (ARBORA-FLEET-R067.4).
         """
         if self._snapshot_ttl_s <= 0:
             return True
+        self._listing.doubted |= doubt
         return await (await self._fleet_copy()).advance(again=again)
 
     async def kept(self) -> FleetCatalog | None:
@@ -654,8 +702,9 @@ class FleetCatalogReader:
         return await self._port.standing(server, part)
 
     async def save_bodies(self) -> None:
-        """Keep the bodies of the last whole catalog for the next start (R067.2)."""
+        """Keep the list and the bodies of the last whole catalog for the next start."""
         await self._bodies.save()
+        await self._listing.save()
 
     async def _join_unmoved(
         self,
@@ -770,7 +819,7 @@ class FleetCatalogReader:
     ) -> tuple[dict[str, ComponentRecord], list[SkippedComponent]]:
         components: dict[str, ComponentRecord] = {}
         skipped: list[SkippedComponent] = []
-        async for page in self._component_pages(context, kinds):
+        async for page in self._listed(context, kinds):
             self._verify_receipt(
                 page.receipt,
                 context,
@@ -1063,8 +1112,29 @@ class FleetCatalogReader:
                 return
         raise FleetCatalogIntegrityError("server query exceeded its page bound")
 
-    async def _component_pages(
+    async def _listed(
         self, context: ReadContext, kinds: tuple[ComponentKind, ...]
+    ) -> AsyncIterator[ComponentPage]:
+        """Every component: what is kept and confirmed, and the engine's pages."""
+        read = partial(self._component_pages, context, kinds)
+        if set(kinds) != set(FLEET_COMPONENT_KINDS):
+            async for page in read(None):
+                yield page
+            return
+        receipt = ReadReceipt(
+            context=context, source=COMPONENT_SEARCH_SOURCE, graph=context.tenant_id
+        )
+        async for found in self._listing.entries(read):
+            if isinstance(found, ComponentPage):
+                yield found
+            else:
+                yield ComponentPage(found, None, receipt)
+
+    async def _component_pages(
+        self,
+        context: ReadContext,
+        kinds: tuple[ComponentKind, ...],
+        server_name: str | None = None,
     ) -> AsyncIterator[ComponentPage]:
         cursor: Any | None = None
         seen: set[str] = set()
@@ -1075,6 +1145,7 @@ class FleetCatalogReader:
                     kinds=kinds,
                     limit=self._page_size,
                     cursor=cursor,
+                    server_name=server_name,
                 )
             )
             if len(page.entries) > self._page_size:
@@ -1213,10 +1284,10 @@ class DeferredFleetCatalogReader:
             raise RuntimeError("the engine's catalog is not bound yet")
         return await self._reader.standing(server, part)
 
-    async def advance(self, *, again: bool = False) -> bool:
+    async def advance(self, *, again: bool = False, doubt: bool = False) -> bool:
         if self._reader is None:
             raise RuntimeError("the engine's catalog is not bound yet")
-        return await self._reader.advance(again=again)
+        return await self._reader.advance(again=again, doubt=doubt)
 
     async def kept(self) -> FleetCatalog | None:
         return None if self._reader is None else await self._reader.kept()

@@ -45,6 +45,9 @@ ContentProvider = Callable[[], ConnectorContent]
 EG_PACKAGE = "medulla"
 EG_ONTOLOGY_DIR = "ontology"
 EG_CONNECTOR = "medulla"
+#: Notes how a skill writes its metadata, one line for each skill of every package. They
+#: help the author of a skill; the log of a start only gets longer and slower.
+_SKILL_NOTES = "fastmcp.skills._snapshot"
 _SHAPES_SUFFIX = ".shapes.ttl"
 
 
@@ -53,7 +56,10 @@ def content_providers() -> tuple[ContentProvider, ...]:
     return tuple(
         (
             lambda r=resolved: ConnectorContent(
-                connector=r.name, package_root=r.dirs.root, package_version=r.version
+                connector=r.name,
+                package_root=r.dirs.root,
+                package_version=r.version,
+                distribution=r.distribution,
             )
         )
         for resolved in content_connectors()
@@ -113,6 +119,23 @@ def _seed_failure(mcp: Any, connector: str) -> dict[str, str]:
     return {connector: reason}
 
 
+class InstalledContentError(RuntimeError):
+    """The content of one installed package cannot be read; ``connector`` names it."""
+
+    code = "CONTENT_PACKAGE_UNREADABLE"
+
+    def __init__(self, connector: str) -> None:
+        self.connector = connector
+        super().__init__(f"{self.code}: {connector}")
+
+
+def _registered(mcp: Any, content: ConnectorContent) -> ContentRegistration:
+    try:
+        return register_connector_content(mcp, content)
+    except Exception as fault:
+        raise InstalledContentError(content.connector) from fault
+
+
 def register_installed_content(
     mcp: Any, providers: tuple[ContentProvider, ...] | None = None
 ) -> InstalledContentRegistration:
@@ -122,12 +145,16 @@ def register_installed_content(
     skill catalog is built (``arbora.core.providers``). A seed that cannot be built
     stops nothing: the log and ``seed_failures`` name the connector and the reason, and
     no pack is built from that content (ARBORA-HOST-R001.10).
+
+    Raises:
+        InstalledContentError: a package holds content that cannot be read.
     """
+    logging.getLogger(_SKILL_NOTES).setLevel(logging.WARNING)
     registered: dict[str, ContentRegistration] = {}
     failures: dict[str, str] = {}
     for provider in providers if providers is not None else content_providers():
         content = provider()
-        registered[content.connector] = register_connector_content(mcp, content)
+        registered[content.connector] = _registered(mcp, content)
         # A server holds the seed of one content, so each is finished on its own.
         failures |= _seed_failure(mcp, content.connector)
     core = eg_core_ontology_resources()
@@ -138,6 +165,7 @@ def register_installed_content(
 
 __all__ = [
     "ContentProvider",
+    "InstalledContentError",
     "InstalledContentRegistration",
     "content_providers",
     "eg_core_ontology_resources",

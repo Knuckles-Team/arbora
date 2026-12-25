@@ -2,9 +2,10 @@
 
 Connectors are read and checked at the same time. Two steps follow. The first takes every
 connector that is ready: it reads what they need, the policy judges all of their imports at
-once, and the packs are imported a few at a time. While it works, the next group gathers in
-front of it, so a slow connector delays nobody. The second takes every connector whose pack
-is in: their catalogs and receipts share one write, beside the import of the next group.
+once, and the packs are imported. The next connectors that are ready do not wait for it, so a
+slow connector delays nobody; all of them share the places for imports. The second takes
+every connector whose pack is in: one request states to the engine what it needs beside the
+packs to derive their catalogs, while other packs are imported.
 A connector that met a passing fault is tried again after a moment, three times in all.
 """
 
@@ -24,7 +25,7 @@ from dataclasses import dataclass, field
 from functools import partial
 from typing import Any
 
-from arbora.fleet.catalog_write import CatalogWrite
+from arbora.fleet.onboarding_steps import ServerNotAnswering
 from arbora.semantic_content import ImportTerms, PackHeadMoved
 
 logger = logging.getLogger(__name__)
@@ -33,8 +34,8 @@ __all__ = ["GroupImport", "Prepared", "import_fleet"]
 
 #: How many connectors are read at the same time.
 READ_AT_ONCE = 32
-#: How many packs are imported at the same time; the engine commits one at a time.
-IMPORTS_AT_ONCE = 4
+#: How many packs a pass imports at the same time; the engine joins so many in one commit.
+IMPORTS_AT_ONCE = 16
 #: What a step lets gather before it starts with an incomplete group.
 GATHER_SECONDS = 0.2
 #: How long no connector was ready before the catalog is read with the imported ones.
@@ -62,8 +63,16 @@ class Prepared:
     terms: ImportTerms = field(default_factory=ImportTerms)
     #: What a failed projection leaves for a server that somebody added at run time.
     projection_failure: Exception | None = None
+    #: The tools that only its pack or only the running server has.
+    differences: Sequence[Any] = ()
+    #: The digest of the pack that the engine holds of it.
+    pack_digest: str = ""
+    #: What the engine said it holds of it, before this pass changed anything.
+    held: Any = None
     #: What the policy says about the source mappings of the pack.
     mappings: Sequence[Any] = ()
+    #: The places for imports; all connectors of a pass share them.
+    places: asyncio.Semaphore = field(default_factory=partial(asyncio.Semaphore, 1))
 
     @property
     def name(self) -> str:
@@ -85,8 +94,8 @@ class GroupImport:
         return await self._run(self._read, self._register, self._import)
 
     async def store(self) -> dict[str, Exception]:
-        """Write the catalogs and take the packs over; return those that failed."""
-        await self._run(self._write_catalogs)
+        """State the packs and take them over; return those that failed."""
+        await self._run(self._describe)
         await self._each(self._left(), self.onboarding.finish, READ_AT_ONCE)
         return self.failed
 
@@ -157,11 +166,12 @@ class GroupImport:
             _try_approved_once(changed, getattr(decisions, "approved", ()))
 
             async def step(item: Prepared) -> None:
-                await self._ensure_authority()
-                item.sent = True
-                await self.onboarding.import_prepared(item, decisions, components)
+                async with item.places:
+                    await self._ensure_authority()
+                    item.sent = True
+                    await self.onboarding.import_prepared(item, decisions, components)
 
-            await self._each(changed, step, IMPORTS_AT_ONCE)
+            await self._each(changed, step, len(changed))
         await self._keep_receipt(kept)
         await self._each(kept, self.onboarding.keep_projection, READ_AT_ONCE)
         await self._each(self._left(), self.onboarding.take_over, READ_AT_ONCE)
@@ -178,17 +188,10 @@ class GroupImport:
         async with self.renewing:
             await self.onboarding.ensure_authority()
 
-    async def _write_catalogs(self) -> None:
-        """Catalogs and admission receipts, stored together (ARBORA-FLEET-R041.17)."""
+    async def _describe(self) -> None:
+        """What the packs can not say, for all of them at once (ARBORA-FLEET-R041.17)."""
         await self._ensure_authority()
-        writes: list[CatalogWrite] = []
-
-        async def build(item: Prepared) -> None:
-            writes.append(self.onboarding.catalog_of(item))
-
-        await self._each(self._left(), build, 1)
-        refused = await self.onboarding.write_catalogs(writes)
-        self.failed |= refused
+        self.failed |= await self.onboarding.describe(self._left())
 
 
 def _try_approved_once(items: Iterable[Prepared], approved: Collection[str]) -> None:
@@ -218,9 +221,16 @@ class _FleetImport:
     #: The imported ones again, for the read of the catalog.
     shown: asyncio.Queue[Prepared | None] = field(default_factory=asyncio.Queue)
     done: asyncio.Queue[list[Outcome] | None] = field(default_factory=asyncio.Queue)
-    #: Set while the first step has nothing to import.
+    #: Set while no group is on its way through the first step.
     idle: asyncio.Event = field(default_factory=asyncio.Event)
+    importing: int = 0
+    places: asyncio.Semaphore = field(
+        default_factory=lambda: asyncio.Semaphore(IMPORTS_AT_ONCE)
+    )
     imports_over: bool = False
+    #: The servers that did not answer at first, and set once only they are left.
+    silent: set[str] = field(default_factory=set)
+    others_over: asyncio.Event = field(default_factory=asyncio.Event)
     #: The connectors that are neither imported nor stopped yet.
     open: set[str] = field(init=False)
 
@@ -248,7 +258,7 @@ class _FleetImport:
         item, fault = None, None
         try:
             # Not in a slot: servers that do not answer would hold up the others.
-            await self.onboarding.answered(endpoint)
+            await self._answer_of(endpoint)
             async with slots:
                 item = await self.onboarding.prepare(endpoint, auth=self.auth)
         except Exception as refusal:  # one connector must not stop the others
@@ -256,8 +266,34 @@ class _FleetImport:
             fault = refusal
         self.ready.put_nowait((endpoint, item, fault))
 
+    async def _answer_of(self, endpoint: Any) -> None:
+        """Wait for a server as long as this pass has others to work on.
+
+        A server that answers late joins this pass. One that is still silent when the
+        others are through gets a pass of its own as soon as it answers.
+        """
+        if await self.onboarding.answered(endpoint):
+            return
+        self.silent.add(str(endpoint.name))
+        self._see_who_is_left()
+        late = asyncio.create_task(self.onboarding.answers_later(endpoint))
+        over = asyncio.create_task(self.others_over.wait())
+        try:
+            await asyncio.wait({late, over}, return_when=asyncio.FIRST_COMPLETED)
+            if not late.done() or not late.result():
+                raise ServerNotAnswering(endpoint.name)
+            self.silent.discard(str(endpoint.name))
+        finally:
+            late.cancel()
+            over.cancel()
+
+    def _see_who_is_left(self) -> None:
+        if self.open <= self.silent:
+            self.others_over.set()
+
     async def _import(self, group: list[Prepared]) -> list[Outcome]:
         """Import a group and hand it on; return the connectors that it stopped."""
+        self._share_places(group)
         failed = await self.onboarding.import_group(group) if group else {}
         self._hand_on([item for item in group if item.name not in failed])
         return [
@@ -277,6 +313,7 @@ class _FleetImport:
         """These connectors are imported or stopped; after the last one nothing comes."""
         left = bool(self.open)
         self.open.difference_update(names)
+        self._see_who_is_left()
         if left and not self.open:
             self.ready.put_nowait(None)
 
@@ -290,28 +327,32 @@ class _FleetImport:
         return True
 
     async def _bring_in(self) -> None:
-        await self._read_catalog()
         self.idle.set()
-        async for batch in _groups(self.ready, len(self.endpoints)):
-            self.idle.clear()
-            await self._take(batch)
-            self.idle.set()
+        async with asyncio.TaskGroup() as groups:
+            async for batch in _groups(self.ready, len(self.endpoints)):
+                self.idle.clear()
+                self.importing += 1
+                groups.create_task(self._take(batch))
         self.imports_over = True
         self.imported.put_nowait(None)
         self.shown.put_nowait(None)
 
     async def _take(self, batch: list[_Read]) -> None:
         stopped = [(e, False, fault) for e, item, fault in batch if item is None]
-        stopped += await self._import([item for _, item, _ in batch if item])
+        group = [item for _, item, _ in batch if item]
+        stopped += await self._import(group)
         self.done.put_nowait(stopped)
         self._settle(endpoint.name for endpoint, _, _ in stopped)
+        self._over()
 
-    async def _read_catalog(self) -> None:
-        """Read the recorded catalogs before the first write makes that expensive."""
-        try:
-            await self.onboarding.catalog_ledger().snapshot()
-        except Exception:  # the first write reads them itself, or says why not
-            logger.warning("the recorded catalogs are not read yet", exc_info=True)
+    def _share_places(self, group: list[Prepared]) -> None:
+        for item in group:
+            item.places = self.places
+
+    def _over(self) -> None:
+        self.importing -= 1
+        if not self.importing:
+            self.idle.set()
 
     async def _quiet(self) -> None:
         """Wait until nothing was there to import for a while."""

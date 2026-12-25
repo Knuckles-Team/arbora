@@ -106,3 +106,13 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
   - Outcome: The test must admit and remove each of the two providers and read the list each time.
   - Refusal triggers: n/a: the row states no refusal.
   - Accept: `pytest tests/builtin_agents/test_network_designer.py::test_it_is_offered_only_with_both_providers -q`.
+- [ ] T9562 [US1] ARBORA-BUILTIN-R096 Start an agent from the template of a connector.
+  - Files: `arbora/a2a/agent_start.py`, new: `tests/a2a/test_template_start.py`.
+  - Outcome: The test must start a template as a person, and be refused as a schedule, as an agent, for an unproven connector and for a changed part.
+  - Refusal triggers: `agent_start_needs_a_person`, `agent_connector_not_proven`, `agent_removed`, `agent_part_removed`, `agent_changed`, `agent_needs_arguments`, `agent_without_tools`.
+  - Accept: `pytest tests/a2a/test_template_start.py -q`.
+- [ ] T9563 [US1] ARBORA-BUILTIN-R096.1 Ask for the arguments of a template.
+  - Files: `arbora/a2a/agent_start.py`, `tests/a2a/test_template_start.py`.
+  - Outcome: The test must start a template with one required argument, without and with its value.
+  - Refusal triggers: `agent_needs_arguments`.
+  - Accept: `pytest tests/a2a/test_template_start.py::test_a_missing_argument_is_asked_for -q`.

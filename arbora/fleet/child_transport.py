@@ -49,8 +49,9 @@ from arbora.fleet.child_runtime_policy import (
     _selected_child_provider_profile,
     _sensitive_config_key,
 )
+from arbora.fleet.connection_stack import connection_stack
 from arbora.fleet.declared_addresses import REFERENCE_HINT, undeclared_inputs
-from arbora.fleet.oauth_brokers import oauth_gated
+from arbora.fleet.oauth_brokers import answers_per_person, oauth_gated
 from arbora.fleet.server_class import (
     ConnectionPolicy,
     ServerClass,
@@ -293,6 +294,10 @@ def _child_transport_values(
 # reached the ONE shared session-per-server pool every other caller also
 # uses, which this wiring never does.
 # ---------------------------------------------------------------------------
+#: The instructions that a server gave during one probe, apart from all others.
+_PROBED_INSTRUCTIONS: contextvars.ContextVar[dict[str, str] | None] = (
+    contextvars.ContextVar("mcp_probed_instructions", default=None)
+)
 _CURRENT_DISCOVERY_BINDING: contextvars.ContextVar[_typing.Any | None] = (
     contextvars.ContextVar("current_discovery_binding", default=None)
 )
@@ -1139,9 +1144,22 @@ class ChildTransport:
 
     def _note_instructions(self, server_name: str, initialized: _typing.Any) -> None:
         """Keep the instructions a server named in its ``initialize`` result."""
-        self._instructions[server_name] = str(
+        self._instructions_now()[server_name] = str(
             getattr(initialized, "instructions", None) or ""
         )
+
+    def _instructions_now(self) -> dict[str, str]:
+        apart = _PROBED_INSTRUCTIONS.get()
+        return self._instructions if apart is None else apart
+
+    @contextlib.contextmanager
+    def instructions_apart(self) -> _typing.Iterator[None]:
+        """Keep what a server says about itself during one probe with that probe."""
+        token = _PROBED_INSTRUCTIONS.set({})
+        try:
+            yield
+        finally:
+            _PROBED_INSTRUCTIONS.reset(token)
 
     def instruction_fields(self, server_name: str) -> dict[str, str]:
         """``{"instructions": text}`` for a server that gave some; empty otherwise.
@@ -1149,7 +1167,7 @@ class ChildTransport:
         The text is never composed into a prompt. It exists so its digest can
         hold the server when it changes (ARBORA-FLEET-R101.3).
         """
-        text = self._instructions.get(server_name, "")
+        text = self._instructions_now().get(server_name, "")
         return {"instructions": text} if text else {}
 
     def set_handshake_listener(
@@ -1251,7 +1269,7 @@ class ChildTransport:
             cfg, self._fleet.config
         )
         try:
-            async with contextlib.AsyncExitStack() as stack:
+            async with connection_stack(server_name) as stack:
                 yield await self._open_one_session(
                     server_name, runtime_cfg, stack, generation_secret
                 )
@@ -1274,6 +1292,7 @@ class ChildTransport:
         # The class is decided from the registry BEFORE any connection opens,
         # so the credential below is chosen from it (ARBORA-FLEET-R101.5).
         policy = policy_for(server_name)
+        of_the_caller = answers_per_person(cfg)
         cfg = admitted_inputs(cfg, policy.server_class)
         command, url, explicit_transport, is_remote = (
             self._resolve_transport_kind_for_child(server_name, cfg)
@@ -1319,7 +1338,9 @@ class ChildTransport:
                 elicitation_callback=self._fleet.confirmations.answer_elicitation,
             )
         )
-        holder.append(session)
+        # What a list-changed notice brings is served to everybody, so the connection of
+        # one person brings none.
+        holder.extend({True: [], False: [session]}[of_the_caller])
         # Cold starts can legitimately exceed 30 seconds on constrained hosts
         # (for example, a Python MCP child importing from a WSL-mounted volume).
         # Keep the handshake bounded, but honor the same per-child connect

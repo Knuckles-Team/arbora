@@ -8,15 +8,17 @@ it was last probed counts too, because the engine catalog can be older than the 
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from arbora.fleet.catalog_items import CatalogItem
 from arbora.fleet.release_proof import (
     EFFECT_ORDER,
     PackEffects,
     configured_view,
+    declared_effects,
+    is_proven,
     recorded_effects,
     tool_effect,
 )
@@ -24,7 +26,14 @@ from arbora.fleet.release_proof import (
 if TYPE_CHECKING:
     from arbora.fleet.configured_fleet import ConfiguredView
 
-__all__ = ["hold_effects", "settle_effects", "with_settled_effects"]
+__all__ = [
+    "ask_until_settled",
+    "counted_effects",
+    "hold_effects",
+    "note_shown",
+    "settle_effects",
+    "with_settled_effects",
+]
 
 _Effects = Mapping[str, str]
 
@@ -41,15 +50,77 @@ def hold_effects(connector: str) -> None:
     elif connector in view.settled:
         view.held_effects[connector] = present
     view.settled.discard(connector)
+    view.settled_pack.pop(connector, None)
+    view.shown.discard(connector)
 
 
-def settle_effects(connector: str) -> None:
-    """The pack is through: from now on its own effects count."""
+def note_shown(connectors: Iterable[str]) -> None:
+    """A read of the engine catalog held the present packs of these connectors."""
     view = configured_view()
-    if view is not None and connector not in view.settled:
+    if view is not None:
+        view.shown.update(connectors)
+
+
+def settle_effects(
+    connector: str, evidence: str | None = None, pack_digest: str = ""
+) -> None:
+    """The pack is through: from now on its own effects count.
+
+    ``evidence`` is the release that the pack came from; without it, the proven one.
+    ``pack_digest`` is the digest under which the engine holds the pack.
+    """
+    view = configured_view()
+    if view is None:
+        return
+    view.settled_pack[connector] = pack_digest
+    if _settles(view, connector, evidence):
         view.settled.add(connector)
         view.held_effects.pop(connector, None)
         view.proof_mark = object()
+
+
+def _settles(view: ConfiguredView, connector: str, evidence: str | None) -> bool:
+    """Note the release of the pack; whether anything is new."""
+    release = view.proven_evidence(connector) if evidence is None else evidence
+    known = connector in view.settled and view.settled_release.get(connector) == release
+    view.settled_release[connector] = release
+    return not known
+
+
+def _waits_for_its_pack(connector: str) -> bool:
+    """Whether the proven release is another one than that of the last pack."""
+    view = configured_view()
+    proven = view.proven_evidence(connector) if view is not None else ""
+    return (
+        view is not None
+        and bool(proven)
+        and view.settled_release.get(connector) != proven
+    )
+
+
+def counted_effects(connector: str, info: Mapping[str, Any]) -> dict[str, str]:
+    """The effects in the answer to one person, while they count beside the pack."""
+    if is_proven(connector, info) and not _waits_for_its_pack(connector):
+        return {}
+    return declared_effects(info)
+
+
+def ask_until_settled(
+    merged: dict[str, CatalogItem], asks_alone: Callable[[str], bool]
+) -> None:
+    """Judge proven connectors that answer each person at the call, until their pack is in.
+
+    What such a connector declares is kept for nobody else, so the new release can be
+    stricter than the pack before it without a trace in the catalog for everybody.
+    """
+    servers = {str(item.server) for item in merged.values() if item.kind == "tool"}
+    waits = {name for name in servers if _waits_for_its_pack(name) and asks_alone(name)}
+    for item_id, item in merged.items() if waits else ():
+        if item.kind != "tool" or item.server not in waits:
+            continue
+        pack = tool_effect(item)
+        shown = max(pack, "destructive", key=EFFECT_ORDER.index)
+        merged[item_id] = replace(item, effect_override=shown, unproven_floor=pack)
 
 
 def with_settled_effects(

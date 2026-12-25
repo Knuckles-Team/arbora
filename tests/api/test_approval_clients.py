@@ -6,6 +6,7 @@ import asyncio
 import re
 import time
 from dataclasses import replace
+from functools import cache
 from types import SimpleNamespace, UnionType
 from typing import Annotated, Any, TypeAliasType, Union, get_args, get_origin
 
@@ -265,6 +266,12 @@ def test_no_operation_that_changes_trust_is_forgotten() -> None:
     assert found - known == set(NOT_ATTENDED)
 
 
+@cache
+def _contract() -> dict[str, Any]:
+    """Every name of the contract; the client loads a model when it is first used."""
+    return {name: getattr(contract, name) for name in dir(contract)}
+
+
 def _members(annotation: Any) -> list[Any]:
     if isinstance(annotation, TypeAliasType):
         return _members(annotation.__value__)
@@ -277,7 +284,7 @@ def _members(annotation: Any) -> list[Any]:
 
 def _models(model: Any, name: str) -> list[Any]:
     """The models that the field ``name`` of ``model`` can hold."""
-    model.model_rebuild(_types_namespace=vars(contract))
+    model.model_rebuild(_types_namespace=_contract())
     held = model.model_fields.get(name)
     parts = _members(held.annotation) if held is not None else []
     return [
@@ -286,7 +293,7 @@ def _models(model: Any, name: str) -> list[Any]:
 
 
 def _name_of(model: Any, tags: tuple[str, ...]) -> str:
-    model.model_rebuild(_types_namespace=vars(contract))
+    model.model_rebuild(_types_namespace=_contract())
     tag = next((name for name in tags if name in model.model_fields), "")
     named = get_args(model.model_fields[tag].annotation) if tag else ()
     return named[0] if len(named) == 1 else ""
@@ -322,7 +329,7 @@ PERSONAL_INSIDE = {
     "eg.ingestion.Stewardship": "apply assign certify review revoke set_trust_flag",
     "eg.security.GovernedChange": "approve",
     "eg.security.RbacElevation": "approve",
-    "eg.storage.ConnectorPack": "approve_source attest_self_served_catalog bind",
+    "eg.storage.ConnectorPack": "approve_source attest_self_served_catalog bind describe",
 }
 #: The other methods with actions inside: none of these changes trust, rights, admission
 #: or an approval. A new action in one of them needs a decision here.
@@ -637,7 +644,7 @@ def test_every_place_for_a_stated_approval_is_known() -> None:
     """From the engine's contract: a new field of that kind fails here first."""
     holders = {
         name
-        for name, model in vars(contract).items()
+        for name, model in _contract().items()
         if isinstance(model, type) and issubclass(model, BaseModel)
         for field in model.model_fields.values()
         if "RecommendationApproval" in str(field.annotation)
@@ -712,7 +719,7 @@ def _words() -> dict[str, set[str]]:
     """Each model of the contract with the names that its fields use."""
     models = {
         name: model
-        for name, model in vars(contract).items()
+        for name, model in _contract().items()
         if isinstance(model, type) and issubclass(model, BaseModel) and name != "Method"
     }
     return {

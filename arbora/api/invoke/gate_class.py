@@ -111,18 +111,12 @@ async def no_engine_answer(_op_id: str, _tenant: str) -> Mapping[str, Any] | Non
 GateSend = Callable[[str, dict[str, Any], str], Awaitable[Any]]
 
 
-async def _seed_quietly(
-    seed: Callable[[str], Awaitable[None]] | None, tenant: str
-) -> None:
-    """Seed the tenant's default rules; a failed seed is logged and never an answer."""
-    if seed is None:
-        return
-    try:
-        await seed(tenant)
-    except Exception:
-        logging.getLogger(__name__).error(
-            "approval rule seed failed for tenant %s", tenant, exc_info=True
-        )
+#: ``seeded(tenant)``: whether the default rules of the tenant are there; it may wait.
+SeedCheck = Callable[[str], Awaitable[bool]]
+
+
+async def _always_seeded(_tenant: str) -> bool:
+    return True
 
 
 def _rule_answer(answer: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -156,24 +150,37 @@ def _gate_answer(answer: Any) -> Mapping[str, Any] | None:
     return {} if known is None else known(answer)
 
 
+def _known_gate(
+    op_id: str, gate: Mapping[str, Any] | None, complete: bool
+) -> Mapping[str, Any] | None:
+    """``gate``; "no rule" is an answer only when the default rules are ``complete``."""
+    if gate is None and not complete:
+        raise GateUnreadable(f"{op_id}: the default rules are not seeded")
+    return gate
+
+
 def engine_gate_reader(
-    send: GateSend, seed: Callable[[str], Awaitable[None]] | None = None
+    send: GateSend, seeded: SeedCheck = _always_seeded
 ) -> GateReader:
     """Ask the engine decision capability for one operation's gate (R918.2).
 
     The engine answers from the tenant's approval rules. An explicit ``none`` is
     the graph's own answer and means no approval; ``unresolved`` gives no answer,
-    so the strict default applies. Arbora holds no class table. ``seed(tenant)``, when
-    given, seeds the tenant's default rules before its first gate is read (R918.8); a
-    seed that fails never turns into an answer, the read below is the engine's own.
+    so the strict default applies. Arbora holds no class table. ``seeded(tenant)`` seeds
+    the tenant's default rules before its first gate is read (R918.8). Without them "no
+    rule" says nothing: the read then raises, so a plan cannot be confirmed. A rule that
+    the engine does hold counts all the same.
+
+    The reader raises:
+        GateUnreadable: the engine names no rule and the default rules are not there.
     """
 
     async def read(op_id: str, tenant: str) -> Mapping[str, Any] | None:
-        await _seed_quietly(seed, tenant)
+        complete = await seeded(tenant)
         answer = await send(
             "ApprovalGateResolve", {"request": {"operation": op_id}}, tenant
         )
-        return _gate_answer(answer)
+        return _known_gate(op_id, _gate_answer(answer), complete)
 
     return read
 

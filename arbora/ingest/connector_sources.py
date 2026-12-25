@@ -1,10 +1,9 @@
 """Connector sources served through the composed SDK sync runner (ARBORA-OPS-R020.6).
 
 :class:`ConnectorIngestRunner` is the ``ingest_runner`` service for connector
-sources. It lists each fleet server's declared sources through that server's
-``connector://resources`` resource (the fleet catalog plus the
-connector's own declaration, no engine listing method), and syncs one source
-as one engine WorkItem: submit, claim, run
+sources. It lists each fleet server's declared sources out of the pack that the
+engine admitted (``connector://resources`` in the fleet catalog; only a server
+without such a pack is asked itself), and syncs one source as one engine WorkItem: submit, claim, run
 :class:`~scion_sdk.ingest.source_sync.SourceSyncRunner` with every
 tool call admitted through the governed fleet gateway, then commit the outcome.
 Status comes from the shared engine KV checkpoint the SDK runner writes.
@@ -19,17 +18,22 @@ import logging
 import uuid
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
+from functools import lru_cache
+from itertools import chain
 from types import MappingProxyType
 from typing import Any, NamedTuple, cast
 
+from pydantic import ValidationError
 from scion_sdk.ingest.service import KnowledgeIngest
 from scion_sdk.ingest.source_sync import (
     CHECKPOINT_NAMESPACE,
     ContractSource,
     KvSourceCheckpoints,
+    SourceCheckpointState,
     SourceSyncError,
     SourceSyncReport,
     SourceSyncRunner,
+    checkpoint_key,
 )
 from scion_sdk.ingest.transport import MedullaIngestTransport
 from scion_sdk.manifest.sources import IngestSourceDeclaration
@@ -105,10 +109,9 @@ _JOB_KINDS = frozenset({SOURCE_SYNC_KIND, SUBMISSION_KIND})
 _DECLARATION_SCOPES = frozenset({"mcp:discover", "mcp:delegate"})
 _LEASE_S = 600.0
 _SEAM_TIMEOUT_S = 60.0
-#: The fleet catalog page size (its maximum) and page bound for one listing.
-_CATALOG_PAGE = 100
 _READS_AT_ONCE = 8
-_MAX_CATALOG_PAGES = 50
+#: The most checkpoints in one answer of the engine, which also bounds its bytes.
+_CHECKPOINT_PAGE = 1000
 
 logger = logging.getLogger(__name__)
 
@@ -307,6 +310,40 @@ class _HostCheckpoints(KvSourceCheckpoints):
         with self._as_host():
             return await super().store(state, version)
 
+    async def held(self) -> dict[str, bytes]:
+        """Every stored checkpoint by its key, in the fewest answers of the engine."""
+        from medulla.generated import storage
+
+        found: dict[str, bytes] = {}
+        request: dict[str, Any] = {
+            "namespace": self._namespace,
+            "prefix": checkpoint_key("", "").rstrip("/") + "/",
+            "limit": _CHECKPOINT_PAGE,
+            "shared": True,
+        }
+        while True:
+            page = storage.decode_kv_scan(
+                await storage.send_kv_scan(self._client, dict(request))
+            )
+            found.update((row.key, row.value) for row in page.entries)
+            if not page.next_cursor:
+                return found
+            request["cursor"] = page.next_cursor
+
+
+def _checkpoint_in(
+    held: Mapping[str, bytes], connector: str, source_id: str
+) -> SourceCheckpointState:
+    """The state of one source among the stored checkpoints; a new one without any."""
+    stored = held.get(checkpoint_key(connector, source_id))
+    if stored is None:
+        return SourceCheckpointState(connector=connector, source_id=source_id)
+    try:
+        return SourceCheckpointState.model_validate_json(stored)
+    except ValidationError:
+        reason = "the stored source checkpoint is not valid"
+        raise SourceSyncError("checkpoint_state_unknown", reason) from None
+
 
 class FleetSourceSession:
     """An SDK :class:`SourceSession` over the governed fleet gateway call path."""
@@ -385,6 +422,17 @@ def _job_times(item: Mapping[str, Any], status: str) -> tuple[int | None, int | 
     )
 
 
+@lru_cache(maxsize=512)
+def _sources_in(declaration: str) -> IngestSourceDeclaration:
+    """The sources in one text; a list reads the same texts of the whole fleet again."""
+    return IngestSourceDeclaration.model_validate(parse_declaration(declaration))
+
+
+def _only(servers: Mapping[str, Any], one: str) -> list[str]:
+    """The names of all the servers in order, or only the one that is asked for."""
+    return sorted(servers.keys() & {one} if one else servers)
+
+
 class _Declarations(NamedTuple):
     """What the connected servers declare, and which of them did not say it."""
 
@@ -438,37 +486,21 @@ class ConnectorIngestRunner:
         self._contract_for = contract_for or accepted_contract_source
         self._last_runs: dict[tuple[str, str, str], dict[str, str]] = {}
 
-    async def _declaring_servers(self, caller: Any) -> list[str]:
-        """The connected servers that offer a declaration."""
-        items: list[Mapping[str, Any]] = []
-        cursor: str | None = None
-        for _ in range(_MAX_CATALOG_PAGES):
-            params: dict[str, Any] = {"limit": _CATALOG_PAGE}
-            if cursor:
-                params["cursor"] = cursor
-            found = await self._fleet.resources_list(caller, **params)
-            items.extend(found.get("items", ()))
-            cursor = found.get("next_cursor")
-            if not cursor:
-                break
-        return sorted(
-            {
-                str(item.get("server"))
-                for item in items
-                if item.get("uri") == RESOURCES_URI and item.get("server")
-            }
-        )
+    async def _declarations(self, caller: Any, only: str = "") -> _Declarations:
+        """Each fleet server's declaration, or that of ``only`` one server.
 
-    async def _declarations(self, caller: Any) -> _Declarations:
-        """Each fleet server's declaration, read from ``connector://resources``."""
+        It is in the pack that the engine admitted. Only a server without such a pack
+        is asked for its ``connector://resources``.
+        """
         _require_fleet_scopes(caller)
-        servers = await self._declaring_servers(caller)
+        held = await self._fleet.declarations(caller)
+        servers = _only(held, only)
         # At once: several silent servers then cost one time limit, not one each.
         slots = asyncio.Semaphore(_READS_AT_ONCE)
 
         async def read(server: str) -> IngestSourceDeclaration | None:
             async with slots:
-                return await self._declaration_of(caller, server)
+                return await self._declaration_of(caller, server, held[server])
 
         answers = await asyncio.gather(*(read(server) for server in servers))
         read_of = dict(zip(servers, answers, strict=True))
@@ -478,27 +510,30 @@ class ConnectorIngestRunner:
         )
 
     async def _declaration_of(
-        self, caller: Any, server: str
+        self, caller: Any, server: str, held: str | None
     ) -> IngestSourceDeclaration | None:
         """What one server declares; ``None`` when it does not answer or cannot be read."""
         try:
-            read = await self._fleet.resources_read(
-                caller, server=server, uri=RESOURCES_URI
-            )
-            payload = parse_declaration(str(_payload(read).get("text") or "{}"))
-            return IngestSourceDeclaration.model_validate(payload)
+            return _sources_in(held or await self._asked(caller, server))
         except Exception:
             logger.warning("the sources of %s are not known", server, exc_info=True)
             return None
 
+    async def _asked(self, caller: Any, server: str) -> str:
+        """What the server itself says it declares."""
+        read = await self._fleet.resources_read(
+            caller, server=server, uri=RESOURCES_URI
+        )
+        return str(_payload(read).get("text") or "{}")
+
     async def sources_of(self, caller: Any, server: str) -> list[str]:
         """The ids of the sources that one server declares; none when it does not answer."""
-        declared = await self._declaration_of(caller, server)
+        declared = (await self._declarations(caller, server)).of.get(server)
         return [] if declared is None else [spec.source_id for spec in declared.sources]
 
     async def _declared(self, caller: Any, source_id: str) -> tuple[Any, Any]:
         server, source = _split(source_id)
-        declaration = (await self._declarations(caller)).get(server)
+        declaration = (await self._declarations(caller, server)).get(server)
         spec = None if declaration is None else declaration.source(source)
         if declaration is None or spec is None:
             raise OperationRefused("NOT_FOUND", {"reason": "source is not declared"})
@@ -509,12 +544,45 @@ class ConnectorIngestRunner:
         person = _principal(caller) if self._per_person(server) else None
         return _HostCheckpoints(self._data, self._as_host, person)
 
-    async def _record(
-        self, tenant: str, server: str, declaration: Any, spec: Any, caller: Any
-    ) -> IngestSourceRecord:
-        checkpoints = self._checkpoints(server, caller)
+    async def _records(
+        self, tenant: str, declared: Mapping[str, Any], caller: Any
+    ) -> dict[str, list[IngestSourceRecord]]:
+        """The sources of each server with what the engine holds about them.
+
+        One question for the common checkpoints and one for the person's own, however
+        many sources there are.
+        """
         with _caller_session(caller):
-            state, _ = await checkpoints.load(declaration.connector, spec.source_id)
+            held = {
+                personal: await self._checkpoints(server, caller).held()
+                for personal, server in {
+                    self._per_person(server): server
+                    for server, declaration in declared.items()
+                    if declaration.sources
+                }.items()
+            }
+        return {
+            server: [
+                self._record(
+                    tenant,
+                    server,
+                    declaration.connector,
+                    spec,
+                    _checkpoint_in(
+                        held[self._per_person(server)],
+                        declaration.connector,
+                        spec.source_id,
+                    ),
+                )
+                for spec in declaration.sources
+            ]
+            for server, declaration in sorted(declared.items())
+        }
+
+    @staticmethod
+    def _record(
+        tenant: str, server: str, connector: str, spec: Any, state: Any
+    ) -> IngestSourceRecord:
         return IngestSourceRecord(
             source_id=f"{server}/{spec.source_id}",
             tenant=tenant,
@@ -523,7 +591,7 @@ class ConnectorIngestRunner:
                 if state.state == "failed"
                 else IngestSourceState.ACTIVE
             ),
-            connector=declaration.connector,
+            connector=connector,
             record_type=spec.record_type,
             incremental=spec.incremental,
             cursor=state.cursor,
@@ -538,22 +606,21 @@ class ConnectorIngestRunner:
         self, *, tenant: str, caller: Any = None
     ) -> IngestSourceInventory:
         declarations = await self._declarations(caller)
-        records = [
-            await self._record(tenant, server, declaration, spec, caller)
-            for server, declaration in sorted(declarations.of.items())
-            for spec in declaration.sources
-        ]
+        records = await self._records(tenant, declarations.of, caller)
         return IngestSourceInventory(
-            sources=tuple(records), unavailable=declarations.unavailable
+            sources=tuple(chain.from_iterable(records.values())),
+            unavailable=declarations.unavailable,
         )
 
     async def get_source_status(
         self, *, tenant: str, source_id: str, caller: Any = None
     ) -> IngestSourceRecord:
         declaration, spec = await self._declared(caller, source_id)
-        return await self._record(
-            tenant, _split(source_id)[0], declaration, spec, caller
-        )
+        server = _split(source_id)[0]
+        checkpoints = self._checkpoints(server, caller)
+        with _caller_session(caller):
+            state, _ = await checkpoints.load(declaration.connector, spec.source_id)
+        return self._record(tenant, server, declaration.connector, spec, state)
 
     async def sync_source(
         self,
@@ -804,11 +871,8 @@ class ConnectorIngestRunner:
         """
         declarations = await self._declarations(caller)
         packs = []
-        for server, declaration in sorted(declarations.of.items()):
-            records = [
-                await self._record(tenant, server, declaration, spec, caller)
-                for spec in declaration.sources
-            ]
+        sources = await self._records(tenant, declarations.of, caller)
+        for server, records in sources.items():
             failed = any(record.state == IngestSourceState.ERROR for record in records)
             packs.append(
                 IngestPackRecord(

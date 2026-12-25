@@ -339,6 +339,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T069 ARBORA-FLEET-R021 Fleet capability checks require exact scopes and deny unknown tools.
 - [x] T9530 [US1] ARBORA-FLEET-R021.3 Rule: the rights of a caller are decided once, at the door.
 - [x] T9531 [US1] ARBORA-FLEET-R021.4 Rule: a shared connection belongs to nobody.
+- [x] T9532 [US1] ARBORA-FLEET-R021.5 Rule: a list that a connector made for one person stays with that person.
 - [ ] T070 ARBORA-FLEET-R022 Catalog reconciliation re-ingests via durable replay.
 - [ ] T071 ARBORA-FLEET-R051 Catalog reload rejects invalid candidates, proves replica convergence (rollup).
 - [ ] T072 ARBORA-FLEET-R023 Connector count pins stay consistent across the fleet.
@@ -477,9 +478,13 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T200 ARBORA-FLEET-R044.3 Engine core ontology.
 - [ ] T201 ARBORA-FLEET-R044.4 arbora's own prompts.
 - [ ] T202 ARBORA-FLEET-R044.5 Package content onboards like connector content.
-- [ ] T203 ARBORA-FLEET-R041.17.1 Onboarding writes owner, version, term, lineage-hop and schema nodes with the asset set.
-- [ ] T9113 ARBORA-FLEET-R041.17.2 A connector with a refused catalog write is not onboarded.
-- [ ] T9114 ARBORA-FLEET-R041.17.3 A data resource serves the class that the connector declares.
+- [x] T203 ARBORA-FLEET-R041.17.1 RETIRED: the engine derives them from the pack.
+- [ ] T9113 ARBORA-FLEET-R041.17.2 A connector with a refused statement is not onboarded.
+- [ ] T9114 ARBORA-FLEET-R041.17.3 A source without a single class is named.
+- [x] T9490 ARBORA-FLEET-R041.29 The statement names the tools in which server and pack differ.
+- [x] T9491 ARBORA-FLEET-R041.30 The first handshake brings the finished pack along.
+- [x] T9498 ARBORA-FLEET-R041.31 What follows from the bytes of a pack is derived in one pure call.
+- [x] T9497 ARBORA-FLEET-R041.17.11 A connector counts as served only when a read of the catalog held it.
 - [ ] T9290 ARBORA-FLEET-R041.17.10 Keep the engine's refusal with the digest of the refused content.
 - [ ] T9291 ARBORA-FLEET-R051.3 Judge damaged catalog records per connector and per tool.
 - [ ] T9292 ARBORA-FLEET-R051.4 Write a damaged record again from the proven release.
@@ -519,6 +524,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [x] T234 ARBORA-FLEET-R067 A shielded, shared verified fleet read caches even when every caller deadline is shorter; stale-while-refresh.
 - [x] T235 ARBORA-FLEET-R068 Follow a child's tools/list pagination cursors to the last page.
 - [x] T236 ARBORA-FLEET-R069 Remove the per-connector tool cap; bound each descriptor on its own.
+- [ ] T9499 ARBORA-FLEET-R069.1 A sound tool descriptor is measured in one look. Size: S, 1 PR, 2 hours.
 - [x] T237 ARBORA-FLEET-R070 Refresh a connector's catalog on list_changed, on probe TTL and by an explicit op, without a restart.
 - [x] T238 ARBORA-FLEET-R071 Re-read a server once before refusing a fleet.call tool the cached catalog lacks.
 - [x] T239 ARBORA-FLEET-R072 Serve each tool's schema and behaviour hints from the engine catalog.
@@ -532,6 +538,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [x] T246 ARBORA-FLEET-R076.1 Read a skill supporting file under its resource template.
 - [x] T247 ARBORA-FLEET-R077 Arm per-call sessions, plan confirm-declaring tools, refuse a cancelled result typed.
 - [x] T248 ARBORA-FLEET-R078 Compose the catalog off boot with retries; refuse retryably while it warms.
+- [x] T9510 ARBORA-FLEET-R078.1 Read the finished packs of the own content and build none at a start.
 - [ ] T249 ARBORA-FLEET-R080 Onboarding handshake explicit machine (rollup).
 - [x] T250 ARBORA-FLEET-R080.1 Onboarding state model, transition function and typed held refusal.
 - [x] T251 ARBORA-FLEET-R080.2 Retry after the process authority recovers.
@@ -611,6 +618,8 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T325 [US1] ARBORA-FLEET-R100 A use-case run is the served plan operation, in parallel, with approvals as arbora enforces them. Size: L, 2 PRs, 8 hours.
 - [ ] T327 [US1] ARBORA-FLEET-R041.22 Deliver built-connector admission: a built pack enters the fleet only through the R041 admission with recorded human approval; served surfaces count in the R040.3 census.
 - [ ] T9115 [US1] ARBORA-FLEET-R041.23 A pass onboards each registered connector that the engine does not hold.
+- [ ] T9488 [US1] ARBORA-FLEET-R041.27 Arbora takes the finished pack of a connector.
+- [ ] T9489 [US1] ARBORA-FLEET-R041.28 A start compares the whole fleet with one answer of the engine.
 - [ ] T329 [US1] ARBORA-FLEET-R101 Rollup: both server classes (rollup).
 - [ ] T330 [US1] ARBORA-FLEET-R101.1 Behavior: the class is decided before any connection.
 - [ ] T331 [US1] ARBORA-FLEET-R101.2 Behavior: an operator admits a pending server as external.
@@ -629,12 +638,18 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T344 [US1] ARBORA-FLEET-R101.15 Planned: the registry record is a typed engine record.
 - [ ] T345 [US1] ARBORA-FLEET-R101.16 Planned: removal deletes the record through DeregisterServer.
 - [ ] T9122 [US1] ARBORA-FLEET-R101.30 Every server that the deployment names is served as soon as its handshake succeeds.
+- [ ] T9492 [US1] ARBORA-FLEET-R101.30.1 Decide the first answer of each server in one state machine.
+- [ ] T9560 [US1] ARBORA-FLEET-R101.30.2 Ask a server whose pack arbora holds for its release first.
+  - Files: `arbora/fleet/first_answer_machine.py`, `arbora/fleet/fleet_start.py`.
+  - Docs: n/a: no new way to use arbora
 - [ ] T9123 [US1] ARBORA-FLEET-R101.31 The cost of one fleet call does not grow with the fleet.
 - [ ] T9195 [US1] ARBORA-FLEET-R101.32 A server whose entry left the fleet file is not served.
 - [ ] T9124 [US1] ARBORA-FLEET-R101.26 A running call goes on while its own admission holds.
 - [ ] T9125 [US1] ARBORA-FLEET-R101.27 A configured connector is served before its release is proven.
 - [ ] T9483 [US1] ARBORA-FLEET-R101.40 An administrator confirms the tools of a connector without a proven pack once. Size: S, 1 PR, 3 hours.
 - [ ] T9487 [US1] ARBORA-FLEET-R101.41 What the engine took away is refused at the next call. Size: S, 1 PR, 3 hours.
+- [ ] T9493 [US1] ARBORA-FLEET-R101.41.1 The kept list never decides what a call may do. Size: S, 1 PR, 2 hours.
+- [ ] T9494 [US1] ARBORA-FLEET-R067.4 The list of components is read again only for a connector whose pack has changed. Size: M, 1 PR, 5 hours.
 - [ ] T9488 [US1] ARBORA-FLEET-R101.42 What one process takes from a connector counts in every process. Size: S, 1 PR, 3 hours.
 - [ ] T9489 [US1] ARBORA-FLEET-R101.43 Only who could use a tool learns why nobody can use it now. Size: S, 1 PR, 2 hours.
 - [ ] T9490 [US1] ARBORA-FLEET-R101.44 A Python child loads no module from the folder in which arbora runs. Size: S, 1 PR, 1 hour.
@@ -773,7 +788,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T9215 [US1] ARBORA-FLEET-R150.6 The precedence is proven through the served door
 - [ ] T9208 [US3] ARBORA-FLEET-R160 Prove the rollup through its child rows. Size: S, 1 PR, 1 hour.
 - [ ] T9200 [US3] ARBORA-FLEET-R160.1 The world record names the owner, the policy and the rights. Size: M, 1 PR, 4 hours.
-- [ ] T9201 [US3] ARBORA-FLEET-R160.2 The edit log is one ordered engine stream. Size: M, 1 PR, 6 hours.
+- [x] T9201 [US3] ARBORA-FLEET-R160.2 The edit log is one ordered engine stream. Size: M, 1 PR, 6 hours.
 - [ ] T9202 [US3] ARBORA-FLEET-R160.3 Snapshots and history keep the log short. Size: M, 1 PR, 6 hours.
 - [ ] T9203 [US3] ARBORA-FLEET-R160.4 One confirmed grant covers the edits of a session. Size: M, 1 PR, 6 hours.
 - [ ] T9204 [US3] ARBORA-FLEET-R160.5 A brush above 32 m has its own preview. Size: S, 1 PR, 3 hours.
@@ -781,18 +796,15 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T9206 [US3] ARBORA-FLEET-R160.7 Wiring: the host binds one planet port and the registry lists eleven operations. Size: S, 1 PR, 2 hours.
 - [ ] T9207 [US3] ARBORA-FLEET-R160.8 Hot-path proof: a session on the real engine. Size: M, 1 PR, 4 hours.
 - [ ] T9209 [US3] ARBORA-FLEET-R161 The fleet serves the core projects of the ecosystem catalog. Size: S, 1 PR, 3 hours.
-- [ ] T9216 [US1] ARBORA-FLEET-R123.1 Start 120 connectors within the limit.
-  - Files: `arbora/fleet/onboarding.py`, `arbora/fleet/multiplexer.py`, new: `tests/fleet/test_fleet_start_time_served.py`.
-  - Outcome: The test must measure the cold and the warm start with 120 fixture connectors, five of them dead and five slow.
-  - Refusal triggers: n/a: the row states no refusal.
-  - Release: the release after the current one, or earlier.
-  - Accept: `pytest tests/fleet/test_fleet_start_time_served.py::test_a_hundred_and_twenty_connectors_answer_in_time -q`.
-- [ ] T9217 [US1] ARBORA-FLEET-R041.25 Replace changed catalog nodes in one atomic change.
-  - Files: `arbora/fleet/catalog_graph.py`, `arbora/host/specialists.py`, new: `tests/fleet/test_catalog_replace_served.py`.
-  - Outcome: A renewed node must not keep an old version, digest, owner or label.
-  - Refusal triggers: n/a: the row states no refusal.
-  - Release: the first arbora release that runs on medulla 3.3.7, or earlier.
-  - Accept: `pytest tests/fleet/test_catalog_replace_served.py::test_a_renewed_item_answers_one_digest -q`.
+- [ ] T9216 [US1] ARBORA-FLEET-R123.1 Load 120 connectors completely within the limit.
+  - Files: `arbora/fleet/fleet_start.py`, `arbora/fleet/onboarding_pass.py`, new: `tests/fleet/test_fleet_start_time_served.py`.
+  - Outcome: The test must measure the cold and the warm start with 120 fixture connectors, five of them dead and five slow. It must read back tools, prompts, resources, resource templates, skills, ontology, agent templates, edges and SQL rows, compare each count with what the connector offered, and name the part that came last.
+  - Accept: `pytest tests/fleet/test_fleet_start_time_served.py::test_a_fleet_is_completely_loaded_in_time -q`.
+- [ ] T9561 [US1] ARBORA-FLEET-R123.2 Read one agent template for each prompt of a connector.
+  - Files: `arbora/fleet/onboarding.py`, new: `tests/fleet/test_prompt_templates_served.py`.
+  - Outcome: The test must import a pack with two prompts, one of them with an unknown tool, and compare the templates with the prompts after an upgrade and a removal.
+  - Accept: `pytest tests/fleet/test_prompt_templates_served.py -q`.
+- [x] T9217 [US1] ARBORA-FLEET-R041.25 RETIRED: the engine replaces the catalog of a pack in one commit.
 - [ ] T9218 [US1] ARBORA-FLEET-R141 Add the case for joining and leaving.
   - Files: new: `arbora/usecase/person_lifecycle.py`, new: `tests/fleet/test_person_lifecycle.py`.
   - Outcome: The test must run the case against recorded connectors, approve each phase and compare the check with the profiles.

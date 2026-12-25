@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextvars
 import hashlib
 import json
 import operator
 import sys
 from collections.abc import Awaitable, Callable, Iterable, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from functools import partial
+from itertools import chain
 from typing import Any, cast
 
 from arbora.fleet.catalog_items import (
@@ -30,6 +34,7 @@ from arbora.fleet.release_proof import (
     PackEffects,
     PackScopes,
     changed_tools,
+    configured_view,
     is_proven,
     known_effect,
     live_effect,
@@ -50,7 +55,7 @@ from arbora.fleet.server_class import (
     tool_needs_approval,
 )
 from arbora.fleet.server_registry import ServerRegistration, registry_view
-from arbora.fleet.settled_effects import with_settled_effects
+from arbora.fleet.settled_effects import ask_until_settled, with_settled_effects
 
 VerifiedRead = Callable[[], Awaitable[Any]]
 LiveRead = Callable[[], Awaitable[Mapping[str, Mapping[str, Any]]]]
@@ -137,7 +142,7 @@ def _scopes(value: Any, field_name: str) -> frozenset[str]:
 
 
 def _admitted_servers(
-    snapshot: Any, damaged: DamagedRecords
+    snapshot: Any, damaged: DamagedRecords, read: Callable[[Any], _Stored]
 ) -> tuple[dict[str, _ServerPolicy], dict[str, Any], list[CatalogItem]]:
     """The policy and the subject of each registered server, and all their items.
 
@@ -151,7 +156,7 @@ def _admitted_servers(
             continue
         name = server.component.server_name
         try:
-            subject, policy, items = _read_server(server)
+            subject, policy, items = read(server)
         except UnicodeDecodeError:
             damaged.take_out(name, "a text of its pack is not UTF-8")
         except ValueError as fault:  # these name a field and never its value
@@ -180,7 +185,11 @@ def _asks_at_most(server: Any, scopes: frozenset[str]) -> bool:
     return asked <= scopes
 
 
-def _read_server(server: Any) -> tuple[Any, _ServerPolicy, tuple[CatalogItem, ...]]:
+#: The subject and the policy of a stored server, and its items.
+_Stored = tuple[Any, _ServerPolicy, tuple[CatalogItem, ...]]
+
+
+def _read_server(server: Any) -> _Stored:
     subject = getattr(server.component, "component_id", None)
     policy = _verified_server_policy(server.content.body)
     if policy.credential_mode == "service" and not (
@@ -515,8 +524,10 @@ def _restore_packs(
 def _live_effect(item: CatalogItem, probe: Mapping[str, Mapping[str, Any]]) -> str:
     """What the server declares now for a tool whose row comes from the engine."""
     server = item.server or ""
-    if item.kind != "tool" or probe.get(server, {}).get("tools"):
-        return "read"  # the item itself carries what the server declares
+    info = probe.get(server, {})
+    # The item itself carries what the server declares.
+    if item.kind != "tool" or info.get("tools"):
+        return "read"
     return live_effect(server, item.name)
 
 
@@ -658,28 +669,49 @@ def _merge_sdk_items(
         merged[item.id] = item
 
 
-def _server_record_digests(snapshot: Any) -> dict[str, str]:
-    """One digest per server over its verified engine entries and bodies.
+def _server_record_digest(server: Any) -> str:
+    """One digest over the verified engine entries of a server and the digests of their bodies.
 
     A connector redeploy republishes its pack, which changes this digest
-    (ARBORA-FLEET-R040.3)."""
-    digests: dict[str, str] = {}
-    for server in getattr(snapshot, "servers", ()):
-        name = server.component.server_name
-        hasher = hashlib.sha256()
-        rows = sorted(
-            (
-                str(provided.entry.kind),
-                str(provided.entry.upstream_name),
-                bytes(getattr(getattr(provided, "content", None), "body", b"") or b""),
-            )
-            for provided in server.provides
+    (ARBORA-FLEET-R040.3). The engine's digest names each body, and the reader
+    refuses a body whose digest is not the one of its entry."""
+    hasher = hashlib.sha256()
+    rows = sorted(
+        (
+            str(provided.entry.kind),
+            str(provided.entry.upstream_name),
+            str(getattr(getattr(provided, "content", None), "content_digest", "")),
         )
-        for kind, upstream, body in rows:
-            hasher.update(kind.encode() + b"\0" + upstream.encode() + b"\0")
-            hasher.update(hashlib.sha256(body).digest())
-        digests[name] = hasher.hexdigest()
-    return digests
+        for provided in server.provides
+    )
+    for row in rows:
+        hasher.update("\0".join((*row, "")).encode())
+    return hasher.hexdigest()
+
+
+class _OncePerServer[T]:
+    """What is made from a stored server, made once for each record object.
+
+    The records are immutable, and :meth:`CombinedFleetSource._kept_records` gives the
+    same object until a record changes. A fleet that
+    starts is merged after every answer of a server, and most of its records are the
+    same then (ARBORA-FLEET-R101.31).
+    """
+
+    def __init__(self, make: Callable[[Any], T]) -> None:
+        self._make = make
+        self._made: dict[str, tuple[Any, T]] = {}
+
+    def __call__(self, server: Any) -> T:
+        name = server.component.server_name
+        made = self._made.get(name)
+        if made is None or made[0] is not server:
+            made = self._made[name] = (server, self._make(server))
+        return made[1]
+
+    def each(self, snapshot: Any) -> dict[str, T]:
+        servers = getattr(snapshot, "servers", ())
+        return {server.component.server_name: self(server) for server in servers}
 
 
 #: The parts of a probe that its items are made from.
@@ -739,6 +771,98 @@ class _ProbedItems:
         return made[1]
 
 
+@dataclass(frozen=True, slots=True)
+class _Read:
+    """The part of an engine snapshot that a merge uses, for all servers or for one."""
+
+    servers: tuple[Any, ...]
+    skipped: tuple[Any, ...] = ()
+    unread: bool = False
+
+    @classmethod
+    def of(cls, snapshot: Any) -> _Read:
+        return cls(
+            tuple(snapshot.servers),
+            tuple(getattr(snapshot, "skipped", ())),
+            bool(getattr(snapshot, "unread", False)),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class _Merged:
+    """What a merge gives, before the entries of the SDK."""
+
+    items: dict[str, CatalogItem]
+    effects: PackEffects
+    scopes: PackScopes
+    marked: dict[str, _Marked]
+    held: dict[str, tuple[str, ...]]
+    unadmitted: frozenset[str]
+    damaged: DamagedRecords
+
+
+def _nothing(_server: str) -> None:
+    """Nobody keeps an answer of the server."""
+
+
+def _owns_its_entries(server: Any) -> bool:
+    name = server.component.server_name
+    return all(provided.entry.server_name == name for provided in server.provides)
+
+
+def _unchanged(kept: Any, server: Any) -> Any:
+    """The record at hand when the new one says the same; a merge reads no other part."""
+    same = (
+        kept is not None
+        and (kept.registration is None) == (server.registration is None)
+        and kept.component == server.component
+        and kept.content == server.content
+        and kept.provides == server.provides
+    )
+    return kept if same else server
+
+
+def _only(name: str, read: _Read, stored: Mapping[str, Any]) -> _Read:
+    """The read as if the engine held this server alone."""
+    return _Read((stored[name],) if name in stored else (), unread=read.unread)
+
+
+def _standing(name: str) -> tuple[Any, ...]:
+    """Everything that arbora itself knows of a server and a merge reads."""
+    view = registry_view()
+    known = (view, view is not None and view.loaded, view and view.get(name))
+    settled = configured_view()
+    if settled is None:
+        return known
+    return (
+        *known,
+        settled.proven_evidence(name),
+        name in settled.settled,
+        settled.settled_release.get(name),
+        settled.held_effects.get(name),
+        settled.live_effects.get(name),
+        settled.first_seen.get(name),
+    )
+
+
+def _together(parts: Iterable[_Merged]) -> _Merged:
+    """The parts of servers that share no id, as one."""
+    whole = _Merged({}, {}, {}, {}, {}, frozenset(), DamagedRecords())
+    effects: dict[str, Mapping[str, str]] = {}
+    scopes: dict[str, frozenset[str]] = {}
+    unadmitted: set[str] = set()
+    for part in parts:
+        whole.items.update(part.items)
+        whole.marked.update(part.marked)
+        whole.held.update(part.held)
+        effects.update(part.effects)
+        scopes.update(part.scopes)
+        unadmitted |= part.unadmitted
+    return replace(
+        whole, effects=effects, scopes=scopes, unadmitted=frozenset(unadmitted)
+    )
+
+
 class CombinedFleetSource:
     """Admitted servers carry the engine's policy; a reachable server whose pack
     is not admitted is still served under the caller's own credentials.
@@ -756,15 +880,27 @@ class CombinedFleetSource:
         verified: VerifiedRead,
         live: LiveRead,
         sdk: SdkRead,
-        on_redeploy: Callable[[str], None] | None = None,
+        on_redeploy: Callable[[str], None] = _nothing,
+        asks_alone: Callable[[str], bool] = lambda _server: False,
     ):
         self._verified = verified
         self._live = live
         self._sdk = sdk
         self._on_redeploy = on_redeploy
+        #: Whether a connector is called as the person who asks (ARBORA-FLEET-R021.5).
+        self._asks_alone = asks_alone
         self._digests: dict[str, str] = {}
         self._probed = _ProbedItems()
+        self._stored = _OncePerServer(_read_server)
+        self._record_digest = _OncePerServer(_server_record_digest)
+        #: The record of each stored server, the same object until its content changes.
+        self._records: dict[str, Any] = {}
+        self._own_entries = _OncePerServer(_owns_its_entries)
         self._marked: dict[str, _Marked] = {}
+        #: What each server gave to the last merge, and what that was made from.
+        self._parts: dict[str, tuple[tuple[Any, ...], _Merged]] = {}
+        #: Requests and the pass of the onboarding read from two loops; one thread merges.
+        self._merger = ThreadPoolExecutor(1, thread_name_prefix="catalog-merge")
         #: What the last result was made from, and that result.
         self._last: tuple[tuple[Any, ...], list[Any], tuple[CatalogItem, ...]] | None
         self._last = None
@@ -775,23 +911,17 @@ class CombinedFleetSource:
         #: External definitions the last read held, by server (ARBORA-FLEET-R101.3).
         self.held: dict[str, tuple[str, ...]] = {}
 
-    def _redeployed(self, snapshot: Any) -> set[str]:
+    def _redeployed(self, digests: Mapping[str, str]) -> set[str]:
         """Servers whose verified record changed since the previous read.
 
         Their cached live probe predates the redeploy: it is dropped through
         ``on_redeploy`` and left out of this merge, so the engine's current
         record is served until a fresh probe answers (ARBORA-FLEET-R040.3)."""
-        digests = _server_record_digests(snapshot)
-        changed = {
+        return {
             name
             for name, digest in digests.items()
             if name in self._digests and self._digests[name] != digest
         }
-        self._digests = digests
-        for name in sorted(changed):
-            if self._on_redeploy is not None:
-                self._on_redeploy(name)
-        return changed
 
     async def __call__(self) -> tuple[CatalogItem, ...]:
         """The merged items; the last result while nothing that it was made from changed.
@@ -802,10 +932,41 @@ class CombinedFleetSource:
         snapshot = await self._verified()
         probe = await self._live()
         sdk = list(await self._sdk())
-        made_from = _made_from(snapshot, probe)
+        kept = self._kept(self._made_from(snapshot, probe), sdk)
+        if kept is not None:
+            return kept
+        # A new state takes up to a second, and the loop of the caller serves others. The
+        # caller waits for it: the result before may still show a server that was withdrawn.
+        call = contextvars.copy_context().run
+        return await asyncio.get_running_loop().run_in_executor(
+            self._merger, call, self._merged, snapshot, probe, sdk
+        )
+
+    def _made_from(
+        self, snapshot: Any, probe: Mapping[str, Mapping[str, Any]]
+    ) -> tuple[Any, ...]:
+        """Every object that a merge reads, and which stored servers answer per person."""
+        servers = getattr(snapshot, "servers", ())
+        alone = (self._asks_alone(server.component.server_name) for server in servers)
+        return *_made_from(snapshot, probe), *alone
+
+    def _kept(
+        self, made_from: tuple[Any, ...], sdk: list[Any]
+    ) -> tuple[CatalogItem, ...] | None:
+        """The last result, if it was made from exactly this."""
         last = self._last
         if last is not None and _same(last[0], made_from) and last[1] == sdk:
             return last[2]
+        return None
+
+    def _merged(
+        self, snapshot: Any, probe: Mapping[str, Mapping[str, Any]], sdk: list[Any]
+    ) -> tuple[CatalogItem, ...]:
+        """Runs in the one thread that merges; who waited for the same state reads it."""
+        made_from = self._made_from(snapshot, probe)
+        kept = self._kept(made_from, sdk)
+        if kept is not None:
+            return kept
         items = self._merge(snapshot, probe, sdk)
         self._last = (made_from, sdk, items)
         return items
@@ -822,43 +983,142 @@ class CombinedFleetSource:
             return snapshot, True
         return self._named, False
 
-    def _known_packs(
-        self,
-        snapshot: Any,
-        merged: dict[str, CatalogItem],
-        packs: tuple[PackEffects, PackScopes],
-    ) -> tuple[PackEffects, PackScopes]:
-        """What the packs say, or what the records keep before the first read."""
-        if not getattr(snapshot, "unread", False):
-            return packs
-        effects, scopes = recorded_effects(), recorded_scopes()
-        self.unadmitted_served -= _restore_packs(merged, effects, scopes)
-        return effects, scopes
-
     def _merge(
         self, snapshot: Any, probe: Mapping[str, Mapping[str, Any]], sdk: list[Any]
     ) -> tuple[CatalogItem, ...]:
-        snapshot, blind = self._with_names(snapshot)
-        damaged = DamagedRecords.of(snapshot)
-        admitted, subjects, stored = _admitted_servers(snapshot, damaged)
-        probe = _without(probe, damaged.out, admitted, blind=blind)
-        merged = _eg_merged_items(stored, admitted, subjects)
-        packs = pack_effects(admitted, merged.values()), _pack_scopes(admitted)
-        redeployed = self._redeployed(snapshot)
-        if redeployed:
-            probe = {k: v for k, v in probe.items() if k not in redeployed}
-        _merge_probed_items(merged, admitted, subjects, probe, self._probed)
-        held: dict[str, tuple[str, ...]] = {}
-        self.unadmitted_served = _merge_unadmitted_items(
-            merged, admitted, probe, held, self._probed
-        )
-        self.held = held
-        known, scopes = self._known_packs(snapshot, merged, packs)
-        known = raised(known, damaged.asking(merged, stored))
-        effects = with_settled_effects(merged, known)
-        self._marked = _mark_unproven(merged, probe, effects, self._marked)
-        marked = map(operator.itemgetter(3), self._marked.values())
-        note_damaged(damaged)
-        note_catalog(effects, marked, scopes)
+        named, blind = self._with_names(snapshot)
+        read = self._kept_records(_Read.of(named))
+        digests = self._record_digest.each(read)
+        redeployed = self._redeployed(digests)
+        probe = {k: v for k, v in probe.items() if k not in redeployed}
+        found = self._found(read, probe, blind=blind)
+        self._digests = digests
+        self._drop_answers(redeployed)
+        self._note(found)
+        merged = dict(found.items)
         _merge_sdk_items(merged, sdk)
         return tuple(merged[name] for name in sorted(merged))
+
+    def _found(
+        self, read: _Read, probe: Mapping[str, Mapping[str, Any]], *, blind: bool
+    ) -> _Merged:
+        """Server by server where that is possible, else all of them together."""
+        found = None if blind else self._server_by_server(read, probe)
+        if found is not None:
+            return found
+        return self._merge_all(read, probe, recorded_effects(), blind=blind)
+
+    def _drop_answers(self, redeployed: Iterable[str]) -> None:
+        for name in sorted(redeployed):
+            self._on_redeploy(name)
+
+    def _note(self, found: _Merged) -> None:
+        """Keep what the paths without a catalog and the next merge have to know."""
+        self.unadmitted_served, self.held = found.unadmitted, found.held
+        self._marked = found.marked
+        note_damaged(found.damaged)
+        marked = map(operator.itemgetter(3), found.marked.values())
+        note_catalog(found.effects, marked, found.scopes)
+
+    def _kept_records(self, read: _Read) -> _Read:
+        """The read with the record at hand for each server that has not changed.
+
+        Every read of the engine makes new records, also when one server was added.
+        """
+        before = self._records
+        servers = tuple(
+            _unchanged(before.get(server.component.server_name), server)
+            for server in read.servers
+        )
+        self._records = {server.component.server_name: server for server in servers}
+        return replace(read, servers=servers)
+
+    def _server_by_server(
+        self, read: _Read, probe: Mapping[str, Mapping[str, Any]]
+    ) -> _Merged | None:
+        """Merge each server by itself and only those that changed (R101.31).
+
+        ``None`` when the servers have to be judged together: a damaged record can
+        concern any of them, and two servers may claim one id.
+        """
+        stored = {server.component.server_name: server for server in read.servers}
+        if not self._separate(read, chain(stored, probe)):
+            return None
+        recorded = recorded_effects() if read.unread else {}
+        self._parts = {
+            name: self._part(name, _only(name, read, stored), probe, recorded)
+            for name in dict.fromkeys(chain(stored, probe, recorded))
+        }
+        return _together(part for _, part in self._parts.values())
+
+    def _part(
+        self,
+        name: str,
+        read: _Read,
+        probe: Mapping[str, Mapping[str, Any]],
+        recorded: PackEffects,
+    ) -> tuple[tuple[Any, ...], _Merged]:
+        """What one server gives and what that was made from; the last one if it holds."""
+        own = {name: probe[name]} if name in probe else {}
+        made_from = (
+            *read.servers,
+            read.unread,
+            bool(own.get(name)),
+            self._asks_alone(name),
+            *_standing(name),
+            *_parts(own.get(name, {})),
+        )
+        made = self._parts.get(name)
+        if made is not None and _same(made[0], made_from):
+            return made
+        known = {name: recorded[name]} if name in recorded else {}
+        return made_from, self._merge_all(read, own, known, blind=False)
+
+    def _separate(self, read: _Read, names: Iterable[str]) -> bool:
+        """Whether each record is sound and no id can belong to two servers.
+
+        An id holds the name of its server up to the first slash.
+        """
+        servers = [server.component.server_name for server in read.servers]
+        if read.skipped or len(set(servers)) < len(servers):
+            return False
+        if any("/" in name for name in names):
+            return False
+        return all(self._own_entries(s) and self._is_readable(s) for s in read.servers)
+
+    def _is_readable(self, server: Any) -> bool:
+        try:
+            return server.registration is None or bool(self._stored(server))
+        except ValueError:  # the merge of all of them names the fault
+            return False
+
+    def _merge_all(
+        self,
+        read: _Read,
+        probe: Mapping[str, Mapping[str, Any]],
+        recorded: PackEffects,
+        *,
+        blind: bool,
+    ) -> _Merged:
+        """Merge these servers in one go; ``recorded`` counts before the first read."""
+        damaged = DamagedRecords.of(read)
+        admitted, subjects, stored = _admitted_servers(read, damaged, self._stored)
+        probe = _without(probe, damaged.out, admitted, blind=blind)
+        merged = _eg_merged_items(stored, admitted, subjects)
+        effects: PackEffects = pack_effects(admitted, merged.values())
+        scopes = _pack_scopes(admitted)
+        _merge_probed_items(merged, admitted, subjects, probe, self._probed)
+        held: dict[str, tuple[str, ...]] = {}
+        unadmitted = _merge_unadmitted_items(
+            merged, admitted, probe, held, self._probed
+        )
+        if read.unread:  # the records keep what the packs say
+            known = recorded_scopes()
+            scopes = {name: known[name] for name in recorded if name in known}
+            effects = recorded
+            unadmitted -= _restore_packs(merged, effects, scopes)
+        effects = raised(effects, damaged.asking(merged, stored))
+        effects = with_settled_effects(merged, effects)
+        ask_until_settled(merged, self._asks_alone)
+        marked = _mark_unproven(merged, probe, effects, self._marked)
+        return _Merged(merged, effects, scopes, marked, held, unadmitted, damaged)

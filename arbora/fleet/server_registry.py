@@ -181,6 +181,11 @@ class ServerRegistration(_Closed):
     #: The scopes that pack asks of a caller. None: not recorded, so the connector is
     #: not served until the engine catalog is read (ARBORA-FLEET-R101.27).
     pack_scopes: tuple[str, ...] | None = None
+    #: The release that this pack came from, as the digest of its evidence, and the digest
+    #: of the pack in the engine. Empty unless both were read back together with the
+    #: effects; the next start then asks for the release first (ARBORA-FLEET-R101.30.2).
+    pack_release: str = Field(default="", max_length=128)
+    pack_digest: str = Field(default="", max_length=128)
     #: Who may read the records of this server's sources, as somebody set it. Empty: the
     #: default holds (ARBORA-OPS-R020.6.11).
     readers: tuple[str, ...] = ()
@@ -409,6 +414,12 @@ def install_registry_view(view: ServerRegistryView | None) -> None:
 def registry_view() -> ServerRegistryView | None:
     """The process's registry view, or ``None`` when no registry is bound."""
     return _installed
+
+
+def registered_names() -> frozenset[str]:
+    """Every server that the registry knows, also one that is switched off."""
+    view = registry_view()
+    return frozenset(item.name for item in view.snapshot()) if view else frozenset()
 
 
 class ServerRegistry:

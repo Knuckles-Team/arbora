@@ -7,8 +7,6 @@ import logging
 import time
 import typing as _typing
 
-if _typing.TYPE_CHECKING:
-    from mcp_types import Tool as MCPTool
 import arbora.core.priority as _resource_priority
 from arbora.core.capability_contract import Capability
 from arbora.fleet.child_mounts import (
@@ -18,22 +16,8 @@ from arbora.fleet.fleet_probe import FleetProbe
 from arbora.fleet.local_skill_catalog import (
     LOCAL_SKILLS_SERVER,
 )
-from arbora.fleet.oauth_brokers import called_as_the_person
 
 logger = logging.getLogger("mcp_multiplexer")
-
-
-def _tool_is_verbose(tool: MCPTool) -> bool:
-    """Whether a child tool is tagged ``verbose`` (FastMCP propagates tags in
-    ``_meta``). Verbose 1:1 tools (e.g. arbora's granular per-action surface)
-    are kept in the catalog but NOT auto-exposed by an always-on child — they
-    load on demand via ``find_tools``/``load_tools`` to conserve context
-    (CONCEPT:MERISTEM-ECO.multiplexer.condensed-server-load)."""
-    meta = getattr(tool, "meta", None)
-    if not isinstance(meta, dict):
-        return False
-    tags = (meta.get("fastmcp") or {}).get("tags") or []
-    return "verbose" in tags
 
 
 class ToolDiscovery:
@@ -48,10 +32,8 @@ class ToolDiscovery:
         fleet: _typing.Any,
         children: dict[str, _typing.Any],
         exposed: set[str],
-        probe_cache: dict[str, dict],
         probe: FleetProbe,
         mounts: _typing.Callable[[], _typing.Any],
-        tool_to_server: _typing.Callable[[], dict[str, tuple[str, str]]],
         tool_rows: _typing.Callable[[], _typing.Any],
         load_catalog: _typing.Callable[..., _typing.Any],
         tool_dispatchable: _typing.Callable[..., _typing.Any],
@@ -59,10 +41,8 @@ class ToolDiscovery:
         self._fleet = fleet
         self.children = children
         self._exposed = exposed
-        self._probe_cache = probe_cache
         self._probe = probe
         self._mounts = mounts
-        self._tool_to_server = tool_to_server
         self._tool_rows = tool_rows
         self._load_catalog = load_catalog
         self._tool_dispatchable = tool_dispatchable
@@ -378,7 +358,7 @@ class ToolDiscovery:
         """
         local_info = self._probe._local_skill_probe_info()
         if not include_tools:
-            return {**dict(self._probe_cache), LOCAL_SKILLS_SERVER: local_info}
+            return {**self._probe.shared_view(), LOCAL_SKILLS_SERVER: local_info}
         probe = await self._probe.probe_catalog(
             budget=self._fleet.config.mcp_dynamic_discovery_timeout,
             priority=_resource_priority.PriorityClass.BACKGROUND_INGESTION,
@@ -501,115 +481,3 @@ class ToolDiscovery:
             "unavailable": [s["server"] for s in servers if s["available"] is False],
             "servers": servers,
         }
-
-    def _split_requested_tool_owners(
-        self, requested_tools: list[str], servers: list[str] | None
-    ) -> tuple[set[str], list[str]]:
-        """(servers that must be mounted, requested names with no owning server)."""
-        target_servers: set[str] = set(servers or [])
-        unresolved_tools: list[str] = []
-        for prefixed in requested_tools:
-            owner = self._mounts().server_for_prefixed(prefixed)
-            if owner:
-                target_servers.add(owner)
-            else:
-                unresolved_tools.append(prefixed)
-        return target_servers, unresolved_tools
-
-    async def _mount_target_servers(
-        self, target_servers: set[str], failed: dict[str, str]
-    ) -> list[str]:
-        """Mount every target; record a human-readable reason for each that didn't."""
-        mounted: list[str] = []
-        for server in sorted(target_servers):
-            await self._mounts().mount_child(server)
-            if server in self.children:
-                mounted.append(server)
-                continue
-            # Mount failed — surface *why* via a targeted probe (cached).
-            info = await self._probe.probe_server(server)
-            failed[server] = info.get("error") or self._why_not_mounted(server)
-        return mounted
-
-    def _why_not_mounted(self, server: str) -> str:
-        """Why a server that answers a probe has no shared connection."""
-        if called_as_the_person(self._load_catalog(), server):
-            return "answers each person separately: use fleet.call"
-        return "could not mount (unreachable?)"
-
-    def _condensed_server_surface(self, mounted: list[str]) -> set[str]:
-        """The prefixed names a SERVER-level load exposes.
-
-        CONCEPT:MERISTEM-ECO.multiplexer.condensed-server-load — only the condensed
-        action surface; verbose 1:1 tools stay loadable by EXPLICIT name so
-        ``load_tools(servers=[X])`` never floods a session's context with X's
-        whole granular surface. Mirrors the always-on mount's verbose-hold.
-        """
-        wanted: set[str] = set()
-        for server in mounted:
-            for t in self._mounts().prefixed_tools_for_server(server):
-                if _tool_is_verbose(t):
-                    continue
-                wanted.add(t.name)
-        return wanted
-
-    def _explain_unregistered_tools(
-        self, requested_tools: list[str], failed: dict[str, str]
-    ) -> None:
-        """Record every requested tool whose owning server mounted but that never
-        actually registered (disabled by config, or dropped by the child's
-        runtime admission policy). It must not vanish silently — it belongs in
-        ``failed``, not in a phantom ``newly_exposed``/``mounted`` claim."""
-        for prefixed in requested_tools:
-            if prefixed in self._tool_to_server() or prefixed in failed:
-                continue
-            owner = self._mounts().server_for_prefixed(prefixed)
-            if owner is not None and owner in failed:
-                continue  # already explained by the server-level failure
-            failed[prefixed] = (
-                "tool is not registered by its owning server "
-                "(disabled by config or rejected by its runtime policy)"
-            )
-
-    async def resolve_and_mount(
-        self,
-        tools: list[str] | None = None,
-        servers: list[str] | None = None,
-    ) -> tuple[list[str], list[str], dict[str, str]]:
-        """Mount whatever children are needed to satisfy a ``load_tools``
-        request and compute the set of prefixed names to expose.
-
-        Returns ``(mounted_servers, prefixed_names_to_expose, failed)`` where
-        ``failed`` maps each server OR each explicitly requested tool name that
-        could not be resolved to a human-readable reason (e.g. an unreachable
-        remote server, or a tool the owning server never actually registered —
-        disabled by config, renamed, or dropped by its own admission policy).
-        A requested tool that does not end up resolvable is NEVER silently
-        left out of both ``to_expose`` and ``failed`` — the caller must be
-        told exactly which of its requested names didn't make it, so the
-        reported state can never claim a tool is loadable when the dispatcher
-        cannot actually reach it. Does NOT touch FastMCP — registration of
-        the live tools (and the list_changed notification) is the caller's
-        job so this stays unit-testable.
-        """
-        requested_tools = list(tools or [])
-        target_servers, unresolved_tools = self._split_requested_tool_owners(
-            requested_tools, servers
-        )
-        failed: dict[str, str] = {
-            name: "tool is not present in the fleet catalog"
-            for name in unresolved_tools
-        }
-        mounted = await self._mount_target_servers(target_servers, failed)
-        wanted = (
-            set(requested_tools)
-            if requested_tools
-            else self._condensed_server_surface(mounted)
-        )
-        to_expose = [
-            name
-            for name in sorted(wanted)
-            if name in self._tool_to_server() and name not in self._exposed
-        ]
-        self._explain_unregistered_tools(requested_tools, failed)
-        return mounted, to_expose, failed

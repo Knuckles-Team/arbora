@@ -822,11 +822,14 @@ def _build_server(
         from arbora.observability.runtime_health import (
             approval_seed_state,
             collect_health_async,
+            content_field,
             failing_checks,
             identity_readiness,
             is_overall_healthy,
             not_served_authorities,
+            publications_field,
             readiness_reason,
+            start_field,
         )
 
         report = await collect_health_async(health)
@@ -853,6 +856,10 @@ def _build_server(
             body["not_served"] = not_served
         # Always reported, never gating (ARBORA-IDENTITY-R030.4.3, .8).
         body["identity"] = identity_readiness(health)
+        # Reported, never gating (ARBORA-HOST-R051): arbora serves people while it
+        # still publishes components of its own.
+        body.update(publications_field(report) | start_field(report))
+        body.update(content_field(report))
         catalog = host.caches.warmup.state()
         if catalog is not None:
             # Reported, never gating (ARBORA-FLEET-R078): arbora serves while
@@ -898,13 +905,13 @@ def _build_server(
 
     import time
 
-    from arbora.api.ops.registry_factory import get_registry
+    from arbora.api.ops.registry_factory import served_registry
     from arbora.fleet.agent_surface import deployed_surface, register_agent_surface
 
     register_agent_surface(
         mcp,
         deployed_surface(
-            get_registry(),
+            served_registry(),
             clock_ms=lambda: int(time.time() * 1000),
             catalog=host.fleet.catalog_reader,
         ),
@@ -1112,7 +1119,9 @@ def _register_graph_tool_surface(
         )
         # ARBORA-OPS-R872: without a sender every agent run is refused.
         host.runs.a2a.authority.agents.bind(
-            invocation.engine_send, invocation.decision_principal
+            invocation.engine_send,
+            invocation.decision_principal,
+            partial(invocation.publication_waits, "shipped_agents"),
         )
         from arbora.a2a.held_output_source import bind_held_output
 

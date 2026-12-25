@@ -22,7 +22,6 @@ share it.
 
 from __future__ import annotations
 
-import asyncio
 import contextlib
 import logging
 import threading
@@ -31,7 +30,6 @@ from collections.abc import (
     Awaitable,
     Callable,
     Collection,
-    Iterable,
     Iterator,
     Mapping,
     Sequence,
@@ -40,6 +38,9 @@ from dataclasses import asdict, dataclass, field, replace
 from functools import partial
 from typing import TYPE_CHECKING, Any, Literal
 
+from scion_sdk.artifacts.delivered_pack import content_digest
+from scion_sdk.manifest.release_digest import read_release_evidence
+
 from arbora.access.action_policy import ActionPolicies
 from arbora.access.shipped_publications import proven_import
 from arbora.core.settings import RuntimeConfig
@@ -47,30 +48,31 @@ from arbora.core.turns import in_turn
 from arbora.fleet.declarations import (
     Declarations,
     KnownBodies,
+    pack_declaration,
     tool_consequences,
     tool_effects,
 )
-from arbora.fleet.fleet_import import GroupImport, Prepared, import_fleet
+from arbora.fleet.evidence_first import note_compared
+from arbora.fleet.fleet_import import GroupImport, Prepared
+from arbora.fleet.handed_packs import HandedPacks, HandedSession
 from arbora.fleet.kept_refusals import KeptRefusals, content_key
 from arbora.fleet.onboarding_capture import (
     FleetEndpoint,
     OtherReleaseServed,
-    _child_auth,
     capture_server_pack,
     open_release_session,
-    pack_declaration,
-    self_served_connectors,
+    served_tools,
 )
 from arbora.fleet.onboarding_steps import (
     CATALOG_STEP,
     IMPORT_STEP,
+    PACK_STEP,
     ProjectionFailed,
-    ServerNotAnswering,
     failure_state,
     onboarding_step,
     run_time_failure,
-    step_refusal,
 )
+from arbora.fleet.pack_overview import PackOverview
 from arbora.fleet.pack_projection import (
     SCHEMA_TOO_LARGE,
     UNNAMED_FAILURE,
@@ -154,44 +156,18 @@ class PackSurfaceCounts:
         )
 
 
-@dataclass(slots=True)
-class OnboardingReport:
-    """What one onboarding pass did, per server name."""
-
-    renewed: list[str] = field(default_factory=list)
-    onboarded: list[str] = field(default_factory=list)
-    failed: dict[str, str] = field(default_factory=dict)
-    #: Per-connector surface counts and ``surface_gap`` entries (R040).
-    surfaces: dict[str, dict[str, Any]] = field(default_factory=dict)
-    #: The connectors that one read of the catalog can cover now, and those whose pack
-    #: this pass replaced or brought in.
-    imported: set[str] = field(default_factory=set)
-    changed: set[str] = field(default_factory=set)
-    #: The connectors that this pass has finished, whatever came out.
-    through: set[str] = field(default_factory=set)
-
-    def as_dict(self, *, private: bool = False) -> dict[str, Any]:
-        """Render the report; ``private`` keeps only each failure's error type."""
-
-        failed = {
-            name: detail.partition(":")[0] if private else detail
-            for name, detail in sorted(self.failed.items())
-        }
-        return {
-            "renewed": sorted(self.renewed),
-            "onboarded": sorted(self.onboarded),
-            "failed": failed,
-            "surfaces": {name: self.surfaces[name] for name in sorted(self.surfaces)},
-        }
-
-
 def _unproven(refusal: Any) -> dict[str, Any]:
     """The status note of a missing proof; serving another package stays a refusal."""
     from arbora.fleet.server_class import ServerClassConflict
 
     if isinstance(refusal, ServerClassConflict):
         raise refusal
-    return {"state": "unproven", "code": refusal.code, "verified": False}
+    return _waits(refusal.code)
+
+
+def _waits(code: str) -> dict[str, Any]:
+    """The status note of a connector whose pack waits for the proof of its release."""
+    return {"state": "unproven", "code": code, "verified": False}
 
 
 def _announce(endpoint: FleetEndpoint, trigger: OnboardingTrigger | None) -> None:
@@ -224,6 +200,8 @@ class FleetOnboarding:
     seen: dict[str, tuple[str, ...]] = field(default_factory=dict)
     #: How the engine projected each unchanged pack, from the read that compared it.
     projections: dict[str, Projection] = field(default_factory=dict)
+    #: What the engine holds of all packs, asked for once per pass.
+    overview: PackOverview = field(default_factory=PackOverview)
     #: The head of each pack as last read, until its import is judged against it.
     heads: dict[str, Any] = field(default_factory=dict)
     #: The pack digest for which this process has requested a projection again.
@@ -235,8 +213,10 @@ class FleetOnboarding:
     authority: Any = None
     #: Held while leases are renewed: a pass and a reconnect may both ask for it.
     renewing: threading.Lock = field(default_factory=threading.Lock)
-    #: The recorded catalog per graph.
-    ledgers: dict[str, Any] = field(default_factory=dict)
+    #: The digest of the tools that a server listed in its handshake, if it is known.
+    listed_tools: Callable[[str], str | None] = lambda _connector: None
+    #: What the engine holds of a compared pack, until its connector takes it.
+    held: dict[str, Any] = field(default_factory=dict)
     #: The handshake pass record per connector (state, attempts, last error).
     handshake: dict[str, dict[str, Any]] = field(default_factory=dict)
     #: Local policy decisions and native EG receipts, keyed by connector.
@@ -254,10 +234,14 @@ class FleetOnboarding:
     release_session: Any = None
     #: Keeps the bodies of the captured packs for the catalog read.
     bodies: KnownBodies = field(default_factory=KnownBodies)
+    #: The finished packs that the first handshakes of this start left.
+    handed: HandedPacks = field(default_factory=HandedPacks)
     #: What the engine refused before, so the same pack is not sent to it again.
     refusals: KeptRefusals = field(default_factory=KeptRefusals)
     #: Whether a server answered its first handshake of this start; ``None`` asks nobody.
     first_answer: Callable[[str], Awaitable[bool]] | None = None
+    #: Waits for a server that did not answer at first; ``False`` when none comes.
+    later_answer: Callable[[str], Awaitable[bool]] | None = None
     #: Seconds since the epoch; replaced in tests.
     clock: Callable[[], float] = time.time
 
@@ -507,8 +491,11 @@ class FleetOnboarding:
         decisions: Any = None,
         components: Mapping[str, Any] | None = None,
         terms: ImportTerms | None = None,
-    ) -> None:
-        """Import one pack; an engine contract refusal marks the connector."""
+    ) -> str:
+        """Import one pack and return the digest that the engine gave it.
+
+        An engine contract refusal marks the connector.
+        """
         from arbora.api.contracts import pack_import_authority
         from arbora.semantic_provisioning import import_attested_pack
 
@@ -530,12 +517,12 @@ class FleetOnboarding:
             self._note_contract(endpoint.name, exc)
             raise
         self._record_import_receipt(endpoint.name, result)
+        held = _head_of(result)
+        digest = str(getattr(held, "pack_digest", ""))
         self._remember_deployed(
-            endpoint.name,
-            pack,
-            getattr(result, "binding_revision", None),
-            str(getattr(result, "pack_digest", "")),
+            endpoint.name, pack, getattr(held, "binding_revision", None), digest
         )
+        return digest
 
     def _note_contract(self, connector: str, refusal: Exception) -> None:
         """An engine contract refusal marks the connector's report."""
@@ -570,10 +557,8 @@ class FleetOnboarding:
 
         The conformance check (ARBORA-OPS-R067.10) and the execution door read it.
         """
-        from arbora.api.domain.fleet.conformance import (
-            DeployedPack,
-            live_tool_fingerprints,
-        )
+        from arbora.api.domain.fleet.conformance import DeployedPack
+        from arbora.core.pack_digests import live_tool_fingerprints
 
         if revision is None or not digest:
             return
@@ -595,10 +580,11 @@ class FleetOnboarding:
         from arbora.semantic_provisioning import seed_content_digest
 
         contract = self.surfaces[connector]["contract"]
+        held = _head_of(result)
         contract["import_receipt"] = {
             "result": str(getattr(result, "result", "")),
-            "pack_digest": str(getattr(result, "pack_digest", "")),
-            "binding_revision": getattr(result, "binding_revision", None),
+            "pack_digest": str(getattr(held, "pack_digest", "")),
+            "binding_revision": getattr(held, "binding_revision", None),
         }
         engine_seed = seed_content_digest(result)
         if engine_seed:
@@ -706,10 +692,13 @@ class FleetOnboarding:
         for fault in (await step([prepared])).values():
             raise fault
 
-    async def answered(self, endpoint: FleetEndpoint) -> None:
-        """Wait for the first answer of a server that this start is still asking."""
-        if self.first_answer is not None and not await self.first_answer(endpoint.name):
-            raise ServerNotAnswering(endpoint.name)
+    async def answered(self, endpoint: FleetEndpoint) -> bool:
+        """Whether the server has answered, once this start has asked it."""
+        return self.first_answer is None or await self.first_answer(endpoint.name)
+
+    async def answers_later(self, endpoint: FleetEndpoint) -> bool:
+        """Wait for a server that did not answer at first; it is asked again and again."""
+        return self.later_answer is not None and await self.later_answer(endpoint.name)
 
     async def import_group(self, group: list[Prepared]) -> dict[str, Exception]:
         """Import several prepared packs together; return the connectors that failed."""
@@ -796,7 +785,7 @@ class FleetOnboarding:
         self, endpoint: FleetEndpoint, *, auth: Any, trigger: OnboardingTrigger | None
     ) -> Prepared | None:
         _announce(endpoint, trigger)
-        release, pack = await self._captured(endpoint, auth=auth)
+        release, pack, evidence = await self._captured(endpoint, auth=auth)
         if pack is None:
             self._pack_waits(endpoint, release)
             return None
@@ -811,34 +800,116 @@ class FleetOnboarding:
                 "release_digest": trigger.release_digest,
             }
         receipts = await self._admit_definitions(endpoint, pack)
-        evidence = self.read_under.get(endpoint.name, "")
-        return Prepared(endpoint, pack, receipts, evidence=evidence)
+        self.read_under[endpoint.name] = evidence
+        item = Prepared(endpoint, pack, receipts, evidence=evidence)
+        item.differences = await self._differences(endpoint, pack, auth)
+        note_compared(endpoint.name, differs=bool(item.differences))
+        return item
+
+    async def _differences(
+        self, endpoint: FleetEndpoint, pack: Any, auth: Any
+    ) -> Sequence[Any]:
+        """The tools in which the running server and its pack differ (R041.29).
+
+        The handshake left the digest of what the server lists. Only when it is not the
+        one of the pack are the names read.
+        """
+        from arbora.fleet.pack_statement import pack_tools, tool_differences
+        from arbora.fleet.tool_rows import tools_digest
+
+        listed = self.listed_tools(endpoint.name)
+        if listed is None or listed == tools_digest(pack_tools(pack)):
+            return ()
+        found = tool_differences(pack, await served_tools(endpoint, auth=auth))
+        self.surfaces[endpoint.name]["differs_from_pack"] = [t["tool"] for t in found]
+        return found
 
     async def _captured(
         self, endpoint: FleetEndpoint, *, auth: Any
-    ) -> tuple[Mapping[str, Any], Any]:
-        """The proven release and the pack of the same release; no pack without a proof.
+    ) -> tuple[Mapping[str, Any], Any, str]:
+        """The proven release, its pack and its evidence; no pack without a proof.
 
         The start has proven most releases already. Then one session is enough: it
-        shows the same evidence again and gives the pack (ARBORA-FLEET-R101.27).
+        shows the same evidence again and gives the pack (ARBORA-FLEET-R101.27). The pack
+        keeps this evidence, also when another release is proven before it is imported.
         """
         from arbora.fleet.release_proof import proven_report
 
-        capture = self.capture or capture_server_pack
-        evidence = self.read_under[endpoint.name] = proven_evidence(endpoint.name)
+        evidence = proven_evidence(endpoint.name)
         if evidence and self.capture is None:
-            try:
-                with onboarding_step("capture"):
-                    pack = await capture(endpoint, auth=auth, evidence=evidence)
-                return proven_report(evidence), pack
-            except OtherReleaseServed:
-                logger.info("%s serves another release; it is proven", endpoint.name)
+            pack = await self._proven_pack(endpoint, auth, evidence)
+            if pack is not None:
+                return proven_report(evidence), pack, evidence
         release = await self._admit_release(endpoint, auth=auth)
         if not release["verified"]:
-            return release, None
-        self.read_under[endpoint.name] = proven_evidence(endpoint.name)
+            return release, None, ""
+        evidence = proven_evidence(endpoint.name)
+        pack = await self._pack_if_served(endpoint, auth, evidence)
+        if pack is None:  # replaced since the proof; the next pass proves it again
+            release = _waits("RELEASE_CHANGED")
+        return release, pack, evidence
+
+    async def _pack_if_served(
+        self, endpoint: FleetEndpoint, auth: Any, evidence: str
+    ) -> Any:
+        """The pack of the proven release; ``None`` when another one is served by now."""
         with onboarding_step("capture"):
-            return release, await capture(endpoint, auth=auth)
+            if self.capture is not None:
+                return await self.capture(endpoint, auth=auth)
+            try:
+                return await self._pack_of(endpoint, auth, evidence)
+            except OtherReleaseServed:
+                logger.info("%s serves another release than the proven", endpoint.name)
+                return None
+
+    async def _proven_pack(
+        self, endpoint: FleetEndpoint, auth: Any, evidence: str
+    ) -> Any:
+        """The pack of the handshake, else the one that a session of its own gives."""
+        with onboarding_step("capture"):
+            handed = await self._handed(endpoint, evidence)
+        return handed or await self._pack_if_served(endpoint, auth, evidence)
+
+    async def _handed(self, endpoint: FleetEndpoint, evidence: str) -> Any:
+        """The finished pack that the handshake of this start brought (R041.30).
+
+        ``None`` when it brought none, or when the release names no pack.
+        """
+        from arbora.fleet.delivered import delivered_pack
+
+        packed = self.handed.take(endpoint.name, evidence)
+        if packed is None:
+            return None
+        served = read_release_evidence(evidence)
+        with onboarding_step(PACK_STEP):
+            return await delivered_pack(
+                endpoint.name,
+                HandedSession(packed),
+                await self._release_digests(served),
+                partial(self._wheel_document, served),
+            )
+
+    async def _pack_of(self, endpoint: FleetEndpoint, auth: Any, evidence: str) -> Any:
+        """The finished pack of the proven release, else the one read from the server."""
+        served = read_release_evidence(evidence) if evidence else None
+        return await capture_server_pack(
+            endpoint,
+            auth=auth,
+            evidence=evidence,
+            pins=await self._release_digests(served),
+            wheel=partial(self._wheel_document, served),
+        )
+
+    async def _release_digests(self, served: Any) -> frozenset[str]:
+        recorder = self.release_recorder
+        if served is None or recorder is None:
+            return frozenset()
+        return recorder.checked_digests(served) or await self.pinned_digests(
+            served.distribution, served.version
+        )
+
+    async def _wheel_document(self, served: Any) -> bytes | None:
+        return await self.release_recorder.pack_document(served)
 
     async def compare_head(self, item: Prepared) -> None:
         """Note whether the engine already holds exactly this pack.
@@ -849,6 +920,10 @@ class FleetOnboarding:
         with onboarding_step("ConnectorPackStatus"):
             same = await self.pack_unchanged(item.endpoint, item.pack)
         item.terms.head = self.heads.pop(item.name, None)
+        item.held = self.held.pop(item.name, None)
+        item.pack_digest = str(
+            getattr(getattr(item.held, "head", None), "pack_digest", "")
+        )
         self._judge_head(item, same)
 
     def decide_imports(self, connectors: Sequence[str]) -> Any:
@@ -884,7 +959,7 @@ class FleetOnboarding:
         noted = self.refusals.noting(item.name, partial(content_key, item.pack))
         with noted, onboarding_step(IMPORT_STEP), proven_import(item.name):
             require_as_read(item.name, item.endpoint.url, item.evidence)
-            await self._import_pack(
+            item.pack_digest = await self._import_pack(
                 item.endpoint, item.pack, decisions, components, item.terms
             )
         item.projection_failure = await self._check_projection(
@@ -913,7 +988,7 @@ class FleetOnboarding:
         with onboarding_step("contracts"):
             await self.approve_contracts(item.endpoint, item.pack, item.mappings)
         self._finish_report(item.name, item.projection_failure)
-        settle_effects(item.name)
+        settle_effects(item.name, item.evidence, item.pack_digest)
 
     def _finish_report(self, connector: str, failure: Exception | None) -> None:
         """Close the report of a pass, or raise what fails a run-time server."""
@@ -926,51 +1001,58 @@ class FleetOnboarding:
             PackSurfaceCounts.build(report, report.get("contract", {}))
         )
 
-    def catalog_ledger(self) -> Any:
-        """The recorded catalog of this tenant, one for the whole process."""
-        from arbora.fleet.catalog_write import CatalogLedger
+    async def describe(self, group: Sequence[Prepared]) -> dict[str, Exception]:
+        """State what the engine needs beside the packs to derive their catalogs.
 
-        key = str(self.session.graph)
-        if key not in self.ledgers:
-            self.ledgers[key] = CatalogLedger(self.tenant_client, key, self._tenant())
-        return self.ledgers[key]
+        A connector of which the engine has this statement sends nothing. A refused
+        statement fails its connector only, which is then not onboarded; its report
+        keeps the engine's code (ARBORA-FLEET-R041.17.2).
+        """
+        from arbora.fleet.pack_statement import describe_packs, record_decisions
+        from arbora.semantic_provisioning import bind_session_graph
 
-    def catalog_of(self, item: Prepared) -> Any:
-        """The pack's agent-library catalog, with the receipt of its definitions.
+        graph = str(self.session.graph)
+        due = [found for item in group if (found := self._statement(item)) is not None]
+        with bind_session_graph(graph), onboarding_step(CATALOG_STEP):
+            await record_decisions(
+                self.tenant_client, graph, (r for item in group for r in item.receipts)
+            )
+            refused = await describe_packs(
+                self.tenant_client, tenant=self._tenant(), graph=graph, statements=due
+            )
+        for connector, cause in refused.items():
+            self.surfaces[connector]["catalog_error"] = _failure(cause)
+        return refused
+
+    def _statement(self, item: Prepared) -> dict[str, Any] | None:
+        """The statement about this connector; ``None`` when the engine has it.
 
         The surface report names what the catalog cannot hold.
         """
         from arbora.fleet.catalog_graph import catalog_gaps
-        from arbora.fleet.catalog_write import CatalogWrite
-        from arbora.fleet.definition_admission import admission_triples
-        from arbora.semantic_provisioning import catalog_content_digest
+        from arbora.fleet.pack_statement import (
+            catalog_fault,
+            evidence_digest,
+            is_described,
+            statement_of,
+        )
 
-        write = CatalogWrite.of(
-            item.name,
-            item.pack,
-            version=catalog_content_digest(item.pack),
-            receipts=admission_triples(self._tenant(), item.name, item.receipts),
+        version = self._release_version(item.name) or "unreported"
+        evidence = evidence_digest(
+            self._tenant(), item.name, version, item.receipts, item.differences
         )
         report = self.surfaces.setdefault(item.name, {})
         report.update(catalog_gaps(item.pack))
-        report["catalog_triples"] = len(write.triples)
-        return write
-
-    async def write_catalogs(self, writes: Sequence[Any]) -> dict[str, Exception]:
-        """Write the catalogs together; a refused one fails its connector only.
-
-        That connector is not onboarded, and its report keeps the engine's code
-        (ARBORA-FLEET-R041.17.2).
-        """
-        from arbora.semantic_provisioning import bind_session_graph
-
-        with bind_session_graph(str(self.session.graph)):
-            refused = await self.refusals.write(writes, self.catalog_ledger().write)
-        failed: dict[str, Exception] = {}
-        for connector, cause in refused.items():
-            self.surfaces[connector]["catalog_error"] = _failure(cause)
-            failed[connector] = step_refusal(CATALOG_STEP, cause) or cause
-        return failed
+        if not item.sent and is_described(item.held, evidence):
+            report.update(catalog_fault(item.held))
+            return None
+        return statement_of(
+            item.name,
+            pack_digest=item.pack_digest,
+            version=version,
+            evidence=evidence,
+            differences=item.differences,
+        )
 
     async def handshake_pass(
         self,
@@ -1049,41 +1131,59 @@ class FleetOnboarding:
     async def pack_unchanged(self, endpoint: FleetEndpoint, pack: Any) -> bool:
         """True when EG already holds ``pack`` unchanged under its current head.
 
-        Reads EG's durable ``ConnectorPack.status`` for the connector -- a
-        status read, never a mutation -- and recomputes the pack digest with
-        the catalog binding the head itself carries. A mismatch (new content)
-        or an absent head (never onboarded) both mean "not unchanged", so the
-        caller proceeds to a real attest and import.
+        Compares the content digest of the pack with the one of the head that EG
+        holds; both are reads, never a mutation. A mismatch (new content) or an
+        absent head (never onboarded) both mean "not unchanged", so the caller
+        proceeds to a real attest and import.
         """
+        status = await self._held_pack(endpoint.name)
+        head = status.head
+        self.held[endpoint.name] = status
+        self.heads[endpoint.name] = head_key(head)
+        if head is None:
+            return False
+        self.projections[endpoint.name] = projection_of(status)
+        return self._head_matches(endpoint.name, pack, status)
 
-        from medulla.connector_pack import pack_digest
+    async def _held_pack(self, connector: str) -> Any:
+        """What the engine holds: from the answer for all connectors, else read alone."""
+        held = await self.overview.take(connector)
+        return held if held is not None else await self._pack_status(connector)
+
+    async def _pack_status(self, connector: str) -> Any:
         from medulla.generated.connector_pack import ConnectorPackStatusRequest
 
         from arbora.semantic_provisioning import bind_session_graph
 
-        tenant_id = str(session_context(self.session)["tenant"])
         graph = str(self.session.graph)
-        with bind_session_graph(graph):
-            status = await read_pack_status(
-                self.tenant_client,
-                ConnectorPackStatusRequest(
-                    connector=endpoint.name, tenant_id=tenant_id
-                ),
-                graph,
-            )
-        head = status.head
-        self.heads[endpoint.name] = head_key(head)
-        if head is None:
-            return False
-        digest = pack_digest(
-            endpoint.name, head.catalog, pack.archive.server, pack.archive.entries
+        request = ConnectorPackStatusRequest(
+            connector=connector, tenant_id=self._tenant()
         )
-        self.projections[endpoint.name] = projection_of(status)
-        return self._head_matches(endpoint.name, pack, head, digest)
+        with bind_session_graph(graph):
+            return await read_pack_status(self.tenant_client, request, graph)
 
-    def _head_matches(self, connector: str, pack: Any, head: Any, digest: str) -> bool:
-        """Compare the head's digest; an unchanged head is what is deployed."""
-        unchanged = head.pack_digest == digest
+    @contextlib.contextmanager
+    def one_overview(self, pending: Collection[FleetEndpoint]) -> Iterator[None]:
+        """Ask once for the state of every pack; the comparisons of a pass use it."""
+        from arbora.semantic_provisioning import bind_session_graph
+
+        if pending:
+            graph = str(self.session.graph)
+            with bind_session_graph(graph):
+                self.overview.ask(self.tenant_client, self._tenant(), graph)
+        try:
+            yield
+        finally:
+            self.overview.close()
+
+    def _head_matches(self, connector: str, pack: Any, status: Any) -> bool:
+        """Compare what the pack declares; an unchanged head is what is deployed.
+
+        The digest of the content leaves out the catalog binding, which the engine
+        attests at the import, so a pack that was built at a release has it too.
+        """
+        head = status.head
+        unchanged = _same_pack(status, pack)
         if unchanged:
             self._remember_deployed(
                 connector, pack, head.binding_revision, str(head.pack_digest)
@@ -1342,137 +1442,23 @@ def _failure(exc: BaseException) -> str:
     return f"{type(exc).__name__}: {exc}"[:512]
 
 
-class _RegistryUnavailable(Exception):
-    """No server can be registered now, so the pass ends."""
+def _head_of(result: Any) -> Any:
+    """A committed import states its head in the receipt, an unchanged one beside it."""
+    return getattr(result, "receipt", result)
 
 
-def _name_unregistered(report: Any, refused: Mapping[str, Exception]) -> None:
-    for name, fault in refused.items():
-        report.failed.setdefault(name, _failure(fault))
-        logger.warning("%s is not registered: %s", name, fault, exc_info=fault)
+def _same_pack(status: Any, pack: Any) -> bool:
+    """Whether the engine holds this pack and would let it be imported now.
 
-
-async def _renew_all(
-    onboarding: FleetOnboarding,
-    endpoints: Sequence[FleetEndpoint],
-    *,
-    served_url: str,
-    report: OnboardingReport,
-) -> None:
-    targets = await onboarding.self_endpoints(self_served_connectors(), served_url)
-    targets.update({item.name: item.url for item in endpoints})
-    refused: dict[str, Exception] = {}
-    report.renewed.extend(await onboarding.renew(targets, refused=refused))
-    _name_unregistered(report, refused)
-
-
-async def _renew_or_end(
-    onboarding: FleetOnboarding,
-    endpoints: Sequence[FleetEndpoint],
-    *,
-    served_url: str,
-    report: OnboardingReport,
-) -> None:
-    try:
-        await _renew_all(onboarding, endpoints, served_url=served_url, report=report)
-    except Exception as exc:  # the registry may be briefly unavailable
-        report.failed["registry"] = _failure(exc)
-        logger.warning("fleet registration renewal failed: %s", exc, exc_info=True)
-        raise _RegistryUnavailable from exc
-
-
-async def _onboard_all(
-    onboarding: FleetOnboarding,
-    pending: Sequence[FleetEndpoint],
-    report: OnboardingReport,
-    progress: Callable[[], None] = lambda: None,
-) -> None:
-    if not pending:
-        return
-    try:
-        auth = _child_auth(onboarding.config)
-    except Exception as exc:  # no service identity: nothing can be captured
-        report.failed["child-auth"] = _failure(exc)
-        logger.warning(
-            "fleet onboarding has no child credential: %s", exc, exc_info=True
-        )
-        return
-    async for outcomes in import_fleet(
-        onboarding,
-        pending,
-        auth=auth,
-        imported=partial(_note_names, report.changed, lambda item: item.sent),
-        readable=partial(_note_names, report.imported, lambda _item: True),
-    ):
-        for endpoint, changed, fault in outcomes:
-            _report(onboarding, report, endpoint.name, changed, fault)
-        progress()
-
-
-def _note_names(
-    names: set[str], which: Callable[[Prepared], bool], group: Iterable[Prepared]
-) -> None:
-    names.update(item.name for item in group if which(item))
-
-
-def _report(
-    onboarding: FleetOnboarding,
-    report: OnboardingReport,
-    connector: str,
-    changed: bool,
-    fault: Exception | None,
-) -> None:
-    """Note how the pass ended for one connector."""
-    report.through.add(connector)
-    if fault is not None:
-        report.failed[connector] = _failure(fault)
-        logger.warning(
-            "fleet onboarding of %s failed: %s", connector, fault, exc_info=fault
-        )
-    else:
-        (report.onboarded if changed else report.renewed).append(connector)
-    surfaces = onboarding.surfaces.get(connector)
-    if surfaces is not None:
-        report.surfaces[connector] = surfaces
-
-
-async def onboard_fleet(
-    onboarding: FleetOnboarding,
-    endpoints: Sequence[FleetEndpoint],
-    *,
-    served_url: str = "",
-    admitted: Collection[str] = (),
-    progress: Callable[[OnboardingReport], None] = lambda _report: None,
-) -> OnboardingReport:
-    """Run one idempotent pass: renew every lease, onboard every new server.
-
-    ``admitted`` names servers the serving catalog already holds; a pass
-    skips their capture and import but still renews their leases. ``progress`` is
-    called with the report so far whenever a group of connectors is through.
+    One that nobody may import is sent again, and the import says what is wrong.
     """
-
-    report = OnboardingReport()
-    pending = [item for item in endpoints if item.name not in admitted]
-    # Beside the reads of the servers; the first import waits for its registration.
-    with contextlib.suppress(_RegistryUnavailable):
-        async with asyncio.TaskGroup() as steps:
-            steps.create_task(
-                _renew_or_end(
-                    onboarding, endpoints, served_url=served_url, report=report
-                )
-            )
-            steps.create_task(
-                _onboard_all(onboarding, pending, report, lambda: progress(report))
-            )
-        await onboarding.keep_refusals()
-    return report
+    approved = getattr(status, "approved", True)
+    return bool(approved and status.head.content_digest == content_digest(pack))
 
 
 __all__ = [
     "PackSurfaceCounts",
     "ProjectionFailed",
     "FleetOnboarding",
-    "OnboardingReport",
     "OnboardingTrigger",
-    "onboard_fleet",
 ]

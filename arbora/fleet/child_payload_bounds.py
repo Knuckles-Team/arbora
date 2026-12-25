@@ -8,6 +8,7 @@ import json
 import logging
 import math
 import re
+import types as _types
 import typing as _typing
 
 import fastmcp.exceptions as _fastmcp_exceptions
@@ -144,8 +145,96 @@ def _bounded_json_node_bytes(
     return _bounded_json_container_bytes(current, depth, stack)
 
 
+#: What a member may weigh without a look into it; any other kind is looked into.
+_FLAT_WEIGHTS: _collections_abc.Mapping[type, int] = _types.MappingProxyType(
+    {type(None): _JSON_SCALAR_BYTES, bool: _JSON_SCALAR_BYTES, int: _JSON_SCALAR_BYTES}
+)
+
+
+def _text_bytes(text: str) -> int:
+    return len(text) if text.isascii() else len(text.encode("utf-8"))
+
+
+def _members(node: _typing.Any) -> tuple[_collections_abc.Collection, int] | None:
+    """The members of a plain container and the bytes of its keys; else ``None``."""
+    if type(node) is list:
+        return node, 0
+    if type(node) is not dict or not all(type(key) is str for key in node):
+        return None
+    sizes = [_text_bytes(key) for key in node]
+    if max(sizes, default=0) > _MAX_JSON_KEY_BYTES:
+        return None
+    return node.values(), sum(sizes)
+
+
+def _members_bytes(
+    members: _collections_abc.Collection, inner: list[_typing.Any]
+) -> int:
+    """The bytes of the plain members; every other one goes to ``inner``."""
+    size = 0
+    for member in members:
+        kind = type(member)
+        if kind is str:
+            size += _text_bytes(member)
+        elif kind in _FLAT_WEIGHTS:
+            size += _FLAT_WEIGHTS[kind]
+        else:
+            inner.append(member)
+    return size
+
+
+def _level_cost(
+    level: list[_typing.Any], inner: list[_typing.Any]
+) -> tuple[int, int] | None:
+    """Members and bytes of the containers of one depth; ``None`` for a doubtful one."""
+    nodes = size = 0
+    for node in level:
+        found = _members(node)
+        if found is None or len(found[0]) > _MAX_JSON_COLLECTION:
+            return None
+        nodes += len(found[0])
+        size += found[1] + _members_bytes(found[0], inner)
+    return nodes, size
+
+
+def _encodable_level_cost(
+    level: list[_typing.Any], inner: list[_typing.Any]
+) -> tuple[int, int] | None:
+    """:func:`_level_cost`; text that has no UTF-8 form is doubtful as well."""
+    try:
+        return _level_cost(level, inner)
+    except UnicodeEncodeError:
+        return None
+
+
+def _plainly_bounded(value: _typing.Any, max_nodes: int) -> bool:
+    """Whether a value is within every bound, seen without a step for each member.
+
+    ``False`` says only that it is doubtful: then :func:`_judge_json_value` decides.
+    """
+    level, nodes, size = [value], 1, 0
+    for _depth in range(_MAX_DELEGATED_DEPTH):
+        inner: list[_typing.Any] = []
+        cost = _encodable_level_cost(level, inner)
+        if cost is None:
+            return False
+        nodes, size = nodes + cost[0], size + cost[1]
+        if nodes > max_nodes or size > _MAX_DELEGATED_VALUE_BYTES:
+            return False
+        if not inner:
+            return True
+        level = inner
+    return False
+
+
 def _assert_bounded_json_value(value: _typing.Any, *, max_nodes: int) -> None:
     """Reject oversized or excessively nested JSON-compatible values."""
+    if not _plainly_bounded(value, max_nodes):
+        _judge_json_value(value, max_nodes=max_nodes)
+
+
+def _judge_json_value(value: _typing.Any, *, max_nodes: int) -> None:
+    """Take a value apart node by node; the refusal names the first bound it breaks."""
     stack: list[tuple[_typing.Any, int]] = [(value, 0)]
     nodes = 0
     byte_count = 0
@@ -435,7 +524,7 @@ def _bounded_catalog_name(name: _typing.Any) -> bool:
     return (
         isinstance(name, str)
         and 1 <= len(name.encode("utf-8")) <= 256
-        and all(ord(character) >= 32 for character in name)
+        and min(name) >= " "
     )
 
 

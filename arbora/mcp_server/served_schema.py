@@ -8,10 +8,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 from arbora.access.action_policy import ActionPolicies, ActionPolicy
-from arbora.api.domain.agent_host.shipped_library import (
-    HEALTH_PROBE,
-    ShippedAgentsReport,
-)
+from arbora.api.domain.agent_host.shipped_library import ShippedAgentsReport
 from arbora.api.registry import EgSchemaRef
 
 
@@ -230,6 +227,35 @@ def _task_plan_schema_publisher(
     return publish
 
 
+class LibraryPublication:
+    """Publish the deployment library, and count the targets it still owes.
+
+    The bindings are read when the host is composed, so a malformed file refuses the
+    start and not a publication that nobody waits for.
+    """
+
+    def __init__(self, send: Any, context_for: Any, tenant: str) -> None:
+        from arbora.deployment import assembly_library as library
+
+        self._write = (send, context_for)
+        self._tenant = tenant
+        self._tools = library.load_tool_bindings()
+        self._targets = library.configured_targets(self._tools)
+        self._published: Mapping[str, bool] = {}
+
+    async def publish(self) -> None:
+        from arbora.deployment import assembly_library as library
+
+        done = await library.publish_at_startup(
+            *self._write, (self._tenant,), self._tools
+        )
+        self._published = done[self._tenant]
+
+    def owed(self) -> int:
+        """A target without a tool for each step is never published, so never owed."""
+        return sum(not self._published.get(target) for target in self._targets)
+
+
 def _library_action(session: Any, graph: str, tenant: str) -> Any:
     """The exact deployment-library intent considered by the action-policy owner."""
     from arbora.api.contracts import ActionRequest
@@ -263,7 +289,7 @@ def _deployment_library_startup(
     connect_context: Callable[[str], Any],
     session: Callable[[], Any],
     action_policies: ActionPolicies,
-) -> Callable[[], Coroutine[Any, Any, Any]]:
+) -> LibraryPublication:
     """The process-lifecycle publisher of the deployment library (R017.20).
 
     Every write binds the process authority to the exact tenant and graph, under
@@ -300,11 +326,7 @@ def _deployment_library_startup(
                 resolve_session(graph=graph)
                 return await sender(client, params, graph, idempotency_key=key)
 
-    async def startup() -> dict[str, dict[str, bool]]:
-        bindings = library.load_tool_bindings()
-        return await library.publish_at_startup(send, context_for, (tenant,), bindings)
-
-    return startup
+    return LibraryPublication(send, context_for, tenant)
 
 
 def _shipped_agents_startup(
@@ -380,14 +402,6 @@ def _shipped_agents_startup(
         await shipped.publish_at_startup(publisher, report)
 
     return startup
-
-
-def _shipped_agents_probe(
-    bindings: Mapping[str, Any] | None,
-) -> dict[str, Callable[..., Any]]:
-    """The readiness check of the shipped agents, on a host that publishes them."""
-    report = (bindings or {}).get("shipped_agents")
-    return {} if report is None else {HEALTH_PROBE: report.probe}
 
 
 def _rank_schema_lookup(bindings: Mapping[str, Any] | None) -> Any:
