@@ -226,7 +226,7 @@ def test_the_gate_runs_before_the_session_is_used() -> None:
     order(
         "arbora.fleet.onboarding.FleetOnboarding._captured",
         "proven_evidence",
-        "capture",
+        "_pack_of",
     )
     order("arbora.fleet.onboarding.FleetOnboarding._prepared", "_captured", "Prepared")
     order(
@@ -242,7 +242,7 @@ def test_the_gate_runs_before_the_session_is_used() -> None:
 def test_pack_capture_is_reached_only_from_the_gated_onboarding_pass() -> None:
     """The captures read a connector's surface; only the gated pass may call them."""
     allowed = {
-        "arbora.fleet.onboarding.FleetOnboarding._captured",
+        "arbora.fleet.onboarding.FleetOnboarding._pack_of",
         "arbora.fleet.onboarding.FleetOnboarding._admit_release",
         "arbora.fleet.onboarding_capture.capture_server_pack",
         "arbora.fleet.onboarding_capture.open_release_session",

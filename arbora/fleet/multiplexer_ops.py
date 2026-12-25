@@ -26,6 +26,7 @@ from arbora.fleet.multiplexer_guards import (
 from arbora.fleet.multiplexer_pins import PinOperations
 from arbora.fleet.pin_store import PinStore
 from arbora.fleet.release_proof import (
+    as_declared_to,
     asked_scopes,
     is_unread,
     known_facts,
@@ -110,6 +111,14 @@ def _nothing_compared(ok: bool | None, state: str, detail: str) -> dict[str, Any
 
 
 async def _no_prime(_servers: Iterable[str]) -> None:
+    return None
+
+
+#: What a server declares to the person who asks now; ``None`` when to all the same.
+OwnEffects = Callable[[str], Awaitable[Mapping[str, str] | None]]
+
+
+async def _same_for_everybody(_server: str) -> None:
     return None
 
 
@@ -265,8 +274,10 @@ class MultiplexerOps(PinOperations):
         tool_ranker: Callable[..., Awaitable[Sequence[str]]] | None = None,
         tool_recorder: ToolRecorder | None = None,
         standing: EngineStanding | None = None,
+        own_effects: OwnEffects = _same_for_everybody,
     ) -> None:
         self.catalog = catalog
+        self._own_effects = own_effects
         self._standing = or_unasked(standing, known_facts)
         #: Called with the caller and the tools one load made visible, so the
         #: attached workstream keeps them (ARBORA-HARNESS-PLUGINS-R017.1).
@@ -322,6 +333,7 @@ class MultiplexerOps(PinOperations):
         if item is None:
             raise ToolNotCallable("fleet tool is unavailable")
         await self._require_callable(item, caller)
+        item = await self._as_declared(item)
         # A call is a use of the tool: the attached workstream keeps it (R017.1).
         await self._record_loaded_tools(caller, [item])
         return item
@@ -346,7 +358,22 @@ class MultiplexerOps(PinOperations):
 
     async def current_tool(self, server: str, tool: str) -> CatalogItem | None:
         """The tool as the engine holds it now; its server is not asked again."""
-        return await self.held_tool(server, tool, shared=False)
+        item = await self.held_tool(server, tool, shared=False)
+        return await self._if_held(item)
+
+    async def _if_held(self, item: CatalogItem | None) -> CatalogItem | None:
+        return None if item is None else await self._as_declared(item)
+
+    async def _as_declared(self, item: CatalogItem) -> CatalogItem:
+        """The tool as its connector declares it to the person who calls it now.
+
+        The catalog that everybody reads holds no word of one person, so there an
+        unproven tool of such a connector counts as destructive (R101.27).
+        """
+        if item.unproven_floor is None:
+            return item
+        effects = await self._own_effects(item.server or "")
+        return item if effects is None else as_declared_to(item, effects)
 
     async def held_tool(
         self, server: str, tool: str, **options: Any

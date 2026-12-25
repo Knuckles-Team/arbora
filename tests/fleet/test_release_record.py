@@ -31,7 +31,12 @@ from scion_sdk.runner.provisioning import verify_release
 from scion_sdk.runner.release_pins import MedullaReleasePins
 
 from arbora.fleet.onboarding_capture import FleetEndpoint
-from arbora.fleet.release_record import PackageIndex, ReleaseReads, ReleaseRecorder
+from arbora.fleet.release_record import (
+    PackageIndex,
+    ReleaseReads,
+    ReleaseRecorder,
+    ReleaseRecordRefused,
+)
 from tests.fleet.test_fleet_onboarding import (
     _HEAD_CATALOG,
     ALPHA,
@@ -532,3 +537,93 @@ async def test_a_failed_read_of_releases_refuses_each_that_asked() -> None:
         *(reads.read(Client(), "g", n) for n in ("a", "b")), return_exceptions=True
     )
     assert [type(answer) for answer in answers] == [ConnectionError] * 2
+
+
+class _Engine:
+    """Decides a release as the engine does: it looks first and writes afterwards."""
+
+    def __init__(self) -> None:
+        self.held: dict[str, Any] = {}
+        self.sent = 0
+
+    async def send(self, request: dict[str, Any]) -> None:
+        self.sent += 1
+        name = f"{request['repo']}:{request['version']}"
+        seen = self.held.get(name)
+        await asyncio.sleep(0.01)
+        if seen is None and name in self.held:
+            raise ReleaseRecordRefused("RELEASE_SEALED")
+        if self.held.setdefault(name, request) != request:
+            raise ReleaseRecordRefused("RELEASE_VERSION_TAKEN")
+
+
+async def _nothing(_source: Any) -> None:
+    return None
+
+
+def _all_at_once(parties: int) -> Any:
+    """The last step before the write, which all reach before one goes on."""
+    barrier = asyncio.Barrier(parties)
+
+    async def reached(_source: Any) -> None:
+        await barrier.wait()
+
+    return reached
+
+
+@pytest.mark.spec("ARBORA-HOST-R037.6")
+async def test_connectors_of_one_release_share_its_one_record(tmp_path: Path) -> None:
+    wheel, engine = build_wheel(tmp_path), _Engine()
+    with serving(FakeIndex(wheel)) as index:
+        recorder = ReleaseRecorder(PackageIndex(index.url))
+        served = wheel_release_evidence(wheel)
+        one = [recorder.record(served, engine.send, _nothing) for _ in range(35)]
+        gives_up, *others = [asyncio.ensure_future(each) for each in one]
+        await asyncio.sleep(0)
+        gives_up.cancel()
+        reports = await asyncio.gather(*others)
+    release = f"release:{DISTRIBUTION}:{VERSION}"
+    assert reports == [{"state": "recorded", "release": release}] * 34
+    assert (engine.sent, len(index.hits), recorder.running) == (1, 2, {})
+
+
+@pytest.mark.spec("ARBORA-HOST-R037.6")
+async def test_a_refused_release_is_tried_again_by_the_next_that_asks(
+    tmp_path: Path,
+) -> None:
+    wheel, engine = build_wheel(tmp_path), _Engine()
+    served = wheel_release_evidence(wheel)
+    with serving(FakeIndex(wheel)) as index:
+        recorder = ReleaseRecorder(PackageIndex("http://127.0.0.1:9/pypi"))
+        away = [recorder.record(served, engine.send, _nothing) for _ in range(3)]
+        reports = await asyncio.gather(*away)
+        refused_with = {report["code"] for report in reports}
+        assert refused_with == {"RELEASE_INDEX_UNAVAILABLE"}
+        recorder.index = PackageIndex(index.url)
+        done = await recorder.record(served, engine.send, _nothing)
+    assert done["state"] == "recorded"
+
+
+@pytest.mark.spec("ARBORA-HOST-R037.6")
+@pytest.mark.parametrize("same", [True, False], ids=["same", "another"])
+async def test_two_arboras_that_write_one_release_at_once_end_well(
+    tmp_path: Path, same: bool
+) -> None:
+    engine, reached = _Engine(), _all_at_once(2)
+    first = build_wheel(tmp_path)
+    (tmp_path / "other").mkdir()
+    other = build_wheel(tmp_path / "other", b"VALUE = 2\n")
+    with serving(FakeIndex(first)) as one, serving(FakeIndex(other)) as two:
+        wheels = [(one, first), (one, first) if same else (two, other)]
+        both = [
+            ReleaseRecorder(PackageIndex(index.url)).record(
+                wheel_release_evidence(wheel), engine.send, reached
+            )
+            for index, wheel in wheels
+        ]
+        reports = await asyncio.gather(*both)
+    states = sorted(report.get("code", report["state"]) for report in reports)
+    assert states == (
+        ["recorded"] * 2 if same else ["RELEASE_VERSION_TAKEN", "recorded"]
+    )
+    assert engine.sent == 3  # the later one is asked again and compared

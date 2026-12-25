@@ -55,6 +55,8 @@ class _Fleet:
     def __init__(self, tmp_path: Any, monkeypatch: Any) -> None:
         self.item: CatalogItem | None = READ
         self.sent: list[str] = []
+        #: What a person decided about the call; without it only a read may run.
+        self.decision: Any = None
         self.while_opening: Any = lambda: None
         self.declared: Any = READ.annotations
         self.answer: Any = CallToolResult(content=[], is_error=False)
@@ -85,7 +87,7 @@ class _Fleet:
             raise self.answer
         return self.answer
 
-    async def call(self) -> Any:
+    async def call(self, approved: Effect = Effect.READ) -> Any:
         async def tool(*_args: Any) -> CatalogItem | None:
             return self.item
 
@@ -112,7 +114,12 @@ class _Fleet:
             direct=True,
         )
         return await gateway.call(
-            caller, "one", "read", {}, expected_effect=Effect.READ
+            caller,
+            "one",
+            "read",
+            {},
+            expected_effect=approved,
+            fleet_decision=self.decision,
         )
 
 
@@ -228,6 +235,37 @@ async def test_a_waiting_call_goes_on_when_the_proof_only_confirms_it(
     fleet.while_opening = proof_arrives
     with nullcontext() if sent else pytest.raises(FleetRefusal):
         await fleet.call()
+    assert fleet.sent == sent
+
+
+@pytest.mark.parametrize("changes", ["before the call", "while it waits"])
+@pytest.mark.parametrize(
+    ("approved", "now", "sent"),
+    [
+        (Effect.DESTRUCTIVE, "read", ["read"]),
+        (Effect.DESTRUCTIVE, "write", ["read"]),
+        (Effect.WRITE, "destructive", []),
+        (Effect.DESTRUCTIVE, "admin", []),
+    ],
+)
+@pytest.mark.usefixtures("stdio_fleet_authority")
+async def test_an_approval_covers_a_milder_effect_and_no_stricter_one(
+    fleet, approved: Effect, now: str, sent: list[str], changes: str
+) -> None:
+    """The connector declares another effect to the person than when they approved."""
+
+    def declares() -> None:
+        fleet.item = replace(READ, effect_override=now)
+
+    fleet.decision = object()
+    fleet.item = replace(READ, effect_override=approved.value)
+    if changes == "while it waits":
+        fleet.while_opening = declares
+    else:
+        declares()
+    refused = pytest.raises((FleetRefusal, RuntimeError))
+    with nullcontext() if sent else refused:
+        await fleet.call(approved)
     assert fleet.sent == sent
 
 

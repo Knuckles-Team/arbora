@@ -102,10 +102,6 @@ __all__ = [
 #: like the preview plans; a restart or expiry requires a fresh approval.
 
 
-#: ``manage`` operations that mount fleet servers/tools ahead of use and
-#: release them again.
-FLEET_LOAD_ACTION = "fleet.load"
-FLEET_UNLOAD_ACTION = "fleet.unload"
 #: ``manage`` operation that approves one approval-required operation for the
 #: caller's session (see :func:`_operation_approved`).
 APPROVE_ACTION = "approve"
@@ -115,9 +111,6 @@ LAKEHOUSE_STATUS_ACTION = "lakehouse_status"
 #: the fleet catalog, fleet health, and operation descriptions.
 FIND_ACTIONS = ("capabilities", "tools", "catalog", "status", DESCRIBE_ACTION)
 _FIND_TOP_K = 8
-#: Request bounds on fleet operations (the retired load_tools/unload_tools
-#: meta-tools' safety boundary).
-_FLEET_LIST_LIMITS = MappingProxyType({"tools": 128, "servers": 32})
 
 #: Operations a verb serves beside the generated manifest.
 _HOST_ACTIONS: Mapping[str, tuple[str, ...]] = MappingProxyType(
@@ -125,8 +118,6 @@ _HOST_ACTIONS: Mapping[str, tuple[str, ...]] = MappingProxyType(
         "find": FIND_ACTIONS,
         "manage": (
             APPROVE_ACTION,
-            FLEET_LOAD_ACTION,
-            FLEET_UNLOAD_ACTION,
             LAKEHOUSE_STATUS_ACTION,
         ),
     }
@@ -339,15 +330,6 @@ async def _governed(
     return {"executed": True, "action": op_id, "result": await run()}
 
 
-def _bounded_names(params: dict[str, Any], key: str) -> list[str]:
-    names = params.get(key) or []
-    if not isinstance(names, list) or len(names) > _FLEET_LIST_LIMITS[key]:
-        raise ValueError(
-            f"params.{key} must be a list of at most {_FLEET_LIST_LIMITS[key]} names"
-        )
-    return [str(name) for name in names]
-
-
 async def _find(
     caches: HostCaches, mcp: Any, action: str, params: dict[str, Any], intent: str
 ) -> Any:
@@ -374,40 +356,6 @@ async def _find(
             include_tools=bool(params.get("include_tools", True)),
         )
     return mux.status_snapshot()
-
-
-async def _fleet_load(mcp: Any, params: dict[str, Any], execute: bool) -> Any:
-    """``manage(action="fleet.load")``: mount fleet servers/tools ahead of use."""
-    tools = _bounded_names(params, "tools")
-    servers = _bounded_names(params, "servers")
-
-    async def _run() -> Any:
-        mux = _fleet_mux(mcp)
-        mux.require_capability("delegate")
-        mounted, available, failed = await mux.resolve_and_mount(
-            tools=tools or None, servers=servers or None
-        )
-        return {"mounted": mounted, "available": available, "failed": failed}
-
-    arguments = {"tools": tools, "servers": servers}
-    return await _governed(
-        "manage", FLEET_LOAD_ACTION, arguments, params, execute, _run
-    )
-
-
-async def _fleet_unload(mcp: Any, params: dict[str, Any], execute: bool) -> Any:
-    """``manage(action="fleet.unload")``: release mounted fleet tools."""
-    tools = _bounded_names(params, "tools")
-
-    async def _run() -> Any:
-        mux = _fleet_mux(mcp)
-        mux.require_capability("delegate")
-        released = [name for name in tools if mux.forget_tool(name) is not None]
-        return {"released": released}
-
-    return await _governed(
-        "manage", FLEET_UNLOAD_ACTION, {"tools": tools}, params, execute, _run
-    )
 
 
 async def _approve(
@@ -675,8 +623,6 @@ async def _host_dispatch(
 
     handlers: dict[tuple[str, str], Callable[..., Awaitable[Any]]] = {
         ("manage", APPROVE_ACTION): partial(_approve, caches.intent),
-        ("manage", FLEET_LOAD_ACTION): _fleet_load,
-        ("manage", FLEET_UNLOAD_ACTION): _fleet_unload,
     }
     handler = handlers.get((verb, action))
     if handler is not None:

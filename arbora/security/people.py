@@ -332,6 +332,8 @@ class DirectoryPeople:
         self._asking: dict[str, asyncio.Future[tuple[str, bool]]] = {}
         self._new: deque[float] = deque()
         self._limiting: set[str] = set()
+        #: The clients whose scopes were compared with arbora's rights once.
+        self._compared: set[str] = set()
         self._old_rights_said = False
         self._noted: set[tuple[str, str, str]] = set()
         #: Roles before a change whose audit entry could not be written yet.
@@ -831,7 +833,7 @@ class DirectoryPeople:
         from .token_rights import names_only_pages
 
         key = (person.principal_id, client_of(claims), sign_in_of(claims))
-        if key in self._noted or not names_only_pages(actor.roles):
+        if key in self._noted or not names_only_pages(*_said(actor, claims)):
             return
         roles = ",".join(sorted(person.roles))
         await self._ask(
@@ -853,11 +855,44 @@ class DirectoryPeople:
             EDITOR_CLAIM,
         )
 
-    def _report_limit(self, client: str, left: int, held: int) -> None:
+    @staticmethod
+    def _name_unknown(client: str, scopes: tuple[str, ...]) -> None:
+        """Name the scopes that limit people although arbora knows no such right."""
+        from .token_rights import unknown_rights
+
+        if unknown := [name[:80] for name in unknown_rights(scopes)[:5]]:
+            logger.warning(
+                "tokens of the client %r carry scopes in the form of a right that arbora "
+                "does not know: %s. They count as a limit. Take them out of the client, "
+                "or name rights of arbora",
+                client,
+                unknown,
+            )
+
+    def _name_resembling(self, client: str, scopes: tuple[str, ...]) -> None:
+        """Say once for each client that a scope looks like a right and is none."""
+        from .token_rights import resembling_rights
+
+        if client in self._compared or len(self._compared) >= _MAX_HELD:
+            return
+        self._compared.add(client)
+        if alike := [name[:80] for name in resembling_rights(scopes)[:5]]:
+            logger.warning(
+                "tokens of the client %r carry %s. Each looks like a right of arbora but "
+                "is none, so it limits nobody. Write it with a colon to limit people",
+                client,
+                alike,
+            )
+
+    def _report_limit(
+        self, client: str, left: int, held: int, scopes: tuple[str, ...]
+    ) -> None:
         """Say once for each client that its tokens open less than the person may do."""
+        self._name_resembling(client, scopes)
         if left >= held or client in self._limiting or len(self._limiting) >= _MAX_HELD:
             return
         self._limiting.add(client)
+        self._name_unknown(client, scopes)
         logger.info(
             "tokens of the client %r limit people: %d of %d rights are left. Such a token "
             "names single rights of arbora, or its client is not in %s",
@@ -872,10 +907,12 @@ class DirectoryPeople:
     ) -> ActorContext:
         from .token_rights import effective_scopes, role_names
 
+        stated, roles = _said(actor, claims)
         scopes = effective_scopes(
-            person.scopes, actor.roles, trusted=self._sets_roles(claims)
+            person.scopes, stated, trusted=self._sets_roles(claims), roles=roles
         )
-        self._report_limit(client_of(claims), len(scopes), len(set(person.scopes)))
+        held = len(set(person.scopes))
+        self._report_limit(client_of(claims), len(scopes), held, stated)
         return dataclasses.replace(
             actor,
             actor_id=person.principal_id,
@@ -887,6 +924,16 @@ class DirectoryPeople:
             groups=tuple(person.groups),
             verified_service=False,
         )
+
+
+def _said(
+    actor: ActorContext, claims: Mapping[str, Any]
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """The scopes of the token, and apart from them its roles and groups."""
+    from .identity import token_scopes
+
+    scopes = token_scopes(claims)
+    return scopes, tuple(role for role in actor.roles if role not in scopes)
 
 
 class PeopleSlot:

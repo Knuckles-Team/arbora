@@ -50,7 +50,7 @@ from arbora.fleet.server_class import (
     tool_needs_approval,
 )
 from arbora.fleet.server_registry import ServerRegistration, registry_view
-from arbora.fleet.settled_effects import with_settled_effects
+from arbora.fleet.settled_effects import ask_until_settled, with_settled_effects
 
 VerifiedRead = Callable[[], Awaitable[Any]]
 LiveRead = Callable[[], Awaitable[Mapping[str, Mapping[str, Any]]]]
@@ -497,8 +497,10 @@ def _restore_packs(
 def _live_effect(item: CatalogItem, probe: Mapping[str, Mapping[str, Any]]) -> str:
     """What the server declares now for a tool whose row comes from the engine."""
     server = item.server or ""
-    if item.kind != "tool" or probe.get(server, {}).get("tools"):
-        return "read"  # the item itself carries what the server declares
+    info = probe.get(server, {})
+    # The item itself carries what the server declares.
+    if item.kind != "tool" or info.get("tools"):
+        return "read"
     return live_effect(server, item.name)
 
 
@@ -739,11 +741,14 @@ class CombinedFleetSource:
         live: LiveRead,
         sdk: SdkRead,
         on_redeploy: Callable[[str], None] | None = None,
+        asks_alone: Callable[[str], bool] = lambda _server: False,
     ):
         self._verified = verified
         self._live = live
         self._sdk = sdk
         self._on_redeploy = on_redeploy
+        #: Whether a connector is called as the person who asks (ARBORA-FLEET-R021.5).
+        self._asks_alone = asks_alone
         self._digests: dict[str, str] = {}
         self._probed = _ProbedItems()
         self._marked: dict[str, _Marked] = {}
@@ -838,6 +843,7 @@ class CombinedFleetSource:
         known, scopes = self._known_packs(snapshot, merged, packs)
         known = raised(known, damaged.asking(merged, stored))
         effects = with_settled_effects(merged, known)
+        ask_until_settled(merged, self._asks_alone)
         self._marked = _mark_unproven(merged, probe, effects, self._marked)
         marked = map(operator.itemgetter(3), self._marked.values())
         note_damaged(damaged)

@@ -10,6 +10,7 @@
 - Without sign-in you sign in at the web interface with `arbora open`, and your confirmation of a plan is its approval, also for an action that can not be undone. What an agent run asks for waits for your decision on the page. Before, the page refused everybody and such a call waited for an approver who does not exist.
 - A connector on a network port can demand a key of every caller. Name the setting with the key in the connector's entry as `listener_key_ref`; arbora sends it to this address only. A missing or wrong key refuses this one connector and is shown in `fleet.servers`.
 - An approved call that can not be undone now runs on a connector without an identity of its own. Arbora signs the approval for this one call. For a connector that arbora starts there is nothing to set; a connector on a port names the setting with the shared key as `voucher_key_ref`.
+- An approval of a connector call holds when the connector then states a milder effect for the tool. A stricter effect, other arguments or another definition still ask again.
 - `arbora-identity bypass` also covers a connector tool that destroys. Arbora says to the connector that nobody looked at the call, and judges the person, the session, the client, the time and the tool again when the call leaves. Money is never covered.
 - A run that arbora does for you (an agent, a plan, a process, a workflow) no longer holds your right to decide or read approvals, also when you signed in at a provider. You decide them yourself as before.
 - A connector call that was refused before it began answers `CHILD_NOT_EXECUTED`. When a connector on a pipe or on a port gives no readable answer to a call that may change something, the answer is `INDETERMINATE` and no longer `UNAVAILABLE` or `CHILD_REFUSED`. This also holds for an error page of a proxy and for a protocol error of the connector. A tool can not claim itself that it was not executed. The answer names the server, the tool and the audit reference to check with.
@@ -237,6 +238,13 @@
 
 ### Security
 
+- A token whose scopes name only rights of another program, for example `read:reports` or `payments.read`, now opens no operation. Before, arbora ignored such a scope and the person had all rights of their role. Before you upgrade, look at the scopes of the client that signs people in. Take scopes of other programs away from it, or let the token also name arbora's rights, for example `kg:read`. The log names the client and the scope. Scopes of the sign-in and single words such as `access` limit nobody. See `docs/identity.md`.
+- A connector that is called with the person's own login gets a connection of its own for each call. Before, one shared connection could carry the login of the person who opened it, so another person's call reached the connector under that name.
+- What such a connector lists for one person is shown to nobody else. The shared catalog shows it from its pack, so a connector of this kind is listed once its pack is admitted. Its own page asks it live, each time. A connector that does not answer within 3 seconds is named as slow and holds no page.
+- Until the release of such a connector is proven, each of its tools counts as destructive in the catalog. A call is judged by what the connector declares to the caller and by its last proven pack, the stricter of the two. This lasts until the pack of a newly proven release is imported.
+- An approval for a stricter effect stays valid when the connector declares a milder one before the call.
+- An answer of a connector counts also when the connection does not close cleanly afterwards. Before, a finished change could look failed and be sent again.
+- The settings `MCP_ALWAYS_LOAD` and `MCP_ALWAYS_LOAD_TOOLS` are gone. Nothing read them. Remove them from your configuration.
 - A call that is repeated on a new connection, a read of a prompt or a resource and a request about a running task ask the engine directly before they are sent whether the connector is still allowed.
 - A confirmed tool of a connector without a proven release asks again when its description or its input schema changes.
 - The reason why a connector is out of service is shown only to who may use it. Everybody else gets the answer for an unknown tool.

@@ -196,6 +196,8 @@ class ConfiguredView(ServerRegistryView):
         #: effects of the pack before for one that is being replaced.
         self.settled: set[str] = set()
         self.held_effects: dict[str, Mapping[str, str]] = {}
+        #: The release evidence of the pack that came through last, for each connector.
+        self.settled_release: dict[str, str] = {}
         #: The scopes that each of these packs asks of a caller, where they are known.
         self.pack_scopes: Mapping[str, frozenset[str]] = {}
         #: The connectors that are not served because of a damaged record, each with the

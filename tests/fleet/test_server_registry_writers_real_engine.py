@@ -28,8 +28,13 @@ from tests.access.test_governance_writers_real_engine import (
     _engine_process,
     _registry,
 )
+from tests.test_real_boot import HEAVY_BOOT_TEST_TIMEOUT_S
 
-pytestmark = pytest.mark.spec("ARBORA-FLEET-R101.17")
+pytestmark = [
+    pytest.mark.real_boot,
+    pytest.mark.timeout(HEAVY_BOOT_TEST_TIMEOUT_S),
+    pytest.mark.spec("ARBORA-FLEET-R101.17"),
+]
 
 Send = Callable[[str, dict[str, Any]], Awaitable[Any]]
 KEPT = "fleet-server:files-mcp"
