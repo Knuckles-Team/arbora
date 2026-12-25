@@ -186,3 +186,15 @@ async def test_each_question_stands_as_it_is_now(
     assert "mail/send" in texts[1] and words in texts[1]
     # Only an approved call that was not sent is offered for sending.
     assert ("plan_ref" in texts[1]) is (state is QuestionState.APPROVED)
+
+
+async def test_a_record_that_can_not_be_read_stops_no_conversation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def unread(*_given: Any) -> Any:
+        raise RuntimeError("the engine has no answer about the calls of a run")
+
+    monkeypatch.setattr(run_history, "calls_of", unread)
+    asked = _item("a", 1, metadata={QUESTIONS_KEY: [_QUESTION]})
+    texts = await _texts(_history([asked], QuestionState.SENT))
+    assert "ended: unknown. Do not send it again" in texts[1]

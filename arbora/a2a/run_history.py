@@ -247,14 +247,25 @@ class RunHistory:
         parts = artifacts[0].parts if artifacts else ()
         return "".join(part.text for part in parts) or _NO_TEXT
 
+    async def _calls(self, item: Mapping[str, Any]) -> list[dict[str, Any]]:
+        """The calls of an earlier run; none when its record can not be read.
+
+        A sent call then reads as "ended: unknown". One old record stops no conversation.
+        """
+        run_id = _run_id_of(item)
+        try:
+            return await asyncio.to_thread(calls_of, self._engine(), item, run_id)
+        except Exception:
+            logger.warning("the calls of run %s are not known", run_id, exc_info=True)
+            return []
+
     async def _asked(self, session: Any, item: Mapping[str, Any]) -> list[str]:
         states = await states_of(self._questions(), session, item)
         if not states:
             return []
         calls: list[dict[str, Any]] = []
         if any(state is QuestionState.SENT for _one, state in states):
-            engine = self._engine()
-            calls = await asyncio.to_thread(calls_of, engine, item, _run_id_of(item))
+            calls = await self._calls(item)
         return ["\n".join([_NOW, *(_line(one, state, calls) for one, state in states)])]
 
 
