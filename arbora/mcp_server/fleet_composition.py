@@ -379,6 +379,7 @@ def bind_fleet_gateway(
         policy_check=policy_check,
         always_ask=lambda server: always_ask(server, services.config),
         payment_server=lambda server: is_payment_server(server, services.config),
+        payment_servers=lambda: services.config.fleet_payment_servers,
     )
     mux.tasks.refusal_of = ops.server_refusal
     late.bind(gateway, ops, reader)

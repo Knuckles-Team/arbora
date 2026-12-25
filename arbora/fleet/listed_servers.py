@@ -5,11 +5,21 @@
 
 from __future__ import annotations
 
+import logging
+from collections.abc import Iterable
 from typing import Any, Literal
 
 from arbora.api.invoke.action_class import DIRECT_CALL_REQUIRED
 
-__all__ = ["always_ask", "is_payment_server", "require_direct"]
+__all__ = [
+    "always_ask",
+    "is_payment_server",
+    "require_direct",
+    "unregistered_payment_servers",
+    "warn_of_unregistered",
+]
+
+logger = logging.getLogger(__name__)
 
 Level = Literal["all", "changes", ""]
 
@@ -26,6 +36,23 @@ def is_payment_server(server: str, config: Any) -> bool:
     """Whether the operator says that ``server`` moves money; unreadable counts as yes."""
     named = getattr(config, "fleet_payment_servers", None)
     return not isinstance(named, list) or server in named
+
+
+def unregistered_payment_servers(named: Iterable[str]) -> list[str]:
+    """The names in ``FLEET_PAYMENT_SERVERS`` that belong to no server, so guard none."""
+    from arbora.fleet.server_registry import registered_names
+
+    known = registered_names()
+    return sorted(set(named) - known) if known else []
+
+
+def warn_of_unregistered(named: Iterable[str]) -> None:
+    """Say it at the start: a mistyped name leaves its server without the rule."""
+    unknown = unregistered_payment_servers(named)
+    if unknown:
+        logger.warning(
+            "FLEET_PAYMENT_SERVERS names no registered server: %s", ", ".join(unknown)
+        )
 
 
 def require_direct(server: str, level: str, *, direct: bool) -> None:

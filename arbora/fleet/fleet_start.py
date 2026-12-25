@@ -12,7 +12,7 @@ import contextlib
 import logging
 import threading
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Iterable
 from functools import partial
 from typing import Any
 
@@ -33,6 +33,7 @@ from arbora.fleet.evidence_first import (
 )
 from arbora.fleet.first_answer_machine import AnswerEvent, AnswerState, FirstAnswers
 from arbora.fleet.handed_packs import HandedPacks
+from arbora.fleet.listed_servers import warn_of_unregistered
 from arbora.fleet.listener_key import key_refused, take_replaced_key
 from arbora.fleet.reachable_address import ALLOW_HOST, server_refusal
 from arbora.fleet.release_proof import (
@@ -558,6 +559,7 @@ def start_configured_fleet(
     *,
     action_policies: Any,
     arbora_start: ArboraStart,
+    payment_servers: Iterable[str] = (),
 ) -> FleetStart:
     """Read the records, then shake hands with every server; all of it on a thread.
 
@@ -586,7 +588,9 @@ def start_configured_fleet(
 
     def read_records() -> bool:
         with use_actor(session.actor), use_session(session):
-            return bind_and_apply_registry(engine, session, multiplexer)
+            read = bind_and_apply_registry(engine, session, multiplexer)
+        warn_of_unregistered(payment_servers)
+        return read
 
     async def settle(name: str) -> bool:
         with use_actor(session.actor), use_session(session):

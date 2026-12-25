@@ -12,11 +12,14 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any
 
+from arbora.core.call_texts import told_by
 from arbora.core.tool_names import row_of
+from arbora.core.tool_words import DOCUMENT_KIND
 
 __all__ = [
     "asks_as_money",
     "asks_or_refuses",
+    "books_a_document",
     "orders_or_transfers",
     "is_stop",
     "moves_nothing",
@@ -80,6 +83,13 @@ _RELEASED: Mapping[str, _Tool] = MappingProxyType(
 )
 
 
+#: The kinds of ERPNext document that move no money and lead none elsewhere. Every other
+#: kind counts as a payment: a loan, a bank account and a script pay as well.
+_HARMLESS_DOCUMENTS = frozenset(
+    {"Address", "Contact", "Customer", "Event", "Lead", "Note", "ToDo"}
+)
+
+
 #: Tools that do nothing but stop or cancel.
 _BRAKES = frozenset(
     {
@@ -127,6 +137,16 @@ def orders_or_transfers(tool: str) -> bool:
     """Whether the table names the tool as one that places an order or sends money."""
     row = row_of(tool, _RELEASED)
     return row is not None and row.refused
+
+
+def books_a_document(arguments: Any) -> bool:
+    """Whether a tool for any document may pay: each kind that it names has to be harmless.
+
+    A call that names none, or one that is written in another way, counts as a payment.
+    """
+    told = told_by(arguments, everything=True)
+    kinds = [one.value for one in told if one.key in DOCUMENT_KIND | {""}]
+    return not kinds or any(kind not in _HARMLESS_DOCUMENTS for kind in kinds)
 
 
 def is_stop(tool: str, arguments: Any) -> bool:

@@ -10,10 +10,15 @@ import pytest
 
 from arbora.api.registry import Confirm, Effect, PrincipalRule
 from arbora.core.tool_words import named_as_spending, reads_and_spends
-from arbora.fleet import asked_calls, release_proof
+from arbora.fleet import asked_calls, release_proof, server_registry
 from arbora.fleet.asked_calls import AskedCalls
 from arbora.fleet.declarations import Declarations
-from arbora.fleet.listed_servers import is_payment_server
+from arbora.fleet.gateway_ops import FleetGateway
+from arbora.fleet.listed_servers import (
+    is_payment_server,
+    unregistered_payment_servers,
+    warn_of_unregistered,
+)
 from arbora.fleet.server_class import ServerClass
 
 pytestmark = pytest.mark.spec("ARBORA-OPS-R918.72")
@@ -223,6 +228,25 @@ def test_one_tool_for_money_makes_no_payment_system(calls: AskedCalls) -> None:
     assert calls.judged(SHOP, "update_customer", PLAIN, {}) == PLAIN
 
 
+@pytest.mark.parametrize(
+    "tool",
+    [
+        "get_payout",
+        "get_new_subscription",
+        "get_more_credits",
+        "get_wallet_withdrawal",
+        "fetch_transfer",
+    ],
+)
+def test_a_name_that_looks_excuses_no_declared_change(tool: str) -> None:
+    for calls in (_calls(tool), _calls(tool, marked=True)):
+        assert calls.pays(SHOP, tool, {}, Effect.WRITE) is True
+        assert calls.judged(SHOP, tool, PLAIN, {}) == ASKS
+        assert calls.only_a_person(SHOP, tool, False, {}) is True
+        assert calls.pays(SHOP, tool, {}) is False
+        assert calls.judged(SHOP, tool, READ, {}) == READ
+
+
 UNMARKED = ("list_api_keys", "erpnext_get_document", "list_payments", "get_order")
 
 
@@ -245,7 +269,42 @@ SQL = "insert into `tabPayment Entry` values (1)"
         ("erpnext_create_document", {"doctype": "Payment Entry"}, True),
         ("erpnext_create_document", {"doctype": "Journal Entry"}, True),
         ("erpnext_submit_document", {"doctype": "Salary Slip", "name": "1"}, True),
+        ("erpnext_create_document", {"doctype": "Bank Account"}, True),
+        ("erpnext_create_document", {"doctype": "Loan"}, True),
+        ("erpnext_create_document", {"doctype": "Additional Salary"}, True),
+        ("erpnext_create_document", {"doctype": "Employee Advance"}, True),
+        ("erpnext_create_document", {"doctype": "Bank Guarantee"}, True),
+        ("erpnext_create_document", {"doctype": "Server Script"}, True),
+        ("erpnext_create_document", {"doctype": "customer"}, True),
+        ("erpnext_create_document", {"doctype": "\u0421ustomer"}, True),
+        ("erpnext_create_document", {"data": {"city": "Rome"}}, True),
+        ("erpnext_make_mapped_document", {"method": "a.b", "source_name": "1"}, True),
+        ("erpnext_set_value", {"doctype": "Loan", "fieldname": "note"}, True),
         ("erpnext_create_document", {"doctype": "Customer"}, False),
+        ("erpnext_create_document", {"doctype": "ToDo"}, False),
+        (
+            "erpnext_create_document",
+            {"doctype": "Customer", "data": {"iban": "GB82WEST12345698765432"}},
+            False,
+        ),
+        *(
+            (
+                "erpnext_create_document",
+                {"doctype": "Customer", "data": {key: "Payment Entry"}},
+                True,
+            )
+            for key in ("document_type", "voucher_type", "dt", "docType")
+        ),
+        (
+            "erpnext_create_document",
+            {"doctype": "Customer", "docs": json.dumps(json.dumps([{"dt": "Loan"}]))},
+            True,
+        ),
+        (
+            "erpnext_create_document",
+            {"doctype": "Customer", "a": {"b": {"c": {"d": {"e": [[1]]}}}}},
+            True,
+        ),
         (
             "erpnext_update_document",
             {"doctype": "Customer", "name": "Ann", "data": {"city": "Rome"}},
@@ -263,6 +322,13 @@ SQL = "insert into `tabPayment Entry` values (1)"
         ("graphql", {"query": "mutation { noteCreate { id } }"}, False),
         ("execute_sql", {"sql": SQL}, True),
         ("execute_sql", {"sql": "update notes set a = 1"}, False),
+        ("api_request", {"request": "POST /v1/payouts"}, True),
+        ("api_request", {"verb": "POST", "href": "/v1/payouts"}, True),
+        ("api_request", {"method": "POST", "path": "/v1/pay%256futs"}, True),
+        ("api_request", {"method": "POST", "path": "/x", "body": '{"a":'}, True),
+        ("api_request", {"method": "POST", "path": "/x", "dt": "N\u043ete"}, True),
+        ("execute_sql", {"q": "insert into payments values (1)"}, True),
+        ("graphql", {"query": "{ notes { id } }"}, False),
         # Nothing says what these do.
         ("api_request", {"method": "POST"}, True),
         ("execute_sql", {}, True),
@@ -310,3 +376,137 @@ def test_the_setting_is_read_from_the_environment(
 
     monkeypatch.setenv("FLEET_PAYMENT_SERVERS", json.dumps(["shop"]))
     assert RuntimeConfig().fleet_payment_servers == ["shop"]
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [
+        ("run_shell", {"command": "ls"}),
+        ("execute_code", {"code": "1 + 1"}),
+        ("browser_click", {"selector": "#a"}),
+        ("execute_sql", {"query": "delete from notes"}),
+        ("execute_sql", {"query": "select 1; drop table notes"}),
+        ("execute_sql", {"query": "with a as (delete from n returning *) select 1"}),
+        ("execute_sql", {"text": "delete from notes"}),
+        ("list_sql_tables", {"sql": "drop table notes"}),
+        ("api_request", {"request": "POST /v1/notes"}),
+        (
+            "batch_call",
+            {"requests": [{"method": "GET", "path": "/a"}, {"method": "POST"}]},
+        ),
+        ("batch", {"calls": json.dumps([{"tool": "list_x"}, {"tool": "buy"}])}),
+        ("batch_search", {"calls": [{"op": "find"}, {"op": "payout"}]}),
+        ("wallet_tool", {"action": "payout"}),
+        ("get_and_pay", {}),
+        ("list_then_order", {}),
+    ],
+)
+def test_a_tool_for_anything_is_no_read_because_it_says_so(
+    tool: str, arguments: Any
+) -> None:
+    assert _calls(tool).judged(SHOP, tool, READ, arguments) == ASKS
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [
+        ("execute_sql", {"query": "select total from payments"}),
+        ("execute_sql", {"query": "with a as (select 1) select * from a;"}),
+        ("execute_sql", {}),
+        ("spark_list_sql_executions", {"details": "all"}),
+        ("remote_check_ssh", {"host": "a"}),
+        ("list_shell_sessions", {}),
+        ("shop_graphql", {"query": "{ payments { id } }"}),
+        ("get_orders_and_payments", {}),
+        ("find_things", {"type": "invoice"}),
+        ("batch_call", {"requests": [{"method": "GET", "path": "/v1/payouts"}]}),
+    ],
+)
+def test_a_tool_for_anything_that_only_reads_is_believed(
+    tool: str, arguments: Any
+) -> None:
+    calls = _calls(tool)
+    assert calls.judged(SHOP, tool, READ, arguments) == READ
+    assert calls.pays(SHOP, tool, arguments, Effect.READ) is False
+
+
+FACTS = [
+    ({"iban": "x"}, True),
+    ({"to": "GB82 WEST 1234 5698 7654 32"}, True),
+    ({"note": "send it to GB82WEST12345698765432 today"}, True),
+    ({"params": '{"to": "GB82WEST12345698765432"}'}, True),
+    ({"amount": 5, "currency": "eur"}, True),
+    ({"a": {"unit_amount": 5}, "currencyCode": "eur"}, True),
+    ({"amount": "5 EUR"}, True),
+    ({"amount": "\u20ac5"}, True),
+    ({"to": "GB83WEST12345698765432"}, False),
+    ({"amount": 5}, False),
+    ({"amount": 5, "currency": None}, False),
+    ({"price": 5, "currency": "eur"}, False),
+    ({"text": "it costs 5 EUR"}, False),
+]
+
+
+@pytest.mark.parametrize(("arguments", "pays"), FACTS)
+def test_the_facts_of_a_payment_count_whatever_the_tool_is_called(
+    arguments: Any, pays: bool
+) -> None:
+    calls = _calls("store_entry")
+    assert calls.pays(SHOP, "store_entry", arguments, Effect.WRITE) is pays
+    assert calls.judged(SHOP, "store_entry", READ, arguments) == READ
+
+
+@pytest.mark.parametrize(
+    "tool",
+    [
+        "cash_out",
+        "cashout",
+        "debit_account",
+        "give_money",
+        "trade",
+        "place_trade",
+        "collect_dues",
+        "create_mandate",
+        "create_server",
+        "create_instance",
+    ],
+)
+def test_more_words_that_spend(tool: str) -> None:
+    assert _calls(tool).pays(SHOP, tool, {}, Effect.WRITE) is True
+
+
+def _known(monkeypatch: pytest.MonkeyPatch, *names: str) -> None:
+    view = SimpleNamespace(snapshot=lambda: [SimpleNamespace(name=n) for n in names])
+    monkeypatch.setattr(server_registry, "_installed", view)
+
+
+async def test_a_name_that_marks_no_server_is_told(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def status(_caller: Any, **_params: Any) -> dict[str, Any]:
+        return {"children": {}}
+
+    unused: Any = None
+    gateway = FleetGateway(
+        tool_for=unused,
+        policy_check=unused,
+        delegated_call=unused,
+        confirming_tools=unused,
+        payment_servers=lambda: ["shop", "shopp"],
+    )
+    ops = SimpleNamespace(status=status)
+    monkeypatch.setattr(gateway, "_catalog", lambda *_args, **_kwargs: ops)
+    _known(monkeypatch, "shop", "other")
+    told = await gateway.status(object())
+    assert told == {"children": {}, "unregistered_payment_servers": ["shopp"]}
+    warn_of_unregistered(["shop"])
+    assert caplog.text == ""
+    warn_of_unregistered(["shop", "shopp"])
+    assert "names no registered server: shopp" in caplog.text
+
+
+def test_nothing_is_told_before_the_servers_are_known(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _known(monkeypatch)
+    assert unregistered_payment_servers(["shop"]) == []

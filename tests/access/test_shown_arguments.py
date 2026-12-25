@@ -22,8 +22,8 @@ from arbora.access.shown_arguments import (
     shown_plan_arguments,
 )
 from arbora.access.shown_names import SHOWN_NAMES
+from arbora.api.domain.finance.money_operations import MONEY_OPERATIONS
 from arbora.api.invoke.plan import (
-    MONEY_OPERATIONS,
     EgPlanStore,
     PlanBinding,
     bind_plan,
