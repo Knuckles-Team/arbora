@@ -127,6 +127,26 @@ def test_a_sign_that_nobody_sees_is_written_out() -> None:
 
 
 @pytest.mark.spec("ARBORA-OPS-R918.51")
+@pytest.mark.parametrize(
+    "sign", ["\u3164", "\u115f", "\u1160", "\uffa0", "\u2800", "\ufe0f", "\U000e0100"]
+)
+def test_a_letter_that_draws_nothing_is_written_out(sign: str) -> None:
+    assert sign.isprintable()
+    shown = in_plain_signs(f"Bob{sign} \u00c9mile \u5c71")
+    assert shown == f"Bob{json.dumps(sign)[1:-1]} \u00c9mile \u5c71"
+
+
+def test_an_emoji_keeps_its_colour_where_nobody_is_named() -> None:
+    heart = "I \u2764\ufe0f it"
+    written = "I \u2764\\ufe0f it"
+    given = {"text": heart, "to": heart, "note": "Bob\ufe0f 1\ufe0f", heart: "x"}
+    rows = _rows(given)
+    assert (rows["text"], rows["to"]) == (heart, written)
+    assert rows["note"] == "Bob\\ufe0f 1\\ufe0f" and rows[written] == "x"
+    call = call_of({"op_id": "o", "pays": "", "arguments": json.dumps(given)})
+    assert (call.arguments["text"], call.arguments["to"]) == (heart, written)
+
+
 def test_an_action_shows_its_values_without_such_signs() -> None:
     values = json.dumps({"to\u200b": "bob\u202e", "deep": {"a": ["x\u2066", 5]}})
     grant = {"kind": "pay\u200b", "target": "bank\u202e", "params_json": values}

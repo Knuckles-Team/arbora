@@ -334,6 +334,8 @@ class AdmittedTool:
     release: str = ""
     #: The argument paths the tool declares as secret; ``None`` when none could be read.
     secret_arguments: frozenset[str] | None = None
+    #: The argument paths that its accepted pack calls identifiers and no secrets.
+    plain_arguments: frozenset[str] = frozenset()
     #: The argument values that the tool's input schema fixes.
     fixed_values: FixedValues = frozenset()
     #: The digest of what the tool says about itself (:func:`definition_digest`).
@@ -350,6 +352,7 @@ _CHANGED: Mapping[str, str] = MappingProxyType(
         "connection": "the server, its address or its proven release",
         "release": "its proven release",
         "secret_arguments": "the declared secret arguments",
+        "plain_arguments": "the arguments that it calls no secret",
         "fixed_values": "the input schema",
         "definition": "the definition of the tool",
     }
@@ -383,6 +386,7 @@ def _as_admitted(admitted: AdmittedTool, now: AdmittedTool) -> AdmittedTool:
         admitted,
         required_scopes=now.required_scopes,
         secret_arguments=now.secret_arguments,
+        plain_arguments=now.plain_arguments,
         fixed_values=now.fixed_values,
         definition=now.definition,
     )
@@ -554,6 +558,7 @@ def _described(
         connection=connection,
         release=_release_mark(item),
         secret_arguments=getattr(item, "secret_arguments", None),
+        plain_arguments=getattr(item, "plain_arguments", frozenset()),
         fixed_values=fixed_values(getattr(item, "schema", None)),
         definition=bound_definition(item),
     )
@@ -1067,6 +1072,7 @@ class FleetGateway:
             resource_param=getattr(descriptor, "resource_param", None),
             release=descriptor.release,
             secret_arguments=descriptor.secret_arguments,
+            plain_arguments=descriptor.plain_arguments,
             fixed_values=descriptor.fixed_values | target,
             definition=descriptor.definition,
             built_in_rule=self._asked_calls.built_in(

@@ -26,14 +26,17 @@ from scion_sdk.mcp.secret_arguments import (
 
 from arbora.access.fixed_values import FixedValues, is_fixed
 from arbora.access.masked_rows import (
+    LONGEST_READ,
     MASK,
     Masked,
     Row,
+    in_free_text,
     in_plain_signs,
     masked,
     path_of,
     rows_of,
 )
+from arbora.access.payment_words import says_what_is_paid, says_who_or_what
 from arbora.access.rights_tools import changes_of, names_whom
 from arbora.access.shown_configuration import readable_parts, tool_groups
 from arbora.access.shown_names import SHOWN_INSIDE, SHOWN_NAMES
@@ -41,6 +44,10 @@ from arbora.access.shown_targets import names_its_target
 
 __all__ = [
     "LEFT_OUT",
+    "MOST_SHOWN",
+    "PLAIN_ARGUMENTS_META_KEY",
+    "declared_plain_arguments",
+    "in_shown_signs",
     "declared_secret_arguments",
     "is_cut",
     "shown_arguments",
@@ -48,9 +55,25 @@ __all__ = [
 ]
 
 NOT_SHOWN = "[NOT_SHOWN]"
-#: Most arguments one approval item lists, and the longest text it shows of one.
-_MAX_SHOWN = 64
-_MAX_TEXT = 500
+#: The start of a text that is too long, and the longest name of an argument.
+_START = 500
+
+
+@dataclass(frozen=True, slots=True)
+class _Limits:
+    """Most arguments one approval item lists, and the longest text it shows of one."""
+
+    rows: int = 64
+    text: int = _START
+
+
+_ORDINARY = _Limits()
+#: Nobody can approve a payment of which a text is cut, so its item holds each one whole.
+_OF_A_PAYMENT = _Limits(rows=256, text=LONGEST_READ)
+#: What the item of a payment may hold, in bytes as the engine stores it: its record takes
+#: 64 KiB with everything else in it. An own operation also stores its sealed arguments.
+MOST_SHOWN = 48 * 1024
+_MOST_SHOWN_OWN = 16 * 1024
 _CUT = " more characters not shown]"
 #: The name under which an item says how many arguments it leaves out.
 LEFT_OUT = "..."
@@ -66,14 +89,34 @@ _UPSTREAM = "scion/upstream"
 #: A tool that states its consequences, an empty list included, is built with a contract
 #: that has secret arguments, so without that list it has none.
 _CONSEQUENCES = "scion/consequences"
+#: The arguments that are identifiers and no secrets, whatever they are called. A tool
+#: that says so is built with that contract as well.
+PLAIN_ARGUMENTS_META_KEY = "scion/plainArguments"
 
 
-def _declaration(secret: Any, consequences: Any) -> frozenset[str] | None:
-    if secret is None and isinstance(consequences, list):
-        return frozenset()
-    if isinstance(secret, list) and all(isinstance(p, str) and p for p in secret):
-        return frozenset(secret)
+def _paths(said: Any) -> frozenset[str] | None:
+    """A declared list of argument paths, or ``None`` when it is not one."""
+    if isinstance(said, list) and all(isinstance(p, str) and p for p in said):
+        return frozenset(said)
     return None
+
+
+def _declaration(secret: Any, consequences: Any, plain: Any) -> frozenset[str] | None:
+    known = isinstance(consequences, list) or _paths(plain) is not None
+    return frozenset() if secret is None and known else _paths(secret)
+
+
+def declared_plain_arguments(body: Any) -> frozenset[str]:
+    """The argument paths that the pack's ``body`` of a tool calls identifiers.
+
+    They name something and hold no secret, whatever they are called
+    (ARBORA-OPS-R918.18.1). A path that is also declared secret is none, and a tool that a
+    connector only passes on has none.
+    """
+    secret = declared_secret_arguments(body, body=True)
+    if secret is None:
+        return frozenset()
+    return (_paths(body.get("plain_arguments")) or frozenset()) - secret
 
 
 def declared_secret_arguments(source: Any, *, body: bool) -> frozenset[str] | None:
@@ -85,9 +128,15 @@ def declared_secret_arguments(source: Any, *, body: bool) -> frozenset[str] | No
     if not isinstance(source, Mapping) or _UPSTREAM in source:
         return None
     if body:
-        return _declaration(source.get("secret_arguments"), source.get("consequences"))
+        return _declaration(
+            source.get("secret_arguments"),
+            source.get("consequences"),
+            source.get("plain_arguments"),
+        )
     return _declaration(
-        source.get(SECRET_ARGUMENTS_META_KEY), source.get(_CONSEQUENCES)
+        source.get(SECRET_ARGUMENTS_META_KEY),
+        source.get(_CONSEQUENCES),
+        source.get(PLAIN_ARGUMENTS_META_KEY),
     )
 
 
@@ -123,14 +172,15 @@ def _with_kind(given: Any, path: tuple[Any, ...], shown: Any) -> Any:
     return f"{MASK} {_kind(given)}"
 
 
-def _bounded(value: Any) -> Any:
-    if not isinstance(value, str) or len(value) <= _MAX_TEXT:
+def _bounded(value: Any, longest: int) -> Any:
+    if not isinstance(value, str) or len(value) <= longest:
         return value
-    return _head(value, str(len(value) - _MAX_TEXT))
+    return _start(value)
 
 
-def _head(text: str, more: str) -> str:
-    return f"{text[:_MAX_TEXT]} [{more}{_CUT}"
+def _start(text: str, unread: int = 0) -> str:
+    """The start of ``text``, and how many characters are missing with the unread ones."""
+    return f"{text[:_START]} [{len(text) - _START + unread}{_CUT}"
 
 
 def is_cut(shown: Any) -> bool:
@@ -149,26 +199,32 @@ class _Listed:
     name: str
     value: Any
     #: Makes the row that a person reads; ``None`` when ``value`` can stand as it is.
-    show: Callable[[], tuple[str, Any]] | None = None
+    show: Callable[[int], tuple[str, Any]] | None = None
 
-    def row(self) -> tuple[str, Any]:
-        name, value = (self.name, _bounded(self.value))
+    def row(self, longest: int) -> tuple[str, Any]:
+        name, value = (self.name, _bounded(self.value, longest))
         if self.show is not None:
-            name, value = self.show()
-        return in_plain_signs(_bounded(name)), _plain_value(value)
+            name, value = self.show(longest)
+        return in_plain_signs(_bounded(name, _START)), in_shown_signs(name, value)
 
 
-def _plain_value(value: Any) -> Any:
-    return in_plain_signs(value) if isinstance(value, str) else value
+def in_shown_signs(name: str, value: Any) -> Any:
+    """``value`` of the argument ``name`` without a sign that nobody sees."""
+    if not isinstance(value, str):
+        return value
+    # Who gets what is compared sign by sign, so there not even an emoji hides one.
+    return {True: in_plain_signs, False: in_free_text}[says_who_or_what(name)](value)
 
 
-def _read_row(given: Any, of: Masked, row: Row, prefix: str) -> tuple[str, Any]:
-    path, shown, long = of.shown(row)
+def _read_row(
+    given: Any, of: Masked, row: Row, prefix: str, longest: int
+) -> tuple[str, Any]:
+    path, shown, more = of.shown(row)
     # The mask of a key is no key of the arguments, so the kind is read by the old path.
     kept = _with_kind(given, row.path[: len(path)], shown)
-    # Of a text that was not read to its end nobody counts the rest.
-    value = _head(str(kept), "Many") if long else _bounded(kept)
-    return prefix + path_of(path), value
+    return prefix + path_of(path), _start(kept, more) if more else _bounded(
+        kept, longest
+    )
 
 
 def _hidden(value: Any, prefix: str = "") -> Iterator[_Listed]:
@@ -178,12 +234,15 @@ def _hidden(value: Any, prefix: str = "") -> Iterator[_Listed]:
 
 
 def _values(
-    given: Mapping[str, Any], paths: Collection[str] = (), prefix: str = ""
+    given: Mapping[str, Any],
+    paths: Collection[str] = (),
+    prefix: str = "",
+    plain: Collection[str] = (),
 ) -> Iterator[_Listed]:
     """Each value of ``given``, masked where it is secret."""
     if not given:
         return
-    of = Masked(given, paths)
+    of = Masked(given, paths, plain)
     if not of.readable:
         yield from _hidden(given, prefix)
         return
@@ -239,23 +298,28 @@ def _hidden_row(_given: Any, _of: Masked, row: Row) -> _Listed:
     return _Listed(_ARGUMENTS + row.name, NOT_SHOWN)
 
 
-def _call_values(
-    params: Mapping[str, Any],
-    secret_paths: Collection[str] | None,
-    fixed: FixedValues,
-) -> Iterator[_Listed]:
+@dataclass(frozen=True, slots=True)
+class _Said:
+    """What the called tool says about its arguments."""
+
+    secret: Collection[str] | None
+    fixed: FixedValues
+    plain: Collection[str]
+
+
+def _call_values(params: Mapping[str, Any], said: _Said) -> Iterator[_Listed]:
     """What an approver may read of a connector call; the rest is listed by name only."""
     for name in ("server", "tool"):
         yield _Listed(name, params.get(name))
     given = params.get("arguments")
     if not isinstance(given, Mapping):
         return
-    if secret_paths is None:
-        yield from _undeclared_rows(str(params.get("tool")), given, fixed)
+    if said.secret is None:
+        yield from _undeclared_rows(str(params.get("tool")), given, said.fixed)
     elif not given:
         yield _Listed("arguments", {})
     else:
-        yield from _values(given, secret_paths, _ARGUMENTS)
+        yield from _values(given, said.secret, _ARGUMENTS, said.plain)
 
 
 def _own_values(op_id: str, params: Mapping[str, Any]) -> Iterator[_Listed]:
@@ -324,9 +388,14 @@ class _Counted:
             yield row
 
 
-def _ranked(tool: str) -> Callable[[_Listed], tuple[Any, ...]]:
+def _ranked(tool: str, *, pays: bool) -> Callable[[_Listed], tuple[Any, ...]]:
     """The order for the rows of ``tool``, which is looked up once and not for each row."""
-    return partial(_rank, tool=tool, changes=changes_of(tool) is not None)
+    first = {True: says_what_is_paid, False: _is_none}[pays]
+    return partial(_rank, tool=tool, changes=changes_of(tool) is not None, first=first)
+
+
+def _is_none(_name: str) -> bool:
+    return False
 
 
 def _says_whom(row: _Listed, tool: str) -> bool:
@@ -335,8 +404,8 @@ def _says_whom(row: _Listed, tool: str) -> bool:
 
 
 def _rank(
-    row: _Listed, tool: str, *, changes: bool
-) -> tuple[bool, bool, bool, bool, bool, str]:
+    row: _Listed, tool: str, *, changes: bool, first: Callable[[str], bool]
+) -> tuple[bool, bool, bool, bool, bool, bool, str]:
     """Where a row stands; the order of the arguments in the request does not count.
 
     The text is bounded, so who gets which right comes first, then a value that can be
@@ -347,6 +416,7 @@ def _rank(
     return (
         name not in ("server", "tool", "note"),
         not (changes and _says_whom(row, tool)),
+        not first(name),
         value == NOT_SHOWN,
         "[" in name,
         name.startswith(_EFFECTS),
@@ -359,23 +429,47 @@ def shown_plan_arguments(
     params: Mapping[str, Any],
     secret_paths: Collection[str] | None,
     fixed: FixedValues = frozenset(),
+    *,
+    plain: Collection[str] = (),
+    pays: bool = False,
 ) -> str:
     """The arguments of one plan as text: each name, and the value where it may be shown.
 
     A connector call shows its server and tool, and its other values when the tool's
     declaration was read; without one only the values that the tool's schema fixes. An operation of arbora shows the values of the closed lists
     ``SHOWN_NAMES`` and ``SHOWN_INSIDE``; of everything else the approver reads the name and that it is hidden.
+
+    The item of a call that ``pays`` holds longer texts and more values, as long as they
+    fit into the engine's record; else it is shortened like any other and says so.
     """
+    said = _Said(secret_paths, fixed, plain)
+    if not pays:
+        return _item(op_id, params, said, _ORDINARY)
+    text = _item(op_id, params, said, _OF_A_PAYMENT, pays=True)
+    most = MOST_SHOWN if op_id == _FLEET_CALL else _MOST_SHOWN_OWN
+    size = len(json.dumps(text, ensure_ascii=False).encode())
+    if size <= most:
+        return text
+    rows = json.loads(_item(op_id, params, said, _ORDINARY, pays=True))
+    rows[LEFT_OUT] = f"{size} bytes to show, and at most {most} can be shown"
+    return json.dumps(rows, ensure_ascii=False)
+
+
+def _item(
+    op_id: str,
+    params: Mapping[str, Any],
+    said: _Said,
+    limits: _Limits,
+    *,
+    pays: bool = False,
+) -> str:
     called = op_id == _FLEET_CALL
-    values = (
-        _call_values(params, secret_paths, fixed)
-        if called
-        else _own_values(op_id, params)
-    )
+    values = _call_values(params, said) if called else _own_values(op_id, params)
     # One after the other: a list of all rows of a long request would hold up everybody.
     counted = _Counted(values, params)
-    first = nsmallest(_MAX_SHOWN, counted, key=_ranked(str(params.get("tool"))))
-    listed = dict(row.row() for row in first)
+    ranked = _ranked(str(params.get("tool")), pays=pays)
+    first = nsmallest(limits.rows, counted, key=ranked)
+    listed = dict(row.row(limits.text) for row in first)
     if counted.rows > len(listed):
         listed[LEFT_OUT] = f"{counted.rows - len(listed)} more"
     return json.dumps(listed, ensure_ascii=False, default=str)

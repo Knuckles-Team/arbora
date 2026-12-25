@@ -231,6 +231,13 @@ def _secret_arguments(pack: CatalogItem, live: CatalogItem) -> frozenset[str] | 
     return frozenset().union(*read) if read and not live.passed_on else None
 
 
+def _plain_arguments(pack: CatalogItem, live: CatalogItem) -> frozenset[str]:
+    """What the pack calls no secret, as long as the live tool does not say otherwise."""
+    if live.passed_on:
+        return frozenset()
+    return pack.plain_arguments - (live.secret_arguments or frozenset())
+
+
 def _held(item: CatalogItem, policy: _ServerPolicy) -> tuple[int, int] | None:
     """What a listed item outside the pack is held by; a tool there has no record."""
     return None if item.kind == "tool" else (0, policy.revision)
@@ -274,6 +281,7 @@ def _merge_probed_item(
                 else previous.annotations
             ),
             secret_arguments=_secret_arguments(previous, item),
+            plain_arguments=_plain_arguments(previous, item),
             passed_on=item.passed_on,
         )
 

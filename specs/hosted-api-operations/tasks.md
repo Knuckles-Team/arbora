@@ -676,6 +676,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T824 [US1] ARBORA-OPS-R918.9 A deployment of one person approves its own proposal after a fresh sign-in. Bound to tests/api/test_single_person_approvals.py. Size: S, 1 PR, 2 hours.
 - [ ] T9140 [US1] ARBORA-OPS-R918.15 One function decides whether an approval counts. Bound to tests/access/test_approval_decision.py. Size: M, 1 PR, 6 hours.
 - [ ] T9160 [US1] ARBORA-OPS-R918.18 An approver sees the arguments of a call, and a secret value is masked. Bound to tests/access/test_shown_arguments.py. Size: S, 1 PR, 4 hours.
+- [x] T9611 [US1] ARBORA-OPS-R918.18.1 A connector says that an argument is an identifier and no secret. Bound to tests/access/test_plain_arguments.py. Size: S, 1 PR, 3 hours.
 - [ ] T9161 [US1] ARBORA-OPS-R918.19 State that arbora acts on is written only by the operation that owns it. Bound to tests/api/test_owned_namespaces.py. Size: S, 1 PR, 2 hours.
 - [ ] T9197 [US1] ARBORA-OPS-R918.20 One approval covers its operation and the one call that this operation makes. Bound to tests/api/test_inner_calls.py. Size: M, 1 PR, 6 hours.
 - [ ] T9198 [US1] ARBORA-OPS-R918.27 A person decides through a client that the operator names. Bound to tests/access/test_approval_decision.py and tests/api/test_approval_clients.py. Size: M, 1 PR, 6 hours.
@@ -693,6 +694,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [x] T9529 [US1] ARBORA-OPS-R918.72 One judgement says whether a call pays. Bound to tests/api/test_connector_payments.py. Size: S, 1 PR, 3 hours.
 - [ ] T9533 [US1] ARBORA-OPS-R918.73 The question says when the connector does not know what its tool does. Size: S, 1 PR, 3 hours.
 - [ ] T9608 [US1] ARBORA-OPS-R918.77 A person's reason for a decision is kept and can be read. Size: S, 1 PR, 3 hours.
+- [ ] T9610 [US1] ARBORA-OPS-R918.79 Who reviews a release sees which tools it says spend nothing. Size: S, 1 PR, 3 hours.
 - [ ] T9609 [US1] ARBORA-OPS-R918.78 A test's stand-in for an operation takes only what the operation takes. Size: M, 1 PR, 4 hours.
 - [ ] T9521 [US1] ARBORA-OPS-R918.60 One approval for one desktop session. Size: S, 1 PR, 4 hours.
 - [ ] T9195 [US1] ARBORA-OPS-R918.16 A governance record of a person's operation is written and read back by the process.

@@ -278,6 +278,22 @@ def test_no_kind_of_payment_is_covered_by_the_bypass(
 
 
 @pytest.mark.spec("ARBORA-OPS-R918.12.4")
+def test_a_payment_that_names_no_amount_is_not_covered_by_the_bypass(
+    tmp_path: Any,
+) -> None:
+    mode = Mode(tmp_path / "bypass")
+    mode.on()
+    try:
+        mode.host.pays, mode.host.secret_arguments = True, frozenset()
+        call = {**CALL, "arguments": {"plan": "pro"}}
+        ref = mode.host.planned("fleet.call", call)
+        assert mode.host.confirm("fleet.call", call, ref).code == "APPROVAL_REQUIRED"
+        assert mode.sent == 0
+    finally:
+        mode.off()
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.12.4")
 @pytest.mark.parametrize("declared", [None, frozenset({"api_key"})])
 def test_a_hidden_payment_is_not_covered_by_the_bypass_and_the_person_can_not_open_it(
     declared: frozenset[str] | None, tmp_path: Any

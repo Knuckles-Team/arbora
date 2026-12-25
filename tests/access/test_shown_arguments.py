@@ -100,6 +100,7 @@ def _plan(arguments: dict[str, Any], secret: frozenset[str] | None) -> PlanBindi
         effect=effect,
         confirm=effect,
         secret_arguments=secret,
+        plain_arguments=frozenset(),
         fixed_values=frozenset(),
         only_a_person=False,
         pays=False,
@@ -187,17 +188,24 @@ def test_the_pack_and_the_live_tool_are_read_together() -> None:
     )
 
     def merged(pack: frozenset[str] | None, meta: dict[str, Any] | None) -> Any:
-        items = {"fleet:tool:mail/drop": replace(_tool(None), secret_arguments=pack)}
+        stored = replace(
+            _tool(None), secret_arguments=pack, plain_arguments=frozenset("bc")
+        )
+        items = {"fleet:tool:mail/drop": stored}
         _merge_probed_item(items, _tool(meta), policy=policy, subject_id=None)  # type: ignore[arg-type]
+        plain.append(items["fleet:tool:mail/drop"].plain_arguments)
         return items["fleet:tool:mail/drop"].secret_arguments
 
-    live = {"scion/secretArguments": ["b"]}
+    plain: list[Any] = []
+    live = {"scion/secretArguments": ["b"], "scion/plainArguments": ["d"]}
     assert merged(frozenset({"a"}), live) == {"a", "b"}
     assert merged(None, live) == {"b"}
     assert merged(frozenset({"a"}), None) == {"a"}
     assert merged(None, None) is None
     # A tool that the connector only passes on has no declaration of the connector.
     assert merged(frozenset(), {**live, "scion/upstream": {"namespace": "x1"}}) is None
+    # What is no secret counts by the pack alone, less what the live tool calls secret.
+    assert plain == [{"c"}, {"c"}, {"b", "c"}, {"b", "c"}, set()]
 
 
 async def test_the_stored_console_plan_is_sealed_and_reviewed_masked() -> None:
@@ -215,6 +223,7 @@ async def test_the_stored_console_plan_is_sealed_and_reviewed_masked() -> None:
         effect=SimpleNamespace(value="destructive"),
         confirm=SimpleNamespace(value="console"),
         secret_arguments=None,
+        plain_arguments=frozenset(),
         fixed_values=frozenset(),
         only_a_person=False,
         pays=False,
@@ -238,6 +247,7 @@ async def test_a_plan_sealed_before_the_last_start_says_what_to_do() -> None:
         effect=SimpleNamespace(value="destructive"),
         confirm=SimpleNamespace(value="console"),
         secret_arguments=None,
+        plain_arguments=frozenset(),
         fixed_values=frozenset(),
         only_a_person=False,
         pays=False,

@@ -365,10 +365,17 @@ def test_the_handler_binds_the_same_plan_that_was_approved() -> None:
 
     async def decide(op: Any, params: Any, caller: Any) -> Any:
         found = fleet_decision(effect=Effect.DESTRUCTIVE, confirm=Confirm.PLAN)
-        return replace(found, secret_arguments=frozenset({"pin_text"}))
+        return replace(
+            found,
+            secret_arguments=frozenset({"pin_text"}),
+            plain_arguments=frozenset({"wallet_token"}),
+        )
 
     served = _served(Effect.DESTRUCTIVE, fleet_effect=decide)
-    call = {**_call(), "arguments": {"pin_text": "1234", "label": "bug"}}
+    call = {
+        **_call(),
+        "arguments": {"pin_text": "1234", "wallet_token": "w-7", "label": "bug"},
+    }
     plan_ref = _run(served, call).details["plan_ref"]
     done = _run(served, call, plan_ref=plan_ref)
     assert done.code == "OK"
@@ -378,4 +385,5 @@ def test_the_handler_binds_the_same_plan_that_was_approved() -> None:
     assert again == {name: grant[name] for name in again}
     shown = json.loads(again["arguments"])
     assert shown["arguments.label"] == "bug"
+    assert shown["arguments.wallet_token"] == "w-7"
     assert shown["arguments.pin_text"] == "[REDACTED_SECRET] text"

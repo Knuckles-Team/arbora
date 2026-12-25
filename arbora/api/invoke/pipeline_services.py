@@ -65,6 +65,8 @@ class FleetCallDecision:
     release: str = ""
     #: The argument paths the tool declares as secret; ``None`` when none could be read.
     secret_arguments: frozenset[str] | None = None
+    #: The argument paths that the accepted pack calls identifiers and no secrets.
+    plain_arguments: frozenset[str] = frozenset()
     #: The argument values that the tool's input schema fixes.
     fixed_values: frozenset[tuple[str, str]] = frozenset()
     #: The digest of the tool's definition; a plan is bound to it (ARBORA-OPS-R918.54).

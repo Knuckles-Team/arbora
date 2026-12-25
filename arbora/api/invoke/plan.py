@@ -38,6 +38,7 @@ from arbora.api.invoke.inner_calls import (
     inner_effect_of,
     inner_text,
     is_payment,
+    leads_to_payment,
     needs_a_person,
     shown_calls,
 )
@@ -281,7 +282,14 @@ def _proposer_kind(caller: RequestCaller) -> str:
 
 def _shown(op: Any, params: Mapping[str, Any], inner: InnerPlan | None) -> str:
     """What the approver reads: the arguments, and first the call that they lead to."""
-    text = shown_plan_arguments(op.id, params, op.secret_arguments, op.fixed_values)
+    text = shown_plan_arguments(
+        op.id,
+        params,
+        op.secret_arguments,
+        op.fixed_values,
+        plain=op.plain_arguments,
+        pays=leads_to_payment(op, inner),
+    )
     calls = shown_calls(inner)
     if not calls:
         return text

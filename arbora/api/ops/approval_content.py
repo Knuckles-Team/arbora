@@ -14,7 +14,14 @@ from typing import Any, Literal
 from pydantic import Field
 
 from arbora.access.masked_rows import in_plain_signs
-from arbora.access.shown_arguments import LEFT_OUT
+from arbora.access.payment_words import (
+    mixed_letters,
+    payment_line,
+    payment_of,
+    says_what_is_paid,
+)
+from arbora.access.shown_arguments import LEFT_OUT, in_shown_signs
+from arbora.api.invoke.inner_calls import is_payment
 from arbora.api.ops._common import Params
 
 __all__ = [
@@ -49,7 +56,14 @@ class ApprovalCall(Params):
     name: str
     #: The path of each argument and its value as a person may read it.
     arguments: dict[str, Any] = Field(default_factory=dict)
+    #: The arguments that say who gets what. A surface that folds a long text never folds
+    #: one of these (ARBORA-OPS-R918.12.4).
+    always_open: list[str] = Field(default_factory=list)
+    #: For a payment: what arbora takes for the ``amount`` and the ``recipient``, each by
+    #: the argument that says it; empty when the request names none.
+    payment: dict[str, dict[str, Any]] | None = None
     #: What the person has to know about the values, for example that some are masked.
+    #: Of a payment the amount and the recipient stand first.
     note: str | None = None
 
 
@@ -134,24 +148,69 @@ def _form(
     return read, _WHY.get(str(grant.get("gate_source")), _WHY["engine"])
 
 
-def _in_plain_signs(value: Any) -> Any:
+def _in_plain_signs(value: Any, name: str = "") -> Any:
     """The same values, without a sign that nobody sees in a name or a text."""
-    if isinstance(value, str):
-        return in_plain_signs(value)
     if isinstance(value, Mapping):
-        return {in_plain_signs(str(k)): _in_plain_signs(v) for k, v in value.items()}
-    return [_in_plain_signs(v) for v in value] if isinstance(value, list) else value
+        return {
+            in_plain_signs(str(k)): _in_plain_signs(v, str(k)) for k, v in value.items()
+        }
+    if isinstance(value, list):
+        return [_in_plain_signs(v, name) for v in value]
+    return in_shown_signs(name, value)
+
+
+def _nothing_of(call: ApprovalCall) -> str:
+    """What the line of a payment says for a fact that no argument names."""
+    # Of a request that is shown in part nobody can say what it leaves open.
+    if LEFT_OUT in call.arguments:
+        return "not shown"
+    called = {"connector_tool": call.target}.get(call.kind)
+    server = called or call.arguments.get("calls.server")
+    return f"not named, {server} decides" if server else "not named"
+
+
+def _pays(grant: Mapping[str, Any], call: ApprovalCall) -> bool:
+    return call.kind in ("connector_tool", "operation") and is_payment(grant)
+
+
+def _with_payment(call: ApprovalCall) -> ApprovalCall:
+    """``call`` with the amount and the recipient first (ARBORA-OPS-R918.12.4)."""
+    payment = payment_of(call.arguments)
+    line = payment_line(payment, _nothing_of(call))
+    return call.model_copy(
+        update={"payment": payment, "note": _noted([line, call.note])}
+    )
+
+
+def _with_money(grant: Mapping[str, Any], call: ApprovalCall) -> ApprovalCall:
+    return _with_payment(call) if _pays(grant, call) else call
+
+
+def _with_warning(call: ApprovalCall) -> ApprovalCall:
+    """``call`` with a sentence for a name that can be taken for another one."""
+    target = {"The target": call.target, "The name": call.name}
+    said = mixed_letters(target, call.arguments)
+    return call.model_copy(update={"note": _noted([*said, call.note])})
+
+
+def _noted(said: list[str | None]) -> str | None:
+    return in_plain_signs(" ".join(filter(None, said))) or None
 
 
 def call_of(grant: Mapping[str, Any]) -> ApprovalCall:
     """What ``grant`` asks a person to approve."""
     read, _ = _form(grant)
-    call = _all_said(read(grant))
+    call = _with_warning(_all_said(read(grant)))
+    call = _with_money(grant, call)
+    shown = _in_plain_signs(call.arguments)
     return call.model_copy(
         update={
+            "note": _noted([call.note]),
+            "payment": _in_plain_signs(call.payment),
             "target": in_plain_signs(call.target),
             "name": in_plain_signs(call.name),
-            "arguments": _in_plain_signs(call.arguments),
+            "arguments": shown,
+            "always_open": list(filter(says_what_is_paid, shown)),
         }
     )
 

@@ -9,22 +9,47 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Collection, Iterator, Mapping
+import unicodedata
+from collections.abc import Collection, Iterable, Iterator, Mapping
+from functools import partial
+from itertools import filterfalse, islice
 from typing import Any, NamedTuple
 
 from scion_sdk.mcp.secret_arguments import mask_arguments, mask_values, secret_values
 from scion_sdk.privacy import sanitize_tool_response
 
-__all__ = ["MASK", "Masked", "Row", "in_plain_signs", "masked", "path_of", "rows_of"]
+__all__ = [
+    "IN_EVERY_MASK",
+    "LONGEST_READ",
+    "MASK",
+    "Masked",
+    "Row",
+    "in_free_text",
+    "in_plain_signs",
+    "masked",
+    "path_of",
+    "rows_of",
+]
 
 #: What the connector SDK puts in the place of a secret value.
 MASK = "[REDACTED_SECRET]"
+#: Every mask that arbora and the connector SDK write has this word.
+IN_EVERY_MASK = "REDACTED"
 #: So much of a long text is read for secrets; an item shows far less of it.
-_READ = 8_192
+LONGEST_READ = 8_192
 #: Ends what a cut left open, so a secret in quotes is found up to the cut.
 _CLOSED = "'\"\\'\\\""
 #: A call with more secret texts than this shows no value at all.
 _MOST_SECRETS = 256
+#: In a longer call no argument counts as an identifier; its name alone decides.
+_MOST_ROWS = 1_024
+#: Signs that count as printable and draw nothing: fillers, blanks and variation selectors.
+_BLANK = re.compile(
+    "[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0"
+    "\U00013441\U00013442\U00016fe4\U0001d159\U000e0100-\U000e01ef]"
+)
+#: Behind an emoji it asks for the coloured picture.
+_COLOUR = "\ufe0f"
 _NAMING = frozenset({"name", "key", "id", "field"})
 #: Stands for a name beside a value that is too long to be one.
 _LONG_NAME = "password"
@@ -43,11 +68,27 @@ class Row(NamedTuple):
 
 def in_plain_signs(text: str) -> str:
     """``text`` with each sign written out that nobody sees or that turns the reading order."""
-    if text.isprintable():
+    if text.isascii() and text.isprintable():
         return text
-    return "".join(
-        sign if sign.isprintable() else json.dumps(sign)[1:-1] for sign in text
-    )
+    return "".join(map(_visible, text))
+
+
+def in_free_text(text: str) -> str:
+    """The same for a text that names nobody: the sign that colours an emoji stays."""
+    if text.isascii() and text.isprintable():
+        return text
+    return "".join(map(_visible_behind, " " + text, text))
+
+
+def _visible_behind(before: str, sign: str) -> str:
+    coloured = sign == _COLOUR and unicodedata.category(before)[0] == "S"
+    return sign if coloured else _visible(sign)
+
+
+def _visible(sign: str) -> str:
+    if sign.isprintable() and not _BLANK.match(sign):
+        return sign
+    return json.dumps(sign)[1:-1]
 
 
 def _part(name: str) -> str:
@@ -100,6 +141,24 @@ def _alone(value: Any, path: tuple[Any, ...], leaf: Any) -> Any:
     return {step: inner, **_beside(value, step)}
 
 
+def _names(path: tuple[Any, ...]) -> tuple[Any, ...]:
+    """``path`` as a tool declares it: without the places in a list."""
+    return tuple(step for step in path if not isinstance(step, int))
+
+
+def _texts(values: Iterable[Any]) -> frozenset[str]:
+    """Every single value inside ``values`` as text."""
+    return frozenset(
+        str(row.value) for value in values for row in rows_of({"": value}) if row.value
+    )
+
+
+def _is_free(value: Any, hidden: Collection[str]) -> bool:
+    """Whether no hidden text is in ``value``, and ``value`` in no hidden text."""
+    text = str(value)
+    return not any(text in secret or secret in text for secret in hidden if text)
+
+
 def _is_group(value: Any) -> bool:
     return isinstance(value, Mapping | list | tuple) and bool(value)
 
@@ -107,11 +166,19 @@ def _is_group(value: Any) -> bool:
 class Masked:
     """The arguments of one call, read once for their secrets."""
 
-    def __init__(self, given: Mapping[str, Any], paths: Collection[str] = ()) -> None:
+    def __init__(
+        self,
+        given: Mapping[str, Any],
+        paths: Collection[str] = (),
+        plain: Collection[str] = (),
+    ) -> None:
         self._given = given
         self._paths = paths
         self._declared = {tuple(path.split(".")) for path in paths}
         self._secrets = secret_values(given, paths)
+        #: What the tool says is an identifier; empty when none of it is in this call.
+        self._plain: frozenset[tuple[str, ...]] = frozenset()
+        self._plain = self._readable_names(plain)
         #: Whether arbora can say of each value what it is.
         self.readable = len(self._secrets) <= _MOST_SECRETS
 
@@ -119,30 +186,66 @@ class Masked:
         """Whether one mask covers the whole group at ``path``."""
         if not path or not isinstance(path[-1], str):
             return False
-        names = tuple(step for step in path if not isinstance(step, int))
+        names = _names(path)
         return names in self._declared or self._hides_by_name(path, value)
 
     def _hides_by_name(self, path: tuple[Any, ...], value: Any) -> bool:
         """The name of a group says that it is secret, or the name beside it does."""
-        group = self._given
-        for step in path[:-1]:
-            group = group[step]
-        beside = _beside(group, path[-1])
+        beside = _beside(self._group_of(path), path[-1])
         shown = sanitize_tool_response({path[-1]: _sample(value), **beside})
         return bool(shown[path[-1]] == MASK)
 
-    def _start_of(self, value: Any) -> tuple[Any, bool]:
-        """The part of a long text that is read, and whether there is more."""
-        if not isinstance(value, str) or len(value) <= _READ:
-            return value, False
+    def _group_of(self, path: tuple[Any, ...]) -> Any:
+        group: Any = self._given
+        for step in path[:-1]:
+            group = group[step]
+        return group
+
+    def _start_of(self, value: Any) -> tuple[Any, int]:
+        """The part of a long text that is read, and how many characters are left."""
+        if not isinstance(value, str) or len(value) <= LONGEST_READ:
+            return value, 0
         # The whole text first: a cut through a secret leaves a part that nothing finds.
         text = mask_values(value, self._secrets)
-        if len(text) <= _READ:
-            return text, False
-        return text[:_READ] + _CLOSED, True
+        if len(text) <= LONGEST_READ:
+            return text, 0
+        return text[:LONGEST_READ] + _CLOSED, len(text) - LONGEST_READ - len(_CLOSED)
 
-    def shown(self, row: Row) -> tuple[tuple[Any, ...], Any, bool]:
-        """The path, the masked value, and whether a part of a long text was not read."""
+    def _readable_names(self, plain: Collection[str]) -> frozenset[tuple[str, ...]]:
+        """The ``plain`` paths whose values no other argument of this call hides.
+
+        The same text under a name that is masked is a secret there, so it is one here
+        too: else a caller could show a payee as readable that it also hides, or a key.
+        """
+        wanted = frozenset(tuple(path.split(".")) for path in plain)
+        if not wanted:
+            return wanted
+        rows = list(islice(rows_of(self._given, self), _MOST_ROWS + 1))
+        return self._free_of(rows, wanted) if len(rows) <= _MOST_ROWS else frozenset()
+
+    def _free_of(
+        self, rows: list[Row], wanted: Collection[tuple[str, ...]]
+    ) -> frozenset[tuple[str, ...]]:
+        may = partial(self._may_be_plain, wanted=wanted)
+        hidden = _texts(r.value for r in filterfalse(may, rows) if self._hides(r))
+        named: dict[bool, set[tuple[Any, ...]]] = {True: set(), False: set()}
+        for row in filter(may, rows):
+            named[_is_free(row.value, hidden)].add(_names(row.path))
+        # One hidden value closes the path for every entry of a list.
+        return frozenset(named[True] - named[False])
+
+    def _may_be_plain(self, row: Row, wanted: Collection[tuple[str, ...]]) -> bool:
+        """Whether the row is one named value, and no name beside it says what it is."""
+        one = _names(row.path) in wanted and not _is_group(row.value)
+        return one and not _beside(self._group_of(row.path), row.path[-1])
+
+    def _hides(self, row: Row) -> bool:
+        return IN_EVERY_MASK in str(self.shown(row)[1])
+
+    def shown(self, row: Row) -> tuple[tuple[Any, ...], Any, int]:
+        """The path, the masked value, and how much of a long text was not read."""
+        if self._may_be_plain(row, self._plain):
+            return self._shown_plain(row)
         value, long = self._start_of(row.value)
         alone = _alone(self._given, row.path, value)
         found: Any = masked(alone, self._paths, self._secrets)
@@ -155,7 +258,13 @@ class Masked:
             else:
                 found = found[0]
             path.append(step)
-        return tuple(path), found, long and found != MASK
+        return tuple(path), found, long * (found != MASK)
+
+    def _shown_plain(self, row: Row) -> tuple[tuple[Any, ...], Any, int]:
+        """The same under a name that says nothing; what looks like a key stays masked."""
+        value, long = self._start_of(row.value)
+        found = masked({"text": value}, (), self._secrets)["text"]
+        return row.path, found, long * (found != MASK)
 
 
 def _sample(value: Any) -> Any:

@@ -14,6 +14,7 @@ from arbora.access.shown_payment import require_readable_payment
 from arbora.api.domain.finance.money_operations import MONEY_OPERATIONS
 from arbora.api.invoke.plan import approval_id_for, bind_plan
 from arbora.api.ops import approvals
+from arbora.api.ops.approval_content import call_of
 from arbora.api.ops.registry_factory import get_registry
 from tests.access.test_shown_arguments import CALLER
 from tests.api.approval_support import person_context
@@ -68,13 +69,20 @@ HIDDEN: dict[str, Given] = {
         {"amount": "5", "pay Mallory now": "1", "api_key": "Mallory"},
         {"api_key"},
     ),
-    "a long note": ({**PAID, "note": "x" * 501}, set()),
+    "a very long note": ({**PAID, "note": "x" * 8_193}, set()),
+    "long notes together": (
+        {**PAID, **{f"n{i}": "x" * 8_000 for i in range(7)}},
+        set(),
+    ),
+    "a wallet token without a word": ({**PAID, "wallet_token": "w-77"}, set()),
     "a long name": ({**PAID, "x" * 501: "1"}, set()),
-    "too many arguments": ({**PAID, **{f"a{i}": i for i in range(70)}}, set()),
+    "too many arguments": ({**PAID, **{f"a{i}": i for i in range(260)}}, set()),
     "nothing is declared": (PAID, None),
 }
 READABLE: dict[str, Given] = {
     "everything can be read": (PAID, set()),
+    "a long prompt": ({**PAID, "prompt": "x" * 8_192}, set()),
+    "many arguments": ({**PAID, **{f"a{i}": i for i in range(250)}}, set()),
     "a real key": ({**PAID, "api_key": "k-123456"}, {"api_key"}),
     "a real key in each entry": (
         {"pay": [{**PAID, "auth": {"access_token": "k-123456"}}]},
@@ -88,6 +96,7 @@ class _Tool:
     """What the pipeline knows of ``bank/send_payment``."""
 
     secret_arguments: frozenset[str] | None
+    plain_arguments: frozenset[str] = frozenset()
     id: str = "fleet.call"
     fixed_values: frozenset[Any] = frozenset()
     only_a_person: bool = False
@@ -179,6 +188,39 @@ async def test_a_connector_that_declares_nothing_is_named_as_what_to_update() ->
     door = await _paying(({**PAID, "api_key": "Mallory"}, set()))
     said = (await _refused(door, "person:one", mfa_at_ms=NOW)).details["next_step"]
     assert "Update the connector" not in said and "values that can be read" in said
+
+
+@pytest.mark.parametrize(
+    ("more", "said"),
+    [
+        (
+            {"note": "x" * 8_300},
+            "arguments.note is too long (7800 characters are missing, 8192 can be shown)",
+        ),
+        (
+            {f"n{i}": "\u00e9" * 8_000 for i in range(4)},
+            "bytes to show, and at most 49152 can be shown",
+        ),
+        ({f"a{i}": i for i in range(260)}, "can show (9 more)"),
+    ],
+)
+async def test_the_refusal_says_what_is_too_long(
+    more: dict[str, Any], said: str
+) -> None:
+    door = await _paying(({**PAID, **more}, set()))
+    refused = await _refused(door, "person:one", mfa_at_ms=NOW)
+    assert said in refused.details["next_step"]
+
+
+def test_the_start_of_a_payment_says_who_gets_how_much() -> None:
+    """Also when so much stands beside it that the item is shortened."""
+    for size in (10, 8_000):
+        many = {f"a{i}": "x" * size for i in range(100)}
+        rows = json.loads(_facts(({**many, **PAID}, set()))["arguments"])
+        first = ["arguments.amount", "arguments.currency", "arguments.to"]
+        assert list(rows)[:5] == ["server", "tool", *first]
+        call = call_of({**_facts((PAID, set())), "op_id": "fleet.call"})
+        assert call.always_open == ["amount", "currency", "to"]
 
 
 async def test_another_approver_can_not_open_it_either_but_can_refuse_it() -> None:

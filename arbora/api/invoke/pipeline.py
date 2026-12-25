@@ -221,6 +221,7 @@ async def _effective_op(
                 "scopes": op.scopes | resolved.required_scopes,
                 "executor_scopes": resolved.executor_scopes,
                 "secret_arguments": resolved.secret_arguments,
+                "plain_arguments": resolved.plain_arguments,
                 "fixed_values": resolved.fixed_values,
                 "definition": resolved.definition,
                 "built_in_rule": resolved.built_in_rule,

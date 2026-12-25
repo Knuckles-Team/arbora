@@ -14,14 +14,18 @@ from collections.abc import Mapping
 from typing import Any
 
 from arbora.access.approval_refusal import ApprovalRefusal
-from arbora.access.masked_rows import MASK, in_plain_signs
+from arbora.access.masked_rows import (
+    IN_EVERY_MASK,
+    LONGEST_READ,
+    MASK,
+    in_plain_signs,
+)
+from arbora.access.payment_words import says_what_is_paid, words_of
 from arbora.access.shown_arguments import LEFT_OUT, is_cut
 
 __all__ = ["require_readable_payment"]
 
 _REASON = "payment_not_shown"
-#: Every mask that arbora and the connector SDK write has this word.
-_MASKED = "REDACTED"
 #: One text or number that a mask covers; a group or a list could hold a recipient.
 _ONE_VALUE = frozenset({f"{MASK} text", f"{MASK} number", f"{MASK} empty"})
 _ARGUMENTS = "arguments."
@@ -33,11 +37,6 @@ _CREDENTIAL = re.compile(
     r"|private_key|signing_key|access_key|credentials?|authorization|otp|totp|pin|cvv|cvc"
     r"|mnemonic|(?:access|auth|bearer|refresh|session|api|login|security)_?token)$"
 )
-#: What a payment is about; no argument named after it is a credential.
-_OF_THE_PAYMENT = re.compile(
-    r"(?:^|_)(?:to|payee|recipient|receiver|beneficiary|creditor|destination|dest|iban"
-    r"|amount|price|total|sum|quantity|currency|coin|asset)(?:_|$)"
-)
 _LONGEST = 80
 _UNREAD = "{what}, so nobody can see everything that this payment does. Nothing can approve it. "
 _ASK_AGAIN = (
@@ -48,20 +47,16 @@ _UPDATE = (
     "The connector {server} does not say which values of this tool are secret, so arbora "
     "hides them. Update the connector to a release that says it, then ask again"
 )
-_LEFT = "the request has more arguments than are shown"
+_LEFT = "the request has more than an approval can show ({})"
+#: How much is missing at the end of a text that was cut.
+_MISSING = re.compile(r" \[(\d+) more characters not shown\]$")
+_LONG = f"too long ({{}} characters are missing, {LONGEST_READ} can be shown)"
 _NOTHING = "the request does not say what is paid"
 
 
-def _words(name: str) -> str:
-    """``payeeToken`` as ``payee_token``."""
-    apart = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name)
-    return re.sub(r"[^a-z0-9]+", "_", apart.lower()).strip("_")
-
-
 def _is_credential(path: str) -> bool:
-    parts = [_words(part) for part in path.split(".")]
-    paid = any(map(_OF_THE_PAYMENT.search, parts))
-    return not paid and _CREDENTIAL.search(parts[-1]) is not None
+    last = words_of(path.rpartition(".")[2])
+    return not says_what_is_paid(path) and _CREDENTIAL.search(last) is not None
 
 
 def _declared(grant: Mapping[str, Any]) -> frozenset[str]:
@@ -74,7 +69,7 @@ def _is_closed(name: str, value: Any, declared: frozenset[str]) -> bool:
     if is_cut(name) or is_cut(value):
         return True
     text = f"{name} {json.dumps(value, default=str)}"
-    if _MASKED not in text:
+    if IN_EVERY_MASK not in text:
         return False
     path = _INDEX.sub("", name.removeprefix(_ARGUMENTS))
     credential = path in declared and _is_credential(path)
@@ -101,9 +96,16 @@ def _hidden(grant: Mapping[str, Any]) -> str | None:
     if rows is None:
         return _NOTHING
     if LEFT_OUT in rows:
-        return _LEFT
-    closed = [name for name, value in rows.items() if _is_closed(name, value, declared)]
-    return f"{in_plain_signs(closed[0])[:_LONGEST]} is hidden" if closed else None
+        return _LEFT.format(rows[LEFT_OUT])
+    closed = (_said_of(n, v) for n, v in rows.items() if _is_closed(n, v, declared))
+    return next(closed, None)
+
+
+def _said_of(name: str, value: Any) -> str:
+    """What is wrong with the row that keeps a payment closed."""
+    missing = _MISSING.search(str(value))
+    fault = _LONG.format(missing[1]) if missing else "hidden"
+    return f"{in_plain_signs(name)[:_LONGEST]} is {fault}"
 
 
 def _next_step(grant: Mapping[str, Any]) -> str:
