@@ -15,7 +15,7 @@ from arbora.api.invoke.executor import (
 from arbora.api.invoke.gate_class import (
     GateResolution,
     GateUnreadable,
-    NoCommonRole,
+    NoPlan,
     current_gate,
     resolve_gate,
 )
@@ -26,7 +26,17 @@ from arbora.api.invoke.pipeline_services import (
     FleetCallDecision,
     InvokeServices,
 )
-from arbora.api.invoke.plan import ConfirmingPerson, PlanBinding, bind_plan
+from arbora.api.invoke.plan import (
+    ConfirmingPerson,
+    PersonStanding,
+    PlanBinding,
+    bind_plan,
+)
+from arbora.api.invoke.run_requests import (
+    answers_own_run,
+    asking_a_person,
+    waiting_words,
+)
 from arbora.api.invoke.steps import (
     AnonymousCaller,
     RequestCaller,
@@ -259,8 +269,8 @@ async def _issued(
     try:
         gate = await _plan_gate(op, params, services, binding)
         reference = await services.plans.issue(binding, params, gate)
-    except NoCommonRole as nobody:
-        return OpError("POLICY_DENIED", {"reason": str(nobody)})
+    except NoPlan as why:
+        return OpError("POLICY_DENIED", {"reason": str(why)})
     except Exception:
         logging.getLogger(__name__).warning("authority call failed", exc_info=True)
         reference = ""
@@ -284,7 +294,7 @@ async def _issue_plan(
         "op": op.id,
         "effect": op.effect.value,
     }
-    details.update(_judged_class(gate))
+    details.update(_judged_class(gate) | waiting_words(gate.asks, reference))
     details.update(_expiry(services, gate) | milder_way(op.id))
     if op.confirm == Confirm.CONSOLE:
         details["console_url"] = f"/console/confirm/{reference}"
@@ -301,6 +311,7 @@ async def issue_bound_plan(
     composed-execution write preview, ARBORA-PTE-R005) issues its plan here, so
     the confirming call consumes it through the ordinary plan path.
     """
+    op = asking_a_person(op)
     binding = bind_plan(op, params, caller, services.registry.digest)
     return await _issue_plan(op, binding, params, services)
 
@@ -370,8 +381,17 @@ def _confirming_person(
         async with services.runtime.as_caller(caller) as client:
             return await client.control_leases.transition(**request)
 
-    local = isinstance(caller, AnonymousCaller)
-    return ConfirmingPerson(_roles_of(caller), at_ms, transition, local)
+    return ConfirmingPerson(
+        _roles_of(caller), at_ms, transition, _standing(caller, surface, plan_ref)
+    )
+
+
+def _standing(caller: RequestCaller, surface: Surface, plan_ref: str) -> PersonStanding:
+    if isinstance(caller, AnonymousCaller):
+        return PersonStanding.LOCAL
+    if _console_ready(caller, surface, plan_ref):
+        return PersonStanding.CONSOLE
+    return PersonStanding.SESSION
 
 
 def _confirms_at(caller: RequestCaller, surface: Surface, plan_ref: str) -> int | None:
@@ -381,7 +401,8 @@ def _confirms_at(caller: RequestCaller, surface: Surface, plan_ref: str) -> int 
     """
     if _console_ready(caller, surface, plan_ref):
         return confirmed_at(caller, plan_ref)
-    return int(time.time() * 1000) if caller.local_way else None
+    here = any((caller.local_way, caller.in_person))
+    return int(time.time() * 1000) if here else None
 
 
 def _confirmed_by_themselves(op: Any, caller: RequestCaller) -> bool:
@@ -413,6 +434,12 @@ async def _own_confirmation(call: Any) -> OpError | None:
         return OpError("UNAVAILABLE", {"reason": "plan lease unavailable"})
 
 
+async def _wait_for_an_approver(call: Any) -> Any:
+    """How to ask whether the plan waits; ``None`` when its person answers right now."""
+    answered = await answers_own_run(call)
+    return None if answered else getattr(call.services.plans, "approval_wait", None)
+
+
 async def approval_wait(call: Any) -> OpError | None:
     """Answer a plan still waiting for an approver without journaling a terminal outcome.
 
@@ -424,7 +451,7 @@ async def approval_wait(call: Any) -> OpError | None:
     refused = await _own_confirmation(call)
     if refused is not None:
         return refused
-    wait = getattr(call.services.plans, "approval_wait", None)
+    wait = await _wait_for_an_approver(call)
     if wait is None:
         return None
     who = call.caller

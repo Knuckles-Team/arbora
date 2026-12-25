@@ -121,7 +121,10 @@ _GRAVE = frozenset({"destructive", "admin"})
 
 
 def _own_key(op: Any, judged: str) -> str:
-    """The class of a plan without an inner call; a called tool may have the built-in rule."""
+    """The class of a plan without an inner call.
+
+    A called tool may have the built-in rule, and so has what an agent run asks for.
+    """
     if op.built_in_rule:
         return JointClass("", judged, False, True, True).key()
     return judged
@@ -142,7 +145,9 @@ def gate_key(op: Any, judged: str, inner: str) -> str:
     alone = call["effect"] in _GRAVE and not grave
     # The built-in rule counts only where the inner call has to have a rule of its own.
     built_in = min(alone, call["built_in_rule"])
-    return JointClass(judged, call["action_class"], grave, alone, built_in).key()
+    return JointClass(
+        judged, call["action_class"], grave, alone, built_in, op.built_in_rule
+    ).key()
 
 
 def inner_effect_of(text: str) -> str:

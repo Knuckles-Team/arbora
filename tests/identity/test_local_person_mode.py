@@ -202,12 +202,31 @@ def _run(host: _Local, order: dict[str, Any]) -> str:
     return json.dumps(seen).replace('\\"', '"')
 
 
+#: An ordinary write of arbora's own and a connector call that can not be undone.
+ASKED = {
+    "ordinary": (
+        "memory.write",
+        {"key": "from-a-run", "value": {"text": "kept"}, "scope": "principal"},
+        '"version":1',
+    ),
+    "destructive": ("fleet.call", _write("from-a-run"), "wrote:from-a-run"),
+}
+
+
+@pytest.mark.spec("ARBORA-OPS-R867.14")
+@pytest.mark.parametrize("kind", sorted(ASKED))
 def test_what_a_run_asks_for_is_decided_by_the_person_and_never_by_the_run(
-    local: _Local,
+    local: _Local, kind: str
 ) -> None:
-    params, before = _write("from-a-run"), local.calls.count("write_note")
-    call = {"op": "fleet.call", "params": params, "execute": True}
-    held = _run(local, {"tool": "act", "with": {**call, "idempotency_key": "run-1"}})
+    op, params, proof = ASKED[kind]
+    before, written = local.calls.count("write_note"), int(kind == "destructive")
+    key = f"run-{kind}"
+    call = {"op": op, "params": params, "idempotency_key": key}
+    asking = {**call, "require_plan": True}
+    held = _run(local, {"tool": "act", "with": asking})
+    assert "Do not repeat the call" in held, f"{held}\n{local.logs()}"
+    # The same call again, with the plan (over MCP a plan that was asked for says so).
+    call.update(execute=True, require_plan=True)
     plan = PLAN.search(held)
     assert plan is not None, f"{held}\n{local.logs()}"
     waiting = json.dumps(local.ask("approvals.list", {"state": "pending"}))
@@ -223,10 +242,12 @@ def test_what_a_run_asks_for_is_decided_by_the_person_and_never_by_the_run(
     }
 
     by_run = {"op": "approvals.decide", "params": decision, "execute": True}
-    refused = _run(local, {"tool": "act", "with": {**by_run, "idempotency_key": "d"}})
+    refused = _run(local, {"tool": "act", "with": {**by_run, "idempotency_key": key}})
     assert "POLICY_DENIED" in refused or "PRINCIPAL_NOT_ALLOWED" in refused, refused
-    retry = {**call, "plan_ref": plan[0], "idempotency_key": "run-1"}
-    assert "wrote:" not in _run(local, {"tool": "act", "with": retry})
+    retry = {**call, "plan_ref": plan[0]}
+    waits = _run(local, {"tool": "act", "with": retry})
+    assert "approval_pending" in waits, waits
+    assert proof not in waits.replace(" ", ""), waits
     by_secret = local.ask("approvals.decide", decision, page=False)
     assert by_secret["ok"] is False, by_secret
     assert local.calls.count("write_note") == before
@@ -234,5 +255,28 @@ def test_what_a_run_asks_for_is_decided_by_the_person_and_never_by_the_run(
     decided = local.ask("approvals.decide", decision)
     assert decided["ok"] is True, f"{decided}\n{local.logs()}"
     done = _run(local, {"tool": "act", "with": retry})
-    assert "wrote:from-a-run" in done, f"{done}\n{local.logs()}"
-    assert local.calls.count("write_note") == before + 1
+    assert '"ok":true' in done.replace(" ", ""), f"{done}\n{local.logs()}"
+    assert proof in done.replace(" ", ""), done
+    assert local.calls.count("write_note") == before + written
+
+
+@pytest.mark.spec("ARBORA-OPS-R867.14")
+def test_a_run_keeps_its_own_notes_and_reports_without_a_question(
+    local: _Local,
+) -> None:
+    note = {"key": "found", "value": {"text": "own note"}, "scope": "run"}
+    call = {"op": "memory.write", "params": note, "execute": True}
+    kept = _run(local, {"tool": "act", "with": {**call, "idempotency_key": "n"}})
+    assert '"ok":true' in kept.replace(" ", ""), f"{kept}\n{local.logs()}"
+    lasting = {**call, "params": {**note, "scope": "principal"}}
+    held = _run(local, {"tool": "act", "with": {**lasting, "idempotency_key": "p"}})
+    assert "CONFIRMATION_REQUIRED" in held, held
+    # The engine answers both reports; what it refuses does not end the run.
+    report = {"skill_ref": "skill:demo", "skill_version": "1"}
+    report |= {"tried": "a", "expected": "b", "happened": "c"}
+    said = _run(local, {"tool": "skills_friction_report", "with": report})
+    assert '"state": "completed"' in said, f"{said}\n{local.logs()}"
+    assert "FRICTION_SKILL_UNKNOWN" in said, said
+    flag = {"target": "topic:demo", "kind": "missing", "observation": "it failed"}
+    said = _run(local, {"tool": "knowledge_flag", "with": flag})
+    assert '"state": "completed"' in said, f"{said}\n{local.logs()}"

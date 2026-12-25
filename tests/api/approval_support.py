@@ -152,6 +152,7 @@ def person_context(
         "principal_kind": "human",
         "delegated": False,
         "local_way": "",
+        "in_person": False,
         "credential_kind": "session",
         "client": "",
         "own_request": True,

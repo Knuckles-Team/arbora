@@ -82,6 +82,11 @@ def _schema(model: Any) -> dict[str, Any]:
     return {"$ref": model.path} if hasattr(model, "path") else {}
 
 
+def _free_in_run(op: Any) -> dict[str, str]:
+    """When an agent run needs no question for this write; empty when it always asks."""
+    return {"free_in_run": op.free_in_run.value} if op.free_in_run else {}
+
+
 def describe_op(op: Any) -> dict[str, Any]:
     """Expose a complete typed descriptor from a visible registry entry."""
 
@@ -97,6 +102,7 @@ def describe_op(op: Any) -> dict[str, Any]:
         "authorized": True,
         "effect": op.effect.value,
         "confirm": op.confirm.value,
+        **_free_in_run(op),
         "stability": op.stability.value,
         "examples": list(op.examples),
         "example": example,

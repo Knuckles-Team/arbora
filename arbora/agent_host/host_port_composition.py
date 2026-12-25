@@ -10,6 +10,7 @@ does not exist yet is left unbound, and the harness refuses it closed (see
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 from collections.abc import Awaitable, Callable, Mapping
@@ -44,6 +45,7 @@ from arbora.api.domain.agent_host.port_services import (
     SummaryService,
     TechniqueMeasureService,
 )
+from arbora.api.ops.run_records import ENVELOPE_OP, RESULT_OP
 
 
 def run_of(run_ref: str) -> Any:
@@ -56,6 +58,17 @@ def _run_key(op_id: str, params: Mapping[str, Any], run_ref: str) -> str:
     """One stable key per run, operation and body: a replayed call writes once."""
     body = json.dumps(params, sort_keys=True, default=repr, separators=(",", ":"))
     return "run:" + hashlib.sha256(f"{run_ref}\0{op_id}\0{body}".encode()).hexdigest()
+
+
+#: What the host records about a run in the name of its person; no model reaches them.
+_HOST_RECORDS = frozenset({ENVELOPE_OP, RESULT_OP})
+
+
+def _as_host(op_id: str, caller: Any) -> Any:
+    """``caller`` as arbora itself, for those records and for nothing else."""
+    if op_id not in _HOST_RECORDS:
+        return caller
+    return dataclasses.replace(caller, own_process=True)
 
 
 def run_principal_call(
@@ -87,7 +100,9 @@ def run_principal_call(
         await require_run_effect()
         from arbora.security.session import use_session
 
-        caller = caller_from_session(owner.session, credential_kind="session")
+        caller = _as_host(
+            op_id, caller_from_session(owner.session, credential_kind="session")
+        )
         with use_session(owner.session):
             result = await invoke(
                 op_id,

@@ -72,6 +72,11 @@ def _is_asked_by_person(op_id: str, caller: Any, clients: frozenset[str]) -> boo
     return op_id in PERSON_ASKS and _is_person(caller) and _own_door(caller, clients)
 
 
+def _is_in_person(caller: Any, clients: frozenset[str]) -> bool:
+    signed_in = not isinstance(caller, AnonymousCaller)
+    return signed_in and _is_person(caller) and _own_door(caller, clients)
+
+
 def with_own_client(
     op_id: str,
     params: Any,
@@ -91,12 +96,13 @@ def with_own_client(
         return caller
     asked = caller.own_request and not nested and not in_agent_run()
     facts: dict[str, Any] = {"direct": False, "by_person": False, "confirmation": None}
-    facts["local_way"] = ""
+    facts |= {"local_way": "", "in_person": False}
     if asked:
         facts["local_way"] = caller.local_way
         facts["confirmation"] = caller.confirmation
         facts["direct"] = _is_direct(op_id, caller)
         facts["by_person"] = _is_asked_by_person(op_id, caller, clients)
+        facts["in_person"] = _is_in_person(caller, clients)
     if not (asked and _is_personal(op_id, params)):
         facts |= {"own_request": False, "client": "", "admission": ""}
     return replace(caller, **facts)

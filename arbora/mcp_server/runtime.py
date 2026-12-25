@@ -456,10 +456,8 @@ async def _call_native_intent(
     """
     import uuid as _uuid
 
-    from arbora.api.mcp.caller import use_request_ref
-
-    _reject_caller_authority(kwargs)
     from arbora.agent_runs import require_run_effect
+    from arbora.api.mcp.caller import use_request_ref
     from arbora.run_origin import native_call_origin_scope
 
     await require_run_effect()
@@ -467,10 +465,33 @@ async def _call_native_intent(
         use_request_ref(f"run:{run_id or '-'}:{_uuid.uuid4().hex}"),
         native_call_origin_scope(run_id),
     ):
-        payload = await verb(**kwargs)
+        payload = await _intent_answer(name, verb, kwargs)
     if run_id:
         _emit_native_intent_event(name, run_id, kwargs, payload, emit)
     return payload
+
+
+async def _intent_answer(name: str, verb: Any, kwargs: dict[str, Any]) -> Any:
+    """What the verb answers. A fault is an answer too: one failed call ends no run.
+
+    A run that was stopped or lost its right ends at :func:`require_run_effect`, which is
+    asked before every call.
+    """
+    try:
+        _reject_caller_authority(kwargs)
+        return await verb(**kwargs)
+    except Exception as fault:
+        logger.warning("the tool %s failed in a run", name, exc_info=True)
+        refused = isinstance(fault, PermissionError)
+        code = {True: "POLICY_DENIED", False: "INTERNAL"}[refused]
+        return {"ok": False, "error": {"code": code, "details": {"tool": name}}}
+
+
+def _question_of(error: Any) -> str | None:
+    """The approval item that this call waits for, so that a chat can show the question."""
+    details = error.get("details") if isinstance(error, dict) else None
+    found = details.get("approval_id") if isinstance(details, dict) else None
+    return found if isinstance(found, str) else None
 
 
 def _emit_native_intent_event(
@@ -493,6 +514,7 @@ def _emit_native_intent_event(
             "tool": params.get("tool") or "",
             "ok": bool(isinstance(payload, dict) and payload.get("ok")),
             "error": (error or {}).get("code") if isinstance(error, dict) else None,
+            "approval_id": _question_of(error),
         }
     )
 

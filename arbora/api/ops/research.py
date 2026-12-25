@@ -52,6 +52,7 @@ from arbora.api.registry import (
     Composite,
     ContentOrigin,
     Effect,
+    FreeInRun,
     Idempotency,
     OpSpec,
     Verb,
@@ -956,6 +957,7 @@ def operations() -> tuple[OpSpec, ...]:
             idempotency=Idempotency.NATURAL,
             audit=AuditClass.EVENT,
             content_origin=ContentOrigin.OPEN_WEB,
+            free_in_run=FreeInRun.ALWAYS,
         ),
     )
 

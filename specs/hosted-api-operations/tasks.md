@@ -561,6 +561,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [x] T457 [US1] ARBORA-OPS-R915.1 Revisioned durable city-state snapshots. Size: M, 2 PRs, 5 hours.
 - [x] T458 [US1] ARBORA-OPS-R950 Serve the flag operations. Size: M, 2 PRs, 5 hours.
 - [x] T804 [US1] ARBORA-OPS-R950.1 Serve the flag and friction tools every harness run binds. Size: S, 1 PR, 2 hours.
+- [ ] T9511 [US1] ARBORA-OPS-R950.2 A run can file a flag while it runs. Bound to tests/identity/test_local_person_mode.py. Size: S, 1 PR, 3 hours.
 - [x] T459 [US1] ARBORA-OPS-R951 Serve the curation operations. Size: M, 2 PRs, 5 hours.
 - [x] T460 [US1] ARBORA-OPS-R952 Serve the friction operations. Size: M, 2 PRs, 5 hours.
 - [x] T461 [US1] ARBORA-OPS-R953 Receive skill hook events as OpenTelemetry logs. Size: M, 2 PRs, 5 hours.
@@ -1428,6 +1429,11 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T9203 [US1] ARBORA-OPS-R867.10 A person's decision about an approval is the confirmation the engine asks for. Bound to tests/api/test_person_decision_hold.py. Size: S, 1 PR, 3 hours.
 - [ ] T9472 [US1] ARBORA-OPS-R867.11 What a person starts or keeps for themselves needs no second word. Bound to tests/api/test_person_starts.py. Size: S, 1 PR, 3 hours.
 - [ ] T9205 [US1] ARBORA-OPS-R867.12 A held call answers with its plan and says how to confirm it. Bound to tests/api/test_held_write.py. Size: S, 1 PR, 3 hours.
+- [x] T9506 [US1] ARBORA-OPS-R867.14 A run does not confirm its own plan; its person decides. Bound to tests/api/test_run_requests.py. Size: M, 1 PR, 8 hours.
+- [x] T9507 [US1] ARBORA-OPS-R867.15 What the harness keeps about a run has operations of its own. Bound to tests/api/test_run_records.py. Size: S, 1 PR, 3 hours.
+- [ ] T9508 [US1] ARBORA-OPS-R867.16 A new private artifact of a run asks nobody. Bound to tests/api/test_run_requests.py. Size: S, 1 PR, 4 hours.
+- [ ] T9509 [US1] ARBORA-OPS-R867.17 A run starts and leads its own children without a question. Bound to tests/api/test_run_requests.py. Size: M, 1 PR, 8 hours.
+- [ ] T9510 [US1] ARBORA-OPS-R867.18 The decision log entries of the harness fit the engine's contract. Bound to tests/pin_lag/test_host_ports_pin_lag.py. Size: S, 1 PR, 4 hours.
 - [ ] T9238 [US1] ARBORA-OPS-R021.2.3 Join the ranked and the exact search.
   - Files: `arbora/api/ops/retrieval_text.py`, `arbora/api/ops/retrieval_space.py`, `arbora/api/ops/documents.py`, `tests/api/test_retrieval_text.py`, `tests/api/test_retrieval_text_real_engine.py`.
   - Outcome: The test must find rows by words, title and other scripts, keep each document once, keep an engine refusal, and give a stranger nothing.

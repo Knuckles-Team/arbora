@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from arbora.api.ops.registry_factory import get_registry
 from arbora.core.settings import RuntimeConfig
 from arbora.mcp_server.harness_host import available_tools
 from arbora.mcp_server.host_caches import ToolTable
@@ -27,7 +28,7 @@ def test_the_served_tool_set_satisfies_the_harness_requirement() -> None:
     _harness_contract().require_knowledge_tools(names)
 
 
-def test_each_tool_calls_its_served_operation_through_act() -> None:
+def test_each_tool_calls_its_served_operation_with_that_operations_params() -> None:
     calls: list[tuple[str, dict[str, Any]]] = []
 
     async def call_intent(verb: str, kwargs: dict[str, Any]) -> dict[str, Any]:
@@ -43,17 +44,32 @@ def test_each_tool_calls_its_served_operation_through_act() -> None:
     )
 
     assert flag == "f-1" and report == "r-1"
-    assert [verb for verb, _ in calls] == ["act", "act"]
+    assert [verb for verb, _ in calls] == ["write", "write"]
     assert calls[0][1]["op"] == "knowledge.flag.raise"
     assert calls[0][1]["params"]["run_id"] == "run-7"
     assert calls[1][1]["op"] == "skills.friction.report"
-    assert calls[1][1]["params"]["op"] == "report"
+    for _verb, request in calls:
+        op = get_registry()[request["op"]]
+        assert op.verb.value == "write"
+        op.params.model_validate(request["params"])
+        assert request["execute"] is True and request["idempotency_key"]
 
 
-def test_a_refused_call_raises_with_the_refusal_code() -> None:
+def test_a_refused_report_is_an_answer_and_ends_no_run() -> None:
     async def call_intent(verb: str, kwargs: dict[str, Any]) -> dict[str, Any]:
         return {"ok": False, "error": {"code": "POLICY_DENIED"}}
 
     functions = knowledge_tool_functions(call_intent, run_id="run-7")
-    with pytest.raises(RuntimeError, match="POLICY_DENIED"):
-        asyncio.run(functions["knowledge_flag"]("skill:demo", "wrong", "x"))
+    answer = asyncio.run(functions["knowledge_flag"]("skill:demo", "wrong", "x"))
+    assert (answer["filed"], answer["code"]) == (False, "POLICY_DENIED")
+
+
+@pytest.mark.parametrize("fault", [KeyError("x"), PermissionError("no")])
+def test_a_fault_of_a_tool_is_an_answer_and_ends_no_run(fault: Exception) -> None:
+    from arbora.mcp_server.runtime import _call_native_intent
+
+    async def verb(**_kwargs: Any) -> Any:
+        raise fault
+
+    answer = asyncio.run(_call_native_intent("ask", verb, "", {"op": "x"}))
+    assert answer["ok"] is False and answer["error"]["details"] == {"tool": "ask"}

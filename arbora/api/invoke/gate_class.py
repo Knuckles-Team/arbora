@@ -47,7 +47,11 @@ class GateUnreadable(RuntimeError):
     """The gate could not be read, or its answer is malformed."""
 
 
-class NoCommonRole(RuntimeError):
+class NoPlan(RuntimeError):
+    """There is no plan for this call, and the message says why."""
+
+
+class NoCommonRole(NoPlan):
     """The rules of an operation and of its inner call name no role in common."""
 
 
@@ -342,4 +346,9 @@ async def _joint_gate(
         return await _called_gate(reader, joint, tenant)
     outer = await _resolved(reader, joint.outer, tenant)
     inner = await _called_gate(reader, joint, tenant)
-    return _together(joint, outer, inner)
+    return _for_a_run(joint, _together(joint, outer, inner))
+
+
+def _for_a_run(joint: JointClass, gate: GateResolution) -> GateResolution:
+    """The built-in rule for what a run asks for and no rule covers."""
+    return BUILT_IN if joint.asked and not gate.asks else gate

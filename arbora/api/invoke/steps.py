@@ -73,6 +73,9 @@ class _CallerFacts:
     #: Whether a person asked for this call, as their own outermost request, through a
     #: program in which people write the message (ARBORA-OPS-R867.11).
     by_person: bool = False
+    #: Whether a signed-in person sent this request themselves through such a program,
+    #: whatever it asks for (ARBORA-OPS-R867.14).
+    in_person: bool = False
     #: The one held plan that the person confirmed with this request.
     confirmation: PlanConfirmation | None = None
     #: Whether this is arbora itself, by the credentials that the process holds.

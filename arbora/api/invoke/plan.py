@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import secrets
 import time
 from base64 import urlsafe_b64decode, urlsafe_b64encode
@@ -11,7 +12,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import asdict, dataclass, replace
 from enum import StrEnum
 from types import MappingProxyType
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -39,12 +40,15 @@ from arbora.api.invoke.inner_calls import (
     needs_a_person,
     shown_calls,
 )
+from arbora.api.invoke.run_questions import RunQuestions
 from arbora.api.invoke.steps import RequestCaller
 from arbora.core.claims import claim_values, params_digest
 from arbora.run_origin import AGENT_RUN, asked_over, current_run_id
 from arbora.security.operation_result import OpError
 from arbora.security.proposer import UNKNOWN, proposer_of
 from arbora.security.run_tool_subset import asking_run_item
+
+logger = logging.getLogger(__name__)
 
 PLAN_TTL_MS = 600_000
 
@@ -199,6 +203,18 @@ class PlanBinding:
         return asdict(self)
 
 
+class PersonStanding(StrEnum):
+    """What a person's own confirmation may stand for."""
+
+    #: On the console, with a fresh second factor.
+    CONSOLE = "console"
+    #: The one person of an installation without sign-in (ARBORA-IDENTITY-R004.6).
+    LOCAL = "local"
+    #: Signed in, in a program in which people write themselves. It answers what a run of theirs asked for in an
+    #: ordinary write, and nothing else (ARBORA-OPS-R867.14).
+    SESSION = "session"
+
+
 @dataclass(frozen=True, slots=True)
 class ConfirmingPerson:
     """The person who confirms their own plan on the console, and their own session."""
@@ -207,8 +223,7 @@ class ConfirmingPerson:
     mfa_at_ms: int
     #: Moves a control lease AS THIS PERSON, so the engine records them as the decider.
     transition: Callable[..., Awaitable[Any]]
-    #: The one person of an installation without sign-in (ARBORA-IDENTITY-R004.6).
-    local: bool = False
+    standing: PersonStanding
 
 
 def approval_grant(
@@ -377,6 +392,7 @@ class EgPlanStore:
             raise ValueError("configured plan lease kind is required")
         self._lease_kind = lease_kind
         self._leases = client.control_leases
+        self._questions = RunQuestions(self._leases, seal_key)
         #: The engine's record of the runs, as arbora's process reads it.
         self._runs = getattr(client, "work_items", None)
         if seal_key is not None and len(seal_key) != 32:
@@ -424,8 +440,20 @@ class EgPlanStore:
         params: Mapping[str, Any] | None = None,
         gate: GateResolution | None = None,
     ) -> str:
-        plan_ref = f"arbora_plan:{secrets.token_hex(24)}"
         now_ms = self._clock_ms()
+        plan_ref, is_open = await self._place(binding, gate, now_ms)
+        if not is_open:
+            await self._issue(plan_ref, binding, params, gate, now_ms)
+        return plan_ref
+
+    async def _issue(
+        self,
+        plan_ref: str,
+        binding: PlanBinding,
+        params: Mapping[str, Any] | None,
+        gate: GateResolution | None,
+        now_ms: int,
+    ) -> None:
         grant = binding.as_grant()
         lifetime_ms = PLAN_TTL_MS
         if gate is not None:
@@ -450,7 +478,27 @@ class EgPlanStore:
             raise RuntimeError("EG did not issue arbora.plan lease")
         if gate is not None and gate.asks:
             await self._file_approval(plan_ref, binding, gate, now_ms)
-        return plan_ref
+
+    async def _place(
+        self, binding: PlanBinding, gate: GateResolution | None, now_ms: int
+    ) -> tuple[str, bool]:
+        """The reference of a plan, and whether the run that asks has it open already."""
+        if not binding.asked_by_run or gate is None or not gate.asks:
+            return f"arbora_plan:{secrets.token_hex(24)}", False
+        return await self._questions.place(
+            binding.tenant,
+            binding.asked_by_run,
+            {**binding.as_grant(), **gate.as_grant()},
+            approval_id_for,
+            now_ms,
+        )
+
+    async def grant_of(self, plan_ref: str, tenant: str) -> Mapping[str, Any]:
+        """What the plan was made under; empty when it is no plan of this store."""
+        lease = await self._leases.get(tenant=tenant, lease_id=plan_ref)
+        if not isinstance(lease, Mapping) or lease.get("kind") != self._lease_kind:
+            return {}
+        return cast("Mapping[str, Any]", lease.get("grant") or {})
 
     async def _file_approval(
         self, plan_ref: str, binding: PlanBinding, gate: GateResolution, now_ms: int
@@ -619,9 +667,35 @@ class EgPlanStore:
         refusal = _unreadable_gate(gate_unreadable) or await self._gated_refusal(
             lease["grant"], plan_ref, binding, gate, person
         )
-        return await self._unless_auto_approved(
+        refusal = await self._unless_auto_approved(
             refusal, lease, binding, session
         ) or await self._used(plan_ref, binding, lease)
+        await self._close_answered(refusal, plan_ref, binding, gate, person)
+        return refusal
+
+    async def _close_answered(
+        self,
+        refusal: OpError | None,
+        plan_ref: str,
+        binding: PlanBinding,
+        gate: GateResolution | None,
+        person: ConfirmingPerson | None,
+    ) -> None:
+        """Take the question out of the inbox after the person of the run answered it."""
+        if refusal is not None or not _answers_run(binding, gate, person):
+            return
+        try:
+            item = await self._item(plan_ref, binding)
+            await self._leases.transition(
+                tenant=binding.tenant,
+                lease_id=approval_id_for(plan_ref),
+                expected_revision=int(item["revision"]),
+                to="consumed",
+                idempotency_key=f"answered:{plan_ref}",
+            )
+        except Exception:
+            # The plan is used, so the item can start nothing; it ends by its expiry.
+            logger.warning("an answered question stays listed", exc_info=True)
 
     async def _used(
         self, plan_ref: str, binding: PlanBinding, lease: Mapping[str, Any]
@@ -708,10 +782,33 @@ class EgPlanStore:
     ) -> OpError | None:
         """A plan the engine gated runs only when a person's approval of it counts."""
         try:
-            await self._verify_approval(plan_ref, binding, gate, person)
+            await self._decided(plan_ref, binding, gate, person)
         except ApprovalRefusal as refused:
             return _with_approvers(refused, plan_ref, gate)
         return None
+
+    async def _decided(
+        self,
+        plan_ref: str,
+        binding: PlanBinding,
+        gate: GateResolution,
+        person: ConfirmingPerson | None,
+    ) -> None:
+        """Raise unless the run's person or an approver said yes to this plan."""
+        if not await self._answered(plan_ref, binding, gate, person):
+            await self._verify_approval(plan_ref, binding, gate, person)
+
+    async def _answered(
+        self,
+        plan_ref: str,
+        binding: PlanBinding,
+        gate: GateResolution,
+        person: ConfirmingPerson | None,
+    ) -> bool:
+        """Whether the person of the run says yes to its open question right now."""
+        if not _answers_run(binding, gate, person):
+            return False
+        return _open(await self._item(plan_ref, binding), self._clock_ms())
 
     async def _verify_approval(
         self,
@@ -885,8 +982,7 @@ def _own_may_approve(
     binding: PlanBinding, gate: GateResolution, item: Any, person: ConfirmingPerson
 ) -> bool:
     """Whether the person's own confirmation may stand for the approval at all."""
-    rule = {True: _local_may_approve, False: _role_may_approve}[person.local]
-    return rule(binding, gate, item, person)
+    return _MAY_APPROVE[person.standing](binding, gate, item, person)
 
 
 def _role_may_approve(
@@ -906,6 +1002,42 @@ def _local_may_approve(
 ) -> bool:
     """The same for the one person of an installation without sign-in, who has no roles."""
     return _waiting(item) and _asked_directly(binding, gate)
+
+
+def _may_not_approve(*_asked: Any) -> bool:
+    """What a person sends from the web page approves nothing; see :func:`_answers_run`."""
+    return False
+
+
+_MAY_APPROVE = MappingProxyType(
+    {
+        PersonStanding.CONSOLE: _role_may_approve,
+        PersonStanding.LOCAL: _local_may_approve,
+        PersonStanding.SESSION: _may_not_approve,
+    }
+)
+
+
+def _answers_run(
+    binding: PlanBinding, gate: GateResolution | None, person: ConfirmingPerson | None
+) -> bool:
+    """Whether the yes of ``person`` is enough for this plan of their own run.
+
+    They could do this ordinary write themselves with one confirmation, so their word to
+    the run's question counts as that. A stored rule, a connector call, money and a
+    destructive or administrative operation keep their approver.
+    """
+    if person is None or person.standing is not PersonStanding.SESSION:
+        return False
+    source = "" if gate is None else gate.source
+    return is_run_question({**binding.as_grant(), "gate_source": source})
+
+
+def is_run_question(grant: Mapping[str, Any]) -> bool:
+    """Whether a run asked for an ordinary write that has only the built-in rule."""
+    apart = grant.get("op_id") in MONEY_OPERATIONS or bool(grant.get("inner"))
+    ordinary = grant.get("effect") == "write" and bool(grant.get("asked_by_run"))
+    return grant.get("gate_source") == "builtin" and ordinary and not apart
 
 
 def _asked_directly(binding: PlanBinding, gate: GateResolution) -> bool:

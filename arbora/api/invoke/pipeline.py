@@ -80,6 +80,7 @@ from arbora.api.invoke.plan_outcome import DISPATCH_TIMEOUT_SECONDS
 from arbora.api.invoke.privacy import mask_persisted_arguments
 from arbora.api.invoke.recommendation_gate import gate_result
 from arbora.api.invoke.refusal_fix import names_the_fix
+from arbora.api.invoke.run_requests import run_clears, with_run_rule
 from arbora.api.invoke.screening import (
     ContentOrigin,
     ContentScreenVerdict,
@@ -349,6 +350,9 @@ class _Call:
     admission_evidence: Mapping[str, str] = field(default_factory=dict)
     #: The declared envelope fields, separated from the params before hashing.
     envelope: Mapping[str, Any] = field(default_factory=dict)
+    #: Whether the plan reference confirms the call: a run's own one does only when a
+    #: person decides about it (ARBORA-OPS-R867.14).
+    plan_counts: bool = True
     #: A handler of this process makes the call (ARBORA-OPS-R918.20).
     nested: bool = False
     #: The consumed plan of the outer operation that covers exactly this call.
@@ -378,7 +382,11 @@ class _Call:
     @property
     def plan_approved(self) -> bool:
         """An approved plan covers this call, its own or the outer operation's."""
-        return self.plan_ref is not None or self.covered_by is not None
+        return self._own_plan_counts or self.covered_by is not None
+
+    @property
+    def _own_plan_counts(self) -> bool:
+        return self.plan_ref is not None and self.plan_counts
 
     @property
     def reads_again(self) -> bool:
@@ -715,18 +723,27 @@ async def _confirmation_gate(call: _Call) -> OpError | OpResult | None:
     refused = _execution_refusal(call)
     if refused is not None:
         return refused
-    cleared = await require_autonomy_clearance(
+    cleared = await _cleared(call, call.plan_approved)
+    if cleared is not None or call.plan_ref is None:
+        return cleared
+    return await approval_wait(call)
+
+
+async def _cleared(call: _Call, approved: bool) -> OpError | None:
+    """What the engine's verdict still asks for, after everything that answers it."""
+    refusal = await require_autonomy_clearance(
         call.services.autonomy,
         op_id=call.action_class,
         tenant=call.caller.tenant,
         is_read=call.op.effect == Effect.READ,
-        plan_approved=call.plan_approved,
+        plan_approved=approved,
         irreversible=call.op.effect == Effect.DESTRUCTIVE,
     )
-    cleared = _standing_clears(call, _decision_clears(call, cleared))
-    if cleared is not None or call.plan_ref is None:
-        return cleared
-    return await approval_wait(call)
+    return _standing_clears(call, run_clears(call, _decision_clears(call, refusal)))
+
+
+async def _is_held(call: _Call) -> bool:
+    return await _cleared(call, approved=False) is not None
 
 
 def _decision_clears(call: _Call, refusal: OpError | None) -> OpError | None:
@@ -1399,6 +1416,7 @@ async def invoke(
     call = await _with_inner(prepared)
     if isinstance(call, OpError):
         return call
+    call = await with_run_rule(call, _is_held)
     early = await _confirmation_gate(call)
     if early is not None:
         return early

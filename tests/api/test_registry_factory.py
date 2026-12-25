@@ -112,6 +112,8 @@ _ENGINE_METHODS = {
     "RegisterForeignSource",
 }
 
+#: Declared for arbora's own process from the start (ARBORA-OPS-R867.15).
+_HARNESS_RECORDS = {"runs.envelope.record", "runs.result.record"}
 _HOST_ONLY_METHODS = sorted(name for name in HOST_ONLY if name.startswith("eg."))
 
 
@@ -228,7 +230,7 @@ def test_no_argument_factory_is_deterministic_and_complete(
     generated = {"eg.query.Read", "eg.query.Service", *_HOST_ONLY_METHODS}
     assert {op.id for op in first} == served.keys() | generated
     # What the engine gives to its administrator only is kept from signed-in people.
-    assert _host_only(first) == HOST_ONLY
+    assert _host_only(first) == HOST_ONLY | _HARNESS_RECORDS
     assert all(first[op_id] == served[op_id] for op_id in served.keys() - HOST_ONLY)
     # An operation whose engine permission does not exist yet is not offered.
     assert "process.plan" not in served

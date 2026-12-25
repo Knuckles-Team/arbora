@@ -1,0 +1,258 @@
+"""A run does not confirm its own plan; its person decides (ARBORA-OPS-R867.14)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+from pydantic import ValidationError
+
+from arbora.api.domain.finance.money_operations import MONEY_OPERATIONS
+from arbora.api.invoke import invoke
+from arbora.api.invoke.autonomy import Verdict
+from arbora.api.invoke.eg_audit import EgAuditAdapter
+from arbora.api.invoke.gate_class import no_engine_answer
+from arbora.api.invoke.plan import approval_id_for, is_run_question
+from arbora.api.invoke.run_questions import MAX_QUESTIONS
+from arbora.api.invoke.run_requests import RUN_WAITS
+from arbora.api.mcp.discovery import describe_op
+from arbora.api.ops.registry_factory import get_registry
+from arbora.api.registry import Effect, FreeInRun, PrincipalRule, Surface
+from arbora.run_origin import agent_run
+from arbora.security.run_tool_subset import bind_run_tool_subset
+from tests.api.test_invoke_contract import caller, operation, setup_services
+
+pytestmark = [pytest.mark.asyncio, pytest.mark.spec("ARBORA-OPS-R867.14")]
+OP = "sample.write"
+WEB = "web"
+#: Every write that a run may do without a question, and when.
+FREE = {
+    "execution.run": FreeInRun.READS_ONLY,
+    "knowledge.flag.raise": FreeInRun.ALWAYS,
+    "memory.write": FreeInRun.RUN_SCOPE,
+    "research.web": FreeInRun.ALWAYS,
+    "runs.envelope.record": FreeInRun.ALWAYS,
+    "runs.result.record": FreeInRun.ALWAYS,
+    "skills.friction.report": FreeInRun.ALWAYS,
+}
+
+
+@pytest.fixture(autouse=True)
+def _our_page(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("WEBUI_OIDC_CLIENT_ID", WEB)
+
+
+class _Host:
+    """The real pipeline and plan store over the lease double of the invoke tests."""
+
+    def __init__(self, op: Any = None, verdict: str = "require_confirmation") -> None:
+        self.verdict = verdict
+        op = op or operation(id=OP, effect=Effect.WRITE)
+        self.op = op.id
+        built = setup_services(op, autonomy=self._ask, gate_reader=no_engine_answer)
+        self.services, self.runtime, *_, self.leases = built
+        self.leases.auto_approve = False
+        self.services.plans._runs = self  # the runs here have finished
+
+    async def get(self, **_which: Any) -> dict[str, str]:
+        return {"status": "succeeded"}
+
+    async def _ask(self, _op: str, _tenant: str, _irreversible: bool) -> Verdict:
+        return Verdict(self.verdict, "uncalibrated")
+
+    async def call(self, run: str = "", name: str = "a", **options: Any) -> Any:
+        async def send() -> Any:
+            return await invoke(
+                self.op,
+                {"subject": name},
+                options.pop("who", None) or caller(),
+                Surface.HTTP,
+                services=self.services,
+                idempotency_key=options.pop("key", f"key-{name}"),
+                **options,
+            )
+
+        if not run:
+            return await send()
+        with agent_run(), bind_run_tool_subset((), run):
+            return await send()
+
+    async def ask(self, run: str = "item-1", name: str = "a") -> Any:
+        return await self.call(run, name, require_plan=True)
+
+    async def answer(self, plan_ref: str, run: str = "", **changes: Any) -> Any:
+        """The person sends the plan back from the web page."""
+        page = {"principal_kind": "human", "own_request": True, "client": WEB}
+        who = caller(**{**page, **changes})
+        return await self.call(run, plan_ref=plan_ref, require_plan=True, who=who)
+
+    async def item(self, plan_ref: str) -> Any:
+        lease_id = approval_id_for(plan_ref)
+        return await self.leases.get(tenant=caller().tenant, lease_id=lease_id)
+
+    def decide(self, plan_ref: str, status: str) -> None:
+        self.leases.rows[approval_id_for(plan_ref)]["status"] = status
+
+    def approve(self, plan_ref: str) -> None:
+        """A person said yes; whether that counts is the authority's own test."""
+        self.decide(plan_ref, "consumed")
+
+
+async def test_the_plan_of_a_run_asks_its_person_and_says_so() -> None:
+    host = _Host()
+    shown = await host.ask()
+    assert shown.code == "CONFIRMATION_REQUIRED"
+    assert shown.details["next"] == RUN_WAITS
+    item = await host.item(shown.details["plan_ref"])
+    assert item["status"] == "active"
+    assert item["grant"]["asked_by_run"] == "item-1"
+    assert item["grant"]["gate_source"] == "builtin"
+
+
+async def test_the_run_can_not_confirm_it_and_its_retry_runs_once_after_the_yes() -> (
+    None
+):
+    host = _Host()
+    plan_ref = (await host.ask()).details["plan_ref"]
+    for run in ("item-1", "item-2"):
+        held = await host.call(run, plan_ref=plan_ref, require_plan=True)
+        assert (held.code, held.details["reason"]) == (
+            "APPROVAL_REQUIRED",
+            "approval_pending",
+        )
+    assert not host.runtime.calls
+    host.approve(plan_ref)
+    ran = await host.call("item-1", plan_ref=plan_ref, require_plan=True)
+    assert ran.code == "OK", ran
+    again = await host.call("item-1", plan_ref=plan_ref, require_plan=True)
+    assert again.code in {"OK", "PLAN_CONSUMED"}
+    assert len(host.runtime.calls) == 1
+
+
+async def test_its_person_answers_with_the_plan_in_their_own_session() -> None:
+    host = _Host()
+    plan_ref = (await host.ask()).details["plan_ref"]
+    for changes in (
+        {"client": "a-coding-tool"},
+        {"own_request": False},
+        {"delegated": True},
+        {"principal_kind": "service"},
+    ):
+        other = await host.answer(plan_ref, **changes)
+        assert other.code == "APPROVAL_REQUIRED", changes
+    in_a_run = await host.answer(plan_ref, run="item-1")
+    assert in_a_run.code == "APPROVAL_REQUIRED"
+    assert not host.runtime.calls
+    assert (await host.answer(plan_ref)).code == "OK"
+    assert len(host.runtime.calls) == 1
+    assert (await host.item(plan_ref))["status"] == "consumed"
+
+
+async def test_a_refused_question_is_not_answered_with_the_plan() -> None:
+    host = _Host()
+    plan_ref = (await host.ask()).details["plan_ref"]
+    host.decide(plan_ref, "revoked")
+    assert (await host.answer(plan_ref)).code != "OK"
+    assert not host.runtime.calls
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"effect": "destructive"},
+        {"inner": "a tool"},
+        {"asked_by_run": ""},
+        {"gate_source": "engine"},
+        {"op_id": next(iter(MONEY_OPERATIONS))},
+    ],
+    ids=lambda changes: next(iter(changes)),
+)
+async def test_only_an_ordinary_question_of_a_run_has_that_answer(
+    changes: dict[str, str],
+) -> None:
+    grant = {"effect": "write", "asked_by_run": "item-1", "gate_source": "builtin"}
+    assert is_run_question(grant)
+    assert not is_run_question({**grant, **changes})
+
+
+async def test_a_plan_that_a_person_made_does_not_confirm_a_run() -> None:
+    host = _Host()
+    shown = await host.call(require_plan=True)
+    plan_ref = shown.details["plan_ref"]
+    assert "next" not in shown.details and await host.item(plan_ref) is None
+    refused = await host.call("item-1", plan_ref=plan_ref, require_plan=True)
+    assert refused.code == "CONFIRMATION_REQUIRED"
+    assert (await host.call(plan_ref=plan_ref, require_plan=True)).code == "OK"
+
+
+async def test_what_the_engine_allows_needs_nobody() -> None:
+    host = _Host(verdict="allow")
+    assert (await host.call("item-1")).code == "OK"
+    shown = await host.ask(name="b")
+    assert await host.item(shown.details["plan_ref"]) is None
+
+
+async def test_one_question_per_call_and_a_bounded_number_per_run() -> None:
+    host = _Host()
+    first = (await host.ask()).details["plan_ref"]
+    assert (await host.ask()).details["plan_ref"] == first
+    other_run = (await host.ask("item-2")).details["plan_ref"]
+    assert other_run != first
+    for number in range(MAX_QUESTIONS - 1):
+        assert (await host.ask(name=f"n{number}")).code == "CONFIRMATION_REQUIRED"
+    refused = await host.ask(name="one more")
+    assert (refused.code, str(MAX_QUESTIONS) in refused.details["reason"]) == (
+        "POLICY_DENIED",
+        True,
+    )
+    assert (await host.ask()).details["plan_ref"] == first
+
+
+async def test_a_no_is_not_asked_again_and_an_ended_question_may_be() -> None:
+    host = _Host()
+    first = (await host.ask()).details["plan_ref"]
+    host.decide(first, "revoked")
+    assert (await host.ask()).code == "POLICY_DENIED"
+    second = (await host.ask(name="b")).details["plan_ref"]
+    host.leases.rows[second]["hard_expires_at_ms"] = 1
+    assert (await host.ask(name="b")).details["plan_ref"] != second
+
+
+@pytest.mark.parametrize("run", ["", "item-1"])
+async def test_a_free_write_is_free_for_a_run_only(run: str) -> None:
+    op = operation(id=OP, effect=Effect.WRITE, free_in_run=FreeInRun.ALWAYS)
+    answer = await _Host(op).call(run)
+    assert answer.code == ("OK" if run else "CONFIRMATION_REQUIRED")
+    # The audit says why nobody was asked, and refuses evidence it does not know.
+    assert "free_in_run" in EgAuditAdapter.KNOWN_KEYS
+
+
+async def test_the_registry_says_which_writes_are_free() -> None:
+    registry = get_registry()
+    free = {op.id: op.free_in_run for op in registry if op.free_in_run}
+    assert free == FREE
+    for op_id, kind in FREE.items():
+        op = registry[op_id]
+        assert op.effect is Effect.WRITE and not op.id.startswith(("eg.", "fleet."))
+        assert describe_op(op)["free_in_run"] == kind.value
+    for op_id in ("runs.envelope.record", "runs.result.record"):
+        assert registry[op_id].principals is PrincipalRule.HOST_ONLY
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"effect": Effect.DESTRUCTIVE},
+        {"effect": Effect.ADMIN},
+        {"id": "fleet.call"},
+        {"id": "eg.graph.AddNode"},
+        {"id": "finance.pay"},
+        {"id": "access.grants.give"},
+    ],
+)
+async def test_nothing_grave_can_be_marked_free(changes: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError, match="ordinary own write"):
+        operation(
+            **{"id": OP, "effect": Effect.WRITE, **changes},
+            free_in_run=FreeInRun.ALWAYS,
+        )

@@ -4,6 +4,9 @@
 
 ### Added
 
+- An agent run no longer confirms its own plan, in every mode. While the engine has no experience with an ordinary write, the plan of a run files an approval item and its person decides, once, for exactly that call: in the inbox, or by sending the call with its `plan_ref` from the web client. The same question is one item, a refused call is not asked again, and a run asks about at most 20 calls. `find` shows in `free_in_run` which writes a run does without a question.
+- `memory.write` takes `scope: run`: notes of one agent run, which only this run finds and which end by themselves. A write into the person's own memory asks the person when a run wants it.
+- A failed tool call is an answer to the agent run and no longer ends the run as failed. `skills_friction_report` files its report again. `knowledge_flag` still answers `FLAG_RUN_UNKNOWN` until the engine knows a run of arbora while it runs.
 - Without sign-in you sign in at the web interface with `arbora open`, and your confirmation of a plan is its approval, also for an action that can not be undone. What an agent run asks for waits for your decision on the page. Before, the page refused everybody and such a call waited for an approver who does not exist.
 - A connector on a network port can demand a key of every caller. Name the setting with the key in the connector's entry as `listener_key_ref`; arbora sends it to this address only. A missing or wrong key refuses this one connector and is shown in `fleet.servers`.
 - An administrator who signs in with a provider confirms changes of the whole installation, for example a setting, a role or a backup, by signing in again there. This needs the claim `auth_time` and the address `/auth/fresh/callback` at the provider. `ARBORA_CONFIRM_ACR` and `ARBORA_CONFIRM_AMR` demand a certain method.

@@ -104,13 +104,13 @@ class _PackResourceSession:
         self._session = session
 
     async def list_resources(self) -> list[Any]:
-        from scion_sdk.artifacts.resources import _RESOURCE_SCHEMES
+        from scion_sdk.pack_place import PACK_SCHEMES
 
         listed = await self._session.list_resources()
         kept = [
             resource
             for resource in listed
-            if _resource_scheme(resource) in _RESOURCE_SCHEMES
+            if _resource_scheme(resource) in PACK_SCHEMES
             or str(getattr(resource, "uri", "")) == RESOURCES_URI
         ]
         # The catalog names a resource by its pack entry name and reads it by
@@ -205,12 +205,12 @@ class _PacedSession:
 
 def _in_pack(uri: str) -> bool:
     """Whether a capture reads this resource: one of the pack, or the file of a skill."""
-    from scion_sdk.artifacts.resources import _RESOURCE_SCHEMES
+    from scion_sdk.pack_place import PACK_SCHEMES
 
     scheme, _, path = uri.partition("://")
     if scheme == "skill":
         return path.count("/") == 1 and path.endswith("/SKILL.md")
-    return scheme in _RESOURCE_SCHEMES or uri == RESOURCES_URI
+    return scheme in PACK_SCHEMES or uri == RESOURCES_URI
 
 
 def _capture_kinds() -> tuple[Any, ...]:

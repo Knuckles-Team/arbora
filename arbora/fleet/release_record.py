@@ -368,7 +368,7 @@ class RecordedPins(ReleasePins):
 
     async def pinned_digests(self, distribution: str, version: str) -> frozenset[str]:
         import msgpack
-        from scion_sdk.runner.release_pins import _digests, release_node_id
+        from scion_sdk.runner.release_pins import release_digests, release_node_id
 
         node_id = release_node_id(distribution, version)
         stored = await self._reads.read(self._client, self._graph, node_id)
@@ -376,7 +376,7 @@ class RecordedPins(ReleasePins):
             return frozenset()
         body: Any = msgpack.unpackb(stored, raw=False)
         digests = (
-            _digests(body.get("release_record"))
+            release_digests(body.get("release_record"))
             if body.get("type") == "Release"
             else None
         )
