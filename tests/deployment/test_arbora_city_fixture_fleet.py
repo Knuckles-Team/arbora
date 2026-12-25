@@ -1,4 +1,4 @@
-"""The sandbox onboards the fixture fleet and proves it covers the city (ARBORA-DEPLOY-R019.8)."""
+"""arbora-city onboards the fixture fleet and proves it covers the city (ARBORA-DEPLOY-R019.8)."""
 
 from __future__ import annotations
 
@@ -13,12 +13,12 @@ from typing import Any, Literal
 
 import pytest
 
-from arbora.deployment import sandbox
-from arbora.deployment.sandbox_fleet import load_sandbox_profile
-from arbora.identity.sandbox_principal import SandboxPrincipalRefusal
+from arbora.deployment import arbora_city
+from arbora.deployment.arbora_city_fleet import load_arbora_city_profile
+from arbora.identity.arbora_city_principal import ArboraCityPrincipalRefusal
 from arbora.mcp_server import composition
-from arbora.mcp_server.sandbox_cli import CompositionEngine
-from tests.deployment._sandbox_support import (
+from arbora.mcp_server.arbora_city_cli import CompositionEngine
+from tests.deployment._arbora_city_support import (
     NOTHING_REMAINS,
     city_manifest,
     healthy_probes,
@@ -27,7 +27,7 @@ from tests.deployment._sandbox_support import (
 
 @pytest.fixture
 def engine(monkeypatch: pytest.MonkeyPatch) -> CompositionEngine:
-    monkeypatch.setattr(sandbox, "resolve_engine", lambda *a, **k: "pinned")
+    monkeypatch.setattr(arbora_city, "resolve_engine", lambda *a, **k: "pinned")
     monkeypatch.setattr(
         composition,
         "ensure_local_engine",
@@ -76,8 +76,8 @@ def test_up_onboards_every_profile_in_fixture_mode_and_covers_the_manifest_with_
     tmp_path: Path, engine: CompositionEngine
 ) -> None:
     manifest = city_manifest()
-    profile = load_sandbox_profile(manifest=manifest)
-    root = tmp_path / "sandbox"
+    profile = load_arbora_city_profile(manifest=manifest)
+    root = tmp_path / "arbora-city"
     launcher = _Recorder()
     ran: list[list[str]] = []
 
@@ -87,7 +87,7 @@ def test_up_onboards_every_profile_in_fixture_mode_and_covers_the_manifest_with_
 
     probes = healthy_probes(run=record_run)
 
-    summary = sandbox.up(
+    summary = arbora_city.up(
         _args(root), engine, hold=False, launcher=launcher, probes=probes
     )
 
@@ -102,9 +102,9 @@ def test_up_onboards_every_profile_in_fixture_mode_and_covers_the_manifest_with_
     assert [spec["url"] for spec in config.values()] == [
         f"http://127.0.0.1:{port}/mcp" for port in ports
     ]
-    # Provisioning, then the onboarding through the production operation, sandbox profile only.
+    # Provisioning, then the onboarding through the production operation, arbora-city profile only.
     assert [c[4] for c in ran] == ["provision-semantic-content", "onboard-fleet"]
-    assert ran[1][-1] == "--sandbox"
+    assert ran[1][-1] == "--arbora-city"
     assert summary["fleet"] == sorted(profile.connectors, key=summary["fleet"].index)
     assert len(summary["fleet"]) == 35
 
@@ -133,21 +133,23 @@ def test_up_onboards_every_profile_in_fixture_mode_and_covers_the_manifest_with_
 def test_a_missing_down_or_live_connector_refuses_fleet_incomplete_naming_it(
     tmp_path: Path, engine: CompositionEngine, override: dict[str, Any], expected: str
 ) -> None:
-    root = tmp_path / "sandbox"
-    with pytest.raises(SandboxPrincipalRefusal) as refused:
-        sandbox.up(
+    root = tmp_path / "arbora-city"
+    with pytest.raises(ArboraCityPrincipalRefusal) as refused:
+        arbora_city.up(
             _args(root),
             engine,
             hold=False,
             launcher=_Recorder(),
             probes=healthy_probes(**override),
         )
-    assert refused.value.code == "SANDBOX_FLEET_INCOMPLETE"
+    assert refused.value.code == "ARBORA_CITY_FLEET_INCOMPLETE"
     assert expected in str(refused.value)
     # The failed start leaves the run Failed, and down removes what was started.
-    assert json.loads((root / "sandbox-run.json").read_text()) == {"state": "Failed"}
+    assert json.loads((root / "arbora-city-run.json").read_text()) == {
+        "state": "Failed"
+    }
     assert (
-        sandbox.down(
+        arbora_city.down(
             _args(root), engine, terminate=lambda pid: None, proof=NOTHING_REMAINS
         )
         is True
@@ -161,9 +163,9 @@ def test_a_failed_onboarding_command_refuses_and_names_it(
     probes = healthy_probes(
         run=lambda command, env: 0 if "provision" in command[4] else 1
     )
-    with pytest.raises(SandboxPrincipalRefusal, match="onboard-fleet failed"):
-        sandbox.up(
-            _args(tmp_path / "sandbox"),
+    with pytest.raises(ArboraCityPrincipalRefusal, match="onboard-fleet failed"):
+        arbora_city.up(
+            _args(tmp_path / "arbora-city"),
             engine,
             hold=False,
             launcher=_Recorder(),
@@ -181,8 +183,8 @@ def test_a_manifest_role_without_a_profile_entry_refuses_before_any_process_star
     )
     launcher = _Recorder()
     with pytest.raises(Exception, match="casino") as refused:
-        sandbox.up(
-            _args(tmp_path / "sandbox"),
+        arbora_city.up(
+            _args(tmp_path / "arbora-city"),
             engine,
             hold=False,
             launcher=launcher,
@@ -201,9 +203,9 @@ def test_up_onboards_every_profile_in_fixture_mode_and_covers_the_manifest(
         "scion_sdk.fixtures.coverage",
         reason="the installed connector SDK has no fixture fleet (needs scion-sdk 0.14 or later)",
     )
-    probes = healthy_probes(covered=sandbox._check_coverage)
-    summary = sandbox.up(
-        _args(tmp_path / "sandbox"),
+    probes = healthy_probes(covered=arbora_city._check_coverage)
+    summary = arbora_city.up(
+        _args(tmp_path / "arbora-city"),
         engine,
         hold=False,
         launcher=_Recorder(),
@@ -232,7 +234,7 @@ def _census(*rows: tuple[str, int], next_cursor: str | None) -> dict[str, Any]:
 
     The served route answers ``{"ok": true, "result": <the answer>, "meta": ...}``
     and the census operation's answer carries ``servers`` and ``next_cursor``
-    under ``value`` — the shape the real sandbox loopback run answered.
+    under ``value`` — the shape the real arbora-city loopback run answered.
     """
     return {
         "ok": True,
@@ -265,8 +267,8 @@ def test_the_catalog_probe_follows_every_census_page(
         sent.append(json.loads(request.data))
         return _FakeReply(pages[len(sent) - 1])
 
-    monkeypatch.setattr(sandbox.urllib.request, "urlopen", urlopen)
-    assert sandbox._catalog_tools("http://127.0.0.1:1/mcp") == {
+    monkeypatch.setattr(arbora_city.urllib.request, "urlopen", urlopen)
+    assert arbora_city._catalog_tools("http://127.0.0.1:1/mcp") == {
         "fixture-a": 2,
         "fixture-b": 1,
     }
@@ -287,8 +289,8 @@ def test_the_catalog_probe_stops_on_a_cursor_it_has_seen(
         calls += 1
         return _FakeReply(page)
 
-    monkeypatch.setattr(sandbox.urllib.request, "urlopen", urlopen)
-    assert sandbox._catalog_tools("http://127.0.0.1:1/mcp") == {"fixture-a": 1}
+    monkeypatch.setattr(arbora_city.urllib.request, "urlopen", urlopen)
+    assert arbora_city._catalog_tools("http://127.0.0.1:1/mcp") == {"fixture-a": 1}
     assert calls == 2
 
 
@@ -314,8 +316,8 @@ def test_the_proof_waits_out_a_warming_catalog_before_it_reads_the_census(
             raise _warming_error(url)
         return counts
 
-    summary = sandbox.up(
-        _args(tmp_path / "sandbox"),
+    summary = arbora_city.up(
+        _args(tmp_path / "arbora-city"),
         engine,
         hold=False,
         launcher=_Recorder(),
@@ -333,8 +335,8 @@ def test_the_proof_waits_until_the_census_holds_the_whole_fleet(
     counts = {f"fixture-{role['key']}": 1 for role in city_manifest()["roles"]}
     answers = [dict(list(counts.items())[:9]), counts]
 
-    summary = sandbox.up(
-        _args(tmp_path / "sandbox"),
+    summary = arbora_city.up(
+        _args(tmp_path / "arbora-city"),
         engine,
         hold=False,
         launcher=_Recorder(),
@@ -349,25 +351,27 @@ def test_a_census_never_ready_refuses_every_profile_missing(
     tmp_path: Path, engine: CompositionEngine
 ) -> None:
     """A census unavailable past the deadline proves no tool: every profile reads missing."""
-    root = tmp_path / "sandbox"
+    root = tmp_path / "arbora-city"
 
     def never_ready(url: str) -> dict[str, int]:
         raise _warming_error(url)
 
-    with pytest.raises(SandboxPrincipalRefusal) as refused:
-        sandbox.up(
+    with pytest.raises(ArboraCityPrincipalRefusal) as refused:
+        arbora_city.up(
             _args(root),
             engine,
             hold=False,
             launcher=_Recorder(),
             probes=healthy_probes(catalog_tools=never_ready),
         )
-    assert refused.value.code == "SANDBOX_FLEET_INCOMPLETE"
+    assert refused.value.code == "ARBORA_CITY_FLEET_INCOMPLETE"
     assert str(refused.value).count("(missing)") == 35
     # The failed start leaves the run Failed, and down removes what was started.
-    assert json.loads((root / "sandbox-run.json").read_text()) == {"state": "Failed"}
+    assert json.loads((root / "arbora-city-run.json").read_text()) == {
+        "state": "Failed"
+    }
     assert (
-        sandbox.down(
+        arbora_city.down(
             _args(root), engine, terminate=lambda pid: None, proof=NOTHING_REMAINS
         )
         is True

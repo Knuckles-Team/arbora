@@ -126,7 +126,7 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         "ARBORA-HOST-R010.2",
         (
             "arbora.core.settings",
-            "arbora.deployment.sandbox",
+            "arbora.deployment.arbora_city",
             "arbora.harness_plugins.cli",
         ),
         False,
@@ -252,7 +252,7 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         "string",
         None,
         "ARBORA-DEPLOY-R019.5",
-        ("arbora.deployment.sandbox",),
+        ("arbora.deployment.arbora_city",),
         False,
     ),
     (
@@ -356,7 +356,7 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         "string",
         None,
         "ARBORA-DEPLOY-R019.5",
-        ("arbora.deployment.sandbox",),
+        ("arbora.deployment.arbora_city",),
         False,
     ),
     (

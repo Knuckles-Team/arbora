@@ -1,24 +1,24 @@
-# Sample environment profile: sandbox - the city on real infrastructure with no production data.
+# Sample environment profile: arbora-city - the city on real infrastructure with no production data.
 #
-# One namespace of its own, a fresh engine store at each deploy, the fixture fleet, one sandbox
-# user and an ingress behind the identity gate. Secrets are references under the sandbox's own
+# One namespace of its own, a fresh engine store at each deploy, the fixture fleet, one arbora-city
+# user and an ingress behind the identity gate. Secrets are references under arbora-city's own
 # secret path, never a value. Host names and namespace names are placeholders: copy this file
-# to the operator extension directory as `sandbox.yaml` and fill them from the site profile.
-#   setup-config environments show sandbox
+# to the operator extension directory as `arbora-city.yaml` and fill them from the site profile.
+#   setup-config environments show arbora-city
 
 environment:
-  name: sandbox
+  name: arbora-city
   tier: non-prod
   description: >-
     Throwaway instance of the city on real infrastructure: fixture connectors,
     a fresh store at each deploy and no production data.
   labels:
-    flavor: sandbox
+    flavor: arbora-city
     tier: kg-mcp
 
 target:
   orchestrator: kubernetes
-  namespace: sandbox-city
+  namespace: arbora-city
   authority: namespace-only
   runtime: docker
   privilege: rootful
@@ -82,21 +82,21 @@ configuration:
 secrets:
   required:
     - name: arbora-secrets
-      ref: k8s-secret://sandbox-city/arbora-secrets
+      ref: k8s-secret://arbora-city/arbora-secrets
       keys:
         - OIDC_CLIENT_SECRET
         - ENGINE_HMAC_KEY
     - name: langfuse-otel
-      ref: vault://sandbox-city/langfuse-otel
+      ref: vault://arbora-city/langfuse-otel
       keys:
         - OTEL_EXPORTER_OTLP_HEADERS
 
 network:
-  ingress_host: arbora-sandbox.example
+  ingress_host: arbora-city.example
   service_port: 8000
   network_policy_enabled: true
   allowed_namespaces:
-    - sandbox-city
+    - arbora-city
 
 identity:
   idp: keycloak
@@ -106,9 +106,9 @@ identity:
 
 public_ingress:
   version: 1
-  public_origin: https://arbora-sandbox.example
-  tls_secret_ref: k8s-secret://sandbox-city/arbora-public-ingress-tls
-  callback_uri: https://arbora-sandbox.example/auth/callback
+  public_origin: https://arbora-city.example
+  tls_secret_ref: k8s-secret://arbora-city/arbora-public-ingress-tls
+  callback_uri: https://arbora-city.example/auth/callback
   trusted_proxy: ingress-controller
   legacy_hostname: null
   legacy_redirect_until: null
@@ -126,12 +126,12 @@ validation:
       target: graph_query
       expected: A synthetic write/read round trip in an isolated graph succeeds.
 
-sandbox:
-  namespace: sandbox-city
+arbora-city:
+  namespace: arbora-city
   store: fresh
   restore: none
   auth_mode: required
-  secret_path: sandbox-city
+  secret_path: arbora-city
   ingress_gate: identity
   connectors:
     - name: fixture-arcade
@@ -240,7 +240,7 @@ sandbox:
       serving_mode: fixture
       fixture_mode: true
   user:
-    name: sandbox-user
+    name: arbora-city-user
     scopes:
       - kg:read
       - fleet:read

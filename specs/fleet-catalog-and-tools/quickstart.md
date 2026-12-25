@@ -32,7 +32,7 @@ Test command: `pytest tests/fleet/test_group_load_unload.py::test_group_load_and
 
 ## Measure first-try success (`ARBORA-FLEET-R092` to `R094`)
 
-1. Start the sandbox: `arbora-sandbox up`. Export the profile's endpoint variable, whose name is in `evals/mcp-first-try/profiles/reference.yaml`.
+1. Start arbora-city: `arbora-city up`. Export the profile's endpoint variable, whose name is in `evals/mcp-first-try/profiles/reference.yaml`.
 2. Check coverage: `arbora-evals coverage`. It names any operation family or area with no task.
 3. Run the suite and record it: `arbora-evals run --profile reference --record first-try-run`.
 4. Re-score with no model: `arbora-evals replay first-try-run`. The report is byte-identical.

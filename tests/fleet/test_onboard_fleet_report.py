@@ -1,4 +1,4 @@
-"""The onboard-fleet exit rule and the sandbox fleet profile."""
+"""The onboard-fleet exit rule and the arbora-city fleet profile."""
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -6,21 +6,21 @@ from pathlib import Path
 import pytest
 
 from arbora.deployment import production_ops
-from arbora.deployment.sandbox_fleet import (
+from arbora.deployment.arbora_city_fleet import (
     PROFILE_PATH,
-    SandboxFleetProfile,
-    SandboxProfileError,
-    load_sandbox_profile,
+    ArboraCityFleetProfile,
+    ArboraCityProfileError,
+    load_arbora_city_profile,
     onboarding_ok,
     select_endpoints,
 )
 
-PROFILE = SandboxFleetProfile(connectors=frozenset({"alpha", "beta"}))
+PROFILE = ArboraCityFleetProfile(connectors=frozenset({"alpha", "beta"}))
 
 
 @pytest.mark.spec("ARBORA-FLEET-R085.1")
-def test_exit_status_follows_the_declared_sandbox_set():
-    # A declared connector failing fails the sandbox run.
+def test_exit_status_follows_the_declared_arbora_city_set():
+    # A declared connector failing fails the arbora-city run.
     assert onboarding_ok({"alpha": "Timeout: x"}, PROFILE) is False
     # An undeclared connector failing stays in the report and leaves the run ok.
     assert onboarding_ok({"gamma": "Timeout: x"}, PROFILE) is True
@@ -44,17 +44,17 @@ class _Endpoint:
 
 
 @pytest.mark.spec("ARBORA-FLEET-R085.1")
-def test_the_sandbox_profile_is_a_closed_declared_set_selected_only_on_request():
-    shipped = load_sandbox_profile()
+def test_the_arbora_city_profile_is_a_closed_declared_set_selected_only_on_request():
+    shipped = load_arbora_city_profile()
     assert shipped.connectors
     assert PROFILE_PATH.is_file()
     endpoints = [_Endpoint("alpha"), _Endpoint("gamma"), _Endpoint("beta")]
     assert [e.name for e in select_endpoints(endpoints, PROFILE)] == ["alpha", "beta"]
     # The flag is opt-in: production onboarding never reads the profile.
     args = production_ops._parser().parse_args(["onboard-fleet"])
-    assert args.sandbox is False
-    args = production_ops._parser().parse_args(["onboard-fleet", "--sandbox"])
-    assert args.sandbox is True
+    assert args.arbora_city is False
+    args = production_ops._parser().parse_args(["onboard-fleet", "--arbora-city"])
+    assert args.arbora_city is True
 
 
 @pytest.mark.spec("ARBORA-FLEET-R085.1")
@@ -72,7 +72,7 @@ def test_the_sandbox_profile_is_a_closed_declared_set_selected_only_on_request()
 def test_a_malformed_profile_refuses_and_never_defaults(tmp_path: Path, text: str):
     bad = tmp_path / "profile.json"
     bad.write_text(text, encoding="utf-8")
-    with pytest.raises(SandboxProfileError):
-        load_sandbox_profile(bad)
-    with pytest.raises(SandboxProfileError):
-        load_sandbox_profile(tmp_path / "missing.json")
+    with pytest.raises(ArboraCityProfileError):
+        load_arbora_city_profile(bad)
+    with pytest.raises(ArboraCityProfileError):
+        load_arbora_city_profile(tmp_path / "missing.json")

@@ -612,7 +612,7 @@ class WorkItemA2AAuthority:
         from arbora.security.anonymous import admitted_actor
 
         if admitted_actor(session.actor):
-            # The no-auth sandbox holds no engine principal: no delegation at all.
+            # The no-auth arbora-city holds no engine principal: no delegation at all.
             return metadata
         if self.principals is None:
             # No IdP is configured, so the verified subject maps to no engine principal.

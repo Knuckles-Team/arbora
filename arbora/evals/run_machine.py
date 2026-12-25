@@ -2,7 +2,7 @@
 
 ``passed`` and ``failed`` of the release verdict belong to ``PIPE-GATES-R107.4``,
 which reads ``scored``. A run that stops on a typed refusal (``EVAL_ENDPOINT_UNSET``,
-``EVAL_TARGET_NOT_SANDBOX``) is ``failed``. ``scored`` and ``failed`` are terminal.
+``EVAL_TARGET_NOT_ARBORA_CITY``) is ``failed``. ``scored`` and ``failed`` are terminal.
 """
 
 from __future__ import annotations

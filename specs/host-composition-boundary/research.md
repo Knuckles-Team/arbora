@@ -7,7 +7,7 @@ Governing plan: [plan.md](plan.md). This file holds the readiness record for row
 - The web frontend runs in-process as the web UI co-service: `arbora/webui_host/webui_co_service.py:112` (`run_web_ui`), composed by `compose_web_application` (`arbora/webui_host/webui_co_service.py:73`), row `ARBORA-HOST-R007.2.68`.
 - The `overstory` extra declares the frontend: `pyproject.toml:113`, row `ARBORA-DEPLOY-R014`; its wheel ships the built bundle as package data.
 - The operation API is mounted at `/api/v1`: `arbora/mcp_server/hosted_invocation.py:124`.
-- The city page route is `/apps/city` (`OVERSTORY-CITYHOST-R001`, and `arbora/deployment/sandbox.py:281`).
+- The city page route is `/apps/city` (`OVERSTORY-CITYHOST-R001`, and `arbora/deployment/arbora_city.py:281`).
 - The phone app loads a hosted surface only from the door's origin (`UNDERSTORY-SURFACES-R010`) and keeps three surface slots: city, evidence and markets (`UNDERSTORY-SURFACES-R008`).
 - `decide_run` (`arbora/agent_runs.py:393`) returns `default_run_plan` and ignores `metadata["run_plan"]`; meristem's `resolve_plan` takes the host's plan unchanged (`MERISTEM-RUN-R019`); medulla's `Decide` owns named plans (`MEDULLA-DECISION-ENGINE-R903`).
 

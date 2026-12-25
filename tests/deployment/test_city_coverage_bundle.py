@@ -1,4 +1,4 @@
-"""The city coverage manifest is bundled at build time and the sandbox reads the bundle (ARBORA-DEPLOY-R019.8).
+"""The city coverage manifest is bundled at build time and arbora-city reads the bundle (ARBORA-DEPLOY-R019.8).
 
 The build fetches the arbora-city package at the pinned version, checks the archive and the
 manifest against their digests and bundles the manifest; nothing generated is committed and a
@@ -17,8 +17,8 @@ from pathlib import Path
 
 import pytest
 
-from arbora.deployment import sandbox
-from arbora.identity.sandbox_principal import SandboxPrincipalRefusal
+from arbora.deployment import arbora_city
+from arbora.identity.arbora_city_principal import ArboraCityPrincipalRefusal
 
 pytestmark = pytest.mark.spec("ARBORA-DEPLOY-R019.8")
 
@@ -91,15 +91,15 @@ def test_the_pin_names_a_digest_and_the_bundle_is_never_committed():
     assert "arbora/deployment/data/" in (REPO_ROOT / ".gitignore").read_text()
 
 
-def test_the_sandbox_reads_the_bundled_manifest_and_refuses_typed_without_it(
+def test_the_arbora_city_reads_the_bundled_manifest_and_refuses_typed_without_it(
     tmp_path, monkeypatch
 ):
     bundled = tmp_path / "city-coverage.json"
     bundled.write_bytes(MANIFEST)
-    monkeypatch.setattr(sandbox, "bundled_city_coverage_path", lambda: bundled)
-    assert sandbox._city_manifest() == json.loads(MANIFEST)
+    monkeypatch.setattr(arbora_city, "bundled_city_coverage_path", lambda: bundled)
+    assert arbora_city._city_manifest() == json.loads(MANIFEST)
     bundled.unlink()
-    with pytest.raises(SandboxPrincipalRefusal) as refused:
-        sandbox._city_manifest()
-    assert refused.value.code == "SANDBOX_FLEET_INCOMPLETE"
+    with pytest.raises(ArboraCityPrincipalRefusal) as refused:
+        arbora_city._city_manifest()
+    assert refused.value.code == "ARBORA_CITY_FLEET_INCOMPLETE"
     assert "bundle_city_coverage" in str(refused.value)

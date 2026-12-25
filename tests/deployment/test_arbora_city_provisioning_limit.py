@@ -8,10 +8,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from arbora.deployment import sandbox
+from arbora.deployment import arbora_city
 from arbora.mcp_server import composition
-from arbora.mcp_server.sandbox_cli import CompositionEngine
-from tests.deployment._sandbox_support import NOTHING_REMAINS, healthy_probes
+from arbora.mcp_server.arbora_city_cli import CompositionEngine
+from tests.deployment._arbora_city_support import NOTHING_REMAINS, healthy_probes
 
 
 @pytest.mark.spec("ARBORA-DEPLOY-R019.3")
@@ -29,7 +29,7 @@ def test_repeat_up_on_a_fresh_store_is_not_rate_limited(
     monkeypatch.setattr(
         composition, "stand_down_engine", lambda endpoint, attachments: None
     )
-    monkeypatch.setattr(sandbox, "resolve_engine", lambda *a, **k: "pinned")
+    monkeypatch.setattr(arbora_city, "resolve_engine", lambda *a, **k: "pinned")
     args = argparse.Namespace(
         root=str(tmp_path),
         principal="operator",
@@ -40,9 +40,9 @@ def test_repeat_up_on_a_fresh_store_is_not_rate_limited(
     # Three ups inside one hour: each gets its own empty store, so the
     # per-target count starts at zero and no refusal can arise. The stack
     # probes answer from the committed city manifest fixture, as every other
-    # sandbox test does; the limit under test is store-scoped, not the manifest.
+    # arbora-city test does; the limit under test is store-scoped, not the manifest.
     for _ in range(3):
-        sandbox.up(
+        arbora_city.up(
             args,
             CompositionEngine(),
             hold=False,
@@ -50,7 +50,7 @@ def test_repeat_up_on_a_fresh_store_is_not_rate_limited(
             probes=healthy_probes(),
         )
         assert (
-            sandbox.down(
+            arbora_city.down(
                 args,
                 CompositionEngine(),
                 terminate=lambda pid: None,

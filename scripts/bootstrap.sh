@@ -61,7 +61,7 @@ uv python install "$python_version"
 echo "bootstrap: locked dependencies (PyPI)"
 uv sync --frozen --python "$python_version" --extra test --extra overstory
 
-# The build-time bundles the tests and the sandbox read (never committed): the pinned
+# The build-time bundles the tests and arbora-city read (never committed): the pinned
 # arbora-city coverage manifest (ARBORA-DEPLOY-R019.8). No npm install is needed.
 echo "bootstrap: bundled city coverage manifest"
 uv run --frozen python scripts/bundle_city_coverage.py

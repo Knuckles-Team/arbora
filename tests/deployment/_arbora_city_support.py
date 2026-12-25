@@ -1,4 +1,4 @@
-"""Shared stack probes for the sandbox tests: the process edges answer, nothing else is stubbed."""
+"""Shared stack probes for arbora-city tests: the process edges answer, nothing else is stubbed."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from arbora.deployment.sandbox import StackProbes
+from arbora.deployment.arbora_city import StackProbes
 
 MANIFEST_PATH = (
     Path(__file__).resolve().parents[1]
@@ -19,7 +19,7 @@ MANIFEST_PATH = (
 #: The teardown proof of a stack whose launcher started no real process.
 #:
 #: A test that launches through a fake launcher owns no real process or port, so
-#: the host's own listeners (another sandbox, a concurrent suite) never decide it.
+#: the host's own listeners (another arbora-city, a concurrent suite) never decide it.
 NOTHING_REMAINS = (lambda pid: False, lambda port: False)
 
 

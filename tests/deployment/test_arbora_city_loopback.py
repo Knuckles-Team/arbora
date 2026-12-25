@@ -1,4 +1,4 @@
-"""The sandbox refuses any listener that is not loopback (ARBORA-DEPLOY-R019.5)."""
+"""arbora-city refuses any listener that is not loopback (ARBORA-DEPLOY-R019.5)."""
 
 from __future__ import annotations
 
@@ -11,11 +11,11 @@ from typing import Any
 
 import pytest
 
-from arbora.deployment import sandbox, sandbox_run
-from arbora.identity.sandbox_principal import SandboxPrincipalRefusal
+from arbora.deployment import arbora_city, arbora_city_run
+from arbora.identity.arbora_city_principal import ArboraCityPrincipalRefusal
 from arbora.mcp_server import composition
-from arbora.mcp_server.sandbox_cli import CompositionEngine
-from tests.deployment._sandbox_support import healthy_probes
+from arbora.mcp_server.arbora_city_cli import CompositionEngine
+from tests.deployment._arbora_city_support import healthy_probes
 from tests.test_real_boot import HEAVY_BOOT_TEST_TIMEOUT_S
 
 LISTENERS = ("engine", "serving", "webui")
@@ -32,7 +32,7 @@ def test_any_non_loopback_bind_refuses_before_a_process_starts(
     address: str,
 ) -> None:
     started: list[object] = []
-    monkeypatch.setattr(sandbox, "resolve_engine", lambda *a, **k: "pinned")
+    monkeypatch.setattr(arbora_city, "resolve_engine", lambda *a, **k: "pinned")
     monkeypatch.setattr(
         composition,
         "ensure_local_engine",
@@ -43,7 +43,7 @@ def test_any_non_loopback_bind_refuses_before_a_process_starts(
         started.append(command)
         return 1
 
-    root = tmp_path / "sandbox"
+    root = tmp_path / "arbora-city"
     args = argparse.Namespace(
         root=str(root),
         principal="operator",
@@ -52,8 +52,8 @@ def test_any_non_loopback_bind_refuses_before_a_process_starts(
         serving_port=19201,
         webui_port=19202,
     )
-    with pytest.raises(SandboxPrincipalRefusal) as refused:
-        sandbox.up(
+    with pytest.raises(ArboraCityPrincipalRefusal) as refused:
+        arbora_city.up(
             args,
             CompositionEngine(),
             hold=False,
@@ -61,7 +61,7 @@ def test_any_non_loopback_bind_refuses_before_a_process_starts(
             listener_hosts={listener: address},
             probes=healthy_probes(),
         )
-    assert refused.value.code == "SANDBOX_NOT_LOOPBACK"
+    assert refused.value.code == "ARBORA_CITY_NOT_LOOPBACK"
     assert listener in str(refused.value)
     assert address in str(refused.value)
     assert started == []
@@ -70,7 +70,7 @@ def test_any_non_loopback_bind_refuses_before_a_process_starts(
 
 @pytest.mark.spec("ARBORA-DEPLOY-R019.5")
 def test_the_plan_accepts_both_loopback_forms_and_names_each_listener() -> None:
-    plan = sandbox.bind_plan(
+    plan = arbora_city.bind_plan(
         {
             "engine": ("127.0.0.1", 1),
             "webui": ("::1", 2),
@@ -82,18 +82,20 @@ def test_the_plan_accepts_both_loopback_forms_and_names_each_listener() -> None:
         "webui": "[::1]:2",
         "fixture-bank": "127.0.0.1:3",
     }
-    with pytest.raises(SandboxPrincipalRefusal, match="fixture-bank") as refused:
-        sandbox.bind_plan({"engine": ("127.0.0.1", 1), "fixture-bank": ("0.0.0.0", 3)})  # noqa: S104
-    assert refused.value.code == "SANDBOX_NOT_LOOPBACK"
+    with pytest.raises(ArboraCityPrincipalRefusal, match="fixture-bank") as refused:
+        arbora_city.bind_plan(
+            {"engine": ("127.0.0.1", 1), "fixture-bank": ("0.0.0.0", 3)}
+        )  # noqa: S104
+    assert refused.value.code == "ARBORA_CITY_NOT_LOOPBACK"
 
 
 @pytest.mark.spec("ARBORA-DEPLOY-R019.5")
-def test_the_sandbox_reads_no_setting_that_widens_a_bind(
+def test_the_arbora_city_reads_no_setting_that_widens_a_bind(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     for name in ("ARBORA_HOST", "HOST", "ARBORA_BIND", "WEBUI_HOST"):
         monkeypatch.setenv(name, "0.0.0.0")  # noqa: S104
-    monkeypatch.setattr(sandbox, "resolve_engine", lambda *a, **k: "pinned")
+    monkeypatch.setattr(arbora_city, "resolve_engine", lambda *a, **k: "pinned")
     monkeypatch.setattr(
         composition,
         "ensure_local_engine",
@@ -113,7 +115,7 @@ def test_the_sandbox_reads_no_setting_that_widens_a_bind(
         serving_port=19211,
         webui_port=19212,
     )
-    summary = sandbox.up(
+    summary = arbora_city.up(
         args,
         CompositionEngine(),
         hold=False,
@@ -124,8 +126,8 @@ def test_the_sandbox_reads_no_setting_that_widens_a_bind(
     assert summary["webui"].startswith("127.0.0.1:")
     assert "0.0.0.0" not in " ".join(map(" ".join, launched))  # noqa: S104
     assert (
-        sandbox_run.SandboxRun.resume(tmp_path).state
-        is sandbox_run.SandboxState.RUNNING
+        arbora_city_run.ArboraCityRun.resume(tmp_path).state
+        is arbora_city_run.ArboraCityState.RUNNING
     )
 
 
@@ -184,10 +186,10 @@ def _listen_addresses(inodes: set[str]) -> list[str]:
 @pytest.mark.real_boot
 @pytest.mark.spec("ARBORA-DEPLOY-R019.5")
 @pytest.mark.timeout(HEAVY_BOOT_TEST_TIMEOUT_S)
-def test_every_listener_of_a_running_sandbox_is_loopback(tmp_path: Path) -> None:
+def test_every_listener_of_a_running_arbora_city_is_loopback(tmp_path: Path) -> None:
     """Start the real engine and serving process, then list their open sockets.
 
-    The sandbox imports its content as seed parts, so this test runs once the
+    arbora-city imports its content as seed parts, so this test runs once the
     pinned engine release carries ``seed_part``; it is in the real-boot suite
     for that reason and has no skip.
 
@@ -209,21 +211,21 @@ def test_every_listener_of_a_running_sandbox_is_loopback(tmp_path: Path) -> None
 
     from tests.test_real_boot import _heavy_engine_slot
 
-    manifest = sandbox.DEFAULT_PROBES.manifest()
+    manifest = arbora_city.DEFAULT_PROBES.manifest()
     probes = dataclasses.replace(
-        sandbox.DEFAULT_PROBES,
+        arbora_city.DEFAULT_PROBES,
         run=lambda command, environment: 0,
         catalog_tools=lambda url: {
             f"fixture-{role['key']}": 1 for role in manifest["roles"]
         },
     )
     args = argparse.Namespace(
-        root=str(tmp_path / "sandbox"),
+        root=str(tmp_path / "arbora-city"),
         principal="operator",
         second_tenant_principal=None,
         port=0,
         serving_port=0,
-        webui_port=sandbox._free_port(),
+        webui_port=arbora_city._free_port(),
     )
     engine = CompositionEngine()
     with _heavy_engine_slot():
@@ -231,11 +233,11 @@ def test_every_listener_of_a_running_sandbox_is_loopback(tmp_path: Path) -> None
         # already launched; down stops and cleans a Failed run (R019.10), so
         # it runs on every path and no listener outlives the test.
         try:
-            sandbox.up(args, engine, hold=False, probes=probes)
+            arbora_city.up(args, engine, hold=False, probes=probes)
             listening = _listen_addresses(_socket_inodes(_descendants(os.getpid())))
         finally:
-            sandbox.down(args, engine)
-    assert listening, "the running sandbox opened no listener"
+            arbora_city.down(args, engine)
+    assert listening, "the running arbora-city opened no listener"
     wide = [
         address
         for address in listening

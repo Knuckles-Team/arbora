@@ -340,10 +340,10 @@ jobs:
             echo "PR_TEST_SCOPE_EOF"
           } >> "$GITHUB_OUTPUT"
 
-      # The sandbox loopback proof resolves the arbora-city coverage manifest
+      # The arbora-city loopback proof resolves the arbora-city coverage manifest
       # through node; the package is pinned in the repo's package-lock.json
       # (the same install the install-smoke job runs beside its proof).
-      - name: Install node and the pinned arbora-city package for the sandbox loopback proof
+      - name: Install node and the pinned arbora-city package for the arbora-city loopback proof
         if: needs.changes.outputs.scope != 'spec'
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
         with:

@@ -11,10 +11,10 @@ from typing import Any
 
 import pytest
 
-from arbora.deployment import sandbox
+from arbora.deployment import arbora_city
 from arbora.mcp_server import composition
-from arbora.mcp_server.sandbox_cli import CompositionEngine
-from tests.deployment._sandbox_support import NOTHING_REMAINS, healthy_probes
+from arbora.mcp_server.arbora_city_cli import CompositionEngine
+from tests.deployment._arbora_city_support import NOTHING_REMAINS, healthy_probes
 
 
 @pytest.mark.spec("ARBORA-DEPLOY-R019")
@@ -34,7 +34,7 @@ def test_up_serves_the_real_stack_and_down_removes_it(
         "stand_down_engine",
         lambda endpoint, attachments: stood_down.append(endpoint),
     )
-    monkeypatch.setattr(sandbox, "resolve_engine", lambda *a, **k: "pinned")
+    monkeypatch.setattr(arbora_city, "resolve_engine", lambda *a, **k: "pinned")
     launched: list[tuple[list[str], dict[str, str]]] = []
 
     def launcher(command: Sequence[str], environment: Mapping[str, str]) -> int:
@@ -50,7 +50,7 @@ def test_up_serves_the_real_stack_and_down_removes_it(
         serving_port=19101,
         webui_port=19102,
     )
-    summary = sandbox.up(
+    summary = arbora_city.up(
         args,
         CompositionEngine(),
         hold=False,
@@ -74,17 +74,19 @@ def test_up_serves_the_real_stack_and_down_removes_it(
     assert environment["ARBORA_WEBUI_PORT"] == "19102"
     assert environment["GRAPH_SERVICE_ENDPOINTS"] == "tcp://127.0.0.1:19100"
     assert summary["serving"] == "127.0.0.1:19101"
-    record = json.loads((tmp_path / sandbox.STATE_FILE).read_text())
+    record = json.loads((tmp_path / arbora_city.STATE_FILE).read_text())
     assert record["processes"] == [424242] * 36
 
     assert (
-        sandbox.down(
+        arbora_city.down(
             args, CompositionEngine(), terminate=stopped.append, proof=NOTHING_REMAINS
         )
         is True
     )
     assert stopped == [424242] * 36
     assert len(stood_down) == 1
-    assert not (tmp_path / sandbox.STATE_FILE).exists()
-    assert sandbox.down(args, CompositionEngine(), terminate=stopped.append) is False
+    assert not (tmp_path / arbora_city.STATE_FILE).exists()
+    assert (
+        arbora_city.down(args, CompositionEngine(), terminate=stopped.append) is False
+    )
     assert stopped == [424242] * 36

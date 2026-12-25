@@ -103,7 +103,7 @@ class ChatCompletionsModel:
 
 
 class McpDoor:
-    """The no-auth sandbox door over MCP; a refusal comes back as its code and details."""
+    """The no-auth arbora-city door over MCP; a refusal comes back as its code and details."""
 
     def __init__(self, url: str) -> None:
         self.url = url
@@ -111,7 +111,7 @@ class McpDoor:
     async def call(self, tool: str, arguments: Mapping[str, Any]) -> Mapping[str, Any]:
         from fastmcp import Client
 
-        # release-gate: this is arbora's own sandbox door, not a launched fleet release
+        # release-gate: this is arbora's own arbora-city door, not a launched fleet release
         async with Client(self.url) as client:
             result = await client.call_tool(tool, dict(arguments), raise_on_error=False)
         data = (

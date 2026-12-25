@@ -287,7 +287,7 @@ jobs:
           uv run --frozen --no-sync python -m pytest tests/agent_host/test_log_sink_terminal.py tests/agent_host/test_log_sink_terminal_lifecycle.py -q -rP --junitxml="$HOST_LOG_RESULTS"
           uv run --frozen --no-sync python -c 'import os, xml.etree.ElementTree as ET; cases = ET.parse(os.environ["HOST_LOG_RESULTS"]).findall(".//testcase"); assert len(cases) == 6 and all(case.find(tag) is None for case in cases for tag in ("skipped", "failure", "error")), "All six released-native host log cases must pass without skips"; print("Six released-native host log cases passed without skips")'
 
-      # The sandbox reads the arbora-city coverage manifest the build bundles from
+      # arbora-city reads the arbora-city coverage manifest the build bundles from
       # its pinned version (ARBORA-DEPLOY-R019.8); no npm install is involved.
       - name: Bundle the pinned arbora-city coverage manifest
         run: uv run python scripts/bundle_city_coverage.py
@@ -313,7 +313,7 @@ jobs:
       - name: Bundle the use-case catalogue
         run: uv run python scripts/bundle_usecase_catalogue.py
 
-      # ARBORA-DEPLOY-R019.8: the sandbox's city coverage manifest is fetched from
+      # ARBORA-DEPLOY-R019.8: arbora-city's city coverage manifest is fetched from
       # the pinned arbora-city version, verified by digest and bundled here.
       - name: Bundle the pinned arbora-city coverage manifest
         run: uv run python scripts/bundle_city_coverage.py
@@ -452,33 +452,33 @@ jobs:
           print(f"real boot: {tests} passed against the installed wheel")
           '
 
-      # The sandbox loopback proof starts the real engine and serving process; the
+      # The arbora-city loopback proof starts the real engine and serving process; the
       # city coverage manifest it reads is bundled in the wheel, so the installed
       # package needs no node and no npm install. A skip fails the gate.
-      - name: Run the sandbox loopback proof against the installed wheel (linux x86_64)
+      - name: Run the arbora-city loopback proof against the installed wheel (linux x86_64)
         if: matrix.name == 'linux-x86_64'
         run: |
           set -euo pipefail
-          boot="$RUNNER_TEMP/sandbox-boot"
+          boot="$RUNNER_TEMP/arbora-city-boot"
           mkdir -p "$boot/tests/deployment" "$boot/tests/fleet/fixtures"
           cp tests/conftest.py "$boot/"
           cp tests/__init__.py tests/_boot_diagnostics.py "$boot/tests/"
           cp tests/test_real_boot.py tests/_boot_connector.py tests/_boot_model.py tests/_boot_ingest_connector.py "$boot/tests/"
-          cp tests/deployment/_sandbox_support.py tests/deployment/test_sandbox_loopback.py "$boot/tests/deployment/"
+          cp tests/deployment/_arbora_city_support.py tests/deployment/test_arbora_city_loopback.py "$boot/tests/deployment/"
           cp tests/fleet/fixtures/city_coverage_manifest.json "$boot/tests/fleet/fixtures/"
           printf '%s\n' '[pytest]' 'asyncio_mode = auto' 'markers =' \
             '    spec: binds a test to a spec requirement ID' \
             '    real_boot: boots a real arbora process against a real EG server' \
             > "$boot/pytest.ini"
           cd "$boot"
-          "$SMOKE_PYTHON" -I -m pytest -p no:cacheprovider -rA --junitxml=sandbox-loopback.xml tests/deployment/test_sandbox_loopback.py
+          "$SMOKE_PYTHON" -I -m pytest -p no:cacheprovider -rA --junitxml=arbora-city-loopback.xml tests/deployment/test_arbora_city_loopback.py
           "$SMOKE_PYTHON" -I -c '
           import xml.etree.ElementTree as ET
-          suite = ET.parse("sandbox-loopback.xml").getroot().find("testsuite")
+          suite = ET.parse("arbora-city-loopback.xml").getroot().find("testsuite")
           tests, skipped = int(suite.get("tests")), int(suite.get("skipped"))
           failed = int(suite.get("failures")) + int(suite.get("errors"))
           assert tests > 0 and skipped == 0 and failed == 0, (tests, skipped, failed)
-          print(f"sandbox loopback: {tests} passed against the installed wheel")
+          print(f"arbora-city loopback: {tests} passed against the installed wheel")
           '
 
       # Reuse the existing real SDK/local composition tests outside the source

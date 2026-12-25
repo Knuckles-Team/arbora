@@ -13,7 +13,7 @@ only its own virtual avatar position: the subject is the verified caller
 principal, never a request field; the update is fenced by
 ``expected_revision`` and rate-limited to one accepted update per five
 seconds, idempotent by ``(subject, revision)``; a stale revision refuses
-``REVISION_CONFLICT`` and the anonymous sandbox has no write.
+``REVISION_CONFLICT`` and the anonymous arbora-city has no write.
 
 An uncomposed city-state port fails closed with a typed ``UNAVAILABLE``.
 """
@@ -271,7 +271,7 @@ async def handle_city_heartbeat(
 def _mark_caller(
     entities: tuple[CityPresenceEntity, ...], caller: Any
 ) -> tuple[CityPresenceEntity, ...]:
-    """Set ``self`` on the verified caller's own entity; the sandbox marks none."""
+    """Set ``self`` on the verified caller's own entity; arbora-city marks none."""
     from arbora.api.invoke.steps import AnonymousCaller
 
     subject = getattr(caller, "principal", None)

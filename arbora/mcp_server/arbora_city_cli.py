@@ -1,4 +1,4 @@
-"""The ``arbora-sandbox`` entry point: the local engine the sandbox runs on (ARBORA-DEPLOY-R019).
+"""The ``arbora-city`` entry point: the local engine arbora-city runs on (ARBORA-DEPLOY-R019).
 
 The deployment unit declares the engine it needs (``LocalEngine``); this process composes it
 from the engine launcher of the host composition.
@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from arbora.core.settings import RuntimeConfig
-from arbora.deployment import sandbox
+from arbora.deployment import arbora_city
 from arbora.mcp_server import composition
 from arbora.mcp_server.served_engine import EngineAttachments
 
@@ -25,8 +25,8 @@ class CompositionEngine:
         self._attachments = EngineAttachments()
 
     def ensure(self, port: int, persist_dir: Path, extra_args: Sequence[str]) -> Any:
-        # The sandbox engine is explicitly no-auth by construction (the
-        # sandbox launches it with ``--auth-mode none``, ARBORA-DEPLOY-R019),
+        # The arbora-city engine is explicitly no-auth by construction (the
+        # arbora-city launches it with ``--auth-mode none``, ARBORA-DEPLOY-R019),
         # so the lifecycle settings carry that mode: the engine binds
         # connector-pack import to the no-auth principal
         # (ARBORA-DEPLOY-R018.9). Building the config here directly used to
@@ -51,7 +51,7 @@ class CompositionEngine:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    return sandbox.main(argv, CompositionEngine())
+    return arbora_city.main(argv, CompositionEngine())
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""Only the sandbox may read releases from a loopback index (ARBORA-DEPLOY-R019.13)."""
+"""Only arbora-city may read releases from a loopback index (ARBORA-DEPLOY-R019.13)."""
 
 from __future__ import annotations
 
@@ -13,16 +13,16 @@ from typing import Any
 import pytest
 
 from arbora.access.action_policy import ActionPolicies
-from arbora.deployment import production_ops, sandbox
+from arbora.deployment import arbora_city, production_ops
 from arbora.fleet import onboarding, onboarding_capture, onboarding_service
 from arbora.fleet.release_record import (
     PACKAGE_INDEX,
     PackageIndex,
     ReleaseRecordRefused,
 )
-from arbora.identity.sandbox_principal import SandboxPrincipalRefusal
-from arbora.mcp_server.sandbox_cli import CompositionEngine
-from tests.deployment._sandbox_support import healthy_probes
+from arbora.identity.arbora_city_principal import ArboraCityPrincipalRefusal
+from arbora.mcp_server.arbora_city_cli import CompositionEngine
+from tests.deployment._arbora_city_support import healthy_probes
 
 LOCAL = "http://127.0.0.1:8099/pypi"
 REMOTE = ["http://example.test/pypi", "https://example.test/pypi", "http://10.0.0.5/p"]
@@ -32,7 +32,7 @@ pytestmark = pytest.mark.spec("ARBORA-DEPLOY-R019.13")
 def _arguments(root: Path, index: str | None) -> argparse.Namespace:
     argv = ["--root", str(root), "up", "--port", "19300", "--serving-port", "19301"]
     argv += ["--webui-port", "19302"]
-    return sandbox._arguments([*argv, "--release-index", index] if index else argv)
+    return arbora_city._arguments([*argv, "--release-index", index] if index else argv)
 
 
 @pytest.mark.parametrize("index", [LOCAL, None])
@@ -50,22 +50,22 @@ def test_up_hands_the_index_only_to_the_fleet_onboarding(
         ran.append(list(command))
         return 0
 
-    monkeypatch.setattr(sandbox, "resolve_engine", lambda *a, **k: "pinned")
+    monkeypatch.setattr(arbora_city, "resolve_engine", lambda *a, **k: "pinned")
     engine = SimpleNamespace(
         ensure=lambda *a, **k: SimpleNamespace(address="127.0.0.1:19300"),
         stand_down=lambda address: None,
     )
-    sandbox.up(
-        _arguments(tmp_path / "sandbox", index),
+    arbora_city.up(
+        _arguments(tmp_path / "arbora-city", index),
         engine,
         hold=False,
         launcher=launcher,
         probes=healthy_probes(run=run),
     )
 
-    flags = ["--sandbox-release-index", LOCAL] if index else []
+    flags = ["--arbora-city-release-index", LOCAL] if index else []
     assert ran[0][4] == "provision-semantic-content" and LOCAL not in ran[0]
-    assert ran[1][4] == "onboard-fleet" and ran[1][7:] == ["--sandbox", *flags]
+    assert ran[1][4] == "onboard-fleet" and ran[1][7:] == ["--arbora-city", *flags]
     # No child reads the address from its environment.
     assert children and not any(LOCAL in env.values() for env in children)
 
@@ -80,16 +80,16 @@ def test_an_index_off_loopback_refuses_before_a_process_starts(
         started.append(call)
         return 1
 
-    monkeypatch.setattr(sandbox, "resolve_engine", lambda *a, **k: "pinned")
-    with pytest.raises(SandboxPrincipalRefusal, match="SANDBOX_NOT_LOOPBACK"):
-        sandbox.up(
-            _arguments(tmp_path / "sandbox", index),
+    monkeypatch.setattr(arbora_city, "resolve_engine", lambda *a, **k: "pinned")
+    with pytest.raises(ArboraCityPrincipalRefusal, match="ARBORA_CITY_NOT_LOOPBACK"):
+        arbora_city.up(
+            _arguments(tmp_path / "arbora-city", index),
             CompositionEngine(),
             hold=False,
             launcher=launch,
             probes=healthy_probes(),
         )
-    assert started == [] and not (tmp_path / "sandbox").exists()
+    assert started == [] and not (tmp_path / "arbora-city").exists()
     with pytest.raises(ReleaseRecordRefused, match="RELEASE_INDEX_NOT_LOOPBACK"):
         PackageIndex.on_loopback(index)
 
@@ -133,12 +133,12 @@ def test_production_onboarding_keeps_the_public_index(
     for name in ("ARBORA_RELEASE_INDEX", "PIP_INDEX_URL", "UV_INDEX_URL"):
         monkeypatch.setenv(name, LOCAL)
     assert _onboard(monkeypatch).base_url == PACKAGE_INDEX
-    assert _onboard(monkeypatch, "--sandbox").base_url == PACKAGE_INDEX
-    local = _onboard(monkeypatch, "--sandbox", "--sandbox-release-index", LOCAL)
+    assert _onboard(monkeypatch, "--arbora-city").base_url == PACKAGE_INDEX
+    local = _onboard(monkeypatch, "--arbora-city", "--arbora-city-release-index", LOCAL)
     assert local.base_url == LOCAL
-    # Outside the sandbox profile the address refuses.
-    with pytest.raises(production_ops.ProductionOperationError, match="--sandbox"):
-        _onboard(monkeypatch, "--sandbox-release-index", LOCAL)
+    # Outside the arbora-city profile the address refuses.
+    with pytest.raises(production_ops.ProductionOperationError, match="--arbora-city"):
+        _onboard(monkeypatch, "--arbora-city-release-index", LOCAL)
 
 
 def test_the_serving_process_builds_its_recorder_with_no_index() -> None:

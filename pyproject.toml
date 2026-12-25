@@ -113,7 +113,7 @@ test = [
     # manifest contract (host-composition-boundary spec, dependency-manifest
     # requirement).
     "setuptools>=84.2.1",
-    # The suite boots real served hosts (the boot fixture and the sandbox
+    # The suite boots real served hosts (the boot fixture and arbora-city
     # start the served process as a child): the served host's composition
     # builds its secret store at startup (ARBORA-IDENTITY-R023.3 wiring),
     # which needs the vault library. Same pin as the vault extra.
@@ -195,7 +195,7 @@ arbora-connector-count-pins = "arbora.fleet.connector_count_pins:main"
 arbora-check-import-boundaries = "arbora.architecture.boundary_census:main"
 arbora-hosting-config = "arbora.deployment.host_config:main"
 arbora-capability-layers = "arbora.architecture.capability_layers:main"
-arbora-sandbox = "arbora.mcp_server.sandbox_cli:main"
+arbora-city = "arbora.mcp_server.arbora_city_cli:main"
 
 [project.entry-points."arbora.identity.saml_reader"]
 signxml = "arbora.identity.saml_reader:SamlReader"

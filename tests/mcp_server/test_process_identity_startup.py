@@ -96,7 +96,7 @@ def test_the_documented_process_roles_hold_every_approval_scope() -> None:
     assert APPROVAL_SCOPES <= frozenset(PROCESS_IDENTITY_ROLES)
 
 
-def test_the_anonymous_local_sandbox_is_not_asked() -> None:
+def test_the_anonymous_local_arbora_city_is_not_asked() -> None:
     engine = _start(None, anonymous=True)
     assert engine.consensus.asked == []
 
