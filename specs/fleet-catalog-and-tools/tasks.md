@@ -575,6 +575,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T292 [US1] ARBORA-FLEET-R091 A multiplexer child connection is an explicit state machine. Size: M, 1 PR, 3 hours.
 - [ ] T293 [US1] ARBORA-FLEET-R091.1 The child transport circuit breaker is an explicit state machine. Size: S, 1 PR, 2 hours.
 - [x] T282 [US1] ARBORA-FLEET-R085.2 The arbora-city fleet profile holds one fixture profile per city role. Size: S, 1 PR, 2 hours.
+- [ ] T9509 [US1] ARBORA-FLEET-R085.3 The profile names the base connectors beside the fixtures. Size: S, 1 PR, 2 hours.
 - [x] T294 [US1] ARBORA-FLEET-R092 Every ecosystem capability runs correctly on the first try from a small model (rollup). Size: S, 1 PR, 2 hours.
 - [x] T295 [US1] ARBORA-FLEET-R092.1 The find tool returns a ready-to-copy minimal example call for every operation. Size: S, 1 PR, 2 hours.
 - [x] T296 [US1] ARBORA-FLEET-R092.2 A refusal names the exact fix: the expected shape, the missing param and the valid values. Size: S, 1 PR, 2 hours.
@@ -585,7 +586,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T301 [US1] ARBORA-FLEET-R093 The first-try task suite covers every registered operation family (rollup). Size: S, 1 PR, 2 hours.
 - [x] T302 [US1] ARBORA-FLEET-R093.1 Task format: prompt, machine-checkable outcome and call budget. Size: S, 1 PR, 2 hours.
 - [x] T303 [US1] ARBORA-FLEET-R093.2 A new operation family without a task fails the coverage check. Size: S, 1 PR, 2 hours.
-- [x] T304 [US1] ARBORA-FLEET-R093.3 Tasks run only against the no-auth arbora-city with fixture connectors. Size: S, 1 PR, 2 hours.
+- [x] T304 [US1] ARBORA-FLEET-R093.3 Tasks run only against a no-auth arbora-city that reaches nothing outside the run. Size: S, 1 PR, 2 hours.
 - [x] T305 [US1] ARBORA-FLEET-R093.4 The seed suite holds one task for each capability area. Size: S, 1 PR, 2 hours.
 - [ ] T306 [US1] ARBORA-FLEET-R094 The harness runs the suite through an MCP client and scores it (rollup). Size: S, 1 PR, 2 hours.
 - [x] T307 [US1] ARBORA-FLEET-R094.1 The model is a profile parameter, and the endpoint is never written in the repository. Size: S, 1 PR, 2 hours.
@@ -640,6 +641,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T9492 [US1] ARBORA-FLEET-R101.46 Calls of one person to one connector share a session. Size: M, 1 PR, 8 hours.
 - [ ] T9497 [US1] ARBORA-FLEET-R101.47 One table says whether a connector may be used now. Size: S, 1 PR, 4 hours.
 - [ ] T9504 [US1] ARBORA-FLEET-R101.48 A connector that demands a listener key gets it from arbora, and no other server does. Size: M, 1 PR, 6 hours.
+- [ ] T9510 [US1] ARBORA-FLEET-R101.49 An external server can be a connector of another Arbora. Size: M, 1 PR, 4 hours.
 - [ ] T9126 [US1] ARBORA-FLEET-R101.28 An external server of the fleet file is held at what it served first.
 - [ ] T621 [US1] ARBORA-FLEET-R101.18 An unread registry is reported, and the configured servers stay served.
 - [ ] T9180 [US1] ARBORA-FLEET-R101.21 The service credential of arbora goes only to an address that the deployment names.
