@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import ast
+import contextlib
 import json
 import os
+import pty
+import re
 import stat
 import subprocess
 import sys
@@ -587,7 +590,6 @@ def test_the_browser_is_never_given_the_code_as_an_argument(
     holder.note_page(8000, full=True)
     for module in (local_open, local_access):
         monkeypatch.setattr(module, "access_dir", lambda: directory)
-    monkeypatch.setattr(local_open.sys.stdout, "isatty", lambda: True)
     seen = []
 
     def browser(address):
@@ -596,11 +598,11 @@ def test_the_browser_is_never_given_the_code_as_an_argument(
         return False
 
     monkeypatch.setattr(local_open.webbrowser, "open", browser)
-    assert local_open.main(["--port", "8000"]) == 0
-    code = capsys.readouterr().out.split("#code=")[1].split()[0]
+    assert local_open.main(["--port", "8000"]) == 1
     ((address, page, mode),) = seen
+    code = re.search(r"#code=([\w-]+)", page)[1]
     assert code not in address and address.startswith("file://")
-    assert code in page and mode == 0o600
+    assert code not in "".join(capsys.readouterr()) and mode == 0o600
     assert not (directory / "open-8000.html").exists()
     holder.close()
 
@@ -615,12 +617,30 @@ code = re.search("#code=([\\w-]+)", page)[1]
 """
 
 
+def _run_open(words, holder, seen, *, terminal):
+    """The command in a process of its own; what it said and its answer."""
+    command = "import sys; from arbora.security.local_open import main; "
+    line = [sys.executable, "-c", command + "sys.exit(main(sys.argv[1:]))", *words]
+    ours, theirs = pty.openpty() if terminal else os.pipe()
+    with subprocess.Popen(line, stdout=theirs, stderr=theirs, close_fds=True) as run:
+        os.close(theirs)
+        while run.poll() is None:  # the page uses the code that the browser gave it
+            if seen.exists() and seen.read_text():
+                holder.redeem(seen.read_text())
+                seen.unlink()
+            time.sleep(0.05)
+    with contextlib.suppress(OSError):  # a terminal whose other end is closed
+        return os.read(ours, 65536).decode(), run.returncode
+    return "", run.returncode
+
+
 @pytest.mark.spec("ARBORA-IDENTITY-R004.6.2")
+@pytest.mark.parametrize("terminal", [False, True])
 @pytest.mark.parametrize("words", [[], ["--print"]])
-def test_a_program_that_runs_the_command_does_not_get_the_code(
-    tmp_path, monkeypatch, words
+def test_who_runs_the_command_gets_the_code_only_when_asked_for(
+    tmp_path, monkeypatch, words, terminal
 ):
-    """A real process with a piped output, and a browser that prints what it shows."""
+    """A real process, in a terminal too, and a browser that prints what it shows."""
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
     browser = tmp_path / "browser"
     browser.write_text(_OPENS_IT.replace("{python}", sys.executable))
@@ -628,24 +648,25 @@ def test_a_program_that_runs_the_command_does_not_get_the_code(
     monkeypatch.setenv("BROWSER", f"{browser} %s")
     holder = LocalAccess(PORT)
     holder.note_page(PORT, full=True)
-    command = "import sys; from arbora.security.local_open import main; "
-    with subprocess.Popen(
-        [sys.executable, "-c", command + "sys.exit(main(sys.argv[1:]))", *words],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-    ) as run:
-        seen = tmp_path / "seen"
-        while run.poll() is None:  # the page uses the code that the browser gave it
-            if seen.exists() and seen.read_text():
-                holder.redeem(seen.read_text())
-                seen.unlink()
-            time.sleep(0.05)
-        told = run.stdout.read()
+    told, answer = _run_open(words, holder, tmp_path / "seen", terminal=terminal)
     holder.close()
-    assert run.returncode == 0, told
+    assert answer == 0, told
     assert ("#code=" in told) is bool(words), told
     assert ("is open in the browser" in told) is not bool(words)
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R004.6.2")
+@pytest.mark.parametrize("terminal", [False, True])
+def test_a_command_that_finds_no_browser_shows_no_code(tmp_path, monkeypatch, terminal):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    monkeypatch.setenv("PATH", str(tmp_path))
+    for name in ("BROWSER", "DISPLAY", "WAYLAND_DISPLAY"):
+        monkeypatch.delenv(name, raising=False)
+    holder = LocalAccess(PORT)
+    holder.note_page(PORT, full=True)
+    told, answer = _run_open([], holder, tmp_path / "seen", terminal=terminal)
+    holder.close()
+    assert answer == 1 and "--print" in told and "#code=" not in told
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R004.6.2")
@@ -658,7 +679,7 @@ def test_without_a_browser_a_program_is_told_that_the_person_runs_it(
     monkeypatch.setattr(local_open.webbrowser, "open", lambda _address: False)
     assert local_open.main([]) == 1
     told = capsys.readouterr()
-    assert "The person runs this command in a terminal" in told.err
+    assert "The person runs this command with --print" in told.err
     assert "#code=" not in told.out + told.err
     holder.close()
     named = anonymous._ON_THE_PAGE

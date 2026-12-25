@@ -11,7 +11,7 @@ import os
 import sys
 import time
 import webbrowser
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from contextlib import contextmanager
 from urllib.parse import quote
 
@@ -101,30 +101,17 @@ _OPENED = (
     "The page is open in the browser of this computer. The person decides there.\n"
 )
 _NOT_OPENED = (
-    "No browser on this computer opened the page. The person runs this command in a "
-    "terminal, which shows the address."
+    "No browser on this computer opened the page. The person runs this command with "
+    "--print, which shows the address."
 )
 
 
-def _way_to_show(printed: bool) -> Callable[[int, str, str], None]:
-    """Whether to print the address, to open the page, or both.
-
-    The address holds the code that makes its reader the person. Where the output is no
-    terminal, a program reads it, so it gets no address unless that is asked for.
-    """
+def _show(port: int, code: str, url: str, *, printed: bool) -> None:
+    """The address in words only when it was asked for; else the page in the browser."""
     if printed:
-        return _print_only
-    return _show_in_terminal if sys.stdout.isatty() else _open_unseen
-
-
-def _print_only(_port: int, _code: str, url: str) -> None:
-    _print_address(url)
-
-
-def _show_in_terminal(port: int, code: str, url: str) -> None:
-    """A browser that can not read the private folder still has the printed address."""
-    _print_address(url)
-    _browse(port, code, url)
+        _print_address(url)
+    else:
+        _open_unseen(port, code, url)
 
 
 def _print_address(url: str) -> None:
@@ -135,6 +122,10 @@ def _print_address(url: str) -> None:
 
 
 def _open_unseen(port: int, code: str, url: str) -> None:
+    """Open the page and show no address: whoever reads it can decide as the person.
+
+    A terminal is no exception, because the terminal of an agent looks like any other.
+    """
     with _silent_programs():
         opened = _browse(port, code, url)
     if not opened:
@@ -182,7 +173,7 @@ def _open_page(given: int | None, approval: str | None, *, printed: bool) -> Non
     page = _page_of(given)
     code = issue_code(page.port)
     url = f"http://127.0.0.1:{page.port}/{_path_of(page, approval)}#code={code}"
-    _way_to_show(printed)(page.port, code, url)
+    _show(page.port, code, url, printed=printed)
 
 
 def _client_port(given: int | None) -> int:

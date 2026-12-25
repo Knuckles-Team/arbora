@@ -460,9 +460,9 @@ waits on the page as well. Payments keep their own rules.
 The page needs a code that only `arbora open` makes, never the local secret. A program that can
 run commands or write files under your own account can get past this; arbora can not prevent it.
 After an hour without use, and after twelve hours in any case, you open the page again. What the
-page reads by itself to stay current is no use. Outside a terminal the command opens the browser
-and prints no address, so the code does not get into the record of an assistant. `--print` prints
-it all the same, for a computer without a browser.
+page reads by itself to stay current is no use. The command opens the browser and prints no
+address, so the code does not get into the record of an assistant. `--print` prints it all the
+same, for a computer without a browser; whoever reads it can decide as you.
 
 Each arbora has its own page, also one that an assistant starts over stdio, and only this page
 decides about its calls. The page is on this computer only. Without `ENABLE_WEB_UI=true` it shows
