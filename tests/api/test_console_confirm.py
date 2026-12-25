@@ -364,6 +364,8 @@ async def test_a_request_is_approved_once_by_a_sign_in_for_exactly_it() -> None:
         False,
     )
     assert await door.confirm(ASKED) == (403, "fresh_sign_in_spent")
+    # The clock of the provider is a little ahead.
+    door.now += 20
     back = await door.back(ASKED)
     assert (back.status_code, back.headers["location"]) == (
         303,
@@ -375,6 +377,10 @@ async def test_a_request_is_approved_once_by_a_sign_in_for_exactly_it() -> None:
     assert (op_id, params) == ("approvals.decide", decided)
     given = caller.confirmation
     assert (given.approval_id, given.plan_ref) == (ITEM, "")
+    assert given.at_ms <= time.time() * 1000
+    # The installation names no way to prove a second factor, so nothing proved one.
+    assert given.second_factor is False
+    assert dict(door.http.cookies) == {}
     assert await door.confirm(ASKED) == (403, "fresh_sign_in_spent")
     assert len(door.calls) == 1
 

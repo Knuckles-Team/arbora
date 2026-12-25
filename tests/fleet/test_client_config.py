@@ -183,7 +183,9 @@ async def test_a_fixed_token_still_signs_in_and_no_other_kind_does(
     url, app = server
     await _mapping({"url": url, "auth": "one-token"}, _naming(*NAMED), tmp_path)
     assert {seen.get("authorization") for seen in app.requests} == {"Bearer one-token"}
-    with pytest.raises(ValueError, match="fixed token"):
+    with pytest.raises(
+        ValueError, match=r"fixed token only; .* fleet\.server\.register"
+    ):
         await _mapping({"url": url, "auth": "oauth"}, _naming(*NAMED), tmp_path)
 
 

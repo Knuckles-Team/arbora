@@ -25,6 +25,7 @@ from arbora.access.local_approval import LocalApprovalAuthority
 from arbora.api.errors import _approval_details
 from arbora.api.invoke import pipeline_authority
 from arbora.api.invoke.approval_rules import default_rules, seed_default_rules
+from arbora.api.invoke.attended import approval_factor
 from arbora.api.invoke.inner_calls import InnerPlan
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.invoke.pipeline_authority import _console_ready, approval_wait
@@ -696,6 +697,27 @@ async def test_a_sign_in_changes_nothing_beside_another_approver() -> None:
         "another_approver_exists",
     )
     assert "console_url" not in refused.details
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.12.4")
+@pytest.mark.parametrize(
+    ("named", "strong", "money", "counts"),
+    [
+        # A sign-in for a held plan names no approval.
+        ("", False, False, False),
+        ("a-1", False, False, True),
+        ("a-2", True, False, False),
+        ("a-1", False, True, False),
+        ("", True, True, False),
+        ("a-1", True, True, True),
+    ],
+)
+def test_what_a_sign_in_on_the_page_counts_for(
+    named: str, strong: bool, money: bool, counts: bool
+) -> None:
+    given = PlanConfirmation("p-1", 7, "pwd", named, strong)
+    caller = _caller(credential_kind="bearer", confirmation=given)
+    assert (approval_factor(caller, "a-1", money=money) == 7) is counts
 
 
 async def _paying(**facts: str) -> tuple[Door, dict[str, Any]]:

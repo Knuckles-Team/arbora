@@ -121,12 +121,13 @@ def own_factor(caller: Any) -> int | None:
 def approval_factor(caller: Any, approval_id: str, *, money: bool) -> int | None:
     """The same for a decision about ``approval_id`` (ARBORA-OPS-R918.12.3).
 
-    A sign-in for one approval counts for no other one. For ``money`` it counts only when
-    the provider proved a second factor (ARBORA-OPS-R918.12.4).
+    A sign-in for one approval counts for no other one, and one for a held plan for none.
+    For ``money`` it counts only when the provider proved a second factor
+    (ARBORA-OPS-R918.12.4).
     """
     given = getattr(caller, "confirmation", None)
-    if given is None or not given.approval_id:
-        return own_factor(caller)
+    if given is None:
+        return _session_factor(caller)
     strong = given.second_factor or not money
     counts = given.approval_id == approval_id and strong
     return int(given.at_ms) if counts else _session_factor(caller)

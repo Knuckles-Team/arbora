@@ -26,6 +26,11 @@ from arbora.fleet.reachable_address import require_resolved
 
 __all__ = ["judge_transport", "judged_config"]
 
+_NO_SIGN_IN = (
+    "a client configuration can sign in with a fixed token only; register the server "
+    'with fleet.server.register and auth kind "oauth", and each person signs in at it'
+)
+
 
 def _headers_of(auth: Any) -> dict[str, str]:
     """What a declared sign-in sends; the client of arbora's transport takes no other kind."""
@@ -33,7 +38,7 @@ def _headers_of(auth: Any) -> dict[str, str]:
         return {}
     if isinstance(auth, BearerAuth):
         return {"Authorization": f"Bearer {auth.token.get_secret_value()}"}
-    raise ValueError("a client configuration can sign in with a fixed token only")
+    raise ValueError(_NO_SIGN_IN)
 
 
 def judge_transport(transport: Any, *, factory: Any, config: Any) -> Any:

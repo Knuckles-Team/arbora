@@ -2,20 +2,24 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import threading
 import time
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from arbora.api.domain.finance import released_money_tools
 from arbora.api.registry import Confirm, Effect, PrincipalRule
+from arbora.core.call_texts import beside_the_loop
 from arbora.core.payment_facts import holds_payment_facts
 from arbora.core.tool_words import named_as_spending, reads_and_spends
 from arbora.fleet import asked_calls, release_proof, server_registry
 from arbora.fleet.asked_calls import AskedCalls
 from arbora.fleet.declarations import Declarations
-from arbora.fleet.gateway_ops import FleetGateway
+from arbora.fleet.gateway_ops import AdmittedTool, ConfirmingTools, FleetGateway
 from arbora.fleet.listed_servers import (
     is_payment_server,
     unregistered_payment_servers,
@@ -523,6 +527,31 @@ def test_it_pays_when_somebody_says_so_or_it_is_another_tool(
     assert calls.pays(SHOP, tool, arguments, Effect.WRITE) is True
 
 
+#: The connector that each pack names in ``connector://resources``, and its tools.
+OWN_NAMES = {
+    "erpnext-mcp": "erpnext_",
+    "firefly-iii-mcp": "firefly_iii_",
+    "servicenow-mcp": "servicenow_",
+    "twenty-mcp": "twenty_",
+}
+
+
+def test_each_reviewed_tool_is_excepted_under_the_name_that_its_pack_states() -> None:
+    listed = {
+        (connector, tool)
+        for connector, begins in OWN_NAMES.items()
+        for tool in released_money_tools._BOOKKEEPING
+        if tool.startswith(begins)
+    }
+    assert len(listed) == len(released_money_tools._BOOKKEEPING) == 21
+    price = {"amount": {"value": "10.00", "currency": "EUR"}}
+    pays = {
+        _calls(tool, connector=connector).pays(SHOP, tool, price, Effect.WRITE)
+        for connector, tool in listed
+    }
+    assert pays == {False}
+
+
 @pytest.mark.parametrize(
     "tool",
     [
@@ -547,6 +576,8 @@ FACTS = [
     ({"a": {"unit_amount": 5}, "currencyCode": "eur"}, True),
     ({"amount": "5 EUR"}, True),
     ({"amount": "\u20ac5"}, True),
+    ({"to": "NO93 8601 1117 947"}, True),
+    ({"amount": "EUR"}, False),
     ({"to": "GB83WEST12345698765432"}, False),
     ({"amount": 5}, False),
     ({"amount": {"amountMicros": 5, "currencyCode": "eur"}}, True),
@@ -658,6 +689,81 @@ def test_a_long_text_holds_up_nobody(tool: str, key: str, text: str) -> None:
         return time.process_time() - begun
 
     assert took(M) < 40 * max(min(took(M // 10) for _ in range(3)), 0.02)
+
+
+class _Slow(AskedCalls):
+    """Its first judgement ends only when the loop has served somebody else."""
+
+    def __init__(self, held: Declarations) -> None:
+        super().__init__(lambda _: "", held, lambda _: False)
+        self.begun, self.served = threading.Event(), threading.Event()
+
+    def judged(self, server: str, tool: str, declared: Any, arguments: Any) -> Any:
+        self.begun.set()
+        assert self.served.wait(20), "the loop waited for the judgement"
+        return super().judged(server, tool, declared, arguments)
+
+
+async def _yes(*_args: Any) -> bool:
+    return True
+
+
+@pytest.mark.parametrize("door", ["effect", "call"])
+async def test_others_are_served_while_a_long_call_is_judged(
+    door: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _Slow(Declarations())
+    found = AdmittedTool({"readOnlyHint": True}, None, frozenset(), "delegated")
+
+    async def tool_for(*_args: Any) -> AdmittedTool:
+        return found
+
+    async def answer(*_args: Any, **_kwargs: Any) -> dict[str, bool]:
+        return {"done": True}
+
+    gateway = FleetGateway(
+        tool_for=tool_for,
+        policy_check=_yes,
+        delegated_call=answer,
+        confirming_tools=ConfirmingTools(),
+        asked_calls=calls,
+    )
+    scopes = frozenset({"mcp:delegate"})
+    caller: Any = SimpleNamespace(effective_scopes=scopes, session=object())
+    caller.direct = True
+    named = {"server": SHOP, "tool": "store_entry"}
+    long = {**named, "arguments": {"notes": ["a" * 1000] * 4_000}}
+    asked = {
+        "effect": lambda: gateway.effect(None, long, caller),
+        "call": lambda: gateway.call(
+            **long, caller=caller, expected_effect=Effect.READ
+        ),
+    }[door]
+    running = asyncio.create_task(asked())
+    while not calls.begun.is_set():
+        await asyncio.sleep(0.001)
+    # The loop runs on while the judgement still waits.
+    calls.served.set()
+    assert await running
+
+
+@pytest.mark.parametrize(
+    ("arguments", "long"),
+    [
+        ({"a": "x" * 65_000}, False),
+        ({"a": "x" * 70_000}, True),
+        ({"a": [{"b": "x" * 700}] * 100}, True),
+        ({"a": list(range(70_000))}, True),
+        ({"x" * 70_000: 1}, True),
+        (dict.fromkeys(map(str, range(20_000)), 1), True),
+        (None, False),
+    ],
+)
+async def test_only_long_arguments_are_judged_on_another_thread(
+    arguments: Any, long: bool
+) -> None:
+    here = threading.get_ident()
+    assert (await beside_the_loop(arguments, threading.get_ident) != here) is long
 
 
 def test_an_amount_of_many_digits_is_judged_at_once() -> None:

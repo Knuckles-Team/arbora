@@ -14,6 +14,7 @@ from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, fields, replace
+from functools import partial
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, NoReturn
 
@@ -22,6 +23,7 @@ from arbora.api.domain.fleet.approval_meta import approval_kwargs
 from arbora.api.domain.fleet.approval_scope import ApprovalScope, scope_or_plain
 from arbora.api.errors import FleetRefusal, fleet_detail
 from arbora.api.registry import Confirm, Effect, Executor, PrincipalRule
+from arbora.core.call_texts import beside_the_loop
 from arbora.core.claims import claim_values
 from arbora.core.connector_calls import (
     bound_release,
@@ -1028,13 +1030,22 @@ class FleetGateway:
         self, _op: Any, params: Mapping[str, Any], caller: Any
     ) -> FleetCallDecision:
         """Resolve B's canonical decision using current admitted authority only."""
-        from arbora.api.invoke import FleetCallDecision
-
         server, tool = params["server"], params["tool"]
         self._asked_calls.require_direct(server, caller)
         target = shown_target(tool, params.get("arguments"))
         descriptor = await self._admitted_tool(caller, server, tool)
         _refuse_unread(server, descriptor)
+        return await beside_the_loop(
+            params.get("arguments"),
+            partial(self._decision, params, descriptor, target),
+        )
+
+    def _decision(
+        self, params: Mapping[str, Any], descriptor: AdmittedTool, target: FixedValues
+    ) -> FleetCallDecision:
+        from arbora.api.invoke import FleetCallDecision
+
+        server, tool = params["server"], params["tool"]
         effect, confirm, principal = self._judged(
             server, tool, descriptor, params.get("arguments")
         )
@@ -1082,6 +1093,11 @@ class FleetGateway:
         """What the call counts as: the declared effect, or more where a person is asked."""
         declared = self._declared(server, tool, descriptor)
         return self._asked_calls.judged(server, tool, declared, arguments)
+
+    def _judged_now(self, server: str, tool: str, *facts: Any) -> tuple[Any, Any]:
+        """What the call counts as when it leaves, and why a run may make it."""
+        judged = self._judged(server, tool, *facts)
+        return judged, self._asked_calls.free_in_run(server, tool, facts[-1])
 
     def _declared(
         self, server: str, tool: str, descriptor: AdmittedTool
@@ -1169,11 +1185,12 @@ class FleetGateway:
             descriptor = await self._admitted_tool(caller, server, tool)
         except RuntimeError as exc:
             raise PermissionError("fleet authority changed before dispatch") from exc
-        judged = self._judged(server, tool, descriptor, arguments)
+        judged, stops = await beside_the_loop(
+            arguments, partial(self._judged_now, server, tool, descriptor, arguments)
+        )
         # An approval for a stricter effect holds; a milder one covers nothing stricter.
         if _order(judged[0]) > _order(expected_effect):
             raise RuntimeError("fleet effect changed before dispatch")
-        stops = self._asked_calls.free_in_run(server, tool, arguments)
         confirm = _attended_confirm(descriptor, judged[1], stops)
         _refuse_unasked(server, tool, confirm, fleet_decision)
         arguments = _confirmed_arguments(tool, descriptor, arguments)
