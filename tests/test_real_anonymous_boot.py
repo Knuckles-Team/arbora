@@ -162,24 +162,32 @@ def anonymous_boot(root, *, servers=MappingProxyType({}), **settings):
             assert result.returncode == 0, result.stdout + result.stderr
         entry = shutil.which("arbora", path=bindir)
         assert entry is not None
-        server = start(
-            "arbora",
-            [
-                entry,
-                "--transport",
-                "streamable-http",
-                "--host",
-                "127.0.0.1",
-                "--port",
-                str(ports["arbora"]),
-                "--auth-type",
-                "none",
-            ],
-            env,
-        )
-        _wait(
-            lambda: ready(ports["arbora"], server), timeout=180, what="anonymous Arbora"
-        )
+        command = [
+            entry,
+            "--transport",
+            "streamable-http",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(ports["arbora"]),
+            "--auth-type",
+            "none",
+        ]
+
+        def serve_arbora(name):
+            server = start(name, command, env)
+            _wait(
+                lambda: ready(ports["arbora"], server),
+                timeout=180,
+                what="anonymous Arbora",
+            )
+
+        def restart_arbora():
+            """Stop and start arbora on the same engine and port, with a log of its own."""
+            _terminate(processes.pop())
+            serve_arbora("arbora-again")
+
+        serve_arbora("arbora")
         # The local person proves who they are with the secret that only this user can read.
         kept = root / "xdg-data" / "arbora" / "access" / f"secret-{ports['arbora']}"
         secret = kept.read_text().strip()
@@ -191,6 +199,7 @@ def anonymous_boot(root, *, servers=MappingProxyType({}), **settings):
             "server_env": env,
             "root": root,
             "engine_addr": f"127.0.0.1:{ports['engine']}",
+            "restart_arbora": restart_arbora,
         }
     finally:
         for process in reversed(processes):
