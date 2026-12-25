@@ -56,6 +56,10 @@
 
 ### Changed
 
+- A start also checks the variables of the connector SDK and names those with a value that the SDK cannot read, for
+  example a word where a number belongs. In this release it is a warning; the next release refuses such a start.
+- The installation instructions for `uv` compile the Python files at once (`--compile-bytecode`). Without it the first
+  start is several seconds slower, and every start where the installation cannot be written to.
 - A connector call that only reads and brings no idempotency key is written to the audit only. Sent twice, it reads twice. With a key it is answered from the first answer, as before.
 - Arbora reads a person's account, token times and rights once for each request instead of several times. After any wait it reads them again: at the use of a plan or an approval, before each step of a plan or run, before a call that waited for its connector, before each batch of a sync, and at each renewal of a stream.
 - Upgrade arbora in place: an older arbora can not read the stored registration of a server once this version has noted a failed release proof in it.

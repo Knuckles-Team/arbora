@@ -53,5 +53,8 @@ specs/*/status.json
 arbora/usecase/data/
 arbora/deployment/data/
 
+# What a start only reads is worked out by the release build (ARBORA-HOST-R010.10).
+arbora/_prepared/
+
 # Logs, including downloaded build logs
 *.log

@@ -16,13 +16,16 @@ import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from functools import cache
+from itertools import filterfalse
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Literal, get_args, get_origin
 
 from arbora.core.environment import environment_view
 from arbora.core.environment_names import NAMES
+from arbora.core.prepared import installed_versions, read_prepared
 from arbora.core.settings import ArboraConfig, credential_shaped
+from arbora.core.shared_environment import CORRECTED_TYPES, SETTLED
 
 __all__ = [
     "ARBORA_COMPONENT",
@@ -32,12 +35,15 @@ __all__ = [
     "EnvironmentRefusal",
     "HostEnvironmentManifest",
     "HostStartupConfiguration",
+    "PREPARED_OWNERS",
     "census",
     "check_census",
     "check_guidance",
     "enforce_startup",
     "example_names",
     "load_environment_manifest",
+    "owner_rows",
+    "owner_versions",
     "validate_startup",
 ]
 
@@ -269,7 +275,7 @@ def _sdk_export() -> tuple[Iterable[Any], str]:
     from scion_sdk import environment as module
 
     version = importlib.import_module("scion_sdk.version").__version__
-    return module.environment_declarations(version).declarations, version
+    return module.declarations(), version
 
 
 def _meristem_export() -> tuple[Iterable[Any], str]:
@@ -283,6 +289,12 @@ _OWNERS: tuple[tuple[str, _Export], ...] = (
     ("scion-sdk", _sdk_export),
     ("meristem", _meristem_export),
 )
+
+
+def _settled(d: EnvironmentDeclaration) -> bool:
+    """Whether the table of shared names explains the shape of this declaration."""
+    settled = SETTLED.get(d.name)
+    return settled is not None and d.component in settled.declared_by
 
 
 def _conflicts(items: Iterable[EnvironmentDeclaration]) -> list[str]:
@@ -335,6 +347,40 @@ def _owner_declarations(
     return out
 
 
+#: The prepared file with the declarations of the owners.
+PREPARED_OWNERS = "owner_environment"
+
+
+def owner_versions() -> dict[str, str]:
+    """What the declarations of the owners follow from."""
+    return installed_versions(*(component for component, _export in _OWNERS))
+
+
+def owner_rows() -> list[list[Any]]:
+    """The declarations of the owners as plain rows, for the release build."""
+    declared = _owner_declarations(_OWNERS)
+    return [[*d.row(), d.source_revision] for d in declared]
+
+
+def _installed_owner_declarations() -> list[EnvironmentDeclaration]:
+    """The declarations of the installed owners, prepared or read from their source."""
+    rows = read_prepared(PREPARED_OWNERS, owner_versions())
+    if rows is None:
+        return _owner_declarations(_OWNERS)
+    return [
+        EnvironmentDeclaration(*fields, call_sites=tuple(sites), source_revision=made)
+        for *fields, sites, made in rows
+    ]
+
+
+def _declarations_of(
+    owners: Iterable[tuple[str, _Export]] | None,
+) -> list[EnvironmentDeclaration]:
+    if owners is None:
+        return _installed_owner_declarations()
+    return _owner_declarations(owners)
+
+
 def load_environment_manifest(
     *,
     source_revision: str = "",
@@ -344,11 +390,12 @@ def load_environment_manifest(
 
     ``ENV_MANIFEST_UNAVAILABLE`` names each owner whose public export is absent or
     empty; ``ENV_DECLARATION_CONFLICT`` names a variable two components declare with
-    different shapes. Arbora adds no declaration for an owner's reads.
+    different shapes, unless ``shared_environment.SETTLED`` explains it; arbora's
+    declaration then holds. Arbora adds no declaration for an owner's reads.
     """
     own = list(arbora_declarations(source_revision))
-    items = own + _owner_declarations(_OWNERS if owners is None else owners)
-    clash = _conflicts(items)
+    items = own + _declarations_of(owners)
+    clash = _conflicts(filterfalse(_settled, items))
     if clash:
         raise EnvironmentRefusal("ENV_DECLARATION_CONFLICT", clash)
     return HostEnvironmentManifest(
@@ -709,11 +756,78 @@ def _value_refusals(
     return found
 
 
+#: What the libraries read as yes or no; one letter is enough for them.
+_OWNER_BOOL = re.compile("|".join(sorted(_TRUE | _FALSE | set("tfyn"))), re.IGNORECASE)
+
+
+def _owner_type(d: EnvironmentDeclaration) -> str | None:
+    """The type a library reads ``d`` as; ``None`` for a name of arbora alone."""
+    if d.name in SETTLED:
+        return SETTLED[d.name].type
+    if d.component == ARBORA_COMPONENT:
+        return None
+    return CORRECTED_TYPES.get(d.name, d.type)
+
+
+def _owner_faults(
+    manifest: HostEnvironmentManifest, environ: Mapping[str, str]
+) -> list[str]:
+    """The names of the libraries that are missing or whose value they cannot read."""
+    faults: list[str] = []
+    for d in manifest.declarations:
+        kind, text = _owner_type(d), environ.get(d.name, "").strip()
+        if kind is None:
+            continue
+        if text == "":
+            readable = not _required(d, environ)
+        elif kind == "bool":
+            readable = _OWNER_BOOL.fullmatch(text) is not None
+        else:
+            readable = _valid(kind, text)
+        if not readable:
+            faults.append(d.name)
+    return faults
+
+
+def _report_owner_faults(names: list[str]) -> None:
+    """Name each fault, never a value; the start goes on (``ARBORA-HOST-R010.10``)."""
+    import logging
+
+    if names:
+        logging.getLogger(__name__).warning(
+            "the connector SDK or the harness cannot read the value of %s; a later "
+            "release of arbora refuses to start with it",
+            ", ".join(names),
+        )
+
+
 _CODE_ORDER = (
     "CONFIG_PROFILE_UNKNOWN",
     "CONFIG_MALFORMED",
     "CONFIG_REQUIRED_MISSING",
 )
+
+
+def _checked(
+    env: Mapping[str, str], manifest: HostEnvironmentManifest
+) -> HostEnvironmentManifest:
+    _raise_first(_value_refusals(manifest, env))
+    return manifest
+
+
+def _checked_installation(
+    env: Mapping[str, str], owners: Iterable[tuple[str, _Export]] | None
+) -> HostEnvironmentManifest:
+    """The manifest of this installation, once arbora's own values are right."""
+    _checked(
+        env,
+        HostEnvironmentManifest(
+            SCHEMA_VERSION, ARBORA_COMPONENT, "", arbora_declarations()
+        ),
+    )
+    manifest = load_environment_manifest(owners=owners)
+    _report_owner_faults(_owner_faults(manifest, env))
+    return manifest
 
 
 def validate_startup(
@@ -729,22 +843,19 @@ def validate_startup(
     variable, never the value: ``CONFIG_REQUIRED_MISSING``, ``CONFIG_MALFORMED``,
     ``CONFIG_PROFILE_UNKNOWN``, ``CONFIG_CONDITION_UNRESOLVED`` and
     ``CONFIG_DEFAULT_INVALID``; an unavailable owner export is
-    ``ENV_MANIFEST_UNAVAILABLE``.
+    ``ENV_MANIFEST_UNAVAILABLE``. A value that only a library cannot read is a
+    warning in this release.
     """
     env = environment_view(environ)
-    if manifest is None:
-        own = HostEnvironmentManifest(
-            SCHEMA_VERSION, ARBORA_COMPONENT, "", arbora_declarations()
-        )
-        _raise_first(_value_refusals(own, env))
-        manifest = load_environment_manifest(owners=owners)
+    manifest = (
+        _checked(env, manifest) if manifest else _checked_installation(env, owners)
+    )
     unresolved = _unresolved_conditions(manifest)
     if unresolved:
         raise EnvironmentRefusal("CONFIG_CONDITION_UNRESOLVED", unresolved)
     bad_defaults = _check_defaults(manifest)
     if bad_defaults:
         raise EnvironmentRefusal("CONFIG_DEFAULT_INVALID", bad_defaults)
-    _raise_first(_value_refusals(manifest, env))
     components = tuple(sorted({d.component for d in manifest.declarations}))
     settings = tuple(
         (d.name, "set" if _set(env, d.name) else "default")
@@ -760,18 +871,25 @@ def _raise_first(found: Mapping[str, list[str]]) -> None:
 
 
 def _validate_own_only(refusal: EnvironmentRefusal) -> HostStartupConfiguration:
-    """Pin lag: an owner's export is not in the pinned release, so only Arbora's own
-    declarations can be checked. The owners are named as unvalidated, never assumed."""
+    """The owners' declarations cannot be used, so only Arbora's own are checked.
+
+    An owner without its export, or a name that two sides declare differently, comes with
+    the installed release of the owner. Both are named, never assumed; the start goes on."""
     import logging
 
     own = HostEnvironmentManifest(
         SCHEMA_VERSION, ARBORA_COMPONENT, "", arbora_declarations()
     )
     logging.getLogger(__name__).warning(
-        "environment manifest unavailable for %s; only arbora is validated",
-        ", ".join(refusal.names),
+        "only the variables of arbora itself are checked: %s",
+        refusal,
     )
     return validate_startup(None, manifest=own)
+
+
+def _comes_with_a_library(refusal: EnvironmentRefusal) -> bool:
+    """Whether the installed release of a library, not a setting, is at fault."""
+    return refusal.pin_lag or refusal.code == "ENV_DECLARATION_CONFLICT"
 
 
 def enforce_startup() -> HostStartupConfiguration:
@@ -781,7 +899,7 @@ def enforce_startup() -> HostStartupConfiguration:
     try:
         return validate_startup()
     except EnvironmentRefusal as refusal:
-        if refusal.pin_lag:
+        if _comes_with_a_library(refusal):
             return _validate_own_only(refusal)
         print(f"arbora: startup refused: {refusal}", file=sys.stderr)
         raise SystemExit(2) from None

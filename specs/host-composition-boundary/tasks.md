@@ -263,6 +263,9 @@
 - [ ] T9201 [US1] ARBORA-HOST-R051.1 Decide every step of the start in one state machine.
   - Files: `arbora/observability/start_machine.py`, `arbora/mcp_server/server.py`.
   - Docs: n/a: the state in the health report is documented by the row
+- [ ] T9207 [US1] ARBORA-HOST-R010.10 Check both sets of variables from a prepared file.
+  - Files: `arbora/core/prepared.py`, `arbora/core/shared_environment.py`, `arbora/core/environment_manifest.py`, `scripts/prepare_start.py`.
+  - Docs: the change log names the warning.
 - [ ] T9202 [US1] ARBORA-HOST-R052 Give out computing capacity in one place.
   - Files: `arbora/core/compute_capacity.py`.
   - Release: the release after the current one.

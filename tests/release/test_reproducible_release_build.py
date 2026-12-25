@@ -54,6 +54,8 @@ def test_the_release_build_exports_the_commit_and_calls_the_shared_step(tmp_path
     lines = seen.read_text(encoding="utf-8").splitlines()
     assert lines[:2] == ["reproducible-build", "build"]
     assert lines[lines.index("--command") + 1] == (
-        "python3 scripts/bundle_city_coverage.py && uv build --wheel --sdist --out-dir {out}"
+        "python3 scripts/bundle_city_coverage.py"
+        " && uv run --frozen --no-dev python scripts/prepare_start.py"
+        " && uv build --wheel --sdist --out-dir {out}"
     )
     assert "committed.txt" in lines and "untracked.txt" not in lines

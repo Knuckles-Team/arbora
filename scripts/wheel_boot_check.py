@@ -103,6 +103,18 @@ def _assert_record_complete() -> int:
     return len(distribution.files or ())
 
 
+def _assert_prepared() -> None:
+    """The wheel brings what a start only reads, for the versions installed here."""
+    from arbora.core.environment_manifest import PREPARED_OWNERS, owner_versions
+    from arbora.core.prepared import read_prepared
+
+    if read_prepared(PREPARED_OWNERS, owner_versions()) is None:
+        raise SystemExit(
+            f"the wheel has no {PREPARED_OWNERS} for {owner_versions()}; "
+            "run scripts/prepare_start.py before the build"
+        )
+
+
 def _build_registry() -> int:
     from arbora.api.ops.registry_factory import get_registry
     from arbora.api.policy.defaults import default_policy_file
@@ -146,6 +158,7 @@ def _run_cli(*arguments: str) -> None:
 def check_runtime() -> int:
     package = _assert_installed_copy()
     files = _assert_record_complete()
+    _assert_prepared()
     operations = _build_registry()
     _run_cli("--version")
     _run_cli("--help")

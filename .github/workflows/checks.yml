@@ -318,6 +318,11 @@ jobs:
       - name: Bundle the pinned arbora-city coverage manifest
         run: uv run python scripts/bundle_city_coverage.py
 
+      # ARBORA-HOST-R010.10: what every start would work out again is worked out
+      # here, bound to the versions it was made from.
+      - name: Prepare what a start only reads
+        run: uv run python scripts/prepare_start.py
+
       - name: Build wheel and sdist
         run: uv build --out-dir dist
 
