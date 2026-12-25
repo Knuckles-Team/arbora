@@ -117,6 +117,33 @@ def test_no_tool_of_the_money_list_is_left_to_the_bypass(tool: str) -> None:
     assert judged[:2] == (Effect.DESTRUCTIVE, Confirm.PLAN)
 
 
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [
+        ("buy_credits", {}),
+        ("shop_creditsTopup", {}),
+        ("cloud_top_up", {}),
+        ("create_subscription", {}),
+        ("domain_renew", {}),
+        ("raise_spending_limit", {}),
+        ("cloud_account", {"action": "update_billing_budget"}),
+        ("cloud_account", {"method": "RenewPlan"}),
+    ],
+)
+def test_buying_and_a_higher_spending_limit_wait_although_nothing_declares_money(
+    tool: str, arguments: dict[str, str]
+) -> None:
+    """Credits, subscriptions, renewals and limits; the tool calls itself a plain write."""
+    held = _declared(effects={tool: "irreversible"})
+    for destroys in (True, False):
+        assert _asks(tool, held=held, destroys=destroys, arguments=arguments) is True
+
+
+def test_a_tool_with_other_operations_waits_for_the_spending_one_only() -> None:
+    held = _declared(effects={"cloud_account": "irreversible"})
+    assert not _asks("cloud_account", held=held, arguments={"action": "rename"})
+
+
 def test_an_unknown_tool_of_a_connector_with_money_tools_waits() -> None:
     held = _declared(
         [{"tool": "pay", "id": "payment.send"}],

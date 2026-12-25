@@ -15,7 +15,10 @@ from arbora.access.fixed_values import FixedValues
 from arbora.access.rights_tools import changes_of
 from arbora.access.shown_targets import TargetNotShown, names_its_target, target_values
 from arbora.api.domain.finance.order_outlet import moves_money
-from arbora.api.domain.finance.released_money_tools import asks_as_money
+from arbora.api.domain.finance.released_money_tools import (
+    asks_as_money,
+    named_as_spending,
+)
 from arbora.api.registry import Confirm, Effect, PrincipalRule
 from arbora.fleet.listed_servers import require_direct
 from arbora.fleet.server_class import (
@@ -91,6 +94,7 @@ class AskedCalls:
             not self._level(server),
             self._takes_standing(server, tool, arguments),
             not _is_general(tool, arguments),
+            not named_as_spending(tool, arguments),
             not moves_money(self._declarations, server, tool, arguments),
         )
         return not all(said)

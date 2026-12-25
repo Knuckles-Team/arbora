@@ -570,8 +570,9 @@ reads can then lead to such an action. Use it for a limited time.
   server is an external one, when it does not say whether it destroys, when the accepted
   package of the connector does not name it, or when its arguments
   decide whether it posts a payment. Arbora knows the payment tools of the known connectors by
-  name, and others from what the connector declares. A tool that moves money and does not say
-  so is not recognised: before you switch the bypass on, use only connectors that you trust.
+  name, and others from what the connector declares. A tool also waits for you when its name is
+  about buying, credits, a subscription, a renewal, a bill or a spending limit. A tool that moves
+  money and says so nowhere is not recognised: before you switch the bypass on, use only connectors that you trust.
 - It takes the place of one approval. Your rights, the console step, the operations that only
   a person may do on the approval page, a rule for two people, a rule that can not be read,
   and a server set to `all` in `FLEET_ALWAYS_ASK` stay as they are.
