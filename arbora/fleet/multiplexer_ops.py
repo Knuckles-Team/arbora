@@ -1005,10 +1005,28 @@ class MultiplexerOps(PinOperations):
         snapshot["release_proofs"] = release_proofs()
         return snapshot
 
-    #: ``async (caller, query, role, context_budget_tokens) -> ordered item ids``: the
-    #: sealed ``ToolRelevance`` record of the engine ``Decide`` (ARBORA-OPS-R866). Arbora
+    #: ``async (caller, query, tools, role, context_budget_tokens) -> ordered item ids``
+    #: of ``tools``, the ones that the caller sees: the sealed ``ToolRelevance`` record of the engine ``Decide`` (ARBORA-OPS-R866). Arbora
     #: ranks nothing locally; without one the catalog order stands.
     tool_ranker: Callable[..., Awaitable[Sequence[str]]] | None = None
+
+    async def _engine_order(
+        self, caller: Any, params: Mapping[str, Any], rows: Iterable[Mapping[str, Any]]
+    ) -> Sequence[str]:
+        """The engine's order of the tools among ``rows``, which the caller sees.
+
+        No tools means nothing to rank, never the tools of the whole tenant.
+        """
+        tools = [str(row["id"]) for row in rows if row.get("kind") == "tool"]
+        if not tools or self.tool_ranker is None:
+            return []
+        return await self.tool_ranker(
+            caller,
+            query=params["query"],
+            tools=tools,
+            role=params.get("role"),
+            context_budget_tokens=params.get("context_budget_tokens"),
+        )
 
     async def _in_engine_order(
         self, caller: Any, params: Mapping[str, Any], result: dict[str, Any]
@@ -1016,16 +1034,8 @@ class MultiplexerOps(PinOperations):
         """Order the items by the engine's sealed ranking; a failed call refuses."""
         from arbora.api.invoke.pipeline import OperationRefused
 
-        assert self.tool_ranker is not None
         try:
-            order = list(
-                await self.tool_ranker(
-                    caller,
-                    query=params["query"],
-                    role=params.get("role"),
-                    context_budget_tokens=params.get("context_budget_tokens"),
-                )
-            )
+            order = await self._engine_order(caller, params, result["items"])
         except Exception as error:
             raise OperationRefused(
                 "UNAVAILABLE", {"reason": "tool_ranking_unavailable"}
@@ -1083,11 +1093,14 @@ class MultiplexerOps(PinOperations):
         """Load the tools of one engine ``LoadSet`` answer, in its order.
 
         Arbora computes no ranking (ARBORA-FLEET-R037.2): the answered tools
-        load until the session cap and the rest are listed as ``over_cap``.
+        load until the session cap and the rest are listed as ``over_cap``. The engine
+        chooses among the tools of the whole tenant. One that the caller may not see is
+        neither loaded nor named, and nothing says that it was there.
         """
-        from arbora.api.domain.fleet.job_loads import apply_load_set
+        from arbora.api.domain.fleet.job_loads import apply_load_set, seen_tools
 
-        result = apply_load_set(answer, self.sessions.cap)
+        tools = await seen_tools(self.catalog, caller, answer)
+        result = apply_load_set({**answer, "tools": tools}, self.sessions.cap)
         key = self._session_key_for(caller)
         if result.loaded and key:
             await self.load_tools(caller, key, result.loaded)

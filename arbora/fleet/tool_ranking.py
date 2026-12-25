@@ -75,6 +75,12 @@ def ordered_tool_ids(record: Mapping[str, Any]) -> list[str]:
     return [str(row["option_id"]) for row in scores]
 
 
+def _among(order: Sequence[str], tools: Sequence[str]) -> list[str]:
+    """The engine ranks the tools of the tenant; the caller learns of their own only."""
+    own = frozenset(tools)
+    return [name for name in order if name in own]
+
+
 def engine_tool_order(
     send: RankSend,
     *,
@@ -92,6 +98,7 @@ def engine_tool_order(
         caller: Any,
         *,
         query: str,
+        tools: Sequence[str],
         role: str | None = None,
         context_budget_tokens: int | None = None,
     ) -> Sequence[str]:
@@ -105,7 +112,7 @@ def engine_tool_order(
         )
         record = single_record(await send_decide(send, request, tenant))
         check_receipt(record, request, principal())
-        return ordered_tool_ids(record)
+        return _among(ordered_tool_ids(record), tools)
 
     return order
 

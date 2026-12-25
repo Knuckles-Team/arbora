@@ -190,6 +190,7 @@
 
 - An agent from a connector's template starts. Arbora did not allow itself two of the questions that the start needs, and answered "try again later". A question that arbora stops itself is now reported as a fault of arbora.
 - A run comes back by itself after a connection that could not be opened. Before, it took such a stop for an answer of the connector.
+- The search for tools for a job loads and names only tools that the person may see. Before, one tool beyond them made the whole load fail and named it.
 - Retiring an agent or a role instance works without its revision. Arbora reads the revision, shows it in the preview, and retires nothing when the agent changed after that.
 - Properties of a node or an edge that are no map are refused with `INVALID_ARGUMENT` and the name of the field.
 - `source.land` says what to do when no gates run in this process.

@@ -12,7 +12,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-__all__ = ["JobLoadRequest", "JobLoadResult", "apply_load_set"]
+__all__ = ["JobLoadRequest", "JobLoadResult", "apply_load_set", "seen_tools"]
 
 
 @dataclass(frozen=True)
@@ -62,6 +62,17 @@ def apply_load_set(answer: Mapping[str, Any], session_cap: int) -> JobLoadResult
         decision_id=str(answer.get("decision_id", "")),
         premises={str(t["id"]): str(t["premise"]) for t in kept if t.get("premise")},
     )
+
+
+async def seen_tools(
+    catalog: Any, caller: Any, answer: Mapping[str, Any]
+) -> list[Mapping[str, Any]]:
+    """The answered tools that ``catalog`` shows to ``caller``, in their order."""
+    return [
+        tool
+        for tool in answer.get("tools") or ()
+        if await catalog.get(str(tool["id"]), caller) is not None
+    ]
 
 
 def _names(answer: Mapping[str, Any], key: str) -> tuple[str, ...]:

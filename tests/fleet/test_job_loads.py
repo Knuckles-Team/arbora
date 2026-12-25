@@ -44,6 +44,11 @@ def test_loads_only_answered_tools() -> None:
     assert apply_load_set({}, 5).loaded == ()
 
 
+class _Catalog:
+    async def get(self, item_id: str, caller: Any) -> Any:
+        return {"t1": 1, "t2": 2, "t3": 3}.get(item_id)
+
+
 @pytest.mark.spec("ARBORA-FLEET-R037.2")
 async def test_multiplexer_ops_loads_the_answer_under_the_session_cap() -> None:
     from types import SimpleNamespace
@@ -56,14 +61,18 @@ async def test_multiplexer_ops_loads_the_answer_under_the_session_cap() -> None:
         loaded.append((key, list(items)))
 
     host: Any = SimpleNamespace(
+        catalog=_Catalog(),
         sessions=SimpleNamespace(cap=2),
         _session_key_for=lambda caller: "session-1",
         load_tools=load_tools,
     )
-    answer = {"tools": [{"id": "t1"}, {"id": "t2"}, {"id": "t3"}], "decision_id": "d"}
+    # The engine chose among the tenant's tools; the caller may not see one of them.
+    tools = [{"id": "foreign"}, {"id": "t1"}, {"id": "t2"}, {"id": "t3"}]
+    answer = {"tools": tools, "decision_id": "d"}
     result = await MultiplexerOps.load_job_answer(host, object(), answer)
     assert loaded == [("session-1", ["t1", "t2"])]
     assert result.over_cap == ("t3",)
+    assert "foreign" not in repr(result)
 
 
 # --- R037.3 to R037.6: the served job find -----------------------------------

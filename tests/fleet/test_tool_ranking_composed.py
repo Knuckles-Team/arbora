@@ -119,6 +119,24 @@ async def test_host_ranker_orders_search_by_the_engine_record(
     _assert_asked(params, role="role:ops", budget=900)
 
 
+@pytest.mark.spec("ARBORA-OPS-R866")
+async def test_a_search_learns_nothing_of_tools_that_the_caller_does_not_see(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    declare_question_kinds(monkeypatch, "tool_relevance")
+    engine = _Engine(_advisory("fleet:tool:other/secret", "fleet:tool:s/gamma"))
+    found = await _ops(engine.ranker()).find_tools(_caller(), query="tool")
+    assert [row["name"] for row in found["items"]] == ["gamma", "alpha", "beta"]
+    assert "secret" not in repr(found)
+    ranker = engine.ranker()
+    seen = ["fleet:tool:s/gamma"]
+    assert await ranker(_caller(), query="tool", tools=seen) == seen
+    # Nobody's tools are no question about everybody's tools.
+    engine.sent.clear()
+    assert await _ops(ranker).find_tools(_caller(), query="nothing has this word")
+    assert engine.sent == []
+
+
 def _assert_asked(params: dict[str, Any], *, role: str, budget: int) -> None:
     """The request is the engine's typed ``tool_assignment`` with role and budget."""
     assert params["question"]["kind"] == "tool_relevance"
