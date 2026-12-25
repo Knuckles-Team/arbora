@@ -645,10 +645,11 @@ SURFACE_RELAY_TIMEOUT_S = 30.0
 
 
 @contextmanager
-def _verified_delegation(
-    caller: Any, *, allow_admitted_anonymous: bool = False
-) -> Iterator[None]:
-    """Bind the caller's verified actor and session for one child request."""
+def _verified_delegation(caller: Any) -> Iterator[None]:
+    """Bind the caller's verified actor and session for one child request.
+
+    The local person of an installation without sign-in counts when arbora admitted them.
+    """
     from arbora.security.actor_context import use_actor
     from arbora.security.session import use_session
 
@@ -657,10 +658,7 @@ def _verified_delegation(
         raise PermissionError("verified delegated session is required")
     actor = session.actor
     if (
-        (
-            actor.authenticated is not True
-            and not (allow_admitted_anonymous and admitted_actor(actor))
-        )
+        (actor.authenticated is not True and not admitted_actor(actor))
         or str(actor.actor_id) != caller.principal
         or str(actor.tenant_id) != caller.tenant
     ):
@@ -684,7 +682,7 @@ def oauth_delegated_call_for_mux(mux: Any) -> DelegatedCall:
         *,
         approval_ref: str = "",
     ) -> Any:
-        with _verified_delegation(caller, allow_admitted_anonymous=True):
+        with _verified_delegation(caller):
             result = await mux.call_admitted_child_once(
                 server, tool, dict(arguments), **approval_kwargs(approval_ref)
             )

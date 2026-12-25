@@ -579,27 +579,26 @@ async def test_anonymous_tool_delegation_rejects_identity_drift(local_mode, chan
         await oauth_delegated_call_for_mux(Mux())("server", "tool", {}, caller)
 
 
-def test_new_surface_delegation_does_not_opt_into_anonymous(local_mode):
-    from arbora.api.mcp.caller import caller_from_session
-    from arbora.fleet.gateway_ops import _verified_delegation
-
-    caller = caller_from_session(anonymous.session(), credential_kind="none")
-    with pytest.raises(PermissionError):
-        with _verified_delegation(caller):
-            pytest.fail("new surface widened anonymous admission")
-
-
+@pytest.mark.spec("ARBORA-IDENTITY-R004.6")
+@pytest.mark.parametrize("admitted", [True, False], ids=["local person", "stranger"])
 @pytest.mark.parametrize("surface", ["prompt", "resource"])
 @pytest.mark.asyncio
-async def test_new_surface_relays_refuse_anonymous_before_child(local_mode, surface):
+async def test_the_local_person_reads_what_a_connector_offers(
+    local_mode, monkeypatch, surface, admitted
+):
     from arbora.api.mcp.caller import caller_from_session
+    from arbora.fleet import gateway_ops
     from arbora.fleet.gateway_ops import FleetGateway
+    from arbora.security.actor_context import current_actor
+
+    reached = []
 
     async def allowed(*args):
         return None
 
-    async def forbidden(**kwargs):
-        pytest.fail("anonymous surface relay reached child")
+    async def relayed(**kwargs):
+        reached.append(current_actor())
+        return {"messages": [], "contents": []}
 
     gateway = FleetGateway(
         tool_for=allowed,
@@ -607,18 +606,23 @@ async def test_new_surface_relays_refuse_anonymous_before_child(local_mode, surf
         delegated_call=allowed,
         catalog_ops=SimpleNamespace(admitted_surface_item=allowed),
         surface_mux=SimpleNamespace(
-            get_server_prompt=forbidden, read_server_resource=forbidden
+            get_server_prompt=relayed, read_server_resource=relayed
         ),
         confirming_tools=ConfirmingTools(),
     )
     caller = caller_from_session(anonymous.session(), credential_kind="none")
+    if surface == "prompt":
+        read = gateway.prompts_get(caller, server="server", name="prompt")
+    else:
+        read = gateway.resources_read(caller, server="server", uri="resource://example")
+    if admitted:
+        await read
+        assert reached == [caller.session.actor]
+        return
+    monkeypatch.setattr(gateway_ops, "admitted_actor", lambda _actor: False)
     with pytest.raises(PermissionError, match="does not match"):
-        if surface == "prompt":
-            await gateway.prompts_get(caller, server="server", name="prompt")
-        else:
-            await gateway.resources_read(
-                caller, server="server", uri="resource://example"
-            )
+        await read
+    assert reached == []
 
 
 @pytest.mark.parametrize("fail", [False, True])
@@ -632,7 +636,7 @@ def test_delegation_restores_context_on_success_and_error(local_mode, fail):
     caller = caller_from_session(anonymous.session(), credential_kind="none")
     with use_actor(prior.actor), use_session(prior):
         try:
-            with _verified_delegation(caller, allow_admitted_anonymous=True):
+            with _verified_delegation(caller):
                 assert current_actor() is caller.session.actor
                 assert current_session() is caller.session
                 if fail:
@@ -650,5 +654,5 @@ def test_delegation_revalidates_malformed_anonymous_session(local_mode):
     caller = caller_from_session(anonymous.session(), credential_kind="none")
     object.__setattr__(caller.session, "policy_version", "foreign")
     with pytest.raises(PermissionError):
-        with _verified_delegation(caller, allow_admitted_anonymous=True):
+        with _verified_delegation(caller):
             pytest.fail("malformed session admitted")

@@ -214,6 +214,27 @@ def test_a_connector_believes_the_approval_of_the_local_person(
     assert '"nonce"' not in (Path(local.stack["root"]) / "arbora.log").read_text()
 
 
+@pytest.mark.parametrize("page", [True, False], ids=["page", "secret"])
+@pytest.mark.parametrize(
+    ("op", "asked", "said"),
+    [
+        ("fleet.resources.read", {"uri": "ui://voucher-connector/page"}, "the page"),
+        ("fleet.prompts.get", {"name": "hello"}, "say hello"),
+    ],
+)
+def test_the_local_person_reads_a_page_and_a_prompt_of_a_connector(
+    local: _Local, op: str, asked: dict[str, str], said: str, page: bool
+) -> None:
+    answers: list[dict[str, Any]] = []
+
+    def known() -> bool:
+        answers.append(local.ask(op, {"server": "wiper", **asked}, page=page))
+        return answers[-1]["ok"] is True
+
+    _wait(known, timeout=120, what=op, logs=lambda: f"{answers[-1:]}{local.logs()}")
+    assert said in json.dumps(answers[-1]), answers[-1]
+
+
 def _run(host: _Local, order: dict[str, Any]) -> str:
     """The end of an agent run that makes one tool call and repeats what it was told."""
     url, proof = f"{host.stack['url']}/a2a", host.stack["proof"]

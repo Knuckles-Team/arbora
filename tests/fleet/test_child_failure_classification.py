@@ -208,8 +208,7 @@ async def test_governed_call_hands_children_plain_json_for_nested_objects(
 
     seen = {}
 
-    def delegated(caller, *, allow_admitted_anonymous=False):
-        assert allow_admitted_anonymous is True
+    def delegated(caller):
         return contextlib.nullcontext()
 
     monkeypatch.setattr(gateway_ops, "_verified_delegation", delegated)

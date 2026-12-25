@@ -59,6 +59,16 @@ def build(arguments: list[str] | None = None) -> tuple[Any, Any]:
         """Whether the key is still in the environment of the process."""
         return {"seen": "CONNECTOR_APPROVAL_VOUCHER_KEY" in os.environ}
 
+    @connector.resource("ui://voucher-connector/page", mime_type="text/html")
+    async def page() -> str:
+        """The page of this connector."""
+        return "<p>the page</p>"
+
+    @connector.prompt()
+    async def hello() -> str:
+        """Say hello."""
+        return "say hello"
+
     for middleware in middlewares:
         connector.add_middleware(middleware)
     return args, connector
