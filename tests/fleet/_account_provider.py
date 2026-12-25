@@ -12,7 +12,7 @@ import base64
 import hashlib
 import json
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -25,12 +25,18 @@ ISSUER = "https://login.example"
 RESOURCE = "https://notes.example/mcp"
 
 
+def _nothing() -> None:
+    """Nothing happens elsewhere."""
+
+
 @dataclass
 class Provider:
     """What the provider remembers, and how it answers next."""
 
     issuer: str = ISSUER
     resource: str = RESOURCE
+    #: A login server that the resource names before this one, from some moment on.
+    listed_first: str = ""
     #: The answer names the issuer, and the metadata says so.
     names_itself: bool = True
     #: What the answer of the sign-in says instead of the issuer.
@@ -49,6 +55,8 @@ class Provider:
     asked: list[tuple[str, dict[str, str]]] = field(default_factory=list)
     #: Whose each token is; two people have two grants.
     owners: dict[str, str] = field(default_factory=dict)
+    #: What happens elsewhere, once, while this path is asked.
+    meanwhile: dict[str, Callable[[], object]] = field(default_factory=dict)
     count: int = 0
     lock: threading.Lock = field(default_factory=threading.Lock)
 
@@ -78,6 +86,7 @@ class Provider:
 
     def answer(self, path: str, form: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         self.asked.append((path, form))
+        self.meanwhile.pop(path, _nothing)()
         known = {
             "/register": self._register,
             "/token": self._token,
@@ -86,10 +95,8 @@ class Provider:
         if path in known:
             return known[path](form)
         if path.startswith("/.well-known/oauth-protected-resource"):
-            return 200, {
-                "resource": self.resource,
-                "authorization_servers": [self.issuer],
-            }
+            servers = [*filter(None, (self.listed_first,)), self.issuer]
+            return 200, {"resource": self.resource, "authorization_servers": servers}
         if path.startswith("/.well-known/oauth-authorization-server"):
             return 200, self._metadata()
         return 404, {}
@@ -184,6 +191,10 @@ class Provider:
     def client(self) -> Iterator[httpx.Client]:
         with httpx.Client(transport=httpx.MockTransport(self._over_httpx)) as client:
             yield client
+
+    def forms_at(self, path: str) -> list[dict[str, str]]:
+        """What this endpoint was sent, in order."""
+        return [form for at, form in self.asked if at == path]
 
     def renewals(self) -> int:
         """How often a renewal was asked for."""

@@ -337,8 +337,6 @@ class AccountStore:
             except Exception:
                 logger.warning("a renewed token could not be stored yet", exc_info=True)
                 self._sleep(_LOOK_AGAIN_S)
-            # The write can have come through although its answer was lost.
-            now = self.read(key)
-            if now.grant_revision == new["grant_revision"]:
-                return now
+        # A write that came through although its answer was lost: nothing is there to
+        # change any more, and the next look finds the new token.
         return self._move(key, mine, AccountEvent.RENEWED, **new)

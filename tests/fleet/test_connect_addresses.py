@@ -11,9 +11,11 @@ from typing import Any
 import pytest
 
 from arbora.core.settings import RuntimeConfig
-from arbora.fleet.oauth_brokers import RemoteOAuthBrokers
+from arbora.fleet.oauth_brokers import RemoteOAuthBrokers, chosen_store
 from arbora.fleet.reachable_address import AddressRefused
-from arbora.security.secrets import SecretsClient
+from arbora.security import anonymous
+from arbora.security.private_store import PrivateStore
+from arbora.security.secrets import SecretsClient, SecretStoreUnanswered
 from tests._support import FakeSecretsBackend
 from tests.fleet._account_provider import Provider, served
 from tests.fleet.test_connected_account_store import BACK, answer, person
@@ -100,3 +102,16 @@ def test_no_redirect_leads_to_another_address(provider: Provider) -> None:
         with pytest.raises(RuntimeError):
             _broker(f"{address}/mcp", "127.0.0.1").begin(person(), BACK)
     assert asked and not provider.asked
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R059.4")
+def test_people_who_sign_in_need_a_real_secret_store(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The file of this computer is for the one person who works here without sign-in."""
+    monkeypatch.delenv("SECRETS_VAULT_URL", raising=False)
+    monkeypatch.setattr(anonymous, "enabled", lambda: False)
+    with pytest.raises(SecretStoreUnanswered, match="SECRETS_VAULT_URL"):
+        chosen_store()
+    monkeypatch.setattr(anonymous, "enabled", lambda: True)
+    assert isinstance(chosen_store(), PrivateStore)

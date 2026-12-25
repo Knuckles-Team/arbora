@@ -218,6 +218,7 @@ async def test_a_person_who_says_no_connects_nothing(page: Page) -> None:
     # A code beside the error counts as little.
     refused = await page.ask("finish", **back, code="code-1")
     assert _code(refused) == (403, "INTERACTION_REQUIRED")
+    assert not page.setup.provider.forms_at("/token")
     assert "access_denied" not in refused.text
     assert await page.state() == "absent"
 

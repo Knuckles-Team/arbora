@@ -4,15 +4,18 @@ from __future__ import annotations
 
 import logging
 import threading
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 from urllib.parse import parse_qsl, urlsplit
 
 import pytest
 
 from arbora.fleet.account_machine import AccountState
-from arbora.fleet.account_store import AccountStore, SignInNeeded
+from arbora.fleet.account_store import AccountStore, SignInNeeded, account_key
 from arbora.fleet.connect_machine import ConnectRefused
 from arbora.fleet.remote_oauth_broker import Answer, RemoteOAuthBroker
 from arbora.fleet.remote_oauth_tokens import (
@@ -148,6 +151,83 @@ def test_an_answer_counts_once() -> None:
     assert len(setup.provider.asked) == asked
 
 
+def test_the_state_has_to_fit_also_in_the_right_browser() -> None:
+    setup = Setup()
+    begun = setup.broker.begin(person(), BACK)
+    back = answer(setup.provider.signs_in(begun.address))
+    with pytest.raises(ConnectRefused, match="STATE_MISMATCH"):
+        setup.broker.finish(person(), replace(back, state="another"), begun.cookie)
+    setup.broker.finish(person(), back, begun.cookie)
+    assert setup.token() in setup.provider.good
+
+
+def test_of_two_answers_at_once_only_one_sends_the_code(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    setup = Setup()
+    begun = setup.broker.begin(person(), BACK)
+    back = answer(setup.provider.signs_in(begun.address))
+    look, first = setup.kept.look, [True]
+
+    def slow(key: str) -> str | None:
+        """What was read is old by the time it is used."""
+        held = look(key)
+        if first and "sign-in" in key:
+            first.clear()
+            setup.other.finish(person(), back, begun.cookie)
+        return held
+
+    monkeypatch.setattr(setup.kept, "look", slow)
+    with pytest.raises(ConnectRefused, match="STATE_MISMATCH"):
+        setup.broker.finish(person(), back, begun.cookie)
+    [sent] = setup.provider.forms_at("/token")
+    assert sent["code"] == back.code
+
+
+def test_two_people_connect_at_the_same_time() -> None:
+    setup = Setup()
+    people = [person("usr:1"), person("usr:2")]
+    begun = [setup.broker.begin(who, BACK) for who in people]
+    for who, one in zip(people, begun, strict=True):
+        back = answer(setup.provider.signs_in(one.address, who=who.actor_id))
+        setup.broker.finish(who, back, one.cookie)
+    tokens = {str(setup.broker.grant(who, RESOURCE)[0]) for who in people}
+    assert len(tokens) == 2
+
+
+def test_a_newer_sign_in_survives_the_end_of_the_older_one() -> None:
+    setup = Setup()
+    begun = setup.broker.begin(person(), BACK)
+    back = answer(setup.provider.signs_in(begun.address))
+    newer: list[Any] = []
+    setup.provider.meanwhile["/token"] = lambda: newer.append(
+        setup.other.begin(person(), BACK)
+    )
+    setup.broker.finish(person(), back, begun.cookie)
+    back = answer(setup.provider.signs_in(newer[0].address))
+    setup.broker.finish(person(), back, newer[0].cookie)
+
+
+@pytest.mark.parametrize("renews", [False, True])
+def test_only_the_login_server_of_the_start_gets_the_code_and_the_refresh_token(
+    renews: bool,
+) -> None:
+    setup = Setup()
+    begun = setup.broker.begin(person(), BACK)
+    back = answer(setup.provider.signs_in(begun.address))
+    if not renews:
+        setup.provider.listed_first = "https://other.example"
+    setup.broker.finish(person(), back, begun.cookie)
+    setup.provider.listed_first = "https://other.example"
+    setup.now += 3_600
+    assert setup.token() in setup.provider.good
+
+
+def test_each_server_of_one_provider_has_its_own_account() -> None:
+    who = ("t1", "usr:1", "notes")
+    assert account_key(*who, RESOURCE) != account_key(*who, "https://b.example/mcp")
+
+
 def test_a_sign_in_that_took_too_long_connects_nothing() -> None:
     setup = Setup()
     begun = setup.broker.begin(person(), BACK)
@@ -246,6 +326,84 @@ def test_a_token_is_renewed_shortly_before_its_end_and_the_new_refresh_token_is_
     assert setup.provider.renewals() == 3
 
 
+def test_a_token_is_renewed_a_minute_before_it_ends() -> None:
+    setup = Setup()
+    setup.connect()
+    first = setup.token()
+    setup.now += 3_545
+    assert setup.token() != first and setup.provider.renewals() == 1
+
+
+def test_a_renewal_without_a_new_refresh_token_keeps_the_old_one() -> None:
+    setup = Setup()
+    setup.connect()
+    key = setup.broker.key_for("t1", "usr:1")
+    before = setup.broker.accounts.read(key).refresh_token
+    setup.provider.gives_refresh = False
+    setup.now += 3_600
+    setup.token()
+    assert before and setup.broker.accounts.read(key).refresh_token == before
+
+
+def test_whoever_finds_a_renewal_on_its_way_waits_for_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    setup = Setup()
+    setup.connect()
+    setup.now += 3_600
+    waited: list[float] = []
+
+    def meanwhile() -> None:
+        """Another process asks while this renewal is at the provider."""
+        monkeypatch.setattr(setup.other.accounts, "_sleep", stop)
+        with pytest.raises(InterruptedError):
+            setup.token(setup.other)
+
+    def stop(seconds: float) -> None:
+        waited.append(seconds)
+        raise InterruptedError
+
+    setup.provider.meanwhile["/token"] = meanwhile
+    assert setup.token() in setup.provider.good
+    assert waited and setup.provider.renewals() == 1
+
+
+def test_who_loses_the_claim_sends_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    setup = Setup()
+    setup.connect()
+    setup.now += 3_600
+    write, first = setup.kept.compare_and_set, [True]
+
+    def late(*given: Any, **more: Any) -> bool:
+        if first:
+            first.clear()
+            setup.token(setup.other)
+        return bool(write(*given, **more))
+
+    monkeypatch.setattr(setup.kept, "compare_and_set", late)
+    assert setup.token() in setup.provider.good
+    assert setup.provider.renewals() == 1
+
+
+def test_a_renewed_token_whose_write_seemed_to_fail_is_not_lost(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    setup = Setup()
+    setup.connect()
+    setup.now += 3_600
+    write, calls = setup.kept.compare_and_set, iter(range(9))
+
+    def lost(*given: Any, **more: Any) -> bool:
+        done = bool(write(*given, **more))
+        if next(calls) == 1:  # the first one claims the renewal
+            raise ConnectionError("the answer of the store is lost")
+        return done
+
+    monkeypatch.setattr(setup.kept, "compare_and_set", lost)
+    assert setup.token() in setup.provider.good
+    assert setup.provider.renewals() == 1
+
+
 def test_a_token_that_the_server_refused_is_renewed_once() -> None:
     setup = Setup()
     setup.connect()
@@ -296,6 +454,36 @@ def test_a_provider_that_does_not_answer_ends_no_account(fault: int) -> None:
     assert setup.token() in setup.provider.good
 
 
+@pytest.mark.parametrize(
+    ("status", "said"),
+    [
+        (400, {"error": "temporarily_unavailable"}),
+        (400, {"error": "slow_down"}),
+        (500, {"error": "invalid_grant"}),
+        (400, {"error": {"code": "invalid_grant"}}),
+        (200, {"access_token": "new", "padding": "x" * 2_000_000}),
+    ],
+    ids=["busy", "slower", "broken", "another form", "endless"],
+)
+def test_what_is_no_clear_refusal_ends_no_account(
+    status: int, said: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setup = Setup()
+    setup.connect()
+    setup.now += 3_600
+    with monkeypatch.context() as patch:
+        patch.setattr(setup.provider, "_token", lambda _form: (status, said))
+        with pytest.raises(ProviderUnanswered):
+            setup.token()
+    assert setup.token() in setup.provider.good
+
+
+def test_a_login_server_that_the_resource_does_not_name_is_not_used() -> None:
+    setup = Setup(authorization_server_url="https://other.example")
+    with pytest.raises(OAuthDiscoveryError, match="not among"):
+        setup.broker.begin(person(), BACK)
+
+
 def test_a_token_that_is_still_good_is_used_while_the_provider_is_silent() -> None:
     setup = Setup()
     setup.connect()
@@ -335,6 +523,8 @@ def test_taking_the_account_back_deletes_the_token_here_and_at_the_provider() ->
     token = setup.token()
     assert setup.broker.take_back(person()) is True
     assert not setup.provider.good
+    first, second = setup.provider.forms_at("/revoke")
+    assert (first["token"][:8], second["token"]) == ("refresh-", token)
     stored = "".join(setup.kept.look(key) or "" for key in setup.kept.list_keys())
     assert token not in stored and "refresh-" not in stored
     with pytest.raises(SignInNeeded):
@@ -349,10 +539,45 @@ def test_a_sign_in_that_began_before_the_account_was_taken_back_connects_nothing
     back = answer(setup.provider.signs_in(begun.address))
     setup.now += 1
     setup.other.take_back(person())
-    with pytest.raises((ConnectRefused, SignInNeeded)):
+    asked = len(setup.provider.asked)
+    with pytest.raises(ConnectRefused, match="STATE_MISMATCH"):
         setup.broker.finish(person(), back, begun.cookie)
+    assert len(setup.provider.asked) == asked, "the code goes nowhere"
     with pytest.raises(SignInNeeded):
         setup.token()
+
+
+def test_an_account_that_is_taken_back_during_the_sign_in_stays_away() -> None:
+    setup = Setup()
+    begun = setup.broker.begin(person(), BACK)
+    back = answer(setup.provider.signs_in(begun.address))
+    setup.now += 1
+    setup.provider.meanwhile["/token"] = lambda: setup.other.take_back(person())
+    with pytest.raises(SignInNeeded):
+        setup.broker.finish(person(), back, begun.cookie)
+    assert setup.broker.standing(person()) is AccountState.DISCONNECTED
+
+
+def test_one_token_that_the_provider_keeps_is_not_told_as_taken_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    setup = Setup()
+    setup.connect()
+    says: Iterator[tuple[int, dict[str, Any]]] = iter([(200, {}), (503, {})])
+    monkeypatch.setattr(setup.provider, "_revoke", lambda _form: next(says))
+    assert setup.broker.take_back(person()) is False
+
+
+def test_the_record_with_the_tokens_is_deleted_and_not_only_written_over(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A secret store keeps former versions of a record that is only written over."""
+    setup = Setup()
+    setup.connect()
+    delete = Mock(side_effect=setup.kept.delete)
+    monkeypatch.setattr(setup.kept, "delete", delete)
+    setup.broker.take_back(person())
+    delete.assert_called_with(setup.broker.key_for("t1", "usr:1"))
 
 
 def test_an_account_whose_registration_asks_for_less_now_needs_a_new_yes() -> None:
