@@ -164,7 +164,7 @@ class FleetStart:
         self._told(name, False)
         pause_s = PAUSE_S
         while not await self._stops_within(pause_s) and self._may_try(name):
-            if await self._is_reached(name, LATER_LIMIT_S, self._later_slots):
+            if await self._reached_later(name):
                 logger.info("the configured server %s answered", name)
                 self._firsts[name] = Future()  # known again after the proof
                 self.late_answer()
@@ -172,6 +172,14 @@ class FleetStart:
                 return
             pause_s = min(pause_s * 2, LAST_PAUSE_S)
         self._firsts.pop(name, None)  # not asked any more
+
+    async def _reached_later(self, name: str) -> bool:
+        """A later try; a failure of one server never ends the tries of the others."""
+        try:
+            return await self._is_reached(name, LATER_LIMIT_S, self._later_slots)
+        except Exception:
+            logger.warning("a later handshake with %s failed", name, exc_info=True)
+            return False
 
     async def _stops_within(self, seconds: float) -> bool:
         try:
@@ -203,18 +211,24 @@ class FleetStart:
         closed = filter(key_refused, tuple(view.listener_keys))
         opened = [name for name in closed if await self._new_key_for(name)]
         for name in tuple(view.leads_inside):
-            if not await _leads_inside(name, FIRST_LIMIT_S):
+            if await self._leads_out(name):
+                _try_again(view, name)
                 opened.append(name)
         return opened
+
+    async def _leads_out(self, name: str) -> bool:
+        try:
+            return not await _leads_inside(name, FIRST_LIMIT_S)
+        except Exception:  # the other servers are asked all the same
+            logger.warning("the address of %s is not judged", name, exc_info=True)
+            return False
 
     async def _new_key_for(self, name: str) -> bool:
         config = self._mux.fleet.config
         if not await asyncio.to_thread(take_replaced_key, name, config):
             return False
         logger.info("%s: the listener key was replaced", name)
-        view = registry_view()
-        if isinstance(view, ConfiguredView):
-            view.try_again(name)
+        _try_again(registry_view(), name)
         return True
 
     async def _first(self, name: str) -> str | None:
@@ -283,6 +297,12 @@ class FleetStart:
         threading.Thread(
             target=carry_errors(run), name="fleet-start", daemon=True
         ).start()
+
+
+def _try_again(view: Any, name: str) -> None:
+    """A mounted connector that had failed gets one more restart budget."""
+    if isinstance(view, ConfiguredView):
+        view.try_again(name)
 
 
 def _needs_a_person(name: str) -> bool:

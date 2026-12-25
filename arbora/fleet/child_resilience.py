@@ -724,8 +724,12 @@ class ChildRuntime:
     def _log_reconnect_failure(self, exc: BaseException) -> None:
         """Log a reconnect failure without exposing provider-owned details.
 
-        A refusal that no new try can change uses up the whole restart budget.
+        A refusal that no new try can change uses up the whole restart budget. A refused
+        address is tried again when its name leads elsewhere (ARBORA-FLEET-R101.49).
         """
+        from arbora.fleet.reachable_address import note_refused
+
+        note_refused(self.name, exc)
         final = bool(getattr(exc, "final", False))
         self._restart_times.extend([time.monotonic()] * final * (self.max_restarts + 1))
         logger.warning(

@@ -9,7 +9,7 @@ a server is registered, when arbora starts, and before a connection opens.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from typing import Any, Final
 from urllib.parse import urlsplit
 
@@ -26,6 +26,7 @@ __all__ = [
     "AddressRefused",
     "address_fault",
     "address_refusal",
+    "note_refused",
     "refused_address",
     "server_refusal",
     "require_reachable",
@@ -36,7 +37,7 @@ __all__ = [
 ADDRESS_NOT_ALLOWED: Final = "ADDRESS_NOT_ALLOWED"
 #: What an operator does about it.
 ALLOW_HOST: Final = (
-    "name its host in MCP_HTTP_ALLOWED_PRIVATE_HOSTS or in allowed_private_hosts of its "
+    "correct its address, or name its host in MCP_HTTP_ALLOWED_PRIVATE_HOSTS or in allowed_private_hosts of its "
     "entry, or use https for a public host"
 )
 #: The words of the SDK for a name that leads to a private address, and for an address
@@ -57,6 +58,20 @@ class AddressRefused(RuntimeError):
         super().__init__(
             f"{ADDRESS_NOT_ALLOWED}: arbora may not reach this server; {ALLOW_HOST}"
         )
+
+
+def _or_unusable(
+    judge: Callable[[str, Collection[str]], str], url: str, hosts: Collection[str]
+) -> str:
+    """What ``judge`` says; an address that can not be used at all is refused too.
+
+    ``https://[bad`` can not be read, and a host such as ``notes..example`` can not be
+    looked up. Both raise a ``ValueError``.
+    """
+    try:
+        return judge(url, hosts)
+    except ValueError:
+        return ADDRESS_NOT_ALLOWED
 
 
 def _needs_https(scheme: str, host: str, named: frozenset[str]) -> bool:
@@ -84,7 +99,11 @@ def address_fault(url: str, hosts: Collection[str]) -> str:
     """
     if not url or "${" in url or "://" not in url:
         return ""
-    return ADDRESS_NOT_ALLOWED if _refused(url, hosts) else ""
+    return _or_unusable(_judged_text, url, hosts)
+
+
+def _judged_text(url: str, hosts: Collection[str]) -> str:
+    return _CODE[_refused(url, hosts)]
 
 
 def refused_address(view: Any, registration: Any) -> str:
@@ -119,6 +138,17 @@ async def address_refusal(view: Any, registration: Any) -> str:
     return ""
 
 
+def note_refused(name: str, failure: BaseException) -> None:
+    """Keep that the name of a served server led inside, so that it is tried again."""
+    from arbora.fleet.server_registry import registry_view
+
+    view = registry_view()
+    held = view.get(name) if view is not None else None
+    hosts = _hosts_of(view, held)
+    if isinstance(failure, AddressRefused) and hosts is not None:
+        view.leads_inside[name] = (held.url, hosts)  # type: ignore[union-attr]
+
+
 async def server_refusal(name: str) -> str:
     """The same for the server that is registered under ``name``."""
     from arbora.fleet.server_registry import registry_view
@@ -141,6 +171,10 @@ def resolved_fault(url: str, hosts: Collection[str]) -> str:
     now is no fault; the connection then says so itself. It asks the name service, so it
     runs on a thread that may wait.
     """
+    return _or_unusable(_judged_name, url, hosts)
+
+
+def _judged_name(url: str, hosts: Collection[str]) -> str:
     host = (urlsplit(url).hostname or "").lower()
     if not host or "${" in url or host in {item.lower() for item in hosts}:
         return address_fault(url, hosts)

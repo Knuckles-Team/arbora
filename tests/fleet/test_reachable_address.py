@@ -23,7 +23,10 @@ from arbora.core.settings import RuntimeConfig
 from arbora.core.transport import create_async_http_client, create_http_client
 from arbora.fleet import fleet_start
 from arbora.fleet.admission import Admission, admission
+from arbora.fleet.child_machines import ChildState
+from arbora.fleet.child_resilience import ChildRuntime
 from arbora.fleet.client_toolsets import build_url_toolset, open_tool_client
+from arbora.fleet.configured_fleet import ConfiguredView
 from arbora.fleet.reachable_address import (
     ADDRESS_NOT_ALLOWED,
     ALLOW_HOST,
@@ -232,8 +235,23 @@ async def test_a_direct_call_is_judged_at_its_connection_too(
     assert connector[1].requests
 
 
+#: Host names with a slip of the pen; two can not be looked up, and one can not be read.
+UNUSABLE = (
+    "https://notes..example/mcp",
+    f"https://{'a' * 70}.example/mcp",
+    "https://[bad/mcp",
+)
+
+
 def _server(url: str, **more: Any) -> ServerRegistration:
     return ServerRegistration(name="notes", kind="pending", url=url, **more)
+
+
+@pytest.mark.parametrize("unusable", UNUSABLE)
+def test_a_mistyped_address_is_refused_by_name(registry: Any, unusable: str) -> None:
+    with pytest.raises(RegistryRefused, match="correct its address") as mistyped:
+        registry.register(_server(unusable), actor="op")
+    assert mistyped.value.code == ADDRESS_NOT_ALLOWED
 
 
 def test_the_registration_names_the_setting(registry: Any) -> None:
@@ -336,6 +354,119 @@ async def test_a_name_that_leads_inside_is_named_and_not_tried_again(
     assert not fleet_faults().get("address_refused")
     start.stop()
     await running
+
+
+async def _until(true: Any) -> None:
+    async with asyncio.timeout(20):
+        while not true():
+            await asyncio.sleep(0.01)
+
+
+@pytest.mark.parametrize("unusable", UNUSABLE)
+async def test_a_mistyped_address_ends_the_start_of_no_other_server(
+    unusable: str,
+    connector: tuple[str, SpyApp],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The other server answers on its third try and is served then."""
+    path = tmp_path / "mcp_config.json"
+    monkeypatch.setattr(settings, "mcp_config_path", lambda: path)
+    monkeypatch.setenv("MCP_CONFIG", str(path))
+    monkeypatch.setattr(fleet_start, "PAUSE_S", 0.01)
+    monkeypatch.setattr(fleet_start, "KEY_PAUSE_S", 0.02)
+    good = {"url": connector[0], "kind": "connector"}
+    declare({"good": good, "notes": {"url": unusable}})
+    mux = multiplexer_from_fixture(path, mcp_http_allowed_private_hosts=["127.0.0.1"])
+    view = fleet_start.install_configured_fleet(mux)
+    view.replace(())
+    mux.install_registered()
+    asked: list[str] = []
+
+    async def probe(name: str, timeout: float) -> dict[str, Any]:
+        asked.append(name)
+        return next(answers)()
+
+    def broken() -> dict[str, Any]:
+        raise RuntimeError("the second try fails in its own way")
+
+    down = {"error": "down", "tools": []}
+    answers = iter([lambda: down, broken, lambda: {"error": "", "tools": []}])
+
+    monkeypatch.setattr(mux, "probe_server", probe)
+    served: list[str] = []
+
+    async def settle(name: str) -> bool:
+        served.append(name)
+        return True
+
+    start = fleet_start.FleetStart(mux, settle=settle, remember=lambda: None)
+    running = asyncio.create_task(start.run())
+    try:
+        await _until(lambda: served)
+        await asyncio.sleep(0.1)
+        assert served == ["good"] and set(asked) == {"good"}
+        assert not running.done()
+        assert admission(known_facts("notes")).state is Admission.ADDRESS_REFUSED
+        start.stop()
+        await running
+    finally:
+        install_registry_view(None)
+
+
+async def test_a_name_that_can_not_be_judged_holds_no_other_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def refusal(name: str) -> str:
+        return {"right": ""}[name]
+
+    monkeypatch.setattr(fleet_start, "server_refusal", refusal)
+    view = ConfiguredView({})
+    view.leads_inside = dict.fromkeys(("broken", "right"), ("", ()))
+    tried: list[str] = []
+    view.try_again = tried.append
+    start = fleet_start.FleetStart(None)
+    assert await start._opened(view) == ["right"] == tried
+
+
+@pytest.mark.parametrize("host", ["https://notes.example"])
+async def test_a_served_connector_whose_name_led_inside_comes_back(
+    started: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The name leads inside for a moment while the connection is made again."""
+    monkeypatch.setattr(fleet_start, "KEY_PAUSE_S", 0.02)
+
+    async def connect(_stack: Any) -> tuple[list[object], list[object]]:
+        await require_resolved("https://notes.example/mcp", ())
+        return [object()], []
+
+    async def probe(name: str, timeout: float) -> dict[str, Any]:
+        return {"error": "", "tools": []}
+
+    monkeypatch.setattr(started, "probe_server", probe)
+    _lead(monkeypatch, "notes.example", "93.184.215.14")
+    child = ChildRuntime(
+        "notes", connect=connect, confirmations=None, config=RuntimeConfig()
+    )
+    child.restart_backoff_base = 0.01
+    view: Any = registry_view()
+    view.try_again = lambda _name: child.retry()
+    start = fleet_start.FleetStart(started, remember=lambda: None)
+    running = asyncio.create_task(start.run())
+    try:
+        await child.start()
+        view.leads_inside.clear()
+        _lead(monkeypatch, "notes.example")
+        child.request_restart(reason="test")
+        await _until(lambda: child.state is ChildState.FAILED)
+        assert admission(known_facts("notes")).state is Admission.ADDRESS_REFUSED
+        _lead(monkeypatch, "notes.example", "93.184.215.14")
+        await _until(lambda: child.state is ChildState.UP)
+        assert not view.leads_inside
+    finally:
+        start.stop()
+        await running
+        await child.aclose()
 
 
 @pytest.mark.parametrize("host", ["https://notes.example"])

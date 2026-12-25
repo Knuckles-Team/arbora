@@ -24,8 +24,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
-from urllib.parse import urlsplit
 
+from arbora.core.transport import host_of
 from arbora.fleet.admission import Facts
 from arbora.fleet.mcp_catalog import parse_mcp_servers
 from arbora.fleet.server_class import INSTRUCTIONS_KEY
@@ -80,7 +80,7 @@ _NUMBER = re.compile(r"(?:0x[0-9a-f]*|[0-9]+)")
 
 def _inside(url: str, private_hosts: Collection[str]) -> bool:
     """Whether the address is in the cluster or the own network, without a lookup."""
-    host = (urlsplit(url).hostname or "").lower()
+    host = host_of(url)
     try:
         return not ipaddress.ip_address(host).is_global
     except ValueError:

@@ -31,6 +31,7 @@ from arbora.core.environment import environment_view, read_env
 
 __all__ = [
     "advertised_self_hosts",
+    "host_of",
     "is_self_url",
     "DEFAULT_HTTP_TIMEOUT_S",
     "create_async_http_client",
@@ -83,9 +84,17 @@ def advertised_self_hosts() -> set[str]:
     return hosts - _LOOPBACK_HOSTS
 
 
+def host_of(url: str) -> str:
+    """The host that ``url`` names; empty for one that can not be read."""
+    try:
+        return (urlsplit(str(url or "")).hostname or "").lower()
+    except ValueError:
+        return ""
+
+
 def is_self_url(url: str) -> bool:
     """True when ``url`` names one of this process's advertised hosts, on any port."""
-    host = (urlsplit(str(url or "")).hostname or "").lower()
+    host = host_of(url)
     return bool(host) and host in advertised_self_hosts()
 
 
