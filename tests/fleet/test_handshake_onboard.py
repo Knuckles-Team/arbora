@@ -628,3 +628,67 @@ def test_handshake_pass_scopes_its_loop_transports(
         await pool.close()
 
     asyncio.run(serving())
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.52")
+def test_a_release_that_comes_back_is_onboarded_at_once(eg: _Registry) -> None:
+    """The open session shows the change, and no new handshake follows."""
+    onboarder, mux, clock = _setup(eg)
+    _handshake(mux)
+    _run(onboarder, clock)
+    assert onboarder.onboarding.seen
+    onboarder.release_changed("alpha-mcp")
+    onboarder.drain(JOIN_S)
+    assert onboarder.passes_run == 2
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.52")
+def test_a_connector_that_keeps_changing_waits_longer_each_time(eg: _Registry) -> None:
+    now = [10_000.0]
+    onboarder, _mux, clock = _setup(eg, clock=lambda: now[0])
+    clock.gate.set()
+    pauses = []
+    for _ in range(4):
+        onboarder.release_changed("alpha-mcp")
+        onboarder.drain(JOIN_S)
+        pauses.append(onboarder._pause_s("alpha-mcp"))
+    assert pauses == [DEBOUNCE * n for n in (1, 2, 4, 8)]
+    now[0] += 3600
+    onboarder.release_changed("alpha-mcp")
+    onboarder.drain(JOIN_S)
+    assert onboarder._pause_s("alpha-mcp") == DEBOUNCE
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.52")
+def test_a_pass_from_before_the_change_does_not_count_as_the_present_one(
+    eg: _Registry,
+) -> None:
+    onboarder, _mux, _clock = _setup(eg)
+    onboarding = onboarder.onboarding
+    before = onboarding.replaced.get("alpha-mcp", 0)
+    onboarding.forget_seen("alpha-mcp")
+    onboarding._note_seen("alpha-mcp", ("old",), before)
+    assert "alpha-mcp" not in onboarding.seen
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.52")
+def test_the_running_service_hears_of_each_change(
+    eg: _Registry, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The onboarder of the service, not another one, forgets what it has seen."""
+    from arbora.fleet import onboarding_service
+    from arbora.fleet.configured_fleet import ConfiguredView
+
+    view = ConfiguredView({})
+    dropped: list[str] = []
+    view.proof_dropped = dropped.append
+    monkeypatch.setattr(onboarding_service, "registry_view", lambda: view)
+    onboarder, _mux, clock = _setup(eg)
+    clock.gate.set()
+    onboarder.onboarding.seen["alpha-mcp"] = ("old",)
+    onboarding_service._onboard_on_change(onboarder)
+    view.drop_proof("alpha-mcp")
+    assert dropped == ["alpha-mcp"]
+    assert onboarder.onboarding.seen.get("alpha-mcp") != ("old",)
+    onboarder.drain(JOIN_S)
+    assert onboarder.passes_run == 1

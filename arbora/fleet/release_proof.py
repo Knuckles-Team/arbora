@@ -13,13 +13,14 @@ from __future__ import annotations
 
 import logging
 import time
+from asyncio import create_task, get_running_loop, shield
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import replace
 from datetime import UTC, datetime
 from types import MappingProxyType, SimpleNamespace
 from typing import Any
 
-from scion_sdk.manifest.release_digest import read_release_evidence
+from scion_sdk.manifest.release_digest import ReleaseDigestError, read_release_evidence
 from scion_sdk.runner.errors import ReleaseVerificationError
 
 from arbora.fleet.admission import Facts, admission
@@ -60,12 +61,14 @@ __all__ = [
     "is_proven",
     "is_late",
     "is_replaced",
+    "release_name",
     "release_seen",
     "is_unread",
     "keep_proof",
     "known_effect",
     "note_catalog",
     "note_check",
+    "learned_by_asking",
     "note_live_effects",
     "known_facts",
     "pack_effects",
@@ -142,15 +145,53 @@ class _Kept:
         return self._evidence
 
 
+class EvidenceUnread(ConnectionError):
+    """A connector whose release is known did not say which one it serves now."""
+
+    code = "RELEASE_UNREAD"
+
+
+#: How a server says that it has no such resource, or no resources at all.
+_NO_RESOURCE = frozenset({-32002, -32601, -32602})
+
+
+def _says_there_is_none(failed: Exception) -> bool:
+    """Whether the server answered; any other failure says nothing about its release."""
+    from mcp.shared.exceptions import MCPError
+
+    answered = isinstance(failed, MCPError) and failed.code in _NO_RESOURCE
+    return answered or isinstance(failed, ReleaseDigestError)
+
+
+async def _evidence_or_fault(server: str, session: Any) -> tuple[str, Exception | None]:
+    """The evidence, empty when the server says that it has none, or why it was not read."""
+    try:
+        return await release_view(session).read_resource(RELEASE_URI), None
+    except Exception as failed:
+        logger.debug("%s showed no release evidence", server, exc_info=True)
+        return "", None if _says_there_is_none(failed) else failed
+
+
 async def read_evidence(server: str, session: Any) -> str:
-    """The release evidence a connector serves; empty when it serves none."""
+    """The release evidence a connector serves; empty when it serves none.
+
+    The resource is optional. A fault is no answer, so it is asked once more.
+
+    Raises:
+        EvidenceUnread: twice a fault, and arbora knows a release of this connector. The
+            proof stays, and this connection is not used.
+    """
     if policy_for(server).server_class is not ServerClass.CONNECTOR:
         return ""
-    try:
-        return await release_view(session).read_resource(RELEASE_URI)
-    except Exception:  # an optional resource: without it the connector is unproven
-        logger.debug("%s serves no release evidence", server, exc_info=True)
-        return ""
+    evidence, fault = await _evidence_or_fault(server, session)
+    return evidence if fault is None else await _evidence_after_a_fault(server, session)
+
+
+async def _evidence_after_a_fault(server: str, session: Any) -> str:
+    evidence, fault = await _evidence_or_fault(server, session)
+    if fault is not None and served_release(server):
+        raise EvidenceUnread(f"{server} did not show its release") from fault
+    return evidence
 
 
 def configured_view() -> ConfiguredView | None:
@@ -438,6 +479,55 @@ def served_release(server: str) -> str:
     return view.proven_evidence(server) or view.served.get(server, "")
 
 
+#: The name of what a connector serves that was read and says no release.
+_NO_EVIDENCE = "without evidence"
+
+
+def release_name(server: str) -> str:
+    """:func:`served_release`, or that the connector was read and names none.
+
+    Empty only while arbora does not know what the server serves.
+    """
+    return served_release(server) or (_NO_EVIDENCE if _was_read(server) else "")
+
+
+def _is_known(server: str) -> bool:
+    """Whether a proof or an answer says which release this connector serves."""
+    return bool(served_release(server)) or _was_read(server)
+
+
+def _was_read(server: str) -> bool:
+    """Whether arbora knows what this connector serves, also when it names no release."""
+    view = configured_view()
+    return view is not None and is_configured(server) and server in view.served
+
+
+async def learned_by_asking(server: str) -> bool:
+    """Ask a connector which release it serves; whether arbora knew another one.
+
+    Another process of arbora can know the present release while this one does not yet.
+    Calls that wait for the same connector at the same time share one question.
+    """
+    view = configured_view()
+    if view is None or view.ask_again is None or not is_configured(server):
+        return False
+    asked = view.being_asked.get(server)
+    if asked is None or asked.done() or asked.get_loop() is not get_running_loop():
+        asked = view.being_asked[server] = create_task(_learns(view, server))
+    return await shield(asked)
+
+
+async def _learns(view: ConfiguredView, server: str) -> bool:
+    assert view.ask_again is not None  # nosec B101 - judged by the only caller
+    before = release_name(server)
+    await view.ask_again(server)
+    told = view.served.get(server, "")
+    if told and told != served_release(server):
+        drop_replaced_proof(server, before, told)
+        await view.ask_again(server)
+    return release_name(server) != before
+
+
 def waits_for_its_pack(server: str) -> bool:
     """Whether the proven release is another one than that of the last pack.
 
@@ -459,10 +549,13 @@ async def _serves_now(server: str, session: Any, known: str) -> str:
 async def drop_changed_proof(server: str, session: Any) -> bool:
     """Drop what is known of a server that now serves another release; whether it does.
 
-    Without a proof it is the release of the last answer: its list is as old.
+    Without a proof it is the release of the last answer: its list is as old. An answer
+    that named no release counts too, so a release that comes after it is a change.
     """
     known = served_release(server)
-    now = await _serves_now(server, session, known) if known else ""
+    if not _is_known(server):
+        return False
+    now = await _serves_now(server, session, known)
     if now == known:
         return False
     drop_replaced_proof(server, known, now)
@@ -470,9 +563,12 @@ async def drop_changed_proof(server: str, session: Any) -> bool:
 
 
 def drop_replaced_proof(server: str, evidence: str, now: str = "") -> None:
-    """Drop the proof of ``evidence``: the server was seen to serve the release ``now``."""
+    """Drop what is known of ``evidence``: the server was seen to serve ``now``.
+
+    Either can be empty, for a release without evidence.
+    """
     view = configured_view()
-    if view is None or not evidence or served_release(server) != evidence:
+    if view is None or not _is_known(server) or served_release(server) != evidence:
         return
     logger.warning("%s serves another release than before", server)
     view.note_replaced(server, evidence, now)
@@ -648,8 +744,8 @@ def is_replaced(server: str, info: Mapping[str, Any]) -> bool:
     An answer without evidence can be such a one too (ARBORA-FLEET-R101.52).
     """
     view = configured_view()
-    before = view.replaced.get(server, ()) if view is not None else ()
-    return bool(before) and _told_release(info) in {"", *before}
+    former = view.former_releases(server) if view is not None else frozenset()
+    return _told_release(info) in former
 
 
 def release_seen(server: str) -> int:
@@ -664,17 +760,28 @@ def is_late(server: str, info: Mapping[str, Any], asked: int | None) -> bool:
     ``asked`` is :func:`release_seen` from before the question. When nothing was learned
     since, a former release in the answer means that the server went back to it.
     """
-    if not is_replaced(server, info):
-        return False
-    now = _told_release(info)
-    view = configured_view()
-    if view is None or not now or asked != release_seen(server):
+    if info.get("error") or not is_replaced(server, info):
+        return False  # a fault is kept as one: it is of no release
+    if asked != release_seen(server):
         return True
-    known = served_release(server)
-    logger.warning("%s serves a former release again", server)
-    view.note_replaced(server, known, now)
-    view.drop_proof(server)
+    _went_back(server, _told_release(info))
     return False
+
+
+def _went_back(server: str, now: str) -> None:
+    """The connector serves a former release again, or one without evidence.
+
+    The second is served like every connector without evidence: it is there, it is not
+    proven, and its tools ask (ARBORA-FLEET-R101.27).
+    """
+    view = configured_view()
+    if view is None:
+        return
+    logger.warning("%s serves a former release, or one without evidence", server)
+    view.note_replaced(server, served_release(server), now)
+    view.drop_proof(server)
+    if not now:
+        view.unsaid.add(server)
 
 
 def _pack_counts(server: str, info: Mapping[str, Any]) -> bool:

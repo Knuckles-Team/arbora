@@ -498,10 +498,15 @@ def install_configured_fleet(multiplexer: Any) -> ConfiguredView:
 
 def _bind_leave(multiplexer: Any) -> None:
     """How a connector whose proof failed or is lost leaves what is served."""
+    from arbora.api.invoke.changed_connector import bind_release_question
+    from arbora.fleet.release_proof import learned_by_asking
+
     view = registry_view()
     if isinstance(view, ConfiguredView):
         view.leave = partial(multiplexer.apply_registration, config=None)
         view.proof_dropped = partial(_forget_what_it_said, multiplexer)
+        view.ask_again = partial(multiplexer.probe_server, force=True)
+        bind_release_question(learned_by_asking)
 
 
 def _forget_what_it_said(multiplexer: Any, name: str) -> None:

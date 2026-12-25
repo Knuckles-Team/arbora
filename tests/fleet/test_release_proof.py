@@ -12,8 +12,10 @@ from dataclasses import replace
 from functools import partial
 from types import SimpleNamespace
 from typing import Any, cast
+from unittest.mock import AsyncMock
 
 import pytest
+from mcp.shared.exceptions import MCPError
 from scion_sdk.manifest.release_digest import read_release_evidence
 from scion_sdk.runner.errors import ReleaseVerificationError
 
@@ -778,6 +780,30 @@ async def test_one_failed_read_of_the_evidence_drops_no_proof(tmp_path) -> None:
 
     assert not await release_proof.drop_changed_proof("one", Once(""))
     assert release_proof.proven_evidence("one") == _evidence()
+
+
+def _faulty(evidence: str, fault: Exception, times: int) -> Any:
+    """A session whose reads fail with ``fault``, ``times`` times."""
+    read = AsyncMock(side_effect=[fault] * times + [evidence] * 9)
+    return SimpleNamespace(read_resource=read)
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.52")
+async def test_a_fault_is_no_answer_about_the_release(tmp_path) -> None:
+    """A broken connection keeps the proof; a server that names no release loses it."""
+    _view(tmp_path, one=ONE).replace(())
+    release_proof.keep_proof("one", _evidence())
+    changed = release_proof.drop_changed_proof
+    gone = ConnectionError("gone")
+    assert not await changed("one", _faulty(_evidence(), gone, 1))
+    inside = MCPError(code=-32603, message="Internal error")
+    for fault in (gone, inside):
+        with pytest.raises(release_proof.EvidenceUnread):
+            await changed("one", _faulty(_evidence(), fault, 9))
+        assert release_proof.proven_evidence("one") == _evidence()
+    none = MCPError(code=-32002, message="Resource not found")
+    assert await changed("one", _faulty(_evidence(), none, 9))
+    assert release_proof.proven_evidence("one") == ""
 
 
 @pytest.mark.spec("ARBORA-FLEET-R101.27")

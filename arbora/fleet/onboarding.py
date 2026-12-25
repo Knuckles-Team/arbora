@@ -203,6 +203,8 @@ class FleetOnboarding:
     read_under: dict[str, str] = field(default_factory=dict)
     #: The ``(content digest,)`` last onboarded per connector.
     seen: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    #: How often each connector was seen to serve another release.
+    replaced: dict[str, int] = field(default_factory=dict)
     #: How the engine projected each unchanged pack, from the read that compared it.
     projections: dict[str, Projection] = field(default_factory=dict)
     #: What the engine holds of all packs, asked for once per pass.
@@ -1083,15 +1085,28 @@ class FleetOnboarding:
         await self.renew({endpoint.name: endpoint.url})
         if self.seen.get(endpoint.name) == key:
             return "renewed"
+        before = self.replaced.get(endpoint.name, 0)
         changed = await self.onboard(endpoint, auth=auth, trigger=trigger)
-        return self._seen_as(endpoint.name, key, changed)
+        return self._seen_as(endpoint.name, key, changed, before)
 
-    def _seen_as(self, connector: str, key: tuple[str], changed: bool) -> str:
+    def _seen_as(
+        self, connector: str, key: tuple[str], changed: bool, before: int
+    ) -> str:
         state = self.surfaces.get(connector, {}).get("onboarding_state")
         if state == _RELEASE_UNPROVEN:
             return "waiting"
-        self.seen[connector] = key
+        self._note_seen(connector, key, before)
         return "onboarded" if changed else "renewed"
+
+    def _note_seen(self, connector: str, key: tuple[str], before: int) -> None:
+        """Keep what was onboarded, unless the connector was replaced meanwhile."""
+        if self.replaced.get(connector, 0) == before:
+            self.seen[connector] = key
+
+    def forget_seen(self, connector: str) -> None:
+        """The connector serves another release: its next handshake is a new one."""
+        self.replaced[connector] = self.replaced.get(connector, 0) + 1
+        self.seen.pop(connector, None)
 
     async def renew_stale_receipt(self, pack: Any) -> bool:
         """Ask EG for a fresh reconciliation receipt when the last one has aged out.

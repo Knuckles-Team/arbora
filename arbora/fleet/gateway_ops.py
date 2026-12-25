@@ -562,9 +562,9 @@ def bound_definition(item: Any) -> str:
     The person who approves decides about this release. Another one gets a new question,
     also when its tool says the same about itself (ARBORA-OPS-R918.54).
     """
-    from arbora.fleet.release_proof import served_release
+    from arbora.fleet.release_proof import release_name
 
-    release = served_release(str(getattr(item, "server", None) or ""))
+    release = release_name(str(getattr(item, "server", None) or ""))
     return bound_tool(definition_digest(item), release)
 
 

@@ -54,6 +54,7 @@ from arbora.fleet.pack_projection import (
 )
 from arbora.fleet.pack_showing import ShowState
 from arbora.fleet.release_gate import install_release_gate
+from arbora.fleet.release_proof import failed_proof
 from arbora.fleet.release_record import ReleaseRecorder
 from arbora.fleet.server_registry import registry_faults, registry_view
 from arbora.fleet.serving_catalog import ServingCatalog
@@ -89,6 +90,10 @@ RETRY_MAX_ATTEMPTS = 6
 
 #: The slow-retry period out of ``failed``, once the process lease is Live (R080.2).
 SLOW_RETRY_S = 60.0
+
+
+#: A connector that kept its release for this long has not changed "in a row".
+CHANGES_FORGOTTEN_S = 1800.0
 
 
 #: The states in which a new handshake joins the worker that is already running.
@@ -536,6 +541,23 @@ class _Handshake:
     reason: TriggerReason = "handshake"
 
 
+class _Changes:
+    """How often the release of one connector changed in a row, for the next pause."""
+
+    def __init__(self, clock: Callable[[], float]) -> None:
+        self._clock, self._in_a_row, self._last = clock, 0, 0.0
+
+    def note(self) -> None:
+        now = self._clock()
+        calm = now - self._last > CHANGES_FORGOTTEN_S
+        self._in_a_row, self._last = 1 if calm else self._in_a_row + 1, now
+
+    def pause_s(self, base_s: float) -> float:
+        """The usual pause after one change; it doubles with each more, up to the cap."""
+        doubled = min(max(self._in_a_row - 1, 0), 16)
+        return float(min(RETRY_CAP_S, base_s * 2**doubled))
+
+
 @dataclass(slots=True)
 class HandshakeOnboarder:
     """Schedules one onboarding pass per completed connector handshake.
@@ -559,12 +581,15 @@ class HandshakeOnboarder:
     stop: threading.Event = field(default_factory=threading.Event)
     #: Waits ``seconds`` and returns True when stopped; replaced in tests.
     wait: Callable[[float], bool] | None = None
+    #: Tells the time between two changes of a release; replaced in tests.
+    clock: Callable[[], float] = time.monotonic
     passes_run: int = 0
     #: What the running pass works on.
     in_hand: ConnectorsInHand | None = None
     _lock: threading.Lock = field(default_factory=threading.Lock)
     _latest: dict[str, _Handshake] = field(default_factory=dict)
     _active: dict[str, threading.Thread] = field(default_factory=dict)
+    _changes: dict[str, _Changes] = field(default_factory=dict)
     _seq: int = 0
     _state_lock: threading.RLock = field(default_factory=threading.RLock)
 
@@ -636,6 +661,25 @@ class HandshakeOnboarder:
                 exc_info=True,
             )
 
+    def release_changed(self, connector: str) -> None:
+        """Onboard a connector again that was seen to serve another release.
+
+        No handshake may follow by itself: the session that showed the change can stay
+        open. A connector that keeps changing waits longer each time.
+        """
+        self.onboarding.forget_seen(connector)
+        if failed_proof(connector):
+            return  # it is taken out, and nothing is asked of it
+        self._changes.setdefault(connector, _Changes(self.clock)).note()
+        with self._lock:
+            told = self._latest.get(connector, _Handshake(0, "", ""))
+        self._schedule(connector, told)
+
+    def _pause_s(self, connector: str) -> float:
+        """How long a burst of handshakes is gathered before the next pass."""
+        changes = self._changes.get(connector)
+        return self.debounce_s if changes is None else changes.pause_s(self.debounce_s)
+
     def drain(self, timeout: float = 10.0) -> None:
         """Join every running worker; for shutdown and tests."""
 
@@ -679,7 +723,7 @@ class HandshakeOnboarder:
 
     def _loop(self, connector: str) -> None:
         if self._state(connector) is OnboardingState.DEBOUNCING:
-            if self._sleep(self.debounce_s):
+            if self._sleep(self._pause_s(connector)):
                 return
             self._record(
                 connector,
@@ -718,7 +762,7 @@ class HandshakeOnboarder:
         # A newer handshake arrived mid-pass: debounce and run again.
         newest = self._info(connector)
         self._record(connector, newest, OnboardingEvent.REGISTERED, 0, "")
-        if self._sleep(self.debounce_s):
+        if self._sleep(self._pause_s(connector)):
             return None
         self._record(connector, newest, OnboardingEvent.DEBOUNCE_ELAPSED, 0, "")
         return 0
@@ -987,6 +1031,22 @@ def _answer_waits(fleet_start: Any) -> dict[str, Any]:
     return {"first_answer": answers.first, "later_answer": answers.later}
 
 
+def _onboard_on_change(onboarder: HandshakeOnboarder) -> None:
+    """Have a connector onboarded again as soon as another release of it is seen."""
+    from arbora.fleet.configured_fleet import ConfiguredView
+
+    view = registry_view()
+    if not isinstance(view, ConfiguredView):
+        return
+    forget = view.proof_dropped
+
+    def dropped(name: str) -> None:
+        forget(name)
+        onboarder.release_changed(name)
+
+    view.proof_dropped = dropped
+
+
 def _wake_on_late_answers(fleet_start: Any, service: FleetOnboardingService) -> None:
     if fleet_start is not None:
         fleet_start.answers.late_answer = service.wake.set
@@ -1074,6 +1134,7 @@ def start_fleet_onboarding(
         endpoints=service.endpoints,
         in_hand=service.in_hand,
     )
+    _onboard_on_change(onboarder)
     setter = getattr(multiplexer, "set_handshake_listener", None)
     if setter is not None:
         setter(onboarder.notify)

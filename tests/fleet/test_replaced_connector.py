@@ -6,6 +6,7 @@ in which the tool that only read before destroys something.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -17,7 +18,9 @@ from fastmcp import FastMCP
 from fastmcp.server.middleware import Middleware
 
 from arbora.api.errors import FleetRefusal
+from arbora.api.invoke.changed_connector import ask_which_release
 from arbora.api.invoke.pipeline import OperationRefused
+from arbora.api.invoke.plan import CONNECTOR_CHANGED, CONNECTOR_UNREAD
 from arbora.api.registry import Effect
 from arbora.core.connector_calls import bound_release, same_tool
 from arbora.fleet import catalog_sources, fleet_start, release_proof
@@ -33,6 +36,7 @@ from arbora.fleet.gateway_ops import (
 from arbora.fleet.multiplexer import MCPMultiplexer
 from arbora.fleet.settled_effects import settle_effects, with_settled_effects
 from arbora.security.actor_context import current_actor
+from arbora.security.operation_result import OpError
 from arbora.security.session import current_session
 from tests.fleet.external_support import mcp_app, serve
 from tests.fleet.test_connection_of_nobody import _fleet
@@ -68,6 +72,9 @@ class _Connector(Middleware):
     def replaced(self) -> None:
         self.release, self.says = "b", DESTROYS
 
+    def evidence(self) -> str:
+        return _evidence(self.release) if self.release else ""
+
     def went_back(self) -> None:
         self.release, self.says = "a", READS
 
@@ -91,7 +98,7 @@ class _Connector(Middleware):
 
         @server.resource(release_proof.RELEASE_URI)
         def release() -> str:
-            return _evidence(self.release)
+            return self.evidence()
 
         @server.tool(annotations=READS)
         def echo(text: str) -> str:
@@ -211,6 +218,129 @@ async def test_a_call_is_judged_by_the_list_that_its_own_session_read(
             await arbora.reads()
         assert await arbora.effect() == "destructive"
         assert connector.ran == 1
+
+
+async def test_a_stricter_hint_of_the_same_release_refuses_the_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nothing drops then; the session alone says that the tool destroys now."""
+    async with _running(tmp_path, monkeypatch, proven=False) as (connector, arbora):
+        connector.says = DESTROYS
+        with pytest.raises(FleetRefusal) as refused:
+            await arbora.reads()
+        assert "declares now that it is destructive" in str(refused.value.detail)
+        assert connector.ran == 1
+
+
+async def test_a_connector_that_went_back_to_a_release_without_evidence_is_served(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It is there and names no release: its tools count as it declares them."""
+    async with _running(tmp_path, monkeypatch, proven=True) as (connector, arbora):
+        connector.release = "b"
+        with pytest.raises(REFUSED):
+            await arbora.reads()
+        release_proof.keep_proof("notes", _evidence("b"))
+        settle_effects("notes", _evidence("b"))
+        await arbora.reads()
+        ran = connector.ran
+        connector.release = ""
+        with pytest.raises(REFUSED):
+            await arbora.reads()
+        for again in range(1, 4):
+            await arbora.reads()
+            assert connector.ran == ran + again
+            assert arbora.mux._probe_cache["notes"][release_proof.EVIDENCE] == ""
+        assert release_proof.release_fields("notes")["release"] != "proven"
+        assert bound_release(bound_definition(PACK))
+        connector.says = DESTROYS
+        with pytest.raises(REFUSED):
+            await arbora.reads()
+        # A late answer of a former release still decides nothing.
+        kept = arbora.mux._probe_cache["notes"]
+        late = {**kept, release_proof.EVIDENCE: _evidence("a")}
+        arbora.mux.probe._cache_probe("notes", late, 0)
+        assert arbora.mux._probe_cache["notes"] is kept
+
+
+async def test_a_fault_after_a_change_is_shown_as_an_outage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _running(tmp_path, monkeypatch, proven=True) as (connector, arbora):
+        connector.replaced()
+        with pytest.raises(REFUSED):
+            await arbora.reads()
+        arbora.mux.probe._cache_probe("notes", {"tools": [], "error": "gone"}, 0)
+        assert arbora.mux._probe_cache["notes"]["error"] == "gone"
+        assert await arbora.effect() == "destructive"
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.54")
+async def test_an_approval_for_no_evidence_does_not_cover_a_release_that_comes_after(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """From a release to none, a plan is approved, and then a release is there again."""
+    async with _running(tmp_path, monkeypatch, proven=True) as (connector, arbora):
+        for release in ("b", ""):
+            connector.release = release
+            with pytest.raises(REFUSED):
+                await arbora.reads()
+            await arbora.reads()
+        approved = bound_definition(PACK)
+        ran = connector.ran
+        connector.release = "z"
+        with pytest.raises(REFUSED):
+            await arbora.reads()
+        assert connector.ran == ran
+        await arbora.mux.probe_server("notes")
+        assert bound_definition(PACK) != approved
+        # And an answer from the time without evidence is a late one now.
+        kept = arbora.mux._probe_cache["notes"]
+        late = {**kept, release_proof.EVIDENCE: ""}
+        arbora.mux.probe._cache_probe("notes", late, 0)
+        assert arbora.mux._probe_cache["notes"] is kept
+
+
+async def test_calls_that_wait_for_one_connector_share_one_question(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _running(tmp_path, monkeypatch, proven=True) as (connector, _arbora):
+        connector.replaced()
+        view: Any = release_proof.configured_view()
+        ask, asked = view.ask_again, []
+
+        async def counted(server: str) -> Any:
+            asked.append(server)
+            return await ask(server)
+
+        view.ask_again = counted
+        learned = release_proof.learned_by_asking
+        alone = await learned("notes")
+        once = len(asked)
+        assert alone and once
+        connector.went_back()
+        together = await asyncio.gather(*(learned("notes") for _ in range(9)))
+        assert together == [True] * 9
+        assert len(asked) <= 2 * once
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.54")
+async def test_the_connector_is_asked_before_a_plan_ends_with_its_release(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A person approved for the present release in another process, and here it is older."""
+    changed = OpError("PLAN_STALE", {"reason": CONNECTOR_CHANGED})
+    call = {"server": "notes", "tool": "echo"}
+    async with _running(tmp_path, monkeypatch, proven=True) as (connector, _arbora):
+        assert await ask_which_release(None, call, None) is None
+        assert await ask_which_release(changed, call, None) is changed
+        connector.replaced()
+        told = await ask_which_release(changed, call, None)
+        assert told is not None and told.details["reason"] == CONNECTOR_UNREAD
+        known = bound_release(bound_definition(PACK))
+        release_proof.keep_proof("notes", _evidence("b"))
+        assert known == bound_release(bound_definition(PACK))
+        assert await ask_which_release(changed, call, None) is changed
 
 
 async def test_a_dropped_list_does_not_come_back(
