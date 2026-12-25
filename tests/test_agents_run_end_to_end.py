@@ -14,6 +14,7 @@ import base64
 import contextlib
 import json
 import time
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -209,10 +210,19 @@ def engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     return fake
 
 
-@pytest.mark.spec("ARBORA-HOST-R001.2.2")
-def test_served_agents_run_executes_through_a2a_work_items_and_the_harness(
+_SAY_HELLO = {
+    "role": "user",
+    "messageId": "message-1",
+    "parts": [{"kind": "text", "text": "say hello"}],
+    "metadata": {"agent_name": "helper"},
+}
+
+
+def served_operations(
     engine: FakeEngine, monkeypatch: pytest.MonkeyPatch
-) -> None:
+) -> Callable[..., Any]:
+    """Call an operation of the agents as one person, on one A2A authority."""
+
     async def library_entry(_context: Any, _agent: str) -> dict[str, Any]:
         # The named agent's graph definition: it uses no definition-bound skill.
         return {"skills": []}
@@ -238,36 +248,35 @@ def test_served_agents_run_executes_through_a2a_work_items_and_the_harness(
         external_effect_operations=frozenset(),
     )
     caller = make_verified_caller("kg:write")(
-        session=session(frozenset({"kg:write"})),
+        effective_scopes=frozenset({"kg:read", "kg:write"}),
+        session=session(frozenset({"kg:read", "kg:write"})),
         engine_claims={
             "principal": "person:one",
             "tenant": "tenant:one",
-            "scopes": ["kg:write"],
+            "scopes": ["kg:read", "kg:write"],
             "policy_version": "revision:one",
             "delegation": False,
             "session_ref": "session-7",
         },
     )
-    message = {
-        "role": "user",
-        "messageId": "message-1",
-        "parts": [{"kind": "text", "text": "say hello"}],
-        "metadata": {"agent_name": "helper"},
-    }
 
-    result = asyncio.run(
-        invoke(
-            "agents.run",
-            {"message": message},
-            caller,
-            Surface.HTTP,
-            services=services,
-            idempotency_key="run-1",
+    async def call(op_id: str, params: dict[str, Any], key: str | None = None) -> Any:
+        answer = await invoke(
+            op_id, params, caller, Surface.HTTP, services=services, idempotency_key=key
         )
-    )
+        assert isinstance(answer, OpResult), answer
+        return answer.value["value"]
 
-    assert isinstance(result, OpResult), result
-    task = result.value["value"]
+    return call
+
+
+@pytest.mark.spec("ARBORA-HOST-R001.2.2")
+def test_served_agents_run_executes_through_a2a_work_items_and_the_harness(
+    engine: FakeEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    call = served_operations(engine, monkeypatch)
+    task = asyncio.run(call("agents.run", {"message": _SAY_HELLO}, "run-1"))
+
     assert task["status"]["state"] == "completed"
     item_id = f"workitem:orchestrator:{task['id']}"
     assert engine.work_items.leases == [item_id]
@@ -282,6 +291,33 @@ def test_served_agents_run_executes_through_a2a_work_items_and_the_harness(
         if event["node_type"] == "RunEvent"
     ]
     assert run_events == ["run_started", "node_transition", "graph_complete"]
+
+
+@pytest.mark.spec("ARBORA-A2A-R001.6")
+async def test_agents_run_answers_at_once_and_its_starter_follows_it(
+    engine: FakeEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The task comes back while the model still works; get and list show it."""
+
+    async def slow_model(_messages: Any, _info: Any) -> Any:
+        await asyncio.sleep(60)
+
+    PORTS.bind(
+        HostPorts(
+            decide=partial(agent_runs.decide_run, config=RuntimeConfig()),
+            models=lambda _id: streaming_model(slow_model),
+            events=run_events(engine),
+        )
+    )
+    call = served_operations(engine, monkeypatch)
+    params = {"message": _SAY_HELLO, "blocking": False}
+    started = await asyncio.wait_for(call("agents.run", params, "run-1"), 5)
+    assert started["status"]["state"] in {"submitted", "working"}
+    named = {"task_id": started["id"]}
+    read = await call("agents.tasks.get", named)
+    assert read["state"] in {"queued", "active"}
+    listed = await call("agents.tasks.list", {})
+    assert [task["task_id"] for task in listed["items"]] == [started["id"]]
 
 
 @pytest.mark.spec("ARBORA-HOST-R001.2.2", "ARBORA-A2A-R001.5.1")

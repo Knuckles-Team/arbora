@@ -43,6 +43,9 @@ class AgentRunParams(Params):
     #: agent (ARBORA-BUILTIN-R096). Names the agent instead of ``metadata.agent_name``.
     template: str | None = Field(default=None, min_length=1, max_length=256)
     context_budget_tokens: int | None = Field(default=None, ge=256, le=1_000_000)
+    #: ``false`` answers at once with the task of the run, as ``message/send`` does
+    #: (ARBORA-A2A-R001.6). ``agents.tasks`` then follows, leads and stops the run.
+    blocking: bool = True
     #: An assistant profile for the run (ARBORA-OPS-R897.6). Arbora forwards it
     #: in the message metadata and reads nothing of the profile: admission has
     #: already run, and the engine checks the profile-use grant.
@@ -539,6 +542,7 @@ async def handle_agent(
                         message=message,
                         idempotency_key=context.idempotency_key,
                         context_budget_tokens=params.get("context_budget_tokens"),
+                        blocking=params.get("blocking", True),
                     )
             except ModalityRefused as refusal:
                 # ARBORA-OPS-R899.3: a typed refusal on MCP, HTTP and A2A alike.

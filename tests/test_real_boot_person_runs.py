@@ -218,6 +218,38 @@ def test_a_person_stops_their_working_run_and_nobody_else_can(
     assert _read(stack, "ada", task)["result"]["status"]["state"] == "canceled"
 
 
+def _lead(stack: dict[str, Any], who: str, op_id: str, params: dict[str, Any]) -> Any:
+    answer = _as_person(stack, who, op_id, params)
+    print(op_id, who, json.dumps(answer)[-900:])
+    return answer
+
+
+@pytest.mark.spec("ARBORA-A2A-R001.6")
+def test_a_person_starts_a_run_and_leads_it_while_it_works(
+    stack: dict[str, Any],
+) -> None:
+    """`agents.run` answers at once; every other step reaches the run by its id."""
+    text = f"{SLOW_REPLY_TRIGGER} {uuid.uuid4().hex}"
+    asked = {"message": _message(text, {}), "blocking": False}
+    began = time.monotonic()
+    started = _lead(stack, "ada", "agents.run", asked)["result"]["value"]
+    assert time.monotonic() - began < 20, "the start waited for the answer"
+    named, run = {"task_id": started["id"]}, {"run_id": started["id"]}
+    _until_asked(stack, text)
+    read = _lead(stack, "ada", "agents.tasks.get", named)["result"]["value"]
+    assert (read["task_id"], read["state"]) == (started["id"], "active")
+    listed = _lead(stack, "ada", "agents.tasks.list", {})["result"]["value"]
+    assert started["id"] in {task["task_id"] for task in listed["items"]}
+    for step, state in (("pause", "paused"), ("resume", "running")):
+        told = _lead(stack, "ada", f"agents.tasks.{step}", run)["result"]["value"]
+        assert told["state"] == state
+    for op_id, params in (("get", named), ("pause", run), ("cancel", named)):
+        refused = _lead(stack, "bea", f"agents.tasks.{op_id}", params)
+        assert refused["error"]["code"] == "NOT_FOUND"
+    done = _lead(stack, "ada", "agents.tasks.cancel", named)["result"]["value"]
+    assert done["status"]["state"] == "canceled"
+
+
 def test_a_person_has_answers_after_a_restart(stack: dict[str, Any]) -> None:
     stack["restart_arbora"]()
     answer = _ask(stack, "ada", f"again {uuid.uuid4().hex}")
