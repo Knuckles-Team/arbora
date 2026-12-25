@@ -45,11 +45,15 @@ class KnownBodies:
         """Keep every body of one captured pack; a damaged one is left out."""
         for entry in (archive.server, *archive.entries):
             with contextlib.suppress(ValueError, TypeError, AttributeError):
-                self.put(entry_bytes(archive, entry))
+                # Its bytes were just checked against the digest of the section.
+                self._keep(str(entry.body.sha256), entry_bytes(archive, entry))
 
     def put(self, body: bytes) -> str:
         """Keep one body under the digest of its own bytes, which is returned."""
-        digest = f"sha256:{hashlib.sha256(body).hexdigest()}"
+        return self._keep(hashlib.sha256(body).hexdigest(), body)
+
+    def _keep(self, hexdigest: str, body: bytes) -> str:
+        digest = f"sha256:{hexdigest}"
         with self._lock:
             if digest not in self._bodies:
                 self._size += len(body)

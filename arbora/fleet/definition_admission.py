@@ -41,6 +41,9 @@ from arbora.fleet.catalog_graph import (
 
 __all__ = ["DefinitionAdmission", "definitions_from_pack", "receipt_triples"]
 
+#: The native loader reads the same documents about ten times as fast.
+_YAML_LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
 _KINDS = frozenset({"tool", "prompt", "skill"})
 
 
@@ -85,7 +88,7 @@ def _front_matter(body: bytes) -> Mapping[str, Any]:
     if match is None:
         return {}
     try:
-        loaded = yaml.safe_load(match.group(1))
+        loaded = yaml.load(match.group(1), Loader=_YAML_LOADER)
     except yaml.YAMLError:
         return {}
     return loaded if isinstance(loaded, Mapping) else {}
