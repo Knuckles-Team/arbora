@@ -9,9 +9,12 @@ from typing import Any
 import pytest
 
 from arbora.access.approval_refusal import ApprovalRefusal
+from arbora.access.shown_names import SHOWN_NAMES
 from arbora.access.shown_payment import require_readable_payment
+from arbora.api.domain.finance.money_operations import MONEY_OPERATIONS
 from arbora.api.invoke.plan import approval_id_for, bind_plan
 from arbora.api.ops import approvals
+from arbora.api.ops.registry_factory import get_registry
 from tests.access.test_shown_arguments import CALLER
 from tests.api.approval_support import person_context
 from tests.api.test_single_person_approvals import (
@@ -204,3 +207,12 @@ def test_the_refusal_shows_a_name_without_hidden_signs() -> None:
     with pytest.raises(ApprovalRefusal) as refused:
         require_readable_payment({"arguments": rows})
     assert "arguments.\\u202eto is hidden" in refused.value.next_step
+
+
+@pytest.mark.parametrize("op_id", sorted(MONEY_OPERATIONS))
+def test_every_argument_of_an_own_payment_is_shown(op_id: str) -> None:
+    """One that is not shown would close the operation for everybody."""
+    op = get_registry().get(op_id)
+    assert op is not None and isinstance(op.params, type)
+    in_the_plan = set(op.params.model_fields) - set(op.envelope)
+    assert in_the_plan == SHOWN_NAMES[op_id]
