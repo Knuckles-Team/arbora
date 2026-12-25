@@ -62,6 +62,10 @@ HIDDEN: dict[str, Given] = {
         {**PAID, "payee": {"api_key": "bob"}},
         {"payee.api_key"},
     ),
+    "the payee as a name": (
+        {"amount": "5", "pay Mallory now": "1", "api_key": "Mallory"},
+        {"api_key"},
+    ),
     "a long note": ({**PAID, "note": "x" * 501}, set()),
     "a long name": ({**PAID, "x" * 501: "1"}, set()),
     "too many arguments": ({**PAID, **{f"a{i}": i for i in range(70)}}, set()),

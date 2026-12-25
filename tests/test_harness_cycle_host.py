@@ -113,7 +113,7 @@ def _plan(slots: int | None, minimum: int | None = None) -> Any:
 async def _run(
     port: Any, session: GraphSession, run_id: str
 ) -> tuple[Any, tuple[asyncio.Task[None], ...]]:
-    with _native(session, run_id):
+    with use_session(session), _native(session, run_id):
         result = await port.execute_agent(
             AgentExecutionRequest(
                 agent_name="helper", task="work", run_id=run_id, allowed_tools=()

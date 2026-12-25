@@ -131,12 +131,19 @@ class Masked:
         shown = sanitize_tool_response({path[-1]: _sample(value), **beside})
         return bool(shown[path[-1]] == MASK)
 
+    def _start_of(self, value: Any) -> tuple[Any, bool]:
+        """The part of a long text that is read, and whether there is more."""
+        if not isinstance(value, str) or len(value) <= _READ:
+            return value, False
+        # The whole text first: a cut through a secret leaves a part that nothing finds.
+        text = mask_values(value, self._secrets)
+        if len(text) <= _READ:
+            return text, False
+        return text[:_READ] + _CLOSED, True
+
     def shown(self, row: Row) -> tuple[tuple[Any, ...], Any, bool]:
         """The path, the masked value, and whether a part of a long text was not read."""
-        value, long = row.value, False
-        if isinstance(value, str) and len(value) > _READ:
-            value = mask_values(value, self._secrets)
-            value, long = value[:_READ] + _CLOSED, True
+        value, long = self._start_of(row.value)
         alone = _alone(self._given, row.path, value)
         found: Any = masked(alone, self._paths, self._secrets)
         path: list[Any] = []
@@ -152,11 +159,8 @@ class Masked:
 
 
 def _sample(value: Any) -> Any:
-    """A small value of the same kind; a list keeps whether it holds groups."""
-    if isinstance(value, Mapping):
-        return {"x": "x"}
-    held = next((one for one in value if isinstance(one, Mapping)), None)
-    return ["x"] if held is None else [{"x": "x"}]
+    """A small value of the same kind."""
+    return {"x": "x"} if isinstance(value, Mapping) else ["x"]
 
 
 def rows_of(

@@ -462,7 +462,6 @@ HIDDEN = {
     "identity.providers.upsert": "config_json secret_ref",
     "identity.users.create": "email",
     "maintenance.paper_shortfall.run": "admission_verdict_ref",
-    "market.order.confirm": "required_gate_manifest_digest manifest_gate_ids gate_receipts",
     "ops.config.set": "value",
     "ops.process.terminate": "evidence",
     "policy.retire": "constitution",
@@ -470,7 +469,7 @@ HIDDEN = {
     "secrets.sync": "values",
     "source.commit": "run_trace_id trailers admission_record_digest",
     "source.edit_symbol": "ops run_trace_id admission_record_digest",
-    "wallet.operate": "confirmation proof",
+    "wallet.operate": "proof",
 }
 #: Operations that need a person and show names only; the engine's generic methods too.
 NAMES_ONLY = {"browser.revoke_lease", "federation.sources.register"}

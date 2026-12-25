@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from arbora.access.masked_rows import in_plain_signs
+from arbora.access.masked_rows import Masked, Row, in_plain_signs
 from arbora.access.shown_arguments import shown_arguments, shown_plan_arguments
 from arbora.api.invoke.plan import bound_plan
 from arbora.api.ops.approval_content import call_of
@@ -91,9 +91,29 @@ def test_more_secrets_than_arbora_reads_hide_every_value() -> None:
     assert rows["to"] == "[NOT_SHOWN]"
 
 
-def test_no_number_of_hidden_values_pushes_out_what_can_be_read() -> None:
-    rows = _rows({"api_key": {f"a{i}": i for i in range(200)}, "to": "bob"}, "api_key")
-    assert (rows["to"], rows["api_key"]) == ("bob", f"{MASK} group of values")
+@pytest.mark.parametrize("declared", [("password",), ()])
+def test_no_number_of_hidden_values_pushes_out_what_can_be_read(
+    declared: tuple[str, ...],
+) -> None:
+    hidden = {f"a{i}": i for i in range(200)}
+    rows = _rows({"password": hidden, "to": "bob"}, *declared)
+    assert (rows["to"], rows["password"]) == ("bob", f"{MASK} group of values")
+
+
+def test_a_secret_longer_than_what_is_read_is_found_whole() -> None:
+    long = "ab " * 3_000
+    rows = _rows({"text": f"{long}tail", "pin_text": long}, "pin_text")
+    assert rows["text"] == f"{MASK}tail"
+
+
+def test_a_long_secret_by_its_name_is_one_mask() -> None:
+    assert _rows({"password": "ab" * 5_000})["password"] == f"{MASK} text"
+
+
+def test_a_value_below_a_masked_group_shows_the_mask_of_the_group() -> None:
+    whole = Masked({"password": ["ab"]})
+    row = Row("password[0]", ("password", 0), "ab")
+    assert whole.shown(row) == (("password",), MASK, False)
 
 
 @pytest.mark.spec("ARBORA-OPS-R918.51")
