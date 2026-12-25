@@ -148,6 +148,7 @@
 
 ### Fixed
 
+- An approved plan that somebody sent once with other arguments still runs. Before, the refused attempt used up the plan, and the right call answered `UNAVAILABLE`.
 - A call of a connector directly after a start no longer asks a person about a tool that only reads. Until arbora has read the connector, the call answers that it is being read and can be sent again, and the list shows `not_read`.
 - A state that this version does not know no longer makes a whole list fail, for example of incidents, payments or tasks. The row shows `unknown`, and `unknown_words` names the word. An ingest job that ran out of attempts is shown as failed; before, it was shown as queued.
 - Results of tools and operations mask keys of GitHub, GitLab and Slack in running text too.

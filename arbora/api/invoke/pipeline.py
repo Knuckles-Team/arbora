@@ -726,7 +726,20 @@ async def _confirmation_gate(call: _Call) -> OpError | OpResult | None:
     cleared = await _cleared(call, call.plan_approved)
     if cleared is not None or call.plan_ref is None:
         return cleared
-    return await approval_wait(call)
+    return await _plan_not_usable(call)
+
+
+async def _plan_not_usable(call: _Call) -> OpError | None:
+    """Refuse what does not fit the plan, or waits, before anything is written for it.
+
+    The plan is the key of the one audit reservation and journal entry of its call. A
+    refused attempt must not take them from the call that was approved
+    (ARBORA-OPS-R009.16).
+    """
+    waits = await approval_wait(call)
+    if waits is not None:
+        return waits
+    return OpError("PLAN_MISMATCH") if await _plan_binding_changed(call) else None
 
 
 async def _cleared(call: _Call, approved: bool) -> OpError | None:

@@ -188,6 +188,10 @@ def test_a_started_connector_believes_the_approval_of_the_other_person(
     asks, effects = people["asks"], people["effects"]
     plan = approved(people, wipe("/one"))
     assert effects.read_text() == ""
+    changed = refusal(asks.post("fleet.call", wipe("/two"), **plan, **once()))
+    assert changed["code"] == "PLAN_MISMATCH", changed
+    # Arbora dies after the refusal; the approval of the right call still counts.
+    people["stack"]["restart_arbora"](lambda process: process.kill())
     assert "wiped" in str(asks.answer("fleet.call", wipe("/one"), **plan, **once()))
     again = asks.answer("fleet.call", wipe("/one"), **plan, **once())
     assert again["already_done"] is True, again
