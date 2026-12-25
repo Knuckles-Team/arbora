@@ -37,8 +37,17 @@ from arbora.fleet.local_skill_catalog import (
     build_local_skill_catalog,
     missing_core_pack_names,
 )
-from arbora.fleet.oauth_brokers import called_as_the_person, oauth_gated
-from arbora.fleet.release_proof import EVIDENCE, note_live_effects, read_evidence
+from arbora.fleet.oauth_brokers import (
+    answers_per_person,
+    called_as_the_person,
+    oauth_gated,
+)
+from arbora.fleet.release_proof import (
+    EVIDENCE,
+    PER_PERSON,
+    note_live_effects,
+    read_evidence,
+)
 from arbora.security.log_redaction import redact_for_log
 
 logger = logging.getLogger("mcp_multiplexer")
@@ -285,13 +294,9 @@ class FleetProbe:
         instead of a caller having to guess whether a served result is fresh
         (CONCEPT:MERISTEM-ECO.multiplexer.tool-gateway-catalog).
 
-        NE-008 (GOC-85 Deliverable 3): an OAuth-gated server's probe result is
-        NEVER written into this shared, server-name-only cache — the result is
-        bound to whichever principal happened to probe it, and this cache has
-        no principal dimension. ``probed_at`` is still stamped on the returned
-        ``info`` so the immediate caller (:meth:`probe_server`) can report a
-        normal, honest result for THIS call; it is simply never reused for a
-        later, possibly different, caller."""
+        A server that is called as the person who asks may answer each person
+        differently, and this cache has no person in its key. So none of its lists
+        is kept (ARBORA-FLEET-R021.5): the caller gets ``info``, and nobody after."""
         # A fresh probe replaces any prior private authority for this server,
         # including a failed OAuth probe.  A stale grant must never be reused
         # for a later catalog snapshot.
@@ -299,13 +304,40 @@ class FleetProbe:
         info["probed_at"] = time.time()
         info.update(self.transport.instruction_fields(server_name))
         info.update(self._definition_fields(server_name, info))
-        note_first_sight(server_name, info)
-        cfg = self._load_catalog().get(server_name)
-        if cfg is not None and oauth_gated(cfg):
+        if self.asks_as_the_person(server_name):
+            self._keep_without_lists(server_name, info)
             return info
+        note_first_sight(server_name, info)
         note_live_effects(server_name, info)
         self._probe_cache[server_name] = self._resident(server_name, info)
         return info
+
+    def asks_as_the_person(self, server_name: str) -> bool:
+        """Whether an answer of this server belongs to the person who asked."""
+        return called_as_the_person(self._load_catalog(), server_name)
+
+    def _keep_without_lists(self, server_name: str, info: dict) -> None:
+        """Keep that the server answered, and the evidence of its release: no list."""
+        evidence = str(info.get(EVIDENCE) or "")
+        gated = oauth_gated(self._load_catalog()[server_name])
+        if info.get("error") or (gated and not evidence):
+            return
+        kept = {
+            "error": None,
+            "probed_at": info["probed_at"],
+            EVIDENCE: evidence,
+            PER_PERSON: True,
+        }
+        note_live_effects(server_name, kept)
+        self._probe_cache[server_name] = kept
+
+    def shared_view(self) -> dict[str, dict]:
+        """The kept answers that hold for everybody."""
+        return {
+            server: info
+            for server, info in self._probe_cache.items()
+            if not info.get(PER_PERSON)
+        }
 
     def _resident(self, server_name: str, info: dict) -> dict:
         """What the process keeps of a probe.
@@ -447,7 +479,7 @@ class FleetProbe:
             if (
                 cached is info
                 and isinstance(cfg, _collections_abc.Mapping)
-                and not oauth_gated(cfg)
+                and not answers_per_person(cfg)
                 and isinstance(info, dict)
                 and info.get("error") is None
             ):
@@ -473,13 +505,14 @@ class FleetProbe:
         targeting) can never disagree about what counts as fresh
         (CONCEPT:MERISTEM-ECO.multiplexer.catalog-probe-ttl-staleness).
 
-        NE-008: always a miss for an OAuth-gated server (see
-        :meth:`_cache_probe`) — there is never a cached entry to serve, so
-        every call for one of these servers re-probes live, bound to
-        whichever principal is asking THIS time."""
-        cfg = self._load_catalog().get(server_name)
-        if cfg is not None and oauth_gated(cfg):
+        Always a miss for a server that is called as the person who asks (see
+        :meth:`_cache_probe`): each question to it is asked live, as that person."""
+        if self.asks_as_the_person(server_name):
             return None
+        return self.kept_fresh(server_name, now)
+
+    def kept_fresh(self, server_name: str, now: float | None = None) -> dict | None:
+        """What the process keeps of the server, while it is inside the TTL."""
         info = self._probe_cache.get(server_name)
         if info is None:
             return None
@@ -589,9 +622,11 @@ class FleetProbe:
     ) -> _typing.Any:
         """Run one relay read on a connection of the caller (ARBORA-FLEET-R021.4)."""
         cfg = self._load_catalog()[server_name]
-        async with asyncio.timeout(timeout):
+        async with asyncio.timeout(timeout) as limit:
             async with self.transport.own_session(server_name, cfg) as session:
-                return await read(session)
+                answer = await read(session)
+                limit.reschedule(None)  # the end of the connection has its own limit
+                return answer
 
     def _live_primary_session(self, server_name: str) -> _typing.Any:
         session = self.sessions.get(server_name)
@@ -705,8 +740,9 @@ class FleetProbe:
                     _close_runtime_child_policy(runtime_policy)
                     self._child_policy_admitted_tools.pop(server_name, None)
 
-        info, discovery_binding = await _run_bounded_probe(_probe, probe_to)
-        result = self._cache_probe(server_name, info)
+        with self.transport.instructions_apart():
+            info, discovery_binding = await _run_bounded_probe(_probe, probe_to)
+            result = self._cache_probe(server_name, info)
         if discovery_binding is not None and info.get("error") is None:
             self._record_discovery_binding(server_name, result, discovery_binding)
         return result
@@ -961,17 +997,11 @@ class FleetProbe:
         :meth:`aclose` can cancel it: "not shareable" must not mean "able to
         outlive the multiplexer".
 
-        NE-008 (GOC-85 Deliverable 3): an OAuth-gated server ALWAYS runs as an
-        untracked, un-joined task too, for the same reason a forced probe
-        does — joining an in-flight task here would mean a SECOND principal's
-        call returns the FIRST principal's probe result (the in-flight task's
-        coroutine captured whichever actor was ambient when it was created via
-        ``asyncio.create_task``), exactly the cross-principal catalog leak
-        Deliverable 3 rules out. Never registered into ``_probe_inflight``
-        either, so there is nothing for a later call to join."""
-        cfg = self._load_catalog().get(server)
-        oauth_gated_target = cfg is not None and oauth_gated(cfg)
-        if not force and not oauth_gated_target:
+        A probe of a server that is called as the person who asks is never joined
+        either: it runs as the person who started it, so a second person would get
+        the answer of the first (ARBORA-FLEET-R021.5)."""
+        joined = not force and not self.asks_as_the_person(server)
+        if joined:
             existing = self._probe_inflight.get(server)
             if existing is not None and not existing.done():
                 return existing
@@ -982,7 +1012,7 @@ class FleetProbe:
 
         task = asyncio.create_task(_run())
         self._probe_tasks.add(task)
-        if not force and not oauth_gated_target:
+        if joined:
             self._probe_inflight[server] = task
         # `server` is this call's own parameter (not a mutating loop variable), so a
         # plain closure captures it correctly without the default-arg-capture trick —
@@ -1040,7 +1070,7 @@ class FleetProbe:
         A task that is still running, was cancelled, or raised contributes
         nothing — one unreachable server can never take the sweep down with it.
         """
-        result = dict(self._probe_cache)
+        result = self.shared_view()
         for task, server in tasks.items():
             if task in pending or task.cancelled() or not task.done():
                 continue
@@ -1065,7 +1095,7 @@ class FleetProbe:
         it is not this round's live result. With no prior answer at all, say
         so explicitly rather than implying the server is unreachable.
         """
-        prior = self._probe_cache.get(server)
+        prior = self.shared_view().get(server)
         if prior is None:
             return {
                 "tools": [],
@@ -1139,7 +1169,7 @@ class FleetProbe:
         catalog = self._load_catalog()
         targets = self._probe_targets(catalog, servers, force)
         if not targets:
-            return self._probe_cache
+            return self.shared_view()
 
         if budget is not None and not 0.001 <= budget <= 300.0:
             raise ValueError("catalog probe budget is outside the safety boundary")

@@ -346,10 +346,17 @@ and a connector can name further rights that its callers need. The token does no
 through it is refused with `SCOPE_REQUIRED`.
 
 A scope limits in every form in which providers write it: `kg:read`, `KG:READ`, `kg.read`,
-`api://arbora/kg:read` and `urn:arbora:kg:read` name the same right. A scope with a colon, a dot
-or a path that arbora does not know, such as `payments.read`, names no right and still limits.
-The log then names the client and the scope. Scopes of the sign-in (`openid`, `profile`, `email`,
+`kg_read`, `api://arbora/kg:read` and `urn:arbora:kg:read` name the same right. Behind another
+name, as in `api://other/kg:read`, it belongs to another program. Such a scope, and each with a
+colon, a dot or a path that arbora does not know, such as `payments.read`, names no right and
+still limits. The log then names the client and the scope. Scopes of the sign-in (`openid`, `profile`, `email`,
 `offline_access`) and single words such as `access` limit nobody.
+
+When people can sign in but every operation answers `SCOPE_REQUIRED`, look for this log line. Then
+do one of two things at the provider. Take the named scope away from the client that signs people
+in to arbora. Or, when the client must keep it, let the token name arbora's rights too, for
+example `kg:read` and `kg:write`; the person then has these and no others. People sign in again
+after the change.
 
 The exact rights of a role follow from what the operations of the installed version declare.
 Nobody gets a right to money or to other people's content through a role; those are given by

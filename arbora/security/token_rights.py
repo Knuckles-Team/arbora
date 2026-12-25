@@ -8,13 +8,23 @@ unclear limits, it never opens.
 
 from __future__ import annotations
 
+import re
+import unicodedata
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from functools import lru_cache
 from types import MappingProxyType
+from urllib.parse import unquote
 
 from .scope_registry import scope_classes
 
-__all__ = ["effective_scopes", "names_only_pages", "role_names", "unknown_rights"]
+__all__ = [
+    "effective_scopes",
+    "names_only_pages",
+    "resembling_rights",
+    "role_names",
+    "unknown_rights",
+]
 
 #: Classes that a token of an unlisted client never opens without stating the right.
 _GUARDED = frozenset({"admin", "approver", "service-only"})
@@ -28,11 +38,20 @@ _CONTAINS = MappingProxyType(
 
 
 #: Scopes of the sign-in itself. They have a separator or a path, and name no right.
-_OF_THE_SIGN_IN = frozenset({"userinfo.email", "userinfo.profile"})
+_OF_THE_SIGN_IN = frozenset(
+    f"{path}userinfo.{part}"
+    for path in ("", "https://www.googleapis.com/auth/")
+    for part in ("email", "profile")
+)
 #: The last part of a scope that only opens arbora for a client, as providers name it.
 _OPENS_ARBORA = frozenset(
-    {"access", "access_as_user", "user_impersonation", ".default", "default"}
+    {"access", "access_as_user", "user_impersonation", ".default"}
 )
+#: What may stand before a right of arbora. Behind any other name it is not arbora's.
+_OWN_PREFIXES = ("api://arbora/", "urn:arbora:", "arbora:", "arbora.", "arbora/")
+#: The marks that divide the parts of a right, in the forms in which providers write it.
+_MARKS = re.compile(r"[:._-]")
+_PARTS = re.compile(r"[:._/-]+")
 
 
 @dataclass(frozen=True)
@@ -52,16 +71,44 @@ def _has_scope_form(name: str, known: Mapping[str, str]) -> bool:
     return name in known or bool(separator and family in _families(known))
 
 
-def _canonical(name: str, known: Mapping[str, str]) -> str:
-    """``name`` in the form of arbora's rights.
+def _plain(name: str) -> str:
+    """``name`` without what only its writing adds: capitals, wide letters, ``%3A``."""
+    return unicodedata.normalize("NFKC", unquote(name)).casefold().strip()
 
-    A provider may write ``kg:read`` as ``Kg.Read``, ``api://arbora/kg:read`` or
-    ``urn:arbora:kg:read``. What stands before the family of the right is dropped.
+
+def _without_own_prefix(name: str) -> str:
+    prefix = next((own for own in _OWN_PREFIXES if name.startswith(own)), "")
+    return name.removeprefix(prefix)
+
+
+@lru_cache(maxsize=4)
+def _by_form(rights: frozenset[str]) -> Mapping[str, str]:
+    """Each right by its one form with ``:`` between its parts."""
+    return MappingProxyType({_MARKS.sub(":", right): right for right in rights})
+
+
+def _right_written(name: str, known: Mapping[str, str]) -> str:
+    """The right that ``name`` is, whatever marks divide it: ``kg.read`` or ``kg_read``.
+
+    The whole name must be the right. ``not:kg:admin`` and ``api://other/kg:admin`` are
+    names of somebody else, and give nothing.
     """
-    parts = name.casefold().rsplit("/", 1)[-1].replace(".", ":").split(":")
-    families = _families(known)
-    first = next((at for at, part in enumerate(parts) if part in families), 0)
-    return ":".join(parts[first:])
+    asked = _MARKS.sub(":", _without_own_prefix(name))
+    return _by_form(frozenset(known)).get(asked, "")
+
+
+def _contains_right(name: str, known: Mapping[str, str]) -> bool:
+    """Whether a right stands somewhere in ``name``."""
+    parts = f":{':'.join(_PARTS.split(name))}:"
+    return any(f":{':'.join(_PARTS.split(right))}:" in parts for right in known)
+
+
+def _opens_only(name: str, known: Mapping[str, str]) -> bool:
+    """Whether a scope only lets its client in. With a right before it, it says more."""
+    before, _, last = _without_own_prefix(name).rpartition("/")
+    if last not in _OPENS_ARBORA:
+        return False
+    return not (_has_scope_form(before, known) or _contains_right(before, known))
 
 
 def _read_scope(name: str, known: Mapping[str, str]) -> _Word:
@@ -70,30 +117,35 @@ def _read_scope(name: str, known: Mapping[str, str]) -> _Word:
     A name without a separator and without a path belongs to the provider, such as
     ``openid``. Every other name speaks of rights, also one that arbora does not know.
     """
-    last = name.casefold().rsplit("/", 1)[-1]
-    if last in _OF_THE_SIGN_IN or last in _OPENS_ARBORA:
+    plain = _plain(name)
+    if plain in _OF_THE_SIGN_IN or _opens_only(plain, known):
         return _Word(False)
-    right = _canonical(name, known)
-    return _Word(any(mark in name for mark in ":./"), right if right in known else "")
+    right = _right_written(plain, known)
+    return _Word(bool(right) or any(mark in plain for mark in ":./"), right)
 
 
 def _read_role(name: str, known: Mapping[str, str]) -> _Word:
     """A role or a group of the token. An organization names those as it likes.
 
-    ``fleet.operators`` is a team. So another form than arbora's own speaks of rights only
-    when it names one that exists.
+    ``fleet.operators`` and ``kg-admin`` are teams. So another form than arbora's own
+    speaks of rights only when it is one that exists, or an address with one in it.
     """
-    lowered = name.casefold()
-    right = lowered.replace(".", ":")
+    plain = _plain(name)
+    right = _without_own_prefix(plain).replace(".", ":")
     if right in known:
         return _Word(True, right)
-    return _Word(_has_scope_form(lowered, known))
+    return _Word(any((_has_scope_form(plain, known), _address_of_right(plain, known))))
+
+
+def _address_of_right(plain: str, known: Mapping[str, str]) -> bool:
+    address = plain.startswith("urn:") or "://" in plain
+    return address and _contains_right(plain, known)
 
 
 def role_names(roles: Iterable[str]) -> tuple[str, ...]:
     """The roles of a person, without any that could be read as a right."""
     known = scope_classes()
-    return tuple(role for role in roles if not _has_scope_form(role, known))
+    return tuple(role for role in roles if not _read_role(role, known).speaks)
 
 
 def _is_page(word: _Word) -> bool:
@@ -131,6 +183,18 @@ def unknown_rights(scopes: Iterable[str]) -> tuple[str, ...]:
     known = scope_classes()
     read = ((name, _read_scope(name, known)) for name in scopes)
     return tuple(name for name, word in read if word.speaks and not word.right)
+
+
+def resembling_rights(scopes: Iterable[str]) -> tuple[str, ...]:
+    """The scopes that limit nobody but look like a right without its marks."""
+    known = scope_classes()
+    closed = {_MARKS.sub("", right) for right in known}
+    return tuple(
+        name
+        for name in scopes
+        if not _read_scope(name, known).speaks
+        and _MARKS.sub("", _without_own_prefix(_plain(name))) in closed
+    )
 
 
 def effective_scopes(

@@ -78,6 +78,8 @@ logger = logging.getLogger(__name__)
 
 #: The key of a probe that holds the release evidence the server gave with it.
 EVIDENCE = "release_evidence"
+#: The mark of a probe whose lists are not kept, because each person gets their own.
+PER_PERSON = "per_person"
 #: The fields of a listed definition in which a server describes itself.
 _CLAIMS = frozenset({"_meta", "meta"})
 #: What a tool may say about its effect before the proof, in both spellings.

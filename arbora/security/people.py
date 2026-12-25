@@ -332,6 +332,8 @@ class DirectoryPeople:
         self._asking: dict[str, asyncio.Future[tuple[str, bool]]] = {}
         self._new: deque[float] = deque()
         self._limiting: set[str] = set()
+        #: The clients whose scopes were compared with arbora's rights once.
+        self._compared: set[str] = set()
         self._old_rights_said = False
         self._noted: set[tuple[str, str, str]] = set()
         #: Roles before a change whose audit entry could not be written yet.
@@ -867,10 +869,26 @@ class DirectoryPeople:
                 unknown,
             )
 
+    def _name_resembling(self, client: str, scopes: tuple[str, ...]) -> None:
+        """Say once for each client that a scope looks like a right and is none."""
+        from .token_rights import resembling_rights
+
+        if client in self._compared or len(self._compared) >= _MAX_HELD:
+            return
+        self._compared.add(client)
+        if alike := [name[:80] for name in resembling_rights(scopes)[:5]]:
+            logger.warning(
+                "tokens of the client %r carry %s. Each looks like a right of arbora but "
+                "is none, so it limits nobody. Write it with a colon to limit people",
+                client,
+                alike,
+            )
+
     def _report_limit(
         self, client: str, left: int, held: int, scopes: tuple[str, ...]
     ) -> None:
         """Say once for each client that its tokens open less than the person may do."""
+        self._name_resembling(client, scopes)
         if left >= held or client in self._limiting or len(self._limiting) >= _MAX_HELD:
             return
         self._limiting.add(client)

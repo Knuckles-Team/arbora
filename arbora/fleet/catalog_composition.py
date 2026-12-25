@@ -162,13 +162,29 @@ class ProbePrimer:
     def _fresh(self, server: str) -> bool:
         if not _good(self._mux._probe_cache.get(server)):
             return False
-        hit = getattr(getattr(self._mux, "probe", None), "_probe_cache_hit", None)
-        return hit is None or hit(server) is not None
+        fresh = getattr(getattr(self._mux, "probe", None), "kept_fresh", None)
+        return fresh is None or fresh(server) is not None
+
+    def _asks_as_the_person(self, server: str) -> bool:
+        asks = getattr(getattr(self._mux, "probe", None), "asks_as_the_person", None)
+        return asks is not None and asks(server)
+
+    def _may_refresh_later(self, server: str) -> bool:
+        """Whether an older answer serves while a task without the person asks again.
+
+        Nothing is asked in the name of a person after their request has ended.
+        """
+        kept = self._mux._probe_cache.get(server)
+        return _good(kept) and not self._asks_as_the_person(server)
 
     def _keep_last_good(self, server: str, previous: Any) -> None:
         if _good(previous) and not _good(self._mux._probe_cache.get(server)):
             logger.warning("fleet re-probe of %s failed; keeping its catalog", server)
             self._mux._probe_cache[server] = previous
+
+    def _answered_well(self, server: str, info: Any) -> bool:
+        """Whether this answer was good; a kept good record alone does not count."""
+        return _good(info) and _good(self._mux._probe_cache.get(server))
 
     async def _probe_once(self, server: str, *, force: bool) -> Any:
         """Probe one server; a good cached result clears its retry window."""
@@ -187,7 +203,7 @@ class ProbePrimer:
             )
             info = None
         self._keep_last_good(server, previous)
-        if _good(self._mux._probe_cache.get(server)):
+        if self._answered_well(server, info):
             # The window throttles failed and never-cached probes only.
             # A cached probe that a later schema refresh drops must be
             # re-primed on the next request, or its tools lose their
@@ -217,15 +233,22 @@ class ProbePrimer:
         for server in _named(servers):
             if self._fresh(server):
                 continue
-            if _good(self._mux._probe_cache.get(server)):
+            if self._may_refresh_later(server):
                 self._refresh_in_background(server)
                 continue
             async with self._lock(server):
-                if _good(self._mux._probe_cache.get(server)) or self._throttled(
-                    self._attempted, server
-                ):
+                if self._fresh(server) or self._throttled(self._attempted, server):
                     continue
                 await self._probe_once(server, force=False)
+
+    async def _refreshed_now(self, server: str) -> Any:
+        """The new answer; within the retry window the kept one, if it is for everybody."""
+        alone = self._asks_as_the_person(server)
+        if self._throttled(self._refreshed, server) and not alone:
+            return self._mux._probe_cache.get(server)
+        self._refreshed[server] = self._clock()
+        info = await self._probe_once(server, force=True)
+        return info if alone else self._mux._probe_cache.get(server, info)
 
     async def refresh(self, servers: Iterable[str]) -> dict[str, dict[str, Any]]:
         """Re-probe each named server now, at most once per retry window."""
@@ -234,12 +257,7 @@ class ProbePrimer:
             return outcome
         for server in _named(servers):
             async with self._lock(server):
-                info: Any = self._mux._probe_cache.get(server)
-                if not self._throttled(self._refreshed, server):
-                    self._refreshed[server] = self._clock()
-                    info = await self._probe_once(server, force=True)
-                    info = self._mux._probe_cache.get(server, info)
-            outcome[server] = _summary(info)
+                outcome[server] = _summary(await self._refreshed_now(server))
         return outcome
 
 

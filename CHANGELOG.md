@@ -236,6 +236,10 @@
 
 ### Security
 
+- A token whose scopes name only rights of another program, for example `read:reports` or `payments.read`, now opens no operation. Before, arbora ignored such a scope and the person had all rights of their role. Before you upgrade, look at the scopes of the client that signs people in. Take scopes of other programs away from it, or let the token also name arbora's rights, for example `kg:read`. The log names the client and the scope. Scopes of the sign-in and single words such as `access` limit nobody. See `docs/identity.md`.
+- A connector that is called with the person's own login gets a connection of its own for each call. Before, one shared connection could carry the login of the person who opened it, so another person's call reached the connector under that name.
+- What such a connector lists for one person is shown to nobody else. The shared catalog shows it from its pack, so a connector of this kind is listed once its pack is admitted. Its own page asks it live, each time.
+- An answer of a connector counts also when the connection does not close cleanly afterwards. Before, a finished change could look failed and be sent again.
 - A call that is repeated on a new connection, a read of a prompt or a resource and a request about a running task ask the engine directly before they are sent whether the connector is still allowed.
 - A confirmed tool of a connector without a proven release asks again when its description or its input schema changes.
 - The reason why a connector is out of service is shown only to who may use it. Everybody else gets the answer for an unknown tool.

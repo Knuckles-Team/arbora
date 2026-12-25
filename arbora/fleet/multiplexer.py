@@ -393,7 +393,7 @@ class MCPMultiplexer:
         # ``verbose_tools.gated_tool_names`` post-build). Unlike ``_exposed``
         # (fleet forwarders that must be MOUNTED) these are already registered
         # local FastMCP tools that only need a session-visibility flip — no
-        # child process, no ``resolve_and_mount``. ``load_tools`` reveals them
+        # child process, no mount. ``load_tools`` reveals them
         # the same way it reveals a fleet tool: add to ``_session_loaded``.
         self._local_gated: set[str] = set()
         # CONCEPT:MERISTEM-ECO.mcp.intent-surface-tool-lifecycle (Seam 8) — session -> tool names
@@ -490,10 +490,8 @@ class MCPMultiplexer:
             fleet=self._fleet,
             children=self.children,
             exposed=self._exposed,
-            probe_cache=self._probe_cache,
             probe=self.probe,
             mounts=lambda: self.mounts,
-            tool_to_server=lambda: self.tool_to_server,
             tool_rows=lambda: self._tool_rows,
             load_catalog=lambda *a, **k: self.load_catalog(*a, **k),
             tool_dispatchable=lambda *a, **k: self.tool_dispatchable(*a, **k),
@@ -1183,31 +1181,12 @@ class MCPMultiplexer:
         """Browse configured fleet metadata without unnecessary child starts."""
         return await self.discovery.list_catalog(server, include_tools)
 
-    async def resolve_and_mount(
-        self, tools: list[str] | None = None, servers: list[str] | None = None
-    ) -> tuple[list[str], list[str], dict[str, str]]:
-        """Mount whatever children are needed to satisfy a ``load_tools`` request and compute the set of prefixed names to expose."""
-        return await self.discovery.resolve_and_mount(tools, servers)
-
     def tool_object(self, prefixed_name: str) -> MCPTool | None:
         """The aggregated ``_fastmcp_tools.Tool`` object for a prefixed name, if known."""
         for tool in self.aggregated_tools:
             if tool.name == prefixed_name:
                 return tool
         return None
-
-    def forget_tool(self, prefixed_name: str) -> str | None:
-        """Drop a prefixed tool from the aggregation maps (used by unload).
-        Returns the owning server name, if any."""
-        owner = None
-        mapping = self.tool_to_server.pop(prefixed_name, None)
-        if mapping:
-            owner = mapping[0]
-        self.aggregated_tools = [
-            t for t in self.aggregated_tools if t.name != prefixed_name
-        ]
-        self._exposed.discard(prefixed_name)
-        return owner
 
     def require_capability(self, kind: str) -> None:
         """Authorize one fleet operation kind (``discover``/``delegate``) for the
@@ -1324,21 +1303,6 @@ class MCPMultiplexer:
             # is removed by ``notify_pending_tools_changed`` after delivery.
             if not self._session_notifications.has_pending(session_key):
                 self._session_loaded.pop(session_key, None)
-
-    def requested_prefixed(
-        self, tools: list[str] | None, servers: list[str] | None
-    ) -> list[str]:
-        """All catalog prefixed names a ``load_tools`` request resolves to.
-
-        Unlike ``resolve_and_mount`` (which returns only the *newly registerable*
-        names), this is the FULL set the requesting session should see — including
-        tools another session already registered. Call after ``resolve_and_mount``
-        so the owning children are mounted and known.
-        """
-        wanted: set[str] = set(tools or [])
-        for server in servers or []:
-            wanted.update(t.name for t in self.mounts.prefixed_tools_for_server(server))
-        return sorted(n for n in wanted if n in self.tool_to_server)
 
     def _mounted_tool_counts(self) -> dict[str, int]:
         """Live forwarding tools currently registered, per child server.
