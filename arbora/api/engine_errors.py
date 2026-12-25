@@ -10,6 +10,19 @@ from arbora.api.engine_refusals import grouped_refusals
 ENGINE_ERRORS: Mapping[str, tuple[int, bool]] = MappingProxyType(
     grouped_refusals()
     | {
+        # The reasoning is behind the graph; once it has caught up, the same write runs or
+        # is refused for good (SHACL_VIOLATION). Arbora does not repeat it by itself.
+        "ENTAILMENTS_BEHIND": (409, True),
+        "CAPACITY_LEASES_FULL": (429, True),
+        # An administrator ends the lease or the item that the refusal names.
+        "STORED_ROW_UNREADABLE": (409, False),
+        # The engine runs on a restored or copied store until an administrator releases it.
+        "ENGINE_HELD": (503, False),
+        "DROP_BEFORE_REQUIRED": (400, False),
+        "BUNDLE_INCOMPLETE": (409, False),
+        "OBJECT_MODEL_INVALID": (400, False),
+        "POLICY_REWRITE_UNSUPPORTED_QUERY": (400, False),
+        "PROMPT_UNBOUND": (400, False),
         "PREVIEW_NOT_FOUND": (404, False),
         "PREVIEW_HAS_ERRORS": (409, False),
         "LISTING_NOT_FOUND": (404, False),

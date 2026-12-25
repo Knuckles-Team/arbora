@@ -63,6 +63,17 @@ def test_the_status_says_who_can_repair_it(codes: str, status: int) -> None:
     assert {ENGINE_ERRORS[code] for code in codes.split()} == {(status, False)}
 
 
+def test_a_write_ahead_of_the_reasoning_may_be_sent_again() -> None:
+    """The caller repeats it; arbora does not, and names no waiting time."""
+    refusal = EngineRefusal("ENTAILMENTS_BEHIND")
+    status, envelope = to_envelope(
+        refusal, op="spec.status", request_id="r", registry_digest="d"
+    )
+    assert (status, envelope["error"]["retryable"]) == (409, True)
+    assert ENGINE_ERRORS["SHACL_VIOLATION"] == (400, False)
+    assert "Retry-After" not in refusal_headers(status, envelope)
+
+
 def test_a_used_up_budget_does_not_invite_a_repeat() -> None:
     codes = ("BUDGET_EXHAUSTED", "MEMORY_TENANT_QUOTA_EXCEEDED", "USAGE_STORE_FAILED")
     for code in codes:
