@@ -6,14 +6,27 @@ Every way in which arbora records the end of a harness run reads this list
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from enum import StrEnum
 from types import MappingProxyType
 from typing import Any, Literal
 
-__all__ = ["RUN_END_STATES", "RunEnd", "RunEnded", "end_of", "require_completed"]
+__all__ = [
+    "RUN_END_STATES",
+    "RUN_NOT_COMPLETED",
+    "RunEnd",
+    "RunEnded",
+    "end_of",
+    "require_completed",
+    "run_end_details",
+]
 
 EndState = Literal["succeeded", "failed", "cancelled"]
+
+
+#: The code of an operation whose run ended without a result.
+RUN_NOT_COMPLETED = "RUN_NOT_COMPLETED"
 
 
 class RunEnd(StrEnum):
@@ -125,3 +138,15 @@ def require_completed(result: Any) -> Any:
     if end is not RunEnd.COMPLETED:
         raise RunEnded(end, getattr(result, "usage", None))
     return result
+
+
+_RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,255}")
+
+
+def run_end_details(details: Mapping[str, Any]) -> dict[str, Any]:
+    """The closed words of a refusal ``RUN_NOT_COMPLETED``: the end and the run's id."""
+    known = {
+        "end_reason": details.get("end_reason") in set(RunEnd),
+        "run_id": _RUN_ID.fullmatch(str(details.get("run_id") or "")) is not None,
+    }
+    return {name: str(details[name]) for name, good in known.items() if good}

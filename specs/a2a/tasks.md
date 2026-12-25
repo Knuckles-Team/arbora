@@ -195,6 +195,9 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
   - Outcome: A run that the harness stopped must be recorded with the state and the reason of its end.
   - Refusal triggers: none.
   - Accept: `pytest tests/a2a/test_run_ends.py -q`.
+- [x] T9586 [US1] ARBORA-A2A-R038.1 Refuse a plan or a process without a result, and keep its finished steps.
+  - Files: `arbora/api/ops/run_steps.py`, `arbora/api/ops/plans.py`, `arbora/api/ops/processes.py`.
+  - Tests: `tests/api/test_run_steps.py`.
 - [ ] T9014 [US1] ARBORA-A2A-R002.2.3.2 Start the tool-task consumer only where an admitter is composed.
   - Files: `arbora/mcp_server/served_background.py`, `tests/a2a/test_tool_task_served.py`, `tests/test_real_boot.py`.
   - Accept: `pytest tests/a2a/test_tool_task_served.py -q`.

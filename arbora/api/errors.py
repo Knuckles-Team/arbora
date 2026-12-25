@@ -25,6 +25,7 @@ from arbora.api.error_texts import (
 )
 from arbora.api.refusal_shapes import APPROVAL_TEXTS, ROLE, SENTENCE
 from arbora.api.sandbox_details import sandbox_details
+from arbora.core.run_end import run_end_details
 from arbora.security.people import SENTENCES
 
 _logger = logging.getLogger(__name__)
@@ -218,6 +219,7 @@ class ArboraErrorCode(StrEnum):
     REUSE_COMPONENT_MUTATION = "REUSE_COMPONENT_MUTATION"
     REUSE_UNREACHABLE = "REUSE_UNREACHABLE"
     RUN_LIMIT_NOT_ENFORCED = "RUN_LIMIT_NOT_ENFORCED"
+    RUN_NOT_COMPLETED = "RUN_NOT_COMPLETED"
     SCOPE_DENIED = "SCOPE_DENIED"
     SCOPE_MISSING = "SCOPE_MISSING"
     SECRET_INLINE_REFUSED = (
@@ -471,6 +473,7 @@ _ARBORA_STATUS: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.REUSE_COMPONENT_MUTATION: 409,
         ArboraErrorCode.REUSE_UNREACHABLE: 503,
         ArboraErrorCode.RUN_LIMIT_NOT_ENFORCED: 501,
+        ArboraErrorCode.RUN_NOT_COMPLETED: 409,
         ArboraErrorCode.SCOPE_DENIED: 403,
         ArboraErrorCode.SCOPE_MISSING: 403,
         ArboraErrorCode.SECRET_INLINE_REFUSED: 422,
@@ -990,6 +993,7 @@ _DETAIL_PROJECTORS: Mapping[
         ArboraErrorCode.INDETERMINATE: _indeterminate_details,
         ArboraErrorCode.INVALID_ARGUMENT: _argument_details,
         ArboraErrorCode.RUN_LIMIT_NOT_ENFORCED: _argument_details,
+        ArboraErrorCode.RUN_NOT_COMPLETED: run_end_details,
         ArboraErrorCode.FLEET_GROUP_INVALID: _group_details,
         ArboraErrorCode.LOAD_CAP_EXCEEDED: _load_cap_details,
         ArboraErrorCode.UNAVAILABLE: _coverage_details,
@@ -1318,6 +1322,7 @@ _RPC_CODES: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.REUSE_COMPONENT_MUTATION: -32009,
         ArboraErrorCode.REUSE_UNREACHABLE: -32050,
         ArboraErrorCode.RUN_LIMIT_NOT_ENFORCED: -32004,
+        ArboraErrorCode.RUN_NOT_COMPLETED: -32009,
         ArboraErrorCode.SCOPE_DENIED: -32003,
         ArboraErrorCode.SCOPE_MISSING: -32003,
         ArboraErrorCode.SECRET_INLINE_REFUSED: -32602,

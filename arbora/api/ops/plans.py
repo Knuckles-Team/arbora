@@ -67,6 +67,7 @@ from arbora.api.ops.run_capacity import (
     release_quietly,
     run_capacity_of,
 )
+from arbora.api.ops.run_steps import replayed_run, require_result
 from arbora.api.ops.usecase_phase import PhaseApproval, PhaseRequest, gate_for
 from arbora.api.registry import (
     AuditClass,
@@ -837,18 +838,6 @@ async def _publish_and_execute_native_plan(
     return published_plan, run
 
 
-def _terminal_replay(status: str) -> dict[str, Any]:
-    """Project an already terminal native WorkItem without re-running it."""
-    return {
-        "status": status,
-        "error": None,
-        "output": None,
-        "started_order": [],
-        "tasks": {},
-        "fleet_calls": [],
-    }
-
-
 def _plan_assignees(plan: Any) -> tuple[str, ...]:
     """The agents the plan's tasks name as assignee: their definitions hold the skills."""
     tasks = plan.get("tasks", ()) if isinstance(plan, Mapping) else ()
@@ -885,7 +874,7 @@ async def _execute_plan(
 
     caller = context.caller
     with run_session(caller.session):
-        return await execute_task_plan(
+        run = await execute_task_plan(
             plan,
             _plan_model(context),
             run_id=run_id,
@@ -893,6 +882,7 @@ async def _execute_plan(
             screen=_screen(context),
             ports=_host_ports(context),
         )
+    return {**run, "run_id": run_id}
 
 
 async def _run_task_plan(context: Any, parsed: PlanRunParams) -> dict[str, Any]:
@@ -934,7 +924,9 @@ async def _run_task_plan(context: Any, parsed: PlanRunParams) -> dict[str, Any]:
                     "plan": plan,
                     "published": None,
                     "task_id": native.item_id,
-                    "run": _terminal_replay(native.terminal_status),
+                    "run": await replayed_run(
+                        context, native.run_id, native.terminal_status
+                    ),
                 }
             }
         lease = native.lease
@@ -993,6 +985,7 @@ async def _run_task_plan(context: Any, parsed: PlanRunParams) -> dict[str, Any]:
             outcome=outcome,
             error=outcome == "failed",
         )
+    await require_result(context, run)
     return {
         "value": {
             "record_id": record.get("record_id"),
