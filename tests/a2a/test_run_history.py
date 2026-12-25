@@ -31,10 +31,23 @@ def _item(name: str, at: int, **changes: Any) -> dict[str, Any]:
     return {
         "work_item_id": _PREFIX + name,
         "status": "succeeded",
-        "created_at_ms": at,
+        # The engine tells no begin with the run: only its last change, here its end.
+        "updated_at_ms": changes.pop("ended", at),
         "metadata": metadata,
         **changes,
     }
+
+
+class _Engine:
+    """The engine's history of each run, whose first entry is its begin."""
+
+    def __init__(self) -> None:
+        self.work_items = self
+        self.began = {"now": 50, "second": 20, "first": 10, "later": 60}
+
+    def list_transitions(self, *, work_item_id: str, **_page: Any) -> dict[str, Any]:
+        at = self.began[work_item_id.removeprefix(_PREFIX)]
+        return {"entries": [{"state": "queued", "at_ms": at, "revision": 1}]}
 
 
 def _owner(agent: str = "writer") -> Any:
@@ -66,6 +79,7 @@ def _history(
         list_page=lambda *_a, **_k: {"items": items, "next_cursor": None},
         reply=answer,
         engine=lambda: None,
+        runs=_Engine,
         questions=lambda: Port(),
         config=RuntimeConfig(),
     )
@@ -81,11 +95,11 @@ async def _texts(history: RunHistory, owner: Any = None) -> list[str]:
 
 async def test_only_ended_runs_of_the_same_agent_before_this_one_are_told() -> None:
     items = [
-        _item("now", 50, status="running"),
-        _item("second", 20),
-        _item("first", 10),
+        _item("now", 70, status="running"),
+        _item("second", 20, ended=30),
+        _item("first", 10, ended=40),
         _item("running", 15, status="running"),
-        _item("later", 60),
+        _item("later", 60, ended=65),
         _item("other", 12, metadata={"a2a_route": {"agentName": "reader"}}),
     ]
     texts = await _texts(_history(items))

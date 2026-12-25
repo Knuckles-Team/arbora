@@ -15,6 +15,7 @@ from collections.abc import Callable, Mapping, Sequence
 from types import MappingProxyType
 from typing import Any
 
+from arbora.a2a.run_worker import accepted_ms
 from arbora.api.invoke.asked_questions import QuestionState, plan_ref_of
 from arbora.api.invoke.screening import redact_result, screen_settings
 from arbora.core.call_ending import CallEnding
@@ -23,7 +24,7 @@ from .event_log import FAILURE_KEY
 from .run_questions import calls_of, states_of
 from .run_worker import refusal_text
 
-__all__ = ["MAX_TEXT", "MAX_TURNS", "RunHistory", "earlier_turns"]
+__all__ = ["MAX_TEXT", "MAX_TURNS", "RunHistory"]
 
 logger = logging.getLogger(__name__)
 
@@ -104,24 +105,38 @@ def _agent_of(item: Mapping[str, Any]) -> str:
     return str(route.get("agentName") or route.get("agent_name") or "")
 
 
-def _began(item: Mapping[str, Any]) -> int:
-    return int(item.get("created_at_ms") or 0)
+def _changed(item: Mapping[str, Any]) -> int:
+    """The last change of a run; for an ended one its end."""
+    return int(item.get("updated_at_ms") or 0)
 
 
-def earlier_turns(
+def ended_runs(
     items: Sequence[Mapping[str, Any]], *, own: str, agent: str
 ) -> list[Mapping[str, Any]]:
-    """The ended runs of this agent before the run ``own``, the first one first."""
-    now = next((_began(one) for one in items if one.get("work_item_id") == own), None)
-    earlier = [
+    """The ended runs of this agent beside the run ``own``, the last ended one last."""
+    ended = [
         one
         for one in items
         if one.get("work_item_id") != own
         and str(one.get("status")) in _ENDED
         and _agent_of(one) == agent
-        and (now is None or _began(one) <= now)
     ]
-    return sorted(earlier, key=_began)
+    return sorted(ended, key=_changed)
+
+
+def in_order(
+    ended: Sequence[Mapping[str, Any]], began: Mapping[str, int | None], own: str
+) -> list[Mapping[str, Any]]:
+    """The runs that began before the run ``own``, the first one first.
+
+    A run whose begin can not be read stands where it ended.
+    """
+    now = began.get(own)
+    timed = [
+        (began.get(str(one.get("work_item_id"))) or _changed(one), one) for one in ended
+    ]
+    before = [pair for pair in timed if now is None or pair[0] <= now]
+    return [one for _, one in sorted(before, key=lambda pair: pair[0])]
 
 
 def _within(
@@ -154,12 +169,14 @@ class RunHistory:
         list_page: Callable[..., Any],
         reply: Callable[..., Any],
         engine: Callable[[], Any],
+        runs: Callable[[], Any],
         questions: Callable[[], Any],
         config: Any,
     ) -> None:
         self._list_page = list_page
         self._reply = reply
         self._engine = engine
+        self._runs = runs
         self._questions = questions
         self._config = config
 
@@ -170,15 +187,26 @@ class RunHistory:
         items, whole = await asyncio.to_thread(
             self._items, owner.session, owner.context_id
         )
-        earlier = earlier_turns(
-            items, own=owner.work_item_id, agent=owner.definition.name
-        )
-        if not earlier:
+        ended = ended_runs(items, own=owner.work_item_id, agent=owner.definition.name)
+        newest = await asyncio.to_thread(self._newest, owner, ended[-MAX_TURNS:])
+        if not newest:
             return _NOTHING[whole]
-        newest = earlier[-MAX_TURNS:]
         turns = _within([await self._turn(owner.session, item) for item in newest])
-        lacks = _lacks(len(earlier) - len(turns), whole)
-        return _envelope(turns, lacks, _run_id_of(earlier[-1]))
+        older = len(ended[:-MAX_TURNS])
+        lacks = _lacks(older + len(newest) - len(turns), whole)
+        return _envelope(turns, lacks, _run_id_of(newest[-1]))
+
+    def _newest(
+        self, owner: Any, ended: Sequence[Mapping[str, Any]]
+    ) -> list[Mapping[str, Any]]:
+        """``ended`` as it was said. The engine tells the begin of a run in its history."""
+        engine, tenant = self._runs(), str(owner.session.tenant)
+        names = [str(one.get("work_item_id")) for one in ended]
+        began = {
+            name: accepted_ms(engine, tenant, name)
+            for name in (names and [*names, str(owner.work_item_id)])
+        }
+        return in_order(ended, began, str(owner.work_item_id))
 
     def _items(
         self, session: Any, context_id: str

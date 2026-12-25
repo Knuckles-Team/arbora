@@ -154,15 +154,21 @@ def worker_of(claim: Any) -> RunWorker | None:
 
 
 def accepted_at(engine: Any, tenant: str, item_id: str) -> int | None:
-    """When the engine accepted a run, in seconds: the first entry of its history.
+    """When the engine accepted a run, in seconds.
 
     ``None`` when nobody can say, so nobody can say either whether the run may go on.
     """
+    at_ms = accepted_ms(engine, tenant, item_id)
+    return None if at_ms is None else at_ms // 1000
+
+
+def accepted_ms(engine: Any, tenant: str, item_id: str) -> int | None:
+    """The time of the first entry of a run's history; the run itself does not hold it."""
     try:
         page = engine.work_items.list_transitions(
             tenant=tenant, work_item_id=item_id, cursor=None, limit=1
         )
-        return int(page["entries"][0]["at_ms"]) // 1000
+        return int(page["entries"][0]["at_ms"])
     except Exception:
         logger.warning("the start of run %s could not be read", item_id, exc_info=True)
         return None

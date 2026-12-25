@@ -346,6 +346,7 @@ class WorkItemA2AAuthority:
                 list_page=self._conversation_page,
                 reply=lambda *a, **k: self.projection._persisted_reply(*a, **k),
                 engine=lambda: self._engine()[0],
+                runs=lambda: self._engine()[1],
                 questions=lambda: self.questions,
                 config=config,
             ),
