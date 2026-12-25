@@ -21,6 +21,7 @@ from arbora.api.domain.finance.released_money_tools import (
     asks_or_refuses,
     books_a_document,
     is_stop,
+    keeps_books,
     moves_nothing,
     orders_or_transfers,
 )
@@ -237,7 +238,17 @@ class AskedCalls:
     ) -> bool:
         if is_read(tool, arguments, effect):
             return self._reads_and_spends(server, tool, arguments)
-        return self._changes_money(server, tool, arguments, effect)
+        books = self._keeps_books(server, tool)
+        return all((not books, self._changes_money(server, tool, arguments, effect)))
+
+    def _keeps_books(self, server: str, tool: str) -> bool:
+        """Whether an own connector only writes a figure down in its own system.
+
+        Its entries name amounts, accounts and transfers, and pay none of them. What the
+        operator, the pack or a capability says of money still counts.
+        """
+        books = keeps_books(tool) and self._proven(server)
+        return books and not self.is_payment_system(server)
 
     def _changes_money(
         self, server: str, tool: str, arguments: Any, effect: Effect

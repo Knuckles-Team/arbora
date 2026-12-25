@@ -391,7 +391,7 @@ def test_the_cancel_of_an_offer_on_a_chain_is_no_reviewed_stop() -> None:
 
 
 FALSE_HITS = [
-    "firefly_iii_store_bill",
+    "microsoft_update_subscription",
     "delete_queue_bulk",
     "radarr_put_delayprofile_reorder_id",
 ]

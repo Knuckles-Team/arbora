@@ -120,6 +120,7 @@ def test_a_read_that_its_connector_calls_money_asks(calls: AskedCalls) -> None:
     [
         ("api_request", {"method": "POST", "path": "/v1/notes"}, False),
         ("api_request", {"method": "POST", "path": "/v1/payouts"}, True),
+        ("api_request", {"method": "POST", "path": "/v1/pay%256futs"}, True),
         ("shop_graphql", {"query": "mutation { orderCreate { id } }"}, True),
         ("execute_sql", {"sql": "delete from notes"}, False),
         ("send_json", {"path": "/transfer", "json": {"to": "x"}}, True),
@@ -187,6 +188,7 @@ def test_every_change_at_a_payment_system_pays(
     kind: str, proven: dict[str, str]
 ) -> None:
     calls = _system(kind)
+    assert calls.is_payment_system(SHOP) is True
     for tool in ("update_customer", "not_in_the_pack"):
         assert calls.pays(SHOP, tool, {}, Effect.WRITE) is True
         assert calls.judged(SHOP, tool, PLAIN, {}) == ASKS
@@ -260,6 +262,8 @@ def test_a_look_that_is_only_not_marked_as_a_read_is_no_payment(tool: str) -> No
         assert _calls(more, marked=True).pays(SHOP, more, {}) is True
 
 
+#: What the pack says beside a tool that the reviewed table does not know.
+TOLD: dict[str, dict[str, tuple[str, ...]]] = {"send": {"send": ("money",)}}
 SQL = "insert into `tabPayment Entry` values (1)"
 
 
@@ -327,8 +331,15 @@ SQL = "insert into `tabPayment Entry` values (1)"
         ("api_request", {"method": "POST", "path": "/v1/pay%256futs"}, True),
         ("api_request", {"method": "POST", "path": "/x", "body": '{"a":'}, True),
         ("api_request", {"method": "POST", "path": "/x", "dt": "N\u043ete"}, True),
+        ("api_request", {"method": "POST", "path": "/api/J%6furnal%20Entry"}, True),
         ("execute_sql", {"q": "insert into payments values (1)"}, True),
         ("graphql", {"query": "{ notes { id } }"}, False),
+        ("api_request", {"path": "/x", "note": "[[[[[[1]]]]]]"}, True),
+        (
+            "erpnext_create_document",
+            {"doctype": "Customer", "note": "[[[[[[1]]]]]]"},
+            True,
+        ),
         # Nothing says what these do.
         ("api_request", {"method": "POST"}, True),
         ("execute_sql", {}, True),
@@ -339,7 +350,7 @@ SQL = "insert into `tabPayment Entry` values (1)"
 def test_a_tool_for_anything_beside_one_for_money_is_judged_by_its_arguments(
     tool: str, arguments: Any, pays: bool, money: str
 ) -> None:
-    calls = _calls(tool, money, said={"send": ("money",)})
+    calls = _calls(tool, money, said=TOLD.get(money))
     assert calls.pays(SHOP, tool, arguments, Effect.WRITE) is pays
 
 
@@ -388,6 +399,7 @@ def test_the_setting_is_read_from_the_environment(
         ("execute_sql", {"query": "select 1; drop table notes"}),
         ("execute_sql", {"query": "with a as (delete from n returning *) select 1"}),
         ("execute_sql", {"text": "delete from notes"}),
+        ("execute_sql", {"a": "delete from notes"}),
         ("list_sql_tables", {"sql": "drop table notes"}),
         ("api_request", {"request": "POST /v1/notes"}),
         (
@@ -419,6 +431,7 @@ def test_a_tool_for_anything_is_no_read_because_it_says_so(
         ("shop_graphql", {"query": "{ payments { id } }"}),
         ("get_orders_and_payments", {}),
         ("find_things", {"type": "invoice"}),
+        ("wallet_tool", {"type": "payout"}),
         ("batch_call", {"requests": [{"method": "GET", "path": "/v1/payouts"}]}),
     ],
 )
@@ -428,6 +441,68 @@ def test_a_tool_for_anything_that_only_reads_is_believed(
     calls = _calls(tool)
     assert calls.judged(SHOP, tool, READ, arguments) == READ
     assert calls.pays(SHOP, tool, arguments, Effect.READ) is False
+
+
+def test_a_general_tool_of_a_payment_system_has_to_say_what_it_does() -> None:
+    """Also when the pack says that the tool costs nothing."""
+    calls = _calls("api_request", said={"api_request": ()}, marked=True)
+    note, hidden = {"method": "POST", "path": "/notes"}, {"method": "POST"}
+    assert calls.pays(SHOP, "api_request", note, Effect.WRITE) is False
+    assert calls.pays(SHOP, "api_request", hidden, Effect.WRITE) is True
+
+
+ENTRY = {
+    "data": {
+        "transactions": [{"type": "transfer", "amount": "5", "currency_code": "EUR"}]
+    }
+}
+BOOKS = [
+    ("firefly_iii_store_transaction", ENTRY),
+    ("firefly_iii_store_bill", {"data": {"amount_max": "5", "currency_code": "EUR"}}),
+    (
+        "firefly_iii_update_budget_limit",
+        {"data": {"amount": 5, "currency_code": "EUR"}},
+    ),
+    ("firefly_iii_store_account", {"data": {"iban": "GB82WEST12345698765432"}}),
+    (
+        "twenty_update_opportunity",
+        {"amount": {"amountMicros": 5000000, "currencyCode": "EUR"}},
+    ),
+    (
+        "erpnext_create_opportunity_from_lead",
+        {"opportunity_amount": 5, "currency": "EUR"},
+    ),
+]
+
+
+@pytest.mark.parametrize(("tool", "arguments"), BOOKS)
+def test_to_write_a_figure_down_is_no_payment(
+    tool: str, arguments: Any, proven: dict[str, str]
+) -> None:
+    calls = _calls(tool)
+    assert calls.pays(SHOP, tool, arguments, Effect.WRITE) is False
+    assert calls.judged(SHOP, tool, PLAIN, arguments) == PLAIN
+    assert calls.judged(SHOP, tool, ASKS, arguments) == ASKS
+    # Who says that it is money wins, and only the proven own connector is excused.
+    assert _calls(tool, marked=True).pays(SHOP, tool, arguments, Effect.WRITE) is True
+    told = _calls(tool, said={tool: ("money",)})
+    assert told.pays(SHOP, tool, arguments, Effect.WRITE) is True
+    proven[SHOP] = "evidence:2"
+    assert calls.pays(SHOP, tool, arguments, Effect.WRITE) is True
+
+
+@pytest.mark.parametrize(
+    "tool",
+    [
+        "firefly_iii_store_webhook",
+        "firefly_iii_store_rule",
+        "twenty_create_record",
+        "my_firefly_iii_store_transaction",
+    ],
+)
+def test_no_other_tool_is_excused_from_the_facts_of_a_payment(tool: str) -> None:
+    arguments = {"amount": 5, "currency": "EUR"}
+    assert _calls(tool).pays(SHOP, tool, arguments, Effect.WRITE) is True
 
 
 FACTS = [
@@ -441,6 +516,8 @@ FACTS = [
     ({"amount": "\u20ac5"}, True),
     ({"to": "GB83WEST12345698765432"}, False),
     ({"amount": 5}, False),
+    ({"amount": {"amountMicros": 5, "currencyCode": "eur"}}, True),
+    ({"keepLastAmount": 5, "concurrency": 2}, False),
     ({"amount": 5, "currency": None}, False),
     ({"price": 5, "currency": "eur"}, False),
     ({"text": "it costs 5 EUR"}, False),
