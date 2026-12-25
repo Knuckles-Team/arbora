@@ -329,6 +329,11 @@ def _plan_meta(
     return plan
 
 
+def _planned(asked: bool, plan_ref: str | None) -> bool:
+    """A plan that comes back is the wish to confirm it, as over HTTP (ARBORA-OPS-R007.3)."""
+    return asked or plan_ref is not None
+
+
 async def invoke_and_render(
     projection: MCPProjection,
     caller: Any,
@@ -353,7 +358,7 @@ async def invoke_and_render(
         plan_ref=plan_ref,
         idempotency_key=idempotency_key,
         resolved_from_intent=resolution is not None,
-        require_plan=require_plan,
+        require_plan=_planned(require_plan, plan_ref),
     )
     if _is_op_error(outcome):
         from arbora.api.errors import to_envelope

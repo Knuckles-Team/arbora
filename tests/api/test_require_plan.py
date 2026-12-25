@@ -13,7 +13,7 @@ from test_invoke_contract import caller, operation, run, setup_services
 from test_invoke_governance import fleet_decision
 
 from arbora.api.http.routes import _request_params
-from arbora.api.invoke import OpResult
+from arbora.api.invoke import OpResult, invoke
 from arbora.api.invoke.audit import RESULT_NOT_KEPT
 from arbora.api.mcp.verbs import PARAMETERS, MCPProjection, dispatch_verb
 from arbora.api.registry import Effect, Registry, Surface
@@ -92,32 +92,50 @@ class _FakeRequest:
         yield self._raw
 
 
+def _projection(op: Any, services: Any, call: Any) -> MCPProjection:
+    """The door for MCP clients over one operation."""
+    from arbora.observability.state import SubsystemWindows
+
+    door = SimpleNamespace(
+        registry=Registry([op]),
+        services=services,
+        caller_for_request=lambda: caller(),
+        policy_gate=None,
+        invoke=call,
+        windows=SubsystemWindows(),
+        resolver=SimpleNamespace(scope_ref=lambda *a, **k: "scope"),
+    )
+    return cast(MCPProjection, door)
+
+
+def test_an_mcp_client_confirms_with_the_call_that_the_preview_printed() -> None:
+    services, runtime, _, _, _ = _fleet_services()
+    door = _projection(operation(id="fleet.call"), services, invoke)
+    preview = asyncio.run(
+        dispatch_verb("write", door, op="fleet.call", params={}, require_plan=True)
+    )
+    assert preview["result"] is None and not runtime.calls
+    printed = preview["meta"]["plan"]["resubmit"]
+    assert "require_plan" not in printed["arguments"]
+    done = asyncio.run(dispatch_verb(printed["tool"], door, **printed["arguments"]))
+    assert done["ok"] is True, done
+    assert len(runtime.calls) == 1
+
+
 def test_mcp_verbs_pass_the_control_through() -> None:
     assert "require_plan" in PARAMETERS["properties"]
     seen: list[dict[str, Any]] = []
 
-    async def invoke(op, params, current, surface, **kwargs):
+    async def record(op, params, current, surface, **kwargs):
         seen.append(kwargs)
         return OpResult({"ok": True})
 
-    registry = Registry([operation()])
-    projection = SimpleNamespace(
-        registry=registry,
-        services=object(),
-        caller_for_request=lambda: caller(),
-        policy_gate=None,
-        invoke=invoke,
-        windows=None,
-        resolver=SimpleNamespace(scope_ref=lambda *a, **k: "scope"),
-    )
-    from arbora.observability.state import SubsystemWindows
-
-    projection.windows = SubsystemWindows()
+    projection = _projection(operation(), object(), record)
     for require in (True, False):
         asyncio.run(
             dispatch_verb(
                 "write",
-                cast(MCPProjection, projection),
+                projection,
                 op="example.write",
                 params={},
                 require_plan=require,
