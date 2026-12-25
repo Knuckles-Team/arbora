@@ -23,8 +23,8 @@ _TOOL_WORK: ContextVar[ToolWork | None] = ContextVar("arbora_tool_work", default
 
 
 @contextmanager
-def tool_scope(work: ToolWork) -> Iterator[None]:
-    """The host's block around one tool of a run."""
+def tool_scope(work: ToolWork | None) -> Iterator[None]:
+    """The host's block around one tool of a run; ``None`` for work of its own."""
     token = _TOOL_WORK.set(work)
     try:
         yield

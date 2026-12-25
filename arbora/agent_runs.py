@@ -44,6 +44,7 @@ from arbora.core.model_registry import model_registry as _registry
 from arbora.core.run_bounds import NO_BOUND, RunBounds, lower, within_bounds
 from arbora.core.run_end import RunEnd, RunEnded, end_of, require_completed
 from arbora.core.settings import RuntimeConfig
+from arbora.core.tool_work import current_tool_work
 from arbora.run_origin import RunOriginRegistry
 from arbora.security.run_limits import NO_LIMITS, bind_run_limits
 from arbora.security.run_rights import run_session, without_approvals
@@ -815,6 +816,21 @@ class AgentRunPort:
             raise _why_ended(ownership, failed) from None
         return _completed(ownership, result)
 
+    def _capabilities(self, session: GraphSession, observer: Any) -> dict[str, Any]:
+        """What the harness gets for this one run besides its request."""
+        kwargs: dict[str, Any] = {"session": session}
+        if observer is not None:
+            if (
+                "stream_observer"
+                not in inspect.signature(self._executor.execute_agent).parameters
+            ):
+                raise RuntimeError("UPGRADE_REQUIRED: native run stream observer")
+            kwargs["stream_observer"] = observer
+        if (tool := current_tool_work()) is not None:
+            # The run around this one loses no time while this one only waits.
+            kwargs["outer"] = tool
+        return kwargs
+
     async def execute_agent(
         self, request: AgentExecutionRequest, *, session: GraphSession
     ) -> AgentExecutionResult:
@@ -825,14 +841,7 @@ class AgentRunPort:
             raise RuntimeError("native run session does not match the host scope")
         _require_checked(request, ownership)
         observer = _bind_native_stream(request, session, ownership)
-        kwargs: dict[str, Any] = {"session": session}
-        if observer is not None:
-            if (
-                "stream_observer"
-                not in inspect.signature(self._executor.execute_agent).parameters
-            ):
-                raise RuntimeError("UPGRADE_REQUIRED: native run stream observer")
-            kwargs["stream_observer"] = observer
+        kwargs = self._capabilities(session, observer)
         async with _usage_scope(request.run_id, session):
             with (
                 run_session(session),

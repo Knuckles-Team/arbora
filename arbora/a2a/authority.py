@@ -32,6 +32,7 @@ from arbora.core.a2a_errors import (
 )
 from arbora.core.agent_names import OWN_WORK_SCOPE
 from arbora.core.settings import RuntimeConfig
+from arbora.core.tool_work import tool_scope
 from arbora.core.work_item_errors import NativeWorkItemRequired
 from arbora.run_origin import RunOriginRegistry
 from arbora.security.people import directory_people
@@ -1145,7 +1146,8 @@ class WorkItemA2AAuthority:
                     type(finished.exception()).__name__,
                 )
 
-        task = asyncio.get_running_loop().create_task(run)
+        with tool_scope(None):  # The tool that started this run does not wait for it
+            task = asyncio.get_running_loop().create_task(run)
         self._detached.add(task)
         task.add_done_callback(_done)
 
