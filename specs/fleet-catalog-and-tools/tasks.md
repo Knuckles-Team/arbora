@@ -792,12 +792,14 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T9206 [US3] ARBORA-FLEET-R160.7 Wiring: the host binds one planet port and the registry lists eleven operations. Size: S, 1 PR, 2 hours.
 - [ ] T9207 [US3] ARBORA-FLEET-R160.8 Hot-path proof: a session on the real engine. Size: M, 1 PR, 4 hours.
 - [ ] T9209 [US3] ARBORA-FLEET-R161 The fleet serves the core projects of the ecosystem catalog. Size: S, 1 PR, 3 hours.
-- [ ] T9216 [US1] ARBORA-FLEET-R123.1 Start 120 connectors within the limit.
-  - Files: `arbora/fleet/onboarding.py`, `arbora/fleet/multiplexer.py`, new: `tests/fleet/test_fleet_start_time_served.py`.
-  - Outcome: The test must measure the cold and the warm start with 120 fixture connectors, five of them dead and five slow.
-  - Refusal triggers: n/a: the row states no refusal.
-  - Release: the release after the current one, or earlier.
-  - Accept: `pytest tests/fleet/test_fleet_start_time_served.py::test_a_hundred_and_twenty_connectors_answer_in_time -q`.
+- [ ] T9216 [US1] ARBORA-FLEET-R123.1 Load 120 connectors completely within the limit.
+  - Files: `arbora/fleet/fleet_start.py`, `arbora/fleet/onboarding_pass.py`, new: `tests/fleet/test_fleet_start_time_served.py`.
+  - Outcome: The test must measure the cold and the warm start with 120 fixture connectors, five of them dead and five slow. It must read back tools, prompts, resources, resource templates, skills, ontology, agent templates, edges and SQL rows, compare each count with what the connector offered, and name the part that came last.
+  - Accept: `pytest tests/fleet/test_fleet_start_time_served.py::test_a_fleet_is_completely_loaded_in_time -q`.
+- [ ] T9561 [US1] ARBORA-FLEET-R123.2 Read one agent template for each prompt of a connector.
+  - Files: `arbora/fleet/onboarding.py`, new: `tests/fleet/test_prompt_templates_served.py`.
+  - Outcome: The test must import a pack with two prompts, one of them with an unknown tool, and compare the templates with the prompts after an upgrade and a removal.
+  - Accept: `pytest tests/fleet/test_prompt_templates_served.py -q`.
 - [x] T9217 [US1] ARBORA-FLEET-R041.25 RETIRED: the engine replaces the catalog of a pack in one commit.
 - [ ] T9218 [US1] ARBORA-FLEET-R141 Add the case for joining and leaving.
   - Files: new: `arbora/usecase/person_lifecycle.py`, new: `tests/fleet/test_person_lifecycle.py`.
