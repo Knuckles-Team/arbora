@@ -515,6 +515,79 @@ async def test_without_the_whole_store_the_answer_names_what_is_uncertain(
     assert engine.status[ADA] == "disabled"
 
 
+async def test_a_refusal_is_not_final_while_the_mark_may_stand(
+    time_flies: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The mark is written, then the records stay away, and the engine refuses."""
+    engine = _engine()
+    admin = marked(engine)
+
+    def last_administrator(**_request: Any) -> None:
+        raise IdentityRefused("IDENTITY_PRECONDITION_FAILED")
+
+    monkeypatch.setattr(engine, "set_status", last_administrator)
+    with monkeypatch.context() as patch:
+        patch.setattr(admin, "_records", _AwayAfterTheMark(engine.marks))
+        with pytest.raises(ChangeUnrecorded, match="refused.*put out later.*again"):
+            await _does(admin, _E.ARBORA_DISABLES)
+    assert await admin.standing(ADA) is _S.BY_ARBORA
+    # The same call again finds the records, and takes the mark back.
+    with pytest.raises(IdentityRefused):
+        await _does(admin, _E.ARBORA_DISABLES)
+    assert await admin.standing(ADA) is _S.FREE
+
+
+class _AwayAfterTheMark:
+    """The records, which nobody reaches any more once one of them was written."""
+
+    def __init__(self, records: Any) -> None:
+        self._records, self._written = records, False
+
+    async def get(self, key: str) -> Any:
+        if self._written:
+            raise ConnectionError("away")
+        return await self._records.get(key)
+
+    async def put(self, *record: Any) -> Any:
+        if self._written:
+            raise ConnectionError("away")
+        self._written = True
+        return await self._records.put(*record)
+
+
+async def test_others_do_not_hold_up_an_administrator_for_long(
+    time_flies: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Somebody else is always first at the record."""
+    engine = _engine()
+    admin = marked(engine)
+    began = disabling._now_ms()
+
+    async def always_second(*_record: Any) -> bool:
+        await disabling.asyncio.sleep(0.6)
+        return False
+
+    monkeypatch.setattr(engine.marks, "put", always_second)
+    with pytest.raises(ChangeUnrecorded, match="can undo it"):
+        await _does(admin, _E.ARBORA_DISABLES)
+    assert engine.status[ADA] == "disabled"
+    assert disabling._now_ms() - began < 16_000
+
+
+async def test_an_unknown_id_keeps_no_mark(monkeypatch: pytest.MonkeyPatch) -> None:
+    engine = _engine()
+    admin = marked(engine)
+    engine.accounts.clear()
+
+    def nobody(**_request: Any) -> None:
+        raise IdentityRefused("IDENTITY_NOT_FOUND")
+
+    monkeypatch.setattr(engine, "set_status", nobody)
+    with pytest.raises(IdentityRefused, match="IDENTITY_NOT_FOUND"):
+        await _does(admin, _E.ARBORA_DISABLES)
+    assert await admin.standing(ADA) is _S.FREE
+
+
 class _Directory(Engine):
     def list(self, after: str | None = None, limit: int = 0) -> Any:
         names = sorted(who for who in self.accounts if who > (after or ""))

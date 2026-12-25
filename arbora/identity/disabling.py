@@ -73,9 +73,13 @@ _OVER_MS = _CHANGES_MS + _ONE_CHANGE_S * 1000
 _WAIT_S, _WAITS = 0.05, 300
 #: How long an administrator's call waits before it tries again after a fault.
 _AGAIN_S = 0.5
+#: How long the last try of such a call may wait for others, after its time is over.
+_LAST_MS = 2_000
 _OTHERS = "another change of this account is still under way; send the call again"
 _BUSY = "the marks of an account are written all the time"
 _ACTIVE, _DISABLED, _GONE = "active", "disabled", "deprovisioned"
+#: What the engine says about an id that no account has.
+_NOBODY = "IDENTITY_NOT_FOUND"
 #: The key of a request to enable that also ends the word of a directory; never sent on.
 DIRECTORY_TOO = "directory_too"
 #: How many accounts one answer of the engine lists.
@@ -335,6 +339,8 @@ class _Call:
     principal: str
     status: str
     directory_too: bool = False
+    #: When the call stops waiting for others at the same account; ``None`` is never.
+    until: int | None = None
     #: The name of this call on the record.
     name: str = field(default_factory=lambda: secrets.token_hex(8))
 
@@ -342,6 +348,22 @@ class _Call:
         who = str(self.claims.get("principal") or "")
         why = "disabled" if self.status == _DISABLED else self.status
         return Mark(who, _now_ms(), why, self.status)
+
+    async def lets_others(self, turn: int) -> None:
+        """Wait a moment for the others, but not past the time of this call."""
+        self.in_time()
+        await _let_others(turn)
+
+    def in_time(self) -> None:
+        if self.until is not None and _now_ms() >= self.until:
+            raise _Contended(_BUSY)
+
+
+def _of_the_last_try(call: _Call, failed: Exception) -> Exception:
+    """A refusal counts on the record only: there it takes back the mark as well."""
+    if isinstance(failed, IdentityRefused):
+        return ChangeUnrecorded.after_a_refusal(call.status)
+    return failed
 
 
 class DisablingAdmin:
@@ -467,8 +489,9 @@ class DisablingAdmin:
         until = _now_ms() + _OVER_MS
         while True:
             is_last = _now_ms() >= until
+            ends = max(until, _now_ms() + _LAST_MS)
             # A request of an earlier try may still arrive, so that try stays written down.
-            again = replace(call, name=secrets.token_hex(8))
+            again = replace(call, name=secrets.token_hex(8), until=ends)
             try:
                 return await self._disable(again)
             except (RuntimeError, OSError) as fault:
@@ -486,17 +509,16 @@ class DisablingAdmin:
         """Put the person out although the record does not answer; raises at the last try.
 
         That is off the record, so a call under way can undo it. Where others were only
-        first, the record works, and there the mark decides.
+        first, the record works, and there the mark decides, until the last try is over.
         """
         if isinstance(fault, _Contended) and not is_last:
             return
         try:
             with contextlib.suppress(TokensStillCount):
                 await self._set(call, call.status)
-        except (IdentityRefused, RuntimeError, OSError):
-            # A refusal counts on the record only: there it takes back the mark as well.
+        except (IdentityRefused, RuntimeError, OSError) as failed:
             if is_last:
-                raise
+                raise _of_the_last_try(call, failed) from fault
             return
         if is_last:
             raise ChangeUnrecorded(call.status) from fault
@@ -529,7 +551,7 @@ class DisablingAdmin:
             wanted = _with_calls(wanted, {**_still_running(held, now), call.name: now})
             if await self._put(call, version, wanted):
                 return held
-            await _let_others(turn)
+            await call.lets_others(turn)
         raise _Contended(_BUSY)
 
     async def _not_removed(self, call: _Call) -> tuple[Marks, int]:
@@ -558,7 +580,7 @@ class DisablingAdmin:
                 if refusal is not None:
                     raise refusal
                 return
-            await _let_others(turn)
+            await call.lets_others(turn)
         raise _Contended(_BUSY)
 
     async def _refused(self, call: _Call, status: str) -> IdentityRefused | None:
@@ -576,9 +598,9 @@ class DisablingAdmin:
 
         A person who is active keeps no mark of this side, also none of an earlier try
         that stopped before the engine answered. Else a later word of the other side
-        would put them out.
+        would put them out. An id that no account has keeps none either.
         """
-        is_in = await self._found(call) == _ACTIVE
+        is_in = await self._is_in_or_nobody(call)
         marks = {side: None if is_in else getattr(before, side) for side in sides}
         return held.changed(marks)
 
@@ -588,6 +610,7 @@ class DisablingAdmin:
             held, _version = await self._held(call.principal)
             if not _still_running(held, _now_ms()):
                 return held
+            call.in_time()
             await asyncio.sleep(_WAIT_S)
         raise _Contended(_OTHERS)
 
@@ -626,6 +649,14 @@ class DisablingAdmin:
             call.client, call.claims, "user", "get", request, expect="user"
         )
         return str((found or {}).get("status") or _ACTIVE)
+
+    async def _is_in_or_nobody(self, call: _Call) -> bool:
+        try:
+            return await self._found(call) == _ACTIVE
+        except IdentityRefused as refusal:
+            if refusal.code == _NOBODY:
+                return True
+            raise
 
     async def _set(self, call: _Call, status: str) -> Any:
         request = {"principal_id": call.principal, "status": status}

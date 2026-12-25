@@ -10,7 +10,7 @@ internal unit-context specialization serializes a null context and is refused.
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
-from typing import Any
+from typing import Any, Self
 
 _CONTEXT_REQUIRED = frozenset(
     {
@@ -55,15 +55,29 @@ class TokensStillCount(IdentityUnavailable):
         )
 
 
-class ChangeUnrecorded(IdentityUnavailable):
-    """The account was set as asked, and arbora could not finish the record of that."""
+_WAS_SET = (
+    "the account was set to {}, but arbora could not finish its record of that, so "
+    "another change under way can undo it; look at the account and send the same call again"
+)
+_WAS_REFUSED = (
+    "the engine refused to set the account to {}, and arbora could not finish its record "
+    "of that, so the person can still be put out later; send the same call again"
+)
 
-    def __init__(self, status: str) -> None:
-        super().__init__(
-            f"the account was set to {status}, but arbora could not finish its record "
-            "of that, so another change under way can undo it; look at the account and "
-            "send the same call again"
-        )
+
+class ChangeUnrecorded(IdentityUnavailable):
+    """Arbora could not finish its record of a change of an account.
+
+    The account was set as asked, or the engine refused that. A refusal is not final here,
+    because the mark of the call may stand on the record.
+    """
+
+    def __init__(self, status: str, told: str = _WAS_SET) -> None:
+        super().__init__(told.format(status))
+
+    @classmethod
+    def after_a_refusal(cls, status: str) -> Self:
+        return cls(status, _WAS_REFUSED)
 
 
 def _text(value: Any) -> str:

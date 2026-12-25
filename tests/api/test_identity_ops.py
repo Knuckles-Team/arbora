@@ -215,6 +215,12 @@ async def test_an_account_disabled_without_a_record_says_what_is_uncertain(
     assert "was set to disabled" in told and "can undo it" in told and "again" in told
 
 
+@pytest.mark.spec("ARBORA-IDENTITY-R062")
+def test_the_same_code_also_names_a_refusal_that_is_not_final() -> None:
+    told = CODE_MESSAGES["ACCOUNT_CHANGE_UNRECORDED"]
+    assert "refused" in told and "put out later" in told
+
+
 @pytest.mark.spec("ARBORA-IDENTITY-R018.4")
 async def test_group_members_apply_each_change_and_count_real_changes() -> None:
     port = RecordingPort({("access", "change_membership"): {"changed": True}})
