@@ -1,4 +1,4 @@
-"""Tasks run only against the no-auth arbora-city with fixture connectors (ARBORA-FLEET-R093.3)."""
+"""Tasks run only against an arbora-city that reaches nothing outside the run (ARBORA-FLEET-R093.3)."""
 
 from __future__ import annotations
 
@@ -10,6 +10,10 @@ import pytest
 from arbora.deployment.arbora_city import arbora_city_health
 from arbora.deployment.arbora_city_fleet import load_arbora_city_profile
 from arbora.evals.target import EvalTargetRefused, require_arbora_city
+
+
+def _fleet(**origins: str) -> dict[str, Any]:
+    return {"connectors": sorted(origins), "origins": origins}
 
 
 class _Harness:
@@ -36,25 +40,46 @@ def _unreadable() -> Mapping[str, Any]:
     ("health", "mode"),
     [
         pytest.param(
-            {"mode": "production", "fleet": {"fixture_only": False}},
+            {"mode": "production", "fleet": _fleet(a="fixture")},
             "production",
             id="production",
         ),
         pytest.param(
-            {"mode": "local", "fleet": {"fixture_only": True}},
+            {"mode": "local", "fleet": _fleet(a="fixture")},
             "local",
             id="another-mode",
         ),
         pytest.param(
-            {"mode": "arbora-city", "fleet": {"fixture_only": False}},
+            {"mode": "arbora-city", "fleet": _fleet(a="fixture", b="remote")},
             "arbora-city",
-            id="live-fleet",
+            id="a-remote-connector",
+        ),
+        pytest.param(
+            {"mode": "arbora-city", "fleet": _fleet(a="fixture", b="new")},
+            "arbora-city",
+            id="an-unknown-origin",
+        ),
+        pytest.param(
+            {
+                "mode": "arbora-city",
+                "fleet": {"connectors": ["a", "b"], "origins": {"a": "fixture"}},
+            },
+            "arbora-city",
+            id="a-connector-without-an-origin",
+        ),
+        pytest.param(
+            {
+                "mode": "arbora-city",
+                "fleet": {**_fleet(a="base"), "widened": ["folder"]},
+            },
+            "arbora-city",
+            id="a-widened-bound",
         ),
         pytest.param({"mode": "arbora-city"}, "arbora-city", id="no-fleet-report"),
         pytest.param(
-            {"mode": "arbora-city", "fleet": {"fixture_only": "yes"}},
+            {"mode": "arbora-city", "fleet": {"fixture_only": True}},
             "arbora-city",
-            id="not-true",
+            id="no-origins",
         ),
         pytest.param({}, "unreported", id="nothing-reported"),
         pytest.param(None, "unreported", id="not-a-mapping"),
@@ -84,3 +109,5 @@ def test_an_unreadable_target_is_refused_and_the_arbora_city_health_passes() -> 
     assert len(health["fleet"]["connectors"]) == 35
     assert harness.start(lambda: health) == "answer"
     assert harness.model_calls == 1
+    bounded = {"mode": "arbora-city", "fleet": _fleet(a="fixture", b="base")}
+    assert harness.start(lambda: bounded) == "answer"

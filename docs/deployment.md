@@ -96,7 +96,7 @@ port, never the serving process's port.
 
 `up` also renders one action policy into the arbora-city configuration directory
 and names it with `ACTION_POLICY_PATH`. It authorizes arbora-city's own
-start-up work unattended and audited: an import of each declared fixture
+start-up work unattended and audited: an import of each declared
 connector, the two digest-bound start-up publications of the serving process,
 and nothing else. Every shipped hold stays — an action outside that set,
 including a connector-pack import of an undeclared connector, still waits for
@@ -132,6 +132,17 @@ the fleet covers the city: the SDK coverage check accepts the profiles,
 `fixture_mode: true`. A profile that is missing, down or not in fixture mode
 refuses with `ARBORA_CITY_FLEET_INCOMPLETE`, naming it.
 
+The base connectors start beside the fixtures. They are real connectors that need no
+account and no server, each in its own loopback process. Each one enforces its own
+bounds: it reads and writes in the folder of the run only, has a home of its own, and
+gets no credential of yours. The first `up` fetches their packages at locked digests
+into your cache folder and prints what it fetches. Without a network it prints
+`ARBORA_CITY_PACKAGES_UNAVAILABLE` and starts without them. A package with another
+digest refuses with `ARBORA_CITY_PACKAGES_REFUSED`.
+
+`down` also removes what the base connectors made. If a run was killed, the next `up`
+cleans it first, and it never touches an object without the label of that run.
+
 Last, `up` fetches `/apps/city` from the web UI co-service and requires a success
 status and the city page shell. The demo flag of the city route is never set and
 is removed from the environment of every process arbora-city starts, so the city
@@ -143,9 +154,12 @@ package index on this machine and name it: `arbora-city up --release-index
 http://127.0.0.1:<port>/pypi`. arbora-city still records and verifies the release. The
 address must be http on loopback; a deployment always reads the public index.
 
-The summary then prints the city address and arbora-city
-health (`mode: arbora-city`, `fleet.fixture_only: true`) that the evaluation harness
-reads before it runs a task.
+When everything serves, `up` prints one JSON line on standard output. Everything else
+goes to standard error, so a script can read the line. Its fields are `address`,
+`serving`, `webui`, `city`, `fleet`, `health`, `environment` and `principals`. A client
+connects to `http://<serving>/mcp`. `health.fleet.origins` says for each connector
+whether it is a `fixture` or a `base` connector. The evaluation harness reads the health
+before it runs a task.
 
 Start and stop arbora-city with these two commands:
 

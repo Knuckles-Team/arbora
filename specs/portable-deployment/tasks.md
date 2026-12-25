@@ -348,13 +348,15 @@ One task per active leaf row, in requirement order. A rollup parent is covered b
 - [x] T108 [US1] ARBORA-DEPLOY-R019.11 Authorize arbora-city's own start-up work with one rendered action policy.
 - [x] T9113 [US1] ARBORA-DEPLOY-R019.13 Let arbora-city verify an unpublished release from a loopback index. Size: S, 1 PR, 2 hours.
 - [ ] T9501 [US1] ARBORA-DEPLOY-R019.14 Base connectors run for real beside the fixtures, bounded by their own settings. Size: M, 1 PR, 4 hours.
-- [ ] T9502 [US1] ARBORA-DEPLOY-R019.15 The base connectors are fetched once, at exact versions, without an extra step. Size: M, 1 PR, 4 hours.
-- [ ] T9503 [US1] ARBORA-DEPLOY-R019.16 What base connectors made goes with the run, also after a crash. Size: M, 1 PR, 4 hours.
+- [x] T9502 [US1] ARBORA-DEPLOY-R019.15 The base connectors are fetched once, at exact versions, without an extra step. Size: M, 1 PR, 4 hours.
+- [x] T9503 [US1] ARBORA-DEPLOY-R019.16 What base connectors made goes with the run, also after a crash. Size: M, 1 PR, 4 hours.
 - [ ] T9504 [US1] ARBORA-DEPLOY-R019.17 `--connect` offers the connectors of an existing Arbora through its own door. Size: M, 1 PR, 4 hours.
 - [ ] T9505 [US1] ARBORA-DEPLOY-R019.18 The person signs in at the existing Arbora, and the token stays in memory. Size: M, 1 PR, 4 hours.
 - [ ] T9506 [US1] ARBORA-DEPLOY-R019.19 A connected arbora-city asks for a key made for that run. Size: S, 1 PR, 2 hours.
 - [ ] T9507 [US1] ARBORA-DEPLOY-R019.20 The connection to an existing Arbora is an explicit state machine. Size: S, 1 PR, 2 hours.
 - [ ] T9508 [US1] ARBORA-DEPLOY-R019.21 A person may widen a bound of a base connector, and the start says so. Size: S, 1 PR, 2 hours.
+- [x] T9511 [US1] ARBORA-DEPLOY-R019.22 The one line that `up` prints is a contract for scripts. Size: S, 1 PR, 2 hours.
+- [ ] T9513 [US1] ARBORA-DEPLOY-R019.23 `--connect` accepts the name of a saved address. Size: S, 1 PR, 2 hours.
 - [ ] T9112 [US1] ARBORA-DEPLOY-R019.12 Describe the arbora-city run machine in the ontology. Size: S, 1 PR, 2 hours.
 - [ ] T9009 [US1] ARBORA-DEPLOY-R605 One click provisions an environment from a host inventory (rollup). Deliver through its children.
 - [ ] T9010 [US1] ARBORA-DEPLOY-R605.1 Provisioning reads the inventory and the machine facts.
