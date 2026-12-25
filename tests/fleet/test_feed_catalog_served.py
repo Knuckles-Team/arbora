@@ -18,7 +18,7 @@ class _Reader:
     async def read(self, *, fresh: bool = False) -> Any:
         return SimpleNamespace(servers=())
 
-    async def advance(self, *, again: bool = False) -> bool:
+    async def advance(self, *, again: bool = False, doubt: bool = False) -> bool:
         return True
 
     async def kept(self) -> Any:

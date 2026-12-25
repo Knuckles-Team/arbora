@@ -25,10 +25,12 @@ from medulla.generated.graph import (
     send_get_node_properties_batch,
 )
 from medulla.generated.storage import (
+    decode_kv_cas,
     decode_kv_get,
     send_agent_component_content,
     send_agent_component_current,
     send_agent_component_search,
+    send_kv_cas,
     send_kv_get,
     send_kv_put,
 )
@@ -51,6 +53,7 @@ from arbora.api.domain.fleet.catalog_reader import (
     ServerPage,
     ServerRegistration,
 )
+from arbora.api.domain.fleet.kept_listing import Stored
 from arbora.api.domain.fleet.mcp_resource_reconciliation import receipt_from_engine
 from arbora.fleet.engine_standing import (
     Component,
@@ -58,6 +61,7 @@ from arbora.fleet.engine_standing import (
     Standing,
     component_of,
 )
+from arbora.fleet.pack_overview import read_row_keys
 from arbora.fleet.server_registry import registration_node
 from arbora.fleet.stored_bodies import BODIES_KEY, BODIES_NAMESPACE
 
@@ -86,6 +90,9 @@ _STORED_AS = MappingProxyType(
     }
 )
 
+
+#: Where the kept list lies. The key is private to the principal of arbora's service.
+_LISTING = MappingProxyType({"namespace": BODIES_NAMESPACE, "key": "component-listing"})
 
 GraphBinder = Callable[[str], AbstractContextManager[object]]
 
@@ -304,7 +311,35 @@ class GeneratedFleetCatalogPort:
         )
         if entry is None:
             return None
-        return Component(entry.lifecycle.value, entry.entry_revision)
+        return Component(
+            entry.lifecycle.value, entry.entry_revision, self._proof(entry)
+        )
+
+    @classmethod
+    def _proof(cls, entry: AgentComponentEntry) -> str:
+        """What the record says about a use; empty for one that no catalog serves."""
+        try:
+            return cls._component(entry).proof
+        except FaultyRecord:
+            return ""
+
+    async def pack_rows(self) -> dict[str, str | None]:
+        """Every connector with the key of its row (ARBORA-FLEET-R067.4)."""
+        with self._bind_graph(self._tenant_graph):
+            return await read_row_keys(
+                self._tenant, self._context.tenant_id, self._tenant_graph
+            )
+
+    async def stored_listing(self) -> Stored | None:
+        with self._bind_graph(self._tenant_graph):
+            entry = decode_kv_get(await send_kv_get(self._tenant, dict(_LISTING)))
+        return None if entry is None else Stored(entry.version, bytes(entry.value))
+
+    async def swap_listing(self, version: int, value: bytes) -> bool:
+        """Replace the stored list if nobody did since ``version``."""
+        wanted = {**_LISTING, "expected_version": version, "new": value}
+        with self._bind_graph(self._tenant_graph):
+            return decode_kv_cas(await send_kv_cas(self._tenant, wanted)).swapped
 
     async def stored_bodies(self) -> bytes | None:
         """The record of the component bodies (ARBORA-FLEET-R067.2), if there is one."""

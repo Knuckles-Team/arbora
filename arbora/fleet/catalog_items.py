@@ -63,6 +63,8 @@ class CatalogItem:
     #: (ARBORA-FLEET-R101.41); ``None`` when the engine holds no record of the tool.
     #: A prompt or a resource has 0 for its own, because its connector's rules decide.
     held: tuple[int, int] | None = field(default=None, repr=False)
+    #: What the engine's record of a tool says about a use, as one digest (R101.41.1).
+    proof: str = field(default="", repr=False, compare=False)
     #: The kind and the name of a resource in its pack, which are not those of its URI.
     part: tuple[str, str] | None = field(default=None, repr=False, compare=False)
 
@@ -495,6 +497,7 @@ def _with_engine_tool_contract(
             _engine_tool_body(provided.content.body), body=True
         ),
         held=(provided.entry.entry_revision, server.component.entry_revision),
+        proof=str(getattr(provided.entry, "proof", "")),
     )
 
 

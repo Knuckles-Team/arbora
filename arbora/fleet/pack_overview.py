@@ -7,12 +7,15 @@ each row is used once: whoever compares later, after a write, reads the state ag
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 from collections.abc import AsyncIterator
 from types import SimpleNamespace
 from typing import Any
 
-__all__ = ["PackOverview", "read_overview"]
+from arbora.fleet.pack_projection import projection_of
+
+__all__ = ["PackOverview", "read_overview", "read_row_keys"]
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +59,28 @@ async def read_overview(client: Any, tenant_id: str, graph: str) -> dict[str, An
     found: dict[str, Any] = {}
     async for page in _pages(client, tenant_id, graph):
         found |= {row.connector: _status(row.held) for row in page.connectors}
+    return found
+
+
+#: The projections after which the engine shows the components of the pack. Every other
+#: state leaves open whether it does.
+_SHOWN = frozenset({"none", "applied"})
+
+
+def _row_key(held: Any) -> str | None:
+    """The digest of a row, which changes with every import of the pack."""
+    if held is None or projection_of(held).state not in _SHOWN:
+        return None
+    return hashlib.sha256(held.model_dump_json().encode()).hexdigest()
+
+
+async def read_row_keys(
+    client: Any, tenant_id: str, graph: str
+) -> dict[str, str | None]:
+    """Every connector with the key of its row; ``None`` when the row says too little."""
+    found: dict[str, str | None] = {}
+    async for page in _pages(client, tenant_id, graph):
+        found |= {str(row.connector): _row_key(row.held) for row in page.connectors}
     return found
 
 

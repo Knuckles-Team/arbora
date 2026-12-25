@@ -11,6 +11,7 @@ from arbora.api.domain.fleet.catalog_reader import (
     FleetCatalogReader,
     ReadContext,
 )
+from arbora.api.domain.fleet.kept_listing import KeptListing
 from arbora.core.environment import read_env
 from arbora.core.turns import in_turn
 from arbora.fleet.epistemic_adapter import GeneratedFleetCatalogPort, GraphBinder
@@ -27,6 +28,7 @@ from arbora.semantic_content import (
     required_content_connectors,
     verify_semantic_content,
 )
+from arbora.version import __version__
 
 CatalogPortsFactory = Callable[
     [Any, Any], tuple[WorkflowCatalogReadPort, AgentCatalogReadPort]
@@ -132,6 +134,13 @@ def install_catalog_authorities(
         port,
         snapshot_ttl_s=_catalog_snapshot_ttl_s(),
         bodies=bodies,
+        listing=KeptListing(
+            tenant=context.tenant_id,
+            stamp=f"1:{__version__}",
+            rows=port.pack_rows,
+            fetch=port.stored_listing,
+            swap=port.swap_listing,
+        ),
     )
     # ARBORA-FLEET-R073.2: tool rows come from the engine once its search filters exist.
     multiplexer.bind_tool_rows(

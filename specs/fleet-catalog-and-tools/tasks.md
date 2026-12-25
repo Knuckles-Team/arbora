@@ -640,6 +640,8 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T9125 [US1] ARBORA-FLEET-R101.27 A configured connector is served before its release is proven.
 - [ ] T9483 [US1] ARBORA-FLEET-R101.40 An administrator confirms the tools of a connector without a proven pack once. Size: S, 1 PR, 3 hours.
 - [ ] T9487 [US1] ARBORA-FLEET-R101.41 What the engine took away is refused at the next call. Size: S, 1 PR, 3 hours.
+- [ ] T9493 [US1] ARBORA-FLEET-R101.41.1 The kept list never decides what a call may do. Size: S, 1 PR, 2 hours.
+- [ ] T9494 [US1] ARBORA-FLEET-R067.4 The list of components is read again only for a connector whose pack has changed. Size: M, 1 PR, 5 hours.
 - [ ] T9488 [US1] ARBORA-FLEET-R101.42 What one process takes from a connector counts in every process. Size: S, 1 PR, 3 hours.
 - [ ] T9489 [US1] ARBORA-FLEET-R101.43 Only who could use a tool learns why nobody can use it now. Size: S, 1 PR, 2 hours.
 - [ ] T9490 [US1] ARBORA-FLEET-R101.44 A Python child loads no module from the folder in which arbora runs. Size: S, 1 PR, 1 hour.

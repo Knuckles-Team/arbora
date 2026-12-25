@@ -64,9 +64,11 @@ class Start:
     async def _find(self) -> Any:
         """Until the first read ends nobody waits for it: the tool has no pack yet."""
         if not self.read_once:
-            return SimpleNamespace(kind="tool", held=None)
+            return SimpleNamespace(kind="tool", held=None, proof="")
         (tool,) = (await self.reader.read()).servers[0].provides
-        return SimpleNamespace(kind="tool", held=_held(tool.entry.entry_revision))
+        return SimpleNamespace(
+            kind="tool", proof="", held=_held(tool.entry.entry_revision)
+        )
 
     async def call(self) -> Any:
         return await self.standing.current("one", ("tool", "x"), self._find)
