@@ -28,7 +28,6 @@ from arbora.access.approval_decision import (
 from arbora.access.approval_leases import ACTION_APPROVAL_KIND, APPROVAL_ID_PREFIX
 from arbora.access.asking_run import RUN_ENDED, RUN_UNFINISHED, run_did_not_finish
 from arbora.access.shown_arguments import shown_plan_arguments
-from arbora.api.domain.finance.money_operations import MONEY_OPERATIONS
 from arbora.api.invoke.action_class import shown_class
 from arbora.api.invoke.approval_rules import OPERATOR_ROLE
 from arbora.api.invoke.gate_class import ASKING_SOURCES, GateResolution
@@ -1255,12 +1254,23 @@ def _with_page(refused: OpError, person: ConfirmingPerson | None) -> OpError:
     return OpError(refused.code, {**details, **page})
 
 
-#: What a person can do about a call without a rule, and about a money operation.
+#: What a person can do about a call without a rule, and about an order or a transfer.
 _WHERE = (
-    "an operator adds an ApprovalRule for the operation",
-    "arbora carries out no order and no payment in this version; carry it out at the "
-    "exchange or the bank",
+    "a signed-in person with the role operator stores the missing approval rule for {} "
+    "with approvals.rules.set",
+    "arbora carries out no order and no transfer in this version, also with an approval "
+    "rule for {}; carry it out at the exchange or the bank",
 )
+
+
+def _stays_closed(binding: PlanBinding) -> bool:
+    """Whether a payment is refused and not asked about.
+
+    A connector call that pays and asks a person has the built-in rule. One that comes here
+    without it places an order or moves funds, and the order outlet lets none of them out.
+    """
+    asks = bool(json.loads(binding.inner or "{}").get("built_in_rule"))
+    return is_payment(binding.as_grant()) and not asks
 
 
 def _no_gate_refusal(binding: PlanBinding, action_class: str) -> OpError:
@@ -1269,7 +1279,7 @@ def _no_gate_refusal(binding: PlanBinding, action_class: str) -> OpError:
         {
             "reason": _NO_RULE,
             "approver_roles": [OPERATOR_ROLE],
-            "where": _WHERE[binding.op_id in MONEY_OPERATIONS],
+            "where": _WHERE[_stays_closed(binding)].format(action_class),
             "op": binding.op_id,
             "action_class": action_class,
         },

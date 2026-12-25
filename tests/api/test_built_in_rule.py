@@ -106,15 +106,22 @@ def test_a_money_tool_stays_refused_without_a_rule() -> None:
 
 
 @pytest.mark.spec("ARBORA-DATA-MARKET-R007.8")
-def test_a_money_operation_says_where_it_is_carried_out() -> None:
-    from arbora.api.invoke.plan import _no_gate_refusal
+def test_a_refusal_without_a_rule_says_what_would_help() -> None:
+    from arbora.api.invoke.plan import PlanBinding, _no_gate_refusal
 
-    def where(op_id: str) -> str:
-        binding: Any = SimpleNamespace(op_id=op_id)
-        return str(_no_gate_refusal(binding, "money").details["where"])
+    def where(op_id: str, pays: str = "", inner: str = "") -> str:
+        binding = PlanBinding(op_id, "d", "p", "t", "r", "g", "destructive", "plan")
+        asked = replace(binding, pays=pays, inner=inner)
+        return str(_no_gate_refusal(asked, "fleet.call:shop:pay").details["where"])
 
     assert "at the exchange or the bank" in where("orders.change")
-    assert "adds an ApprovalRule" in where("fleet.call")
+    assert "at the exchange or the bank" in where("fleet.call", pays="yes")
+    called = {"effect": "destructive", "pays": True, "built_in_rule": False}
+    assert "at the exchange" in where("workflows.create", inner=json.dumps(called))
+    called["built_in_rule"] = True  # the rule of the operation itself is missing
+    asked = where("grave.op", inner=json.dumps(called))
+    for text in (asked, where("fleet.call")):
+        assert "rule for fleet.call:shop:pay with approvals.rules.set" in text
 
 
 @pytest.mark.parametrize(

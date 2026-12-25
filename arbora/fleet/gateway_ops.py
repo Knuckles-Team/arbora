@@ -1057,7 +1057,12 @@ class FleetGateway:
                 server, tool, effect, params.get("arguments")
             ),
             free_in_run=stops,
-            pays=self._asked_calls.pays(server, tool, params.get("arguments")),
+            pays=self._asked_calls.pays(
+                server,
+                tool,
+                params.get("arguments"),
+                self._declared(server, tool, descriptor)[0],
+            ),
             only_a_person=self._asked_calls.only_a_person(
                 server,
                 tool,
@@ -1070,14 +1075,20 @@ class FleetGateway:
         self, server: str, tool: str, descriptor: AdmittedTool, arguments: Any
     ) -> tuple[Effect, Confirm, PrincipalRule]:
         """What the call counts as: the declared effect, or more where a person is asked."""
-        declared = annotation_effect(
+        declared = self._declared(server, tool, descriptor)
+        return self._asked_calls.judged(server, tool, declared, arguments)
+
+    def _declared(
+        self, server: str, tool: str, descriptor: AdmittedTool
+    ) -> tuple[Effect, Confirm, PrincipalRule]:
+        """What the tool itself says that a call does."""
+        return annotation_effect(
             descriptor.annotations,
             override=descriptor.effect_override,
             confirming=self._confirming_tools.needs_confirmation(
                 server, tool, descriptor
             ),
         )
-        return self._asked_calls.judged(server, tool, declared, arguments)
 
     async def _admitted_tool(self, caller: Any, server: str, tool: str) -> AdmittedTool:
         if "mcp:delegate" not in caller.effective_scopes:
@@ -1214,6 +1225,7 @@ def compose_fleet_gateway(
     policy_check: PolicyCheck,
     service_call: ServiceCall | None = None,
     always_ask: Callable[[str], str] = lambda _server: "",
+    payment_server: Callable[[str], bool] = lambda _server: False,
 ) -> FleetGateway:
     """Assemble the only supported caller-credential fleet boundary.
 
@@ -1229,7 +1241,7 @@ def compose_fleet_gateway(
         policy_check=policy_check,
         delegated_call=oauth_delegated_call_for_mux(mux),
         confirming_tools=mux.fleet.confirming_tools,
-        asked_calls=AskedCalls(always_ask, mux.fleet.declarations),
+        asked_calls=AskedCalls(always_ask, mux.fleet.declarations, payment_server),
         catalog_ops=ops,
         # Static child credentials stay unavailable until an owner-stamped,
         # typed service-child adapter is explicitly supplied.

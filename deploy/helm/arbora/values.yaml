@@ -82,6 +82,9 @@ fleet:
   # shows. all: a person approves each call, reads too. changes: each call that the tool
   # does not declare as a read. For example {"<secret store>": all, "<hosts>": changes}.
   alwaysAsk: {}
+  # Servers that move money and do not say so themselves, by registered name. Each call
+  # to them that is no read asks a signed-in person with a second factor.
+  paymentServers: []
 
 policy:
   eunomia:

@@ -805,6 +805,11 @@ class ArboraConfig(BaseModel):
         alias="FLEET_ALWAYS_ASK",
         description='Servers that administer access, secrets or hosts, by registered name (ARBORA-OPS-R918.28), for example ``{"<server>": "all"}``. ``all``: a person approves each call, reads too. ``changes``: each call that the tool does not declare as a read. A stored approval rule decides who approves and never lifts the question.',
     )
+    fleet_payment_servers: list[str] = Field(
+        default_factory=lambda: [],
+        alias="FLEET_PAYMENT_SERVERS",
+        description="Servers that move money, by registered name (ARBORA-OPS-R918.61). arbora knows most of them by what they declare; name one here that declares nothing. Each call to it that is no read counts as a payment: a signed-in person approves it with a second factor, and without sign-in it is refused.",
+    )
     capability_providers: dict[str, str] = Field(
         default_factory=lambda: {},
         alias="CAPABILITY_PROVIDERS",

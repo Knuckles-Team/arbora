@@ -1,11 +1,12 @@
 """One judgement of what pays, at every place that treats money apart (R918.61).
 
-A payment of a connector is an ordinary connector call by its operation. Each test asks for
-one that a stored rule covers; without a rule it is refused anyway.
+A payment of a connector is an ordinary connector call by its operation. The tests ask for
+one that a stored rule covers, or that has the built-in one.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 from dataclasses import replace
 from types import SimpleNamespace
@@ -21,7 +22,12 @@ from arbora.api.invoke.plan import (
     deciding_gate,
     is_run_question,
 )
+from arbora.api.registry import Confirm, Effect
+from arbora.fleet import release_proof
+from arbora.fleet.asked_calls import AskedCalls
+from arbora.fleet.declarations import Declarations
 from arbora.fleet.gateway_ops import AdmittedTool, ConfirmingTools, FleetGateway
+from tests.api._support import make_verified_caller
 from tests.api.test_bypass_approvals import Mode
 from tests.api.test_inner_calls import CALL, CREATE
 from tests.api.test_single_person_approvals import (
@@ -160,3 +166,106 @@ async def test_the_gateway_says_of_a_connector_tool_whether_it_pays(
     caller = SimpleNamespace(effective_scopes=scopes, session=object(), direct=True)
     asked = {"server": "s", "tool": tool, "arguments": {}}
     assert (await gateway.effect(None, asked, caller)).pays is pays
+
+
+#: One call for each reason to count as a payment that a person decides.
+KINDS: dict[str, tuple[str, dict[str, Any]]] = {
+    "a word": ("buy_credits", {}),
+    "a read that pays": ("create_payment_link", {}),
+    "the pack": ("send", {}),
+    "the reviewed table": ("erpnext_submit_salary_slips", {}),
+    "a raw request": ("api_request", {"method": "POST", "path": "/v1/payouts"}),
+    "a payment system": ("update_customer_address", {"city": "Rome"}),
+}
+_READS = frozenset({"create_payment_link"})
+
+
+async def _judged_by_the_gateway(kind: str, monkeypatch: pytest.MonkeyPatch) -> Any:
+    """What the real gateway says of the call at a server that also sends money."""
+    tool, arguments = KINDS[kind]
+    held = Declarations()
+    held.take_over(
+        "shop",
+        deployed=object(),
+        declaration={"connector": "shop"},
+        effects={tool: "irreversible", "emerald_payments_send": "irreversible"},
+        consequences={"send": ("money",)},
+        evidence="evidence:1",
+    )
+    monkeypatch.setattr(release_proof, "proven_evidence", lambda _: "evidence:1")
+
+    async def descriptor(*_asked: Any) -> AdmittedTool:
+        hints = {"readOnlyHint": tool in _READS, "destructiveHint": False}
+        return AdmittedTool(hints, None, frozenset(), "caller")
+
+    async def allowed(*_asked: Any, **_more: Any) -> None:
+        return None
+
+    gateway = FleetGateway(
+        tool_for=allowed,
+        policy_check=allowed,
+        delegated_call=allowed,
+        confirming_tools=ConfirmingTools(),
+        asked_calls=AskedCalls(lambda _server: "", held),
+    )
+    monkeypatch.setattr(gateway, "_admitted_tool", descriptor)
+    params = {"server": "shop", "tool": tool, "arguments": arguments}
+    return await gateway.effect(None, params, make_verified_caller("mcp:delegate")())
+
+
+async def _asked_of_a_person(kind: str, monkeypatch: pytest.MonkeyPatch) -> Door:
+    judged = await _judged_by_the_gateway(kind, monkeypatch)
+    assert (judged.effect, judged.confirm) == (Effect.DESTRUCTIVE, Confirm.PLAN)
+    # A person can be asked without a stored rule, and only a person.
+    assert (judged.built_in_rule, judged.only_a_person, judged.pays) == (True,) * 3
+    door = await _asked({"pays": "yes" * judged.pays})
+    assert deciding_gate(door.binding, door.gate).money is True
+    assert is_payment(door.item["grant"]) is True
+    return door
+
+
+@pytest.mark.parametrize("kind", KINDS)
+async def test_the_one_person_of_an_installation_decides_each_kind_of_payment(
+    kind: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    door = await _asked_of_a_person(kind, monkeypatch)
+    for mfa_at_ms in (None, NOW - 24 * 3_600_000):
+        refused = await _refused(door, "person:one", mfa_at_ms=mfa_at_ms)
+        assert refused.details["reason"] == "second_factor_too_old"
+    assert (await door.confirm(own=True)).code == "APPROVAL_REQUIRED"
+    assert (await door.decide("person:one"))["changed"] is True
+    assert await door.confirm() is None
+
+
+@pytest.mark.parametrize("kind", KINDS)
+async def test_no_kind_of_payment_is_decided_without_sign_in(
+    kind: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    door = await _asked_of_a_person(kind, monkeypatch)
+    move = door.leases.by("person:one").transition
+    for standing in (PersonStanding.LOCAL, PersonStanding.PROGRAM):
+        person = ConfirmingPerson(frozenset(), NOW, move, standing)
+        told = await door.store.consume(
+            door.ref, door.binding, gate=door.gate, person=person
+        )
+        assert told is not None and told.code == "APPROVAL_REQUIRED"
+    assert door.item["status"] == "active"
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_no_kind_of_payment_is_covered_by_the_bypass(
+    kind: str, tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    judged = asyncio.run(_judged_by_the_gateway(kind, monkeypatch))
+    mode = Mode(tmp_path / "bypass")
+    mode.on()
+    try:
+        # Each of the two facts holds the call by itself.
+        for pays, person in ((judged.pays, False), (False, judged.only_a_person)):
+            mode.host.pays, mode.host.only_a_person = pays, person
+            ref = mode.host.planned("fleet.call", CALL)
+            waits = mode.host.confirm("fleet.call", CALL, ref)
+            assert waits.code == "APPROVAL_REQUIRED"
+        assert mode.sent == 0
+    finally:
+        mode.off()

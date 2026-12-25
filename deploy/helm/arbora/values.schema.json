@@ -134,6 +134,11 @@
     "fleet": {
       "type": "object",
       "properties": {
+        "paymentServers": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "uniqueItems": true
+        },
         "alwaysAsk": {
           "type": "object",
           "additionalProperties": {

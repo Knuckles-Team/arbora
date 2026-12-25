@@ -9,16 +9,23 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from typing import Any
+from urllib.parse import unquote
 
 __all__ = [
+    "changes_by_arguments",
+    "carries_spending",
     "choices_in",
     "has_other_sense",
     "is_open_batch",
+    "may_name_spending",
     "named_as_batch",
     "named_as_general",
     "named_as_spending",
+    "only_looks",
+    "passes_on",
+    "reads_and_spends",
 ]
 
 
@@ -33,7 +40,8 @@ _SPENDING = _set(
     "reload prepaid billing bill invoice invoices renew renews renewal renewals autorenew "
     "subscribe subscription subscriptions transfer transfers withdraw withdrawal "
     "withdrawals deposit deposits swap swaps stake staking refund refunds bid bids donate "
-    "donation donations spend spending seat seats sell sells selling autopay payroll "
+    "donation donations disburse disbursement disbursements remit remittance settle "
+    "settlement settlements lend borrow spend spending seat seats sell sells selling autopay payroll "
     "kaufen kauf bestellen bezahlen zahlen abo abonnement verlaengern ueberweisen aufladen"
 )
 #: One of the first with one of the second.
@@ -64,7 +72,18 @@ _PAIRS = (
     (_set("bridge"), _set("token tokens")),
     (_set("accept"), _set("quote quotes offer offers")),
     (_set("sign"), _set("contract contracts")),
-    (_set("open"), _set("position positions")),
+    (_set("open close increase reduce"), _set("position positions")),
+    (_set("open close"), _set("long short")),
+    (_set("confirm capture finalize authorize create"), _set("intent intents")),
+    (
+        _set("convert"),
+        _set("fund funds money currency currencies coin coins crypto"),
+    ),
+    (_set("send give"), _set("tip tips")),
+    (_set("redeem"), _set("gift card cards voucher vouchers coupon coupons")),
+    (_set("boost"), _set("post posts ad ads campaign campaigns")),
+    (_set("create resize"), _set("droplet droplets")),
+    (_set("resize"), _set("instance instances")),
     (_set("approve"), _set("allowance allowances")),
     (_set("reserve"), _set("instance instances")),
     (_set("upgrade"), _set("account accounts plan plans tier status membership")),
@@ -78,6 +97,37 @@ _PAIRS = (
         ),
     ),
 )
+#: In this order: a currency exchange rate is a number.
+_EXCHANGES = re.compile(
+    r"\bexchange (?:funds?|money|coins?|crypto|currency|currencies)\b"
+)
+#: What a name does. A tool that calls itself a read and is named after spending is
+#: believed only when it looks at something.
+_LOOKS = _set(
+    "list lists get gets read search find show describe fetch count view check query "
+    "lookup export preview estimate quote history status report reports stats statistics "
+    "summary validate details info download inspect retrieve browse compare analyze "
+    "calculate simulate backtest overview metrics forecast track monitor insight total signal signals"
+)
+_ACTS = _set(
+    "create make add set update change edit modify send submit buy rebuy repurchase sell "
+    "pay withdraw donate subscribe execute place confirm capture authorize "
+    "finalize convert disburse remit settle lend borrow redeem claim open close raise "
+    "increase upgrade mint bridge extend renew cancel delete remove issue approve accept "
+    "sign start launch resize boost apply run process trigger fund load topup recharge"
+)
+#: As often the thing as the act, so they count only where nothing is looked at.
+_ACT_OR_THING = _set(
+    "purchase order charge transfer refund checkout swap stake bid deposit"
+)
+#: What a name ends in that only shows something: ``upgrade_status``, ``order_book``.
+_SHOWN = _set("status history details info report reports stats statistics summary")
+_SHOWN_THING = _set("mode limit limits feature features book") | _SHOWN
+#: The looks that a name begins with, and the words that decide what a name begins with.
+_SHOWS = _set("list get read search find show describe fetch count view lookup status")
+_TELLING = _SHOWS | _ACTS | _ACT_OR_THING | _SPENDING
+#: ``get_or_create`` does both.
+_JOINS = _set("and or then")
 #: A tool whose arguments decide what it does.
 _GENERAL = _set(
     "raw graphql shell bash powershell terminal ssh exec execute eval command commands cmd "
@@ -93,8 +143,35 @@ _GENERAL_PHRASE = re.compile(
     r"|send (?:\w+ )?request|terraform (?:apply|destroy)|playbook (?:apply|run)"
     r"|(?:run|trigger) (?:\w+ )?(?:jobs?|pipelines?)|start pipelines?"
     r"|helm (?:install|upgrade)|docker run|lambda invoke|sparql update"
-    r"|fetch (?:\w+ )?urls?|type text)\b"
+    r"|fetch (?:\w+ )?urls?(?! metadata)|type text|graph ql"
+    r"|send (?:json|raw|body|payload|http))\b"
 )
+#: A tool of such a name sends what its arguments hold when they name an address too.
+_SENDS = _set(
+    "send post put patch request call submit forward relay dispatch http rest"
+)
+_ADDRESS = _set("path url uri endpoint route")
+_CONTENT = _set("method json data body payload params query headers")
+#: What says which kind of thing a call for anything is about.
+_TELLS = (
+    _ADDRESS
+    | _set("doctype documenttype method fieldname sourcename action operation")
+    | _set(
+        "sql query statement statements mutation document command script code cypher"
+    )
+)
+#: Documents and fields that book money and do not say so by a word of spending.
+_BOOKINGS = (
+    (
+        _set("journal ledger payment bank"),
+        _set("entry entries transaction transactions"),
+    ),
+    (_set("salary"), _set("slip slips structure structures component")),
+    (_set("expense"), _set("claim claims")),
+)
+_METHOD = _set("method verb httpmethod requestmethod")
+_CHANGING = _set("post put patch delete")
+_VERBS = _CHANGING | _set("get head options")
 #: One call for many things. It is general only when those are other calls.
 _BATCH = _set("batch bulk composite")
 #: What such a name says of other calls; any other word names the kind of thing.
@@ -115,7 +192,7 @@ _CHOOSES = _set(
 )
 #: Deeper than this nobody reads the arguments, so they count as spending.
 _DEPTH = 5
-_TOO_DEEP = "pay"
+_TOO_DEEP = "pay: too deep to read"
 #: Arguments that may hold the real ones as one text.
 _HOLDS_JSON = ("json", "params", "arguments", "args", "payload", "input", "body")
 #: Reviewed tools of our own connectors that move no money and have such a word for
@@ -137,8 +214,6 @@ _OTHER_SENSE = frozenset(
         "dlp_cloud_reorder",
         "edge_update_rate_limit_rule",
         "firefly_iii_delete_bill",
-        "firefly_iii_get_bill",
-        "firefly_iii_get_subscriptions_ac",
         "firefly_iii_insight_expense_bill",
         "firefly_iii_insight_expense_no_bill",
         "firefly_iii_insight_transfer_category",
@@ -147,12 +222,6 @@ _OTHER_SENSE = frozenset(
         "firefly_iii_insight_transfer_tag",
         "firefly_iii_insight_transfer_total",
         "firefly_iii_insight_transfers",
-        "firefly_iii_list_attachment_by_bill",
-        "firefly_iii_list_bill",
-        "firefly_iii_list_bill_by_currency",
-        "firefly_iii_list_bill_by_object_group",
-        "firefly_iii_list_rule_by_bill",
-        "firefly_iii_list_transaction_by_bill",
         "firefly_iii_store_bill",
         "firefly_iii_update_bill",
         "firefly_iii_update_budget",
@@ -171,8 +240,6 @@ _OTHER_SENSE = frozenset(
         "mattermost_update_sidebar_category_order_for_team_for_user",
         "microsoft_create_subscription",
         "microsoft_delete_subscription",
-        "microsoft_get_subscription",
-        "microsoft_list_subscriptions",
         "microsoft_update_subscription",
         "onetrust_request_bulk_add_domain_using_post",
         "onetrust_withdraw_preferences_api_using_delete",
@@ -191,14 +258,8 @@ _OTHER_SENSE = frozenset(
         "radarr_put_delayprofile_reorder_id",
         "rm_merge_queue_withdraw",
         "seerr_delete_user_id_push_subscription_endpoint",
-        "seerr_get_user_id_push_subscription_endpoint",
-        "seerr_get_user_id_push_subscriptions",
         "seerr_post_user_register_push_subscription",
-        "servicenow_get_activity_subscriptions",
         "sonarr_put_delayprofile_reorder_id",
-        "vaultwarden_get_billing_metadata",
-        "vaultwarden_get_billing_warnings",
-        "vaultwarden_get_self_host_billing_metadata",
     }
 )
 
@@ -220,8 +281,62 @@ def _pairs(
 
 
 def _spends(text: str) -> bool:
-    words = _words(text)
-    return bool(words & _SPENDING) or _pairs(words, _PAIRS)
+    words = _words(text) - _said_of_the_thing(text)
+    return any((words & _SPENDING, _pairs(words, _PAIRS), _exchanges(text)))
+
+
+def _exchanges(text: str) -> bool:
+    return _EXCHANGES.search(_spaced(text)) is not None
+
+
+def only_looks(tool: str) -> bool:
+    """Whether the name says that the tool only shows something: ``list_payments``.
+
+    The first word that says anything has to be a look, and no word may be an act.
+    """
+    said_of_it = _said_of_the_thing(tool)
+    words = [word for word in _spaced(tool).split() if word not in said_of_it]
+    first = [word for word in words if word in _TELLING][:1]
+    return not _SHOWS.isdisjoint(first) and (_ACTS | _JOINS).isdisjoint(words)
+
+
+def _said_of_the_thing(text: str) -> frozenset[str]:
+    """``open`` behind a look says how the thing is: ``list_open_positions``."""
+    before = _spaced(text).partition("open")[0]
+    return {True: frozenset(), False: _set("open")}[_LOOKS.isdisjoint(before.split())]
+
+
+def _acts(text: str, looks: bool) -> bool:
+    """Whether the name is that of an act; ``looks`` when a word near it only looks."""
+    words = _spaced(text).split()
+    if not _SHOWN.isdisjoint(words[-1:]) and _JOINS.isdisjoint(words):
+        return False
+    alone = (
+        not looks
+        and not _ACT_OR_THING.isdisjoint(words)
+        and _SHOWN_THING.isdisjoint(words[-1:])
+    )
+    return alone or any(_begins_an_act(words, at) for at in range(len(words)))
+
+
+def _begins_an_act(words: Sequence[str], at: int) -> bool:
+    before = words[:at]
+    looked_at = not _LOOKS.isdisjoint(before) and _JOINS.isdisjoint(before[-1:])
+    return words[at] in _ACTS and not looked_at
+
+
+def reads_and_spends(tool: str, arguments: Any) -> bool:
+    """Whether a tool that calls itself a read is named after an act of spending.
+
+    ``list_payments`` is believed, ``create_payment`` is not. What a read is asked for
+    counts in the same way; arguments that are too deep to read are its search.
+    """
+    looks = not _LOOKS.isdisjoint(_words(tool))
+    chosen = set(_chosen(arguments, _DEPTH, False)) - {_TOO_DEEP}
+    return any(
+        _spends(text) and _acts(text, looks or not _LOOKS.isdisjoint(_words(text)))
+        for text in (tool, *chosen)
+    )
 
 
 def _parts(value: Any) -> list[tuple[str, Any]]:
@@ -271,7 +386,8 @@ def named_as_spending(tool: str, arguments: Any) -> bool:
     That is a purchase, a transfer, credits, a subscription, a renewal, a bill, or a higher
     limit for spending.
     """
-    return _spends(tool) or any(map(_spends, _chosen(arguments, _DEPTH, False)))
+    name = {True: "", False: tool}[only_looks(tool)]
+    return any(map(_spends, (name, *_chosen(arguments, _DEPTH, False))))
 
 
 def has_other_sense(tool: str) -> bool:
@@ -287,6 +403,71 @@ def named_as_general(tool: str) -> bool:
     """Whether the tool passes on what its arguments say: a raw request, a command, SQL."""
     spaced = _spaced(tool)
     return bool(_set(spaced) & _GENERAL or _GENERAL_PHRASE.search(spaced))
+
+
+def passes_on(tool: str, arguments: Any) -> bool:
+    """Whether the call sends what its arguments say to the address that they name."""
+    if named_as_general(tool):
+        return True
+    keys = {_plain(key) for key, _item in _parts(arguments)}
+    sends = not _SENDS.isdisjoint(_words(tool))
+    return sends and not (keys.isdisjoint(_ADDRESS) or keys.isdisjoint(_CONTENT))
+
+
+def _plain(key: str) -> str:
+    return re.sub(r"[^a-z]", "", key.lower())
+
+
+def _texts(value: Any, depth: int, key: str = "") -> Iterator[tuple[str, str]]:
+    """Each text of the arguments with the name that it stands under."""
+    given = _opened(value)
+    if isinstance(given, str):
+        yield _plain(key), given
+    for name, item in _parts(given) if depth else ():
+        yield from _texts(item, depth - 1, name or key)
+
+
+def _opened(value: Any) -> Any:
+    """What stands in a JSON text, whatever the argument is called."""
+    if not isinstance(value, str) or not value.lstrip().startswith(("{", "[")):
+        return value
+    return _read("json", value)
+
+
+def _is_mutation(text: str) -> bool:
+    return re.search(r"\bmutation\b", text) is not None
+
+
+def changes_by_arguments(tool: str, arguments: Any) -> bool:
+    """Whether a call that passes something on changes something, whatever it declares."""
+    return passes_on(tool, arguments) and any(
+        (key in _METHOD and text.strip().lower() in _CHANGING) or _is_mutation(text)
+        for key, text in _texts(arguments, _DEPTH)
+    )
+
+
+def carries_spending(tool: str, arguments: Any) -> bool:
+    """Whether the address or the mutation that the call passes on is about spending."""
+    return passes_on(tool, arguments) and any(
+        (key in _ADDRESS or _is_mutation(text)) and _spends(text)
+        for key, text in _texts(arguments, _DEPTH)
+    )
+
+
+def may_name_spending(tool: str, arguments: Any) -> bool:
+    """Whether a call that can do anything names a payment, or does not say what it does.
+
+    The kind of the document, the method, the address and the statement tell it. Where
+    none of them can be read the call may be a payment.
+    """
+    said = (text for key, text in _texts(arguments, _DEPTH) if key in _TELLS)
+    told = [text for text in said if text.strip().lower() not in _VERBS]
+    hidden = not told or _TOO_DEEP in _chosen(arguments, _DEPTH, False)
+    return hidden or any(_books(unquote(text)) for text in told)
+
+
+def _books(text: str) -> bool:
+    return _spends(text) or _pairs(_words(text), _BOOKINGS)
 
 
 def named_as_batch(tool: str) -> bool:

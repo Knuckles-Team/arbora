@@ -36,6 +36,9 @@ data:
   {{- with .Values.fleet.alwaysAsk }}
   FLEET_ALWAYS_ASK: {{ . | toJson | quote }}
   {{- end }}
+  {{- with .Values.fleet.paymentServers }}
+  FLEET_PAYMENT_SERVERS: {{ . | toJson | quote }}
+  {{- end }}
   {{- with .Values.identityBroker.clientId }}
   IDENTITY_BROKER_CLIENT_ID: {{ . | quote }}
   {{- end }}

@@ -19,7 +19,7 @@ from contextlib import contextmanager
 from typing import Any
 
 from arbora.api.mcp.discovery import not_ready_detail
-from arbora.fleet.listed_servers import always_ask
+from arbora.fleet.listed_servers import always_ask, is_payment_server
 
 __all__ = [
     "LateFleetGateway",
@@ -378,6 +378,7 @@ def bind_fleet_gateway(
         mux=mux,
         policy_check=policy_check,
         always_ask=lambda server: always_ask(server, services.config),
+        payment_server=lambda server: is_payment_server(server, services.config),
     )
     mux.tasks.refusal_of = ops.server_refusal
     late.bind(gateway, ops, reader)

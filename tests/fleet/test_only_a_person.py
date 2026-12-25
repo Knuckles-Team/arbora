@@ -207,7 +207,10 @@ def test_no_tool_of_the_money_list_is_left_to_the_bypass(tool: str) -> None:
 def test_a_tool_that_destroys_is_covered_when_its_accepted_pack_rules_money_out(
     destroys: bool, said: tuple[str, ...] | None, waits: bool
 ) -> None:
-    held = _declared(said={} if said is None else {"delete_note": said})
+    held = _declared(
+        effects={"delete_note": "irreversible"},
+        said={} if said is None else {"delete_note": said},
+    )
     assert _asks(held=held, destroys=destroys) is waits
     held.forget(OWN)
     assert held.consequences_of(OWN, "delete_note") is None
@@ -244,8 +247,9 @@ def test_a_plain_write_named_after_spending_asks_with_and_without_the_bypass(
     calls = AskedCalls(lambda _: "", held)
     judged = calls.judged(OWN, tool, (Effect.WRITE, Confirm.NONE, PrincipalRule.ANY))
     assert judged[:2] == (Effect.DESTRUCTIVE, Confirm.PLAN)
+    # Calling itself a read does not help (R918.61).
     reads = (Effect.READ, Confirm.NONE, PrincipalRule.ANY)
-    assert calls.judged(OWN, tool, reads) == reads
+    assert calls.judged(OWN, tool, reads) == judged
 
 
 @pytest.mark.parametrize(("action", "waits"), [("rename", False), ("buyCredits", True)])
