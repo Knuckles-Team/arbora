@@ -38,11 +38,13 @@ async def delivered_pack(
     """The finished pack of this release; ``None`` when the release has none.
 
     Raises:
-        DeliveredPackError: ``PACK_DIGEST_MISMATCH``, ``PACK_NOT_DELIVERED``, or the
-            fault of a file that is no pack.
+        DeliveredPackError: ``PACK_DIGEST_MISMATCH``, ``PACK_NOT_DELIVERED``,
+            ``PACK_NOT_RECORDED`` for a pack that the proven release does not name, or
+            the fault of a file that is no pack.
     """
     wanted = next((pin for pin in pins if pin.startswith(PACK_PIN)), "")
     if not wanted:
+        await _refuse_unnamed(session, pins)
         return None
     document = await _served(connector, session) or await wheel()
     if document is None:
@@ -54,13 +56,29 @@ async def delivered_pack(
     return pack_named(read_pack_document(document).pack, connector)
 
 
+async def _refuse_unnamed(session: Any, pins: Collection[str]) -> None:
+    """Refuse a pack that the server brings and its proven release does not name."""
+    if pins and await _file(session) is not None:
+        raise DeliveredPackError(
+            "PACK_NOT_RECORDED", "the release does not name the pack that it brings"
+        )
+
+
 async def _served(connector: str, session: Any) -> bytes | None:
     """The document as the connector serves it; ``None`` when it gives nothing."""
+    packed = await _file(session)
+    if packed is None:
+        logger.warning("%s does not give the pack of its release", connector)
+        return None
+    return read_pack_file(packed)
+
+
+async def _file(session: Any) -> bytes | None:
     from mcp.shared.exceptions import MCPError
 
     try:
-        packed = await session.read_resource_bytes(PACK_URI, MAX_FILE_BYTES)
+        packed: bytes = await session.read_resource_bytes(PACK_URI, MAX_FILE_BYTES)
     except (McpTransportError, MCPError) as fault:
-        logger.warning("%s does not give its pack: %s", connector, fault)
+        logger.debug("the server gives no pack: %s", fault)
         return None
-    return read_pack_file(packed)
+    return packed

@@ -6,6 +6,8 @@
 
 - Arbora serves while it still publishes its decision schemas, deployment library and built-in agents. `/health/ready` names in `publications` how many are open. What needs one of them says that it is not ready yet. A failed publication is tried again until it succeeds.
 - Arbora takes the finished pack that a connector release brings along, with one request, and checks it against the release. A pack with another digest is refused by name. A connector whose release has no pack is read as before.
+- Arbora refuses the pack of a connector whose wheel declares another connector (`PACK_OWNER_MISMATCH`), and a pack that
+  a recorded release does not name (`PACK_NOT_RECORDED`).
 - A start with an unchanged fleet lists no component again. Arbora keeps the list by connector and asks the engine once which packs have changed. A call is always judged by the engine's own record of the tool, never by the kept list.
 - `fleet.servers` shows `not_confirmed` for a connector whose pack this start has not compared with the engine yet. Its tools can be called in the meantime. A start compares all connectors with one answer of the engine and writes nothing when nothing changed.
 - An administrator who signs in with a provider confirms changes of the whole installation, for example a setting, a role or a backup, by signing in again there. This needs the claim `auth_time` and the address `/auth/fresh/callback` at the provider. `ARBORA_CONFIRM_ACR` and `ARBORA_CONFIRM_AMR` demand a certain method.

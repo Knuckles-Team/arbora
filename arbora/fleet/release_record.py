@@ -172,6 +172,14 @@ def _wheel_metadata(wheel: Path) -> str:
     raise ReleaseRecordRefused("RELEASE_WHEEL_INVALID")
 
 
+def _pack_pins(wheel: Path) -> Any:
+    """The digest of the wheel's pack; a pack at fault refuses under its own code."""
+    try:
+        return wheel_pack_pins(wheel)
+    except DeliveredPackError as fault:
+        raise ReleaseRecordRefused(fault.code) from None
+
+
 def _normalised(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
@@ -491,8 +499,8 @@ class ReleaseRecorder:
             try:
                 evidence = wheel_release_evidence(wheel)
                 source = source_commit(_wheel_metadata(wheel), release.published_at)
-                pack_pins = await asyncio.to_thread(wheel_pack_pins, wheel)
-            except (ReleaseDigestError, DeliveredPackError):
+                pack_pins = await asyncio.to_thread(_pack_pins, wheel)
+            except ReleaseDigestError:
                 raise ReleaseRecordRefused("RELEASE_WHEEL_INVALID") from None
         key = (_normalised(served.distribution), served.version)
         if (_normalised(evidence.distribution), evidence.version) != key:

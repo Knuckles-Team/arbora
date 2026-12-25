@@ -88,7 +88,13 @@ async def test_the_wheel_gives_the_pack_that_the_server_does_not_give() -> None:
 
 async def test_a_release_without_a_pack_is_read_from_the_server() -> None:
     wheel = _Wheel()
-    assert await _take(_server(), {"sha256:" + "0" * 64}, wheel) is None
+    pins = {"sha256:" + "0" * 64}
+    assert await _take(_server(), pins, wheel) is None
+    # Nothing is proven about a server without a release, so its pack is not taken.
+    served = _server(pack_file(await _document()))
+    assert await _take(served, (), wheel) is None
+    with pytest.raises(DeliveredPackError, match="PACK_NOT_RECORDED"):
+        await _take(served, pins, wheel)
     assert wheel.asked == 0
 
 
@@ -129,25 +135,64 @@ def test_the_refusal_keeps_its_name_in_the_report() -> None:
     assert state == ("pack_refused", "PACK_DIGEST_MISMATCH")
 
 
-async def test_the_recorder_reads_the_pack_out_of_the_published_wheel(
-    monkeypatch: Any, tmp_path: Any
-) -> None:
+def _published(document: bytes, connector: str) -> Any:
+    """An index whose one wheel declares ``connector`` and brings the pack."""
+    import base64
+    import hashlib
     import zipfile
 
-    from arbora.fleet.release_record import PackageIndex, ReleaseRecorder
+    from arbora.fleet.release_record import PackageIndex
 
-    document = await _document()
+    about, source = "demo-1.0.0.dist-info", "https://source.example.test/demo"
+    entry = f"[scion_sdk.connector]\n{connector} = demo:connector\n"
+    metadata = (
+        "Metadata-Version: 2.1\nName: demo\nVersion: 1.0.0\n"
+        f"Project-URL: Source, {source}\n"
+        f"Project-URL: Commit, {source}/commit/{'a' * 40}\n"
+    )
+    files = {
+        "demo/connector_pack.gz": pack_file(document),
+        f"{about}/entry_points.txt": entry.encode(),
+        f"{about}/METADATA": metadata.encode(),
+    }
+    record = f"{about}/RECORD,,\n"
+    for name, data in files.items():
+        digest = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).decode()
+        record += f"{name},sha256={digest.rstrip('=')},{len(data)}\n"
+    files[f"{about}/RECORD"] = record.encode()
 
     class Index(PackageIndex):
         async def release(self, distribution: str, version: str) -> Any:
-            return (distribution, version)
+            return SimpleNamespace(name=(distribution, version), published_at=1)
 
         async def download_wheel(self, release: Any, target: Any) -> None:
-            assert release == ("demo", "1.0.0")
+            assert release.name == ("demo", "1.0.0")
             with zipfile.ZipFile(target, "w") as wheel:
-                wheel.writestr("demo/connector_pack.gz", pack_file(document))
+                for name, data in files.items():
+                    wheel.writestr(name, data)
 
-    recorder = ReleaseRecorder(index=Index())
+    return Index()
+
+
+async def test_the_recorder_reads_the_pack_out_of_the_published_wheel() -> None:
+    from arbora.fleet.release_record import ReleaseRecorder
+
+    document = await _document()
+    recorder = ReleaseRecorder(index=_published(document, "demo-mcp"))
     served: Any = SimpleNamespace(distribution="demo", version="1.0.0")
     assert await recorder.pack_document(served) == document
     assert recorder.checked_digests(served) == frozenset()
+
+
+async def test_a_wheel_with_the_pack_of_another_connector_is_refused_by_name() -> None:
+    from arbora.fleet import release_record
+
+    recorder = release_record.ReleaseRecorder(
+        index=_published(await _document(), "other-mcp")
+    )
+    served: Any = SimpleNamespace(distribution="demo", version="1.0.0")
+    with pytest.raises(DeliveredPackError, match="PACK_OWNER_MISMATCH"):
+        await recorder.pack_document(served)
+    with pytest.raises(release_record.ReleaseRecordRefused) as refused:
+        await recorder._published(served)
+    assert refused.value.code == "PACK_OWNER_MISMATCH"
