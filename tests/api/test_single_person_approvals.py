@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import time
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -18,7 +19,10 @@ import msgpack
 import pytest
 
 from arbora.access.approval_decision import principal_fingerprint
+from arbora.access.local_approval import LocalApprovalAuthority
+from arbora.api.invoke import pipeline_authority
 from arbora.api.invoke.approval_rules import default_rules, seed_default_rules
+from arbora.api.invoke.inner_calls import InnerPlan
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.invoke.pipeline_authority import _console_ready, approval_wait
 from arbora.api.invoke.plan import (
@@ -467,7 +471,6 @@ async def test_the_own_confirmation_never_stands_for_money_two_persons_or_a_deni
 
 def _held_call(door: Door, monkeypatch: pytest.MonkeyPatch, roles: Any) -> Any:
     """The call of the person who just confirmed the plan of ``door`` on the page."""
-    from arbora.api.invoke import pipeline_authority
     from arbora.api.invoke.steps import PlanConfirmation
 
     monkeypatch.setattr(time, "time", lambda: NOW / 1000)
@@ -530,6 +533,56 @@ async def test_a_plan_that_somebody_else_must_approve_stays_open(
     await door.decide("person:two")
     assert await approval_wait(_held_call(door, monkeypatch, (ROLE,))) is None
     assert await door.confirm() is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.spec("ARBORA-IDENTITY-R004.6")
+@pytest.mark.parametrize("way", ["page", "secret", "stdio"])
+@pytest.mark.parametrize(
+    ("effect", "inner", "undoable"),
+    [
+        ("write", "", True),
+        ("destructive", "", False),
+        ("admin", "", False),
+        ("write", "destructive", False),
+    ],
+)
+async def test_without_sign_in_only_the_page_confirms_what_can_not_be_undone(
+    monkeypatch: pytest.MonkeyPatch,
+    way: str,
+    effect: str,
+    inner: str,
+    undoable: bool,
+) -> None:
+    door = Door("fleet.call", effect, _gate(), {"anonymous": ()})
+    covered = InnerPlan(
+        "fleet.call", "t", inner, "d", "files", "wipe", only_a_person=False
+    )
+    text = covered.as_text() if inner else ""
+    door.binding = replace(door.binding, principal="anonymous", inner=text)
+    records = door.check.records
+    door.store._authority = LocalApprovalAuthority(None, records, key=b"k" * 32)
+    await door.propose()
+    call = _held_call(door, monkeypatch, ())
+    caller = _caller(credential_kind="none", local_way=way, principal="anonymous")
+    monkeypatch.setattr(pipeline_authority, "AnonymousCaller", SimpleNamespace)
+
+    async def gate(*_asked: Any) -> Any:
+        return door.gate  # which rules a covered call has is tested with the gates
+
+    monkeypatch.setattr(pipeline_authority, "_gate_now", gate)
+    held = SimpleNamespace(**{**vars(call.caller), **vars(caller)})
+    call = SimpleNamespace(**{**vars(call), "caller": held})
+    refused = await approval_wait(call)
+    if undoable or way == "page":
+        assert refused is None
+        return
+    assert refused is not None and refused.code == "APPROVAL_REQUIRED"
+    assert refused.details["reason"] == "approval_pending"
+    assert "arbora open" in refused.details["next_step"]
+    page = f"/console/approve/{approval_id_for(door.ref)}"
+    assert refused.details["console_url"] == page
+    assert door.item["status"] == "active" and not records.rows
 
 
 def _caller(**changes: Any) -> Any:

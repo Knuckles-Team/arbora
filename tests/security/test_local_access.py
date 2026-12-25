@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import os
 import stat
 import time
 from argparse import Namespace
+from pathlib import Path
 
 import pytest
 
@@ -25,6 +27,7 @@ pytestmark = pytest.mark.spec("ARBORA-IDENTITY-R004.1")
 PORT = 8000
 HOST = "127.0.0.1:8000"
 ORIGIN = "http://127.0.0.1:8000"
+ARBORA = Path(anonymous.__file__).parents[1]
 
 
 @pytest.fixture
@@ -444,3 +447,33 @@ def test_the_browser_is_never_given_the_code_as_an_argument(
     assert code in page and mode == 0o600
     assert not (directory / "open-8000.html").exists()
     holder.close()
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R004.6")
+async def test_the_secret_alone_opens_no_page_session(access):
+    """Else a program could make itself the page, and the page would prove nothing."""
+    secret = access.secret_path.read_text()
+    headers = {"origin": ORIGIN, "authorization": f"Bearer {secret}"}
+    for given in ({}, {"code": ""}, {"code": secret}, {"code": None}):
+        status, answer = await _exchange(headers, json.dumps(given).encode())
+        assert status in {401, 403} and "session" not in answer, given
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R004.6")
+def test_only_the_command_of_this_computer_makes_a_code():
+    """No operation, tool or route hands one out: only ``arbora open`` makes one."""
+    texts = {
+        path.relative_to(ARBORA).as_posix(): path.read_text(encoding="utf-8")
+        for path in ARBORA.rglob("*.py")
+    }
+    users = {
+        name
+        for name, text in texts.items()
+        if "issue_code" in text
+        for node in ast.walk(ast.parse(text))
+        if "issue_code" in {getattr(node, "id", ""), getattr(node, "attr", "")}
+    }
+    assert users == {"security/local_open.py"}
+    # The table of environment names lists the module; the command line runs it.
+    known = {"console.py", "core/environment_manifest.py"}
+    assert {name for name, text in texts.items() if "local_open" in text} == known

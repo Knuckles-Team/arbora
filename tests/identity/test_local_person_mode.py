@@ -167,20 +167,19 @@ def _admit(host: _Local, server: str) -> None:
     assert admitted["ok"] is True, f"{admitted}\n{host.logs()}"
 
 
-@pytest.mark.parametrize("page", [True, False], ids=["page", "secret"])
-def test_a_write_needs_only_its_confirmation(local: _Local, page: bool) -> None:
-    params, before = _write(f"own-{page}"), local.calls.count("write_note")
-    first = local.ask("fleet.call", params, page=page)
+def test_a_write_needs_only_its_confirmation(local: _Local) -> None:
+    params, before = _write("own"), local.calls.count("write_note")
+    first = local.ask("fleet.call", params)
     assert first["error"]["code"] == "CONFIRMATION_REQUIRED", first
     plan = first["error"]["details"]["plan_ref"]
-    other = local.ask("fleet.call", _write("changed"), plan, page=page)
+    other = local.ask("fleet.call", _write("changed"), plan)
     assert other["ok"] is False, other
     assert local.calls.count("write_note") == before
 
-    done = local.ask("fleet.call", params, plan, page=page)
+    done = local.ask("fleet.call", params, plan)
     assert done["ok"] is True, f"{done}\n{local.logs()}"
-    assert f"wrote:own-{page}" in json.dumps(done)
-    again = local.ask("fleet.call", params, plan, page=page)
+    assert "wrote:own" in json.dumps(done)
+    again = local.ask("fleet.call", params, plan)
     assert again["result"]["already_done"] is True, again
     assert local.calls.count("write_note") == before + 1
 
@@ -188,30 +187,97 @@ def test_a_write_needs_only_its_confirmation(local: _Local, page: bool) -> None:
     assert any("status=ok" in entry for entry in entries), entries
 
 
-@pytest.mark.spec("ARBORA-FLEET-R103.5")
-@pytest.mark.parametrize("page", [True, False], ids=["page", "secret"])
-def test_a_connector_believes_the_approval_of_the_local_person(
-    local: _Local, page: bool
-) -> None:
-    """The connector has no identity and no issuer; arbora signs the approved call."""
-    params = _wipe(f"/own-{page}")
+def test_a_program_still_makes_an_ordinary_write(local: _Local) -> None:
+    """What can be undone needs no click, also when a program confirms it."""
+    note = {"key": "by-a-program", "value": {"text": "kept"}, "scope": "principal"}
+    done = local.confirmed("memory.write", note, page=False)
+    assert done["ok"] is True, f"{done}\n{local.logs()}"
+
+
+def _held(local: _Local, params: dict[str, Any], **way: Any) -> str:
+    """The plan of a destructive call, once the started connector is known."""
     asked: list[dict[str, Any]] = []
 
     def known() -> bool:
-        asked.append(local.ask("fleet.call", params, page=page))
+        asked.append(local.ask("fleet.call", params, **way))
         return asked[-1]["error"]["code"] not in {"UNAVAILABLE", "UNKNOWN_TOOL"}
 
     _wait(known, timeout=120, what="the started connector")
     assert asked[-1]["error"]["code"] == "CONFIRMATION_REQUIRED", asked[-1]
-    plan = asked[-1]["error"]["details"]["plan_ref"]
-    before = local.wiped()
-    done = local.ask("fleet.call", params, plan, page=page)
+    return str(asked[-1]["error"]["details"]["plan_ref"])
+
+
+@pytest.mark.spec("ARBORA-FLEET-R103.5")
+def test_a_connector_believes_the_approval_of_the_local_person(local: _Local) -> None:
+    """The connector has no identity and no issuer; arbora signs the approved call."""
+    params = _wipe("/own")
+    plan, before = _held(local, params), local.wiped()
+    done = local.ask("fleet.call", params, plan)
     assert done["ok"] is True, f"{done}\n{local.logs()}"
-    assert local.wiped() == [*before, f"/own-{page}"]
-    again = local.ask("fleet.call", params, plan, page=page)
+    assert local.wiped() == [*before, "/own"]
+    again = local.ask("fleet.call", params, plan)
     assert again["result"]["already_done"] is True, again
-    assert local.wiped() == [*before, f"/own-{page}"]
+    assert local.wiped() == [*before, "/own"]
     assert '"nonce"' not in (Path(local.stack["root"]) / "arbora.log").read_text()
+
+
+def _over_mcp(local: _Local, params: dict[str, Any], plan: str = "") -> dict[str, Any]:
+    """The same call by an assistant that is connected with the local secret."""
+    from fastmcp import Client
+    from fastmcp.client.transports import StreamableHttpTransport
+
+    async def ask() -> Any:
+        door = StreamableHttpTransport(
+            f"{local.stack['url']}/mcp", headers=local.stack["proof"]
+        )
+        given: dict[str, Any] = {"op": "fleet.call", "params": params}
+        given["idempotency_key"] = f"key-{uuid.uuid4().hex}"
+        if plan:
+            given |= {"plan_ref": plan, "execute": True}
+        async with Client(door) as client:
+            answer = await client.call_tool("act", given, raise_on_error=False)
+            return answer.structured_content or answer.content[0].text
+
+    said = asyncio.run(ask())
+    return dict(json.loads(said) if isinstance(said, str) else said)
+
+
+@pytest.mark.parametrize("way", ["http", "mcp"])
+def test_a_program_never_confirms_what_can_not_be_undone(
+    local: _Local, way: str
+) -> None:
+    """It can be an agent: the person decides on the page, and then it asks once more."""
+    params = _wipe(f"/program-{way}")
+    plan, before = _held(local, params, page=False), local.wiped()
+
+    def again(given: dict[str, Any] = params) -> dict[str, Any]:
+        if way == "mcp":
+            return _over_mcp(local, given, plan)
+        return local.ask("fleet.call", given, plan, page=False)
+
+    for _ in range(2):
+        held = json.dumps(again())
+        assert "APPROVAL_REQUIRED" in held and "arbora open" in held, held
+        assert local.wiped() == before
+    item = re.search(r"action_approval:[A-Za-z0-9:_-]+", held)
+    assert item is not None, held
+    shown = json.dumps(local.ask("approvals.get", {"approval_id": item[0]}))
+    digest = re.search(r'"plan_digest": "([0-9a-f]{64})"', shown)
+    assert digest is not None, shown
+    decision = {"approval_id": item[0], "decision": "approved"}
+    decision |= {"plan_digest": digest[1], "reason": "It may go."}
+    refused = local.ask("approvals.decide", decision, page=False)
+    assert refused["ok"] is False and local.wiped() == before, refused
+    decided = local.ask("approvals.decide", decision)
+    assert decided["ok"] is True, f"{decided}\n{local.logs()}"
+
+    # The yes is for this call and no other one, and it counts once.
+    other = json.dumps(again(_wipe("/something-else")))
+    assert "PLAN_MISMATCH" in other and local.wiped() == before, other
+    done = json.dumps(again())
+    assert "APPROVAL_REQUIRED" not in done, f"{done}\n{local.logs()}"
+    again()
+    assert local.wiped() == [*before, f"/program-{way}"], done
 
 
 def _run(host: _Local, order: dict[str, Any]) -> str:
@@ -249,7 +315,7 @@ ASKED = {
     "ordinary": (
         "memory.write",
         {"key": "from-a-run", "value": {"text": "kept"}, "scope": "principal"},
-        '"version":1',
+        '"swapped":true',
     ),
     "destructive": ("fleet.call", _write("from-a-run"), "wrote:from-a-run"),
     "connector": ("fleet.call", _wipe("/from-a-run"), '"wiped":"/from-a-run"'),

@@ -16,10 +16,22 @@ from arbora.security.local_access import LocalAccess, issue_code
 PORT, ORIGIN = 8000, "http://127.0.0.1:8000"
 
 
+@pytest.mark.parametrize(
+    "act",
+    [
+        "fleet.tools.toggle",
+        # What decides about later calls: a program would open the door for itself.
+        "approvals.rules.set",
+        "approvals.rules.remove",
+        "policy.action_rules.remove",
+        "policy.update",
+        "fleet.server.admit",
+    ],
+)
 @pytest.mark.parametrize("way", ["page", "secret"])
 @pytest.mark.spec("ARBORA-OPS-R918.27")
 async def test_only_the_session_of_the_page_carries_out_a_personal_act(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Any, way: str
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any, way: str, act: str
 ) -> None:
     holder = LocalAccess(PORT, tmp_path / "access")
     monkeypatch.setattr(anonymous, "_ACTIVE_MODE", "none")
@@ -50,8 +62,8 @@ async def test_only_the_session_of_the_page_carries_out_a_personal_act(
     caller = await AmbientHTTPAuthenticator(session_for_request=local).authenticate(
         request
     )
-    asked = with_own_client("fleet.tools.toggle", {}, caller, nested=False)
-    refusal = attended_refusal("fleet.tools.toggle", {}, asked, RuntimeConfig())
+    asked = with_own_client(act, {}, caller, nested=False)
+    refusal = attended_refusal(act, {}, asked, RuntimeConfig())
     assert (refusal is None) is (way == "page")
     asked = with_own_client("preferences.set", {}, caller, nested=False)
     assert attended_refusal("preferences.set", {}, asked, RuntimeConfig()) is None

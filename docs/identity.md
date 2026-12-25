@@ -445,11 +445,16 @@ The secret of the installation is not enough.
 
 Without sign-in you confirm what you ask for yourself, and nobody else has to approve it. Ask on
 the page, with a command, or from a program that holds the local secret: the first answer is the
-preview, and sending the same request with its plan carries it out once. This also holds for an
-action that can not be undone. What an agent run asks for and needs an approval waits in the
-inbox of the page. Only you decide it there; a run can not, and neither can a program with the
-local secret. An assistant that you connect with the local secret counts as you: arbora can not
-tell it from you, so it can confirm its own calls. Payments keep their own rules.
+preview, and sending the same request with its plan carries it out once.
+
+What can not be undone needs your own click on the page, whoever asks for it. An assistant that
+you connect with the local secret looks like you, so its word is not enough. Arbora then answers
+that the call waits and names the page. Run `arbora open`, decide there, and let the assistant
+send the same call with the same plan again. A changed call asks anew. What an agent run asks for
+waits on the page as well. Payments keep their own rules.
+
+The page needs a code that only `arbora open` makes, never the local secret. A program that can
+run commands under your own account can also run that one; arbora can not prevent it.
 
 **The directory sync** (`ARBORA_LDAP_HOST`) follows the groups of an LDAP directory.
 `ARBORA_LDAP_GROUP_ROLES` says which group gives which roles. Who is in no such group any more
