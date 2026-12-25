@@ -259,8 +259,7 @@ async def handle_process_run(
     from arbora.api.invoke.screening import screen_settings
     from arbora.api.ops.plan_execution import execute_task_plan
     from arbora.api.ops.plans import _plan_model
-    from arbora.security.run_rights import without_approvals
-    from arbora.security.session import use_session
+    from arbora.security.run_rights import run_session
 
     planned = await handle_process_plan(context, params, op)
     plan = planned["plan"]
@@ -289,7 +288,7 @@ async def handle_process_run(
             "tasks": {},
         }
     # A run decides no approval, like one of plans.run.
-    with use_session(without_approvals(context.caller.session)):
+    with run_session(context.caller.session):
         run = await execute_task_plan(
             plan,
             _plan_model(context),

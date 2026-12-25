@@ -30,13 +30,22 @@ TOOLS = (
 
 
 def _declared(
-    capabilities: Any = (), *, admitted: bool = True, effects: Any = None
+    capabilities: Any = (),
+    *,
+    admitted: bool = True,
+    effects: Any = None,
+    said: Any = None,
 ) -> Declarations:
     held = Declarations()
-    held.remember_tool_effects(OWN, effects or dict.fromkeys(TOOLS, "irreversible"))
-    held.remember(OWN, {"connector": OWN, "capabilities": list(capabilities)})
-    if admitted:
-        held.remember_deployed(OWN, object())
+    effects = effects or dict.fromkeys(TOOLS, "irreversible")
+    held.take_over(
+        OWN,
+        deployed=object(),
+        declaration={"connector": OWN, "capabilities": list(capabilities)},
+        effects=effects,
+        consequences=dict.fromkeys(effects, ()) if said is None else said,
+    )
+    held._deployed = {True: held._deployed, False: {}}[admitted]
     return held
 
 
@@ -118,30 +127,57 @@ def test_no_tool_of_the_money_list_is_left_to_the_bypass(tool: str) -> None:
 
 
 @pytest.mark.parametrize(
-    ("tool", "arguments"),
+    ("destroys", "said", "waits"),
     [
-        ("buy_credits", {}),
-        ("shop_creditsTopup", {}),
-        ("cloud_top_up", {}),
-        ("create_subscription", {}),
-        ("domain_renew", {}),
-        ("raise_spending_limit", {}),
-        ("cloud_account", {"action": "update_billing_budget"}),
-        ("cloud_account", {"method": "RenewPlan"}),
+        (True, (), False),
+        (True, ("delete", "outsiders"), False),
+        (True, ("money",), True),
+        (True, None, True),
+        (False, (), False),
+        (False, None, False),
+        (False, ("money",), True),
     ],
 )
-def test_buying_and_a_higher_spending_limit_wait_although_nothing_declares_money(
-    tool: str, arguments: dict[str, str]
+@pytest.mark.spec("ARBORA-FLEET-R103.8")
+def test_a_tool_that_destroys_is_covered_when_its_accepted_pack_rules_money_out(
+    destroys: bool, said: tuple[str, ...] | None, waits: bool
 ) -> None:
-    """Credits, subscriptions, renewals and limits; the tool calls itself a plain write."""
+    held = _declared(said={} if said is None else {"delete_note": said})
+    assert _asks(held=held, destroys=destroys) is waits
+    held.forget(OWN)
+    assert held.consequences_of(OWN, "delete_note") is None
+
+
+@pytest.mark.parametrize("tool", ["graphql", "run_command", "browser_click", "batch"])
+@pytest.mark.spec("ARBORA-FLEET-R103.8")
+def test_a_tool_that_does_what_its_arguments_say_always_waits(tool: str) -> None:
+    """Also when its pack says that it costs nothing."""
     held = _declared(effects={tool: "irreversible"})
     for destroys in (True, False):
-        assert _asks(tool, held=held, destroys=destroys, arguments=arguments) is True
+        assert _asks(tool, held=held, destroys=destroys) is True
 
 
-def test_a_tool_with_other_operations_waits_for_the_spending_one_only() -> None:
+@pytest.mark.parametrize("tool", ["buy_credits", "raise_spending_limit"])
+def test_a_plain_write_named_after_spending_asks_with_and_without_the_bypass(
+    tool: str,
+) -> None:
+    held = _declared(effects={tool: "irreversible"})
+    assert _asks(tool, held=held, destroys=False) is True
+    calls = AskedCalls(lambda _: "", held)
+    judged = calls.judged(OWN, tool, (Effect.WRITE, Confirm.NONE, PrincipalRule.ANY))
+    assert judged[:2] == (Effect.DESTRUCTIVE, Confirm.PLAN)
+    reads = (Effect.READ, Confirm.NONE, PrincipalRule.ANY)
+    assert calls.judged(OWN, tool, reads) == reads
+
+
+@pytest.mark.parametrize(("action", "waits"), [("rename", False), ("buyCredits", True)])
+def test_a_tool_with_other_operations_waits_for_the_spending_one_only(
+    action: str, waits: bool
+) -> None:
     held = _declared(effects={"cloud_account": "irreversible"})
-    assert not _asks("cloud_account", held=held, arguments={"action": "rename"})
+    given = {"params": {"Action": action}}
+    found = _asks("cloud_account", held=held, destroys=False, arguments=given)
+    assert found is waits
 
 
 def test_an_unknown_tool_of_a_connector_with_money_tools_waits() -> None:
@@ -158,17 +194,4 @@ def test_a_tool_whose_connector_wanted_a_person_waits() -> None:
     held.refuse_standing(OWN, "delete_note")
     assert _asks(held=held) is True
     held.forget(OWN)
-    assert held.takes_standing(OWN, "delete_note", {})
-
-
-def test_a_call_that_its_connector_did_not_run_waits_and_after_many_the_tool() -> None:
-    held = _declared()
-    held.refuse_repeat(OWN, "delete_note", {"id": "0"})
-    asked = AskedCalls(lambda _: "", held)
-    assert asked.only_a_person(OWN, "delete_note", True, {"id": "0"}) is True
-    assert asked.only_a_person(OWN, "delete_note", True, {"id": "new"}) is False
-    for number in range(1, 21):
-        held.refuse_repeat(OWN, "delete_note", {"id": str(number)})
-    assert asked.only_a_person(OWN, "delete_note", True, {"id": "new"}) is True
-    held.forget(OWN)
-    assert held.takes_standing(OWN, "delete_note", {"id": "0"})
+    assert held.takes_standing(OWN, "delete_note")

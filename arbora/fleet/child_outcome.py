@@ -35,7 +35,6 @@ __all__ = [
     "followed",
     "not_executed",
     "running_call",
-    "said_not_executed",
     "wants_a_person",
 ]
 
@@ -91,13 +90,12 @@ class ChildCallTransitionIllegal(RuntimeError):
 class ChildCall:
     """One call to a connector, from the open session to its answer."""
 
-    __slots__ = ("arguments", "reads_only", "state")
+    __slots__ = ("reads_only", "state")
 
     def __init__(self) -> None:
         self.state = CallState.PREPARED
         #: A repeated read does no harm, so its lost answer is an ordinary failure.
         self.reads_only = False
-        self.arguments: Any = None
 
     def fire(self, event: CallEvent) -> None:
         """The one place where the state changes.
@@ -110,10 +108,9 @@ class ChildCall:
             raise ChildCallTransitionIllegal(self.state, event)
         self.state = new
 
-    def send(self, descriptor: Any, arguments: Any = None) -> None:
+    def send(self, descriptor: Any) -> None:
         """The next line sends the call of the tool that ``descriptor`` describes."""
         self.reads_only = _only_reads(descriptor)
-        self.arguments = arguments
         self.fire(CallEvent.SEND)
 
     def failed(self, server: str, leaves: Iterable[BaseException]) -> bool:
@@ -211,14 +208,9 @@ _SAID = MappingProxyType(
 )
 
 
-def said_not_executed(server: str, exc: BaseException) -> str:
-    """The word with which the connector refused before the call began; else empty."""
-    return not_executed(server, child_resilience._exc_leaves(exc))
-
-
 def wants_a_person(server: str, exc: BaseException) -> bool:
     """Whether the connector refused because nobody had looked at the call."""
-    return said_not_executed(server, exc) in _WANTS_A_PERSON
+    return not_executed(server, child_resilience._exc_leaves(exc)) in _WANTS_A_PERSON
 
 
 def in_words(reason: str) -> str:

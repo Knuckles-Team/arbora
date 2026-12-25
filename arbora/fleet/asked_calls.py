@@ -15,11 +15,9 @@ from arbora.access.fixed_values import FixedValues
 from arbora.access.rights_tools import changes_of
 from arbora.access.shown_targets import TargetNotShown, names_its_target, target_values
 from arbora.api.domain.finance.order_outlet import moves_money
-from arbora.api.domain.finance.released_money_tools import (
-    asks_as_money,
-    named_as_spending,
-)
+from arbora.api.domain.finance.released_money_tools import asks_as_money
 from arbora.api.registry import Confirm, Effect, PrincipalRule
+from arbora.core.tool_words import named_as_general, named_as_spending
 from arbora.fleet.listed_servers import require_direct
 from arbora.fleet.server_class import (
     ServerClass,
@@ -66,7 +64,7 @@ class AskedCalls:
         if effect in _GRAVE:
             return declared
         if self._listed_asks(server, effect) or _asks_by_itself(
-            server, tool, arguments
+            server, tool, effect, arguments
         ):
             return Effect.DESTRUCTIVE, Confirm.PLAN, principals
         return declared
@@ -92,17 +90,31 @@ class AskedCalls:
             self._is_declared(server),
             self._says_it_writes(server, tool) and isinstance(destroys, bool),
             not self._level(server),
-            self._takes_standing(server, tool, arguments),
+            self._takes_standing(server, tool),
             not _is_general(tool, arguments),
-            not named_as_spending(tool, arguments),
+            self._costs_nothing(server, tool, destroys, arguments),
             not moves_money(self._declarations, server, tool, arguments),
         )
         return not all(said)
 
-    def _takes_standing(self, server: str, tool: str, arguments: Any) -> bool:
+    def _costs_nothing(
+        self, server: str, tool: str, destroys: Any, arguments: Any
+    ) -> bool:
+        """Whether the call can not cost money, as far as anybody says (R103.8).
+
+        For a tool that destroys only the accepted pack says it, also with an empty list
+        of consequences. For another one its name must not be about spending either.
+        """
+        held = self._declarations
+        said = None if held is None else held.consequences_of(server, tool)
+        if destroys is True:
+            return said is not None and "money" not in said
+        return "money" not in (said or ()) and not named_as_spending(tool, arguments)
+
+    def _takes_standing(self, server: str, tool: str) -> bool:
         """Whether the connector itself did not refuse an approval of arbora before."""
         held = self._declarations
-        return held is not None and held.takes_standing(server, tool, arguments)
+        return held is not None and held.takes_standing(server, tool)
 
     def _says_it_writes(self, server: str, tool: str) -> bool:
         """Whether the accepted pack names the tool, and as no read.
@@ -125,16 +137,22 @@ def _own_connector(server: str) -> bool:
 
 def _is_general(tool: str, arguments: Any) -> bool:
     """A tool whose arguments decide whether it moves money, or one that does."""
-    return names_its_target(tool) or asks_as_money(tool, arguments)
+    names = (names_its_target(tool), named_as_general(tool))
+    return any(names) or asks_as_money(tool, arguments)
 
 
-def _asks_by_itself(server: str, tool: str, arguments: Any) -> bool:
+def _writes_and_spends(tool: str, effect: Effect, arguments: Any) -> bool:
+    return effect is not Effect.READ and named_as_spending(tool, arguments)
+
+
+def _asks_by_itself(server: str, tool: str, effect: Effect, arguments: Any) -> bool:
     """A writing tool of an external server, or one that is known by its name."""
     return any(
         (
             changes_of(tool) is not None,
             asks_as_money(tool, arguments),
             call_needs_approval(server, tool),
+            _writes_and_spends(tool, effect, arguments),
         )
     )
 

@@ -43,10 +43,14 @@ from arbora.core.environment import read_reference
 from arbora.core.model_registry import model_registry as _registry
 from arbora.core.settings import RuntimeConfig
 from arbora.run_origin import RunOriginRegistry
-from arbora.security.anonymous import admitted_actor
-from arbora.security.run_rights import without_approvals
+from arbora.security.run_rights import run_session, without_approvals
 from arbora.security.run_tool_subset import bind_run_tool_subset
-from arbora.security.session import GraphSession, use_session
+from arbora.security.session import (
+    GraphSession,
+    current_session,
+    resolve_session,
+    use_session,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -148,8 +152,6 @@ def native_stream_scope(
     The protocol projection must filter thinking and tool secrets. Copied
     contexts share revocation; this scope cannot outlive its awaiting host.
     """
-    from arbora.security.session import resolve_session
-
     if _NATIVE_STREAM.get() is not None:
         raise RuntimeError("native stream scope cannot be nested")
     if protocol not in (None, "acp"):
@@ -692,15 +694,10 @@ async def _usage_scope(run_id: str | None, session: Any) -> AsyncIterator[None]:
         await flush_usage(run_id)
 
 
-def _bound(session: GraphSession) -> Any:
-    """Bind a narrowed run session, so code asking for the current one gets it.
-
-    Only the person of the no-sign-in mode is narrowed; any other caller's
-    session is already the bound one.
-    """
-    if admitted_actor(getattr(session, "actor", None)):
-        return use_session(session)
-    return contextlib.nullcontext()
+def _of_the_caller(session: GraphSession) -> GraphSession:
+    """The caller's session as a run may use it; refuses one of somebody else."""
+    with use_session(without_approvals(current_session())):
+        return resolve_session(without_approvals(session))
 
 
 class AgentRunPort:
@@ -737,7 +734,7 @@ class AgentRunPort:
     ) -> AgentExecutionResult:
         ownership = current_native_run(request)
         # A run never decides an approval, also not one it asked for itself.
-        session = without_approvals(session)
+        session = _of_the_caller(session)
         if ownership is not None and ownership.session != session:
             raise RuntimeError("native run session does not match the host scope")
         _require_checked(request, ownership)
@@ -752,7 +749,7 @@ class AgentRunPort:
             kwargs["stream_observer"] = observer
         async with _usage_scope(request.run_id, session):
             with (
-                _bound(session),
+                run_session(session),
                 self._origins.agent_run_origin_scope(
                     session, request.agent_name, request.run_id
                 ),

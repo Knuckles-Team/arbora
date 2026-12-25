@@ -32,6 +32,7 @@ from arbora.api.invoke.attended import (
     with_own_client,
 )
 from arbora.api.invoke.audit import (
+    DISPATCH_TIMEOUT_SECONDS,
     EffectReservation,
     ReservationState,
     kept_outcome,
@@ -56,6 +57,7 @@ from arbora.api.invoke.inner_calls import (
     nested_key,
 )
 from arbora.api.invoke.local_effect import local_effective_op
+from arbora.api.invoke.open_calls import asked_by
 from arbora.api.invoke.personal_acts import content_refusal
 from arbora.api.invoke.pipeline_authority import (
     _base_authority,
@@ -76,7 +78,6 @@ from arbora.api.invoke.pipeline_services import (
     _valid_key,
 )
 from arbora.api.invoke.plan import bind_plan
-from arbora.api.invoke.plan_outcome import DISPATCH_TIMEOUT_SECONDS
 from arbora.api.invoke.privacy import mask_persisted_arguments
 from arbora.api.invoke.recommendation_gate import gate_result
 from arbora.api.invoke.refusal_fix import names_the_fix
@@ -461,6 +462,8 @@ class _Call:
 
 
 #: What a failed record adds to its error: the marker only when the effect took place.
+#: Nobody knows whether such a call ran.
+_LOST = frozenset({"INDETERMINATE", "TIMEOUT"})
 _APPLIED_DETAIL: Mapping[bool, Mapping[str, bool]] = MappingProxyType(
     {True: {"effect_applied": True}, False: {}}
 )
@@ -501,9 +504,7 @@ async def _record(
                 call.op.audit,
                 call.caller,
             )
-        if reservation is not None and result.code not in {"INDETERMINATE", "TIMEOUT"}:
-            assert services.effects is not None
-            await services.effects.complete(reservation.reference, kept_outcome(result))
+        await _end_entry(services.effects, reservation, result)
     except Exception:
         _logger.warning(
             "operation %s outcome record failed (%s)",
@@ -515,6 +516,18 @@ async def _record(
             "INDETERMINATE", {"audit_ref": audit_ref, **_APPLIED_DETAIL[applied]}
         )
     return _with_audit_ref(result, audit_ref)
+
+
+async def _end_entry(
+    effects: Any, reservation: EffectReservation | None, result: OpResult | OpError
+) -> None:
+    """Write how the call ended; a lost answer leaves the entry open for a person."""
+    if reservation is None:
+        return
+    if result.code in _LOST:
+        await effects.lose(reservation.reference)
+        return
+    await effects.complete(reservation.reference, kept_outcome(result))
 
 
 def _took_effect(call: _Call, outcome: OpResult | OpError) -> bool:
@@ -872,6 +885,7 @@ async def _reserve_journal_entry(call: _Call) -> EffectReservation | OpError:
             _journal_binding(
                 call.op, call.arguments, call.caller, services, call.decision
             ),
+            asked_by(call.caller.tenant, call.caller.principal, call.action_class),
         )
     except Exception:
         _logger.warning(
@@ -1011,7 +1025,7 @@ def _unsettled(call: _Call, audit_ref: str, ungoverned_code: str) -> OpError:
 
 def _with_handle(refusal: OpError, audit_ref: str) -> OpError:
     """A lost answer names the audit entry with which a person checks the target."""
-    if not audit_ref or refusal.code not in {"INDETERMINATE", "TIMEOUT"}:
+    if not audit_ref or refusal.code not in _LOST:
         return refusal
     return replace(refusal, details={**refusal.details, "audit_ref": audit_ref})
 

@@ -919,22 +919,17 @@ class ProxiedCalls:
         self, server_name: str, original_name: str, exc: Exception, call: ChildCall
     ) -> _typing.Any:
         """The answer; the next call can need a person because of it."""
-        result = _child_failure_result(server_name, original_name, exc, call)
-        self._note_refusal(server_name, original_name, exc, call)
-        return result
+        self._note_refusal(server_name, original_name, exc)
+        return _child_failure_result(server_name, original_name, exc, call)
 
     def _note_refusal(
-        self, server_name: str, original_name: str, exc: Exception, call: ChildCall
+        self, server_name: str, original_name: str, exc: Exception
     ) -> None:
-        """Which calls arbora no longer approves by itself after this one."""
-        from arbora.fleet.child_outcome import said_not_executed, wants_a_person
+        """A connector that wants a person gets one from the next call on."""
+        from arbora.fleet.child_outcome import wants_a_person
 
         if wants_a_person(server_name, exc):
             self._fleet.declarations.refuse_standing(server_name, original_name)
-        if said_not_executed(server_name, exc):
-            self._fleet.declarations.refuse_repeat(
-                server_name, original_name, call.arguments
-            )
 
     async def _assert_oauth_tool_admitted(
         self,
@@ -1143,7 +1138,7 @@ class ProxiedCalls:
         # to accept the connector's confirmation, as the pooled path does.
         async with self._fleet.confirmations.armed(session, original_name):
             call = running_call()
-            call.send(descriptor, arguments)
+            call.send(descriptor)
             result = await session.call_tool(
                 original_name,
                 arguments,

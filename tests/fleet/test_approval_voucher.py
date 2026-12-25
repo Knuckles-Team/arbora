@@ -39,7 +39,6 @@ pytestmark = [
 
 SCRIPT = Path(__file__).parent.parent / "_voucher_connector.py"
 KEY = "v" * 43
-ANY_FILE = {"path": "/any"}
 
 
 class Host:
@@ -262,18 +261,18 @@ async def test_a_connector_that_wants_a_person_gets_one_from_then_on(
     strict = _child(tmp_path, CONNECTOR_APPROVAL_ACCEPT_STANDING="false")
     host = await Host(tmp_path, monkeypatch, {"wiper": strict}).start()
     held = host.mux.fleet.declarations
-    assert held.takes_standing("wiper", "wipe", ANY_FILE)
+    assert held.takes_standing("wiper", "wipe")
     host.approval.standing = True
     refused = await host.call(plan=1)
     assert _code(refused) == "CHILD_NOT_EXECUTED"
     assert "then a person decides it" in str(refused.structured_content)
-    assert not held.takes_standing("wiper", "wipe", ANY_FILE)
-    assert held.takes_standing("wiper", "wipe_twice", ANY_FILE)
+    assert not held.takes_standing("wiper", "wipe")
+    assert held.takes_standing("wiper", "wipe_twice")
     host.approval.standing = False
     assert _code(await host.call(plan=2)) == ""
     assert host.done() == ["/file-2"]
     held.forget("wiper")
-    assert held.takes_standing("wiper", "wipe", ANY_FILE)
+    assert held.takes_standing("wiper", "wipe")
     install_registry_view(None)
 
 
@@ -369,18 +368,6 @@ async def test_a_connector_without_a_key_is_judged_in_the_same_way(
         assert _code(again) == "APPROVAL_REQUIRED"
     assert host.made == [] and host.done() == []
     install_registry_view(None)
-
-
-@pytest.mark.spec("ARBORA-FLEET-R103.7")
-async def test_a_call_that_the_connector_did_not_run_waits_for_a_person(
-    host: Host,
-) -> None:
-    held = host.mux.fleet.declarations
-    refused = {"path": "/a"}
-    assert _code(await host.call(plan=None, **refused)) == "CHILD_NOT_EXECUTED"
-    assert not held.takes_standing("wiper", "wipe", refused)
-    assert held.takes_standing("wiper", "wipe", ANY_FILE)
-    assert held.takes_standing("wiper", "wipe_twice", refused)
 
 
 async def test_an_outside_server_gets_no_key_and_no_voucher(

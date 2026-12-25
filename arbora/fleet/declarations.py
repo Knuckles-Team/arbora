@@ -14,11 +14,11 @@ import json
 import threading
 from collections import OrderedDict
 from collections.abc import Callable, Mapping
+from types import MappingProxyType
 from typing import Any
 
 from scion_sdk.manifest.resource_descriptor import RESOURCES_URI
-
-from arbora.fleet.standing_refusals import StandingRefusals
+from scion_sdk.mcp.declared_effects import CONSEQUENCE_VALUES
 
 __all__ = [
     "RESOURCES_URI",
@@ -26,6 +26,7 @@ __all__ = [
     "KnownBodies",
     "entry_bytes",
     "parse_declaration",
+    "tool_consequences",
     "tool_effects",
 ]
 
@@ -109,6 +110,36 @@ def tool_effects(entries: Any) -> dict[str, str]:
     return effects
 
 
+def tool_consequences(archive: Any) -> dict[str, tuple[str, ...]]:
+    """What each tool of a pack says that its calls lead to; an empty tuple: nothing.
+
+    A tool that says nothing, says it in no readable way, or is only passed on from
+    another server is left out.
+    """
+    said = {
+        str(getattr(entry, "name", "")): _consequences(archive, entry)
+        for entry in archive.entries
+    }
+    return {name: found for name, found in said.items() if found is not None}
+
+
+def _consequences(archive: Any, entry: Any) -> tuple[str, ...] | None:
+    from medulla.generated.connector_pack import PackEntryKind
+
+    if getattr(entry, "kind", None) != PackEntryKind.TOOL:
+        return None
+    try:
+        body = json.loads(entry_bytes(archive, entry))
+        found = None if "scion/upstream" in body else body.get("consequences")
+    except (ValueError, TypeError, AttributeError):
+        return None
+    if not isinstance(found, list) or not CONSEQUENCE_VALUES.issuperset(
+        map(str, found)
+    ):
+        return None
+    return tuple(map(str, found))
+
+
 def parse_declaration(body: str | bytes) -> Mapping[str, Any]:
     """The JSON object a connector served at ``connector://resources``."""
     value = json.loads(body)
@@ -121,39 +152,40 @@ class Declarations:
     """The latest captured declaration per connector, for one fleet (ARBORA-HOST-R039.2)."""
 
     __slots__ = (
+        "_consequences",
         "_declarations",
         "_deployed",
         "_lock",
-        "_refusals",
+        "_refused_standing",
         "_tool_effects",
         "operator_choices",
     )
 
     def __init__(self) -> None:
         self._tool_effects: dict[str, dict[str, str]] = {}
+        self._consequences: dict[str, Mapping[str, tuple[str, ...]]] = {}
         #: The operator's chosen provider per sensitive capability (ARBORA-FLEET-R126);
         #: composition sets it to read ``capability_providers`` from the live config.
         self.operator_choices: Callable[[], Mapping[str, str]] = dict
         self._declarations: dict[str, Mapping[str, Any]] = {}
         self._deployed: dict[str, Any] = {}
-        #: The calls that arbora does not approve by itself.
-        self._refusals = StandingRefusals()
+        #: Tools whose connector took no approval that was given beforehand.
+        self._refused_standing: set[tuple[str, str]] = set()
         self._lock = threading.Lock()
 
     def refuse_standing(self, connector: str, tool: str) -> None:
         """The running connector wants a person to look at each call of ``tool``."""
         with self._lock:
-            self._refusals.refuse_tool(connector, tool)
+            self._refused_standing.add((connector, tool))
 
-    def refuse_repeat(self, connector: str, tool: str, arguments: Any) -> None:
-        """The connector said that it did not run this call; a person sees the next one."""
-        with self._lock:
-            self._refusals.refuse_call(connector, tool, arguments)
+    def _forget_refusals(self, connector: str) -> None:
+        kept = {item for item in self._refused_standing if item[0] != connector}
+        self._refused_standing = kept
 
-    def takes_standing(self, connector: str, tool: str, arguments: Any) -> bool:
+    def takes_standing(self, connector: str, tool: str) -> bool:
         """Whether nothing said yet that a person has to look at the call."""
         with self._lock:
-            return not self._refusals.refuses(connector, tool, arguments)
+            return (connector, tool) not in self._refused_standing
 
     def remember(self, connector: str, declaration: Mapping[str, Any] | None) -> None:
         """Keep the latest captured declaration; ``None`` forgets it."""
@@ -192,6 +224,7 @@ class Declarations:
         deployed: Any,
         declaration: Mapping[str, Any] | None,
         effects: Mapping[str, str],
+        consequences: Mapping[str, tuple[str, ...]] = MappingProxyType({}),
     ) -> None:
         """Keep a pack the engine admitted: what is deployed and what it declares.
 
@@ -201,10 +234,16 @@ class Declarations:
         with self._lock:
             self._deployed[connector] = deployed
             self._tool_effects[connector] = dict(effects)
-            self._refusals.drop(connector)
+            self._consequences[connector] = dict(consequences)
+            self._forget_refusals(connector)
             self._declarations.pop(connector, None)
             if declaration is not None:
                 self._declarations[connector] = declaration
+
+    def consequences_of(self, connector: str, tool: str) -> tuple[str, ...] | None:
+        """What the admitted pack says that calls of ``tool`` lead to; else ``None``."""
+        with self._lock:
+            return self._consequences.get(connector, {}).get(tool)
 
     def remember_deployed(self, connector: str, deployed: Any) -> None:
         """Keep the pack revision, digest and tool fingerprints onboarding deployed."""
@@ -222,7 +261,8 @@ class Declarations:
             self._declarations.pop(connector, None)
             self._deployed.pop(connector, None)
             self._tool_effects.pop(connector, None)
-            self._refusals.drop(connector)
+            self._consequences.pop(connector, None)
+            self._forget_refusals(connector)
 
     def deployed_pack(self, connector: str) -> Any | None:
         """The ``DeployedPack`` onboarding recorded for ``connector``, if any."""

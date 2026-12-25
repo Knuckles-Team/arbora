@@ -47,6 +47,7 @@ from arbora.core.turns import in_turn
 from arbora.fleet.declarations import (
     Declarations,
     KnownBodies,
+    tool_consequences,
     tool_effects,
 )
 from arbora.fleet.fleet_import import GroupImport, Prepared, import_fleet
@@ -583,6 +584,7 @@ class FleetOnboarding:
             ),
             declaration=pack_declaration(connector, pack),
             effects=tool_effects(pack.archive.entries),
+            consequences=tool_consequences(pack.archive),
         )
 
     def _record_import_receipt(self, connector: str, result: Any) -> None:

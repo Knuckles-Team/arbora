@@ -1,11 +1,13 @@
 """A fixture connector whose tools destroy, built with the connector library as it ships.
 
 It listens on a port and shares a key with arbora, so it believes only arbora's voucher.
-``wipe`` says that it destroys. The other tool is one that gives money away, known by its name.
+``wipe`` says that it destroys and what that leads to; ``purge`` too, and it can take longer than
+arbora waits. ``untold`` says no consequences, and one tool gives money away.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import sys
@@ -20,7 +22,11 @@ from scion_sdk.mcp.versioning import tool_version
 #: Shared by the fixture and the arbora of one test; it opens nothing else.
 KEY = "fixture-" + "w" * 40
 MONEY = "postiz_reset_credits"
+#: How long arbora waits for this connector, and how long its slow call takes.
+WAITS_S, SLOW_S = 5, 12
 _DESTROYS = {"readOnlyHint": False, "destructiveHint": True}
+#: What the pack says of a tool: its calls lead to a deletion and cost nothing.
+_DELETES = {"scion/consequences": ["delete"]}
 
 
 def build(port: str) -> Any:
@@ -33,12 +39,27 @@ def build(port: str) -> Any:
         connector.add_middleware(middleware)
     done: list[str] = []
 
-    @connector.tool(annotations=_DESTROYS)
+    @connector.tool(annotations=_DESTROYS, meta=_DELETES)
     @tool_version("1.0.0")
     async def wipe(path: str) -> dict[str, str]:
         """Remove one file."""
         done.append(path)
         return {"wiped": path}
+
+    @connector.tool(annotations=_DESTROYS, meta=_DELETES)
+    @tool_version("1.0.0")
+    async def purge(path: str) -> dict[str, str]:
+        """Remove one folder; the slow one takes longer than a caller waits."""
+        done.append(path)
+        await asyncio.sleep(SLOW_S * path.startswith("/slow"))
+        return {"purged": path}
+
+    @connector.tool(annotations=_DESTROYS)
+    @tool_version("1.0.0")
+    async def untold(path: str) -> dict[str, str]:
+        """Remove something, and say nowhere what that leads to."""
+        done.append(path)
+        return {"removed": path}
 
     @connector.tool(name=MONEY, annotations=_DESTROYS)
     @tool_version("1.0.0")

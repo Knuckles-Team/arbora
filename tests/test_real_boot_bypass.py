@@ -18,7 +18,7 @@ import pytest
 
 from arbora.access.bypass import BYPASS_FILE, Bypass, remove_bypass, write_bypass
 from tests import test_real_boot
-from tests._boot_wiping_connector import KEY, MONEY
+from tests._boot_wiping_connector import KEY, MONEY, WAITS_S
 from tests.access.test_approval_decision_real_engine import (
     AGENT,
     OWNER,
@@ -66,6 +66,11 @@ class Switch:
         remove_bypass(self.folder)
 
 
+def _wanted(path: str, tool: str) -> dict[str, Any]:
+    arguments = {"server": CONNECTOR, "tool": tool, "arguments": {"path": path}}
+    return {**arguments, "require_plan": True}
+
+
 class Host:
     """The booted stack, the switch, and the person whose it is."""
 
@@ -82,10 +87,15 @@ class Host:
     def ask(self, path: str, door: Door | None = None, tool: str = "wipe") -> Any:
         """A plan for this call, sent back at once by the one who asked."""
         door = door or self.person()
-        arguments = {"server": CONNECTOR, "tool": tool, "arguments": {"path": path}}
-        wanted = {**arguments, "require_plan": True}
-        plan = refusal(door.post("fleet.call", wanted))["details"]["plan_ref"]
-        return door.post("fleet.call", wanted, **{"Arbora-Plan-Ref": plan}, **once())
+        return self.send(self.plan(path, door, tool), path, door, tool)
+
+    def plan(self, path: str, door: Door, tool: str) -> str:
+        preview = refusal(door.post("fleet.call", _wanted(path, tool)))
+        return str(preview["details"]["plan_ref"])
+
+    def send(self, plan: str, path: str, door: Door, tool: str) -> Any:
+        given = {"Arbora-Plan-Ref": plan, **once()}
+        return door.post("fleet.call", _wanted(path, tool), **given)
 
     def restart(self) -> None:
         """Arbora starts again, and has read the connector."""
@@ -114,7 +124,7 @@ def host(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Host]:
         asyncio.run(enter_people(Runtime(value), OWNER, AGENT))
         fleet = value["config_dir"] / "mcp_config.json"
         entries = json.loads(fleet.read_text())
-        named = {"voucher_key_ref": "env://BOOT_VOUCHER_KEY"}
+        named = {"voucher_key_ref": "env://BOOT_VOUCHER_KEY", "call_timeout": WAITS_S}
         entries["mcpServers"][CONNECTOR] |= named
         fleet.write_text(json.dumps(entries))
 
@@ -152,6 +162,39 @@ def test_a_destructive_tool_runs_once_and_is_recorded_as_approved_by_arbora(
     assert "auto_approved" in listed, listed
 
 
+def _approved(host: Host, path: str) -> Any:
+    """A ``purge`` that waits, and that runs after another person approved it."""
+    asks, decides = host.person(), host.person(OWNER)
+    plan = host.plan(path, asks, "purge")
+    waits = refusal(host.send(plan, path, asks, "purge"))
+    assert waits["code"] == "APPROVAL_REQUIRED", waits
+    wanted = {"approval_id": waits["details"]["approval_id"]}
+    item = decides.answer("approvals.get", wanted)["item"]
+    decision = {"decision": "approved", "reason": "looked at the target"}
+    decision["plan_digest"] = item["plan_digest"]
+    decides.answer("approvals.decide", {**wanted, **decision}, **once())
+    return host.send(plan, path, asks, "purge")
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.58")
+def test_a_call_with_a_lost_answer_is_not_repeated_without_a_person(host: Host) -> None:
+    host.switch.on()
+    assert host.ask("/first", tool="purge").status_code == 200
+    lost = refusal(host.ask("/slow", tool="purge"))
+    assert lost["code"] in {"INDETERMINATE", "TIMEOUT"}, lost
+    host.restart()  # what arbora knows of it is in the engine
+    waits = refusal(host.ask("/slow/", tool="purge"))
+    assert waits["code"] == "APPROVAL_REQUIRED", f"{waits}\n{host.held['logs']()}"
+    assert "Look at the target first" in waits["details"]["next_step"], waits
+    # Another tool of the same connector goes on.
+    assert host.ask("/other").status_code == 200
+    looked = refusal(_approved(host, "/slow/"))
+    assert looked["code"] in {"INDETERMINATE", "TIMEOUT"}, looked
+    # That one has no answer either, so the next waits again; a quick one closes it.
+    assert _approved(host, "/quick").status_code == 200
+    assert host.ask("/last", tool="purge").status_code == 200, host.held["logs"]()
+
+
 def _expired(host: Host) -> Any:
     host.switch.on(lasts_ms=1)
     time.sleep(0.05)
@@ -178,6 +221,7 @@ def _always_ask(host: Host) -> Any:
 #: The rule for two people stays, so it comes last.
 WAITS: dict[str, Callable[[Host], Any]] = {
     "money": lambda host: host.ask("/no", tool=MONEY),
+    "untold consequences": lambda host: host.ask("/no", tool="untold"),
     "another client": lambda host: host.ask("/no", host.person(client="other")),
     "another person": lambda host: host.ask("/no", host.person(OWNER)),
     "expired": _expired,

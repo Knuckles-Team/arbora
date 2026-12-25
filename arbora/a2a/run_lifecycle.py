@@ -59,10 +59,10 @@ def _acting_scope(session: Any, acting_session: Any) -> tuple[Any, Any]:
     the session it was admitted under. Either has lost what decides an approval, so it is
     bound here: the engine refuses a session that differs from the ambient one.
     """
-    from arbora.security.session import use_session
+    from arbora.security.run_rights import run_session
 
     acting = session if acting_session is None else acting_session
-    return acting, use_session(acting)
+    return acting, run_session(acting)
 
 
 def _refusal_reason(failed: Exception) -> str | None:

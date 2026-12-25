@@ -76,10 +76,11 @@ class FixtureJournal:
     def __init__(self):
         self.rows = {}
         self.completions = []
+        self.lost = []
         self.fail_complete = False
         self.changed_at_ms = 0
 
-    async def reserve(self, key, binding):
+    async def reserve(self, key, binding, asked=""):
         if key in self.rows:
             previous, reservation = self.rows[key]
             return (
@@ -89,6 +90,9 @@ class FixtureJournal:
             )
         self.rows[key] = (binding, EffectReservation(key, "pending"))
         return EffectReservation(key, "acquired")
+
+    async def lose(self, reference):
+        self.lost.append(reference)
 
     async def complete(self, reference, outcome):
         if self.fail_complete:

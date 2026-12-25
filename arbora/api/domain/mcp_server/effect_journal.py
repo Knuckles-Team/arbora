@@ -27,13 +27,19 @@ from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
 from arbora.api.invoke.audit import EffectReservation, EffectRow, ReservationState
+from arbora.api.invoke.open_calls import (
+    ASKED,
+    CALL,
+    EFFECT_KIND,
+    CallEvent,
+    OpenCall,
+    next_state,
+)
 from arbora.security.anonymous import client_scope
 from arbora.security.operation_result import OpError, OpResult
 
 __all__ = ["EFFECT_KIND", "EgEffectJournal", "effect_work_item_id"]
 
-#: The WorkItem kind of one governed effect.
-EFFECT_KIND = "arbora.effect"
 _LEASE_MS = 24 * 60 * 60 * 1000
 _TERMINAL = frozenset({"succeeded", "failed", "cancelled", "dead_letter"})
 
@@ -81,6 +87,23 @@ def _ended(item: Mapping[str, Any]) -> OpResult | OpError | None:
     return _decode_outcome((item.get("metadata") or {}).get("outcome"))
 
 
+def _running(asked: str) -> dict[str, str]:
+    """What an entry says of a connector call, besides its binding."""
+    return {ASKED: asked, CALL: OpenCall.RUNNING.value} if asked else {}
+
+
+def _event_of(outcome: OpResult | OpError) -> CallEvent:
+    """Only the connector says that it ran nothing, so a person looks before a repeat."""
+    lost = outcome.code == "CHILD_NOT_EXECUTED"
+    return CallEvent.LOSE if lost else CallEvent.ANSWER
+
+
+def _moved(metadata: Mapping[str, str], event: CallEvent) -> dict[str, str]:
+    if CALL not in metadata:
+        return {}
+    return {CALL: next_state(OpenCall(metadata[CALL]), event).value}
+
+
 def request_context(claims: Mapping[str, Any], client: Any, key: str) -> dict[str, Any]:
     """The WorkItem's typed request context, from the admitted service provenance."""
     now_ms = int(time.time() * 1000)
@@ -122,14 +145,16 @@ class EgEffectJournal:
         client = await self._client()
         return client, self._claims()
 
-    async def reserve(self, key: str, binding: str) -> EffectReservation:
+    async def reserve(
+        self, key: str, binding: str, asked: str = ""
+    ) -> EffectReservation:
         client, claims = await self._items()
         tenant = str(claims["tenant"])
         item_id = effect_work_item_id(key)
-        written = {"binding": binding}
+        written = {"binding": binding, **_running(asked)}
         with client_scope(client, dict(claims)):
             try:
-                submitted = await self._submit(client, claims, item_id, key, binding)
+                submitted = await self._submit(client, claims, item_id, key, written)
             except Exception as exc:
                 # A replayed submit is a new envelope for the same key: EG
                 # refuses it as an idempotency conflict. The stored item, not
@@ -147,8 +172,9 @@ class EgEffectJournal:
         claims: Mapping[str, Any],
         item_id: str,
         key: str,
-        binding: str,
+        written: Mapping[str, str],
     ) -> Any:
+        binding = written["binding"]
         return await client.work_items.submit(
             {
                 "schema_version": "1",
@@ -167,7 +193,7 @@ class EgEffectJournal:
                 "model_digest": "none",
                 "max_attempts": 1,
                 "deadline_unix": None,
-                "metadata": {"binding": binding},
+                "metadata": dict(written),
                 "provenance_refs": [],
                 "max_tenant_in_flight": 4096,
             }
@@ -227,31 +253,45 @@ class EgEffectJournal:
             return None
         return EffectRow(int(item["updated_at_ms"]), _ended(item))
 
+    async def _write(
+        self, client: Any, fence: Mapping[str, Any], changes: Mapping[str, str]
+    ) -> None:
+        """The engine compares: this lease holds, and the item is as it was submitted."""
+        metadata = fence["metadata"]
+        stored = await client.work_items.cas_metadata(
+            tenant=fence["tenant"],
+            work_item_id=fence["work_item_id"],
+            expected_status=["leased", "running"],
+            now_ms=int(time.time() * 1000),
+            expected_lease={
+                "worker_ref": fence["worker_id"],
+                "lease_epoch": fence["lease_epoch"],
+                "fencing_token": fence["fencing_token"],
+            },
+            expected_metadata=metadata,
+            set_metadata={**metadata, **changes},
+        )
+        if stored.get("outcome") != "applied":
+            raise RuntimeError("EG did not store the effect outcome")
+
+    async def lose(self, reference: str) -> None:
+        fence = json.loads(reference)
+        moved = _moved(fence["metadata"], CallEvent.LOSE)
+        if not moved:
+            return
+        client, claims = await self._items()
+        with client_scope(client, dict(claims)):
+            await self._write(client, fence, moved)
+
     async def complete(self, reference: str, outcome: OpResult | OpError) -> None:
         fence = json.loads(reference)
-        metadata = fence.pop("metadata")
         client, claims = await self._items()
         now_ms = int(time.time() * 1000)
+        said = json.dumps(_encode_outcome(outcome), sort_keys=True)
         with client_scope(client, dict(claims)):
-            # The engine compares: this lease holds, and the item is as it was submitted.
-            stored = await client.work_items.cas_metadata(
-                tenant=fence["tenant"],
-                work_item_id=fence["work_item_id"],
-                expected_status=["leased", "running"],
-                now_ms=now_ms,
-                expected_lease={
-                    "worker_ref": fence["worker_id"],
-                    "lease_epoch": fence["lease_epoch"],
-                    "fencing_token": fence["fencing_token"],
-                },
-                expected_metadata=metadata,
-                set_metadata={
-                    **metadata,
-                    "outcome": json.dumps(_encode_outcome(outcome), sort_keys=True),
-                },
-            )
-            if stored.get("outcome") != "applied":
-                raise RuntimeError("EG did not store the effect outcome")
+            moved = _moved(fence["metadata"], _event_of(outcome))
+            await self._write(client, fence, {"outcome": said, **moved})
+            del fence["metadata"]
             terminal = "succeeded" if isinstance(outcome, OpResult) else "failed"
             committed = await client.work_items.commit_result(
                 idempotency_key=f"arbora-effect-commit:{fence['work_item_id']}",

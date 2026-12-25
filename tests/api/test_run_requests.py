@@ -16,6 +16,7 @@ from arbora.api.invoke.plan import approval_id_for, is_run_question
 from arbora.api.invoke.run_questions import MAX_QUESTIONS
 from arbora.api.invoke.run_requests import RUN_WAITS
 from arbora.api.mcp.discovery import describe_op
+from arbora.api.ops import browser
 from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import Effect, FreeInRun, PrincipalRule, Surface
 from arbora.run_origin import agent_run
@@ -107,6 +108,22 @@ async def test_the_plan_of_a_run_asks_its_person_and_says_so() -> None:
     assert item["status"] == "active"
     assert item["grant"]["asked_by_run"] == "item-1"
     assert item["grant"]["gate_source"] == "builtin"
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.59")
+async def test_a_desktop_action_of_a_run_waits_whatever_the_engine_allows() -> None:
+    """A click can buy something."""
+    marked = [op.id for op in browser.operations() if op.only_a_person]
+    assert marked == ["browser.desktop_action"]
+    # Nobody can call it before its driver exists (ARBORA-HOST-R029).
+    assert get_registry().get("browser.desktop_action") is None
+    op = operation(id=OP, effect=Effect.WRITE, only_a_person=True)
+    host = _Host(op, verdict="allow")
+    shown = await host.ask()
+    assert shown.code == "CONFIRMATION_REQUIRED"
+    item = await host.item(shown.details["plan_ref"])
+    assert item["grant"]["only_a_person"] == "yes"
+    assert (await _Host(op, verdict="allow").call()).code == "OK"
 
 
 async def test_the_run_can_not_confirm_it_and_its_retry_runs_once_after_the_yes() -> (

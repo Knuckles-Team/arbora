@@ -7,7 +7,6 @@ because a server can state another connector than it is.
 
 from __future__ import annotations
 
-import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -15,7 +14,7 @@ from typing import Any
 
 from arbora.core.tool_names import row_of
 
-__all__ = ["asks_as_money", "named_as_spending", "refused_as_money"]
+__all__ = ["asks_as_money", "refused_as_money"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,34 +66,6 @@ _RELEASED: Mapping[str, _Tool] = MappingProxyType(
         "wallet_operation_apply": _REFUSED,
     }
 )
-
-
-#: Words of a tool that buys something or lets more money be spent: credits, a
-#: subscription, its renewal, a spending limit. Some are also words of other work; there
-#: the only effect is that a person looks at the call although the bypass is on.
-_SPENDING = frozenset(
-    {
-        "autorenew", "autorenewal", "billing", "buy", "checkout", "credits", "donate",
-        "invoice", "pay", "payment", "payments", "payout", "purchase", "purchases",
-        "recharge", "renew", "renewal", "seat", "seats", "spend", "spending",
-        "subscribe", "subscription", "subscriptions", "topup",
-    }
-)  # fmt: skip
-#: Arguments with which one tool chooses among several operations.
-_CHOOSES = ("action", "method", "operation")
-
-
-def named_as_spending(tool: str, arguments: Any) -> bool:
-    """Whether the name of the tool, or of the operation it is asked for, is about spending.
-
-    For a tool that no table and no declaration names; it takes nothing back.
-    """
-    given = arguments if isinstance(arguments, Mapping) else {}
-    text = " ".join((tool, *(str(given.get(name) or "") for name in _CHOOSES)))
-    parts = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", text).lower()
-    return not _SPENDING.isdisjoint(
-        re.findall(r"[a-z]+", parts.replace("top_up", "topup"))
-    )
 
 
 def _moves(row: _Tool, arguments: Any) -> bool:

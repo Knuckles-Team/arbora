@@ -103,6 +103,7 @@ def _build_op(
     envelope: tuple[str, ...] = (),
     engine_rights: tuple[str, ...] = (),
     free_in_run: FreeInRun | None = None,
+    only_a_person: bool = False,
 ) -> OpSpec:
     """The one OpSpec constructor every builder below specializes.
 
@@ -128,6 +129,7 @@ def _build_op(
         tags=tags,
         envelope=envelope,
         free_in_run=free_in_run,
+        only_a_person=only_a_person,
     )
 
 

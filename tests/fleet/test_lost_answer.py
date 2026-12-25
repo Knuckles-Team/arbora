@@ -189,7 +189,7 @@ async def test_a_tool_that_ran_can_not_say_that_nothing_was_done(
     assert (server.arrived, _code(answer)) == (["wipe"], "CHILD_REFUSED")
     assert _child_error_text(answer) == "nothing was done"
     held = host.mux.fleet.declarations
-    assert held.takes_standing("ported", "wipe", {"path": "/file-None"})
+    assert held.takes_standing("ported", "wipe")
 
 
 async def test_a_connector_that_is_not_there_was_sent_nothing(

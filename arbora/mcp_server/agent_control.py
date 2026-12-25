@@ -13,7 +13,7 @@ from arbora.api.contracts import (
 )
 from arbora.mcp_server import runtime
 from arbora.mcp_server.host_caches import ToolTable
-from arbora.security.run_rights import without_approvals
+from arbora.security.run_rights import run_session
 
 ControlPlaneFactory = Callable[..., AgentControlPlane]
 ClientForSession = Callable[[Any], Any]
@@ -59,12 +59,12 @@ def register_graph_rlm(
         tags={"arbora", "agent-control-plane", "rlm"},
     )
     async def graph_rlm(request: GraphRlmRequest) -> str:
-        with runtime.verified_tool_session_scope(tools.authority) as session:
+        with (
+            runtime.verified_tool_session_scope(tools.authority) as person,
+            run_session(person) as session,
+        ):
             control_plane = factory(
-                client_for_session(session),
-                without_approvals(session),
-                origins=origins,
-                run_port=run_port,
+                client_for_session(session), session, origins=origins, run_port=run_port
             )
             result = await control_plane.graph_rlm(request)
         return result.model_dump_json()

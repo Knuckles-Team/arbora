@@ -1,4 +1,4 @@
-"""The state of one delivery write to a code host (ARBORA-OPS-R896.12).
+"""The state of one delivery write to a code host (ARBORA-OPS-R896.15).
 
 The reservation in the engine key-value store holds one record for each step: its state, the
 exact request and the end time of the call. ``EDGES`` is the only list of legal moves and

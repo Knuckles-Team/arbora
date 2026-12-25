@@ -684,6 +684,9 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T9204 [US1] ARBORA-OPS-R918.51 An approver reads exactly what they approve, and whether they can decide now. Bound to tests/api/test_approval_content.py. Size: S, 1 PR, 3 hours.
 - [x] T9241 [US1] ARBORA-OPS-R918.35 What a run asked for ends with a run that did not finish. Bound to tests/access/test_asking_run.py. Size: S, 1 PR, 3 hours.
 - [ ] T9484 [US1] ARBORA-OPS-R918.54 An approval counts for the tool as it was when the person was asked. Size: S, 1 PR, 2 hours.
+- [x] T9519 [US1] ARBORA-OPS-R918.58 The bypass does not repeat a call whose end nobody knows. Bound to tests/api/test_open_calls.py. Size: S, 1 PR, 4 hours.
+- [x] T9520 [US1] ARBORA-OPS-R918.59 In a run, a person decides each action on a desktop. Bound to tests/api/test_run_requests.py. Size: XS, 1 PR, 1 hour.
+- [ ] T9521 [US1] ARBORA-OPS-R918.60 One approval for one desktop session. Size: S, 1 PR, 4 hours.
 - [ ] T9195 [US1] ARBORA-OPS-R918.16 A governance record of a person's operation is written and read back by the process.
 - [ ] T9196 [US1] ARBORA-OPS-R918.17 The deployment's role list names each scope that the service identity works with.
 - [ ] T9105 [US1] ARBORA-OPS-R992 Store the approval rule state as data with one transition function. Size: M, 1 PR, 4 hours.
@@ -1374,7 +1377,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T9494 [US1] ARBORA-OPS-R020.6.15 Who sees less in a source never moves the common checkpoint. Size: S, 1 PR, 2 hours.
 - [ ] T9495 [US1] ARBORA-OPS-R036.7 A connector call that only reads needs no effect record. Size: S, 1 PR, 2 hours.
 - [ ] T9496 [US1] ARBORA-OPS-R036.8 The outcome of an effect and its end are one engine call. Size: S, 1 PR, 2 hours.
-- [ ] T9498 [US1] ARBORA-OPS-R896.12 A delivery write whose answer is lost is unknown, never absent. Size: S, 1 PR, 4 hours.
+- [ ] T9498 [US1] ARBORA-OPS-R896.15 A delivery write whose answer is lost is unknown, never absent. Size: S, 1 PR, 4 hours.
 - [ ] T9501 [US1] ARBORA-OPS-R042.7 One list names the keys that are secret in any text. Size: S, 1 PR, 2 hours.
 - [ ] T9502 [US1] ARBORA-OPS-R042.8 The list of key forms comes from the SDK. Size: S, 1 PR, 2 hours.
 - [ ] T9503 [US1] ARBORA-OPS-R905 A word of another system that this version does not know never hides a list. Size: S, 1 PR, 4 hours.

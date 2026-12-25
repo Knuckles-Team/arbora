@@ -51,12 +51,17 @@ class _Journal:
     def __init__(self) -> None:
         self.done: dict[str, Any] = {}
 
-    async def reserve(self, key: str, _binding: str) -> EffectReservation:
+    async def reserve(
+        self, key: str, _binding: str, _asked: str = ""
+    ) -> EffectReservation:
         if key in self.done:
             return EffectReservation(
                 key, ReservationState("completed"), outcome=self.done[key]
             )
         return EffectReservation(key, ReservationState("acquired"))
+
+    async def lose(self, reference: str) -> None:
+        """The entry stays open."""
 
     async def complete(self, reference: str, outcome: Any) -> None:
         self.done[reference] = outcome
@@ -159,7 +164,7 @@ SENDERS = {
     "api/ops/development_effects.py::_sent": "unpacked for FleetCaller.call, so fleet.call checks it",
     "mcp_server/fleet_composition.py::LateFleetGateway.call": "the gateway itself, bound late",
     "fleet/child_mounts.py::ChildMounts.__init__": "the transport under the gateway",
-    "fleet/child_mounts.py::ChildMounts.delegate_server_tool": "the transport under the gateway",
+    "fleet/child_mounts.py::ChildMounts._call_shared": "the transport under the gateway",
     "fleet/child_resilience.py::ChildRuntime._send_tool.invoke": "the transport under the gateway",
     "fleet/multiplexer.py::MCPMultiplexer.__init__": "the transport under the gateway",
     "fleet/multiplexer.py::MCPMultiplexer.call_proxied_tool": "the transport under the gateway",

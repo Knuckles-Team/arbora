@@ -7,10 +7,13 @@ import contextlib
 import logging
 import secrets
 import typing as _typing
+import weakref
 from collections.abc import Awaitable, Callable
 from functools import partial
 
 import fastmcp.exceptions as _fastmcp_exceptions
+from mcp import MCPError
+from mcp.client.session import LATEST_MODERN_VERSION
 
 from arbora.core.environment import read_env
 from arbora.fleet.protocol_compat import mcp_types_module
@@ -254,6 +257,18 @@ async def _no_records(_server: str) -> str:
     return ""
 
 
+def _names_tasks(extensions: _typing.Any) -> bool:
+    """Whether the advertised extensions hold this revision of Tasks."""
+    from arbora.fleet.tasks_wire import TASKS_EXTENSION_ID, TASKS_EXTENSION_REVISION
+
+    if not isinstance(extensions, _collections_abc.Mapping):
+        return False
+    settings = extensions.get(TASKS_EXTENSION_ID)
+    return isinstance(settings, _collections_abc.Mapping) and (
+        settings.get("revision") == TASKS_EXTENSION_REVISION
+    )
+
+
 class TaskForwarding:
     """Routes one task method to its owning child: capability checks, owner admission, route building and the request send."""
 
@@ -278,6 +293,11 @@ class TaskForwarding:
         #: Why nothing goes to a server now, asked of the engine. The host binds it with
         #: the gateway; a process without one has no records to ask for.
         self.refusal_of: Callable[[str], Awaitable[str]] = _no_records
+        #: What each open connection answered to ``server/discover``. It ends with the
+        #: connection, so a restarted or mixed server is asked again.
+        self._discovered: _typing.MutableMapping[_typing.Any, _typing.Any] = (
+            weakref.WeakKeyDictionary()
+        )
 
     def _serving(self, route: _TaskRoute, runtime: _typing.Any) -> _typing.Any:
         """The connection that serves the route now; one of the caller serves itself."""
@@ -325,20 +345,30 @@ class TaskForwarding:
         if mutation:
             _assert_task_mutation_fence(route, current_generation, current_secret)
 
-    @staticmethod
-    def _tasks_child_capable(initialization: _typing.Any) -> bool:
-        """Return whether one initialize result advertises this Tasks revision."""
+    def _tasks_child_capable(self, session: _typing.Any) -> bool:
+        """Whether the server of this connection advertises this Tasks revision."""
+        greeted = getattr(session, "initialize_result", None)
+        said = getattr(getattr(greeted, "capabilities", None), "extensions", None)
+        return _names_tasks(said) or _names_tasks(self._discovered.get(session))
 
-        from arbora.fleet.tasks_wire import TASKS_EXTENSION_ID, TASKS_EXTENSION_REVISION
+    async def _ask_for_extensions(self, runtime: _typing.Any) -> None:
+        """Ask each connection what it did not say in the greeting.
 
-        capabilities = getattr(initialization, "capabilities", None)
-        extensions = getattr(capabilities, "extensions", None)
-        if not isinstance(extensions, _collections_abc.Mapping):
-            return False
-        settings = extensions.get(TASKS_EXTENSION_ID)
-        return isinstance(settings, _collections_abc.Mapping) and (
-            settings.get("revision") == TASKS_EXTENSION_REVISION
-        )
+        The server library names its extensions only in ``server/discover``, and arbora
+        greets with ``initialize``. The question changes nothing on the connection. A
+        server that does not know it advertises nothing.
+        """
+        for session in tuple(getattr(runtime, "_sessions", None) or ()):
+            if session in self._discovered or self._tasks_child_capable(session):
+                continue
+            try:
+                answer = await session.send_discover(LATEST_MODERN_VERSION)
+            except MCPError as exc:
+                logger.info("a server names no extensions (%s)", exc.error.code)
+                continue
+            self._discovered[session] = (answer.get("capabilities") or {}).get(
+                "extensions"
+            )
 
     def _tasks_runtime_capable(
         self, server_name: str, runtime: _child_resilience.ChildRuntime
@@ -351,10 +381,7 @@ class TaskForwarding:
         # The live pool is the sole capability authority. Every selectable
         # session is interrogated directly so a rolling/mixed replica cannot
         # inherit one last-writer handshake or a retired generation's record.
-        return all(
-            self._tasks_child_capable(getattr(session, "initialize_result", None))
-            for session in sessions
-        )
+        return all(self._tasks_child_capable(session) for session in sessions)
 
     async def forward_task_method(
         self,
@@ -370,7 +397,7 @@ class TaskForwarding:
         authority answers the request and the existing ``_child_resilience.ChildRuntime``
         supplies bounded queueing, restart/retry, and replica-session
         selection. Capability negotiation is checked against the child's
-        latest initialize result before any task ID crosses the route.
+        own answer before any task ID crosses the route.
         """
 
         from arbora.fleet.tasks_wire import TASKS_EXTENSION_ID, TASKS_EXTENSION_REVISION
@@ -426,10 +453,11 @@ class TaskForwarding:
             )
             runtime.adopt_sessions([session])
             runtime._task_generation_secret = secret
-            self._require_tasks(server_name, runtime)
+            await self._require_tasks(server_name, runtime)
             yield runtime
 
-    def _require_tasks(self, server_name: str, runtime: _typing.Any) -> None:
+    async def _require_tasks(self, server_name: str, runtime: _typing.Any) -> None:
+        await self._ask_for_extensions(runtime)
         if not self._tasks_runtime_capable(server_name, runtime):
             raise _fastmcp_exceptions.ToolError(
                 "Tasks owning server did not advertise native Tasks"
@@ -446,7 +474,7 @@ class TaskForwarding:
         runtime = self.children.get(server_name)
         if runtime is None:
             raise _fastmcp_exceptions.ToolError("Tasks owning server is unavailable")
-        self._require_tasks(server_name, runtime)
+        await self._require_tasks(server_name, runtime)
         return runtime
 
     def _build_task_route(

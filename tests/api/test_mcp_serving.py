@@ -123,7 +123,9 @@ class _FixtureJournal:
     def __init__(self) -> None:
         self.rows: dict[str, Any] = {}
 
-    async def reserve(self, key: str, binding: Any) -> EffectReservation:
+    async def reserve(
+        self, key: str, binding: Any, _asked: str = ""
+    ) -> EffectReservation:
         if key in self.rows:
             return self.rows[key][1]
         self.rows[key] = (binding, EffectReservation(key, ReservationState("acquired")))

@@ -1,4 +1,4 @@
-"""A delivery write is applied once, whatever is lost on the way (ARBORA-OPS-R896.12)."""
+"""A delivery write is applied once, whatever is lost on the way (ARBORA-OPS-R896.15)."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ from tests.api.test_delivery_ops_served import (
     _KvEngine,
 )
 
-pytestmark = pytest.mark.spec("ARBORA-OPS-R896.12")
+pytestmark = pytest.mark.spec("ARBORA-OPS-R896.15")
 _S = DeliveryState
 STEP = {"delivery_id": "d1", "assignment_id": "a1", "step": "comment-1"}
 WANTED = {

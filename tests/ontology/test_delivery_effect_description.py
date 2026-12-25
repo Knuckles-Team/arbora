@@ -1,4 +1,4 @@
-"""The machine of a delivery write is described in the ontology (ARBORA-OPS-R896.12)."""
+"""The machine of a delivery write is described in the ontology (ARBORA-OPS-R896.15)."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from arbora.api.ops.delivery_effect_state import (
 from tests.ontology.machine_description import check_machine, load_store
 
 
-@pytest.mark.spec("ARBORA-OPS-R896.12")
+@pytest.mark.spec("ARBORA-OPS-R896.15")
 def test_the_description_equals_the_edge_table() -> None:
     check_machine(
         load_store(),

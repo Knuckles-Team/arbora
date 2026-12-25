@@ -220,6 +220,8 @@ def operations() -> tuple[OpSpec, ...]:
             params=DesktopActionParams,
             result=DesktopActionResult,
             handler="arbora.api.ops.browser.handle_desktop_action",
+            # A click can buy something, so in a run its person decides each action.
+            only_a_person=True,
             scope="kg:write",
             surfaces=frozenset({Surface.MCP, Surface.HTTP}),
         ),

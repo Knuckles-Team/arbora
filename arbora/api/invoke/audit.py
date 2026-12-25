@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from types import MappingProxyType
-from typing import Any, Protocol
+from typing import Any, Final, Protocol
 
 from arbora.api.invoke.steps import RequestCaller
 from arbora.core.claims import params_digest
@@ -107,6 +107,13 @@ async def recorded_effect(
     await services.audit_write(event, AuditClass.EVENT, caller)
 
 
+#: A call is cut off after this time in the process that makes it.
+DISPATCH_TIMEOUT_SECONDS: Final = 320
+#: After this time nobody waits for the call any more. It adds what the clocks of two hosts
+#: may differ, and the time to write the outcome.
+CALL_OVER_MS: Final = DISPATCH_TIMEOUT_SECONDS * 1000 + 60_000
+
+
 class ReservationState(StrEnum):
     """What a durable effect reservation granted: a claim, a replay, or a refusal."""
 
@@ -168,9 +175,17 @@ class EffectJournal(Protocol):
     This is an existing durable effect owner's port, not a Arbora ledger.
     """
 
-    async def reserve(self, key: str, binding: str) -> EffectReservation: ...
+    async def reserve(
+        self, key: str, binding: str, asked: str = ""
+    ) -> EffectReservation:
+        """``asked`` names the person and the connector tool of the call, if it is one."""
+        ...
 
     async def complete(self, reference: str, outcome: OpResult | OpError) -> None: ...
+
+    async def lose(self, reference: str) -> None:
+        """The answer of the call is lost; the entry stays without an outcome."""
+        ...
 
     async def look(self, key: str) -> EffectRow | None:
         """The row under ``key`` as it is now; it acquires nothing."""

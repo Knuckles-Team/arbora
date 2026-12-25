@@ -260,8 +260,8 @@ There are three ways:
 
 While `arbora-identity bypass` is on, arbora tells the connector that nobody looked at the
 call. A connector with `CONNECTOR_APPROVAL_ACCEPT_STANDING=false` refuses that, and then a
-person decides each call of this tool. After `CHILD_NOT_EXECUTED` a person decides the next
-call with the same arguments.
+person decides each call of this tool. After `CHILD_NOT_EXECUTED`, `INDETERMINATE` or
+`TIMEOUT` a person decides the next call of this tool.
 
 Whoever has the key can approve every call of this connector. Without any of the three the
 connector refuses such a call, and arbora answers `CHILD_NOT_EXECUTED`: nothing was done.

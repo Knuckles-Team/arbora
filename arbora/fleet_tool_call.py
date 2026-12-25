@@ -167,11 +167,16 @@ def _runner_for(policy: Any, client: Any) -> Callable[..., Any]:
     return {True: _call_external, False: _call_connector}[external]
 
 
-def _connector_client(server: str, url: str, timeout: float, config: Any) -> Any:
+def _connector_client(
+    server: str, url: str, timeout: float, config: RuntimeConfig | None
+) -> Any:
     """The client of a connector; its requests carry the listener key."""
     from fastmcp import Client
 
-    auth = keyed_auth(None, config or RuntimeConfig())
+    if config is None:
+        # The listener key is read from the host's own view, which only the host builds.
+        raise FleetToolCallError("HOST_CONFIG_MISSING")
+    auth = keyed_auth(None, config)
     mounted: Any = url or {"mcpServers": {server: _with_key(server, auth)}}
     # release-gate: covered by arbora.fleet_tool_call._gated_call
     return Client(mounted, timeout=timeout, auth=auth if url else None)

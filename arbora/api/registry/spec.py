@@ -271,7 +271,8 @@ class OpSpec(BaseModel):
     #: A person approves this call also while no rule covers it: a called tool
     #: (ARBORA-OPS-R918.28), or what an agent run asks for (ARBORA-OPS-R867.14).
     built_in_rule: bool = Field(default=False, exclude=True)
-    #: A called tool that only a person approves, whatever is switched on (R918.29).
+    #: A called tool that only a person approves, whatever is switched on (R918.29), or an
+    #: operation of which each call in a run is decided by its person (R918.59).
     only_a_person: bool = Field(default=False, exclude=True)
 
     @field_validator("tags")

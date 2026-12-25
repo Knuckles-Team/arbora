@@ -10,12 +10,16 @@ with its ``plan_ref``: that needs no right over approvals.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from typing import Any
 
+from .actor_context import use_actor
 from .scope_registry import approver_groups, scope_classes
+from .session import use_session
 
-__all__ = ["deciding", "without_approvals"]
+__all__ = ["deciding", "run_session", "without_approvals"]
 
 #: Rights of another class that decide what somebody else proposed.
 _ALSO = frozenset({"knowledge:approve"})
@@ -40,3 +44,17 @@ def without_approvals(session: Any) -> Any:
         return session
     narrowed = replace(actor, roles=roles, groups=groups)
     return replace(session, actor=narrowed, scopes=scopes)
+
+
+@contextmanager
+def run_session(session: Any) -> Iterator[Any]:
+    """Bind the session of a run and yield it.
+
+    Whatever the run calls asks for the bound session and refuses another one.
+    """
+    narrowed = without_approvals(session)
+    if narrowed is None:
+        yield None
+        return
+    with use_actor(narrowed.actor), use_session(narrowed):
+        yield narrowed

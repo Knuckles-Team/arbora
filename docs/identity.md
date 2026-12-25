@@ -577,8 +577,15 @@ reads can then lead to such an action. Use it for a limited time.
   package of the connector does not name it, or when its arguments
   decide whether it posts a payment. Arbora knows the payment tools of the known connectors by
   name, and others from what the connector declares. A tool also waits for you when its name is
-  about buying, credits, a subscription, a renewal, a bill or a spending limit. A tool that moves
-  money and says so nowhere is not recognised: before you switch the bypass on, use only connectors that you trust.
+  about buying, credits, a subscription, a renewal, a bill or a spending limit. So does a tool
+  that does whatever its arguments say: a raw request, a query language, a shell, a browser.
+- A tool that destroys is covered only when the accepted package of its connector says what its
+  calls lead to, and money is not among it. A connector that says nothing about it asks you each
+  time. Another writing tool that moves money and says so nowhere, not even in its name, is not
+  recognised: before you switch the bypass on, use only connectors that you trust.
+- When a call brought no certain answer, you decide the next call of the same tool, also after a
+  restart of arbora. Look at the target first: the change may be there already. After you
+  approved one call and it was answered, the tool is covered again.
 - It takes the place of one approval. Your rights, the console step, the operations that only
   a person may do on the approval page, a rule for two people, a rule that can not be read,
   and a server set to `all` in `FLEET_ALWAYS_ASK` stay as they are.

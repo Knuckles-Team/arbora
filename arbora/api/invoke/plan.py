@@ -40,6 +40,7 @@ from arbora.api.invoke.inner_calls import (
     needs_a_person,
     shown_calls,
 )
+from arbora.api.invoke.open_calls import OpenCalls
 from arbora.api.invoke.run_questions import RunQuestions
 from arbora.api.invoke.steps import RequestCaller
 from arbora.core.claims import claim_values, params_digest
@@ -379,6 +380,7 @@ class EgPlanStore:
         authority: ApprovalAuthority | None = None,
         expected: Callable[[str], ExpectedContent] | None = None,
         bypass: AutoApproval = NO_BYPASS,
+        open_calls: OpenCalls | None = None,
     ) -> None:
         #: Approves in the place of a person who switched that on (R918.29).
         self._bypass = bypass
@@ -395,6 +397,8 @@ class EgPlanStore:
         self._questions = RunQuestions(self._leases, seal_key)
         #: The engine's record of the runs, as arbora's process reads it.
         self._runs = getattr(client, "work_items", None)
+        #: Which calls have no answer; without it the bypass approves nothing.
+        self._open_calls = open_calls
         if seal_key is not None and len(seal_key) != 32:
             raise ValueError("plan seal key must be 32 bytes")
         self._cipher = AESGCM(seal_key) if seal_key is not None else None
@@ -667,11 +671,26 @@ class EgPlanStore:
         refusal = _unreadable_gate(gate_unreadable) or await self._gated_refusal(
             lease["grant"], plan_ref, binding, gate, person
         )
+        auto = refusal is not None
         refusal = await self._unless_auto_approved(
             refusal, lease, binding, session
         ) or await self._used(plan_ref, binding, lease)
         await self._close_answered(refusal, plan_ref, binding, gate, person)
+        await self._close_calls(refusal, lease, gate, auto)
         return refusal
+
+    async def _close_calls(
+        self,
+        refusal: OpError | None,
+        lease: Mapping[str, Any],
+        gate: GateResolution | None,
+        auto: bool,
+    ) -> None:
+        """The person who approved this call looked at the ones that brought no answer."""
+        if refusal is not None or auto or self._open_calls is None:
+            return
+        if gate is not None and gate.asks:
+            await self._open_calls.close(lease["grant"], self._clock_ms())
 
     async def _close_answered(
         self,
@@ -714,7 +733,14 @@ class EgPlanStore:
         """Whether arbora may approve ``plan`` in the place of the person of ``session``."""
         if _only_a_person(plan["grant"]):
             return False
-        return await self._bypass.covers(session, _asked_at(plan))
+        return await self._covers_now(session, plan)
+
+    async def _covers_now(self, session: Any, plan: Mapping[str, Any]) -> bool:
+        """The bypass is on for this session, and no call of the tool is in doubt."""
+        if self._open_calls is None:
+            return False
+        on = await self._bypass.covers(session, _asked_at(plan))
+        return on and not await self._open_calls.any(plan["grant"], self._clock_ms())
 
     async def _unless_auto_approved(
         self,
@@ -757,7 +783,22 @@ class EgPlanStore:
         item = await self._leases.get(tenant=tenant, lease_id=approval_id_for(plan_ref))
         if not _open(item, self._clock_ms()) or await self._covered(session, lease):
             return None
-        return _wait_details(grant, plan_ref) if grant["principal"] == principal else {}
+        if grant["principal"] != principal:
+            return {}
+        return {
+            **_wait_details(grant, plan_ref),
+            **await self._look_first(session, lease),
+        }
+
+    async def _look_first(
+        self, session: Any, plan: Mapping[str, Any]
+    ) -> dict[str, str]:
+        """Why a plan waits that the bypass would approve but for an open call."""
+        if _only_a_person(plan["grant"]) or not await self._bypass.covers(
+            session, _asked_at(plan)
+        ):
+            return {}
+        return {"next_step": _LOOK_FIRST}
 
     async def _gated_refusal(
         self,
@@ -1099,6 +1140,13 @@ def _single_destructive(binding: PlanBinding, gate: GateResolution) -> bool:
         and binding.op_id not in MONEY_OPERATIONS
         and not gate.two_person
     )
+
+
+#: The bypass covers the plan, and an earlier call of the same tool has no answer.
+_LOOK_FIRST = (
+    "An earlier call of this tool brought no certain answer. Look at the target first: "
+    "the change may be there already."
+)
 
 
 def _wait_details(grant: Mapping[str, Any], plan_ref: str) -> dict[str, Any]:

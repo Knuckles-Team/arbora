@@ -2671,7 +2671,7 @@ arbora:DeployRunMachine_serving-abort-failed a owl:Class ;
     :toState arbora:DeployRunFailed ;
     :firedBy arbora:DeployRunMachine_Event_abort .
 
-# Delivery write (ARBORA-OPS-R896.12).
+# Delivery write (ARBORA-OPS-R896.15).
 # Python: DeliveryState, DeliveryEvent, EDGES in arbora/api/ops/delivery_effect_state.py.
 # ---------------------------------------------------------------------------
 

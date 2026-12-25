@@ -26,7 +26,6 @@ from arbora.fleet.child_machines import ChildState
 from arbora.fleet.child_resilience import ChildRuntime
 from arbora.fleet.multiplexer import MCPMultiplexer
 from arbora.fleet.session_keys import ambient_session_key
-from arbora.fleet.task_forwarding import TaskForwarding
 from arbora.fleet.tasks_wire import (
     TASKS_EXTENSION_ID,
     TASKS_EXTENSION_REVISION,
@@ -117,11 +116,6 @@ def _fleet(
     path: Path, url: str, monkeypatch: pytest.MonkeyPatch, **entry: Any
 ) -> MCPMultiplexer:
     monkeypatch.setenv("ARBORA_TOKEN_SECRET", "s" * 40)
-    # The server library names its extensions in ``server/discover`` only, and arbora
-    # greets a connector with ``initialize``. The task request itself is real.
-    monkeypatch.setattr(
-        TaskForwarding, "_tasks_child_capable", staticmethod(lambda _answer: True)
-    )
     server = {"url": url, "transport": "streamable-http", **entry}
     config = path / "mcp_config.json"
     config.write_text(json.dumps({"mcpServers": {"notes": server}}))

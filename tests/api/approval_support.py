@@ -11,6 +11,11 @@ from arbora.api.ops.approval_host import Approvals
 from tests.access.test_approval_decision import Directory, Records
 
 
+def _seen(row: Mapping[str, Any]) -> dict[str, Any]:
+    """A lease as the engine answers it: without the tenant that it was asked for in."""
+    return {name: value for name, value in row.items() if name != "tenant"}
+
+
 class EngineLeases:
     """Control leases as the engine keeps them: it stamps the decider and the time."""
 
@@ -50,7 +55,7 @@ class EngineLeases:
 
     async def get(self, *, tenant: str, lease_id: str) -> dict[str, Any] | None:
         row = self.rows.get(lease_id)
-        return dict(row) if row and row["tenant"] == tenant else None
+        return _seen(row) if row and row["tenant"] == tenant else None
 
     async def list(
         self, *, tenant: str, status: str, kind: str, **_kw: Any
@@ -59,7 +64,9 @@ class EngineLeases:
         rows = self.rows.values()
         return {
             "leases": [
-                dict(r) for r in rows if (r["tenant"], r["status"], r["kind"]) == wanted
+                _seen(r)
+                for r in rows
+                if (r["tenant"], r["status"], r["kind"]) == wanted
             ]
         }
 

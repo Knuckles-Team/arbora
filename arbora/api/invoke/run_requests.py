@@ -98,7 +98,8 @@ async def with_run_rule(call: Any, held: Callable[[Any], Awaitable[bool]]) -> An
 
 
 async def _is_held(call: Any, held: Callable[[Any], Awaitable[bool]]) -> bool:
-    return bool(call.arguments.get("approved_writes")) or await held(call)
+    known = (call.op.only_a_person, bool(call.arguments.get("approved_writes")))
+    return any(known) or await held(call)
 
 
 async def _as_planned(call: Any) -> Any:

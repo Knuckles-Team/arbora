@@ -24,12 +24,14 @@ from arbora.api.invoke.action_class import action_class
 from arbora.api.invoke.executor import BoundOperationRuntime
 from arbora.api.invoke.gate_class import current_gate
 from arbora.api.invoke.inner_calls import InnerPlan, gate_key, nested_key
+from arbora.api.invoke.open_calls import OpenCalls
 from arbora.api.invoke.plan import EgPlanStore, approval_id_for
 from arbora.api.ops import finance, fleet, operator_surface
 from arbora.api.ops.approval_rule_admin import RuleSetParams
 from arbora.api.ops.inner_calls import INNER_CALLS
 from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import Confirm, Effect, Registry
+from tests.api._journal_items import PROCESS_CLAIMS, JournalItems
 from tests.api._support import make_verified_caller, service_session
 from tests.api.approval_support import EngineLeases, approval_check, person_context
 from tests.api.test_approvals_served import Clock, _decide
@@ -114,6 +116,7 @@ class _Host:
         self.rules, self.effects = dict(rules), dict(effects or {})
         self.connector, clock = _Connector(), Clock()
         self.leases = EngineLeases(clock)
+        self.items = JournalItems(clock)
         self.trusted = True
         self.definition = "first"
         #: What the gateway says of the called tool while the bypass is on.
@@ -172,6 +175,7 @@ class _Host:
         plans = EgPlanStore(
             SimpleNamespace(control_leases=self.leases),
             bypass=self.bypass,
+            open_calls=OpenCalls(self.items.client, lambda: PROCESS_CLAIMS),
             lease_kind="fixture.plan",
             seal_key=b"x" * 32,
             clock_ms=self.clock,

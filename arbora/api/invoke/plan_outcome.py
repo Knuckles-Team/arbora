@@ -9,18 +9,13 @@ stores it a second time.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, Final
+from typing import Any
 
-from arbora.api.invoke.audit import EffectRow
+from arbora.api.invoke.audit import CALL_OVER_MS, EffectRow
 from arbora.api.invoke.plan import PlanEvent, PlanState, plan_state, transition
 from arbora.security.operation_result import OpResult
 
-__all__ = ["DISPATCH_TIMEOUT_SECONDS", "plan_outcome"]
-
-#: A call is cut off after this time in the process that makes it.
-DISPATCH_TIMEOUT_SECONDS: Final = 320
-#: What the clocks of two hosts may differ, and the time to write the outcome.
-_MARGIN_MS: Final = 60_000
+__all__ = ["plan_outcome"]
 
 
 def plan_outcome(
@@ -46,5 +41,5 @@ def _ending(row: EffectRow, now_ms: int) -> PlanEvent | None:
     if row.outcome is not None:
         done = isinstance(row.outcome, OpResult)
         return PlanEvent.FINISH_OK if done else PlanEvent.FINISH_ERR
-    cut_off = row.changed_at_ms + DISPATCH_TIMEOUT_SECONDS * 1000 + _MARGIN_MS
+    cut_off = row.changed_at_ms + CALL_OVER_MS
     return PlanEvent.LOSE if now_ms > cut_off else None

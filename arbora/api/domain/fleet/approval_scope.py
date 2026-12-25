@@ -115,7 +115,7 @@ def approval_scope(
     keeper = _keeper(context, connector) if approval_ref else None
     if keeper is None:
         return plain_scope(approval_ref)
-    from arbora.api.invoke.plan_outcome import DISPATCH_TIMEOUT_SECONDS
+    from arbora.api.invoke.audit import DISPATCH_TIMEOUT_SECONDS
 
     plan = _approved_plan(context, params, op, approval_ref)
 

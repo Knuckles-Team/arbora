@@ -767,8 +767,7 @@ async def _publish_and_execute_native_plan(
 ) -> tuple[Mapping[str, Any], dict[str, Any]]:
     """Run native plans through the existing publication/owner scopes."""
     from arbora.api.domain.mcp_server import task_plan_runtime
-    from arbora.security.run_rights import without_approvals
-    from arbora.security.session import use_session
+    from arbora.security.run_rights import run_session
 
     work_items = port_of(context, "work_items")
     agent_runs = port_of(context, "run_settings")
@@ -799,13 +798,12 @@ async def _publish_and_execute_native_plan(
         owner_graph=owner_graph,
     )
     # A run decides no approval: its scope, claim and tools hold none of those.
-    session = without_approvals(context.caller.session)
     # ``hosted_invocation=None`` on native_run_scope intentionally preserves
     # the ordinary AU run loop.  The task-plan publication itself uses the
     # already-authorized hosted runtime above; AU is not given a second host
     # or authority source.
     with (
-        use_session(session),
+        run_session(context.caller.session) as session,
         agent_runs.native_run_scope(
             run_id=admission.run_id,
             task_id=admission.run_id,
@@ -882,11 +880,10 @@ async def _execute_plan(
     context: Any, parsed: PlanRunParams, plan: Mapping[str, Any], run_id: str
 ) -> dict[str, Any]:
     """Run the steps of one plan for the caller; the run itself decides no approval."""
-    from arbora.security.run_rights import without_approvals
-    from arbora.security.session import use_session
+    from arbora.security.run_rights import run_session
 
     caller = context.caller
-    with use_session(without_approvals(caller.session)):
+    with run_session(caller.session):
         return await execute_task_plan(
             plan,
             _plan_model(context),
