@@ -233,7 +233,35 @@ def test_real_tokenless_read_and_http_admission(anonymous_stack):
         assert forged.json()["code"] == "LOCAL_SECRET_REQUIRED"
 
 
+def _agent_is_set_up(stack):
+    """Wait as arbora asks for just after its start; the terminal client does not."""
+    nonce = "set-up-" + uuid.uuid4().hex
+    part = {"kind": "text", "text": "hello"}
+    params = {
+        "configuration": {"blocking": False},
+        "message": {"role": "user", "messageId": nonce, "parts": [part]},
+    }
+    said = {"jsonrpc": "2.0", "id": nonce, "method": "message/send", "params": params}
+    headers = {**stack["proof"], "Idempotency-Key": nonce}
+
+    def served():
+        answer = httpx.post(
+            stack["url"] + "/a2a",
+            json=said,
+            headers=headers,
+            timeout=60,
+            trust_env=False,
+        )
+        waits = answer.status_code == 503
+        assert waits or answer.status_code == 200, answer.text
+        assert not waits or "agent_being_set_up" in answer.text, answer.text
+        return not waits
+
+    _wait(served, timeout=60, what="the built-in agent")
+
+
 def test_actual_tui_completes_tokenless_chat(anonymous_stack):
+    _agent_is_set_up(anonymous_stack)
     entry = shutil.which("tuig", path=str(Path(sys.executable).parent))
     assert entry is not None
     nonce = "proof-" + uuid.uuid4().hex
