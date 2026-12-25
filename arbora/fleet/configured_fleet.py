@@ -40,6 +40,7 @@ from arbora.fleet.server_registry import (
     ServerRegistryView,
     _decode,
     _from_file_entry,
+    install_registry_view,
     registration_node,
     registry_view,
 )
@@ -50,6 +51,7 @@ __all__ = [
     "ConfiguredView",
     "configured_registrations",
     "engine_decides",
+    "install_fleet_file",
     "is_configured",
     "learn_registration",
 ]
@@ -154,6 +156,21 @@ def configured_registrations(
     found = {item.name: item for item in read if item is not None}
     _log_kept_back(found)
     return found
+
+
+def install_fleet_file(private_hosts: Collection[str]) -> None:
+    """Make the fleet file the registry of a process that does one piece of work.
+
+    Such a process reads no engine record. It needs the entries to open a connector as the
+    running arbora does, with the listener key that an entry names (ARBORA-FLEET-R101.48).
+    """
+    from arbora.core.settings import mcp_config_path
+
+    view = ServerRegistryView()
+    view.replace(
+        tuple(configured_registrations(mcp_config_path(), private_hosts).values())
+    )
+    install_registry_view(view)
 
 
 async def _nothing(_name: str) -> None:

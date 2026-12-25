@@ -40,7 +40,9 @@ def healthy_probes(**overrides: Any) -> StackProbes:
         "catalog_tools": lambda url: {
             f"fixture-{role['key']}": 1 for role in manifest["roles"]
         },
-        "fixture_mode": lambda entry: True,
+        "in_fixture_mode": lambda environment: frozenset(
+            f"fixture-{role['key']}" for role in manifest["roles"]
+        ),
         "covered": lambda manifest, profile: None,
         "timeout_s": 0.0,
         "pause_s": 0.0,

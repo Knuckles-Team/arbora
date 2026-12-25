@@ -190,7 +190,7 @@ SENDERS = {
     "mcp_server/webui_mcp_delegation.py::_call_native_tool": "arbora's own door, as the person",
     "evals/adapters.py::McpDoor.call": "arbora's own door in an arbora-city",
     "deployment/acceptance/runner.py::Arbora.verb": "arbora's own door, as a caller",
-    "deployment/arbora_city.py::_fixture_mode_of": "asks an arbora-city fixture for its role",
+    "deployment/arbora_city_keys.py::_is_in_fixture_mode": "asks an arbora-city fixture for its role",
     "mcp_server/backing/connector_surface.py::run_operation": "tools of the own process",
     "mcp_server/backing/tools/intent_tools.py::_host_operation._run": "tools of the own process",
 }

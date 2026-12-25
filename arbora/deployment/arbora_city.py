@@ -10,7 +10,6 @@ of the no-auth envelope; nothing here writes a credential.
 from __future__ import annotations
 
 import argparse
-import asyncio
 import contextlib
 import json
 import logging
@@ -50,6 +49,7 @@ from arbora.deployment.arbora_city_fleet import (
     load_arbora_city_profile,
     on_ports,
 )
+from arbora.deployment.arbora_city_keys import ListenerKeys, servers_in_fixture_mode
 from arbora.deployment.arbora_city_packages import (
     PackagesRefused,
     PackagesUnavailable,
@@ -426,24 +426,6 @@ def _city_manifest() -> dict[str, Any]:
     return manifest
 
 
-async def _fixture_mode_of(entry: FixtureEntry) -> bool:
-    """Whether the connector answers in fixture mode: ``fixture_mode`` of its reply meta."""
-    from fastmcp import Client
-
-    # release-gate: a read of a running loopback fixture connector; it launches nothing
-    async with Client(f"http://{LOOPBACK}:{entry.port}/mcp") as client:
-        reply = await client.call_tool("describe_role", {})
-    return bool((reply.meta or {}).get("fixture_mode") is True)
-
-
-def _fixture_mode(entry: FixtureEntry) -> bool:
-    try:
-        return asyncio.run(_fixture_mode_of(entry))
-    except Exception:
-        logger.warning("fixture connector unreadable", exc_info=True)
-        return False
-
-
 def _census_envelope(payload: Mapping[str, Any]) -> Mapping[str, Any]:
     """The census page inside a served answer.
 
@@ -549,7 +531,9 @@ class StackProbes:
     run: Callable[[Sequence[str], Mapping[str, str]], int] = _run_one_shot
     manifest: Callable[[], Mapping[str, Any]] = _city_manifest
     catalog_tools: Callable[[str], Mapping[str, int]] = _catalog_tools
-    fixture_mode: Callable[[FixtureEntry], bool] = _fixture_mode
+    in_fixture_mode: Callable[[Mapping[str, str]], frozenset[str]] = (
+        servers_in_fixture_mode
+    )
     packages: Callable[[str | None], Path] = ensure_packages
     timeout_s: float = READY_TIMEOUT_S
     pause_s: float = 1.0
@@ -587,7 +571,9 @@ def fixture_fleet_command(entry: FixtureEntry) -> list[str]:
     )
 
 
-def _write_mcp_config(config_dir: Path, profile: ArboraCityFleetProfile) -> None:
+def _write_mcp_config(
+    config_dir: Path, profile: ArboraCityFleetProfile, keys: ListenerKeys
+) -> None:
     """The MCP config the onboarding reads: each connector of the run at its loopback URL."""
     servers = {
         e.server: {
@@ -596,6 +582,7 @@ def _write_mcp_config(config_dir: Path, profile: ArboraCityFleetProfile) -> None
             # The serving process sends nothing to a private address that the entry of
             # the connector does not name.
             "allowed_private_hosts": [LOOPBACK],
+            "listener_key_ref": keys.reference(e.server),
         }
         for e in (*profile.entries, *profile.base)
     }
@@ -653,6 +640,7 @@ def start_fixture_fleet(
     config_dir: Path,
     launcher: Launcher,
     probes: StackProbes,
+    keys: ListenerKeys,
 ) -> list[int]:
     """Start one fixture connector per profile entry, each on its own loopback port.
 
@@ -661,8 +649,11 @@ def start_fixture_fleet(
     listen refuses ``ARBORA_CITY_FLEET_INCOMPLETE`` naming it. Registrations are written by the
     onboarding step into the arbora-city store only.
     """
-    _write_mcp_config(config_dir, profile)
-    pids = [launcher(fixture_fleet_command(e), {}) for e in profile.entries]
+    _write_mcp_config(config_dir, profile, keys)
+    pids = [
+        launcher(fixture_fleet_command(e), keys.for_connector(e.server))
+        for e in profile.entries
+    ]
     down = [f"{e.role} (down)" for e in profile.entries if not _listens(e, probes)]
     if down:
         raise ArboraCityPrincipalRefusal(
@@ -676,13 +667,17 @@ def start_base_fleet(
     run: BaseRun | None,
     launcher: Launcher,
     probes: StackProbes,
+    keys: ListenerKeys,
 ) -> list[int]:
     """Start each base connector, bounded to its folder; none without a base run (R019.14)."""
     if run is None:
         return []
     prepare(profile.base, run)
     pids = [
-        launcher(base_command(entry), base_environment(entry, run))
+        launcher(
+            base_command(entry),
+            {**base_environment(entry, run), **keys.for_connector(entry.server)},
+        )
         for entry in profile.base
     ]
     down = [
@@ -750,11 +745,23 @@ def _base_faults(
     ]
 
 
+def _mode_faults(
+    profile: ArboraCityFleetProfile, probes: StackProbes, environment: Mapping[str, str]
+) -> list[str]:
+    """The listening fixture connectors that do not answer in fixture mode."""
+    answering = [e for e in profile.entries if probes.listening(e.port)]
+    in_mode = probes.in_fixture_mode(child_environment(environment))
+    return [
+        f"{e.role} (not fixture mode)" for e in answering if e.server not in in_mode
+    ]
+
+
 def prove_fixture_fleet(
     profile: ArboraCityFleetProfile,
     manifest: Mapping[str, Any],
     serving_url: str,
     probes: StackProbes,
+    environment: Mapping[str, str],
 ) -> None:
     """Prove the onboarded fleet covers the city, or refuse ``ARBORA_CITY_FLEET_INCOMPLETE``.
 
@@ -771,11 +778,7 @@ def prove_fixture_fleet(
         f"{e.role} (down)" for e in profile.entries if not probes.listening(e.port)
     ]
     faults += _base_faults(profile, tools, probes)
-    faults += [
-        f"{e.role} (not fixture mode)"
-        for e in profile.entries
-        if probes.listening(e.port) and not probes.fixture_mode(e)
-    ]
+    faults += _mode_faults(profile, probes, environment)
     if faults:
         raise ArboraCityPrincipalRefusal(
             "ARBORA_CITY_FLEET_INCOMPLETE", ", ".join(faults)
@@ -936,7 +939,7 @@ def _serve_and_onboard(
             raise ArboraCityPrincipalRefusal(
                 "ARBORA_CITY_FLEET_INCOMPLETE", f"{command[4]} failed; see its output"
             )
-    prove_fixture_fleet(profile, manifest, serving_url, probes)
+    prove_fixture_fleet(profile, manifest, serving_url, probes, environment)
     start_web_ui(webui_port, probes)
 
 
@@ -950,14 +953,17 @@ def _launch_stack(
     fleet: tuple[ArboraCityFleetProfile, StackProbes, Launcher],
     serving: tuple[Path, Mapping[str, int], Mapping[str, Any]],
     base: BaseRun | None,
+    keys: ListenerKeys,
 ) -> None:
     """Launch the fleet, then the serving process, recording each as it starts."""
     profile, probes, launcher = fleet
-    root, ports, rendered = serving
-    fixtures = start_fixture_fleet(profile, root / DEFAULT_CONFIG_DIR, launcher, probes)
+    root, ports, environment = serving
+    config_dir = root / DEFAULT_CONFIG_DIR
+    fixtures = start_fixture_fleet(profile, config_dir, launcher, probes, keys)
     _add_processes(record, state, fixtures)
-    _add_processes(record, state, start_base_fleet(profile, base, launcher, probes))
-    serving_pid = launcher(serving_command(ports["serving"]), rendered["environment"])
+    real = start_base_fleet(profile, base, launcher, probes, keys)
+    _add_processes(record, state, real)
+    serving_pid = launcher(serving_command(ports["serving"]), environment)
     _add_processes(record, state, [serving_pid])
 
 
@@ -1031,9 +1037,11 @@ def _start(
     endpoint = engine.ensure(ports["engine"], store, ("--auth-mode", "none"))
     record["address"] = endpoint.address
     _record(state, record)
-    _launch_stack(
-        record, state, (profile, probes, launcher), (root, ports, rendered), base
-    )
+    keys = ListenerKeys(_fleet_names(profile))
+    # With the keys; the summary line names the rendered environment without them.
+    environment = {**rendered["environment"], **keys.for_arbora()}
+    fleet = (profile, probes, launcher)
+    _launch_stack(record, state, fleet, (root, ports, environment), base, keys)
     serving_url = f"http://{LOOPBACK}:{ports['serving']}"
     _await_serving(record, profile, ports["serving"], probes)
     _serve_and_onboard(
@@ -1041,7 +1049,7 @@ def _start(
         profile,
         manifest,
         probes,
-        rendered["environment"],
+        environment,
         getattr(args, "release_index", None),
     )
     _prove_running(record, profile, probes)

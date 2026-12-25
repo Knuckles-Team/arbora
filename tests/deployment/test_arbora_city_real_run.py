@@ -306,6 +306,17 @@ def test_the_page_of_the_web_ui_calls_a_connector_to_the_end(run: _Run) -> None:
     assert _post(url, CALL, foreign)[0] == 403
 
 
+@pytest.mark.spec("ARBORA-DEPLOY-R019.27")
+def test_a_connector_refuses_a_request_without_its_key(run: _Run) -> None:
+    folder = Path(run.line["environment"]["ARBORA_CONFIG_DIR"])
+    entries = json.loads((folder / "mcp_config.json").read_text())["mcpServers"]
+    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+    for headers in ({}, {"X-Scion-Listener-Key": "k" * 43}):
+        refused = [_post(entry["url"], body, headers) for entry in entries.values()]
+        assert {status for status, _ in refused} == {401}, refused
+        assert "LISTENER_KEY_REFUSED" in json.dumps(refused)
+
+
 @pytest.mark.spec("ARBORA-DEPLOY-R019.25")
 def test_the_run_stays_within_its_memory(
     run: _Run, record_property: pytest.RecordProperty

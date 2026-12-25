@@ -6,10 +6,10 @@ import asyncio
 import hashlib
 import logging
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from scion_sdk.mcp.listener_key import (
@@ -20,6 +20,7 @@ from scion_sdk.mcp.listener_key import (
 
 from arbora.api.domain.fleet.plan_confirmation import PlanConfirmations
 from arbora.core.settings import RuntimeConfig, mcp_config_path
+from arbora.deployment import production_ops
 from arbora.fleet import fleet_start
 from arbora.fleet.admission import Admission, admission
 from arbora.fleet.child_machines import ChildState
@@ -142,6 +143,35 @@ async def test_each_way_to_the_server_carries_its_key_and_no_other_server_gets_i
     assert not (await fleet.probe_server("free", force=True)).get("error")
     assert "echo:hi" in str(await _call("free", "other"))
     assert _sent(other[1]) == {None}
+
+
+async def test_an_operator_command_opens_the_connector_with_its_key(
+    door: tuple[str, SpyApp], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The onboarding command is a process of its own, which holds no registry."""
+    monkeypatch.setattr("arbora.fleet.server_registry._installed", None)
+    monkeypatch.setattr("arbora.security.service_addresses._rule", None)
+    monkeypatch.setenv("GUARDED_LISTENER", KEY)
+    declare({"guarded": _entry(door[0], kind="connector", listener_key_ref=REF)})
+    opened: list[int] = []
+
+    async def onboard(_onboarding: Any, endpoints: Any, **_: Any) -> Any:
+        auth = _child_auth(RuntimeConfig())
+        async with open_release_session(endpoints[0], auth=auth) as session:
+            opened.append(len(await session.list_tools()))
+        return SimpleNamespace(failed={}, as_dict=lambda **_: {})
+
+    monkeypatch.setattr("arbora.fleet.onboarding.onboard_fleet", onboard)
+    compute = SimpleNamespace(for_graph=lambda _: SimpleNamespace(async_client=None))
+    lease = SimpleNamespace(credential_lease=None)
+    held = SimpleNamespace(actor=lease, graph="g", tenant="t")
+    host = SimpleNamespace(
+        open=lambda: nullcontext((held, SimpleNamespace(graph_compute=compute))),
+        action_policies=lambda *_: SimpleNamespace(),
+    )
+    report = await production_ops._onboard_fleet("", cast(Any, host))
+    assert report["ok"] is True
+    assert opened and _sent(door[1]) == {KEY}
 
 
 @pytest.mark.parametrize("by", ["server", "url"])

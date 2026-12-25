@@ -437,6 +437,7 @@ async def _onboard_fleet(
         onboarding_ok,
         select_endpoints,
     )
+    from arbora.fleet.configured_fleet import install_fleet_file
     from arbora.fleet.declarations import Declarations
     from arbora.fleet.declared_addresses import bind_launch_addresses
     from arbora.fleet.host_composition import compose_definition_admission
@@ -449,6 +450,7 @@ async def _onboard_fleet(
 
     recorder = _release_recorder(arbora_city_release_index, arbora_city=arbora_city)
     profile = load_arbora_city_profile() if arbora_city else None
+    install_fleet_file(RuntimeConfig().mcp_http_allowed_private_hosts)
     endpoints = configured_fleet_endpoints(exclude=self_served_connectors())
     if profile is not None:
         endpoints = select_endpoints(endpoints, profile)

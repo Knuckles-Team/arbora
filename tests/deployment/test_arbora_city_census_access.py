@@ -15,6 +15,7 @@ import pytest
 from arbora.core.transport import create_async_http_client
 from arbora.deployment import arbora_city
 from arbora.deployment.arbora_city_fleet import load_arbora_city_profile, on_ports
+from arbora.deployment.arbora_city_keys import ListenerKeys
 from arbora.security.local_access import LocalAccess, LocalSecretRequired
 
 PAGE = {
@@ -82,7 +83,7 @@ async def test_the_serving_process_may_reach_each_connector_of_the_run(
     """The outbound client of the serving process refuses loopback that no entry names."""
     profile = load_arbora_city_profile()
     placed = on_ports(profile, [door] * len(profile.connectors))
-    arbora_city._write_mcp_config(tmp_path, placed)
+    arbora_city._write_mcp_config(tmp_path, placed, ListenerKeys(profile.connectors))
     servers = json.loads((tmp_path / "mcp_config.json").read_text())["mcpServers"]
     assert set(servers) == profile.connectors
     for server in servers.values():
