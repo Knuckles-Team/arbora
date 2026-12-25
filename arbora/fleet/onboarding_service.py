@@ -901,7 +901,7 @@ def registered_fleet_endpoints(
     if view is None or not view.loaded:
         return None
     found = (
-        FleetEndpoint(name=r.name, url=r.url)
+        FleetEndpoint(r.name, r.url, tuple(r.allowed_private_hosts))
         for r in view.snapshot()
         if r.kind == "connector"
         and r.wanted

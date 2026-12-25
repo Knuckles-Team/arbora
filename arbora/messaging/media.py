@@ -48,10 +48,18 @@ async def fetch_attachment(attachment: MediaAttachment, max_bytes: int) -> bytes
     """Download one attachment, refusing past ``max_bytes`` without reading on."""
     import httpx
 
+    from arbora.core.transport import create_async_http_client, host_of
+
     if not attachment.url.startswith(("https://", "http://")):
         raise ModalityRefused("MEDIA_UNREADABLE", "the attachment has no download URL")
     try:
-        async with httpx.AsyncClient(timeout=60.0, follow_redirects=True) as client:
+        async with create_async_http_client(
+            timeout=60.0,
+            follow_redirects=True,
+            pin_egress=True,
+            allowed_private_hosts=[host_of(attachment.url)]
+            * attachment.of_the_operator,
+        ) as client:
             async with client.stream(
                 "GET", attachment.url, headers=dict(attachment.auth_header)
             ) as response:

@@ -226,32 +226,6 @@ def start_memory_webhook_pump(supervisor: Any, engine: Any, session: Any) -> Non
 
 
 def _http_post() -> HttpPost:
-    import httpx
-    from scion_sdk.tls.resolve import resolve_tls_profile
+    from arbora.messaging.webhook_delivery import TIMEOUT_S, clamp_setting, judged_post
 
-    from arbora.messaging.webhook_delivery import (
-        TIMEOUT_S,
-        canonical_body,
-        clamp_setting,
-    )
-
-    timeout = clamp_setting(None, TIMEOUT_S)
-
-    def post(
-        method: str, url: str, body: dict[str, Any], headers: dict[str, str]
-    ) -> int:
-        trust = resolve_tls_profile("memory-webhooks")
-        try:
-            options = {
-                **trust.httpx_kwargs(),
-                "follow_redirects": False,
-                "timeout": timeout,
-            }
-            with httpx.Client(**options) as client:
-                return client.request(
-                    method, url, content=canonical_body(body), headers=headers
-                ).status_code
-        finally:
-            trust.cleanup()
-
-    return post
+    return judged_post("memory-webhooks", clamp_setting(None, TIMEOUT_S))

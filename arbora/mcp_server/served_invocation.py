@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import re
 import time
-from collections.abc import Callable, Coroutine, Mapping
+from collections.abc import Callable, Collection, Coroutine, Mapping
 from functools import partial
 from typing import Any
 
@@ -204,7 +204,7 @@ def _fork_port(bindings: Mapping[str, Any] | None) -> Any:
 
 
 def _with_a2a_peer_transport(
-    bindings: Mapping[str, Any] | None,
+    bindings: Mapping[str, Any] | None, private_hosts: Collection[str] = ()
 ) -> Mapping[str, Any] | None:
     """Bind the hub-federation peer transport (ARBORA-A2A-R024).
 
@@ -215,7 +215,10 @@ def _with_a2a_peer_transport(
         return bindings
     from arbora.a2a.peer_transport import A2APeerTransport
 
-    return {**bindings, "a2a_peer_transport": A2APeerTransport()}
+    return {
+        **bindings,
+        "a2a_peer_transport": A2APeerTransport(private_hosts=private_hosts),
+    }
 
 
 def _with_usecase_runs(
@@ -1097,7 +1100,9 @@ def compose_served_invocation(
                 lambda: _Engine(pool), config=config
             ),
         }
-    bindings = _with_a2a_peer_transport(bindings)
+    bindings = _with_a2a_peer_transport(
+        bindings, tuple(config.mcp_http_allowed_private_hosts)
+    )
     bindings = _with_a2a_fork(bindings)
     bindings = _with_workstream_tools(bindings)
     bindings = _with_finance_read_port(bindings)

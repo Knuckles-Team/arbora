@@ -32,6 +32,8 @@ class FleetEndpoint:
 
     name: str
     url: str
+    #: The private hosts that the operator named for this one.
+    private_hosts: tuple[str, ...] = ()
 
 
 def _endpoint(name: object, spec: object) -> FleetEndpoint | None:
@@ -45,7 +47,11 @@ def _endpoint(name: object, spec: object) -> FleetEndpoint | None:
         return None
     if transport.replace("_", "-") not in _HTTP_TRANSPORTS:
         return None
-    return FleetEndpoint(name=name, url=url)
+    return FleetEndpoint(name, url, _named_hosts(spec))
+
+
+def _named_hosts(spec: dict[str, Any]) -> tuple[str, ...]:
+    return tuple(str(host) for host in spec.get("allowed_private_hosts") or ())
 
 
 def fleet_endpoints(
@@ -167,12 +173,15 @@ def _in_pack(uri: str) -> bool:
 
 
 def _child_auth(config: RuntimeConfig) -> Any:
-    """Arbora's login and the listener key for a child, as the multiplexer sends them."""
+    """Arbora's login and the listener key for a child, as the multiplexer sends them.
 
-    from arbora.fleet.listener_key import keyed_auth
+    It also knows the configuration, and with it the private hosts that arbora may reach.
+    """
+
+    from arbora.fleet.listener_key import ListenerKeyAuth
     from arbora.security.client_credentials import child_auth
 
-    return keyed_auth(child_auth(None, config), config)
+    return ListenerKeyAuth(child_auth(None, config), config)
 
 
 class OtherReleaseServed(RuntimeError):
@@ -211,14 +220,11 @@ async def capture_server_pack(
     the digests of that release, and ``wheel`` gets the finished pack out of its wheel.
     """
 
-    from scion_sdk.ports.session import TransportEndpoint
     from scion_sdk.transports.mcp import McpTransport
 
+    target = await _judged_target(endpoint, auth)
     # release-gate: covered by arbora.fleet.onboarding.FleetOnboarding._captured
-    transport_endpoint = TransportEndpoint(
-        url=endpoint.url, timeout_seconds=CAPTURE_TIMEOUT_S, auth=auth
-    )
-    async with McpTransport().session(transport_endpoint) as session:
+    async with McpTransport().session(target) as session:
         await _require_release(endpoint.name, session, evidence)
         return await _finished_or_read(endpoint.name, session, pins, wheel)
 
@@ -253,12 +259,29 @@ async def open_release_session(
     """
 
     # release-gate: covered by arbora.fleet.onboarding.FleetOnboarding._verified_release
-
-    from scion_sdk.ports.session import TransportEndpoint
     from scion_sdk.transports.mcp import McpTransport
 
-    transport_endpoint = TransportEndpoint(
-        url=endpoint.url, timeout_seconds=CAPTURE_TIMEOUT_S, auth=auth
-    )
-    async with McpTransport().session(transport_endpoint) as session:
+    target = await _judged_target(endpoint, auth)
+    async with McpTransport().session(target) as session:
         yield session
+
+
+async def _judged_target(endpoint: FleetEndpoint, auth: Any) -> Any:
+    """Where a session of the connector SDK connects to, judged first (R101.57).
+
+    The address is judged before anything is sent. Each request then goes to the very
+    address that was judged for it, so neither a name that changes nor a redirect leads
+    arbora's login elsewhere.
+    """
+    from scion_sdk.ports.session import TransportEndpoint
+
+    from arbora.fleet.external_transport import judged_transport
+    from arbora.fleet.reachable_address import require_reachable, require_resolved
+
+    hosts = (*(auth.private_hosts if auth else ()), *endpoint.private_hosts)
+    require_reachable(endpoint.url, hosts)
+    await require_resolved(endpoint.url, hosts)
+    return TransportEndpoint(
+        in_process=judged_transport(endpoint.url, hosts=hosts, auth=auth),
+        timeout_seconds=CAPTURE_TIMEOUT_S,
+    )

@@ -114,9 +114,12 @@ def _default_provider_registry(config: RuntimeConfig) -> Any:
 
 
 def _build_default_broker(config: RuntimeConfig) -> Any:
-    from arbora.fleet.remote_oauth_broker import RemoteOAuthBroker
+    from arbora.fleet.remote_oauth_broker import RemoteOAuthBroker, broker_clients
 
-    return RemoteOAuthBroker(registry=_default_provider_registry(config))
+    return RemoteOAuthBroker(
+        registry=_default_provider_registry(config),
+        http_client_factory=broker_clients(config),
+    )
 
 
 def _get_broker(gateway: GatewayState, config: RuntimeConfig) -> Any:

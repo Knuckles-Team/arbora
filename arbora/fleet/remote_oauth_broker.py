@@ -104,6 +104,8 @@ import json
 import logging
 import secrets
 import time
+from collections.abc import Collection
+from functools import partial
 from typing import Any, Protocol
 from urllib.parse import urlencode, urlsplit
 
@@ -413,7 +415,8 @@ def _audit(
 # ---------------------------------------------------------------------------
 # The broker
 # ---------------------------------------------------------------------------
-def _default_broker_http_client() -> httpx.Client:
+def _default_broker_http_client(private_hosts: Collection[str] = ()) -> httpx.Client:
+    """Reads what a server says about its sign-in, so each address is judged (R101.57)."""
     from arbora.core.transport import create_http_client
 
     return create_http_client(
@@ -421,7 +424,19 @@ def _default_broker_http_client() -> httpx.Client:
         verify=True,
         follow_redirects=False,
         trust_env=False,
+        pin_egress=True,
+        allowed_private_hosts=private_hosts,
     )
+
+
+def broker_clients(config: Any) -> Any:
+    """Makes the clients of a broker that also reach the named hosts of a sign-in."""
+    from arbora.security.settings import security_settings
+
+    if config is None:
+        return _default_broker_http_client
+    named = tuple(security_settings(config).oidc_http_allowed_private_hosts)
+    return partial(_default_broker_http_client, named)
 
 
 class RemoteOAuthBroker:
@@ -449,6 +464,7 @@ class RemoteOAuthBroker:
         self.transactions = TransactionStore(secrets_client)
         self.tokens = OAuthTokenStore(secrets_client)
         self._http_client_factory = http_client_factory or _default_broker_http_client
+        self.http_client = self._http_client_factory
         # Deliverable 1 (RFC 7591): the concrete registrar a
         # ``dynamic_client_registration=True`` provider uses, plus the
         # idempotent-per-provider cache of what it returned. Never constructed

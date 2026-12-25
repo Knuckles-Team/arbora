@@ -11,6 +11,9 @@ process-wide setting.
 from __future__ import annotations
 
 import contextlib
+import functools
+import os
+import ssl
 from collections.abc import AsyncIterator, Collection, Mapping
 from contextlib import asynccontextmanager
 from typing import Any
@@ -20,7 +23,12 @@ from arbora.fleet.reachable_address import require_reachable, require_resolved
 from arbora.fleet.server_class import closed_environment
 from arbora.fleet.server_registry import ServerRegistration
 
-__all__ = ["checked_http_transport", "declared_headers", "external_transport"]
+__all__ = [
+    "checked_http_transport",
+    "declared_headers",
+    "external_transport",
+    "judged_transport",
+]
 
 
 def declared_headers(registration: ServerRegistration, config: Any) -> dict[str, str]:
@@ -55,6 +63,59 @@ def _timeout(value: Any) -> Any:
         read=getattr(value, "read", 300.0),
         write=getattr(value, "write", 30.0),
         pool=getattr(value, "pool", 30.0),
+    )
+
+
+def _changed_at(path: str | None) -> tuple[str, int]:
+    try:
+        return str(path), os.stat(str(path)).st_mtime_ns
+    except OSError:
+        return "", 0
+
+
+def _trust() -> ssl.SSLContext:
+    """The trusted certificates; reading them costs more than a request."""
+    paths = ssl.get_default_verify_paths()
+    return _trust_of(_changed_at(paths.cafile), _changed_at(paths.capath))
+
+
+@functools.lru_cache(maxsize=1)
+def _trust_of(*_store: tuple[str, int]) -> ssl.SSLContext:
+    """One for all connections, until the store of the certificates changes."""
+    import httpx2
+
+    return httpx2.create_ssl_context()
+
+
+def _reading_client(hosts: Collection[str]) -> Any:
+    """The client of a session that bounds each request itself, so a read has no limit."""
+    import httpx
+
+    from arbora.core.transport import create_async_http_client
+
+    def factory(
+        headers: dict[str, str] | None = None, auth: Any = None, **_ignored: Any
+    ) -> Any:
+        return create_async_http_client(
+            timeout=httpx.Timeout(30.0, read=None),
+            verify=_trust(),
+            headers=headers,
+            auth=auth,
+            trust_env=False,
+            follow_redirects=False,
+            pin_egress=True,
+            allowed_private_hosts=hosts,
+        )
+
+    return factory
+
+
+def judged_transport(url: str, *, hosts: Collection[str], auth: Any) -> Any:
+    """The transport of an onboarding read; it reaches only judged addresses (R101.57)."""
+    from fastmcp.client.transports import StreamableHttpTransport
+
+    return StreamableHttpTransport(
+        url, auth=auth, httpx_client_factory=_reading_client(hosts)
     )
 
 

@@ -17,12 +17,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from typing import Any
 
 import httpx
 
 from arbora.api.domain.a2a.hub_federation import FederationRefused
+from arbora.core.transport import checked_async_transport
 
 logger = logging.getLogger(__name__)
 
@@ -81,6 +82,7 @@ class A2APeerTransport:
         sleep: Callable[[float], Awaitable[Any]] = asyncio.sleep,
         attempts: int = DEFAULT_ATTEMPTS,
         timeout_s: float = 60.0,
+        private_hosts: Collection[str] = (),
     ) -> None:
         if not 1 <= attempts <= 10:
             raise ValueError("attempts must be within [1, 10]")
@@ -89,6 +91,8 @@ class A2APeerTransport:
         self._sleep = sleep
         self._attempts = attempts
         self._timeout = timeout_s
+        #: The private hosts that the operator named; no other one is a peer.
+        self._private_hosts = private_hosts
 
     async def forward(
         self,
@@ -119,7 +123,9 @@ class A2APeerTransport:
             raise FederationRefused(PEER_CREDENTIAL_UNAVAILABLE) from None
         return A2AClient(
             timeout=self._timeout,
-            transport=_Bearer(token, self._inner or httpx.AsyncHTTPTransport()),
+            transport=_Bearer(
+                token, self._inner or checked_async_transport(self._private_hosts)
+            ),
         )
 
     async def _send(

@@ -207,6 +207,16 @@ class _AsyncCheckedTransport(httpx.AsyncBaseTransport):
         await self._inner.aclose()
 
 
+def checked_async_transport(
+    allowed_private_hosts: Collection[str] = (),
+) -> httpx.AsyncBaseTransport:
+    """The transport of :func:`create_async_http_client` with pinned addresses alone."""
+    options = EgressOptions(
+        pin_egress=True, allowed_private_hosts=tuple(allowed_private_hosts)
+    )
+    return _AsyncCheckedTransport(httpx.AsyncHTTPTransport(), options)
+
+
 def create_http_client(
     *,
     timeout: float | httpx.Timeout = DEFAULT_HTTP_TIMEOUT_S,

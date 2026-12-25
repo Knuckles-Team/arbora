@@ -25,6 +25,7 @@ from typing import Any
 
 from arbora.core.environment import read_env
 from arbora.core.messaging_capabilities import CAPABILITY_MATRIX, MessagingCapabilities
+from arbora.core.transport import host_of
 from arbora.messaging.base import MessagingBackend
 from arbora.messaging.models import (
     Channel,
@@ -78,12 +79,20 @@ def _slack_attachments(
                 filename=str(f.get("name", "")),
                 mime_type=mime_type,
                 size_bytes=int(f.get("size", 0) or 0),
-                auth_header={"Authorization": f"Bearer {bot_token}"}
-                if bot_token
-                else {},
+                auth_header=_token_for(url, bot_token),
             )
         )
     return attachments
+
+
+def _token_for(url: str, bot_token: str) -> dict[str, str]:
+    """The header with the bot's token, only for a file that Slack itself serves.
+
+    A person can add a file that lies elsewhere, and its address is then their own.
+    """
+    host = host_of(url)
+    is_slack = url.startswith("https://") and f".{host}".endswith(".slack.com")
+    return {"Authorization": f"Bearer {bot_token}"} if bot_token and is_slack else {}
 
 
 class SlackBackend(MessagingBackend):

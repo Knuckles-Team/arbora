@@ -86,7 +86,9 @@ class Engine:
         from scion_sdk.sinks.medulla import MedullaSink
 
         with serve(mcp_app(counted.server(**tools))) as url:
-            pack = await capture_server_pack(FleetEndpoint(CONNECTOR, f"{url}/mcp"))
+            pack = await capture_server_pack(
+                FleetEndpoint(CONNECTOR, f"{url}/mcp", ("127.0.0.1",))
+            )
         stack = self._runtime._stack
         async with (
             self._runtime.as_principal(PROCESS_SUBJECT, *ROLES) as client,

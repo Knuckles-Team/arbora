@@ -26,6 +26,7 @@
 - A connector that is registered, changed or enabled while arbora runs is read at once. Before, it waited for its first use or up to 30 minutes.
 - A toolset or client that an agent opens straight to a server refuses a tool that would ask a person, and names `fleet.call` as the way to go. Before, such a call ran without a question.
 - A connector whose address changes while arbora reads its release stays unproven until it is read at the new address.
+- Arbora connects only to the address that it judged when it reads a new connector, sends a notification or a memory webhook, calls a peer hub, signs in at a remote server or reads a file of a message. **Before you upgrade:** name private hosts of memory webhooks in `A2A_PUSH_ALLOWED_PRIVATE_HOSTS`, of peer hubs in `MCP_HTTP_ALLOWED_PRIVATE_HOSTS` and of a remote server's sign-in in `OIDC_HTTP_ALLOWED_PRIVATE_HOSTS`.
 - `arbora-identity` ends the older tokens of a person who loses a right; its first call to the engine ran out of time before.
 - The health report says in `compute_capacity` how many processor cores arbora may use and what sets the limit: the processor affinity or the quota of the container.
 - Arbora serves while it still publishes its decision schemas, deployment library and built-in agents. `/health/ready` names in `publications` how many are open. What needs one of them says that it is not ready yet. A failed publication is tried again until it succeeds.

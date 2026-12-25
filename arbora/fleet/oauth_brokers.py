@@ -55,9 +55,11 @@ def called_as_the_person(catalog: Mapping[str, Any], server: str) -> bool:
 class RemoteOAuthBrokers:
     """One broker per admin-declared OAuth provider, created on first use."""
 
-    __slots__ = ("_brokers", "_lock")
+    __slots__ = ("_brokers", "_config", "_lock")
 
-    def __init__(self) -> None:
+    def __init__(self, config: Any = None) -> None:
+        #: Names the private hosts that a sign-in may lead to; without it there are none.
+        self._config = config
         self._brokers: dict[str, Any] = {}
         self._lock = threading.Lock()
 
@@ -66,7 +68,11 @@ class RemoteOAuthBrokers:
         provider block, reusing ONE broker instance per ``provider_id`` so its
         encrypted token store and DCR registration cache persist across calls
         instead of being rebuilt (and, for DCR, re-registered) on every request."""
-        from arbora.fleet.remote_oauth_broker import ProviderRegistry, RemoteOAuthBroker
+        from arbora.fleet.remote_oauth_broker import (
+            ProviderRegistry,
+            RemoteOAuthBroker,
+            broker_clients,
+        )
         from arbora.fleet.remote_oauth_tokens import ProviderDescriptor
 
         descriptor = ProviderDescriptor(**provider_cfg)
@@ -75,7 +81,9 @@ class RemoteOAuthBrokers:
             if broker is None:
                 registry = ProviderRegistry()
                 registry.register(descriptor)
-                broker = RemoteOAuthBroker(registry=registry)
+                broker = RemoteOAuthBroker(
+                    registry=registry, http_client_factory=broker_clients(self._config)
+                )
                 self._brokers[descriptor.provider_id] = broker
             else:
                 # Keep the registered descriptor current across a hot catalog

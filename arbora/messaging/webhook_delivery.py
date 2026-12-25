@@ -19,7 +19,7 @@ import hmac
 import json
 import logging
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from typing import Any
 
 from arbora.messaging.action_dispatch import HttpPost, WebhookSpec, send_webhook
@@ -56,6 +56,53 @@ def sign_payload(secret: str, timestamp: str, body: bytes) -> str:
 def canonical_body(payload: dict[str, Any]) -> bytes:
     """The exact bytes that are signed and sent."""
     return json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+
+
+def named_push_hosts() -> tuple[str, ...]:
+    """The private hosts that the operator named for events that arbora sends out."""
+    from arbora.core.environment import read_env
+
+    raw = str(read_env("A2A_PUSH_ALLOWED_PRIVATE_HOSTS") or "").strip()
+    try:
+        found = json.loads(raw) if raw.startswith("[") else raw.split(",")
+    except ValueError:
+        found = []
+    return tuple(host for entry in found if (host := str(entry).strip().lower()))
+
+
+def judged_post(
+    service: str, timeout_s: float, hosts: Collection[str] | None = None
+) -> HttpPost:
+    """Sends to an address that somebody gave, and only to one that was judged.
+
+    The name is resolved once for each request, and only the address that was judged is
+    dialled (ARBORA-FLEET-R101.57). ``hosts`` are the named private ones.
+    """
+    from scion_sdk.tls.resolve import resolve_tls_profile
+
+    from arbora.core.transport import create_http_client
+
+    named = named_push_hosts() if hosts is None else hosts
+
+    def post(
+        method: str, url: str, body: dict[str, Any], headers: dict[str, str]
+    ) -> int:
+        trust = resolve_tls_profile(service)
+        try:
+            with create_http_client(
+                timeout=timeout_s,
+                follow_redirects=False,
+                pin_egress=True,
+                allowed_private_hosts=named,
+                **trust.httpx_kwargs(),
+            ) as client:
+                return client.request(
+                    method, url, content=canonical_body(body), headers=headers
+                ).status_code
+        finally:
+            trust.cleanup()
+
+    return post
 
 
 def delivery_id(subscription_id: str, event_key: str) -> str:

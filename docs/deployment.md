@@ -222,6 +222,17 @@ service name of a cluster. **Name every such host before you upgrade:** earlier 
 reached it without the setting. After a start, `address_refused` in `fleet.status` and one
 line of the log name all servers that the setting shuts out.
 
+The same rule holds for each other address that arbora calls for somebody:
+
+| What arbora calls | Setting that names a private host |
+|---|---|
+| A connector, also when it is read at its registration, and a peer hub | `MCP_HTTP_ALLOWED_PRIVATE_HOSTS` |
+| Notifications of agent runs, and memory webhooks | `A2A_PUSH_ALLOWED_PRIVATE_HOSTS` |
+| The sign-in of a remote server that asks each person to sign in | `OIDC_HTTP_ALLOWED_PRIVATE_HOSTS` |
+
+A file that somebody attaches to a chat message is read from a public address only, or from
+your own chat server.
+
 | Arbora setting | Value |
 |---|---|
 | `MCP_HTTP_ALLOWED_PRIVATE_HOSTS` | The exact connector hostnames, comma-separated or as a JSON list, for example `connector-a.example,connector-b.example` |

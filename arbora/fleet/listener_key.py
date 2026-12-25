@@ -23,7 +23,6 @@ from typing import Any, Final
 import httpx
 from scion_sdk.mcp.listener_key import LISTENER_KEY_HEADER, LISTENER_KEY_REFUSED
 
-from arbora.core.httpx_boundary import coerce_httpx2_auth
 from arbora.core.settings import RuntimeConfig
 from arbora.fleet.declared_addresses import same_server, undeclared_inputs
 from arbora.fleet.server_registry import ServerRegistration, registry_view
@@ -34,7 +33,6 @@ __all__ = [
     "ListenerKeyRefused",
     "key_refused",
     "key_refusal",
-    "keyed_auth",
     "names_key_refusal",
     "read_named_key",
     "require_key_accepted",
@@ -171,11 +169,6 @@ def read_named_key(
     return key
 
 
-def keyed_auth(login: httpx.Auth | None, config: RuntimeConfig) -> Any:
-    """The auth of one connection for the MCP client: ``login`` with the listener key."""
-    return coerce_httpx2_auth(ListenerKeyAuth(login, config))
-
-
 async def _is_key_refusal(response: Any) -> bool:
     """Whether this is the typed 401 of the listener, not one of the sign-in."""
     size = str(response.headers.get("content-length") or "")
@@ -194,6 +187,11 @@ class ListenerKeyAuth(httpx.Auth):
         self.login = login
         self._config = config
         self._keys: dict[str, str] = {}
+
+    @property
+    def private_hosts(self) -> tuple[str, ...]:
+        """The private hosts that the operator named for all connectors."""
+        return tuple(self._config.mcp_http_allowed_private_hosts)
 
     async def _add_key(self, request: Any, found: ServerRegistration | None) -> None:
         request.headers.pop(LISTENER_KEY_HEADER, None)

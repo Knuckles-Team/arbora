@@ -325,6 +325,7 @@ class MattermostBackend(MessagingBackend):
                     filename=str(f.get("name", "")),
                     mime_type=mime_type,
                     size_bytes=int(f.get("size", 0) or 0),
+                    of_the_operator=True,
                     auth_header={"Authorization": f"Bearer {self.config.token}"}
                     if self.config.token
                     else {},

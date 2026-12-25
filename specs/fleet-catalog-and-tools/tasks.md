@@ -489,6 +489,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [x] T9647 ARBORA-FLEET-R041.2.2 A release is proven only for the address it was read at. Bound to tests/fleet/test_moved_while_read.py. Size: S.
 - [x] T9645 ARBORA-FLEET-R077.1 A `confirm` argument of the caller approves nothing. Bound to tests/fleet/test_confirm_argument.py. Size: S.
 - [x] T9648 ARBORA-FLEET-R077.2 A call that goes past `fleet.call` never does what a person decides. Bound to tests/fleet/test_unasked_call.py. Size: S.
+- [x] T9649 ARBORA-FLEET-R101.57 Each outward connection goes to the address that was judged. Bound to tests/fleet/test_address_at_registration.py and tests/fleet/test_outward_addresses.py. Size: M.
 - [x] T9497 ARBORA-FLEET-R041.17.11 A connector counts as served only when a read of the catalog held it.
 - [ ] T9290 ARBORA-FLEET-R041.17.10 Keep the engine's refusal with the digest of the refused content.
 - [ ] T9291 ARBORA-FLEET-R051.3 Judge damaged catalog records per connector and per tool.

@@ -169,10 +169,9 @@ class BrokerPkceBridge:
         self, record: Mapping[str, Any], grant: CredentialUseGrant
     ) -> Mapping[str, Any]:
         broker, descriptor = self._broker(grant.request.provider)
-        import httpx
 
         def rotate() -> Any:
-            client = httpx.Client(timeout=15)
+            client = broker.http_client()
             try:
                 return broker.tokens.refresh(
                     actor=self._current_actor(),

@@ -30,6 +30,8 @@ from arbora.api.domain.a2a.models import A2APushTarget
 from arbora.messaging.webhook_delivery import (
     canonical_body,
     clamp_setting,
+    judged_post,
+    named_push_hosts,
     sign_payload,
 )
 from arbora.security.session import use_session
@@ -143,22 +145,12 @@ class PushSettings:
         def number(name: str, spec: tuple[Any, tuple[Any, Any]]) -> int:
             return int(clamp_setting(read_env(name), spec))
 
-        raw = str(read_env("A2A_PUSH_ALLOWED_PRIVATE_HOSTS") or "").strip()
-        if raw.startswith("["):
-            try:
-                hosts = [str(entry) for entry in json.loads(raw)]
-            except ValueError:
-                hosts = []
-        else:
-            hosts = [entry for entry in raw.split(",")]
         return cls(
             max_attempts=number("A2A_PUSH_MAX_ATTEMPTS", MAX_ATTEMPTS),
             backoff_base_s=number("A2A_PUSH_BACKOFF_BASE_S", BACKOFF_BASE_S),
             backoff_cap_s=number("A2A_PUSH_BACKOFF_CAP_S", BACKOFF_CAP_S),
             timeout_s=number("A2A_PUSH_TIMEOUT_S", TIMEOUT_S),
-            allowed_private_hosts=tuple(
-                entry.strip().lower() for entry in hosts if entry.strip()
-            ),
+            allowed_private_hosts=named_push_hosts(),
         )
 
 
@@ -166,30 +158,6 @@ def _secret(reference: str) -> str:
     from arbora.messaging.transport import resolve_secret
 
     return resolve_secret(reference)
-
-
-def _http_post(timeout_s: float) -> HttpPost:
-    import httpx
-    from scion_sdk.tls.resolve import resolve_tls_profile
-
-    def post(
-        method: str, url: str, body: dict[str, Any], headers: dict[str, str]
-    ) -> int:
-        trust = resolve_tls_profile("a2a-push")
-        try:
-            options = {
-                **trust.httpx_kwargs(),
-                "follow_redirects": False,
-                "timeout": timeout_s,
-            }
-            with httpx.Client(**options) as client:
-                return client.request(
-                    method, url, content=canonical_body(body), headers=headers
-                ).status_code
-        finally:
-            trust.cleanup()
-
-    return post
 
 
 class PushDeliveryWorker:
@@ -213,7 +181,11 @@ class PushDeliveryWorker:
         self._authority = authority
         self.settings = settings or PushSettings.from_config()
         self._clock = clock
-        self._post = post or _http_post(float(self.settings.timeout_s))
+        self._post = post or judged_post(
+            "a2a-push",
+            float(self.settings.timeout_s),
+            self.settings.allowed_private_hosts,
+        )
         self._resolve = resolve
         self._resolve_token = resolve_token
         self._worker_ref = worker_ref

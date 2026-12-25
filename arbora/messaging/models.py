@@ -141,6 +141,8 @@ class MediaAttachment(BaseModel):
     alt_text: str = ""
     thumbnail_url: str = ""
     auth_header: dict[str, str] = Field(default_factory=dict)
+    #: The address is one that the operator configured, so it may be a private one.
+    of_the_operator: bool = False
 
 
 class Channel(BaseModel):
