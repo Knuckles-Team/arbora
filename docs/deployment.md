@@ -123,14 +123,15 @@ and deletes the store.
 `up` then starts the fixture fleet: one connector for each role of the city
 coverage manifest (`mapping/coverage.json` of the arbora-city package), each on
 a free loopback port chosen at start, served from the bundled fixture profile of
-the connector SDK with no credential. It starts
-them before the serving process, so the MCP config in the arbora-city configuration
-directory lists exactly them. After the serving process listens, `up` provisions
-Arbora content, runs `arbora-production-ops onboard-fleet --arbora-city`, and proves
-the fleet covers the city: the SDK coverage check accepts the profiles,
-`fleet.catalog.list` returns a tool for every profile, and each connector reports
-`fixture_mode: true`. A profile that is missing, down or not in fixture mode
-refuses with `ARBORA_CITY_FLEET_INCOMPLETE`, naming it.
+the connector SDK with no credential. The MCP config in the arbora-city configuration
+directory lists exactly them. `up` provisions Arbora content and runs
+`arbora-production-ops onboard-fleet --arbora-city`, and only then starts the serving
+process, so that this process finds every release on record. Then `up` proves that the
+fleet covers the city: the SDK coverage check accepts the profiles,
+`fleet.catalog.list` returns a tool for every profile, each connector reports
+`fixture_mode: true`, and the release of each connector is proven. A profile that is
+missing, down, not in fixture mode or not proven refuses with
+`ARBORA_CITY_FLEET_INCOMPLETE`, naming it.
 
 The base connectors start beside the fixtures. They are real connectors that need no
 account and no server, each in its own loopback process. Each one enforces its own

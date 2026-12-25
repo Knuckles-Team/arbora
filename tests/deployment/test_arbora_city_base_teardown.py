@@ -70,7 +70,11 @@ def engine(monkeypatch: pytest.MonkeyPatch) -> CompositionEngine:
 def _probes(tmp_path: Path, **overrides: Any) -> arbora_city.StackProbes:
     probes = healthy_probes()
     tools = {**probes.catalog_tools(""), NOTES.server: 2}
-    fields = {"catalog_tools": lambda url: tools, "packages": lambda index: tmp_path}
+    fields = {
+        "catalog_tools": lambda url: tools,
+        "proven_releases": lambda url: frozenset(tools),
+        "packages": lambda index: tmp_path,
+    }
     return dataclasses.replace(probes, **{**fields, **overrides})
 
 

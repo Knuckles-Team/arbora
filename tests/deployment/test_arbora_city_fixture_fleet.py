@@ -128,6 +128,11 @@ def test_up_onboards_every_profile_in_fixture_mode_and_covers_the_manifest_with_
             id="not-fixture-mode",
         ),
         pytest.param(
+            {"proven_releases": lambda url: frozenset({"fixture-bank"})},
+            "fixture-arcade (release not proven)",
+            id="release-not-proven",
+        ),
+        pytest.param(
             {"listening": lambda port: False},
             "(down)",
             id="connector-down",
@@ -158,6 +163,27 @@ def test_a_missing_down_or_live_connector_refuses_fleet_incomplete_naming_it(
         )
         is True
     )
+
+
+@pytest.mark.spec("ARBORA-DEPLOY-R019.28")
+def test_the_fleet_is_onboarded_before_the_serving_process_starts(
+    tmp_path: Path, engine: CompositionEngine
+) -> None:
+    order: list[str] = []
+
+    def launch(command: Sequence[str], environment: Mapping[str, str]) -> int:
+        order.append("connector" if "serve" in command else "serving")
+        return 1000 + len(order)
+
+    def run(command: Sequence[str], environment: Mapping[str, str]) -> int:
+        order.append(command[4])
+        return 0
+
+    root = tmp_path / "arbora-city"
+    probes = healthy_probes(run=run)
+    arbora_city.up(_args(root), engine, hold=False, launcher=launch, probes=probes)
+    assert order[35:] == ["provision-semantic-content", "onboard-fleet", "serving"]
+    assert set(order[:35]) == {"connector"}
 
 
 @pytest.mark.spec("ARBORA-DEPLOY-R019.8")
