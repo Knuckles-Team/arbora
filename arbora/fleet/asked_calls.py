@@ -18,12 +18,14 @@ from arbora.api.domain.finance.order_outlet import moves_money, only_cancels
 from arbora.api.domain.finance.released_money_tools import (
     asks_as_money,
     asks_or_refuses,
+    books_a_document,
     is_stop,
     moves_nothing,
     orders_or_transfers,
 )
 from arbora.api.registry import Confirm, Effect, FreeInRun, PrincipalRule
 from arbora.core.capability_definitions import MONEY_CAPABILITIES
+from arbora.core.payment_facts import holds_payment_facts
 from arbora.core.tool_words import (
     carries_spending,
     changes_by_arguments,
@@ -36,6 +38,8 @@ from arbora.core.tool_words import (
     only_looks,
     passes_on,
     reads_and_spends,
+    runs_anything,
+    statements_of,
 )
 from arbora.fleet.listed_servers import require_direct
 from arbora.fleet.server_class import (
@@ -210,41 +214,57 @@ class AskedCalls:
         each count by themselves. Every rule about money reads this one answer. A tool that
         calls itself a read is believed unless one of them says otherwise.
         """
-        reads = is_read(tool, arguments, effect)
-        by_name = {True: self._reads_and_spends, False: self._changes_money}[reads]
         held = self._declarations
         said = None if held is None else held.consequences_of(server, tool)
         says = (
             moves_money(held, server, tool, arguments),
             "money" in (said or ()),
-            by_name(server, tool, arguments),
+            self._says_by_words(server, tool, arguments, effect),
             asks_as_money(tool, arguments),
         )
         stops = self._runs_at_once(server, tool, Effect.WRITE, arguments)
         return any(says) and not stops
 
-    def _changes_money(self, server: str, tool: str, arguments: Any) -> bool:
-        """Whether a call that is no read is about spending, by its words or its server."""
+    def _says_by_words(
+        self, server: str, tool: str, arguments: Any, effect: Effect
+    ) -> bool:
+        if is_read(tool, arguments, effect):
+            return self._reads_and_spends(server, tool, arguments)
+        return self._changes_money(server, tool, arguments, effect)
+
+    def _changes_money(
+        self, server: str, tool: str, arguments: Any, effect: Effect
+    ) -> bool:
+        """Whether a call that is no read is about spending.
+
+        Its words, its arguments and its server each count. A name that only looks excuses
+        no tool that declares a change (``Effect.WRITE``); one that says nothing, or that
+        its connector marks because it does not know better, asks for that mark.
+        """
+        may_look = effect is not Effect.WRITE
         return any(
             (
-                self._spends(server, tool, arguments),
+                self._spends(server, tool, arguments, may_look),
                 carries_spending(tool, arguments),
-                self._changes_a_payment_system(server, tool, arguments),
-                self._may_book_a_payment(server, tool, arguments),
+                self._changes_a_payment_system(server, tool, arguments, may_look),
+                self._names_a_payment(server, tool, arguments),
             )
         )
 
-    def _may_book_a_payment(self, server: str, tool: str, arguments: Any) -> bool:
-        """Whether a tool for anything pays at a server that has any tool for money.
+    def _names_a_payment(self, server: str, tool: str, arguments: Any) -> bool:
+        """Whether the arguments of the call name a payment.
 
-        Such a call counts when its arguments name a payment or can not be read.
+        A tool for any document is judged by the kind of the document alone. Beside a tool
+        for money, any other tool for anything counts too when nothing says what it does.
         """
-        general = names_its_target(tool) or self._is_open(server, tool, arguments)
-        return (
-            general
-            and self._has_money_tools(server)
-            and may_name_spending(tool, arguments)
+        if names_its_target(tool):
+            return books_a_document(arguments)
+        beside_money = (
+            self._is_open(server, tool, arguments),
+            self._has_money_tools(server),
+            may_name_spending(tool, arguments),
         )
+        return holds_payment_facts(arguments) or all(beside_money)
 
     def _has_money_tools(self, server: str) -> bool:
         held = self._declarations
@@ -256,12 +276,14 @@ class AskedCalls:
             )
         )
 
-    def _changes_a_payment_system(self, server: str, tool: str, arguments: Any) -> bool:
+    def _changes_a_payment_system(
+        self, server: str, tool: str, arguments: Any, may_look: bool
+    ) -> bool:
         """Whether the server moves money and no proven pack says that this tool does not."""
         excused = self._proven(server) and any(
             (_is_known_stop(tool, arguments), self._rules_money_out(server, tool))
         )
-        milder = excused or only_looks(tool)
+        milder = excused or all((may_look, only_looks(tool)))
         return not milder and self.is_payment_system(server)
 
     def is_payment_system(self, server: str) -> bool:
@@ -308,9 +330,10 @@ class AskedCalls:
         held = self._declarations
         said = None if held is None else held.consequences_of(server, tool)
         silent = destroys is True and said is None
-        return not any((silent, self.pays(server, tool, arguments)))
+        effect = {True: Effect.WRITE, False: Effect.DESTRUCTIVE}[destroys is False]
+        return not any((silent, self.pays(server, tool, arguments, effect)))
 
-    def _spends(self, server: str, tool: str, arguments: Any) -> bool:
+    def _spends(self, server: str, tool: str, arguments: Any, may_look: bool) -> bool:
         """Whether the names of the call are about spending.
 
         A name only makes a call stricter; no word and no beginning of a name makes it
@@ -324,7 +347,8 @@ class AskedCalls:
                 self._declarations.effect_class(server, tool) == "read_only",
             )
         )
-        return named_as_spending({True: "", False: tool}[excused], arguments)
+        name = {True: "", False: tool}[excused]
+        return named_as_spending(name, arguments, may_look=may_look)
 
     def _is_open(self, server: str, tool: str, arguments: Any) -> bool:
         """Whether the arguments decide what the call does."""
@@ -396,8 +420,16 @@ class AskedCalls:
 
 
 def is_read(tool: str, arguments: Any, effect: Effect) -> bool:
-    """Whether the call only reads: it says so, and passes on no change."""
-    return effect is Effect.READ and not changes_by_arguments(tool, arguments)
+    """Whether the call only reads: it says so, and nothing in it can change something."""
+    from arbora.api.ops.sql_read_only import change_in
+
+    return effect is Effect.READ and not any(
+        (
+            runs_anything(tool),
+            changes_by_arguments(tool, arguments),
+            any(map(change_in, statements_of(tool, arguments))),
+        )
+    )
 
 
 def _own_connector(server: str) -> bool:

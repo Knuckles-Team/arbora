@@ -7,14 +7,27 @@ table or a declaration says.
 
 from __future__ import annotations
 
-import json
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Sequence
 from typing import Any
-from urllib.parse import unquote
+
+from arbora.core.call_texts import (
+    HOLDS_JSON,
+    UNREADABLE,
+    Told,
+    decoded,
+    is_broken,
+    is_choice,
+    normal,
+    opened,
+    parts_of,
+    plain,
+    told_by,
+)
 
 __all__ = [
     "changes_by_arguments",
+    "DOCUMENT_KIND",
     "carries_spending",
     "choices_in",
     "has_other_sense",
@@ -26,6 +39,8 @@ __all__ = [
     "only_looks",
     "passes_on",
     "reads_and_spends",
+    "runs_anything",
+    "statements_of",
 ]
 
 
@@ -42,6 +57,7 @@ _SPENDING = _set(
     "withdrawals deposit deposits swap swaps stake staking refund refunds bid bids donate "
     "donation donations disburse disbursement disbursements remit remittance settle "
     "settlement settlements lend borrow spend spending seat seats sell sells selling autopay payroll "
+    "cashout trade "
     "kaufen kauf bestellen bezahlen zahlen abo abonnement verlaengern ueberweisen aufladen"
 )
 #: One of the first with one of the second.
@@ -60,10 +76,14 @@ _PAIRS = (
     (_set("sign send submit"), _set("tx txs")),
     (_set("fund"), _set("wallet wallets account accounts balance balances")),
     (_set("add load"), _set("fund funds money balance")),
-    (_set("trade"), _set("execute place submit open close account")),
-    # Alone these four are as often a package, a network or a data structure.
+    (_set("give"), _set("money fund funds cash")),
+    (_set("cash"), _set("out")),
+    (_set("debit"), _set("account accounts card customer wallet balance")),
+    (_set("collect"), _set("dues fees money payment rent debt debts")),
+    (_set("create"), _set("mandate mandates")),
+    # Alone these three are as often a package, a network or a data structure.
     (
-        _set("upgrade mint bridge trade"),
+        _set("upgrade mint bridge"),
         _set(
             "fund funds money asset assets coin coins wallet wallets nft nfts eth btc usdc "
             "usdt crypto subscription subscriptions license licenses licence licences"
@@ -97,9 +117,10 @@ _PAIRS = (
         ),
     ),
 )
-#: In this order: a currency exchange rate is a number.
-_EXCHANGES = re.compile(
-    r"\bexchange (?:funds?|money|coins?|crypto|currency|currencies)\b"
+#: In this order: a currency exchange rate is a number, a process instance costs nothing.
+_PHRASES = re.compile(
+    r"\b(?:exchange (?:funds?|money|coins?|crypto|currency|currencies)"
+    r"|create (?:servers?|instances?))\b"
 )
 #: What a name does. A tool that calls itself a read and is named after spending is
 #: believed only when it looks at something.
@@ -118,7 +139,7 @@ _ACTS = _set(
 )
 #: As often the thing as the act, so they count only where nothing is looked at.
 _ACT_OR_THING = _set(
-    "purchase order charge transfer refund checkout swap stake bid deposit"
+    "purchase order charge transfer refund checkout swap stake bid deposit trade"
 )
 #: What a name ends in that only shows something: ``upgrade_status``, ``order_book``.
 _SHOWN = _set("status history details info report reports stats statistics summary")
@@ -128,12 +149,26 @@ _SHOWS = _set("list get read search find show describe fetch count view lookup s
 _TELLING = _SHOWS | _ACTS | _ACT_OR_THING | _SPENDING
 #: ``get_or_create`` does both.
 _JOINS = _set("and or then")
+#: More than one of a thing is no act.
+_MANY = frozenset(word for word in _SPENDING if word.endswith("s"))
 #: A tool whose arguments decide what it does.
 _GENERAL = _set(
     "raw graphql shell bash powershell terminal ssh exec execute eval command commands cmd "
     "script sql cypher gql browser click navigate multicall proxy passthrough "
     "rpc kubectl"
 )
+#: What runs anything on a machine or in a browser.
+_RUNS = _set(
+    "shell bash powershell terminal ssh exec eval cmd kubectl browser click navigate"
+)
+_RUNS_PHRASE = re.compile(
+    r"\b(?:(?:run|execute|eval) (?:\w+ )?(?:code|python|javascript|script|commands?)"
+    r"|type text|docker run|lambda invoke|terraform (?:apply|destroy))\b"
+)
+_SQL = _set("sql cypher")
+#: Arguments that hold a statement, and those that hold one in a tool that runs it.
+_STATEMENT = _set("sql statement statements cypher")
+_ANY_STATEMENT = _set("query queries q script text command document mutation code")
 #: In this order: to cancel a run of a workflow is no call to run one.
 _GENERAL_PHRASE = re.compile(
     r"\b(?:(?:call|invoke|run|use) (?:\w+ )?"
@@ -150,12 +185,15 @@ _GENERAL_PHRASE = re.compile(
 _SENDS = _set(
     "send post put patch request call submit forward relay dispatch http rest"
 )
-_ADDRESS = _set("path url uri endpoint route")
+_ADDRESS = _set("path url uri endpoint route href request")
 _CONTENT = _set("method json data body payload params query headers")
+#: What says of which kind a document is.
+DOCUMENT_KIND = _set("doctype documenttype vouchertype dt")
 #: What says which kind of thing a call for anything is about.
 _TELLS = (
     _ADDRESS
-    | _set("doctype documenttype method fieldname sourcename action operation")
+    | DOCUMENT_KIND
+    | _set("method fieldname sourcename action operation q")
     | _set(
         "sql query statement statements mutation document command script code cypher"
     )
@@ -169,6 +207,8 @@ _BOOKINGS = (
     (_set("salary"), _set("slip slips structure structures component")),
     (_set("expense"), _set("claim claims")),
 )
+#: Arguments that say what a thing is, and not what is done.
+_KINDS = _set("type types mode modes")
 _METHOD = _set("method verb httpmethod requestmethod")
 _CHANGING = _set("post put patch delete")
 _VERBS = _CHANGING | _set("get head options")
@@ -185,16 +225,6 @@ _CARRIES = _set(
     "urls url uri path paths endpoint endpoints tools toolnames calls commands queries steps "
     "actions statements mutations"
 )
-#: Arguments with which one tool chooses among several operations.
-_CHOOSES = _set(
-    "op operation action command cmd tool method function verb type mode operationname "
-    "actionname actiontype operationtype commandname toolname methodname functionname"
-)
-#: Deeper than this nobody reads the arguments, so they count as spending.
-_DEPTH = 5
-_TOO_DEEP = "pay: too deep to read"
-#: Arguments that may hold the real ones as one text.
-_HOLDS_JSON = ("json", "params", "arguments", "args", "payload", "input", "body")
 #: Reviewed tools of our own connectors that move no money and have such a word for
 #: something else: an order of rows, a subscription to events, a limit of a rate, a transfer
 #: of data, and the bookkeeping of money that has moved.
@@ -266,7 +296,9 @@ _OTHER_SENSE = frozenset(
 
 def _spaced(text: str) -> str:
     """The parts of a name in camelCase, snake_case, kebab-case or capitals."""
-    parted = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", text)
+    parted = re.sub(
+        r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", normal(text)
+    )
     return re.sub(r"[^a-z]+", " ", re.sub(r"top[^a-z]*up", "topup", parted.lower()))
 
 
@@ -282,11 +314,11 @@ def _pairs(
 
 def _spends(text: str) -> bool:
     words = _words(text) - _said_of_the_thing(text)
-    return any((words & _SPENDING, _pairs(words, _PAIRS), _exchanges(text)))
+    return any((words & _SPENDING, _pairs(words, _PAIRS), _says(text)))
 
 
-def _exchanges(text: str) -> bool:
-    return _EXCHANGES.search(_spaced(text)) is not None
+def _says(text: str) -> bool:
+    return _PHRASES.search(_spaced(text)) is not None
 
 
 def only_looks(tool: str) -> bool:
@@ -316,7 +348,18 @@ def _acts(text: str, looks: bool) -> bool:
         and not _ACT_OR_THING.isdisjoint(words)
         and _SHOWN_THING.isdisjoint(words[-1:])
     )
-    return alone or any(_begins_an_act(words, at) for at in range(len(words)))
+    return alone or any(_is_act(words, at) for at in range(len(words)))
+
+
+def _is_act(words: Sequence[str], at: int) -> bool:
+    return _begins_an_act(words, at) or _is_joined(words, at)
+
+
+def _is_joined(words: Sequence[str], at: int) -> bool:
+    """``pay`` in ``get_and_pay`` is an act; several payments are a thing."""
+    joined = not _JOINS.isdisjoint(words[at - 1 : at]) if at else False
+    act = words[at] in _ACT_OR_THING or words[at] in _SPENDING - _MANY
+    return joined and act
 
 
 def _begins_an_act(words: Sequence[str], at: int) -> bool:
@@ -331,63 +374,66 @@ def reads_and_spends(tool: str, arguments: Any) -> bool:
     ``list_payments`` is believed, ``create_payment`` is not. What a read is asked for
     counts in the same way; arguments that are too deep to read are its search.
     """
-    looks = not _LOOKS.isdisjoint(_words(tool))
-    chosen = set(_chosen(arguments, _DEPTH, False)) - {_TOO_DEEP}
+    named = _spends(tool) and _acts(tool, _looks(tool))
+    return named or _is_asked_to_spend(tool, arguments)
+
+
+def _is_asked_to_spend(tool: str, arguments: Any) -> bool:
+    """The same for what the arguments choose; in a batch each entry is judged alone."""
+    batch = named_as_batch(tool)
+    looks = _looks(tool) and not batch
     return any(
-        _spends(text) and _acts(text, looks or not _LOOKS.isdisjoint(_words(text)))
-        for text in (tool, *chosen)
+        _chooses_an_act(told, looks)
+        for told in _texts(arguments, everything=batch)
+        if told.chooses and told.value != UNREADABLE
     )
 
 
-def _parts(value: Any) -> list[tuple[str, Any]]:
-    if isinstance(value, Mapping):
-        return [(str(key), item) for key, item in value.items()]
-    return [("", item) for item in value] if isinstance(value, (list, tuple)) else []
+def _looks(text: str) -> bool:
+    return not _LOOKS.isdisjoint(_words(text))
 
 
-def _chosen(value: Any, depth: int, chooses: bool) -> Iterator[str]:
-    """Each text that chooses an operation, also below another argument."""
-    if chooses and isinstance(value, str):
-        yield value
-    parts = _parts(value)
-    if parts and not depth:
-        yield _TOO_DEEP
-        return
-    for key, item in parts:
-        given = _read(key, item)
-        yield from _chosen(given, depth - 1, chooses or _is_choice(key))
+def _chooses_an_act(told: Told, looks: bool) -> bool:
+    """Whether what a read is asked for spends: ``payout`` as the action, not as the type."""
+    seen = looks or _looks(told.value)
+    names_it = not seen and told.key not in _KINDS
+    return _spends(told.value) and (names_it or _acts(told.value, seen))
 
 
-def _is_choice(key: str) -> bool:
-    name = re.sub(r"[^a-z]", "", key.lower())
-    return name in _CHOOSES or name.removesuffix("s") in _CHOOSES
+def _texts(arguments: Any, *, everything: bool) -> list[Told]:
+    """The texts of the arguments; the rest of the values says nothing by its words."""
+    told = told_by(arguments, everything=everything)
+    return [one for one in told if isinstance(one.value, str)]
 
 
-def _read(key: str, item: Any) -> Any:
-    """The value, or what stands in it when the argument is a JSON text."""
-    if not isinstance(item, str) or not key.lower().endswith(_HOLDS_JSON):
-        return item
-    try:
-        return json.loads(item)
-    except ValueError:
-        return item
+def _chosen(tool: str, arguments: Any) -> list[str]:
+    everything = named_as_batch(tool)
+    return [
+        one.value for one in _texts(arguments, everything=everything) if one.chooses
+    ]
 
 
 def choices_in(arguments: Any) -> int:
     """How many arguments choose an operation, at any depth."""
-    parts = _parts(arguments)
-    here = sum(_is_choice(key) for key, _item in parts)
-    return here + sum(choices_in(_read(key, item)) for key, item in parts)
+    parts = parts_of(arguments)
+    here = sum(is_choice(key) for key, _item in parts)
+    return here + sum(choices_in(_held(key, item)) for key, item in parts)
 
 
-def named_as_spending(tool: str, arguments: Any) -> bool:
+def named_as_spending(tool: str, arguments: Any, *, may_look: bool = True) -> bool:
     """Whether the tool, or the operation it is asked for, is named after spending money.
 
     That is a purchase, a transfer, credits, a subscription, a renewal, a bill, or a higher
-    limit for spending.
+    limit for spending. ``may_look`` is false for a tool that declares a change: a name that
+    begins with a look does not excuse it.
     """
-    name = {True: "", False: tool}[only_looks(tool)]
-    return any(map(_spends, (name, *_chosen(arguments, _DEPTH, False))))
+    name = {True: "", False: tool}[all((may_look, only_looks(tool)))]
+    return any(map(_spends, (name, *_chosen(tool, arguments))))
+
+
+def _held(key: str, item: Any) -> Any:
+    """What an argument holds that is named after JSON."""
+    return opened(item) if key.lower().endswith(HOLDS_JSON) else item
 
 
 def has_other_sense(tool: str) -> bool:
@@ -409,29 +455,9 @@ def passes_on(tool: str, arguments: Any) -> bool:
     """Whether the call sends what its arguments say to the address that they name."""
     if named_as_general(tool):
         return True
-    keys = {_plain(key) for key, _item in _parts(arguments)}
+    keys = {plain(key) for key, _item in parts_of(arguments)}
     sends = not _SENDS.isdisjoint(_words(tool))
     return sends and not (keys.isdisjoint(_ADDRESS) or keys.isdisjoint(_CONTENT))
-
-
-def _plain(key: str) -> str:
-    return re.sub(r"[^a-z]", "", key.lower())
-
-
-def _texts(value: Any, depth: int, key: str = "") -> Iterator[tuple[str, str]]:
-    """Each text of the arguments with the name that it stands under."""
-    given = _opened(value)
-    if isinstance(given, str):
-        yield _plain(key), given
-    for name, item in _parts(given) if depth else ():
-        yield from _texts(item, depth - 1, name or key)
-
-
-def _opened(value: Any) -> Any:
-    """What stands in a JSON text, whatever the argument is called."""
-    if not isinstance(value, str) or not value.lstrip().startswith(("{", "[")):
-        return value
-    return _read("json", value)
 
 
 def _is_mutation(text: str) -> bool:
@@ -440,17 +466,42 @@ def _is_mutation(text: str) -> bool:
 
 def changes_by_arguments(tool: str, arguments: Any) -> bool:
     """Whether a call that passes something on changes something, whatever it declares."""
-    return passes_on(tool, arguments) and any(
-        (key in _METHOD and text.strip().lower() in _CHANGING) or _is_mutation(text)
-        for key, text in _texts(arguments, _DEPTH)
-    )
+    general = passes_on(tool, arguments) or named_as_batch(tool)
+    return general and any(map(_is_change, _texts(arguments, everything=True)))
+
+
+def _is_change(told: Told) -> bool:
+    """A changing method, alone or in front of an address, or a mutation."""
+    method = told.value.strip().partition(" ")[0].lower() in _CHANGING
+    named = told.key in _METHOD or told.key in _ADDRESS
+    return any((method and named, _is_mutation(told.value)))
+
+
+def runs_anything(tool: str) -> bool:
+    """Whether the tool is a shell, runs code or drives a browser: never a read."""
+    spaced = _spaced(tool)
+    runs = _set(spaced) & _RUNS or _RUNS_PHRASE.search(spaced)
+    looks = _looks(tool) and _ACTS.isdisjoint(_words(tool))
+    return bool(runs) and not looks
+
+
+def statements_of(tool: str, arguments: Any) -> list[str]:
+    """The database statements of the call; empty text when they can not be found."""
+    if _words(tool).isdisjoint(_SQL):
+        return []
+    looks = only_looks(tool)
+    keys = {True: _STATEMENT, False: _STATEMENT | _ANY_STATEMENT}[looks]
+    told = _texts(arguments, everything=True)
+    found = [one.value for one in told if one.key in keys]
+    return found or [""] * (bool(told) and not looks)
 
 
 def carries_spending(tool: str, arguments: Any) -> bool:
     """Whether the address or the mutation that the call passes on is about spending."""
     return passes_on(tool, arguments) and any(
-        (key in _ADDRESS or _is_mutation(text)) and _spends(text)
-        for key, text in _texts(arguments, _DEPTH)
+        (told.key in _ADDRESS or _is_mutation(told.value))
+        and _spends(decoded(told.value))
+        for told in _texts(arguments, everything=True)
     )
 
 
@@ -460,14 +511,25 @@ def may_name_spending(tool: str, arguments: Any) -> bool:
     The kind of the document, the method, the address and the statement tell it. Where
     none of them can be read the call may be a payment.
     """
-    said = (text for key, text in _texts(arguments, _DEPTH) if key in _TELLS)
-    told = [text for text in said if text.strip().lower() not in _VERBS]
-    hidden = not told or _TOO_DEEP in _chosen(arguments, _DEPTH, False)
-    return hidden or any(_books(unquote(text)) for text in told)
+    every = _texts(arguments, everything=True)
+    told = [one for one in every if one.key in _TELLS and _says_more(one.value)]
+    return not told or any(map(_may_book, told)) or any(map(_is_hidden, every))
 
 
-def _books(text: str) -> bool:
+def _says_more(text: str) -> bool:
+    return text.strip().lower() not in _VERBS
+
+
+def _may_book(told: Told) -> bool:
+    text = decoded(told.value)
     return _spends(text) or _pairs(_words(text), _BOOKINGS)
+
+
+def _is_hidden(told: Told) -> bool:
+    """A text without an end, one that is no JSON, or a kind in foreign letters."""
+    foreign = told.key in DOCUMENT_KIND and not normal(told.value).isascii()
+    broken = is_broken(told.value) and told.key not in _STATEMENT | _ANY_STATEMENT
+    return any((foreign, broken, told.value == UNREADABLE))
 
 
 def named_as_batch(tool: str) -> bool:
@@ -493,11 +555,10 @@ def _holds_calls(value: Any, listed: bool) -> bool:
     """
     within = any((listed, isinstance(value, (list, tuple))))
     return any(
-        _is_call(key, within) or _holds_calls(_read(key, item), within)
-        for key, item in _parts(value)
+        _is_call(key, within) or _holds_calls(_held(key, item), within)
+        for key, item in parts_of(value)
     )
 
 
 def _is_call(key: str, listed: bool) -> bool:
-    name = re.sub(r"[^a-z]", "", key.lower())
-    return any((name in _CARRIES, all((listed, _is_choice(key)))))
+    return any((plain(key) in _CARRIES, all((listed, is_choice(key)))))

@@ -330,6 +330,14 @@ async def test_a_slow_connector_is_named_and_holds_no_page(
         await mux.aclose()
 
 
+async def _first_of(asked: list[str]) -> None:
+    """Wait for the first question, and a moment more for one that must not come."""
+    async with asyncio.timeout(10):
+        while not asked:
+            await asyncio.sleep(0.01)
+    await asyncio.sleep(0.1)
+
+
 async def test_one_person_who_asks_often_delays_nobody(
     tmp_path: Path,
     connector: tuple[str, SpyApp],
@@ -350,7 +358,7 @@ async def test_one_person_who_asks_often_delays_nobody(
 
     try:
         listings = [await _as("ada", listing) for _ in range(40)]
-        await asyncio.sleep(0.2)
+        await _first_of(hanging[0])
         assert hanging[0] == ["slow-one"], "each listing asked for itself"
         start = clock()
         _callers(connector[1])

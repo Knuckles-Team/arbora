@@ -889,6 +889,7 @@ def mcp_server(
                 bootstrap_session,
                 action_policies=host_context.policy.action_policies,
                 arbora_start=arbora_start,
+                payment_servers=host_context.config.fleet_payment_servers,
             )
             boot_mark("fleet_started")
 

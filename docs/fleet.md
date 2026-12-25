@@ -138,12 +138,19 @@ One approval covers one call with exactly its arguments, and is used once.
   bypass never covers it, and without sign-in it is refused. An order and a transfer of
   funds stay refused; arbora carries out none in this version.
 - At a payment system every call that is no read counts as a payment. arbora knows such a
-  server by what it declares and by its known tools for orders and transfers. Name one that declares nothing
-  in `FLEET_PAYMENT_SERVERS`, for example `["shop-billing"]`. A tool there runs as an
-  ordinary write only when the connector states that it costs nothing.
+  server by what it declares and by its known tools for orders and transfers. Name one that
+  declares nothing in `FLEET_PAYMENT_SERVERS`, for example `["shop-billing"]`. A tool there
+  runs as an ordinary write only when the connector states that it costs nothing. A name
+  that belongs to no server guards nothing: look for it under
+  `unregistered_payment_servers` in `fleet.status`.
 - Beside a tool for money, a tool for anything (a raw request, a document of any kind)
   counts as a payment when its arguments name one or do not say what the call does.
-- A raw request, a query language or a command asks each time unless the tool only reads.
+- A document in ERPNext counts as a payment unless it is an address, a contact, a customer,
+  an event, a lead, a note or a to-do.
+- Any other write counts as a payment when its arguments hold an IBAN, or an amount together
+  with its currency.
+- A raw request, a query language or a command asks each time unless the tool only reads. A shell, code
+  and a browser never count as reading.
 
 arbora does not keep what a connector answers. The answer goes to the caller once. The same
 call with the same plan or key does not run again; it answers `already_done: true` and that

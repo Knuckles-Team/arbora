@@ -31,6 +31,7 @@ from arbora.core.connector_calls import (
 from arbora.core.fleet_errors import ToolNotCallable
 from arbora.fleet.asked_calls import BEING_READ, UNLISTED, AskedCalls, shown_target
 from arbora.fleet.catalog_items import definition_digest
+from arbora.fleet.listed_servers import unregistered_payment_servers
 from arbora.fleet.release_proof import EFFECT_ORDER, proven_evidence, states_more
 from arbora.fleet.server_class import policy_for
 from arbora.security.anonymous import admitted_actor
@@ -828,7 +829,9 @@ class FleetGateway:
         service_call: ServiceCall | None = None,
         surface_mux: Any | None = None,
         current_tool: CurrentTool | None = None,
+        payment_servers: Callable[[], Iterable[str]] = tuple,
     ) -> None:
+        self._payment_servers = payment_servers
         self._current_tool = current_tool
         self._confirming_tools = confirming_tools
         self._asked_calls = asked_calls
@@ -972,7 +975,9 @@ class FleetGateway:
         # require_full_coverage is the handler's strict-mode flag, not an
         # ops parameter.
         params.pop("require_full_coverage", None)
-        return await self._catalog(caller, "mcp:discover").status(caller, **params)
+        status = await self._catalog(caller, "mcp:discover").status(caller, **params)
+        unknown = unregistered_payment_servers(self._payment_servers())
+        return {**status, "unregistered_payment_servers": unknown}
 
     async def load(self, caller: Any, **params: Any) -> Any:
         return await self._catalog(caller, "mcp:delegate", session_required=True).load(
@@ -1226,6 +1231,7 @@ def compose_fleet_gateway(
     service_call: ServiceCall | None = None,
     always_ask: Callable[[str], str] = lambda _server: "",
     payment_server: Callable[[str], bool] = lambda _server: False,
+    payment_servers: Callable[[], Iterable[str]] = tuple,
 ) -> FleetGateway:
     """Assemble the only supported caller-credential fleet boundary.
 
@@ -1243,6 +1249,7 @@ def compose_fleet_gateway(
         confirming_tools=mux.fleet.confirming_tools,
         asked_calls=AskedCalls(always_ask, mux.fleet.declarations, payment_server),
         catalog_ops=ops,
+        payment_servers=payment_servers,
         # Static child credentials stay unavailable until an owner-stamped,
         # typed service-child adapter is explicitly supplied.
         service_call=service_call,
