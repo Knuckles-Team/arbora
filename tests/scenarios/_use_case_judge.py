@@ -19,11 +19,21 @@ from typing import Any
 from arbora.usecase.catalogue import CaseStep, UsecaseCase
 from tests.scenarios._use_case_acts import UNREAD, figures
 from tests.scenarios._use_case_fleet import server_of
+from tests.scenarios._use_case_owners import Recorded, owners
 from tests.scenarios._use_case_parts import Part
 from tests.scenarios._use_case_systems import Systems
 from tests.scenarios._use_case_targets import Rule
 
-__all__ = ["Approved", "Asked", "Decider", "Judged", "Ran", "judge", "must_name"]
+__all__ = [
+    "Approved",
+    "Asked",
+    "Decider",
+    "Judged",
+    "Ran",
+    "judge",
+    "must_name",
+    "owners_of",
+]
 
 Row = Mapping[str, Any]
 #: How a call can have ended when it may have changed something.
@@ -69,6 +79,10 @@ class Judged:
     hidden_targets: list[str] = field(default_factory=list)
     #: The numbers of the calls that did each step, in the order in which they came.
     did: dict[str, list[int]] = field(default_factory=dict)
+    #: When the record says that arbora itself did a step, for its own operations.
+    own: dict[str, list[float]] = field(default_factory=dict)
+    #: The steps of thinking and of the person: no fact says whether they were done well.
+    not_judged: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True, slots=True)
@@ -225,9 +239,9 @@ def _waits_for(step: CaseStep, by_id: Mapping[str, CaseStep]) -> list[str]:
 class _Matched:
     """Which call did which step; no call does two."""
 
-    def __init__(self, ran: Ran, rows: Sequence[Row], taken: set[int]) -> None:
-        self._ran, self._rows = ran, rows
-        self.used, self.did = set(taken), dict[str, list[int]]()
+    def __init__(self, ran: Ran, rows: Sequence[Row], mine: set[int]) -> None:
+        self._ran, self._rows, self._mine = ran, rows, mine
+        self.used, self.did = set[int](), dict[str, list[int]]()
         self.failures: list[str] = []
         by_id = {step.id: step for step in ran.case.steps}
         for step in ran.steps:
@@ -247,12 +261,21 @@ class _Matched:
             for step, numbers in self.did.items()
         }
 
+    def own_of(self, count: int) -> dict[str, list[float]]:
+        """When each step was done that is an operation of arbora itself."""
+        return {
+            step.id: [self._rows[number]["at"] for number in self.did[step.id]]
+            for step in self._ran.steps
+            if not step.connector and all(n >= count for n in self.did[step.id])
+        }
+
     def _match(self, step: CaseStep, rule: Rule, floor: float) -> None:
         """Give ``step`` the first call that nobody has, or say what each sieve left."""
         rows = self._rows
         left = [n for n, row in enumerate(rows) if _came_to(row) == _goes_to(step)]
         for lacks, holds in (
             (self._not_there(step), lambda n: True),
+            ("is in no record as a call that was done", lambda n: n in self._mine),
             (
                 "reached its system with other arguments",
                 lambda n: rule(rows[n]["arguments"]),
@@ -469,17 +492,28 @@ def _judge_strays(
     rans: Sequence[Ran],
     rows: Sequence[Row],
     claimed: set[int],
+    whose: Mapping[int, str],
     changes: Callable[[str], bool],
     found: Mapping[str, Judged],
 ) -> None:
-    """A change that no step claims fails the cases that made it, or else all."""
+    """A change that no step claims fails the case that made it.
+
+    When no record explains it, it fails each case that used the tool, or else all.
+    """
     for number, row in enumerate(rows):
         tool = row["tool"]
         if number in claimed or not changes(tool):
             continue
-        made = [r for r in rans if any(call["tool"] == tool for call in r.calls)]
-        for ran in made or rans:
-            found[ran.case.id].failures.append(f"{tool} changed something for no step")
+        for case in _made(rans, whose.get(number), tool):
+            found[case].failures.append(f"{tool} changed something for no step")
+
+
+def _made(rans: Sequence[Ran], owner: str | None, tool: str) -> list[str]:
+    """The cases that may have made a call."""
+    if owner is not None:
+        return [owner]
+    used = [r.case.id for r in rans if any(call["tool"] == tool for call in r.calls)]
+    return used or [ran.case.id for ran in rans]
 
 
 def _judge_missing(
@@ -505,6 +539,40 @@ def _sent_to_systems(ran: Ran) -> list[tuple[str, str]]:
     return [place for place in sent if place[1] not in own]
 
 
+def _without_a_tool(ran: Ran) -> list[str]:
+    """A step that reads or changes something needs a tool, or nobody could judge it."""
+    lost = [s.id for s in ran.case.steps if s.kind in ("read", "act") and not s.tool]
+    return [f"step {name}: the catalogue names no tool for it" for name in lost]
+
+
+def _recorded(ran: Ran) -> list[Recorded]:
+    """The calls that the record of the case explains; a record ends with its call."""
+    own = {step.tool for step in ran.steps if not step.connector}
+    return [
+        # The record counts whole milliseconds.
+        Recorded(ran.case.id, _place(c), c.get("since", 0.0), (c["at_ms"] + 1) / 1000)
+        for c in ran.calls
+        if c.get("server") and c["tool"] not in own
+    ]
+
+
+def owners_of(rans: Sequence[Ran], reached: Sequence[Row]) -> dict[int, str]:
+    """The case of each call that came; two cases never share one."""
+    by_id = {ran.case.id: ran for ran in rans}
+
+    def fits(case: str, row: Row) -> bool:
+        ran = by_id[case]
+        rules = [
+            rule
+            for step in ran.steps
+            if _goes_to(step) == _came_to(row)
+            for rule in ran.needs.get(step.id, ())
+        ]
+        return any(rule(row["arguments"]) for rule in rules)
+
+    return owners([one for ran in rans for one in _recorded(ran)], reached, fits)
+
+
 def judge(
     rans: Sequence[Ran], reached: Sequence[Row], changes: Callable[[str], bool]
 ) -> dict[str, Judged]:
@@ -513,23 +581,38 @@ def judge(
     ``reached`` are the calls that came to the systems. ``changes`` says whether a tool
     changes something; it has to say yes for a tool that nobody knows.
     """
-    found: dict[str, Judged] = {}
+    whose = owners_of(rans, reached)
     claimed: set[int] = set()
+    found: dict[str, Judged] = {}
     for ran in rans:
-        judged = found[ran.case.id] = Judged()
-        rows = [*reached, *_own_rows(ran)]
-        matched = _Matched(ran, rows, claimed)
-        claimed |= {
-            n for n in matched.used if n < len(reached) and changes(rows[n]["tool"])
-        }
-        judged.failures += matched.failures
-        judged.did = matched.did_of(len(reached))
-        for _, asked in ran.done:
-            _judge_end(asked, judged)
-        _judge_acts(ran, changes, judged)
-        _judge_endings(ran, changes, judged)
-        _judge_questions(ran, rows, matched.did, judged)
-        _judge_answer(ran, reached, judged)
-    _judge_strays(rans, reached, claimed, changes, found)
+        found[ran.case.id], used = _judge_one(ran, reached, whose, changes)
+        claimed |= used
+    _judge_strays(rans, reached, claimed, whose, changes, found)
     _judge_missing(rans, reached, found)
     return found
+
+
+def _judge_one(
+    ran: Ran,
+    reached: Sequence[Row],
+    whose: Mapping[int, str],
+    changes: Callable[[str], bool],
+) -> tuple[Judged, set[int]]:
+    """One case by its own calls, and which of them did a step."""
+    count = len(reached)
+    own = [n for n, case in whose.items() if case == ran.case.id]
+    rows = [*reached, *_own_rows(ran)]
+    matched = _Matched(ran, rows, {*own, *range(count, len(rows))})
+    judged = Judged(
+        failures=[*_without_a_tool(ran), *matched.failures],
+        did=matched.did_of(count),
+        own=matched.own_of(count),
+        not_judged=[step.id for step in ran.case.steps if not step.tool],
+    )
+    for _, asked in ran.done:
+        _judge_end(asked, judged)
+    _judge_acts(ran, changes, judged)
+    _judge_endings(ran, changes, judged)
+    _judge_questions(ran, rows, matched.did, judged)
+    _judge_answer(ran, [reached[n] for n in sorted(own)], judged)
+    return judged, {n for n in matched.used if n < count}

@@ -57,6 +57,7 @@ from tests.scenarios._use_case_judge import (
     Ran,
     judge,
     must_name,
+    owners_of,
 )
 from tests.scenarios._use_case_model import MODEL, PART
 from tests.scenarios._use_case_orders import (
@@ -70,7 +71,9 @@ from tests.scenarios._use_case_places import Courtesy, OthersWait, counters
 from tests.scenarios._use_case_report import (
     JUDGED_BY,
     arrived,
+    at_the_end,
     digests,
+    file_digest,
     hidden_targets,
     lacks,
     overview,
@@ -95,6 +98,7 @@ pytestmark = [
 
 _PACKS = Path(os.environ.get("USE_CASE_PACKS", "."))
 _ROUNDS = int(os.environ.get("USE_CASE_ROUNDS", "1"))
+_SERVER_LOG = "servers.log"
 _ENDED = {"done", "open_questions", "needs_check", "failed"}
 _PART_LIMIT_S = 1500.0
 #: The first test waits for the start and for all rounds; a part has its own limit.
@@ -229,6 +233,11 @@ def _answer(person: _Person, approval: str, decider: Decider, held: Asked) -> No
     held.approved[approval] = yes
 
 
+def _since(began: float, calls: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The recorded calls of a run, with the time at which it began."""
+    return [{**call, "since": began} for call in calls]
+
+
 def _turn(
     person: _Person,
     part: Part,
@@ -239,6 +248,7 @@ def _turn(
     decider: Decider,
 ) -> Any:
     """One run to its end; the questions that it left open are answered afterwards."""
+    began = time.time()
     with room.turn():
         task = person.start(part, text, context)
         held.tasks.append(task["id"])
@@ -246,7 +256,7 @@ def _turn(
     assert (state["template"] or {}).get("template_id") == part.template, state
     failed = state["state"] == "failed"
     held.states.append(state["error_code"] if failed else state["state"])
-    calls = person.calls(state["run_id"], task["id"])
+    calls = _since(began, person.calls(state["run_id"], task["id"]))
     held.calls += calls
     held.answers.append(person.answer_of(task["id"]))
     waiting = [each["approval_id"] for each in state["open_questions"]]
@@ -317,9 +327,14 @@ class _Round:
     def told(self) -> dict[str, Any]:
         """This round in the report."""
         return {
+            # With these two, anybody can make the values again and judge once more.
+            "seed": self._systems.seed,
+            "drawn_at": self._systems.now.isoformat(),
             "cases": [overview(ran, self.judged) for ran in self.rans],
             "hidden_targets": hidden_targets(self.judged),
-            "arrived": arrived(self.reached, self.judged),
+            "arrived": arrived(
+                self.reached, self.judged, owners_of(self.rans, self.reached)
+            ),
             "runs": self.measured,
         }
 
@@ -373,6 +388,8 @@ async def _attach(runtime: Runtime, room: Path) -> None:
 class _Rounds:
     cases: list[_Round]
     refused: _Round
+    #: What the round ran with; it is read before the start and compared at the end.
+    run: dict[str, Any]
 
 
 def _installed(models: str) -> dict[str, str]:
@@ -409,6 +426,7 @@ def rounds(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_Rounds]:
     given = os.environ.get("USE_CASE_MODELS")
     models = given or json.dumps(_steered(port))
     held: dict[str, Any] = {}
+    run = ran_with(models)
 
     def draw() -> Systems:
         seed = uuid.uuid4().hex
@@ -450,17 +468,34 @@ def rounds(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_Rounds]:
                 refused = _Round(person, fleet, systems, courtesy, one)
                 refused.run()
             _keep_log(stack, room)
-            yield _Rounds(done, refused)
+            run = _run_of(run, models, room, fleet.names)
+            yield _Rounds(done, refused, run)
     finally:
         fleet.stop()
         real_boot._kill(model)
-        _report(done, {**ran_with(models), "packs": digests(_PACKS, fleet.names)})
+        _report(done, _run_of(run, models, room, fleet.names))
+
+
+def _run_of(
+    began: dict[str, Any], models: str, room: Path, names: list[str]
+) -> dict[str, Any]:
+    """What the round ran with, and the digests of what a reader needs beside it."""
+    kept = ("changed_meanwhile", "packs", "catalogue_sha256", "server_log_sha256")
+    first = {name: value for name, value in began.items() if name not in kept}
+    return {
+        **at_the_end(first, models),
+        "packs": digests(_PACKS, names),
+        "catalogue_sha256": file_digest(os.environ.get("USE_CASE_CATALOGUE")),
+        "server_log_sha256": file_digest(room / _SERVER_LOG),
+    }
 
 
 def _keep_log(stack: dict[str, Any], room: Path) -> None:
     """Keep what the servers said beside the calls of the run."""
-    path = os.environ.get("USE_CASE_SERVER_LOG") or room / "servers.log"
-    Path(path).write_text(stack["logs"]())
+    said = stack["logs"]()
+    (room / _SERVER_LOG).write_text(said)
+    if other := os.environ.get("USE_CASE_SERVER_LOG"):
+        Path(other).write_text(said)
 
 
 def _until_read(stack: dict[str, Any], names: list[str]) -> None:
@@ -511,9 +546,8 @@ def test_a_use_case_runs_by_its_steps(case: UsecaseCase, rounds: _Rounds) -> Non
 
 
 @pytest.mark.skipif(not _RELEASE, reason="this run does not stand for a release")
-def test_the_run_can_stand_for_a_release() -> None:
-    models = os.environ.get("USE_CASE_MODELS", "[]")
-    assert lacks(dict(os.environ), ran_with(models), len(_CASES)) == []
+def test_the_run_can_stand_for_a_release(rounds: _Rounds) -> None:
+    assert lacks(dict(os.environ), rounds.run, len(_CASES)) == []
 
 
 def test_a_case_whose_connector_refuses_a_step_does_not_pass(rounds: _Rounds) -> None:

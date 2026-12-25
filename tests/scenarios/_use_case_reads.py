@@ -14,7 +14,15 @@ from datetime import datetime
 from typing import Any
 
 from tests.scenarios._use_case_acts import Exactly, _moment, _parsed
-from tests.scenarios._use_case_systems import Systems, alerts, books, kept
+from tests.scenarios._use_case_systems import (
+    Systems,
+    alerts,
+    books,
+    incidents,
+    kept,
+    problems,
+    queried,
+)
 
 __all__ = ["reads"]
 
@@ -148,22 +156,36 @@ def _documents(kind: str, rows: list[dict[str, Any]]) -> Check:
     return _read(len(rows), doctype, filters=_keeps(rows))
 
 
-def _incidents(**more: Check) -> Check:
-    """All incidents, or those of the printer."""
+def _leaves(rows: list[dict[str, Any]], *of: dict[str, Any]) -> Check:
+    """A query that finds exactly ``rows`` among them and the rows ``of`` the table."""
+    return lambda value: queried(value, [*rows, *of]) == rows
 
-    def text(value: Any) -> bool:
-        return _empty(value) or "printer" in str(value).casefold()
 
-    asked = dict.fromkeys(("sysparm_query", "name_value_pairs", "api_parameters"), text)
-    unused = dict.fromkeys(("data", "sysparm_query_category"), _empty)
-    return _read(4, **{**asked, **unused, "sysparm_query_no_domain": _any, **more})
+def _table(rows: list[dict[str, Any]], *others: dict[str, Any], **more: Check) -> Check:
+    """A read of ``rows`` in a table of the ticket system.
+
+    Another way to narrow it than the query is not known here, so it is refused.
+    """
+    unused = ("name_value_pairs", "api_parameters", "data", "sysparm_query_category")
+    query = {"sysparm_query": _leaves(rows, *others)}
+    free = {"sysparm_query_no_domain": _any}
+    return _read(
+        len(rows), **{**dict.fromkeys(unused, _empty), **query, **free, **more}
+    )
 
 
 def _the_incident(s: Systems) -> Check:
-    """The one incident, by its number or by a query that holds the number."""
-    number = s.incidents[0]
-    rule = _incidents(incident_id=_word(number), sysparm_query=_holds(number))
-    return lambda value: rule(value) and _holds(number)(dict(value))
+    """The one incident, by its number or by a query that finds it alone."""
+    first, *others = incidents(s)
+    by_id = _table([first], incident_id=_word(first["number"]))
+    by_query = _table([first], *others, incident_id=_empty)
+
+    def fits(value: Any) -> bool:
+        if value.get("incident_id"):
+            return by_id(value)
+        return "sysparm_query" in value and by_query(value)
+
+    return fits
 
 
 def _accounts(s: Systems) -> dict[str, list[Check]]:
@@ -362,8 +384,8 @@ def reads(case_id: str, s: Systems) -> dict[str, list[Check]]:
         "plan-the-next-cycle": lambda: _plan(s),
         "recurring-incidents-one-problem": lambda: {
             "inc": [_the_incident(s)],
-            "past": [_incidents(incident_id=_empty)],
-            "probs": [_incidents(problem_id=_empty)],
+            "past": [_table(incidents(s), incident_id=_empty)],
+            "probs": [_table(problems(s), problem_id=_empty)],
         },
         "follow-up-and-find-a-slot": lambda: _slot(s),
         "compliance-gaps-to-act-on": lambda: _gaps(s),

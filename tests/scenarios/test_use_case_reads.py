@@ -46,6 +46,13 @@ _WRONG: list[tuple[str, str, dict[str, Any]]] = [
     (_SLOT, "leads", {"status": "Converted"}),
     (_PRINTER, "past", {"sysparm_query": "short_descriptionLIKEcoffee"}),
     (_PRINTER, "inc", {"incident_id": "INC1"}),
+    (_PRINTER, "past", {"sysparm_query": "short_descriptionNOT LIKEprinter"}),
+    (_PRINTER, "past", {"sysparm_query": "cmdb_ci!=label-printer-2"}),
+    (_PRINTER, "past", {"sysparm_query": "cmdb_ci=label-printer-2^state=New"}),
+    (_PRINTER, "inc", {"sysparm_query": f"number!={_S.incidents[0]}"}),
+    (_PRINTER, "inc", {"sysparm_query": f"numberNOT LIKE{_S.incidents[0]}"}),
+    (_PRINTER, "inc", {}),
+    (_PRINTER, "probs", {"sysparm_query": "short_descriptionNOT LIKElabel printer"}),
     (_VAULT, "exact", {"include_org": True}),
     (_PULLS, "prs", {**_BILLING, "state": "closed"}),
     (_PULLS, "prs", {**_BILLING, "base": "other"}),
@@ -74,6 +81,9 @@ _RIGHT: list[tuple[str, str, dict[str, Any]]] = [
         {"sysparm_query": "cmdb_ci=label-printer-2", "sysparm_limit": 9},
     ),
     (_PRINTER, "inc", {"sysparm_query": f"number={_S.incidents[0]}"}),
+    (_PRINTER, "past", {"sysparm_query": "short_descriptionLIKEprinter^ORDERBYnumber"}),
+    (_PRINTER, "past", {"sysparm_query": "state=New^ORstate=Closed"}),
+    (_PRINTER, "probs", {"sysparm_query": "cmdb_ci=label-printer-2"}),
     (_PULLS, "prs", {**_BILLING, "state": "open", "per_page": 30, "page": 1}),
 ]
 
@@ -101,6 +111,20 @@ def test_the_books_apply_a_filter_as_the_judge_reads_it() -> None:
     rows = books(_S)["Sales Invoice"]
     assert kept(None, rows) == rows
     assert kept([["status"]], rows) == []
+
+
+def test_the_systems_show_only_the_fields_that_were_asked_for() -> None:
+    """A read that leaves the needed field out gets no value for its answer."""
+    listed, found = (
+        ANSWERS["erpnext_list_documents"],
+        ANSWERS["servicenow_get_incidents"],
+    )
+    for fields in (["due_date"], '["due_date"]'):
+        rows = listed(_S, {**_SALES, "fields": fields})["data"]
+        assert [list(row) for row in rows] == [["due_date"]] * 3
+    assert len(listed(_S, {**_SALES, "fields": ["*"]})["data"][0]) > 1
+    asked = {"sysparm_fields": "number, state", "sysparm_query": "state=New"}
+    assert found(_S, asked)["result"] == [{"number": _S.incidents[0], "state": "New"}]
 
 
 @pytest.mark.parametrize("seed", ["one", "two", "three"])

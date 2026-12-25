@@ -8,11 +8,22 @@ from __future__ import annotations
 
 import json
 import random
+import re
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-__all__ = ["ANSWERS", "Systems", "alerts", "books", "changes", "kept"]
+__all__ = [
+    "ANSWERS",
+    "Systems",
+    "alerts",
+    "books",
+    "changes",
+    "incidents",
+    "kept",
+    "problems",
+    "queried",
+]
 
 Answer = Callable[["Systems", Mapping[str, Any]], Any]
 #: What each tool answers; a tool that is not here says that it holds nothing.
@@ -61,7 +72,7 @@ class Systems:
     def __init__(self, seed: str) -> None:
         # Not a secret: the values only have to differ from run to run.
         draw = random.Random(seed)  # noqa: S311
-        self.now = datetime.now(UTC)
+        self.seed, self.now = seed, datetime.now(UTC)
         self.changed: dict[str, Any] = {}
 
         def number(digits: int) -> int:
@@ -196,6 +207,67 @@ def kept(filters: Any, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
             for name, sign, value in wanted
         )
     ]
+
+
+#: The signs of an encoded query, the longer ones first.
+_QUERY = re.compile(
+    r"(?P<name>[a-z_.]+)(?P<sign>NOT LIKE|NOT IN|STARTSWITH|ENDSWITH|ISNOTEMPTY|ISEMPTY"
+    r"|LIKE|IN|!=|>=|<=|=|>|<)(?P<value>.*)"
+)
+
+
+def _fits_part(row: Mapping[str, Any], part: str) -> bool:
+    """One condition of a query; no for one that nobody can read."""
+    found = _QUERY.fullmatch(part)
+    if not found or found["name"] not in row:
+        return False
+    held, wanted = str(row[found["name"]]).casefold(), found["value"].casefold()
+    listed = [each.strip() for each in wanted.split(",")]
+    signs: dict[str, bool] = {
+        "=": held == wanted,
+        "!=": held != wanted,
+        "LIKE": wanted in held,
+        "NOT LIKE": wanted not in held,
+        "IN": held in listed,
+        "NOT IN": held not in listed,
+        "STARTSWITH": held.startswith(wanted),
+        "ENDSWITH": held.endswith(wanted),
+        "ISEMPTY": not held,
+        "ISNOTEMPTY": bool(held),
+        ">": held > wanted,
+        ">=": held >= wanted,
+        "<": held < wanted,
+        "<=": held <= wanted,
+    }
+    return signs[found["sign"]]
+
+
+def _fits_all(row: dict[str, Any], groups: list[list[str]]) -> bool:
+    """Whether the row fits one part of each group."""
+    return all(any(_fits_part(row, part) for part in group) for group in groups)
+
+
+def queried(query: Any, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The rows that an encoded query leaves, as the ticket system applies it."""
+    parts = [
+        p for p in str(query or "").split("^") if p and not p.startswith("ORDERBY")
+    ]
+    groups: list[list[str]] = []
+    for part in parts:
+        if part.startswith("OR") and groups:
+            groups[-1].append(part.removeprefix("OR"))
+        else:
+            groups.append([part])
+    return [row for row in rows if _fits_all(row, groups)]
+
+
+def _only(names: Any, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The rows with the fields that were asked for, or whole ones."""
+    listed = names.split(",") if isinstance(names, str) else list(names or ())
+    wanted = {str(name).strip().strip("`") for name in listed} - {""}
+    if not wanted or "*" in wanted:
+        return rows
+    return [{k: v for k, v in row.items() if k in wanted} for row in rows]
 
 
 def _given(arguments: Mapping[str, Any], key: str) -> Any:
@@ -413,6 +485,21 @@ def _(s: Systems, _a: Any) -> Any:
 # --- incidents -------------------------------------------------------------
 
 
+def incidents(s: Systems) -> list[dict[str, Any]]:
+    """The incidents of the one printer; the first one is open."""
+    return [_incident(s, n) for n in range(4)]
+
+
+def problems(s: Systems) -> list[dict[str, Any]]:
+    known = {"number": s.problem, "short_description": "Label printer firmware fault"}
+    return [{**known, "cmdb_ci": "label-printer-2", "state": "Open"}]
+
+
+def _asked_of(rows: list[dict[str, Any]], a: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The answer of a table: the query decides the rows, the fields what they show."""
+    return _only(a.get("sysparm_fields"), queried(a.get("sysparm_query"), rows))
+
+
 def _incident(s: Systems, n: int) -> dict[str, Any]:
     return {
         "number": s.incidents[n],
@@ -424,19 +511,23 @@ def _incident(s: Systems, n: int) -> dict[str, Any]:
 
 
 @_answers("servicenow_get_incident")
-def _(s: Systems, _a: Any) -> Any:
-    return {"result": _incident(s, 0)}
+def _(s: Systems, a: Any) -> Any:
+    named = a.get("incident_id")
+    rows = [row for row in incidents(s) if named in (None, "", row["number"])]
+    found = _asked_of(rows, a)
+    if not found:
+        return {"error": {"message": "No Record found"}}
+    return {"result": found[0] if named else found}
 
 
 @_answers("servicenow_get_incidents")
-def _(s: Systems, _a: Any) -> Any:
-    return {"result": [_incident(s, n) for n in range(4)]}
+def _(s: Systems, a: Any) -> Any:
+    return {"result": _asked_of(incidents(s), a)}
 
 
 @_answers("servicenow_get_problems")
-def _(s: Systems, _a: Any) -> Any:
-    known = {"number": s.problem, "short_description": "Label printer firmware fault"}
-    return {"result": [{**known, "cmdb_ci": "label-printer-2", "state": "Open"}]}
+def _(s: Systems, a: Any) -> Any:
+    return {"result": _asked_of(problems(s), a)}
 
 
 # --- leads, calendar and the books -----------------------------------------
@@ -517,7 +608,7 @@ def books(s: Systems) -> dict[str, list[dict[str, Any]]]:
 @_answers("erpnext_list_documents")
 def _(s: Systems, a: Any) -> Any:
     held = books(s).get(str(a.get("doctype")), [])
-    return {"data": kept(_given(a, "filters"), held)}
+    return {"data": _only(_given(a, "fields"), kept(_given(a, "filters"), held))}
 
 
 @_answers("erpnext_create_document")

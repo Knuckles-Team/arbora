@@ -10,6 +10,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict
 from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
@@ -20,7 +21,9 @@ from tests.scenarios._use_case_judge import Judged, Ran
 __all__ = [
     "JUDGED_BY",
     "arrived",
+    "at_the_end",
     "digests",
+    "file_digest",
     "hidden_targets",
     "lacks",
     "overview",
@@ -31,7 +34,8 @@ __all__ = [
 _PACKAGES = ("medulla", "meristem", "scion-sdk", "universal-skills")
 JUDGED_BY = (
     "The judge reads calls, their arguments, approvals, states and values. It never reads "
-    "the wording of an answer, so a wrong sentence with the right values passes."
+    "the wording of an answer, so a wrong sentence with the right values passes. "
+    "A step without a tool is not judged; each case names these steps in not_judged."
 )
 _ROOT = Path(__file__).resolve().parents[2]
 #: The settings without which a run is no proof for a release.
@@ -42,6 +46,10 @@ _NEEDED = (
     "USE_CASE_METRICS",
     "USE_CASE_REPORT",
 )
+
+
+#: The digests of the files without which nobody can judge the run again.
+_KEPT = ("catalogue_sha256", "server_log_sha256")
 
 
 def _wheel_digest(package: str) -> str | None:
@@ -97,8 +105,24 @@ def room_of(report: str) -> Path:
     return folder
 
 
+def file_digest(path: str | Path | None) -> str | None:
+    """The digest of a file that a round read or wrote; ``None`` when it is not there."""
+    held = Path(path) if path else None
+    if held is None or not held.is_file():
+        return None
+    return hashlib.sha256(held.read_bytes()).hexdigest()
+
+
+def at_the_end(began: Mapping[str, Any], models: str) -> dict[str, Any]:
+    """What the run began with, and whether the same was there when it ended."""
+    same = ran_with(models) == {**began}
+    return {**began, "changed_meanwhile": not same}
+
+
 def arrived(
-    calls: Sequence[Mapping[str, Any]], judged: Mapping[str, Judged]
+    calls: Sequence[Mapping[str, Any]],
+    judged: Mapping[str, Judged],
+    whose: Mapping[int, str] = MappingProxyType({}),
 ) -> list[dict[str, Any]]:
     """The calls that came to the systems with the step of each; secret values are masked."""
     steps: dict[int, list[str]] = {}
@@ -114,6 +138,7 @@ def arrived(
             "server": call["connector"],
             "tool": call["tool"],
             "arguments": redact_result(call["arguments"], settings)[0],
+            "case": whose.get(number),
             "steps": steps.get(number, []),
         }
         for number, call in enumerate(calls)
@@ -139,6 +164,14 @@ def overview(ran: Ran, judged: Mapping[str, Judged]) -> dict[str, Any]:
     }
 
 
+def _not_kept(run: Mapping[str, Any]) -> list[str]:
+    """What keeps somebody else from judging the run again."""
+    changed = ["what ran was changed during the run"] * bool(
+        run.get("changed_meanwhile")
+    )
+    return changed + [f"{name} is unknown" for name in _KEPT if not run.get(name)]
+
+
 def lacks(environment: dict[str, str], run: dict[str, Any], cases: int) -> list[str]:
     """Why a run can not stand for a release."""
     found = [f"{name} is not given" for name in _NEEDED if not environment.get(name)]
@@ -146,6 +179,7 @@ def lacks(environment: dict[str, str], run: dict[str, Any], cases: int) -> list[
         found.append("no use case ran")
     if not run["arbora"]["commit"] or run["arbora"]["changed"]:
         found.append("arbora did not run from a commit")
+    found += _not_kept(run)
     for name in _PACKAGES:
         found += [f"{name}: {k} is unknown" for k, v in run[name].items() if not v]
     return found

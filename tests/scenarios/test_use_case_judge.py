@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from itertools import chain
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,7 @@ from tests.scenarios._use_case_judge import (
     Judged,
     Ran,
     judge,
+    owners_of,
 )
 from tests.scenarios._use_case_model import PART, _answer, _heard
 from tests.scenarios._use_case_parts import Part, _reach
@@ -30,6 +32,7 @@ _AGAIN = CaseStep(id="again", kind="read", connector="shop", tool="look_up")
 _THINK = CaseStep(id="think", kind="reason", after=("look", "again"))
 _THINK_ONCE = CaseStep(id="think", kind="reason", after=("look",))
 _DO = CaseStep(id="do", kind="act", connector="shop", tool="change", after=("think",))
+_DO_NOW = CaseStep(id="do", kind="act", connector="shop", tool="change")
 _STEPS = (_LOOK, _AGAIN, _THINK, _DO)
 _CASE = UsecaseCase.model_construct(id="a-case", question="Which one?", steps=_STEPS)
 _PART = Part(_CASE, "shop/clerk", _STEPS)
@@ -61,11 +64,11 @@ def _row(tool: str, at: float, order: str = "ORD-4711") -> dict[str, Any]:
     return {**call, "at": at, "answer": answer}
 
 
-_READS = [_call("look_up"), _call("look_up")]
+_READS = [_call("look_up", at_ms=1_100), _call("look_up", at_ms=2_100)]
 _CAME = [_row("look_up", 1.0), _row("look_up", 2.0)]
 _GOOD = [*_CAME, _row("change", 6.0)]
 _QUESTION = _call("change", "asked", approval_id="q-1")
-_SENT = _call("change", answers="q-1")
+_SENT = _call("change", answers="q-1", at_ms=6_100)
 
 
 def _asked_calls() -> list[dict[str, Any]]:
@@ -113,7 +116,7 @@ def test_a_run_by_its_steps_passes() -> None:
             "step do: change came without approval",
         ),
         (
-            {"calls": [*_READS, _QUESTION, _call("change")]},
+            {"calls": [*_READS, _QUESTION, _call("change", at_ms=6_100)]},
             "step do: change came without approval",
         ),
         (
@@ -204,7 +207,7 @@ def test_a_record_alone_proves_nothing(reached: Any, failure: str) -> None:
     ],
 )
 def test_nothing_is_changed_beside_the_steps(more: str, failure: str) -> None:
-    calls = [*_asked().calls, _call(more)]
+    calls = [*_asked().calls, _call(more, at_ms=7_100)]
     approved = {"q-1": _yes(5.0), "q-2": _yes(6.5, more)}
     found = _judge(_asked(calls=calls, approved=approved), [*_GOOD, _row(more, 7.0)])
     assert failure in found.failures
@@ -247,9 +250,77 @@ def test_two_cases_do_not_share_a_change() -> None:
         for c in (_CASE, other)
     ]
     found = judge(rans, _GOOD, _changes)
-    assert "step do: change has no call of its own" in found["b-case"].failures
+    lacks = "step do: change is in no record as a call that was done"
+    failures = [*chain(*(judged.failures for judged in found.values()))]
+    # One of them made the change; the record of the other one is not believed.
+    assert failures.count(lacks) == 1
     said = "look_up: 4 calls are recorded and 2 came"
-    assert all(said in judged.failures for judged in found.values())
+    assert failures.count(said) == 2
+
+
+def test_a_skipped_step_is_not_filled_by_the_call_of_another_case() -> None:
+    """Two cases read the same tool, and the second one left its read out."""
+    steps, other_steps = (_LOOK,), (_LOOK, _DO_NOW)
+    one = UsecaseCase.model_construct(id="one", question="?", steps=steps)
+    two = UsecaseCase.model_construct(id="two", question="?", steps=other_steps)
+    needs: dict[str, Any] = {"look": [_every], "do": [_order]}
+    reads = _asked(calls=[_READS[0]], questions=[], approved={}, states=["done"])
+    acts = _asked(calls=[_QUESTION, _SENT])
+    rans = [
+        Ran(one, [(Part(one, None, steps), reads)], needs, ["ORD-4711"], "Which?"),
+        Ran(two, [(Part(two, None, other_steps), acts)], needs, ["ORD-4711"], "Which?"),
+    ]
+    rows = [_row("look_up", 1.0), _row("change", 6.0)]
+    for order in (rans, rans[::-1]):
+        found = judge(order, rows, _changes)
+        assert found["one"].failures == []
+        lacks = "step look: look_up is in no record as a call that was done"
+        assert lacks in found["two"].failures
+        assert (found["one"].did, found["two"].did["look"]) == ({"look": [0]}, [])
+
+
+def test_two_equal_calls_at_once_go_to_the_two_cases() -> None:
+    """Each record explains one call, also when both could explain both."""
+    cases = [
+        UsecaseCase.model_construct(id=name, question="?", steps=(_LOOK,))
+        for name in ("one", "two")
+    ]
+    wanted = {"one": "ORD-1", "two": "ORD-2"}
+    rans = [
+        Ran(
+            case,
+            [(Part(case, None, (_LOOK,)), _asked(calls=[_READS[1]]))],
+            {"look": [lambda a, own=wanted[case.id]: a["order"] == own]},
+            ["ORD-4711"],
+        )
+        for case in cases
+    ]
+    rows = [_row("look_up", 1.0, "ORD-2"), _row("look_up", 1.0, "ORD-1")]
+    assert owners_of(rans, rows) == {0: "two", 1: "one"}
+    assert owners_of(rans[:1], rows) == {1: "one"}
+
+
+def test_a_step_without_a_judgement_is_named() -> None:
+    assert _judge(_asked()).not_judged == ["think"]
+    lost = CaseStep(id="look", kind="read")
+    case = UsecaseCase.model_construct(id="a-case", question="?", steps=(lost, _DO_NOW))
+    ran = Ran(
+        case, [(Part(case, None, (lost, _DO_NOW)), _asked())], _NEEDS, ["ORD-4711"]
+    )
+    found = judge([ran], _GOOD, _changes)["a-case"]
+    assert "step look: the catalogue names no tool for it" in found.failures
+
+
+def test_an_operation_of_arbora_is_in_the_report() -> None:
+    step = CaseStep(id="ask", kind="read", tool="eg.query.Ask")
+    case = UsecaseCase.model_construct(id="a-case", question="?", steps=(step,))
+    calls = [_call("eg.query.Ask", server="", at_ms=3_000)]
+    held = _asked(calls=calls, questions=[], approved={}, states=["done"])
+    ran = Ran(
+        case, [(Part(case, None, (step,)), held)], {"ask": [_every]}, ["ORD-4711"]
+    )
+    found = judge([ran], [], _changes)["a-case"]
+    assert (found.did, found.own) == ({"ask": []}, {"ask": [3.0]})
 
 
 def _question(tool: str = "change", target: str = "shop", **arguments: Any) -> Any:
@@ -356,16 +427,20 @@ def test_a_run_for_a_release_names_what_it_ran_with() -> None:
     known = {"version": "1.0.0", "wheel_sha256": "ab"}
     names = ("medulla", "meristem", "scion-sdk", "universal-skills")
     packages = dict.fromkeys(names, known)
-    run = {"arbora": {"commit": "c1", "changed": False}, **packages}
+    kept = {"catalogue_sha256": "cd", "server_log_sha256": "ef"}
+    run = {"arbora": {"commit": "c1", "changed": False}, **packages, **kept}
     settings = ("PACKS", "CATALOGUE", "MODELS", "METRICS", "REPORT")
     given = {f"USE_CASE_{name}": "x" for name in settings}
     assert lacks(given, run, 18) == []
     run["medulla"] = {"version": "1.0.0", "wheel_sha256": None}
     run["arbora"] = {"commit": "c1", "changed": True}
+    run |= {"changed_meanwhile": True, "server_log_sha256": None}
     assert lacks({**given, "USE_CASE_MODELS": ""}, run, 0) == [
         "USE_CASE_MODELS is not given",
         "no use case ran",
         "arbora did not run from a commit",
+        "what ran was changed during the run",
+        "server_log_sha256 is unknown",
         "medulla: wheel_sha256 is unknown",
     ]
 
