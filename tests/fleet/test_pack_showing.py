@@ -1,4 +1,4 @@
-"""A connector is served as soon as the engine shows its pack (ARBORA-FLEET-R041.17.8)."""
+"""A connector is served as soon as the engine shows its pack (ARBORA-FLEET-R041.17.11)."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ from tests.fleet.test_pack_overview import _page, _row
 
 __all__ = ["eg"]
 
-pytestmark = pytest.mark.spec("ARBORA-FLEET-R041.17.8")
+pytestmark = pytest.mark.spec("ARBORA-FLEET-R041.17.11")
 
 FLEET = [f"connector-{number:03}" for number in range(109)]
 ENDPOINTS = tuple(FleetEndpoint(name, f"http://{name}/mcp") for name in FLEET)

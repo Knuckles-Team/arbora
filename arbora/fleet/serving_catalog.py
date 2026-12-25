@@ -39,7 +39,7 @@ class ServingCatalog:
     A connector is found and usable as soon as its own part is through. The reads run
     beside the imports, one at a time, and one read covers every group that is through.
     Only what a read held is through: the engine shows a pack some time after its import,
-    so it is asked until it shows the others (ARBORA-FLEET-R041.17.8).
+    so it is asked until it shows the others (ARBORA-FLEET-R041.17.11).
     """
 
     def __init__(

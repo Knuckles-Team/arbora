@@ -1,4 +1,4 @@
-"""Which imported connectors the catalog shows, and why one is missing (ARBORA-FLEET-R041.17.8).
+"""Which imported connectors the catalog shows, and why one is missing (ARBORA-FLEET-R041.17.11).
 
 The engine shows the components of a pack some time after its import, when it has
 projected the pack. A read of the catalog before that lacks the connector and says nothing
