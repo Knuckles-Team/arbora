@@ -46,6 +46,7 @@ from arbora.semantic_provisioning import (
     ensure_server_registrations,
 )
 from tests._eg_fakes import AllowPolicy, FakeEgEngine, service_session
+from tests.fleet.external_support import declare
 
 TENANT = "tenant-a"
 GRAPH = "tenant__tenant-a__default"
@@ -935,6 +936,10 @@ def test_cli_runs_one_full_pass_and_fails_on_any_server(
         lambda **_kwargs: (ALPHA, BETA),
     )
     monkeypatch.setattr(_onboarding_module, "capture_server_pack", capture)
+    # The command makes the fleet file the registry of its process; this one goes on.
+    monkeypatch.setattr("arbora.fleet.server_registry._installed", None)
+    monkeypatch.setattr("arbora.security.service_addresses._rule", None)
+    declare({ALPHA.name: {"url": ALPHA.url}, BETA.name: {"url": BETA.url}})
 
     code = production_ops_cli.main(["onboard-fleet", "--served-url", SELF_URL])
 

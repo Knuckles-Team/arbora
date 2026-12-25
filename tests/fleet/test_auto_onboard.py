@@ -478,6 +478,9 @@ def test_onboard_fleet_wires_the_session_lease_as_the_renew_authority(
         onboarding_capture, "configured_fleet_endpoints", lambda **_kwargs: ()
     )
     monkeypatch.setattr(onboarding_capture, "self_served_connectors", lambda: ())
+    # The pass installs both for its process; here the process goes on.
+    monkeypatch.setattr("arbora.fleet.server_registry._installed", None)
+    monkeypatch.setattr("arbora.security.service_addresses._rule", None)
 
     result = asyncio.run(production_ops._onboard_fleet("", Host(session)))
     assert result["ok"] is True

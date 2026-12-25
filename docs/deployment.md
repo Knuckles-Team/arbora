@@ -140,6 +140,11 @@ into your cache folder and prints what it fetches. Without a network it prints
 `ARBORA_CITY_PACKAGES_UNAVAILABLE` and starts without them. A package with another
 digest refuses with `ARBORA_CITY_PACKAGES_REFUSED`.
 
+`up` gives each connector a listener key of its own for the life of the run.
+Other accounts and closed sandboxes on this machine cannot use the listeners of the
+connectors, because each request needs the key of this start. A process of your own
+account can read that key, so this does not protect you from your own programs.
+
 `down` also removes what the base connectors made. If a run was killed, the next `up`
 cleans it first, and it never touches an object without the label of that run.
 

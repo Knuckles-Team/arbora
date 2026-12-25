@@ -57,6 +57,10 @@ class _Recorder:
         return 1000 + len(self.launched)
 
 
+def _all_but_the_bank(environment: Mapping[str, str]) -> frozenset[str]:
+    return healthy_probes().in_fixture_mode(environment) - {"fixture-bank"}
+
+
 def _ports_of_the_fixtures(fleet: Sequence[Sequence[str]], profile: Any) -> list[str]:
     """The port of each fixture command, which serves its own profile on its own port."""
     ports = [command[-1] for command in fleet]
@@ -119,7 +123,7 @@ def test_up_onboards_every_profile_in_fixture_mode_and_covers_the_manifest_with_
             id="no-tool-in-the-catalog",
         ),
         pytest.param(
-            {"fixture_mode": lambda entry: entry.role != "bank"},
+            {"in_fixture_mode": _all_but_the_bank},
             "bank (not fixture mode)",
             id="not-fixture-mode",
         ),
