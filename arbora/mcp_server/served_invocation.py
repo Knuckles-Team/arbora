@@ -1145,7 +1145,10 @@ def compose_served_invocation(
     named_people = scim_people(service_client, graph, provisioning_claims)
 
     registry = served_registry()
-    changes: dict[str, Any] = {"schema_validate": validate_provider_schema}
+    changes: dict[str, Any] = {
+        "schema_validate": validate_provider_schema,
+        **_side_records(bindings),
+    }
     if registry.get("fleet.call") is not None:
         if fleet_effect is None:
             raise ValueError("fleet.call needs the governed fleet gateway effect")
@@ -1424,6 +1427,12 @@ def served_invocation_from_settings(
         promotion_ci_tool=_promotion_ci_tool(),
         config=config,
     )
+
+
+def _side_records(bindings: Mapping[str, Any] | None) -> dict[str, Any]:
+    """The counts of lost side records that the health of the host shows (R036.5)."""
+    health = (bindings or {}).get("health")
+    return {} if health is None else {"side_records": health.side_records}
 
 
 def _promotion_ci_tool() -> dict[str, str] | None:

@@ -19,6 +19,7 @@ from arbora.api.invoke.audit_evidence import REFUSED
 from arbora.api.invoke.steps import RequestCaller, authenticate
 from arbora.api.registry import AuditClass, Effect, Surface
 from arbora.core.call_facts import call_facts
+from arbora.observability.state import SideRecord
 from arbora.security.audit_event import audit_event
 from arbora.security.operation_result import OpError, OpResult
 
@@ -130,7 +131,7 @@ async def _record_refusal(
     """Write the entry of an act that a known caller asked for and arbora refused.
 
     The entry has a request id of its own, because the call that asked may be a part of a
-    request with an entry already. A failure is logged and changes no answer.
+    request with an entry already. A failure changes no answer; health counts it.
     """
     who = replace(caller, request_id=f"refused-{uuid4().hex}")
     said = {"refusal": code}
@@ -138,7 +139,9 @@ async def _record_refusal(
         event = audit_event(op, params, who, surface, REFUSED, evidence=said)
         event["audit_ref"] = await services.audit_preflight(event, op.audit, who)
         await services.audit_write(event, op.audit, who)
+        services.side_records.kept(SideRecord.REFUSED_ACT)
     except Exception:
+        services.side_records.lost(SideRecord.REFUSED_ACT)
         logger.warning("the refusal of %s is not recorded", op.id, exc_info=True)
 
 
@@ -182,7 +185,7 @@ def observed(inner: Any) -> Any:
         admission = _Admission()
         token = _ADMISSION.set(admission)
         try:
-            with call_facts():
+            with call_facts(op_id):
                 outcome: OpResult | OpError = await inner(
                     op_id, params, caller, surface, services=services, **options
                 )

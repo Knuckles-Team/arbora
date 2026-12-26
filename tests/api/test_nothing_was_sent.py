@@ -12,6 +12,7 @@ from medulla import EngineResponseError
 from arbora.api.errors import EngineRefusal
 from arbora.api.invoke.raised_refusals import settled_refusal, typed_refusal
 from arbora.bound_client import BoundClaimsClient
+from arbora.core.call_facts import call_facts
 from arbora.core.connector_calls import mark_connector_call
 from arbora.core.effect_left import (
     EngineRequestInvalid,
@@ -121,7 +122,8 @@ def test_the_log_says_why_the_engine_refused_and_the_caller_reads_the_code(
 ) -> None:
     refusal = EngineRefusal("ACCESS_DENIED")
     refusal.__cause__ = EngineResponseError("ACCESS_DENIED", detail)
-    with caplog.at_level(logging.WARNING):
+    with caplog.at_level(logging.WARNING), call_facts("teams.list"):
         answer = typed_refusal(refusal)
     assert answer.code == "ACCESS_DENIED" and "locked" not in str(answer)
+    assert "refused teams.list with ACCESS_DENIED: " in caplog.text
     assert said in caplog.text

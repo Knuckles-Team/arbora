@@ -35,6 +35,7 @@ from arbora.api.registry import (
     Registry,
 )
 from arbora.core.settings import RuntimeConfig
+from arbora.observability.state import SideRecords
 
 _logger = logging.getLogger(__name__)
 
@@ -304,6 +305,8 @@ class InvokeServices:
     approvals: Any = None
     #: Writes an approved call into the record of the run that asked (R867.23).
     answered_calls: AnsweredCalls = field(default_factory=AnsweredCalls)
+    #: Counts the records beside a call that could not be written (ARBORA-OPS-R036.5).
+    side_records: SideRecords = field(default_factory=SideRecords)
 
     def __post_init__(self) -> None:
         self._cover_plan_gated_operations()

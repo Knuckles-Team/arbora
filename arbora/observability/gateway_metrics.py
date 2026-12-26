@@ -1048,6 +1048,13 @@ RETRIEVAL_CITATION_RESOLUTION = _counter(
     "chunk was indexed and the affected artifact needs reprocessing.",
     ("status",),
 )
+#: A refused delivery is counted too; nothing else remembers it (ARBORA-OPS-R036.10).
+FLEET_EVENT_DELIVERIES = _counter(
+    "arbora_fleet_event_deliveries_total",
+    "Deliveries at the event ingress by the status of their answer",
+    ("status",),
+)
+
 RANKING_TOTAL = _counter(
     "arbora_ranking_total",
     "Capability rankings by the source that ordered them (ARBORA-FLEET-R083.5): "

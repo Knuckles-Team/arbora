@@ -8,14 +8,8 @@ Portainer (and any generic JSON sender) a single gateway ingress:
 
     POST /api/fleet/events[?source=<name>]
 
-Every payload is normalized to one internal :class:`FleetEvent` shape, then
-each event is
-
-* persisted as a ``FleetEvent`` KG node (the durable observation, following the
-  ExecutionSummary/PerformanceAnomaly node-write pattern), and
-* enqueued as a durable ``fleet_event_triage`` task on the engine task queue,
-  so the host daemon's workers act on it via
-  :mod:`meristem.knowledge_graph.adaptation.fleet_event_triage`.
+Every payload is normalized to one internal :class:`FleetEvent` shape, and each event is
+stored as a ``FleetEvent`` record. It is an observation: an event starts nothing here.
 
 Auth: Alertmanager/Kuma cannot usually mint JWTs, so the endpoint accepts a
 shared-secret header ``X-Fleet-Events-Token`` resolved through
@@ -41,6 +35,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from arbora.gateway.state import RATE_CAP_PER_MINUTE, EventRates, gateway_of
+from arbora.observability.gateway_metrics import FLEET_EVENT_DELIVERIES
 from arbora.security.named_secrets import OPERATOR, read_named
 from arbora.unique_records import create_record
 
@@ -214,7 +209,7 @@ def normalize_payload(payload: Any, source_hint: str | None = None) -> list[Flee
     return _normalize_generic(payload, source_hint)[:MAX_EVENTS_PER_REQUEST]
 
 
-# ── persistence + queue ──────────────────────────────────────────────
+# ── persistence ──────────────────────────────────────────────
 
 
 def _get_engine(request: Request) -> Any:
@@ -303,23 +298,6 @@ def persist_event(engine: Any, event: FleetEvent) -> str:
     return event_id
 
 
-def enqueue_triage(engine: Any, event_id: str, event: FleetEvent) -> str | None:
-    """Enqueue a durable ``fleet_event_triage`` task for the daemon workers."""
-    submit = getattr(engine, "submit_task", None)
-    if not callable(submit):
-        return None
-    return submit(
-        event_id,
-        is_codebase=False,
-        provenance={
-            "source": "fleet_events",
-            "event_source": _source_type(event.source),
-        },
-        task_type="fleet_event_triage",
-        skip_dedupe=True,
-    )
-
-
 # ── HTTP handler ─────────────────────────────────────────────────────
 
 
@@ -336,7 +314,14 @@ def _resolve_webhook_secret(cfg: Any) -> str | None:
 
 
 async def fleet_events_receive(request: Request) -> JSONResponse:
-    """``POST /api/fleet/events`` — normalize, persist, and enqueue triage."""
+    """Receive one delivery and count what became of it."""
+    answer = await _received(request)
+    FLEET_EVENT_DELIVERIES.labels(status=str(answer.status_code)).inc()
+    return answer
+
+
+async def _received(request: Request) -> JSONResponse:
+    """``POST /api/fleet/events`` — normalize and persist."""
     from arbora.core.settings import ArboraConfig as AgentConfig
 
     # Fresh config lets secret rotation take effect without a gateway restart.
@@ -468,14 +453,8 @@ def _accept_event(engine: Any, event: FleetEvent) -> dict[str, Any] | None:
     except Exception as exc:
         logger.warning("fleet-events persist failed: %s", exc, exc_info=True)
         return None
-    try:
-        job_id = enqueue_triage(engine, event_id, event)
-    except Exception as exc:
-        logger.warning("fleet-events enqueue failed: %s", exc, exc_info=True)
-        job_id = None
     return {
         "event_id": event_id,
-        "job_id": job_id,
         "source": _source_type(event.source),
         "severity": event.severity,
     }

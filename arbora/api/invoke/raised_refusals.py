@@ -10,6 +10,7 @@ from arbora.api.engine_rights import engine_answer
 from arbora.api.errors import EngineRefusal, FleetRefusal
 from arbora.api.invoke.fault_causes import leaves_of
 from arbora.core.a2a_errors import A2ARefusal
+from arbora.core.call_facts import running_operation
 from arbora.core.effect_left import EngineRequestInvalid, change_left
 from arbora.core.fleet_errors import FleetScopeRequired
 from arbora.security.operation_result import OpError
@@ -130,7 +131,8 @@ def _keep_reason(refusal: EngineRefusal) -> None:
     """The log says why the engine refused; the caller gets only the code (R918.91)."""
     detail = getattr(refusal.__cause__, "detail", None)
     reason = (detail or "the engine named no reason")[:300]
-    _logger.warning("the engine refused with %s: %s", refusal.code, reason)
+    asked = running_operation()
+    _logger.warning("the engine refused %s with %s: %s", asked, refusal.code, reason)
 
 
 def typed_refusal(exc: OperationRefused | EngineRefusal | FleetRefusal) -> OpError:

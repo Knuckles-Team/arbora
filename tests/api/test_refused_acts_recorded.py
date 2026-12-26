@@ -53,6 +53,12 @@ def test_a_refused_act_is_recorded_and_the_answer_stays_the_same() -> None:
     audit.fail_reserve = True
     unrecorded = run(services, supplied=caller(effective_scopes=frozenset()))
     assert (unrecorded.code, unrecorded.details) == (plain.code, plain.details)
+    lost = services.side_records.view()
+    assert lost == {"refused_act": {"lost": 1, "failing": True}}
+
+    audit.fail_reserve = False
+    assert run(services, supplied=caller(effective_scopes=frozenset())).code
+    assert services.side_records.view()["refused_act"]["failing"] is False
 
 
 def test_the_engine_gets_the_entry_as_denied() -> None:

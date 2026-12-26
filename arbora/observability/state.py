@@ -13,7 +13,8 @@ import threading
 import time
 from collections import OrderedDict, deque
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import Any
 
 __all__ = [
@@ -28,6 +29,8 @@ __all__ = [
     "build_health_state",
     "ProbeTable",
     "ReadinessAuthority",
+    "SideRecord",
+    "SideRecords",
     "Slot",
     "SUBSYSTEMS",
     "SubsystemWindows",
@@ -157,6 +160,41 @@ class SubsystemWindows:
             }
 
 
+class SideRecord(StrEnum):
+    """A record beside a call; the call has its answer also when this one is lost."""
+
+    #: The audit entry of an act that arbora refused (ARBORA-OPS-R036.5).
+    REFUSED_ACT = "refused_act"
+
+
+class SideRecords:
+    """How many side records of each kind were lost, and whether the last one was."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._lost: dict[SideRecord, int] = {}
+        self._failing: set[SideRecord] = set()
+
+    def lost(self, kind: SideRecord) -> None:
+        """Count one record that could not be written."""
+        with self._lock:
+            self._lost[kind] = self._lost.get(kind, 0) + 1
+            self._failing.add(kind)
+
+    def kept(self, kind: SideRecord) -> None:
+        """Say that records of this kind can be written; the count of the lost stays."""
+        with self._lock:
+            self._failing.discard(kind)
+
+    def view(self) -> dict[str, dict[str, Any]]:
+        """Each kind that lost a record since the start of arbora."""
+        with self._lock:
+            return {
+                kind.value: {"lost": count, "failing": kind in self._failing}
+                for kind, count in self._lost.items()
+            }
+
+
 class ProbeTable:
     """Named probes bound by the host; the table owns its lock."""
 
@@ -278,6 +316,7 @@ class HealthState:
     lease: Slot
     identity: IdentityContract
     readiness_probes: ProbeTable
+    side_records: SideRecords = field(default_factory=SideRecords)
 
 
 def build_health_state() -> HealthState:

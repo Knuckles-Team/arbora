@@ -11,17 +11,32 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any
 
-__all__ = ["call_facts", "shared_fact", "waited_for", "waiting_for"]
+__all__ = [
+    "call_facts",
+    "running_operation",
+    "shared_fact",
+    "waited_for",
+    "waiting_for",
+]
 
 _facts: ContextVar[dict[Any, Any] | None] = ContextVar(
     "arbora_call_facts", default=None
 )
 
 
+#: The fact that names the operation of the invocation.
+_RUNS = "runs"
+
+
+def running_operation() -> str:
+    """The id of the operation that runs in this context, or that there is none."""
+    return str((_facts.get() or {}).get(_RUNS, "a call outside of an operation"))
+
+
 @contextmanager
-def call_facts() -> Iterator[None]:
+def call_facts(operation: str = "a call without a name") -> Iterator[None]:
     """The facts of one invocation; an inner invocation has its own."""
-    token = _facts.set({})
+    token = _facts.set({_RUNS: operation})
     try:
         yield
     finally:

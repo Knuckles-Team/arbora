@@ -851,7 +851,8 @@ def _build_server(
         from arbora.fleet.server_registry import registry_faults
         from arbora.observability.subsystem_health import snapshot
 
-        body = snapshot(host.observability.health.windows, registry_faults())
+        health = host.observability.health
+        body = snapshot(health.windows, registry_faults(), health.side_records.view())
         return JSONResponse(
             body,
             status_code=200 if body["status"] == "ok" else 503,

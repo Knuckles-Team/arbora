@@ -244,7 +244,7 @@ OPEN_ROUTES = {
         "fleet",
         "sign_in",
     },
-    "/health/subsystems": {"status", "subsystems"},
+    "/health/subsystems": {"status", "subsystems", "side_records"},
 }
 
 

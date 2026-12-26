@@ -17,7 +17,8 @@ from __future__ import annotations
 
 import contextlib
 import time
-from collections.abc import Collection, Iterator
+from collections.abc import Collection, Iterator, Mapping
+from types import MappingProxyType
 from typing import Any
 
 from arbora.observability.gateway_metrics import _gauge, _histogram
@@ -95,13 +96,27 @@ def _with_faults(state: dict[str, Any], faults: Collection[str]) -> dict[str, An
     return {**state, "status": worst, "faults": sorted(faults)}
 
 
+def _overall(
+    states: Mapping[str, Mapping[str, Any]],
+    side_records: Mapping[str, Mapping[str, Any]],
+) -> str:
+    """``ok`` while every subsystem works and no side record was lost just now."""
+    working = all(state["status"] == "ok" for state in states.values())
+    losing = any(kind["failing"] for kind in side_records.values())
+    return "ok" if working and not losing else "degraded"
+
+
 def snapshot(
-    windows: SubsystemWindows, fleet_faults: Collection[str] = ()
+    windows: SubsystemWindows,
+    fleet_faults: Collection[str] = (),
+    side_records: Mapping[str, Mapping[str, Any]] = MappingProxyType({}),
 ) -> dict[str, Any]:
     """Each subsystem's state; also refreshes the ``arbora_subsystem_up`` gauge.
 
     ``fleet_faults`` names what the server registry could not read. The fleet is
-    then degraded although no call failed yet (ARBORA-FLEET-R101.18).
+    then degraded although no call failed yet (ARBORA-FLEET-R101.18). ``side_records``
+    names the kinds of records beside a call that were lost since the start. The health is
+    degraded while the last one of a kind was lost (ARBORA-OPS-R036.5).
     """
 
     now = time.monotonic()
@@ -112,8 +127,11 @@ def snapshot(
     states["fleet"] = _with_faults(states["fleet"], fleet_faults)
     for name, state in states.items():
         SUBSYSTEM_UP.labels(subsystem=name).set(1 if state["status"] == "ok" else 0)
-    overall = "ok" if all(s["status"] == "ok" for s in states.values()) else "degraded"
-    return {"status": overall, "subsystems": states}
+    return {
+        "status": _overall(states, side_records),
+        "subsystems": states,
+        "side_records": dict(side_records),
+    }
 
 
 @contextlib.contextmanager
