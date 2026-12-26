@@ -626,7 +626,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T323 [US1] ARBORA-FLEET-R099.4 arbora's out-of-the-box agents are catalogue agents. Size: S, 1 PR, 2 hours.
 - [ ] T324 [US1] ARBORA-FLEET-R099.5 The bundled catalogue is built, not committed, and has one schema. Size: M, 1 PR, 4 hours.
 - [ ] T9725 [US1] ARBORA-FLEET-R099.10 A plan that works again and again is offered as a saved workflow. Bound to tests/test_usecase_workflows.py::test_a_plan_that_works_three_times_is_offered_once. Size: M, 1 PR, 8 hours. Release: the release after the current one.
-- [ ] T325 [US1] ARBORA-FLEET-R100 A use-case run is the served plan operation, in parallel, with approvals as arbora enforces them. Size: L, 2 PRs, 8 hours.
+- [x] T325 [US1] ARBORA-FLEET-R100 A use case is a graph of steps, and its changes are named before it runs. Size: L, 2 PRs, 8 hours.
 - [ ] T327 [US1] ARBORA-FLEET-R041.22 Deliver built-connector admission: a built pack enters the fleet only through the R041 admission with recorded human approval; served surfaces count in the R040.3 census.
 - [ ] T9115 [US1] ARBORA-FLEET-R041.23 A pass onboards each registered connector that the engine does not hold.
 - [ ] T9488 [US1] ARBORA-FLEET-R041.27 Arbora takes the finished pack of a connector.
@@ -700,7 +700,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T344 [US1] ARBORA-FLEET-R124 The connector-name hook with names derived from the registry. Size: S, 1 PR, 3 hours.
 - [ ] T345 [US1] ARBORA-FLEET-R125 The fixture connector lifecycle proof. Size: M, 1 PR, 4 hours.
 - [ ] T9100 [US1] ARBORA-FLEET-R129.1 Make secrets.sync one run machine with a re-read before each write. Size: M, 1 PR, 4 hours.
-- [x] T9101 [US1] ARBORA-FLEET-R100.1 Record the phase and approvals of a use-case run as machine data. Size: M, 1 PR, 5 hours.
+- [x] T9101 [US1] ARBORA-FLEET-R100.1 RETIRED: a use case has no phases that a client follows. The graph of its run holds the order, and each change waits for its approval inside the run.
 - [ ] T9102 [US1] ARBORA-FLEET-R127.1 Name the reconcile function and the serving edges of a use-case prompt. Size: S, 1 PR, 3 hours.
 - [ ] T9103 [US1] ARBORA-FLEET-R127.2 Replace the two admission readers with one projection. Size: M, 1 PR, 4 hours.
 - [ ] T9104 [US1] ARBORA-FLEET-R102.1 Merge the three list-changed trackers into one ledger. Size: M, 1 PR, 4 hours.
@@ -732,9 +732,9 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [x] T9704 [US1] ARBORA-FLEET-R100.4 A person starts a use case by its name, and its agents do its steps. Bound to tests/test_usecase_run_graphs.py::test_each_step_has_the_agent_that_the_case_names. Size: M, 1 PR, 8 hours.
 - [ ] T9699 [US1] ARBORA-FLEET-R099.6 Each use case that can run is a stored workflow of the engine. Bound to tests/test_usecase_workflows.py::test_each_case_is_registered_once_and_changes_with_its_catalogue. Size: M, 2 PRs, 16 hours.
 - [ ] T9730 [US1] ARBORA-FLEET-R099.12 A stored workflow is found and shown with its timetable. Bound to tests/test_usecase_workflows.py::test_find_shows_a_workflow_with_its_prompt_and_its_timetable. Size: S, 1 PR, 4 hours.
-- [ ] T9700 [US1] ARBORA-FLEET-R099.7 A prompt, a name and an agent start the same workflow. Bound to tests/test_usecase_workflows.py::test_the_prompt_and_the_name_start_the_same_graph. Size: M, 1 PR, 8 hours.
+- [x] T9700 [US1] ARBORA-FLEET-R099.7 A prompt and a name start the same workflow. Bound to tests/scenarios/test_use_case_prompt_real_boot.py::test_a_prompt_and_a_name_start_the_same_agents_and_both_end. Size: M, 1 PR, 8 hours.
 - [ ] T9701 [US1] ARBORA-FLEET-R099.8 A workflow follows its agents when they change. Bound to tests/test_usecase_workflows.py::test_a_changed_agent_gives_new_versions_and_a_person_confirms_their_own. Size: M, 1 PR, 8 hours.
-- [ ] T9702 [US1] ARBORA-FLEET-R099.9 The number of tools of a case has no limit of its own. Bound to tests/test_usecase_workflows.py::test_a_case_with_many_tools_is_served. Size: S, 1 PR, 1 hour.
+- [x] T9702 [US1] ARBORA-FLEET-R099.9 The number of tools of a case has no limit of its own. Bound to tests/test_usecase_workflows.py::test_a_case_with_many_tools_is_served. Size: S, 1 PR, 1 hour.
 - [ ] T9703 [US1] ARBORA-FLEET-R099.11 No release goes out without a real pin of the catalogue. Bound to tests/test_usecase_catalogue_pin.py::test_a_pin_of_zeros_and_a_package_without_the_catalogue_are_refused. Size: S, 1 PR, 3 hours.
   - Files: new: `arbora/fleet/usecase_install.py`, new: `arbora/api/ops/governed.py`, new: `tests/fleet/test_usecase_install.py`.
   - Types: `propose_install(context, usecase_id: str, version: str, packs: list[PackRef]) -> InstallProposal` with `PackRef` (`pack_id: str`, `version: str`, `digest: str`) and `InstallProposal` (`parent_action_id: str`, `child_action_ids: list[str]`).

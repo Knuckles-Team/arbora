@@ -15,5 +15,5 @@ uv run arbora-release-canary
 Run the served plan-run proof and the dependency-floor checks:
 
 ```bash
-uv run pytest tests/api/test_plan_run_ops.py tests/architecture/test_dependency_manifest_pins_published_packages.py
+uv run pytest tests/api/test_task_plans.py tests/architecture/test_dependency_manifest_pins_published_packages.py
 ```

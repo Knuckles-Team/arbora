@@ -297,13 +297,6 @@ class ArboraErrorCode(StrEnum):
     # A use case the bundle does not hold, and a step graph refused before any
     # step runs (ARBORA-FLEET-R099.1, R100).
     USECASE_UNKNOWN = "USECASE_UNKNOWN"
-    # A use-case run is one machine; its refusals are typed (ARBORA-FLEET-R100.1).
-    USECASE_PHASE_OUT_OF_ORDER = "USECASE_PHASE_OUT_OF_ORDER"
-    USECASE_APPROVAL_OPEN = "USECASE_APPROVAL_OPEN"
-    USECASE_APPROVAL_DENIED = "USECASE_APPROVAL_DENIED"
-    USECASE_APPROVAL_UNBOUND = "USECASE_APPROVAL_UNBOUND"
-    USECASE_RUN_TRANSITION_ILLEGAL = "USECASE_RUN_TRANSITION_ILLEGAL"
-    USECASE_RUN_UNAVAILABLE = "USECASE_RUN_UNAVAILABLE"
     # A capacity admission is one machine (ARBORA-CAPACITY-R750.757).
     CAPACITY_TRANSITION_ILLEGAL = "CAPACITY_TRANSITION_ILLEGAL"
     CAPACITY_LIMIT_REACHED = "CAPACITY_LIMIT_REACHED"
@@ -538,12 +531,6 @@ _ARBORA_STATUS: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.MANIFEST_INVALID: 400,
         ArboraErrorCode.ROLLOUT_FAILED: 502,
         ArboraErrorCode.USECASE_UNKNOWN: 404,
-        ArboraErrorCode.USECASE_PHASE_OUT_OF_ORDER: 409,
-        ArboraErrorCode.USECASE_APPROVAL_OPEN: 409,
-        ArboraErrorCode.USECASE_APPROVAL_DENIED: 403,
-        ArboraErrorCode.USECASE_APPROVAL_UNBOUND: 403,
-        ArboraErrorCode.USECASE_RUN_TRANSITION_ILLEGAL: 409,
-        ArboraErrorCode.USECASE_RUN_UNAVAILABLE: 503,
         ArboraErrorCode.CAPACITY_TRANSITION_ILLEGAL: 409,
         ArboraErrorCode.CAPACITY_LIMIT_REACHED: 429,
         ArboraErrorCode.TOC_DIGEST_STALE: 409,
@@ -1413,12 +1400,6 @@ _RPC_CODES: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.LISTING_NOT_FOUND: -32002,
         ArboraErrorCode.CAPACITY_UNAVAILABLE: -32050,
         ArboraErrorCode.USECASE_UNKNOWN: -32002,
-        ArboraErrorCode.USECASE_PHASE_OUT_OF_ORDER: -32009,
-        ArboraErrorCode.USECASE_APPROVAL_OPEN: -32009,
-        ArboraErrorCode.USECASE_APPROVAL_DENIED: -32003,
-        ArboraErrorCode.USECASE_APPROVAL_UNBOUND: -32003,
-        ArboraErrorCode.USECASE_RUN_TRANSITION_ILLEGAL: -32009,
-        ArboraErrorCode.USECASE_RUN_UNAVAILABLE: -32050,
         ArboraErrorCode.CAPACITY_TRANSITION_ILLEGAL: -32009,
         ArboraErrorCode.CAPACITY_LIMIT_REACHED: -32050,
         ArboraErrorCode.TOC_DIGEST_STALE: -32009,

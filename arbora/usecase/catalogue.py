@@ -73,9 +73,6 @@ _BUNDLE_DIR = Path(__file__).resolve().parent / "data"
 #: The bundled catalogue's file name under the package data.
 BUNDLE_FILENAME = "usecase-catalogue.json"
 
-#: The fleet tools one run phase may name (the ``agents.plan_run`` bound).
-MAX_PHASE_TOOLS = 16
-
 
 def bundle_path() -> Path:
     """Where the build-time bundle lands (ARBORA-FLEET-R099.5)."""
@@ -234,12 +231,6 @@ def _check_steps(case: UsecaseCase) -> None:
     _check_connectors_used(case)
     _check_inputs_and_approvals(case, ids)
     _check_answer(case, ids)
-    tools = {(s.connector, s.tool) for s in case.steps if s.kind != "input" and s.tool}
-    if len(tools) > MAX_PHASE_TOOLS:
-        raise _invalid(
-            case.id,
-            f"names {len(tools)} tools; a run carries at most {MAX_PHASE_TOOLS}",
-        )
 
 
 def _check_case(case: UsecaseCase) -> None:

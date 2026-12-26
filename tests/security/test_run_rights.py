@@ -1,6 +1,6 @@
 """No session that a run works in decides an approval, however its person signed in.
 
-ARBORA-IDENTITY-R004.1. The runs themselves are in ``tests/api/test_plan_run_ops.py``,
+ARBORA-IDENTITY-R004.1. The runs themselves are in ``tests/api/test_task_plans.py``,
 ``tests/api/test_process_ops.py``, ``tests/a2a/test_run_rights_served.py``.
 """
 

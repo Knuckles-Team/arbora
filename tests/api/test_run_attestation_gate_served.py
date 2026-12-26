@@ -1,4 +1,4 @@
-"""``agents.run`` and ``agents.plan_run`` need each declared skill's attestation (ARBORA-OPS-R872).
+"""``agents.run`` needs each declared skill's attestation (ARBORA-OPS-R872).
 
 The skills of an agent are checked with the agent itself (``tests/a2a/test_agent_start.py``),
 so a run needs an attestation for the skills of its workflow.
@@ -18,8 +18,7 @@ import pytest
 
 from arbora.a2a.agent_start import AgentStarts
 from arbora.api.invoke.pipeline import OperationRefused
-from arbora.api.ops import agents, plans
-from arbora.security.session import use_session
+from arbora.api.ops import agents
 from tests._checked_agent import checked_agent
 from tests.a2a.test_operation_bridge import session
 from tests.api._engine_double import EngineDouble, context
@@ -31,7 +30,6 @@ _MODELS = (
 )
 _SKILL = {"id": "skill:one", "revision": 3, "digest": "d3"}
 _RUN = {op.id: op for op in agents.operations()}["agents.run"]
-_PLAN = {op.id: op for op in plans.operations()}["agents.plan_run"]
 
 
 def _stored(*, skill: str = "skill:one", digest: str = "d3", revision: int = 3) -> Any:
@@ -149,21 +147,6 @@ async def test_agents_run_starts_once_the_attestation_is_exact(
 
 
 @pytest.mark.spec("ARBORA-OPS-R872")
-@pytest.mark.parametrize(("stored", "reason"), _REFUSALS)
-async def test_agents_plan_run_refuses_before_the_plan_is_decided(
-    monkeypatch: pytest.MonkeyPatch, stored: Any, reason: str
-) -> None:
-    _engine(monkeypatch, stored)
-    ctx = context()
-    ctx.caller.session = session(frozenset())
-    params = {"plan": {"tasks": []}, "skills": [_SKILL]}
-    with use_session(ctx.caller.session), pytest.raises(OperationRefused) as refused:
-        await plans.handle_plan_run(ctx, params, _PLAN)
-    assert refused.value.code == "POLICY_DENIED"
-    assert refused.value.details["reason"] == reason
-
-
-@pytest.mark.spec("ARBORA-OPS-R872")
 async def test_a_default_agent_run_declaring_no_skill_has_nothing_to_attest(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -174,12 +157,8 @@ async def test_a_default_agent_run_declaring_no_skill_has_nothing_to_attest(
 
 
 @pytest.mark.spec("ARBORA-OPS-R872")
-def test_both_run_operations_declare_the_skills_parameter() -> None:
+def test_the_start_declares_the_skills_parameter() -> None:
     assert "skills" in agents.AgentRunParams.model_fields
-    assert "skills" in plans.PlanRunParams.model_fields
-    assert (
-        SimpleNamespace is not None
-    )  # the structural doubles above stand in for the engine
 
 
 def _library(monkeypatch: pytest.MonkeyPatch, skills: Any) -> EngineDouble:
@@ -283,40 +262,6 @@ async def test_an_unreadable_workflow_refuses_the_source_unavailable(
     assert refused.value.code == "POLICY_DENIED"
     assert refused.value.details["reason"] == "attestation_source_unavailable"
     assert a2a.started == []
-
-
-@pytest.mark.spec("ARBORA-OPS-R872")
-@pytest.mark.parametrize("entry", [None, {"agent_id": "helper"}, {"skills": "x"}])
-async def test_an_unreadable_plan_assignee_refuses_the_source_unavailable(
-    monkeypatch: pytest.MonkeyPatch, entry: Any
-) -> None:
-    from arbora.api.ops import agent_library
-
-    _engine(monkeypatch, _stored())
-    library = EngineDouble(monkeypatch)
-    library.serve("AgentLibrary", lambda params: entry)
-    library.install(agent_library)
-    ctx = context()
-    ctx.caller.session = session(frozenset())
-    plan = {"tasks": [{"task_id": "a", "prompt": "p", "assignee": "helper"}]}
-    params = {"plan": plan, "skills": [_SKILL]}
-    with use_session(ctx.caller.session), pytest.raises(OperationRefused) as refused:
-        await plans.handle_plan_run(ctx, params, _PLAN)
-    assert refused.value.details["reason"] == "attestation_source_unavailable"
-
-
-@pytest.mark.spec("ARBORA-OPS-R872")
-async def test_a_plan_task_assignee_definition_is_gated_with_no_declared_skill(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _engine(monkeypatch, _stored())
-    _library(monkeypatch, _GRAPH_SKILL)
-    ctx = context()
-    ctx.caller.session = session(frozenset())
-    plan = {"tasks": [{"task_id": "a", "prompt": "p", "assignee": "helper"}]}
-    with use_session(ctx.caller.session), pytest.raises(OperationRefused) as refused:
-        await plans.handle_plan_run(ctx, {"plan": plan}, _PLAN)
-    assert refused.value.details["reason"] == "attestation_missing"
 
 
 @pytest.mark.spec("ARBORA-OPS-R872")

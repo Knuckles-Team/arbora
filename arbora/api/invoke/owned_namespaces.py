@@ -45,8 +45,6 @@ OWNED_NAMESPACES = frozenset(
         "process.journal",
         "prompts",
         "resource_grants",
-        "usecase-run",
-        "usecase-run-plan",
         "webhook_dead_letters",
         "webhook_subscriptions",
     }

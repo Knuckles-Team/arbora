@@ -82,7 +82,7 @@ async def test_only_the_person_of_a_stopped_run_reads_what_it_had_finished(
         "steps": [{"task_id": "read", "outcome": "ok", "audit_ref": "audit:1"}],
     }
     # The same request again tells the same end.
-    again = run_steps.replayed_run(context, "run-1", "failed")
+    again = run_steps.require_earlier_result(context, "run-1", "TOKENS_USED_UP")
     assert await _end(again) == named
     context.caller.principal = "person:two"
     with pytest.raises(OperationRefused, match="RUN_NOT_FOUND"):
@@ -130,8 +130,7 @@ async def test_an_entry_without_its_end_is_refused_as_unknown(context: Any) -> N
 
 async def test_a_completed_run_is_given_on(context: Any) -> None:
     await run_steps.require_result(context, {"end_reason": "COMPLETED"})
-    earlier = await run_steps.replayed_run(context, "run-1", "succeeded")
-    assert (earlier["end_reason"], earlier["output"]) == ("COMPLETED", None)
+    await run_steps.require_earlier_result(context, "run-1", "COMPLETED")
 
 
 def test_the_journal_of_effects_and_the_answer_name_the_end() -> None:

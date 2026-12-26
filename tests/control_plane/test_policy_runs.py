@@ -8,7 +8,6 @@ from typing import Literal
 import pytest
 from pydantic import ValidationError
 
-from arbora.api.errors import EngineRefusal
 from arbora.control_plane.policy import (
     ApprovalDecision,
     CapabilityBinding,
@@ -20,7 +19,6 @@ from arbora.control_plane.policy import (
 from arbora.control_plane.runs import (
     ArtifactRef,
     AuditChain,
-    EngineRunPolicy,
     InMemoryObservationLedger,
     InvocationRef,
     JobRef,
@@ -28,8 +26,6 @@ from arbora.control_plane.runs import (
     NativeWorkItemAdmission,
     ObservationDiscontinuityError,
     RelationalObservation,
-    RunPolicyDenied,
-    RunPolicyUnavailable,
     RunResolution,
     TaskRef,
     ToolBindingRef,
@@ -91,23 +87,6 @@ def _policy(*, effect: Literal["allow", "deny"] = "allow") -> PolicyVersion:
         bindings=(_binding(),),
         max_privilege="read",
     )
-
-
-class EngineDouble:
-    """The engine's active policy: admits, or denies with one refusal code."""
-
-    def __init__(self, deny: str | None = None) -> None:
-        self.deny = deny
-        self.asked: list[object] = []
-
-    async def ask(self, authorization: object, now: int) -> None:
-        self.asked.append(authorization)
-        if self.deny is not None:
-            raise EngineRefusal(self.deny)
-
-
-def _engine_policy(engine: EngineDouble) -> EngineRunPolicy:
-    return EngineRunPolicy(engine.ask)
 
 
 def _approval(policy: PolicyVersion, *, request_digest: str) -> ApprovalDecision:
@@ -216,64 +195,14 @@ def test_policy_pins_exact_versions_and_rejects_budget_or_privilege_escalation()
 
 
 @pytest.mark.spec("ARBORA-OPS-R050.3")
-async def test_port_returns_the_engine_answer_once_per_decision() -> None:
-    engine = EngineDouble()
-    answers: list[object] = []
-
-    async def ask(subject: object, now: int) -> str:
-        answers.append(subject)
-        return "admitted"
-
-    policy = EngineRunPolicy(ask)
-    assert await policy.decide({"run": "r1"}, now=100) == "admitted"
-    assert answers == [{"run": "r1"}]
-    assert engine.asked == []
-
-
-@pytest.mark.spec("ARBORA-OPS-R050.3")
-@pytest.mark.parametrize(
-    "code",
-    [
-        "SCOPE_EXCEEDS_POLICY",
-        "POLICY_REVIEW_MISSING",
-        "POLICY_REVIEW_MISMATCH",
-        "REVIEW_NOT_INDEPENDENT",
-    ],
-)
-async def test_port_refuses_when_the_engine_denies(code: str) -> None:
-    engine = EngineDouble(deny=code)
-    with pytest.raises(RunPolicyDenied) as refused:
-        await _engine_policy(engine).decide(object(), now=100)
-    assert refused.value.engine_code == code
-    assert len(engine.asked) == 1
-
-
-@pytest.mark.spec("ARBORA-OPS-R050.3")
-async def test_port_passes_other_engine_refusals_through() -> None:
-    with pytest.raises(EngineRefusal) as refused:
-        await _engine_policy(EngineDouble(deny="NOT_FOUND")).decide(object(), now=1)
-    assert refused.value.code == "NOT_FOUND"
-
-
-@pytest.mark.spec("ARBORA-OPS-R050.3")
-async def test_port_fails_closed_when_the_engine_is_unreachable() -> None:
-    class Down(EngineDouble):
-        async def ask(self, authorization: object, now: int) -> None:
-            raise TimeoutError
-
-    with pytest.raises(RunPolicyUnavailable, match="engine_unreachable"):
-        await _engine_policy(Down()).decide(object(), now=100)
-
-
-@pytest.mark.spec("ARBORA-OPS-R050.3")
 def test_arbora_keeps_no_local_policy_authority() -> None:
     import importlib
 
     import arbora.control_plane.policy as policy_package
 
     assert not hasattr(policy_package, "PolicyAuthority")
-    # The unreachable in-memory admission is gone: production admission decides
-    # through the one RunPolicyDecision port (plans.py), with no local store.
+    # The unreachable in-memory admission is gone: the engine decides,
+    # and its refusal is read by ``policy_guard``.
     with pytest.raises(ModuleNotFoundError):
         importlib.import_module("arbora.control_plane.runs.admission")
     with pytest.raises(ModuleNotFoundError):
@@ -353,8 +282,4 @@ def test_audit_chain_and_observations_fail_on_discontinuity_or_regression() -> N
 def test_definition_side_objects_do_not_claim_or_complete_work() -> None:
     policy = _policy()
     approval = _approval(policy, request_digest=_digest("q"))
-    policy_port = _engine_policy(EngineDouble())
-    assert not hasattr(policy_port, "claim_work_item")
-    assert not hasattr(policy_port, "renew_work_item_lease")
-    assert not hasattr(policy_port, "commit_work_item_result")
     assert not hasattr(approval, "result")

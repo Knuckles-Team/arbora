@@ -316,8 +316,6 @@ Each row below has no bound `Spec:` trailer yet; the table names the proving tes
 | `ARBORA-HOST-R001.2.7` | `tests/test_epistemic_loop_lifecycle.py::test_a_bridged_engine_error_is_not_chained_onto_the_loop_probe` | Exists |
 | `ARBORA-HOST-R007.3` | `tests/observability/test_gateway_metrics.py::test_no_series_uses_the_retired_prefix` | Planned, not yet written |
 | `ARBORA-HOST-R007.3` | `tests/gateway/test_rate_limit.py::test_rate_limit_counter_renamed` | Planned, not yet written |
-| `ARBORA-HOST-R031.1` | `arbora/api/ops/plans.py::_admit_native_plan_run` | Written |
-| `ARBORA-HOST-R031.1` | `tests/api/test_run_capacity_served.py::test_agents_plan_run_reserves_and_releases_engine_capacity` | Written |
 | `ARBORA-HOST-R034` | `arbora/host/specialists.py::install_package` | Exists |
 | `ARBORA-HOST-R034` | `tests/mcp_server/test_specialist_install.py::test_install_swaps_marker_atomically_and_registers_nodes` | Exists |
 | `ARBORA-HOST-R035` | `arbora/mcp_server/harness_ports.py::build_host_ports` | Exists |
@@ -438,18 +436,18 @@ Each row below has no bound `Spec:` trailer yet; the table names the proving tes
 
 ## Owner rows filed for the 3.3.7 seams
 Each entry names the test that proves the row Outcome.
-- `ARBORA-HOST-R031.2`: `tests/api/test_run_capacity_served.py::test_plan_run_reserves_spend_writes_the_lease_id_and_refuses_over_the_cap` (L3, planned) proves the Outcome.
-  - Tests: `tests/api/test_run_capacity_served.py::test_plan_run_reserves_spend_writes_the_lease_id_and_refuses_over_the_cap`
+- `ARBORA-HOST-R031.2`: `tests/a2a/test_run_capacity.py::test_a_run_reserves_spend_writes_the_lease_id_and_refuses_over_the_cap` (L3, planned) proves the Outcome.
+  - Tests: `tests/a2a/test_run_capacity.py::test_a_run_reserves_spend_writes_the_lease_id_and_refuses_over_the_cap`
   - Fixture: `spend_cell_engine_double`, an engine recording `AcquireCapacity` with a cell of capacity 100000 and a run request of `token_ceiling` 60000 twice.
   - Asserts: the first run gets a lease and `spend_lease_id` in its metadata and receives `token_ceiling` 60000; replay with the same run id returns the same lease; a workstream with no cell runs with no reservation.
   - Negative: the second concurrent run of 60000 is refused with SPEND_CAP_EXCEEDED before any claim; a missing cell on settle surfaces SPEND_CELL_UNSET unchanged; no local counting happens; an engine double that refuses the priority surfaces PRIORITY_NOT_ALLOWED_FOR_RESOURCE and the run is not claimed.
-- `ARBORA-HOST-R031.3`: `tests/api/test_run_capacity_served.py::test_a_second_writer_in_one_checkout_is_refused_naming_the_holder` (L3, planned) proves the Outcome.
-  - Tests: `tests/api/test_run_capacity_served.py::test_a_second_writer_in_one_checkout_is_refused_naming_the_holder`
+- `ARBORA-HOST-R031.3`: `tests/a2a/test_run_capacity.py::test_a_second_writer_in_one_checkout_is_refused_naming_the_holder` (L3, planned) proves the Outcome.
+  - Tests: `tests/a2a/test_run_capacity.py::test_a_second_writer_in_one_checkout_is_refused_naming_the_holder`
   - Fixture: `checkout_engine_double`, one checkout cell of capacity 1 and two write runs on the same host and path.
   - Asserts: the first run holds the lease; the second is refused with CAPACITY_CHECKOUT_HELD carrying the first work item id; after the first terminal commit the second is admitted; a read-only run takes no lease.
   - Negative: a release that the engine answers `stale_fence`, and one that it answers `expired`, are logged and never turn the committed run into an error.
-- `ARBORA-HOST-R031.4`: `tests/api/test_run_capacity_served.py::test_every_terminal_commit_carries_the_measured_usage_or_leaves_it_out` (L3, planned) proves the Outcome.
-  - Tests: `tests/api/test_run_capacity_served.py::test_every_terminal_commit_carries_the_measured_usage_or_leaves_it_out`
+- `ARBORA-HOST-R031.4`: `tests/a2a/test_run_capacity.py::test_every_terminal_commit_carries_the_measured_usage_or_leaves_it_out` (L3, planned) proves the Outcome.
+  - Tests: `tests/a2a/test_run_capacity.py::test_every_terminal_commit_carries_the_measured_usage_or_leaves_it_out`
   - Fixture: `commit_engine_double`, an engine that records `CommitWorkItemResult`; one run for each end (succeeded, failed, stopped at the budget, cancelled) with a usage block of 100 input and 50 output tokens in 3 requests.
   - Asserts: each of the four commits carries `total_tokens` 150, `input_tokens` 100, `output_tokens` 50 and `requests` 3; a block with `usage_known` false and 2 requests sends only `requests` 2; a block with only `total_tokens` sends no input or output count.
   - Negative: a run with no block sends no `usage`; a count of -1 is left out; no unknown count is ever sent as 0.

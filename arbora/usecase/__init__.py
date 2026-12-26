@@ -1,10 +1,10 @@
-"""The use-case catalogue served as prompts and run through the served plan operation.
+"""The use-case catalogue, served as prompts and run as graphs of agents.
 
 ARBORA-FLEET-R099 serves every use case of the catalogue as a native MCP prompt
 ``usecase/<id>`` when it can run (ARBORA-FLEET-R099.2, R099.3, R127).
-ARBORA-FLEET-R100 compiles a case to the served ``agents.plan_run`` requests,
-one per approval phase, so independent steps run at once and every approval is
-arbora's own preview-then-confirm gate.
+The prompt starts ``agents.run`` with the workflow of the same name
+(ARBORA-FLEET-R099.7). The run then follows the graph of the case, and each step is
+done by the agent that the case names (ARBORA-FLEET-R100.4).
 
 The catalogue data itself is not part of this package: it is bundled at build
 time from the pinned version of the catalogue repository
@@ -20,7 +20,6 @@ from arbora.usecase.catalogue import (
     UsecaseCatalogue,
     load_usecase_catalogue,
 )
-from arbora.usecase.plan import compile_run
 from arbora.usecase.prompts import (
     USECASE_META_KEY,
     UsecasePromptController,
@@ -29,8 +28,7 @@ from arbora.usecase.prompts import (
     serve_builtin_agents,
     usecase_prompt_name,
 )
-from arbora.usecase.runs import UsecaseRunPlan, usecase_run_plan
-from arbora.usecase.step_graph import StepGraph, run_priority, step_graph_for
+from arbora.usecase.step_graph import StepGraph, step_graph_for
 
 __all__ = [
     "USECASE_META_KEY",
@@ -39,14 +37,10 @@ __all__ = [
     "UsecaseCase",
     "UsecaseCatalogue",
     "UsecasePromptController",
-    "UsecaseRunPlan",
     "build_usecase_prompt",
-    "compile_run",
     "load_usecase_catalogue",
-    "run_priority",
     "serve_builtin_agents",
     "servable",
     "step_graph_for",
     "usecase_prompt_name",
-    "usecase_run_plan",
 ]

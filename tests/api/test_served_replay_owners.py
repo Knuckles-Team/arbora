@@ -1,4 +1,4 @@
-"""The served registry reaches dispatch for plan runs and pack status (G2).
+"""The served registry reaches dispatch for the pack status (G2).
 
 These tests compose the production registry (``get_registry()``) with the
 invoke pipeline, as the served MCP door does, and assert that the call reaches
@@ -14,16 +14,6 @@ from test_invoke_contract import caller, run, setup_services
 from arbora.api.ops import get_registry
 from arbora.api.registry import Effect, Surface
 from arbora.mcp_server.served_schema import validate_provider_schema
-
-PLAN = {
-    "tasks": [
-        {"task_id": "gitlab", "prompt": "read the issue", "depends_on": []},
-        {"task_id": "servicenow", "prompt": "open", "depends_on": ["gitlab"]},
-    ],
-    "output_task_id": "servicenow",
-    "max_concurrency": 1,
-    "max_steps": 2,
-}
 
 
 async def _no_fleet_effect(op, params, caller):
@@ -46,47 +36,6 @@ def _served():
 
     runtime.on_dispatch = dispatched
     return services, runtime, journal
-
-
-@pytest.mark.spec("ARBORA-RELEASE-R003.4.11")
-def test_served_plan_run_reaches_dispatch_with_its_native_owner() -> None:
-    services, runtime, journal = _served()
-    assert "agents.plan_run" in services.native_idempotency
-    supplied = caller(effective_scopes=frozenset({"kg:write"}))
-    result = run(
-        services,
-        supplied=supplied,
-        op_id="agents.plan_run",
-        params={"plan": PLAN},
-        surface=Surface.MCP,
-        idempotency_key="dag-run-1",
-    )
-    assert result.code == "OK", result
-    ((op, _, context),) = runtime.calls
-    assert op.id == "agents.plan_run"
-    assert context.idempotency_key == "dag-run-1"
-    # The run itself reserves nothing: its step effects own replay.
-    assert journal.rows == {}
-
-
-@pytest.mark.spec("ARBORA-RELEASE-R003.4.11")
-def test_served_plan_run_replay_binds_the_same_request_identity() -> None:
-    services, runtime, _ = _served()
-    supplied = caller(effective_scopes=frozenset({"kg:write"}))
-    for _ in range(2):
-        assert (
-            run(
-                services,
-                supplied=supplied,
-                op_id="agents.plan_run",
-                params={"plan": PLAN},
-                surface=Surface.MCP,
-                idempotency_key="dag-run-1",
-            ).code
-            == "OK"
-        )
-    first, again = (context.caller.request_id for _, _, context in runtime.calls)
-    assert first == again and first != supplied.request_id
 
 
 @pytest.mark.spec("ARBORA-FLEET-R041.16")

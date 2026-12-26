@@ -344,7 +344,7 @@ def _query_memory_entries() -> tuple[ActionOperationMapping, ...]:
         *_tool("graph_memory", memory),
         *_tool("graph_write", writes),
         _op("recall_memory", "memory.read"),
-        _op("submit_sdd", "agents.plan_run"),
+        _op("submit_sdd", "agents.run"),
     )
 
 

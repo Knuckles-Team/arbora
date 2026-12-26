@@ -237,7 +237,7 @@ def test_schema_policy_override_is_exact_kind_and_target(fixture: Any) -> None:
     policy = fixture.policies.for_engine(fixture.audit)
     intent = _served_schema._schema_action(fixture.sessions[0], "tenant-a", fixture.pin)
 
-    other = replace(intent, target="arbora.agents.plan_run.other")
+    other = replace(intent, target="arbora.task_plan.other")
     with use_session(fixture.sessions[0]):
         assert policy.classify(intent) == action_policy.TIER_AUTO_NOTIFY
         assert policy.classify(other) == action_policy.TIER_APPROVAL

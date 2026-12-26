@@ -223,6 +223,8 @@
 
 ### Removed
 
+- `agents.plan_run`, with which a client handed in a plan of its own. Start agents with `agents.run`: name the use case in `workflow`, or ask in your own words and the engine finds the agents. `agents.plan` shows the plan before a start. With it go the codes `USECASE_APPROVAL_UNBOUND`, `USECASE_APPROVAL_OPEN`, `USECASE_APPROVAL_DENIED`, `USECASE_PHASE_OUT_OF_ORDER` `USECASE_RUN_TRANSITION_ILLEGAL` and `USECASE_RUN_UNAVAILABLE`, and the five prompts `delegation-*`.
+- `phases` in the data of a use-case prompt. It names the `workflow` with its inputs instead, and the text of the prompt starts `agents.run` with it. The run holds the order and asks before each change.
 - The second A2A address `/a2a/agent` and the A2A server that a connector started itself. Agents run in arbora and are reached at `/a2a`. `ARBORA_AGENT_MODEL` has no effect any more.
 - `arbora.plan/confirm`, the tool `graph_a2a` and the operation `chats.fork`.
 - Reading over A2A without a token. The public card needs none. An arbora without sign-in takes its local secret as the token.

@@ -26,6 +26,7 @@ from arbora.api.ops._common import Params, _build_op, build_read_op
 from arbora.api.ops.approval_host import approvals_of
 from arbora.api.ops.approval_ports import ProcessKeyValues
 from arbora.api.ops.engine_calls import engine_send, unavailable
+from arbora.api.ops.policy import policy_guard
 from arbora.api.ops.run_steps import require_earlier_result, require_result
 from arbora.api.ops.tools_in_answers import require_seen_tools, tools_of
 from arbora.api.registry import (
@@ -114,7 +115,9 @@ async def handle_process_plan(
         version=params["version"],
         **await tools_of(context),
     )
-    record = single_record(await engine_send(context, "Decide", decide_params(request)))
+    with policy_guard():
+        answered = await engine_send(context, "Decide", decide_params(request))
+    record = single_record(answered)
     check_receipt(record, request, str(context.caller.principal))
     answer = record.get("answer")
     plan = answer.get("value") if isinstance(answer, Mapping) else None
@@ -281,6 +284,7 @@ async def handle_process_run(
     )
     from arbora.api.domain.processes.run_ports import RunEvidence
     from arbora.api.ops.plan_execution import execute_task_plan
+    from arbora.api.ops.plan_fleet_steps import fleet_step_tools
     from arbora.api.ops.plans import _plan_model
     from arbora.security.run_rights import run_session
 
@@ -300,12 +304,13 @@ async def handle_process_run(
         await _begin_run(journal, key, planned, params)
     except _Replayed as replay:
         return await _replay(context, replay)
-    # A run decides no approval, like one of plans.run.
+    # A run decides no approval.
     with run_session(context.caller.session):
         run = await execute_task_plan(
             plan,
             _plan_model(context),
             run_id=key.run_id,
+            fleet=fleet_step_tools(context, plan),
             config=context.services["config"],
             ports=ports,
             prompts=prompts,

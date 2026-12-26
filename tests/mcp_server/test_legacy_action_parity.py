@@ -151,7 +151,7 @@ def test_family_ingest_mapped_and_resolvable() -> None:
 def test_family_query_memory_mapped_and_resolvable() -> None:
     _assert_family_resolves("query-memory")
     assert _operation("recall_memory") == "memory.read"
-    assert _operation("submit_sdd") == "agents.plan_run"
+    assert _operation("submit_sdd") == "agents.run"
     assert _operation("recall", "graph_memory") == "memory.read"
     assert _operation("store", "graph_memory") == "memory.write"
     assert _operation("link", "graph_memory") == "memory.write"

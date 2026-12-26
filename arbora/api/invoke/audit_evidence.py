@@ -155,7 +155,7 @@ def _plain(builder: Builder) -> CallerBuilder:
 _BUILDERS: Mapping[str, CallerBuilder] = MappingProxyType(
     {
         **dict.fromkeys(_POLICY_OPS, _plain(_policy_change)),
-        "plans.run": _plain(_refused_plan),
+        **dict.fromkeys(("process.plan", "process.run"), _plain(_refused_plan)),
         "security.evaluate": _plain(_security_evaluate),
         "retrieval.space": _plain(_retrieval_space),
         "research.web": _plain(_research_web),

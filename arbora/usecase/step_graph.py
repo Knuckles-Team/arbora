@@ -2,7 +2,7 @@
 
 A case chains its steps as a graph, not a line: each step declares the steps it
 waits for (``after``), steps with no ordering between them are parallel, and the
-case carries its parallel stages, its critical path and its approval phases.
+case carries its parallel stages and its critical path.
 This module turns one validated case into that graph and refuses a broken one
 with the run loop's own codes before any step runs: ``TASK_GRAPH_CYCLE`` and
 ``TASK_GRAPH_DEPENDENCY_UNKNOWN``.
@@ -10,9 +10,8 @@ with the run loop's own codes before any step runs: ``TASK_GRAPH_CYCLE`` and
 Input steps are asked of the person before the run; they are not nodes of the
 graph and a step that waits for one waits for nothing in the run.
 
-The graph is not a scheduler. The run is a plan handed to the served
-``agents.plan_run`` operation (``arbora.usecase.plan``), which runs the plan in
-dependency order with the width the graph computes; arbora holds no second one.
+The graph is not a scheduler. A run follows it as the graph of its agents
+(``arbora.usecase.run_graphs``), and the harness starts each step.
 """
 
 from __future__ import annotations
@@ -23,10 +22,7 @@ from typing import Any
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.usecase.catalogue import UsecaseCase
 
-__all__ = ["STEP_BAND_MAX", "StepGraph", "run_priority", "step_graph_for"]
-
-#: The ceiling of a case's critical path; the priority packs urgency above it.
-STEP_BAND_MAX = 40
+__all__ = ["StepGraph", "step_graph_for"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,9 +30,7 @@ class StepGraph:
     """One case's runnable steps (inputs excluded) as a dependency graph.
 
     ``stages`` is the topological layering (stage 1 first, every step of a stage
-    may run at once); ``phases`` groups steps by the approvals they follow: phase
-    0 runs without approval, phase *n* holds the act steps whose approval opens
-    it and everything that only waits for them.
+    may run at once).
     """
 
     case_id: str
@@ -44,7 +38,6 @@ class StepGraph:
     after: dict[str, tuple[str, ...]]
     stages: tuple[tuple[str, ...], ...]
     critical_path: tuple[str, ...]
-    phases: tuple[tuple[str, ...], ...]
 
     @property
     def critical_path_length(self) -> int:
@@ -61,7 +54,6 @@ class StepGraph:
             "nodes": [{"id": n, "after": list(self.after[n])} for n in self.nodes],
             "stages": [list(stage) for stage in self.stages],
             "critical_path": list(self.critical_path),
-            "phases": [list(phase) for phase in self.phases],
         }
 
 
@@ -136,7 +128,6 @@ def step_graph_for(case: UsecaseCase) -> StepGraph:
         after=after,
         stages=stages,
         critical_path=_critical_path(after),
-        phases=_phases(case, after),
     )
 
 
@@ -155,26 +146,3 @@ def _critical_path(after: dict[str, tuple[str, ...]]) -> tuple[str, ...]:
         if (-len(candidate), candidate) < (-len(overall), overall):
             overall = candidate
     return overall
-
-
-def _phases(
-    case: UsecaseCase, after: dict[str, tuple[str, ...]]
-) -> tuple[tuple[str, ...], ...]:
-    acts = {step.id for step in case.steps if step.kind == "act"}
-    phase: dict[str, int] = {}
-
-    def resolve(node: str) -> int:
-        if node not in phase:
-            base = max((resolve(d) for d in after[node]), default=0)
-            phase[node] = base + (node in acts)
-        return phase[node]
-
-    for node in after:
-        resolve(node)
-    levels = sorted(set(phase.values()))
-    return tuple(tuple(n for n in after if phase[n] == k) for k in levels)
-
-
-def run_priority(case: UsecaseCase, graph: StepGraph) -> int:
-    """The run's admission priority: declared urgency first, then critical path."""
-    return max(0, case.urgency) * (STEP_BAND_MAX + 1) + graph.critical_path_length

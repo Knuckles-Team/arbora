@@ -143,7 +143,7 @@ def test_content_digest_pin_refuses_before_process_authority(monkeypatch):
             {
                 **CONFIG,
                 "feature_schema": {
-                    "component_id": "arbora.agents.plan_run.feature_schema",
+                    "component_id": "arbora.task_plan.feature_schema",
                     "definition_digest": TASK_PLAN_FEATURE_SCHEMA["content_digest"],
                     "kind": "feature_schema",
                 },

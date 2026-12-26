@@ -22,10 +22,10 @@ The first project is a graph and agent platform. The second is an algebra of Lin
 | Graph Store protocol in many RDF serializations | `ARBORA-OPS-R857.3` to `R857.5` | New |
 | Portable bundles for knowledge and workspaces | `ARBORA-OPS-R923` | New |
 | Guided graph traversal with seeds and hop restrictions | `ARBORA-OPS-R924` | New |
-| Compile a workflow into one JSON program that runs atomically | `ARBORA-RELEASE-R003.4.1` to `R003.4.13` (`agents.plan_run`) | Covered |
-| Iterate a step over a computed list, with one write per target | `ARBORA-RELEASE-R003.4.14` to `R003.4.17` | New |
-| Operations as `{"@op": ..., "args": ...}` forms with nested calls | `ARBORA-RELEASE-R003.4.6` (`$ref` bindings between tool steps) | Covered in a different shape: a validated DAG, not nested forms |
-| No transactions: effects already done stay done | `ARBORA-RELEASE-R003.4.15` (earlier calls stay done) | Covered |
+| Compile a workflow into one JSON program that runs atomically | `ARBORA-A2A-R043` (the graph of a run) and `ARBORA-RELEASE-R003.4.1` | Covered |
+| Iterate a step over a computed list, with one write per target | none | Withdrawn: the agent of a step does it |
+| Operations as `{"@op": ..., "args": ...}` forms with nested calls | `ARBORA-RELEASE-R003.4.5` (`$ref` bindings between tool steps) | Covered in a different shape: a validated DAG, not nested forms |
+| No transactions: effects already done stay done | `ARBORA-RELEASE-R003.4.11` (earlier calls stay done) | Covered |
 
 Decisions and rejected options.
 

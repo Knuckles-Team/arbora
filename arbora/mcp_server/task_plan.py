@@ -66,7 +66,7 @@ async def _published_feature_schema(
     ``TaskPlanConfig.feature_schema`` is operator configuration, not a durable
     AgentComponent revision.  The engine mints the definition digest when the
     server lifespan publishes the body for a tenant, so nested planning reads
-    the same published pin as ``agents.plan_run``.
+    the pin that arbora published for the tenant at its start.
     """
     from arbora.api.task_plan_schema import published_pin
 

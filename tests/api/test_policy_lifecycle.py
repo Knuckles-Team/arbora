@@ -5,13 +5,15 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import Any
 
+import medulla.decision_client as decision_client
 import pytest
 from pydantic import ValidationError
 
+from arbora.api.domain.deployment import placement
 from arbora.api.errors import EngineRefusal
 from arbora.api.invoke.audit_evidence import result_evidence
 from arbora.api.invoke.pipeline import OperationRefused
-from arbora.api.ops import plans, policy, policy_review
+from arbora.api.ops import plans, policy, policy_review, processes
 from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import Confirm, Effect
 from arbora.security.operation_result import OpError, OpResult
@@ -145,6 +147,37 @@ async def test_served_policy_request_reaches_engine_port_and_absent_producer_ref
     assert len(client.sent) == 1
 
 
+async def _process_plan(
+    monkeypatch: pytest.MonkeyPatch, refusal: EngineRefusal
+) -> OperationRefused:
+    """The refusal of a plan that the engine finds beyond the active policy."""
+
+    async def engine(*_args: Any, **_kwargs: Any) -> Any:
+        raise refusal
+
+    async def pin(*_args: Any) -> dict[str, str]:
+        return {"component_id": "pin", "digest": "d"}
+
+    async def graph(_context: Any) -> str:
+        return "graph:one"
+
+    async def tools(_context: Any) -> dict[str, list[str]]:
+        return {"servers": [], "tools": []}
+
+    monkeypatch.setattr(processes, "engine_send", engine)
+    monkeypatch.setattr(processes, "caller_dispatch_graph", graph)
+    monkeypatch.setattr(processes, "tools_of", tools)
+    monkeypatch.setattr(plans, "_feature_schema", pin)
+    monkeypatch.setattr(decision_client, "process_plan_request", lambda *_a, **_k: {})
+    monkeypatch.setattr(placement, "decide_params", lambda request: request)
+    op = next(o for o in processes.operations() if o.id == "process.plan")
+    ctx = SimpleNamespace(caller=SimpleNamespace(tenant="t", principal="p"))
+    with pytest.raises(OperationRefused) as refused:
+        await processes.handle_process_plan(ctx, {"workflow_id": "w", "version": 1}, op)
+    assert refused.value.code == "POLICY_DENIED"
+    return refused.value
+
+
 @pytest.mark.spec("ARBORA-OPS-R050.4")
 @pytest.mark.asyncio
 async def test_three_refusals_have_zero_effects(
@@ -158,33 +191,8 @@ async def test_three_refusals_have_zero_effects(
     assert denied.value.code == "POLICY_DENIED"
     # 2. a plan that violates the active policy names the policy
     refusal = EngineRefusal("SCOPE_EXCEEDS_POLICY", details={"policy_ref": "p:1"})
-    ran: list[str] = []
-
-    async def violating(*_args: Any, **_kwargs: Any) -> Any:
-        raise refusal
-
-    async def schema(*_args: Any, **_kwargs: Any) -> None:
-        return None
-
-    monkeypatch.setattr(plans, "decide_task_plan", violating)
-    monkeypatch.setattr(plans, "_feature_schema", schema)
-    monkeypatch.setattr(
-        plans, "_admit_native_plan_run", lambda *_a, **_k: ran.append("admit")
-    )
-    ctx = SimpleNamespace(
-        caller=SimpleNamespace(tenant="t", principal="p", engine_claims={}),
-        services={"task_plan_engine": object()},
-        client=None,
-    )
-    with pytest.raises(OperationRefused) as plan_denied:
-        await plans.handle_plan_run(
-            ctx,
-            {"plan": {"tasks": []}},
-            get_registry().get("plans.run"),  # type: ignore[arg-type]
-        )
-    assert plan_denied.value.code == "POLICY_DENIED"
-    assert plan_denied.value.details["policy_ref"] == "p:1"
-    assert ran == []
+    refused_plan = await _process_plan(monkeypatch, refusal)
+    assert refused_plan.details["policy_ref"] == "p:1"
     # 3. an unreachable engine
     with pytest.raises(OperationRefused) as down:
         with policy.policy_guard():
@@ -210,9 +218,9 @@ def test_audit_record_fields_for_change_and_refused_plan() -> None:
         "outcome": "OK",
     }
     refused = OpError("POLICY_DENIED", {"policy_ref": "p:1"})
-    plan = result_evidence("plans.run", {"plan": {"tasks": []}}, refused)
+    plan = result_evidence("process.run", {"plan": {"tasks": []}}, refused)
     assert plan["policy_ref"] == "p:1" and plan["outcome"] == "POLICY_DENIED"
-    assert result_evidence("plans.run", {}, OpResult(value={})) == {}
+    assert result_evidence("process.run", {}, OpResult(value={})) == {}
     for fields_ in (fields, plan):
         assert "clause" not in " ".join(fields_)
 
@@ -231,29 +239,11 @@ async def test_policy_create_then_violating_plan_is_refused(
     )
     assert created["entities"]
 
-    async def violating(*_args: Any, **_kwargs: Any) -> Any:
-        raise EngineRefusal(
-            "SCOPE_EXCEEDS_POLICY", details={"policy_ref": created["policy_ref"]}
-        )
-
-    async def schema(*_args: Any, **_kwargs: Any) -> None:
-        return None
-
-    monkeypatch.setattr(plans, "decide_task_plan", violating)
-    monkeypatch.setattr(plans, "_feature_schema", schema)
-    ctx = SimpleNamespace(
-        caller=SimpleNamespace(tenant="t", principal="p", engine_claims={}),
-        services={"task_plan_engine": object()},
-        client=None,
+    beyond = EngineRefusal(
+        "SCOPE_EXCEEDS_POLICY", details={"policy_ref": created["policy_ref"]}
     )
-    with pytest.raises(OperationRefused) as refused:
-        await plans.handle_plan_run(
-            ctx,
-            {"plan": {"tasks": []}},
-            get_registry().get("plans.run"),  # type: ignore[arg-type]
-        )
-    assert refused.value.code == "POLICY_DENIED"
-    assert refused.value.details["policy_ref"] == "policy:org/constitution"
+    refused = await _process_plan(monkeypatch, beyond)
+    assert refused.details["policy_ref"] == "policy:org/constitution"
 
 
 BIND = {

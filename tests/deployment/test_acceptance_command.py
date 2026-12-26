@@ -275,6 +275,6 @@ def test_fleet_audit_calls_only_read_only_tools_without_write_names() -> None:
 def test_no_scenario_name_is_in_the_package() -> None:
     """The scenario content is data; no system or scenario name is a literal here."""
     text = "\n".join(p.read_text() for p in PACKAGE.glob("*.py")).lower()
-    for system in ("gitlab", "servicenow", "plane", "keycloak", "jellyfin", "plan_run"):
+    for system in ("gitlab", "servicenow", "plane", "keycloak", "jellyfin"):
         assert not re.search(rf"\b{system}\b", text), system
     assert not list(PACKAGE.glob("*.yml"))

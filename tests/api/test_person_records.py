@@ -10,9 +10,7 @@ import pytest
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops.person_records import PersonRecords, TenantRecords
 from arbora.fleet.scaling.admission import AdmissionRecord, CapacityState
-from arbora.fleet.scaling.admission_store import KvAdmissionStore
-from arbora.usecase.run_gate import KvRunStore
-from arbora.usecase.runs import UsecaseRunRecord, UsecaseRunState
+from arbora.fleet.scaling.admission_store import NAMESPACE, KvAdmissionStore
 from tests.api._lane_double import EngineDouble, context, with_process
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.spec("ARBORA-OPS-R918.74")]
@@ -65,7 +63,7 @@ async def test_a_record_is_kept_by_the_process_and_named_after_the_person(
 ) -> None:
     process = KeySpace()
     alice = served(monkeypatch, process)
-    records = PersonRecords(alice, "usecase-run")
+    records = PersonRecords(alice, NAMESPACE)
 
     written = await records.swap("one", {"n": 1}, 0)
 
@@ -85,8 +83,8 @@ async def test_another_person_has_records_of_their_own(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     process = KeySpace()
-    alice = PersonRecords(served(monkeypatch, process), "usecase-run")
-    bob = PersonRecords(served(monkeypatch, process, "bob"), "usecase-run")
+    alice = PersonRecords(served(monkeypatch, process), NAMESPACE)
+    bob = PersonRecords(served(monkeypatch, process, "bob"), NAMESPACE)
     for name in ("one", "two"):
         await alice.swap(name, {"of": "alice"}, 0)
     await bob.swap("one", {"of": "bob"}, 0)
@@ -99,7 +97,7 @@ async def test_another_person_has_records_of_their_own(
 async def test_a_write_over_a_newer_record_changes_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    records = PersonRecords(served(monkeypatch, KeySpace()), "usecase-run")
+    records = PersonRecords(served(monkeypatch, KeySpace()), NAMESPACE)
     await records.swap("one", {"n": 1}, 0)
     lost = await records.swap("one", {"n": 2}, 0)
     assert (lost.value, lost.version) == (None, 1)
@@ -112,7 +110,7 @@ async def test_without_a_process_identity_nothing_falls_back_to_the_person(
 ) -> None:
     bare = context(KeySpace().client(), monkeypatch)
     with pytest.raises(OperationRefused) as refused:
-        await kind(bare, "usecase-run").swap("one", {"n": 1}, 0)
+        await kind(bare, NAMESPACE).swap("one", {"n": 1}, 0)
     assert refused.value.code == "UNAVAILABLE"
     assert bare.client.sent == []
 
@@ -131,24 +129,18 @@ async def test_an_admission_is_read_back_as_it_was_written(
     assert await store.get("a2") is None
 
 
-async def test_the_person_can_not_move_the_state_of_the_own_run(
+async def test_the_person_can_not_move_the_own_admission(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An entry in the person's own space, as the memory operations write it, is not read."""
     process = KeySpace()
     alice = served(monkeypatch, process)
-    record = UsecaseRunRecord(
-        tenant="tenant-a",
-        run_id="run-1",
-        case_id="case",
-        phases=2,
-        state=UsecaseRunState.AWAITING_APPROVAL,
-        phase=1,
-    )
-    kept = await KvRunStore().put(alice, record)
-    forged = json.dumps({"state": "answered"}).encode()
-    for key in ("run-1", "usecase-run/run-1", next(iter(process.rows))[1]):
-        for space in ("memory", "usecase-run"):
+    store = KvAdmissionStore(alice)
+    held = AdmissionRecord("a1", "ep", "chat", 2, 2, CapacityState.ADMITTED)
+    assert await store.put(held, held.version - 1)
+    forged = json.dumps({"state": "released"}).encode()
+    for key in ("a1", f"{NAMESPACE}/a1", next(iter(process.rows))[1]):
+        for space in ("memory", NAMESPACE):
             address = {"namespace": space, "key": key, "expected_version": 0}
             await alice.client._send("KvCas", {**address, "new": forged}, "g")
-    assert await KvRunStore().get(alice, "run-1") == kept
+    assert await store.get("a1") == held

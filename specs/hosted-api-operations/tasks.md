@@ -1344,21 +1344,7 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Security: the verified caller is forwarded; the engine decides visibility; arbora stores no copy; a self approval needs a second factor at most 300 s old and one active approver; arbora logs no text of a finding, a trace or a report.
   - Out of scope: deciding readiness and publishing the bytes.
   - Accept: `uv run pytest tests/api/test_release_signoff_served.py`.
-- [ ] T9132 [US1] ARBORA-OPS-R947 Turn a goal into a plan that a person can read before it runs. Size: M, 1 PR, 1 day.
-  - Files: new: `arbora/api/ops/plan_propose.py`, `arbora/api/ops/registry_factory.py`, new: `tests/api/test_plan_propose.py`.
-  - Types: `PlanProposeParams` (`goal: str`, `max_tasks: int`); answer `PlanProposal` (`plan: dict`, `plan_digest: str`), where `plan` validates as `PlanRunParams.plan`.
-  - Wire: operation `agents.plan_propose` (verb act, effect WRITE because it spends a model run, scope `kg:write` as `agents.run`). Wire change: yes (one operation).
-  - Refusal triggers: PLAN_PROPOSAL_INVALID: the agent returned no plan, or one the engine refuses; the detail carries the engine code such as `plan_cycle`; UNAVAILABLE: no model answers or the engine serves no `TaskPlan`; SCOPE_REQUIRED: the caller lacks the scope.
-  - Machine: n/a: the row holds no lifecycle; the agent run uses the run machine it already has
-  - Storage: n/a: the row writes no record of its own Migration: none.
-  - Flags: no feature flag and no setting; the code ships in every arbora build profile.
-  - Semantics: concurrency: independent calls; idempotency: the idempotency key replays the first proposal; durability: the proposal lives with the agent run that made it.
-  - Limits: `goal` 1 to 4000 characters; `max_tasks` 1 to 16, default 8; the call has the deadline of `agents.run`.
-  - Observability: trace event `plan_proposed` with the task count and the digest, never the goal text.
-  - Security: scope `kg:write`; the agent run gets no fleet tool, so a proposal has no outside effect. Tenant isolation: every record and call is scoped to the verified caller tenant.
-  - Out of scope: running the plan (`agents.plan_run`) and showing it.
-  - Accept: `uv run pytest tests/api/test_plan_propose.py`.
-  - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
+- [x] T9132 [US1] ARBORA-OPS-R947 RETIRED: the engine makes the plan, and `agents.plan` shows it before it runs.
 - [ ] T9174 [US1] ARBORA-OPS-R020.6.9 Run scheduled source syncs.
   - Files: `arbora/ingest/connector_sources.py`, `arbora/fleet/loop_worker.py`, new: `tests/ingest/test_scheduled_source_sync_served.py`.
   - Outcome: The test must create the schedule over MCP and read the records with `ask`.
@@ -1385,9 +1371,6 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Accept: `pytest tests/fleet/test_loop_worker.py::test_each_queue_reaches_its_own_body -q`.
 - [ ] T9176 [US1] ARBORA-OPS-R022.2.17 Run scheduled agent work as its person.
   - Files: `arbora/fleet/loop_worker.py`, new: `tests/api/test_scheduled_agent_run_served.py`.
-- [x] T9741 [US1] ARBORA-OPS-R918.90 An operation that sent no change has a certain end. Bound to tests/api/test_nothing_was_sent.py::test_before_a_change_left_the_end_is_named. Size: S, 1 PR, 5 hours.
-- [x] T9742 [US1] ARBORA-OPS-R918.91 The log says why the engine refused. Bound to tests/api/test_nothing_was_sent.py::test_the_log_says_why_the_engine_refused_and_the_caller_reads_the_code. Size: S, 1 PR, 1 hour.
-- [ ] T9744 [US1] ARBORA-OPS-R918.92 The leave of an owner is a stored record. Next release. Bound to tests/api/test_ingest_maintenance_served.py::test_a_leave_is_checked_by_the_engine. Size: M, 1 PR, 1 day.
   - Outcome: The test must also cover a failed run, a killed worker and a withdrawn delegation.
   - Refusal triggers: DELEGATION_INVALID.
   - Release: the release after medulla 3.3.7.
@@ -1402,6 +1385,9 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T9721 [US1] ARBORA-OPS-R022.2.35 A goal is worked on unattended until it is met or stuck. Bound to tests/api/test_unattended_goal.py::test_a_goal_ends_met_or_stuck_with_one_summary. Size: M, 2 PRs, 16 hours. Release: the release after the current one.
 - [x] T9715 [US1] ARBORA-OPS-R022.2.36 One act of a person stops all their agents and lets no new one start. Bound to tests/fleet/test_agent_stop.py::test_one_act_ends_the_tree_and_no_agent_starts_until_it_is_taken_back. Size: M, 1 PR, 8 hours.
 - [x] T9716 [US1] ARBORA-OPS-R918.86 A rule that no agent obeys yet is not published through arbora. Bound to tests/api/test_rules_without_effect.py::test_a_rule_that_no_agent_obeys_is_not_published. Size: S, 1 PR, 2 hours.
+- [x] T9741 [US1] ARBORA-OPS-R918.90 An operation that sent no change has a certain end. Bound to tests/api/test_nothing_was_sent.py::test_before_a_change_left_the_end_is_named. Size: S, 1 PR, 5 hours.
+- [x] T9742 [US1] ARBORA-OPS-R918.91 The log says why the engine refused. Bound to tests/api/test_nothing_was_sent.py::test_the_log_says_why_the_engine_refused_and_the_caller_reads_the_code. Size: S, 1 PR, 1 hour.
+- [ ] T9744 [US1] ARBORA-OPS-R918.92 The leave of an owner is a stored record. Next release. Bound to tests/api/test_ingest_maintenance_served.py::test_a_leave_is_checked_by_the_engine. Size: M, 1 PR, 1 day.
 - [ ] T9476 [US1] ARBORA-OPS-R020.6.13.1 Store a text in one plain call, private by default.
 - [ ] T9494 [US1] ARBORA-OPS-R020.6.15 Who sees less in a source never moves the common checkpoint. Size: S, 1 PR, 2 hours.
 - [ ] T9620 [US1] ARBORA-OPS-R020.6.16 A list of the sources asks no connector. Size: S, 1 PR, 3 hours.

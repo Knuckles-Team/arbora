@@ -44,7 +44,6 @@ _BY_CODE: Mapping[str, CallEnding] = MappingProxyType(
         "RUN_LIMIT_EXCEEDED": CallEnding.BEYOND_LIMITS,
         "RUN_LIMIT_NOT_ENFORCED": CallEnding.BEYOND_LIMITS,
         "APPROVAL_DENIED": CallEnding.DENIED,
-        "USECASE_APPROVAL_DENIED": CallEnding.DENIED,
         "INDETERMINATE": CallEnding.UNKNOWN,
         "EFFECT_UNCERTAIN": CallEnding.UNKNOWN,
         "TIMEOUT": CallEnding.UNKNOWN,

@@ -10,8 +10,7 @@ construction of a subsystem.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Mapping
-from contextlib import AbstractContextManager
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -24,7 +23,6 @@ __all__ = [
     "FleetAcceptance",
     "NativeRunIdentity",
     "OperationPorts",
-    "PlanPublication",
     "RunExecutors",
     "RunSettings",
     "WorkItems",
@@ -74,10 +72,7 @@ class NativeRunIdentity(Protocol):
 
 
 class WorkItems(Protocol):
-    """The durable work item store a plan or research run submits to, claims and commits."""
-
-    @property
-    def TERMINAL_WORK_ITEM_STATUSES(self) -> Collection[str]: ...
+    """The durable work item store a research run submits to, claims and commits."""
 
     #: The submission, claim and outcome fields are the store's own keyword
     #: parameters, so these members are open callables.
@@ -92,34 +87,19 @@ class WorkItems(Protocol):
     @property
     def commit_result(self) -> Callable[..., str]: ...
 
-    @property
-    def native_owner_graph(self) -> Callable[..., str | None]: ...
-
 
 class RunSettings(Protocol):
-    """The agent run bindings a plan run reads: the model registry and the native run scope."""
+    """What the run of a process reads of this host: its settings and its models."""
 
     def run_config(self, config: Any, /) -> Mapping[str, Any]: ...
 
     def resolve_model(self, model_id: str, /, *, context: Any) -> Any: ...
-
-    def run_pauses(self, *, context: Any) -> Any: ...
-
-    @property
-    def native_run_scope(self) -> Callable[..., AbstractContextManager[Any]]: ...
 
 
 class RunExecutors(Protocol):
     """The factory of the agent execution port a control plane runs agents through."""
 
     def __call__(self, *, origins: Any, ports: Any, config: Any) -> Any: ...
-
-
-class PlanPublication(Protocol):
-    """The publication scope that binds an admitted claim around a plan run."""
-
-    @property
-    def bind_admitted_claim(self) -> Callable[..., AbstractContextManager[Any]]: ...
 
 
 class CapacityLeases(Protocol):
@@ -177,7 +157,6 @@ class OperationPorts:
     run_identity: NativeRunIdentity | None = None
     work_items: WorkItems | None = None
     run_settings: RunSettings | None = None
-    plan_publication: PlanPublication | None = None
     run_executors: RunExecutors | None = None
     capacity_leases: CapacityLeases | None = None
     running_agents: RunningAgents | None = None

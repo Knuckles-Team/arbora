@@ -79,9 +79,9 @@ async def _question_route(
 
     Arbora holds no planner and never derives a plan from free text
     (MEDULLA-CQ-ORCH-R001). A plan is the engine's ``TaskPlan`` decision over
-    explicit tasks, served and executed by the registry operation
-    ``agents.plan_run`` (ARBORA-RELEASE-R003.4.1), which capability ranking
-    resolves like any other operation. So a bare ``ask`` is not intercepted
+    explicit tasks, and a run that needs several agents asks for it itself
+    (ARBORA-A2A-R045). Capability ranking resolves ``agents.run`` like any other
+    operation. So a bare ``ask`` is not intercepted
     here: it returns ``None`` and proceeds to ranking. Any hint (a pinned
     tool, an action or structured arguments) keeps the caller's declared
     route.

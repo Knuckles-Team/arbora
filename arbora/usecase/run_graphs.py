@@ -20,10 +20,15 @@ from arbora.usecase.catalogue import (
     UsecaseCase,
     UsecaseCatalogue,
 )
-from arbora.usecase.plan import render_answer_form
 from arbora.usecase.step_graph import StepGraph, step_graph_for
 
-__all__ = ["WORKFLOW_PREFIX", "UsecaseGraphs", "graph_of_case"]
+__all__ = [
+    "WORKFLOW_PREFIX",
+    "UsecaseGraphs",
+    "asked_inputs",
+    "graph_of_case",
+    "render_answer_form",
+]
 
 #: A use case is started as the workflow ``usecase/<id>``, the name of its prompt.
 WORKFLOW_PREFIX = "usecase/"
@@ -33,6 +38,16 @@ ServerOf = Callable[[str], str | None]
 
 def _refused(code: str, **details: Any) -> OperationRefused:
     return OperationRefused(code, details)
+
+
+def render_answer_form(case: UsecaseCase) -> str:
+    """The answer, in the form the catalogue promises: an intro and cited statements."""
+    lines = [case.answer_intro or case.question]
+    lines += [
+        f"- {s.text} (from: {', '.join(s.from_) if s.from_ else 'the run'})"
+        for s in case.answer_statements
+    ]
+    return "\n".join(lines)
 
 
 def _agent_of(step: CaseStep, server_of: ServerOf) -> StepAgent | None:
@@ -96,13 +111,18 @@ def _answer(case: UsecaseCase, graph: StepGraph) -> GraphStep:
 
 def _given(case: UsecaseCase, inputs: Mapping[str, str]) -> dict[str, str]:
     """What the person said, by the label of the input; refused when something is open."""
-    asked = {step.id: step.label or step.id for step in case.steps if _asks(step)}
+    asked = asked_inputs(case)
     if unknown := sorted(inputs.keys() - asked.keys()):
         raise _refused("INVALID_ARGUMENT", field="workflow.inputs", unexpected=unknown)
     missing = [name for name in asked if not inputs.get(name, "").strip()]
     if missing:
         raise _refused("INVALID_ARGUMENT", field="workflow.inputs", missing=missing)
     return {asked[name]: " ".join(inputs[name].split()) for name in asked}
+
+
+def asked_inputs(case: UsecaseCase) -> dict[str, str]:
+    """What the person has to say before a start by name, as the label of each input."""
+    return {step.id: step.label or step.id for step in case.steps if _asks(step)}
 
 
 def _asks(step: CaseStep) -> bool:

@@ -190,7 +190,7 @@ def _install_planner(
 ) -> None:
     """Bind the served task planner to the engine's ``TaskPlan`` decision.
 
-    Arbora holds no planner (MEDULLA-CQ-ORCH-R001). ``agents.plan_run`` asks the
+    Arbora holds no planner (MEDULLA-CQ-ORCH-R001). A run of several agents asks the
     engine for each plan over the caller's own authenticated client and
     verifies the receipt before running it (ARBORA-RELEASE-R003.4.1). This
     step only proves the installed engine facade serves ``TaskPlan``; an engine

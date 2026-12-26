@@ -82,8 +82,8 @@ def test_only_a_caller_outside_of_arbora_has_a_line() -> None:
         with no_line(), on_a_line("agents.run"):
             assert line_seconds_left(25) is None, "a run calls a door of its own"
         assert line_seconds_left(0.0) == 0.0
-    with on_a_line("agents.plan_run"):
-        assert line_seconds_left(25) is None, "a step of a plan answers the plan"
+    with on_a_line("process.run"):
+        assert line_seconds_left(25) is None, "a step of a process answers the process"
 
 
 async def _mcp(op_id: str, invoke: Any) -> Any:
@@ -125,7 +125,7 @@ async def _http(op_id: str, invoke: Any) -> Any:
 
 @pytest.mark.parametrize("door", [_mcp, _http])
 @pytest.mark.parametrize(
-    ("op_id", "waits"), [("agents.run", True), ("agents.plan_run", False)]
+    ("op_id", "waits"), [("agents.run", True), ("process.run", False)]
 )
 async def test_each_door_says_that_a_line_waits(
     door: Any, op_id: str, waits: bool

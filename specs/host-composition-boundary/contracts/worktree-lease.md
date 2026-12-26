@@ -22,5 +22,5 @@ A late release is no refusal: the engine answers the decision `stale_fence` (the
 
 ## Test vectors
 
-- `tests/api/test_run_capacity_served.py::test_a_second_writer_in_one_checkout_is_refused_naming_the_holder`.
+- `tests/a2a/test_run_capacity.py::test_a_second_writer_in_one_checkout_is_refused_naming_the_holder`.
 - The provider tests named in the medulla contract are the shared vectors; each side proves its calls against the same requests and refusal codes.

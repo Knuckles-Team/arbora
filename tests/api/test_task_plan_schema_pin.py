@@ -466,7 +466,7 @@ def test_engine_publish_binds_concurrent_tenants_and_restores_after_failure(
 
 
 # spec: ARBORA-RELEASE-R003.4.4
-def test_plan_run_refuses_unavailable_without_a_verified_pin() -> None:
+def test_a_plan_is_refused_unavailable_without_a_verified_pin() -> None:
     context = SimpleNamespace(services={}, caller=SimpleNamespace(tenant="t"))
     with pytest.raises(OperationRefused) as refused:
         asyncio.run(plans._feature_schema(context, "t"))

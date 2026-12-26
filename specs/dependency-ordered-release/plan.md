@@ -84,13 +84,13 @@ job; package publication still requires a version tag. This changes no release
 credential, approval or deployment boundary. Workflow tests preserve these
 conditions and the existing build command.
 
-### typed tool steps in served plan runs
+### tool steps in the plans of the engine
 
-`agents.plan_run` runs a caller-supplied DAG. A task may now be a typed tool step (`ARBORA-RELEASE-R003.4.6`). Its arguments bind to prerequisite outputs by path. Cross-connector data then flows by resolution, not by a model copying a value.
+A stored process can have steps that call a connector (`ARBORA-RELEASE-R003.4.5`). The result of a step goes as data into a later call, not as a copy by a model.
 
-Call path: `handle_plan_run` (`arbora/api/ops/plans.py:298`) asks the engine for the `TaskPlan` decision. The engine validates and digests calls and bindings (`MEDULLA-DECISION-ENGINE-R134.111.8` to `.13`). The harness runs a `DependencyPlan` with tool steps. It resolves bindings and calls an injected caller (`MERISTEM-RUN-R001.6.1` to `.7`). That caller is the governed fleet caller (`ARBORA-RELEASE-R003.4.5`). It uses the invoke pipeline (`ARBORA-OPS-R009`) to reach the connector.
+Call path: `handle_process_run` asks the engine for the plan. The harness runs a `DependencyPlan` with tool steps and calls the injected governed caller. That caller uses the invoke pipeline (`ARBORA-OPS-R009`) to reach the connector.
 
-Arbora validates no binding and holds no planner. It supplies the one authority path. The idempotency key `plan-call:<record>:<task_id>:<call_digest>` makes a replay return the recorded result. The reply returns the harness record per step (`ARBORA-RELEASE-R003.4.8`).
+Arbora validates no binding and holds no planner. The key of a call makes a replay return the recorded result. The record of the harness is told for each step (`ARBORA-RELEASE-R003.4.8`).
 
 ### static architecture tests run on every pull request
 
@@ -129,8 +129,7 @@ its atomic audit create returns false. An existing ID is not new evidence.
 
 ### Explicit child interaction after read-only exploration
 
-`ARBORA-RELEASE-R003.4.12` and `.13` extend the served plan-run owner without
-claiming the existing flat `agents.plan_run` creates child conversations. Current
+`ARBORA-RELEASE-R003.4.12` and `.13` are about the messages to the agents of a run. Current
 `agents.run` admits a root; A2A `contextId` alone is not a child mailbox and
 `ARBORA-A2A-R001.3` does not establish completed history hydration. No client may
 retarget those calls using a trace or local step ID.
@@ -165,20 +164,6 @@ completion/cancellation races, foreign targets and enforced budget ceilings.
 Each client consumes the same results. No new operation or authority is
 implemented by this spec-only change; all new rows remain SPECIFIED.
 
-### Foreach tool steps (R003.4.14 to R003.4.17)
-
-Call path. `agents.plan_run` → `handle_plan_run` (`arbora/api/ops/plans.py:934`) → `run_plan_for` (`plans.py:262`) → the step executor `FleetStepTools` (`plans.py:364`) → `fleet.call` (`arbora/api/ops/fleet.py:243`). A foreach step is one harness `ToolStep`. The executor reads the array after the dependency ends and makes one `fleet.call` per item, in item order. The engine validates the plan first (engine foreach rows). Arbora adds no validator.
-
-Decisions. One call at a time keeps the effect journal and replay exact. A write with equal canonical arguments inside one step stops the step, so one target is not written twice. The comparison with the public projects that motivated these rows is in `specs/hosted-api-operations/research.md`.
-
-- **Owner:** the engine validates the plan (engine foreach rows). Arbora serves and runs the expansion.
-- **Cohesion:** the expansion lives in `FleetStepTools` beside the other tool-step code of `plans.py`.
-- **Dependency direction:** Arbora reads the engine plan and calls `fleet.call`. The engine never calls Arbora.
-- **Interface depth:** one new plan field, `foreach`. The per-item loop stays private to `FleetStepTools`.
-- **Special cases:** an array over `max_items`, a source that is not an array, and an equal write inside one step each fail the step with a typed code.
-- **State:** the step holds no state between runs. The effect journal holds each item once per idempotency key.
-- **Environment:** no new setting. The bounds come from the engine plan.
-
 ## Phase 2: Task approach
 
 tasks.md lists one task per row, producer first. Tasks of independent rows run in parallel.
@@ -195,7 +180,7 @@ Gates (`.pre-commit-config.yaml`): `ruff-check`, `ruff-format`, `vulture`, `band
 
 ## Production caller chain
 
-Release entry: `setup-config release-plan` → `arbora/deployment/cli.py::_run_release_plan` → `arbora/deployment/release_candidate.py::plan_candidate` (line 268). Canary entry: `arbora-release-canary` → `arbora/deployment/release_canary.py::main` (line 102). Served entry: `agents.plan_run` → `handle_plan_run` (`arbora/api/ops/plans.py:934`). Each row also names its own chain. No obsolete path remains to delete.
+Release entry: `setup-config release-plan` → `arbora/deployment/cli.py::_run_release_plan` → `arbora/deployment/release_candidate.py::plan_candidate` (line 268). Canary entry: `arbora-release-canary` → `arbora/deployment/release_canary.py::main` (line 102). Served entry: `process.run` → `handle_process_run` (`arbora/api/ops/processes.py`). Each row also names its own chain. No obsolete path remains to delete.
 
 ## Cross-repo seams
 

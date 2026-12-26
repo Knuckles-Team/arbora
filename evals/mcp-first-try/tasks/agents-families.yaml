@@ -75,16 +75,6 @@ tasks:
     op: agents.library.list
     params_match: {}
   budget: 3
-- id: agents-plan-run
-  area: agents
-  family: agents.plan_run
-  prompt: 'Run an engine-decided task plan of dependent agent tasks. For example: plan and run agents
-    that triage the latest incidents and cross-check related issues.'
-  expect:
-    kind: op_call
-    op: agents.plan_run
-    params_match: {}
-  budget: 4
 - id: agents-autonomy
   area: agents
   family: agents.autonomy

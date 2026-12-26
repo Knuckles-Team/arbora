@@ -36,8 +36,8 @@ A caller runs a dependency plan whose steps call connector tools with bound argu
 
 **Acceptance Scenarios**:
 
-1. **Given** an engine that serves `TaskPlan`, **When** the caller invokes `agents.plan_run`, **Then** the harness runs each step and returns a record per step.
-2. **Given** an engine without `TaskPlan`, **When** the caller invokes `agents.plan_run`, **Then** the call refuses with `UNAVAILABLE`.
+1. **Given** an engine that serves `TaskPlan`, **When** a person runs a stored process, **Then** the harness runs each step and returns a record per step.
+2. **Given** an engine without `TaskPlan`, **When** a person runs a stored process, **Then** the call refuses with `UNAVAILABLE`.
 
 ### Edge Cases
 

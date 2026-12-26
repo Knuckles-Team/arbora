@@ -219,7 +219,7 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [ ] T9693 ARBORA-A2A-R047 A follow-up uses what the earlier runs found. Bound to tests/a2a/test_follow_up_graph.py::test_a_follow_up_runs_only_what_is_missing_or_old. Size: M, 1 PR, 8 hours.
 - [ ] T9694 ARBORA-A2A-R048 Every door starts the same run in the same way. Bound to tests/scenarios/test_every_door.py::test_one_request_gives_the_same_graph_and_record_at_every_door. Size: M, 2 PRs, 12 hours.
 - [x] T9596 ARBORA-A2A-R001.8 A caller who waits for a run is answered before the line ends. Bound to tests/a2a/test_answer_in_time.py::test_a_long_run_is_answered_with_its_id_and_goes_on. Size: S, 1 PR, 3 hours.
-- [ ] T9600 ARBORA-A2A-R001.9 A plan run answers in time as well. Bound to tests/a2a/test_answer_in_time.py::test_a_long_plan_is_answered_with_its_id_and_goes_on. Size: S, 1 PR, 3 hours.
+- [x] T9600 ARBORA-A2A-R001.9 RETIRED: the operation that held its caller until a plan had ended is removed.
 - [x] T9661 ARBORA-A2A-R001.10 A record of a run holds up nobody. Bound to tests/test_run_records.py::test_a_slow_engine_holds_up_nobody_while_it_keeps_a_record.
 - [x] T9665 ARBORA-A2A-R001.11 The hold of a run is renewed whatever else arbora does. Bound to tests/a2a/test_run_worker.py::test_a_hold_is_renewed_while_all_other_threads_wait.
   - Release: the release after the current one.

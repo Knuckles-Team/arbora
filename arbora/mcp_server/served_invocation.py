@@ -201,15 +201,14 @@ def _with_a2a_peer_transport(
     }
 
 
-def _with_usecase_runs(
+def _with_usecase_graphs(
     bindings: Mapping[str, Any] | None,
 ) -> Mapping[str, Any] | None:
-    """Bind the use-case run gate over the bundled catalogue (ARBORA-FLEET-R100.1)."""
-    if bindings is None or "usecase_runs" in bindings:
+    """Bind the graphs of the bundled use cases (ARBORA-FLEET-R100.4)."""
+    if bindings is None or "run_graphs" in bindings:
         return bindings
     from arbora.fleet.server_registry import server_of_package
     from arbora.usecase.catalogue import bundle_path, load_usecase_catalogue
-    from arbora.usecase.run_gate import UsecaseRunGate
     from arbora.usecase.run_graphs import UsecaseGraphs
 
     bundle = bundle_path()
@@ -218,7 +217,6 @@ def _with_usecase_runs(
     catalogue = load_usecase_catalogue(bundle)
     return {
         **bindings,
-        "usecase_runs": UsecaseRunGate(catalogue),
         "run_graphs": UsecaseGraphs(catalogue, server_of_package),
     }
 
@@ -1065,10 +1063,8 @@ def compose_served_invocation(
         # the config is trusted composition data, never request metadata.
         bindings = {**bindings, "task_plan_config": task_plan_config}
     if bindings is not None and "task_plan_work_engine" not in bindings:
-        # ``agents.plan_run`` attaches to the same engine-owned WorkItem
-        # authority used by A2A.  The adapter assigns the opaque item id and
-        # owns submit/claim/fence transitions; plan-run never accepts a caller
-        # selected native id or synthesizes a lease.
+        # Pauses, budgets and the list of running agents read the engine-owned
+        # WorkItem of a run, the same that A2A writes.
         from arbora.mcp_server.served_engine import ServedEngine
 
         bindings = {
@@ -1076,7 +1072,7 @@ def compose_served_invocation(
             "task_plan_work_engine": ServedEngine(pool, process_session),
         }
     bindings = _with_scale_ports(bindings)
-    bindings = _with_usecase_runs(bindings)
+    bindings = _with_usecase_graphs(bindings)
     if bindings is not None and "media_ref_store" not in bindings:
         # ARBORA-A2A-R001.5.5: uploaded image bytes live in the engine, never here.
         from arbora.api.domain.a2a.media_refs import SessionMediaRefStore

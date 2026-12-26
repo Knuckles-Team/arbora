@@ -43,7 +43,6 @@ __all__ = [
     "operations",
     "refuse_again",
     "require_earlier_result",
-    "replayed_run",
     "require_result",
     "specs",
 ]
@@ -99,8 +98,6 @@ def _kept_tasks(run: Mapping[str, Any], screen: Any) -> dict[str, Any]:
 def _without_answers(step: Mapping[str, Any]) -> dict[str, Any]:
     """A tool step without what went to the connector and what came back."""
     kept = {name: step[name] for name in _EVIDENCE if step.get(name) is not None}
-    if step.get("items"):
-        kept["items"] = [_without_answers(item) for item in step["items"]]
     return kept
 
 
@@ -153,22 +150,6 @@ async def require_earlier_result(context: Any, run_id: str, end_reason: str) -> 
     """Pass an earlier run that was completed; refuse any other as it was refused."""
     if end_reason != RunEnd.COMPLETED:
         await refuse_again(context, run_id, end_reason)
-
-
-async def replayed_run(context: Any, run_id: str, status: str) -> dict[str, Any]:
-    """What an earlier run of the same request says; one without a result refuses again."""
-    if status == "succeeded":
-        return {
-            "status": status,
-            "end_reason": RunEnd.COMPLETED.value,
-            "error": None,
-            "output": None,
-            "started_order": [],
-            "tasks": {},
-            "fleet_calls": [],
-        }
-    end = {"cancelled": RunEnd.RUN_CANCELLED}.get(status, RunEnd.RUN_FAILED)
-    await refuse_again(context, run_id, end.value)
 
 
 async def handle_runs_steps(

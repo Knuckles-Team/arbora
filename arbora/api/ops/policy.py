@@ -26,11 +26,6 @@ from typing import Any, Protocol, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from arbora.api.domain.control_plane.runs.engine_policy import (
-    ENGINE_POLICY_DENIALS,
-    RunPolicyDenied,
-    RunPolicyUnavailable,
-)
 from arbora.api.domain.deployment.policy_bundle import BundleRefused, load_bundle
 from arbora.api.errors import EngineRefusal
 from arbora.api.invoke.pipeline import OperationRefused
@@ -230,19 +225,20 @@ def policy_guard() -> Iterator[None]:
         raise refused from error
 
 
-_POLICY_ERRORS = (
-    EngineRefusal,
-    RunPolicyDenied,
-    RunPolicyUnavailable,
-    OSError,
-    TimeoutError,
+_POLICY_ERRORS = (EngineRefusal, OSError, TimeoutError)
+#: Engine refusals that mean "no verified approval, or beyond the active policy".
+ENGINE_POLICY_DENIALS = frozenset(
+    {
+        "POLICY_REVIEW_MISSING",
+        "POLICY_REVIEW_MISMATCH",
+        "REVIEW_NOT_INDEPENDENT",
+        "SCOPE_EXCEEDS_POLICY",
+    }
 )
 
 
 def _policy_refusal(error: BaseException) -> OperationRefused | None:
     """The row's code for one policy failure, or ``None`` when it is not a policy one."""
-    if isinstance(error, RunPolicyDenied):
-        return OperationRefused("POLICY_DENIED", {"engine_code": error.engine_code})
     if isinstance(error, EngineRefusal):
         if error.code not in ENGINE_POLICY_DENIALS:
             return None

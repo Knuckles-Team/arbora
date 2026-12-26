@@ -68,15 +68,10 @@ def _inner(toolset: Any) -> list[Any]:
 
 def _offered() -> dict[str, Any]:
     """The schema of each tool that arbora itself gives a run, by its name."""
-    from arbora.api.ops.plan_fleet_toolset import fleet_toolset
-
     ports = _ports()
     names = sorted(ports.native_tool_names())
     found: dict[str, Any] = {}
-    waiting = [
-        ports.build_native_toolset(names, toolset_id="run-1"),
-        fleet_toolset(_call),
-    ]
+    waiting = [ports.build_native_toolset(names, toolset_id="run-1")]
     while waiting:
         each = waiting.pop()
         waiting += _inner(each)
@@ -89,7 +84,7 @@ def test_no_tool_of_a_run_leaves_a_parameter_open() -> None:
     from arbora.mcp_server.native_knowledge_tools import KNOWLEDGE_TOOL_NAMES
 
     offered = _offered()
-    assert {"find", "ask", "act", "fleet_call", *KNOWLEDGE_TOOL_NAMES} <= set(offered)
+    assert {"find", "ask", "act", *KNOWLEDGE_TOOL_NAMES} <= set(offered)
     found = {name: sorted(set(undescribed(schema))) for name, schema in offered.items()}
     assert {name: places for name, places in found.items() if places} == {}
 

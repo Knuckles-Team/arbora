@@ -24,7 +24,7 @@ exist: search with `find(intent="...")`.
 | Need | Operation |
 |---|---|
 | Run one agent task | `agents.run` |
-| Run a plan of dependent tasks | `agents.plan_run` |
+| Let several agents work together | `agents.run`; the engine finds the agents. `agents.plan` shows the plan before a start |
 | Follow, message, pause or stop it | `agents.tasks.get`, `agents.tasks.list`, `agents.tasks.message`, `agents.tasks.pause`, `agents.tasks.resume`, `agents.tasks.cancel` |
 | Bound what a run and its agents may use | `budget` of `agents.run`; a person raises it with `agents.tasks.raise_budget` |
 | Read what a run did | `runs.get`, `runs.events`, `runs.execution_graph`, `runs.node`; `runs.steps` for a plan that ended without a result |

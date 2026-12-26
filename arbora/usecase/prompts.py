@@ -3,11 +3,10 @@
 Each use case becomes a native prompt named ``usecase/<id>`` in the
 ARBORA-FLEET-R044.2 shape: a title, tags, and ``_meta`` under
 ``team.knuckles/usecase`` carrying the id, availability, required connectors with
-their minimum versions, agent ids, the step graph and the compiled run phases
-(ARBORA-FLEET-R099.1). ``prompts/get`` returns the directive that drives a real
-run: the agents named by the case, through arbora's served ``agents.plan_run``
-(ARBORA-FLEET-R100), independent steps at once, one phase per approval, the
-answer in the catalogue's form.
+their minimum versions, agent ids, the step graph, the changes and who approves them,
+and the workflow to start (ARBORA-FLEET-R099.1). ``prompts/get`` returns the directive
+that starts ``agents.run`` with this workflow (ARBORA-FLEET-R099.7): the agents of the
+case do its steps, and the run itself asks before each change.
 
 What is served, and when (ARBORA-FLEET-R099.2, R099.3, R127):
 
@@ -46,13 +45,17 @@ from arbora.fleet.session_notifications import (
 from arbora.usecase.catalogue import (
     ARBORA_OWNER,
     BUILTIN_PREFIX,
+    CaseStep,
     UsecaseCase,
     UsecaseCatalogue,
     served_agent_prompts,
     uncovered_builtin_agents,
 )
-from arbora.usecase.plan import compile_run
-from arbora.usecase.run_graphs import WORKFLOW_PREFIX
+from arbora.usecase.run_graphs import (
+    WORKFLOW_PREFIX,
+    asked_inputs,
+    render_answer_form,
+)
 from arbora.usecase.step_graph import step_graph_for
 from arbora.work_items import TransitionRefused
 
@@ -237,99 +240,115 @@ def reconcile(
     }
 
 
-def _directive_inputs(run: dict[str, Any]) -> list[str]:
-    if not run["inputs"]:
+def _inputs(case: UsecaseCase) -> dict[str, str]:
+    """What the person has to say, by step: the thing itself, else the label of the step."""
+    things = {step.id: step.source.ref for step in case.steps if step.source}
+    return {
+        name: things.get(name) or label for name, label in asked_inputs(case).items()
+    }
+
+
+def _directive_inputs(case: UsecaseCase) -> list[str]:
+    asked = _inputs(case)
+    if not asked:
         return []
-    lines = ["Ask the person first, and do not guess:"]
-    for item in run["inputs"]:
-        where = f"{item['from']} {item['ref']}".strip()
-        lines.append(f"- {item['label'] or item['step']} (comes from: {where})")
-    return [*lines, ""]
+    named = [f"- `{step}`: {label}" for step, label in asked.items()]
+    return ["Ask the person for these inputs first, and do not guess:", *named, ""]
 
 
-def _call_label(call: dict[str, Any]) -> str:
-    if call["op"] != "fleet.call":
-        return f"`{call['op']}`"
-    return f"{call['server']}/{call['tool']}"
+def _call_line(step: CaseStep) -> str:
+    if step.operation is not None:
+        return f"`{step.operation['id']}`"
+    return f"{step.connector}/{step.tool}"
 
 
-def _directive_phase(phase: dict[str, Any]) -> list[str]:
-    lines: list[str] = []
-    if phase["approvals"]:
-        lines += [
-            "Approval first. For each change below call `act` on the operation or "
-            "tool shown; arbora previews it and returns a `plan_ref`. "
-            "Resubmit with `execute=true` only after the person approved:"
-        ]
-        lines += [
-            f"- {a['label'] or a['step']}: {_call_label(a['call'])} "
-            f"(who approves: {a['who'] or 'the person'})"
-            for a in phase["approvals"]
-        ]
-        lines += [
-            "Then add `approvals` to this phase's request: one "
-            "`{step, plan_ref}` per change, the `plan_ref` of its approved plan."
-        ]
+def _changes(case: UsecaseCase) -> list[dict[str, Any]]:
+    """The steps that change something, with who approves each of them."""
+    who = {approval.step: approval.who for approval in case.approvals}
     return [
-        *lines,
-        f"Phase {phase['phase']} request:",
-        json.dumps(phase["request"], sort_keys=True),
-        "",
+        {
+            "step": step.id,
+            "label": step.label or step.id,
+            "who": who.get(step.id, ""),
+            "call": _call_line(step),
+        }
+        for step in case.steps
+        if step.kind == "act"
     ]
+
+
+def _directive_changes(case: UsecaseCase) -> list[str]:
+    changes = _changes(case)
+    if not changes:
+        return []
+    named = [
+        f"- {c['label']}: {c['call']} (who approves: {c['who'] or 'the person'})"
+        for c in changes
+    ]
+    return ["The run asks a person before each of these changes:", *named, ""]
+
+
+def _start_request(case: UsecaseCase) -> dict[str, Any]:
+    """The start of the case by its name; the client only fills in the inputs."""
+    message = {
+        "role": "user",
+        "messageId": uuid.uuid4().hex,
+        "parts": [{"kind": "text", "text": case.question}],
+    }
+    inputs = {step: f"<{label}>" for step, label in _inputs(case).items()}
+    workflow = {"id": usecase_prompt_name(case.id), "inputs": inputs}
+    return {"message": message, "workflow": workflow, "blocking": False}
 
 
 def _opening_lines(case: UsecaseCase) -> list[str]:
     lines = [case.title or case.id, "", case.question, ""]
     if case.agents:
-        lines += [
-            "Agents (each is a served prompt):",
-            *(f"- {a}" for a in case.agents),
-            "",
-        ]
+        lines += ["These agents do the steps:", *(f"- {a}" for a in case.agents), ""]
     return lines
 
 
 def render_usecase_directive(case: UsecaseCase) -> str:
-    """The prompt text: drive the named agents through the compiled run.
+    """The prompt text: start the workflow of the case, and follow its one run.
 
-    Derived only from the case; it names no agent, tool or step the catalogue
-    does not hold, and embeds each phase's exact ``agents.plan_run`` request.
+    Derived only from the case; it names no agent, tool or step the catalogue does not
+    hold (ARBORA-FLEET-R099.7).
     """
-    run = compile_run(case, uuid.uuid4().hex)
-    width = step_graph_for(case).width
-    lines = _opening_lines(case) + _directive_inputs(run)
-    lines += [
-        f"Run each phase with `act` on `agents.plan_run`: {len(run['phases'])} phase(s); "
-        f"in a phase, steps that do not wait for each other run at the same time "
-        f"(up to {width} at once).",
-        "",
-    ]
-    for phase in run["phases"]:
-        lines += _directive_phase(phase)
-    lines += [
-        "Pass the earlier phase's findings to the next phase as context.",
-        "Answer in this form, and report a refusal code instead of working around the door:",
-        run["answer"],
-    ]
-    return "\n".join(lines)
+    request = json.dumps(_start_request(case), sort_keys=True)
+    return "\n".join(
+        [
+            *_opening_lines(case),
+            *_directive_inputs(case),
+            *_directive_changes(case),
+            "Choose one `idempotency_key` for this start, and send it beside `op` with "
+            "each call of it. So the start happens once. Send `require_plan=true` with "
+            "the first call, so that it only shows a preview.",
+            "Start the workflow with `act` on `agents.run` and these params:",
+            request,
+            "Show the preview to the person. After the person agreed, send exactly the "
+            "same call again, and add the `plan_ref` of the preview and "
+            "`execute=true`.",
+            "Arbora starts the agents, in the order of the graph. Do no step yourself.",
+            "Read the run with `ask` on `agents.tasks.get` until it ended. When a step "
+            "waits for an approval, tell the person; you can not approve it.",
+            "The answer of the run has this form. Give it as it is, and report a refusal "
+            "by its code instead of working around the door:",
+            render_answer_form(case),
+        ]
+    )
 
 
 def _usecase_meta(case: UsecaseCase) -> dict[str, Any]:
-    run = compile_run(case)
     return {
         "id": case.id,
         "availability": case.availability,
         "connectors": [c.model_dump() for c in case.connectors],
         "agents": list(case.agents),
         "step_graph": step_graph_for(case).as_task_graph(),
-        "approvals": [
-            {"step": a["step"], "who": a["who"], "call": a["call"]}
-            for p in run["phases"]
-            for a in p["approvals"]
-        ],
-        "phases": [
-            {"phase": p["phase"], "request": p["request"]} for p in run["phases"]
-        ],
+        "approvals": _changes(case),
+        "workflow": {
+            "id": usecase_prompt_name(case.id),
+            "inputs": _inputs(case),
+        },
     }
 
 

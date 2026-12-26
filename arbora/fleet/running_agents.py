@@ -18,7 +18,6 @@ from typing import Any
 from arbora import work_items
 from arbora.api.contracts.running_agents import ModelWait, RunningAgent
 from arbora.api.ops.engine_calls import engine_send_as_process, unavailable
-from arbora.api.ops.run_capacity import RUN_CELL_ID
 from arbora.core.all_pages import all_pages, all_pages_now
 from arbora.core.capacity_leases import held_amount
 from arbora.core.model_registry import model_entries
@@ -37,6 +36,8 @@ from arbora.security.session import use_session
 __all__ = ["RUNNING_STATUSES", "EngineRunningAgents"]
 
 _PAGE = 100
+#: The capacity cell of a tenant whose leases name a run.
+RUN_CELL_ID = "run:agents"
 
 
 def _declared(metadata: Mapping[str, Any], key: str) -> dict[str, Any] | None:

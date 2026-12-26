@@ -12,13 +12,10 @@ from arbora.api.invoke.screening import (
     screen_settings,
 )
 from arbora.api.ops.plan_fleet_steps import (
-    _REFUSED_STEP_CODES,
     _RUN_TOOLS,
-    FOREACH_SOURCE_ARGUMENT,
     FleetStepTools,
     _fleet_calls,
     _plan_calls,
-    _step_toolsets,
     governed_tool_caller,
 )
 from arbora.core.run_bounds import RunBounds, within_bounds
@@ -30,21 +27,14 @@ from arbora.core.tool_work import current_tool_work
 def _task_call(task: Mapping[str, Any]) -> Any:
     """The harness ``ToolStep`` of a typed tool task, or ``None`` for a prompt step.
 
-    The engine's canonical call maps one to one. A foreach step shows the
-    harness one step that binds only the source array; the per-item template
-    stays in :class:`FleetStepTools`, because the harness resolves ``$ref``
-    values itself and an ``item.`` reference is not one of its bindings.
+    The engine's canonical call maps one to one, with its bindings.
     """
     from meristem.graph import ToolStep
 
     call = task.get("call")
     if not isinstance(call, Mapping):
         return None
-    foreach = task.get("foreach")
-    if isinstance(foreach, Mapping):
-        arguments: Any = {FOREACH_SOURCE_ARGUMENT: dict(foreach["source"])}
-    else:
-        arguments = call.get("arguments") or {}
+    arguments = call.get("arguments") or {}
     return ToolStep(server=call["server"], tool=call["tool"], arguments=arguments)
 
 
@@ -106,7 +96,7 @@ def _reply_steps(
 ) -> list[dict[str, Any]]:
     """Each tool step in declaration order, from the harness record and the ledger.
 
-    Arbora computes none of the values (ARBORA-RELEASE-R003.4.8, R003.4.16):
+    Arbora computes none of the values (ARBORA-RELEASE-R003.4.8):
     arguments, outcome and result come from the harness record, the key and
     the audit reference from the pipeline call. Secrets are masked.
     """
@@ -119,19 +109,6 @@ def _reply_steps(
     ]
 
 
-def _step_evidence(
-    task: Mapping[str, Any], entries: list[Any], screen: ScreenSettings
-) -> dict[str, Any]:
-    """The pipeline half of a step reply: per-item entries, or the one call's key."""
-    if isinstance(task.get("foreach"), Mapping):
-        return {"items": [_reply_item(entry, screen) for entry in entries]}
-    first = entries[0] if entries else {}
-    return {
-        "idempotency_key": first.get("idempotency_key"),
-        "audit_ref": first.get("audit_ref"),
-    }
-
-
 def _reply_step(
     task: Mapping[str, Any],
     record: Mapping[str, Any] | None,
@@ -139,7 +116,9 @@ def _reply_step(
     screen: ScreenSettings,
 ) -> dict[str, Any]:
     record = record or {}
-    entries = [e for e in ledger if e["task_id"] == task["task_id"]]
+    first: Mapping[str, Any] = next(
+        (e for e in ledger if e["task_id"] == task["task_id"]), {}
+    )
     reason = record.get("error") or (None if record else "not_started")
     step: dict[str, Any] = {
         "task_id": task["task_id"],
@@ -147,31 +126,12 @@ def _reply_step(
         "outcome": record.get("outcome") or "refused",
         "failure_reason": _redacted(reason, screen),
         "result": _redacted(record.get("result"), screen),
-        **_step_evidence(task, entries, screen),
+        "idempotency_key": first.get("idempotency_key"),
+        "audit_ref": first.get("audit_ref"),
     }
     if record.get("reference"):
         step["failed_reference"] = record["reference"]
     return step
-
-
-def _reply_item(entry: Mapping[str, Any], screen: ScreenSettings) -> dict[str, Any]:
-    code = entry.get("error")
-    outcome = (
-        "ok"
-        if entry.get("ok")
-        else "refused"
-        if code in _REFUSED_STEP_CODES
-        else "failed"
-    )
-    return {
-        "index": entry.get("item_index"),
-        "resolved_arguments": _redacted(entry.get("arguments"), screen),
-        "outcome": outcome,
-        "failure_reason": code,
-        "result": _redacted(entry.get("result"), screen),
-        "idempotency_key": entry.get("idempotency_key"),
-        "audit_ref": entry.get("audit_ref"),
-    }
 
 
 def _bind_run_tools(plan: Mapping[str, Any], fleet: FleetStepTools | None) -> Any:
@@ -181,12 +141,6 @@ def _bind_run_tools(plan: Mapping[str, Any], fleet: FleetStepTools | None) -> An
             "UNAVAILABLE", {"reason": "no governed tool caller is bound"}
         )
     return _RUN_TOOLS.set(fleet)
-
-
-def _host_ports(context: Any) -> Any:
-    """The host's ``HostPorts`` for a run this operation starts, or ``None`` unbound."""
-    slot = context.services.get("run_ports")
-    return None if slot is None else slot.current()
 
 
 def _run_request(plan: Mapping[str, Any], run_id: str, ports: Any) -> Any:
@@ -222,15 +176,14 @@ def _ports_with_caller(plan: Mapping[str, Any], ports: Any) -> Any:
 def _harness_plan(
     plan: Mapping[str, Any],
     model: Any,
-    fleet: FleetStepTools | None,
     prompts: Mapping[str, str] | None,
 ) -> Any:
     """The run plan: a process plan resolves its prompt texts, any other maps one to one."""
     if prompts is None:
-        return run_plan_for(plan, model, _step_toolsets(fleet))
+        return run_plan_for(plan, model)
     from arbora.api.domain.processes.run_plan import map_process_plan
 
-    return map_process_plan(plan, prompts, model=model, toolsets=_step_toolsets(fleet))
+    return map_process_plan(plan, prompts, model=model)
 
 
 async def _drain_run(
@@ -254,7 +207,7 @@ async def _drain_run(
     tasks: dict[str, dict[str, Any]] = {}
     started: list[str] = []
     terminal: dict[str, Any] = {}
-    run_plan = within_bounds(_harness_plan(plan, model, fleet, prompts), config)
+    run_plan = within_bounds(_harness_plan(plan, model, prompts), config)
     async for event in iterate_run(request, {}, plan=run_plan):
         kind, task_id = event.get("type"), event.get("task_id")
         if kind == "task_started" and task_id:

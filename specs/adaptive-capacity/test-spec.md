@@ -59,7 +59,7 @@ Property tests should generate outcome sequences and assert `floor <= effective 
 - `ARBORA-CAPACITY-R752.5`: `tests/mcp_server/test_task_plan_settings.py::test_a_plan_runs_no_more_steps_at_once_than_its_model_has_places`
 - `ARBORA-CAPACITY-R752.6`: `tests/fleet/test_model_places.py::test_two_processes_wait_in_one_line` (planned)
 - `ARBORA-CAPACITY-R752.7`: `tests/core/test_run_bounds.py::test_a_plan_has_no_fixed_number_of_steps`
-- `ARBORA-CAPACITY-R752.8`: `tests/api/test_plan_run_ops.py::test_a_large_plan_runs_in_parts` (planned)
+- `ARBORA-CAPACITY-R752.8`: `tests/api/test_task_plans.py::test_a_large_plan_runs_in_parts` (planned)
 - `ARBORA-CAPACITY-R752.9`: `tests/test_real_boot_many_runs.py::test_the_runs_do_not_wait_for_each_other`
 - `ARBORA-CAPACITY-R750.755`: `tests/fleet/scaling/test_resource_reservation.py::test_transport_fails_closed` (the transports fail closed on an unsupported client or a missing advertisement)
 ## Owner rows filed for the 3.3.7 seams

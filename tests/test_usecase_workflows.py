@@ -13,9 +13,10 @@ from medulla import EngineResponseError
 from arbora.api.domain.agent_host.agent_refusal import AgentStartRefused
 from arbora.core.run_graph import RunGraph
 from arbora.mcp_server.process_send import require_own
+from arbora.usecase.catalogue import catalogue_from_document
 from arbora.usecase.run_graphs import UsecaseGraphs
 from arbora.usecase.workflow_records import WORKFLOW_LABEL, WorkflowRecords
-from tests.test_usecase_prompts import _catalogue
+from tests.test_usecase_prompts import _catalogue, _document
 
 pytestmark = pytest.mark.spec("ARBORA-FLEET-R099.6")
 
@@ -136,3 +137,16 @@ async def test_a_case_that_left_the_catalogue_takes_no_new_work(
     assert engine.state() == [("1", "withdrawn")]
     # The workflow of a person is not arbora's to change.
     assert engine.nodes["mine", "1", "x"]["lifecycle"] == "active"
+
+
+@pytest.mark.spec("ARBORA-FLEET-R099.9")
+def test_a_case_with_many_tools_is_served() -> None:
+    """Each agent brings its own tools, so a case has no limit of tools of its own."""
+    document = _document()
+    case = next(c for c in document["use_cases"] if c["id"] == "ticket-to-code")
+    first = next(step for step in case["steps"] if step["id"] == "ticket")
+    more = [f"look-{number}" for number in range(40)]
+    case["steps"] += [{**first, "id": name, "tool": name} for name in more]
+    catalogue = catalogue_from_document(document, upstream={})
+    graph = UsecaseGraphs(catalogue, SERVERS.get).graph(TICKET, {"which": "T-1"})
+    assert set(more) <= {step.step_id for step in graph.steps}

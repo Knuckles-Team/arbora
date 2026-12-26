@@ -181,7 +181,7 @@ async def test_run_binds_ports_and_starts_admitted_plan(
         await handle_approvals_decide(person, decision, None)  # type: ignore[arg-type]
         approved.append(grant["step_id"])
 
-    ctx.caller.session = person
+    ctx.caller.session, ctx.caller.request_id = person, "e" * 64
     ctx.services.update(
         process_wait=wait,
         fleet_gateway=SeesTheTool(),
@@ -273,3 +273,49 @@ def _plan_double(monkeypatch: pytest.MonkeyPatch) -> None:
 def _kinds(engine: Any) -> list[str]:
     """The question kind of every ``Decide`` the recording engine received."""
     return [p["request"]["question"]["kind"] for m, p in engine.sent if m == "Decide"]
+
+
+@pytest.mark.spec("ARBORA-OPS-R898.5")
+async def test_a_tool_step_of_a_stored_process_calls_its_connector(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The harness itself runs the plan here: no step has a caller but the governed one."""
+    from pydantic_ai.messages import ModelResponse, TextPart
+    from pydantic_ai.models.function import FunctionModel
+
+    from arbora.core.settings import RuntimeConfig
+    from tests.api.test_task_plans import Gateway, Invoke
+    from tests.processes import _support
+
+    def said(_messages: Any, info: Any) -> ModelResponse:
+        # A step that thinks has no tool that calls a connector.
+        assert {tool.name for tool in info.function_tools} <= {"update_plan"}
+        return ModelResponse(parts=[TextPart(content="three records")])
+
+    class Both(Gateway, _support.SeesTheTool):
+        """It decides about a call and shows the tool to the person."""
+
+    first, then = _support.PLAN["tasks"][:2]
+    plan = {**_support.PLAN, "tasks": [first, then], "output_task_id": "a1"}
+    monkeypatch.setattr(_support, "PLAN", plan)
+    declare_question_kinds(monkeypatch, "process_plan")
+    _plan_double(monkeypatch)
+    engine, invoke = _support.ProcessEngine(), Invoke()
+    monkeypatch.setattr(processes, "engine_send", engine.send)
+    ctx = context(key="run-1")
+    ctx.caller.session, ctx.caller.request_id = approver("tenant:one"), "f" * 64
+    ctx.caller.credential_kind, ctx.caller.mfa_at_ms = "oidc", None
+    leases = EngineLeases(lambda: 1_800_000_000_000)
+    host = approval_check(leases, {}, gate=no_gate).host
+    _bind_approvals(monkeypatch, ctx, host, engine)
+    ctx.services.update(
+        config=RuntimeConfig(),
+        fleet_gateway=Both(),
+        plan_step_invoke=invoke,
+        task_plan_model=FunctionModel(said),
+        process_question_schema=lambda _t, q: {"component_id": f"decide.schema.{q}"},
+    )
+    params = {"workflow_id": "wf", "version": 2, "inputs": {}}
+    done = await processes.handle_process_run(ctx, params, _OPS["process.run"])
+    assert (done["status"], done["output"]) == ("completed", "three records")
+    assert invoke.effects == [("srv", "fetch", {})]

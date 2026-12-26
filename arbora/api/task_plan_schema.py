@@ -1,6 +1,6 @@
-"""The task-plan feature-schema pin for ``agents.plan_run`` (ARBORA-RELEASE-R003.4.4).
+"""The task-plan feature-schema pin of arbora (ARBORA-RELEASE-R003.4.4).
 
-``agents.plan_run`` sends the engine a ``TaskPlan`` decision request. That
+Arbora sends the engine a ``TaskPlan`` decision request. That
 request names one feature-schema component in the Agent Library. Arbora gets
 that component from the engine package in two steps and never makes one up.
 
@@ -11,7 +11,7 @@ that component from the engine package in two steps and never makes one up.
    body to the Agent Library for every served tenant under the process
    authority (:func:`publish_at_startup`). The publish is idempotent. Arbora
    then uses the ``definition_digest`` that the engine returns as the pin. If
-   they differ, ``agents.plan_run`` stays ``UNAVAILABLE`` and the reason is
+   they differ, a plan stays ``UNAVAILABLE`` and the reason is
    logged.
 
 Publication is process lifecycle only. A request reads the published pin
@@ -34,7 +34,7 @@ from arbora.observability.boot_phases import boot_phase
 
 logger = logging.getLogger(__name__)
 
-COMPONENT_ID = "arbora.agents.plan_run.feature_schema"
+COMPONENT_ID = "arbora.task_plan.feature_schema"
 KIND = "feature_schema"
 COMPONENT_VERSION = "1.0.0"
 PURPOSE_ID = TASK_PLAN_PUBLISH_KIND
@@ -171,7 +171,7 @@ def publication(
         "content_ref": None,
         "facts": {"facts": "opaque"},
         "provenance": {"origin": "native"},
-        "summary": "Feature schema for engine-decided task plans (agents.plan_run)",
+        "summary": "Feature schema for engine-decided task plans",
         "classification": [],
         "requires": [],
         "declared_capabilities": [],
@@ -251,7 +251,7 @@ async def publish_at_startup(
     """Publish every served tenant's pin, with bounded retry and backoff.
 
     The server lifespan awaits this under the process authority. A tenant that
-    still fails is logged, and ``agents.plan_run`` refuses ``UNAVAILABLE`` for
+    still fails is logged, and a plan is refused ``UNAVAILABLE`` for
     it. Start-up continues.
     """
     published: dict[str, bool] = {}
@@ -265,7 +265,7 @@ async def publish_at_startup(
                 if attempt == attempts:
                     logger.error(
                         "task-plan schema not published for %s after %d attempts "
-                        "(%s: %s); agents.plan_run refuses UNAVAILABLE",
+                        "(%s: %s); plans are refused UNAVAILABLE",
                         tenant,
                         attempts,
                         type(exc).__name__,
@@ -494,7 +494,7 @@ def startup_pins() -> TaskPlanSchemaPins | None:
     """Build and verify the pin from the installed engine at start-up.
 
     Returns the publisher for the verified pin, or ``None`` after logging why
-    ``agents.plan_run`` stays unavailable.
+    plans stay unavailable.
     """
     try:
         committed = generate_pin()
@@ -504,7 +504,7 @@ def startup_pins() -> TaskPlanSchemaPins | None:
         reason = f"task-plan schema pin unreadable: {exc}"
     if reason is not None:
         logger.error(
-            "task-plan schema pin not bound (%s); agents.plan_run refuses UNAVAILABLE",
+            "task-plan schema pin not bound (%s); plans are refused UNAVAILABLE",
             reason,
         )
         return None

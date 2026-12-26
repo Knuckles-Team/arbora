@@ -47,8 +47,8 @@ a cause.
 ### 2. Gather evidence
 
 Record source, query, time and revision of everything you keep. Look for evidence
-against the hypothesis as well. Several independent parts can run as tasks with
-`agents.plan_run`.
+against the hypothesis as well. `agents.run` gives independent parts to
+several agents that work at the same time.
 
 ### 3. Analyse
 

@@ -1,12 +1,12 @@
-"""The use-case catalogue is served as prompts and run through the served plan operation.
+"""The use-case catalogue is served as prompts that start the run of their case.
 
 Spec: ARBORA-FLEET-R099 (rollup) with R099.1 to R099.5, R100, R127 and R128.
 Each use case of the bundled catalogue is a native fastmcp prompt named
 ``usecase/<id>`` when it can run: the native ones from the first start, each
 connector one once its connectors are admitted (and, for a case that needs the
 next release, once the running versions satisfy it); ``planned`` ones never.
-The prompt's run is the served ``agents.plan_run`` per approval phase, with
-independent steps at once and each approval arbora's own preview-then-confirm.
+A prompt starts ``agents.run`` with the workflow of its case; the run itself is proven
+in ``tests/test_usecase_workflows.py``.
 
 The tests are hermetic: the catalogue under test is bundled from the fixture
 double of the page's published document and schema (``tests/fixtures/usecase``)
@@ -19,7 +19,6 @@ import asyncio
 import hashlib
 import importlib.util
 import json
-import re
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -29,18 +28,17 @@ from fastmcp import Client, FastMCP
 from mcp.shared.exceptions import MCPError
 
 from arbora.api.invoke.pipeline import OperationRefused
+from arbora.api.ops.agents import AgentRunParams
 from arbora.usecase import (
     UsecaseCatalogue,
     UsecasePromptController,
-    compile_run,
     load_usecase_catalogue,
-    run_priority,
     serve_builtin_agents,
     step_graph_for,
-    usecase_run_plan,
 )
 from arbora.usecase.catalogue import (
     CatalogueInvalidError,
+    UsecaseCase,
     builtin_agent_prompts,
     bundle_path,
     catalogue_from_document,
@@ -48,6 +46,8 @@ from arbora.usecase.catalogue import (
     uncovered_builtin_agents,
     unknown_arbora_agents,
 )
+from arbora.usecase.prompts import build_usecase_prompt
+from arbora.usecase.run_graphs import UsecaseGraphs, render_answer_form
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "usecase"
@@ -153,6 +153,12 @@ async def _listed(mcp: FastMCP) -> set[str]:
 
 
 @pytest.mark.spec("ARBORA-FLEET-R099")
+def _start_in(text: str) -> dict[str, Any]:
+    """The parameters of the start that the text of a prompt shows."""
+    [line] = [each for each in text.splitlines() if each.startswith("{")]
+    return dict(json.loads(line))
+
+
 @pytest.mark.spec("ARBORA-FLEET-R099.1")
 async def test_a_use_case_is_a_prompt_carrying_its_whole_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -174,18 +180,26 @@ async def test_a_use_case_is_a_prompt_carrying_its_whole_run(
         assert "ticket-mcp/prompts/responder" in meta["agents"]
         assert meta["step_graph"]["stages"][0] == ["projects", "ticket"]
         assert [a["step"] for a in meta["approvals"]] == ["link"]
-        assert [p["phase"] for p in meta["phases"]] == [0, 1]
+        inputs = {"which": "the ticket number"}
+        assert meta["workflow"] == {"id": "usecase/ticket-to-code", "inputs": inputs}
         got = await client.get_prompt("usecase/ticket-to-code")
         text = _text(got)
         assert (
             "the ticket number" in text and "who approves: the person who asked" in text
         )
-        assert "code-mcp/link_project" in text and "agents.plan_run" in text
+        assert "code-mcp/link_project" in text
+        started = _start_in(text)
+        assert started["workflow"] == {
+            "id": "usecase/ticket-to-code",
+            "inputs": {"which": "<the ticket number>"},
+        }
+        # The start is a valid one of the served operation, and waits for nobody.
+        assert AgentRunParams.model_validate(started).blocking is False
         assert "One project matches." in text
         with pytest.raises(MCPError):
             await client.get_prompt("usecase/nothing")
     with pytest.raises(OperationRefused) as refused:
-        usecase_run_plan(catalogue, "nothing")
+        UsecaseGraphs(catalogue, lambda _name: None).graph("usecase/nothing", {})
     assert refused.value.code == "USECASE_UNKNOWN"
 
 
@@ -382,41 +396,23 @@ def test_the_catalogue_is_one_pinned_versioned_schema_and_the_old_form_is_gone(
     assert invalid.value.code == "CATALOGUE_INVALID"
 
 
+def _changes_told(case: UsecaseCase) -> list[dict[str, Any]]:
+    meta = build_usecase_prompt(case).meta
+    assert meta is not None
+    return list(meta["team.knuckles/usecase"]["approvals"])
+
+
 @pytest.mark.spec("ARBORA-FLEET-R100")
-def test_a_case_compiles_to_parallel_phases_with_approvals_outside_the_plan(
+def test_a_case_names_its_parallel_steps_and_its_changes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    catalogue = _catalogue(tmp_path, monkeypatch)
-    case = catalogue.case("ticket-to-code")
+    case = _catalogue(tmp_path, monkeypatch).case("ticket-to-code")
     graph = step_graph_for(case)
     assert graph.stages == (("projects", "ticket"), ("match",), ("link",), ("report",))
     assert graph.width == 2 and graph.critical_path_length == 4
-    assert run_priority(case, graph) == graph.critical_path_length
-    run = compile_run(case)
-    assert run["inputs"] == [
-        {
-            "step": "which",
-            "label": "which",
-            "from": "person",
-            "ref": "the ticket number",
-        }
-    ]
-    first, second = run["phases"]
-    tasks = {t["task_id"]: t for t in first["request"]["plan"]["tasks"]}
-    assert tasks["ticket"]["depends_on"] == [] and tasks["projects"]["depends_on"] == []
-    assert sorted(tasks["match"]["depends_on"]) == ["projects", "ticket"]
-    assert first["request"]["plan"]["max_concurrency"] == 2
-    assert first["approvals"] == []
-    # The change is never a task: it is a handoff that arbora previews.
-    assert "link" not in tasks
-    assert [a["call"] for a in second["approvals"]] == [
-        {"op": "fleet.call", "server": "code-mcp", "tool": "link_project", "agent": ""}
-    ]
-    assert {"server": "code-mcp", "tool": "link_project"} not in (
-        first["request"]["fleet_tools"] + second["request"]["fleet_tools"]
-    )
-    final = second["request"]["plan"]["tasks"][-1]
-    assert final["task_id"] == "answer" and "One project matches." in final["prompt"]
+    changes = [(c["step"], c["call"], c["who"]) for c in _changes_told(case)]
+    assert changes == [("link", "code-mcp/link_project", "the person who asked")]
+    assert "One project matches." in render_answer_form(case)
 
 
 @pytest.mark.spec("ARBORA-FLEET-R100")
@@ -433,185 +429,15 @@ def test_a_broken_graph_is_refused_before_anything_runs() -> None:
     assert unknown.value.code == "TASK_GRAPH_DEPENDENCY_UNKNOWN"
 
 
-# ---- the proof: onboarding, one prompt, one whole run ---------------------------------
-
-TENANT = "tenant-a"
-
-
-class _Pipeline:
-    """The invoke pipeline's effect journal for governed ``fleet.call`` steps."""
-
-    def __init__(self) -> None:
-        self.effects: list[tuple[str, str]] = []
-        self.journal: dict[str, Any] = {}
-
-    async def __call__(self, op_id: str, params: Any, caller: Any, key: str) -> Any:
-        from arbora.security.operation_result import OpResult
-
-        assert op_id == "fleet.call"
-        if key not in self.journal:
-            self.effects.append((params["server"], params["tool"]))
-            self.journal[key] = {"value": {"tool": params["tool"], "ok": True}}
-        return OpResult(value=self.journal[key])
-
-
-def _scripted_agents(started: list[str], both_started: asyncio.Event) -> Any:
-    """The recorded model: each step calls its named tool once, then answers.
-
-    The two steps that wait for nothing meet at a barrier inside the model call:
-    a run that did not start them together never leaves it.
-    """
-    from pydantic_ai.messages import (
-        ModelResponse,
-        TextPart,
-        ToolCallPart,
-        ToolReturnPart,
-    )
-    from pydantic_ai.models.function import FunctionModel
-
-    async def respond(messages: Any, info: Any) -> ModelResponse:
-        parts = [p for m in messages for p in getattr(m, "parts", ())]
-        prompt = str(next(p.content for p in parts if p.part_kind == "user-prompt"))
-        match = re.search(r"Use the tool (\S+)/(\S+)\.", prompt)
-        if not match or any(isinstance(p, ToolReturnPart) for p in parts):
-            return ModelResponse(parts=[TextPart(content="done")])
-        if match[2] in ("get_ticket", "list_projects"):
-            started.append(match[2])
-            if len(started) == 2:
-                both_started.set()
-            await asyncio.wait_for(both_started.wait(), timeout=10)
-        args: dict[str, Any] = {
-            "server": match[1],
-            "tool": match[2],
-            "arguments": {},
-        }
-        return ModelResponse(parts=[ToolCallPart("fleet_call", args)])
-
-    return FunctionModel(respond)
-
-
-async def _run_phase(
-    request: dict[str, Any], model: Any, pipeline: _Pipeline
-) -> dict[str, Any]:
-    from arbora.api.ops import plans
-    from tests._eg_fakes import service_session
-    from tests.api.test_plan_run_ops import (
-        FakeEngine,
-        FakeGateway,
-        RecordingModel,
-        _context,
-    )
-
-    context = _context(FakeEngine(), RecordingModel())
-    context.services["task_plan_model"] = model
-    context.services["fleet_gateway"] = FakeGateway()
-    context.services["plan_step_invoke"] = pipeline
-    context.caller = SimpleNamespace(
-        session=service_session(TENANT, "graph"),
-        principal="user:alice",
-        tenant=TENANT,
-        effective_scopes=frozenset(),
-        request_id=("b" * 63) + str(len(pipeline.effects)),
-    )
-    context.service_identity = False
-    context.owner = "user:alice"
-    context.registry_digest = ""
-    (op,) = plans.operations()
-    result = await plans.handle_plan_run(context, dict(request), op)
-    return result["value"]["run"]
-
-
-@pytest.mark.spec("ARBORA-FLEET-R099.3")
 @pytest.mark.spec("ARBORA-FLEET-R100")
-async def test_one_whole_run_over_a_fixture_fleet_with_parallel_steps_and_an_approval(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # The invoke test helpers import each other by their short names.
-    monkeypatch.syspath_prepend(str(Path(__file__).parent / "api"))
-    from test_invoke_contract import operation, setup_services
-    from test_invoke_contract import run as invoke_run
-    from test_invoke_governance import fleet_decision
-
-    from arbora.api.registry import Effect
-
-    catalogue = _catalogue(tmp_path, monkeypatch)
-    fleet = _Fleet()
-    mcp = FastMCP("usecase")
-    controller = fleet.controller(mcp, catalogue)
-    controller.refresh()
-
-    # Before: only the native case. After onboarding the two fixture connectors: the case.
-    assert await _listed(mcp) == {"usecase/native-check"}
-    fleet.admitted = {"ticket-mcp", "code-mcp"}
-    fleet.versions = {"ticket-mcp": "1.0.0", "code-mcp": "1.0.0"}
-    assert (await controller.refresh_and_notify()).added == ("ticket-to-code",)
-    assert "usecase/ticket-to-code" in await _listed(mcp)
-
-    async with Client(mcp) as client:
-        prompt = await client.get_prompt("usecase/ticket-to-code")
-    phases = prompt.meta["team.knuckles/usecase"]["phases"]
-    assert [p["phase"] for p in phases] == [0, 1]
-
-    started: list[str] = []
-    model = _scripted_agents(started, asyncio.Event())
-    pipeline = _Pipeline()
-
-    # Phase 0: the ticket and the projects are read at the same time, then matched.
-    first = await _run_phase(phases[0]["request"], model, pipeline)
-    assert first["status"] == "completed"
-    assert sorted(started) == ["get_ticket", "list_projects"]
-    assert sorted(pipeline.effects) == [
-        ("code-mcp", "list_projects"),
-        ("ticket-mcp", "get_ticket"),
-    ]
-
-    # The approval: the change waits for arbora's own preview-then-confirm.
-    async def decide(op: Any, params: Any, supplied: Any) -> Any:
-        return fleet_decision(effect=Effect.WRITE)
-
-    services, runtime, _, _, _ = setup_services(
-        operation(id="fleet.call"), fleet_effect=decide
-    )
-    preview = await asyncio.to_thread(
-        invoke_run,
-        services,
-        op_id="fleet.call",
-        idempotency_key="link-1",
-        require_plan=True,
-    )
-    assert preview.code == "CONFIRMATION_REQUIRED" and not runtime.calls
-    executed = await asyncio.to_thread(
-        invoke_run,
-        services,
-        op_id="fleet.call",
-        plan_ref=preview.details["plan_ref"],
-        require_plan=True,
-    )
-    assert executed.code == "OK" and len(runtime.calls) == 1
-
-    # Phase 1 runs only after that: the closing step answers in the catalogue's form.
-    second = await _run_phase(phases[1]["request"], model, pipeline)
-    assert second["status"] == "completed"
-    assert second["output"] == "done" and second["started_order"][-1] == "answer"
-    assert ("code-mcp", "link_project") not in pipeline.effects
-
-    # Removing a connector withdraws the prompt.
-    fleet.admitted.remove("code-mcp")
-    assert (await controller.refresh_and_notify()).withdrawn == ("ticket-to-code",)
-    assert "usecase/ticket-to-code" not in await _listed(mcp)
-
-
-@pytest.mark.spec("ARBORA-FLEET-R100")
-def test_a_change_made_by_a_served_operation_is_an_approval_handoff() -> None:
+def test_a_change_made_by_a_served_operation_is_named_as_a_change() -> None:
     document = _document()
     step = document["use_cases"][1]["steps"][4]
     step.update(operation={"id": "work.items.create"})
     step.pop("connector"), step.pop("tool")
-    catalogue = catalogue_from_document(document, upstream={})
-    run = compile_run(catalogue.case("ticket-to-code"))
-    (approval,) = run["phases"][1]["approvals"]
-    assert approval["call"] == {"op": "work.items.create", "agent": ""}
-    assert run["phases"][1]["request"]["fleet_tools"] == []
+    case = catalogue_from_document(document, upstream={}).case("ticket-to-code")
+    (change,) = _changes_told(case)
+    assert change["call"] == "`work.items.create`"
 
 
 @pytest.mark.spec("ARBORA-FLEET-R099.5")
@@ -648,7 +474,6 @@ def test_the_admitted_set_holds_only_engine_admitted_connectors(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A registered server the engine never admitted is mountable, not admitted."""
-    import asyncio
     from dataclasses import replace
 
     from arbora.fleet.multiplexer import MCPMultiplexer

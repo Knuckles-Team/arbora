@@ -105,10 +105,7 @@ def test_every_agent_definition_owns_a_prompt_document() -> None:
         assert document["identity"]["role"] and document["identity"]["goal"]
         directive = document["instructions"]["core_directive"]
         assert directive.strip()
-        assert any(
-            tool in directive
-            for tool in ("`ask`", "`find`", "`act`", "`agents.plan_run`")
-        )
+        assert any(tool in directive for tool in ("`ask`", "`find`", "`act`"))
         assert document["serves"] == f"Agent:{spec.agent_id}"
 
     # A catalog agent whose prompt document is missing fails the import check.

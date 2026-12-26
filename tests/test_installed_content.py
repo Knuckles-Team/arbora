@@ -239,7 +239,6 @@ EXPECTED_GROUPS = {
     "cross-connector-proof": 3,
     "competency-question": 10,
     "cmdb-trm": 10,
-    "delegation": 5,
     "system-prompt": 1,
 }
 
@@ -255,10 +254,9 @@ def test_arbora_prompts_are_data_with_title_tags_and_meta() -> None:
         assert doc["identity"]["goal"], path.name
         assert {"prompt", topic} <= set(doc["tags"]), path.name
         directive = doc["instructions"]["core_directive"]
-        assert any(
-            tool in directive
-            for tool in ("`ask`", "`find`", "`act`", "`agents.plan_run`")
-        ), path.name
+        assert any(tool in directive for tool in ("`ask`", "`find`", "`act`")), (
+            path.name
+        )
     assert counts == EXPECTED_GROUPS
 
 

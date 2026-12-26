@@ -428,7 +428,7 @@ def _with_task_plan_schema(
     start-up callable is the process-lifecycle publisher: the server lifespan
     awaits it under the process authority for every served tenant. No request
     binding can reach it, so a request never borrows the process authority.
-    Until a tenant is published, ``agents.plan_run`` refuses ``UNAVAILABLE``.
+    Until a tenant is published, a question for a plan is refused ``UNAVAILABLE``.
     """
     if bindings is None or "task_plan_schema_pins" in bindings:
         return bindings, None

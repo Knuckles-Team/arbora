@@ -2,7 +2,7 @@
 
 ``agents.certify`` is the one door of a certification run: it needs the scope
 ``admin:decision-eval`` (the engine scope of ``DecisionEval``) and never shares the normal invocation path
-(``agents.run``, ``agents.plan_run``), which only admit a skill whose current attestation
+(``agents.run``), which only admits a skill whose current attestation
 the gate of ``arbora/api/invoke/certification_gate.py`` finds. The engine decides: it
 validates the typed ``LocalCertificationRequest`` (``MEDULLA-DECISION-ENGINE-R142.100``)
 and stores the attestation. Arbora stamps the verified tenant and the idempotency key and

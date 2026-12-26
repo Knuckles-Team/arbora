@@ -194,7 +194,7 @@ async def require_run_attestation(
 ) -> None:
     """Gate one run on the current attestation of each of its atomic skills.
 
-    Runs before any run effect of ``agents.run`` and ``agents.plan_run``
+    Runs before any run effect of ``agents.run``
     (ARBORA-OPS-R872). The skills come from the graph: the definition nodes of the run's
     named ``agents`` and ``workflow`` (see :func:`definition_skills`). What the caller
     declares only adds to that set, so declaring none never skips the gate. A run that

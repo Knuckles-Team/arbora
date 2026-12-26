@@ -21,20 +21,15 @@ from pydantic_ai.messages import ModelResponse, TextPart
 from pydantic_ai.models.function import FunctionModel
 from pydantic_ai.usage import RequestUsage
 
-from arbora import agent_runs, current_plan_publication, work_items
+from arbora import agent_runs
 from arbora.api.contracts.agent_control_contracts import AgentExecutionRequest
 from arbora.api.domain.agent_host.host_port_adapters import (
     HostPortsSlot,
 )
 from arbora.api.domain.mcp_server import task_plan_runtime
-from arbora.api.ops import plans
-from arbora.api.ops.ports import PORTS_BINDING, OperationPorts
 from arbora.api.registry import Effect, Registry
 from arbora.mcp_server import task_plan
-from arbora.mcp_server.operation_ports import ServedRunSettings
-from arbora.security.actor_context import ActorContext, ActorType, SessionUse
 from arbora.security.run_rights import run_session
-from arbora.security.session import GraphSession
 from tests._checked_agent import checked_agent
 from tests.api.test_invoke_contract import operation
 from tests.mcp_server import test_task_plan as fixtures
@@ -211,110 +206,6 @@ async def test_registered_provider_executes_only_durable_plan(chain):
     assert payload["fencing_token"] == CLAIM["fencing_token"]
     assert "actual user question" in repr(calls[0][0])
     assert "fencing_token" not in repr(calls)
-
-
-@pytest.mark.asyncio
-async def test_native_plan_helper_wires_real_publication_and_owner_scopes(
-    chain, monkeypatch
-):
-    """Exercise the served helper through canonical publication and scopes."""
-    host, state, _ = chain
-    principal = fixtures.caller(
-        effective_scopes=frozenset({"kg:write", "query:decide"})
-    )
-    session = GraphSession(
-        actor=ActorContext(
-            actor_id=principal.principal,
-            actor_type=ActorType.HUMAN,
-            tenant_id=principal.tenant,
-            authenticated=True,
-            used_by=SessionUse.REQUEST,
-        ),
-        tenant=principal.tenant,
-        graph="owner-graph",
-        scopes=principal.effective_scopes,
-        audience="arbora",
-        policy_version=principal.policy_revision,
-    )
-    caller = replace(principal, request_id="request:native-helper", session=session)
-    claim = {
-        **CLAIM,
-        "tenant": session.tenant,
-        "work_item_id": "work",
-        "lease_expires_at_ms": 2**63 - 1,
-    }
-    admission = plans._NativePlanAdmission(
-        item_id="work",
-        run_id="run",
-        lease=plans.WorkItemLease(
-            run_id="run",
-            worker_id=claim["lease_holder_ref"],
-            lease_epoch=4,
-            fencing_token=938491,
-        ),
-        claim=claim,
-        context_id="a2a-context-" + "a" * 64,
-        owner_graph="owner-graph",
-    )
-    work_engine = SimpleNamespace(graph_name="owner-graph")
-    context = SimpleNamespace(
-        caller=caller,
-        services={
-            "task_plan_config": host.task_plan_config,
-            "task_plan_work_engine": work_engine,
-            "task_plan_model": object(),
-            PORTS_BINDING: OperationPorts(
-                work_items=work_items,
-                run_settings=ServedRunSettings(),
-                plan_publication=current_plan_publication,
-            ),
-            "config": host.services.config,
-        },
-        operation_services=host.services,
-    )
-    plan = {
-        **PROPOSAL,
-        "max_concurrency": 2,
-        "max_steps": 4,
-        "plan_digest": "digest",
-        "input_digest": "input",
-        "policy_digest": "policy",
-        "policy_revision": "1",
-        "total_tasks": 1,
-    }
-    parsed = plans.PlanRunParams.model_validate({"plan": PROPOSAL})
-    _, eg = task_plan_runtime._contracts()
-
-    async def execute(*_args, **_kwargs):
-        owner = agent_runs.current_native_run(
-            SimpleNamespace(run_id="run", metadata={"session": session})
-        )
-        assert owner is not None
-        assert owner.work_item_id == "work"
-        assert owner.owner_graph == "owner-graph"
-        return {
-            "status": "completed",
-            "error": None,
-            "output": "done",
-            "started_order": ["answer"],
-            "tasks": {"answer": {"status": "completed", "output": "done"}},
-            "fleet_calls": [],
-        }
-
-    monkeypatch.setattr(plans, "execute_task_plan", execute)
-    monkeypatch.setattr(
-        plans,
-        "import_module",
-        lambda name: eg if name == "medulla.generated.coordination" else None,
-    )
-    published, run = await plans._publish_and_execute_native_plan(
-        context, admission, plan, PROPOSAL, parsed
-    )
-    assert published == plan
-    assert run["status"] == "completed"
-    assert len(state["published"]) == 1
-    assert state["published"][0]["snapshot"]["run_id"] == "run"
-    assert state["published"][0]["snapshot"]["task_plan"] == plan
 
 
 @pytest.mark.asyncio
