@@ -13,7 +13,7 @@ import os
 import shutil
 import subprocess
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 from typing import Any, cast
@@ -27,6 +27,7 @@ from tests.access.test_approval_decision_real_engine import (
     Runtime,
     _prepare,
     enter_people,
+    restore_operators,
 )
 from tests.scenarios import test_use_cases as cases
 from tests.scenarios._use_case_fleet import CapturedFleet, pack_index, with_agent
@@ -72,10 +73,17 @@ def _steered(port: int, orders: Path) -> Iterator[None]:
         real_boot._kill(model)
 
 
+def _logs(folder: Path) -> str:
+    """What every arbora process of the stack wrote."""
+    logs = sorted(folder.glob("arbora*.log"))
+    return "\n".join(log.read_text(errors="replace") for log in logs)
+
+
 @contextmanager
 def _served(
     tmp_path: Path,
     model: Callable[[int, Path], AbstractContextManager[None]] = _steered,
+    people: Sequence[str] = (OWNER, AGENT),
 ) -> Iterator[tuple[Any, CapturedFleet, Any]]:
     """A person before a served arbora with two released connectors and a steered model."""
     (tmp_path / "seed").write_text("first")
@@ -88,7 +96,8 @@ def _served(
         held["issuer"] = setup["issuer"]
         fleet.before_serve(setup)
         asyncio.run(_prepare(Runtime(setup), setup["signer_key"]))
-        asyncio.run(enter_people(Runtime(setup), OWNER, AGENT))
+        asyncio.run(enter_people(Runtime(setup), *people))
+        asyncio.run(restore_operators(Runtime(setup)))
 
     try:
         with (
@@ -104,7 +113,7 @@ def _served(
                 yield cases._Person(stack, held["issuer"]), fleet, stack
             finally:
                 if kept := os.environ.get("USE_CASE_SERVER_LOG"):
-                    Path(kept).write_text(stack["log_path"].read_text(errors="replace"))
+                    Path(kept).write_text(_logs(stack["log_path"].parent))
     finally:
         fleet.stop()
 

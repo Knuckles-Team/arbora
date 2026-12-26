@@ -101,8 +101,12 @@ endpoint, its position in the line and how long it waits. The metrics
 
 `agents.tasks.pause` and `agents.tasks.resume` hold and release a running agent the
 caller owns. The pause is written into the run's durable WorkItem record, so every
-replica sees it. The pause ends with the run: when the arbora process that works on the run
-stops, the run ends within about two minutes as failed (`RUN_INTERRUPTED`).
+replica sees it, and `agents.tasks.cancel` reaches a run in any replica too. A paused run
+is still paused after a restart of arbora, and a resume goes on with the steps that are left.
+
+An administrator (`ops:admin`) can stop, pause and resume the run of another person. They
+see only its state, and the run never works with their rights. So a paused run that no
+arbora process holds any more is resumed only by its own person.
 
 - A paused agent finishes the model request in flight, then waits before asking for its
   next model slot. It holds no slot while paused, so other runs use it.

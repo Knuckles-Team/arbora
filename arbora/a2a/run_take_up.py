@@ -100,7 +100,8 @@ def _is_over(item: Mapping[str, Any], now_ms: int) -> bool:
 
 async def go_on_after_restart(authority: Any, item_id: str, *, session: Any) -> None:
     """Take up the first run of a tree that was resumed, when no process works on it."""
-    item = await _free(authority, item_id, _was_left_in_pause)
+    free = await _free(authority, item_id, _was_left_in_pause)
+    item = _if_own(authority, free, session)
     if item is not None:
         logger.warning("run %s goes on after a restart in its pause", item_id)
         await _begin_anew(authority, item, session)
@@ -155,6 +156,13 @@ async def _free(
         if left_ms <= 0:
             return item
         await asyncio.sleep(min(_LOOK_S, left_ms / 1000))
+
+
+def _if_own(
+    authority: Any, item: Mapping[str, Any] | None, session: Any
+) -> Mapping[str, Any] | None:
+    """The run for its own person only: it never works with an administrator's rights."""
+    return item if authority._owned(item, authority._owner_ref(session)) else None
 
 
 async def _begin_anew(authority: Any, item: Mapping[str, Any], session: Any) -> Any:

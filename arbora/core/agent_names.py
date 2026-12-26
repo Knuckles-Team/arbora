@@ -34,6 +34,8 @@ TOOL_REQUIRED_SCOPES: Mapping[str, frozenset[str]] = MappingProxyType(
 )
 #: The right to work on one's own tasks: to start a run, answer it, and stop it.
 OWN_WORK_SCOPE = "work:write"
+#: The right to stop, pause and resume the runs of everybody.
+EVERY_RUN_SCOPE = "ops:admin"
 _OWN_WORK = frozenset({OWN_WORK_SCOPE, "work:submit"})
 #: The scopes every agent run needs, whatever its agent: it reads, and it submits and
 #: changes the person's own work items. A caller who lacks one cannot start a run.

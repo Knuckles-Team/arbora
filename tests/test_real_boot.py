@@ -200,6 +200,16 @@ def require_this_arbora(log: str, starts: int = 1) -> None:
     assert folders == [str(tree_under_test())] * starts, folders
 
 
+def _is_serving(url: str, process: subprocess.Popen[Any]) -> bool:
+    import httpx
+
+    assert process.poll() is None, "arbora exited during its start"
+    try:
+        return httpx.get(f"{url}/health/ready", timeout=5).status_code == 200
+    except httpx.HTTPError:
+        return False
+
+
 def _arbora_entry(bindir: str) -> tuple[str, ...]:
     entry = shutil.which("arbora", path=bindir)
     installed = (entry,) if entry else (sys.executable, "-m", "arbora.mcp_server")
@@ -1501,7 +1511,35 @@ def _do_booted_stack(
             log = gos_log_path.read_text(errors="replace")
             require_this_arbora(log, len(starts))
 
+        def second_arbora() -> str:
+            """Another arbora process on the same engine, as a second replica; its address."""
+            other, log_path = _free_port(), root / "arbora-2.log"
+            url = f"http://127.0.0.1:{other}"
+            command = [
+                str(other) if one == str(port) else one for one in arbora_command
+            ]
+            home = root / "second"
+            folders = ("XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "HOME")
+            own = {name: str(home / name.lower()) for name in folders}
+            for folder in own.values():
+                Path(folder).mkdir(parents=True, mode=0o700)
+            with log_path.open("wb") as log:
+                second = subprocess.Popen(
+                    command, env={**gos_env, **own}, stdout=log, stderr=log
+                )
+            # Not the last one: that is the process which ``restart_arbora`` replaces.
+            processes.insert(1, second)
+            _wait(
+                partial(_is_serving, url, second),
+                timeout=BOOT_TIMEOUT_S,
+                what="the second arbora",
+                logs=lambda: log_path.read_text(errors="replace")[-8000:],
+            )
+            require_this_arbora(log_path.read_text(errors="replace"))
+            return url
+
         booted = {
+            "second_arbora": second_arbora,
             "diagnostics": diagnostics,
             "model_requests": model_requests,
             "restart_engine": restart_engine,

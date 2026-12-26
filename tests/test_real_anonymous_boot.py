@@ -187,10 +187,25 @@ def anonymous_boot(root, *, servers=MappingProxyType({}), **settings):
             _terminate(processes.pop())
             serve_arbora("arbora-again")
 
+        def second_arbora(**changed):
+            """Another arbora process of the same local person; its address and secret."""
+            port = _free_port()
+            other = [
+                str(port) if one == str(ports["arbora"]) else one for one in command
+            ]
+            server = start("arbora-second", other, {**env, **changed})
+            # Not the last one: that is the process which ``restart_arbora`` replaces.
+            processes.insert(1, processes.pop())
+            _wait(lambda: ready(port, server), timeout=180, what="the second arbora")
+            return f"http://127.0.0.1:{port}", local_secret(port)
+
+        def local_secret(port):
+            folder = root / "xdg-data" / "arbora" / "access"
+            return (folder / f"secret-{port}").read_text().strip()
+
         serve_arbora("arbora")
         # The local person proves who they are with the secret that only this user can read.
-        kept = root / "xdg-data" / "arbora" / "access" / f"secret-{ports['arbora']}"
-        secret = kept.read_text().strip()
+        secret = local_secret(ports["arbora"])
         yield {
             "url": base_url,
             "secret": secret,
@@ -200,6 +215,7 @@ def anonymous_boot(root, *, servers=MappingProxyType({}), **settings):
             "root": root,
             "engine_addr": f"127.0.0.1:{ports['engine']}",
             "restart_arbora": restart_arbora,
+            "second_arbora": second_arbora,
         }
     finally:
         for process in reversed(processes):

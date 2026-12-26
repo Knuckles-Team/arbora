@@ -68,6 +68,37 @@ def test_the_run_of_somebody_else_is_not_there() -> None:
     assert door.row == before
 
 
+@pytest.mark.spec("ARBORA-CAPACITY-R756.6")
+def test_an_administrator_writes_the_notes_on_the_run_of_anybody() -> None:
+    door = Door({**ME, "principal": "person:two"})
+    notes = RunNotes(
+        door, submitter=ME["principal"], tenant=ME["tenant"], everybody=True
+    )
+    with use_session(WHO):
+        assert work_items.write_pause(notes, "run", paused=True)
+    assert work_items.paused_at(door.row) is not None
+    door.row["submitter"] = {"principal": "person:two", "tenant": "another"}
+    assert notes.get(tenant=ME["tenant"], work_item_id="run") is None
+    # An item that nobody submitted is no run of a person.
+    del door.row["submitter"]
+    assert notes.get(tenant=ME["tenant"], work_item_id="run") is None
+
+
+@pytest.mark.spec("ARBORA-CAPACITY-R756.6")
+def test_only_a_request_of_an_administrator_controls_every_run() -> None:
+    from dataclasses import replace
+
+    from arbora.run_origin import controls_every_run
+    from arbora.security.actor_context import SessionUse
+
+    assert not controls_every_run(WHO)
+    administrator = WHO.with_scopes("ops:admin")
+    asks = replace(administrator.actor, used_by=SessionUse.REQUEST)
+    runs = replace(administrator.actor, used_by=SessionUse.RUN)
+    assert controls_every_run(replace(administrator, actor=asks))
+    assert not controls_every_run(replace(administrator, actor=runs))
+
+
 def test_a_note_changes_nothing_else_in_the_record() -> None:
     door = Door(ME)
     with pytest.raises(RunWorkerRefused, match="RUN_RECORD_PROTECTED"):

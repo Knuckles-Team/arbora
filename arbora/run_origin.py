@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any
 
+from arbora.core.agent_names import EVERY_RUN_SCOPE
 from arbora.security.actor_context import SessionUse
 from arbora.security.session import GraphSession, resolve_session
 
@@ -105,6 +106,15 @@ def acts_in_run(session: Any) -> bool:
     actor = getattr(session, "actor", None)
     used_by = getattr(actor, "used_by", SessionUse.UNKNOWN)
     return in_agent_run() or used_by is not SessionUse.REQUEST
+
+
+def controls_every_run(session: Any) -> bool:
+    """Whether the caller may stop, pause and resume runs of other people.
+
+    An administrator may, by their own request. An agent of an administrator never may.
+    """
+    scopes: frozenset[str] = getattr(session, "scopes", frozenset())
+    return EVERY_RUN_SCOPE in scopes and not acts_in_run(session)
 
 
 def asked_over(session: Any) -> str:

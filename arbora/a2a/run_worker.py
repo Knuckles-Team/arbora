@@ -38,6 +38,7 @@ __all__ = [
     "accepted_at",
     "lease_kept",
     "refusal_text",
+    "require_held",
     "worker_of",
 ]
 
@@ -124,6 +125,8 @@ _RENEW_PART = 3
 _RENEWERS = ThreadPoolExecutor(4, thread_name_prefix="arbora-run-hold")
 
 
+#: Why a run ends whose renewal did not leave it with its worker.
+_NOT_HELD = MappingProxyType({"cancelled": CANCELLED, "lost": TAKEN_OVER})
 #: What a person reads about the work of an ended run, by whether it had begun.
 _DONE = MappingProxyType(
     {True: "What the run did before stays done.", False: "Nothing was done."}
@@ -448,6 +451,12 @@ async def _renew_again(
 def _may_retry(failed: Exception, failures: int) -> bool:
     """Whether the lease still holds long enough for one more renewal."""
     return not isinstance(failed, RunWorkerRefused) and failures < _RENEW_PART - 1
+
+
+def require_held(renewal: str) -> None:
+    """Refuse to go on when a renewal did not leave the run with its worker."""
+    if renewal != "held":
+        raise RunWorkerRefused(_NOT_HELD[renewal])
 
 
 def _lost(worker: RunWorker | None, failed: Exception) -> str:

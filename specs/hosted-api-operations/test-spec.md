@@ -1520,7 +1520,7 @@ Each row and the test that proves it, as its Verification cell states.
 - `ARBORA-OPS-R022.2.23`: planned L4 `tests/api/test_agent_starts_served.py::test_four_ways_share_one_admission_and_one_stop`.
 - `ARBORA-OPS-R022.2.34`: L4 `tests/api/test_event_triggers.py::test_one_event_starts_one_run_as_its_person` (planned).
 - `ARBORA-OPS-R022.2.35`: L4 `tests/api/test_unattended_goal.py::test_a_goal_ends_met_or_stuck_with_one_summary` (planned).
-- `ARBORA-OPS-R022.2.36`: L2 `tests/fleet/test_agent_stop.py::test_one_act_ends_the_tree_and_no_agent_starts_until_it_is_taken_back`.
+- `ARBORA-OPS-R022.2.36`: L2 `tests/fleet/test_agent_stop.py::test_one_act_ends_the_tree_and_no_agent_starts_until_it_is_taken_back`; L4 `tests/scenarios/test_agent_graph_real_boot.py::test_people_control_runs_of_another_process_and_only_their_own`; L4 `tests/scenarios/test_agent_graph_real_boot.py::test_the_same_holds_for_one_person_without_sign_in`.
 - `ARBORA-OPS-R918.86`: L1 `tests/api/test_rules_without_effect.py::test_a_rule_that_no_agent_obeys_is_not_published`.
 - `ARBORA-OPS-R009.4.1`: L1 `tests/api/test_typed_refusal_details.py::test_a_right_that_the_engine_misses_is_named`.
 - `ARBORA-OPS-R908.1`: L3 `tests/test_real_boot_everyday_person.py::test_a_private_text_is_found_by_its_owner_only`; L1 `tests/api/test_offered_operations.py::test_an_operation_that_lacks_a_part_is_not_offered`.

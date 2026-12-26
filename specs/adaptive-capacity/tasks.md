@@ -59,6 +59,7 @@
 - [ ] T9697 [US1] ARBORA-CAPACITY-R756.3 Everybody sees which part of a tree is paused. Bound to tests/fleet/test_tree_pause.py::test_the_pause_is_shown_per_step_and_for_the_tree. Size: S, 1 PR, 4 hours.
 - [ ] T9698 [US1] ARBORA-CAPACITY-R756.4 A person moves an agent to another priority. Bound to tests/api/test_agent_run_controls.py::test_a_background_agent_cannot_outrank_the_chat_reserve. Size: S, 1 PR, 4 hours.
 - [x] T9714 [US1] ARBORA-CAPACITY-R756.5 A stop reaches a run in another process before its next step. Bound to tests/fleet/test_agent_stop.py::test_a_stop_from_another_process_is_seen_before_the_next_step. Size: S, 1 PR, 4 hours.
+- [x] T9719 [US1] ARBORA-CAPACITY-R756.6 An administrator stops, pauses and resumes the run of another person. Bound to tests/scenarios/test_agent_graph_real_boot.py::test_people_control_runs_of_another_process_and_only_their_own. Size: S, 1 PR, 4 hours.
 - [ ] T038 [US1] ARBORA-CAPACITY-R750.757 Make each admission one machine with a guard on the endpoint limit and an exact release. Size: M, 1 PR, 4 hours.
 - [ ] T9006 [US1] ARBORA-CAPACITY-R757 The model registry holds remote tensor endpoints with their capacity bounds.
   - Files: `arbora/api/ops/models.py`, new: `arbora/models/tensor_endpoints.py`, `arbora/api/errors.py`, new: `tests/api/test_model_endpoint_registry.py`.

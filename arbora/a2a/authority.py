@@ -27,10 +27,8 @@ from arbora.api.domain.a2a.models import (
 from arbora.core.a2a_errors import (
     A2ADelegationUnavailable,
     A2AIdempotencyConflict,
-    A2ATaskEnded,
     A2ATaskIdInvalid,
     A2ATaskNotCancelable,
-    A2ATaskUnknown,
 )
 from arbora.core.agent_names import OWN_WORK_SCOPE
 from arbora.core.caller_line import line_seconds_left
@@ -45,12 +43,12 @@ from .agent_start import (
     AgentStartRefused,
     AgentStarts,
     admitted_definition,
-    root_of,
     root_part,
 )
 from .agent_steps import child_task_id, graph_part, note_item
 from .engine_principal import PRINCIPAL_UNKNOWN, acting_context
 from .held_output import held_metadata
+from .run_control import cancel_run
 from .run_history import RunHistory
 from .run_items import item_of_run
 from .run_lifecycle import (
@@ -62,7 +60,6 @@ from .run_lifecycle import (
 from .run_limit import RunLimit
 from .run_questions import open_questions
 from .run_session import run_seconds
-from .run_stop import stop_anywhere
 from .run_take_up import files_part, go_on_after_restart, step_again
 from .task_projection import (
     _STATE_MAP,
@@ -89,8 +86,6 @@ _A2A_METADATA_SCHEMA = "arbora-a2a-unary-v1"
 #: The most content one child message carries (ARBORA-RELEASE-R003.4.12).
 CHILD_INPUT_MAX_BYTES = 16_384
 _MAX_OUTPUTS = 1024
-#: How long a cancel waits for the end of a run that this process works on.
-_STOP_WAIT_SECONDS = 5.0
 
 
 class TaskOutputs:
@@ -1429,69 +1424,6 @@ class WorkItemA2AAuthority:
         )
         return tasks, next_cursor
 
-    @staticmethod
-    async def _request_cancel(work_engine: Any, item_id: str) -> str:
-        """``cancelled``, or ``in_flight`` while a worker holds the item; else a refusal."""
-        from arbora import work_items
-
-        outcome = await asyncio.to_thread(
-            work_items.request_cancel, work_engine, item_id
-        )
-        if outcome not in {"cancelled", "in_flight"}:
-            raise A2ATaskNotCancelable("A2A task is not cancelable")
-        return outcome
-
-    async def _stop_working(self, engine: Any, held: Any, task_id: str) -> A2ATask:
-        """Stop a run that a worker holds; the answer says when it has not ended yet.
-
-        The run of this process is told at once, and the answer waits a short time for its
-        end. A worker in another process stops before its next step, so the task then reads
-        ``stopRequested`` and still ``working``.
-        """
-        session = self._session(OWN_WORK_SCOPE)
-        first = partial(self._admitted_item, engine, session, root_of(held, ""))
-        await stop_anywhere(
-            self.runs.stops, engine, held, first, wait_s=_STOP_WAIT_SECONDS
-        )
-        item = await asyncio.to_thread(self._authorized_item, task_id, OWN_WORK_SCOPE)
-        if item is None:
-            raise A2ATaskNotCancelable("A2A task is not cancelable")
-        task = self.project_held(item, task_id=task_id)
-        if item.get("status") not in _TERMINAL:
-            task.metadata["arbora"]["stopRequested"] = True
-        return task
-
     async def cancel(self, task_id: str) -> A2ATask:
-        cancellation_session = self._session(OWN_WORK_SCOPE)
-        item = await asyncio.to_thread(self._authorized_item, task_id, OWN_WORK_SCOPE)
-        if item is None:
-            raise A2ATaskUnknown("A2A task is not cancelable")
-        run_id = str(item["metadata"].get("a2a_run_id") or task_id)
-        if item.get("status") == "cancelled":
-            self._origins.revoke(cancellation_session, run_id)
-            return self.project_held(item, task_id=task_id)
-        if item.get("status") in _TERMINAL:
-            raise A2ATaskEnded("A2A task is not cancelable")
-        from arbora import work_items
-
-        _engine, work_engine = self._engine()
-        item_id = self._work_item_id(task_id)
-        outcome = await self._request_cancel(work_engine, item_id)
-        self._origins.revoke(cancellation_session, run_id)
-        if outcome == "in_flight":
-            return await self._stop_working(work_engine, item, task_id)
-        await self.runs._publish(
-            item_id,
-            None,
-            task_id=task_id,
-            context_id=str(item["metadata"].get("a2a_context_id") or ""),
-            kind="status-update",
-            state="canceled",
-            final=True,
-        )
-        current = await asyncio.to_thread(
-            work_items.get_work_item, work_engine, item_id
-        )
-        if not isinstance(current, dict):
-            raise A2ATaskNotCancelable("A2A task is not cancelable")
-        return self.project_held(current, task_id=task_id)
+        """Stop a run of the caller; an administrator stops the run of anybody."""
+        return await cancel_run(self, task_id)

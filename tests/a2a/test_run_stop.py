@@ -9,10 +9,16 @@ from typing import Any
 import pytest
 
 from arbora import agent_runs, work_items
-from arbora.a2a import authority as authority_module
+from arbora.a2a import run_control
 from arbora.a2a.event_log import FAILURE_KEY
+from arbora.a2a.run_lifecycle import _renew_hold
 from arbora.a2a.run_stop import RunStops
-from arbora.a2a.run_worker import CANCELLED, RunWorkerRefused, lease_kept
+from arbora.a2a.run_worker import (
+    CANCELLED,
+    TAKEN_OVER,
+    RunWorkerRefused,
+    lease_kept,
+)
 from arbora.security.session import use_session
 from tests.a2a.test_person_runs import (
     ACTIVE,
@@ -118,7 +124,7 @@ async def test_a_cancel_during_a_model_request_lets_no_later_tool_call_through(
 async def test_a_run_that_does_not_end_in_time_reads_as_told_to_stop(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(authority_module, "_STOP_WAIT_SECONDS", 0.01)
+    monkeypatch.setattr(run_control, "_STOP_WAIT_SECONDS", 0.01)
     door, agent = WorkedDoor(), Waiting(stubborn=True)
     answer, _events, run = await _cancelled_while_waiting(door, agent, monkeypatch)
     assert answer.metadata["arbora"]["stopRequested"] is True
@@ -132,7 +138,7 @@ async def test_a_run_that_does_not_end_in_time_reads_as_told_to_stop(
 async def test_a_run_without_a_worker_that_ignores_its_stop_has_no_effect(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(authority_module, "_STOP_WAIT_SECONDS", 0.01)
+    monkeypatch.setattr(run_control, "_STOP_WAIT_SECONDS", 0.01)
     door, agent = OwnDoor(), Waiting(stubborn=True)
     _answer, _events, run = await _cancelled_while_waiting(door, agent, monkeypatch)
     agent.free.set()
@@ -173,6 +179,24 @@ async def test_a_cancel_in_another_process_takes_effect_with_the_next_renewal() 
             work_items.commit_result(at, ITEM, claim, outcome="succeeded")
         work_items.commit_result(at, ITEM, claim, outcome="cancelled")
     assert engine.log == ["claim:w", "commit:cancelled"]
+
+
+@pytest.mark.spec("ARBORA-CAPACITY-R756.5")
+@pytest.mark.parametrize(
+    ("answer", "reason"),
+    [
+        ({"renewed": True, "cancel_requested": True}, CANCELLED),
+        ({"renewed": False}, TAKEN_OVER),
+    ],
+)
+def test_a_run_of_the_process_itself_heeds_the_same_renewal(
+    answer: dict[str, bool], reason: str
+) -> None:
+    """Without sign-in no worker stands between the run and the engine."""
+    engine: Any = SimpleNamespace(work_items=SimpleNamespace(renew=lambda **_f: answer))
+    claim = {"lease_holder_ref": "w", "lease_epoch": 1, "fencing_token": 1}
+    with use_session(CALLER), pytest.raises(RunWorkerRefused, match=reason):
+        _renew_hold(engine, ITEM, claim)
 
 
 async def test_a_run_whose_work_is_over_keeps_its_outcome() -> None:

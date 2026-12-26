@@ -635,8 +635,13 @@ def note_stop(engine: Any, first_id: str, *, item_id: str = "") -> bool:
     return _write_note(engine, first_id, STOP_KEY, item_id or first_id, True)
 
 
+def owner_ref_of(item: Mapping[str, Any] | None) -> str:
+    """Whose run ``item`` is; empty for an item that is no run of a person."""
+    return str(((item or {}).get("metadata") or {}).get("a2a_owner_ref") or "")
+
+
 def own_runs(engine: Any) -> Any:
-    """The records of the caller's own runs, through the process of arbora.
+    """The records of the runs that the caller controls, through the process of arbora.
 
     Only the process may write to the record of a run, or read when its hold ends.
     """
@@ -687,6 +692,7 @@ __all__ = [
     "paused_at",
     "note_stop",
     "own_runs",
+    "owner_ref_of",
     "pause_ends_of",
     "pauses_of",
     "stops_of",

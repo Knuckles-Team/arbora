@@ -543,16 +543,19 @@ class _TaskWorkItemEngine:
         )
 
     def run_notes(self) -> Any:
-        """Where the current caller pauses and stops their own runs."""
+        """Where the current caller pauses and stops the runs that they control."""
         from arbora.a2a.run_notes import RunNotes
         from arbora.a2a.run_worker import CLAIM_REFUSED, RunWorkerRefused
+        from arbora.run_origin import controls_every_run
 
         if not self.records_submitters():
             raise RunWorkerRefused(CLAIM_REFUSED)
-        principal, tenant = _principal_of(_ambient_session())
+        session = _ambient_session()
+        principal, tenant = _principal_of(session)
         reads = self._engine.process_read_client(self._engine.work_item_graph)
         door = _BlockingWorkItems(reads.work_items)
-        return RunNotes(door, submitter=principal, tenant=tenant)
+        everybody = controls_every_run(session)
+        return RunNotes(door, submitter=principal, tenant=tenant, everybody=everybody)
 
 
 class ServedEngine:

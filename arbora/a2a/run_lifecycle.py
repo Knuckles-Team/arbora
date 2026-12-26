@@ -114,14 +114,15 @@ def _failure_note(reason: str | None) -> dict[str, str]:
 
 
 def _renew_hold(work_engine: Any, item_id: str, claim: Any) -> None:
-    """Hold a run for one more term; refused when another worker has it."""
+    """Hold a run for one more term; refused after a stop or when another worker has it."""
     from arbora import work_items
 
-    from .run_worker import TAKEN_OVER, RunWorkerRefused, worker_of
+    from .run_worker import require_held, worker_of
 
     works = worker_of(claim) or work_engine
-    if not work_items.heartbeat(works, item_id, claim, lease_ttl_s=_RUN_HOLD_SECONDS):
-        raise RunWorkerRefused(TAKEN_OVER)
+    require_held(
+        work_items.renewal(works, item_id, claim, lease_ttl_s=_RUN_HOLD_SECONDS)
+    )
 
 
 async def _last_check(worker: Any) -> None:

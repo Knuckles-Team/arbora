@@ -10,6 +10,7 @@ its run and the tree above it by their own records, so no number of runs is in i
 from __future__ import annotations
 
 import asyncio
+import time
 from collections import defaultdict
 from collections.abc import Iterable, Iterator, Mapping
 from typing import Any
@@ -30,6 +31,7 @@ from arbora.fleet.run_tree import (
     paused_in,
     run_id_of,
 )
+from arbora.run_origin import controls_every_run
 from arbora.security.session import use_session
 
 __all__ = ["RUNNING_STATUSES", "EngineRunningAgents"]
@@ -159,6 +161,12 @@ def _absent() -> Exception:
     return OperationRefused("NOT_FOUND", {"resource": "agent"})
 
 
+def _only_its_person() -> Exception:
+    from arbora.api.invoke.pipeline import OperationRefused
+
+    return OperationRefused("CONFLICT", {"state": "paused", "reason": "owner_resumes"})
+
+
 def _require_change(run_id: str, paused_by: list[str], pause: bool) -> None:
     """Refuse a pause of a run that is paused for itself, and a resume of one that is not."""
     from arbora.api.invoke.pipeline import OperationRefused
@@ -169,7 +177,7 @@ def _require_change(run_id: str, paused_by: list[str], pause: bool) -> None:
 
 
 class _OwnRuns:
-    """The runs of one person in the durable store; each method blocks its thread."""
+    """The runs that one caller sees and controls; each method blocks its thread."""
 
     def __init__(self, engine: Any, session: Any, identity: Any) -> None:
         self._engine, self._session, self._identity = engine, session, identity
@@ -203,7 +211,7 @@ class _OwnRuns:
             return None
         item = self._named(run_id)
         if item is not None and run_id_of(item) == run_id:
-            return next(iter(self._mine([item])), None)
+            return next(iter(self._controlled(item)), None)
         pages = self._pages({"a2a_run_id": run_id})
         return next((row for page in pages for row in self._mine(page["items"])), None)
 
@@ -229,6 +237,32 @@ class _OwnRuns:
             )
 
         return all_pages_now(read)
+
+    def _controlled(self, item: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+        """The run if the caller may control it; an administrator any run."""
+        if self._mine([item]) or not controls_every_run(self._session):
+            return self._mine([item])
+        known = self._identity.owned(item, work_items.owner_ref_of(item))
+        return [item] if known and item.get("status") in RUNNING_STATUSES else []
+
+    def require_may_go_on(self, first: Mapping[str, Any], pause: bool) -> None:
+        """A run that no process holds goes on with the rights of whoever resumes it.
+
+        So only its own person resumes such a run.
+        """
+        if not pause and self._left_alone(first):
+            raise _only_its_person()
+
+    def _left_alone(self, first: Mapping[str, Any]) -> bool:
+        """Whether the run is somebody else's and no process works on it any more."""
+        if self._mine([first]):
+            return False
+        with use_session(self._session):
+            held = work_items.get_work_item(
+                work_items.own_runs(self._engine), str(first["work_item_id"])
+            )
+        until = int((held or {}).get("lease_expires_at_ms") or 0)
+        return until <= time.time() * 1000
 
     def _mine(self, rows: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
         return [
@@ -283,6 +317,7 @@ class EngineRunningAgents:
         line = await asyncio.to_thread(own.line, run_id)
         paused_by = paused_in(line)
         _require_change(run_id, paused_by, pause)
+        await asyncio.to_thread(own.require_may_go_on, line[-1], pause)
         if not await asyncio.to_thread(own.write_pause, line, pause):
             raise _absent()
         above = [one for one in paused_by if one != run_id]

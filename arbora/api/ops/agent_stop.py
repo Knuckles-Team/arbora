@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import build_read_op, build_write_op
 from arbora.api.registry import Confirm, OpSpec, PrincipalRule
-from arbora.core.agent_names import OWN_WORK_SCOPE
+from arbora.core.agent_names import EVERY_RUN_SCOPE, OWN_WORK_SCOPE
 
 __all__ = [
     "NATIVE_IDEMPOTENCY",
@@ -25,8 +25,6 @@ __all__ = [
     "operations",
 ]
 
-#: The right to stop the agents of everybody.
-ADMIN_SCOPE = "ops:admin"
 #: A stop that is on, or off, stays so; the record decides, so a repeat changes nothing.
 NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
     dict.fromkeys(
@@ -77,7 +75,7 @@ class AgentStopResult(BaseModel):
 
 
 def _is_admin(context: Any) -> bool:
-    return ADMIN_SCOPE in context.caller.effective_scopes
+    return EVERY_RUN_SCOPE in context.caller.effective_scopes
 
 
 def _runs_of(context: Any) -> Any:
@@ -114,7 +112,7 @@ async def handle_agent_stop(
     session = context.caller.session
     scope = params.get("scope", "own")
     if scope == "all" and not _is_admin(context):
-        raise OperationRefused("SCOPE_REQUIRED", {"scope": ADMIN_SCOPE})
+        raise OperationRefused("SCOPE_REQUIRED", {"scope": EVERY_RUN_SCOPE})
     with use_session(session):
         if op.id == "agents.autonomy.stop":
             # The record comes first: a start beside it is refused, or ends with the runs.
