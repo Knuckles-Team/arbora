@@ -23,7 +23,7 @@ import subprocess
 import sys
 import time
 import uuid
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -65,6 +65,7 @@ from tests.scenarios._use_case_model import MODEL, PART
 from tests.scenarios._use_case_orders import (
     catalogue,
     changes_something,
+    is_read,
     ordered,
     words,
 )
@@ -103,6 +104,8 @@ _ROUNDS = int(os.environ.get("USE_CASE_ROUNDS", "1"))
 #: ``1`` asks each case once and in the words of a person, without the steps of the case.
 _BARE = os.environ.get("USE_CASE_BARE") == "1"
 _split = split_by(_BARE)
+#: Whether the model of an installation answers, and not the steered one.
+_FREE = bool(os.environ.get("USE_CASE_MODELS"))
 _SERVER_LOG = "servers.log"
 _ENDED = {"done", "open_questions", "needs_check", "failed"}
 _PART_LIMIT_S = 1500.0
@@ -385,6 +388,7 @@ class _Round:
             **self._kept,
             "began": self._began,
             "question_only": _BARE,
+            "effect_marks": os.environ.get("USE_CASE_MARKS", "of the packs"),
             # With the seed and the time, anybody can make the values again.
             "seed": self._systems.seed,
             "drawn_at": self._systems.now.isoformat(),
@@ -417,7 +421,7 @@ class _Round:
         told: list[str] = []
         before: list[str] = []
         wanted, own = needs(case.id, self._systems), words(case.id, self._systems)
-        decider = Decider(case, wanted)
+        decider = Decider(case, wanted, is_read)
         for number, part in enumerate(_split(case, _PACKS)):
             text = _spoken(part, own, number, before)
             known = contexts.get(part.template)
@@ -608,13 +612,20 @@ def _report(done: list[_Round], run: dict[str, Any], asked: Mapping[str, Any]) -
         Path(path).write_text(json.dumps(told, indent=1))
 
 
+def _detours(judged: Sequence[Judged]) -> list[str]:
+    """The steered model goes exactly by the steps, so for it another way is a fault."""
+    return [] if _FREE else [why for found in judged for why in found.another_way]
+
+
 @_EVERY_CASE
 def test_a_use_case_runs_by_its_steps(case: UsecaseCase, rounds: _Rounds) -> None:
     judged = [each.judged[case.id] for each in rounds.cases]
     for number, found in enumerate(judged, 1):
         print(case.id, number, "findings", found.findings, "failures", found.failures)
+        print(case.id, number, "another way", found.another_way)
     passed = [found for found in judged if not found.failures]
     assert len(passed) == len(judged), [found.failures for found in judged]
+    assert _detours(judged) == []
 
 
 def test_the_report_alone_gives_the_same_verdicts(rounds: _Rounds) -> None:
@@ -634,6 +645,11 @@ def test_the_run_can_stand_for_a_release(rounds: _Rounds) -> None:
 def test_a_case_whose_connector_refuses_a_step_does_not_pass(rounds: _Rounds) -> None:
     failures = rounds.refused.judged[_REFUSED_CASE].failures
     assert f"step beats: {_REFUSES} was not called" in failures
+    assert _invented(failures) == []
+
+
+def _invented(failures: Sequence[str]) -> list[str]:
+    return [why for why in failures if "no tool gave" in why]
 
 
 @pytest.mark.spec("ARBORA-HOST-R053")

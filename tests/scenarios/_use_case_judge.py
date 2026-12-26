@@ -18,13 +18,15 @@ from typing import Any
 
 from arbora.usecase.catalogue import CaseStep, UsecaseCase
 from tests.scenarios._use_case_acts import UNREAD, figures
+from tests.scenarios._use_case_equals import does_as_well, is_spare
 from tests.scenarios._use_case_fleet import server_of
 from tests.scenarios._use_case_owners import Recorded, owners
 from tests.scenarios._use_case_parts import Part
-from tests.scenarios._use_case_systems import Systems
+from tests.scenarios._use_case_systems import ANSWERS, Systems
 from tests.scenarios._use_case_targets import Rule
 
 __all__ = [
+    "EITHER",
     "Approved",
     "Asked",
     "Decider",
@@ -39,6 +41,9 @@ Row = Mapping[str, Any]
 #: How a call can have ended when it may have changed something.
 _CAME = frozenset({"ok", "withheld", "unknown"})
 _HIDDEN = "[NOT_SHOWN]"
+#: The number before a point of a list.
+_LISTED = re.compile(r"(?m)^\s*(?:[-*#>|]\s*)*\d+[.)]\s")
+_NUMBER = re.compile(r"(?<![\w.])\d+(?![\w]|\.\d)")
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,6 +76,8 @@ class Asked:
     seconds: float = 0.0
     #: The refusals that said "try again", for which the person did so.
     again: list[str] = field(default_factory=list)
+    #: The reads outside the case that the person allowed.
+    allowed: list[str] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -87,6 +94,9 @@ class Judged:
     own: dict[str, list[float]] = field(default_factory=dict)
     #: The steps of thinking and of the person: no fact says whether they were done well.
     not_judged: list[str] = field(default_factory=list)
+    #: The reads of the case that the agent did in another way or left out. The answer
+    #: holds its values, the changes are the ones of the case and each system was read.
+    another_way: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,20 +136,39 @@ class Ran:
         return {step.tool for step in self.steps if step.kind == kind}
 
 
+#: Parts the values of which a right answer needs only one.
+EITHER = "\x1f"
+
+
+def _either(*values: Any) -> str:
+    return EITHER.join(map(str, values))
+
+
+def _beat_times(s: Systems) -> list[str]:
+    """When a check failed or came back, as hour and minute."""
+    beats = ANSWERS["uptime_kuma_get_heartbeats"](s, {})[str(s.monitor)]
+    return [str(beat["time"])[11:16] for beat in beats]
+
+
 def must_name(case_id: str, s: Systems) -> list[str]:
     """The values that a right answer holds; only the reads give them."""
     values: dict[str, list[Any]] = {
         "compare-with-other-tools": [s.feature],
-        "newsletter-draft-and-send": [s.campaign_id],
+        "newsletter-draft-and-send": [_either(s.campaign_id, s.subscribers)],
         "silence-the-noisy-alert": [s.alert],
-        "find-and-file-a-document": [s.document, "electricity"],
-        "outage-or-flapping": [s.ping],
+        "find-and-file-a-document": [
+            _either(s.document, "Electricity bill March"),
+            "electricity",
+        ],
+        "outage-or-flapping": [
+            _either(s.ping, s.failures, *_beat_times(s)),
+        ],
         "plan-the-next-cycle": s.items[1:3],
         "recurring-incidents-one-problem": [*s.incidents[1:], s.problem],
         "follow-up-and-find-a-slot": s.leads[2:],
         "compliance-gaps-to-act-on": [s.requirements[2]],
         "which-answers-got-worse": ["0.62", "0.38"],
-        "duplicate-vault-items": [s.scanned, *s.vault[:3]],
+        "duplicate-vault-items": s.vault[:3],
         "channel-digest": [s.ticket, s.outage_minutes],
         "hand-a-task-to-agents": [s.issue],
         "paper-trade-recommendation": [s.price],
@@ -194,11 +223,17 @@ class Decider:
 
     They approve an act of the case by the rule with which the judge reads the call that
     comes, once for each. What they can not read is reported. They also approve a read
-    of the case, because its connector may not say yet that it only reads. They refuse
-    everything else.
+    of the case, because its connector may not say yet that it only reads, and any other
+    tool of which ``is_read`` knows that it reads. They refuse everything else.
     """
 
-    def __init__(self, case: UsecaseCase, needs: Mapping[str, Sequence[Rule]]) -> None:
+    def __init__(
+        self,
+        case: UsecaseCase,
+        needs: Mapping[str, Sequence[Rule]],
+        is_read: Callable[[str], bool] = lambda _tool: False,
+    ) -> None:
+        self._is_read = is_read
         steps = [step for step in case.steps if step.tool]
         self._named = {(server_of(s.connector) or "arbora", s.tool) for s in steps}
         self._reads = {step.tool for step in steps if step.kind == "read"}
@@ -213,12 +248,19 @@ class Decider:
         left = any(a[0] == tool for a in self._acts)
         return f"another act ({arguments})" if left else "once more than the case"
 
+    def _allows(self, tool: str, held: Asked) -> bool:
+        """Decide about a tool that is in no step of the case."""
+        if self._is_read(tool):
+            held.allowed.append(tool)
+            return True
+        held.refused.append(f"{tool}: the case has no such step")
+        return False
+
     def approves(self, call: Mapping[str, Any], held: Asked) -> bool:
         """Decide about ``call`` as its approval shows it."""
         tool, arguments = str(call["name"]), call["arguments"]
         if (call["target"], tool) not in self._named:
-            held.refused.append(f"{tool}: the case has no such step")
-            return False
+            return self._allows(tool, held)
         if tool in self._reads:
             return True
         fits = [a for a in self._acts if a[0] == tool and a[1](_shown(arguments))]
@@ -247,6 +289,8 @@ class _Matched:
         self._ran, self._rows, self._mine = ran, rows, mine
         self.used, self.did = set[int](), dict[str, list[int]]()
         self.failures: list[str] = []
+        #: The same for the steps that read a connector.
+        self.unread: list[tuple[CaseStep, str]] = []
         by_id = {step.id: step for step in ran.case.steps}
         for step in ran.steps:
             before = [n for name in _waits_for(step, by_id) for n in self.did[name]]
@@ -293,11 +337,34 @@ class _Matched:
         ):
             left = list(filter(holds, left))
             if not left:
-                self.failures.append(f"step {step.id}: {step.tool} {lacks}")
+                self._lacks(step, f"step {step.id}: {step.tool} {lacks}")
                 return
         first = min(left, key=lambda n: rows[n]["at"])
         self.used.add(first)
         self.did[step.id].append(first)
+
+    def _lacks(self, step: CaseStep, why: str) -> None:
+        if step.kind == "read" and step.connector:
+            self.unread.append((step, why))
+        else:
+            self.failures.append(why)
+
+    def is_done_otherwise(self, step: CaseStep) -> bool:
+        """Whether an equal read of the same system came and had an answer."""
+        if is_spare(self._ran.case.id, step.id):
+            return True
+        return any(self._does(step, n) for n in self._mine)
+
+    def _does(self, step: CaseStep, number: int) -> bool:
+        server, tool = _came_to(self._rows[number])
+        # A call that did a step of the same tool can not stand for a second one.
+        free = tool != step.tool or number not in self.used
+        return (
+            free
+            and server == server_of(step.connector or "")
+            and does_as_well(step.tool or "", tool)
+            and not _failed(self._rows[number]["answer"])
+        )
 
     def _not_there(self, step: CaseStep) -> str:
         called = any(call["tool"] == step.tool for call in self._ran.calls)
@@ -336,6 +403,7 @@ def _judge_questions(
     reads = ran.tools("read") - ran.tools("act")
     for _, asked in ran.done:
         _say_what_was_asked(asked, reads, found)
+        _say_what_was_allowed(asked, found)
     found.failures += _unproven(ran, rows, did)
 
 
@@ -432,6 +500,11 @@ def _say_what_was_asked(asked: Asked, reads: set[str], found: Judged) -> None:
     found.findings += [f"a read asked a person: {tool}" for tool in asked_for]
 
 
+def _say_what_was_allowed(asked: Asked, found: Judged) -> None:
+    said = "a person allowed a read outside the case"
+    found.findings += [f"{said}: {tool}" for tool in asked.allowed]
+
+
 def _judge_endings(ran: Ran, changes: Callable[[str], bool], found: Judged) -> None:
     """A change that failed is no step, and a call without a known end is no proof."""
     for call in ran.recorded:
@@ -470,11 +543,56 @@ def _judge_answer(ran: Ran, rows: Sequence[Row], found: Judged) -> None:
     """What the answer lacks, and what it says that nobody told."""
     if not ran.values:
         found.failures.append("the case names no value that its answer must hold")
-    lacks = [value for value in ran.values if value not in ran.said]
+    lacks = [value for value in ran.values if not _names(ran.said, value)]
     found.failures += [f"the answer lacks {value}" for value in lacks]
     known = _told_or_heard(ran, rows)
     invented = [figure for figure in sorted(figures(ran.said)) if figure not in known]
     found.failures += [f"no tool gave {figure}" for figure in invented]
+    _judge_gaps(ran, rows, invented, found)
+
+
+def _judge_gaps(
+    ran: Ran, rows: Sequence[Row], invented: Sequence[str], found: Judged
+) -> None:
+    """Beside a call without an answer a short number may stand for what never came."""
+    if not _without_answer(ran):
+        return
+    lone = sorted(_small_figures(ran, rows) - set(invented))
+    found.failures += [f"a call had no answer, and no tool gave {n}" for n in lone]
+
+
+def _names(said: str, value: str) -> bool:
+    """Whether the answer holds the value, or one of those that ``EITHER`` parts."""
+    numbers = set(_NUMBER.findall(_LISTED.sub(" ", said)))
+    return any(
+        one in numbers if one.isdigit() and len(one) < 3 else one in said
+        for one in value.split(EITHER)
+    )
+
+
+def _without_answer(ran: Ran) -> list[str]:
+    """The calls that the agent wanted and of which no data came."""
+    done = Counter(call["tool"] for call in ran.recorded if call["outcome"] == "ok")
+    wanted = {call["tool"] for call in ran.recorded if call["outcome"] != "ok"}
+    return sorted(tool for tool in wanted if not done[tool])
+
+
+def _small_figures(ran: Ran, rows: Sequence[Row]) -> set[str]:
+    """The short numbers that no tool gave and that count nothing which the run has."""
+    text = _LISTED.sub(" ", ran.said)
+    known = set(_NUMBER.findall(_told_or_heard(ran, rows)))
+    most = max([len(ran.recorded), *(_longest(row["answer"]) for row in rows)])
+    said = set(_NUMBER.findall(text)) - known
+    return {figure for figure in said if len(figure) < 3 and int(figure) > most}
+
+
+def _longest(answer: Any) -> int:
+    """The size of the longest list in an answer."""
+    if isinstance(answer, Mapping):
+        return max(map(_longest, answer.values()), default=0)
+    if isinstance(answer, list):
+        return max([len(answer), *map(_longest, answer)])
+    return 0
 
 
 def _plans(ran: Ran) -> list[Any]:
@@ -617,6 +735,20 @@ def judge(
     return found
 
 
+def _judge_way(matched: _Matched, found: Judged) -> None:
+    """A read of the case that is missing fails it, unless all else proves the answer.
+
+    Then the answer holds each value, no figure is invented, each change is one of the
+    case, and an equal read of the same system stands for the step.
+    """
+    proven = not found.failures and all(
+        matched.is_done_otherwise(step) for step, _ in matched.unread
+    )
+    (found.another_way if proven else found.failures).extend(
+        why for _, why in matched.unread
+    )
+
+
 def _judge_one(
     ran: Ran,
     reached: Sequence[Row],
@@ -640,4 +772,5 @@ def _judge_one(
     _judge_endings(ran, changes, judged)
     _judge_questions(ran, rows, matched.did, judged)
     _judge_answer(ran, [reached[n] for n in sorted(own)], judged)
+    _judge_way(matched, judged)
     return judged, {n for n in matched.used if n < count}

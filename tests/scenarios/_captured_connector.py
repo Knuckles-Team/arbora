@@ -31,9 +31,13 @@ from scion_sdk.artifacts.delivered_pack import PACK_URI
 from scion_sdk.mcp.content import ConnectorContent, register_release_resource
 
 try:
-    from _use_case_systems import ANSWERS, Systems
+    from _use_case_systems import ANSWERS, NotHeld, Systems
 except ImportError:  # started as an installed distribution, which holds both files
-    from use_case_systems import ANSWERS, Systems  # type: ignore[no-redef]
+    from use_case_systems import (  # type: ignore[no-redef]
+        ANSWERS,
+        NotHeld,
+        Systems,
+    )
 
 _ROOM = Path(os.environ["USE_CASE_ROOM"])
 
@@ -48,12 +52,27 @@ def _refuses(tool: str) -> bool:
     return path.exists() and tool in path.read_text().split()
 
 
+def _held(
+    connector: str, tool: str, systems: Systems, arguments: dict[str, Any]
+) -> Any:
+    """What the systems say; what they do not hold is an error and never an empty answer."""
+    try:
+        if tool not in ANSWERS:
+            raise NotHeld(f"an answer of {tool}")
+        return ANSWERS[tool](systems, arguments)
+    except NotHeld as missing:
+        why = f"This test system does not hold {missing}. Nothing was read or changed."
+        with (_ROOM / "not-held.jsonl").open("a") as calls:
+            line = {"at": time.time(), "connector": connector, "tool": tool}
+            calls.write(json.dumps({**line, "arguments": arguments}) + "\n")
+        raise ToolError(why) from None
+
+
 def _answer(connector: str, tool: str, arguments: dict[str, Any]) -> Any:
     if _refuses(tool):
         raise ToolError("The system refused this call.")
-    made = ANSWERS.get(tool)
     systems = _systems((_ROOM / "seed").read_text())
-    said = made(systems, arguments) if made else {"message": "nothing found"}
+    said = _held(connector, tool, systems, arguments)
     line = {"at": time.time(), "connector": connector, "tool": tool}
     with (_ROOM / "calls.jsonl").open("a") as calls:
         calls.write(json.dumps({**line, "arguments": arguments, "answer": said}) + "\n")

@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from tests.scenarios._use_case_acts import UNREAD
-from tests.scenarios._use_case_judge import must_name
+from tests.scenarios._use_case_judge import EITHER, must_name
 from tests.scenarios._use_case_orders import _arguments, words
 from tests.scenarios._use_case_proof import Proof, ProofInvalid, load
 from tests.scenarios._use_case_systems import ANSWERS, Systems
@@ -86,11 +86,17 @@ def test_a_block_judges_each_call_as_the_code_does(case: str, step: str) -> None
     assert {code for _, code, _ in verdicts} == {True, False}
 
 
+def _first_names(case: str) -> list[str]:
+    """The values of the case; where one of several is enough, the first of them."""
+    return [value.split(EITHER)[0] for value in must_name(case, _S)]
+
+
 @pytest.mark.parametrize("case", _TOOLS)
 def test_a_block_says_and_names_what_the_code_does(case: str) -> None:
     held = _same(case)
     assert held.lacks(_TOOLS[case]) == []
-    assert (held.said, held.names) == (words(case, _S), must_name(case, _S))
+    named = _first_names(case)
+    assert (held.said, held.names) == (words(case, _S), named)
     for step, tool in _TOOLS[case].items():
         if tool:
             assert held.calls(step) == [_arguments(step, tool, _S)]

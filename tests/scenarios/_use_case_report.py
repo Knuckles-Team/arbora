@@ -152,6 +152,12 @@ def hidden_targets(judged: Mapping[str, Judged]) -> dict[str, list[str]]:
     return {case: tools for case, tools in held.items() if tools}
 
 
+def _verdict(found: Judged) -> str:
+    if found.failures:
+        return "not right"
+    return "right, by another way" if found.another_way else "right"
+
+
 def overview(ran: Ran, judged: Mapping[str, Judged]) -> dict[str, Any]:
     """One case for a reader: its steps, its questions, its time and what failed."""
     asked = [held for _, held in ran.done]
@@ -160,6 +166,7 @@ def overview(ran: Ran, judged: Mapping[str, Judged]) -> dict[str, Any]:
         "steps": len(ran.steps),
         "calls": len(ran.calls),
         "questions": [tool for held in asked for tool in held.questions],
+        "verdict": _verdict(judged[ran.case.id]),
         "seconds": round(sum(held.seconds for held in asked), 1),
         **asdict(judged[ran.case.id]),
     }

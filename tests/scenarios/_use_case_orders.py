@@ -199,8 +199,23 @@ def declared_reads(packs: Path) -> frozenset[str]:
 
 @cache
 def _reads() -> frozenset[str]:
+    """What the packs declare as reads, and the proven reads that ask all the same.
+
+    ``USE_CASE_READS`` names a file with one such tool on each line. A name alone is
+    never a reason to take a tool for a read.
+    """
     packs = os.environ.get("USE_CASE_PACKS")
-    return declared_reads(Path(packs)) if packs else frozenset()
+    return _proven() | (declared_reads(Path(packs)) if packs else frozenset())
+
+
+def _proven() -> frozenset[str]:
+    path = os.environ.get("USE_CASE_READS")
+    return frozenset(Path(path).read_text().split() if path else ())
+
+
+def is_read(tool: str) -> bool:
+    """Whether a statement says that ``tool`` only reads."""
+    return tool in _reads()
 
 
 def _changes(tool: str) -> bool:

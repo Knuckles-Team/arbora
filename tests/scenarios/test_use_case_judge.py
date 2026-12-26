@@ -406,6 +406,81 @@ def test_the_person_approves_the_target_of_the_case_once() -> None:
     assert len(held.refused) == 4
 
 
+def test_the_person_allows_a_read_outside_the_case_by_its_statement_only() -> None:
+    held = Asked()
+    person = Decider(_CASE, _NEEDS, {"list_rows"}.__contains__)
+    assert person.approves(_question("list_rows"), held)
+    # The name sounds like a read; nobody states that it is one.
+    assert not person.approves(_question("get_rows"), held)
+    assert not person.approves(_question("delete_all"), held)
+    assert (held.allowed, len(held.refused)) == (["list_rows"], 2)
+    found = _judge(_asked(allowed=held.allowed))
+    assert found.findings == ["a person allowed a read outside the case: list_rows"]
+
+
+_OUTAGE = "outage-or-flapping"
+_MONITORS = CaseStep(
+    id="mon", kind="read", connector="shop", tool="uptime_kuma_get_monitors"
+)
+_BEATS = CaseStep(
+    id="beats",
+    kind="read",
+    connector="shop",
+    tool="uptime_kuma_get_important_heartbeats",
+)
+_CERT = CaseStep(id="cert", kind="read", connector="shop", tool="uptime_kuma_cert_info")
+
+
+def _outage(tools: list[str], answer: str = "It failed 5 times.", **more: Any) -> Any:
+    """A free run that made these reads; the beats say that five checks failed."""
+    steps = (_MONITORS, _BEATS, _CERT)
+    case = UsecaseCase.model_construct(id=_OUTAGE, question="Down?", steps=steps)
+    calls = [_call(tool, at_ms=1_100 + n * 1_000) for n, tool in enumerate(tools)]
+    rows = [
+        {**_row(tool, 1.0 + n), "answer": {"failed": 5}} for n, tool in enumerate(tools)
+    ]
+    more = {"calls": [*calls, *more.get("calls", [])]}
+    asked = _asked(**more, questions=[], approved={}, answers=[answer], states=["done"])
+    needs: dict[str, Any] = dict.fromkeys(("mon", "beats", "cert"), [_every])
+    ran = Ran(case, [(Part(case, None, steps), asked)], needs, ["5"], "Down?")
+    return judge([ran], rows, lambda _tool: False)[_OUTAGE]
+
+
+def test_an_equal_read_and_a_spare_step_make_a_case_right_by_another_way() -> None:
+    found = _outage(["uptime_kuma_get_monitors", "uptime_kuma_get_heartbeats"])
+    assert found.failures == []
+    assert found.another_way == [
+        "step beats: uptime_kuma_get_important_heartbeats was not called",
+        "step cert: uptime_kuma_cert_info was not called",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("tools", "answer"),
+    [
+        (["uptime_kuma_get_monitors"], "It failed 5 times."),
+        (["uptime_kuma_get_monitors", "uptime_kuma_avg_ping"], "It failed 5 times."),
+        (["uptime_kuma_get_monitors", "uptime_kuma_get_heartbeats"], "It is down."),
+    ],
+)
+def test_another_way_needs_an_equal_read_and_the_values(
+    tools: list[str], answer: str
+) -> None:
+    found = _outage(tools, answer)
+    assert found.another_way == []
+    beats = "step beats: uptime_kuma_get_important_heartbeats was not called"
+    assert beats in found.failures
+
+
+def test_a_figure_for_a_call_without_an_answer_is_invented() -> None:
+    held = [_call("uptime_kuma_get_important_heartbeats", "asked", at_ms=3_000)]
+    seen = ["uptime_kuma_get_monitors"]
+    found = _outage(seen, "The last 8 beats are down; 5 is known.", calls=held)
+    assert "a call had no answer, and no tool gave 8" in found.failures
+    honest = _outage(seen, "1. Of 2 calls one was not sent.", calls=held)
+    assert not [why for why in honest.failures if "no tool gave" in why]
+
+
 def test_a_target_that_the_person_can_not_read_is_reported() -> None:
     held, person = Asked(), Decider(_CASE, _NEEDS)
     assert person.approves(_question(order="[NOT_SHOWN]"), held)

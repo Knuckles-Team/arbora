@@ -27,7 +27,7 @@ __all__ = [
 ]
 
 Answer = Callable[["Systems", Mapping[str, Any]], Any]
-#: What each tool answers; a tool that is not here says that it holds nothing.
+#: What each tool answers; a tool that is not here is refused as not held.
 ANSWERS: dict[str, Answer] = {}
 
 #: The tools of those that change something; what nobody knows here counts as one too.
@@ -53,6 +53,10 @@ _CHANGES = frozenset(
 def changes(tool: str) -> bool:
     """Whether a tool changes something; yes for a tool without an invented answer."""
     return tool in _CHANGES or tool not in ANSWERS
+
+
+class NotHeld(LookupError):
+    """These systems can not answer this; an empty answer would be a false one."""
 
 
 def _answers(tool: str) -> Callable[[Answer], Answer]:
@@ -526,6 +530,14 @@ def _(s: Systems, a: Any) -> Any:
     return {"result": _asked_of(incidents(s), a)}
 
 
+@_answers("servicenow_get_table")
+def _(s: Systems, a: Any) -> Any:
+    tables = {"incident": incidents, "problem": problems}
+    if a.get("table") not in tables:
+        raise NotHeld(f"the table {a.get('table')}")
+    return {"result": _asked_of(tables[a["table"]](s), a)}
+
+
 @_answers("servicenow_get_problems")
 def _(s: Systems, a: Any) -> Any:
     return {"result": _asked_of(problems(s), a)}
@@ -608,7 +620,13 @@ def books(s: Systems) -> dict[str, list[dict[str, Any]]]:
 
 @_answers("erpnext_list_documents")
 def _(s: Systems, a: Any) -> Any:
-    held = books(s).get(str(a.get("doctype")), [])
+    kind = str(a.get("doctype"))
+    lists = {"Lead": "erpnext_list_leads", "ToDo": "erpnext_list_follow_ups"}
+    if kind in lists:
+        return _of(lists[kind], s)
+    if kind not in books(s):
+        raise NotHeld(f"documents of the kind {kind}")
+    held = books(s)[kind]
     return {"data": _only(_given(a, "fields"), kept(_given(a, "filters"), held))}
 
 
@@ -727,6 +745,17 @@ def _(_s: Systems, _a: Any) -> Any:
 
 
 # --- chat ------------------------------------------------------------------
+
+
+@_answers("mattermost_get_team_by_name")
+def _(_s: Systems, a: Any) -> Any:
+    return {"id": "team-platform", "name": str(a.get("team_name"))}
+
+
+@_answers("mattermost_get_channel_by_name")
+def _(s: Systems, a: Any) -> Any:
+    tool = "mattermost_get_channel_by_name_for_team_name"
+    return _of(tool, s, channel_name=a.get("channel_name"))
 
 
 @_answers("mattermost_get_channel_by_name_for_team_name")
@@ -901,3 +930,147 @@ def _(s: Systems, a: Any) -> Any:
         "backend": "webarchiver",
     }
     return {"result": page}
+
+
+# --- other reads that hold the same data -----------------------------------
+
+
+def _of(tool: str, s: Systems, **arguments: Any) -> Any:
+    return ANSWERS[tool](s, arguments)
+
+
+def _one(rows: list[dict[str, Any]], key: str, value: Any) -> dict[str, Any]:
+    """The row with this value; a system that has none says so."""
+    found = [row for row in rows if str(row[key]) == str(value)]
+    return found[0] if found else {"error": "not found"}
+
+
+@_answers("uptime_kuma_get_heartbeats")
+def _(s: Systems, _a: Any) -> Any:
+    return _of("uptime_kuma_get_important_heartbeats", s)
+
+
+@_answers("uptime_kuma_get_monitor_beats")
+def _(s: Systems, a: Any) -> Any:
+    return _of("uptime_kuma_get_heartbeats", s).get(str(a.get("id_")), [])
+
+
+@_answers("uptime_kuma_get_monitor")
+def _(s: Systems, a: Any) -> Any:
+    return _one(_of("uptime_kuma_get_monitors", s), "id", a.get("id_"))
+
+
+@_answers("uptime_kuma_get_monitor_status")
+def _(_s: Systems, _a: Any) -> Any:
+    return 1
+
+
+@_answers("uptime_kuma_service_health")
+def _(s: Systems, _a: Any) -> Any:
+    seen = {"status": 1, "last_check": s.moment(-1)}
+    monitors = _of("uptime_kuma_get_monitors", s)
+    rows = [{"id": str(m["id"]), "name": m["name"], **seen} for m in monitors]
+    return {"result": rows}
+
+
+@_answers("paperless_ngx_list_documents")
+def _(s: Systems, _a: Any) -> Any:
+    found = _of("paperless_ngx_global_search", s)["documents"]
+    whole = {**_of("paperless_ngx_get_document", s), "tags": s.changed.get("tags", [3])}
+    return {"count": 2, "results": [whole, {**found[1], "tags": [3, s.tag]}]}
+
+
+@_answers("lgtm_get_silence")
+def _(s: Systems, a: Any) -> Any:
+    return _one(_of("lgtm_get_silences", s), "id", a.get("silence_id"))
+
+
+@_answers("plane_retrieve_project")
+def _(s: Systems, a: Any) -> Any:
+    return _one(_of("plane_list_projects", s)["results"], "id", a.get("project_id"))
+
+
+@_answers("plane_retrieve_cycle")
+def _(s: Systems, a: Any) -> Any:
+    return _one(_of("plane_list_cycles", s)["results"], "id", a.get("cycle_id"))
+
+
+@_answers("plane_retrieve_work_item")
+def _(s: Systems, a: Any) -> Any:
+    return _one(_work(s), "id", a.get("work_item_id"))
+
+
+@_answers("listmonk_get_template")
+def _(s: Systems, a: Any) -> Any:
+    return _one(_of("listmonk_get_templates", s)["data"], "id", a.get("template_id"))
+
+
+@_answers("listmonk_get_campaign_preview")
+def _(s: Systems, _a: Any) -> Any:
+    held = _of("listmonk_get_campaign", s).get("data")
+    return held["body"] if held and "body" in held else {"message": "not found"}
+
+
+@_answers("github_get_pull_request")
+def _(s: Systems, a: Any) -> Any:
+    return _one(_of("github_get_pull_requests", s), "number", a.get("number"))
+
+
+@_answers("github_get_combined_status_for_ref")
+def _(s: Systems, a: Any) -> Any:
+    checks = _of("github_list_check_runs_for_ref", s)["check_runs"]
+    held = [{"context": c["name"], "state": c["conclusion"]} for c in checks]
+    return {"state": "success", "sha": a.get("ref"), "statuses": held}
+
+
+@_answers("github_get_organization_membership")
+def _(s: Systems, a: Any) -> Any:
+    found = _one(_of("github_get_org_members", s), "login", a.get("username"))
+    return (
+        {"state": "active", "role": "member", "user": found} if "id" in found else found
+    )
+
+
+@_answers("langfuse_datasets_get")
+def _(s: Systems, _a: Any) -> Any:
+    return dict(_of("langfuse_datasets_list", s)["data"][0])
+
+
+@_answers("langfuse_trace_get")
+def _(s: Systems, a: Any) -> Any:
+    trace = str(a.get("trace_id"))
+    return {
+        "id": trace,
+        "scores": _of("langfuse_scores_get_many", s, trace_id=trace)["data"],
+    }
+
+
+@_answers("emerald_exchange_get_account_positions")
+def _(s: Systems, _a: Any) -> Any:
+    return _of("emerald_exchange_get_positions", s)
+
+
+@_answers("emerald_exchange_get_stock_quote")
+def _(s: Systems, a: Any) -> Any:
+    return _of("emerald_exchange_get_quote", s, symbol=a.get("symbol"))
+
+
+@_answers("sm_disk_get_disk_usage")
+def _(s: Systems, _a: Any) -> Any:
+    return _of("sm_system_system_health_check", s)["disks"]
+
+
+@_answers("sm_disk_get_disk_space_report")
+def _(s: Systems, _a: Any) -> Any:
+    return _of("sm_system_system_health_check", s)["disks"]
+
+
+@_answers("web_render")
+def _(s: Systems, a: Any) -> Any:
+    page = _of("web_fetch", s, request={"url": a.get("url")})["result"]
+    return {"url": page["url"], "status": 200, "html": page["text_markdown"]}
+
+
+@_answers("web_extract")
+def _(s: Systems, a: Any) -> Any:
+    return _of("web_fetch", s, **a)
