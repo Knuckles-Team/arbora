@@ -14,6 +14,7 @@ from .folder_sessions import (
     Holder,
     SessionElsewhere,
     SessionUnknown,
+    Stop,
     Stored,
 )
 
@@ -47,16 +48,19 @@ async def _found[T](asked: Awaitable[T]) -> T:
         return await asked
     except SessionUnknown:
         raise acp.RequestError.invalid_params({"reason": "unknown_session"}) from None
-    except SessionElsewhere:
-        raise _refusal("session_open_elsewhere") from None
+    except SessionElsewhere as held:
+        raise _refusal(held.reason) from None
 
 
 class StoredSessions:
     """The session requests of one connection."""
 
-    def __init__(self, host: _Host, sessions: CallerSessions, most: int) -> None:
+    def __init__(
+        self, host: _Host, sessions: CallerSessions, most: int, stop: Stop
+    ) -> None:
         self._host = host
         self._sessions = sessions
+        self._stop = stop
         #: The bytes of earlier turns that one load sends.
         self._most = most
 
@@ -85,6 +89,9 @@ class StoredSessions:
         await self._host.reopen(session_id, stored.label, alone=wants_folder_only(said))
         try:
             await self.hold(session_id, take=take)
+            await _found(self._sessions.free(session_id, self._stop_when(take)))
+            # What the run did until its end belongs to what is told now.
+            stored = await _found(self._sessions.stored(session_id))
             left_out = await self._replay(session_id, stored)
             effects = await self._sessions.effects(stored)
         except BaseException:
@@ -92,6 +99,10 @@ class StoredSessions:
             raise
         told = {"folder": stored.label, "leftOut": left_out, "effects": effects}
         return schema.LoadSessionResponse(field_meta={"arbora": told})
+
+    def _stop_when(self, take: bool) -> Stop | None:
+        """A run of the session is stopped only for a person who takes it over."""
+        return self._stop if take else None
 
     async def _replay(self, session_id: str, stored: Stored) -> int:
         turns, left_out = await self._sessions.turns(stored, self._most)
@@ -106,6 +117,10 @@ class StoredSessions:
 
     async def hold(self, session_id: str, *, take: bool = False) -> None:
         await _found(self._sessions.hold(session_id, self._host, take=take))
+
+    async def free(self, session_id: str) -> None:
+        """Refuse a turn while a run of the session works, in this process or another."""
+        await _found(self._sessions.free(session_id))
 
     def let_go(self, session_id: str) -> None:
         self._sessions.let_go(session_id, self._host)

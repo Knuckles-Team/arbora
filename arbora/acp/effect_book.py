@@ -14,21 +14,37 @@ import logging
 import time
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 from uuid import uuid4
 
 from meristem.host_ports import ClientCapabilityRefused
-
-from .effects import Effect
 
 __all__ = ["UNKEPT", "EffectBook", "Entry", "Keep", "engine_keep", "states_of"]
 
 logger = logging.getLogger(__name__)
 
+
+class Effect(Protocol):
+    """What an entry tells about an effect; its content is not in it."""
+
+    @property
+    def method(self) -> str: ...
+
+    @property
+    def digest(self) -> str: ...
+
+    @property
+    def dangers(self) -> tuple[str, ...]: ...
+
+
 EFFECT_KIND = "client_effect"
 #: Writes one entry of one run, and raises when it is not written.
 Keep = Callable[[str, dict[str, Any]], Awaitable[None]]
-_KINDS = {"fs/write_text_file": "write", "terminal/create": "command"}
+_KINDS = {
+    "fs/write_text_file": "write",
+    "terminal/create": "command",
+    "arbora/call": "call",
+}
 #: What the end of an effect says to the person who comes back.
 _STATES = {"done": "happened", "refused": "did not happen"}
 

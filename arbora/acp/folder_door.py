@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Callable
 from contextvars import copy_context
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
+
+import acp
 
 from arbora.agent_runs import begin_run_effect
 
@@ -25,6 +28,12 @@ if TYPE_CHECKING:
 __all__ = ["FolderDoor"]
 
 
+async def _free(agent: HostedACPAgent, session_id: str) -> None:
+    """Refuse a turn while a run of the session works somewhere."""
+    if agent.stored is not None:
+        await agent.stored.free(session_id)
+
+
 class FolderDoor:
     """One for the served process: the sessions of everybody and who holds each one."""
 
@@ -33,10 +42,22 @@ class FolderDoor:
         self._keep = engine_keep(lambda: authority._engine()[0])
 
     def stored(
-        self, agent: HostedACPAgent, session: Callable[[], Any], *, most: int
+        self,
+        agent: HostedACPAgent,
+        session: Callable[[], Any],
+        *,
+        most: int,
+        ask: Ask,
     ) -> StoredSessions:
         """The sessions that the person of one connection can list and load."""
-        return StoredSessions(agent, CallerSessions(self._sessions, session), most)
+
+        async def stop(task_id: str) -> None:
+            # A run that ended meanwhile refuses the stop. The next look decides.
+            with contextlib.suppress(acp.RequestError):
+                await ask("agents.tasks.cancel", {"task_id": task_id})
+
+        mine = CallerSessions(self._sessions, session)
+        return StoredSessions(agent, mine, most, stop)
 
     async def turn(
         self,
@@ -51,6 +72,7 @@ class FolderDoor:
         """The next run of a session, with the client side that the host binds to it."""
         from .turns import Turn
 
+        await _free(agent, session_id)
         limits, person = AcpLimits.from_config(), current().session.actor.actor_id
         book = EffectBook(self._keep, person=person, session=session_id)
         transport = ClientTransport(
@@ -63,6 +85,7 @@ class FolderDoor:
             session=session_id,
             label=agent.label_of(session_id),
             transport=transport,
+            person=agent,
             book=book,
             tools=agent.client_tools,
             limits=limits.tools,

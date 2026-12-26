@@ -33,9 +33,10 @@ def _plan() -> RunPlan:
 
 def _side(**more: Any) -> FolderRun:
     transport: Any = object()
+    person: Any = object()
     served = ("read_file", "run_command")
     limits = AcpLimits.from_config().tools
-    return FolderRun("s", "/work", transport, UNKEPT, served, limits, **more)
+    return FolderRun("s", "/work", transport, person, UNKEPT, served, limits, **more)
 
 
 def test_it_has_the_client_tools_beside_those_of_arbora():

@@ -18,12 +18,13 @@ from typing import Any
 
 from meristem.host_ports import ClientCapabilityRefused
 
+from arbora.core.addresses import named_address
+
 __all__ = ["Effect", "absolute_path", "text_digest"]
 
 #: No list of names is complete: a program can open a connection by itself. So every command
 #: is asked for each time, and this only makes the plain cases visible.
 _NETWORK = "reaches the network"
-_ADDRESS = re.compile(r"\b(?:https?|ftp|wss?|ssh|git)://|/dev/(?:tcp|udp)/")
 #: Commands by what they can do, matched against each command of a line.
 _DANGERS: tuple[tuple[str, str], ...] = (
     ("deletes files", r"rm|rmdir|unlink|shred|truncate|find\b.*\s-delete|git\s+clean"),
@@ -74,7 +75,7 @@ def _known_dangers(line: str) -> list[str]:
         for words, pattern in _DANGERS
         if any(re.match(rf"(?:{pattern})(?=$|\s|[;&|)])", line[at:]) for at in starts)
     ]
-    if _ADDRESS.search(line) and _NETWORK not in found:
+    if named_address(line) and _NETWORK not in found:
         found.append(_NETWORK)
     return found
 

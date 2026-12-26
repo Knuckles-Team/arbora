@@ -63,21 +63,29 @@ def _waiting_step() -> Any:
     return run if _can_wait(run) else None
 
 
+async def _show(client: Any, approval_id: str, asked: Mapping[str, Any]) -> None:
+    """Show the question; without it the person still finds it on the approvals page."""
+    try:
+        await client.show_question(approval_id, asked)
+    except Exception:
+        logger.warning("a question was not shown in its session", exc_info=True)
+
+
 @asynccontextmanager
-async def _shown(run: Any, approval_id: str) -> AsyncIterator[None]:
+async def _shown(
+    run: Any, approval_id: str, asked: Mapping[str, Any]
+) -> AsyncIterator[None]:
     """The question stands in the person's session until it is decided, wherever that is."""
     client = client_of_run(run)
     if client is None:
         yield
         return
-    showing = asyncio.create_task(client.show_question(approval_id))
+    showing = asyncio.create_task(_show(client, approval_id, asked))
     try:
         yield
     finally:
         showing.cancel()
-        [shown] = await asyncio.gather(showing, return_exceptions=True)
-        if isinstance(shown, Exception):
-            logger.warning("a question was not shown in its session", exc_info=shown)
+        await asyncio.gather(showing, return_exceptions=True)
 
 
 async def _decided(run: Any, approval_id: str) -> QuestionState | None:
@@ -107,6 +115,10 @@ def _refused(state: QuestionState | None, approval_id: str, payload: Any) -> Any
     return {"ok": False, "error": {**error, "retryable": False}}
 
 
+#: A plan that exists because the call asked for one is used under the same word.
+_KEPT = ("op", "idempotency_key", "require_plan")
+
+
 async def after_decision(call: Call, asked: Mapping[str, Any], payload: Any) -> Any:
     """``payload``, or what became of the held call once its person decided.
 
@@ -119,10 +131,10 @@ async def after_decision(call: Call, asked: Mapping[str, Any], payload: Any) -> 
         return payload
     if asked.get("plan_ref"):
         return payload
-    async with _shown(run, approval_id):
+    async with _shown(run, approval_id, asked):
         state = await _decided(run, approval_id)
     if state is not QuestionState.APPROVED:
         return _refused(state, approval_id, payload)
     plan = {"plan_ref": plan_ref_of(approval_id), "execute": True}
-    kept = {key: asked[key] for key in ("op", "idempotency_key") if asked.get(key)}
+    kept = {key: asked[key] for key in _KEPT if asked.get(key)}
     return await call({**kept, **plan})

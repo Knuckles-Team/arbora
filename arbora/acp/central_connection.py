@@ -92,7 +92,10 @@ class CentralConnection:
             show_thinking=show_thinking,
         )
         agent.stored = self._factory.folders.stored(
-            agent, lambda: self._caller.session, most=limits.turn_bytes // 2
+            agent,
+            lambda: self._caller.session,
+            most=limits.turn_bytes // 2,
+            ask=self._ask,
         )
         self._agent = agent
         return agent

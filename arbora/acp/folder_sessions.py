@@ -8,7 +8,8 @@ session of somebody else is like one that does not exist (ARBORA-ACP-R001.11.5).
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Iterator, Mapping, Sequence
+import time
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Protocol
@@ -25,7 +26,9 @@ __all__ = [
     "FolderSessions",
     "Holder",
     "SessionElsewhere",
+    "SessionStopping",
     "SessionUnknown",
+    "Stop",
     "Stored",
 ]
 
@@ -35,6 +38,14 @@ _MAX_PAGES = 256
 _SHOWN = 100
 _TITLE = 80
 _MAX_EFFECTS = 5_000
+
+
+#: The states of an item whose run has ended.
+_ENDED = frozenset({"succeeded", "failed", "cancelled", "dead_letter"})
+#: How long the end of a run that was stopped is waited for, and how often it is looked at.
+_ENDS_IN_S, _LOOK_S = 10.0, 0.2
+#: Ends one run of the person, by the id of its task.
+Stop = Callable[[str], Awaitable[None]]
 
 
 #: What the person asked, and what the run answered.
@@ -47,6 +58,14 @@ class SessionUnknown(LookupError):
 
 class SessionElsewhere(RuntimeError):
     """Another connection of the same person holds the session."""
+
+    reason = "session_open_elsewhere"
+
+
+class SessionStopping(SessionElsewhere):
+    """The run in another process was told to stop; the client asks again after its end."""
+
+    reason = "session_is_ending"
 
 
 class Holder(Protocol):
@@ -161,6 +180,31 @@ class FolderSessions:
             return one
         raise SessionUnknown(session_id)
 
+    async def free(self, session: Any, session_id: str, stop: Stop | None) -> None:
+        """Return once no run of the session works, or refuse (ARBORA-ACP-R001.11.6).
+
+        A run that nobody holds here is the work of another process, or was left behind by
+        one. Two runs of one conversation would do its work twice. ``stop`` ends that run
+        for a person who takes the session over. That process hears of it when it renews
+        its hold on the run, which can take longer than one request may.
+        """
+        refusal = SessionElsewhere if stop is None else SessionStopping
+        until = time.monotonic() + _ENDS_IN_S
+        while open_run := await asyncio.to_thread(self._open_run, session, session_id):
+            if time.monotonic() > until:
+                raise refusal(session_id)
+            if stop is not None:
+                await stop(open_run)
+                stop = None
+            await asyncio.sleep(_LOOK_S)
+
+    def _open_run(self, session: Any, session_id: str) -> str | None:
+        """The run of the session that has not ended, by the id of its task."""
+        for item in self._owned(session, {SESSION_KEY: session_id}):
+            if item["status"] not in _ENDED:
+                return str(item["work_item_id"]).removeprefix(RUN_ITEM)
+        return None
+
     async def turns(self, stored: Stored, most: int) -> tuple[list[Turn], int]:
         """The newest turns that fit in ``most`` bytes, and how many are left out."""
         told: list[Turn] = []
@@ -246,6 +290,10 @@ class CallerSessions:
     async def stored(self, session_id: str) -> Stored:
         with use_session(session := self.caller()):
             return await self.sessions.stored(session, session_id)
+
+    async def free(self, session_id: str, stop: Stop | None = None) -> None:
+        with use_session(session := self.caller()):
+            await self.sessions.free(session, session_id, stop)
 
     async def turns(self, stored: Stored, most: int) -> tuple[list[Turn], int]:
         with use_session(self.caller()):

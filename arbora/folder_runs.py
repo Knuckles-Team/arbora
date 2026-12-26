@@ -7,6 +7,8 @@ from a message, a record or an answer, and no run below inherits it
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from contextlib import AbstractAsyncContextManager
 from typing import Any, Protocol
 
 from arbora.builtin_agents.catalog import FOLDER_TOOLS
@@ -44,11 +46,17 @@ class ClientSide(Protocol):
     @property
     def label(self) -> str: ...
 
-    async def show_question(self, approval_id: str) -> None:
+    async def show_question(self, approval_id: str, call: Mapping[str, Any]) -> None:
         """Show the person a call of the run that arbora holds for their decision."""
 
+    def sending(
+        self, call: Mapping[str, Any], why: str
+    ) -> AbstractAsyncContextManager[bool]:
+        """Whether the person lets this call of the run leave; around the call itself."""
+        ...
+
     def bound(self, request: Any, plan: Any) -> Any:
-        """``plan`` with the tools that the client serves, and no tool of arbora."""
+        """``plan`` with the tools that the client serves beside those of arbora."""
         ...
 
 

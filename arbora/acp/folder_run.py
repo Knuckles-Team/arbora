@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -13,7 +14,8 @@ from arbora.builtin_agents.catalog import FOLDER_TOOLS
 
 from .client_transport import ClientTransport
 from .effect_book import EffectBook
-from .run_question import RunQuestions
+from .outgoing import OutgoingCall, sending
+from .run_question import PersonsAnswer, RunQuestions
 
 __all__ = ["CODING_AGENT", "FolderNotes", "FolderRun", "folder_notes", "notes_card"]
 
@@ -74,6 +76,8 @@ class FolderRun:
     session: str
     label: str
     transport: ClientTransport
+    #: The connection that shows a question and takes its answer.
+    person: PersonsAnswer
     book: EffectBook
     tools: Sequence[str]
     limits: Any
@@ -82,10 +86,17 @@ class FolderRun:
     alone: bool = False
     questions: RunQuestions | None = None
 
-    async def show_question(self, approval_id: str) -> None:
+    def sending(
+        self, call: Mapping[str, Any], why: str
+    ) -> AbstractAsyncContextManager[bool]:
+        """Whether the person lets this call leave, exactly as they read it."""
+        out = OutgoingCall(call, why)
+        return sending(self.session, self.person, self.book, out)
+
+    async def show_question(self, approval_id: str, call: Mapping[str, Any]) -> None:
         """A call of the run waits for the person, who is in this session."""
         if self.questions is not None:
-            await self.questions.show(approval_id)
+            await self.questions.show(approval_id, call)
 
     def bound(self, request: Any, plan: Any) -> Any:
         """The plan with the tools of this client beside those of arbora.

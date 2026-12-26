@@ -325,8 +325,24 @@ async def test_carrier_refuses_foreign_identity_replay_and_duplicate(http_server
         assert (await conn.new_session(cwd=str(root))).session_id
 
 
-async def test_missing_identity_factory_and_connection_bounds(http_server):
-    http, root, _, app = http_server
+@pytest.mark.parametrize(
+    ("factory", "reason"),
+    [
+        (None, "coding_door_not_composed"),
+        (lambda *_, **__: object(), "chat_adapter_unavailable"),
+    ],
+)
+async def test_the_refusal_says_whether_the_door_or_its_adapter_is_missing(
+    http_server, factory, reason
+):
+    http, _, _, app = http_server
+    app.state.acp_agent_factory = factory
+    refused = await http.post("/api/acp/connections")
+    assert (refused.status_code, reason in refused.text) == (503, True)
+
+
+async def test_missing_identity_and_connection_bounds(http_server):
+    http, root, _, _ = http_server
     assert (
         await http.post(
             "/api/acp/connections",
@@ -336,10 +352,6 @@ async def test_missing_identity_factory_and_connection_bounds(http_server):
     missing = http.build_request("POST", "/api/acp/connections")
     del missing.headers["x-test-user"]
     assert (await http.send(missing)).status_code == 401
-    factory = app.state.acp_agent_factory
-    app.state.acp_agent_factory = None
-    assert (await http.post("/api/acp/connections")).status_code == 503
-    app.state.acp_agent_factory = factory
     paths = []
     try:
         for _ in range(2):

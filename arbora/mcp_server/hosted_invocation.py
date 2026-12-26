@@ -135,9 +135,17 @@ class HostedInvocation:
         from starlette.routing import Mount
 
         from arbora.acp.http_transport import register_acp_routes
+        from arbora.security.request_identity import ActorIdentityMiddleware
 
         app = Starlette()
         app.state.host = host
+        # The routes of this listener have no identity of their own: the door reads its
+        # caller like the web application does.
+        app.add_middleware(
+            ActorIdentityMiddleware,
+            keys=host.caches.jwks,
+            ingress=host.policy.ingress,
+        )
         register_acp_routes(app, prefix="")
         self.serve_acp(app)
         path = (prefix.rstrip("/") or "/api") + "/acp"

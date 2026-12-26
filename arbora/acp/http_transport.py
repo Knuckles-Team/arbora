@@ -436,7 +436,7 @@ class _Gateway:
     ) -> Response:
         factory = getattr(self.app.state, "acp_agent_factory", None)
         if factory is None:
-            raise _CarrierRefusal("chat_adapter_unavailable", 503)
+            raise _CarrierRefusal("coding_door_not_composed", 503)
         if await _body(request, self.limits.frame_bytes, self.limits.body_seconds):
             raise _CarrierRefusal("empty_creation_body_required")
         authority.ensure_authority_current()

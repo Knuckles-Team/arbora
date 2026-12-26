@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextvars
 from typing import Any
 
@@ -22,7 +23,12 @@ _CALL = {
 
 def _item(**more: Any) -> dict[str, Any]:
     known = {"approval_id": "a", "op": "fleet.call", "plan_digest": "sha256:d"}
-    about = {"money": False, "why_asked": "rule", "call": _CALL, "decide": _ALLOWED}
+    about = {
+        "money": False,
+        "why_asked": "rule",
+        "state": "pending",
+        "decide": _ALLOWED,
+    }
     return {**known, **about, **more}
 
 
@@ -47,7 +53,7 @@ class Person:
     async def shown(self) -> None:
         questions = RunQuestions("s", self, self.ask, contextvars.copy_context())
         _WHERE.set("inside the run")
-        await questions.show("a")
+        await questions.show("a", _CALL)
 
 
 @pytest.mark.parametrize(
@@ -87,3 +93,46 @@ async def test_who_can_not_decide_here_reads_where_to_go():
     assert "approvals page" in card.content[0].content.text
     # Only who decides reads the content of the call.
     assert "salary" not in card.model_dump_json()
+
+
+@pytest.mark.parametrize("stops", [1, 3])
+async def test_a_decision_that_has_begun_runs_to_its_end(stops):
+    """The run sees the approval, or a stop comes, while the decision is on its way."""
+    begun, may_end = asyncio.Event(), asyncio.Event()
+    closed: list[str] = []
+
+    class Slow(Person):
+        async def ask(self, op: str, params: dict[str, Any]) -> dict[str, Any]:
+            answer = await super().ask(op, params)
+            if op == "approvals.decide":
+                begun.set()  # The decision is stored; its entry is still open.
+                await may_end.wait()
+                closed.append(op)
+            return answer
+
+    person = Slow("allow_once", _item())
+    shown = asyncio.create_task(person.shown())
+    await begun.wait()
+    for _ in range(stops):
+        shown.cancel()
+        await asyncio.sleep(0)
+    assert not shown.done() and closed == []
+    may_end.set()
+    with pytest.raises(asyncio.CancelledError):
+        await shown
+    assert closed == ["approvals.decide"]
+
+
+async def test_a_question_that_is_only_shown_closes_at_once():
+    class Reads(Person):
+        async def ask_person(self, session: str, *question: Any) -> str | None:
+            begun.set()
+            return str(await asyncio.Event().wait())
+
+    begun, person = asyncio.Event(), Reads(None, _item())
+    shown = asyncio.create_task(person.shown())
+    await begun.wait()
+    shown.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(shown, 1)
+    assert [op for op, *_ in person.sent] == ["approvals.get"]

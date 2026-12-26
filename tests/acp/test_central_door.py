@@ -7,12 +7,19 @@ from __future__ import annotations
 
 import asyncio
 import json
+from functools import partial
 from typing import Any
 
 import acp
 import pytest
 
-from tests.acp._folder_person import FolderPerson, ask, open_folder, window
+from tests.acp._folder_person import (
+    FolderPerson,
+    ask,
+    digest_of,
+    open_folder,
+    window,
+)
 from tests.acp._steered_coder import coder_model, person, step
 from tests.test_real_anonymous_boot import _agent_is_set_up, anonymous_boot
 from tests.test_real_boot import (
@@ -71,6 +78,36 @@ async def test_the_served_process_has_the_door(door, folder):
     assert ended.stop_reason == "end_turn"
     assert (folder / "a.py").read_text() == "value = 2\n"
     assert "value = 2" in me.said()
+
+
+@pytest.mark.spec("ARBORA-BUILTIN-R097")
+async def test_an_explanation_asks_nothing_and_changes_nothing(door, folder):
+    """The model tries to change a file as well; the person says no."""
+    me, before = FolderPerson(folder, "reject"), digest_of(folder)
+    async with window(door["url"], lambda: door["proof"], me) as conn:
+        session = await open_folder(conn, folder)
+        text = person(
+            "explain it and change nothing",
+            step("search_files", pattern="value"),
+            step("read_file", path="a.py"),
+        )
+        assert (await ask(conn, session, text)).stop_reason == "end_turn"
+        assert me.questions == []
+        change = step("write_file", path="a.py", content="value = 9\n")
+        await ask(conn, session, person("and now", change))
+    assert len(me.questions) == 1 and digest_of(folder) == before
+
+
+class Breaks(FolderPerson):
+    """The end of its commands never comes back."""
+
+    def __init__(self, *said: Any) -> None:
+        super().__init__(*said)
+        self.broken = asyncio.Event()
+
+    async def wait_for_terminal_exit(self, terminal_id: str, **_: Any) -> Any:
+        self.broken.set()
+        await asyncio.Event().wait()
 
 
 def _asked(request: dict[str, Any]) -> str:
@@ -184,12 +221,6 @@ async def test_two_windows_answer_the_same_question_and_one_counts(door, folder)
 async def test_a_reconnect_tells_the_state_of_each_open_effect(door, folder):
     """The line breaks while a command runs: nobody knows its end, and nobody repeats it."""
 
-    class Breaks(FolderPerson):
-        async def wait_for_terminal_exit(self, terminal_id: str, **_: Any) -> Any:
-            broken.set()
-            await asyncio.Event().wait()
-
-    broken = asyncio.Event()
     me = Breaks(folder, "allow_once", "allow_once")
     steps = (
         step("write_file", path="b.py", content="b = 1\n"),
@@ -198,7 +229,7 @@ async def test_a_reconnect_tells_the_state_of_each_open_effect(door, folder):
     async with window(door["url"], lambda: door["proof"], me) as conn:
         session = await open_folder(conn, folder)
         turn = asyncio.create_task(ask(conn, session, person("do both", *steps)))
-        await asyncio.wait_for(broken.wait(), 60)
+        await asyncio.wait_for(me.broken.wait(), 60)
     turn.cancel()
     again = FolderPerson(folder)
     async with window(door["url"], lambda: door["proof"], again) as conn:
@@ -210,3 +241,40 @@ async def test_a_reconnect_tells_the_state_of_each_open_effect(door, folder):
     ]
     assert states == [("write", "happened"), ("command", "unknown")]
     assert again.ran == {} and len(me.ran) == 1
+
+
+@pytest.mark.spec("ARBORA-ACP-R001.11.10")
+async def test_without_sign_in_only_the_machine_itself_works_in_a_folder(door, folder):
+    """A request that came through another server says nothing about who sent it."""
+    for name in ("X-Forwarded-For", "X-Real-IP", "Forwarded"):
+        proof = {**door["proof"], name: "for=203.0.113.9"}
+        with pytest.raises((acp.RequestError, AssertionError)) as refused:
+            async with window(
+                door["url"], partial(dict, proof), FolderPerson(folder)
+            ) as conn:
+                await open_folder(conn, folder)
+        assert "loopback_only" in str(getattr(refused.value, "data", refused.value))
+
+
+@pytest.mark.spec("ARBORA-ACP-R001.11.6")
+async def test_a_restart_in_the_middle_repeats_nothing(door, folder):
+    """Arbora ends while a command runs. Nobody knows its end, and nobody runs it again."""
+    me = Breaks(folder, "allow_once")
+    run = step("run_command", command="touch", args=["made"])
+    async with window(door["url"], lambda: door["proof"], me) as conn:
+        session = await open_folder(conn, folder)
+        turn = asyncio.create_task(ask(conn, session, person("run it", run)))
+        await asyncio.wait_for(me.broken.wait(), 60)
+        await asyncio.to_thread(door["restart_arbora"])
+    turn.cancel()
+    (folder / "made").unlink()
+    again = FolderPerson(folder)
+    async with window(door["url"], lambda: door["proof"], again) as conn:
+        loaded = await conn.load_session(
+            cwd=str(folder), session_id=session, arbora={"take": True}
+        )
+        [effect] = loaded.field_meta["arbora"]["effects"]
+        assert (effect["kind"], effect["state"]) == ("command", "unknown")
+        ended = await ask(conn, session, person("what happened"))
+    assert ended.stop_reason == "end_turn"
+    assert again.ran == {} and again.questions == [] and not (folder / "made").exists()

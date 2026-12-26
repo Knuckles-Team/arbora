@@ -1516,21 +1516,22 @@ def _do_booted_stack(
             log = gos_log_path.read_text(errors="replace")
             require_this_arbora(log, len(starts))
 
-        def second_arbora() -> str:
+        def second_arbora(**changed: str) -> str:
             """Another arbora process on the same engine, as a second replica; its address."""
-            other, log_path = _free_port(), root / "arbora-2.log"
+            other = _free_port()
+            log_path = root / f"arbora-{other}.log"
             url = f"http://127.0.0.1:{other}"
             command = [
                 str(other) if one == str(port) else one for one in arbora_command
             ]
-            home = root / "second"
+            home = root / f"second-{other}"
             folders = ("XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "HOME")
             own = {name: str(home / name.lower()) for name in folders}
             for folder in own.values():
                 Path(folder).mkdir(parents=True, mode=0o700)
             with log_path.open("wb") as log:
                 second = subprocess.Popen(
-                    command, env={**gos_env, **own}, stdout=log, stderr=log
+                    command, env={**gos_env, **own, **changed}, stdout=log, stderr=log
                 )
             # Not the last one: that is the process which ``restart_arbora`` replaces.
             processes.insert(1, second)

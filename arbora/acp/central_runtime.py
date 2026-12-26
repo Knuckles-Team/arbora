@@ -32,6 +32,8 @@ from .turns import Admission, Turn
 
 logger = logging.getLogger(__name__)
 
+#: What the person of a session does themselves; anything else goes through a run.
+_OF_THE_PERSON = frozenset({"agents.tasks.cancel", "approvals.decide", "approvals.get"})
 #: The log tells each end at once; this is for an end that another process wrote.
 _LOOK_AGAIN_S = 5.0
 _ENDED = frozenset(
@@ -257,16 +259,25 @@ class CentralACPFactory:
     ) -> dict[str, Any]:
         """One operation as the person of the connection, outside of every run.
 
-        A preview is accepted: the person has just seen exactly this and chose it.
+        A preview is accepted once: the person has just seen exactly this and chose it. So
+        only the operations stand here that decide about a question of the session or end a
+        run. Every rule of the operation still holds, also those about money.
         """
+        _require_of_the_person(op)
         call = partial(
-            invoke, op, params, caller, Surface.HTTP, services=self.invocation.services
+            invoke,
+            op,
+            params,
+            caller,
+            Surface.HTTP,
+            services=self.invocation.services,
+            idempotency_key="acp-person-" + uuid4().hex,
         )
         with use_session(caller.session):
             made = await call()
             if isinstance(made, OpError) and made.code == "CONFIRMATION_REQUIRED":
                 made = await call(plan_ref=made.details.get("plan_ref"))
-        return _task(made)
+        return _answered(made)
 
     async def _cancel(self, caller: Any, task_id: str) -> None:
         for op in ("agents.tasks.cancel", "agents.tasks.get"):
@@ -291,6 +302,11 @@ class CentralACPFactory:
             _, pending = await asyncio.wait(tasks, timeout=5)
             if pending:
                 raise RuntimeError("Central ACP shutdown outcome unknown")
+
+
+def _require_of_the_person(op: str) -> None:
+    if op not in _OF_THE_PERSON:
+        raise PermissionError("Not an operation of a coding session")
 
 
 def _cancelled(op: str, value: dict[str, Any], task_id: str) -> bool:
@@ -319,6 +335,13 @@ def _refused(refusal: OpError) -> acp.RequestError:
             f"the administrator to name this editor's client in {PERSON_CLIENTS_SETTING}."
         )
     return acp.RequestError(-32001, said, {"reason": refusal.code})
+
+
+def _answered(result: Any) -> dict[str, Any]:
+    """The answer of an operation as it is, or its refusal."""
+    if isinstance(result, OpError):
+        raise _refused(result)
+    return dict(result.value)
 
 
 def _task(result: Any) -> dict[str, Any]:
