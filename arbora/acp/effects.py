@@ -74,6 +74,13 @@ def _command_dangers(line: str, root: str) -> list[str]:
     return found
 
 
+def _require_command(sent: Mapping[str, Any]) -> None:
+    """A command is a word and words; anything else can not be shown to a person."""
+    words = [sent.get("command"), *(sent.get("args") or ())]
+    if not all(isinstance(word, str) and "\x00" not in word for word in words):
+        raise ClientCapabilityRefused("permission_denied")
+
+
 @dataclass(frozen=True)
 class Effect:
     """One write or one command, exactly as the client shall do it."""
@@ -87,6 +94,7 @@ class Effect:
         """The effect with its path or folder made absolute."""
         exact = dict(params)
         if method == "terminal/create":
+            _require_command(exact)
             exact["cwd"] = absolute_path(exact.get("cwd") or ".", root)
         elif "path" in exact:
             exact["path"] = absolute_path(exact["path"], root)

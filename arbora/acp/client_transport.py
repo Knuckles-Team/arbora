@@ -9,7 +9,6 @@ returns before anything is sent (ARBORA-ACP-R001.6), and each decision is traced
 from __future__ import annotations
 
 import json
-from collections import Counter
 from collections.abc import Awaitable, Callable, Mapping
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
@@ -20,6 +19,7 @@ from meristem.host_ports import ClientCapabilityRefused
 
 from .client_answers import checked_name, checked_text
 from .coding_session import READS, ClientCapability
+from .effect_book import UNKEPT, EffectBook, Entry
 from .effects import Effect
 from .session_policy import AcpRefusal, AcpRefusalReason
 from .trace import AcpTraceRecord, emit_acp_record
@@ -66,29 +66,50 @@ def _client_refusal(error: acp.RequestError) -> ClientCapabilityRefused | None:
     return ClientCapabilityRefused(_CLIENT_REASONS.get(reason, reason))
 
 
+async def _may_act() -> None:
+    """Outside a governed run nothing else decides whether a step may go on."""
+
+
+#: What the record says about a yes, by the outcome of the decision.
+_DECISIONS = {"granted": "once", "standing": "session"}
+
+
 class ClientTransport:
     """The client side of one turn of one session."""
 
     def __init__(
-        self, agent: HostedACPAgent, session_id: str, updates: RunUpdates | None = None
+        self,
+        agent: HostedACPAgent,
+        session_id: str,
+        updates: RunUpdates | None = None,
+        *,
+        book: EffectBook = UNKEPT,
+        gate: Callable[[], Awaitable[None]] = _may_act,
     ) -> None:
+        """``gate`` waits or ends the run when it may not act at this moment."""
         self._agent = agent
         self._session_id = session_id
         self._updates = updates
         #: The yes for an effect, by its digest; each one is spent by one call.
-        self._granted: Counter[str] = Counter()
+        self._granted: dict[str, list[str]] = {}
+        self._book = book
+        self._gate = gate
         #: The commands that this turn started, and so may watch, end and release.
         self._terminals: set[str] = set()
+        self._running: dict[str, Entry] = {}
 
     async def permit(self, method: str, params: Mapping[str, Any]) -> None:
         """Wait for the yes to exactly this effect, however long a person takes."""
+        await self._gate()
         effect, session = self._effect(method, params)
-        decision = self._decide(session, effect, None)
+        decision = await self._decide(session, effect, None)
         call_id = self._updates.call_of(effect, params) if self._updates else None
         if decision.outcome == "permission_required":
             answer = await self._ask(effect, call_id or uuid4().hex)
+            # The run may have been stopped, or the right withdrawn, while a person read.
+            await self._gate()
             session = self._agent._session(self._session_id)
-            decision = self._decide(session, effect, answer)
+            decision = await self._decide(session, effect, answer)
         elif call_id:
             # Nobody is asked, so the card itself shows the change.
             await self._agent._send_update(
@@ -97,21 +118,65 @@ class ClientTransport:
             )
         self._trace(effect.method, decision.outcome, decision.refusal_reason)
         if decision.outcome not in ("granted", "standing"):
+            await self._book.not_sent(effect, "refused")
             raise ClientCapabilityRefused(AcpRefusalReason.PERMISSION_DENIED.value)
-        self._granted[effect.digest] += 1
+        self._granted.setdefault(effect.digest, []).append(decision.outcome)
 
     async def call(self, method: str, params: Mapping[str, Any]) -> str:
         """Send one step; an effect without its own yes is asked about first."""
         effect, session = self._effect(method, params)
         if method in _TERMINAL_STEPS:
-            if params.get("terminalId") not in self._terminals:
-                raise ClientCapabilityRefused("capability_not_declared")
-        elif method in READS:
+            return await self._watch(effect)
+        if method in READS:
+            await self._gate()
             self._read(session, method)
+            return await self._sent(effect)
+        if not self._granted.get(effect.digest):
+            await self.permit(method, params)
+        return await self._act(effect, self._granted[effect.digest].pop())
+
+    async def _act(self, effect: Effect, outcome: str) -> str:
+        """Send one effect that has its yes; it is on record before and after."""
+        await self._gate()
+        session = self._agent._session(self._session_id, touch=False)
+        await self._decide(session, effect, "allow_once")
+        entry = await self._book.begin(effect, _DECISIONS[outcome])
+        try:
+            answer = await self._sent(effect)
+        except ClientCapabilityRefused as refused:
+            if refused.reason not in _END_UNKNOWN:
+                await self._ended(entry, "refused")
+            raise
+        if effect.method == ClientCapability.TERMINAL_CREATE:
+            terminal = json.loads(answer)["terminalId"]
+            self._terminals.add(terminal)
+            self._running[terminal] = entry
         else:
-            if not self._granted[effect.digest]:
-                await self.permit(method, params)
-            self._granted[effect.digest] -= 1
+            await self._ended(entry, "done")
+        return answer
+
+    async def _watch(self, effect: Effect) -> str:
+        """A step about a command that this turn started, and about no other one."""
+        terminal = str(effect.params.get("terminalId"))
+        if terminal not in self._terminals:
+            raise ClientCapabilityRefused("capability_not_declared")
+        answer = await self._sent(effect)
+        if effect.method in _COMMAND_ENDS and terminal in self._running:
+            await self._ended(self._running.pop(terminal), "done")
+        if effect.method == ClientCapability.TERMINAL_RELEASE:
+            self._terminals.discard(terminal)
+        return answer
+
+    async def _ended(self, entry: Entry, result: str) -> None:
+        """Record the end; the person reads it when that is not possible."""
+        if await self._book.end(entry, result) or result != "done":
+            return
+        title = f"Done, but not recorded: {entry.name}"
+        card = acp.start_tool_call(uuid4().hex, title, kind="other", status="failed")
+        await self._agent._send_update(self._session_id, card)
+
+    async def _sent(self, effect: Effect) -> str:
+        """The checked answer of the client to one step."""
         self._agent._session(self._session_id, touch=False)
         try:
             return await self._forward(effect)
@@ -143,7 +208,7 @@ class ClientTransport:
             )
         )
 
-    def _decide(self, session: Any, effect: Effect, answer: str | None) -> Any:
+    async def _decide(self, session: Any, effect: Effect, answer: str | None) -> Any:
         agent = self._agent
         try:
             return agent._admission.decide_effect(
@@ -156,6 +221,7 @@ class ClientTransport:
             )
         except AcpRefusal as exc:
             self._trace(effect.method, None, exc.reason)
+            await self._book.not_sent(effect, "policy")
             raise _refused(exc) from None
 
     def _read(self, session: Any, method: str) -> None:
@@ -233,7 +299,7 @@ class ClientTransport:
                 output_byte_limit=sent.get("outputByteLimit"),
                 arbora={"digest": effect.digest},
             )
-            self._terminals.add(checked_name(started.terminal_id))
+            checked_name(started.terminal_id)
             return _json(started)
         terminal = sent["terminalId"]
         steps: dict[str, Callable[..., Awaitable[Any]]] = {
@@ -243,8 +309,6 @@ class ClientTransport:
             ClientCapability.TERMINAL_RELEASE: client.release_terminal,
         }
         answer = await steps[effect.method](session_id=sid, terminal_id=terminal)
-        if effect.method == ClientCapability.TERMINAL_RELEASE:
-            self._terminals.discard(terminal)
         return self._text(_json(answer))
 
 
@@ -256,6 +320,12 @@ _TERMINAL_STEPS = frozenset(
         ClientCapability.TERMINAL_RELEASE,
     }
 )
+#: A command has ended when one of these was answered.
+_COMMAND_ENDS = frozenset(
+    {ClientCapability.TERMINAL_WAIT_FOR_EXIT, ClientCapability.TERMINAL_KILL}
+)
+#: After these nobody knows whether the client did the step.
+_END_UNKNOWN = frozenset({"client_disconnected", "outcome_unknown", "invalid_response"})
 _EXTENSIONS = frozenset({ClientCapability.LIST_FILES, ClientCapability.SEARCH_FILES})
 
 
