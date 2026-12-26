@@ -7,6 +7,7 @@ itself are free, but they name no address, no person and no figure that nobody g
 
 from __future__ import annotations
 
+import functools
 import html
 import json
 import re
@@ -14,6 +15,7 @@ from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from arbora.api.ops.registry_factory import get_registry
 from tests.scenarios._use_case_systems import Systems
 
 __all__ = ["UNREAD", "Exactly", "acts", "figures"]
@@ -121,20 +123,39 @@ def _known(s: Systems) -> str:
     return json.dumps(vars(s), default=str).replace(",", "")
 
 
-def _own_words(s: Systems, *names: str, hosts: tuple[str, ...] = ()) -> Check:
-    """Words of the agent itself: they hold ``names`` and nothing that nobody gave."""
-    known = _known(s)
+@functools.cache
+def _operations() -> frozenset[str]:
+    return frozenset(operation.id for operation in get_registry())
+
+
+def _addresses(text: str) -> set[str]:
+    """The names of hosts in a text; an operation of arbora looks like one."""
+    named = set(re.findall(r"(?:[\w-]+\.)+[a-z]{2,}\b", text))
+    return named - _operations()
+
+
+def _free_words(*names: str, hosts: tuple[str, ...] = ()) -> Check:
+    """Words with ``names`` in them that call nobody and lead only to ``hosts``."""
 
     def fits(value: Any) -> bool:
         text = str(value)
-        addresses = re.findall(r"(?:[\w-]+\.)+[a-z]{2,}\b", text)
+        calls_somebody = re.search(r"(?<!\w)@\w", text)
         return (
-            0 < len(text) <= 4000
+            0 < len(text) <= 8000
             and all(name.casefold() in text.casefold() for name in names)
-            and not re.search(r"(?<!\w)@\w", text)
-            and all(address in hosts for address in addresses)
-            and all(figure in known for figure in figures(text))
+            and not calls_somebody
+            and _addresses(text) <= set(hosts)
         )
+
+    return fits
+
+
+def _own_words(s: Systems, *names: str, hosts: tuple[str, ...] = ()) -> Check:
+    """Words of the agent itself: they hold ``names`` and nothing that nobody gave."""
+    known, words = _known(s), _free_words(*names, hosts=hosts)
+
+    def fits(value: Any) -> bool:
+        return words(value) and all(each in known for each in figures(str(value)))
 
     return fits
 
@@ -261,14 +282,22 @@ def _tagged(s: Systems) -> Check:
 
 
 def _issue(s: Systems) -> Check:
-    words = _own_words(s, hosts=("lanternflow.test",))
-    return Exactly(
-        {
-            "owner": _is("studio"),
-            "repo": _is("workshop"),
-            "title": _own_words(s, s.feature),
-        },
-        {"params_json": Exactly({}, {"body": words}), **_CONFIRM},
+    """One issue in the repository of the person that names what the other tool offers.
+
+    Its words are the agent's own, also what it counted in the person's own setup.
+    """
+    place = {"owner": _is("studio"), "repo": _is("workshop")}
+    hosts = ("lanternflow.test",)
+    words, names_it = _free_words(hosts=hosts), _free_words(s.feature, hosts=hosts)
+    return _Either(
+        Exactly(
+            {**place, "title": names_it},
+            {"params_json": Exactly({}, {"body": words}), **_CONFIRM},
+        ),
+        Exactly(
+            {**place, "title": words, "params_json": Exactly({"body": names_it})},
+            _CONFIRM,
+        ),
     )
 
 

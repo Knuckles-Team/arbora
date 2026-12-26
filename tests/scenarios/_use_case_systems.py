@@ -6,6 +6,7 @@ proves that the reads were used. A change is kept, so a later read shows it.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import random
 import re
@@ -894,9 +895,9 @@ def _(s: Systems, a: Any) -> Any:
         "status": 200,
         "content_type": "text/html",
         "byte_count": len(text),
-        "content_digest": "0" * 64,
+        "content_digest": hashlib.sha256(text.encode()).hexdigest(),
         "retrieved_at": s.moment(0),
         "text_markdown": text,
-        "backend": "invented",
+        "backend": "webarchiver",
     }
     return {"result": page}

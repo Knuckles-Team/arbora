@@ -67,4 +67,5 @@ several rules.
 | `{"holds": {...}}` | an object with these fields, and others |
 | `{"object": {...}}` | an object with a rule of its own |
 | `{"text_of": {...}}` | the same as one JSON text, or nothing |
+| `{"free_words": ["{x}"], "hosts": []}` | words with `x` that call nobody and lead only to `hosts` |
 | `{"own_words": ["{x}"], "hosts": []}` | the agent's words: with `x`, and no figure or address that nobody gave |

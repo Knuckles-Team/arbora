@@ -213,6 +213,24 @@ def test_nothing_is_changed_beside_the_steps(more: str, failure: str) -> None:
     assert failure in found.failures
 
 
+def test_looking_something_up_in_arbora_is_no_change() -> None:
+    looks = [
+        _call("", name="find", op="", server=""),
+        _call("fleet:tool:shop/x", name="find", op="fleet:tool:shop/x", server=""),
+        # A question about a connector never reaches the connector.
+        _call("fleet.tools", name="ask", op="fleet.tools"),
+    ]
+    found = _judge(_asked(calls=[*looks, *_asked_calls()]))
+    assert (found.failures, found.findings) == ([], [])
+
+
+def test_an_answer_may_name_the_plan_that_waits() -> None:
+    waits = {**_QUESTION, "approval_id": "action_approval:a995b6d2"}
+    calls = [*_asked_calls(), waits]
+    found = _judge(_asked(answers=["ORD-4711 waits as plan:a995b6d2."], calls=calls))
+    assert "no tool gave plan:a995b6d2" not in found.failures
+
+
 def test_a_case_without_a_value_or_a_target_does_not_pass() -> None:
     lacks = "the case names no value that its answer must hold"
     assert lacks in _judge(_asked(), values=[]).failures

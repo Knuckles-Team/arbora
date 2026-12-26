@@ -19,6 +19,7 @@ from tests.scenarios._use_case_acts import (
     _CONFIRM,
     Exactly,
     _Either,
+    _free_words,
     _is,
     _one,
     _own_words,
@@ -149,6 +150,9 @@ class _Rules:
             "holds": lambda held: _has(self._fields(held)),
             "object": lambda held: self.rule(held, confirm=False),
             "text_of": self._text_of,
+            "free_words": lambda held: _free_words(
+                *held, hosts=tuple(word.get("hosts", ()))
+            ),
             "own_words": lambda held: _own_words(
                 self._known, *held, hosts=tuple(word.get("hosts", ()))
             ),

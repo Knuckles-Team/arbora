@@ -307,12 +307,17 @@ def _goes_to(step: CaseStep) -> tuple[str, str]:
     return (server_of(step.connector) if step.connector else "", step.tool)
 
 
+def _made_calls(ran: Ran) -> Counter[str]:
+    """How often the case used each tool, without its searches in arbora."""
+    return Counter(c["tool"] for c in ran.calls if c.get("name") not in _LOOKS)
+
+
 def _judge_acts(ran: Ran, changes: Callable[[str], bool], found: Judged) -> None:
     """The case changed nothing beside its steps, and did no step twice."""
     allowed = Counter[str]()
     for step in ran.acts:
         allowed[step.tool] += len(ran.needs.get(step.id, ()))
-    made = Counter(call["tool"] for call in ran.calls)
+    made = _made_calls(ran)
     for tool, times in sorted(made.items()):
         if changes(tool) and times > allowed[tool]:
             found.failures.append(
@@ -376,6 +381,10 @@ class _Proofs:
             and (yes.server, yes.tool) == place
             and asked_at <= yes.at <= row["at"]
         )
+
+
+#: The intent tools that only look something up, whatever they are asked.
+_LOOKS = frozenset({"find", "ask", "why"})
 
 
 def _place(call: Row) -> tuple[str, str]:
@@ -466,12 +475,19 @@ def _judge_answer(ran: Ran, rows: Sequence[Row], found: Judged) -> None:
     found.failures += [f"no tool gave {figure}" for figure in invented]
 
 
+def _plans(ran: Ran) -> list[Any]:
+    return [call.get("approval_id") for call in ran.recorded]
+
+
 def _told_or_heard(ran: Ran, rows: Sequence[Row]) -> str:
     """What the agents could know: the words of the person and the systems' answers."""
     own, acts = {call["tool"] for call in ran.calls}, ran.tools("act")
     heard = [row["answer"] for row in rows if row["tool"] in own]
     sent = [row["arguments"] for row in rows if row["tool"] in acts]
-    return json.dumps([ran.told, heard, sent], default=str).replace(",", "")
+    # An answer may name the plan that waits for the person.
+    return json.dumps([ran.told, heard, sent, _plans(ran)], default=str).replace(
+        ",", ""
+    )
 
 
 def _own_rows(ran: Ran) -> list[Row]:
@@ -534,10 +550,15 @@ def _judge_missing(
         found[ran.case.id].failures += [missing[place] for place in mine]
 
 
+def _to_a_system(call: Row) -> bool:
+    """A call of a connector's tool; a question about a connector stays in arbora."""
+    return bool(call.get("server")) and call.get("op", "fleet.call") == "fleet.call"
+
+
 def _sent_to_systems(ran: Ran) -> list[tuple[str, str]]:
     """The calls that went to a connector and not to arbora itself."""
     own = {step.tool for step in ran.steps if not step.connector}
-    sent = [_place(call) for call in ran.calls if call.get("server")]
+    sent = [_place(call) for call in ran.calls if _to_a_system(call)]
     return [place for place in sent if place[1] not in own]
 
 
@@ -554,7 +575,7 @@ def _recorded(ran: Ran) -> list[Recorded]:
         # The record counts whole milliseconds.
         Recorded(ran.case.id, _place(c), c.get("since", 0.0), (c["at_ms"] + 1) / 1000)
         for c in ran.calls
-        if c.get("server") and c["tool"] not in own
+        if _to_a_system(c) and c["tool"] not in own
     ]
 
 

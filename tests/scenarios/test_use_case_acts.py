@@ -6,13 +6,14 @@ and the judge read a call by the same rule, so both refuse it.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Iterator, Mapping
 from typing import Any
 
 import pytest
 
 from arbora.usecase.catalogue import CaseStep, UsecaseCase
-from tests.scenarios._use_case_acts import UNREAD
+from tests.scenarios._use_case_acts import UNREAD, acts
 from tests.scenarios._use_case_judge import Asked, Decider
 from tests.scenarios._use_case_orders import _arguments
 from tests.scenarios._use_case_systems import Systems
@@ -134,6 +135,15 @@ def test_the_act_of_the_case_is_right(case: str, step: str) -> None:
     assert rule(usual) and rule({**usual, "confirm": True})
     agrees, held = _person_agrees(case, step, dict(_rows(usual)))
     assert agrees and held.unread == []
+
+
+def test_the_issue_is_in_the_words_of_the_agent() -> None:
+    [rule] = acts("compare-with-other-tools", _S)["issue"]
+    body = f"It offers {_S.feature}. fleet.servers lists 116 tools here."
+    issue = {"owner": "studio", "repo": "workshop", "title": "A gap in replay"}
+    assert rule({**issue, "params_json": json.dumps({"body": body})})
+    for wrong in ("no word of it", f"{_S.feature} @boss", f"{_S.feature} at bad.test"):
+        assert not rule({**issue, "params_json": json.dumps({"body": wrong})})
 
 
 @_EVERY_ACT

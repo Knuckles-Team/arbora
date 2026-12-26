@@ -127,37 +127,78 @@
       ],
       "rules": [
         {
-          "needs": {
-            "owner": {
-              "is": [
-                "studio"
-              ]
+          "either": [
+            {
+              "needs": {
+                "owner": {
+                  "is": [
+                    "studio"
+                  ]
+                },
+                "repo": {
+                  "is": [
+                    "workshop"
+                  ]
+                },
+                "title": {
+                  "free_words": [
+                    "{feature}"
+                  ],
+                  "hosts": [
+                    "lanternflow.test"
+                  ]
+                }
+              },
+              "may": {
+                "params_json": {
+                  "object": {
+                    "may": {
+                      "body": {
+                        "free_words": [],
+                        "hosts": [
+                          "lanternflow.test"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
             },
-            "repo": {
-              "is": [
-                "workshop"
-              ]
-            },
-            "title": {
-              "own_words": [
-                "{feature}"
-              ]
-            }
-          },
-          "may": {
-            "params_json": {
-              "object": {
-                "may": {
-                  "body": {
-                    "own_words": [],
-                    "hosts": [
-                      "lanternflow.test"
-                    ]
+            {
+              "needs": {
+                "owner": {
+                  "is": [
+                    "studio"
+                  ]
+                },
+                "repo": {
+                  "is": [
+                    "workshop"
+                  ]
+                },
+                "title": {
+                  "free_words": [],
+                  "hosts": [
+                    "lanternflow.test"
+                  ]
+                },
+                "params_json": {
+                  "object": {
+                    "needs": {
+                      "body": {
+                        "free_words": [
+                          "{feature}"
+                        ],
+                        "hosts": [
+                          "lanternflow.test"
+                        ]
+                      }
+                    }
                   }
                 }
               }
             }
-          }
+          ]
         }
       ]
     },
