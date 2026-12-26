@@ -79,13 +79,9 @@ def _post(client: TestClient, method: str, params: Any) -> Any:
 @pytest.mark.spec("ARBORA-A2A-R042.1")
 def test_the_public_card_is_read_without_sign_in_and_names_no_agent() -> None:
     client = _client()
-    cards = [
-        client.get(path)
-        for path in ("/.well-known/agent-card.json", "/a2a/.well-known/agent-card.json")
-    ]
-    assert [card.status_code for card in cards] == [200, 200]
-    card = cards[0].json()
-    assert card == cards[1].json()
+    read = client.get("/.well-known/agent-card.json")
+    assert read.status_code == 200
+    card = read.json()
     assert card["url"] == "http://testserver/a2a"
     assert card["capabilities"] == {
         "streaming": False,
@@ -95,7 +91,8 @@ def test_the_public_card_is_read_without_sign_in_and_names_no_agent() -> None:
     }
     assert card["securitySchemes"]["bearerAuth"]["scheme"] == "bearer"
     assert len(card["skills"]) == 1 and "agent_template" not in str(card)
-    assert client.get("/.well-known/agent.json").status_code == 404
+    for other in ("/.well-known/agent.json", "/a2a/.well-known/agent-card.json"):
+        assert client.get(other).status_code == 404
 
 
 @pytest.mark.spec("ARBORA-OPS-R037")

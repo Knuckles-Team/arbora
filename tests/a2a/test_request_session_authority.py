@@ -16,7 +16,6 @@ import httpx
 import pytest
 from fastapi import HTTPException
 
-from arbora.a2a.application import create_a2a_application
 from arbora.a2a.service import A2AService
 from arbora.api.http.auth import (
     AmbientHTTPAuthenticator,
@@ -34,7 +33,7 @@ from arbora.security.actor_context import (
 )
 from arbora.security.key_cache import JwksCache
 from arbora.security.session import current_session, use_session
-from tests.a2a._door import door_services
+from tests.a2a._door import a2a_application, door_services
 from tests.a2a._support import authenticated_operation_app
 from tests.a2a.test_application import Authority, Router
 from tests.a2a.test_operation_bridge import (
@@ -275,7 +274,7 @@ def registered_unary(monkeypatch: pytest.MonkeyPatch, failure: str = "") -> Any:
 
     authority = RecordingAuthority()
     service = A2AService(authority=authority, router=Router(), config=RuntimeConfig())
-    app = create_a2a_application(
+    app = a2a_application(
         service=service,
         operation_services=door_services(service)[0],
         operation_authenticator=AmbientHTTPAuthenticator(

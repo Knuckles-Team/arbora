@@ -18,7 +18,6 @@ from fastapi import FastAPI
 from starlette.routing import Route
 
 from arbora.a2a import mcp as a2a_mcp
-from arbora.a2a.application import create_a2a_application
 from arbora.a2a.service import A2AService
 from arbora.api.http.auth import AmbientHTTPAuthenticator
 from arbora.api.invoke.bootstrap import verify_current_from_session
@@ -33,6 +32,7 @@ from arbora.security.actor_context import (
     SessionUse,
 )
 from arbora.security.session import GraphSession, use_session
+from tests.a2a._door import a2a_application
 from tests.a2a.test_application import Authority, Router
 from tests.a2a.test_mcp import _Mcp
 from tests.api.test_invoke_contract import FixtureRuntime, operation, setup_services
@@ -103,7 +103,7 @@ def fixture(bound: GraphSession | None = None, **changes: Any) -> Any:
         return bound
 
     auth = AmbientHTTPAuthenticator(session_for_request=resolve)
-    app = create_a2a_application(
+    app = a2a_application(
         service=A2AService(
             authority=Authority(), router=Router(), config=RuntimeConfig()
         ),
@@ -293,7 +293,7 @@ def test_a_preview_over_a2a_authorizes_nothing() -> None:
 def test_ambient_session_cannot_replace_missing_request_authority() -> None:
     bound = session()
     _app, services, runtime, audit, journal, _requests = fixture(bound)
-    app = create_a2a_application(
+    app = a2a_application(
         service=A2AService(
             authority=Authority(), router=Router(), config=RuntimeConfig()
         ),

@@ -131,6 +131,7 @@
 - **Before you upgrade:** a message over A2A that sets a field which only arbora writes is refused with `INVALID_ARGUMENT`.
 - A call that a person has to confirm is answered over A2A with `CONFIRMATION_REQUIRED`. Nothing sent over A2A confirms it; the person decides on the page of arbora.
 - **Before you upgrade:** a program that starts agents over A2A needs what it needs over HTTP. Name the client of a terminal program in `AUTH_PERSON_CLIENTS`, and give a service a row for `agents.run` in `standing_authorizations.json`. Otherwise a new arbora refuses its first starts with `CONFIRMATION_REQUIRED`.
+- The public A2A card is at `/.well-known/agent-card.json` only. `/a2a/.well-known/agent-card.json` is gone.
 - `message/send` answers with the reply. Before, it was refused where no check of replies was set up.
 - The refusal of the daily limit of runs says that it is this limit, and in `retry_after_s` when to come back.
 - A start also checks the variables of the connector SDK and names those with a value that the SDK cannot read, for

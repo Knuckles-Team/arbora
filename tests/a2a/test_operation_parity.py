@@ -18,7 +18,6 @@ from typing import Any
 import httpx
 import pytest
 
-from arbora.a2a.application import create_a2a_application
 from arbora.a2a.service import A2AService
 from arbora.api.http.app import create_api_application
 from arbora.api.http.auth import AmbientHTTPAuthenticator
@@ -40,6 +39,7 @@ from arbora.api.registry import (
 )
 from arbora.core.settings import RuntimeConfig
 from arbora.observability.state import SubsystemWindows
+from tests.a2a._door import a2a_application
 from tests.a2a.test_application import Authority, Router
 from tests.a2a.test_operation_bridge import DenyPolicy, SessionRuntime, session
 from tests.api.test_invoke_contract import operation, setup_services
@@ -157,7 +157,7 @@ class Surfaces:
 
     async def a2a(self, case: Case) -> Outcome:
         services = self.parts["a2a"][0]
-        app = create_a2a_application(
+        app = a2a_application(
             service=A2AService(
                 authority=Authority(), router=Router(), config=RuntimeConfig()
             ),

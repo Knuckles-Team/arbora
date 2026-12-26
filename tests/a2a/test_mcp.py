@@ -47,8 +47,6 @@ def test_the_door_has_one_address_and_its_card_and_adds_no_tool() -> None:
     )
     assert set(mcp.routes) == {
         ("/.well-known/agent-card.json", ("GET",)),
-        # The card next to the endpoint it names.
-        ("/a2a/.well-known/agent-card.json", ("GET",)),
         ("/a2a", ("POST",)),
     }
     assert mcp.tools == {}

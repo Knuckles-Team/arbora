@@ -10,7 +10,7 @@ __all__ = [
     "BROADER_THAN_OWN_WORK",
     "FLEET_AGENT_NAME",
     "OWN_WORK_SCOPE",
-    "PUBLIC_CARD_PATHS",
+    "PUBLIC_CARD_PATH",
     "RUN_REQUIRED_SCOPES",
     "SHARED_WRITE_SCOPE",
     "TOOL_REQUIRED_SCOPES",
@@ -22,9 +22,7 @@ __all__ = [
 ]
 
 #: Where anybody reads the public Agent Card, before a sign-in (ARBORA-A2A-R014).
-PUBLIC_CARD_PATHS = frozenset(
-    {"/.well-known/agent-card.json", "/a2a/.well-known/agent-card.json"}
-)
+PUBLIC_CARD_PATH = "/.well-known/agent-card.json"
 #: The scopes a hosted intent tool needs, all of which a delegation must carry for
 #: its run to be offered the tool: discovery for ``find``, delegation for ``act``,
 #: reading for ``ask``.

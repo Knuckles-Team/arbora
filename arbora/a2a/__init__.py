@@ -8,10 +8,7 @@ from arbora.api.domain.a2a.models import (
     A2ATask,
 )
 
-from .application import (
-    create_a2a_application,
-    create_a2a_handlers,
-)
+from .application import create_a2a_handlers
 from .authority import (
     A2ATaskAuthority,
     A2ATaskNotCancelable,
@@ -58,7 +55,6 @@ __all__ = [
     "WorkItemA2AAuthority",
     "WorkItemFence",
     "WorkItemView",
-    "create_a2a_application",
     "create_a2a_handlers",
     "list_work_item_views",
     "parse_work_item_view",

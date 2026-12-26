@@ -75,6 +75,8 @@ def test_no_method_goes_past_its_operation(
         """A run service that no method may touch without its operation."""
 
         streaming = SimpleNamespace()
+        #: The routes look at its kind when they are made; it can do nothing.
+        authority = object()
 
         def __getattr__(self, name: str) -> Any:
             if name in {"config", "card_metadata"}:

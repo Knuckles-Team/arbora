@@ -8,7 +8,6 @@ from typing import Any
 
 from fastapi import FastAPI
 
-from arbora.a2a.application import create_a2a_application
 from arbora.a2a.service import A2AService
 from arbora.api.http.auth import (
     AmbientHTTPAuthenticator,
@@ -16,12 +15,13 @@ from arbora.api.http.auth import (
 )
 from arbora.api.invoke.pipeline_services import InvokeServices
 from arbora.security.key_cache import JwksCache
+from tests.a2a._door import a2a_application
 from tests.a2a.test_application import Authority, Router
 
 
 def authenticated_operation_app(services: InvokeServices) -> FastAPI:
     """Compose supplied operation services with the production bearer resolver."""
-    return create_a2a_application(
+    return a2a_application(
         service=A2AService(
             authority=Authority(), router=Router(), config=RuntimeConfig()
         ),

@@ -15,14 +15,13 @@ from secrets import token_hex
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
-from fastapi import FastAPI, Request
+from fastapi import Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ValidationError
 
 from arbora.api.http.auth import HTTPAuthenticationError
 from arbora.core.a2a_errors import A2ARefusal
-from arbora.core.agent_names import PUBLIC_CARD_PATHS
 from arbora.core.caller_line import on_a_line
 from arbora.identity.engine import IdentityUnavailable
 from arbora.security.operation_result import OpError, OpResult
@@ -39,12 +38,11 @@ if TYPE_CHECKING:
     from arbora.api.invoke.pipeline_services import InvokeServices
     from arbora.api.invoke.steps import RequestCaller
 
-__all__ = ["CARD_PATHS", "ENDPOINT", "create_a2a_application", "create_a2a_handlers"]
+__all__ = ["ENDPOINT", "create_a2a_handlers"]
 
 logger = logging.getLogger(__name__)
 
 ENDPOINT = "/a2a"
-CARD_PATHS = tuple(sorted(PUBLIC_CARD_PATHS))
 _NO_STORE: Mapping[str, str] = MappingProxyType({"Cache-Control": "no-store"})
 _NO_TASK = (-32001, 404)
 _CONFIRM_HERE = "A plan is confirmed by a person on the page of arbora, never over A2A"
@@ -411,26 +409,3 @@ def create_a2a_handlers(
         return await answered_with_code(request_id, answer)
 
     return public_card, json_rpc
-
-
-def _serve_cards(app: FastAPI, handler: Handler) -> None:
-    for path in CARD_PATHS:
-        app.add_api_route(path, handler, methods=["GET"])
-
-
-def create_a2a_application(
-    *,
-    service: A2AService,
-    operation_services: InvokeServices,
-    operation_authenticator: AmbientHTTPAuthenticator,
-) -> FastAPI:
-    metadata = service.card_metadata
-    app = FastAPI(title=f"{metadata.name} A2A", version=metadata.version)
-    card_handler, rpc_handler = create_a2a_handlers(
-        service=service,
-        operation_services=operation_services,
-        operation_authenticator=operation_authenticator,
-    )
-    _serve_cards(app, card_handler)
-    app.add_api_route(ENDPOINT, rpc_handler, methods=["POST"])
-    return app

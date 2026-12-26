@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
+from functools import partial
 from typing import Any
 
 from fastapi import FastAPI
 
-from arbora.a2a.application import _Door, create_a2a_application
+from arbora.a2a.application import _Door
+from arbora.a2a.mcp import register_a2a_routes
 from arbora.api.http.auth import HTTPAuthenticationError
 from arbora.api.invoke.executor import BoundOperationRuntime
 from arbora.api.invoke.raised_refusals import OperationRefused, settled_refusal
@@ -61,9 +63,26 @@ def door_services(service: Any) -> tuple[Any, Any]:
     return services, audit
 
 
+class _Routes:
+    """An application that takes routes as the served MCP one does."""
+
+    def __init__(self) -> None:
+        self.app = FastAPI()
+
+    def custom_route(self, path: str, methods: list[str]) -> Any:
+        return partial(self.app.add_api_route, path, methods=methods)
+
+
+def a2a_application(**parts: Any) -> FastAPI:
+    """The served routes of A2A, alone in an application."""
+    routes = _Routes()
+    register_a2a_routes(routes, **parts)
+    return routes.app
+
+
 def door(service: Any, who: Any = None) -> FastAPI:
     authenticator: Any = who or SignedIn()
-    return create_a2a_application(
+    return a2a_application(
         service=service,
         operation_services=door_services(service)[0],
         operation_authenticator=authenticator,

@@ -19,7 +19,7 @@ import pytest
 
 import arbora
 import arbora.a2a
-from arbora.a2a.application import create_a2a_application
+from arbora.a2a.application import create_a2a_handlers
 
 
 def _package_root() -> Path:
@@ -84,12 +84,12 @@ def test_a2a_source_never_imports_an_external_a2a_package() -> None:
 
 @pytest.mark.spec("ARBORA-A2A-R008")
 def test_a2a_facade_entry_point_is_implemented_in_this_repository() -> None:
-    module = create_a2a_application.__module__
+    module = create_a2a_handlers.__module__
     assert module.startswith("arbora.a2a"), (
         "the A2A facade entry point must be implemented under arbora.a2a, "
         f"found: {module}"
     )
-    source_file = Path(create_a2a_application.__globals__["__file__"]).resolve()
+    source_file = Path(create_a2a_handlers.__globals__["__file__"]).resolve()
     assert _repo_root() in source_file.parents, (
         f"A2A facade entry point source {source_file} is not part of this repository"
     )

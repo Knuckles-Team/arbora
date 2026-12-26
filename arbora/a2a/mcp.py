@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from .application import CARD_PATHS, ENDPOINT, create_a2a_handlers
+from arbora.core.agent_names import PUBLIC_CARD_PATH
+
+from .application import ENDPOINT, create_a2a_handlers
 from .authority import WorkItemA2AAuthority
 from .service import A2AService
 
@@ -35,8 +37,7 @@ def register_a2a_routes(
         operation_services=operation_services,
         operation_authenticator=operation_authenticator,
     )
-    for path in CARD_PATHS:
-        mcp.custom_route(path, methods=["GET"])(card_handler)
+    mcp.custom_route(PUBLIC_CARD_PATH, methods=["GET"])(card_handler)
     mcp.custom_route(ENDPOINT, methods=["POST"])(rpc_handler)
 
 

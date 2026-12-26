@@ -15,7 +15,7 @@ from dataclasses import replace
 from typing import Any
 from urllib.parse import urlsplit
 
-from arbora.core.agent_names import PUBLIC_CARD_PATHS
+from arbora.core.agent_names import PUBLIC_CARD_PATH
 from arbora.core.settings import RuntimeConfig
 from arbora.security.key_cache import JwksCache
 from arbora.security.local_access import LocalAccess, LocalSecretRequired, serving
@@ -46,7 +46,7 @@ WIDE_REACH = (
 )
 
 #: Answered without the local secret: a liveness word and nothing else.
-_OPEN_GETS = frozenset({"/health", "/health/ready"}) | PUBLIC_CARD_PATHS
+_OPEN_GETS = frozenset({"/health", "/health/ready", PUBLIC_CARD_PATH})
 #: A page exchanges its one-time code here for its own session value.
 EXCHANGE_PATH = "/local/session"
 #: Where the admission of a request is recorded for the operation adapters.
