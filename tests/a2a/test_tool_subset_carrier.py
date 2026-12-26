@@ -43,6 +43,7 @@ def carrying_harness(monkeypatch: pytest.MonkeyPatch) -> None:
 @dataclass(frozen=True)
 class Plan:
     harness: Any
+    tool_names: tuple[str, ...] = ()
     budget: Any = field(default_factory=RunBudget)
     stop: Any = field(default_factory=StopRule)
 

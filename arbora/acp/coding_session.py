@@ -1,9 +1,10 @@
 """Who may work in which folder, and what a yes covers; it never performs an effect."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from enum import StrEnum
+from types import MappingProxyType
 from uuid import uuid4
 
 from .session_policy import (
@@ -257,10 +258,12 @@ def _key(session: CodingSessionAdmitted) -> tuple[PrincipalContext, str, str]:
 
 
 #: What an answer means for this one effect; every other answer is no yes.
-_ONCE: dict[str | None, EffectDecision] = {
-    "allow_once": EffectDecision("granted"),
-    "reject": EffectDecision("denied", AcpRefusalReason.PERMISSION_DENIED),
-}
+_ONCE: Mapping[str | None, EffectDecision] = MappingProxyType(
+    {
+        "allow_once": EffectDecision("granted"),
+        "reject": EffectDecision("denied", AcpRefusalReason.PERMISSION_DENIED),
+    }
+)
 _NO_YES = EffectDecision("permission_required", AcpRefusalReason.PERMISSION_REQUIRED)
 
 

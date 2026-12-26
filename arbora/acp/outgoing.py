@@ -6,6 +6,7 @@ import json
 from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Any
 from uuid import uuid4
 
@@ -60,7 +61,7 @@ class OutgoingCall:
     def options(self) -> list[schema.PermissionOption]:
         """No is the first answer. A yes for the session names what it covers."""
         if not self.reads_at:
-            return ONCE_OR_NOT
+            return [*ONCE_OR_NOT]
         text = f"Yes, reads at {self.reads_at}, until this session ends"
         always = schema.PermissionOption(
             option_id="allow_always", name=text, kind="allow_always"
@@ -104,7 +105,7 @@ async def sending(
 
 
 #: The decisions that let a call leave, and how the record names the yes.
-_GOES = {"granted": "once", "standing": "session"}
+_GOES: Mapping[str, str] = MappingProxyType({"granted": "once", "standing": "session"})
 
 
 async def _decided(

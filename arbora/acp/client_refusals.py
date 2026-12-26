@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from types import MappingProxyType
+
 import acp
 from meristem.host_ports import ClientCapabilityRefused
 
@@ -10,10 +13,12 @@ from .session_policy import AcpRefusal, AcpRefusalReason
 __all__ = ["client_refusal", "refused"]
 
 #: What a client says about a refused step, in the words that the harness knows.
-_CLIENT_REASONS = {
-    "approval_denied": "permission_denied",
-    "path_outside_root": "permission_denied",
-}
+_CLIENT_REASONS: Mapping[str, str] = MappingProxyType(
+    {
+        "approval_denied": "permission_denied",
+        "path_outside_root": "permission_denied",
+    }
+)
 #: The error code of ACP for something that is not there.
 _NOT_FOUND = -32002
 #: A right that the person does not have now; the model reads one word for all of them.

@@ -14,6 +14,7 @@ import logging
 import time
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Any, Protocol
 from uuid import uuid4
 
@@ -40,14 +41,18 @@ class Effect(Protocol):
 EFFECT_KIND = "client_effect"
 #: Writes one entry of one run, and raises when it is not written.
 Keep = Callable[[str, dict[str, Any]], Awaitable[None]]
-_KINDS = {
-    "fs/read_text_file": "read",
-    "fs/write_text_file": "write",
-    "terminal/create": "command",
-    "arbora/call": "call",
-}
+_KINDS: Mapping[str, str] = MappingProxyType(
+    {
+        "fs/read_text_file": "read",
+        "fs/write_text_file": "write",
+        "terminal/create": "command",
+        "arbora/call": "call",
+    }
+)
 #: What the end of an effect says to the person who comes back.
-_STATES = {"done": "happened", "refused": "did not happen"}
+_STATES: Mapping[str, str] = MappingProxyType(
+    {"done": "happened", "refused": "did not happen"}
+)
 
 
 @dataclass(frozen=True)

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Awaitable, Callable, Mapping
+from types import MappingProxyType
 from typing import Any
 
 import acp
@@ -33,20 +34,24 @@ __all__ = ["RunUpdates"]
 CHUNK = 4096
 SHOWN_BYTES = 16384
 
-_KINDS: dict[str, schema.ToolKind] = {
-    "read_file": "read",
-    "list_files": "search",
-    "search_files": "search",
-    "edit_file": "edit",
-    "write_file": "edit",
-    "apply_patch": "edit",
-    "run_command": "execute",
-}
-_EFFECT_TOOLS = {
-    "fs/write_text_file": ("edit_file", "write_file"),
-    "terminal/create": ("run_command",),
-    "fs/apply_patch": ("apply_patch",),
-}
+_KINDS: Mapping[str, schema.ToolKind] = MappingProxyType(
+    {
+        "read_file": "read",
+        "list_files": "search",
+        "search_files": "search",
+        "edit_file": "edit",
+        "write_file": "edit",
+        "apply_patch": "edit",
+        "run_command": "execute",
+    }
+)
+_EFFECT_TOOLS: Mapping[str, tuple[str, ...]] = MappingProxyType(
+    {
+        "fs/write_text_file": ("edit_file", "write_file"),
+        "terminal/create": ("run_command",),
+        "fs/apply_patch": ("apply_patch",),
+    }
+)
 #: The answer of these is the content of the client's own file; a card names the file.
 _UNSHOWN = frozenset({"read_file"})
 

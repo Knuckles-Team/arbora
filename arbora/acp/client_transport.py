@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Awaitable, Callable, Mapping
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
@@ -38,7 +39,9 @@ async def _may_act() -> None:
 
 
 #: What the record says about a yes, by the outcome of the decision.
-_DECISIONS = {"granted": "once", "standing": "session"}
+_DECISIONS: Mapping[str, str] = MappingProxyType(
+    {"granted": "once", "standing": "session"}
+)
 
 
 class ClientTransport:

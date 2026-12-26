@@ -26,12 +26,12 @@ logger = logging.getLogger(__name__)
 #: Calls one operation of arbora as the person of the connection.
 Ask = Callable[[str, dict[str, Any]], Coroutine[Any, Any, Mapping[str, Any]]]
 _ELSEWHERE = "This waits for your decision on the approvals page of arbora."
-ONCE_OR_NOT = [
+ONCE_OR_NOT = (
     schema.PermissionOption(option_id="reject", name="No", kind="reject_once"),
     schema.PermissionOption(
         option_id="allow_once", name="Yes, once", kind="allow_once"
     ),
-]
+)
 
 
 class PersonsAnswer(Protocol):
@@ -143,7 +143,7 @@ class RunQuestions:
             return None
         question, about = _question(item, call)
         chosen = await self.person.ask_person(
-            self.session, question, ONCE_OR_NOT, about
+            self.session, question, [*ONCE_OR_NOT], about
         )
         if chosen is None:
             return None
