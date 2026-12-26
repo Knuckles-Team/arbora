@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from arbora.identity import people_directory
 from arbora.identity.engine import IdentityUnavailable
 from arbora.identity.people_directory import EngineDirectory
 from arbora.identity.present_person import present_person
@@ -137,6 +138,8 @@ def test_a_change_of_roles_is_reserved_and_closed_with_one_bounded_evidence(
     entries: list[dict[str, Any]] = []
 
     async def audit_append(**entry: Any) -> None:
+        # An entry goes to the disk, so it can take longer than a read may.
+        await asyncio.sleep(0.03)
         # The chain refuses an outcome without a reservation of the same content.
         if entry["status"] != "reserved":
             assert {**entries[-1], "status": "ok"} == entry
@@ -153,6 +156,7 @@ def test_a_change_of_roles_is_reserved_and_closed_with_one_bounded_evidence(
     directory = EngineDirectory(
         connect, "graph", broker=broker, process=dict, cutoffs=UNUSED
     )
+    monkeypatch.setattr(people_directory, "READ_S", 0.01)
     many = ",".join(f"role-{n}" for n in range(60))
     asyncio.run(directory.record(ADA, "person", many, "a note"))
     assert [entry["status"] for entry in entries] == ["reserved", "ok"]

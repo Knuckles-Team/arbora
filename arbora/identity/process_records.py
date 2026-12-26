@@ -13,9 +13,12 @@ from collections.abc import Awaitable, Callable, Mapping
 from importlib import import_module
 from typing import Any
 
-__all__ = ["ANSWER_S", "ProcessRecords", "append_event", "client_is_loaded"]
+__all__ = ["ANSWER_S", "AUDIT_S", "ProcessRecords", "append_event", "client_is_loaded"]
 
 ANSWER_S = 2.0
+#: An entry of the audit is on the disk of the engine before it answers, and a busy engine
+#: puts many writes into one turn of the disk.
+AUDIT_S = 5.0
 _SCAN_PAGE = 1000
 
 
@@ -77,7 +80,7 @@ class ProcessRecords:
         from arbora.security.anonymous import client_scope
 
         await client_is_loaded()
-        async with asyncio.timeout(ANSWER_S):
+        async with asyncio.timeout(AUDIT_S):
             client = await self._connect()
             with client_scope(client, dict(self._process())):
                 await append_event(client, op, status, request_id, evidence)

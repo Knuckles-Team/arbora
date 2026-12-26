@@ -193,7 +193,9 @@ def test_a_part_that_took_longer_makes_the_older_one_be_read_again(
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R063")
-def test_parts_that_stay_apart_are_no_reading(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_parts_that_stay_apart_are_no_reading(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     monkeypatch.setattr(person_reading, "ONE_MOMENT_S", 0.0)
     times = iter(range(100))
     clock = SimpleNamespace(monotonic=lambda: float(next(times)))
@@ -202,8 +204,11 @@ def test_parts_that_stay_apart_are_no_reading(monkeypatch: pytest.MonkeyPatch) -
     async def answer() -> str:
         return "read"
 
-    found = asyncio.run(person_reading.at_one_moment(answer, answer))
+    with caplog.at_level("WARNING"):
+        found = asyncio.run(person_reading.at_one_moment(answer, answer))
     assert [type(one) for one in found] == [RuntimeError, RuntimeError]
+    # The log says how long it took, so an operator can tell a slow engine from a fault.
+    assert "read too far apart: 3.00 s, at most 0.00 s count" in caplog.text
 
 
 @pytest.mark.spec("ARBORA-IDENTITY-R063")

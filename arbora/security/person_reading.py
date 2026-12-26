@@ -46,8 +46,9 @@ logger = logging.getLogger(__name__)
 _KEY = "arbora.person_reading"
 #: A request that waited longer than this in between reads again.
 RIGHT_AWAY_S = 1.0
-#: From the start of the first part to the end of the last one, at most.
-ONE_MOMENT_S = 1.0
+#: From the start of the first part to the end of the last one, at most. It is the time in
+#: which the engine itself lets a verified sign-in stand, so a busy engine turns nobody away.
+ONE_MOMENT_S = 5.0
 #: How often the parts of one person are read until they are from one moment.
 _TOGETHER_TRIES = 3
 _APART = "the parts of a person were read too far apart"
@@ -86,6 +87,9 @@ async def at_one_moment(*reads: Callable[[], Awaitable[Any]]) -> list[Any]:
         older = parts.older()
         if not older or parts.has_fault():
             return parts.answers
+    logger.warning(
+        "%s: %.2f s, at most %.2f s count", _APART, parts.took(), ONE_MOMENT_S
+    )
     for number in older:
         parts.answers[number] = RuntimeError(_APART)
     return parts.answers
@@ -110,6 +114,10 @@ class _Parts:
         """The reads that began too long before the last one ended."""
         first = max(self._ended) - ONE_MOMENT_S
         return [number for number, began in enumerate(self._began) if began < first]
+
+    def took(self) -> float:
+        """The time from the start of the oldest read that is left to the last end."""
+        return max(self._ended) - min(self._began)
 
     def has_fault(self) -> bool:
         return any(isinstance(answer, BaseException) for answer in self.answers)
