@@ -40,9 +40,11 @@ from arbora.api.ops.fleet_names import with_declared_names
 from arbora.api.registry import (
     AuditClass,
     Composite,
+    Confirm,
     Effect,
     HttpShape,
     OpSpec,
+    PrincipalRule,
     Surface,
     Verb,
 )
@@ -77,7 +79,15 @@ class FleetCatalogParams(_Params):
 NATIVE_IDEMPOTENCY: Mapping[str, str] = MappingProxyType(
     {
         f"fleet.server.{action}": "medulla:CompareAndSetNodeFields"
-        for action in ("register", "update", "disable", "enable", "remove", "admit")
+        for action in (
+            "register",
+            "update",
+            "disable",
+            "enable",
+            "remove",
+            "admit",
+            "approve_endpoint",
+        )
     }
 )
 
@@ -138,6 +148,14 @@ class FleetServerAdmitParams(_Params):
     definitions_digest: str = Field(min_length=1, max_length=128)
     effects: dict[str, str] = Field(default_factory=dict, max_length=2_048)
     unattended: tuple[str, ...] = Field(default=(), max_length=2_048)
+
+
+class FleetServerApproveEndpointParams(_Params):
+    """``fleet.server.approve_endpoint``: approve exactly the command or endpoint shown."""
+
+    name: str = Field(min_length=1, max_length=128)
+    endpoint: str = Field(min_length=1, max_length=1_100_000)
+    endpoint_digest: str = Field(min_length=1, max_length=128)
 
 
 class FleetServersParams(_Params):
@@ -785,8 +803,28 @@ async def _approval_ref(context: Any, params: Mapping[str, Any], op: OpSpec) -> 
         raise refused(refusal) from refusal
 
 
+#: The authority of the server operations that are more than a plain write. Only a
+#: person in the console, with a fresh second factor, approves a command.
+_SERVER_AUTHORITY: Mapping[str, dict[str, Any]] = MappingProxyType(
+    {
+        "remove": {"effect": Effect.DESTRUCTIVE},
+        "approve_endpoint": {
+            "effect": Effect.ADMIN,
+            "confirm": Confirm.CONSOLE,
+            "principals": PrincipalRule.HUMAN_UNDELEGATED,
+        },
+    }
+)
+
+
+#: A command runs with the rights of arbora's own process, so an administrator approves it.
+_SERVER_SCOPES: Mapping[str, tuple[str, ...]] = MappingProxyType(
+    {"approve_endpoint": ("mcp:admin",)}
+)
+
+
 def _server_operations() -> tuple[OpSpec, ...]:
-    """The ``fleet.server.*`` operations: register, update, disable, enable, remove, admit."""
+    """The ``fleet.server.*`` operations: each change of one server's record."""
     return tuple(
         OpSpec(
             id=f"fleet.server.{action}",
@@ -798,9 +836,9 @@ def _server_operations() -> tuple[OpSpec, ...]:
             binding=Composite(
                 handler="arbora.api.ops.fleet.handle_fleet_server_operation"
             ),
-            scopes=frozenset({"fleet:control"}),
-            effect=Effect.DESTRUCTIVE if action == "remove" else Effect.WRITE,
+            scopes=frozenset({"fleet:control", *_SERVER_SCOPES.get(action, ())}),
             audit=AuditClass.EVENT,
+            **_SERVER_AUTHORITY.get(action, {"effect": Effect.WRITE}),
         )
         for action, params_cls, summary, example in (
             (
@@ -839,6 +877,12 @@ def _server_operations() -> tuple[OpSpec, ...]:
                 FleetServerAdmitParams,
                 "Approve a pending server as external, with the effect of each tool",
                 "admit this pending server",
+            ),
+            (
+                "approve_endpoint",
+                FleetServerApproveEndpointParams,
+                "Approve exactly the command or endpoint of a server before arbora uses it",
+                "approve the command of this server",
             ),
         )
     )

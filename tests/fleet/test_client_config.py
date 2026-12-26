@@ -32,6 +32,7 @@ from arbora.fleet.reachable_address import AddressRefused
 from arbora.fleet.server_registry import install_registry_view
 from tests.fleet.external_support import (
     SpyApp,
+    declare,
     mcp_app,
     redirect_app,
     serve,
@@ -179,6 +180,7 @@ async def test_each_call_to_a_server_of_the_file_asks_first(
         raise PermissionError("the run ended")
 
     monkeypatch.setattr("arbora.agent_runs.begin_run_effect", ended)
+    declare({"notes": {"command": "never"}})
     path = tmp_path / "servers.json"
     path.write_text('{"mcpServers": {"notes": {"command": "never"}}}')
     toolsets: list[Any] = []
@@ -218,7 +220,9 @@ async def test_the_transforms_of_a_server_stay(
 async def test_a_server_that_arbora_launches_needs_no_address(
     way: Any, admitted: None, tmp_path: Path
 ) -> None:
-    await way({"command": sys.executable, "args": ["-c", STDIO]}, _naming(), tmp_path)
+    entry = {"command": sys.executable, "args": ["-c", STDIO]}
+    declare({"notes": entry})
+    await way(entry, _naming(), tmp_path)
 
 
 async def _url(entry: dict[str, Any], config: RuntimeConfig, _: Path) -> None:

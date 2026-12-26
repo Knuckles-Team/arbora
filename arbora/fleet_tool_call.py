@@ -1,8 +1,7 @@
 """Call one fleet MCP tool once and decode its result.
 
 A caller names the server by ``url``, or by ``server`` as an entry of the
-configured ``mcp_config.json`` (``MCP_CONFIG``, else the connector config
-directory). ``action`` and ``params`` follow the fleet convention: the action
+operator's fleet file. ``action`` and ``params`` follow the fleet convention: the action
 goes in ``action`` and the parameters go JSON-encoded in ``params_json``, or
 inline with ``params_style="args"``.
 """
@@ -16,11 +15,9 @@ import json
 from collections.abc import Callable, Collection, Coroutine, Iterator, Mapping
 from contextlib import contextmanager
 from functools import partial
-from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
-from arbora.core.environment import read_env
 from arbora.core.settings import RuntimeConfig
 from arbora.fleet.listener_key import key_refusal
 from arbora.fleet.reachable_address import (
@@ -43,12 +40,12 @@ class FleetToolCallError(RuntimeError):
 
 
 def _server_entry(server: str) -> dict[str, Any]:
-    from scion_sdk.paths import get_mcp_config_path
+    from arbora.core.settings import mcp_config_path
 
-    path = str(read_env("MCP_CONFIG", "") or "").strip() or get_mcp_config_path()
-    if not path:
+    path = mcp_config_path()
+    if not path.is_file():
         raise FleetToolCallError("no MCP configuration is available")
-    servers = json.loads(Path(path).read_text("utf-8")).get("mcpServers", {})
+    servers = json.loads(path.read_text("utf-8")).get("mcpServers", {})
     entry = servers.get(server)
     if not isinstance(entry, dict):
         raise FleetToolCallError("the fleet server is not configured")
@@ -286,6 +283,8 @@ async def _call_connector(
     caller: tuple[Any, Any, Any, Any],
 ) -> Any:
     """A connector call: audience-bound forward credential, then the release gate."""
+    from arbora.fleet.launch_gate import admit_commands
+
     server, url = target
     actor, exchange, config, gate = caller
     credential = _credential(actor, server, url, exchange, config)
@@ -295,6 +294,7 @@ async def _call_connector(
         host = _host_config(config)
         entry = _target_entry(server, url)
         _require_served(tool, policy, entry)
+        admit_commands({server: entry}, settings=host)
         named = _named_hosts(policy, entry, host)
         await _require_address(entry, named)
         client = _connector_client(server, entry, timeout, named, host)

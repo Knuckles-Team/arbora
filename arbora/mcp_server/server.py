@@ -670,8 +670,10 @@ def mcp_server(
     host_context = build_host_context()
     boot_mark("host_context_built")
     validate_startup(startup_args, host_context.config)
+    from arbora.fleet.launch_gate import note_served
     from arbora.identity.ports import web_sign_in
 
+    note_served(str(getattr(startup_args, "transport", "stdio")), host_context.config)
     web_sign_in(host_context.config)
     from arbora.security.error_surface import bind_errors
 

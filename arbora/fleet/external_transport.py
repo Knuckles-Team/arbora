@@ -16,9 +16,10 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 from arbora.core.trust_store import trusted_certificates
+from arbora.fleet.launch_gate import admit_command
 from arbora.fleet.listener_key import ListenerKeyAuth
 from arbora.fleet.reachable_address import require_reachable, require_resolved
-from arbora.fleet.server_class import closed_environment
+from arbora.fleet.server_class import closed_environment, policy_for
 from arbora.fleet.server_registry import ServerRegistration
 
 __all__ = [
@@ -128,6 +129,12 @@ async def external_transport(
     from fastmcp.client.transports import StdioTransport
 
     if registration.transport == "stdio":
+        admit_command(
+            registration.name,
+            registration.child_config(),
+            policy_for(registration.name),
+            settings=config,
+        )
         from arbora.core.environment import inherited_environment
         from arbora.fleet.child_transport import (
             ChildTransport,

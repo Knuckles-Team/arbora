@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from arbora.core.environment import read_env
-from arbora.core.settings import config_dir
+from arbora.core.settings import config_dir, mcp_config_path
 from arbora.security.config_sensitivity import (
     ENDPOINT_KEY_PARTS as _ENDPOINT_MCP_KEY_PARTS,
 )
@@ -295,8 +295,13 @@ def _assert_resolved_mcp_config_in_workspace(candidate: Path, root: Path) -> Non
         ) from None
 
 
+def _is_the_deployments(target: Path) -> bool:
+    in_folder = target.is_relative_to(config_dir().resolve())
+    return in_folder or target == mcp_config_path().resolve()
+
+
 def _assert_not_the_deployments_config(candidate: Path) -> None:
-    if candidate.resolve(strict=False).is_relative_to(config_dir().resolve()):
+    if _is_the_deployments(candidate.resolve(strict=False)):
         raise PermissionError("the deployment's configuration is not writable here")
 
 

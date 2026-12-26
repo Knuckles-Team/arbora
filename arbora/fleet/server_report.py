@@ -14,6 +14,7 @@ from typing import Any
 from arbora.fleet.admission import admission
 from arbora.fleet.admitted_lists import serves_tool
 from arbora.fleet.catalog_sources import external_definitions
+from arbora.fleet.launch_gate import launch_detail
 from arbora.fleet.release_proof import (
     asks_no_more,
     awaits_confirmation,
@@ -23,7 +24,11 @@ from arbora.fleet.release_proof import (
     known_facts,
     stated_effects,
 )
-from arbora.fleet.server_admin import admit_call, definitions_digest
+from arbora.fleet.server_admin import (
+    admit_call,
+    definitions_digest,
+    endpoint_notice,
+)
 from arbora.fleet.server_class import held_items, stdio_notice
 from arbora.fleet.server_registry import registry_view
 
@@ -76,6 +81,8 @@ def class_row(name: str, probe: Mapping[str, Any] | None) -> dict[str, Any]:
         **_refused_detail(registration),
         **_admission_detail(name),
         **stdio_notice(registration),
+        **launch_detail(registration),
+        **endpoint_notice(registration),
     }
 
 

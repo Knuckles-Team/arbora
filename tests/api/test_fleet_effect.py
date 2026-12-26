@@ -289,6 +289,7 @@ def test_fleet_ops_are_distinct_and_loading_is_mcp_only() -> None:
         "fleet.server.enable",
         "fleet.server.remove",
         "fleet.server.admit",
+        "fleet.server.approve_endpoint",
     }
     assert registry["fleet.server.register"].scopes == frozenset({"fleet:control"})
     assert registry["fleet.catalog.search"].scopes == frozenset({"mcp:discover"})

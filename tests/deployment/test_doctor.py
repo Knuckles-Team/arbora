@@ -796,10 +796,7 @@ def test_mcp_fleet_doctor_returns_only_aggregate_readiness(tmp_path, monkeypatch
         validate=lambda *_args, **_kwargs: report,
         caddy_hosts=lambda: {},
     )
-    monkeypatch.setattr(
-        "arbora.core.settings.platform_config_file",
-        lambda _name: config_path,
-    )
+    monkeypatch.setattr("arbora.core.settings.mcp_config_path", lambda: config_path)
     monkeypatch.setattr(D.importlib.util, "find_spec", lambda _name: object())
     monkeypatch.setattr(D.importlib, "import_module", lambda _name: fake_validator)
 

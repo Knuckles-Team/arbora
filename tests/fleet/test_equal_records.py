@@ -191,7 +191,9 @@ async def test_a_change_between_two_checks_of_one_open_approval_counts(
 
     async def approved(_plan: Any) -> Any:
         if change is not None:
-            other = _registry(engine, ConfiguredView(host.view.configured))
+            other = _registry(
+                engine, ConfiguredView(host.view.configured, trusted=True)
+            )
             other.load()
             change(other)
         return host.approval

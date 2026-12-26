@@ -47,6 +47,7 @@ __all__ = [
     "is_production_profile",
     "load_config",
     "data_prep_path",
+    "fleet_file_is_named",
     "mcp_config_path",
     "platform_config_file",
     "read_config_document",
@@ -56,6 +57,8 @@ __all__ = [
 
 CONFIG_DIR_SETTING = "ARBORA_CONFIG_DIR"
 DATA_DIR_SETTING = "ARBORA_DATA_DIR"
+#: A fleet file outside the config folder, for example on a read-only mount.
+FLEET_FILE_SETTING = "ARBORA_MCP_CONFIG_FILE"
 _APP_DIR = "arbora"
 
 
@@ -79,9 +82,18 @@ def data_dir() -> Path:
     return _env_dir(DATA_DIR_SETTING) or default / _APP_DIR
 
 
+def _named_or(setting: str, default: Path) -> Path:
+    return _env_dir(setting) or default
+
+
 def mcp_config_path() -> Path:
-    """Return the MCP configuration under the active Arbora directory."""
-    return config_dir() / "mcp_config.json"
+    """The operator's fleet file: ``ARBORA_MCP_CONFIG_FILE``, else in :func:`config_dir`."""
+    return _named_or(FLEET_FILE_SETTING, config_dir() / "mcp_config.json")
+
+
+def fleet_file_is_named() -> bool:
+    """Whether the operator named the fleet file, so that it must be there."""
+    return _env_dir(FLEET_FILE_SETTING) is not None
 
 
 def data_prep_path() -> Path:
@@ -892,10 +904,10 @@ class ArboraConfig(BaseModel):
     mcp_jwt_issuer: str | None = Field(
         default=None, alias="FASTMCP_SERVER_AUTH_JWT_ISSUER", description=""
     )
-    mcp_stdio_prohibited: bool = Field(
-        default=False,
+    mcp_stdio_prohibited: bool | None = Field(
+        default=None,
         alias="MCP_STDIO_PROHIBITED",
-        description="Prohibit spawning stdio-transport MCP children in THIS process. Default permissive (False) so no other deployment's behavior changes. A stdio child is a subprocess spawned inside the calling process itself (not a network peer) -- a deployment that fans out across the whole MCP catalog (e.g....",
+        description="Prohibit spawning stdio-transport MCP children in THIS process. Unset, a process that serves a network transport with sign-in starts only the commands of installed connectors from the operator's fleet file, and every other process starts approved commands; ``false`` allows approved commands there too, ``true`` starts none. A stdio child is a subprocess spawned inside the calling process itself (not a network peer) -- a deployment that fans out across the whole MCP catalog (e.g....",
     )
     mcp_url: str | None = Field(default=None, alias="MCP_URL", description="")
     memento_raw_encryption_key_ref: str | None = Field(

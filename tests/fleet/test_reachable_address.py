@@ -295,7 +295,7 @@ def started(
     """The start of arbora with a configured connector whose host nobody named."""
     path = tmp_path / "mcp_config.json"
     monkeypatch.setattr(settings, "mcp_config_path", lambda: path)
-    monkeypatch.setenv("MCP_CONFIG", str(path))
+    monkeypatch.setenv("ARBORA_MCP_CONFIG_FILE", str(path))
     _lead(monkeypatch, "notes.example")
     url = connector[0].replace("http://127.0.0.1", host)
     declare({"notes": {"url": url, "kind": "connector"}})
@@ -373,7 +373,7 @@ async def test_a_mistyped_address_ends_the_start_of_no_other_server(
     """The other server answers on its third try and is served then."""
     path = tmp_path / "mcp_config.json"
     monkeypatch.setattr(settings, "mcp_config_path", lambda: path)
-    monkeypatch.setenv("MCP_CONFIG", str(path))
+    monkeypatch.setenv("ARBORA_MCP_CONFIG_FILE", str(path))
     monkeypatch.setattr(fleet_start, "PAUSE_S", 0.01)
     monkeypatch.setattr(fleet_start, "KEY_PAUSE_S", 0.02)
     good = {"url": connector[0], "kind": "connector"}

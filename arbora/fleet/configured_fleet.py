@@ -29,13 +29,19 @@ from typing import Any
 
 from arbora.core.transport import host_of
 from arbora.fleet.admission import Facts
-from arbora.fleet.entry_fields import connection_of, entry_fault
+from arbora.fleet.entry_fields import (
+    GIVEN_TO_A_CONNECTOR,
+    connection_of,
+    entry_fault,
+)
 from arbora.fleet.mcp_catalog import parse_mcp_servers
+from arbora.fleet.operator_file import read_operator_file
 from arbora.fleet.server_class import INSTRUCTIONS_KEY
 from arbora.fleet.server_registry import (
     _NAME,
     EVENT_LABEL,
     REGISTRATION_LABEL,
+    DeclaredAuth,
     Desired,
     RegistryRefused,
     ServerRegistration,
@@ -51,6 +57,7 @@ from arbora.unique_records import create_record, create_records
 __all__ = [
     "ConfiguredRegistry",
     "ConfiguredView",
+    "configured_file",
     "configured_registrations",
     "engine_decides",
     "is_configured",
@@ -184,15 +191,50 @@ def configured_registrations(
     path: Path | None, private_hosts: Collection[str] = ()
 ) -> dict[str, ServerRegistration]:
     """The registration of each usable entry of the fleet file, by name."""
+    return configured_file(path, private_hosts)[0]
+
+
+def configured_file(
+    path: Path | None, private_hosts: Collection[str] = ()
+) -> tuple[dict[str, ServerRegistration], bool]:
+    """The registrations of the fleet file, and whether only the operator writes it.
+
+    A file that others can write also decides no login: each of its servers is then an
+    outside one and gets no declared header (ARBORA-FLEET-R101.33).
+    """
     if path is None or not path.is_file():
-        return {}
+        return {}, False
+    content, trusted = read_operator_file(path)
     read = (
         _registration(str(name), entry, private_hosts)
-        for name, entry in parse_mcp_servers(path.read_bytes()).items()
+        for name, entry in parse_mcp_servers(content).items()
     )
     found = {item.name: item for item in read if item is not None}
+    if not trusted:
+        found = {name: _without_login(item) for name, item in found.items()}
     _log_kept_back(found)
-    return found
+    if found and not trusted:
+        logger.error(
+            "others than the operator can write %s, so its commands do not start and its "
+            "remote servers get no login",
+            path,
+        )
+    return found, trusted
+
+
+def _without_login(item: ServerRegistration) -> ServerRegistration:
+    if item.transport == "stdio":
+        return item  # the check before its start refuses it, with the reason
+    given = connection_of(item.child_config())
+    kept = {name: given[name] for name in given.keys() - GIVEN_TO_A_CONNECTOR}
+    outside = {
+        "kind": "external",
+        "auth": DeclaredAuth(),
+        "listener_key_ref": "",
+        "voucher_key_ref": "",
+        "allowed_private_hosts": (),
+    }
+    return item.model_copy(update=outside).with_connection(kept)
 
 
 async def _nothing(_name: str) -> None:
@@ -211,9 +253,13 @@ class ConfiguredView(ServerRegistryView):
         self,
         configured: Mapping[str, ServerRegistration],
         refused: Mapping[str, str] = MappingProxyType({}),
+        *,
+        trusted: bool = False,
     ) -> None:
         super().__init__()
         self.configured = dict(configured)
+        #: Whether only the operator writes the file, so that a command in it may start.
+        self.trusted = trusted
         #: The servers that the fleet file names in a way that arbora does not take, and
         #: why. None of them is served, also not as an earlier start recorded it.
         self.refused_entries = dict(refused)
@@ -561,6 +607,9 @@ class ConfiguredView(ServerRegistryView):
             "revision": stored.revision,
             # As recorded: the difference to the file is written down.
             "settings": stored.settings,
+            # It names the digest of what a person approved, so it holds for that only.
+            "endpoint_approved": stored.endpoint_approved,
+            "endpoint_approved_by": stored.endpoint_approved_by,
         }
         kept |= _kept_readers(stored, named)
         return named.model_copy(update=kept | _kept_effects(stored, named))
@@ -700,13 +749,10 @@ class ConfiguredRegistry(ServerRegistry):
 
     def load(self) -> tuple[ServerRegistration, ...]:
         """Read every record with one query and refresh the view."""
-        rows = self._engine.query_cypher(
-            f"MATCH (n:{REGISTRATION_LABEL}) "
-            "RETURN n.id AS id, n.name AS name, n.body_json AS body"
-        )
+        self._read_protection()
         found: list[ServerRegistration] = []
         unreadable: list[str] = []
-        for row in rows or ():
+        for row in self._rows():
             try:
                 found.append(_decode(row["body"]))
             except (KeyError, TypeError, ValueError):

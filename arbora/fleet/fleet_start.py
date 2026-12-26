@@ -10,10 +10,12 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import os
 import threading
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Iterable
 from functools import partial
+from pathlib import Path
 from typing import Any
 
 from arbora.access.shipped_publications import bind_configured_servers
@@ -21,7 +23,7 @@ from arbora.api.domain.fleet.catalog_reader import forget_snapshots
 from arbora.fleet.child_machines import ChildState
 from arbora.fleet.configured_fleet import (
     ConfiguredView,
-    configured_registrations,
+    configured_file,
     is_configured,
     refused_entries,
 )
@@ -511,19 +513,35 @@ def _name_refused_addresses() -> None:
         logger.error("arbora may not reach these servers: %s; %s", names, ALLOW_HOST)
 
 
+class FleetFileMissing(RuntimeError):
+    """The operator named a fleet file that arbora can not read, so it does not start."""
+
+
+def _fleet_file() -> Path:
+    """The fleet file; one that the operator named must be readable."""
+    from arbora.core.settings import fleet_file_is_named, mcp_config_path
+
+    path = mcp_config_path()
+    if fleet_file_is_named() and not os.access(path, os.R_OK):
+        raise FleetFileMissing(
+            f"ARBORA_MCP_CONFIG_FILE names {path}, but arbora can not read this file. "
+            "Put the file there, or remove the setting to start without it."
+        )
+    return path
+
+
 def install_configured_fleet(multiplexer: Any) -> ConfiguredView:
     """Make the fleet file the registry view and the running catalog, with no engine."""
-    from arbora.core.settings import mcp_config_path
-
+    path = _fleet_file()
     fault, refused = "", {}
     hosts = multiplexer.fleet.config.mcp_http_allowed_private_hosts
     try:
-        configured = configured_registrations(mcp_config_path(), hosts)
-        refused = refused_entries(mcp_config_path(), hosts)
+        configured, trusted = configured_file(path, hosts)
+        refused = refused_entries(path, hosts)
     except (OSError, ValueError) as exc:
         logger.error("the fleet file is not readable: %s", exc, exc_info=True)
-        configured, fault = {}, type(exc).__name__
-    view = ConfiguredView(configured, refused)
+        configured, trusted, fault = {}, False, type(exc).__name__
+    view = ConfiguredView(configured, refused, trusted=trusted)
     if fault:
         view.faults["fleet_file"] = fault
     view.private_hosts = tuple(multiplexer.fleet.config.mcp_http_allowed_private_hosts)

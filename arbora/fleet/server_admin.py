@@ -24,6 +24,13 @@ from arbora.fleet.admitted_lists import confirmed_definitions, has_no_list_for_a
 from arbora.fleet.catalog_sources import external_definitions
 from arbora.fleet.configured_fleet import ConfiguredRegistry, ConfiguredView
 from arbora.fleet.declared_addresses import undeclared_inputs
+from arbora.fleet.launch_gate import (
+    endpoint_digest,
+    endpoint_text,
+    launch_detail,
+    needs_endpoint_approval,
+    unpinned_image,
+)
 from arbora.fleet.release_proof import (
     EFFECT_ORDER,
     awaits_confirmation,
@@ -75,6 +82,32 @@ def admit_call(name: str, digest: str, **stated: Any) -> dict[str, Any]:
     """The exact operation call that admits ``name``; ``effects`` for a connector."""
     params = {"name": name, "definitions_digest": digest, **stated}
     return {"op": "fleet.server.admit", "params": params}
+
+
+def approve_endpoint_call(registration: ServerRegistration) -> dict[str, Any]:
+    """The exact operation call that approves this endpoint, as a person reads it."""
+    return {
+        "op": "fleet.server.approve_endpoint",
+        "params": {
+            "name": registration.name,
+            "endpoint": endpoint_text(registration),
+            "endpoint_digest": endpoint_digest(registration),
+        },
+    }
+
+
+def _check_approvable(current: ServerRegistration, shown: Any) -> None:
+    if shown != endpoint_text(current):
+        raise RegistryRefused("ENDPOINT_CHANGED", current.name)
+    if unpinned_image(current):
+        raise RegistryRefused("IMAGE_NOT_PINNED", current.name)
+
+
+def endpoint_notice(registration: ServerRegistration) -> dict[str, Any]:
+    """The approval an endpoint still needs, or nothing."""
+    if not needs_endpoint_approval(registration):
+        return {}
+    return {"approve_endpoint": approve_endpoint_call(registration)}
 
 
 def definitions_digest(digests: Mapping[str, str]) -> str:
@@ -230,7 +263,8 @@ class ServerAdmin:
 
         The probe sends no arbora credential. An unreachable server is listed
         without a digest and never fails the registration (rule 6). A connector is read
-        in the background instead, with its pack.
+        in the background instead, with its pack. A server whose endpoint needs a
+        person's approval is recorded and not probed.
         """
         _read_soon(registration)
         if not _may_be_looked_at(registration):
@@ -249,7 +283,7 @@ class ServerAdmin:
         )
         await self._apply(updated)
         await self._look_at(updated)
-        return self._report(updated)
+        return self._report(updated) | _only_after_a_sign_in(updated)
 
     async def set_desired(
         self, caller: Any, params: Mapping[str, Any], desired: str
@@ -314,6 +348,25 @@ class ServerAdmin:
         )
         return changed.readers
 
+    async def approve_endpoint(
+        self, caller: Any, params: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        """A person approves exactly the command or endpoint they read, then it is probed."""
+        name = str(params["name"])
+        current = await self._write(self._registry.get, name)
+        if current is None:
+            raise RegistryRefused("SERVER_UNKNOWN", name)
+        _check_approvable(current, params.get("endpoint"))
+        approved = await self._write(
+            self._registry.approve_endpoint,
+            name,
+            str(params["endpoint_digest"]),
+            actor=_actor(caller),
+        )
+        await self._apply(approved)
+        await self._look_at(approved)
+        return self._report(approved) | _only_after_a_sign_in(approved)
+
     async def admit(self, caller: Any, params: Mapping[str, Any]) -> dict[str, Any]:
         """Approve what the server serves now, and its effects, as an external server.
 
@@ -355,6 +408,7 @@ class ServerAdmin:
         if current is None:
             raise RegistryRefused("SERVER_UNKNOWN", name)
         _require_admissible(current)
+        _require_approved_endpoint(current)
         info = await self._mux.probe_server(name, force=True)
         if self._mux.transport.release_refusals.get(name) == ServerClassConflict.code:
             raise ServerClassConflict(name, "serves connector resources")
@@ -372,6 +426,8 @@ class ServerAdmin:
             "transport": registration.transport,
             "auth": registration.auth.kind,
             **stdio_notice(registration),
+            **launch_detail(registration),
+            **endpoint_notice(registration),
         }
         if registration.kind == "pending":
             info = self._mux._probe_cache.get(registration.name) or {}
@@ -475,6 +531,7 @@ def _may_be_looked_at(registration: ServerRegistration) -> bool:
             registration.kind == "pending",
             registration.wanted,
             not _only_after_a_sign_in(registration),
+            not needs_endpoint_approval(registration),
         )
     )
 
@@ -484,6 +541,11 @@ def _require_admissible(current: ServerRegistration) -> None:
         _require_awaited(current.name)
     elif _only_after_a_sign_in(current):
         raise RegistryRefused(_SIGN_IN_FIRST, _FILE_ENTRY)
+
+
+def _require_approved_endpoint(current: ServerRegistration) -> None:
+    if needs_endpoint_approval(current):
+        raise RegistryRefused("ENDPOINT_NOT_APPROVED", current.name)
 
 
 def _refuse_silent(current: ServerRegistration) -> NoReturn:

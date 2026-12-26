@@ -33,6 +33,7 @@ if _typing.TYPE_CHECKING:
     from mcp_types import Tool as MCPTool
 from mcp.client.sse import sse_client
 from mcp.client.streamable_http import streamable_http_client
+from scion_sdk.runner.errors import ReleaseVerificationError
 
 from arbora.fleet.child_outcome import running_call
 from arbora.fleet.child_payload_bounds import (
@@ -54,6 +55,7 @@ from arbora.fleet.child_runtime_policy import (
 from arbora.fleet.connected_account import AccountAuth, SignedIn
 from arbora.fleet.connection_stack import connection_stack
 from arbora.fleet.declared_addresses import REFERENCE_HINT, undeclared_inputs
+from arbora.fleet.launch_gate import admit_command, probe_config, stdio_off
 from arbora.fleet.oauth_brokers import answers_per_person, oauth_gated
 from arbora.fleet.server_class import (
     ConnectionPolicy,
@@ -382,10 +384,11 @@ class ChildTransport:
         if not command and not is_remote:
             raise RuntimeError("MCP child requires a command or URL")
         if not is_remote:
-            if self._fleet.config.mcp_stdio_prohibited:
+            if stdio_off(self._fleet.config):
                 raise RuntimeError(
                     "stdio transport is not permitted in this process "
-                    f"(server={server_name!r}): MCP_STDIO_PROHIBITED is set"
+                    f"(server={server_name!r}): an operator allows it with "
+                    "MCP_STDIO_PROHIBITED=false"
                 )
         return command, url, explicit_transport, is_remote
 
@@ -858,8 +861,9 @@ class ChildTransport:
         policy: ConnectionPolicy = _CONNECTOR_POLICY,
     ) -> tuple[_typing.Any, _typing.Any]:
         parsed_url = self._validate_remote_child_url(url)
+        cfg, settings = probe_config(policy, cfg, self._fleet.config)
         allowed_private_hosts = self._resolve_remote_allowed_private_hosts(
-            cfg, parsed_url, url, self._fleet.config
+            cfg, parsed_url, url, settings
         )
         headers = self._validate_remote_child_headers(cfg, self._fleet.config)
         headers, login = await self._apply_remote_child_oauth_grant(
@@ -1093,6 +1097,7 @@ class ChildTransport:
         policy: ConnectionPolicy = _CONNECTOR_POLICY,
         voucher_key: str = "",
     ) -> tuple[_typing.Any, _typing.Any]:
+        self._admit_command(cfg, policy, runtime_policy)
         command, args, configured_env = self._validate_local_child_command_and_args(
             command, cfg, self._fleet.config
         )
@@ -1112,6 +1117,22 @@ class ChildTransport:
         self._verify_child_runtime_policy_before_spawn(runtime_policy)
         return await self._open_stdio_child_transport(server_params, stack)
 
+    def _admit_command(
+        self, cfg: dict, policy: ConnectionPolicy, runtime_policy: _typing.Any
+    ) -> None:
+        """No command starts before it is approved (ARBORA-FLEET-R101.33)."""
+        if runtime_policy is not None:
+            return  # it verifies its own command right before the spawn
+        server_name = str(cfg.get("name") or "")
+        try:
+            admit_command(server_name, cfg, policy, settings=self._fleet.config)
+        except ReleaseVerificationError as refusal:
+            self.release_refusals[server_name] = refusal.code
+            logger.warning(
+                "the command of %s was not started: %s", server_name, refusal.code
+            )
+            raise
+
     async def _admit_release(
         self,
         server_name: str,
@@ -1127,8 +1148,6 @@ class ChildTransport:
         pool, the catalog probe, the proxied and OAuth-gated calls and the fleet
         probe all open their session through :meth:`_open_one_session`.
         """
-        from scion_sdk.runner.errors import ReleaseVerificationError
-
         from arbora.fleet.release_gate import admit_connection
 
         try:
@@ -1316,7 +1335,7 @@ class ChildTransport:
         else:
             voucher_key = new_key()
             read_stream, write_stream = await self._open_local_child_session_streams(
-                cfg,
+                {**cfg, "name": server_name},
                 command,
                 provider_environment,
                 runtime_policy,

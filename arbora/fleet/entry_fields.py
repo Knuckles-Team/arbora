@@ -12,7 +12,13 @@ from collections.abc import Callable, Mapping
 from types import MappingProxyType
 from typing import Any
 
-__all__ = ["CONNECTION_FIELDS", "ENTRY_FIELDS", "connection_of", "entry_fault"]
+__all__ = [
+    "CONNECTION_FIELDS",
+    "ENTRY_FIELDS",
+    "GIVEN_TO_A_CONNECTOR",
+    "connection_of",
+    "entry_fault",
+]
 
 
 def _is_flag(value: Any) -> bool:
@@ -118,6 +124,12 @@ _WITH_A_REQUEST = frozenset(
     {"requires_actor", "forward_credential", "credential_owner"}
 )
 _FOR_A_CONNECTOR = _WITH_A_REQUEST | {"credential_grant"}
+#: What an entry may not give a server while others than the operator can write the file.
+GIVEN_TO_A_CONNECTOR = _FOR_A_CONNECTOR | {
+    "client_id",
+    "tls_profile",
+    "tls_profile_ref",
+}
 _NOT_A_CONNECTOR = (
     "{} works only for a connector; for an address outside the own network say "
     '"kind": "connector"'

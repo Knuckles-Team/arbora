@@ -37,6 +37,7 @@ class FakeEngine:
     def __init__(self) -> None:
         self.nodes: dict[str, dict[str, Any]] = {}
         self.created: dict[str, dict[str, Any]] = {}
+        self.protected = True
 
     def _same_create(self, node_id: str, body: dict[str, Any]) -> None:
         if self.created.setdefault(node_id, body) != body:
@@ -62,6 +63,9 @@ class FakeEngine:
         node.update(updates)
         return True
 
+    def protects_records(self, _kind: str) -> bool:
+        return self.protected
+
     def query_cypher(
         self, query: str, params: Mapping[str, Any] | None = None
     ) -> list[dict[str, Any]]:
@@ -70,7 +74,13 @@ class FakeEngine:
         if params and "name" in params:
             rows = [n for n in rows if n.get("name") == params["name"]]
         return [
-            {"id": n.get("id"), "name": n.get("name"), "body": n["body_json"]}
+            {
+                "id": n.get("id"),
+                "name": n.get("name"),
+                "body": n["body_json"],
+                "owner": n.get("_owner"),
+                "owner_id": n.get("_owner_id"),
+            }
             for n in rows
             if "body_json" in n
         ]

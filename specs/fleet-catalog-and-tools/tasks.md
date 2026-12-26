@@ -682,10 +682,11 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T9126 [US1] ARBORA-FLEET-R101.28 An external server of the fleet file is held at what it served first.
 - [ ] T621 [US1] ARBORA-FLEET-R101.18 An unread registry is reported, and the configured servers stay served.
 - [ ] T9180 [US1] ARBORA-FLEET-R101.21 The service credential of arbora goes only to an address that the deployment names.
-- [ ] T9181 [US1] ARBORA-FLEET-R101.22 Planned: a start of a local command by a person who is no administrator needs an approval.
 - [ ] T9182 [US1] ARBORA-FLEET-R101.23 Planned: each connector gets a login token of its own.
 - [ ] T9183 [US1] ARBORA-FLEET-R101.24 Planned: connections to connectors inside a cluster are encrypted.
 - [ ] T9184 [US1] ARBORA-FLEET-R101.25 A server gets only the secrets that the deployment gives it.
+- [ ] T360 [US1] ARBORA-FLEET-R101.33 Rule: a command starts only when the operator's file names it or a person approved exactly it.
+- [ ] T361 [US1] ARBORA-FLEET-R101.34 Rule: an installation that many people use starts only the commands of installed connectors unless its operator allows more.
 - [ ] T328 [US1] ARBORA-FLEET-R102 Compose the admitted connectors' prompts, skills and resources into the door's standard lists. Bound to tests/mcp_server/test_door_lists_connector_content.py::test_standard_lists_include_admitted_connector_prompts_and_resources.
 - [ ] T346 [US1] ARBORA-FLEET-R121 Capability binding replaces every connector name in the served callers. Size: L, 3 PRs, 24 hours.
 - [ ] T347 [US1] ARBORA-FLEET-R122 Dashboard cards, protocol enforcement and eager-load lists travel in the connector's pack. Size: M, 2 PRs, 8 hours.
