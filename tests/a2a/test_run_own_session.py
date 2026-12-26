@@ -269,7 +269,10 @@ def test_a_run_that_a_run_starts_ends_no_later_than_the_outer_one() -> None:
 
 def test_a_session_that_rests_on_no_token_is_kept() -> None:
     whole = session(RIGHTS)  # its lease is renewed by whoever holds it
-    assert _started(whole) is whole
+    own = _started(whole)
+    assert own.actor.credential_lease is whole.actor.credential_lease
+    # It is the session of a run now, and no longer that of the request (R918.80).
+    assert (whole.actor.used_by, own.actor.used_by) == ("request", "run")
 
 
 @pytest.mark.parametrize(

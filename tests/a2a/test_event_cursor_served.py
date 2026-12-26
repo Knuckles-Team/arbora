@@ -11,6 +11,7 @@ import httpx
 import pytest
 
 from arbora.mcp_server import runtime as mcp_runtime
+from arbora.security.actor_context import SessionUse
 from tests.a2a._route_support import bind_route_decision, bind_run_models
 from tests.test_agents_run_end_to_end import FakeEngine, engine  # noqa: F401
 
@@ -47,6 +48,7 @@ def _served(
             authenticated=True,
             roles=("kg:read", "kg:write"),
             credential_expires_at=int(time.time()) + 3600,
+            used_by=SessionUse.REQUEST,
         )
 
     monkeypatch.setattr(request_identity, "actor_from_bearer_token", credential_owner)

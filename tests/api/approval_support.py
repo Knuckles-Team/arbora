@@ -8,6 +8,7 @@ from typing import Any
 
 from arbora.access.approval_decision import ApprovalAuthority, principal_fingerprint
 from arbora.api.ops.approval_host import Approvals
+from arbora.security.actor_context import SessionUse
 from tests.access.test_approval_decision import Directory, Records
 from tests.api.engine_replay import Replays
 
@@ -169,7 +170,7 @@ def person_context(
         "client": "",
         "own_request": True,
         "mfa_at_ms": leases.clock(),
-        "session": None,
+        "session": SimpleNamespace(actor=SimpleNamespace(used_by=SessionUse.REQUEST)),
     }
     return SimpleNamespace(
         caller=SimpleNamespace(**{**caller, **facts}),

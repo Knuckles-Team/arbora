@@ -35,6 +35,7 @@ from arbora.api.invoke.plan import PlanBinding
 from arbora.core.claims import params_digest
 from arbora.core.settings import RuntimeConfig
 from arbora.identity.approval import RegisteredApprovalKey
+from arbora.security.actor_context import SessionUse
 from tests.a2a.test_application import Authority, Router
 from tests.api._support import make_verified_caller
 from tests.test_real_boot import (  # noqa: F401
@@ -184,6 +185,7 @@ def _session() -> Any:
         tenant_id=TENANT,
         authenticated=True,
         credential_lease=CredentialLease(int(time.time()) + 600),
+        used_by=SessionUse.REQUEST,
     )
     return GraphSession(
         actor=actor,
@@ -258,6 +260,7 @@ def _with_session(caller: Any) -> Any:
         tenant_id=caller.tenant,
         authenticated=True,
         credential_lease=CredentialLease(int(time.time()) + 600),
+        used_by=SessionUse.REQUEST,
     )
     session = GraphSession(
         actor=actor,

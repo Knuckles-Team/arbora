@@ -18,7 +18,12 @@ from dataclasses import replace
 from typing import Any
 
 from arbora.core.settings import RuntimeConfig
-from arbora.security.actor_context import ActorContext, ActorType, use_actor
+from arbora.security.actor_context import (
+    ActorContext,
+    ActorType,
+    SessionUse,
+    use_actor,
+)
 from arbora.security.run_authority import RunCredentialLease, run_renewal_policy
 from arbora.security.run_rights import deciding
 from arbora.security.session import use_session
@@ -75,6 +80,13 @@ def _rests_on_a_token(actor: Any) -> bool:
     )
 
 
+def _as_run(actor: Any) -> Any:
+    """``actor`` in a run. What was no request before stays what it was (ARBORA-OPS-R918.80)."""
+    if actor.used_by is not SessionUse.REQUEST:
+        return actor
+    return replace(actor, used_by=SessionUse.RUN)
+
+
 def _held_by_run(actor: Any, *, run_id: str, ends_at: int) -> Any:
     """``actor`` with the lease of the run in place of the credential."""
     until = ends_at + _AFTER_END_S
@@ -90,9 +102,9 @@ def working_session(
     What the person may do is asked by the person's id. The question of the door would ask
     for the sign-in, and that may end while the run goes on.
     """
-    actor = session.actor
+    actor = _as_run(session.actor)
     if not _rests_on_a_token(actor):
-        return session
+        return session.with_actor(actor)
     held = _held_by_run(actor, run_id=run_id, ends_at=ends_at)
     if actor.present_rights is not None:
 
@@ -125,6 +137,9 @@ def owner_session(
         authenticated=True,
         person_id="" if person is None else delegation.principal,
         verified_service=person is None,
+        # The stored delegation says that this run acts for its person.
+        delegated=person is not None,
+        used_by=SessionUse.TAKEN_UP,
     )
     return replace(
         host,
@@ -133,17 +148,20 @@ def owner_session(
     )
 
 
+def _close(own: Any, given: Any) -> None:
+    """End the lease that a run made for itself."""
+    if own is not None and own is not given:
+        own.revoke("run_ended")
+
+
 @contextmanager
 def works_in(session: Any, given: Any) -> Iterator[Any]:
     """Bind the run's own ``session``, and close its lease when the run has ended.
 
-    A run that keeps the session it was ``given`` closes nothing: that one is not its own.
+    A run that keeps the lease of the session it was ``given``, or has none, closes nothing.
     """
-    if session is given:
-        yield session
-        return
     try:
         with use_actor(session.actor), use_session(session):
             yield session
     finally:
-        session.actor.credential_lease.revoke("run_ended")
+        _close(session.actor.credential_lease, given.actor.credential_lease)

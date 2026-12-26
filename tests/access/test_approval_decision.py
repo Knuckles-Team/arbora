@@ -18,7 +18,7 @@ from arbora.access.approval_decision import (
     principal_fingerprint,
 )
 from arbora.api.ops.approval_ports import ExpectedGrants
-from arbora.security.actor_context import ActorContext
+from arbora.security.actor_context import ActorContext, SessionUse
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.spec("ARBORA-OPS-R918.15")]
 
@@ -271,7 +271,9 @@ async def test_an_id_alone_makes_nobody_an_approver(name: str, reason: str) -> N
 @pytest.mark.spec("ARBORA-IDENTITY-R009.3")
 async def test_only_the_lookup_at_the_door_makes_a_name_a_directory_id() -> None:
     def session(**facts: Any) -> Any:
-        return SimpleNamespace(actor=ActorContext(actor_id="usr:ann", **facts))
+        return SimpleNamespace(
+            actor=ActorContext(actor_id="usr:ann", **facts, used_by=SessionUse.REQUEST)
+        )
 
     assert is_directory_id(session(person_id="usr:ann"), "usr:ann")
     assert not is_directory_id(session(), "usr:ann")

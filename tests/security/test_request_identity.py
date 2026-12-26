@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from arbora.core.settings import RuntimeConfig
-from arbora.security.actor_context import ActorContext
+from arbora.security.actor_context import ActorContext, SessionUse
 from arbora.security.request_identity import (
     ensure_correlation_id,
     tenant_graph_name,
@@ -40,5 +40,6 @@ def test_unauthenticated_actor_cannot_mint_a_session() -> None:
 
     with pytest.raises(PermissionError):
         mint_graph_session(
-            ActorContext(actor_id="x", authenticated=False), RuntimeConfig()
+            ActorContext(actor_id="x", authenticated=False, used_by=SessionUse.REQUEST),
+            RuntimeConfig(),
         )

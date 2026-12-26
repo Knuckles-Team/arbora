@@ -57,9 +57,9 @@ def test_an_external_store_without_a_broker_refuses_the_boot() -> None:
 
 
 def test_the_process_claims_are_those_of_the_hosts_session() -> None:
-    from tests.security.test_session_delegation_claim import _session
+    from tests.a2a.test_operation_bridge import session
 
-    host = _session()
+    host = session()
     unused: Any = None
     broker = IdentityBroker(unused, audience="a", keys=unused, session=lambda: host)
     assert broker.process_claims() == host.engine_verified_context()

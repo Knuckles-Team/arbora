@@ -30,6 +30,7 @@ from arbora.security.actor_context import (
     ActorType,
     CredentialLease,
     LeaseEvent,
+    SessionUse,
 )
 from arbora.security.key_cache import JwksCache
 from arbora.security.session import GraphSession, use_session
@@ -73,6 +74,7 @@ def session(scopes: frozenset[str] = frozenset({"example:write"})) -> GraphSessi
         tenant_id="tenant:one",
         authenticated=True,
         credential_lease=CredentialLease(int(time.time()) + 3600),
+        used_by=SessionUse.REQUEST,
     )
     return GraphSession(
         actor=actor,

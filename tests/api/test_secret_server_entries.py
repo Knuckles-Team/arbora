@@ -26,7 +26,7 @@ from arbora.api.ops.plans import LateStepInvoke
 from arbora.api.registry import Surface
 from arbora.fleet.asked_calls import AskedCalls
 from arbora.fleet.gateway_ops import ConfirmingTools, FleetGateway
-from arbora.security.actor_context import ActorContext, ActorType
+from arbora.security.actor_context import ActorContext, ActorType, SessionUse
 from arbora.security.operation_result import OpError
 from arbora.security.session import GraphSession
 from tests._execution_support import execution_caller, execution_context
@@ -164,6 +164,7 @@ def _service() -> GraphSession:
         tenant_id="tenant-a",
         authenticated=True,
         roles=tuple(scopes),
+        used_by=SessionUse.REQUEST,
     )
     return GraphSession(
         actor=actor,

@@ -14,6 +14,7 @@ from arbora.security import delegated_auth
 from arbora.security.actor_context import (
     ActorContext,
     ActorType,
+    SessionUse,
     reset_actor,
     set_actor,
 )
@@ -24,6 +25,7 @@ ACTOR = ActorContext(
     tenant_id="acme",
     authenticated=True,
     roles=("kg:read",),
+    used_by=SessionUse.REQUEST,
 )
 
 

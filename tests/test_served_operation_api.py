@@ -46,7 +46,7 @@ from arbora.mcp_server.served_invocation import (
 )
 from arbora.run_origin import RunOriginRegistry
 from arbora.security import request_identity
-from arbora.security.actor_context import ActorContext, ActorType
+from arbora.security.actor_context import ActorContext, ActorType, SessionUse
 from arbora.security.key_cache import JwksCache
 from tests._model_door import bare_model
 from tests._support import run_events
@@ -224,6 +224,7 @@ def _actor() -> ActorContext:
         roles=SCOPES,
         credential_expires_at=int(time.time()) + 3600,
         session_ref="session:web-ui-one",
+        used_by=SessionUse.REQUEST,
     )
 
 
@@ -741,6 +742,7 @@ def _scoped_actor(actor_id: str, tenant_id: str) -> ActorContext:
         roles=SCOPES,
         credential_expires_at=int(time.time()) + 3600,
         session_ref=f"session:{actor_id}",
+        used_by=SessionUse.REQUEST,
     )
 
 

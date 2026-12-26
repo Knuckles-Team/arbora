@@ -37,7 +37,7 @@ from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import Confirm, Effect, Registry
 from arbora.core.settings import RuntimeConfig
 from arbora.run_origin import AGENT_RUN, RunOriginRegistry, asked_over
-from arbora.security.actor_context import ActorContext, ActorType
+from arbora.security.actor_context import ActorContext, ActorType, SessionUse
 from arbora.security.operation_result import OpError
 from arbora.security.proposer import client_of
 from arbora.security.session import GraphSession, use_session
@@ -62,6 +62,7 @@ def session(client: str = "") -> GraphSession:
         authenticated=True,
         roles=("kg:read",),
         asked_through=client,
+        used_by=SessionUse.REQUEST,
     )
     return GraphSession(
         actor=actor,

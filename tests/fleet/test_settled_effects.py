@@ -353,6 +353,7 @@ async def test_the_pack_of_a_release_that_came_after_the_proof_waits(
     """The connector is replaced between its proof and the capture of its pack."""
     _view(tmp_path, crm=ENDPOINT.url).replace(())
     served = [_evidence()]
+    named = dataclasses.replace(ENDPOINT, private_hosts=("crm",))
 
     async def admitted(_self: Any, endpoint: Any, *, auth: Any) -> dict[str, Any]:
         release_proof.keep_proof(endpoint.name, served[0])
@@ -374,7 +375,7 @@ async def test_the_pack_of_a_release_that_came_after_the_proof_waits(
     onboarding = dataclasses.replace(doubles, capture=None)
 
     served.append(_evidence("b"))
-    assert await onboarding.prepare(ENDPOINT, auth=None) is None
+    assert await onboarding.prepare(named, auth=None) is None
     note = onboarding.surfaces["crm"]
     assert note["onboarding_state"] == "release_unproven"
     assert note["release"] == {
@@ -386,7 +387,7 @@ async def test_the_pack_of_a_release_that_came_after_the_proof_waits(
     assert release_proof.proven_evidence("crm") == ""
     assert release_proof.release_proofs()["crm"]["state"] != "proven"
     # The next pass proves the release that is served by then, and reads its pack.
-    item = await onboarding.prepare(ENDPOINT, auth=None)
+    item = await onboarding.prepare(named, auth=None)
     assert item is not None and item.evidence == _evidence("b")
 
 

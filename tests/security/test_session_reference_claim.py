@@ -6,7 +6,7 @@ import pytest
 
 from arbora.identity.engine import IdentityUnavailable, Resolution
 from arbora.identity.issuer import IssuerSettings, claims_for
-from arbora.security.actor_context import ActorContext, ActorType
+from arbora.security.actor_context import ActorContext, ActorType, SessionUse
 from arbora.security.run_authority import RunRenewalPolicy, open_run_lease
 from tests.identity.test_engine_resolution import resolution_value
 
@@ -40,6 +40,7 @@ def test_claim_present_for_session_absent_for_api_key() -> None:
         tenant_id="fixture-tenant",
         authenticated=True,
         credential_expires_at=2_000_000_000,
+        used_by=SessionUse.REQUEST,
     )
     lease = open_run_lease(
         actor,
@@ -67,4 +68,7 @@ def test_the_actor_keeps_the_client_that_the_token_names(
     from arbora.security.request_identity import actor_from_claims_and_group_map
 
     held = {"sub": "person:one", "tenant": "tenant:one", **claims}
-    assert actor_from_claims_and_group_map(held, None).client == client
+    assert (
+        actor_from_claims_and_group_map(held, None, used_by=SessionUse.REQUEST).client
+        == client
+    )

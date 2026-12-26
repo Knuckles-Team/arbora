@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any
 
+from arbora.security.actor_context import SessionUse
 from arbora.security.session import GraphSession, resolve_session
 
 
@@ -94,6 +95,16 @@ def agent_run() -> Iterator[None]:
 def in_agent_run() -> bool:
     """Whether an agent run executes here, whatever its session allows."""
     return _agent.get()
+
+
+def acts_in_run(session: Any) -> bool:
+    """Whether an agent run acts here, by the running task or by ``session`` itself.
+
+    A session that does not say who uses it counts as one of a run (ARBORA-OPS-R918.80).
+    """
+    actor = getattr(session, "actor", None)
+    used_by = getattr(actor, "used_by", SessionUse.UNKNOWN)
+    return in_agent_run() or used_by is not SessionUse.REQUEST
 
 
 def asked_over(session: Any) -> str:

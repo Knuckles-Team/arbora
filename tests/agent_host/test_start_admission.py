@@ -26,7 +26,7 @@ from arbora.agent_host.start_configuration import (
 )
 from arbora.identity.engine import Resolution
 from arbora.identity.ports import SessionState
-from arbora.security.actor_context import ActorContext
+from arbora.security.actor_context import ActorContext, SessionUse
 from arbora.security.session import GraphSession
 
 
@@ -34,7 +34,10 @@ class Owners:
     def __init__(self, workspace: Path) -> None:
         self.graph = GraphSession(
             actor=ActorContext(
-                actor_id="alice", tenant_id="tenant", authenticated=True
+                actor_id="alice",
+                tenant_id="tenant",
+                authenticated=True,
+                used_by=SessionUse.REQUEST,
             ),
             tenant="tenant",
             audience="host",

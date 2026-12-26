@@ -96,6 +96,7 @@ from .actor_context import (
     ActorType,
     CredentialExpiredError,
     CredentialLease,
+    SessionUse,
     reset_actor,
     set_actor,
     use_actor,
@@ -770,17 +771,22 @@ def actor_from_claims(claims: dict[str, Any], config: RuntimeConfig) -> ActorCon
     from arbora.security.settings import security_settings
 
     actor = actor_from_claims_and_group_map(
-        claims, security_settings(config).identity_group_capability_map
+        claims,
+        security_settings(config).identity_group_capability_map,
+        used_by=(own := own_process(config)).use_of(claims),
     )
-    return replace(actor, own_process=own_process(config).is_process(claims))
+    return replace(actor, own_process=own.is_process(claims))
 
 
 def actor_from_claims_and_group_map(
-    claims: dict[str, Any], group_map: dict[str, list[str]] | None
+    claims: dict[str, Any],
+    group_map: dict[str, list[str]] | None,
+    *,
+    used_by: SessionUse,
 ) -> ActorContext:
     """The actor of validated ``claims`` under the group-to-capability ``group_map``."""
     from .identity import base_capabilities, normalize_identity
-    from .proposer import acts_for_another, client_of, is_service
+    from .proposer import acts_for_another, client_of, is_service, named_client
 
     identity = normalize_identity(claims)
     actor_type = ActorType.HUMAN if identity.email else ActorType.AUTOMATED_SERVICE
@@ -796,19 +802,15 @@ def actor_from_claims_and_group_map(
         session_ref=_session_ref_claim(claims),
         delegated=acts_for_another(claims),
         verified_service=is_service(claims),
-        client=_client_claim(claims),
+        client=named_client(claims),
         asked_through=client_of(claims),
+        used_by=used_by,
     )
 
 
 def _session_ref_claim(claims: dict[str, Any]) -> str | None:
     value = claims.get("session_ref")
     return value.strip() if isinstance(value, str) and value.strip() else None
-
-
-def _client_claim(claims: dict[str, Any]) -> str:
-    named = (claims.get("azp"), claims.get("client_id"))
-    return next((name for name in named if isinstance(name, str) and name), "")
 
 
 async def _decode_own_token(keys: JwksCache, token: str) -> dict[str, Any]:
@@ -1241,6 +1243,7 @@ class ActorIdentityMiddleware:
             use_actor(
                 ActorContext(
                     actor_id="health-probe",
+                    used_by=SessionUse.UNKNOWN,
                     tenant_id="health",
                     authenticated=False,
                 )
@@ -1300,6 +1303,7 @@ class ActorIdentityMiddleware:
             authenticated=True,
             credential_expires_at=admitted.expires_at,
             verified_service=True,
+            used_by=SessionUse.REQUEST,
         )
         session = await _mint_request_session(actor, send, self._keys.config)
         if session is None:

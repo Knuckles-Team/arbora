@@ -49,7 +49,7 @@ from arbora.fleet.remote_oauth_tokens import (
     discover_authorization_server,
     discover_protected_resource,
 )
-from arbora.security.actor_context import ActorContext, ActorType
+from arbora.security.actor_context import ActorContext, ActorType, SessionUse
 from arbora.security.secrets import SecretsClient
 from tests._support import FakeSecretsBackend
 
@@ -83,11 +83,17 @@ def verified_actor(
         tenant_id=tenant_id,
         authenticated=True,
         roles=("kg:read",),
+        used_by=SessionUse.REQUEST,
     )
 
 
 def unauthenticated_actor() -> ActorContext:
-    return ActorContext(actor_id="anon", tenant_id="tenant-1", authenticated=False)
+    return ActorContext(
+        actor_id="anon",
+        tenant_id="tenant-1",
+        authenticated=False,
+        used_by=SessionUse.REQUEST,
+    )
 
 
 def enabled_provider(**overrides) -> ProviderDescriptor:

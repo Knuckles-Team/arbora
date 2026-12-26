@@ -42,7 +42,7 @@ from arbora.fleet.remote_oauth_tokens import (
     ProviderDescriptor,
     StoredToken,
 )
-from arbora.security.actor_context import ActorContext, ActorType, use_actor
+from arbora.security.actor_context import ActorContext, ActorType, SessionUse, use_actor
 from arbora.security.secrets import SecretsClient
 from arbora.security.session import (
     GraphSession,
@@ -72,6 +72,7 @@ def verified_actor(actor_id="user-a", tenant_id="tenant-1") -> ActorContext:
         tenant_id=tenant_id,
         authenticated=True,
         roles=("kg:read",),
+        used_by=SessionUse.REQUEST,
     )
 
 
@@ -140,7 +141,12 @@ def test_non_gated_config_returns_none(brokers):
 
 
 def test_fails_closed_for_unauthenticated_actor(brokers, monkeypatch):
-    unauth = ActorContext(actor_id="anon", tenant_id="tenant-1", authenticated=False)
+    unauth = ActorContext(
+        actor_id="anon",
+        tenant_id="tenant-1",
+        authenticated=False,
+        used_by=SessionUse.REQUEST,
+    )
     # Pre-seed a fake-secrets-backed broker (like every other test here) so
     # this exercises the actor-authenticated check itself, not whatever the
     # PRODUCTION secrets-client default needs (a reachable engine) --

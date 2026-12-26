@@ -19,7 +19,7 @@ from mcp import types as mcp_types
 
 from arbora.api.errors import FleetRefusal  # noqa: F401
 from arbora.fleet import child_transport as child_transport_module
-from arbora.security.actor_context import ActorContext, ActorType
+from arbora.security.actor_context import ActorContext, ActorType, SessionUse
 from arbora.security.delegated_auth import (
     reset_delegated_identity,
     set_delegated_identity,
@@ -127,6 +127,7 @@ async def test_a_forwarded_call_carries_only_its_own_audience(
         tenant_id=TENANT,
         authenticated=True,
         roles=("kg:read", "mcp:discover", "mcp:delegate"),
+        used_by=SessionUse.REQUEST,
     )
     session = GraphSession(
         actor=actor,

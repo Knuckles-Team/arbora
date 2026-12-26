@@ -25,6 +25,7 @@ from arbora.security import request_identity
 from arbora.security.actor_context import (
     ActorContext,
     ActorType,
+    SessionUse,
     current_actor,
     use_actor,
 )
@@ -78,6 +79,7 @@ def fixture(monkeypatch: pytest.MonkeyPatch, *, failure: str = "") -> Any:
             credential_expires_at=1
             if failure == "expired"
             else int(time.time()) + 3600,
+            used_by=SessionUse.REQUEST,
         )
         verified.append(actor)
         return actor

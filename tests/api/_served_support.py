@@ -22,7 +22,7 @@ from arbora.mcp_server import runtime as mcp_runtime
 from arbora.mcp_server.host_caches import ToolTable, build_host_caches
 from arbora.observability.state import SubsystemWindows
 from arbora.security import request_identity
-from arbora.security.actor_context import ActorContext, ActorType
+from arbora.security.actor_context import ActorContext, ActorType, SessionUse
 from arbora.security.key_cache import JwksCache
 from tests._support import bound_authority
 from tests.schema_pins import SchemaPins
@@ -51,6 +51,7 @@ def person(
         credential_expires_at=int(time.time()) + 3600,
         session_ref=f"session-{name}",
         asked_through=client,
+        used_by=SessionUse.REQUEST,
     )
 
 

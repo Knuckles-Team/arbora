@@ -39,7 +39,7 @@ from arbora.fleet.onboarding_capture import (
 from arbora.fleet.release_proof import fleet_faults, known_facts
 from arbora.fleet.server_registry import registry_view
 from arbora.fleet_tool_call import FleetToolCallError, call_fleet_tool
-from arbora.security.actor_context import ActorContext
+from arbora.security.actor_context import ActorContext, SessionUse
 from tests.fleet._support import serving_start
 from tests.fleet.catalog_fixture import multiplexer_from_fixture
 from tests.fleet.external_support import SpyApp, declare, mcp_app, serve, tool_server
@@ -159,7 +159,11 @@ async def test_the_path_of_a_connector_carries_the_key_too(
     answer = await call_fleet_tool(
         tool="echo",
         actor=ActorContext(
-            actor_id="alice", roles=(), tenant_id="t", authenticated=True
+            actor_id="alice",
+            roles=(),
+            tenant_id="t",
+            authenticated=True,
+            used_by=SessionUse.REQUEST,
         ),
         exchange=lambda _audience: "token",
         config=RuntimeConfig(),

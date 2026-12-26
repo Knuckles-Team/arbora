@@ -11,7 +11,7 @@ import pytest
 from arbora.core.settings import RuntimeConfig
 from arbora.identity.client_session import ClientSessionRefused, record_session_open
 from arbora.mcp_server.backing.middlewares import ActorContextMiddleware
-from arbora.security.actor_context import ActorContext, ActorType
+from arbora.security.actor_context import ActorContext, ActorType, SessionUse
 from arbora.security.key_cache import JwksCache
 from tests.identity._session_fakes import Engine
 
@@ -22,6 +22,7 @@ def _actor() -> ActorContext:
         actor_type=ActorType.HUMAN,
         tenant_id="tenant:one",
         authenticated=True,
+        used_by=SessionUse.REQUEST,
     )
 
 
@@ -35,7 +36,7 @@ def test_open_stores_one_record_per_session() -> None:
     with pytest.raises(ClientSessionRefused):
         asyncio.run(
             record_session_open(
-                ActorContext(actor_id="x", tenant_id="t"),
+                ActorContext(actor_id="x", tenant_id="t", used_by=SessionUse.REQUEST),
                 session_id="s2",
                 engine=engine,
             )
@@ -88,6 +89,7 @@ def test_initialize_writes_the_session_node_as_the_verified_caller(
         authenticated=True,
         roles=("kg:read",),
         credential_expires_at=int(time.time()) + 3600,
+        used_by=SessionUse.REQUEST,
     )
     monkeypatch.setattr(request_identity, "actor_from_claims", lambda *_: actor)
     engine = _SessionEngine()

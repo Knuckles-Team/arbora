@@ -27,7 +27,7 @@ from arbora.fleet.remote_oauth_tokens import (
     StoredToken,
 )
 from arbora.fleet.state import FleetState
-from arbora.security.actor_context import ActorContext, ActorType, use_actor
+from arbora.security.actor_context import ActorContext, ActorType, SessionUse, use_actor
 from arbora.security.secrets import SecretsClient
 from tests._support import FakeSecretsBackend
 from tests.fleet.catalog_fixture import _NeverRead
@@ -82,6 +82,7 @@ def _actor() -> ActorContext:
         authenticated=True,
         roles=("kg:read",),
         credential_expires_at=int(time.time()) + 3600,
+        used_by=SessionUse.REQUEST,
     )
 
 

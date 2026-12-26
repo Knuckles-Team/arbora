@@ -45,7 +45,7 @@ import asyncio
 from arbora.api.domain.mcp_server.backing import engine_routing
 from arbora.core.settings import RuntimeConfig
 from arbora.mcp_server import runtime
-from arbora.security.actor_context import ActorContext, ActorType, use_actor
+from arbora.security.actor_context import ActorContext, ActorType, SessionUse, use_actor
 from arbora.security.process_authority import ProcessAuthority
 from arbora.security.session import (
     GraphSession,
@@ -127,6 +127,7 @@ def test_fanout_execute_propagates_ambient_session_into_worker_threads():
         actor_type=ActorType.AUTOMATED_SERVICE,
         tenant_id="tenant:b18",
         authenticated=True,
+        used_by=SessionUse.REQUEST,
     )
     session = _multi_tenant_session(actor, "__commons__")
 
@@ -170,6 +171,7 @@ def test_graph_query_implicit_union_fanout_succeeds_across_two_graphs(monkeypatc
         actor_type=ActorType.AUTOMATED_SERVICE,
         tenant_id="tenant:b18",
         authenticated=True,
+        used_by=SessionUse.REQUEST,
     )
     session = _multi_tenant_session(actor, "__commons__")
 
@@ -208,6 +210,7 @@ def test_graph_query_union_fanout_fails_without_narrowing_known_bad_input(monkey
         actor_type=ActorType.AUTOMATED_SERVICE,
         tenant_id="tenant:b18",
         authenticated=True,
+        used_by=SessionUse.REQUEST,
     )
     session = _multi_tenant_session(actor, "__commons__")
     engine = _GraphScopedEngine("code:repo-a", [{"id": "code:repo-a:1"}])
@@ -237,6 +240,7 @@ def test_graph_search_implicit_union_fanout_succeeds_across_two_graphs(monkeypat
         actor_type=ActorType.AUTOMATED_SERVICE,
         tenant_id="tenant:b18",
         authenticated=True,
+        used_by=SessionUse.REQUEST,
     )
     session = _multi_tenant_session(actor, "__commons__")
 

@@ -20,7 +20,7 @@ from arbora.core.settings import RuntimeConfig
 from arbora.mcp_server import runtime
 from arbora.mcp_server.agent_control import register_graph_rlm
 from arbora.mcp_server.host_caches import ToolTable
-from arbora.security.actor_context import ActorContext, ActorType
+from arbora.security.actor_context import ActorContext, ActorType, SessionUse
 from arbora.security.process_authority import ProcessAuthority
 from arbora.security.run_rights import without_approvals
 from arbora.security.session import (
@@ -116,6 +116,7 @@ def _verified_session() -> GraphSession:
         roles=("user",),
         tenant_id="tenant-a",
         authenticated=True,
+        used_by=SessionUse.REQUEST,
     )
     return GraphSession(
         actor=actor,

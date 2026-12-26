@@ -18,6 +18,7 @@ from arbora.api.ops import engine_calls
 from arbora.api.ops.access_service import check_access, list_leases
 from arbora.deployment.config_generator import PROCESS_IDENTITY_ROLES
 from arbora.fleet.capacity_leases import EngineCapacityLeases
+from arbora.security.actor_context import SessionUse
 from tests.access.test_approval_decision_real_engine import (
     AGENT,
     OWNER,
@@ -122,7 +123,11 @@ async def test_a_run_started_meanwhile_gets_the_rights_of_the_person_only(
         operation_services=SimpleNamespace(runtime=runtime),
     )
     person = ActorContext(
-        OWNER, ActorType.HUMAN, roles=("ops:read", "work:read"), tenant_id=TENANT
+        OWNER,
+        ActorType.HUMAN,
+        roles=("ops:read", "work:read"),
+        tenant_id=TENANT,
+        used_by=SessionUse.REQUEST,
     )
     with use_actor(person):
         async with engine_calls.process_client(context, right):

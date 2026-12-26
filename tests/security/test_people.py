@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from arbora.security import people, token_rights
-from arbora.security.actor_context import ActorContext, ActorType
+from arbora.security.actor_context import ActorContext, ActorType, SessionUse
 from arbora.security.people import DirectoryPeople, PersonRefused
 from arbora.security.run_authority import CallerRevocations, RunCredentialLease
 from arbora.security.token_age import ALWAYS, Cutoff
@@ -151,6 +151,7 @@ def _name(engine: Any, claims: dict[str, Any], *token: str) -> ActorContext:
         roles=token,
         tenant_id="acme",
         authenticated=True,
+        used_by=SessionUse.REQUEST,
     )
     return asyncio.run(directory.name(actor, claims))
 
@@ -192,7 +193,11 @@ def test_many_tokens_and_two_at_once_lead_to_one_person() -> None:
 
     async def both() -> list[ActorContext]:
         actor = ActorContext(
-            actor_id="subject-1", actor_type=ActorType.HUMAN, roles=(), tenant_id="acme"
+            actor_id="subject-1",
+            actor_type=ActorType.HUMAN,
+            roles=(),
+            tenant_id="acme",
+            used_by=SessionUse.REQUEST,
         )
         same = [directory.name(actor, _claims()) for _ in range(5)]
         return await asyncio.gather(*same)
@@ -448,6 +453,7 @@ def test_two_tokens_at_once_end_with_the_newest_one() -> None:
             roles=(),
             tenant_id="acme",
             authenticated=True,
+            used_by=SessionUse.REQUEST,
         )
         newer = _claims(iat=950, roles=["staff"])
         older = _claims(iat=900, roles=["admin"])

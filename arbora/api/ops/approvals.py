@@ -46,7 +46,7 @@ from arbora.api.ops.approval_host import (
     refused,
 )
 from arbora.api.registry import OpSpec, PrincipalRule
-from arbora.run_origin import in_agent_run
+from arbora.run_origin import acts_in_run
 
 logger = logging.getLogger(__name__)
 
@@ -239,7 +239,7 @@ def _decides(item: Mapping[str, Any], caller: Any) -> bool:
 def _in_person(caller: Any) -> bool:
     """A person who acts themselves; an agent run works in the session of who started it."""
     undelegated = acts_as_person(caller) and not caller.delegated
-    return undelegated and not in_agent_run()
+    return undelegated and not acts_in_run(caller.session)
 
 
 def _reads_content(item: Mapping[str, Any], caller: Any) -> bool:

@@ -693,6 +693,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T9557 [US1] ARBORA-OPS-R918.57 A bounded second switch for money. Bound to tests/access/test_bypass_danger.py. Size: L, 2 PRs, 12 hours
 - [x] T9519 [US1] ARBORA-OPS-R918.58 The bypass does not repeat a call whose end nobody knows. Bound to tests/api/test_open_calls.py. Size: S, 1 PR, 4 hours.
 - [x] T9520 [US1] ARBORA-OPS-R918.59 In a run, a person decides each action on a desktop. Bound to tests/api/test_run_requests.py. Size: XS, 1 PR, 1 hour.
+- [x] T9667 [US1] ARBORA-OPS-R918.80 A session says who uses it: a request, or a run. Bound to tests/security/test_who_uses_a_session.py. Size: S, 1 PR, 3 hours.
 - [x] T9529 [US1] ARBORA-OPS-R918.72 One judgement says whether a call pays. Bound to tests/api/test_connector_payments.py. Size: S, 1 PR, 3 hours.
 - [ ] T9533 [US1] ARBORA-OPS-R918.73 The question says when the connector does not know what its tool does. Size: S, 1 PR, 3 hours.
 - [x] T9591 [US1] ARBORA-OPS-R918.74 A record that limits a person is out of that person's reach. Bound to tests/api/test_person_records.py. Size: M, 1 PR, 5 hours.

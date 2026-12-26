@@ -343,6 +343,19 @@ class CredentialLease:
             self.apply(LeaseEvent.IDP_OK, moment, expires_at=int(expires_at))
 
 
+class SessionUse(StrEnum):
+    """Who acts in a session: whoever sent the request, or an agent run (ARBORA-OPS-R918.80)."""
+
+    #: Nobody said so. It counts as a run that arbora took up again, never as a person.
+    UNKNOWN = ""
+    #: Made at a door, from the credential of exactly this request.
+    REQUEST = "request"
+    #: The session of a run, made from the session of the request that started it.
+    RUN = "run"
+    #: The session of a run that arbora took up again; its request is long over.
+    TAKEN_UP = "taken_up"
+
+
 @dataclass(frozen=True)
 class ActorContext:
     """The identity of whoever is currently reading or writing the graph.
@@ -390,6 +403,8 @@ class ActorContext:
     #: The client whose token opened this session. It says how a request was asked and never
     #: supports a decision, because agent runs work in the same session.
     asked_through: str = field(default="", compare=False)
+    #: Who acts in this session. It has no default, so whoever builds an actor has to say it.
+    used_by: SessionUse = field(kw_only=True, compare=False)
     # The person's id in the engine's directory, set by ``arbora.security.people`` (and by
     # the browser session, which starts from that id) and by nothing else. When it is set,
     # ``actor_id`` is the same. Empty for a service and for whoever has no entry.

@@ -23,6 +23,7 @@ from arbora.access.approval_decision import (
 )
 from arbora.access.bypass import DAY_MS, Bypass, read_bypass
 from arbora.core.bypass_answers import note_bypass
+from arbora.security.actor_context import SessionUse
 from arbora.security.proposer import HUMAN, proposer_of
 
 __all__ = ["MOST_COUNTED", "BypassApprovals", "remind"]
@@ -30,6 +31,9 @@ __all__ = ["MOST_COUNTED", "BypassApprovals", "remind"]
 logger = logging.getLogger(__name__)
 #: The daily message counts no further than this.
 MOST_COUNTED = 1_000
+#: Whether another party acts, and who uses the session. A run that was taken up again, and
+#: a session that does not say who uses it, wait.
+_COVERED = frozenset({(False, SessionUse.REQUEST), (False, SessionUse.RUN)})
 
 
 class BypassApprovals:
@@ -151,7 +155,7 @@ def _own_session(session: Any, switch: Bypass) -> bool:
         return False
     actor = session.actor
     return (
-        not actor.delegated
+        (actor.delegated, actor.used_by) in _COVERED
         and session.tenant == switch.tenant
         and actor.asked_through in switch.clients
     )

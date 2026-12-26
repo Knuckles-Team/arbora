@@ -33,7 +33,7 @@ class BrowserCallerResolver:
         self.authority, self.verify_token, self.graph = authority, verify_token, graph
 
     async def __call__(self, token: str, credential: str) -> Any:
-        from arbora.security.actor_context import ActorContext, ActorType
+        from arbora.security.actor_context import ActorContext, ActorType, SessionUse
         from arbora.security.session import GraphSession
 
         verified = await self.verify_token(token)
@@ -66,6 +66,7 @@ class BrowserCallerResolver:
                 authenticated=True,
                 credential_expires_at=expiry,
                 present_rights=self._present_rights(credential, resolution),
+                used_by=SessionUse.REQUEST,
             ),
             tenant=context["tenant"],
             scopes=frozenset(resolution.scopes),

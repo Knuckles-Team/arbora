@@ -35,7 +35,7 @@ from arbora.api.ops import plan_fleet_steps as _plan_fleet_steps
 from arbora.api.ops import plans, run_steps  # noqa: E402
 from arbora.api.ops.ports import PORTS_BINDING, OperationPorts  # noqa: E402
 from arbora.core.settings import RuntimeConfig
-from arbora.security.actor_context import ActorContext, ActorType  # noqa: E402
+from arbora.security.actor_context import ActorContext, ActorType, SessionUse  # noqa: E402
 from arbora.security.run_rights import without_approvals  # noqa: E402
 from arbora.security.session import GraphSession  # noqa: E402
 from tests.processes._support import Journal  # noqa: E402
@@ -482,6 +482,7 @@ def _native_session() -> GraphSession:
         actor_type=ActorType.HUMAN,
         tenant_id=TENANT,
         authenticated=True,
+        used_by=SessionUse.REQUEST,
     )
     return GraphSession(
         actor=actor,

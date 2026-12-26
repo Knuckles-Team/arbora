@@ -21,6 +21,7 @@ from fastapi.testclient import TestClient
 
 from arbora.a2a.application import create_a2a_application
 from arbora.mcp_server.host_context import bind_a2a_decision, build_host_context
+from arbora.security.actor_context import SessionUse
 from tests._support import unwrap_decide
 from tests.a2a._admission_support import DIGEST, TOOLS, answer_json
 from tests.a2a._service_support import HEADERS, RecordingAuthority
@@ -44,6 +45,7 @@ def _caller() -> Any:
         tenant_id=TENANT,
         authenticated=True,
         credential_lease=CredentialLease(int(time.time()) + 600),
+        used_by=SessionUse.REQUEST,
     )
     session = GraphSession(
         actor=actor,

@@ -32,6 +32,7 @@ from arbora.mcp_server import harness_ports
 from arbora.mcp_server.host_context import build_host_context
 from arbora.run_origin import RunOriginRegistry
 from arbora.security import anonymous
+from arbora.security.actor_context import SessionUse
 from arbora.security.run_rights import without_approvals
 from arbora.security.session import (
     ActorContext,
@@ -44,7 +45,9 @@ from tests._checked_agent import checked_agent
 
 def _session() -> GraphSession:
     return GraphSession(
-        actor=ActorContext(actor_id="a", tenant_id="t1", authenticated=True),
+        actor=ActorContext(
+            actor_id="a", tenant_id="t1", authenticated=True, used_by=SessionUse.REQUEST
+        ),
         tenant="t1",
         scopes=frozenset({"kg:write"}),
     )

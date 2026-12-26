@@ -57,7 +57,7 @@ from arbora.core.settings import RuntimeConfig
 from arbora.mcp_server import runtime
 from arbora.mcp_server.backing.tools import engine_tools
 from arbora.mcp_server.host_caches import build_host_caches
-from arbora.security.actor_context import ActorContext, ActorType, use_actor
+from arbora.security.actor_context import ActorContext, ActorType, SessionUse, use_actor
 from arbora.security.session import GraphSession, use_session
 
 ADMIN_ACTOR = ActorContext(
@@ -66,6 +66,7 @@ ADMIN_ACTOR = ActorContext(
     roles=("admin",),
     tenant_id="tenant-ops",
     authenticated=True,
+    used_by=SessionUse.REQUEST,
 )
 
 

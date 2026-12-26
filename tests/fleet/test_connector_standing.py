@@ -24,6 +24,7 @@ from arbora.fleet.release_proof import (
 )
 from arbora.fleet.server_admin import ServerAdmin
 from arbora.fleet.server_registry import install_registry_view, registration_node
+from arbora.security.actor_context import SessionUse
 from tests.fleet.external_support import FakeEngine
 from tests.fleet.test_fleet_onboarding import _session
 from tests.fleet.test_release_proof import ONE, _evidence, _registry, _view
@@ -226,7 +227,7 @@ async def test_a_switch_is_followed_as_the_process_and_not_as_the_person(
     process, mux = _session(), SimpleNamespace(apply_registration=follows)
     admin = ServerAdmin(here.registry, mux, process)
     here.switch("disabled")
-    with use_actor(ActorContext(actor_id="usr:ada")):
+    with use_actor(ActorContext(actor_id="usr:ada", used_by=SessionUse.REQUEST)):
         asked.set("the request of ada")
         admin.follow("one")
     await asyncio.gather(*admin._following)

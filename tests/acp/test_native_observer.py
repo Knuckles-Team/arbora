@@ -5,12 +5,14 @@ from arbora.run_origin import RunOriginRegistry
 
 import asyncio
 from contextlib import contextmanager, nullcontext
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
 
 from arbora import agent_runs
 from arbora.api.contracts.agent_control_contracts import AgentExecutionRequest
+from arbora.security.actor_context import SessionUse
 from arbora.security.session import (
     ActorContext,
     GraphSession,
@@ -24,7 +26,12 @@ pytestmark = pytest.mark.spec("ARBORA-ACP-R001.9.1")
 
 def identity(name):
     return GraphSession(
-        actor=ActorContext(actor_id=name, tenant_id=name, authenticated=True),
+        actor=ActorContext(
+            actor_id=name,
+            tenant_id=name,
+            authenticated=True,
+            used_by=SessionUse.REQUEST,
+        ),
         tenant=name,
         scopes=frozenset({"kg:write"}),
     )
@@ -151,6 +158,47 @@ async def test_observer_cannot_supply_or_reuse_admission(case):
                         session=identity("bob") if case == "foreign" else session,
                     )
     assert len(executor.calls) == (1 if case == "reused" else 0)
+
+
+@pytest.mark.spec("ARBORA-A2A-R001.2.2.1")
+@pytest.mark.parametrize(
+    ("runner", "receipt_of", "watched", "refused"),
+    [
+        ("alice", "run", True, False),
+        ("alice", "", False, True),
+        # A run beside the watched one goes on, and nobody watches it.
+        ("alice", "another", False, False),
+        ("bob", "run", False, True),
+    ],
+)
+async def test_a_run_in_its_own_session_is_watched_by_its_person_only(
+    runner, receipt_of, watched, refused
+):
+    """The run left the session it was started from; its admission receipt names it."""
+    watcher, started_as = identity("alice"), identity(runner)
+    own = started_as.with_actor(replace(started_as.actor, used_by=SessionUse.RUN))
+    own = replace(own, scopes=frozenset({"kg:write", "kg:read"}))
+    seen, executor = [], Executor()
+    port = agent_runs.AgentRunPort(
+        executor, origins=RunOriginRegistry(), config=RuntimeConfig()
+    )
+    request = AgentExecutionRequest(
+        agent_name="helper", task="prompt", run_id="run", allowed_tools=("find",)
+    )
+
+    async def observe(event):
+        seen.append(event)
+
+    with use_session(watcher), agent_runs.native_stream_scope(watcher, observe):
+        if receipt_of:
+            agent_runs.notify_native_admission(
+                watcher,
+                agent_runs.NativeRunAdmission("task", receipt_of, "context", "work"),
+            )
+        with use_session(own), admitted(own, "run"):
+            with pytest.raises(RuntimeError) if refused else nullcontext():
+                await port.execute_agent(request, session=own)
+    assert seen == ([{"private": "run"}] if watched else [])
 
 
 async def test_observer_error_is_not_swallowed_or_fabricated_as_success():

@@ -11,6 +11,7 @@ import pytest
 from arbora.api.invoke.plan import bind_plan
 from arbora.api.mcp.caller import caller_from_session
 from arbora.api.ops.processes import _run_key
+from arbora.security.actor_context import SessionUse
 from arbora.security.proposer import HUMAN, SERVICE, UNKNOWN, proposer_of
 from arbora.security.request_identity import actor_from_claims_and_group_map
 from arbora.security.session import GraphSession
@@ -32,7 +33,9 @@ SERVICES = {
 
 
 def _session(claims: dict[str, Any]) -> GraphSession:
-    actor = actor_from_claims_and_group_map({"tenant_id": "t", **claims}, None)
+    actor = actor_from_claims_and_group_map(
+        {"tenant_id": "t", **claims}, None, used_by=SessionUse.REQUEST
+    )
     return GraphSession(
         actor=actor,
         tenant="t",

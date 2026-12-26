@@ -11,6 +11,7 @@ from arbora.fleet_tool_call import call_fleet_tool
 from arbora.security.actor_context import (
     ActorContext,
     ActorType,
+    SessionUse,
     reset_actor,
     set_actor,
 )
@@ -22,6 +23,7 @@ ACTOR = ActorContext(
     actor_type=ActorType.HUMAN,
     tenant_id="acme",
     authenticated=True,
+    used_by=SessionUse.REQUEST,
 )
 
 

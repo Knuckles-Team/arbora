@@ -479,7 +479,7 @@ def person_session(admission: str) -> Any:
 def session() -> Any:
     if not enabled():
         raise PermissionError("Anonymous mode is not configured")
-    from arbora.security.actor_context import ActorContext, ActorType
+    from arbora.security.actor_context import ActorContext, ActorType, SessionUse
     from arbora.security.session import GraphSession
 
     scopes = _scopes(approver=False)
@@ -489,6 +489,7 @@ def session() -> Any:
         tenant_id=TENANT,
         authenticated=False,
         authority_mode="none",
+        used_by=SessionUse.REQUEST,
     )
     return GraphSession(
         actor=actor,

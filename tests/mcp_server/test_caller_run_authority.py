@@ -16,7 +16,7 @@ import pytest
 from arbora.core.settings import RuntimeConfig
 from arbora.mcp_server import bootstrap
 from arbora.security import run_authority
-from arbora.security.actor_context import ActorContext, ActorType
+from arbora.security.actor_context import ActorContext, ActorType, SessionUse
 from arbora.security.process_authority import ProcessAuthority
 from arbora.security.run_authority import (
     CALLER_REVOCATIONS,
@@ -66,6 +66,7 @@ def _caller(clock: Clock) -> ActorContext:
         tenant_id="homelab",
         authenticated=True,
         credential_expires_at=int(clock.now) + TTL,
+        used_by=SessionUse.REQUEST,
     )
 
 

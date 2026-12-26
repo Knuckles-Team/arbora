@@ -40,7 +40,7 @@ from arbora.api.contracts.provisioning import (
     ProvisioningAuthorityError,
     pack_import_authority,
 )
-from arbora.security.actor_context import ActorContext, ActorType
+from arbora.security.actor_context import ActorContext, ActorType, SessionUse
 from arbora.security.session import (
     GraphSession,
     ScopeError,
@@ -63,6 +63,7 @@ def _session(
         actor_type=ActorType.AUTOMATED_SERVICE,
         tenant_id="tenant-a",
         authenticated=True,
+        used_by=SessionUse.REQUEST,
     )
     return GraphSession(
         actor=actor,

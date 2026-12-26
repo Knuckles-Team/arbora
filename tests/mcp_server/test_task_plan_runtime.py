@@ -31,7 +31,7 @@ from arbora.api.ops import plans
 from arbora.api.ops.ports import PORTS_BINDING, OperationPorts
 from arbora.api.registry import Effect, Registry
 from arbora.mcp_server import task_plan
-from arbora.security.actor_context import ActorContext, ActorType
+from arbora.security.actor_context import ActorContext, ActorType, SessionUse
 from arbora.security.run_rights import run_session
 from arbora.security.session import GraphSession
 from tests._checked_agent import checked_agent
@@ -227,6 +227,7 @@ async def test_native_plan_helper_wires_real_publication_and_owner_scopes(
             actor_type=ActorType.HUMAN,
             tenant_id=principal.tenant,
             authenticated=True,
+            used_by=SessionUse.REQUEST,
         ),
         tenant=principal.tenant,
         graph="owner-graph",

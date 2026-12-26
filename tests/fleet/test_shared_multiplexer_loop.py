@@ -25,7 +25,7 @@ from arbora.fleet.shared_multiplexer import (
 )
 from arbora.mcp_server.host_caches import ToolTable
 from arbora.mcp_server.webui_mcp_delegation import webui_mcp_delegation_helpers
-from arbora.security.actor_context import ActorContext, ActorType, use_actor
+from arbora.security.actor_context import ActorContext, ActorType, SessionUse, use_actor
 from arbora.security.process_authority import ProcessAuthority
 from arbora.security.session import GraphSession, current_session, use_session
 from tests.fleet.catalog_fixture import (
@@ -185,6 +185,7 @@ def test_webui_helpers_use_one_owner_loop_for_inventory_call_and_resource() -> N
             tenant_id="tenant-a",
             roles=("mcp:delegate",),
             authenticated=True,
+            used_by=SessionUse.REQUEST,
         )
         session = GraphSession(
             actor=actor,
@@ -303,6 +304,7 @@ async def test_served_intent_inventory_and_call_preserve_caller_session(
                     tenant_id=tenant,
                     roles=("mcp:discover", "mcp:delegate"),
                     authenticated=True,
+                    used_by=SessionUse.REQUEST,
                 )
                 session = GraphSession(
                     actor=actor,

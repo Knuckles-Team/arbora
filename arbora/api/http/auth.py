@@ -14,7 +14,7 @@ from fastapi import HTTPException, Request
 from arbora.api.invoke.attended import LOCAL_PAGE
 from arbora.api.mcp.caller import caller_from_session
 from arbora.core.settings import RuntimeConfig
-from arbora.run_origin import client_of_session, in_agent_run
+from arbora.run_origin import acts_in_run, client_of_session
 from arbora.security.key_cache import JwksCache
 
 logger = logging.getLogger(__name__)
@@ -197,7 +197,7 @@ def of_this_request(caller: RequestCaller, admission: str = "") -> RequestCaller
     return replace(
         caller,
         client=client_of_session(caller.session),
-        own_request=not in_agent_run(),
+        own_request=not acts_in_run(caller.session),
         admission=admission,
         local_way=_PROVEN.get(admission, ""),
     )

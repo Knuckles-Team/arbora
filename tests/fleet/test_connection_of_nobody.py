@@ -33,7 +33,7 @@ from arbora.fleet.tasks_wire import (
     GetTaskResult,
 )
 from arbora.mcp_server.backing.tasks_extension import WorkItemTasksExtension
-from arbora.security.actor_context import ActorContext, ActorType, use_actor
+from arbora.security.actor_context import ActorContext, ActorType, SessionUse, use_actor
 from arbora.security.forward_credential import current_actor_or_none
 from arbora.security.run_token import RunTokenSigner
 from arbora.security.session import GraphSession, current_session, use_session
@@ -53,6 +53,7 @@ def _session(person: str) -> GraphSession:
         roles=tuple(RIGHTS),
         tenant_id="acme",
         authenticated=True,
+        used_by=SessionUse.REQUEST,
     )
     return GraphSession(actor=actor, tenant="acme", scopes=RIGHTS)
 

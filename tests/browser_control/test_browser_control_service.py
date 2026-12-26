@@ -52,7 +52,7 @@ from arbora.browser_control.browser_control_service import (
 )
 from arbora.browser_control.browser_state import BrowserState
 from arbora.observability.state import Telemetry
-from arbora.security.actor_context import ActorContext, ActorType
+from arbora.security.actor_context import ActorContext, ActorType, SessionUse
 from arbora.security.session import GraphSession, use_session
 
 
@@ -276,6 +276,7 @@ def session() -> GraphSession:
         roles=("user",),
         tenant_id="tenant-a",
         authenticated=True,
+        used_by=SessionUse.REQUEST,
     )
     return GraphSession(
         actor=actor,

@@ -23,7 +23,7 @@ from arbora.fleet.server_registry import (
 )
 from arbora.fleet_tool_call import call_fleet_tool
 from arbora.security import own_secrets
-from arbora.security.actor_context import ActorContext
+from arbora.security.actor_context import ActorContext, SessionUse
 from tests.fleet.catalog_fixture import multiplexer_from_fixture
 from tests.fleet.external_support import (
     SECRET,
@@ -75,7 +75,11 @@ def admin(registry: Any, tmp_path: Path) -> ServerAdmin:
     """The registration service over the real multiplexer, which opens real connections."""
     mux = multiplexer_from_fixture(tmp_path / "c.json")
     actor = ActorContext(
-        actor_id="process", roles=(), tenant_id="tenant", authenticated=True
+        actor_id="process",
+        roles=(),
+        tenant_id="tenant",
+        authenticated=True,
+        used_by=SessionUse.REQUEST,
     )
     admin = ServerAdmin(registry, mux, SimpleNamespace(actor=actor))
 

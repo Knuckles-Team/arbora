@@ -9,6 +9,7 @@ from enum import Enum
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
+from arbora.security.actor_context import SessionUse
 from arbora.security.key_cache import JwksCache
 from arbora.security.settings import DEFAULT_JWT_ALGORITHMS
 
@@ -134,7 +135,10 @@ def _mint_local_process_authority(grant: LocalProcessGrant) -> GraphSession:
     # destroying proof material must never turn a bounded credential into an
     # indefinite process grant.
     actor = _actor_with_credential_lease(
-        replace(actor_from_claims_and_group_map(claims, None), own_process=True)
+        replace(
+            actor_from_claims_and_group_map(claims, None, used_by=SessionUse.REQUEST),
+            own_process=True,
+        )
     )
     session = _mint_graph_session(
         actor,

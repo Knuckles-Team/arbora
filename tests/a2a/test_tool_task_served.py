@@ -21,7 +21,12 @@ from arbora.a2a.tool_task import ToolTaskRequest, tool_task_work_item_id
 from arbora.a2a.tool_task_requests import EgToolTaskRequestStore
 from arbora.core.settings import RuntimeConfig
 from arbora.mcp_server.served_background import _tool_task_service
-from arbora.security.actor_context import ActorContext, ActorType, CredentialLease
+from arbora.security.actor_context import (
+    ActorContext,
+    ActorType,
+    CredentialLease,
+    SessionUse,
+)
 from arbora.security.operation_result import OpError, OpResult
 from arbora.security.session import GraphSession, use_session
 
@@ -46,6 +51,7 @@ def _session(actor_id: str) -> GraphSession:
         tenant_id=TENANT,
         authenticated=True,
         credential_lease=CredentialLease(int(time.time()) + 3600),
+        used_by=SessionUse.REQUEST,
     )
     return GraphSession(
         actor=actor,

@@ -55,6 +55,7 @@ def stdio_fleet_authority() -> Iterator[None]:
         roles=_FLEET_STDIO_SCOPES,
         tenant_id="test-tenant",
         authenticated=True,
+        used_by=SessionUse.REQUEST,
     )
     with use_actor(actor):
         yield
@@ -65,6 +66,7 @@ def _empty_local_skill_catalog_by_default(monkeypatch: pytest.MonkeyPatch) -> No
     monkeypatch.setattr(_fleet_probe, "build_local_skill_catalog", lambda: ([], []))
 
 
+from arbora.security.actor_context import SessionUse
 from tests.fleet._provisioning_support import sdk as sdk  # noqa: E402,F401
 
 

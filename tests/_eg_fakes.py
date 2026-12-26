@@ -15,7 +15,7 @@ from arbora.access.action_policy import (
     PolicyDisposition,
     PolicyReceipt,
 )
-from arbora.security.actor_context import ActorContext, ActorType
+from arbora.security.actor_context import ActorContext, ActorType, SessionUse
 from arbora.security.session import GraphSession
 from tests.engine_wire import applied
 
@@ -80,6 +80,7 @@ def service_session(tenant: str, graph: str) -> GraphSession:
             actor_type=ActorType.AUTOMATED_SERVICE,
             tenant_id=tenant,
             authenticated=True,
+            used_by=SessionUse.REQUEST,
         ),
         tenant=tenant,
         scopes=frozenset({"agent:pack-control", "connector:catalog-attest"}),

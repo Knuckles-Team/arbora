@@ -24,6 +24,7 @@ from arbora.security.actor_context import (
     ActorType,
     CredentialLease,
     LeaseState,
+    SessionUse,
 )
 from arbora.security.key_cache import JwksCache
 from arbora.security.process_authority import ProcessAuthority
@@ -65,6 +66,7 @@ def _actor(clock: Clock, roles: tuple[str, ...] = ROLES) -> ActorContext:
         tenant_id="homelab",
         authenticated=True,
         credential_expires_at=int(clock.now) + 300,
+        used_by=SessionUse.REQUEST,
     )
 
 

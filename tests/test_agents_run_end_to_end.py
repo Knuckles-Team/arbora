@@ -36,6 +36,7 @@ from arbora.api.registry import Registry, Surface
 from arbora.core.settings import RuntimeConfig
 from arbora.mcp_server import runtime as mcp_runtime
 from arbora.run_origin import RunOriginRegistry
+from arbora.security.actor_context import SessionUse
 from tests._model_door import bare_model
 from tests._support import FixedEngineHandles, run_events
 from tests.a2a._route_support import bind_route_decision, bind_route_to_host
@@ -361,6 +362,7 @@ def test_served_process_runs_an_agent_over_its_http_a2a_route(
             authenticated=True,
             roles=("kg:write",),
             credential_expires_at=int(time.time()) + 3600,
+            used_by=SessionUse.REQUEST,
         )
 
     monkeypatch.setattr(request_identity, "actor_from_bearer_token", credential_owner)

@@ -15,7 +15,7 @@ from arbora.api.contracts.agent_control_contracts import AgentExecutionRequest
 from arbora.core.settings import RuntimeConfig
 from arbora.mcp_server.runtime import _call_native_intent
 from arbora.run_origin import RunOriginRegistry
-from arbora.security.actor_context import ActorContext, ActorType
+from arbora.security.actor_context import ActorContext, ActorType, SessionUse
 from arbora.security.session import GraphSession, use_session
 from tests._checked_agent import checked_agent
 
@@ -32,6 +32,7 @@ def session(owner: str = "owner", tenant: str = "test") -> GraphSession:
             tenant_id=tenant,
             authenticated=True,
             roles=("kg:read", "kg:write"),
+            used_by=SessionUse.REQUEST,
         ),
         tenant=tenant,
         scopes=frozenset({"kg:read", "kg:write"}),

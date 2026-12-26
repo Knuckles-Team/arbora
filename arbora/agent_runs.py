@@ -251,6 +251,24 @@ def _observer_of(scope: Any, owner: NativeRunContext) -> Any:
     return scope.observer if plan is None else None
 
 
+def _is_the_watched_run(scope: Any, owner: NativeRunContext) -> bool:
+    """Whether ``owner`` is the run that the scope was opened for.
+
+    A run works in a session of its own. The receipt of its admission names it then, and it
+    must belong to the person who watches. Without a receipt only the same session counts.
+    """
+    if scope.session == owner.session:
+        return True
+    receipt = scope.admission
+    if receipt is None or receipt.run_id != owner.run_id:
+        return False
+    watcher, runner = scope.session, owner.session
+    return (watcher.tenant, watcher.actor.actor_id) == (
+        runner.tenant,
+        runner.actor.actor_id,
+    )
+
+
 def _bind_native_stream(
     request: AgentExecutionRequest,
     session: GraphSession,
@@ -265,8 +283,8 @@ def _bind_native_stream(
         not scope.active
         or scope.run_id is not None
         or owner is None
-        or scope.session != session
         or owner.session != session
+        or not _is_the_watched_run(scope, owner)
     ):
         raise RuntimeError("native stream requires one matching admitted run")
     scope.run_id = owner.run_id

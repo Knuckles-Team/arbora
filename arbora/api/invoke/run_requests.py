@@ -23,7 +23,7 @@ from arbora.api.invoke.autonomy import is_uncalibrated
 from arbora.api.invoke.gate_class import ASKING_SOURCES
 from arbora.api.invoke.plan import approval_id_for, is_run_question
 from arbora.api.registry import Effect, FreeInRun
-from arbora.run_origin import in_agent_run
+from arbora.run_origin import acts_in_run, in_agent_run
 from arbora.security.operation_result import OpError
 
 __all__ = [
@@ -104,7 +104,7 @@ async def with_run_rule(call: Any, held: Callable[[Any], Awaitable[bool]]) -> An
         return call
     if call.plan_ref is not None:
         return await _as_planned(call)
-    if in_agent_run() and await _is_held(call, held):
+    if acts_in_run(call.caller.session) and await _is_held(call, held):
         return replace(call, op=asking_a_person(call.op))
     return call
 
@@ -121,7 +121,7 @@ async def _as_planned(call: Any) -> Any:
         rule = call.op.model_copy(update={"built_in_rule": True})
         call = replace(call, op=rule)
     # What a run sends back confirms nothing by itself; the decision of a person does.
-    return replace(call, plan_counts=asks or not in_agent_run())
+    return replace(call, plan_counts=asks or not acts_in_run(call.caller.session))
 
 
 async def answers_own_run(call: Any) -> bool:

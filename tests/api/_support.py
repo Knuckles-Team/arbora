@@ -27,6 +27,8 @@ from arbora.api.registry import (
     PrincipalRule,
     Verb,
 )
+from arbora.security.actor_context import ActorContext, ActorType, SessionUse
+from arbora.security.session import GraphSession
 
 
 def identity_disable_op_values(
@@ -66,6 +68,27 @@ def service_session(principal: str) -> Any:
     return SimpleNamespace(actor=actor)
 
 
+def request_session(facts: Any) -> GraphSession | None:
+    """The session that a door makes for the caller of ``facts``, if it signs in."""
+    if facts["authenticated"] is not True or not facts["principal"]:
+        return None
+    human = facts["principal_kind"] == "human"
+    return GraphSession(
+        actor=ActorContext(
+            actor_id=facts["principal"],
+            actor_type=ActorType.HUMAN if human else ActorType.AUTOMATED_SERVICE,
+            tenant_id=facts["tenant"],
+            authenticated=True,
+            delegated=bool(facts["delegated"]),
+            used_by=SessionUse.REQUEST,
+        ),
+        tenant=facts["tenant"],
+        scopes=facts["effective_scopes"],
+        policy_version=facts["policy_revision"],
+        audience="arbora",
+    )
+
+
 def make_verified_caller(default_scope: str) -> Callable[..., VerifiedCaller]:
     """Return a ``_caller(**changes)`` factory defaulting to ``default_scope``."""
 
@@ -82,6 +105,7 @@ def make_verified_caller(default_scope: str) -> Callable[..., VerifiedCaller]:
             request_id="request:one",
         )
         facts.update(changes)
+        facts.setdefault("session", request_session(facts))
         facts.setdefault(
             "engine_claims",
             {

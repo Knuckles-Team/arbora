@@ -18,7 +18,7 @@ from arbora.fleet.multiplexer import _ENGINE_CONFIG_FIELDS, MCPMultiplexer
 from arbora.fleet.state import FleetState
 from arbora.identity import actor_exchange_composition as composition
 from arbora.identity.deployment_settings import IdentityDeployment
-from arbora.security.actor_context import ActorContext, ActorType, use_actor
+from arbora.security.actor_context import ActorContext, ActorType, SessionUse, use_actor
 from arbora.security.error_surface import public_error_payload
 from arbora.security.session import GraphSession, use_session
 from tests.fleet.catalog_fixture import _NeverRead
@@ -55,6 +55,7 @@ def _actor(kind: ActorType = ActorType.HUMAN) -> ActorContext:
         authenticated=True,
         roles=("kg:read",),
         credential_expires_at=int(time.time()) + 3600,
+        used_by=SessionUse.REQUEST,
     )
 
 

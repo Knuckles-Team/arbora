@@ -11,7 +11,7 @@ import pytest
 
 from arbora.api.invoke import bootstrap
 from arbora.security import person_reading
-from arbora.security.actor_context import ActorContext, ActorType
+from arbora.security.actor_context import ActorContext, ActorType, SessionUse
 from arbora.security.people import DirectoryPeople, PersonRefused
 from arbora.security.token_age import Cutoff
 from tests.api._support import make_verified_caller
@@ -56,6 +56,7 @@ async def _named(people: DirectoryPeople, claims: Any, scope: Any = None) -> Any
         roles=(),
         tenant_id="acme",
         authenticated=True,
+        used_by=SessionUse.REQUEST,
     )
     return await people.name(actor, claims, {} if scope is None else scope)
 

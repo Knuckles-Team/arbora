@@ -30,7 +30,7 @@ from arbora.api.domain.fleet.catalog_reader import (
 from arbora.fleet.catalog_sources import servers_for_scopes
 from arbora.gateway import enhanced_catalog_api as api
 from arbora.gateway.state import GatewayState
-from arbora.security.actor_context import ActorContext, ActorType
+from arbora.security.actor_context import ActorContext, ActorType, SessionUse
 from arbora.security.session import GraphSession, current_session, use_session
 
 CONTEXT = ReadContext(
@@ -157,6 +157,7 @@ def _session(who: str, scopes: Iterable[str] = ("mcp:discover",)) -> GraphSessio
         actor_type=ActorType.HUMAN,
         tenant_id=CONTEXT.tenant_id,
         authenticated=True,
+        used_by=SessionUse.REQUEST,
     )
     return GraphSession(
         actor=actor,

@@ -27,7 +27,7 @@ from arbora.mcp_server.served_invocation import (
     refused_fleet_effect,
 )
 from arbora.security import request_identity
-from arbora.security.actor_context import ActorContext, ActorType
+from arbora.security.actor_context import ActorContext, ActorType, SessionUse
 from arbora.security.key_cache import JwksCache
 from tests.a2a._agent_library import Library
 from tests.schema_pins import SchemaPins
@@ -144,6 +144,7 @@ def _compose(
         authenticated=True,
         roles=("kg:read", *sorted(APPROVAL_SCOPES)),
         credential_expires_at=int(time.time()) + 3600,
+        used_by=SessionUse.REQUEST,
     )
     process = request_identity.mint_graph_session(actor, RuntimeConfig())
     return compose_served_invocation(

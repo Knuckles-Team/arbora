@@ -21,6 +21,7 @@ from arbora.fleet import release_proof
 from arbora.fleet.asked_calls import AskedCalls
 from arbora.mcp_server.approval_proofs import LateApprovals
 from arbora.run_origin import agent_run
+from arbora.security.actor_context import SessionUse
 from tests.api.test_bypass_approvals import DAY, Mode, Unreadable, _session
 from tests.api.test_inner_calls import CALL, CREATE, RULE, TOOL, _Host
 from tests.fleet.test_only_a_person import OWN, PROOF, _declared, _money_tools
@@ -189,7 +190,8 @@ OTHER_WAYS: dict[str, dict[str, Any]] = {
     "a service": {"actor_type": "service", "verified_service": True},
     "an agent": {"actor_type": "agent"},
     "a delegated session": {"delegated": True},
-    "a run taken up again": {"delegation_id": "delegation:1"},
+    "a run taken up again": {"used_by": SessionUse.TAKEN_UP},
+    "a session that says nothing": {"used_by": SessionUse.UNKNOWN},
     "an unnamed client": {"asked_through": "another-client"},
     "an unknown client": {"asked_through": ""},
     "nobody signed in": {"authenticated": False},

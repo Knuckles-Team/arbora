@@ -29,6 +29,7 @@ from arbora.api.invoke.plan import PlanBinding
 from arbora.core.claims import params_digest
 from arbora.core.settings import RuntimeConfig
 from arbora.identity.approval import RegisteredApprovalKey
+from arbora.security.actor_context import SessionUse
 from tests._support import unwrap_decide
 from tests.a2a.test_application import Authority, Router
 from tests.a2a.test_grant_store import Client
@@ -171,6 +172,7 @@ class Served:
             tenant_id=tenant,
             authenticated=True,
             credential_lease=CredentialLease(int(time.time()) + 600),
+            used_by=SessionUse.REQUEST,
         )
         session = GraphSession(
             actor=actor,

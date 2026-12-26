@@ -19,7 +19,7 @@ from arbora.api.ops.identity import (
 )
 from arbora.identity.client_session import session_node_id
 from arbora.mcp_server.served_engine import ServedEngine
-from arbora.security.actor_context import ActorContext, ActorType
+from arbora.security.actor_context import ActorContext, ActorType, SessionUse
 from arbora.security.session import GraphSession, use_session
 from tests.identity._session_fakes import TENANT, caller, context
 
@@ -53,6 +53,7 @@ def _session() -> GraphSession:
         actor_type=ActorType.HUMAN,
         tenant_id=TENANT,
         authenticated=True,
+        used_by=SessionUse.REQUEST,
     )
     return GraphSession(actor=actor, tenant=TENANT, graph="g")
 

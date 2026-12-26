@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from arbora.security import auth, bearer, people, request_identity
-from arbora.security.actor_context import ActorContext
+from arbora.security.actor_context import ActorContext, SessionUse
 from arbora.webui_host.own_address import announce_own_address, own_api_url
 from arbora.webui_host.person_answers import person_answers, person_factory_kwargs
 
@@ -26,6 +26,7 @@ PERSON = ActorContext(
     roles=("person", "kg:read"),
     tenant_id="acme",
     authenticated=True,
+    used_by=SessionUse.REQUEST,
 )
 TOKEN_FACTS = bearer.VerifiedBearer(
     subject="provider-subject",
@@ -105,7 +106,7 @@ def test_somebody_who_is_not_admitted_reads_why(
 def test_an_unauthenticated_answer_admits_nobody(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _doors(monkeypatch, ActorContext(actor_id="x"))
+    _doors(monkeypatch, ActorContext(actor_id="x", used_by=SessionUse.REQUEST))
     with pytest.raises(overstory.PersonRefused):
         _ask()
 

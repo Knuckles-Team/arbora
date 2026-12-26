@@ -27,6 +27,7 @@ from arbora.fleet.fleet_loader import _register_forwarder
 from arbora.fleet.fleet_probe import _tenant_local_discovery_binding
 from arbora.fleet.multiplexer import require_fleet_capability
 from arbora.fleet.session_keys import LOCAL_SESSION_META_KEY, ambient_session_key
+from arbora.security.actor_context import SessionUse
 from tests.fleet.catalog_fixture import (
     bind_governed_forwarder_fixture,
     multiplexer_from_fixture,
@@ -1662,6 +1663,7 @@ def test_require_fleet_capability_denies_stdio_caller_missing_the_exact_scope():
         roles=("some:other:scope",),
         tenant_id="test-tenant",
         authenticated=True,
+        used_by=SessionUse.REQUEST,
     )
     with use_actor(actor):
         with pytest.raises(ToolError, match="MCP fleet discover capability required"):
@@ -1681,6 +1683,7 @@ def test_require_fleet_capability_allows_stdio_caller_with_exact_scope():
         roles=("mcp:discover",),
         tenant_id="test-tenant",
         authenticated=True,
+        used_by=SessionUse.REQUEST,
     )
     with use_actor(actor):
         require_fleet_capability("discover")  # must not raise

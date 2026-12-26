@@ -18,6 +18,7 @@ from arbora.api.ops import approvals
 from arbora.api.registry import Effect
 from arbora.core.bypass_answers import bypass_answers
 from arbora.run_origin import agent_run
+from arbora.security.actor_context import SessionUse
 
 pytestmark = pytest.mark.spec("ARBORA-OPS-R918.29")
 
@@ -37,8 +38,9 @@ def _session(**changes: Any) -> Any:
         "verified_service": False,
         "delegated": False,
         "asked_through": "editor",
+        "used_by": SessionUse.REQUEST,
     }
-    names = {"tenant": "tenant:one", "delegation_id": ""}
+    names = {"tenant": "tenant:one"}
     of_session = {key: changes.pop(key) for key in tuple(changes) if key in names}
     return SimpleNamespace(
         actor=SimpleNamespace(**{**actor, **changes}), **{**names, **of_session}
@@ -120,6 +122,7 @@ def test_a_request_of_the_person_runs_and_is_recorded_as_no_decision(
 
 
 def test_also_an_agent_run_in_the_persons_own_session(mode: Mode) -> None:
+    mode.as_session(_session(used_by=SessionUse.RUN))
     with agent_run(), bypass_answers() as whose:
         assert mode.run()[1].code == "APPROVAL_REQUIRED"
         assert whose == []
@@ -136,9 +139,10 @@ def test_also_an_agent_run_in_the_persons_own_session(mode: Mode) -> None:
         {"actor_id": "person:other"},
         {"actor_type": "service", "verified_service": True},
         {"actor_type": "agent"},
-        # A run taken up again, a step of a process and a passed-on request.
+        # A passed-on request, a run taken up again and a session that says nothing.
         {"delegated": True},
-        {"delegation_id": "delegation:1"},
+        {"used_by": SessionUse.TAKEN_UP},
+        {"used_by": SessionUse.UNKNOWN},
         {"authenticated": False},
         {"tenant": "tenant:two"},
     ],

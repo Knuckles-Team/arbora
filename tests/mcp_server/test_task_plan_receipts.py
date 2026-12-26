@@ -28,6 +28,7 @@ from arbora.security.actor_context import (  # noqa: E402
     ActorContext,
     ActorType,
     CredentialLease,
+    SessionUse,
 )
 from arbora.security.session import (  # noqa: E402
     GraphSession,
@@ -46,6 +47,7 @@ def _session(**changes: Any) -> GraphSession:
         tenant_id="tenant-a",
         authenticated=True,
         credential_lease=CredentialLease(int(time.time()) + 3600),
+        used_by=SessionUse.REQUEST,
     )
     values: dict[str, Any] = {
         "actor": actor,

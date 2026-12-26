@@ -20,7 +20,12 @@ from arbora.a2a.tool_task import (
 from arbora.a2a.tool_task_dispatch import EgWorkItemFence
 from arbora.epistemic import ConnectClient, EpistemicClientPool
 from arbora.mcp_server.served_engine import ServedEngine
-from arbora.security.actor_context import ActorContext, ActorType, CredentialLease
+from arbora.security.actor_context import (
+    ActorContext,
+    ActorType,
+    CredentialLease,
+    SessionUse,
+)
 from arbora.security.request_identity import _resolve_authenticated_scopes
 from arbora.security.session import GraphSession, use_session
 from tests.test_real_boot import (
@@ -52,6 +57,7 @@ def _session() -> GraphSession:
         tenant_id=TENANT,
         authenticated=True,
         credential_lease=CredentialLease(int(time.time()) + 600),
+        used_by=SessionUse.REQUEST,
     )
     return GraphSession(
         actor=actor,

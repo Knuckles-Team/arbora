@@ -38,7 +38,7 @@ from arbora.mcp_server.served_invocation import (
 )
 from arbora.run_origin import agent_run
 from arbora.security import request_identity
-from arbora.security.actor_context import ActorContext, ActorType
+from arbora.security.actor_context import ActorContext, ActorType, SessionUse
 from arbora.security.key_cache import JwksCache
 from tests.identity._scim_engine import Engine, Records
 from tests.schema_pins import SchemaPins
@@ -119,6 +119,7 @@ def _compose(monkeypatch: pytest.MonkeyPatch, admin: Any, **changes: Any) -> Any
         authenticated=True,
         roles=PROCESS_IDENTITY_ROLES,
         credential_expires_at=int(time.time()) + 3600,
+        used_by=SessionUse.REQUEST,
     )
     process = request_identity.mint_graph_session(actor, RuntimeConfig())
     return compose_served_invocation(

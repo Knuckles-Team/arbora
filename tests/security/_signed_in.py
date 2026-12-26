@@ -5,7 +5,12 @@ from __future__ import annotations
 import time
 from dataclasses import replace
 
-from arbora.security.actor_context import ActorContext, ActorType, CredentialLease
+from arbora.security.actor_context import (
+    ActorContext,
+    ActorType,
+    CredentialLease,
+    SessionUse,
+)
 from arbora.security.scope_registry import approver_groups, scope_classes
 from arbora.security.session import GraphSession
 
@@ -26,6 +31,7 @@ def approver(tenant: str = "tenant:one") -> GraphSession:
         tenant_id=tenant,
         authenticated=True,
         credential_lease=CredentialLease(int(time.time()) + 3600),
+        used_by=SessionUse.REQUEST,
     )
     scopes = {n for n, kind in scope_classes().items() if kind in {"user", "approver"}}
     return replace(

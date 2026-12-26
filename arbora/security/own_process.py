@@ -22,19 +22,24 @@ from types import MappingProxyType
 from typing import Any
 
 from arbora.core.settings import RuntimeConfig
+from arbora.security.actor_context import SessionUse
 from arbora.security.named_secrets import OPERATOR, read_named
+from arbora.security.proposer import acts_for_another
 
 __all__ = [
     "NO_REQUEST",
     "OwnCredentialRefused",
     "OwnProcess",
     "PROOF_HEADER",
+    "RUN_CLAIM",
     "is_person",
     "own_process",
     "refuse_own_credential",
 ]
 
 PROOF_HEADER = "x-arbora-own-call"
+#: In a token that arbora signs for a run: whoever brings it back is that run.
+RUN_CLAIM = "arbora_agent_run"
 PROOF_LIFETIME_SECONDS = 60
 #: A token that no request presented; nothing proves an own call.
 NO_REQUEST: Mapping[str, Any] = MappingProxyType({})
@@ -92,6 +97,17 @@ class OwnProcess:
     def is_process(self, claims: Mapping[str, Any]) -> bool:
         """Whether ``claims`` name arbora itself: a service, and one of its own."""
         return not is_person(claims) and self.holds(claims)
+
+    def use_of(self, claims: Mapping[str, Any]) -> SessionUse:
+        """Who uses a session that a door makes from ``claims`` (ARBORA-OPS-R918.80).
+
+        A run may come back through a door with a token that it was given. Such a token
+        names an acting party, carries arbora's own mark, or was issued for a person to a
+        client of arbora itself, as every exchanged token is.
+        """
+        marked = acts_for_another(claims) or RUN_CLAIM in claims
+        exchanged = _client_of(claims) in self.clients() and not self.is_process(claims)
+        return SessionUse.RUN if marked or exchanged else SessionUse.REQUEST
 
     def _is_own_service(
         self, claims: Mapping[str, Any], subject: tuple[str, str]

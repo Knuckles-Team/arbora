@@ -40,6 +40,7 @@ from arbora.fleet.gateway_ops import (
 )
 from arbora.fleet.multiplexer_ops import MultiplexerOps
 from arbora.fleet.session_loads import SessionLoads
+from arbora.security.actor_context import SessionUse
 
 #: The scopes a projection caller holds: discovery for the listing and search,
 #: delegation for the single-tool invocation seam.
@@ -117,6 +118,7 @@ def session_caller_for(
         authenticated=True,
         credential_expires_at=int(time.time()) + 3600,
         session_ref=f"session-{principal}",
+        used_by=SessionUse.REQUEST,
     )
     session = GraphSession(actor=actor, tenant=tenant, scopes=frozenset(scopes))
     return caller_for(

@@ -4,6 +4,7 @@
 
 ### Added
 
+- An agent run never counts as the person it works for, also after arbora took it up again or when it comes back with a token that it was given. It confirms no plan of its own and approves nothing.
 - `slow_after_seconds` in the capacity section of a model says from when on an answer counts as slow. Before, each answer that took more than two seconds took a place away, so a model that thinks soon served one request at a time.
 - A slow engine no longer holds up all runs while it keeps the record of one. A run whose end was stored but not confirmed no longer shows `failed` after `completed`.
 - The intent tools say what each of their parameters means, for MCP clients and for the agents of arbora. Before, a model had to guess them.

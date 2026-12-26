@@ -20,6 +20,7 @@ __all__ = [
     "client_of",
     "is_direct_service",
     "is_service",
+    "named_client",
     "proposer_of",
 ]
 
@@ -53,6 +54,12 @@ def client_of(claims: Mapping[str, Any]) -> str:
     if not isinstance(client, str) or acts_for_another(claims):
         return ""
     return client if claims.get("client_id", client) == client else ""
+
+
+def named_client(claims: Mapping[str, Any]) -> str:
+    """Any client that a verified token names, for records only."""
+    named = (claims.get("azp"), claims.get("client_id"))
+    return next((name for name in named if isinstance(name, str) and name), "")
 
 
 def is_service(claims: Mapping[str, Any]) -> bool:

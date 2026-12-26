@@ -10,7 +10,7 @@ from dataclasses import replace
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
-from arbora.run_origin import in_agent_run
+from arbora.run_origin import acts_in_run
 from arbora.security.anonymous import session_context
 
 logger = logging.getLogger(__name__)
@@ -222,7 +222,9 @@ class VerifiedMCPCaller:
                 request_id=mcp_request_ref(),
             )
             return replace(
-                caller, own_request=not in_agent_run(), local_way=_local_way(caller)
+                caller,
+                own_request=not acts_in_run(caller.session),
+                local_way=_local_way(caller),
             )
         except PermissionError as exc:
             # Static, non-secret reason, so a refused caller is diagnosable.

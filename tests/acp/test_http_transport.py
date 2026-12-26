@@ -24,7 +24,7 @@ from arbora.acp.adapter import HostedACPAgent
 from arbora.acp.http_transport import AcpHttpLimits, register_acp_routes
 from arbora.acp.session_policy import AcpSessionPolicy
 from arbora.core.settings import RuntimeConfig
-from arbora.security.actor_context import ActorContext
+from arbora.security.actor_context import ActorContext, SessionUse
 from arbora.security.session import GraphSession, use_session
 
 pytestmark = pytest.mark.spec("ARBORA-ACP-R001.9.2")
@@ -44,7 +44,12 @@ class _SyntheticIdentity:
         if user is None:
             return await self.app(scope, receive, send)
         tenant = headers.get("x-test-tenant", "tenant")
-        actor = ActorContext(actor_id=user, tenant_id=tenant, authenticated=True)
+        actor = ActorContext(
+            actor_id=user,
+            tenant_id=tenant,
+            authenticated=True,
+            used_by=SessionUse.REQUEST,
+        )
         with use_session(
             GraphSession(
                 actor=actor,

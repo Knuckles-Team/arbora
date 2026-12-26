@@ -492,6 +492,7 @@ async def test_service_child_requires_resolved_decision_and_owner(
         pays: bool = True
         free_in_run: Any = None
         definition: str = ""
+        confirm_argument: bool = False
 
     invoke_module = ModuleType("arbora.api.invoke")
     vars(invoke_module).update(FleetCallDecision=Decision)
