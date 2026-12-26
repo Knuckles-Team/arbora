@@ -98,9 +98,18 @@ def test_every_target_publishes_to_a_real_engine(tmp_path: Path) -> None:
             for role in library.ROLES
             for target in library.TARGETS
         }
-        return await library.publish_deployment_library(
+        published = await library.publish_deployment_library(
             send, context, _TENANT, bindings
         )
+
+        async def no_decision(_tenant: str, key: str) -> dict[str, Any]:
+            raise AssertionError(f"an unchanged library asks no policy: {key}")
+
+        again = await library.publish_deployment_library(
+            send, no_decision, _TENANT, bindings
+        )
+        assert again == published
+        return published
 
     with _heavy_engine_slot():
         port = _free_port()

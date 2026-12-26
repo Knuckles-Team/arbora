@@ -333,16 +333,18 @@ def template_draft(
             "system_prompt": dict(pins[_BASE_PROMPT]),
             "tools": [dict(pins[_BASE_TOOL])],
             "skills": [dict(pins[_BASE_SKILL])],
-            "model_profile": dict(pins[_BASE_MODEL]),
-            "model_identity": "none",
+            "model": {
+                "source": "pinned",
+                "model_profile": dict(pins[_BASE_MODEL]),
+                "model_identity": "none",
+            },
             "ontologies": [dict(pins[_BASE_ONTOLOGY])],
             "tenant_id": tenant,
             "actor_scope": context["actor_scope"],
             "purpose_id": context["purpose_id"],
-            "policy_digest": context["policy_digest"],
+            "policy": {"source": "pinned", "policy_digest": context["policy_digest"]},
             "source_revision": f"arbora-{VERSION}",
             "source_revision_digest": _digest(TEMPLATE_ID),
-            "instantiated_from": None,
         },
         "params": [
             {
@@ -430,19 +432,24 @@ _VOLATILE = frozenset({"actor_scope", "purpose_id", "policy_digest"})
 
 
 def _body_of(value: Mapping[str, Any]) -> dict[str, Any]:
-    """``value`` without the context of its write; the base of a template has its own."""
-    body = {k: v for k, v in value.items() if k not in _VOLATILE}
-    if isinstance(body.get("base"), Mapping):
-        body["base"] = _body_of(body["base"])
-    return body
+    """``value`` without the context of its write; a template has it in its base too."""
+    return {key: _part_of(part) for key, part in value.items() if key not in _VOLATILE}
+
+
+def _part_of(part: Any) -> Any:
+    return _body_of(part) if isinstance(part, Mapping) else part
 
 
 def _same_body(entry: Any, *, draft: Mapping[str, Any]) -> bool:
     """The current entry already carries every body field of ``draft``."""
-    if not isinstance(entry, Mapping):
-        return False
-    stored = _body_of(entry)
-    return all(stored.get(key) == value for key, value in _body_of(draft).items())
+    return isinstance(entry, Mapping) and _carries(_body_of(entry), _body_of(draft))
+
+
+def _carries(stored: Any, wanted: Any) -> bool:
+    """Whether ``stored`` has what arbora wrote; the engine adds its own defaults."""
+    if not (isinstance(stored, Mapping) and isinstance(wanted, Mapping)):
+        return bool(stored == wanted)
+    return all(_carries(stored.get(key), part) for key, part in wanted.items())
 
 
 #: The context of a draft that is only compared with the stored entry. A context for a
