@@ -1396,6 +1396,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T9554 [US1] ARBORA-OPS-R022.2.23 One admission and one stop for all starts. Bound to tests/api/test_agent_starts_served.py. Size: M, 1 PR, 6 hours
 - [ ] T9720 [US1] ARBORA-OPS-R022.2.34 An event in the graph starts one named agent. Bound to tests/api/test_event_triggers.py::test_one_event_starts_one_run_as_its_person. Size: M, 2 PRs, 12 hours. Release: the release after the current one.
 - [ ] T9721 [US1] ARBORA-OPS-R022.2.35 A goal is worked on unattended until it is met or stuck. Bound to tests/api/test_unattended_goal.py::test_a_goal_ends_met_or_stuck_with_one_summary. Size: M, 2 PRs, 16 hours. Release: the release after the current one.
+- [x] T9716 [US1] ARBORA-OPS-R918.86 A rule that no agent obeys yet is not published through arbora. Bound to tests/api/test_rules_without_effect.py::test_a_rule_that_no_agent_obeys_is_not_published. Size: S, 1 PR, 2 hours.
 - [ ] T9476 [US1] ARBORA-OPS-R020.6.13.1 Store a text in one plain call, private by default.
 - [ ] T9494 [US1] ARBORA-OPS-R020.6.15 Who sees less in a source never moves the common checkpoint. Size: S, 1 PR, 2 hours.
 - [ ] T9620 [US1] ARBORA-OPS-R020.6.16 A list of the sources asks no connector. Size: S, 1 PR, 3 hours.

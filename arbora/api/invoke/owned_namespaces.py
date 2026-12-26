@@ -12,7 +12,7 @@ from typing import Any
 
 from arbora.api.invoke.pipeline import OperationRefused
 
-__all__ = ["OWNED_NAMESPACES", "refuse_owned_namespace"]
+__all__ = ["OWNED_NAMESPACES", "refuse_idle_rule", "refuse_owned_namespace"]
 
 #: Every namespace arbora stores state under. A structural test compares this list with
 #: the namespace constants of the package, so a new one can not be forgotten.
@@ -22,6 +22,7 @@ OWNED_NAMESPACES = frozenset(
         "a2a-owner",
         "a2a.media",
         "a2a_events",
+        "agents.stop",
         "approval.bypass",
         "approval.expected",
         "approval.spent",
@@ -59,3 +60,36 @@ def refuse_owned_namespace(method: str, params: Mapping[str, Any]) -> None:
         raise OperationRefused(
             "POLICY_DENIED", {"field": "namespace", "reason": "namespace_reserved"}
         )
+
+
+#: The steps of the engine's decision log that bring a guardrail rule into force.
+_RULE_STEPS = frozenset({"approve_rule", "promote_rule", "propose_rule"})
+_RULE_KIND = "guardrail_rule"
+_IDLE_RULE = (
+    "No agent obeys these rules yet, so the rule would protect nobody. Nothing was "
+    "stored. Use an approval rule of arbora or the guardrails of an agent template."
+)
+
+
+def refuse_idle_rule(method: str, params: Mapping[str, Any]) -> None:
+    """Refuse to publish a guardrail rule, which arbora does not enforce yet.
+
+    A rule in the store looks like a protection (ARBORA-OPS-R918.86). Reading and revoking
+    one stay open.
+    """
+    asked = params.get("op")
+    if not isinstance(asked, Mapping):
+        return
+    step = asked.get("op")
+    if (method == "DecisionLog" and step in _RULE_STEPS) or (
+        method == "AgentComponent" and step == "publish" and _holds_rule(asked)
+    ):
+        raise OperationRefused(
+            "POLICY_DENIED", {"reason": "rule_without_effect", "next_step": _IDLE_RULE}
+        )
+
+
+def _holds_rule(value: Any) -> bool:
+    if isinstance(value, Mapping):
+        return value.get("kind") == _RULE_KIND or any(map(_holds_rule, value.values()))
+    return False

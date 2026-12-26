@@ -30,7 +30,7 @@ from arbora.api.invoke.executor import (
     SubjectCheck,
 )
 from arbora.api.invoke.hooks import load_hooks
-from arbora.api.invoke.owned_namespaces import refuse_owned_namespace
+from arbora.api.invoke.owned_namespaces import refuse_idle_rule, refuse_owned_namespace
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.invoke.pipeline_services import InvokeServices
 from arbora.api.invoke.plan import EgPlanStore
@@ -217,6 +217,7 @@ async def dispatch_eg_method(
     graph = await caller_dispatch_graph(context)
     payload = claim_values(params)
     refuse_owned_namespace(method, payload)
+    refuse_idle_rule(method, payload)
     if method == "GetRunWorkItem":
         # EG's stable owner-read wire contract requires ``tenant``.  Treat it
         # as a correlation field only after the caller session has been
