@@ -41,6 +41,8 @@ RUN_LIMIT_EXCEEDED = "RUN_LIMIT_EXCEEDED"
 RUN_STEPS = frozenset(
     {
         "approvals.get",
+        "ecosystem.brief",
+        "ecosystem.lookup",
         "runs.envelope.record",
         "runs.result.record",
         "skills.friction.report",

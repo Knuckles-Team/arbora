@@ -413,6 +413,10 @@ class UsecasePromptController:
     def served_question_ids(self) -> frozenset[str]:
         return frozenset(self._served)
 
+    def served_cases(self) -> tuple[UsecaseCase, ...]:
+        """The cases that are served now."""
+        return tuple(self._catalogue.case(case_id) for case_id in sorted(self._served))
+
     def uncovered_agents(self) -> tuple[str, ...]:
         """The built-in agents no listed question names (ARBORA-FLEET-R099.4)."""
         return uncovered_builtin_agents(self._catalogue, served_agent_prompts())

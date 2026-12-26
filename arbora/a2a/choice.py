@@ -198,6 +198,16 @@ class AgentChoice:
         #: Asks a model for the parts of a question; ``None`` where no question is split.
         self._propose = propose
 
+    def without_a_model(self) -> AgentChoice:
+        """The same choice, which never asks a model for the parts of a question."""
+        return AgentChoice(
+            self._send,
+            graph=self._graph,
+            feature_schema=self._schema,
+            principal=self._principal,
+            workflows=self._workflows,
+        )
+
     async def choose(self, text: str, session: Any, agents: Any) -> Chosen:
         """Who does the request ``text`` of this person; ``agents`` knows who may start."""
         try:

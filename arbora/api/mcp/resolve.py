@@ -92,6 +92,11 @@ def _tokens(value: str) -> Counter[str]:
     return Counter(word for word in _WORDS.findall(value.lower()) if word not in _STOP)
 
 
+def routing_words(value: str) -> frozenset[str]:
+    """The words of a text that can name an operation or a tool."""
+    return frozenset(_tokens(value))
+
+
 def _digest(value: object) -> str:
     encoded = json.dumps(
         value, sort_keys=True, separators=(",", ":"), default=answer_default

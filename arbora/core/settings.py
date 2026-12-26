@@ -192,6 +192,28 @@ class ArboraConfig(BaseModel):
             TreeBudget(**value)
         return value
 
+    brief_tokens: int = Field(
+        default=3000,
+        ge=1000,
+        le=20_000,
+        alias="ARBORA_BRIEF_TOKENS",
+        description="The most tokens that the description of the connected systems takes in each agent run. What has no room is counted there.",
+    )
+    look_tokens: int = Field(
+        default=3000,
+        ge=500,
+        le=20_000,
+        alias="ARBORA_LOOK_TOKENS",
+        description="The most tokens that the tools and operations found for one request take before the first model request.",
+    )
+    look_tools: int = Field(
+        default=8,
+        ge=0,
+        le=32,
+        alias="ARBORA_LOOK_TOOLS",
+        description="How many fitting connector tools a run gets as tools of its own, with their schemas. ``0`` gives none; ``find`` and ``act`` still reach all.",
+    )
+
     run_answer_seconds: float = Field(
         default=DEFAULT_ANSWER_SECONDS,
         gt=0,
