@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from arbora.core.kept_keys import ISSUER_KEY_RING_PATH
+from arbora.security.own_process import RUN_CLAIM
 
 from .engine import IdentityUnavailable, Resolution, _text
 from .ports import CredentialAuthority, CredentialState, SigningKeyStore
@@ -113,6 +114,11 @@ def require_token_binding(claims: Mapping[str, Any], resolution: Resolution) -> 
             actual = list(actual)
         if actual != expected:
             raise PermissionError("verified local token binding disagrees")
+
+
+def _run_mark_of(claims: Mapping[str, Any]) -> dict[str, Any]:
+    """The mark of a run stays: whoever brings the new token back is that run."""
+    return {name: claims[name] for name in (RUN_CLAIM,) if name in claims}
 
 
 class LocalIssuer:
@@ -243,6 +249,7 @@ class LocalIssuer:
             "exp": expires,
             "jti": exchange_id,
             "exchange_id": exchange_id,
+            **_run_mark_of(claims),
         }
         token = await asyncio.to_thread(self._sign, exchanged)
         return token, expires, exchange_id

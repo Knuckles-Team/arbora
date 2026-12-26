@@ -25,6 +25,7 @@ from arbora.core.settings import RuntimeConfig
 from arbora.security.actor_context import SessionUse
 from arbora.security.named_secrets import OPERATOR, read_named
 from arbora.security.proposer import acts_for_another
+from arbora.security.run_tool_subset import inside_agent_run
 
 __all__ = [
     "NO_REQUEST",
@@ -35,6 +36,7 @@ __all__ = [
     "is_person",
     "own_process",
     "refuse_own_credential",
+    "run_mark",
 ]
 
 PROOF_HEADER = "x-arbora-own-call"
@@ -70,6 +72,14 @@ def is_person(claims: Mapping[str, Any]) -> bool:
         or _text(claims, "preferred_username").startswith(_SERVICE_ACCOUNT_PREFIX)
     )
     return bool(_text(claims, "email")) and not service
+
+
+def run_mark(actor: Any) -> dict[str, bool]:
+    """The claim by which arbora knows a run that comes back with a token of ``actor``."""
+    used_by = getattr(actor, "used_by", SessionUse.UNKNOWN)
+    if inside_agent_run() or used_by is not SessionUse.REQUEST:
+        return {RUN_CLAIM: True}
+    return {}
 
 
 class OwnProcess:

@@ -12,6 +12,8 @@ import threading
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from arbora.security.own_process import run_mark
+
 __all__ = ["ActorExchange", "claims_for_actor"]
 
 
@@ -37,6 +39,7 @@ def claims_for_actor(actor: Any) -> Mapping[str, Any] | None:
         "roles": list(getattr(actor, "roles", ()) or ()),
         "scope": " ".join(getattr(actor, "roles", ()) or ()),
         "exp": expiry,
+        **run_mark(actor),
     }
 
 

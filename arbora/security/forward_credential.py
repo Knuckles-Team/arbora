@@ -87,20 +87,10 @@ def public_jwks() -> dict[str, Any]:
     return {"keys": [process_signing_key().as_dict(is_private=False)]}
 
 
-def _run_mark(actor: Any) -> dict[str, bool]:
-    """The claim by which arbora knows a run that comes back with this credential."""
-    from arbora.security.actor_context import SessionUse
-    from arbora.security.own_process import RUN_CLAIM
-    from arbora.security.run_tool_subset import inside_agent_run
-
-    used_by = getattr(actor, "used_by", SessionUse.UNKNOWN)
-    if inside_agent_run() or used_by is not SessionUse.REQUEST:
-        return {RUN_CLAIM: True}
-    return {}
-
-
 def _signed(actor: Any, audience: str, ttl: int, key: Any, now: int) -> str:
     from joserfc import jwt
+
+    from arbora.security.own_process import run_mark
 
     claims: dict[str, Any] = {
         "iss": ISSUER,
@@ -110,7 +100,7 @@ def _signed(actor: Any, audience: str, ttl: int, key: Any, now: int) -> str:
         "iat": now,
         "exp": now + ttl,
         "jti": secrets.token_hex(16),
-        **_run_mark(actor),
+        **run_mark(actor),
     }
     header = {"alg": "RS256", "typ": "JWT", "kid": key.kid}
     return jwt.encode(header, claims, key)

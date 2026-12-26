@@ -6,7 +6,7 @@ import ast
 import asyncio
 import dataclasses
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -22,6 +22,8 @@ from arbora.access.bypass_approvals import _own_session
 from arbora.api.mcp.caller import VerifiedMCPCaller
 from arbora.api.ops.approvals import _in_person
 from arbora.core.settings import RuntimeConfig
+from arbora.fleet.actor_exchange import claims_for_actor
+from arbora.identity.issuer import IssuerSettings, LocalIssuer
 from arbora.security import request_identity
 from arbora.security.actor_context import ActorContext, SessionUse
 from arbora.security.forward_credential import (
@@ -30,7 +32,7 @@ from arbora.security.forward_credential import (
     process_signing_key,
 )
 from arbora.security.key_cache import JwksCache
-from arbora.security.own_process import RUN_CLAIM
+from arbora.security.own_process import RUN_CLAIM, own_process
 from arbora.security.run_tool_subset import bind_run_tool_subset
 from tests.a2a.test_operation_bridge import session
 from tests.api.test_run_requests import _Host
@@ -137,6 +139,32 @@ def test_a_credential_that_arbora_signs_for_a_run_says_so() -> None:
     assert marked(replace(person, used_by=SessionUse.UNKNOWN)) is True
     with bind_run_tool_subset((), "item:1"):
         assert marked(person) is True
+
+
+async def test_a_connector_token_that_arbora_issues_for_a_run_says_so() -> None:
+    """The issuer of arbora's own sign-in makes these, and a connector may bring one back."""
+    signed: list[Mapping[str, Any]] = []
+
+    class _Issuer(LocalIssuer):
+        def __init__(self) -> None:
+            self._settings = IssuerSettings("https://arbora.example", "own-door", "t")
+            self._clock = time.time
+
+        def _sign(self, claims: Mapping[str, Any]) -> str:
+            signed.append(claims)
+            return "token"
+
+    person = replace(session().actor, credential_expires_at=int(time.time()) + 600)
+    for used_by in (SessionUse.REQUEST, SessionUse.RUN, SessionUse.TAKEN_UP):
+        claims = claims_for_actor(replace(person, used_by=used_by))
+        assert claims is not None
+        await _Issuer().exchange(claims, "connector-a")
+    own = own_process(RuntimeConfig())
+    assert [own.use_of(claims) for claims in signed] == [
+        SessionUse.REQUEST,
+        SessionUse.RUN,
+        SessionUse.RUN,
+    ]
 
 
 @pytest.mark.parametrize(
