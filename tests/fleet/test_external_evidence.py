@@ -15,6 +15,7 @@ import pytest
 from scion_sdk.runner.errors import ReleaseVerificationError
 
 from arbora.core.settings import RuntimeConfig
+from arbora.fleet.launch_gate import endpoint_digest
 from arbora.fleet.server_class import ServerClass, policy_for
 from arbora.fleet.server_registry import (
     RegistryRefused,
@@ -67,6 +68,10 @@ def test_stale_evidence_refuses_the_connector_by_code_and_never_makes_it_externa
         ),
         actor="op",
     )
+    pending = registry.get("fakeconn")
+    assert pending is not None
+    digest = endpoint_digest(pending)
+    registry.approve_endpoint("fakeconn", digest=digest, actor="op")
     try:
         mux = _mux(tmp_path / "c.json")
         assert asyncio.run(_launch(mux)) is not None  # intact evidence: admitted

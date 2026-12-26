@@ -27,7 +27,7 @@ import logging
 import re
 import threading
 import time
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from types import MappingProxyType
 from typing import Any, Literal
 from uuid import uuid4
@@ -79,6 +79,8 @@ Kind = Literal["connector", "external", "pending"]
 Desired = Literal["enabled", "disabled", "removed"]
 
 _NAME = re.compile(r"^[A-Za-z0-9_.-]{1,128}$")
+#: The settings with which a connector decides whether an approval is real.
+_APPROVAL_ENV = re.compile(r"(?i)CONNECTOR_APPROVAL_|SCION_ALLOW_DESTRUCTIVE$")
 _REF = re.compile(r"^(?:env|vault|secret)://[A-Za-z0-9][A-Za-z0-9_./#-]{0,511}$")
 _HEADER = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}$")
 _HOST = re.compile(r"^[A-Za-z0-9.:\[\]-]{1,255}$")
@@ -187,6 +189,10 @@ class ServerRegistration(_Closed):
     desired: Desired = "enabled"
     revision: int = 1
     approved_by: str = ""
+    #: The digest of the endpoint a person approved: the command that may start, or
+    #: the private address a pending server may be probed at (ARBORA-FLEET-R101.33).
+    endpoint_approved: str = Field(default="", max_length=128)
+    endpoint_approved_by: str = Field(default="", max_length=512)
     #: Seed inputs that were not taken because they held a literal secret
     #: (``env:NAME`` or ``header:NAME``). Names only, never a value.
     refused: tuple[str, ...] = ()
@@ -338,6 +344,20 @@ def _check_named_keys(registration: ServerRegistration) -> None:
             raise ValueError(f"{field} is a reference, for a server with a url")
 
 
+def _after_new_endpoint(current: ServerRegistration) -> dict[str, Any]:
+    """What a changed endpoint, command or auth ends."""
+    unapproved = {"endpoint_approved": "", "endpoint_approved_by": ""}
+    if current.kind == "external":
+        return {
+            "kind": "pending",
+            "approved": {},
+            "effects": {},
+            "definitions": (),
+            **unapproved,
+        }
+    return unapproved
+
+
 def _check_endpoint(registration: ServerRegistration) -> None:
     if registration.transport == "stdio":
         if not registration.command or registration.url:
@@ -357,6 +377,14 @@ def _check_hosts(registration: ServerRegistration) -> None:
             raise ValueError("an allowed private host must be one exact host")
 
 
+def _check_approval_env(registration: ServerRegistration) -> None:
+    """How a connector checks an approval is set in the fleet file, by no operation."""
+    if any(map(_APPROVAL_ENV.match, registration.env)):
+        raise RegistryRefused(
+            "REGISTRATION_INVALID", "only the deployment sets approval settings"
+        )
+
+
 def _check_env(registration: ServerRegistration) -> None:
     for key, value in registration.env.items():
         if not _ENV_NAME.fullmatch(key):
@@ -372,8 +400,27 @@ def _check_effects(registration: ServerRegistration) -> None:
         raise ValueError("effect is invalid")
 
 
+#: What ``update`` never changes: a person's approval has its own operation.
+_NOT_UPDATABLE = frozenset(
+    {"name", "kind", "revision", "endpoint_approved", "endpoint_approved_by"}
+)
+_KEPT_WHEN_SET = frozenset({"endpoint_approved", "endpoint_approved_by"})
+
+
+def _record_fields(registration: ServerRegistration) -> dict[str, Any]:
+    """The stored fields; an endpoint approval only while there is one."""
+    fields = registration.model_dump(mode="json")
+    for name in _empty(_KEPT_WHEN_SET, fields):
+        del fields[name]
+    return fields
+
+
+def _empty(names: Collection[str], fields: Mapping[str, Any]) -> list[str]:
+    return [name for name in names if not fields[name]]
+
+
 def registration_digest(registration: ServerRegistration) -> str:
-    return canonical_digest(registration.model_dump(mode="json"))
+    return canonical_digest(_record_fields(registration))
 
 
 def registration_node(name: str) -> str:
@@ -382,7 +429,7 @@ def registration_node(name: str) -> str:
 
 
 def _encode(registration: ServerRegistration) -> str:
-    return json.dumps(registration.model_dump(mode="json"), sort_keys=True)
+    return json.dumps(_record_fields(registration), sort_keys=True)
 
 
 def _content(body: Any) -> str:
@@ -406,6 +453,11 @@ class ServerRegistryView:
         self._lock = threading.Lock()
         self._by_name: dict[str, ServerRegistration] = {}
         self.loaded = False
+        #: Whether the engine takes these records from arbora's own process only. Without
+        #: that a stored approval proves nothing (ARBORA-FLEET-R101.33).
+        self.protected = False
+        #: The settings of the host that reads the records, for what the status says.
+        self.settings: RuntimeConfig | None = None
         #: What keeps the fleet from its full state, by source, for the operator
         #: (ARBORA-FLEET-R101.18). Readiness and ``fleet.status`` report it.
         self.faults: dict[str, str] = {}
@@ -576,20 +628,40 @@ class ServerRegistry:
     ) -> None:
         self._engine = engine
         self._view = view
+        view.settings = config
         self._config = config
         self._reserved = reserved
         self._clock = clock
 
     # -- reads ---------------------------------------------------------
 
+    def _rows(self, name: str | None = None) -> list[Mapping[str, Any]]:
+        """The records that arbora's own process wrote, all or of one server.
+
+        The engine marks a node with its owner when anybody but its System identity
+        creates it. Such a record is none of arbora's: it is not read, whatever it says.
+        """
+        where = "" if name is None else " {name: $name}"
+        rows = self._engine.query_cypher(
+            f"MATCH (n:{REGISTRATION_LABEL}{where}) RETURN n.id AS id, n.name AS name, "
+            "n.body_json AS body, n._owner AS owner, n._owner_id AS owner_id",
+            {} if name is None else {"name": name},
+        )
+        found = [row for row in rows or () if isinstance(row, Mapping)]
+        # Without a sign-in there is one user, who owns every record.
+        one_user = self._config.arbora_auth_mode == "none"
+        return found if one_user else _without_foreign(found)
+
+    def _read_protection(self) -> None:
+        if not self._view.protected:
+            self._view.protected = self._engine.protects_records(REGISTRATION_LABEL)
+
     def load(self) -> tuple[ServerRegistration, ...]:
         """Read every record from the engine and refresh the view."""
-        rows = self._engine.query_cypher(
-            f"MATCH (n:{REGISTRATION_LABEL}) RETURN n.body_json AS body"
-        )
+        self._read_protection()
         found: list[ServerRegistration] = []
-        for row in rows or ():
-            body = row.get("body") if isinstance(row, Mapping) else None
+        for row in self._rows():
+            body = row.get("body")
             if not isinstance(body, str):
                 continue
             try:
@@ -613,15 +685,8 @@ class ServerRegistry:
         Raises:
             ValueError: there is a record and nobody can read it.
         """
-        rows = self._rows_of(name)
+        rows = self._rows(name)
         return _decode(_content(rows[0]["body"])) if rows else None
-
-    def _rows_of(self, name: str) -> list[Any]:
-        found = self._engine.query_cypher(
-            f"MATCH (n:{REGISTRATION_LABEL} {{name: $name}}) RETURN n.body_json AS body",
-            {"name": name},
-        )
-        return list(found or ())
 
     # -- writes --------------------------------------------------------
 
@@ -661,8 +726,9 @@ class ServerRegistry:
     ) -> ServerRegistration:
         """Change a registration; a change of endpoint or auth voids an external approval."""
         current = self._require(name)
-        if "name" in changes or "kind" in changes or "revision" in changes:
-            raise RegistryRefused("FIELD_NOT_UPDATABLE", "name, kind and revision")
+        fixed = sorted(_NOT_UPDATABLE.intersection(changes))
+        if fixed:
+            raise RegistryRefused("FIELD_NOT_UPDATABLE", ", ".join(fixed))
         merged = {**current.model_dump(), **{k: v for k, v in changes.items()}}
         merged["refused"] = _still_refused(current, changes)
         try:
@@ -671,17 +737,8 @@ class ServerRegistry:
             raise RegistryRefused("REGISTRATION_INVALID", str(exc)[:200]) from exc
         _check_references(candidate, self._config)
         _check_moved(candidate, current, self._config)
-        if candidate.endpoint_fields() != current.endpoint_fields() and (
-            current.kind == "external"
-        ):
-            candidate = candidate.model_copy(
-                update={
-                    "kind": "pending",
-                    "approved": {},
-                    "effects": {},
-                    "definitions": (),
-                }
-            )
+        if candidate.endpoint_fields() != current.endpoint_fields():
+            candidate = candidate.model_copy(update=_after_new_endpoint(current))
         nxt = candidate.model_copy(
             update={"revision": current.revision + 1, "origin": "operator"}
         )
@@ -724,6 +781,25 @@ class ServerRegistry:
         )
         self._swap(current, nxt, actor)
         return self._finish("readers", nxt, actor)
+
+    def approve_endpoint(
+        self, name: str, digest: str, *, actor: str
+    ) -> ServerRegistration:
+        """Record a person's approval of exactly the endpoint they saw."""
+        from arbora.fleet.launch_gate import endpoint_digest
+
+        current = self._require(name)
+        if digest != endpoint_digest(current):
+            raise RegistryRefused("ENDPOINT_CHANGED", name)
+        nxt = current.model_copy(
+            update={
+                "endpoint_approved": digest,
+                "endpoint_approved_by": actor,
+                "revision": current.revision + 1,
+            }
+        )
+        self._swap(current, nxt, actor)
+        return self._finish("approve_endpoint", nxt, actor)
 
     def admit_external(
         self,
@@ -843,7 +919,7 @@ class ServerRegistry:
             raise RegistryRefused("SERVER_NAME_RESERVED", name)
 
     def _record(self, name: str) -> ServerRegistration | None:
-        for row in self._rows_of(name):
+        for row in self._rows(name):
             body = row.get("body") if isinstance(row, Mapping) else None
             if isinstance(body, str):
                 return _decode(body)
@@ -914,6 +990,17 @@ class ServerRegistry:
         )
 
 
+def _without_foreign(rows: list[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """The records without an owner; the engine leaves arbora's own without one."""
+    own = [row for row in rows if not (row.get("owner") or row.get("owner_id"))]
+    if len(own) < len(rows):
+        logger.error(
+            "%d server records were not written by arbora and are not used",
+            len(rows) - len(own),
+        )
+    return own
+
+
 def registry_faults() -> dict[str, str]:
     """What keeps the installed registry from its full state, by source, with its cause."""
     view = registry_view()
@@ -947,6 +1034,7 @@ def fleet_readiness() -> dict[str, Any]:
 
 def _check_references(registration: ServerRegistration, config: RuntimeConfig) -> None:
     """Refuse a secret that the deployment does not give this server, or arbora's own."""
+    _check_approval_env(registration)
     declaration = registration.child_config()
     if undeclared_inputs(declaration):
         raise RegistryRefused("REGISTRATION_INVALID", REFERENCE_HINT)

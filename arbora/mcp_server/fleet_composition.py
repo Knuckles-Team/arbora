@@ -30,6 +30,10 @@ __all__ = [
 ]
 
 
+#: The server operations with their own method; the others set the desired state.
+_OWN_METHOD = frozenset({"register", "update", "admit", "approve_endpoint"})
+
+
 class LateServerAdmin:
     """The served registration service, bound once the fleet onboarding composes it.
 
@@ -39,7 +43,7 @@ class LateServerAdmin:
 
     async def run(self, caller: Any, action: str, params: Mapping[str, Any]) -> Any:
         with _registry_refusals():
-            if action in ("register", "update", "admit"):
+            if action in _OWN_METHOD:
                 return await getattr(_bound_admin(), action)(caller, params)
             desired = {"disable": "disabled", "enable": "enabled", "remove": "removed"}
             return await _bound_admin().set_desired(caller, params, desired[action])

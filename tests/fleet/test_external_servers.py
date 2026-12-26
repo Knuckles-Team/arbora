@@ -18,6 +18,7 @@ import pytest
 from arbora.core.settings import RuntimeConfig
 from arbora.fleet.catalog_sources import CombinedFleetSource, external_definitions
 from arbora.fleet.client_toolsets import open_tool_client
+from arbora.fleet.launch_gate import endpoint_digest
 from arbora.fleet.server_admin import ServerAdmin, admit_call, definitions_digest
 from arbora.fleet.server_class import (
     ServerClass,
@@ -46,6 +47,12 @@ from tests.fleet.external_support import (
 )
 
 LOOPBACK = ("127.0.0.1",)
+
+
+def _approve(registry: Any, name: str) -> None:
+    """A person approved the endpoint of ``name`` as it is recorded now."""
+    digest = endpoint_digest(registry.get(name))
+    registry.approve_endpoint(name, digest, actor="operator")
 
 
 def _reg(name: str = "ext", **fields: Any) -> ServerRegistration:
@@ -451,6 +458,7 @@ async def test_stdio_external_sees_only_its_declared_environment(
         ),
         actor="op",
     )
+    _approve(registry, "local")
     registry.admit_external(
         "local", approved={}, effects={"environment": "read"}, unattended=(), actor="op"
     )
@@ -554,6 +562,7 @@ async def test_unknown_server_is_registered_used_updated_and_removed_without_res
                 }
             ]
         }
+        _approve(registry, "brand-new")
         with pytest.raises(RegistryRefused) as stale:
             await admin.admit(
                 caller, {"name": "brand-new", "definitions_digest": "stale"}
@@ -599,7 +608,8 @@ async def test_unknown_server_is_registered_used_updated_and_removed_without_res
             for n in registry._engine.nodes
             if n.startswith("fleet-server-event:brand-new")
         ]
-        assert len(events) == 4  # register, admit, update, remove are each recorded
+        # register, approve the endpoint, admit, update and remove are each recorded
+        assert len(events) == 5
 
 
 @pytest.mark.asyncio
@@ -683,6 +693,7 @@ async def test_both_classes_side_by_side_through_one_door(
                 }
             ]
         }
+        _approve(registry, "ext")
         digest = definitions_digest(external_definitions("ext", mux.info)[1])
         await admin.admit(
             caller,
@@ -731,16 +742,16 @@ async def test_the_server_operations_are_served_through_the_bound_registry(
     ops = {
         op.id: op for op in fleet_ops.operations() if op.id.startswith("fleet.server.")
     }
-    assert set(ops) == {
-        f"fleet.server.{a}"
-        for a in ("register", "update", "disable", "enable", "remove", "admit")
+    special = {
+        "fleet.server.remove": Effect.DESTRUCTIVE,
+        "fleet.server.approve_endpoint": Effect.ADMIN,
     }
+    plain = ("register", "update", "disable", "enable", "admit")
+    assert set(ops) == {*special, *(f"fleet.server.{a}" for a in plain)}
     for op in ops.values():
         assert op.verb is Verb.MANAGE
-        assert op.effect is (
-            Effect.DESTRUCTIVE if op.id == "fleet.server.remove" else Effect.WRITE
-        )
-        assert op.scopes == frozenset({"fleet:control"})
+        assert op.effect is special.get(op.id, Effect.WRITE)
+        assert "fleet:control" in op.scopes
     mux = _Mux()
     mux._skip_servers = set()  # type: ignore[attr-defined]
     mux.fleet = SimpleNamespace(config=_config())  # type: ignore[attr-defined]

@@ -68,7 +68,7 @@ async def test_a_tool_that_is_switched_off_is_refused_before_anything_opens(
     url, app = server
     entry = {"url": url, "allowed_private_hosts": ["127.0.0.1"]}
     config = tmp_path / "mcp.json"
-    monkeypatch.setenv("MCP_CONFIG", str(config))
+    monkeypatch.setenv("ARBORA_MCP_CONFIG_FILE", str(config))
     config.write_text(json.dumps({"mcpServers": {"notes": {**entry, **switches}}}))
     with pytest.raises(FleetToolCallError, match=said):
         await _call(server="notes")

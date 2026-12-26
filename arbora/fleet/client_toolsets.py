@@ -188,6 +188,7 @@ def load_config_toolsets(
     """
     from pydantic_ai.mcp import load_mcp_toolsets
 
+    from arbora.fleet.launch_gate import admit_commands
     from arbora.fleet.protocol_compat import force_legacy_protocol_mode
 
     with unquoted():
@@ -198,7 +199,9 @@ def load_config_toolsets(
     of_file = partial(
         _served_of_file, entries=entries, config=config, declarations=declarations
     )
-    return list(map(of_file, loaded))
+    judged = list(map(of_file, loaded))
+    admit_commands({"mcpServers": entries}, settings=config)
+    return judged
 
 
 def _served_of_file(
@@ -402,6 +405,7 @@ async def _client_for(
     from fastmcp import Client
 
     from arbora.fleet.external_transport import external_transport
+    from arbora.fleet.launch_gate import admit_commands
 
     registration = (
         policy.registration if policy.server_class.value == "external" else None
@@ -409,6 +413,7 @@ async def _client_for(
     own = _own_transport(target, _named_hosts(policy, config))
     scope: Any = {True: external_transport, False: own}[registration is not None]
     async with scope(registration or target, config=config) as transport:
+        admit_commands(target, settings=config)
         auth = _service_credential(target, policy, config)
         async with Client(transport, timeout=timeout, auth=auth) as client:
             # release-gate: covered by arbora.fleet.client_toolsets._admit_launched

@@ -78,6 +78,8 @@ def transports(monkeypatch):
         _mod_child_transport, "sse_client", _fake_client(("r", "w"), rec["sse"])
     )
     monkeypatch.setattr(_mod_child_transport, "ClientSession", _FakeSessionCM)
+    # The operator's file names the commands of this module.
+    declare({"arbora": {"command": "arbora"}, "slow-cold-start": {"command": "child"}})
     return rec
 
 

@@ -79,7 +79,7 @@ def test_failure_is_typed_and_hides_arguments() -> None:
 def test_unconfigured_server_refuses(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
     config = tmp_path / "mcp.json"
     config.write_text('{"mcpServers": {}}')
-    monkeypatch.setenv("MCP_CONFIG", str(config))
+    monkeypatch.setenv("ARBORA_MCP_CONFIG_FILE", str(config))
     with pytest.raises(FleetToolCallError):
         run_coroutine(
             call_fleet_tool(

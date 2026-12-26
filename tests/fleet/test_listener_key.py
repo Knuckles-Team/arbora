@@ -154,7 +154,7 @@ async def test_the_path_of_a_connector_carries_the_key_too(
     found = view.get("guarded")
     assert found is not None
     view.put(found.model_copy(update={"kind": "connector"}))
-    monkeypatch.setenv("MCP_CONFIG", str(mcp_config_path()))
+    monkeypatch.setenv("ARBORA_MCP_CONFIG_FILE", str(mcp_config_path()))
     server, url = ("guarded", "") if by == "server" else ("", door[0])
     answer = await call_fleet_tool(
         tool="echo",

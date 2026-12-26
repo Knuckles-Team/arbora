@@ -251,7 +251,10 @@ async def test_a_pending_server_is_never_asked_with_an_account(
         monkeypatch.setattr(mux, "probe_server", real.probe_server)
         try:
             given = {"name": "notes", "url": f"{base}/mcp"}
-            said = await admin.register(CALLER, given)
+            waits = await admin.register(CALLER, given)
+            assert closed.sent == [], "an address inside is not asked unapproved"
+            approve = waits["approve_endpoint"]["params"]
+            said = await admin.approve_endpoint(CALLER, approve)
             asked = len(closed.sent)
             await asyncio.sleep(0.3)
             assert len(closed.sent) == asked, "nobody asks again by themselves"
