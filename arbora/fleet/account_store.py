@@ -14,7 +14,6 @@ import secrets
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, replace
-from functools import partial
 from typing import Any
 
 from arbora.fleet.account_machine import (
@@ -45,9 +44,9 @@ logger = logging.getLogger(__name__)
 RENEW_BEFORE_S = 60.0
 #: Whoever claimed a renewal and died holds up nobody for longer.
 CLAIM_S = 45.0
-#: A renewal is given up well before its claim ends, so the refresh token is on its way
-#: once at a time.
-RENEWAL_WITHIN_S = 30.0
+#: The deadline of one exchange with a provider. It is well before the claim of a renewal
+#: ends, so the refresh token is on its way once at a time.
+EXCHANGE_WITHIN_S = 30.0
 _LOOK_AGAIN_S = 0.2
 #: Longer than two claims; a store that never takes a write holds up nobody for ever.
 _LOOKS = int(2 * CLAIM_S / _LOOK_AGAIN_S)
@@ -165,9 +164,8 @@ def account_key(tenant: str, person: str, provider_id: str, resource_url: str) -
 class AtTheProvider:
     """The two requests that a renewal can need."""
 
-    #: Sends one renewal: the account as it is, to the provider's answer. The second
-    #: argument takes an answer that comes when nobody waits for it any more.
-    renew: Callable[[Account, Callable[[Mapping[str, Any]], object]], Mapping[str, Any]]
+    #: Sends one renewal: the account as it is, to the provider's answer.
+    renew: Callable[[Account], Mapping[str, Any]]
     #: Tells the provider that nobody uses the tokens of this account.
     forget: Callable[[Account], object]
 
@@ -357,9 +355,7 @@ class AccountStore:
             return None
         mine = (claimed.to_json(), claimed)
         try:
-            payload = provider.renew(
-                claimed, partial(self._came_late, key, mine, provider)
-            )
+            payload = provider.renew(claimed)
         except ProviderRefused:
             logger.info("the provider refused to renew a connected account")
             empty = {"access_token": "", "refresh_token": ""}
@@ -374,28 +370,12 @@ class AccountStore:
         # Stored before anybody uses it: the provider may take the old one no more.
         return self._kept_or_forgotten(key, mine, new, provider)
 
-    def _came_late(
-        self,
-        key: str,
-        mine: tuple[str | None, Account],
-        provider: AtTheProvider,
-        payload: Mapping[str, Any],
-    ) -> None:
-        """Keep an answer that came after the limit, while the claim is still this one.
-
-        The provider may have ended the former token with it. When the person took the
-        account back meanwhile, the provider is told to forget the new one too.
-        """
-        new = account_of_answer(mine[1], payload, self._clock())
-        try:
-            self._kept_or_forgotten(key, mine, new, provider)
-        except Exception:
-            logger.warning("a late token could not be stored", exc_info=True)
-
     def _after_silence(
         self, key: str, mine: tuple[str | None, Account], silent: ProviderUnanswered
     ) -> Account | None:
-        """The account as it was. The claim stays while a request can still be on its way."""
+        """The account as it was. The claim stays after a deadline: the provider
+        may still work on a request that it got.
+        """
         if isinstance(silent, ProviderTooSlow):
             return mine[1]
         return self._move(key, mine, AccountEvent.UNANSWERED)

@@ -13,10 +13,9 @@ import hashlib
 import logging
 import secrets
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, replace
-from functools import partial
 from typing import Any
 from urllib.parse import urlencode
 
@@ -25,7 +24,7 @@ import httpx
 from arbora.api.domain.fleet.account_contract import Answer, Ended
 from arbora.fleet.account_machine import AccountState
 from arbora.fleet.account_store import (
-    RENEWAL_WITHIN_S,
+    EXCHANGE_WITHIN_S,
     Account,
     AccountStore,
     AtTheProvider,
@@ -58,7 +57,7 @@ from arbora.fleet.remote_oauth_tokens import (
     take_back,
     token_request,
 )
-from arbora.fleet.time_limit import within
+from arbora.fleet.time_limit import one_exchange
 from arbora.identity.ports import pkce_challenge
 
 __all__ = ["Begun", "RemoteOAuthBroker"]
@@ -74,10 +73,6 @@ class Begun:
     address: str
     state: str
     cookie: str
-
-
-def _any_time() -> None:
-    """No limit for the requests together."""
 
 
 def _unreadable(name: str) -> str:
@@ -109,24 +104,24 @@ class RemoteOAuthBroker:
         *,
         clock: Callable[[], float] = time.time,
         accounts: AccountStore | None = None,
-        renewal_within_s: float = RENEWAL_WITHIN_S,
+        within_s: float = EXCHANGE_WITHIN_S,
     ) -> None:
         self.server, self.provider = server, provider
         self._kept, self._client, self._clock = kept, client, clock
         self.accounts = accounts or AccountStore(kept, clock=clock)
         self._waiting = WaitingSignIns(kept, lambda: int(clock() * 1000))
-        self._renewal_within_s = renewal_within_s
-        self._at_the_provider = AtTheProvider(self._renew, self._told_the_provider)
+        self._within_s = within_s
+        self._at_the_provider = AtTheProvider(self._renew_now, self._told_the_provider)
 
     @contextmanager
-    def _asking(self, still: Callable[[], None] = _any_time) -> Iterator[httpx.Client]:
-        """The judged client; what it refuses is the refusal of an address (R059.5).
+    def _asking(self) -> Iterator[httpx.Client]:
+        """The judged client for one exchange, which ends at its deadline (R059.7).
 
-        ``still`` is asked before each request, and raises when it is too late for one.
+        What it refuses is the refusal of an address (R059.5).
         """
         try:
-            with self._client() as client:
-                client.event_hooks = {"request": [lambda _request: still()]}
+            with one_exchange(self._within_s) as exchange, self._client() as client:
+                client.event_hooks = {"request": [exchange.before]}
                 yield client
         except EgressPolicyError:
             raise AddressRefused from None
@@ -284,14 +279,7 @@ class RemoteOAuthBroker:
 
     # -- The use -------------------------------------------------------------
 
-    def _renew(
-        self, account: Account, late: Callable[[Mapping[str, Any]], object]
-    ) -> dict[str, Any]:
-        """One renewal in its time: discovery, the login server and the token together."""
-        work = partial(self._renew_now, account)
-        return within(self._renewal_within_s, work, late)
-
-    def _renew_now(self, account: Account, still: Callable[[], None]) -> dict[str, Any]:
+    def _renew_now(self, account: Account) -> dict[str, Any]:
         """Only at the issuer and with the client that the token belongs to."""
         form = {
             "grant_type": "refresh_token",
@@ -300,7 +288,7 @@ class RemoteOAuthBroker:
             "resource": self.provider.resource_url,
         }
         try:
-            with self._asking(still) as client:
+            with self._asking() as client:
                 found = self._discovered(client, account.issuer)
                 return token_request(client, found.token_endpoint, form)
         except (OAuthDiscoveryError, AddressRefused) as exc:
@@ -396,7 +384,7 @@ class RemoteOAuthBroker:
                 said = [
                     take_back(client, endpoint, t, before.client_id) for t in tokens
                 ]
-        except (OAuthDiscoveryError, AddressRefused):
+        except (OAuthDiscoveryError, ProviderUnanswered, AddressRefused):
             logger.warning("the provider was not told of the end", exc_info=True)
             return False
         return all(said)

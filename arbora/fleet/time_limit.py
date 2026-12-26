@@ -1,66 +1,97 @@
-"""A limit for several requests to a provider together (ARBORA-IDENTITY-R059.7).
+"""One deadline for several requests to a provider together (ARBORA-IDENTITY-R059.7).
 
-The time-out of a client holds for each step of a request, so a slow provider could keep
-one renewal busy for longer than its claim. After the limit nobody waits for the work any
-more, and it sends nothing more.
+The time-out of a client holds for each step of a request, so a provider that sends one byte
+now and then could keep one renewal busy for longer than its claim. At the deadline the
+connections are closed, also in the middle of an answer, and nothing more is sent.
 """
 
 from __future__ import annotations
 
+import contextlib
+import socket
 import threading
-from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
-from contextvars import copy_context
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from typing import Any
 
-from arbora.fleet.remote_oauth_tokens import ProviderUnanswered
+import httpx
 
-__all__ = ["ProviderTooSlow", "within"]
+from arbora.fleet.remote_oauth_tokens import OAuthDiscoveryError, ProviderUnanswered
 
+__all__ = ["Exchange", "ProviderTooSlow", "one_exchange"]
 
-_TOO_SLOW = "the provider took too long"
+_CONNECTED = "connection.connect_tcp.complete"
 
 
 class ProviderTooSlow(ProviderUnanswered):
-    """The time is over while a request can still be on its way."""
+    """The time is over; the provider may have acted on a request that it got."""
+
+    def __init__(self) -> None:
+        super().__init__("the provider took too long")
 
 
-def within[T](
-    seconds: float,
-    work: Callable[[Callable[[], None]], T],
-    late: Callable[[T], object],
-) -> T:
-    """The result of ``work``, which calls its argument before each request.
+class Exchange:
+    """The requests of one exchange with a provider, which all end at one moment."""
 
-    A result that comes after the limit goes to ``late``, in the thread of the work: no
-    answer of a provider is lost without a word.
+    def __init__(self) -> None:
+        self._turn = threading.Lock()
+        self._over = False
+        self._lines: list[socket.socket] = []
+
+    @property
+    def over(self) -> bool:
+        return self._over
+
+    def before(self, request: httpx.Request) -> None:
+        """Called before each request; it raises when it is too late for one."""
+        if self._over:
+            raise ProviderTooSlow
+        request.extensions = {**request.extensions, "trace": self._trace}
+
+    def _trace(self, event: str, info: Mapping[str, Any]) -> None:
+        """Keep a second handle of each new connection, which TLS does not replace."""
+        if event != _CONNECTED:
+            return
+        line = info["return_value"].get_extra_info("socket").dup()
+        with self._turn:
+            self._lines.append(line)
+            if self._over:
+                _cut(line)
+
+    def end(self) -> None:
+        """The time is over: whoever reads or writes one of the connections stops now."""
+        with self._turn:
+            self._over = True
+            for line in self._lines:
+                _cut(line)
+
+    def close(self) -> None:
+        for line in self._lines:
+            line.close()
+
+
+def _cut(line: socket.socket) -> None:
+    with contextlib.suppress(OSError):
+        line.shutdown(socket.SHUT_RDWR)
+
+
+@contextmanager
+def one_exchange(seconds: float) -> Iterator[Exchange]:
+    """An exchange that ends after ``seconds``, whatever the provider does.
 
     Raises:
-        ProviderTooSlow: ``seconds`` are over.
+        ProviderTooSlow: the time ended it.
     """
-    over, turn = threading.Event(), threading.Lock()
-
-    def still() -> None:
-        if over.is_set():
-            raise ProviderTooSlow(_TOO_SLOW)
-
-    def done() -> list[T]:
-        result = work(still)
-        with turn:
-            in_time = not over.is_set()
-            answered.extend([result] * in_time)
-        if not in_time:
-            late(result)
-        return answered
-
-    answered: list[T] = []
-    pool = ThreadPoolExecutor(max_workers=1)
-    answer = pool.submit(copy_context().run, done)
-    pool.shutdown(wait=False)
+    exchange = Exchange()
+    clock = threading.Timer(seconds, exchange.end)
+    clock.daemon = True
+    clock.start()
     try:
-        return answer.result(timeout=seconds)[0]
-    except TimeoutError:
-        with turn:
-            over.set()
-        if answered:
-            return answered[0]
-        raise ProviderTooSlow(_TOO_SLOW) from None
+        yield exchange
+    except (OAuthDiscoveryError, ProviderUnanswered, httpx.HTTPError):
+        if exchange.over:
+            raise ProviderTooSlow from None
+        raise
+    finally:
+        clock.cancel()
+        exchange.close()

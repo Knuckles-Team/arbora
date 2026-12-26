@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-import threading
+import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from functools import partial
 from typing import Any
 from unittest.mock import Mock
 
@@ -13,10 +14,9 @@ import pytest
 from arbora.api.domain.fleet.account_contract import AccountRefused, Ended
 from arbora.fleet import account_store
 from arbora.fleet.account_machine import AccountState
-from arbora.fleet.account_store import CLAIM_S, RENEWAL_WITHIN_S, SignInNeeded
+from arbora.fleet.account_store import CLAIM_S, EXCHANGE_WITHIN_S, SignInNeeded
 from arbora.fleet.connected_accounts import _said_to_the_person
-from arbora.fleet.remote_oauth_tokens import ProviderUnanswered
-from arbora.fleet.time_limit import ProviderTooSlow, within
+from arbora.fleet.time_limit import ProviderTooSlow
 from arbora.security.secrets import (
     SecretsClient,
     SecretStoreUnanswered,
@@ -210,29 +210,25 @@ def test_a_store_that_is_silent_during_the_deletion_is_told_too(
 
 
 def test_a_renewal_ends_well_before_its_claim() -> None:
-    """One step of a request may still take ten seconds after the limit."""
-    assert RENEWAL_WITHIN_S + 10 < CLAIM_S
+    assert EXCHANGE_WITHIN_S + 10 < CLAIM_S
+
+
+def _slow_before_the_token(setup: Setup) -> None:
+    """The provider takes longer than the deadline for the first of the requests."""
+    setup.broker._within_s = 0.05
+    path = "/.well-known/oauth-protected-resource/mcp"
+    setup.provider.meanwhile[path] = partial(time.sleep, 0.3)
 
 
 def test_a_slow_provider_keeps_the_claim_and_gets_no_second_renewal() -> None:
     setup = Setup()
     setup.connect()
     setup.now += 3_600
-    setup.broker._renewal_within_s = 0.05
-    go_on, done = threading.Event(), threading.Event()
-
-    def slow() -> None:
-        go_on.wait(20)
-        done.set()
-
-    # It is slow before the token is asked for.
-    setup.provider.meanwhile["/.well-known/oauth-protected-resource/mcp"] = slow
-    with pytest.raises(ProviderUnanswered):
+    _slow_before_the_token(setup)
+    with pytest.raises(ProviderTooSlow):
         setup.token()
     assert setup.broker.standing(person()) is AccountState.RENEWING
-    go_on.set()
-    assert done.wait(20)
-    # The one who waited too long sends nothing any more; the next one does.
+    # The one who waited too long sent nothing more; the next one does.
     assert setup.provider.renewals() == 0
     setup.now += CLAIM_S
     assert setup.token(setup.other) in setup.provider.good
@@ -244,89 +240,15 @@ def test_a_token_that_is_still_good_is_used_while_the_provider_is_slow() -> None
     setup.connect()
     first = setup.token()
     setup.now += 3_550
-    setup.broker._renewal_within_s = 0.05
-    go_on = threading.Event()
-    path = "/.well-known/oauth-protected-resource/mcp"
-    setup.provider.meanwhile[path] = lambda: go_on.wait(20)
+    _slow_before_the_token(setup)
     assert setup.token() == first
-    go_on.set()
 
 
-def test_the_work_knows_that_its_time_is_over() -> None:
-    go_on, heard = threading.Event(), threading.Event()
-
-    def work(still: Any) -> None:
-        still()
-        go_on.wait(20)
-        with pytest.raises(ProviderTooSlow):
-            still()
-        heard.set()
-
-    with pytest.raises(ProviderTooSlow):
-        within(0.05, work, Mock())
-    go_on.set()
-    assert heard.wait(20)
-    assert within(20, lambda _still: "done", Mock()) == "done"
-    with pytest.raises(LookupError):
-        within(20, Mock(side_effect=LookupError), Mock())
-
-
-def _answers_late(
-    setup: Setup, monkeypatch: pytest.MonkeyPatch
-) -> tuple[threading.Event, threading.Event]:
-    """The provider renews at once and its answer hangs; the events let it go and end."""
-    setup.broker._renewal_within_s = 0.05
-    go_on, done, given = threading.Event(), threading.Event(), setup.provider._given
-
-    def slow(form: Any, who: str) -> Any:
-        made = given(form, who)
-        go_on.wait(20)
-        return made
-
-    monkeypatch.setattr(setup.provider, "_given", slow)
-    kept = setup.broker.accounts._kept_or_forgotten
-
-    def settled(*args: Any) -> Any:
-        try:
-            return kept(*args)
-        finally:
-            done.set()
-
-    monkeypatch.setattr(setup.broker.accounts, "_kept_or_forgotten", settled)
-    return go_on, done
-
-
-def test_a_token_that_comes_after_the_limit_is_kept(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The provider has ended the former one with it, so else the person signs in again."""
+def test_a_provider_that_is_too_slow_was_not_told_of_the_end() -> None:
     setup = Setup()
     setup.connect()
-    setup.now += 3_600
-    go_on, done = _answers_late(setup, monkeypatch)
-    with pytest.raises(ProviderUnanswered):
-        setup.token()
-    go_on.set()
-    assert done.wait(20)
-    assert setup.token(setup.other) in setup.provider.good
-    assert setup.provider.renewals() == 1
-
-
-def test_a_token_that_comes_after_the_limit_and_the_end_is_revoked(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    setup = Setup()
-    setup.provider.forgets_one = True
-    setup.connect()
-    setup.now += 3_600
-    go_on, done = _answers_late(setup, monkeypatch)
-    with pytest.raises(ProviderUnanswered):
-        setup.token()
-    assert not setup.other.take_back(person()).provider_told
-    go_on.set()
-    assert done.wait(20)
-    assert not setup.provider.good and not setup.provider.refresh
-    assert setup.broker.standing(person()) is AccountState.DISCONNECTED
+    _slow_before_the_token(setup)
+    assert setup.broker.take_back(person()) == Ended(False, True)
 
 
 # -- What the provider allows ------------------------------------------------------
