@@ -19,7 +19,7 @@ from meristem.host_ports import ClientCapabilityRefused
 from arbora.acp.adapter import HostedACPAgent
 from arbora.acp.client_folders import ClientFolderAccess, peer_of
 from arbora.acp.client_transport import ClientTransport
-from arbora.acp.coding_session import no_client_folders
+from arbora.acp.coding_session import no_client_folders as off
 from arbora.acp.effects import Effect
 from arbora.acp.session_policy import AcpSessionPolicy
 from tests.acp.test_client_effects import CREATE, PERSON, WRITE, Person, write
@@ -172,7 +172,7 @@ async def test_a_folder_of_the_server_still_needs_the_list():
     # The list opens nothing for a client folder, and an unknown kind is refused.
     closed = {
         "trusted_roots": frozenset({"/etc"}),
-        "client_folders": no_client_folders,
+        "client_folders": off,
     }
     with pytest.raises(acp.RequestError) as refused:
         await opened(Files(), "/etc", host=closed)
@@ -263,6 +263,23 @@ async def test_a_standing_yes_is_listed_and_withdrawn():
     with pytest.raises(ClientCapabilityRefused, match="permission_denied"):
         await session.to.call(WRITE, write("d.py"))
     assert [path for path, _base in person.done] == ["/work/a.py", "/work/b.py"]
+
+
+@pytest.mark.spec("ARBORA-ACP-R001.11.8")
+async def test_the_path_of_a_person_is_in_no_log(caplog):
+    caplog.set_level("DEBUG")
+    label = "/work/ann-example/shop"
+    session = await opened(Files("allow_once", "reject"), label)
+    await session.to.call(WRITE, write("a.py"))
+    with pytest.raises(ClientCapabilityRefused):
+        await session.to.call(CREATE, {"command": "ls"})
+    with pytest.raises(acp.RequestError):
+        await opened(Files(), label, folder="client", host={"client_folders": off})
+    told = [record.__dict__ for record in caplog.records]
+    assert [one["acp"]["workspace_root"] for one in told if "acp" in one] == [
+        "client folder"
+    ] * 4
+    assert "ann-example" not in str(told)
 
 
 @pytest.mark.spec("ARBORA-ACP-R001.11.9")

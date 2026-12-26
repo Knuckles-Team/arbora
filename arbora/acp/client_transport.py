@@ -136,7 +136,7 @@ class ClientTransport:
                 session_id=self._session_id,
                 principal_id=principal.principal_id,
                 tenant=principal.tenant,
-                workspace_root=admission.request.workspace_root,
+                workspace_root=admission.request.traced_root,
                 capability=method,
                 permission_outcome=outcome,
                 refusal_reason=reason.value if reason else None,

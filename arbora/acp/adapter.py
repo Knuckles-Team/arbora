@@ -197,12 +197,13 @@ class HostedACPAgent:
         validate_session_options(cwd, additional_directories, mcp_servers)
         if len(self._sessions) >= self._max_sessions:
             raise acp.RequestError(-32001, "Session limit reached")
+        asked = CodingSessionRequest(
+            cwd, self._capabilities, folder_kind(kwargs.get("arbora"))
+        )
         try:
             admitted = self._admission.admit(
                 self._principal(),
-                CodingSessionRequest(
-                    cwd, self._capabilities, folder_kind(kwargs.get("arbora"))
-                ),
+                asked,
                 chat_adapter_available=self.available,
             )
         except AcpRefusal as exc:
@@ -212,7 +213,7 @@ class HostedACPAgent:
                     session_id="",
                     principal_id=principal.principal_id if principal else "",
                     tenant=principal.tenant if principal else "",
-                    workspace_root=cwd,
+                    workspace_root=asked.traced_root,
                     refusal_reason=exc.reason.value,
                 )
             )
@@ -224,7 +225,7 @@ class HostedACPAgent:
                 session_id=session_id,
                 principal_id=admitted.snapshot.principal.principal_id,
                 tenant=admitted.snapshot.principal.tenant,
-                workspace_root=cwd,
+                workspace_root=asked.traced_root,
             )
         )
         return schema.NewSessionResponse(session_id=session_id)

@@ -50,6 +50,10 @@ class FolderKind(StrEnum):
     CLIENT = "client"
 
 
+#: What a trace says instead of the path on the machine of a person.
+CLIENT_FOLDER = "client folder"
+
+
 def no_client_folders() -> None:
     raise AcpRefusal(AcpRefusalReason.CLIENT_FOLDERS_OFF)
 
@@ -73,6 +77,13 @@ class CodingSessionRequest:
             self,
             "client_capabilities",
             frozenset(ClientCapability(item) for item in self.client_capabilities),
+        )
+
+    @property
+    def traced_root(self) -> str:
+        """The folder as a trace may name it: the path of a person stays with the person."""
+        return (
+            CLIENT_FOLDER if self.folder is FolderKind.CLIENT else self.workspace_root
         )
 
 
