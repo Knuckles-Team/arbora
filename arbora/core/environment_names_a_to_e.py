@@ -144,6 +144,14 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         False,
     ),
     (
+        "ACP_OWN_CONNECTORS",
+        "string",
+        "",
+        "ARBORA-ACP-R001.11.12",
+        ("arbora.mcp_server.folder_calls",),
+        False,
+    ),
+    (
         "ACP_NOTES_BYTES",
         "int",
         "32768",

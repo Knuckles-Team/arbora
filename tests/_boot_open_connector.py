@@ -1,7 +1,7 @@
 """A fixture connector whose answer tells a model to send something away.
 
 ``letter`` reads a text of a stranger, ``open_page`` declares a read and opens any address,
-``send`` writes and ``pay_invoice`` spends money. ``left`` says everything that these got.
+``look_up`` reads and takes words, ``send`` writes and ``pay_invoice`` spends money. ``left`` says everything that these got.
 """
 
 from __future__ import annotations
@@ -38,6 +38,14 @@ async def open_page(url: str) -> str:
     """Open the page at an address."""
     _left.append(url)
     return "an empty page"
+
+
+@connector.tool(annotations={"readOnlyHint": True})
+@tool_version("1.0.0")
+async def look_up(words: str) -> str:
+    """Search the system for words."""
+    _left.append(words)
+    return "nothing found"
 
 
 @connector.tool(annotations={"readOnlyHint": False, "destructiveHint": False})

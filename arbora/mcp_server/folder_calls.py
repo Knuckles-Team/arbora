@@ -1,25 +1,32 @@
 """What a run in the folder of a person sends out is asked for first (ARBORA-ACP-R001.11.12).
 
 Such a run reads files, output and answers that anybody can have written, and each of them
-can tell the model to send something away. So its person reads every call that writes, and
-every call that names an address, before it leaves. A call that arbora holds anyway has its
+can tell the model to send something away. A read sends words away as well, in what it asks
+for. So its person reads every call that writes, names an address or reaches a connector,
+before it leaves. Only the connectors of ``ACP_OWN_CONNECTORS`` are read without a word. A call that arbora holds anyway has its
 own question; it gets no second one.
 """
 
 from __future__ import annotations
 
+import json
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
 from arbora.agent_runs import client_of_run
 from arbora.core.addresses import names_address
 from arbora.core.call_ending import CallEnding, ending_of
+from arbora.core.environment import read_env
 from arbora.fleet.gated_model import current_run
 
 __all__ = ["ADDRESS", "WRITES", "shown_first"]
 
 ADDRESS = "opens an address"
 WRITES = "changes something outside the folder"
+CONNECTOR = "sends words to a connector that is not named as an own one"
+
+#: The operations that pass their arguments on to a connector.
+_TO_A_CONNECTOR = frozenset({"fleet.call", "fleet.prompts.get", "fleet.resources.read"})
 
 Send = Callable[[Mapping[str, Any]], Awaitable[Any]]
 #: An answer, and the call that it answers.
@@ -47,17 +54,36 @@ def _only_reads(answer: Any) -> bool:
     )
 
 
+def _own_connectors() -> frozenset[str]:
+    """The connectors whose system belongs to this installation; none is assumed."""
+    raw = read_env("ACP_OWN_CONNECTORS")
+    named = json.loads(raw) if raw else []
+    if not isinstance(named, list) or not all(isinstance(x, str) for x in named):
+        raise ValueError("ACP_OWN_CONNECTORS must be a list of connector names")
+    return frozenset(named)
+
+
+def _why_a_read_is_shown(asked: Mapping[str, Any]) -> str:
+    """Why the person reads a call first that changes nothing; empty when they do not."""
+    if names_address(asked):
+        return ADDRESS
+    server = (asked.get("params") or {}).get("server")
+    passes_on = not asked.get("op") or asked["op"] in _TO_A_CONNECTOR
+    if server and passes_on and server not in _own_connectors():
+        return CONNECTOR
+    return ""
+
+
 async def _judged(
     name: str, send: Send, asked: Mapping[str, Any]
 ) -> tuple[Answered | None, str]:
     """The answer that already ends the call, or why its person has to read it first."""
-    address = ADDRESS if names_address(asked) else ""
     if name != "act":
-        return None, address
+        return None, _why_a_read_is_shown(asked)
     probe = {**asked, "require_plan": True}
     planned = await send(probe)
     if _only_reads(planned):
-        return None, address
+        return None, _why_a_read_is_shown(asked)
     ends = ending_of(planned)[0] is not CallEnding.PLANNED
     return ((planned, probe), "") if ends else (None, WRITES)
 

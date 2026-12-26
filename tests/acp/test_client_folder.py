@@ -324,3 +324,30 @@ def test_the_shown_command_keeps_each_argument_apart():
     shown = Effect.of(CREATE, {"command": "echo", "args": ["a b", "c"]}, "/work")
     assert shown.line == "echo 'a b' c"
     assert Effect.of(CREATE, {"command": "ls -l | wc"}, "/work").line == "ls -l | wc"
+
+
+@pytest.mark.spec("ARBORA-ACP-R001.10.1")
+@pytest.mark.parametrize("name", [".env", "certs/site.pem", ".ssh/id_ed25519"])
+async def test_a_file_with_secrets_is_read_only_after_a_yes(name):
+    person = Files("reject", "allow_once", "reject")
+    session = await opened(person, "/work")
+    assert await session.to.call(READ, {"path": "a.py"}) == "of the person"
+    with pytest.raises(ClientCapabilityRefused, match="permission_denied"):
+        await session.to.call(READ, {"path": name})
+    assert await session.to.call(READ, {"path": name}) == "of the person"
+    # The yes was for one read, and the next one asks again.
+    with pytest.raises(ClientCapabilityRefused, match="permission_denied"):
+        await session.to.call(READ, {"path": name})
+    assert person.done == [("read", "/work/a.py"), ("read", f"/work/{name}")]
+
+
+@pytest.mark.spec("ARBORA-ACP-R001.10.1")
+async def test_a_search_never_brings_the_text_of_a_file_with_secrets():
+    class Searched(Files):
+        async def ext_method(self, method, params):
+            lines = ["a.py:3: key = read()", ".env:1: KEY=hidden", "b/x.pem:9: hidden"]
+            return {"content": "\n".join([*lines, "c.py:1: import key"])}
+
+    session = await opened(Searched(), "/work")
+    found = await session.to.call(SEARCH, {"pattern": "key"})
+    assert found == "a.py:3: key = read()\nc.py:1: import key"

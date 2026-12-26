@@ -41,6 +41,7 @@ EFFECT_KIND = "client_effect"
 #: Writes one entry of one run, and raises when it is not written.
 Keep = Callable[[str, dict[str, Any]], Awaitable[None]]
 _KINDS = {
+    "fs/read_text_file": "read",
     "fs/write_text_file": "write",
     "terminal/create": "command",
     "arbora/call": "call",

@@ -133,9 +133,7 @@ class CodingSessionAdmission:
     ) -> None:
         """``client_folders`` refuses a person who may not work in a client folder now."""
         self._sessions = AcpSessionAdmission(policy)
-        self._standing_grants: dict[
-            tuple[PrincipalContext, str, str], set[ClientCapability]
-        ] = {}
+        self._standing_grants: dict[tuple[PrincipalContext, str, str], set[str]] = {}
         self._client_folders = client_folders
         self._trusted_roots = frozenset(trusted_roots)
         for root in self._trusted_roots:
@@ -224,8 +222,8 @@ class CodingSessionAdmission:
     ) -> EffectDecision:
         """Apply one client answer for an admitted capability without forwarding it.
 
-        ``can_stand`` says whether a yes for the whole session can cover this effect.
-        Only a plain edit can; a command never does.
+        ``can_stand`` says whether this step can go without a yes of its own: a plain read
+        always does, and a plain edit under a yes for the session. A command never does.
         """
         snapshot, capability = self._checked(
             session,
@@ -234,17 +232,23 @@ class CodingSessionAdmission:
             chat_adapter_available=chat_adapter_available,
             now=now,
         )
-        if capability in READS:
+        if capability in READS and can_stand:
             return EffectDecision("granted")
         if not can_stand or capability is not ClientCapability.WRITE_TEXT_FILE:
             return _ONCE.get(permission_answer, _NO_YES)
+        return self.by_standing(session, capability, permission_answer)
+
+    def by_standing(
+        self, session: CodingSessionAdmitted, name: str, answer: str | None
+    ) -> EffectDecision:
+        """The decision about a step that a yes for the session can cover."""
         granted = self._standing_grants.setdefault(_key(session), set())
-        if capability in granted:
+        if name in granted:
             return EffectDecision("standing")
-        if permission_answer == "allow_always":
-            granted.add(capability)
+        if answer == "allow_always":
+            granted.add(name)
             return EffectDecision("granted")
-        return _ONCE.get(permission_answer, _NO_YES)
+        return _ONCE.get(answer, _NO_YES)
 
 
 def _key(session: CodingSessionAdmitted) -> tuple[PrincipalContext, str, str]:

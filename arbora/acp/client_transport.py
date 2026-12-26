@@ -1,4 +1,4 @@
-"""The one way of a run to the client: reads pass, each effect needs its own yes.
+"""The one way of a run to the client: plain reads pass, all else needs its own yes.
 
 ``permit`` asks the person and keeps the yes under the digest of the exact effect. ``call``
 spends that yes once and sends the effect (ARBORA-ACP-R001.10.1). A refusal is typed and
@@ -14,12 +14,14 @@ from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 import acp
-from acp import schema
 from meristem.host_ports import ClientCapabilityRefused
 
 from .client_answers import checked_name, checked_text
+from .client_refusals import client_refusal, refused
 from .coding_session import READS, ClientCapability
+from .dangers import without_secret_files
 from .effect_book import UNKEPT, EffectBook, Entry
+from .effect_question import about, options, preview, question
 from .effects import Effect
 from .session_policy import AcpRefusal, AcpRefusalReason
 from .trace import AcpTraceRecord, emit_acp_record
@@ -29,41 +31,6 @@ if TYPE_CHECKING:
     from .run_updates import RunUpdates
 
 __all__ = ["ClientTransport"]
-
-#: What a client says about a refused step, in the words that the harness knows.
-_CLIENT_REASONS = {
-    "approval_denied": "permission_denied",
-    "path_outside_root": "permission_denied",
-}
-#: The error code of ACP for something that is not there.
-_NOT_FOUND = -32002
-
-
-#: A right that the person does not have now; the model reads one word for all of them.
-_NOT_ALLOWED = frozenset(
-    {
-        AcpRefusalReason.CLIENT_FOLDERS_OFF,
-        AcpRefusalReason.NOT_IN_GROUP,
-        AcpRefusalReason.LOOPBACK_ONLY,
-    }
-)
-
-
-def _refused(refusal: AcpRefusal) -> ClientCapabilityRefused:
-    """The refusal as the run reads it, with the setting that caused it."""
-    missing = refusal.reason in _NOT_ALLOWED
-    reason = "not_allowed" if missing else refusal.reason.value
-    return ClientCapabilityRefused(reason, limit=refusal.setting)
-
-
-def _client_refusal(error: acp.RequestError) -> ClientCapabilityRefused | None:
-    if error.code == _NOT_FOUND:
-        return ClientCapabilityRefused("not_found")
-    said = error.data.get("reason") if isinstance(error.data, dict) else None
-    if not isinstance(said, str):
-        return None
-    reason = said.lower()
-    return ClientCapabilityRefused(_CLIENT_REASONS.get(reason, reason))
 
 
 async def _may_act() -> None:
@@ -102,32 +69,37 @@ class ClientTransport:
         """Wait for the yes to exactly this effect, however long a person takes."""
         await self._gate()
         effect, session = self._effect(method, params)
-        decision = await self._decide(session, effect, None)
+        if _is_plain_read(effect):
+            return
         call_id = self._updates.call_of(effect, params) if self._updates else None
-        if decision.outcome == "permission_required":
-            answer = await self._ask(effect, call_id or uuid4().hex)
-            # The run may have been stopped, or the right withdrawn, while a person read.
-            await self._gate()
-            session = self._agent._session(self._session_id)
-            decision = await self._decide(session, effect, answer)
-        elif call_id:
-            # Nobody is asked, so the card itself shows the change.
-            await self._agent._send_update(
-                self._session_id,
-                acp.update_tool_call(call_id, content=_preview(effect)),
-            )
+        decision = await self._decided(session, effect, call_id)
         self._trace(effect.method, decision.outcome, decision.refusal_reason)
         if decision.outcome not in ("granted", "standing"):
             await self._book.not_sent(effect, "refused")
             raise ClientCapabilityRefused(AcpRefusalReason.PERMISSION_DENIED.value)
         self._granted.setdefault(effect.digest, []).append(decision.outcome)
 
+    async def _decided(self, session: Any, effect: Effect, call_id: str | None) -> Any:
+        """The decision about one effect, after the person read it where that is needed."""
+        decision = await self._decide(session, effect, None)
+        if decision.outcome == "permission_required":
+            answer = await self._ask(effect, call_id or uuid4().hex)
+            # The run may have been stopped, or the right withdrawn, while a person read.
+            await self._gate()
+            session = self._agent._session(self._session_id)
+            return await self._decide(session, effect, answer)
+        if call_id:
+            # Nobody is asked, so the card itself shows the change.
+            card = acp.update_tool_call(call_id, content=preview(effect))
+            await self._agent._send_update(self._session_id, card)
+        return decision
+
     async def call(self, method: str, params: Mapping[str, Any]) -> str:
         """Send one step; an effect without its own yes is asked about first."""
         effect, session = self._effect(method, params)
         if method in _TERMINAL_STEPS:
             return await self._watch(effect)
-        if method in READS:
+        if _is_plain_read(effect):
             await self._gate()
             self._read(session, method)
             return await self._sent(effect)
@@ -181,7 +153,7 @@ class ClientTransport:
         try:
             return await self._forward(effect)
         except acp.RequestError as error:
-            refusal = _client_refusal(error)
+            refusal = client_refusal(error)
             if refusal is None:
                 raise
             raise refusal from None
@@ -222,7 +194,7 @@ class ClientTransport:
         except AcpRefusal as exc:
             self._trace(effect.method, None, exc.reason)
             await self._book.not_sent(effect, "policy")
-            raise _refused(exc) from None
+            raise refused(exc) from None
 
     def _read(self, session: Any, method: str) -> None:
         agent = self._agent
@@ -234,25 +206,12 @@ class ClientTransport:
                 chat_adapter_available=agent.available,
             )
         except AcpRefusal as exc:
-            raise _refused(exc) from None
+            raise refused(exc) from None
 
     async def _ask(self, effect: Effect, call_id: str) -> str:
         """Ask the person; a question that is closed without an answer is a no."""
-        question = schema.ToolCallUpdate(
-            tool_call_id=call_id,
-            title=f"Permission: {effect.method}",
-            status="pending",
-            kind="execute" if effect.method == "terminal/create" else "edit",
-            content=_preview(effect),
-            raw_input=_command(effect),
-        )
-        about = {
-            "digest": effect.digest,
-            "folder": effect.root,
-            "dangers": list(effect.dangers),
-        }
         chosen = await self._agent.ask_person(
-            self._session_id, question, _options(effect), about
+            self._session_id, question(effect, call_id), options(effect), about(effect)
         )
         return chosen or "reject"
 
@@ -263,7 +222,7 @@ class ClientTransport:
         sid, sent = self._session_id, effect.params
         if effect.method in _EXTENSIONS:
             found = await client.ext_method(effect.method, {"sessionId": sid, **sent})
-            return self._text(found.get("content"))
+            return _listed(effect.method, self._text(found.get("content")))
         if effect.method == ClientCapability.READ_TEXT_FILE:
             wanted = {key: sent[key] for key in ("line", "limit") if key in sent}
             answer = await client.read_text_file(sid, sent["path"], **wanted)
@@ -305,6 +264,12 @@ class ClientTransport:
         return self._text(_json(answer))
 
 
+def _listed(method: str, text: str) -> str:
+    """What a list or a search found; a search never shows a line of a secrets file."""
+    return without_secret_files(text) if method in _SEARCHES else text
+
+
+_SEARCHES = frozenset({ClientCapability.SEARCH_FILES})
 _TERMINAL_STEPS = frozenset(
     {
         ClientCapability.TERMINAL_OUTPUT,
@@ -322,40 +287,12 @@ _END_UNKNOWN = frozenset({"client_disconnected", "outcome_unknown", "invalid_res
 _EXTENSIONS = frozenset({ClientCapability.LIST_FILES, ClientCapability.SEARCH_FILES})
 
 
+def _is_plain_read(effect: Effect) -> bool:
+    """A read that needs no yes; one of a file with secrets needs its own."""
+    return effect.method in READS and not effect.dangers
+
+
 def _json(answer: Any) -> str:
     if answer is None:
         return ""
     return json.dumps(answer.model_dump(by_alias=True, exclude_none=True, mode="json"))
-
-
-def _options(effect: Effect) -> list[schema.PermissionOption]:
-    """No is the first answer. A yes for the session names what it covers."""
-    options = [
-        schema.PermissionOption(option_id="reject", name="No", kind="reject_once"),
-        schema.PermissionOption(
-            option_id="allow_once", name="Yes, this once", kind="allow_once"
-        ),
-    ]
-    if effect.can_stand:
-        options.append(
-            schema.PermissionOption(
-                option_id="allow_always",
-                name=f"Yes, edits inside {effect.root}, until this session ends",
-                kind="allow_always",
-            )
-        )
-    return options
-
-
-def _command(effect: Effect) -> dict[str, Any] | None:
-    if effect.method != ClientCapability.TERMINAL_CREATE:
-        return None
-    return {key: effect.params.get(key) for key in ("command", "args", "cwd")}
-
-
-def _preview(effect: Effect) -> list[Any]:
-    """The exact change or command that the question is about."""
-    if effect.method == ClientCapability.TERMINAL_CREATE:
-        return [acp.tool_content(acp.text_block(effect.line))]
-    sent = effect.params
-    return [acp.tool_diff_content(sent["path"], sent["content"], sent.get("oldText"))]

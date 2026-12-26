@@ -196,6 +196,44 @@ async def test_a_person_can_think_longer_than_an_idle_session_lives(monkeypatch)
 
 @pytest.mark.spec("ARBORA-ACP-R001.10.1")
 @pytest.mark.parametrize(
+    "path",
+    [
+        ".git/hooks/pre-commit",
+        ".vscode/tasks.json",
+        ".github/workflows/ci.yml",
+        "web/package.json",
+        "Makefile",
+        "pyproject.toml",
+        "tests/conftest.py",
+        "build.rs",
+        "Dockerfile.dev",
+        ".envrc",
+        ".bashrc",
+        "AGENTS.md",
+        "src/CLAUDE.md",
+        ".claude/settings.json",
+        ".mcp.json",
+        "arbora.json",
+    ],
+)
+async def test_what_others_follow_is_asked_for_each_time(path):
+    """A yes for the session does not cover it, because the edit can run later."""
+    person = Person("allow_always", "reject")
+    session = await opened(person)
+    await session.to.call(WRITE, write("a.py"))
+    with pytest.raises(ClientCapabilityRefused, match="permission_denied"):
+        await session.to.call(WRITE, write(path))
+    assert len(person.questions) == 2
+
+
+@pytest.mark.spec("ARBORA-ACP-R001.10.1")
+@pytest.mark.parametrize("path", ["src/main.py", "docs/agents.txt", "git/a.md", "x.sh"])
+def test_a_plain_file_has_no_mark(path):
+    assert Effect.of(WRITE, write(path), "/shop").dangers == ()
+
+
+@pytest.mark.spec("ARBORA-ACP-R001.10.1")
+@pytest.mark.parametrize(
     ("line", "danger"),
     [
         ("git push origin main", "changes a remote repository"),
