@@ -1,8 +1,10 @@
-"""Coding admission policy; permission exchange and transport remain unavailable."""
+"""Who may work in which folder, and what a yes covers; it never performs an effect."""
 
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from enum import StrEnum
+from uuid import uuid4
 
 from .session_policy import (
     AcpRefusal,
@@ -39,6 +41,19 @@ READS = frozenset(
 )
 
 
+class FolderKind(StrEnum):
+    """Whose disk a folder is on (ARBORA-ACP-R001.11.1)."""
+
+    #: On the disk of this process: only the paths of ``ACP_TRUSTED_ROOTS``.
+    SERVER = "server"
+    #: On the machine of the person. Its path is a label here and is never opened.
+    CLIENT = "client"
+
+
+def no_client_folders() -> None:
+    raise AcpRefusal(AcpRefusalReason.CLIENT_FOLDERS_OFF)
+
+
 def _validate_root(root: str) -> None:
     if not isinstance(root, str) or not root.strip():
         raise ValueError("workspace root must be a non-empty string")
@@ -50,6 +65,7 @@ class CodingSessionRequest:
 
     workspace_root: str
     client_capabilities: frozenset[ClientCapability]
+    folder: FolderKind = FolderKind.SERVER
 
     def __post_init__(self) -> None:
         _validate_root(self.workspace_root)
@@ -82,6 +98,8 @@ class CodingSessionAdmitted:
     snapshot: AcpSessionSnapshot
     request: CodingSessionRequest
     grants: tuple[WorkspaceGrant, ...] = field(default=(), init=False)
+    #: One name for each admission, so that a yes never reaches another session.
+    name: str = field(default_factory=lambda: uuid4().hex, compare=False)
 
 
 @dataclass(frozen=True)
@@ -96,12 +114,18 @@ class CodingSessionAdmission:
     """Extend session policy without performing or forwarding host effects."""
 
     def __init__(
-        self, policy: AcpSessionPolicy, *, trusted_roots: frozenset[str]
+        self,
+        policy: AcpSessionPolicy,
+        *,
+        trusted_roots: frozenset[str],
+        client_folders: Callable[[], None] = no_client_folders,
     ) -> None:
+        """``client_folders`` refuses a person who may not work in a client folder now."""
         self._sessions = AcpSessionAdmission(policy)
         self._standing_grants: dict[
-            tuple[PrincipalContext, datetime, str], set[ClientCapability]
+            tuple[PrincipalContext, str, str], set[ClientCapability]
         ] = {}
+        self._client_folders = client_folders
         self._trusted_roots = frozenset(trusted_roots)
         for root in self._trusted_roots:
             _validate_root(root)
@@ -117,9 +141,15 @@ class CodingSessionAdmission:
         snapshot = self._sessions.admit(
             principal, chat_adapter_available=chat_adapter_available, now=now
         )
-        if request.workspace_root not in self._trusted_roots:
-            raise AcpRefusal(AcpRefusalReason.UNTRUSTED_ROOT)
+        self._require_folder(request)
         return CodingSessionAdmitted(snapshot, request)
+
+    def _require_folder(self, request: CodingSessionRequest) -> None:
+        """A client folder needs the present right, a folder of the server its path."""
+        if request.folder is FolderKind.CLIENT:
+            self._client_folders()
+        elif request.workspace_root not in self._trusted_roots:
+            raise AcpRefusal(AcpRefusalReason.UNTRUSTED_ROOT)
 
     def _checked(
         self,
@@ -134,8 +164,7 @@ class CodingSessionAdmission:
         snapshot = self._sessions.check_message(
             session.snapshot, chat_adapter_available=chat_adapter_available, now=now
         )
-        if session.request.workspace_root not in self._trusted_roots:
-            raise AcpRefusal(AcpRefusalReason.UNTRUSTED_ROOT)
+        self._require_folder(session.request)
         if not client_connected:
             raise AcpRefusal(AcpRefusalReason.CLIENT_DISCONNECTED)
         if method not in session.request.client_capabilities:
@@ -162,6 +191,14 @@ class CodingSessionAdmission:
         if capability not in READS:
             raise AcpRefusal(AcpRefusalReason.PERMISSION_REQUIRED)
         return replace(session, snapshot=snapshot)
+
+    def standing(self, session: CodingSessionAdmitted) -> tuple[str, ...]:
+        """What the person allowed until this session ends (ARBORA-ACP-R001.11.7)."""
+        return tuple(sorted(self._standing_grants.get(_key(session), ())))
+
+    def withdraw(self, session: CodingSessionAdmitted) -> None:
+        """Forget what was allowed; the next edit asks again."""
+        self._standing_grants.pop(_key(session), None)
 
     def decide_effect(
         self,
@@ -190,14 +227,18 @@ class CodingSessionAdmission:
             return EffectDecision("granted")
         if not can_stand or capability is not ClientCapability.WRITE_TEXT_FILE:
             return _ONCE.get(permission_answer, _NO_YES)
-        key = (snapshot.principal, snapshot.admitted_at, session.request.workspace_root)
-        granted = self._standing_grants.setdefault(key, set())
+        granted = self._standing_grants.setdefault(_key(session), set())
         if capability in granted:
             return EffectDecision("standing")
         if permission_answer == "allow_always":
             granted.add(capability)
             return EffectDecision("granted")
         return _ONCE.get(permission_answer, _NO_YES)
+
+
+def _key(session: CodingSessionAdmitted) -> tuple[PrincipalContext, str, str]:
+    """What a yes for the session is bound to: the person, the session and the folder."""
+    return session.snapshot.principal, session.name, session.request.workspace_root
 
 
 #: What an answer means for this one effect; every other answer is no yes.

@@ -19,18 +19,26 @@ from meristem.graph import RunRequest, hosted_run
 from meristem.host_ports import ClientCapabilityRefused
 
 from .client_transport import ClientTransport
+from .client_words import (
+    CLIENT_TOOLS,
+    declared,
+    folder_kind,
+    prompt_text,
+    refusal_error,
+    validate_session_options,
+)
 from .coding_session import (
     ClientCapability,
     CodingSessionAdmission,
     CodingSessionAdmitted,
     CodingSessionRequest,
+    no_client_folders,
 )
 from .limits import AcpLimits
 from .run_failure import limit_reached, run_failure
 from .run_updates import RunUpdates
 from .session_policy import (
     AcpRefusal,
-    AcpRefusalReason,
     AcpSessionAdmission,
     AcpSessionPolicy,
     PrincipalContext,
@@ -55,60 +63,6 @@ class _Session:
     output_bytes: int = 0
     #: The limit that ended the turn, when one did.
     ended: acp.RequestError | None = None
-
-
-def _validate_session_options(
-    cwd: str, additional_directories: list[str] | None, mcp_servers: list[Any] | None
-) -> None:
-    if not cwd.startswith("/") or "\\" in cwd or "\x00" in cwd:
-        raise acp.RequestError.invalid_params({"reason": "unsupported_workspace_path"})
-    if mcp_servers or additional_directories:
-        raise acp.RequestError.invalid_params(
-            {"reason": "unsupported_session_capability"}
-        )
-
-
-def _prompt_text(prompt: list[Any], max_bytes: int) -> str:
-    if not prompt or any(
-        not isinstance(part, schema.TextContentBlock) for part in prompt
-    ):
-        raise acp.RequestError.invalid_params({"reason": "text_prompt_required"})
-    text = "\n".join(part.text for part in prompt)
-    if len(text.encode()) > max_bytes:
-        raise acp.RequestError.invalid_params({"reason": "prompt_limit"})
-    return text
-
-
-def _refusal_error(reason: AcpRefusalReason) -> acp.RequestError:
-    """Every refusal reason is ACP error -32001 with ``data.reason`` (R001.6)."""
-    return acp.RequestError(-32001, "Session refused", {"reason": reason.value})
-
-
-_READ, _WRITE = ClientCapability.READ_TEXT_FILE, ClientCapability.WRITE_TEXT_FILE
-_CLIENT_TOOLS: tuple[tuple[str, frozenset[ClientCapability]], ...] = (
-    ("read_file", frozenset({_READ})),
-    ("list_files", frozenset({ClientCapability.LIST_FILES})),
-    ("search_files", frozenset({ClientCapability.SEARCH_FILES})),
-    ("edit_file", frozenset({_READ, _WRITE})),
-    ("write_file", frozenset({_READ, _WRITE})),
-    ("run_command", frozenset({ClientCapability.TERMINAL_CREATE})),
-)
-
-
-def _declared(said: schema.ClientCapabilities | None) -> frozenset[ClientCapability]:
-    """What the client says it can do; nothing of it is a permission."""
-    if said is None:
-        return frozenset()
-    more = (said.field_meta or {}).get("arbora")
-    files = isinstance(more, dict) and more.get("fileSearch") is True
-    offered = {
-        _READ: said.fs is not None and said.fs.read_text_file,
-        _WRITE: said.fs is not None and said.fs.write_text_file,
-        ClientCapability.TERMINAL_CREATE: said.terminal,
-        ClientCapability.LIST_FILES: files,
-        ClientCapability.SEARCH_FILES: files,
-    }
-    return frozenset(capability for capability, there in offered.items() if there)
 
 
 class HostedACPAgent:
@@ -138,6 +92,8 @@ class HostedACPAgent:
         max_prompt_bytes: int = 65536,
         max_output_bytes: int = 1_048_576,
         max_question_bytes: int = 4_128_768,
+        max_answer_bytes: int = 1_048_576,
+        client_folders: Callable[[], None] = no_client_folders,
         show_thinking: Callable[[], bool] = lambda: False,
     ) -> None:
         if any(
@@ -147,6 +103,7 @@ class HostedACPAgent:
                 max_prompt_bytes,
                 max_output_bytes,
                 max_question_bytes,
+                max_answer_bytes,
             )
         ):
             raise ValueError("ACP limits must be positive integers")
@@ -165,7 +122,10 @@ class HostedACPAgent:
             in inspect.signature(hosted_run.iterate_client_run).parameters
         )
         self._policy = AcpSessionAdmission(policy)
-        self._admission = CodingSessionAdmission(policy, trusted_roots=trusted_roots)
+        self._admission = CodingSessionAdmission(
+            policy, trusted_roots=trusted_roots, client_folders=client_folders
+        )
+        self.max_answer_bytes = max_answer_bytes
         self._max_sessions = max_sessions
         self._max_prompt_bytes = max_prompt_bytes
         self._max_output_bytes = max_output_bytes
@@ -187,7 +147,7 @@ class HostedACPAgent:
     def client_tools(self) -> tuple[str, ...]:
         """The tools of a run that this client can serve (ARBORA-ACP-R001.10.2)."""
         return tuple(
-            tool for tool, needed in _CLIENT_TOOLS if needed <= self._capabilities
+            tool for tool, needed in CLIENT_TOOLS if needed <= self._capabilities
         )
 
     async def admit_transport_message(self, request: Any, authority: Any) -> None:
@@ -213,7 +173,7 @@ class HostedACPAgent:
         if self._principal() is None:
             raise acp.RequestError.auth_required()
         self._initialized = True
-        self._capabilities = _declared(client_capabilities)
+        self._capabilities = declared(client_capabilities)
         return schema.InitializeResponse(
             protocol_version=1,
             agent_info=schema.Implementation(name="arbora", version="experimental"),
@@ -234,13 +194,15 @@ class HostedACPAgent:
     ) -> schema.NewSessionResponse:
         if not self._initialized or self._client is None or self._closing:
             raise acp.RequestError.invalid_request({"reason": "not_initialized"})
-        _validate_session_options(cwd, additional_directories, mcp_servers)
+        validate_session_options(cwd, additional_directories, mcp_servers)
         if len(self._sessions) >= self._max_sessions:
             raise acp.RequestError(-32001, "Session limit reached")
         try:
             admitted = self._admission.admit(
                 self._principal(),
-                CodingSessionRequest(cwd, self._capabilities),
+                CodingSessionRequest(
+                    cwd, self._capabilities, folder_kind(kwargs.get("arbora"))
+                ),
                 chat_adapter_available=self.available,
             )
         except AcpRefusal as exc:
@@ -254,7 +216,7 @@ class HostedACPAgent:
                     refusal_reason=exc.reason.value,
                 )
             )
-            raise _refusal_error(exc.reason) from None
+            raise refusal_error(exc) from None
         session_id = uuid4().hex
         self._sessions[session_id] = _Session(admitted)
         emit_acp_record(
@@ -288,7 +250,7 @@ class HostedACPAgent:
                 chat_adapter_available=self.available,
             )
         except AcpRefusal as exc:
-            raise _refusal_error(exc.reason) from None
+            raise refusal_error(exc) from None
         if touch:
             session.admission = replace(session.admission, snapshot=snapshot)
         return session
@@ -302,7 +264,7 @@ class HostedACPAgent:
         session = self._session(session_id, touch=False)
         if session.active is not None:
             raise acp.RequestError(-32001, "Session already running")
-        text = _prompt_text(prompt, self._max_prompt_bytes)
+        text = prompt_text(prompt, self._max_prompt_bytes)
         self._session(session_id)
         session.output_bytes, session.ended = 0, None
         session.active = asyncio.create_task(self._run(session_id, session, text))
@@ -412,6 +374,7 @@ class HostedACPAgent:
     ) -> schema.CloseSessionResponse:
         session = self._session(session_id, teardown=True)
         self._sessions.pop(session_id)
+        self._admission.withdraw(session.admission)
         if session.active is not None:
             session.active.cancel()
             await asyncio.gather(session.active, return_exceptions=True)
@@ -464,7 +427,19 @@ class HostedACPAgent:
         raise acp.RequestError.method_not_found("session/resume")
 
     async def ext_method(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
-        raise acp.RequestError.method_not_found(method)
+        return self._allowed(method, params)
+
+    def _allowed(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
+        """List or withdraw what a person allowed for the session (R001.11.7)."""
+        if method not in ("session/standing", "session/withdraw"):
+            raise acp.RequestError.method_not_found(method)
+        session = self._session(str(params.get("sessionId")), teardown=True)
+        if method == "session/withdraw":
+            self._admission.withdraw(session.admission)
+        return {
+            "folder": session.admission.request.workspace_root,
+            "allowed": list(self._admission.standing(session.admission)),
+        }
 
     async def ext_notification(self, method: str, params: dict[str, Any]) -> None:
         raise acp.RequestError.method_not_found(method)

@@ -10,8 +10,9 @@ import acp
 import pytest
 from meristem.host_ports import ClientCapabilityRefused
 
-from arbora.acp.adapter import HostedACPAgent, _refusal_error
+from arbora.acp.adapter import HostedACPAgent
 from arbora.acp.client_transport import ClientTransport
+from arbora.acp.client_words import refusal_error
 from arbora.acp.coding_session import (
     ClientCapability,
     CodingSessionAdmission,
@@ -78,7 +79,7 @@ def _agent(capabilities: frozenset[ClientCapability]):
 def test_each_reason_is_typed_and_forwards_nothing() -> None:
     # Every reason maps to ACP error -32001 with data.reason.
     for reason in AcpRefusalReason:
-        error = _refusal_error(reason)
+        error = refusal_error(AcpRefusal(reason))
         assert error.code == -32001 and error.data == {"reason": reason.value}
     assert AcpRefusalReason.PERMISSION_DENIED.value == "permission_denied"
 
@@ -137,4 +138,6 @@ def test_each_reason_is_typed_and_forwards_nothing() -> None:
     with pytest.raises(ClientCapabilityRefused):
         asyncio.run(ClientTransport(agent, "s").call("terminal/create", {}))
     assert client.calls == []
-    assert isinstance(_refusal_error(AcpRefusalReason.UNTRUSTED_ROOT), acp.RequestError)
+    assert isinstance(
+        refusal_error(AcpRefusal(AcpRefusalReason.UNTRUSTED_ROOT)), acp.RequestError
+    )

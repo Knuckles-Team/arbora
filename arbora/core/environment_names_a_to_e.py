@@ -64,6 +64,22 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         False,
     ),
     (
+        "ACP_CLIENT_FOLDERS",
+        "bool",
+        "true",
+        "ARBORA-ACP-R001.11.2",
+        ("arbora.acp.client_folders",),
+        False,
+    ),
+    (
+        "ACP_CLIENT_FOLDER_GROUPS",
+        "string",
+        "",
+        "ARBORA-ACP-R001.11.2",
+        ("arbora.acp.client_folders",),
+        False,
+    ),
+    (
         "ACP_COMMAND_SECONDS",
         "float",
         "600",

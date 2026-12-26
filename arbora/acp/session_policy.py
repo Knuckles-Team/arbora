@@ -31,13 +31,18 @@ class AcpRefusalReason(enum.Enum):
     CLIENT_DISCONNECTED = "client_disconnected"
     PERMISSION_REQUIRED = "permission_required"
     PERMISSION_DENIED = "permission_denied"
+    CLIENT_FOLDERS_OFF = "client_folders_off"
+    NOT_IN_GROUP = "not_in_group"
+    LOOPBACK_ONLY = "loopback_only"
 
 
 class AcpRefusal(Exception):
     """Raised instead of admitting a session or accepting a message."""
 
-    def __init__(self, reason: AcpRefusalReason) -> None:
+    def __init__(self, reason: AcpRefusalReason, *, setting: str = "") -> None:
         self.reason = reason
+        #: The setting that an administrator changes to allow it, when there is one.
+        self.setting = setting
         super().__init__(reason.value)
 
 

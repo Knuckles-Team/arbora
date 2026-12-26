@@ -18,6 +18,7 @@ import acp
 from acp import schema
 from meristem.host_ports import ClientCapabilityRefused
 
+from .client_answers import checked_name, checked_text
 from .coding_session import READS, ClientCapability
 from .effects import Effect
 from .session_policy import AcpRefusal, AcpRefusalReason
@@ -36,6 +37,23 @@ _CLIENT_REASONS = {
 }
 #: The error code of ACP for something that is not there.
 _NOT_FOUND = -32002
+
+
+#: A right that the person does not have now; the model reads one word for all of them.
+_NOT_ALLOWED = frozenset(
+    {
+        AcpRefusalReason.CLIENT_FOLDERS_OFF,
+        AcpRefusalReason.NOT_IN_GROUP,
+        AcpRefusalReason.LOOPBACK_ONLY,
+    }
+)
+
+
+def _refused(refusal: AcpRefusal) -> ClientCapabilityRefused:
+    """The refusal as the run reads it, with the setting that caused it."""
+    missing = refusal.reason in _NOT_ALLOWED
+    reason = "not_allowed" if missing else refusal.reason.value
+    return ClientCapabilityRefused(reason, limit=refusal.setting)
 
 
 def _client_refusal(error: acp.RequestError) -> ClientCapabilityRefused | None:
@@ -138,7 +156,7 @@ class ClientTransport:
             )
         except AcpRefusal as exc:
             self._trace(effect.method, None, exc.reason)
-            raise ClientCapabilityRefused(exc.reason.value) from None
+            raise _refused(exc) from None
 
     def _read(self, session: Any, method: str) -> None:
         agent = self._agent
@@ -150,7 +168,7 @@ class ClientTransport:
                 chat_adapter_available=agent.available,
             )
         except AcpRefusal as exc:
-            raise ClientCapabilityRefused(exc.reason.value) from None
+            raise _refused(exc) from None
 
     async def _ask(self, effect: Effect, call_id: str) -> str:
         """Ask the person; a question that is closed without an answer is a no."""
@@ -186,11 +204,11 @@ class ClientTransport:
         sid, sent = self._session_id, effect.params
         if effect.method in _EXTENSIONS:
             found = await client.ext_method(effect.method, {"sessionId": sid, **sent})
-            return str(found.get("content", ""))
+            return self._text(found.get("content"))
         if effect.method == ClientCapability.READ_TEXT_FILE:
             wanted = {key: sent[key] for key in ("line", "limit") if key in sent}
             answer = await client.read_text_file(sid, sent["path"], **wanted)
-            return answer.content
+            return self._text(answer.content)
         if effect.method == ClientCapability.WRITE_TEXT_FILE:
             await client.write_text_file(
                 content=sent["content"],
@@ -200,6 +218,9 @@ class ClientTransport:
             )
             return "written"
         return await self._terminal(client, effect)
+
+    def _text(self, value: Any) -> str:
+        return checked_text(value, self._agent.max_answer_bytes)
 
     async def _terminal(self, client: Any, effect: Effect) -> str:
         sid, sent = self._session_id, effect.params
@@ -212,7 +233,7 @@ class ClientTransport:
                 output_byte_limit=sent.get("outputByteLimit"),
                 arbora={"digest": effect.digest},
             )
-            self._terminals.add(started.terminal_id)
+            self._terminals.add(checked_name(started.terminal_id))
             return _json(started)
         terminal = sent["terminalId"]
         steps: dict[str, Callable[..., Awaitable[Any]]] = {
@@ -224,7 +245,7 @@ class ClientTransport:
         answer = await steps[effect.method](session_id=sid, terminal_id=terminal)
         if effect.method == ClientCapability.TERMINAL_RELEASE:
             self._terminals.discard(terminal)
-        return _json(answer)
+        return self._text(_json(answer))
 
 
 _TERMINAL_STEPS = frozenset(

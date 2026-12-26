@@ -10,6 +10,7 @@ import hashlib
 import json
 import posixpath
 import re
+import shlex
 from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import cached_property
@@ -98,14 +99,18 @@ class Effect:
         return text_digest(json.dumps(facts, ensure_ascii=False))
 
     @property
+    def _words(self) -> list[str]:
+        return [str(self.params["command"]), *(self.params.get("args") or ())]
+
+    @property
     def line(self) -> str:
-        """The command as a person reads it."""
-        return " ".join([str(self.params["command"]), *(self.params.get("args") or ())])
+        """The command as a person reads it: each argument stays one argument."""
+        return shlex.join(self._words) if len(self._words) > 1 else self._words[0]
 
     @cached_property
     def dangers(self) -> tuple[str, ...]:
         if self.method == "terminal/create":
-            return tuple(_command_dangers(self.line, self.root))
+            return tuple(_command_dangers(" ".join(self._words), self.root))
         path = str(self.params.get("path", ""))
         found = ["changes a file with secrets"] if _SECRETS.search(path) else []
         if _RUNS_LATER.search(path):

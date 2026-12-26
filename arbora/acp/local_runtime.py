@@ -117,6 +117,7 @@ def compose_local(args: argparse.Namespace) -> Any:
         max_sessions=limits.sessions,
         max_prompt_bytes=limits.prompt_bytes,
         max_output_bytes=limits.turn_bytes,
+        max_answer_bytes=limits.request_bytes,
         max_question_bytes=max(limits.frame_bytes - QUESTION_ROOM, 1),
         show_thinking=show_thinking,
     )
