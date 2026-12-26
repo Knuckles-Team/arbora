@@ -70,6 +70,7 @@ def _claims_context(claims: Mapping[str, Any]) -> Any:
         policy_version=str(claims["policy_version"]),
         delegation=tuple(claims.get("delegation") or ()),
         priority=claims.get("priority"),
+        delegation_id=claims.get("delegation_id"),
     )
 
 

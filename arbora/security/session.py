@@ -173,6 +173,10 @@ class GraphSession:
     membership_epoch: int | None = None
     certificate_rotation_epoch: int | None = None
     continuity_expires_at: float | None = None
+    #: The delegation of the agent run that works in this session, and the rights that its
+    #: record names; the engine gets no others from it (ARBORA-A2A-R001.2.2.5).
+    run_delegation: str = ""
+    run_operations: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
         actor_id = str(getattr(self.actor, "actor_id", "") or "").strip()
@@ -268,11 +272,27 @@ class GraphSession:
             continuity_expires_at=continuity_expires_at,
         )
 
+    def _signed_scopes(self) -> list[str]:
+        """The rights in the signed claims: in a run, those of its delegation.
+
+        A marking is no right that a delegation names, so the person's own stay.
+        """
+        held: frozenset[str] = frozenset(self.scopes)
+        if self.run_delegation:
+            marks = {scope for scope in held if scope.startswith("marking:")}
+            held = self.run_operations | marks
+        return sorted({name for scope in held if (name := str(scope).strip())})
+
     def _join_optional_claims(self, context: dict[str, Any]) -> None:
         """Join the optional ``priority`` claim, only when applicable."""
         priority = current_priority()
         if priority is not None:
             context["priority"] = priority.value
+
+    def _join_run(self, context: dict[str, Any]) -> None:
+        """Name the delegation of the run, only inside of one."""
+        if self.run_delegation:
+            context["delegation_id"] = self.run_delegation
 
     def engine_verified_context(self) -> dict[str, Any]:
         """Return the current engine authority claims for this immutable session.
@@ -327,9 +347,7 @@ class GraphSession:
                     if (rendered := str(role).strip())
                 }
             ),
-            "scopes": sorted(
-                {rendered for scope in self.scopes if (rendered := str(scope).strip())}
-            ),
+            "scopes": self._signed_scopes(),
             "delegation": [],
             "policy_version": policy_version,
         }
@@ -344,6 +362,7 @@ class GraphSession:
         # request on an unrecognized field, not just this one. See the
         # docstring above and this wave's runbook notes (W2.4-2).
         self._join_optional_claims(context)
+        self._join_run(context)
         # GOC-15 carrier contract (CONCEPT:MERISTEM-OS.identity.verified-carrier-contract,
         # docs/architecture/verified-identity-carrier-contract.md): this dict IS
         # the wire carrier every `eg2.` call sends. Self-check its shape against

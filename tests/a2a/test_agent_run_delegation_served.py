@@ -57,7 +57,7 @@ def test_a_first_run_records_one_agent_run_delegation() -> None:
         who = session(frozenset({"kg:read", "kg:write"}))
         with use_session(who):
             return await authority._with_delegation(
-                {"a": 1}, engine, session=who, task_id=TASK, tools=RUN
+                {"a": 1}, engine, session=who, task_id=TASK, tools=RUN, agent="helper"
             )
 
     metadata = asyncio.run(admit())
@@ -189,6 +189,7 @@ async def test_the_delegation_names_the_engine_principal_never_the_subject(
     )
     session = SimpleNamespace(
         tenant="acme",
+        run_delegation="",
         scopes={"kg:read", "kg:write"},
         require_scope=lambda _scope: None,
         actor=SimpleNamespace(
@@ -211,7 +212,7 @@ async def test_the_delegation_names_the_engine_principal_never_the_subject(
 
     monkeypatch.setattr(work_items, "get_work_item", lambda *_a, **_k: None)
     metadata = await authority._with_delegation(
-        {}, object(), session=session, task_id=TASK, tools=RUN
+        {}, object(), session=session, task_id=TASK, tools=RUN, agent="helper"
     )
 
     assert recorded[0]["principal"] == "usr:engine-1"
@@ -243,7 +244,7 @@ def _admit(role: set[str], token: set[str]) -> list[tuple[str, ...]]:
     with use_session(who):
         asyncio.run(
             authority._with_delegation(
-                {}, FakeEngine(), session=who, task_id=TASK, tools=RUN
+                {}, FakeEngine(), session=who, task_id=TASK, tools=RUN, agent="helper"
             )
         )
     return asked
@@ -322,7 +323,7 @@ def test_no_idp_refuses_a_run_and_never_delegates_as_the_subject() -> None:
     with pytest.raises(A2ADelegationUnavailable) as refused:
         asyncio.run(
             authority._with_delegation(
-                {}, FakeEngine(), session=who, task_id=TASK, tools=RUN
+                {}, FakeEngine(), session=who, task_id=TASK, tools=RUN, agent="helper"
             )
         )
 
@@ -346,6 +347,7 @@ def test_the_no_auth_sandbox_skips_delegation_entirely(
             session=who,
             task_id=TASK,
             tools=RUN,
+            agent="helper",
         )
     )
 
@@ -370,6 +372,7 @@ def test_the_no_auth_sandbox_skips_delegation_even_with_an_idp_configured(
             session=who,
             task_id=TASK,
             tools=RUN,
+            agent="helper",
         )
     )
 
@@ -525,7 +528,7 @@ def _second_try(engine: _Engine, token: set[str]) -> dict[str, object]:
     with use_session(who):
         return asyncio.run(
             authority._with_delegation(
-                {}, FakeEngine(), session=who, task_id=TASK, tools=RUN
+                {}, FakeEngine(), session=who, task_id=TASK, tools=RUN, agent="helper"
             )
         )
 
@@ -668,6 +671,7 @@ def test_a_native_item_is_found_by_its_run_and_not_recorded_again() -> None:
                 session=who,
                 task_id=TASK,
                 tools=RUN,
+                agent="helper",
             )
         )
     assert asked[0]["metadata_match"]["a2a_run_id"] == TASK

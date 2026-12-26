@@ -5,9 +5,10 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import logging
+from collections.abc import AsyncIterator as _AsyncIterator
 from collections.abc import Callable as _Callable
 from collections.abc import Mapping as _Mapping
-from contextlib import ExitStack
+from contextlib import ExitStack, asynccontextmanager
 from functools import partial
 from types import MappingProxyType
 from typing import Any, NamedTuple, TypedDict
@@ -523,15 +524,9 @@ class RunLifecycle:
         The person's token ends here: from the claim to the stored end the run works in
         its own session (ARBORA-A2A-R001.2.2.1).
         """
-        with works_in(self._own_session(session, run_id, task_id), session) as own:
-            claim = await self._claim_or_end(
-                work_engine,
-                own,
-                item_id,
-                run_id,
-                task_id=task_id,
-                context_id=context_id,
-            )
+        names = {"task_id": task_id, "context_id": context_id}
+        async with self._held(work_engine, item_id, session, run_id, **names) as held:
+            own, claim = held
             if claim is None:
                 return None
             return await self._run_claimed(
@@ -547,15 +542,82 @@ class RunLifecycle:
                 media=media,
             )
 
-    def _own_session(self, session: Any, run_id: str | None, task_id: str) -> Any:
-        """The session of a run that ``session`` started a moment ago."""
-        now = self._get_clock()()
-        return working_session(
-            session,
-            run_id=run_id or task_id,
-            ends_at=run_ends_at(session, now=now, seconds=self.seconds),
-            rights_of=self._people.rights,
+    @asynccontextmanager
+    async def _held(
+        self,
+        work_engine: Any,
+        item_id: str,
+        session: Any,
+        run_id: str | None,
+        **names: str,
+    ) -> _AsyncIterator[tuple[Any, Any]]:
+        """The run's own session and its claim; no claim when it ended or is not ours."""
+        own_session = await self._own_or_end(
+            work_engine, item_id, session, run_id, **names
         )
+        if own_session is None:
+            yield None, None
+            return
+        with works_in(own_session, session) as own:
+            yield (
+                own,
+                await self._claim_or_end(work_engine, own, item_id, run_id, **names),
+            )
+
+    async def _own_or_end(
+        self,
+        work_engine: Any,
+        item_id: str,
+        session: Any,
+        run_id: str | None,
+        *,
+        task_id: str,
+        context_id: str,
+    ) -> Any:
+        """The session of a run that ``session`` started; ``None`` when the run ended.
+
+        It ends when its delegation is not there: its requests would hold every right of
+        the person (ARBORA-A2A-R001.2.2.5).
+        """
+        from .run_worker import RunWorkerRefused
+
+        now = self._get_clock()()
+        try:
+            return working_session(
+                session,
+                run_id=run_id or task_id,
+                ends_at=run_ends_at(session, now=now, seconds=self.seconds),
+                rights_of=self._people.rights,
+                delegation=await self._delegation_of(session, task_id),
+            )
+        except RunWorkerRefused as refused:
+            await self._end_unclaimed(
+                work_engine,
+                await self._worker_of_caller(
+                    work_engine, session, item_id, run_id or task_id
+                ),
+                item_id,
+                refused.reason,
+                task_id=task_id,
+                context_id=context_id,
+            )
+            return None
+
+    async def _delegation_of(self, session: Any, task_id: str) -> Any:
+        """The delegation of the admission, or refuse.
+
+        There is none where nobody signs in, nor with an engine that takes none in a
+        request of the person.
+        """
+        from arbora.pin_lag.medulla import own_delegation_served
+        from arbora.security.anonymous import admitted_actor
+
+        from .run_delegation import delegation_of_start
+
+        if not own_delegation_served() or admitted_actor(session.actor):
+            return None
+        read, tenant = self._get_standing_reader(), str(session.tenant)
+        return await delegation_of_start(read, tenant=tenant, task_id=task_id)
 
     async def _worker_of_caller(
         self, work_engine: Any, session: Any, item_id: str, run_id: str, **person: str
@@ -753,9 +815,8 @@ class RunLifecycle:
         kept = _kept_run(item)
         names = {"task_id": kept["task_id"], "context_id": kept["context_id"]}
         item_id, run_id = str(item["work_item_id"]), kept["run_id"]
-        own_session = self._own_session(session, run_id, kept["task_id"])
-        with works_in(own_session, session) as own:
-            claim = await self._claim_or_end(work_engine, own, item_id, run_id, **names)
+        async with self._held(work_engine, item_id, session, run_id, **names) as held:
+            own, claim = held
             if claim is None:
                 return None
             if ends:

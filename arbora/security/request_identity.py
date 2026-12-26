@@ -459,7 +459,7 @@ CARRIER_CLAIM_FIELDS: frozenset[str] = frozenset(
 # Present only when applicable; never required, never rejected for being
 # absent. Present together they form the full key set a claims dict may use.
 OPTIONAL_CARRIER_CLAIM_FIELDS: frozenset[str] = frozenset(
-    {"node", "priority", "oidc_token"}
+    {"node", "priority", "oidc_token", "delegation_id"}
 )
 
 

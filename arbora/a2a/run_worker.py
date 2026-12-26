@@ -79,6 +79,7 @@ _TEXT: Mapping[str, str] = MappingProxyType(
         "SESSIONS_ENDED": "An administrator ended all sessions of the account that started this run.",
         "IDEMPOTENCY_CONFLICT": "Another run already has the key of this step, so its agent was not started.",
         "DELEGATION_REVOKED": "The permission of this run was taken back.",
+        "DELEGATION_INVALID": "Arbora could not read the permission of this run, so its agent was not started.",
         DELEGATION_ENDED: "The longest time that a run may take has passed. An operator raises ARBORA_RUN_MAX_LIFETIME_SECONDS.",
         "STANDING_UNAVAILABLE": "Arbora could not check the rights of the account that started this run.",
         CLAIM_REFUSED: "The engine did not give this run to arbora.",

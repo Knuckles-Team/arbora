@@ -677,6 +677,7 @@ class WorkItemA2AAuthority:
         session: Any,
         task_id: str,
         tools: tuple[str, ...],
+        agent: str,
         step: Any = None,
     ) -> dict[str, Any]:
         """Name the run's ``agent_run`` delegation in the item metadata.
@@ -697,10 +698,12 @@ class WorkItemA2AAuthority:
 
         from .run_delegation import (
             DELEGATION_KEY,
+            carried_scopes,
             granted_scopes,
             needed_scopes,
             offered_tool_scopes,
             owner_ref_of,
+            passed_on,
             run_delegation_id,
         )
         from .run_session import run_ends_at
@@ -711,6 +714,7 @@ class WorkItemA2AAuthority:
         principal = await self.principals.resolve(session)
         if existing is None:
             self.run_limit.admit(session, principal, step=step)
+            giver = passed_on(session)
             await self.delegations.record(
                 tenant=session.tenant,
                 principal=principal,
@@ -718,12 +722,14 @@ class WorkItemA2AAuthority:
                 run_id=task_id,
                 # Scopes, never operation ids: what a run needs and the scopes of its
                 # tools that the token carries. The engine bounds them by the user's role.
-                operations=needed_scopes(session),
+                operations=needed_scopes(giver),
                 ends_at=run_ends_at(
                     session, now=self.clock(), seconds=self.runs.seconds
                 ),
-                optional=offered_tool_scopes(session, tools),
-                within=granted_scopes(session),
+                optional=offered_tool_scopes(giver, tools),
+                carried=carried_scopes(giver),
+                within=granted_scopes(giver),
+                agent=agent,
                 acting_as=acting_context(session, principal),
             )
         return {
@@ -1010,6 +1016,7 @@ class WorkItemA2AAuthority:
             session=session,
             task_id=run_id,
             tools=checked.tools,
+            agent=route.agent_name,
         )
         item_id, created = await asyncio.to_thread(
             self._admit,
@@ -1144,6 +1151,7 @@ class WorkItemA2AAuthority:
             session=session,
             task_id=task_id,
             tools=checked.tools,
+            agent=decision.agent_name,
             step=step,
         )
         item_id, created = await asyncio.to_thread(
