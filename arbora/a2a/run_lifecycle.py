@@ -821,7 +821,7 @@ class RunLifecycle:
         )
         if attempt.failure == TAKEN_OVER:
             # The run belongs to whoever claims it next; this worker writes nothing more.
-            logger.warning("A2A run %s lost its lease and stopped here", item_id)
+            await self._say_who_holds(item_id, claim)
             return attempt.usage
         own = run_id or task_id
         attempt = await self._published(
@@ -846,6 +846,27 @@ class RunLifecycle:
             completion_kwargs=self._completion_kwargs(attempt.usage, own),
         )
         return attempt.usage
+
+    async def _say_who_holds(self, item_id: str, claim: Any) -> None:
+        """Log this worker and the run as it is now, so that lost work can be followed."""
+        from arbora import work_items
+
+        read = partial(work_items.get_work_item, self._engine()[1], item_id)
+        try:
+            item = await asyncio.to_thread(read) or {}
+        except Exception:
+            logger.warning("A2A run %s can not be read", item_id, exc_info=True)
+            item = {}
+        logger.warning(
+            "A2A run %s lost its lease and stopped here: worker %s with token %s; "
+            "the run is %s, changed at %s, lease until %s",
+            item_id,
+            claim.get("lease_holder_ref"),
+            claim.get("fencing_token"),
+            item.get("status"),
+            item.get("updated_at_ms"),
+            item.get("lease_expires_at_ms"),
+        )
 
     async def _published(
         self, item_id: str, claim: Any, observer: Any, attempt: _Attempt, **run: Any

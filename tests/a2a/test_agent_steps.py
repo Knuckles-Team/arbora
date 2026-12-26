@@ -356,3 +356,72 @@ async def test_a_step_asks_for_each_effect_at_every_run_above_it() -> None:
         with scope(claim=claim(alone), definition=checked_agent("b"), run_id="own"):
             await require_run_effect()
             assert alone.asked == 1
+
+
+#: An approved call that the agent of the alerts made, as its record holds it.
+SENT = {
+    "op": "fleet.call",
+    "server": "vault",
+    "tool": "trash",
+    "answers": "approval-1",
+    "outcome": "ok",
+}
+
+
+def break_wait(
+    served: Any, monkeypatch: pytest.MonkeyPatch, *, end: str | None = None
+) -> None:
+    """The wait for the alerts agent breaks after its work; ``end`` replaces its end."""
+    from arbora.a2a import step_ends
+
+    whole = served.authority.dispatch
+
+    async def dispatch(**asked: Any) -> Any:
+        step = asked.get("step")
+        task = await whole(**asked)
+        if step is None or step.step.step_id != "alerts":
+            return task
+        if end is not None:
+            row = children(served)["alerts"]
+            row["status"] = "cancelled"
+            row["metadata"]["a2a_failure"] = end
+        raise ConnectionError("the answer of the engine was lost")
+
+    monkeypatch.setattr(served.authority, "dispatch", dispatch)
+    monkeypatch.setattr(step_ends, "_LOOK_S", 0.01)
+    monkeypatch.setattr(step_ends, "calls_of", lambda *_asked: [SENT])
+
+
+@pytest.mark.spec("ARBORA-A2A-R043.10")
+async def test_a_step_whose_agent_did_its_work_is_not_called_failed(
+    served: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    break_wait(served, monkeypatch)
+    said = text_of(await start(served))
+    assert "no result" not in said
+    assert "found by alerts/b" in served.told.of("hosts/c")
+
+
+@pytest.mark.spec("ARBORA-A2A-R043.10")
+async def test_an_interrupted_agent_is_told_with_the_calls_that_it_made(
+    served: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    break_wait(served, monkeypatch, end="RUN_INTERRUPTED")
+    said = text_of(await start(served))
+    line = next(line for line in said.splitlines() if "Read the alerts (" in line)
+    assert "arbora does not know its result" in line
+    assert "vault/trash (approval approval-1)" in line
+    assert "do not send them again" in line
+
+
+@pytest.mark.spec("ARBORA-A2A-R043.10")
+async def test_a_step_whose_agent_never_began_keeps_its_fault(served: Any) -> None:
+    from arbora.a2a.step_ends import recorded_end
+
+    fault = ConnectionError("away")
+    with (
+        use_session(session(frozenset({"work:write"}))),
+        pytest.raises(ConnectionError) as told,
+    ):
+        await recorded_end(served.authority, f"a2a-{'0' * 64}", fault)
+    assert told.value is fault

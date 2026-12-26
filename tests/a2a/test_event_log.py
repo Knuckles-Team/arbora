@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import threading
 from collections.abc import Iterator
 from typing import Any
 
@@ -112,35 +111,97 @@ def test_event_seq_advances_under_the_lease_and_two_writers_one_wins(
 
 
 @pytest.mark.spec("ARBORA-A2A-R001.2")
-def test_concurrent_writers_under_one_fence_publish_exactly_one_event(
+def test_two_events_of_one_worker_at_once_are_both_kept_in_an_order(
     bound: None,
 ) -> None:
     engine = _engine()
-    claim = _claim(engine)
-    log_a, log_b = _log(engine), _log(engine)
-    # Both writers read the same committed sequence before either writes.
-    barrier = threading.Barrier(2, timeout=10)
-    read = engine.work_items.get
+    claim, log = _claim(engine), _log(engine)
 
-    def read_together(**request: Any) -> Any:
-        item = read(**request)
-        barrier.wait()
-        return item
-
-    engine.work_items.get = read_together  # type: ignore[method-assign]
-
-    async def scenario() -> list[Any]:
-        return list(
-            await asyncio.gather(
-                log_a.publish(ITEM, _draft("working"), claim=claim),
-                log_b.publish(ITEM, _draft("working"), claim=claim),
-                return_exceptions=True,
-            )
+    async def scenario() -> list[dict[str, Any]]:
+        states = ("working", "input-required")
+        await asyncio.gather(
+            *(log.publish(ITEM, _draft(state), claim=claim) for state in states)
         )
+        item = engine.work_items.get(tenant="tenant:one", work_item_id=ITEM)
+        assert item is not None
+        return await log.read(item, 0)
 
-    results = asyncio.run(scenario())
-    assert sorted(type(r).__name__ for r in results) == ["A2AEventFenceLost", "int"]
-    assert engine.work_items.rows[ITEM]["metadata"][EVENT_SEQ_KEY] == 1
+    records = asyncio.run(scenario())
+    assert [(r["event_seq"], r["state"]) for r in records] == [
+        (1, "working"),
+        (2, "input-required"),
+    ]
+
+
+class _Changing:
+    """Does something to the engine at the first write of the sequence, then nothing."""
+
+    def __init__(self, engine: FakeEngine, first: Any) -> None:
+        self._cas, self._first = engine.work_items.cas_metadata, first
+        engine.work_items.cas_metadata = self  # type: ignore[method-assign]
+
+    def __call__(self, **request: Any) -> Any:
+        first, self._first = self._first, None
+        return self._cas(**request) if first is None else first(self._cas, request)
+
+
+def _note(engine: FakeEngine) -> Any:
+    def change(cas: Any, request: dict[str, Any]) -> Any:
+        engine.work_items.rows[ITEM]["metadata"]["note"] = "by another part of arbora"
+        return cas(**request)
+
+    return change
+
+
+def _no_answer(_engine: FakeEngine) -> Any:
+    def lost(cas: Any, request: dict[str, Any]) -> Any:
+        cas(**request)
+        raise ConnectionError("the write landed and its answer did not come")
+
+    return lost
+
+
+def _not_written(_engine: FakeEngine) -> Any:
+    def lost(_cas: Any, _request: dict[str, Any]) -> Any:
+        raise ConnectionError("the write did not land")
+
+    return lost
+
+
+@pytest.mark.spec("ARBORA-A2A-R001.2.4")
+@pytest.mark.parametrize("fault", [_note, _no_answer, _not_written])
+def test_the_end_of_a_run_is_told_once_after_a_write_that_failed(
+    bound: None, fault: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Before, the record stayed under the fence of the run and refused each later one."""
+    monkeypatch.setattr("arbora.a2a.event_log._AGAIN_S", (0.0, 0.0))
+    engine = _engine()
+    claim, log = _claim(engine), _log(engine)
+    _Changing(engine, fault(engine))
+
+    async def scenario() -> list[dict[str, Any]]:
+        await log.publish(ITEM, _draft("working"), claim=claim)
+        await log.publish(ITEM, _draft("completed", final=True), claim=claim)
+        item = engine.work_items.get(tenant="tenant:one", work_item_id=ITEM)
+        assert item is not None
+        return await log.read(item, 0)
+
+    records = asyncio.run(scenario())
+    assert [r["state"] for r in records] == ["working", "completed"]
+
+
+@pytest.mark.spec("ARBORA-A2A-R001.2.4")
+def test_a_worker_whose_run_another_one_holds_writes_nothing_and_is_named(
+    bound: None,
+) -> None:
+    engine = _engine()
+    stale = _claim(engine, "w1")
+    engine.work_items.rows[ITEM]["status"] = "ready"
+    _claim(engine, "w2")
+    with pytest.raises(A2AEventFenceLost) as lost:
+        asyncio.run(_log(engine).publish(ITEM, _draft(), claim=stale))
+    assert "worker w1 with token 1" in str(lost.value)
+    assert EVENT_SEQ_KEY not in engine.work_items.rows[ITEM]["metadata"]
 
 
 @pytest.mark.spec("ARBORA-A2A-R001.2", "ARBORA-A2A-R001.4.1")

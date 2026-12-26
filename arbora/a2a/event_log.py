@@ -22,6 +22,7 @@ from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from types import MappingProxyType
 from typing import Any, Protocol
+from weakref import WeakValueDictionary
 
 from arbora.api.invoke.screening import redact_result, screen_settings
 from arbora.core.settings import RuntimeConfig
@@ -43,14 +44,19 @@ __all__ = [
     "wire_event",
 ]
 
-#: The WorkItem metadata key that holds the highest committed ``event_seq``.
 logger = logging.getLogger(__name__)
 
+#: The WorkItem metadata key that holds the highest committed ``event_seq``.
 EVENT_SEQ_KEY = "a2a_event_seq"
 #: The engine KV namespace that holds the event records.
 EVENT_NAMESPACE = "a2a_events"
 #: A lease-less writer (a cancellation) outranks any run's fencing token.
 _EXTERNAL_FENCE = 2**62
+#: The statuses of an item that a worker holds.
+_HELD = frozenset({"leased", "running"})
+#: The waits before an event is written again, all within the hold of a run.
+_AGAIN_S = (0.2, 1.0, 5.0)
+_NOT_YET = "an event of %s was not written yet"
 _READ_BATCH = 64
 _POLL_SECONDS = 1.0
 #: The A2A state each terminal WorkItem status projects to (the ``tasks/get`` view).
@@ -261,6 +267,46 @@ def wire_event(record: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+class _Turns:
+    """One writer after the other for the events of one item in this process."""
+
+    def __init__(self) -> None:
+        self._locks: WeakValueDictionary[tuple[int, str], asyncio.Lock] = (
+            WeakValueDictionary()
+        )
+
+    def of(self, item_id: str) -> asyncio.Lock:
+        # A lock belongs to its loop; another loop works under another lease.
+        key = (id(asyncio.get_running_loop()), item_id)
+        return self._locks.setdefault(key, asyncio.Lock())
+
+
+def _lost(
+    item: Mapping[str, Any], claim: Mapping[str, Any] | None
+) -> A2AEventFenceLost:
+    """The refusal of a writer; the engine names no other worker, so it names itself."""
+    mine = claim or {}
+    return A2AEventFenceLost(
+        f"{item['work_item_id']} is {item.get('status')} and changed under every attempt "
+        f"of worker {mine.get('lease_holder_ref')} with token {mine.get('fencing_token')}"
+    )
+
+
+def _require_held(item: Mapping[str, Any], claim: Mapping[str, Any] | None) -> None:
+    """Refuse a worker whose run has ended or waits for another one."""
+    if claim is not None and item.get("status") not in _HELD:
+        raise _lost(item, claim)
+
+
+def _require_newer(item_id: str, stored: int, mine: int, held: bool) -> None:
+    """Refuse to replace the event of a writer with a higher or a foreign equal fence."""
+    if stored > mine or (stored == mine and not held):
+        raise A2AEventFenceLost(
+            f"an event of {item_id} was written under token {stored}; "
+            f"this writer has token {mine}"
+        )
+
+
 class A2AEventLog:
     """Durable per-task event sequence, publisher and reader."""
 
@@ -279,6 +325,7 @@ class A2AEventLog:
         self.clock: StreamClock = clock or SystemStreamClock()
         # Wake-up signals of waiting streams. Never read for correctness.
         self._waiters: dict[str, set[asyncio.Event]] = {}
+        self._turns = _Turns()
 
     def _work_engine(self) -> Any:
         engine = self._engine_provider()
@@ -317,49 +364,143 @@ class A2AEventLog:
         metadata in the same compare-and-set that advances ``event_seq``. Raises
         ``A2AEventFenceLost`` when another writer holds the sequence.
         """
-        from arbora import work_items
+        draft = redact_result(dict(draft), screen_settings(self.config))[0]
+        async with self._turns.of(item_id):
+            item, record = await self._stored(item_id, draft, claim, metadata)
+            return self._published(item, record, metadata)
 
-        item = await self._item(item_id)
-        extra = metadata
-        metadata = dict(item["metadata"])
-        sequence = int(metadata.get(EVENT_SEQ_KEY, 0)) + 1
+    async def _stored(
+        self,
+        item_id: str,
+        draft: Mapping[str, Any],
+        claim: Mapping[str, Any] | None,
+        metadata: Mapping[str, Any] | None,
+    ) -> tuple[Mapping[str, Any], dict[str, Any]]:
+        """The item and the record of the event once both are stored."""
+        mine: dict[str, Any] | None = None
+        for wait in (*_AGAIN_S, None):
+            item = await self._item_again(item_id, wait)
+            if item is None:
+                continue
+            if mine is not None and await self._is_stored(item, mine):
+                return item, mine
+            mine = self._next_record(item, draft, claim, mine)
+            if await self._advance(item, mine, claim, metadata, wait):
+                return item, mine
+        raise _lost(await self._item(item_id), claim)
+
+    async def _is_stored(self, item: Mapping[str, Any], record: Any) -> bool:
+        """Whether an attempt that got no answer had moved the sequence to its record."""
+        sequence = record["event_seq"]
+        if item["metadata"].get(EVENT_SEQ_KEY) != sequence:
+            return False
+        kept = await self.store.get(_key(str(item["work_item_id"]), sequence))
+        return kept is not None and kept[0] == record
+
+    async def _item_again(self, item_id: str, wait: float | None) -> Any:
+        """The item now; ``None`` when it could not be read and is read again."""
+        try:
+            return await self._item(item_id)
+        except A2AEventFenceLost:
+            raise
+        except Exception:
+            logger.warning(_NOT_YET, item_id, exc_info=True)
+            if wait is None:
+                raise
+            await asyncio.sleep(wait)
+            return None
+
+    def _next_record(
+        self,
+        item: Mapping[str, Any],
+        draft: Mapping[str, Any],
+        claim: Mapping[str, Any] | None,
+        mine: dict[str, Any] | None,
+    ) -> dict[str, Any]:
+        """The record after the last one; a repeat of the same place says the same."""
+        sequence = int(item["metadata"].get(EVENT_SEQ_KEY, 0)) + 1
+        if mine is not None and mine["event_seq"] == sequence:
+            return mine
         fence = int(claim["fencing_token"]) if claim is not None else _EXTERNAL_FENCE
-        record = {
-            **redact_result(dict(draft), screen_settings(self.config))[0],
+        return {
+            **draft,
             "event_seq": sequence,
             "timestamp_ms": self.clock.now_ms(),
             "fence": fence,
         }
-        await self._write(item_id, sequence, record)
-        applied = await asyncio.to_thread(
-            work_items.cas_work_item_metadata,
-            self._sequence_engine(claim),
-            item,
-            metadata={**metadata, **dict(extra or {}), EVENT_SEQ_KEY: sequence},
-            claim=claim,
-        )
-        if not applied:
-            raise A2AEventFenceLost("the event sequence advanced elsewhere")
+
+    async def _advance(
+        self,
+        item: Mapping[str, Any],
+        record: dict[str, Any],
+        claim: Mapping[str, Any] | None,
+        extra: Mapping[str, Any] | None,
+        wait: float | None,
+    ) -> bool:
+        """Write the record and move the sequence; ``False`` when it is tried again.
+
+        The item can change between its read and this write without another worker: a
+        renewal moves its status, and other parts of arbora keep notes in it.
+        """
+        from arbora import work_items
+
+        _require_held(item, claim)
+        item_id, sequence = str(item["work_item_id"]), record["event_seq"]
+        known = {**item["metadata"], **dict(extra or {}), EVENT_SEQ_KEY: sequence}
+        try:
+            await self._write(item_id, sequence, record, held=claim is not None)
+            applied = await asyncio.to_thread(
+                work_items.cas_work_item_metadata,
+                self._sequence_engine(claim),
+                item,
+                metadata=known,
+                claim=claim,
+            )
+        except (A2AEventFenceLost, PermissionError):
+            raise
+        except Exception:
+            logger.warning(_NOT_YET, item_id, exc_info=True)
+            if wait is None:
+                raise
+            await asyncio.sleep(wait)
+            return False
+        return bool(applied)
+
+    def _published(
+        self,
+        item: Mapping[str, Any],
+        record: Mapping[str, Any],
+        extra: Mapping[str, Any] | None,
+    ) -> int:
         _emit_handoff(item, record, extra)
-        self.notify(item_id)
-        return sequence
+        self.notify(str(item["work_item_id"]))
+        return int(record["event_seq"])
 
     def notify(self, item_id: str) -> None:
         """Wake every waiting stream of the task. Waking is never correctness."""
         for waiter in tuple(self._waiters.get(item_id, ())):
             waiter.set()
 
-    async def _write(self, item_id: str, sequence: int, record: dict[str, Any]) -> None:
-        """Write the record unless a writer with an equal or higher fence did."""
+    async def _write(
+        self, item_id: str, sequence: int, record: dict[str, Any], *, held: bool
+    ) -> None:
+        """Write the record unless a writer with a higher fence did, or an equal one.
+
+        The holder of a lease replaces its own record that no sequence reached: the write
+        of the sequence after it was lost, and nobody ever read the record.
+        """
         key = _key(item_id, sequence)
         existing = await self.store.get(key)
         version = 0
         if existing is not None:
             stored, version = existing
-            if int(stored.get("fence", 0)) >= record["fence"]:
-                raise A2AEventFenceLost("the event sequence advanced elsewhere")
+            if stored == record:
+                return
+            _require_newer(item_id, int(stored.get("fence", 0)), record["fence"], held)
         if not await self.store.cas(key, version, record):
-            raise A2AEventFenceLost("the event sequence advanced elsewhere")
+            raise A2AEventFenceLost(
+                f"event {sequence} of {item_id} was written by another writer"
+            )
 
     async def read(
         self, item: Mapping[str, Any], after_seq: int, limit: int = _READ_BATCH

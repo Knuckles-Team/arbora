@@ -13,7 +13,7 @@ import json
 import logging
 from collections.abc import Callable, Mapping
 from contextvars import Context
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import partial
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal
@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from arbora.api.domain.a2a.models import A2AMessage, A2ARouteDecision, A2ATask
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.core.a2a_errors import A2ADelegationUnavailable
+from arbora.core.agent_names import OWN_WORK_SCOPE
 from arbora.core.run_graph import (
     PARENT_KEY,
     GraphStep,
@@ -81,8 +82,9 @@ class LedRun:
     def missing(self) -> str:
         """What arbora says below the answer about the steps without a result."""
         from .run_worker import end_sentence
+        from .step_ends import done_text
 
-        return missing_lines(self.graph, self.ends, end_sentence)
+        return missing_lines(self.graph, self.ends, end_sentence, done_text)
 
 
 def graph_part(
@@ -349,11 +351,13 @@ def _result(task: A2ATask) -> AgentStepResult:
     """How the child ended, in the words of the harness."""
     from meristem.host_ports import AgentStepResult
 
+    from .step_ends import reason_of
+
     facts = task.metadata["arbora"]
     output = _reply(task)
     status: Literal["done", "failed", "cancelled"] = "failed"
     status = _STATUS.get(task.status.state.value, status)
-    reason = "" if status == "done" else str(facts.get("errorCode") or "FAILED")
+    reason = "" if status == "done" else reason_of(task)
     if status == "done" and not output:
         status, reason = "failed", "STEP_WITHOUT_ANSWER"
     counts = (facts.get("usage") or {}).get("counts") or {}
@@ -392,17 +396,56 @@ async def run_agent_step(
         decision=A2ARouteDecision(agent_name=agent.agent_id, selection_mode=agent.mode),
         step=start,
     )
+    context = _child_context(scope, start)
     try:
-        task = await _to_its_end(
-            authority, start, dispatch, _child_context(scope, start)
-        )
-        result = _result(task)
+        task = await _whole(authority, start, dispatch, context)
     except (OperationRefused, A2ADelegationUnavailable) as refused:
         logger.warning("the agent of step %s was refused", node.step_id, exc_info=True)
-        result = AgentStepResult(status="refused", reason=_refusal(refused))
-    except Exception:
-        # The harness ends the step as failed; only this log says what went wrong.
-        logger.warning("the agent of step %s was lost", node.step_id, exc_info=True)
+        reason = _refusal(refused)
+        led.ends[node.step_id] = StepEnd("refused", reason)
+        return AgentStepResult(status="refused", reason=reason)
+    return await _kept(authority, led, node, task)
+
+
+async def _whole(
+    authority: Any, start: StepStart, dispatch: Any, context: Context
+) -> A2ATask:
+    """The task of the child with its end; its own record tells it when the wait broke."""
+    from .step_ends import has_ended, recorded_end, step_task_id
+
+    fault: Exception = RuntimeError("the agent of a step came back without an end")
+    task = None
+    try:
+        task = await _to_its_end(authority, start, dispatch, context)
+    except (OperationRefused, A2ADelegationUnavailable):
         raise
-    led.ends[node.step_id] = StepEnd(result.status, result.reason, result.child_run_id)
+    except Exception as lost:
+        logger.warning(
+            "the agent of step %s was lost", start.step.step_id, exc_info=True
+        )
+        fault = lost
+    if task is not None and has_ended(task):
+        return task
+    known = child_task_id(*_owner(authority), start.parent_run, start.step.step_id)
+    child = step_task_id(authority, start.item_id, known)
+    return await recorded_end(authority, child, fault)
+
+
+def _owner(authority: Any) -> tuple[str, str]:
+    session = authority._session(OWN_WORK_SCOPE)
+    return str(session.tenant), authority._owner_ref(session)
+
+
+async def _kept(
+    authority: Any, led: LedRun, node: GraphStep, task: A2ATask
+) -> AgentStepResult:
+    """Keep how the step ended; without a result also what its agent had already done."""
+    from .step_ends import done_calls, done_text
+
+    result = _result(task)
+    details = {} if result.status == "done" else await done_calls(authority, task)
+    end = StepEnd(result.status, result.reason, result.child_run_id, details)
+    led.ends[node.step_id] = end
+    if text := done_text(details):
+        return replace(result, reason=f"{result.reason}. {text}")
     return result

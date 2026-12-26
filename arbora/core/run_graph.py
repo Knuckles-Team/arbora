@@ -212,22 +212,31 @@ def _in_order(steps: Iterable[GraphStep]) -> list[GraphStep]:
 
 
 def missing_lines(
-    graph: RunGraph, ends: Mapping[str, StepEnd], sentence: Callable[[str], str | None]
+    graph: RunGraph,
+    ends: Mapping[str, StepEnd],
+    sentence: Callable[[str], str | None],
+    done: Callable[[Mapping[str, Any]], str] = lambda _details: "",
 ) -> str:
     """What arbora itself says below an answer about the steps that delivered nothing.
 
-    ``sentence`` gives the plain text of a closed reason. The model writes the answer, so
+    ``sentence`` gives the plain text of a closed reason, and ``done`` that of the calls
+    which an agent made before it ended without a result. The model writes the answer, so
     it could leave this out.
     """
     missing = missing_steps(graph, ends)
     told = [
-        _missing_line(graph, step, missing[step.step_id], sentence)
+        f"{_missing_line(graph, step, missing[step.step_id], sentence)} {done(_details_of(ends, step))}".rstrip()
         for step in graph.steps
         if step.step_id in missing
     ]
     if not told:
         return ""
     return "\n".join(["Arbora: these steps have no result.", *told])
+
+
+def _details_of(ends: Mapping[str, StepEnd], step: GraphStep) -> Mapping[str, Any]:
+    end = ends.get(step.step_id)
+    return {} if end is None else end.details
 
 
 def _missing_line(

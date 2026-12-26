@@ -30,6 +30,7 @@ __all__ = [
     "CANCELLED",
     "CLAIM_REFUSED",
     "HeldClaim",
+    "RESULT_NOT_KNOWN",
     "RunWorker",
     "RunWorkerRefused",
     "SUBMITTER_CHECK",
@@ -53,6 +54,8 @@ CLAIM_REFUSED = "RUN_CLAIM_REFUSED"
 TAKEN_OVER = "RUN_TAKEN_OVER"
 #: Arbora ended while it worked on the run, so nobody knows how far the run came.
 INTERRUPTED = "RUN_INTERRUPTED"
+#: The agent of a step was interrupted, or its end is not on the record.
+RESULT_NOT_KNOWN = "RESULT_NOT_KNOWN"
 #: The person who started the run asked to stop it.
 CANCELLED = "CANCELLED_BY_PERSON"
 _NOT_FOUND = "RUN_NOT_FOUND"
@@ -80,8 +83,9 @@ _TEXT: Mapping[str, str] = MappingProxyType(
         "STANDING_UNAVAILABLE": "Arbora could not check the rights of the account that started this run.",
         CLAIM_REFUSED: "The engine did not give this run to arbora.",
         CANCELLED: "The account that started this run stopped it.",
-        INTERRUPTED: "A restart of arbora interrupted this run. Please start it again. An approval that was asked or given for this run was not used and has no further effect.",
+        INTERRUPTED: "A restart of arbora interrupted this run. Please start it again. An approval that was given for it may have been used. It allows nothing more.",
         TAKEN_OVER: "Another process of arbora took this run over.",
+        RESULT_NOT_KNOWN: "Its agent was interrupted, so arbora does not know its result.",
         RunEnd.RUN_FAILED: "The run failed.",
         RunEnd.REQUESTS_USED_UP: _raisable(
             "the number of its model requests", "requests"
