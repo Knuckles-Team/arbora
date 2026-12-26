@@ -43,7 +43,7 @@ pytestmark = [
 #: The setting with which the engine stores the plan of each run.
 TASK_PLAN = {
     "ARBORA_TASK_PLAN": json.dumps(
-        {"policy": {"policy": "default"}, "max_concurrency": 2, "max_steps": 4}
+        {"policy": {"policy": "default"}, "max_concurrency": 1, "max_steps": 4}
     )
 }
 

@@ -20,6 +20,7 @@ from typing import Any, NoReturn
 from arbora.core.run_end import RunEnd
 
 from .event_log import EVENT_SEQ_KEY, FAILURE_KEY
+from .run_delegation import DELEGATION_ENDED
 from .run_questions import DOUBTS_KEY, QUESTIONS_KEY
 
 __all__ = [
@@ -71,7 +72,8 @@ _TEXT: Mapping[str, str] = MappingProxyType(
         "PERSON_DISABLED": "The account that started this run is disabled.",
         "RIGHT_LOST": "The account that started this run lost a right that the run needs.",
         "SESSIONS_ENDED": "An administrator ended all sessions of the account that started this run.",
-        "DELEGATION_REVOKED": "The permission of this run was taken back or has ended.",
+        "DELEGATION_REVOKED": "The permission of this run was taken back.",
+        DELEGATION_ENDED: "The longest time that a run may take has passed. An operator raises ARBORA_RUN_MAX_LIFETIME_SECONDS.",
         "STANDING_UNAVAILABLE": "Arbora could not check the rights of the account that started this run.",
         CLAIM_REFUSED: "The engine did not give this run to arbora.",
         CANCELLED: "The account that started this run stopped it.",
@@ -250,7 +252,7 @@ class RunWorker:
 
     def renew(self, **fields: Any) -> Any:
         self._require_claim(fields)
-        self._require_right()
+        self._require_right_to_wait()
         asked_at = self._clock()
         answer = self._door.renew(**fields)
         if not answer.get("renewed"):
@@ -375,6 +377,10 @@ class RunWorker:
         """:meth:`require_effect` for the serving loop."""
         await asyncio.to_thread(self.require_effect)
 
+    def refuse(self, reason: str) -> NoReturn:
+        """End the run with ``reason``: this step and every later one is refused."""
+        self._refuse(reason)
+
     def _refuse(self, reason: str) -> NoReturn:
         self.refused = self.refused or reason
         raise RunWorkerRefused(self.refused)
@@ -382,6 +388,12 @@ class RunWorker:
     def _require_right(self) -> None:
         reason = self.refused or self._standing()
         if reason is not None:
+            self._refuse(reason)
+
+    def _require_right_to_wait(self) -> None:
+        """A run whose time is over may still wait for its person; its next step is refused."""
+        reason = self.refused or self._standing()
+        if reason not in (None, DELEGATION_ENDED):
             self._refuse(reason)
 
     def _require_claim(self, fields: Mapping[str, Any]) -> None:

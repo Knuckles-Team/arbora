@@ -26,7 +26,7 @@ from arbora.api.domain.a2a.models import A2AMessage, A2ARouteDecision, A2ATextPa
 from arbora.core.settings import RuntimeConfig
 from arbora.run_origin import RunOriginRegistry
 from arbora.security.session import use_session
-from arbora.work_items import RUN_HOLD_SECONDS, RUN_LEASE_SECONDS
+from arbora.work_items import RUN_HOLD_SECONDS
 from tests.a2a._agent_run_delegation import (
     DelegationStore,
     LinkedPrincipals,
@@ -98,9 +98,7 @@ class Host:
             origins=RunOriginRegistry(),
             executor=self.executor,
             events=self.log,
-            delegations=EngineRunDelegations(
-                store.send, clock=clock, lease_s=RUN_LEASE_SECONDS
-            ),
+            delegations=EngineRunDelegations(store.send),
             principals=LinkedPrincipals(),
             delegation_reader=store.read
             if delegation_reader == "store"
@@ -183,7 +181,7 @@ def test_run_resumes_after_restart_with_same_cursor(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     engine, store, checkpoints, clock = _world(monkeypatch)
-    who = session(frozenset({"kg:read", "kg:write", "identity:delegate"}))
+    who = session(frozenset({"kg:read", "kg:write"}))
 
     async def scenario() -> dict[str, Any]:
         with use_session(who):
@@ -246,7 +244,7 @@ def test_a_run_that_a_restart_cut_off_ends_and_says_so(
 ) -> None:
     """Nothing is repeated, and the task names the reason, claimed before or never."""
     engine, store, checkpoints, clock = _world(monkeypatch)
-    who = session(frozenset({"kg:read", "kg:write", "identity:delegate"}))
+    who = session(frozenset({"kg:read", "kg:write"}))
 
     async def scenario() -> tuple[Any, ...]:
         with use_session(who):
@@ -286,7 +284,7 @@ def test_revoked_delegation_fails_the_run_with_a_final_failed_frame(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     engine, store, checkpoints, clock = _world(monkeypatch)
-    who = session(frozenset({"kg:read", "kg:write", "identity:delegate"}))
+    who = session(frozenset({"kg:read", "kg:write"}))
 
     async def scenario() -> dict[str, Any]:
         with use_session(who):
@@ -335,7 +333,7 @@ def _reclaim_after_expiry(
     tamper: Any,
     *,
     reader: Any = "store",
-    scopes: frozenset[str] = frozenset({"kg:read", "kg:write", "identity:delegate"}),
+    scopes: frozenset[str] = frozenset({"kg:read", "kg:write"}),
 ) -> dict[str, Any]:
     """Interrupt a run, let ``tamper(engine, store, item_id)`` change its delegation, reclaim."""
     engine, store, checkpoints, clock = _world(monkeypatch)
@@ -430,47 +428,22 @@ def test_reclaim_refuses_when_the_host_cannot_read_delegations(
 
 
 @pytest.mark.spec("ARBORA-A2A-R001.2.2.1")
-def test_reclaimed_run_sends_the_delegation_claim_as_the_owner(
+def test_a_run_that_is_taken_up_again_works_as_its_owner_and_never_as_the_host(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    out = _reclaim_after_expiry(monkeypatch, lambda *_: None)
+    kept: list[Any] = []
 
-    assert out["outcomes"] == ["resumed"]
-    [acting] = out["sessions"]
-    claims = acting.engine_verified_context()
-    assert claims["delegation_id"] == acting.delegation_id
-    assert claims["delegation_id"].startswith("a2a-run:")
-    # The envelope still names the host as the principal; the engine resolves the owner.
-    assert claims["principal"] == "person:one"
+    def delegated(engine: Any, store: DelegationStore, item_id: str) -> None:
+        name = engine.work_items.rows[item_id]["metadata"]["delegation_id"]
+        kept.append(store.records[name])
 
-
-@pytest.mark.spec("ARBORA-A2A-R001.2.2.1")
-def test_a_first_run_carries_no_delegation_claim(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    engine, store, checkpoints, clock = _world(monkeypatch)
-    who = session(frozenset({"kg:read", "kg:write", "identity:delegate"}))
-
-    async def scenario() -> Any:
-        with use_session(who):
-            host = Host(engine, store, checkpoints, "write", clock)
-            await _interrupted_run(host)
-            return host.executor.sessions
-
-    [first] = asyncio.run(scenario())
-    assert first.delegation_id is None
-    assert "delegation_id" not in first.engine_verified_context()
-
-
-@pytest.mark.spec("ARBORA-A2A-R001.2.2.1")
-def test_reclaim_refuses_a_host_without_the_delegate_scope(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
     out = _reclaim_after_expiry(
-        monkeypatch, lambda *_: None, scopes=frozenset({"kg:read", "kg:write"})
+        monkeypatch, delegated, scopes=frozenset({"kg:read", "kg:write", "kg:admin"})
     )
 
-    assert out["outcomes"] == ["failed"]
-    assert out["effects"] == []
-    assert out["sessions"] == []
-    assert out["status"] == "cancelled"
+    assert out["outcomes"] == ["resumed"]
+    [own], [record] = out["sessions"], kept
+    assert own.actor.actor_id == record["principal"]
+    # The host holds more than the run was given.
+    assert own.scopes == set(record["operations"]) == {"kg:read", "kg:write"}
+    assert own.actor.credential_lease.state == "revoked"

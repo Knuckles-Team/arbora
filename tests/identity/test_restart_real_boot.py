@@ -12,7 +12,12 @@ import pytest
 
 from arbora.work_items import RUN_HOLD_SECONDS
 from tests._boot_model import REPLY, SLOW_AFTER_TOOL_TRIGGER, TOOL_CALL_TRIGGER
-from tests.identity.test_provider_sign_in_real_boot import _ask, call, enter
+from tests.identity.test_provider_sign_in_real_boot import (
+    _ask,
+    call,
+    enter,
+    run_command,
+)
 from tests.identity.test_sessions_end_real_boot import (
     TASK_PLAN,
     _all_ended,
@@ -163,3 +168,43 @@ def test_what_a_run_asked_for_waits_for_its_person_across_a_restart() -> None:
         done = ada.send("POST", path, json=_WISH, headers=headers)
         assert done.status_code == 200, f"{done.text}\n{stack['logs']()[-8000:]}"
         assert "dark" in json.dumps(call(ada, "preferences.get", {}))
+
+
+@pytest.mark.spec("ARBORA-A2A-R001.2.2.1")
+def test_a_run_asks_after_the_sign_out_and_only_a_new_sign_in_answers() -> None:
+    with _set_up() as (stack, _env, provider, browser):
+        ada, copy = enter(provider, browser, "ada"), browser()
+        copy.cookies = dict(ada.cookies)
+        wish = {"op": "preferences.set", "params": _WISH, "idempotency_key": "wish-1"}
+        order = json.dumps({"tool": "act", "with": {**wish, "require_plan": True}})
+        with ThreadPoolExecutor(1) as other:
+            other.submit(_ask, ada, f"{_slow()} {TOOL_CALL_TRIGGER} {order}")
+            task = _working(stack, copy)
+            assert ada.sign_out().status_code in (200, 204, 302)
+            plan_ref = _asked_for(stack)
+        assert _confirmed(copy, plan_ref).status_code in (401, 403)
+        again = enter(provider, browser, "ada")
+        assert "dark" not in json.dumps(call(again, "preferences.get", {}))
+        ended = _ended(stack, again, task)
+        done = _confirmed(again, plan_ref)
+        assert done.status_code == 200, f"{ended} {done.text}"
+        assert "dark" in json.dumps(call(again, "preferences.get", {}))
+
+
+@pytest.mark.spec("ARBORA-A2A-R001.2.2.1")
+def test_a_right_that_the_person_loses_in_the_middle_ends_the_run() -> None:
+    with _set_up(ARBORA_EDITOR_CLAIM="groups=writers") as (
+        stack,
+        env,
+        provider,
+        browser,
+    ):
+        code, out = run_command(env, "setup")
+        assert code == 0, out
+        ada = enter(provider, browser, "ada", groups=["writers"])
+        with ThreadPoolExecutor(1) as other:
+            other.submit(_ask, ada, _slow())
+            task = _working(stack, ada)
+            # The provider takes her out of the group; her next sign-in says so.
+            again = enter(provider, browser, "ada", groups=["staff"])
+            assert _ended(stack, again, task) == "failed RIGHT_LOST"

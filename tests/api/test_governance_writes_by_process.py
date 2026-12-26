@@ -361,9 +361,7 @@ def test_the_role_list_does_not_let_the_process_curate() -> None:
 
 @pytest.mark.spec("ARBORA-OPS-R918.17")
 def test_the_role_list_never_lets_the_process_act_for_a_person() -> None:
-    from arbora.a2a.run_delegation import DELEGATE_SCOPE
-
-    assert DELEGATE_SCOPE not in PROCESS_IDENTITY_ROLES
+    assert "identity:delegate" not in PROCESS_IDENTITY_ROLES
 
 
 #: The operations that the service identity executes on the caller's own tenant. Their own

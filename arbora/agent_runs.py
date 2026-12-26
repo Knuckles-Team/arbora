@@ -406,6 +406,21 @@ async def require_run_effect() -> None:
     if not scope.active:
         raise RuntimeError("native run scope is closed")
     await worker.effect()
+    await _require_rights_held(worker, scope.ownership.session)
+
+
+async def _require_rights_held(worker: Any, session: Any) -> None:
+    """End the run once its person has lost a right that the run began with.
+
+    When nobody can say at this moment, the operation that needs the right asks again.
+    """
+    from arbora.security.person_reading import RightsWithdrawn, require_present_rights
+
+    try:
+        await require_present_rights(session)
+    except RightsWithdrawn as gone:
+        if gone.is_final:
+            worker.refuse("RIGHT_LOST")
 
 
 def _require_checked(request: Any, ownership: NativeRunContext | None) -> None:

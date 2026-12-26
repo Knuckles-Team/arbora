@@ -150,9 +150,8 @@ def _own_session(session: Any, switch: Bypass) -> bool:
     if session is None or proposer_of(session)[1] != HUMAN:
         return False
     actor = session.actor
-    acts_for_another = actor.delegated or bool(session.delegation_id)
     return (
-        not acts_for_another
+        not actor.delegated
         and session.tenant == switch.tenant
         and actor.asked_through in switch.clients
     )

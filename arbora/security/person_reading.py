@@ -174,6 +174,11 @@ class RightsWithdrawn(PermissionError):
     def __init__(self, state: RightsState, event: RightsEvent) -> None:
         self.from_state, self.event = state, event
 
+    @property
+    def is_final(self) -> bool:
+        """Whether a right is gone; if not, a later question can still be answered."""
+        return self.from_state in RIGHTS_TERMINALS
+
     def __str__(self) -> str:
         return f"{self.code}: state {self.from_state.value}, event {self.event.value}"
 
@@ -201,6 +206,15 @@ class PresentRights:
         self._read = read
         self._known_at = time.monotonic()
         self.state = RIGHTS_INITIAL
+
+    def asked_by(
+        self, read: Callable[[], Awaitable[Iterable[str]]], *, without: Iterable[str]
+    ) -> PresentRights:
+        """The same rights, except ``without``, asked by ``read`` from now on.
+
+        For work that outlives its request: whatever that request presented may end first.
+        """
+        return PresentRights(self._held - frozenset(without), read)
 
     async def require(self) -> None:
         """Return when the rights are held, by the last read if it serves, else by a new one.

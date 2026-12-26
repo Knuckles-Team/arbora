@@ -393,3 +393,27 @@ def test_renewal_stops_on_revocation_and_engine_failure(clock: Clock) -> None:
     refs.clear()  # no session_ref claim: no check outcome, renews to lease end
     standing["value"] = "revoked"
     assert asyncio.run(ask()) is None
+
+
+@pytest.mark.spec("ARBORA-A2A-R001.2.2.1")
+def test_the_lease_of_an_agent_run_is_never_renewed(
+    monkeypatch: pytest.MonkeyPatch, clock: Clock, scope: Any
+) -> None:
+    ends = int(clock.now) + 600
+    lease = RunCredentialLease(ends, run_deadline=ends, run_ref="run:1")
+    session = _session(clock)
+    session = session.with_actor(replace(session.actor, credential_lease=lease))
+    asked: list[Any] = []
+
+    async def renew(*given: Any) -> None:
+        asked.append(given)
+
+    monkeypatch.setattr(bootstrap, "_keep_process_authority_current", renew)
+
+    async def main() -> None:
+        with use_session(session):
+            async with scope():
+                await asyncio.sleep(0)
+
+    asyncio.run(main())
+    assert (asked, lease.revocation_reason) == ([], None)

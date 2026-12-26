@@ -258,12 +258,11 @@ def _refresh_process_authority(
     and the supervisor loop alone re-acquires, with backoff.
     """
     from arbora.security.actor_context import LeaseEvent, LeaseState
-    from arbora.security.run_authority import RunCredentialLease
     from arbora.security.session import SessionExpiredError
 
     config = authority.config
     lease = getattr(getattr(session, "actor", None), "credential_lease", None)
-    if lease is None or isinstance(lease, RunCredentialLease):
+    if lease is None or _is_run_lease(lease):
         # A run lease is the caller's authority, renewed only by its run
         # (ARBORA-IDENTITY-R029); the process identity must never replace it.
         raise ProcessAuthorityRenewalError(
@@ -324,7 +323,6 @@ async def _ensure_process_authority_current(authority: ProcessAuthority) -> Any:
     the dispatch-entry check only; :func:`_keep_process_authority_current`
     covers the rest of a long-running dispatch.
     """
-    from arbora.security.run_authority import RunCredentialLease
     from arbora.security.session import (
         SessionExpiredError,
         current_session,
@@ -335,7 +333,7 @@ async def _ensure_process_authority_current(authority: ProcessAuthority) -> Any:
         ambient_lease = getattr(
             getattr(ambient, "actor", None), "credential_lease", None
         )
-        if ambient_lease is None or isinstance(ambient_lease, RunCredentialLease):
+        if ambient_lease is None or _is_run_lease(ambient_lease):
             # Not server-renewable: unchanged fail-closed behavior, no
             # minimum-TTL headroom requirement — this must never mask a
             # caller's real credential expiry.
@@ -425,6 +423,26 @@ async def _keep_process_authority_current(
         logger.debug("Delegation authority keepalive cancelled (scope exited)")
 
 
+def _is_run_lease(lease: Any) -> bool:
+    from arbora.security.run_authority import RunCredentialLease
+
+    return isinstance(lease, RunCredentialLease)
+
+
+def _is_renewed_here(lease: Any) -> bool:
+    """Whether arbora renews this lease; a caller has none, and a run renews its own."""
+    return lease is not None and not _is_run_lease(lease)
+
+
+def _run_scope(
+    session: Any, lease: Any
+) -> contextlib.AbstractAsyncContextManager[None]:
+    """A lease for the call of a person; a run already has the lease that it needs."""
+    if lease is not None:
+        return contextlib.nullcontext()
+    return _caller_run_authority_scope(session)
+
+
 @contextlib.asynccontextmanager
 async def authority_keepalive_scope(
     authority: ProcessAuthority, session: Any | None = None
@@ -484,8 +502,8 @@ async def authority_keepalive_scope(
         return
 
     lease = getattr(getattr(session, "actor", None), "credential_lease", None)
-    if lease is None:
-        async with _caller_run_authority_scope(session):
+    if not _is_renewed_here(lease):
+        async with _run_scope(session, lease):
             yield
         return
 

@@ -251,7 +251,8 @@ async def test_a_run_of_nobody_or_of_somebody_else_ends_at_once_with_the_reason(
     [
         ({**ACTIVE, "principal_active": False}, "PERSON_DISABLED"),
         ({**ACTIVE, "holds_tool_scope": False}, "RIGHT_LOST"),
-        ({**ACTIVE, "standing": "expired"}, "DELEGATION_REVOKED"),
+        ({**ACTIVE, "standing": "revoked"}, "DELEGATION_REVOKED"),
+        ({**ACTIVE, "standing": "expired"}, "DELEGATION_ENDED"),
         (None, "DELEGATION_REVOKED"),
         (ConnectionError(), "STANDING_UNAVAILABLE"),
     ],

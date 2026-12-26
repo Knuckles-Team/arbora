@@ -535,8 +535,6 @@ def cas_work_item_metadata(
     return result.get("outcome") == "applied"
 
 
-#: The measure of a run's delegation, which lasts three times as long.
-RUN_LEASE_SECONDS = 600.0
 #: How long a worker holds a run without renewing. A run whose arbora died ends after it.
 RUN_HOLD_SECONDS = 120.0
 #: One claim to work on a run, and one to end it when that worker died.
@@ -604,7 +602,6 @@ __all__ = [
     "PAUSE_KEY",
     "RUN_CLAIMS",
     "RUN_HOLD_SECONDS",
-    "RUN_LEASE_SECONDS",
     "cas_work_item_metadata",
     "paused_at",
     "write_pause",

@@ -1,8 +1,8 @@
 """The agent-run delegation of an admitted A2A run (ARBORA-A2A-R001.2.2).
 
 At admission Arbora records one ``agent_run`` delegation in the engine for the
-verified caller: the run's id, the operation set the run may use, and an expiry at
-the item's lease horizon. The WorkItem is submitted with ``metadata.delegation_id``
+verified caller: the run's id, the operation set the run may use, and the time when the
+run must end. The WorkItem is submitted with ``metadata.delegation_id``
 naming it. The engine holds the record, so a restart loses nothing and Arbora keeps
 no credential. A revoked, expired or no-longer-held delegation makes the engine
 refuse ``SubmitWorkItem`` and a named ``ClaimWorkItem`` with ``DELEGATION_INVALID``.
@@ -28,16 +28,12 @@ from arbora.core.work_item_errors import WorkItemBackendUnavailable
 
 logger = logging.getLogger(__name__)
 
-#: The service-only host scope that lets a host act under an engine delegation
-#: (MEDULLA-IDENTITY-R744).
-DELEGATE_SCOPE = "identity:delegate"
-
 __all__ = [
     "AGENT_RUN_KIND",
     "DELEGATION_INVALID",
     "DELEGATION_KEY",
+    "DELEGATION_ENDED",
     "EngineRunDelegations",
-    "RECLAIM_ATTEMPTS",
     "ResolvedRunDelegation",
     "RunDelegationRefused",
     "delegation_refused",
@@ -54,9 +50,8 @@ AGENT_RUN_KIND = "agent_run"
 DELEGATION_KEY = "delegation_id"
 #: The engine's refusal of a revoked, expired or no-longer-held delegation.
 DELEGATION_INVALID = "DELEGATION_INVALID"
-#: How many lease terms the delegation outlives: the item's lease horizon is the
-#: run lease times the reclaims one item may take.
-RECLAIM_ATTEMPTS = 3
+#: The time of the delegation is over; nobody took it back.
+DELEGATION_ENDED = "DELEGATION_ENDED"
 
 #: Sends one engine ``Identity`` op for the verified caller and answers its reply.
 IdentitySender = Callable[[Mapping[str, Any]], Awaitable[Any]]
@@ -119,11 +114,12 @@ class RunDelegationRefused(Exception):
 
 @dataclass(frozen=True, slots=True)
 class ResolvedRunDelegation:
-    """The delegation a reclaimed run acts under, proven to belong to its owner."""
+    """The delegation a reclaimed run works under, proven to belong to its owner."""
 
     delegation_id: str
     principal: str
     operations: tuple[str, ...]
+    expires_at_ms: int
 
 
 def owner_ref_of(tenant: str, principal: str) -> str:
@@ -193,6 +189,7 @@ async def resolve_run_delegation(
         delegation_id=delegation_id,
         principal=principal,
         operations=tuple(str(op) for op in record.get("operations") or ()),
+        expires_at_ms=_ends_at_ms(record),
     )
 
 
@@ -217,9 +214,21 @@ def delegation_reason(
         return "DELEGATION_REVOKED"
     if state.get("principal_active") is not True:
         return "PERSON_DISABLED"
-    if record.get("revoked_at") is not None or _text(state.get("standing")) != "active":
-        return "DELEGATION_REVOKED"
+    if ended := _ended(record, _text(state.get("standing"))):
+        return ended
     return None if state.get("holds_tool_scope") is True else "RIGHT_LOST"
+
+
+def _ends_at_ms(record: Mapping[str, Any]) -> int:
+    """When the delegation ends; a record without a time has ended."""
+    return int(record.get("expires_at") or 0)
+
+
+def _ended(record: Mapping[str, Any], standing: str) -> str | None:
+    """Whether the delegation was taken back, or its time is over."""
+    if record.get("revoked_at") is None and standing in ("active", "expired"):
+        return DELEGATION_ENDED if standing == "expired" else None
+    return "DELEGATION_REVOKED"
 
 
 #: The wait before a failed question about the person of a run is asked again.
@@ -356,18 +365,10 @@ class EngineRunDelegations:
         self,
         send: IdentitySender,
         *,
-        clock: Callable[[], float],
-        lease_s: float,
         read: DelegationStateReader | None = None,
     ) -> None:
         self._send = send
         self._read = read
-        self._clock = clock
-        self._horizon_ms = int(lease_s * RECLAIM_ATTEMPTS * 1000)
-
-    def expires_at_ms(self) -> int:
-        """The lease horizon of an item admitted now, on the injected clock."""
-        return int(self._clock() * 1000) + self._horizon_ms
 
     async def record(
         self,
@@ -377,11 +378,14 @@ class EngineRunDelegations:
         task_id: str,
         run_id: str,
         operations: Sequence[str],
+        ends_at: int,
         optional: Sequence[str] = (),
         within: Collection[str] = (),
         acting_as: Mapping[str, Any] | None = None,
     ) -> str:
         """Record the run's delegation and answer its id; refuse on the pinned release.
+
+        ``ends_at`` is when the run must end, in seconds.
 
         The delegation holds every scope of ``operations`` and as many of ``optional`` as
         the user's engine roles grant. Only the engine knows those roles and it stores
@@ -401,7 +405,9 @@ class EngineRunDelegations:
         run = (delegation_id, tenant, principal, run_id)
         token = ACTING_USER.set(acting_as)
         try:
-            await self._record_or_reuse(run, operations, optional, frozenset(within))
+            await self._record_or_reuse(
+                run, operations, optional, frozenset(within), ends_at
+            )
         finally:
             ACTING_USER.reset(token)
         return delegation_id
@@ -412,10 +418,11 @@ class EngineRunDelegations:
         operations: Sequence[str],
         optional: Sequence[str],
         within: frozenset[str],
+        ends_at: int,
     ) -> None:
         """Record the run's delegation, or accept the one an earlier try recorded."""
         try:
-            await self._record_widest(run, operations, optional)
+            await self._record_widest(run, operations, optional, ends_at)
         except A2ADelegationUnavailable as refusal:
             if refusal.reason != COLLISION or not await self._is_recorded(run, within):
                 raise
@@ -447,11 +454,15 @@ class EngineRunDelegations:
         )
 
     async def _record_widest(
-        self, run: tuple[str, ...], operations: Sequence[str], optional: Sequence[str]
+        self,
+        run: tuple[str, ...],
+        operations: Sequence[str],
+        optional: Sequence[str],
+        ends_at: int,
     ) -> None:
         """Record the widest set of scopes the engine grants, never less than ``operations``."""
         for extra in _widest_first(optional):
-            code = await self._attempt(*run, (*operations, *extra))
+            code = await self._attempt(*run, (*operations, *extra), ends_at)
             if code is None:
                 return
             if code != EXCEEDS_GRANTS:
@@ -476,6 +487,7 @@ class EngineRunDelegations:
         principal: str,
         run_id: str,
         operations: Sequence[str],
+        ends_at: int,
     ) -> None:
         await self._send(
             {
@@ -490,7 +502,7 @@ class EngineRunDelegations:
                         "kind": AGENT_RUN_KIND,
                         "run_id": run_id,
                         "operations": sorted(set(operations)),
-                        "expires_at": self.expires_at_ms(),
+                        "expires_at": ends_at * 1000,
                     },
                 },
             }
@@ -552,16 +564,10 @@ def engine_identity_sender(engine_provider: Callable[[], Any]) -> IdentitySender
 
 
 def engine_run_delegations(
-    engine_provider: Callable[[], Any],
-    *,
-    clock: Callable[[], float],
-    lease_s: float,
-    read: DelegationStateReader | None = None,
+    engine_provider: Callable[[], Any], *, read: DelegationStateReader | None = None
 ) -> EngineRunDelegations:
     """The delegation recorder over the engine's agent-run delegation kind."""
-    return EngineRunDelegations(
-        engine_identity_sender(engine_provider), clock=clock, lease_s=lease_s, read=read
-    )
+    return EngineRunDelegations(engine_identity_sender(engine_provider), read=read)
 
 
 def engine_process_reader(
@@ -611,15 +617,3 @@ async def _delegation_state(
     state = decode_get_delegation_record(answer)
     dump = getattr(state, "model_dump", None)
     return dump(mode="json") if callable(dump) else state
-
-
-def acting_session(session: Any, delegation: ResolvedRunDelegation) -> Any:
-    """The session a reclaimed run acts under: the host's, carrying the run's delegation.
-
-    The engine then runs every call of the run as the delegation's principal, the run's
-    owner (``MEDULLA-IDENTITY-R744``). A host session without the service-only
-    ``identity:delegate`` scope refuses: the run must not fall back to acting as the host.
-    """
-    if DELEGATE_SCOPE not in session.scopes:
-        raise RunDelegationRefused("host_scope")
-    return session.with_delegation(delegation.delegation_id)

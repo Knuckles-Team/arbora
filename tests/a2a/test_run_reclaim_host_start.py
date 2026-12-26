@@ -68,7 +68,7 @@ def test_started_service_ends_one_expired_item_from_the_engine_list(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     engine, store, checkpoints, clock = _world(monkeypatch)
-    who = session(frozenset({"kg:read", "kg:write", "identity:delegate"}))
+    who = session(frozenset({"kg:read", "kg:write"}))
     asked: list[int] = []
 
     def process_session() -> Any:
@@ -122,7 +122,7 @@ async def _ended_after_restart(
 ) -> list[dict[str, Any]]:
     """The artifacts of a run that died with its host and was ended by the next one."""
     engine, store, checkpoints, clock = _world(monkeypatch)
-    who = session(frozenset({"kg:read", "kg:write", "identity:delegate"}))
+    who = session(frozenset({"kg:read", "kg:write"}))
     with use_session(who):
         first = Host(engine, store, checkpoints, "write", clock)
         task_id = await _interrupted_run(first)

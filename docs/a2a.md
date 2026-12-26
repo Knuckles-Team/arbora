@@ -48,6 +48,15 @@ tenant and task owner.
   <li class="site-flow__step"><span class="site-flow__title">Record</span><span class="site-flow__body">RunTrace and tool-call provenance bind the result to the request.</span></li>
 </ol>
 
+## How long a run lasts
+
+The access token of the request starts a run. The run does not end with that token, nor with a
+sign-out on a device. It works for its person until it is done, and at most for the time that
+the operator allows (`ARBORA_RUN_MAX_LIFETIME_SECONDS`, four hours by default). Then it ends with
+the reason `DELEGATION_ENDED`. Before each step arbora checks the person and their rights again.
+The reasons `PERSON_DISABLED`, `RIGHT_LOST`, `DELEGATION_REVOKED` and `SESSIONS_ENDED` say what
+changed. The end of a run is always recorded.
+
 ## Reply persistence and bounds
 
 Reply artifacts contain at most 65,536 characters. Larger replies are unavailable

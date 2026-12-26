@@ -213,6 +213,7 @@
 
 ### Fixed
 
+- An agent run no longer ends when the access token of its person ends, nor when that person signs out on a device. It works until it is done, for at most `ARBORA_RUN_MAX_LIFETIME_SECONDS`. A disabled person, a withdrawn delegation or a lost right still ends it at its next step, and the end is always recorded.
 - An agent from a connector's template starts. Arbora did not allow itself two of the questions that the start needs, and answered "try again later". A question that arbora stops itself is now reported as a fault of arbora.
 - A run comes back by itself after a connection that could not be opened. Before, it took such a stop for an answer of the connector.
 - The search for tools for a job loads and names only tools that the person may see. Before, one tool beyond them made the whole load fail and named it.

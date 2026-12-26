@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import time
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -121,7 +120,6 @@ def build_a2a_service(
     ``streaming`` because this function wires it (ARBORA-A2A-R014).
     """
     from arbora.security.people import directory_people
-    from arbora.work_items import RUN_LEASE_SECONDS
 
     from .engine_principal import EnginePrincipals
     from .run_delegation import (
@@ -135,12 +133,7 @@ def build_a2a_service(
     authority = WorkItemA2AAuthority(
         engine_provider,
         # PIN-LAG: None until the installed engine serves agent-run delegations.
-        delegations=engine_run_delegations(
-            engine_provider,
-            clock=time.time,
-            lease_s=RUN_LEASE_SECONDS,
-            read=process_reader,
-        ),
+        delegations=engine_run_delegations(engine_provider, read=process_reader),
         principals=(
             EnginePrincipals(directory_people(config).linked)
             if config.auth_jwt_issuer and identity_broker is not None

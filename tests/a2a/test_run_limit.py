@@ -107,7 +107,10 @@ def test_a_repeated_message_does_not_count_and_a_refused_one_records_nothing(
         scopes={"kg:read", "kg:write"},
         require_scope=lambda _scope: None,
         actor=SimpleNamespace(
-            actor_id="s", actor_type=ActorType.HUMAN, authority_mode="verified"
+            actor_id="s",
+            actor_type=ActorType.HUMAN,
+            authority_mode="verified",
+            credential_lease=None,
         ),
         engine_verified_context=lambda: {
             "principal": "s",

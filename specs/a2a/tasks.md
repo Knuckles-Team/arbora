@@ -93,7 +93,7 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [ ] T076 ARBORA-A2A-R025 Admit anonymous chat under the text-only constraint
 - [ ] T083 ARBORA-A2A-R026 Refuse a model task plan that breaks the plan model with a typed code
 - [ ] T085 ARBORA-A2A-R001.2.1 Durable event cursor and run-event publisher
-- [ ] T087 ARBORA-A2A-R001.2.2.1 A reclaimed run acts as its owner through the delegation claim
+- [x] T087 ARBORA-A2A-R001.2.2.1 A run works under its delegation from its first step to its last
 - [ ] T095 [US1] ARBORA-A2A-R001.2.2.3 One caller starts a bounded number of runs per day
 - [x] T097 [US1] ARBORA-A2A-R001.2.2.4 A run that a restart cut off ends and says so
 - [x] T091 ARBORA-A2A-R001.3.1 Fork a conversation from an earlier own user turn

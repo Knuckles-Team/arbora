@@ -23,9 +23,7 @@ from tests.security._signed_in import DECIDING, approver
 
 pytestmark = pytest.mark.spec("ARBORA-IDENTITY-R004.1")
 
-SCOPES = frozenset({"kg:read", "kg:write", "identity:delegate"}) | (
-    DECIDING & approver().scopes
-)
+SCOPES = frozenset({"kg:read", "kg:write"}) | (DECIDING & approver().scopes)
 
 
 def test_the_first_attempt_of_an_agent_run_decides_nothing(
@@ -49,5 +47,5 @@ def test_a_run_that_is_taken_up_again_decides_nothing(
 ) -> None:
     out = _reclaim_after_expiry(monkeypatch, lambda *_: None, scopes=SCOPES)
     (seen,) = out["sessions"]
-    assert seen.delegation_id is not None
+    assert seen.scopes
     assert SCOPES - seen.scopes == DECIDING & SCOPES

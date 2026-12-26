@@ -440,6 +440,14 @@ cookie is worth nothing. It also ends every access token that the person got bef
 devices and tools fetch new ones by themselves. Agents that the person started go on; cancel a
 run to stop it.
 
+**Runs of agents.** A sign-in starts a run, and the run does not need it afterwards. It goes on
+when the access token ends or when the person signs out on a device. Before each step arbora asks
+again what the person may do. When you disable the person, take a right away or, as an administrator, end
+all of the person's sessions, the next step is refused and the run ends with that reason. An approval always needs a
+person who is signed in at that moment. A run ends after `ARBORA_RUN_MAX_LIFETIME_SECONDS`, four
+hours unless you change it. A run that waits for its person then goes on waiting, and its next
+step is refused.
+
 Earlier tokens end as well when a person is locked out or loses a role, and such a token then
 never brings the role back. Take the role away at the provider too: a token from after the change brings it back
 when the provider still states it. Who signs in during the first 30 seconds after losing a role

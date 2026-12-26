@@ -26,6 +26,7 @@ from arbora.core.run_end import RunEnd, RunEnded
 from arbora.work_items import RUN_HOLD_SECONDS as _RUN_HOLD_SECONDS
 from arbora.work_items import RequestedOutcome
 
+from .run_session import owner_session, run_ends_at, working_session, works_in
 from .run_stop import RunStops
 
 _TERMINAL = frozenset({"succeeded", "failed", "cancelled", "dead_letter"})
@@ -53,19 +54,6 @@ def _delegated_tools(
         for tool in checked
         if tool in TOOL_REQUIRED_SCOPES and TOOL_REQUIRED_SCOPES[tool] <= granted
     )
-
-
-def _acting_scope(session: Any, acting_session: Any) -> tuple[Any, Any]:
-    """The session a run executes under and the scope that binds it.
-
-    A reclaimed run carries the host session with its delegation; any other run keeps
-    the session it was admitted under. Either has lost what decides an approval, so it is
-    bound here: the engine refuses a session that differs from the ambient one.
-    """
-    from arbora.security.run_rights import run_session
-
-    acting = session if acting_session is None else acting_session
-    return acting, run_session(acting)
 
 
 def _refusal_reason(failed: Exception) -> str | None:
@@ -171,6 +159,29 @@ async def _given_up(observer: Any, reason: str) -> None:
         logger.warning("the streamed text of a run is not replaced", exc_info=True)
 
 
+#: The waits before the end of a run is written again, all within its hold.
+_WRITE_AGAIN_S = (1.0, 5.0)
+
+
+async def _stored(write: _Callable[[], Any]) -> Any:
+    """Write the end of a run; a write that found no answer is made again.
+
+    A refusal is final. If no write lands, the hold of the run passes and arbora ends it
+    (ARBORA-A2A-R001.2.2.4).
+    """
+    from .run_worker import RunWorkerRefused
+
+    for wait in _WRITE_AGAIN_S:
+        try:
+            return await asyncio.to_thread(write)
+        except RunWorkerRefused:
+            raise
+        except Exception:
+            logger.warning("the end of a run was not stored yet", exc_info=True)
+            await asyncio.sleep(wait)
+    return await asyncio.to_thread(write)
+
+
 class _Attempt(NamedTuple):
     """What one agent attempt produced: its outcome, refs, usage and reply."""
 
@@ -213,7 +224,8 @@ class RunLifecycle:
         clock: _Callable[[], Any],
         delegation_reader: _Callable[[], Any],
         standing_reader: _Callable[[], Any],
-        sessions_ended: _Callable[[str, int], Any],
+        people: Any,
+        seconds: float,
         events: _Callable[[], Any],
         held_output_graph: _Callable[[], Any],
         held_output_source: _Callable[[], Any],
@@ -232,7 +244,10 @@ class RunLifecycle:
         self._get_clock = clock
         self._get_delegation_reader = delegation_reader
         self._get_standing_reader = standing_reader
-        self._sessions_ended = sessions_ended
+        #: The engine's directory of people; it is asked by a person's id alone.
+        self._people = people
+        #: How long the delegation of a run lasts, unless the run is part of another.
+        self.seconds = seconds
         self._get_events = events
         self._get_held_output_graph = held_output_graph
         self._get_held_output_source = held_output_source
@@ -293,14 +308,10 @@ class RunLifecycle:
         media: dict[str, Any] | None = None,
         observer: Any = None,
         delegated_operations: tuple[str, ...] | None = None,
-        acting_session: Any = None,
     ) -> Any:
-        """Execute only inside the host's revocable native owner scope.
-
-        A reclaimed run passes ``acting_session``: the host session carrying the run's
-        delegation, so every engine call of the run is made as the run's owner.
-        """
+        """Execute only inside the host's revocable native owner scope."""
         from arbora.api.contracts.agent_control_contracts import AgentExecutionRequest
+        from arbora.security.run_rights import run_session as scope_of
         from arbora.security.run_rights import without_approvals
 
         if (
@@ -309,9 +320,9 @@ class RunLifecycle:
         ):
             raise RuntimeError("UPGRADE_REQUIRED: hosted task-plan invocation")
         # The run's claim, stream and tools hold no scope that decides approvals.
-        run_session, acting_scope = _acting_scope(
-            without_approvals(session), without_approvals(acting_session)
-        )
+        # The engine refuses a session that differs from the bound one, so it is bound too.
+        run_session = without_approvals(session)
+        acting_scope = scope_of(run_session)
         subset, checked = await self._admitted(
             work_engine, item_id, agent_name, run_session
         )
@@ -454,28 +465,42 @@ class RunLifecycle:
         Arbora's process claims a person's run, and the engine compares the submitter it
         recorded (ARBORA-OPS-R021.4.5.1.2.1). A refused claim ends the task at once with
         the reason. No claim without a refusal means that another worker holds the run.
+
+        The person's token ends here: from the claim to the stored end the run works in
+        its own session (ARBORA-A2A-R001.2.2.1).
         """
-        claim = await self._claim_or_end(
-            work_engine,
+        with works_in(self._own_session(session, run_id, task_id), session) as own:
+            claim = await self._claim_or_end(
+                work_engine,
+                own,
+                item_id,
+                run_id,
+                task_id=task_id,
+                context_id=context_id,
+            )
+            if claim is None:
+                return None
+            return await self._run_claimed(
+                work_engine,
+                claim,
+                item_id=item_id,
+                session=own,
+                agent_name=agent_name,
+                task=task,
+                task_id=task_id,
+                context_id=context_id,
+                run_id=run_id,
+                media=media,
+            )
+
+    def _own_session(self, session: Any, run_id: str | None, task_id: str) -> Any:
+        """The session of a run that ``session`` started a moment ago."""
+        now = self._get_clock()()
+        return working_session(
             session,
-            item_id,
-            run_id,
-            task_id=task_id,
-            context_id=context_id,
-        )
-        if claim is None:
-            return None
-        return await self._run_claimed(
-            work_engine,
-            claim,
-            item_id=item_id,
-            session=session,
-            agent_name=agent_name,
-            task=task,
-            task_id=task_id,
-            context_id=context_id,
-            run_id=run_id,
-            media=media,
+            run_id=run_id or task_id,
+            ends_at=run_ends_at(session, now=now, seconds=self.seconds),
+            rights_of=self._people.rights,
         )
 
     async def _worker_of_caller(
@@ -498,7 +523,9 @@ class RunLifecycle:
             self._get_standing_reader(),
             tenant=tenant,
             run_id=run_id,
-            sessions_ended=lambda principal: self._sessions_ended(principal, *accepted),
+            sessions_ended=lambda principal: self._people.sessions_ended(
+                principal, *accepted
+            ),
         )
 
         def standing(principal: str) -> str | None:
@@ -672,13 +699,13 @@ class RunLifecycle:
         event log continues from the committed ``event_seq``: the ``working``
         event of the first attempt is not published again.
 
-        The run acts under its own ``agent_run`` delegation (``delegation_id`` of the
-        claim), not the host's process session: the delegation's principal must be
-        the run's owner, and the run's tools are bounded by the delegation's
-        operations. A foreign, absent, revoked or expired delegation raises
+        The run works under its own ``agent_run`` delegation (``delegation_id`` of the
+        claim), as from its start and never as the host: the delegation's principal must
+        be the run's owner, and the run's rights and tools are bounded by the
+        delegation's operations. A foreign, absent, revoked or expired delegation raises
         ``RunDelegationRefused`` before any step runs.
         """
-        from .run_delegation import acting_session, resolve_run_delegation
+        from .run_delegation import resolve_run_delegation
 
         delegation = await resolve_run_delegation(
             item,
@@ -686,26 +713,33 @@ class RunLifecycle:
             read=self._get_delegation_reader(),
             tenant=str(session.tenant),
         )
-        acting = acting_session(session, delegation)
         metadata = item["metadata"]
         item_id = str(item["work_item_id"])
         route = metadata.get("a2a_route") or {}
         agent_name = str(route.get("agent_name") or route.get("agentName") or "")
         task_id = item_id.removeprefix(_WORK_ITEM_PREFIX)
-        return await self._run_claimed(
-            work_engine,
-            claim,
-            item_id=item_id,
-            session=session,
-            agent_name=agent_name,
-            task=str(metadata.get("description") or ""),
-            task_id=task_id,
-            context_id=str(metadata.get("a2a_context_id") or ""),
-            run_id=str(metadata.get("a2a_run_id") or task_id),
-            resumed=True,
-            delegated_operations=delegation.operations,
-            acting_session=acting,
+        run_id = str(metadata.get("a2a_run_id") or task_id)
+        owner = owner_session(
+            session,
+            delegation,
+            await self._people.standing(delegation.principal),
+            run_id=run_id,
+            ends_at=delegation.expires_at_ms // 1000,
         )
+        with works_in(owner, session):
+            return await self._run_claimed(
+                work_engine,
+                claim,
+                item_id=item_id,
+                session=owner,
+                agent_name=agent_name,
+                task=str(metadata.get("description") or ""),
+                task_id=task_id,
+                context_id=str(metadata.get("a2a_context_id") or ""),
+                run_id=run_id,
+                resumed=True,
+                delegated_operations=delegation.operations,
+            )
 
     async def _run_claimed(
         self,
@@ -722,7 +756,6 @@ class RunLifecycle:
         media: dict[str, Any] | None = None,
         resumed: bool = False,
         delegated_operations: tuple[str, ...] | None = None,
-        acting_session: Any = None,
     ) -> dict[str, int] | None:
         """Run the agent under a lease already held and commit its outcome."""
         from .run_worker import worker_of
@@ -742,7 +775,6 @@ class RunLifecycle:
                 media=media,
                 resumed=resumed,
                 delegated_operations=delegated_operations,
-                acting_session=acting_session,
             )
 
     async def _work(
@@ -788,7 +820,7 @@ class RunLifecycle:
             logger.warning("A2A run %s lost its lease and stopped here", item_id)
             return attempt.usage
         own = run_id or task_id
-        await self._publish_outcome(
+        attempt = await self._published(
             item_id,
             claim,
             observer,
@@ -810,6 +842,26 @@ class RunLifecycle:
             completion_kwargs=self._completion_kwargs(attempt.usage, own),
         )
         return attempt.usage
+
+    async def _published(
+        self, item_id: str, claim: Any, observer: Any, attempt: _Attempt, **run: Any
+    ) -> _Attempt:
+        """Write the last events; the attempt whose end is stored after them.
+
+        The end is stored also when they can not be written: a run without its last event
+        can be read, and one that stays open can not. Whoever lost the run writes nothing.
+        """
+        from .event_log import A2AEventFenceLost
+
+        try:
+            await self._publish_outcome(item_id, claim, observer, attempt, **run)
+        except A2AEventFenceLost:
+            raise
+        except Exception:
+            logger.warning("A2A run %s has no last event", item_id, exc_info=True)
+            if attempt.outcome == "succeeded":  # its answer reached nobody
+                return _refused_attempt(RunEnd.RUN_FAILED, attempt.usage)
+        return attempt
 
     async def _publish_working(
         self, item_id: str, claim: dict[str, Any], *, task_id: str, context_id: str
@@ -959,7 +1011,6 @@ class RunLifecycle:
         run_id: str | None,
         media: dict[str, Any] | None,
         delegated_operations: tuple[str, ...] | None,
-        acting_session: Any,
     ) -> _Attempt:
         """Run the agent once; a failed run is a failed attempt, never an exception."""
         try:
@@ -976,7 +1027,6 @@ class RunLifecycle:
                 media=media,
                 observer=observer,
                 delegated_operations=delegated_operations,
-                acting_session=acting_session,
             )
             if result.run_id != (run_id or task_id):
                 raise RuntimeError("agent result does not belong to this A2A turn")
@@ -1070,15 +1120,17 @@ class RunLifecycle:
         failure: str | None = None
         status: str
         try:
-            status = await asyncio.to_thread(
-                work_items.commit_result,
-                work_engine,
-                item_id,
-                claim,
-                outcome=outcome,
-                result_ref=result_ref,
-                error_ref=error_ref,
-                **completion_kwargs,
+            status = await _stored(
+                partial(
+                    work_items.commit_result,
+                    work_engine,
+                    item_id,
+                    claim,
+                    outcome=outcome,
+                    result_ref=result_ref,
+                    error_ref=error_ref,
+                    **completion_kwargs,
+                )
             )
         except Exception as exc:  # the failed edge is the answer
             if outcome != "succeeded":
@@ -1103,16 +1155,18 @@ class RunLifecycle:
             final=True,
             failure=failure,
         )
-        await asyncio.to_thread(
-            work_items.commit_result,
-            work_engine,
-            item_id,
-            claim,
-            outcome="failed",
-            error_ref=persistence_reference(
-                "error", "CommitFailed", namespace="arbora-a2a"
-            ),
-            **completion_kwargs,
+        await _stored(
+            partial(
+                work_items.commit_result,
+                work_engine,
+                item_id,
+                claim,
+                outcome="failed",
+                error_ref=persistence_reference(
+                    "error", "CommitFailed", namespace="arbora-a2a"
+                ),
+                **completion_kwargs,
+            )
         )
         if self._get_events() is not None:
             self._get_events().notify(item_id)

@@ -787,6 +787,11 @@ class DirectoryPeople:
         """
         return await self._current(principal)
 
+    async def rights(self, principal: str) -> frozenset[str]:
+        """Every role and right that the person holds now, whatever they signed in with."""
+        person = await self.standing(principal)
+        return frozenset((*person.roles, *person.scopes))
+
     async def standing_since(self, principal: str, started: int) -> Any:
         """:meth:`standing` for work that began at ``started``, with one read.
 
@@ -983,6 +988,10 @@ class PeopleSlot:
     async def standing(self, principal: str) -> Any:
         """:meth:`DirectoryPeople.standing`, or ``None`` without a directory."""
         return None if self._people is None else await self._people.standing(principal)
+
+    async def rights(self, principal: str) -> frozenset[str]:
+        """:meth:`DirectoryPeople.rights`; refused without a directory."""
+        return await self.directory().rights(principal)
 
     async def standing_since(self, principal: str, started: int) -> Any:
         """:meth:`DirectoryPeople.standing_since`, or ``None`` without a directory."""

@@ -56,6 +56,7 @@ from .run_lifecycle import (
 )
 from .run_limit import RunLimit
 from .run_questions import open_questions
+from .run_session import run_seconds
 from .task_projection import (
     _STATE_MAP,
     TaskProjection,
@@ -333,7 +334,8 @@ class WorkItemA2AAuthority:
             clock=lambda: self.clock,
             delegation_reader=lambda: self.delegation_reader,
             standing_reader=lambda: self.standing_reader,
-            sessions_ended=directory_people(config).sessions_ended,
+            people=directory_people(config),
+            seconds=run_seconds(config),
             events=lambda: self.events,
             held_output_graph=lambda: self.held_output_graph,
             held_output_source=lambda: self.held_output_source,
@@ -679,6 +681,7 @@ class WorkItemA2AAuthority:
             owner_ref_of,
             run_delegation_id,
         )
+        from .run_session import run_ends_at
 
         existing = await asyncio.to_thread(
             self._admitted_item, work_engine, session, task_id
@@ -694,6 +697,9 @@ class WorkItemA2AAuthority:
                 # Scopes, never operation ids: what a run needs and the scopes of its
                 # tools that the token carries. The engine bounds them by the user's role.
                 operations=needed_scopes(session),
+                ends_at=run_ends_at(
+                    session, now=self.clock(), seconds=self.runs.seconds
+                ),
                 optional=offered_tool_scopes(session, tools),
                 within=granted_scopes(session),
                 acting_as=acting_context(session, principal),

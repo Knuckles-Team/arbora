@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import time
 import uuid
 from typing import Any
 
@@ -79,8 +78,9 @@ async def _record_only(runtime: Runtime, run_id: str, like: dict[str, Any]) -> N
                 await send_identity(client, {"op": dict(op)}, CONTROL_GRAPH)
             )
 
-    first_try = EngineRunDelegations(send, clock=time.time, lease_s=300)
-    ids: dict[str, Any] = {"task_id": run_id, "run_id": run_id}
+    first_try = EngineRunDelegations(send)
+    ends_at = like["expires_at"] // 1000
+    ids: dict[str, Any] = {"task_id": run_id, "run_id": run_id, "ends_at": ends_at}
     await first_try.record(tenant=TENANT, principal=who, operations=operations, **ids)
 
 

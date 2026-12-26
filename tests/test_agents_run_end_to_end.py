@@ -565,7 +565,7 @@ async def test_foreign_run_result_never_projects_usage(
     usage = await authority.runs._run(
         object(),
         item_id="native-item",
-        session=object(),
+        session=session(frozenset({"kg:read"})),
         agent_name="helper",
         task="hello",
         task_id="task",
