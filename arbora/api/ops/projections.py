@@ -16,6 +16,7 @@ from pydantic import Field
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import FrozenState, Params, bound_service
+from arbora.api.ops.engine_calls import unavailable_until
 from arbora.api.registry import OpSpec
 
 _METHOD = "SchemaProjections"
@@ -119,8 +120,9 @@ async def handle_query_projections(
     )
     listed = await reader.list(context)
     if not listed:
-        raise OperationRefused(
-            "UNAVAILABLE", {"reason": "no data source is mapped to a table yet"}
+        raise unavailable_until(
+            "no data source is mapped to a table yet",
+            "connect a data source and map its tables, then ask again",
         )
     grants = context.caller.effective_scopes
     covered = tuple(item for item in listed if scope_covers(grants, item))

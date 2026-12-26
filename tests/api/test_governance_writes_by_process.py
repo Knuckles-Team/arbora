@@ -375,7 +375,6 @@ ON_THE_OWN_TENANT = {
     "approvals.step.report",
     "decide.commit",
     "harness.evolution.adopt",
-    "maintenance.paper_shortfall.run",
     "order.proposal.confirm",
 }
 

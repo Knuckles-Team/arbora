@@ -175,7 +175,7 @@ def test_a_push_method_finds_no_task_under_a_text_that_can_be_no_id(verb: str) -
 
         def __getattr__(self, _name: str) -> Any:
             def refuse(*_: Any) -> Any:
-                raise A2ATaskIdInvalid("A2A task id is invalid")
+                raise A2ATaskIdInvalid
 
             return refuse
 

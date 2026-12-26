@@ -17,7 +17,7 @@ from arbora.api.domain.fleet.fleet_tool_call import capability_providers
 from arbora.api.errors import FleetRefusal
 from arbora.api.invoke.inner_calls import NestedCall, approved_inner, nested_key
 from arbora.api.invoke.pipeline import OperationRefused, invoke
-from arbora.api.ops.engine_calls import unavailable
+from arbora.api.ops.engine_calls import unavailable, unavailable_until
 from arbora.api.registry import Confirm, Effect, OpSpec, Surface
 from arbora.core.capability_binding import Binding
 from arbora.core.claims import claim_values, params_digest
@@ -26,6 +26,7 @@ from arbora.security.operation_result import OpError, OpResult
 logger = logging.getLogger(__name__)
 
 NOT_CONNECTED = "no connected server offers this tool"
+_CONNECT_ONE = "connect a server that offers it, then ask again"
 
 
 async def invoke_capability(
@@ -74,11 +75,11 @@ async def connector_answer(context: Any, call: Mapping[str, Any]) -> Any:
     except OperationRefused as refused:
         if refused.code != "UNKNOWN_TOOL":
             raise
-        raise unavailable(NOT_CONNECTED) from None
+        raise unavailable_until(NOT_CONNECTED, _CONNECT_ONE) from None
     value = reply.get("value", reply) if isinstance(reply, Mapping) else reply
     if isinstance(value, Mapping) and set(value) == {"error"}:
         # The fleet has no such server or tool: refuse, never fabricate an answer.
-        raise unavailable(NOT_CONNECTED)
+        raise unavailable_until(NOT_CONNECTED, _CONNECT_ONE)
     return value
 
 

@@ -142,9 +142,14 @@ class EngineCapacityLeases:
         )
         return {"lease": _one_lease(answer, "the revoke"), "queue_position": None}
 
-    async def status(
-        self, context: Any, *, tenant: str, lease_id: str
-    ) -> dict[str, Any]:
+    async def _status(
+        self,
+        context: Any,
+        tenant: str,
+        *,
+        cell_id: str | None = None,
+        lease_id: str | None = None,
+    ) -> Mapping[str, Any]:
         answer = await engine_send_as_process(
             context,
             "CapacityStatus",
@@ -152,7 +157,7 @@ class EngineCapacityLeases:
                 "request": {
                     "schema_version": SCHEMA_VERSION,
                     "tenant_ref": tenant,
-                    "cell_id": None,
+                    "cell_id": cell_id,
                     "lease_id": lease_id,
                     "max_count": _STATUS_PAGE,
                     "cursor": None,
@@ -160,7 +165,16 @@ class EngineCapacityLeases:
             },
             scope="capacity:read",
         )
-        leases = answer.get("leases") if isinstance(answer, Mapping) else None
+        return answer if isinstance(answer, Mapping) else {}
+
+    async def has_cell(self, context: Any, *, tenant: str, cell_id: str) -> bool:
+        return bool((await self._status(context, tenant, cell_id=cell_id)).get("cells"))
+
+    async def status(
+        self, context: Any, *, tenant: str, lease_id: str
+    ) -> dict[str, Any]:
+        answer = await self._status(context, tenant, lease_id=lease_id)
+        leases = answer.get("leases")
         if not isinstance(leases, list) or not leases:
             # A foreign lease answers exactly like an absent one.
             raise OperationRefused("NOT_FOUND", {"resource": "lease"})

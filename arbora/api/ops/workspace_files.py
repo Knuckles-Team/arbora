@@ -25,6 +25,7 @@ from pydantic import Field
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_read_op, build_write_op
+from arbora.api.ops.engine_calls import unavailable_until
 from arbora.api.ops.knowledge import EngineReply
 from arbora.api.registry import Effect, OpSpec, Verb
 from arbora.core.environment import read_env
@@ -61,8 +62,9 @@ def configured_root() -> Path:
 
     raw = str(read_env("ARBORA_WORKSPACE_ROOT") or "").strip()
     if not raw:
-        raise OperationRefused(
-            "UNAVAILABLE", {"reason": "the workspace root is not configured"}
+        raise unavailable_until(
+            "the workspace root is not configured",
+            "set ARBORA_WORKSPACE_ROOT to the folder of the workspace",
         )
     return Path(raw).resolve()
 

@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from arbora.api.invoke.pipeline import OperationRefused
+from arbora.api.ops.engine_calls import unavailable_until
 from arbora.api.ops.nested_invoke import invoke_registered
 
 
@@ -33,8 +34,9 @@ class FleetIncidentSource:
         server = getattr(config, "incident_source_server", None)
         tool = getattr(config, "incident_source_tool", None)
         if not server or not tool:
-            raise OperationRefused(
-                "UNAVAILABLE", {"reason": "no incident source is configured"}
+            raise unavailable_until(
+                "no incident source is configured",
+                "set INCIDENT_SOURCE_SERVER and INCIDENT_SOURCE_TOOL to a connected server",
             )
         arguments = {
             key: value

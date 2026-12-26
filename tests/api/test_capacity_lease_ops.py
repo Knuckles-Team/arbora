@@ -207,6 +207,16 @@ def test_a_step_on_a_lease_that_does_not_exist_says_so(loopback: Loopback) -> No
         assert reply.json()["error"]["code"] == "NOT_FOUND", reply.text
 
 
+@pytest.mark.spec("ARBORA-CAPACITY-R754.2")
+def test_a_request_for_a_cell_that_does_not_exist_says_so(loopback: Loopback) -> None:
+    acquire = next(v for v in VECTORS["methods"] if v["name"] == "AcquireCapacity")
+    fault = EngineRefusal("INTERNAL")
+    for cells, code in (([], "NOT_FOUND"), ([{"cell_id": "a"}], "INTERNAL")):
+        _serve(loopback, {"AcquireCapacity": fault, "CapacityStatus": {"cells": cells}})
+        reply = _call(loopback, acquire)
+        assert reply.json()["error"]["code"] == code, reply.text
+
+
 def _lease_of(principal: str) -> dict[str, Any]:
     status = next(v for v in VECTORS["methods"] if v["name"] == "CapacityStatus")
     reply = json.loads(json.dumps(status["reply"]))
@@ -270,3 +280,14 @@ def test_the_steps_of_a_worker_are_not_offered_to_a_person(loopback: Loopback) -
     reply = _call(loopback, renew)
     assert reply.json()["error"]["code"] == "PRINCIPAL_NOT_ALLOWED"
     assert loopback.engine_calls == []
+
+
+@pytest.mark.spec("ARBORA-OPS-R931")
+def test_the_offered_priorities_are_those_of_the_engine() -> None:
+    from typing import get_args
+
+    from medulla.generated._shared import LeasePriority
+
+    from arbora.api.contracts import capacity_lease as contract
+
+    assert set(get_args(contract.LeasePriority)) == {p.value for p in LeasePriority}

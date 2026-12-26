@@ -60,11 +60,26 @@ async def handle_capacity_lease_request(
 ) -> dict[str, Any]:
     owner, tenant = _holder(context)
     leases = port_of(context, "capacity_leases")
-    return {
-        "value": await leases.request(
-            context, owner=owner, tenant=tenant, params=params
+    async with _of_a_known_cell(context, tenant, params["cell_id"]):
+        value = await leases.request(context, owner=owner, tenant=tenant, params=params)
+    return {"value": value}
+
+
+@asynccontextmanager
+async def _of_a_known_cell(
+    context: Any, tenant: str, cell_id: str
+) -> AsyncIterator[None]:
+    """A request for a cell that does not exist is ``NOT_FOUND``; the engine names it not."""
+    leases = port_of(context, "capacity_leases")
+    try:
+        yield
+    except EngineRefusal as refused:
+        known = refused.code != "INTERNAL" or await leases.has_cell(
+            context, tenant=tenant, cell_id=cell_id
         )
-    }
+        if known:
+            raise
+        raise OperationRefused("NOT_FOUND", {"resource": "cell"}) from None
 
 
 @asynccontextmanager

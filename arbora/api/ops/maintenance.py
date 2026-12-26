@@ -45,6 +45,7 @@ from arbora.api.registry import (
     SubjectSource,
     Verb,
 )
+from arbora.api.registry.offer import not_offered
 from arbora.security.material_policy import policy_proof
 
 SCOPE = "agent:decision-write"
@@ -182,6 +183,7 @@ async def _admitted_cost(
     return cost
 
 
+@not_offered("ARBORA-OPS-R918.92")
 async def handle_paper_shortfall_run(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:

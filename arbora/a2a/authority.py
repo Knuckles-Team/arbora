@@ -445,9 +445,9 @@ class WorkItemA2AAuthority:
                 return task_id
         suffix = task_id.removeprefix(TASK_PREFIX)
         if not task_id.startswith(TASK_PREFIX) or len(suffix) != 64:
-            raise A2ATaskIdInvalid("A2A task id is invalid")
+            raise A2ATaskIdInvalid
         if any(character not in "0123456789abcdef" for character in suffix):
-            raise A2ATaskIdInvalid("A2A task id is invalid")
+            raise A2ATaskIdInvalid
         return f"{_WORK_ITEM_PREFIX}{task_id}"
 
     @staticmethod

@@ -45,33 +45,6 @@ tasks:
     op: access_request.decide
     params_match: {}
   budget: 4
-- id: artifact-create
-  area: records
-  family: artifact.create
-  prompt: 'Create one live artifact. For example: create an artifact.'
-  expect:
-    kind: op_call
-    op: artifact.create
-    params_match: {}
-  budget: 4
-- id: artifact-get
-  area: records
-  family: artifact.get
-  prompt: 'Read one live artifact. For example: show this artifact.'
-  expect:
-    kind: op_call
-    op: artifact.get
-    params_match: {}
-  budget: 3
-- id: artifact-refresh
-  area: records
-  family: artifact.refresh
-  prompt: 'Refresh one live artifact from its source. For example: refresh this artifact.'
-  expect:
-    kind: op_call
-    op: artifact.refresh
-    params_match: {}
-  budget: 4
 - id: audit-operator
   area: records
   family: audit.operator
@@ -147,16 +120,6 @@ tasks:
   expect:
     kind: op_call
     op: finance.guide.get
-    params_match: {}
-  budget: 3
-- id: finance-import
-  area: records
-  family: finance.import
-  prompt: 'Preview a CSV import: mapping and row problems, nothing written. For example: preview this
-    brokerage export.'
-  expect:
-    kind: op_call
-    op: finance.import.preview
     params_match: {}
   budget: 3
 - id: finance-receipts

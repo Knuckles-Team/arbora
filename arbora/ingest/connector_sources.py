@@ -15,6 +15,7 @@ import asyncio
 import hashlib
 import inspect
 import logging
+import time
 import uuid
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
@@ -112,6 +113,10 @@ _SEAM_TIMEOUT_S = 60.0
 _READS_AT_ONCE = 8
 #: The most checkpoints in one answer of the engine, which also bounds its bytes.
 _CHECKPOINT_PAGE = 1000
+
+#: The states of a checkpoint after a sync, also after one that failed.
+_ENDED = frozenset({"completed", "partial", "failed"})
+_ENDED_AT = "ended_at_ms"
 
 logger = logging.getLogger(__name__)
 
@@ -292,6 +297,19 @@ async def _still_allowed(caller: Any) -> None:
         raise SourceSyncError("rights_withdrawn", reason) from None
 
 
+def _dated(state: SourceCheckpointState) -> SourceCheckpointState:
+    """The state with the time at which its sync ended; as it is while a sync works."""
+    if state.state not in _ENDED:
+        return state
+    ended = {**(state.last_report or {}), _ENDED_AT: int(time.time() * 1000)}
+    return state.model_copy(update={"last_report": ended})
+
+
+def _ended_at(state: SourceCheckpointState) -> int | None:
+    """When the last sync ended; ``None`` before the first one."""
+    return (state.last_report or {}).get(_ENDED_AT)
+
+
 class _HostCheckpoints(KvSourceCheckpoints):
     """Source checkpoints in the key space of the host, where nobody else reads or writes.
 
@@ -315,7 +333,7 @@ class _HostCheckpoints(KvSourceCheckpoints):
 
     async def store(self, state: Any, version: int) -> int:
         with self._as_host():
-            return await super().store(state, version)
+            return await super().store(_dated(state), version)
 
     async def held(self) -> dict[str, bytes]:
         """Every stored checkpoint by its key, in the fewest answers of the engine."""
@@ -614,6 +632,7 @@ class ConnectorIngestRunner:
             sync_reason=(state.last_report or {}).get("reason"),
             sync_engine_code=(state.last_report or {}).get("engine_code"),
             connector_state=connection,
+            synced_at_ms=_ended_at(state),
         )
 
     async def list_sources(

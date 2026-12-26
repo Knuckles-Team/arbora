@@ -16,7 +16,7 @@ from pydantic import Field, ValidationError
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import _common
-from arbora.api.ops.engine_calls import engine_send, unavailable
+from arbora.api.ops.engine_calls import engine_send, unavailable, unavailable_until
 from arbora.api.registry import OpSpec
 
 DOMAINS = ("human-resources", "legal", "medical", "government")
@@ -66,7 +66,10 @@ async def read_domain_pack(
         raise OperationRefused("TENANT_DENIED", {})
     head = pack.get("head") if isinstance(pack, Mapping) else None
     if not isinstance(head, Mapping):
-        raise unavailable("the engine holds no head for this domain pack")
+        raise unavailable_until(
+            "the engine holds no head for this domain pack",
+            "load the pack of this domain and version, then ask again",
+        )
     inspected = await engine_send(context, "OntologyInspect", {"source_ids": [name]})
     verdict = await engine_send(context, "ShaclValidate", {"shapes": name})
     try:

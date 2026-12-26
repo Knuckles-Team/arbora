@@ -167,7 +167,7 @@ def test_first_attach_after_index_holds_the_code_line_and_a_repeat_does_not(
         return None
 
     def code_navigation(params: dict[str, Any], principal: str) -> Any:
-        assert params == {"action": "nav", "limit": 1}
+        assert params == {"request": {"action": "nav", "limit": 1}}
         # The engine answers per the verified caller's own tenant scope.
         claims = getattr(two_tenant_served.client, "verified_claims", None)
         tenant = claims.get("tenant") if isinstance(claims, dict) else None

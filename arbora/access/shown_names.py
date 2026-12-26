@@ -98,7 +98,6 @@ _DEFINED = MappingProxyType(
         "deploy.placement.apply": "target components reuse_components plan_digest",
         "deploy.promotions.apply": "artifact source_env target_env target components plan_digest",
         "inventory.endpoints.transition": "host service event inventory_digest",
-        "maintenance.paper_shortfall.run": "owner_authorization_ref expected_revision cost_ceiling purge_ids",
         "ops.backup": "label",
         "ops.config.set": "key",
         "ops.hooks.install": "agents",

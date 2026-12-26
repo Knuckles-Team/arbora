@@ -46,16 +46,6 @@ tasks:
     op: ingest.jobs.status
     params_match: {}
   budget: 3
-- id: ingest-maintenance
-  area: ingest
-  family: ingest.maintenance
-  prompt: 'Measure ingest throughput and apply the engine-admitted maintenance actions. For example: repair
-    the ingest shortfall.'
-  expect:
-    kind: op_call
-    op: ingest.maintenance.run
-    params_match: {}
-  budget: 4
 - id: ingest-packs
   area: ingest
   family: ingest.packs
@@ -72,16 +62,6 @@ tasks:
   expect:
     kind: op_call
     op: ingest.pipeline.status
-    params_match: {}
-  budget: 3
-- id: ingest-quarantine
-  area: ingest
-  family: ingest.quarantine
-  prompt: 'List the records the ingest quarantined, by reason code. For example: list quarantined ingest
-    records.'
-  expect:
-    kind: op_call
-    op: ingest.quarantine.list
     params_match: {}
   budget: 3
 - id: ingest-sources

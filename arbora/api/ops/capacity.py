@@ -176,9 +176,8 @@ async def handle_capacity_adjust_apply(
     from arbora.api.domain.deployment.capacity_actuation import actuate
     from arbora.api.errors import EngineRefusal
     from arbora.api.invoke.bootstrap import caller_dispatch_graph
-    from arbora.api.invoke.pipeline import OperationRefused
     from arbora.api.ops.deploy import deploy_config_of, feature_schema_of
-    from arbora.api.ops.engine_calls import refusal_code
+    from arbora.api.ops.engine_calls import refusal_code, unavailable_until
     from arbora.core.claims import claim_values
     from arbora.security.anonymous import client_scope
 
@@ -186,9 +185,9 @@ async def handle_capacity_adjust_apply(
     tool = ((deploy_config_of(context).get("tools") or {}).get("capacity_scale")) or {}
     invoke = context.services.get("plan_step_invoke")
     if invoke is None or not (tool.get("server") and tool.get("tool")):
-        raise OperationRefused(
-            "AUTHORITY_UNAVAILABLE",
-            {"reason": "the scale tool or the invoke pipeline is not bound"},
+        raise unavailable_until(
+            "no connector tool is set that changes the capacity",
+            "name its server and tool as tools.capacity_scale in the deploy configuration",
         )
     tenant = str(context.caller.tenant)
     graph = await caller_dispatch_graph(context)

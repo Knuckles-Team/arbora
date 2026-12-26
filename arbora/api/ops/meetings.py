@@ -28,7 +28,7 @@ from arbora.api.ops._common import (
     build_read_op,
     build_write_op,
 )
-from arbora.api.ops.engine_calls import engine_send, unavailable
+from arbora.api.ops.engine_calls import engine_send, unavailable, unavailable_until
 from arbora.api.registry import Confirm, OpSpec, Verb
 
 #: The refusals of a provider admission, in the order they are checked.
@@ -330,7 +330,10 @@ async def chosen_provider(context: Any, provider_id: str) -> ProviderChoice:
         c for c in await provider_choices(context) if c.provider_id == provider_id
     ]
     if not chosen:
-        raise OperationRefused("UNAVAILABLE", {"reason": "no such summary provider"})
+        raise unavailable_until(
+            "no such summary provider",
+            "name one that meetings.providers.list answers",
+        )
     return chosen[0]
 
 

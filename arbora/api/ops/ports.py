@@ -151,6 +151,8 @@ class CapacityLeases(Protocol):
         self, context: Any, *, tenant: str, lease_id: str
     ) -> dict[str, Any]: ...
 
+    async def has_cell(self, context: Any, *, tenant: str, cell_id: str) -> bool: ...
+
 
 class RunningAgents(Protocol):
     """The running agents of the verified caller (ARBORA-CAPACITY-R755)."""

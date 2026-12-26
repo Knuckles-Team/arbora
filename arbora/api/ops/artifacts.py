@@ -16,6 +16,7 @@ from pydantic import Field
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, bound_service, build_read_op, build_write_op
 from arbora.api.registry import OpSpec, Verb
+from arbora.api.registry.offer import not_offered
 
 
 class ArtifactCreateParams(Params):
@@ -57,6 +58,7 @@ def _found(artifact: dict[str, Any] | None) -> dict[str, Any]:
     return {"value": artifact}
 
 
+@not_offered("ARBORA-OPS-R881")
 async def handle_artifact_create(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
@@ -68,6 +70,7 @@ async def handle_artifact_create(
     return {"value": created}
 
 
+@not_offered("ARBORA-OPS-R881")
 async def handle_artifact_get(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
@@ -78,6 +81,7 @@ async def handle_artifact_get(
     )
 
 
+@not_offered("ARBORA-OPS-R881")
 async def handle_artifact_refresh(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:

@@ -291,9 +291,10 @@ async def code_graph_line(context: Any) -> str:
     a failed read never blocks the attach. The error goes to the trace, never
     to the context.
     """
+    request = {"action": "nav", "limit": 1}
     try:
         payload = await asyncio.wait_for(
-            engine_send(context, "CodeNavigation", {"action": "nav", "limit": 1}),
+            engine_send(context, "CodeNavigation", {"request": request}),
             CODE_PROBE_TIMEOUT_MS / 1000,
         )
     except (OperationRefused, EngineRefusal, TimeoutError):

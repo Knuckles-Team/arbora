@@ -204,7 +204,9 @@ class _ClientBuildsRequest(RecordingClient):
     ) -> Any:
         from medulla.client import _engine_method_body
 
-        _engine_method_body(method, params)
+        from tests._engine_bodies import require_body
+
+        require_body(_engine_method_body, method, params)
         return {}
 
 

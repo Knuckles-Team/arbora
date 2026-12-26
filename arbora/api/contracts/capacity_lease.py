@@ -8,9 +8,20 @@ request that names one.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+
+#: Who comes first in the queue of a cell, as the engine names it.
+LeasePriority = Literal[
+    "interactive",
+    "orchestration",
+    "hydration",
+    "background_ingestion",
+    "land_gate",
+    "train",
+    "lane",
+]
 
 
 class _Model(BaseModel):
@@ -18,10 +29,10 @@ class _Model(BaseModel):
 
 
 class LeaseRequestParams(_Model):
-    """Ask for one slot of a cell; the engine validates the priority text."""
+    """Ask for one slot of a cell."""
 
     cell_id: str = Field(min_length=1, max_length=256)
-    priority: str = Field(min_length=1, max_length=64)
+    priority: LeasePriority
     work_item_id: str = Field(min_length=1, max_length=256)
     ttl_ms: int | None = Field(default=None, ge=1, le=86_400_000)
 

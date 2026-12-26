@@ -59,8 +59,11 @@ class A2ADenied(A2ARefusal, PermissionError):
         return {"reason": self.reason}
 
 
-class A2ATaskIdInvalid(ValueError):
+class A2ATaskIdInvalid(A2AInvalid):
     """The text is no id of an A2A task, so no task can have it."""
+
+    def __init__(self) -> None:
+        super().__init__("task_id_invalid", field="task_id")
 
 
 class A2ATaskNotCancelable(RuntimeError):

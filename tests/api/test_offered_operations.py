@@ -100,7 +100,8 @@ async def test_a_handler_says_that_its_connector_is_missing(
     monkeypatch.setattr(nested_invoke, "invoke_registered", refuse)
     with pytest.raises(OperationRefused) as missing:
         await nested_invoke.connector_answer(None, {})
-    assert missing.value.details == {"reason": nested_invoke.NOT_CONNECTED}
+    assert missing.value.details["reason"] == nested_invoke.NOT_CONNECTED
+    assert missing.value.details["next_step"]
     code = "POLICY_DENIED"
     with pytest.raises(OperationRefused) as denied:
         await nested_invoke.connector_answer(None, {})

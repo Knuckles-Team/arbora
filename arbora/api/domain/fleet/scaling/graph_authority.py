@@ -24,7 +24,7 @@ from arbora.api.domain.fleet.scaling.scaling_authority import (
     WorkloadClass,
 )
 from arbora.api.invoke.pipeline import OperationRefused
-from arbora.api.ops.engine_calls import engine_send, node_rows
+from arbora.api.ops.engine_calls import engine_send, node_rows, unavailable_until
 
 #: The graph class of each inventory record, in the field order of ``ScaleAuthority``.
 INVENTORY: tuple[tuple[str, str, type[BaseModel]], ...] = (
@@ -78,7 +78,10 @@ def _record(model: type[BaseModel], node: str, props: Mapping[str, Any]) -> Any:
 async def _revision(context: Any) -> int:
     nodes = await class_nodes(context, REVISION_LABEL)
     if len(nodes) != 1 or not isinstance(nodes[0][1].get(REVISION_FIELD), int):
-        raise _unavailable("the graph holds no single scale authority revision")
+        raise unavailable_until(
+            "the graph holds no single scale authority revision",
+            "set the inventory with fleet.scale.inventory.set, then ask again",
+        )
     return int(nodes[0][1][REVISION_FIELD])
 
 

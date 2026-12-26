@@ -27,6 +27,7 @@ from arbora.api.ops._common import Params, bound_service, build_read_op, build_w
 from arbora.api.ops.engine_calls import engine_send, node_rows
 from arbora.api.ops.market_detail import _verified
 from arbora.api.registry import OpSpec
+from arbora.api.registry.offer import not_offered
 from arbora.pin_lag.scion_sdk import PinLagUnavailable, require_csv_preview
 
 SCOPE = "finance:track"
@@ -102,6 +103,7 @@ def _no_preview(missing: PinLagUnavailable) -> OperationRefused:
     )
 
 
+@not_offered("ARBORA-DATA-MARKET-R009.5")
 async def handle_import_preview(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
@@ -161,6 +163,7 @@ def _first_receipt(held: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+@not_offered("ARBORA-DATA-MARKET-R009.5")
 async def handle_import_commit(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:

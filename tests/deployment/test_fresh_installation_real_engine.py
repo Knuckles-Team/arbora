@@ -27,8 +27,8 @@ import httpx
 import pytest
 
 from arbora.api.ops.registry_factory import get_registry
-from arbora.api.registry import PrincipalRule, Surface
-from tests.api.test_offered_operations_real_engine import _ask_all
+from arbora.api.registry import PrincipalRule
+from tests.api.test_offered_operations_real_engine import _ask_all, _hidden_reasons
 from tests.test_real_boot import HEAVY_BOOT_TEST_TIMEOUT_S, _free_ports, _terminate
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -277,7 +277,7 @@ def test_every_offered_operation_answers_the_local_person(fresh: Fresh) -> None:
     """
     servers = _servers_after_the_first_import(fresh)
     assert servers["ok"], f"{servers}\n{fresh.tail()}"
-    ops = [op for op in get_registry() if Surface.HTTP in op.surfaces]
+    ops = list(get_registry())
     stack = {"token": fresh.secret(), "base_url": fresh.url}
     answers = asyncio.run(_ask_all(stack, ops))
     if name := os.environ.get("PROBE_OUT"):
@@ -285,4 +285,5 @@ def test_every_offered_operation_answers_the_local_person(fresh: Fresh) -> None:
         Path(name).write_text(json.dumps(kept))
     faults = {op_id: a["fault"] for op_id, a in answers.items() if a["fault"]}
     _assert_the_host_rules(ops, answers)
-    assert faults == {}
+    hidden = _hidden_reasons(fresh.log.read_text(errors="replace"))
+    assert (faults, hidden) == ({}, set())

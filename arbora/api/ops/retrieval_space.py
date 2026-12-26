@@ -21,8 +21,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, bound_service, build_read_op
 from arbora.api.ops.retrieval import (
+    RetrievalFreshnessOutcome,
     RetrievalSearchOutcome,
     Retriever,
+    SourceFreshness,
     request_retriever,
 )
 from arbora.api.registry import OpSpec, Verb
@@ -150,6 +152,21 @@ class EngineRetrievalPlan:
         return RetrievalPlan(**chosen)
 
 
+def _ages(tenant: str, found: Any) -> RetrievalFreshnessOutcome:
+    """How old each of the found sources is."""
+    sources = {
+        source.source_id: SourceFreshness(
+            state=source.sync_state or "never",
+            synced_at_ms=source.synced_at_ms,
+            connector_state=source.connector_state,
+        )
+        for source in found.sources
+    }
+    return RetrievalFreshnessOutcome(
+        tenant=tenant, sources=sources, unavailable=found.unavailable
+    )
+
+
 class _RequestRetriever:
     """One request's ``Retriever``: the engine's exact and ranked search as the caller."""
 
@@ -184,9 +201,12 @@ class _RequestRetriever:
         )
 
     async def freshness(self, *, tenant: str) -> Any:
-        raise OperationRefused(
-            "UNAVAILABLE", {"reason": "the engine publishes no source freshness read"}
+        """When each source of the caller was read last, as ``ingest.sources.list`` knows."""
+        runner = bound_service(
+            self._context, "ingest_runner", reason="no ingest is composed"
         )
+        found = await runner.list_sources(tenant=tenant, caller=self._context.caller)
+        return _ages(tenant, found)
 
 
 class EngineRetriever:

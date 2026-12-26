@@ -130,6 +130,7 @@
 - An operation that fails before anything left arbora says what was wrong, for example the missing right or field. The answer "outcome unknown" stays for a change that was really sent.
 - When the engine refuses a request, the log of arbora says why. The caller reads the code and, where a setting or an object is missing, the next step.
 - The readers that an administrator sets for a server from the configuration file now take effect and stay after a restart. Before, they were stored and had no effect.
+- `artifact.*`, `finance.import.*`, `ingest.quarantine.list`, `ingest.maintenance.run` and `maintenance.paper_shortfall.run` are not offered in this version, because each lacks a part that it needs.
 - `policy.source.bind` has no parameter `approver` any more. The approver is the person who is signed in.
 - **Before you upgrade:** a refusal over A2A has its code and reason in `error.data.error`, as over HTTP. The numbers `-32011` to `-32019` are gone, except for a stream that lost events.
 - **Before you upgrade:** `tasks/pushNotificationConfig/set` takes `taskId` and `pushNotificationConfig` with `url`, `id` and `token`, as the protocol says. A task can have several addresses.

@@ -613,11 +613,6 @@ def _local(term: Mapping[str, Any]) -> str:
     return str(term.get("local_name") or term.get("iri", ""))
 
 
-def _check_marked(terms: Sequence[Mapping[str, Any]]) -> None:
-    if terms and not any("interface" in term for term in terms):
-        raise unavailable("the engine class rows carry no interface marker yet")
-
-
 async def _schema_page(
     context: Any, cursor: str | None, limit: int
 ) -> tuple[list[dict[str, Any]], str | None]:
@@ -628,7 +623,6 @@ async def _schema_page(
     terms = answer.get("terms") if isinstance(answer, Mapping) else None
     if not isinstance(terms, list):
         raise unavailable("the engine answered the schema with an unknown shape")
-    _check_marked(terms)
     return terms, answer.get("next_cursor")
 
 

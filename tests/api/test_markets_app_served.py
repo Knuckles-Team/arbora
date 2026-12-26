@@ -12,6 +12,7 @@ import pytest
 
 from arbora.api.ops import finance_import as imp
 from arbora.api.ops import market_compute
+from arbora.api.registry import offer
 from tests.api._market_support import MarketServed, capture_with_bindings, plain
 from tests.api.test_finance_import_served import (
     DIGEST,
@@ -105,7 +106,7 @@ def composed(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, Sink, Nodes, list[An
         },
     )
     monkeypatch.setattr(imp, "engine_send", nodes.send)
-    monkeypatch.setattr(imp, "require_csv_preview", lambda: sdk())
+    _offer_the_import(monkeypatch)
 
     async def fleet(_context: Any, op_id: str, arguments: Any, **_k: Any) -> Any:
         fleet_calls.append((op_id, dict(arguments)))
@@ -113,6 +114,13 @@ def composed(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, Sink, Nodes, list[An
 
     monkeypatch.setattr(market_compute, "invoke_registered", fleet)
     return captured, sink, nodes, fleet_calls
+
+
+def _offer_the_import(monkeypatch: pytest.MonkeyPatch) -> None:
+    """As with the SDK that has the preview; until then the two are not offered."""
+    monkeypatch.setattr(imp, "require_csv_preview", lambda: sdk())
+    for handler in (imp.handle_import_preview, imp.handle_import_commit):
+        monkeypatch.delattr(handler, offer._MARK)
 
 
 def _journey(

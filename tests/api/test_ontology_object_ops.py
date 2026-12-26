@@ -393,17 +393,18 @@ async def test_interfaces_and_implementers_read_the_engine_schema(
 
 
 @pytest.mark.spec("ARBORA-OPS-R922.1")
-async def test_interfaces_are_unavailable_until_the_engine_marks_class_rows(
+async def test_a_schema_without_interfaces_answers_an_empty_list(
     engine: Engine,
 ) -> None:
+    # The engine leaves both fields out where they say nothing.
     engine.answers["GraphSchemaClasses"] = {
-        "terms": [{"iri": "urn:c:Doc"}],
+        "terms": [{"iri": "urn:c:Doc", "local_name": "Doc"}],
         "next_cursor": None,
     }
-    for handler, params in (
-        (oo.handle_interfaces_list, {"limit": 5}),
-        (oo.handle_interfaces_implementers, {"name": "x", "limit": 5}),
-    ):
-        with pytest.raises(OperationRefused) as refused:
-            await handler(_context(), params, NO_OP)
-        assert refused.value.code == "UNAVAILABLE"
+    listed = await oo.handle_interfaces_list(_context(), {"limit": 5}, NO_OP)
+    assert listed["value"]["interfaces"] == []
+    with pytest.raises(OperationRefused) as refused:
+        await oo.handle_interfaces_implementers(
+            _context(), {"name": "Doc", "limit": 5}, NO_OP
+        )
+    assert refused.value.code == "INTERFACE_NOT_FOUND"

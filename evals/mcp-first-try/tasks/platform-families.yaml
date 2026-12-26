@@ -130,16 +130,6 @@ tasks:
     op: lineage.columns
     params_match: {}
   budget: 3
-- id: maintenance-paper-shortfall
-  area: platform
-  family: maintenance.paper_shortfall
-  prompt: 'Run the paper-shortfall maintenance order under an owner authorization. For example: run the
-    paper shortfall maintenance.'
-  expect:
-    kind: op_call
-    op: maintenance.paper_shortfall.run
-    params_match: {}
-  budget: 4
 - id: media-transcribe
   area: platform
   family: media.transcribe

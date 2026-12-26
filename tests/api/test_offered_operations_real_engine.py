@@ -1,10 +1,14 @@
 """Every operation that arbora offers answers on a real engine (ARBORA-OPS-R931).
 
-The registry is the list. Each operation is called once with its own example. An
-operation that needs a confirmation answers with a preview; with a plan it is then
-confirmed, so that its handler runs. A missing part, an unnamed reason and an internal
-error are faults. A refusal that names its reason, such as a record that does not exist,
-is an answer. An operation that a person confirms on the console is counted apart: its
+The registry is the list. Each operation is called once with its own example, over plain
+HTTP, or over MCP when it is served there alone. An operation that needs a confirmation
+answers with a preview; with a plan it is then confirmed, so that its handler runs.
+
+A fault is an internal error, an end that nobody knows, a missing part of arbora, a refusal
+without a reason, and a refusal that names no way out. The engine is sound here, so nothing
+ends unknown. A refusal that names its reason, such as a record that does not exist, is an
+answer. No operation is excepted: one that can not work yet is not offered, and its handler
+names the row. An operation that a person confirms on the console is counted apart: its
 handler did not run here, so it is neither proven nor a fault. The arbora under test
 starts by itself, and the test binds nothing for it.
 
@@ -28,6 +32,7 @@ from typing import Any
 
 import httpx
 import pytest
+from fastmcp import Client
 
 from arbora.api.mcp.examples import example_params
 from arbora.api.ops.registry_factory import get_registry
@@ -47,6 +52,20 @@ _UNKNOWN = frozenset(
 _MUST_EXPLAIN = frozenset(
     {"UNAVAILABLE", "ENGINE_UNAVAILABLE", "INTERNAL", "PLAN_MISMATCH"}
 )
+#: Ends that a sound arbora on a sound engine never has.
+_BROKEN = frozenset({"INTERNAL", "INDETERMINATE"})
+#: Answers that say only that something is missing: they must name what brings it.
+_MISSING = frozenset(
+    {
+        "UNAVAILABLE",
+        "ENGINE_UNAVAILABLE",
+        "AUTHORITY_UNAVAILABLE",
+        "CAPABILITY_UNAVAILABLE",
+    }
+)
+_WAYS_OUT = ("fix", "next_step", "reason_code", "retry_after_ms")
+#: Refusals of the engine whose name alone does not say what is wrong.
+_VAGUE = ("ACCESS_DENIED", "INVALID_ARGUMENT", "POLICY_DENIED", "CONFLICT", "INTERNAL")
 #: Words of a part that the start of arbora itself should have built.
 _NOT_BUILT = (
     "not composed",
@@ -72,11 +91,35 @@ def _error(reply: httpx.Response) -> dict[str, Any]:
 def _unexplained(code: str, details: dict[str, Any]) -> bool:
     """Whether the answer hides which part is missing or why."""
     named = details.get("reason") or details.get("reason_code")
-    return code == "INTERNAL" or (code in _MUST_EXPLAIN and not named)
+    return code in _MUST_EXPLAIN and not named
+
+
+def _without_a_way_out(code: str, details: dict[str, Any]) -> bool:
+    """Whether something is missing and the caller does not read what brings it."""
+    return code in _MISSING and not any(details.get(way) for way in _WAYS_OUT)
+
+
+def _hidden_reasons(log: str) -> set[str]:
+    """Refusals of the engine that said neither to the caller nor to the log why."""
+    return {
+        line
+        for line in log.splitlines()
+        if "the engine named no reason" in line and any(c in line for c in _VAGUE)
+    }
 
 
 def _not_served(code: str, text: str) -> bool:
     return code in _UNKNOWN or any(words in text for words in _NOT_BUILT)
+
+
+def _is_fault(code: str, details: dict[str, Any], text: str) -> bool:
+    faults = (
+        code in _BROKEN,
+        _not_served(code, text),
+        _unexplained(code, details),
+        _without_a_way_out(code, details),
+    )
+    return any(faults)
 
 
 def _refusal_fault(error: dict[str, Any]) -> str:
@@ -85,8 +128,7 @@ def _refusal_fault(error: dict[str, Any]) -> str:
     if details.get("spec_row"):
         return f"{code}: waits on {details['spec_row']}"
     text = json.dumps(details).replace("_", " ")
-    fault = _not_served(code, text) or _unexplained(code, details)
-    return f"{code}: {text}" if fault else ""
+    return f"{code}: {text}" if _is_fault(code, details, text) else ""
 
 
 def _fault(reply: httpx.Response) -> str:
@@ -110,8 +152,9 @@ def _plan_to_confirm(op: Any, reply: httpx.Response) -> str | None:
 class _Caller:
     """Calls the operations of one started arbora as its signed-in person."""
 
-    def __init__(self, client: httpx.AsyncClient) -> None:
+    def __init__(self, client: httpx.AsyncClient, tools: Any) -> None:
         self._client = client
+        self._tools = tools
         self._slots = asyncio.Semaphore(4)
         self.answers: dict[str, dict[str, Any]] = {}
 
@@ -121,6 +164,9 @@ class _Caller:
         return await self._client.post(
             f"/api/v1/ops/{op.id}", json={**example_params(op), **more}, headers=headers
         )
+
+    def _door(self, op: Any) -> Any:
+        return self._call if Surface.HTTP in op.surfaces else self._call_tool
 
     async def _call(self, op: Any) -> httpx.Response:
         headers = {"Idempotency-Key": uuid.uuid4().hex}
@@ -136,10 +182,28 @@ class _Caller:
         confirmed = {**headers, "Arbora-Plan-Ref": plan_ref}
         return await self._post(op, confirmed, **asked)
 
+    async def _call_tool(self, op: Any) -> httpx.Response:
+        """The same call as a client of MCP sends it, with its answer in the same form."""
+        call = {
+            "op": op.id,
+            "params": example_params(op),
+            "idempotency_key": uuid.uuid4().hex,
+        }
+        told = await self._tools.call_tool(op.verb.value, call, raise_on_error=False)
+        answer = told.structured_content
+        if plan := ((answer or {}).get("meta") or {}).get("plan"):
+            confirmed = {**call, "plan_ref": plan["plan_ref"], "execute": True}
+            told = await self._tools.call_tool(
+                op.verb.value, confirmed, raise_on_error=False
+            )
+            answer = told.structured_content
+        # A refusal that is no answer of an operation stays readable, and is a fault.
+        return httpx.Response(200, json=answer or {"error": {"code": "INTERNAL"}})
+
     async def ask(self, op: Any) -> None:
         async with self._slots:
             try:
-                reply = await self._call(op)
+                reply = await self._door(op)(op)
                 answer = {
                     "fault": _fault(reply),
                     "needs_confirmation": '"STEP_UP_REQUIRED"' in reply.text,
@@ -152,14 +216,17 @@ class _Caller:
 
 async def _ask_all(stack: dict[str, Any], ops: list[Any]) -> dict[str, dict[str, Any]]:
     headers = {"Authorization": f"Bearer {stack['token']}"}
-    async with httpx.AsyncClient(
-        base_url=stack["base_url"],
-        headers=headers,
-        timeout=60,
-        # A connection that lay idle may close under the next call, before it is read.
-        limits=httpx.Limits(max_keepalive_connections=0),
-    ) as client:
-        caller = _Caller(client)
+    async with (
+        httpx.AsyncClient(
+            base_url=stack["base_url"],
+            headers=headers,
+            timeout=60,
+            # A connection that lay idle may close under the next call, before it is read.
+            limits=httpx.Limits(max_keepalive_connections=0),
+        ) as client,
+        Client(f"{stack['base_url']}/mcp", auth=stack["token"]) as tools,
+    ):
+        caller = _Caller(client, tools)
         for effects in (
             {Effect.READ},
             {Effect.WRITE},
@@ -247,10 +314,11 @@ def _walk(stack: dict[str, Any], ops: list[Any], who: str) -> dict[str, str]:
 
 @pytest.mark.spec("ARBORA-OPS-R931", "ARBORA-OPS-R931.3")
 def test_every_offered_operation_answers_on_a_real_engine() -> None:
-    ops = [op for op in get_registry() if Surface.HTTP in op.surfaces]
+    ops = list(get_registry())
     assert len(ops) > 1000
     roles = tuple(sorted({scope for op in ops for scope in op.scopes}))
     with _booted_stack(extra_token_roles=roles) as stack:
         faults = _walk(stack, ops, "arbora")
         faults |= _walk(stack, ops, PERSON) | _walk(stack, ops, ADMINISTRATOR)
-    assert faults == {}
+        hidden = _hidden_reasons(Path(stack["log_path"]).read_text())
+    assert (faults, hidden) == ({}, set())

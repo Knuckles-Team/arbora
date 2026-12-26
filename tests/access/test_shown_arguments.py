@@ -479,7 +479,6 @@ HIDDEN = {
     "fleet.servers.update": "config",
     "identity.providers.upsert": "config_json secret_ref",
     "identity.users.create": "email",
-    "maintenance.paper_shortfall.run": "admission_verdict_ref",
     "market.order.confirm": "required_gate_manifest_digest manifest_gate_ids gate_receipts",
     "ops.config.set": "value",
     "ops.process.terminate": "evidence",

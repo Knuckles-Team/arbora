@@ -55,13 +55,26 @@ class RetrievalFreshnessParams(Params):
     """``retrieval.freshness`` takes no parameters; the tenant is the caller's."""
 
 
+class SourceFreshness(BaseModel):
+    """How old what arbora holds of one source is."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    state: str
+    #: When the last sync ended; ``None`` before the first one.
+    synced_at_ms: int | None = None
+    connector_state: str | None = None
+
+
 class RetrievalFreshnessOutcome(BaseModel):
     """Freshness of one tenant's retrieval sources."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     tenant: str
-    sources: dict[str, str]
+    sources: dict[str, SourceFreshness]
+    #: Connected servers that did not say which sources they have.
+    unavailable: tuple[str, ...] = ()
 
 
 class RetrievalFreshnessResult(Params):
@@ -529,6 +542,7 @@ __all__ = [
     "RetrievalFreshnessOutcome",
     "RetrievalFreshnessParams",
     "RetrievalFreshnessResult",
+    "SourceFreshness",
     "RetrievalHit",
     "RetrievalSearchOutcome",
     "RetrievalSearchParams",

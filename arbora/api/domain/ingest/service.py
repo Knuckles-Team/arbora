@@ -87,6 +87,8 @@ class IngestSourceRecord(BaseModel):
     #: How arbora's connection to the connector is now, as in ``fleet.status``; ``None``
     #: when there is none. ``state`` is about the last sync only.
     connector_state: str | None = None
+    #: When the last sync ended, however it ended; ``None`` before the first one.
+    synced_at_ms: int | None = None
 
 
 class IngestSourceInventory(BaseModel):
@@ -609,6 +611,7 @@ async def get_drift(context: Any, params: Mapping[str, Any], op: Any) -> Any:
     return {"value": _shaped(DriftRecord, found, _DRIFT_KEYS)}
 
 
+@not_offered("ARBORA-OPS-R972")
 async def list_quarantine(context: Any, params: Mapping[str, Any], op: Any) -> Any:
     """The tenant's quarantined records: reason codes only (ARBORA-OPS-R972)."""
     runner = _bound_runner(context)

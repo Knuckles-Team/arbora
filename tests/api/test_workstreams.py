@@ -9,6 +9,7 @@ from typing import Any
 
 import msgpack
 import pytest
+from medulla.client import _canonical_method_body
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import workstreams as ws
@@ -106,7 +107,9 @@ class Probe:
 
     async def answer(self, params: dict[str, Any]) -> Any:
         self.sent += 1
-        assert params == {"action": "nav", "limit": 1}
+        # The engine's own client reads the body, so a wrong shape fails here as there.
+        _canonical_method_body("CodeNavigation", params)
+        assert params == {"request": {"action": "nav", "limit": 1}}
         if self.error is not None:
             raise self.error
         if self.delay:

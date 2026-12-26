@@ -15,6 +15,7 @@ from typing import Any
 from arbora.api.errors import EngineRefusal
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops.engine_calls import engine_send
+from arbora.api.registry.offer import not_offered
 
 
 def _record(answer: Any) -> Mapping[str, Any]:
@@ -23,6 +24,7 @@ def _record(answer: Any) -> Mapping[str, Any]:
     return answer if isinstance(answer, Mapping) else {}
 
 
+@not_offered("ARBORA-OPS-R918.92")
 async def run_maintenance(
     context: Any, params: Mapping[str, Any], op: Any
 ) -> dict[str, Any]:

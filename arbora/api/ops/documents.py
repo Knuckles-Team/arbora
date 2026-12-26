@@ -19,7 +19,12 @@ from pydantic import Field
 
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, bound_service, build_read_op
-from arbora.api.ops.engine_calls import decode, engine_send, node_rows
+from arbora.api.ops.engine_calls import (
+    decode,
+    engine_send,
+    node_rows,
+    unavailable_until,
+)
 from arbora.api.ops.knowledge import EngineReply
 from arbora.api.ops.retrieval_text import ranked_rows
 from arbora.api.ops.source import SourceReader
@@ -55,8 +60,9 @@ def _settings(params: Mapping[str, Any]) -> tuple[str, str]:
         read_env("ARBORA_SDD_REPOSITORY") or ""
     )
     if not repository:
-        raise OperationRefused(
-            "UNAVAILABLE", {"reason": "no specification repository is configured"}
+        raise unavailable_until(
+            "no specification repository is configured",
+            "name one in the request, or set ARBORA_SDD_REPOSITORY",
         )
     return str(repository), str(read_env("ARBORA_SDD_REF", "main") or "main")
 

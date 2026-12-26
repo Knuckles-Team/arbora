@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from arbora.api.domain.browser_control.browser_control_api import (
     BrowserCallRequest,
@@ -70,8 +70,20 @@ async def dispatch_browser_control(
     if contract is None:
         raise ValueError("unsupported browser-control action")
     model, method = contract
-    request = model.model_validate(payload)
+    request = _checked(model, payload)
     return await _invoke(browser, method, request)
+
+
+def _checked(model: type[BaseModel], payload: dict[str, Any]) -> BaseModel:
+    """The request of the caller; a wrong one is refused before the browser is asked."""
+    from arbora.api.invoke.raised_refusals import OperationRefused
+
+    try:
+        return model.model_validate(payload)
+    except ValidationError as wrong:
+        named = ".".join(str(part) for part in wrong.errors()[0]["loc"])
+        refusal = {"field": named or "params", "reason": "request_invalid"}
+        raise OperationRefused("INVALID_ARGUMENT", refusal) from None
 
 
 __all__ = [
