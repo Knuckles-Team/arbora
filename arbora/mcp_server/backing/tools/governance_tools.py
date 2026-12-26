@@ -10,6 +10,7 @@ from typing import Any
 
 from pydantic import Field
 
+from arbora.core.answer_json import answer_default
 from arbora.core.event_loop import run_blocking_ordered
 from arbora.core.settings import RuntimeConfig
 from arbora.mcp_server.host_caches import ToolTable
@@ -117,7 +118,7 @@ def register_governance_tools(
         if action == "policy_status":
             # No engine needed — this is static config + a live-wiring confirmation,
             # not a graph read.
-            return json.dumps(_policy_status(config), indent=2, default=str)
+            return json.dumps(_policy_status(config), indent=2, default=answer_default)
 
         engine = engine_provider()
         if engine is None:
@@ -222,7 +223,7 @@ def _execute_governance_action(
                     "invariant": verdict.invariant,
                     "verify_ms": verdict.verify_ms,
                 },
-                default=str,
+                default=answer_default,
             )
         return f"Error: Unknown graph_governance action '{action}'"
     except PermissionError:

@@ -20,6 +20,7 @@ from types import MappingProxyType
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
+from arbora.core.answer_json import answer_default
 from arbora.fleet.mcp_catalog import parse_mcp_servers
 from arbora.security.service_addresses import bind_address_rule
 
@@ -199,7 +200,9 @@ def _target(declaration: Mapping[str, Any]) -> tuple[Any, ...]:
 def _provider(declaration: Mapping[str, Any]) -> str:
     """The login provider of a declaration in one spelling; empty for none."""
     provider = declaration.get("oauth_provider")
-    return json.dumps(provider, sort_keys=True, default=str) if provider else ""
+    return (
+        json.dumps(provider, sort_keys=True, default=answer_default) if provider else ""
+    )
 
 
 def _owner(declaration: Mapping[str, Any]) -> str:

@@ -17,6 +17,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, cast
 
+from arbora.core.answer_json import answer_default
+
 __all__ = [
     "CONTRACT_REJECTION_CODES",
     "ContractRefused",
@@ -117,7 +119,18 @@ def _body_bytes(body: Any) -> bytes:
         return bytes(body)
     if isinstance(body, str):
         return body.encode()
-    return json.dumps(body, sort_keys=True, default=str).encode()
+    return json.dumps(body, sort_keys=True, default=answer_default).encode()
+
+
+def _content_of(entry: Any) -> bytes:
+    """What stands for the content of one resource.
+
+    A captured pack names a body by its place and its digest. The digest alone counts: a
+    body that only moved inside its pack has not changed.
+    """
+    body = getattr(entry, "body", b"")
+    digest = getattr(body, "sha256", None)
+    return str(digest).encode() if digest else _body_bytes(body)
 
 
 _MANIFEST_URI = "connector://resources"
@@ -137,7 +150,7 @@ def contract_from_pack(
     ontologies: dict[str, bytes] = {}
     for entry in pack.archive.entries:
         uri = str(getattr(entry, "uri", "") or "")
-        body = _body_bytes(getattr(entry, "body", b""))
+        body = _content_of(entry)
         if uri == _MANIFEST_URI:
             manifest = body
         elif uri.startswith(SEED_URI_PREFIX):

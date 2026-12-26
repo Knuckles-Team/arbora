@@ -11,6 +11,7 @@ import re
 import secrets
 import typing as _typing
 
+from arbora.core.answer_json import answer_default
 from arbora.core.settings import RuntimeConfig
 from arbora.fleet.protocol_compat import mcp_types_module
 
@@ -140,7 +141,7 @@ def _materialization_attestation(cfg: dict[str, _typing.Any]) -> str:
         payload,
         sort_keys=True,
         separators=(",", ":"),
-        default=str,
+        default=answer_default,
     ).encode("utf-8")
     return hmac.new(_SESSION_KEY, canonical, hashlib.sha256).hexdigest()
 

@@ -19,6 +19,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, cast
 
 from arbora.api.mcp.examples import ExampleUnavailable, minimal_example, params_model
+from arbora.core.answer_json import answer_default
 
 #: The codes whose details carry the fix.
 FIX_CODES = frozenset({"INVALID_ARGUMENT", "SCOPE_REQUIRED", "PLAN_MISMATCH"})
@@ -114,7 +115,7 @@ def fix_details(op: Any, arguments: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _bounded(details: dict[str, Any]) -> dict[str, Any]:
-    if len(json.dumps(details, default=str)) <= MAX_FIX_BYTES:
+    if len(json.dumps(details, default=answer_default)) <= MAX_FIX_BYTES:
         return details
     return {
         k: v for k, v in details.items() if k in ("example", "missing", "misplaced")
@@ -125,7 +126,7 @@ def project_fix(details: Mapping[str, Any]) -> dict[str, Any]:
     """The public fix keys of a refusal's details, each bounded and JSON-only."""
     keys = ("expected_shape", "unknown", "valid_values", "example", "misplaced")
     out = {k: details[k] for k in keys if k in details}
-    if len(json.dumps(out, default=str)) > MAX_FIX_BYTES:
+    if len(json.dumps(out, default=answer_default)) > MAX_FIX_BYTES:
         return {}
     return out
 

@@ -44,6 +44,7 @@ from arbora.access.rights_tools import changes_of, names_whom
 from arbora.access.shown_configuration import readable_parts, tool_groups
 from arbora.access.shown_names import SHOWN_INSIDE, SHOWN_NAMES
 from arbora.access.shown_targets import names_its_target
+from arbora.core.answer_json import answer_default
 
 __all__ = [
     "LEFT_OUT",
@@ -501,7 +502,7 @@ def _item_of_a_payment(rows: list[_Listed], counted: int, most: int) -> str:
 
 def _stored(row: tuple[str, Any]) -> int:
     """The bytes that one row takes in the engine's record, where the item is a text."""
-    text = json.dumps(dict([row]), ensure_ascii=False, default=str)
+    text = json.dumps(dict([row]), ensure_ascii=False, default=answer_default)
     return len(json.dumps(text, ensure_ascii=False).encode()) - 2
 
 
@@ -542,4 +543,4 @@ def _item(rows: Iterable[_Listed], longest: int, counted: int, why: str = "") ->
     listed = dict(row.row(longest) for row in rows)
     # Two names that look the same are one row, so the other one is told as missing.
     more = _left_out(counted - len(listed), why)
-    return json.dumps(listed | more, ensure_ascii=False, default=str)
+    return json.dumps(listed | more, ensure_ascii=False, default=answer_default)

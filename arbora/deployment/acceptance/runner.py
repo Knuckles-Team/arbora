@@ -29,6 +29,7 @@ from scion_sdk.credentials.references import SecretReferenceError
 from scion_sdk.credentials.resolution import resolve_secret_reference
 from scion_sdk.credentials.resolver import CredentialUnavailableError
 
+from arbora.core.answer_json import answer_default
 from arbora.security.named_secrets import OPERATOR, read_named
 
 #: Results a row may carry. GAP is an environment gap, never a pass.
@@ -166,7 +167,9 @@ class ResultWriter:
     def write(self, output: Path, base: str, started: float) -> dict[str, Any]:
         summary = self.summary(base, started)
         output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text(json.dumps(summary, indent=2, default=str), encoding="utf-8")
+        output.write_text(
+            json.dumps(summary, indent=2, default=answer_default), encoding="utf-8"
+        )
         output.with_suffix(".md").write_text(self.markdown(), encoding="utf-8")
         return summary
 
@@ -188,7 +191,9 @@ class ResultWriter:
 
 
 def excerpt(value: Any, limit: int = 120) -> str:
-    text = value if isinstance(value, str) else json.dumps(value, default=str)
+    text = (
+        value if isinstance(value, str) else json.dumps(value, default=answer_default)
+    )
     return " ".join(text.split())[:limit]
 
 

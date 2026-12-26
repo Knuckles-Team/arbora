@@ -36,6 +36,8 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
+from arbora.core.answer_json import answer_default
+
 # ---------------------------------------------------------------------------
 # Mermaid node parsing helpers (module-level: no instance state needed)
 # ---------------------------------------------------------------------------
@@ -713,7 +715,7 @@ class WiringSweep:
 
     def to_json(self) -> str:
         """Serialize results to JSON."""
-        return json.dumps(self.results, indent=2, default=str)
+        return json.dumps(self.results, indent=2, default=answer_default)
 
     def _markdown_header_lines(self) -> list[str]:
         lines: list[str] = []

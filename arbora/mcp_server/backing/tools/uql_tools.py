@@ -11,6 +11,7 @@ from pydantic import Field
 
 from arbora.api.errors import not_served
 from arbora.api.evidence import EvidenceBundle
+from arbora.core.answer_json import answer_default
 from arbora.mcp_server.host_caches import ToolTable
 from arbora.security.error_surface import public_error_json
 
@@ -242,7 +243,7 @@ def register_uql_tools(
                 "corrections_used": 0,
                 "evidence_bundle": bundle.model_dump(mode="json"),
             },
-            default=str,
+            default=answer_default,
         )
 
     tools["ask_data"] = ask_data

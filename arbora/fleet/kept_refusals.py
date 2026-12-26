@@ -22,6 +22,7 @@ from importlib.metadata import version as package_version
 from types import MappingProxyType
 from typing import Any, Final
 
+from arbora.core.answer_json import answer_default
 from arbora.core.pack_digests import catalog_content_digest
 from arbora.fleet.onboarding_steps import (
     IMPORT_STEP,
@@ -85,7 +86,7 @@ def content_key(pack: Any) -> str:
     server = pack.archive.server
     shown = server.model_dump(mode="json") if hasattr(server, "model_dump") else server
     text = json.dumps(
-        [shown, catalog_content_digest(pack)], sort_keys=True, default=str
+        [shown, catalog_content_digest(pack)], sort_keys=True, default=answer_default
     )
     return hashlib.sha256(text.encode()).hexdigest()
 

@@ -22,6 +22,7 @@ from arbora.api.domain.a2a.models import A2AMessage, A2ARouteDecision, A2ATask
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.core.a2a_errors import A2ADelegationUnavailable, A2AIdempotencyConflict
 from arbora.core.agent_names import OWN_WORK_SCOPE
+from arbora.core.answer_json import written
 from arbora.core.run_graph import (
     PARENT_KEY,
     GraphStep,
@@ -262,7 +263,7 @@ def _result_text(label: str, given: StepOutput, room: int) -> str:
     if given.status == "missing":
         return f"## {label}\n[Arbora: this step has no result: {given.reason}.]"
     value = given.value
-    text = value if isinstance(value, str) else json.dumps(value, default=str)
+    text = value if isinstance(value, str) else written(value)
     whole = (
         f"\n[Arbora: the whole result is in the run {given.output_ref}.]"
         if given.output_ref

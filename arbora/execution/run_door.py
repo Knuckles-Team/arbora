@@ -32,6 +32,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
 from typing import Any
 
+from arbora.core.answer_json import answer_default
 from arbora.core.socket_folder import socket_folder
 
 #: The script's variable carrying the run credential; the sandbox names the
@@ -245,7 +246,7 @@ def _parse_head(head: bytes) -> tuple[tuple[str, str], dict[str, str]]:
 async def _respond(
     writer: asyncio.StreamWriter, status: int, answer: Mapping[str, Any]
 ) -> None:
-    body = json.dumps(answer, default=str).encode()
+    body = json.dumps(answer, default=answer_default).encode()
     writer.write(
         f"HTTP/1.1 {status} X\r\ncontent-type: application/json\r\n"
         f"content-length: {len(body)}\r\nconnection: close\r\n\r\n".encode()

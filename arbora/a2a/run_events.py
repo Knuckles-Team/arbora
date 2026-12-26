@@ -16,13 +16,13 @@ shown: it is for the run alone.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Awaitable, Callable, Mapping
 from types import MappingProxyType
 from typing import Any
 
 from arbora.access.call_words import NOTHING_SAID, Declared, DeclaredOf, shown_call
 from arbora.api.invoke.screening import ScreenSettings, redact_result
+from arbora.core.answer_json import written
 from arbora.core.call_secrets import current_secrets, hidden
 
 __all__ = ["RunEventObserver", "declared_by"]
@@ -141,7 +141,7 @@ class RunEventObserver:
 
     def _bounded(self, value: Any) -> str:
         value = hidden(value)
-        text = value if isinstance(value, str) else json.dumps(value, default=str)
+        text = value if isinstance(value, str) else written(value)
         text = hidden(text)  # what only the dump turned into text
         return str(redact_result(text, self._screen)[0])[:MAX_TOOL_CHARS]
 

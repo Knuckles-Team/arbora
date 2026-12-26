@@ -254,3 +254,24 @@ async def test_a_declaration_is_not_served_before_the_engine_admits_the_release(
     with pytest.raises(OperationRefused) as refused:
         await host.lookup()
     assert refused.value.code == "CAPABILITY_UNAVAILABLE"
+
+
+def test_a_resource_that_only_moved_inside_its_pack_has_not_changed() -> None:
+    from arbora.fleet.connect_contract import contract_delta, contract_from_pack
+
+    pack = pack_of(LATE.name, declared("one"))
+    raw = pack.archive.data
+    moved = types.SimpleNamespace(
+        connector=LATE.name,
+        archive=types.SimpleNamespace(
+            server=None,
+            data=b"before" + raw,
+            entries=(_entry("connector://resources", raw, 6),),
+        ),
+    )
+    first, second, other = (
+        contract_from_pack(LATE.name, found, observed_at_ms=1)
+        for found in (pack, moved, pack_of(LATE.name, declared("two")))
+    )
+    assert not contract_delta(first, second)
+    assert contract_delta(first, other)

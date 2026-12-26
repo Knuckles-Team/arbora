@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -496,6 +497,25 @@ async def test_a_repeated_run_makes_no_second_effect_and_a_new_one_does() -> Non
     assert nameless.value.code == "UNAVAILABLE" and len(invoke.effects) == 4
 
 
+class _Unwritable(Invoke):
+    """A connector that acts and answers with something that has no JSON form."""
+
+    async def __call__(self, op_id, params, caller, key):
+        done = await super().__call__(op_id, params, caller, key)
+        return replace(done, value={"value": {"rows": object()}})
+
+
+@pytest.mark.spec("ARBORA-RELEASE-R003.4.11")
+async def test_a_step_that_was_carried_out_is_never_told_as_failed() -> None:
+    invoke = _Unwritable()
+    told = await _served(_bound(), invoke)
+    # The step after it needs a field of that result, so it can not begin.
+    assert "BindingUnresolved" in told["error"] and len(invoke.effects) == 1
+    (carried, *_later) = told["steps"]
+    assert carried["outcome"] == "ok", told["steps"]
+    assert "carried_out" in str(told) and "object at 0x" not in str(told)
+
+
 @pytest.mark.spec("ARBORA-RELEASE-R003.4.5")
 async def test_a_call_that_needs_a_person_or_has_no_pipeline_has_no_effect() -> None:
     invoke = Invoke()
@@ -524,7 +544,6 @@ async def test_a_plan_with_calls_needs_the_governed_caller() -> None:
 
 @pytest.mark.spec("ARBORA-IDENTITY-R004.1")
 async def test_the_calls_of_a_step_hold_no_approval_right() -> None:
-    from dataclasses import replace
 
     invoke, context = Invoke(), _context(None)
     person = context.caller.session

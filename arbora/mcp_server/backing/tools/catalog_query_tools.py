@@ -10,6 +10,7 @@ from typing import Any, Literal
 from pydantic import Field
 
 from arbora.api.domain.mcp_server.backing import engine_routing
+from arbora.core.answer_json import answer_default
 from arbora.core.event_loop import run_blocking_ordered
 from arbora.mcp_server import runtime
 from arbora.mcp_server.host_caches import ToolTable
@@ -409,7 +410,7 @@ async def _graph_catalog_response(
                     connection=connection,
                     graph=graph,
                 ),
-                default=str,
+                default=answer_default,
             )
         except Exception as exc:
             logging.getLogger(__name__).debug(
@@ -427,7 +428,7 @@ async def _graph_catalog_response(
         logging.getLogger(__name__).debug("fail-closed fallback", exc_info=True)
         return public_error_json(exc, code="dependency_unavailable")
     catalog = await _build_graph_catalog(tools)
-    return json.dumps(catalog, default=str)
+    return json.dumps(catalog, default=answer_default)
 
 
 async def _graph_context_put(
@@ -497,7 +498,7 @@ async def _graph_context_get(engine: Any, context_id: str) -> str:
         _created = row.get("created_at") or 0
         if _ttl and _created and (float(_created) + float(_ttl) < time.time()):
             return json.dumps({"error": "context expired", "expired": True})
-        return json.dumps(row, default=str)
+        return json.dumps(row, default=answer_default)
     except Exception as exc:
         logging.getLogger(__name__).debug("fail-closed fallback", exc_info=True)
         return public_error_json(exc)
@@ -557,7 +558,7 @@ async def _graph_context_list(engine: Any, session_id: str) -> str:
                     }
                 )
         items.sort(key=lambda x: x.get("created_at") or 0, reverse=True)
-        return json.dumps(items[:50], default=str)
+        return json.dumps(items[:50], default=answer_default)
     except Exception as exc:
         logging.getLogger(__name__).debug("fail-closed fallback", exc_info=True)
         return public_error_json(exc)
@@ -771,7 +772,7 @@ def register_catalog_query_tools(
                             target_node_id=target_node_id,
                         ),
                     },
-                    default=str,
+                    default=answer_default,
                 )
             except Exception as e:
                 logging.getLogger(__name__).debug("fail-closed fallback", exc_info=True)
@@ -791,7 +792,9 @@ def register_catalog_query_tools(
 
         try:
             rows = engine.query_cypher(cypher, qparams)
-            return json.dumps({"action": action, "results": rows}, default=str)
+            return json.dumps(
+                {"action": action, "results": rows}, default=answer_default
+            )
         except Exception as e:
             logging.getLogger(__name__).debug("fail-closed fallback", exc_info=True)
             return public_error_json(e)

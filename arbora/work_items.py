@@ -17,6 +17,7 @@ from collections.abc import Mapping
 from enum import StrEnum
 from typing import Any, Literal
 
+from arbora.core.answer_json import answer_default
 from arbora.core.work_item_errors import (
     NativeWorkItemRequired,
     WorkItemBackendUnavailable,
@@ -107,7 +108,9 @@ def _sender() -> str:
 
 
 def _key(*parts: object) -> str:
-    raw = json.dumps(parts, sort_keys=True, default=str, separators=(",", ":"))
+    raw = json.dumps(
+        parts, sort_keys=True, default=answer_default, separators=(",", ":")
+    )
     return hashlib.sha256(raw.encode()).hexdigest()
 
 

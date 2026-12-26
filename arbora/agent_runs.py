@@ -40,6 +40,7 @@ from arbora.api.contracts.agent_control_contracts import (
     AgentExecutionResult,
 )
 from arbora.core.agent_names import OWN_WORK_SCOPE
+from arbora.core.answer_json import answer_default
 from arbora.core.environment import read_reference
 from arbora.core.model_registry import model_entry, model_price
 from arbora.core.model_registry import model_registry as _registry
@@ -749,7 +750,11 @@ def _run_event_payload(
     payload_error = None
     try:
         payload = json.dumps(
-            dict(event), sort_keys=True, default=str, ensure_ascii=True, allow_nan=False
+            dict(event),
+            sort_keys=True,
+            default=answer_default,
+            ensure_ascii=True,
+            allow_nan=False,
         )
     except Exception:
         logging.getLogger(__name__).debug(

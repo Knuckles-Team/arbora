@@ -35,6 +35,7 @@ from arbora.api.ops.question_round import (
 )
 from arbora.api.registry import OpSpec
 from arbora.api.registry.offer import not_offered
+from arbora.core.answer_json import answer_default
 
 #: What the engine asks for ``Decide``; the shortfall also measures the ingest window.
 SCOPE = "query:decide"
@@ -104,7 +105,7 @@ def _by_family(options: tuple[tuple[str, int], ...]) -> dict[str, list[str]]:
 
 
 def _text(value: Any) -> str:
-    return json.dumps(value, sort_keys=True, default=str)
+    return json.dumps(value, sort_keys=True, default=answer_default)
 
 
 async def _ask(

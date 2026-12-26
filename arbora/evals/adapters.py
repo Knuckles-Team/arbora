@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 from types import MappingProxyType
 from typing import Any
 
+from arbora.core.answer_json import answer_default
 from arbora.core.environment import read_reference
 from arbora.evals.client import Action
 from arbora.evals.profile import Profile
@@ -61,7 +62,7 @@ class ChatCompletionsModel:
                 {
                     "role": "tool",
                     "tool_call_id": ident,
-                    "content": json.dumps(body, default=str),
+                    "content": json.dumps(body, default=answer_default),
                 }
             )
         return messages

@@ -11,6 +11,7 @@ from pydantic import Field
 
 from arbora.api.errors import not_served
 from arbora.api.evidence import EvidenceBundle
+from arbora.core.answer_json import answer_default
 from arbora.mcp_server.backing.tools.query_execution import (
     _parse_projection_request,
     _project_node_link,
@@ -314,7 +315,7 @@ def register_graph_query_tools(
         projection = _project_node_link(_projection_rows(payload))
         projection["connection"] = run_kwargs["connection"] or "default"
         projection["graph"] = run_kwargs["graph"]
-        return json.dumps(projection, default=str)
+        return json.dumps(projection, default=answer_default)
 
     tools["graph_projection"] = graph_projection
 

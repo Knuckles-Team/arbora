@@ -34,6 +34,7 @@ from typing import TYPE_CHECKING, Any
 
 from scion_sdk.utilities import to_boolean
 
+from arbora.core.answer_json import answer_default
 from arbora.deployment.doctor_support import PROBE_FAULTS
 
 if TYPE_CHECKING:
@@ -273,7 +274,7 @@ def _base_dump() -> dict[str, Any]:
     """
     from arbora.core.settings import ArboraConfig as AgentConfig
 
-    # by_alias=True → canonical env names; round-trips through json with default=str.
+    # by_alias=True → canonical env names; round-trips through json.
     data = AgentConfig.model_construct().model_dump(by_alias=True)
     return {
         key: value
@@ -473,7 +474,7 @@ def generate_config(profile: str = "tiny") -> dict[str, Any]:
         raise ValueError(f"Unknown profile {profile!r}; choose one of {PROFILES}.")
     data = _base_dump()
     # JSON-normalize (drops non-serializable defaults to their str form).
-    data = json.loads(json.dumps(data, default=str))
+    data = json.loads(json.dumps(data, default=answer_default))
     data.update(_PROFILE_PRESETS[profile])
     _set_public_origin(data, profile)
     return _flat_config_document(_sanitize_generated_value(data))
@@ -615,7 +616,7 @@ def config_reference() -> list[dict[str, Any]]:
         # default is the one the process actually starts with.
         default = info.get_default(call_default_factory=True)
         try:
-            json.dumps(default, default=str)
+            json.dumps(default, default=answer_default)
             default_repr = default
         except (TypeError, ValueError):
             default_repr = str(default)

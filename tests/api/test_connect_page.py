@@ -298,6 +298,7 @@ async def test_a_provider_that_does_not_answer_connects_nothing(page: Page) -> N
     refused = await page.ask("finish", **back)
     assert _code(refused) == (503, "PROVIDER_UNAVAILABLE")
     assert refused.json()["error"]["retryable"] is True
+    assert "starts again from arbora" in refused.text
     assert await page.state() == "absent"
 
 

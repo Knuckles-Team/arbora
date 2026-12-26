@@ -18,7 +18,7 @@ from arbora.security.session import GraphSession
 DECIDING = (
     frozenset(name for name, kind in scope_classes().items() if kind == "approver")
     | frozenset(approver_groups().values())
-    | {"knowledge:approve"}
+    | {"catalog:access-decide", "knowledge:approve", "skills:review"}
 )
 
 
@@ -34,6 +34,7 @@ def approver(tenant: str = "tenant:one") -> GraphSession:
         used_by=SessionUse.REQUEST,
     )
     scopes = {n for n, kind in scope_classes().items() if kind in {"user", "approver"}}
+    scopes |= {"catalog:access-decide", "skills:review"}
     return replace(
         GraphSession(actor=actor, tenant=tenant, graph="graph:one"),
         scopes=frozenset(scopes),

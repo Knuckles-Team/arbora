@@ -14,6 +14,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
 from arbora.api.ops.engine_calls import engine_send
+from arbora.core.answer_json import answer_default
 
 
 def record_of(answer: Any) -> dict[str, Any]:
@@ -36,7 +37,9 @@ def require_wire_kind(kind: str) -> str:
 
 def record_digest(record: Mapping[str, Any]) -> str:
     """SHA-256 of the record's canonical JSON."""
-    body = json.dumps(record, sort_keys=True, separators=(",", ":"), default=str)
+    body = json.dumps(
+        record, sort_keys=True, separators=(",", ":"), default=answer_default
+    )
     return hashlib.sha256(body.encode("utf-8")).hexdigest()
 
 

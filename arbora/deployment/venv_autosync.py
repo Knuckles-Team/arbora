@@ -288,7 +288,8 @@ def _record_run(workspace: Workspace, payload: dict[str, Any]) -> Path:
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
     path = directory / f"{stamp}.json"
     path.write_text(
-        json.dumps(payload, indent=2, sort_keys=True, default=str), encoding="utf-8"
+        json.dumps(payload, indent=2, sort_keys=True, default=os.fspath),
+        encoding="utf-8",
     )
     for stale in sorted(directory.glob("*.json"))[:-200]:
         try:

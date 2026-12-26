@@ -19,6 +19,7 @@ from typing import Any, Literal
 from arbora.api.domain.deployment.assembly_view import render_graph
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.registry import Confirm, OpSpec
+from arbora.core.answer_json import answer_default
 from arbora.security.operation_result import OpError
 
 #: The template key of one target in the tenant Agent Library.
@@ -86,7 +87,9 @@ async def assemble_deployment(
 
 
 def _canonical_digest(value: Any) -> str:
-    raw = json.dumps(value, sort_keys=True, separators=(",", ":"), default=str)
+    raw = json.dumps(
+        value, sort_keys=True, separators=(",", ":"), default=answer_default
+    )
     return "sha256:" + hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 

@@ -37,6 +37,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from arbora.core.admission_projection import Admission, admission
+from arbora.core.answer_json import answer_default
 from arbora.core.capability_definitions import is_sensitive
 
 __all__ = [
@@ -153,7 +154,7 @@ class Binding:
                 for name, value in core.items()
                 if name not in self.ignore
             }
-            arguments[self.json_into] = json.dumps(packed, default=str)
+            arguments[self.json_into] = json.dumps(packed, default=answer_default)
             return arguments
         for name, value in core.items():
             if name in self.ignore:

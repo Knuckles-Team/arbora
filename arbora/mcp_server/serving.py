@@ -20,6 +20,7 @@ from typing import Any
 from arbora.api.mcp.discovery import FleetCatalog, FleetSearch
 from arbora.api.mcp.verbs import VERBS, MCPProjection, native_verb
 from arbora.api.registry import Invoke
+from arbora.core.answer_json import answer_default
 from arbora.mcp_server.host_caches import ToolTable
 from arbora.observability.state import SubsystemWindows
 
@@ -98,7 +99,9 @@ class ParityRefused(Exception):
 
 
 def _normalized(schema: Any) -> str:
-    return json.dumps(schema, sort_keys=True, separators=(",", ":"), default=str)
+    return json.dumps(
+        schema, sort_keys=True, separators=(",", ":"), default=answer_default
+    )
 
 
 def http_catalog(document: Mapping[str, Any]) -> dict[str, str]:

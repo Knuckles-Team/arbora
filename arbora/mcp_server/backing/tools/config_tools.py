@@ -29,6 +29,7 @@ from typing import Any, Literal
 from pydantic import Field
 
 from arbora.access.action_policy import ActionPolicies
+from arbora.core.answer_json import answer_default
 from arbora.core.settings import RuntimeConfig
 from arbora.mcp_server.host_caches import ToolTable
 
@@ -111,7 +112,7 @@ def register_config_tools(
                     reason=reason,
                     contains=contains,
                 ),
-                default=str,
+                default=answer_default,
             )
         except ConfigAdminError as exc:
             return json.dumps({"error": exc.code, "detail": exc.message})

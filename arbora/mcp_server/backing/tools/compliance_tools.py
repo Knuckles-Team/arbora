@@ -36,6 +36,7 @@ from typing import Any
 from pydantic import Field
 
 from arbora.api.errors import not_served
+from arbora.core.answer_json import answer_default
 from arbora.core.event_loop import run_blocking_ordered
 from arbora.core.settings import RuntimeConfig
 from arbora.mcp_server.host_caches import ToolTable
@@ -399,7 +400,7 @@ def register_compliance_tools(
         action_key = (action or "posture").strip().lower()
         if action_key == "posture":
             result = await run_blocking_ordered(_posture, engine_provider)
-            return json.dumps(result, default=str)
+            return json.dumps(result, default=answer_default)
         if action_key == "export":
             result = await run_blocking_ordered(
                 _export,
@@ -410,7 +411,7 @@ def register_compliance_tools(
                 as_of=as_of,
                 limit=limit,
             )
-            return json.dumps(result, default=str)
+            return json.dumps(result, default=answer_default)
         return json.dumps(
             {
                 "surface": "compliance",

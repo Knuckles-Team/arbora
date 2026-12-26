@@ -12,6 +12,7 @@ from typing import Any
 from pydantic import BaseModel
 from scion_sdk.privacy import persistence_reference
 
+from arbora.core.answer_json import answer_default
 from arbora.mcp_server import runtime
 from arbora.mcp_server.backing.intent_contract import (
     operation_id,
@@ -146,7 +147,7 @@ def _plan_ref(
             "outcome_scope_ref": outcome_scope_ref,
         },
         sort_keys=True,
-        default=str,
+        default=answer_default,
         separators=(",", ":"),
     )
     return persistence_reference("intent_plan", payload)
@@ -276,7 +277,7 @@ def _intent_security_failure(
     """Reject prompt/command injection without echoing untrusted content."""
 
     serialized_hints = json.dumps(
-        hints or {}, sort_keys=True, default=str, separators=(",", ":")
+        hints or {}, sort_keys=True, default=answer_default, separators=(",", ":")
     )
     scan = PromptInjectionScanner().scan_text(f"{intent}\n{serialized_hints}")
     if not scan.is_malicious:

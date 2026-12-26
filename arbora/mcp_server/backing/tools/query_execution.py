@@ -14,6 +14,7 @@ from pydantic.fields import FieldInfo
 from arbora.api.domain.mcp_server.backing import engine_routing
 from arbora.api.evidence import EvidenceBundle
 from arbora.api.ops.sql_read_only import change_in
+from arbora.core.answer_json import answer_default
 from arbora.security.error_surface import public_error_json
 
 logger = logging.getLogger(__name__)
@@ -157,7 +158,7 @@ def _run_graph_query_engine(
                 rows = run_query(engine, query)
             return json.dumps(
                 {"rows": rows, "connection": name, "graph": graph},
-                default=str,
+                default=answer_default,
             )
         except PermissionError as e:
             return public_error_json(
@@ -176,7 +177,7 @@ def _run_graph_query_engine(
             "connection": connection,
             "graph": graph,
         },
-        default=str,
+        default=answer_default,
     )
 
 
@@ -221,7 +222,7 @@ def _run_graph_query_federated(
         results = engine.execute_federated_query(
             reference_id, query, parsed_params, registry=registry
         )
-        return json.dumps(results, default=str)
+        return json.dumps(results, default=answer_default)
     except Exception as e:
         logger.warning("operation failed", exc_info=True)
         return public_error_json(e)
@@ -855,7 +856,7 @@ def _run_graph_query_union_aggregate(
             results = engine.query_cypher(cypher, parsed_params, as_of=as_of or None)
         return json.dumps(
             {"rows": results, "connection": "default", "graph": graph},
-            default=str,
+            default=answer_default,
         )
     except Exception as e:
         logger.warning("operation failed", exc_info=True)
@@ -919,7 +920,7 @@ def _run_graph_query_single(
                 "graph": graph,
                 "evidence_bundle": _evidence_bundle_for_rows(engine, results),
             },
-            default=str,
+            default=answer_default,
         )
     except engine_routing.GraphSelectionConflictError as e:
         return public_error_json(e, code="graph_selection_conflict")

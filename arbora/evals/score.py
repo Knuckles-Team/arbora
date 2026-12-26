@@ -9,6 +9,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from arbora.core.answer_json import answer_default
 from arbora.evals.tasks import OpCallExpect, PredicateExpect, Task
 
 #: The six intent tools the model is offered, and the verbs that need a preview.
@@ -62,7 +63,9 @@ class TaskScore(BaseModel):
 
 def _canon(call: Call) -> str:
     return json.dumps(
-        {"tool": call.tool, "arguments": call.arguments}, sort_keys=True, default=str
+        {"tool": call.tool, "arguments": call.arguments},
+        sort_keys=True,
+        default=answer_default,
     )
 
 
@@ -118,7 +121,7 @@ def evaluate_predicate(predicate: str, args: Mapping[str, Any], final: Any) -> b
             _subset(args, r) for r in records if isinstance(r, Mapping)
         )
     if predicate == "answer_cites":
-        text = json.dumps(final, sort_keys=True, default=str).lower()
+        text = json.dumps(final, sort_keys=True, default=answer_default).lower()
         return str(args.get("text", "")).lower() in text
     return False
 

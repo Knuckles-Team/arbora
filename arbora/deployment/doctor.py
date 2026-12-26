@@ -23,6 +23,7 @@ from collections.abc import Callable, Mapping
 from types import MappingProxyType
 from typing import Any
 
+from arbora.core.answer_json import answer_default
 from arbora.core.settings import RuntimeConfig
 from arbora.deployment.doctor_support import PROBE_FAULTS
 
@@ -927,7 +928,7 @@ def _run_preflight_cli(args: Any) -> int:
 
     report = run_preflight(args.profile, args.components)
     if args.json:
-        print(json.dumps(report, indent=2, default=str))
+        print(json.dumps(report, indent=2, default=answer_default))
     else:
         _print_human(report, title="meristem preflight")
     return 0 if report["status"] != "blocked" else 1
@@ -968,7 +969,7 @@ def main(argv: list[str] | None = None) -> int:
     config = RuntimeConfig()
     report = run_doctor(args.only, config=config, fix=args.fix, live=args.live)
     if args.json:
-        print(json.dumps(report, indent=2, default=str))
+        print(json.dumps(report, indent=2, default=answer_default))
     else:
         _print_human(report)
     if args.interactive:

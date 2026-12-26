@@ -18,6 +18,7 @@ from typing import Any, NamedTuple
 from pydantic import BaseModel, ConfigDict, Field
 
 from arbora.api.registry.spec import ContentOrigin
+from arbora.core.answer_json import answer_default
 from arbora.security.secret_shapes import SECRET_SHAPES
 
 __all__ = [
@@ -299,7 +300,9 @@ def _walk(value: Any, rules: Sequence[ScreenRule], found: list[ScreenFinding]) -
 
 def _size(value: Any) -> int:
     try:
-        return len(json.dumps(value, default=str, ensure_ascii=False).encode())
+        return len(
+            json.dumps(value, default=answer_default, ensure_ascii=False).encode()
+        )
     except (TypeError, ValueError):
         return 1 << 62
 

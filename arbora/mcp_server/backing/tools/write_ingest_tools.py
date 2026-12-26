@@ -17,6 +17,7 @@ from pydantic import Field
 from arbora.api.domain.mcp_server.backing import engine_routing
 from arbora.api.domain.mcp_server.backing.context_helpers import coerce_dict_param
 from arbora.api.errors import not_served
+from arbora.core.answer_json import answer_default
 from arbora.core.event_loop import run_blocking_ordered
 from arbora.mcp_server.host_caches import ToolTable
 from arbora.mcp_server.legacy_action_invoke import invoke_legacy_action
@@ -81,12 +82,14 @@ def _chunk_batch_mutations(
     current_bytes = 0
     for mutation in mutations:
         try:
-            size = len(msgpack.packb(mutation, use_bin_type=True, default=str))
+            size = len(
+                msgpack.packb(mutation, use_bin_type=True, default=answer_default)
+            )
         except Exception:
             logging.getLogger(__name__).debug(
                 "conservative fallback estimate", exc_info=True
             )
-            size = len(json.dumps(mutation, default=str).encode("utf-8"))
+            size = len(json.dumps(mutation, default=answer_default).encode("utf-8"))
         if current and (len(current) >= max_ops or current_bytes + size > budget):
             chunks.append(current)
             current = []
@@ -691,7 +694,7 @@ def register_write_ingest_tools(
                         )
                         return json.dumps(
                             {"action": "recall_media", "occurrences": rows},
-                            default=str,
+                            default=answer_default,
                         )
                     except Exception as e:
                         logging.getLogger(__name__).debug(
@@ -772,7 +775,7 @@ def register_write_ingest_tools(
                         return raw
                     parsed.setdefault("connection", name)
                     parsed.setdefault("graph", requested_graph)
-                    return json.dumps(parsed, default=str)
+                    return json.dumps(parsed, default=answer_default)
                 if raw.startswith("Error:"):
                     return raw
                 return (
@@ -826,7 +829,7 @@ def register_write_ingest_tools(
                 if not writable:
                     return json.dumps(
                         {"error": errors.get(entries[0][0], "connection is read-only")},
-                        default=str,
+                        default=answer_default,
                     )
                 write_name, write_engine = writable[0]
                 return _run_write(write_name, write_engine)
@@ -836,7 +839,8 @@ def register_write_ingest_tools(
                 writable, lambda name, eng: _run_write(name, eng)
             )
             return json.dumps(
-                {"targets": results, "errors": {**errors, **fan_errors}}, default=str
+                {"targets": results, "errors": {**errors, **fan_errors}},
+                default=answer_default,
             )
 
         return await run_blocking_ordered(_execute)

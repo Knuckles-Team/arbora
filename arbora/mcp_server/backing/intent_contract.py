@@ -34,6 +34,7 @@ from typing import Any
 from pydantic import Field
 
 from arbora.core.action_names import READ_ACTION_PREFIXES, is_read_name
+from arbora.core.answer_json import answer_default
 
 #: Maximum number of tools in a server's default ``tools/list``.
 DEFAULT_SURFACE_TOOL_LIMIT = 10
@@ -63,7 +64,7 @@ def estimate_tokens(payload: Any) -> int:
     few percent of the cl100k BPE count on these tool definitions — so the
     budget gates need no tokenizer dependency.
     """
-    text = json.dumps(payload, default=str)
+    text = json.dumps(payload, default=answer_default)
     return math.ceil(len(text) / 4)
 
 
@@ -118,7 +119,7 @@ def shape_arguments(
     if "params_json" in accepted and "params_json" not in kwargs:
         extra = {key: kwargs.pop(key) for key in list(kwargs) if key not in accepted}
         if extra or not accepts_var_keyword:
-            kwargs["params_json"] = json.dumps(extra, default=str)
+            kwargs["params_json"] = json.dumps(extra, default=answer_default)
     if action is not None:
         kwargs["action"] = action
     return kwargs

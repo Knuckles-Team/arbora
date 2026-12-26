@@ -63,6 +63,7 @@ from typing import Any
 
 from pydantic import Field
 
+from arbora.core.answer_json import answer_default
 from arbora.mcp_server.host_caches import ToolTable
 from arbora.security.error_surface import public_error_json
 
@@ -258,7 +259,7 @@ def register_epistemic_tools(mcp: Any, tools: ToolTable) -> None:
                 "engine_method": method,
                 "result": result,
             },
-            default=str,
+            default=answer_default,
         )
 
     tools["graph_epistemic"] = graph_epistemic

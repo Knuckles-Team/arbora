@@ -16,6 +16,7 @@ from types import MappingProxyType
 from typing import Any
 
 from arbora.api.errors import ArboraErrorCode, ArboraRefusal
+from arbora.core.answer_json import answer_default
 from arbora.mcp_server.host_caches import ToolTable
 from arbora.mcp_server.legacy_action_mapping import (
     ResolvedAction,
@@ -218,4 +219,4 @@ async def invoke_legacy_action(
         idempotency_key=_idempotency_key(spec, caller),
         resolution=None,
     )
-    return json.dumps(envelope, default=str, sort_keys=True)
+    return json.dumps(envelope, default=answer_default, sort_keys=True)

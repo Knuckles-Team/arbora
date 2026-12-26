@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Any, Literal
 
+from arbora.core.answer_json import answer_default
 from arbora.fleet.catalog_items import PACK_ANNOTATION_FIELDS
 
 FeedKind = Literal["rum", "security_audit", "cicd"]
@@ -102,7 +103,7 @@ FEED_WINDOW = 1000
 
 def _entry(event: FeedEvent) -> dict[str, Any]:
     digest = hashlib.sha256(
-        json.dumps(event.payload, sort_keys=True, default=str).encode()
+        json.dumps(event.payload, sort_keys=True, default=answer_default).encode()
     ).hexdigest()
     ident = hashlib.sha256(f"{event.tenant}\0{digest}".encode()).hexdigest()
     return {

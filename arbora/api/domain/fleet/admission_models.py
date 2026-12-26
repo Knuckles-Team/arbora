@@ -14,6 +14,8 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
+from arbora.core.answer_json import answer_default
+
 __all__ = [
     "AdmissionRefused",
     "AuditFinding",
@@ -47,7 +49,9 @@ class _Closed(BaseModel):
 
 def canonical_digest(value: Any) -> str:
     """SHA-256 hex over canonical sorted JSON."""
-    body = json.dumps(value, sort_keys=True, separators=(",", ":"), default=str)
+    body = json.dumps(
+        value, sort_keys=True, separators=(",", ":"), default=answer_default
+    )
     return hashlib.sha256(body.encode()).hexdigest()
 
 

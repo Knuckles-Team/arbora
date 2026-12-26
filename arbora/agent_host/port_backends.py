@@ -24,6 +24,7 @@ from typing import Any
 
 from arbora.api.domain.agent_host.host_port_adapters import RunCall
 from arbora.api.domain.agent_host.port_services import LeaseReader, SandboxProcessTable
+from arbora.core.answer_json import answer_default
 
 _STATUS_OF_STATE: Mapping[str, str] = MappingProxyType(
     {
@@ -208,7 +209,7 @@ def terminal_extension_supplier(
             "schema_version": 1,
             "work_item_id": owner.work_item_id,
         }
-        body = json.dumps(dict(event), sort_keys=True, default=repr).encode()
+        body = json.dumps(dict(event), sort_keys=True, default=answer_default).encode()
         digest = hashlib.sha256(body).hexdigest()
         return {
             "outcome_bundle": {
@@ -233,7 +234,7 @@ def terminal_extension_supplier(
 def encode_step(step: Any) -> bytes:
     """The canonical body of one receipt: sorted-key JSON, the one encoding both ends hash."""
     return json.dumps(
-        step, sort_keys=True, default=repr, separators=(",", ":")
+        step, sort_keys=True, default=answer_default, separators=(",", ":")
     ).encode()
 
 

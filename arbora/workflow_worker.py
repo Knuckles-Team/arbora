@@ -18,6 +18,7 @@ from typing import Any
 
 from arbora import work_items
 from arbora.api.invoke.pipeline import OperationRefused
+from arbora.core.answer_json import answer_default
 from arbora.modality.fleet_port import FleetCallFailed, FleetPort
 
 SERVER = "business-process"
@@ -82,7 +83,7 @@ class WorkflowWorker:
                 retryable=failure.code == "UNAVAILABLE",
             )
         digest = hashlib.sha256(
-            json.dumps(reply, sort_keys=True, default=str).encode()
+            json.dumps(reply, sort_keys=True, default=answer_default).encode()
         ).hexdigest()
         return work_items.commit_result(
             self._engine,

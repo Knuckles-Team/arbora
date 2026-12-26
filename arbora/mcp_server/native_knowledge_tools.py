@@ -19,6 +19,7 @@ from collections.abc import Callable, Mapping
 from types import MappingProxyType
 from typing import Any
 
+from arbora.core.answer_json import answer_default
 from arbora.pin_lag.meristem import knowledge_tools as _harness_contract
 
 KNOWLEDGE_TOOL_NAMES: tuple[str, ...] = (
@@ -107,7 +108,7 @@ def _operation(operation: str) -> Any:
 def _key(run_id: str, operation: str, params: Mapping[str, Any]) -> str:
     """One key per run and report: the time in it does not make it another one."""
     said = {name: value for name, value in params.items() if name != "at_ms"}
-    text = json.dumps([run_id, operation, said], sort_keys=True, default=str)
+    text = json.dumps([run_id, operation, said], sort_keys=True, default=answer_default)
     return "run:" + hashlib.sha256(text.encode()).hexdigest()
 
 

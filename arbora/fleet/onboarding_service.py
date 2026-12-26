@@ -23,6 +23,7 @@ from functools import partial
 from typing import Any
 
 from arbora.access.action_policy import ActionPolicies
+from arbora.core.answer_json import answer_default
 from arbora.core.environment import read_env
 from arbora.fleet.declarations import (
     RESOURCES_URI,
@@ -442,7 +443,7 @@ def merge_handshake_records(
 
 def _digest_rows(rows: Any) -> str:
     return hashlib.sha256(
-        json.dumps(rows, sort_keys=True, default=str).encode()
+        json.dumps(rows, sort_keys=True, default=answer_default).encode()
     ).hexdigest()
 
 

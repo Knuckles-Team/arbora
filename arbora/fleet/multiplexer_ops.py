@@ -15,6 +15,7 @@ from typing import Any, cast
 
 from arbora.api.domain.fleet.job_loads import JobLoadResult
 from arbora.core.action_names import is_destructive_action, is_read_name
+from arbora.core.answer_json import answer_default
 from arbora.core.call_facts import asked_once, shared_fact
 from arbora.core.fleet_errors import FleetServerNotFound, ToolNotCallable
 from arbora.fleet.catalog_items import CatalogItem, FleetCatalog, ItemKind
@@ -124,7 +125,7 @@ def _schema_digest(item: CatalogItem) -> str:
     fingerprint = (item.schema_fingerprint or "").removeprefix("sha256:")
     if len(fingerprint) == 64:
         return fingerprint
-    canonical = json.dumps(dict(item.schema), sort_keys=True, default=str)
+    canonical = json.dumps(dict(item.schema), sort_keys=True, default=answer_default)
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 

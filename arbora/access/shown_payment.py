@@ -22,6 +22,7 @@ from arbora.access.masked_rows import (
 )
 from arbora.access.payment_words import says_what_is_paid, words_of
 from arbora.access.shown_arguments import LEFT_OUT, is_cut
+from arbora.core.answer_json import answer_default
 
 __all__ = ["require_readable_payment"]
 
@@ -72,7 +73,7 @@ def _is_closed(name: str, value: Any, declared: frozenset[str]) -> bool:
     """Whether a row leaves open what is paid."""
     if is_cut(name) or is_cut(value):
         return True
-    text = f"{name} {json.dumps(value, default=str)}"
+    text = f"{name} {json.dumps(value, default=answer_default)}"
     if IN_EVERY_MASK not in text:
         return False
     path = _path(name)

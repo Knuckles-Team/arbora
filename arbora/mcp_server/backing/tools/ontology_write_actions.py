@@ -11,6 +11,7 @@ from typing import Any
 
 from arbora.api.domain.mcp_server.backing import engine_routing
 from arbora.api.errors import not_served
+from arbora.core.answer_json import answer_default
 from arbora.security.error_surface import (
     public_error_json,
 )
@@ -376,13 +377,15 @@ def _ontology_derive_compute(object_json: str, name: str, object_type: str) -> s
     ont = engine_routing._ontology_system()
     obj = json.loads(object_json) if object_json else {}
     res = ont.derive(obj, name, object_type=object_type or None)
-    return json.dumps(res.model_dump(), default=str)
+    return json.dumps(res.model_dump(), default=answer_default)
 
 
 def _ontology_derive_compute_all(object_json: str, object_type: str) -> str:
     ont = engine_routing._ontology_system()
     obj = json.loads(object_json) if object_json else {}
-    return json.dumps(ont.derive_all(obj, object_type=object_type or None), default=str)
+    return json.dumps(
+        ont.derive_all(obj, object_type=object_type or None), default=answer_default
+    )
 
 
 @dataclass
@@ -424,13 +427,14 @@ def _object_edits_history(ledger: Any, object_id: str) -> str:
             "object_id": object_id,
             "history": [e.model_dump() for e in ledger.history(object_id)],
         },
-        default=str,
+        default=answer_default,
     )
 
 
 def _object_edits_as_of(ledger: Any, object_id: str, ts: float) -> str:
     return json.dumps(
-        {"object_id": object_id, "snapshot": ledger.as_of(object_id, ts)}, default=str
+        {"object_id": object_id, "snapshot": ledger.as_of(object_id, ts)},
+        default=answer_default,
     )
 
 

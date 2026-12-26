@@ -13,6 +13,7 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from arbora.core.answer_json import answer_default
 from arbora.core.call_secrets import hidden
 
 __all__ = ["stored_event"]
@@ -100,7 +101,11 @@ def _reduced(fields: Mapping[str, Any]) -> dict[str, Any]:
 
 def _size(value: Any) -> dict[str, int] | str:
     try:
-        text = value if isinstance(value, str) else json.dumps(value, default=str)
+        text = (
+            value
+            if isinstance(value, str)
+            else json.dumps(value, default=answer_default)
+        )
     except (TypeError, ValueError, RecursionError):
         return _NOT_SHOWN  # it has no size as JSON, and an event never fails its run
     return {"size": len(text.encode(errors="replace"))}

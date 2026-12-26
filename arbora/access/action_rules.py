@@ -17,6 +17,8 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
+from arbora.core.answer_json import answer_default
+
 if TYPE_CHECKING:
     from arbora.access.action_policy import ActionRule
 
@@ -175,7 +177,7 @@ def judged_rows(rows: Sequence[Mapping[str, Any]]) -> StoredRules:
             damaged.append(_damaged(row))
             logger.warning("the stored action rule %r is damaged: %s", row["id"], error)
     content = json.dumps(
-        sorted(rows, key=lambda row: row["id"]), sort_keys=True, default=repr
+        sorted(rows, key=lambda row: row["id"]), sort_keys=True, default=answer_default
     )
     return StoredRules(
         rules=tuple(sorted(rules, key=lambda rule: -rule.priority)),
@@ -241,7 +243,7 @@ _MORE = ("until", "maintenance_window", "rate_limit", "blast_radius", "priority"
 
 def _limits(content: Mapping[str, Any]) -> str:
     return "".join(
-        f" Its {name} is {json.dumps(content[name], sort_keys=True, default=str)}."
+        f" Its {name} is {json.dumps(content[name], sort_keys=True, default=answer_default)}."
         for name in _MORE
         if content.get(name) not in (None, "", {}, 0)
     )

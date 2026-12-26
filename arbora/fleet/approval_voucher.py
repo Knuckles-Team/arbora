@@ -36,6 +36,7 @@ from arbora.api.domain.fleet.approval_proof_models import (
     ProofRefused,
     Redeemed,
 )
+from arbora.core.answer_json import answer_default
 from arbora.core.settings import RuntimeConfig
 from arbora.fleet.approval_proof import ApprovalUse
 from arbora.fleet.server_class import ConnectionPolicy, ServerClass, policy_for
@@ -89,7 +90,7 @@ class _Running:
 
     @property
     def digest(self) -> str:
-        text = json.dumps(self._facts(self.registration), default=str)
+        text = json.dumps(self._facts(self.registration), default=answer_default)
         return hashlib.sha256(text.encode()).hexdigest()
 
     @staticmethod

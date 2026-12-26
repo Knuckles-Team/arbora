@@ -21,6 +21,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Literal, get_args, get_origin
 
+from arbora.core.answer_json import answer_default
 from arbora.core.environment import environment_view
 from arbora.core.environment_names import NAMES
 from arbora.core.prepared import installed_versions, read_prepared
@@ -116,7 +117,9 @@ class HostEnvironmentManifest:
 
 
 def _digest(value: object) -> str:
-    text = json.dumps(value, sort_keys=True, separators=(",", ":"), default=str)
+    text = json.dumps(
+        value, sort_keys=True, separators=(",", ":"), default=answer_default
+    )
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 

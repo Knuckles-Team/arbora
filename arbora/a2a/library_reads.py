@@ -10,6 +10,7 @@ from typing import Any
 
 from arbora.api.domain.agent_host.agent_refusal import AgentStartRefused
 from arbora.builtin_agents.content import sha256
+from arbora.core.answer_json import answer_default
 from arbora.core.own_question import OwnQuestionRefused
 
 __all__ = ["LibraryReads", "Send", "log_failed"]
@@ -61,7 +62,7 @@ KEPT_BYTES = 16 * 1024 * 1024
 
 
 def _record_size(record: Mapping[str, Any]) -> int:
-    return len(json.dumps(record, default=str))
+    return len(json.dumps(record, default=answer_default))
 
 
 def _revision(rows: Any, digest: str) -> Mapping[str, Any]:

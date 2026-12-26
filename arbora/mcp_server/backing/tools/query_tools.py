@@ -12,6 +12,7 @@ from collections.abc import Callable
 from typing import Any
 
 from arbora.api.ops.sql_read_only import change_in
+from arbora.core.answer_json import answer_default
 from arbora.mcp_server.backing.tools.catalog_query_tools import (
     register_catalog_query_tools,
 )
@@ -109,7 +110,7 @@ def _graph_table_ingest(
             limit=int(limit),
             replace=bool(replace),
         ),
-        default=str,
+        default=answer_default,
     )
 
 
@@ -125,7 +126,7 @@ def _graph_table_rows(
             json.loads(rows_json) if rows_json else [],
             replace=bool(replace),
         ),
-        default=str,
+        default=answer_default,
     )
 
 
@@ -137,13 +138,17 @@ def _graph_table_create(
     cols = json.loads(columns_json) if columns_json else []
     if not cols:
         return json.dumps({"error": "create needs columns_json"})
-    return json.dumps(table_ingest.ensure_table(engine, str(table), cols), default=str)
+    return json.dumps(
+        table_ingest.ensure_table(engine, str(table), cols), default=answer_default
+    )
 
 
 def _graph_table_drop(engine: Any, table_ingest: Any, table: str) -> str:
     if not table:
         return json.dumps({"error": "drop needs a table"})
-    return json.dumps(table_ingest.drop_table(engine, str(table)), default=str)
+    return json.dumps(
+        table_ingest.drop_table(engine, str(table)), default=answer_default
+    )
 
 
 def _graph_table_query(engine: Any, sql: str) -> str:
@@ -159,7 +164,7 @@ def _graph_table_query_checked(engine: Any, sql: str) -> str:
     rejection = change_in(str(sql))
     if rejection is not None:
         return json.dumps({"error": rejection})
-    return json.dumps(engine.sql(str(sql)), default=str)
+    return json.dumps(engine.sql(str(sql)), default=answer_default)
 
 
 # ══════════════════════════════════════════════════════════════════

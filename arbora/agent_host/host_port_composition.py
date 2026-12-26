@@ -46,6 +46,7 @@ from arbora.api.domain.agent_host.port_services import (
     TechniqueMeasureService,
 )
 from arbora.api.ops.run_records import ENVELOPE_OP, RESULT_OP
+from arbora.core.answer_json import answer_default
 
 
 def run_of(run_ref: str) -> Any:
@@ -56,7 +57,9 @@ def run_of(run_ref: str) -> Any:
 
 def _run_key(op_id: str, params: Mapping[str, Any], run_ref: str) -> str:
     """One stable key per run, operation and body: a replayed call writes once."""
-    body = json.dumps(params, sort_keys=True, default=repr, separators=(",", ":"))
+    body = json.dumps(
+        params, sort_keys=True, default=answer_default, separators=(",", ":")
+    )
     return "run:" + hashlib.sha256(f"{run_ref}\0{op_id}\0{body}".encode()).hexdigest()
 
 

@@ -20,6 +20,7 @@ from typing import Any, NamedTuple
 from arbora.api.invoke.autonomy import HINT_PREVIEW
 from arbora.api.invoke.plan import PLAN_TTL_MS
 from arbora.api.invoke.run_requests import ASKS_A_PERSON
+from arbora.core.answer_json import answer_default
 
 __all__ = [
     "DEFAULT_LIMIT",
@@ -279,7 +280,7 @@ def request_name(
     caller: Any, op_id: str, params: Mapping[str, Any], key: str | None
 ) -> tuple[_Caller, _Request]:
     """Who asks, and for what: the operation, its arguments and the idempotency key."""
-    text = json.dumps([op_id, key, params], sort_keys=True, default=str)
+    text = json.dumps([op_id, key, params], sort_keys=True, default=answer_default)
     who = (str(caller.tenant), str(caller.principal))
     return who, hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
 

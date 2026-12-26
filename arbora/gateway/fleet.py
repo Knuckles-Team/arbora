@@ -28,6 +28,7 @@ from starlette.responses import JSONResponse
 
 from arbora.api.domain.fleet.catalog_machine import CatalogState
 from arbora.api.errors import not_served
+from arbora.core.answer_json import answer_default
 from arbora.fleet.health import (
     AuthorityNotServed,
     FleetAuthorities,
@@ -291,7 +292,9 @@ async def fleet_verify_action(request: Request) -> JSONResponse:
                 action="verify_action",
                 kind=kind,
                 target_id=str(body.get("target") or ""),
-                params_json=json.dumps(body.get("params") or {}, default=str),
+                params_json=json.dumps(
+                    body.get("params") or {}, default=answer_default
+                ),
                 source=str(body.get("source") or "manual"),
                 reason=str(body.get("reason") or ""),
                 actor_id=str(body.get("actor_id") or ""),

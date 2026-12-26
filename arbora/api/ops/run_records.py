@@ -21,6 +21,7 @@ from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_write_op
 from arbora.api.ops.engine_calls import engine_send
 from arbora.api.registry import FreeInRun, OpSpec, PrincipalRule
+from arbora.core.answer_json import answer_default
 from arbora.security.run_tool_subset import asking_run_item
 
 __all__ = [
@@ -59,7 +60,9 @@ class RecordResult(Params):
 
 def envelope_name(envelope: Mapping[str, Any]) -> str:
     """The name of an envelope: the digest of its content."""
-    body = json.dumps(envelope, sort_keys=True, default=repr, separators=(",", ":"))
+    body = json.dumps(
+        envelope, sort_keys=True, default=answer_default, separators=(",", ":")
+    )
     return "harness-envelope:" + hashlib.sha256(body.encode()).hexdigest()[:32]
 
 

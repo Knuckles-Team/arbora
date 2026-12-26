@@ -52,6 +52,7 @@ from arbora.api.domain.fleet.ranking import (
     run_with_port,
 )
 from arbora.api.errors import not_served
+from arbora.core.answer_json import answer_default
 from arbora.mcp_server.backing.intent_contract import (
     DESCRIBE_ACTION,
     operation_id,
@@ -724,7 +725,7 @@ def register_intent_tools(mcp: Any, caches: HostCaches) -> list[str]:
 
         async def _run(action, params, intent, execute, _handle=_handler) -> str:
             return json.dumps(
-                await _handle(action, params, intent, execute), default=str
+                await _handle(action, params, intent, execute), default=answer_default
             )
 
         fn = make_intent_tool(

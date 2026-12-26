@@ -27,6 +27,7 @@ from arbora.api.domain.fleet.approval_proof_models import (
     Redeemed,
     RedeemRequest,
 )
+from arbora.core.answer_json import answer_default
 from arbora.security.connector_identity import ConnectorEntry, ConnectorIdentities
 
 __all__ = ["PROOF_LEASE_KIND", "ApprovalProofs", "ApprovalUse", "Deployed"]
@@ -226,7 +227,9 @@ class ApprovalUse:
     def _mark(self, lease_id: str, tenant: str, grant: Mapping[str, Any]) -> str:
         fields = {key: value for key, value in grant.items() if key != "mark"}
         text = json.dumps(
-            [PROOF_LEASE_KIND, lease_id, tenant, fields], sort_keys=True, default=str
+            [PROOF_LEASE_KIND, lease_id, tenant, fields],
+            sort_keys=True,
+            default=answer_default,
         )
         return hmac.new(self._key, text.encode(), hashlib.sha256).hexdigest()
 

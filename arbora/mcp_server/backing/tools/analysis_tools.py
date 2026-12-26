@@ -18,6 +18,7 @@ from pydantic import Field
 from arbora.api.domain.mcp_server.backing import engine_routing
 from arbora.api.errors import not_served
 from arbora.api.evidence import EvidenceBundle
+from arbora.core.answer_json import answer_default
 from arbora.core.environment import read_text
 from arbora.core.settings import RuntimeConfig
 from arbora.mcp_server.backing.tools.analysis_mapping_policy import (
@@ -230,7 +231,7 @@ def _configure_action_add_connection(config, action, config_key, config_value):
     # action(s): 'add_connection', 'remove_connection', 'list_connections'
     registry = engine_routing.get_connection_registry()
     if action == "list_connections":
-        return json.dumps(registry.status(), default=str)
+        return json.dumps(registry.status(), default=answer_default)
     if not config_key:
         return json.dumps(
             {"error": f"config_key (connection name) required for {action}"}
@@ -634,17 +635,17 @@ def _configure_action_generate_config(action, config_key, config_value):
     if err:
         return err
     if action == "config_reference":
-        return json.dumps(config_reference(), default=str)
+        return json.dumps(config_reference(), default=answer_default)
     # profile shortcut via config_key ('tiny'/'single-node-prod'/'enterprise')
     profile = opts.get("profile") or config_key or None
     if action == "generate_config":
         if opts.get("out"):
             return json.dumps({"error": "remote_path_not_allowed"})
-        return json.dumps(_unwritten_config(profile), default=str)
+        return json.dumps(_unwritten_config(profile), default=answer_default)
     # config_doctor
     if opts.get("config"):
         return json.dumps({"error": "remote_path_not_allowed"})
-    return json.dumps(config_doctor(profile), default=str)
+    return json.dumps(config_doctor(profile), default=answer_default)
 
 
 def _configure_known_env_fields():
@@ -666,7 +667,7 @@ def _configure_list_config(known):
         out[env_key] = (
             "***" if (_configuration_key_is_sensitive(env_key, meta) and val) else val
         )
-    return json.dumps({"config": out, "count": len(out)}, default=str)
+    return json.dumps({"config": out, "count": len(out)}, default=answer_default)
 
 
 def _configure_get_config_value(env_key, meta):
@@ -682,7 +683,7 @@ def _configure_get_config_value(env_key, meta):
             "value": val,
             "restart_required": is_restart_required(env_key),
         },
-        default=str,
+        default=answer_default,
     )
 
 
@@ -703,7 +704,7 @@ def _configure_action_health(health, action, config_key, config_value):
     # action(s): 'health'
     from arbora.observability.runtime_health import collect_health
 
-    return json.dumps(collect_health(health), default=str)
+    return json.dumps(collect_health(health), default=answer_default)
 
 
 def _configure_action_system_doctor(config, action, config_key, config_value):
@@ -720,7 +721,7 @@ def _configure_action_system_doctor(config, action, config_key, config_value):
             fix=opts.get("fix", False),
             live=opts.get("live", False),
         ),
-        default=str,
+        default=answer_default,
     )
 
 
@@ -734,7 +735,7 @@ def _configure_action_preflight(action, config_key, config_value):
         return err
     return json.dumps(
         run_preflight(profile, opts.get("components")),
-        default=str,
+        default=answer_default,
     )
 
 
@@ -791,7 +792,7 @@ def _configure_action_doctor(action, config_key, config_value):
     try:
         from arbora.ecosystem.hook_installer import HookInstaller
 
-        return json.dumps(HookInstaller().doctor(), default=str)
+        return json.dumps(HookInstaller().doctor(), default=answer_default)
     except PermissionError:
         raise
     except Exception as exc:

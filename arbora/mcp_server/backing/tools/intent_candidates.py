@@ -21,6 +21,7 @@ from arbora.api.domain.fleet.ranking import (
     Ranked,
     RankingPort,
 )
+from arbora.core.answer_json import answer_default
 from arbora.mcp_server import runtime
 from arbora.mcp_server.backing.intent_contract import (
     READ_ACTION_PREFIXES,
@@ -215,7 +216,7 @@ def _cache_key(
     """
     normalized = _normalize_intent(intent)
     hints_json = json.dumps(
-        hints or {}, sort_keys=True, default=str, separators=(",", ":")
+        hints or {}, sort_keys=True, default=answer_default, separators=(",", ":")
     )
     return (
         verb,

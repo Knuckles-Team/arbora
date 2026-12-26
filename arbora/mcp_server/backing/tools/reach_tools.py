@@ -16,6 +16,7 @@ from typing import Any
 
 from pydantic import Field
 
+from arbora.core.answer_json import answer_default
 from arbora.mcp_server.host_caches import ToolTable
 
 
@@ -88,7 +89,7 @@ def register_reach_tools(mcp, tools: ToolTable, engine_provider: Callable[[], An
             if not platform:
                 return json.dumps({"error": "list_channels requires platform"})
             return json.dumps(
-                {"channels": await svc.list_channels(platform)}, default=str
+                {"channels": await svc.list_channels(platform)}, default=answer_default
             )
         if action == "last_channel":
             plat, chan = svc.resolve_channel(user_id or None)

@@ -7,14 +7,37 @@ import logging
 from collections.abc import Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import Any, Literal
 
 from arbora.api.invoke.pipeline import OperationRefused
+from arbora.core.answer_json import answer_default
 
 #: Step failures that are refusals rather than failed calls (the harness outcome).
 _REFUSED_STEP_CODES = frozenset(
     {"SCOPE_DENIED", "CONFIRMATION_REQUIRED", "STEP_UP_REQUIRED", "UNAVAILABLE"}
 )
+
+
+#: What a finished step holds in place of a result that cannot be written.
+RESULT_NOT_WRITTEN = MappingProxyType(
+    {
+        "carried_out": True,
+        "note": "The call was carried out. Its result is not kept.",
+    }
+)
+
+
+def _kept_result(result: Any) -> Any:
+    """The result of a finished call as data (ARBORA-RELEASE-R003.4.11).
+
+    The call has had its effect. A result that cannot be written never makes the step look
+    failed, because whoever repeats a failed step calls the connector a second time.
+    """
+    try:
+        return json.loads(json.dumps(result, default=answer_default))
+    except (RecursionError, TypeError, ValueError) as unwritten:
+        return {**RESULT_NOT_WRITTEN, "reason": type(unwritten).__name__}
 
 
 def step_idempotency_key(record_id: str, task_id: str, index: int) -> str:
@@ -140,7 +163,7 @@ class FleetStepTools:
             return {"ok": False, "error": outcome.code}
         value = outcome.value
         result = value.get("value") if isinstance(value, Mapping) else value
-        entry["result"] = json.loads(json.dumps(result, default=str))
+        entry["result"] = _kept_result(result)
         entry["ok"] = True
         entry.update(_audit_fields(outcome))
         return {"ok": True, "result": entry["result"]}

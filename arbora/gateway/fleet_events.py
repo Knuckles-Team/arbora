@@ -34,6 +34,7 @@ from typing import Any
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
+from arbora.core.answer_json import answer_default
 from arbora.gateway.state import RATE_CAP_PER_MINUTE, EventRates, gateway_of
 from arbora.observability.gateway_metrics import FLEET_EVENT_DELIVERIES
 from arbora.security.named_secrets import OPERATOR, read_named
@@ -175,7 +176,7 @@ def _normalize_generic(
     subject = _first_value(payload, "service", "subject", "name", "host")
     summary = _first_value(payload, "summary", "message", "msg")
     if summary == "unknown":
-        summary = json.dumps(payload, default=str)[:200]
+        summary = json.dumps(payload, default=answer_default)[:200]
     return [
         FleetEvent(
             source=source,

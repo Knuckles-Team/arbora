@@ -31,6 +31,7 @@ import typing as _typing
 import fastmcp.tools as _fastmcp_tools
 from mcp.client.session import ClientSession
 
+from arbora.core.answer_json import answer_default
 from arbora.fleet.protocol_compat import mcp_types_module
 
 if _typing.TYPE_CHECKING:
@@ -153,12 +154,12 @@ def _tool_schema_compatible(
     """
     try:
         expected = json.dumps(
-            descriptor.get("inputSchema") or {}, sort_keys=True, default=str
+            descriptor.get("inputSchema") or {}, sort_keys=True, default=answer_default
         )
         actual = json.dumps(
             getattr(relisted_tool, "input_schema", None) or {},
             sort_keys=True,
-            default=str,
+            default=answer_default,
         )
     except (TypeError, ValueError):
         return False

@@ -22,6 +22,7 @@ from arbora.api.domain.deployment.genesis_environments import (
     load_environment_profile,
     profile_summary,
 )
+from arbora.core.answer_json import answer_default
 from arbora.core.environment import read_env
 
 from .config_generator import (
@@ -235,12 +236,12 @@ def _run_generate(args: argparse.Namespace) -> int:
 
 def _run_doctor(args: argparse.Namespace) -> int:
     res = config_doctor(args.profile, args.config)
-    print(json.dumps(res, indent=2, default=str))
+    print(json.dumps(res, indent=2, default=answer_default))
     return 0 if res.get("healthy") else 1
 
 
 def _run_reference(_: argparse.Namespace) -> int:
-    print(json.dumps(config_reference(), indent=2, default=str))
+    print(json.dumps(config_reference(), indent=2, default=answer_default))
     return 0
 
 

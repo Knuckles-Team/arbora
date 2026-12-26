@@ -1,6 +1,7 @@
 #!/usr/bin/python
 from __future__ import annotations
 
+from arbora.core.answer_json import answer_default
 from arbora.observability.state import RuntimeSignalBuffer
 from arbora.unique_records import create_record
 
@@ -246,7 +247,7 @@ def _signal_properties(signal: dict[str, Any], sid: str) -> dict[str, Any]:
         "kind": str(signal.get("kind")),
         "subject": str(signal.get("subject") or ""),
         "severity": str(signal.get("severity") or SEVERITY_WARNING),
-        "detail": json.dumps(signal.get("detail") or {}, default=str),
+        "detail": json.dumps(signal.get("detail") or {}, default=answer_default),
         "ts": float(signal.get("ts") or _now()),
         "timestamp": str(signal.get("at") or _iso(_now())),
     }

@@ -27,6 +27,7 @@ from arbora.access.approval_decision import (
     Way,
     _Person,
 )
+from arbora.core.answer_json import answer_default
 from arbora.security.anonymous import PRINCIPAL, another_page
 
 logger = logging.getLogger(__name__)
@@ -45,7 +46,7 @@ _PERSON = _Person(PRINCIPAL, "the local person", frozenset())
 
 
 def _text(value: Mapping[str, Any]) -> bytes:
-    return json.dumps(dict(value), sort_keys=True, default=str).encode()
+    return json.dumps(dict(value), sort_keys=True, default=answer_default).encode()
 
 
 class _MarkedRecords:

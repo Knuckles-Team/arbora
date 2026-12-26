@@ -24,6 +24,7 @@ from arbora.api.domain.fleet.ranking import (
     Ranked,
     RankingPort,
 )
+from arbora.core.answer_json import answer_default
 
 _WORDS = re.compile(r"[a-z0-9]+")
 _STOP = frozenset(
@@ -93,7 +94,7 @@ def _tokens(value: str) -> Counter[str]:
 
 def _digest(value: object) -> str:
     encoded = json.dumps(
-        value, sort_keys=True, separators=(",", ":"), default=str
+        value, sort_keys=True, separators=(",", ":"), default=answer_default
     ).encode()
     return hashlib.sha256(encoded).hexdigest()
 

@@ -49,7 +49,7 @@ logger = logging.getLogger(__name__)
 def emit(payload: dict[str, Any], *, as_json: bool) -> None:
     """Render a result payload as JSON or as an indented human report."""
     if as_json:
-        json.dump(payload, sys.stdout, indent=2, sort_keys=True, default=str)
+        json.dump(payload, sys.stdout, indent=2, sort_keys=True, default=os.fspath)
         sys.stdout.write("\n")
         return
     _print_human(payload)

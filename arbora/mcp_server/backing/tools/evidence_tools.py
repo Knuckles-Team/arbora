@@ -11,6 +11,7 @@ from pydantic import Field
 
 from arbora.api.domain.mcp_server.backing import engine_routing
 from arbora.api.errors import not_served
+from arbora.core.answer_json import answer_default
 from arbora.core.event_loop import run_blocking_ordered
 from arbora.mcp_server.host_caches import ToolTable
 from arbora.security.error_surface import public_error_text
@@ -523,7 +524,7 @@ def register_evidence_tools(
                     for f in selected
                 ],
             },
-            default=str,
+            default=answer_default,
         )
 
     def _graph_document_tree_spine(

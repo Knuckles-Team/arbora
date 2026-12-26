@@ -15,6 +15,7 @@ from pydantic import Field
 
 from arbora.api.domain.mcp_server.backing import engine_routing
 from arbora.api.errors import not_served
+from arbora.core.answer_json import answer_default
 from arbora.mcp_server.backing.ontology_types import (
     OntologyCatalogRequest,
 )
@@ -92,20 +93,20 @@ def _graph_ontology_load(
             version=version or None,
             iri=iri or None,
         ),
-        default=str,
+        default=answer_default,
     )
 
 
 def _graph_ontology_list(
     lc: Any,
 ) -> str:
-    return json.dumps(lc.list_ontologies(), default=str)
+    return json.dumps(lc.list_ontologies(), default=answer_default)
 
 
 def _graph_ontology_get(lc: Any, *, iri: str, version: str) -> str:
     if not iri:
         return json.dumps({"error": "get requires `iri`"})
-    return json.dumps(lc.get(iri, version=version or None), default=str)
+    return json.dumps(lc.get(iri, version=version or None), default=answer_default)
 
 
 def _graph_ontology_update(
@@ -115,7 +116,7 @@ def _graph_ontology_update(
         return json.dumps({"error": "update requires `source`, `iri`, and `version`"})
     return json.dumps(
         lc.update(source, iri=iri, version=version, source_type=source_type),
-        default=str,
+        default=answer_default,
     )
 
 
@@ -124,7 +125,7 @@ def _graph_ontology_delete(lc: Any, *, iri: str, version: str) -> str:
         return json.dumps({"error": "delete requires `iri`"})
     return json.dumps(
         lc.delete(iri, version=version or None),
-        default=str,
+        default=answer_default,
     )
 
 
@@ -197,7 +198,7 @@ def _ontology_interface_explain_routing() -> str:
 
 def _ontology_sampling_profile_describe(registry: Any, task_class: str) -> str:
     return json.dumps(
-        registry.pick_profile_for_task(task_class).model_dump(), default=str
+        registry.pick_profile_for_task(task_class).model_dump(), default=answer_default
     )
 
 
@@ -246,7 +247,7 @@ def _object_set_pivot(base: Any, link_type: str, group_by: str, direction: str) 
     piv = base.pivot(link_type or None, group_by, direction=direction)
     return json.dumps(
         {"link_type": piv.link_type, "group_by": piv.group_by, "groups": piv.groups},
-        default=str,
+        default=answer_default,
     )
 
 
@@ -260,7 +261,7 @@ def _object_set_aggregate(base: Any, metric: str, field: str, group_by: str) -> 
             "groups": {str(k): v for k, v in agg.groups.items()},
             "total_objects": agg.total_objects,
         },
-        default=str,
+        default=answer_default,
     )
 
 

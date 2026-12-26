@@ -17,6 +17,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from arbora.api.invoke.gate_class import NoPlan
+from arbora.core.answer_json import answer_default
 
 __all__ = ["MAX_QUESTIONS", "RunMayNotAsk", "RunQuestions"]
 
@@ -47,7 +48,7 @@ class RunQuestions:
         self._asked: OrderedDict[tuple[str, str], set[str]] = OrderedDict()
 
     def _reference(self, said: Mapping[str, Any], number: int) -> str:
-        text = json.dumps([number, dict(said)], sort_keys=True, default=str)
+        text = json.dumps([number, dict(said)], sort_keys=True, default=answer_default)
         digest = hmac.new(self._key, text.encode(), hashlib.sha256).hexdigest()
         return f"arbora_plan:{digest[:48]}"
 

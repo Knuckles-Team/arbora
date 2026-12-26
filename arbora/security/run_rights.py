@@ -3,8 +3,8 @@
 A plan, a process, an agent run and a run that arbora takes up again work for a person and
 are not that person: none of them decides about an approval. So the session that they work
 in loses each scope that decides one, and the roles that stand for these scopes, whatever
-way the person signed in. A run also proposes shared knowledge and does not approve it. All
-other rights stay. The state of its own request a run reads by sending the held call again
+way the person signed in. A run also proposes shared knowledge, a skill or an access to
+data and does not approve it. All other rights stay. The state of its own request a run reads by sending the held call again
 with its ``plan_ref``: that needs no right over approvals.
 """
 
@@ -22,7 +22,7 @@ from .session import use_session
 __all__ = ["deciding", "run_session", "without_approvals"]
 
 #: Rights of another class that decide what somebody else proposed.
-_ALSO = frozenset({"knowledge:approve"})
+_ALSO = frozenset({"catalog:access-decide", "knowledge:approve", "skills:review"})
 
 
 def deciding() -> frozenset[str]:

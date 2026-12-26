@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import json
 import logging
 import threading
 import time
@@ -34,6 +33,7 @@ from arbora.core.a2a_errors import (
     A2ATaskNotCancelable,
 )
 from arbora.core.agent_names import OWN_WORK_SCOPE
+from arbora.core.answer_json import written
 from arbora.core.caller_line import line_seconds_left
 from arbora.core.settings import RuntimeConfig
 from arbora.core.tool_work import tool_scope
@@ -121,7 +121,7 @@ class TaskOutputs:
         """Keep the reply text of one finished run for its task reads."""
         if not task_id or output in (None, ""):
             return
-        text = output if isinstance(output, str) else json.dumps(output, default=str)
+        text = output if isinstance(output, str) else written(output)
         with self._lock:
             if len(text) > _MAX_OUTPUT_CHARS:
                 self._texts.pop(task_id, None)

@@ -19,6 +19,7 @@ from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops._common import Params, build_read_op
 from arbora.api.ops.engine_calls import engine_send
 from arbora.api.registry import OpSpec
+from arbora.core.answer_json import answer_default
 from arbora.core.settings import RuntimeConfig
 
 READ_SCOPE = "graph:read"
@@ -77,7 +78,7 @@ def _bin_count(bins: Any) -> int:
 
 def _within(answer: Any, byte_limit: int, bin_limit: int) -> dict[str, Any]:
     body = dict(answer) if isinstance(answer, Mapping) else {"result": answer}
-    size = len(json.dumps(body, sort_keys=True, default=str).encode())
+    size = len(json.dumps(body, sort_keys=True, default=answer_default).encode())
     if size > byte_limit or _bin_count(body.get("bins")) > bin_limit:
         raise OperationRefused(
             "LOAD_CAP_EXCEEDED", {"max_bytes": byte_limit, "max_bins": bin_limit}

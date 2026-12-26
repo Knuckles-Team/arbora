@@ -9,6 +9,7 @@ from typing import Any
 
 from pydantic import Field
 
+from arbora.core.answer_json import answer_default
 from arbora.mcp_server.host_caches import ToolTable
 from arbora.security.error_surface import public_error_text
 
@@ -70,7 +71,7 @@ def register_domain_ops_tools(
                         "amount": float(amount),
                         "currency": currency,
                     },
-                    default=str,
+                    default=answer_default,
                 )
 
             if action == "fit_markov_regime":

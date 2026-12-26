@@ -29,7 +29,8 @@ from arbora.security.secrets import SecretStoreUnanswered
 __all__ = ["ConnectedAccounts", "NotConnectable"]
 
 _NOT_NOW = (
-    "The provider or the secret store does not answer. Nothing was changed, try again."
+    "The provider or the secret store does not answer. Nothing was changed. Try again; a "
+    "sign-in that was under way starts again from arbora."
 )
 _UNKNOWN = "No server of this name takes an account."
 _NOT_TAKEN = "The provider did not accept the sign-in. Nothing was connected."

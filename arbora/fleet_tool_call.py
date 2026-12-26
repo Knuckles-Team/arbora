@@ -20,6 +20,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
+from arbora.core.answer_json import answer_default
 from arbora.core.environment import read_env
 from arbora.core.settings import RuntimeConfig
 from arbora.fleet.listener_key import key_refusal
@@ -63,7 +64,7 @@ def _target_entry(server: str, url: str) -> dict[str, Any]:
 def _arguments(action: str, params: dict[str, Any], params_style: str) -> dict:
     arguments: dict[str, Any] = {"action": action} if action else {}
     if params_style == "json":
-        arguments["params_json"] = json.dumps(params, default=str)
+        arguments["params_json"] = json.dumps(params, default=answer_default)
     else:
         arguments.update(params)
     return arguments
