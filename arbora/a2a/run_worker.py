@@ -97,6 +97,7 @@ _TEXT: Mapping[str, str] = MappingProxyType(
         RunEnd.ANSWER_BROKEN: "The model ended its answer with an error, so the run has no answer.",
         RunEnd.PLAN_TOO_LONG: _raisable("the number of steps of its plan", "steps"),
         RunEnd.BOUND_MET: _reached("one that its harness did not name"),
+        RunEnd.REFUSED_AGAIN: "The model sent the same refused call again and again, so arbora stopped the run. It has no answer.",
         RunEnd.NO_PLACE_AT_MODEL: "The run got no place at the model in the time that the operator allows. Please start it again later.",
         RunEnd.PAUSED_TOO_LONG: "The run was paused for longer than the operator allows.",
         RunEnd.CONNECTOR_NOT_READY: "A connector that the run needs was not ready in the time that the operator allows. Please start the run again later.",

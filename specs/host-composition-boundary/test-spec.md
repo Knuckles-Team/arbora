@@ -447,7 +447,7 @@ Each entry names the test that proves the row Outcome.
 - `ARBORA-HOST-R047`: rollup; closes with its children.
 - `ARBORA-HOST-R047.1`: `tests/deployment/test_engine_endpoint.py::test_an_engine_that_arbora_starts_is_used_like_a_configured_one` (L2).
 - `ARBORA-HOST-R047.2`: `tests/fleet/test_credential_reuse_composed.py::test_a_host_without_a_secret_store_starts_with_the_ports_unbound` (L2).
-- `ARBORA-HOST-R047.3`: `tests/mcp_server/test_harness_host.py::test_the_record_binds_native_tools_fleet_and_keepalive` (L2).
+- `ARBORA-HOST-R047.3`: `tests/mcp_server/test_harness_host.py::test_the_record_binds_native_tools_fleet_and_keepalive` (L2). `tests/mcp_server/test_run_tool_contracts.py` looks at each parameter of each tool (L2).
 - `ARBORA-HOST-R047.4`: `tests/skills/test_skill_tool_names.py::test_each_operation_that_a_skill_names_is_offered` (L2).
 - `ARBORA-HOST-R047.5`: `tests/deployment/test_config_generator.py::test_the_command_line_writes_explains_and_checks_a_configuration` (L2).
 - `ARBORA-HOST-R047.6`: `tests/deployment/test_fresh_installation_real_engine.py::test_a_fresh_installation_finds_writes_and_reads_over_http` and `tests/deployment/test_fresh_installation_real_engine.py::test_a_fresh_installation_finds_writes_and_reads_over_mcp` (L3); `tests/test_real_boot_everyday_person.py::test_a_person_with_the_basic_role_finds_writes_and_reads` (L3).

@@ -57,6 +57,7 @@ STOPS = {
     "budget: run waited too long": "WAITED_TOO_LONG",
     "budget: run was open too long": "OPEN_TOO_LONG",
     "budget: the answer of the model was cut off at its length limit": "ANSWER_CUT_OFF",
+    "budget: the same call of act was refused again and again": "REFUSED_AGAIN",
     "budget: something new": "BOUND_MET",
     None: "BOUND_MET",
 }

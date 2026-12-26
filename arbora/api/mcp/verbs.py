@@ -6,7 +6,9 @@ import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Any
+from typing import Annotated, Any
+
+from pydantic import Field
 
 from arbora.api.invoke.steps import surface_caller_admitted
 from arbora.api.mcp.descriptions import DESCRIPTIONS, instructions
@@ -24,17 +26,46 @@ from arbora.core.caller_line import on_a_line
 from arbora.observability.state import SubsystemWindows
 
 VERBS = ("find", "ask", "why", "write", "act", "manage")
+#: What a model reads about each parameter of an intent tool.
+_SAYS: Mapping[str, str] = MappingProxyType(
+    {
+        "op": "The id of one operation, exactly as find names it.",
+        "intent": "What you want, in plain words, when you do not know the operation.",
+        "params": "The parameters of the operation as one object. find with this op answers with their names and types.",
+        "plan_ref": "The plan_ref of the preview that this call confirms.",
+        "require_plan": "True asks for a preview first and changes nothing.",
+        "execute": "False shows what the call would do and changes nothing.",
+        "idempotency_key": "A name for this one change. The same name never makes the change twice.",
+    }
+)
+_Op = Annotated[str | None, Field(description=_SAYS["op"])]
+_Intent = Annotated[str | None, Field(description=_SAYS["intent"])]
+_Params = Annotated[dict[str, Any] | None, Field(description=_SAYS["params"])]
+_PlanRef = Annotated[str | None, Field(description=_SAYS["plan_ref"])]
+_Execute = Annotated[bool, Field(description=_SAYS["execute"])]
+_Key = Annotated[str | None, Field(description=_SAYS["idempotency_key"])]
+_RequirePlan = Annotated[bool, Field(description=_SAYS["require_plan"])]
 PARAMETERS: Mapping[str, Any] = MappingProxyType(
     {
         "type": "object",
         "properties": {
-            "op": {"type": "string"},
-            "intent": {"type": "string"},
-            "params": {"type": "object", "additionalProperties": True},
-            "plan_ref": {"type": "string"},
-            "require_plan": {"type": "boolean"},
-            "execute": {"type": "boolean"},
-            "idempotency_key": {"type": "string"},
+            "op": {"type": "string", "description": _SAYS["op"]},
+            "intent": {"type": "string", "description": _SAYS["intent"]},
+            "params": {
+                "type": "object",
+                "additionalProperties": True,
+                "description": _SAYS["params"],
+            },
+            "plan_ref": {"type": "string", "description": _SAYS["plan_ref"]},
+            "require_plan": {
+                "type": "boolean",
+                "description": _SAYS["require_plan"],
+            },
+            "execute": {"type": "boolean", "description": _SAYS["execute"]},
+            "idempotency_key": {
+                "type": "string",
+                "description": _SAYS["idempotency_key"],
+            },
         },
         "additionalProperties": False,
     }
@@ -580,13 +611,13 @@ def native_verb(name: str, projection: MCPProjection) -> Any:
         raise ValueError("unknown MCP intent verb")
 
     async def verb(
-        op: str | None = None,
-        intent: str | None = None,
-        params: dict[str, Any] | None = None,
-        plan_ref: str | None = None,
-        execute: bool = True,
-        idempotency_key: str | None = None,
-        require_plan: bool = False,
+        op: _Op = None,
+        intent: _Intent = None,
+        params: _Params = None,
+        plan_ref: _PlanRef = None,
+        execute: _Execute = True,
+        idempotency_key: _Key = None,
+        require_plan: _RequirePlan = False,
     ) -> dict[str, Any]:
         return await dispatch_verb(
             name,

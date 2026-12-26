@@ -46,6 +46,8 @@ class RunEnd(StrEnum):
     ANSWER_BROKEN = "ANSWER_BROKEN"
     #: A bound that the harness names in words that arbora does not know.
     BOUND_MET = "BOUND_MET"
+    #: The model repeated one refused call without a change.
+    REFUSED_AGAIN = "REFUSED_AGAIN"
     PLAN_TOO_LONG = "PLAN_TOO_LONG"
     #: Arbora ended the run while it waited for a place, or while a person had paused it.
     NO_PLACE_AT_MODEL = "NO_PLACE_AT_MODEL"
@@ -72,6 +74,7 @@ RUN_END_STATES: Mapping[RunEnd, EndState] = MappingProxyType(
         RunEnd.ANSWER_FILTERED: "failed",
         RunEnd.ANSWER_BROKEN: "failed",
         RunEnd.BOUND_MET: "failed",
+        RunEnd.REFUSED_AGAIN: "failed",
         RunEnd.PLAN_TOO_LONG: "failed",
         RunEnd.NO_PLACE_AT_MODEL: "failed",
         RunEnd.PAUSED_TOO_LONG: "failed",
@@ -102,6 +105,7 @@ _BOUNDS = (
     ("timed out", RunEnd.TIME_USED_UP),
     ("waited too long", RunEnd.WAITED_TOO_LONG),
     ("was open too long", RunEnd.OPEN_TOO_LONG),
+    ("was refused again and again", RunEnd.REFUSED_AGAIN),
 )
 
 #: What the harness writes about an answer that the model did not end itself.
