@@ -18,6 +18,7 @@ from arbora.access.approval_decision import ApprovalRefusal, Gate, Way
 from arbora.access.bypass import Bypass
 from arbora.access.bypass_approvals import BypassApprovals
 from arbora.api.invoke.gate_class import GateResolution
+from arbora.api.invoke.open_calls import OpenCalls
 from arbora.api.invoke.plan import EgPlanStore, PlanBinding
 from arbora.api.ops.approval_ports import (
     ExpectedGrants,
@@ -26,6 +27,7 @@ from arbora.api.ops.approval_ports import (
     compose_approval_authority,
 )
 from arbora.identity.engine_admin import EngineIdentityAdmin
+from arbora.security.actor_context import SessionUse
 from arbora.semantic_provisioning import ensure_tenant_graph
 from tests.fleet.test_run_pause_real_engine import _engine_process
 from tests.test_real_boot import (
@@ -347,13 +349,29 @@ async def _bypass(stack: dict[str, Any], _patch: pytest.MonkeyPatch) -> None:
     switch: list[Any] = [Bypass(TENANT, "usr:bootstrap", ("editor",), 1, until)]
     bypass = BypassApprovals(Path("/"), authority, read=lambda *_: switch[0])
     grants = ExpectedGrants(ProcessKeyValues(runtime, TENANT_GRAPH, TENANT).send)
-    store = EgPlanStore(
-        SimpleNamespace(control_leases=_ProcessLeases(runtime)),
-        lease_kind="arbora.plan",
-        authority=authority,
-        expected=lambda _tenant: grants,
-        bypass=bypass,
-    )
+    scopes = ("work_item:read", "kg:read")
+    async with runtime.as_principal(PROCESS_SUBJECT, *scopes) as journal:
+
+        async def client() -> Any:
+            return journal
+
+        store = EgPlanStore(
+            SimpleNamespace(control_leases=_ProcessLeases(runtime)),
+            lease_kind="arbora.plan",
+            authority=authority,
+            expected=lambda _tenant: grants,
+            bypass=bypass,
+            open_calls=OpenCalls(
+                client, lambda: runtime.claims(PROCESS_SUBJECT, scopes)
+            ),
+        )
+        await _approves_by_itself(runtime, store, bypass, switch)
+
+
+async def _approves_by_itself(
+    runtime: Runtime, store: EgPlanStore, bypass: BypassApprovals, switch: list[Any]
+) -> None:
+    until = switch[0].until_ms
     gate = GateResolution("production_qa", ("operator",), 600_000, "engine")
     binding = PlanBinding(
         "host.remove", "d" * 64, OWNER, TENANT, "r", "g", "destructive", "plan", "human"
@@ -366,6 +384,7 @@ async def _bypass(stack: dict[str, Any], _patch: pytest.MonkeyPatch) -> None:
             verified_service=False,
             delegated=False,
             asked_through="editor",
+            used_by=SessionUse.REQUEST,
         ),
         tenant=TENANT,
         delegation_id="",
@@ -375,6 +394,10 @@ async def _bypass(stack: dict[str, Any], _patch: pytest.MonkeyPatch) -> None:
         return await store.consume(ref, binding, gate=gate, session=session)
 
     ref = await store.issue(binding, gate=gate)
+    session.actor.used_by = SessionUse.UNKNOWN  # nobody knows that a person asks
+    waits = await confirm(ref)
+    assert waits is not None and waits.code == "APPROVAL_REQUIRED"
+    session.actor.used_by = SessionUse.REQUEST
     assert await confirm(ref) is None
     assert await confirm(ref) is not None  # a plan runs once
     found = await bypass.approved(TENANT, ref, "d" * 64)
