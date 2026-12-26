@@ -38,7 +38,8 @@ def _carried(source: Any) -> tuple[str, Any]:
 def test_a_cypher_text_for_elsewhere_is_refused_with_the_way_to_take(
     place: Any, source: Any
 ) -> None:
-    refused = content_refusal(*place(source), get_registry())
+    op_id, params = place(source)
+    refused = content_refusal(op_id, params, get_registry())
     assert refused is not None and refused.code == "POLICY_DENIED"
     assert refused.details["reason"] == "foreign_cypher"
     assert refused.details["source"] in source and refused.details["next_step"]
@@ -70,4 +71,5 @@ def test_a_packed_plan_is_refused_with_the_way_to_take() -> None:
 
 @pytest.mark.parametrize("place", [_registered, _planned])
 def test_another_engine_is_read_with_uql(place: Any) -> None:
-    assert content_refusal(*place(READS), get_registry()) is None
+    op_id, params = place(READS)
+    assert content_refusal(op_id, params, get_registry()) is None

@@ -6,7 +6,7 @@ import asyncio
 import json
 from functools import partial
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from scion_sdk.artifacts.resources import ResourceArtifactKind
@@ -38,7 +38,7 @@ class _Listing:
 def test_capture_lists_the_declaration_and_not_a_manifest() -> None:
     listed = asyncio.run(
         ResourceArtifactKind().list_entries(
-            _Listing(), ServerIdentity(name="web", version="1")
+            cast(Any, _Listing()), ServerIdentity(name="web", version="1")
         )
     )
     # SDK 0.5.9 admits ``data`` as a pack resource scheme, so live data is kept.

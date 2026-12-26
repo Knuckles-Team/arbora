@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from fastmcp import Client, FastMCP
@@ -112,7 +112,7 @@ def _serve(monkeypatch, *, authenticated: bool = True):
         policy_gate=PolicyGate("none"),
         audit_preflight=preflight,
         audit_write=write,
-        effects=_FixtureJournal(),
+        effects=cast(Any, _FixtureJournal()),
         external_effect_operations=frozenset({"ingest.sources.sync"}),
     )
     caller = make_verified_caller("example:ask")

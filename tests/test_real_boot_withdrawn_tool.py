@@ -122,13 +122,12 @@ class Engine:
         from medulla.generated.connector_pack import (
             ConnectorPackOpRetire,
             ConnectorPackRetireRequest,
+            PackUriPage,
         )
 
-        page = {
-            "position": 0,
-            "previous_page_digest": "0" * 64,
-            "entries": sorted(uris),
-        }
+        page = PackUriPage(
+            position=0, previous_page_digest="0" * 64, entries=sorted(uris)
+        )
         request = ConnectorPackRetireRequest(
             connector=CONNECTOR,
             context=self._context("connector-pack:retire"),

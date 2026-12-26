@@ -65,7 +65,7 @@ def test_refused_actions_use_up_nothing() -> None:
 
 def test_a_group_reads_once_and_again_for_a_longer_window() -> None:
     ledger = _Ledger([1.0, 7200.0])
-    group = _Group(_policy(ledger))
+    group: Any = _Group(_policy(ledger))
     group._spent["restart"] = [{"target": "web", "decision": "allow", "ts": ap._now()}]
     hour = ap._now() - 3600
     assert len(group._recent_decisions("restart", hour)) == 2

@@ -355,6 +355,7 @@ class _Withdrawing(str):
     """A server whose kept answer another thread drops while the answers are read."""
 
     __slots__ = ("cache",)
+    cache: dict[str, Any]
 
     def __hash__(self) -> int:
         getattr(self, "cache", {}).pop("gone", None)
@@ -368,7 +369,7 @@ async def test_an_answer_dropped_by_the_merge_does_not_end_a_read() -> None:
     one, answer = _Withdrawing("one"), {"error": None}
     cache: dict[str, Any] = {one: answer, "gone": answer, "two": answer}
     one.cache = cache
-    names = {"one": {}, "gone": {}, "two": {}}
+    names: dict[str, Any] = {"one": {}, "gone": {}, "two": {}}
     mux: Any = SimpleNamespace(
         status_snapshot=lambda: {"children": names}, _probe_cache=cache
     )

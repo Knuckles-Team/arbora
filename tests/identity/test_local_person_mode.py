@@ -106,7 +106,8 @@ class _Local:
 
 @pytest.fixture(scope="module")
 def local(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_Local]:
-    port, calls = _free_port(), []
+    port = _free_port()
+    calls: list[Any] = []
     root = tmp_path_factory.mktemp("local-person")
     settings = {
         "ENABLE_WEB_UI": True,
@@ -377,7 +378,7 @@ def test_what_a_run_asks_for_is_decided_by_the_person_and_never_by_the_run(
     before, written = local.calls.count("write_note"), int(kind == "destructive")
     wiped = local.wiped()
     key = f"run-{kind}"
-    call = {"op": op, "params": params, "idempotency_key": key}
+    call: dict[str, Any] = {"op": op, "params": params, "idempotency_key": key}
     asking = {**call, "require_plan": True}
     held = _run(local, {"tool": "act", "with": asking})
     assert "Do not repeat the call" in held, f"{held}\n{local.logs()}"

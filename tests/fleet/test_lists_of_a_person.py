@@ -11,6 +11,7 @@ import json
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -222,7 +223,7 @@ async def test_a_changed_list_on_a_connection_of_a_person_reaches_nobody_else(
             tmp_path, connector[0], monkeypatch, forward_credential=of_the_caller
         )
         try:
-            await _as("ada", lambda ask=mux: ask.probe_server("notes"))
+            await _as("ada", partial(mux.probe_server, "notes"))
         finally:
             await mux.aclose()
         assert len(listening.pop()) == sessions
@@ -523,7 +524,7 @@ async def test_the_sessions_of_one_person_leave_places_for_the_others() -> None:
     await asyncio.sleep(0.05)
     assert len(started) == 2
     for person, server in (("ada", "notes"), ("bob", "slow")):
-        answer = _as(person, lambda server=server: questions.ask(server, quick))
+        answer = _as(person, partial(questions.ask, server, quick))
         assert (await asyncio.wait_for(answer, 1.0))["error"] is None
     waits.set()
     await asyncio.gather(*sessions)

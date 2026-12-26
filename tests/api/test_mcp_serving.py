@@ -12,7 +12,7 @@ from __future__ import annotations
 import asyncio
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from pydantic import BaseModel, ConfigDict
@@ -188,7 +188,7 @@ def _build_projection(op: OpSpec) -> tuple[MCPProjection, _FixtureRuntime]:
         policy_gate=PolicyGate("none"),
         audit_preflight=_audit_preflight,
         audit_write=_audit_write,
-        effects=_FixtureJournal(),
+        effects=cast(Any, _FixtureJournal()),
         config=RuntimeConfig(),
     )
     projection = MCPProjection(

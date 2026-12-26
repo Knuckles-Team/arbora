@@ -630,7 +630,7 @@ def test_an_agent_a_service_or_a_delegated_token_is_never_the_person(
 
 # --------------------------------------------------- the single-operator re-auth
 
-ALONE = {"person:one": (ROLE,)}
+ALONE: dict[str, tuple[str, ...]] = {"person:one": (ROLE,)}
 
 
 async def _refusal(door: Door, who: str = "person:one", **facts: Any) -> str:

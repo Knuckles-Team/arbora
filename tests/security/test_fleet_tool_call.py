@@ -121,7 +121,7 @@ class _Listing(_Client):
                 input_schema=self.schema,
                 annotations=None
                 if read is None
-                else ToolAnnotations(readOnlyHint=read),
+                else ToolAnnotations(read_only_hint=read),
             )
             for name, read in self.tools
         ]

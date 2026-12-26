@@ -56,16 +56,18 @@ class _Keeper:
 def _host(rules: Mapping[str, Any], **options: Any) -> tuple[_Host, _Keeper]:
     keeper = _Keeper()
     options = {"effects": {"create": Effect.DESTRUCTIVE}, **options}
-    host = _Host(rules, **options, **{VOUCHERS_BINDING: keeper})
+    options[VOUCHERS_BINDING] = keeper
+    host = _Host(rules, **options)
     keeper.late.bind(host.services)
-    forward = host.connector.call
+    connector: Any = host.connector
+    forward = connector.call
 
     async def call(who: Any, server: str, tool: str, sent: Any, **facts: Any) -> Any:
         async with facts["approval_scope"](sent):
             return await forward(who, server, tool, sent, **facts)
 
-    host.connector.call = call  # type: ignore[method-assign]
-    host.connector.effect = host.services.fleet_effect  # type: ignore[attr-defined]
+    connector.call = call
+    connector.effect = host.services.fleet_effect
     return host, keeper
 
 
@@ -180,7 +182,11 @@ def test_what_changed_before_the_call_leaves_takes_the_approval_back(
 ) -> None:
     mode, keeper = stood_in
     ref = mode.host.planned("fleet.call", CALL)
-    _at_the_connector(mode.host, lambda: CHANGES[change](mode) and None)
+
+    def changed() -> None:
+        CHANGES[change](mode)
+
+    _at_the_connector(mode.host, changed)
     assert mode.host.confirm("fleet.call", CALL, ref).code != "OK"
     assert keeper.said == [] and mode.sent == 0
 

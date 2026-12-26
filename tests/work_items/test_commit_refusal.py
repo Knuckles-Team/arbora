@@ -39,7 +39,7 @@ class _Items:
         return {"outcome": self.answer}
 
 
-def _commit(monkeypatch: pytest.MonkeyPatch, items: _Items, outcome: str) -> str:
+def _commit(monkeypatch: pytest.MonkeyPatch, items: _Items, outcome: Any) -> str:
     monkeypatch.setattr(work_items, "_work_items", lambda _engine: items)
     monkeypatch.setattr(work_items, "_tenant", lambda tenant=None: "t1")
     return work_items.commit_result(SimpleNamespace(), "wi-1", CLAIM, outcome=outcome)

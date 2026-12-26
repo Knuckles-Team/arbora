@@ -74,9 +74,9 @@ def _asking(client: Client[Any]) -> Ask:
         }
         given |= {"plan_ref": plan, "execute": True} if plan else {}
         answer = await client.call_tool("act", given, raise_on_error=False)
-        return json.dumps(answer.structured_content or answer.content[0].text).replace(
-            '\\"', '"'
-        )
+        first: Any = answer.content[0]
+        said = answer.structured_content or first.text
+        return json.dumps(said).replace('\\"', '"')
 
     return ask
 

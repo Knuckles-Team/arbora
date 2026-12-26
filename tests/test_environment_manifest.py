@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -280,7 +281,7 @@ def test_the_prepared_declarations_are_those_of_the_installed_libraries(
         em.PREPARED_OWNERS, em.owner_versions(), em.owner_rows(), tmp_path
     )
     monkeypatch.setattr(
-        em, "read_prepared", lambda *a: prepared.read_prepared(*a, tmp_path)
+        em, "read_prepared", partial(prepared.read_prepared, folder=tmp_path)
     )
 
     def read_source(_owners: object) -> list[EnvironmentDeclaration]:

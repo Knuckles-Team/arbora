@@ -79,7 +79,11 @@ class Leases:
         }
 
     async def look(self, key: str) -> EffectRow | None:
-        ends = {"done": OpResult({}), "failed": OpError("INTERNAL"), "lost": None}
+        ends: dict[str, Any] = {
+            "done": OpResult({}),
+            "failed": OpError("INTERNAL"),
+            "lost": None,
+        }
         for plan_ref, how in self.status.items():
             call = ("tenant:one", "person", "fleet.call", "plan", plan_ref)
             if how in ends and effect_key(*call) == key:

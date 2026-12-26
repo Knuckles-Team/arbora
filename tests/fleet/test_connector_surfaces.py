@@ -406,7 +406,7 @@ def _taken_out(monkeypatch: pytest.MonkeyPatch, hidden: frozenset[str]) -> Any:
     async def held(_server: str, _part: Any) -> Standing:
         return Standing(None, None)
 
-    async def nothing() -> None:
+    async def nothing() -> Any:
         return None
 
     gateway, mux = _gateway(hidden=hidden)
@@ -451,7 +451,7 @@ async def test_a_connector_switched_off_during_the_mount_is_not_read(
     async def held(_server: str, _part: Any) -> Standing:
         return now[0]
 
-    async def nothing() -> None:
+    async def nothing() -> Any:
         return None
 
     ops: Any = gateway._catalog_ops
@@ -466,7 +466,8 @@ async def test_a_connector_switched_off_during_the_mount_is_not_read(
 
         return mounted
 
-    mux.read_server_resource, mux.get_server_prompt = map(slow, kept)
+    slowed: Any = mux
+    slowed.read_server_resource, slowed.get_server_prompt = map(slow, kept)
     person = _caller("mcp:discover", "mcp:delegate")
     for call in (
         lambda: gateway.resources_read(person, server=FULL, uri=SKILL_URI),

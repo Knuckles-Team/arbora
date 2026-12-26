@@ -1687,6 +1687,7 @@ async def test_the_run_of_a_plan_holds_no_approval_scope(
     from arbora.security.session import current_session, use_session
 
     person = session_of(monkeypatch)
+    rights = person.scopes
     seen: list[Any] = []
 
     async def execute(*_plan: Any, **_options: Any) -> dict[str, Any]:
@@ -1703,4 +1704,4 @@ async def test_the_run_of_a_plan_holds_no_approval_scope(
         await plans.handle_plan_run(context, {"plan": TRIAGE_DAG, **extra}, op)
         assert current_session() is person
     assert seen == [without_approvals(person)]
-    assert "approvals:decide" in person.scopes - seen[0].scopes
+    assert "approvals:decide" in rights - seen[0].scopes

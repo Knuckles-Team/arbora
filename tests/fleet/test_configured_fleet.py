@@ -318,7 +318,12 @@ def test_the_handshakes_wait_until_arbora_serves_or_stops(serves: bool) -> None:
     mux = _Mux(good=_answer)
     arbora = ArboraStart()
     arbora.fire(StartEvent.ENGINE_ANSWERED)
-    start = fleet_start.FleetStart(mux, arbora, read_records=lambda: read.set() or True)
+
+    def read_records() -> bool:
+        read.set()
+        return True
+
+    start = fleet_start.FleetStart(mux, arbora, read_records=read_records)
     start.start()
     assert read.wait(5)  # the records are read beside the start
     assert mux.asked == []
@@ -390,7 +395,7 @@ async def test_a_stored_server_is_read_once_however_often_the_fleet_is_merged(
     _view(tmp_path, one=INSIDE)
     policy = catalog_sources._ServerPolicy(
         required_scopes=frozenset(),
-        credential_mode="user",
+        credential_mode="delegated",
         executor_scopes=frozenset(),
         fleet_effects={},
     )

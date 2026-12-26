@@ -102,7 +102,7 @@ async def test_an_alert_is_kept_as_an_event_and_sent_to_no_chat(
 
     _drained(observer.events())
     response = await _handle(_alert_request(body))
-    assert json.loads(response.text) == {"ok": True, "events": 1}
+    assert json.loads(str(response.text)) == {"ok": True, "events": 1}
     [kept] = _drained(observer.events())
     assert kept.kind == observer.ObserverKind.ALERT
     assert telegram.sent == []

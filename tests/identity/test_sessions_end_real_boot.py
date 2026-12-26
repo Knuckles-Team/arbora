@@ -277,7 +277,10 @@ def test_a_changing_tool_inside_a_run_still_asks_the_person() -> None:
 @pytest.mark.spec("ARBORA-OPS-R867.14")
 def test_a_run_can_not_confirm_its_own_plan_and_its_person_can() -> None:
     """Under a provider too: only the person of the run says yes to it."""
-    wish = {"op": "preferences.set", "params": {"value": {"theme": "dark"}}}
+    wish: dict[str, Any] = {
+        "op": "preferences.set",
+        "params": {"value": {"theme": "dark"}},
+    }
     wish |= {"idempotency_key": "wish-1", "require_plan": True}
 
     def order(**more: str) -> str:

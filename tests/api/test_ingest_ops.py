@@ -393,7 +393,7 @@ async def test_drift_class_vocabulary_and_quarantine_list_carry_reason_without_p
     from arbora.api.domain.ingest.service import list_drift, list_quarantine
     from arbora.api.ops.ingest import IngestQuarantineListParams
 
-    def drift(drift_class: str, **extra: Any) -> dict[str, Any]:
+    def drift(drift_class: Any, **extra: Any) -> dict[str, Any]:
         return {
             "drift_id": f"d-{drift_class}",
             "source_id": "srv/stream",

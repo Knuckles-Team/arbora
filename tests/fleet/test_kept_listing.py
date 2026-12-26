@@ -54,7 +54,9 @@ def _pack(name: str, *tools: ComponentRecord) -> tuple[ComponentRecord, ...]:
         server_name=name,
         upstream_name=name,
     )
-    pin = replace(TOOL_COMPONENT.provenance_server, component_id=server.component_id)
+    pinned = TOOL_COMPONENT.provenance_server
+    assert pinned is not None
+    pin = replace(pinned, component_id=server.component_id)
     return (
         server,
         *(
@@ -161,11 +163,16 @@ class _Port(FakeFleetCatalogPort):
         return content(found[named["component_id"]])
 
     async def standing(self, server: str, part: tuple[str, str], /) -> Standing:
-        found = {(e.kind, e.upstream_name): e for e in self.engine.packs[server]}
+        packs = self.engine.packs[server]
+        found: dict[tuple[str, str], Any] = {
+            (e.kind, e.upstream_name): e for e in packs
+        }
 
         def now(key: tuple[str, str]) -> Component | None:
             entry = found.get(key)
-            return entry and Component("published", entry.entry_revision, entry.proof)
+            if entry is None:
+                return None
+            return Component("published", entry.entry_revision, entry.proof)
 
         return Standing(
             now(part) or Component("withdrawn", 99), now(("mcp_server", server))

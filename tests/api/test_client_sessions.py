@@ -212,9 +212,12 @@ def test_a_record_of_another_writer_stops_nobody_elses_runs(
     records: TwoWriters, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     stopped: list[str] = []
-    registry = SimpleNamespace(
-        revoke_caller=lambda _tenant, who, _reason: stopped.append(who) or 1
-    )
+
+    def stop(_tenant: str, who: str, _reason: str) -> int:
+        stopped.append(who)
+        return 1
+
+    registry = SimpleNamespace(revoke_caller=stop)
     monkeypatch.setattr("arbora.api.ops.identity.CALLER_REVOCATIONS", registry)
     answer = records._answer
 

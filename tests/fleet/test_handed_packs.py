@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from fastmcp import FastMCP
@@ -76,8 +76,8 @@ def _onboarding(packs: HandedPacks, pins: set[str], monkeypatch: Any) -> Any:
     return FleetOnboarding(
         engine=SimpleNamespace(),
         session=SimpleNamespace(),
-        declarations=None,
-        action_policies=None,
+        declarations=cast(Any, None),
+        action_policies=cast(Any, None),
         release_recorder=recorder,
         handed=packs,
     )

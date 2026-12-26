@@ -32,9 +32,10 @@ class Watch(MetaPathFinder):
             spec = next((spec for spec in found if spec is not None), None)
         finally:
             self._asks.on = False
-        load = getattr(getattr(spec, "loader", None), "exec_module", None)
-        if load is not None and hasattr(spec.loader, "__dict__"):
-            spec.loader.exec_module = self._noted(load)
+        loader: Any = getattr(spec, "loader", None)
+        load = getattr(loader, "exec_module", None)
+        if load is not None and hasattr(loader, "__dict__"):
+            loader.exec_module = self._noted(load)
         return spec
 
     def _noted(self, load: Any) -> Any:

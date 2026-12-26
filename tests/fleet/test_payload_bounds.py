@@ -25,7 +25,7 @@ class _Text(str):
     pass
 
 
-class _Table(dict[str, Any]):
+class _Table(dict[Any, Any]):
     pass
 
 

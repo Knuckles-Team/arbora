@@ -282,14 +282,14 @@ def test_a_graph_is_replaced_or_deleted_only_with_a_confirmed_plan(
 ) -> None:
     app, client = _app(monkeypatch, WRITE, lambda made: with_plans(made)[0])
     path = "/api/v1/sparql/graphs?graph=urn:g"
-    given = {"content": "", "headers": {"Content-Type": "application/n-triples"}}
-    asked = _request(app, method, path, **given)
+    headers = {"Content-Type": "application/n-triples"}
+    asked = _request(app, method, path, content="", headers=headers)
     envelope = asked.json()
     assert "CONFIRMATION_REQUIRED" in asked.text, asked.text
     assert "ApplyMutation" not in {sent for sent, _, _ in client.sent}
 
-    given["headers"] = {**given["headers"], "arbora-plan-ref": _plan_ref(envelope)}
-    done = _request(app, method, path, **given)
+    headers["arbora-plan-ref"] = _plan_ref(envelope)
+    done = _request(app, method, path, content="", headers=headers)
     assert done.status_code == 204, done.text
     [written] = [params for sent, params, _ in client.sent if sent == "ApplyMutation"]
     assert json.loads(written["query"])["mode"] == mode

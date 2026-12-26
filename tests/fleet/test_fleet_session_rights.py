@@ -158,7 +158,7 @@ def test_whatever_stops_a_call_before_it_is_sent_says_so(
     with _gate(monkeypatch):
         calls = _Calls(ToolError("Invalid call timeout"))
         result = asyncio.run(calls.call_admitted_child_once("desk", "read"))
-        assert result.structuredContent["error"] == {
+        assert result.structured_content["error"] == {
             "code": "UNAVAILABLE",
             "message": "nothing was sent; call could not be made: Invalid call timeout",
         }

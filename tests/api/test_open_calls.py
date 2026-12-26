@@ -235,7 +235,15 @@ def test_an_entry_moves_only_along_its_edges(state: OpenCall, event: CallEvent) 
 
 def test_only_a_connector_call_is_named() -> None:
     assert asked_by("tenant:one", "person:ed", "memory.write") == ""
-    assert len({asked_by(*who, "fleet.call:s:t") for who in ("ab", "bb", "ba")}) == 3
+    assert (
+        len(
+            {
+                asked_by(tenant, who, "fleet.call:s:t")
+                for tenant, who in ("ab", "bb", "ba")
+            }
+        )
+        == 3
+    )
 
 
 class _Faulty:

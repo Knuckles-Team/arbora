@@ -173,7 +173,12 @@ async def test_groups_import_side_by_side_and_share_the_places() -> None:
     begins = {first: onboarding.slow[later].set}
     waits = {first: hang.wait}
     beside: list[bool] = []
-    ends = {later: lambda: (beside.append(first in running), hang.set())}
+
+    def last() -> None:
+        beside.append(first in running)
+        hang.set()
+
+    ends = {later: last}
 
     async def importing(item: Prepared, _decisions: Any, _components: Any) -> None:
         running.add(item.name)

@@ -61,6 +61,13 @@ class _Engine(ServedEngine):
         return self.agents
 
 
+class _Unavailable(list[tuple[str, GraphSession]]):
+    """The queries of an engine that answers none."""
+
+    def append(self, _query: tuple[str, GraphSession]) -> None:
+        raise RuntimeError("backend unavailable")
+
+
 def _engine(agents: list[dict[str, Any]], workflows: list[dict[str, Any]]) -> _Engine:
     engine = _Engine(None)
     engine.agents, engine.workflows, engine.calls = agents, workflows, []
@@ -218,13 +225,11 @@ def test_reads_require_the_kg_read_scope() -> None:
 
 
 def test_authoritative_query_failure_is_propagated() -> None:
-    class BrokenEngine(_Engine):
-        def _cypher_rows(self, *_args: Any) -> list[Any]:
-            raise RuntimeError("backend unavailable")
-
+    engine = _engine([], [])
+    engine.calls = _Unavailable()
     session = _session()
     with use_session(session):
-        authority = CatalogReadAuthority(BrokenEngine([], []))
+        authority = CatalogReadAuthority(engine)
         with pytest.raises(RuntimeError, match="backend unavailable"):
             authority.list_current_workflows_sync()
 

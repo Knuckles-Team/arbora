@@ -9,7 +9,7 @@ import traceback
 from collections.abc import Iterator
 from contextlib import nullcontext
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from urllib.parse import urlsplit
 
 import httpx
@@ -109,8 +109,8 @@ async def test_a_name_that_leads_to_a_private_address_is_refused(
         socket, "getaddrinfo", lambda host, *a, **k: asked(leads_to or host, *a, **k)
     )
     assert address_fault(url, ()) == ""  # the text alone does not show it
-    expected = [nullcontext(), pytest.raises(AddressRefused)][refused]
-    with expected:
+    expected: list[Any] = [nullcontext(), pytest.raises(AddressRefused)]
+    with expected[refused]:
         await require_resolved(url, ())
     await require_resolved(
         url, (urlsplit(url).hostname or "",)
@@ -449,7 +449,7 @@ async def test_a_served_connector_whose_name_led_inside_comes_back(
     monkeypatch.setattr(started, "probe_server", probe)
     _lead(monkeypatch, "notes.example", "93.184.215.14")
     child = ChildRuntime(
-        "notes", connect=connect, confirmations=None, config=RuntimeConfig()
+        "notes", connect=connect, confirmations=cast(Any, None), config=RuntimeConfig()
     )
     child.restart_backoff_base = 0.01
     view: Any = registry_view()

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import msgpack
 import pytest
@@ -64,11 +64,10 @@ async def test_the_harness_keeps_its_envelope_and_the_result_of_its_own_run(
     sent: list[Any],
 ) -> None:
     envelope = {"node_id": NODE, "properties_msgpack": _packed(kind="x")}
-    await run_records.handle_envelope_record(_context(), envelope, None)  # type: ignore[arg-type]
+    op = cast(Any, None)  # neither handler reads its operation
+    await run_records.handle_envelope_record(_context(), envelope, op)
     with bind_run_tool_subset((), "item-1"):
-        await run_records.handle_result_record(  # type: ignore[arg-type]
-            _context(), _result("item-1"), None
-        )
+        await run_records.handle_result_record(_context(), _result("item-1"), op)
     assert [method for method, _ in sent] == [
         "CreateNodeIfAbsent",
         "CommitWorkItemResult",
