@@ -20,11 +20,12 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. Tasks run p
 - [x] T014 [US2] ARBORA-ACP-R001.10.4 Each limit of a coding session is a setting.
 - [x] T015 [US2] ARBORA-ACP-R001.11.1 The folder of a person is not a folder of the server.
 - [x] T016 [US2] ARBORA-ACP-R001.11.2 Who may work in a client folder.
-- [ ] T017 [US2] ARBORA-ACP-R001.11.3 A folder run is a governed run.
-- [ ] T018 [US2] ARBORA-ACP-R001.11.4 One conversation has many turns.
+- [x] T017 [US2] ARBORA-ACP-R001.11.3 A folder run is a governed run.
+- [x] T018 [US2] ARBORA-ACP-R001.11.4 One conversation has many turns.
 - [ ] T019 [US2] ARBORA-ACP-R001.11.5 A person finds only their own sessions.
-- [ ] T020 [US2] ARBORA-ACP-R001.11.6 One connection holds the client side of a session.
+- [x] T020 [US2] ARBORA-ACP-R001.11.6 One connection holds the client side of a session.
 - [x] T021 [US2] ARBORA-ACP-R001.11.7 A yes for the session can be seen and withdrawn.
-- [ ] T022 [US2] ARBORA-ACP-R001.11.8 The run record tells each start and each effect.
+- [x] T022 [US2] ARBORA-ACP-R001.11.8 The run record tells each start and each effect.
 - [x] T023 [US2] ARBORA-ACP-R001.11.9 The word of the client is content.
-- [ ] T024 [US2] ARBORA-ACP-R001.11.10 The running arbora serves the door.
+- [x] T024 [US2] ARBORA-ACP-R001.11.10 The running arbora serves the door.
+- [ ] T025 [US2] ARBORA-ACP-R001.11.11 A held call is asked for in the session.
