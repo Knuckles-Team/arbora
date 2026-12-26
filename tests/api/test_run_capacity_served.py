@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from arbora.api.contracts.provisioning import opaque_principal
 from tests.api._loopback_engine import Loopback, loopback  # noqa: E402,F401
 from tests.api.test_plan_run_ops import BINDING_PLAN  # noqa: E402
 from tests.api.test_run_admission_served import (  # noqa: E402,F401
@@ -59,9 +60,10 @@ class Cell:
         self.held: list[dict[str, Any]] = []
         self.released: list[dict[str, Any]] = []
 
-    def acquire(self, params: dict[str, Any], _principal: str) -> dict[str, Any]:
+    def acquire(self, params: dict[str, Any], principal: str) -> dict[str, Any]:
         from medulla.generated.models import CapacityAcquireRequest
 
+        assert params["request"]["owner_digest"] == opaque_principal(principal)
         request = CapacityAcquireRequest.model_validate(params["request"])
         granted = self.decision in {"accepted", "replayed"}
         if granted:

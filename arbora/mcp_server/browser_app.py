@@ -63,13 +63,7 @@ class BrowserOperationApplication:
             raise RuntimeError("unsupported browser operation transport")
         status = _framing_refusal(scope)
         if status is not None:
-            from fastapi.responses import JSONResponse
-
-            response = JSONResponse(
-                {"detail": "Request rejected"},
-                status_code=status,
-                headers={"Cache-Control": "no-store"},
-            )
+            response = _refused_framing(status, digest=self.digest)
             await response(scope, receive, send)
             return
         await self._admit_and_forward(scope, _bounded_receive(receive), receive, send)
@@ -122,11 +116,23 @@ def _framing_refusal(scope: Any) -> int | None:
     return 413 if lengths and int(lengths[0]) > MAX_BODY_BYTES else None
 
 
+def _refused_framing(status: int, *, digest: str) -> Any:
+    from fastapi.responses import JSONResponse
+
+    from arbora.api.http.routes import too_large_response
+
+    if status == 413:
+        return too_large_response(digest=digest)
+    return JSONResponse(
+        {"detail": "Request rejected"},
+        status_code=status,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 def _bounded_receive(receive: Any) -> Any:
     """``receive`` that refuses a body past the byte bound as 413."""
-    from fastapi import HTTPException
-
-    from arbora.api.http.routes import MAX_BODY_BYTES
+    from arbora.api.http.routes import MAX_BODY_BYTES, BodyTooLarge
 
     received = 0
 
@@ -138,7 +144,7 @@ def _bounded_receive(receive: Any) -> Any:
             if received > MAX_BODY_BYTES:
                 # The canonical app's own privacy handler catches this,
                 # before its server-error middleware could emit a 500.
-                raise HTTPException(status_code=413, detail="Request rejected")
+                raise BodyTooLarge
         return message
 
     return bounded_receive

@@ -42,6 +42,7 @@ from typing import Any
 
 from pydantic import Field, model_validator
 
+from arbora.api.contracts.provisioning import opaque_principal
 from arbora.api.domain.control_plane.runs.engine_policy import EngineRunPolicy
 from arbora.api.invoke.certification_gate import (
     MAX_RUN_SKILLS,
@@ -631,7 +632,8 @@ async def _admit_native_plan_run(
 
         # The engine capacity lease is taken before the claim and released when
         # the terminal outcome commits (ARBORA-HOST-R031.1).
-        owner_digest = identity.digest({"owner": owner_ref})
+        # The engine refuses a lease in another name than the caller's own.
+        owner_digest = opaque_principal(str(caller.principal))
         capacity = await run_capacity_of(context).reserve(
             context, run_id=run_id, work_item_id=item_id, owner_digest=owner_digest
         )

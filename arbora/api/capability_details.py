@@ -13,6 +13,7 @@ __all__ = [
     "rate_details",
     "matching_text",
     "short_names",
+    "too_large_details",
 ]
 
 _CAPABILITY_ID = re.compile(r"[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){0,5}")
@@ -99,3 +100,12 @@ def rate_details(details: Mapping[str, Any]) -> dict[str, int]:
         for name, value in named.items()
         if type(value) is int and 0 < value <= 10**9
     }
+
+
+def too_large_details(details: Mapping[str, Any]) -> dict[str, Any]:
+    """Which part of a request is too large, and the most that arbora takes."""
+    field, limit = details.get("field"), details.get("limit")
+    if type(limit) is not int or limit <= 0:
+        return {}
+    named = isinstance(field, str) and re.fullmatch(r"[a-z][a-z0-9_.]{0,63}", field)
+    return {"limit": limit, **({"field": field} if named else {})}

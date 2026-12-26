@@ -9,7 +9,7 @@ from operator import methodcaller
 from types import MappingProxyType
 from typing import Any, Literal, NamedTuple
 
-from pydantic import Field, field_validator
+from pydantic import Field, TypeAdapter, ValidationError, field_validator
 
 from arbora.api.contracts.provisioning_capacity import ProvisionRequest
 from arbora.api.contracts.running_agents import (
@@ -1029,18 +1029,38 @@ async def _source_grant_scope(context: Any) -> AsyncIterator[None]:
         yield
 
 
+def _program_of(params: Mapping[str, Any]) -> Any:
+    from arbora.api.contracts import GraphRlmRequest
+
+    try:
+        return TypeAdapter(GraphRlmRequest).validate_python(params["request"])
+    except ValidationError as wrong:
+        raise _wrong_program(wrong) from None
+
+
+def _wrong_program(wrong: ValidationError) -> Exception:
+    """The first wrong field of a program and its limit, without what the caller sent."""
+    from arbora.api.invoke.pipeline import OperationRefused
+
+    first = wrong.errors(include_url=False, include_input=False, include_context=False)[
+        0
+    ]
+    field = ".".join(["request", *map(str, first["loc"])])
+    return OperationRefused(
+        "INVALID_ARGUMENT", {"field": field, "reason": str(first["msg"])}
+    )
+
+
 async def handle_rlm(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     """Compose AU's public RLM control plane with the verified caller context."""
-    from pydantic import TypeAdapter
-
-    from arbora.api.contracts import GraphRlmRequest, compose_agent_control_plane
+    from arbora.api.contracts import compose_agent_control_plane
     from arbora.security.run_rights import run_session
 
     if context.caller.session is None:
         raise RuntimeError("RLM operation requires a verified session")
-    request: Any = TypeAdapter(GraphRlmRequest).validate_python(params["request"])
+    request = _program_of(params)
     action = op.id.rsplit(".", 1)[-1]
     if request.action != action:
         raise ValueError("RLM action does not match operation")

@@ -8,6 +8,7 @@ session-scoped medulla client before any operation can run.
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from types import MappingProxyType
@@ -99,6 +100,8 @@ class GraphRlmRunResult(_StrictModel):
     usage: dict[str, int | float] = Field(default_factory=dict)
     max_depth: int = 0
     failure_class: str | None = None
+    #: The limit at which the program ended, and what helps, for a person.
+    limit_reached: str | None = None
     error: GraphRlmError | None = None
 
 
@@ -111,6 +114,25 @@ _GRAPH_RLM_SCOPES: Mapping[type[BaseModel], Literal["kg:read", "kg:write"]] = (
         }
     )
 )
+
+
+#: How the harness names a limit of a run: ``request_limit of 50``.
+_LIMIT = re.compile(r"\b([a-z_]+)_limit`? of `?([0-9]+)")
+#: What models say about more text than they read at once.
+_TOO_MUCH_AT_ONCE = re.compile(r"context.{0,40}(length|window|size)", re.IGNORECASE)
+_SMALLER = "Ask about a smaller part of the input."
+
+
+def limit_in_words(error: str, failure_class: str = "") -> str | None:
+    """The limit that ended a program, or ``None`` when it ended for another reason."""
+    if named := _LIMIT.search(error):
+        what = named[1].replace("_", " ")
+        return f"It ended at its limit of {named[2]} for {what}. {_SMALLER}"
+    if _TOO_MUCH_AT_ONCE.search(error):
+        return f"It read more than the model takes at once. {_SMALLER}"
+    if failure_class == "host_tool_timeout":
+        return f"It ended at its time limit. {_SMALLER}"
+    return None
 
 
 def _program_ports(slot: Any) -> Any:
@@ -483,6 +505,9 @@ class AgentControlPlane:
             ok=False,
             task=request.task,
             failure_class=str(outcome.get("failure_class") or "") or None,
+            limit_reached=limit_in_words(
+                str(outcome.get("error")), str(outcome.get("failure_class"))
+            ),
             error=self._failure(
                 RuntimeError(f"recursive run failed: {outcome.get('error')}"),
                 code="operation_failed",

@@ -229,3 +229,7 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [ ] T9015 [US1] ARBORA-A2A-R002.2.5 Compose the admitter, run as the orderer and hand out the result.
   - Files: `arbora/a2a/tool_task_card.py`, `arbora/a2a/tool_task_host.py`, `arbora/a2a/tool_task_requests.py`, `arbora/api/ops/agents.py`.
   - Release: the release after the current one.
+- [x] T9738 [US1] ARBORA-A2A-R043.11 A program answers a question about a large text, and names the limit that stopped it. Bound to tests/scenarios/test_program_real_boot.py::test_a_person_and_an_agent_ask_about_a_large_text. Size: S, 1 PR, 3 hours.
+  - Files: `arbora/api/contracts/agent_control_plane.py`, `arbora/api/ops/agents.py`.
+- [ ] T9739 [US1] ARBORA-A2A-R043.12 The engine plans how a program reads a large text. Bound to tests/scenarios/test_program_real_boot.py::test_the_engine_plans_the_parts_of_a_large_text. Size: M, 1 PR, 8 hours.
+  - Release: the release after the current one.

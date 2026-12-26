@@ -19,6 +19,7 @@ from arbora.api.capability_details import (
     matching_text,
     rate_details,
     short_names,
+    too_large_details,
 )
 from arbora.api.child_detail import fleet_detail as fleet_detail
 from arbora.api.error_texts import (
@@ -985,6 +986,7 @@ _DETAIL_PROJECTORS: Mapping[
         ArboraErrorCode.RUN_NOT_COMPLETED: run_end_details,
         ArboraErrorCode.FLEET_GROUP_INVALID: group_details,
         ArboraErrorCode.LOAD_CAP_EXCEEDED: load_cap_details,
+        ArboraErrorCode.PAYLOAD_TOO_LARGE: too_large_details,
         ArboraErrorCode.RATE_LIMITED: rate_details,
         ArboraErrorCode.CAPACITY_THROTTLED: _coverage_details,
         ArboraErrorCode.UNAVAILABLE: _coverage_details,

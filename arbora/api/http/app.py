@@ -26,7 +26,13 @@ from .git_bridge import mount_git_bridge
 from .lineage import mount_lineage_route
 from .openapi import document
 from .refusal_headers import refusal_headers
-from .routes import answer_failures, error_response, make_endpoint
+from .routes import (
+    BodyTooLarge,
+    answer_failures,
+    error_response,
+    make_endpoint,
+    too_large_response,
+)
 from .scm_events import mount_scm_events_route
 from .sparql import mount_sparql_protocol
 
@@ -186,6 +192,10 @@ def create_api_application(
             status_code=exc.status_code,
             headers=headers,
         )
+
+    @app.exception_handler(BodyTooLarge)
+    async def too_large(request: Request, exc: BodyTooLarge) -> JSONResponse:
+        return too_large_response(digest=registry.digest)
 
     @app.exception_handler(RequestValidationError)
     async def private_validation_error(

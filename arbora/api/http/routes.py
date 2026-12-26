@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator, Mapping
 from contextlib import contextmanager
 from secrets import token_hex
+from types import MappingProxyType
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
@@ -49,6 +50,22 @@ def _www_authenticate(resource_metadata: str | None) -> str:
     return f'Bearer resource_metadata="{resource_metadata}"'
 
 
+class BodyTooLarge(HTTPException):
+    """A request with a larger body than arbora reads; its answer names the limit."""
+
+    def __init__(self) -> None:
+        super().__init__(status_code=413, detail="PAYLOAD_TOO_LARGE")
+
+
+def too_large_response(*, digest: str) -> JSONResponse:
+    return error_response(
+        "PAYLOAD_TOO_LARGE",
+        digest=digest,
+        op="api.request",
+        details={"field": "request", "limit": MAX_BODY_BYTES},
+    )
+
+
 def error_response(
     code: str,
     *,
@@ -56,11 +73,12 @@ def error_response(
     op: str,
     request_id: str = "",
     resource_metadata: str | None = None,
+    details: Mapping[str, Any] = MappingProxyType({}),
 ) -> JSONResponse:
     from arbora.api.errors import ArboraErrorCode, ArboraRefusal, to_envelope
 
     status, envelope = to_envelope(
-        ArboraRefusal(ArboraErrorCode(code)),
+        ArboraRefusal(ArboraErrorCode(code), details=details),
         op=op,
         request_id=request_id or token_hex(12),
         registry_digest=digest,
@@ -84,11 +102,11 @@ async def _json_body_params(request: Request) -> dict[str, Any]:
         raise ValueError("JSON content type required")
     length = request.headers.get("content-length")
     if length is not None and int(length) > MAX_BODY_BYTES:
-        raise HTTPException(status_code=413, detail="Request rejected")
+        raise BodyTooLarge
     raw = bytearray()
     async for chunk in request.stream():
         if len(raw) + len(chunk) > MAX_BODY_BYTES:
-            raise HTTPException(status_code=413, detail="Request rejected")
+            raise BodyTooLarge
         raw.extend(chunk)
     import json
 

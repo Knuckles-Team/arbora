@@ -11,8 +11,11 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from meristem.rlm.telemetry import classify_failure
+from pydantic_ai.exceptions import UsageLimitExceeded
+from pydantic_ai.usage import RunUsage, UsageLimits
 
-from arbora.api.contracts.agent_control_plane import GraphRlmRunRequest
+from arbora.api.contracts.agent_control_plane import GraphRlmRunRequest, limit_in_words
 from arbora.api.ops.agents import handle_rlm
 from arbora.api.ops.ports import PORTS_BINDING, OperationPorts
 from arbora.api.ops.registry_factory import get_registry
@@ -248,3 +251,23 @@ def test_the_rlm_operation_is_served_outside_the_tool_table() -> None:
 
     assert "graph_rlm" not in TOOL_SPECS_BY_NAME
     assert get_registry().get("rlm.run") is not None
+
+
+def _over(limits: UsageLimits, used: RunUsage) -> str:
+    with pytest.raises(UsageLimitExceeded) as over:
+        limits.check_before_request(used)
+    return str(over.value)
+
+
+@pytest.mark.spec("ARBORA-A2A-R043.11")
+def test_a_program_names_the_limit_that_ended_it() -> None:
+    """The words are those of the libraries, so a change of them shows here."""
+    requests = _over(UsageLimits(request_limit=50), RunUsage(requests=50))
+    said = limit_in_words(requests)
+    assert said and "limit of 50 for request" in said and "smaller part" in said
+    tokens = _over(UsageLimits(input_tokens_limit=9), RunUsage(input_tokens=10))
+    assert "limit of 9 for input tokens" in str(limit_in_words(tokens))
+    too_long = "This model's maximum context length is 262144 tokens"
+    assert "than the model takes at once" in str(limit_in_words(too_long))
+    assert "time limit" in str(limit_in_words("", classify_failure(TimeoutError())))
+    assert limit_in_words("the connection was refused", "unknown") is None
