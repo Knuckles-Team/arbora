@@ -10,8 +10,10 @@ from arbora.api.engine_rights import engine_answer
 from arbora.api.errors import EngineRefusal, FleetRefusal
 from arbora.api.invoke.fault_causes import leaves_of
 from arbora.core.a2a_errors import A2ARefusal
+from arbora.core.effect_left import EngineRequestInvalid, change_left
 from arbora.core.fleet_errors import FleetScopeRequired
 from arbora.security.operation_result import OpError
+from arbora.security.session import ScopeError
 
 __all__ = ["OperationRefused", "grouped_refusal", "settled_refusal", "typed_refusal"]
 
@@ -34,7 +36,30 @@ def settled_refusal(exc: BaseException) -> OpError | None:
 
 def _single_refusal(exc: BaseException) -> OpError | None:
     """The refusal of the one fault behind a failed dispatch."""
-    return _missing_right(exc) or _service_refusal(exc)
+    return _refused_here(exc) or _service_refusal(exc)
+
+
+def _refused_here(exc: BaseException) -> OpError | None:
+    """What arbora itself stopped, before a service was asked."""
+    return _missing_right(exc) or _never_sent(exc)
+
+
+def _never_sent(exc: BaseException) -> OpError | None:
+    """The end of an operation that failed before any change left arbora (R918.90).
+
+    A right that is missing is named. A request that arbora itself built wrong is a fault
+    of arbora, and nothing was done. After a change has left, neither is certain.
+    """
+    leaves = leaves_of(exc)
+    if len(leaves) != 1 or change_left():
+        return None
+    if isinstance(leaves[0], ScopeError):
+        return OpError("SCOPE_REQUIRED", {"missing_scopes": list(leaves[0].missing)})
+    if isinstance(leaves[0], EngineRequestInvalid):
+        asked = (leaves[0].method, leaves[0].field)
+        _logger.error("arbora built a wrong engine request %s: field %s", *asked)
+        return OpError("INTERNAL")
+    return None
 
 
 def _service_refusal(exc: BaseException) -> OpError | None:
@@ -79,8 +104,9 @@ def _engine_response_refusal(exc: BaseException) -> OpError | None:
     code = refusal_code(leaves[0].code, leaves[0].detail)
     if code not in ENGINE_ERRORS:
         return None
-    _logger.warning("engine refused the dispatch with %s: %s", code, leaves[0].detail)
-    return typed_refusal(EngineRefusal(code))
+    refusal = EngineRefusal(code)
+    refusal.__cause__ = leaves[0]
+    return typed_refusal(refusal)
 
 
 def grouped_refusal(exc: BaseException) -> OpError | None:
@@ -100,12 +126,20 @@ def grouped_refusal(exc: BaseException) -> OpError | None:
     return None
 
 
+def _keep_reason(refusal: EngineRefusal) -> None:
+    """The log says why the engine refused; the caller gets only the code (R918.91)."""
+    detail = getattr(refusal.__cause__, "detail", None)
+    reason = (detail or "the engine named no reason")[:300]
+    _logger.warning("the engine refused with %s: %s", refusal.code, reason)
+
+
 def typed_refusal(exc: OperationRefused | EngineRefusal | FleetRefusal) -> OpError:
     if isinstance(exc, OperationRefused):
         return OpError(exc.code, exc.details)
     if isinstance(exc, EngineRefusal):
         # Error envelope validates against canonical generated evidence. No
         # handwritten code table or import-time generated metadata fallback.
+        _keep_reason(exc)
         return engine_answer(exc)
     details = {"server": exc.server, "tool": exc.tool, **exc.told}
     if exc.detail is not None:

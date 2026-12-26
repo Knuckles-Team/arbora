@@ -1385,6 +1385,9 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Accept: `pytest tests/fleet/test_loop_worker.py::test_each_queue_reaches_its_own_body -q`.
 - [ ] T9176 [US1] ARBORA-OPS-R022.2.17 Run scheduled agent work as its person.
   - Files: `arbora/fleet/loop_worker.py`, new: `tests/api/test_scheduled_agent_run_served.py`.
+- [x] T9741 [US1] ARBORA-OPS-R918.90 An operation that sent no change has a certain end. Bound to tests/api/test_nothing_was_sent.py::test_before_a_change_left_the_end_is_named. Size: S, 1 PR, 5 hours.
+- [x] T9742 [US1] ARBORA-OPS-R918.91 The log says why the engine refused. Bound to tests/api/test_nothing_was_sent.py::test_the_log_says_why_the_engine_refused_and_the_caller_reads_the_code. Size: S, 1 PR, 1 hour.
+- [ ] T9744 [US1] ARBORA-OPS-R918.92 The leave of an owner is a stored record. Next release. Bound to tests/api/test_ingest_maintenance_served.py::test_a_leave_is_checked_by_the_engine. Size: M, 1 PR, 1 day.
   - Outcome: The test must also cover a failed run, a killed worker and a withdrawn delegation.
   - Refusal triggers: DELEGATION_INVALID.
   - Release: the release after medulla 3.3.7.

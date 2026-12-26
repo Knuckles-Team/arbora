@@ -13,6 +13,7 @@ from medulla.client import _canonical_method_body
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import engine_calls, lifecycle
 from arbora.api.ops.registry_factory import get_registry
+from tests._engine_bodies import require_body
 
 pytestmark = pytest.mark.spec("ARBORA-OPS-R931.2")
 
@@ -28,7 +29,7 @@ def _codec(monkeypatch: pytest.MonkeyPatch) -> None:
     """Encode each request as the installed client does, and stop there."""
 
     async def send(_client: Any, method: str, params: Any, *_a: Any, **_k: Any) -> Any:
-        _canonical_method_body(method, params)
+        require_body(_canonical_method_body, method, params)
         raise _Sent(method)
 
     async def graph(_context: Any) -> str:

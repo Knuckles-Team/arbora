@@ -12,6 +12,12 @@ from typing import Any
 
 from medulla.client import MedullaClient
 
+from arbora.core.effect_left import (
+    EngineRequestInvalid,
+    changes_data,
+    mark_change_left,
+)
+
 __all__ = ["BoundClaimsClient", "UnboundClaimsError", "requiring_claims"]
 
 
@@ -43,6 +49,23 @@ class BoundClaimsClient(MedullaClient):
     def _capture_verified_binding(self, required: str | None) -> Any:
         self._require_bound()
         return super()._capture_verified_binding(required)
+
+    def _send_payload_builder(self, method: str) -> Any:
+        """The same builder; what it refuses to build is named as never sent."""
+        build = super()._send_payload_builder(method)
+
+        async def checked(*args: Any, **asked: Any) -> Any:
+            try:
+                return await build(*args, **asked)
+            except (TypeError, ValueError) as fault:
+                raise EngineRequestInvalid(method, str(fault)) from fault
+
+        return checked
+
+    async def _roundtrip(self, payload: Any, *, method: str, **asked: Any) -> Any:
+        if changes_data(method):
+            mark_change_left()
+        return await super()._roundtrip(payload, method=method, **asked)
 
 
 def requiring_claims(connect: Callable[..., Any]) -> Callable[..., Any]:

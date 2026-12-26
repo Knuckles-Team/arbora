@@ -14,6 +14,8 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 
+from arbora.core.effect_left import mark_change_left
+
 __all__ = [
     "ConnectorMark",
     "bound_release",
@@ -58,6 +60,7 @@ def connector_mark(*, asked: bool = False) -> Iterator[ConnectorMark]:
 
 def mark_connector_call(*, silent: bool = False) -> None:
     """Say that a connector is asked now, and whether its error text stays unlogged."""
+    mark_change_left()
     found = _mark.get()
     if found is not None:
         found.asked = True

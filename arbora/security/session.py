@@ -66,6 +66,10 @@ __all__ = [
 class ScopeError(PermissionError):
     """Raised by :meth:`GraphSession.require_scope` when a scope is missing."""
 
+    def __init__(self, text: str, *missing: str) -> None:
+        super().__init__(text)
+        self.missing = missing
+
 
 class SessionRequiredError(PermissionError):
     """Raised when a production graph operation bypasses its verified session."""
@@ -451,7 +455,9 @@ class GraphSession:
         }
         accepted = coarse_grants.get(scope, frozenset({scope}))
         if with_own_work(self.scopes).isdisjoint(accepted):
-            raise ScopeError(f"GraphSession is missing required scope {scope!r}")
+            raise ScopeError(
+                f"GraphSession is missing required scope {scope!r}", str(scope)
+            )
 
 
 # ---------------------------------------------------------------------------

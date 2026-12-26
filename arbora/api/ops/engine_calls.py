@@ -26,6 +26,7 @@ from arbora.api.invoke.bootstrap import caller_dispatch_graph
 from arbora.api.invoke.executor import ExecutionContext
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.core.claims import claim_values
+from arbora.core.effect_left import EngineRequestInvalid
 from arbora.security.anonymous import client_scope
 
 logger = logging.getLogger(__name__)
@@ -87,10 +88,6 @@ async def engine_send(
         return await send_on_client(context.client, method, params, graph, key=key)
 
 
-#: How the engine's client starts its refusal of a body that it cannot read.
-_UNREADABLE_BODY = "is not a valid engine request"
-
-
 @contextmanager
 def caller_body() -> Iterator[None]:
     """Mark an engine call whose request body the caller wrote.
@@ -102,11 +99,8 @@ def caller_body() -> Iterator[None]:
     """
     try:
         yield
-    except ValueError as exc:
-        text = str(exc)
-        if _UNREADABLE_BODY not in text:
-            raise
-        reason = text.rsplit("typed Request: ", 1)[-1][:300]
+    except EngineRequestInvalid as exc:
+        reason = str(exc).rsplit("typed Request: ", 1)[-1][:300]
         raise OperationRefused("INVALID_ARGUMENT", {"reason": reason}) from exc
 
 
@@ -273,6 +267,11 @@ async def engine_graph_op(
 def unavailable(reason: str) -> OperationRefused:
     """The engine answered with a shape the contract does not declare."""
     return OperationRefused("UNAVAILABLE", {"reason": reason})
+
+
+def unavailable_until(reason: str, next_step: str) -> OperationRefused:
+    """What is missing, and the step of a person that brings it."""
+    return OperationRefused("UNAVAILABLE", {"reason": reason, "next_step": next_step})
 
 
 def rfc3339(millis: int) -> str:

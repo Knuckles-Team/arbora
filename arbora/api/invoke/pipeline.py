@@ -130,6 +130,7 @@ from arbora.api.registry import (
 )
 from arbora.core.claims import claim_values, params_digest
 from arbora.core.connector_calls import connector_asked, connector_mark
+from arbora.core.effect_left import watching
 from arbora.security.audit_event import audit_event
 from arbora.security.operation_result import OpError, OpResult
 
@@ -1055,6 +1056,11 @@ def _refused_dispatch(call: _Call, audit_ref: str, refusal: OpError) -> OpError:
 
 
 async def _dispatch_outcome(call: _Call, audit_ref: str) -> OpResult | OpError:
+    with watching():
+        return await _watched_outcome(call, audit_ref)
+
+
+async def _watched_outcome(call: _Call, audit_ref: str) -> OpResult | OpError:
     dispatch_key = ("plan:" + call.plan_ref) if call.plan_ref else call.idempotency_key
     try:
         value = await asyncio.wait_for(
