@@ -18,7 +18,7 @@
 - A slow engine no longer holds up all runs while it keeps the record of one. A run whose end was stored but not confirmed no longer shows `failed` after `completed`.
 - The intent tools say what each of their parameters means, for MCP clients and for the agents of arbora. Before, a model had to guess them.
 - A run whose model sends one refused call again and again ends with the reason `REFUSED_AGAIN`.
-- A conversation has a memory. A run that goes on with a conversation, for example a chat in the web interface, reads what you asked the same agent before and what it answered. Before, each message began with an empty model. The earlier text is bounded, and secrets in it are masked.
+- A conversation has a memory. A run that goes on with a conversation, for example a chat in the web interface, reads what you asked the same agent before and what it answered. Before, each message began with an empty model. The earlier text is bounded, and secrets in it are masked. A request that several agents do in steps does not read the earlier talk yet, so say in it what they need to know.
 - After you approve what an agent asked for, a later message in the same conversation sends exactly that call, once. The agent needs no argument again, because arbora takes them from the approved plan. The record of the run that asked shows how the call ended.
 - One person can have 256 confirmations of held calls open at once, 32 before. `OPEN_PLANS_PER_PERSON` changes it. When all are taken, the oldest that no person is asked about makes room.
 - A run with a call that left and brought no answer reads `needs_check`, and its message names the call. Before, it read as done.

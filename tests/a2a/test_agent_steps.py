@@ -6,6 +6,7 @@ import asyncio
 import contextvars
 import json
 from collections.abc import Callable
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
@@ -190,6 +191,27 @@ async def test_a_watched_run_with_a_graph_answers_whole_at_its_end(served: Any) 
     with use_session(who), native_stream_scope(who, watch):
         task = await start(served)
     assert text_of(task) == "found by arbora" and seen == []
+
+
+@pytest.mark.spec("ARBORA-A2A-R040")
+async def test_a_graph_answers_in_a_conversation_that_has_earlier_runs(
+    served: Any,
+) -> None:
+    """The harness refuses earlier talk for a run with a graph, so it gets none."""
+    from arbora.agent_runs import read_own_history
+
+    ports = served.authority._ports
+    ports.bind(replace(ports.ports, run_history=read_own_history))
+    first = await start(served)
+    who = session(frozenset({"kg:read", "kg:write"}))
+    with use_session(who):
+        pinned = await served.authority.agents.pinned(graph(), who)
+        message = _message().model_copy(update={"context_id": first.context_id})
+        again = await served.authority.dispatch(
+            message=message, idempotency_key="again", decision=LEAD, graph=pinned
+        )
+    assert first.context_id == again.context_id
+    assert again.status.state.value == "completed", again
 
 
 async def test_each_step_is_done_by_its_own_agent_as_a_run_of_its_own(

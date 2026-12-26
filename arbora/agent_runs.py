@@ -409,18 +409,25 @@ def native_run_scope(
         NATIVE_RUN.reset(token)
 
 
+def _talk_of(owner: Any) -> Any:
+    """Reads the earlier talk of a run that takes it; ``None`` for one with a graph."""
+    return owner.history if getattr(owner.definition, "led", None) is None else None
+
+
 async def read_own_history(request: Any) -> str | None:
     """The harness port ``run_history``: the earlier turns for the run of ``request``.
 
-    A step that the harness starts under another run id has none of its own.
+    A step that the harness starts under another run id has none of its own. Neither has
+    a run with a graph: its steps are the work of others, and the harness refuses it.
     """
     scope = NATIVE_RUN.get()
     owner = None if scope is None else scope.ownership
     if owner is None or getattr(request, "run_id", None) != owner.run_id:
         return None
-    if owner.history is None:
+    earlier = _talk_of(owner)
+    if earlier is None:
         return None
-    return cast("str | None", await owner.history.of(current_native_run(request)))
+    return cast("str | None", await earlier.of(current_native_run(request)))
 
 
 def _nothing_to_stop() -> None:
