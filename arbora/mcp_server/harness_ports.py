@@ -121,6 +121,7 @@ def build_host_ports(
         "run_history": read_own_history,
         "step_gate": step_gate,
         "agent_steps": partial(run_agent_step, lambda: host.runs.a2a.authority),
+        **_ecosystem_ports(host, services, emit),
     }
     if services is None:
         return bind_host_ports(**base, checkpoint_store=store, events=record_events)
@@ -135,6 +136,25 @@ def build_host_ports(
             seams=seams,
             base=base,
         )
+
+
+def _ecosystem_ports(host: HostContext, services: Any, emit: Any) -> dict[str, Any]:
+    """What a run is told before its first request (ARBORA-FLEET-R170); none without services."""
+    if services is None:
+        return {}
+    from arbora.agent_host.ecosystem_ports import brief_port, look_port
+    from arbora.agent_host.host_port_composition import (
+        active_run_ref,
+        run_principal_call,
+    )
+    from arbora.agent_runs import run_tools
+
+    call = run_principal_call(services)
+    intent = harness_host.intent_call(host.caches.tools, emit)
+    return {
+        "ecosystem_brief": brief_port(call, active_run_ref),
+        "ecosystem_look": look_port(call, intent, active_run_ref, run_tools),
+    }
 
 
 def _reach_person(person: str, text: str) -> None:

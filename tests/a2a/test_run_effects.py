@@ -63,6 +63,9 @@ PORTS = {
     "media_resolver": "unbound",
     "tool_scope": "reads",
     "run_history": "reads",
+    "ecosystem_brief": "reads",
+    "ecosystem_look": "reads",
+    "run_memory": "unbound",
 }
 
 

@@ -196,7 +196,7 @@ def _record_request(request: dict) -> None:
     path = os.getenv("BOOT_MODEL_REQUESTS")
     if not path:
         return
-    messages = request.get("messages", [])
+    messages, offered = request.get("messages", []), request.get("tools", [])
     row = {
         "system": [
             m.get("content")
@@ -205,7 +205,10 @@ def _record_request(request: dict) -> None:
         ],
         "user": [m.get("content") for m in messages if m.get("role") == "user"],
         "told": _texts(messages, "tool"),
-        "tools": [t["function"]["name"] for t in request.get("tools") or ()],
+        "tools": [t["function"]["name"] for t in offered],
+        "offered": offered,
+        "at": time.time(),
+        "settings": sorted(request.keys() - {"messages", "tools"}),
     }
     with Path(path).open("a") as requests:
         requests.write(json.dumps(row) + "\n")

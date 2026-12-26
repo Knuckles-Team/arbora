@@ -495,6 +495,13 @@ async def read_own_history(request: Any) -> str | None:
     return cast("str | None", await earlier.of(current_native_run(request)))
 
 
+def run_tools() -> frozenset[str]:
+    """The tools that the agent of the run that works here was given."""
+    scope = NATIVE_RUN.get()
+    definition = None if scope is None else scope.ownership.definition
+    return frozenset(getattr(definition, "tools", None) or ())
+
+
 def _nothing_to_stop() -> None:
     """Outside a run nobody asks for a stop."""
 
