@@ -35,8 +35,10 @@ if TYPE_CHECKING:
     from meristem.host_ports import AgentStep, AgentStepResult, StepOutput
 
 __all__ = [
+    "GOES_ON_KEY",
     "GRAPH_KEY",
     "PARENT_KEY",
+    "TAKEN_KEY",
     "LedRun",
     "StepStart",
     "child_task_id",
@@ -55,6 +57,10 @@ logger = logging.getLogger(__name__)
 GRAPH_KEY = "a2a_graph"
 #: Under the graph: the id of the run of each step.
 _RUNS = "runs"
+#: Under it: the tasks of an earlier run whose steps this one takes over.
+TAKEN_KEY = "a2a_taken_steps"
+#: Which run that was.
+GOES_ON_KEY = "a2a_goes_on_from"
 #: What the results of earlier steps may take of the message to an agent, in characters.
 _RESULTS_CHARS = 60_000
 #: How long the end of a child is waited for before arbora asks it to stop once more.
@@ -78,6 +84,8 @@ class LedRun:
     #: The opening session of the run, which its children name too.
     opening: Mapping[str, str]
     ends: dict[str, StepEnd] = field(default_factory=dict)
+    #: The tasks that did a step for an earlier run already (ARBORA-A2A-R043.4).
+    taken: Mapping[str, str] = field(default_factory=dict)
 
     def missing(self) -> str:
         """What arbora says below the answer about the steps without a result."""
@@ -142,7 +150,8 @@ def led_by(metadata: Mapping[str, Any]) -> LedRun | None:
     names = ("client_session_id", "client_principal")
     kept = {name: metadata.get(f"a2a_{name}") for name in names}
     opening = {name: str(value) for name, value in kept.items() if value}
-    return LedRun(RunGraph.of_record(metadata[GRAPH_KEY]), opening)
+    graph = RunGraph.of_record(metadata[GRAPH_KEY])
+    return LedRun(graph, opening, taken=metadata.get(TAKEN_KEY, {}))
 
 
 @dataclass(slots=True)
@@ -412,11 +421,13 @@ async def run_agent_step(
     node, agent = _named(led, step)
     start = StepStart(step.run_id, step.plan_id or led.graph.digest, node, agent)
     authority = authority_of()
-    dispatch = authority.dispatch(
+    dispatch = _done_by(
+        authority,
+        led,
+        start,
         message=_message(led, start, step_text(led, node, step.inputs)),
         idempotency_key=step_key(step.run_id, step.task_id),
         decision=A2ARouteDecision(agent_name=agent.agent_id, selection_mode=agent.mode),
-        step=start,
     )
     context = _child_context(scope, start)
     try:
@@ -427,6 +438,34 @@ async def run_agent_step(
         led.ends[node.step_id] = StepEnd("refused", reason)
         return AgentStepResult(status="refused", reason=reason)
     return await _kept(authority, led, node, task)
+
+
+async def _done_by(
+    authority: Any, led: LedRun, start: StepStart, **asked: Any
+) -> A2ATask:
+    """The task that does the step: one that did it already, else a new one."""
+    earlier = await _taken_over(authority, led, start)
+    return earlier or await authority.dispatch(**asked, step=start)
+
+
+async def _taken_over(authority: Any, led: LedRun, start: StepStart) -> A2ATask | None:
+    """The finished task of an earlier run that this one goes on from, if it has one."""
+    from .agent_start import DEFINITION_KEY
+    from .step_ends import recorded_end
+
+    task_id = led.taken.get(start.step.step_id)
+    if task_id is None:
+        return None
+
+    def require_same_agent(item: Mapping[str, Any]) -> None:
+        kept = item["metadata"]
+        same = kept.get(DEFINITION_KEY) == start.agent.definition_digest
+        place = (kept.get(PARENT_KEY) or {}).get("task_id")
+        if not same or place != start.step.step_id:
+            raise OperationRefused("IDEMPOTENCY_CONFLICT", {})
+
+    fault = RuntimeError("the finished step of the earlier run is gone")
+    return await recorded_end(authority, task_id, fault, require_same_agent)
 
 
 async def _whole(

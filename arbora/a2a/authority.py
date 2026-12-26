@@ -37,10 +37,12 @@ from arbora.core.agent_names import OWN_WORK_SCOPE
 from arbora.core.caller_line import line_seconds_left
 from arbora.core.settings import RuntimeConfig
 from arbora.core.tool_work import tool_scope
+from arbora.core.tree_budget import TreeBudget
 from arbora.core.work_item_errors import NativeWorkItemRequired
 from arbora.run_origin import RunOriginRegistry
 from arbora.run_pauses import RunPauses
 from arbora.security.people import directory_people
+from arbora.tree_budgets import TreeBudgets
 
 from .agent_start import (
     AgentStartRefused,
@@ -51,6 +53,14 @@ from .agent_start import (
 from .agent_steps import child_task_id, graph_part, note_item
 from .choice import AgentChoice, choice_part
 from .engine_principal import PRINCIPAL_UNKNOWN, acting_context
+from .run_budget import (
+    GoesOn,
+    budget_named,
+    budget_part,
+    budget_shown,
+    configured_budget,
+    doers,
+)
 from .run_control import cancel_run
 from .run_history import RunHistory
 from .run_items import item_of_run
@@ -205,6 +215,8 @@ class A2ATaskAuthority(Protocol):
         step: Any = None,
         choice: Mapping[str, Any] | None = None,
         admitted: str | None = None,
+        budget: Any = None,
+        goes_on: Any = None,
     ) -> A2ATask: ...
 
     async def get(self, task_id: str) -> A2ATask | None: ...
@@ -327,6 +339,9 @@ class WorkItemA2AAuthority:
         self.choice: AgentChoice | None = None
         #: The plans that people were shown and can start as they are (ARBORA-A2A-R045.5).
         self.plans = ShownPlans(engine_provider)
+        #: What each tree of agents may use, and what it used (ARBORA-A2A-R043.4).
+        self.budgets = TreeBudgets(self.work_engine)
+        self.budget = configured_budget(config)
         self._executor = executor
         self._origins = origins
         # Runs admitted by a non-blocking send (ARBORA-A2A-R001.6). The set
@@ -507,6 +522,7 @@ class WorkItemA2AAuthority:
         context_id: str,
         decision: A2ARouteDecision,
         graph: Any = None,
+        budget: TreeBudget | None = None,
     ) -> str:
         from arbora.a2a.source_grant import bound_source_grant
         from arbora.agent_runs import native_stream_protocol
@@ -516,6 +532,7 @@ class WorkItemA2AAuthority:
         return _digest(
             {
                 **graph_part(graph),
+                **budget_named(budget),
                 **({"source_grant": grant} if grant is not None else {}),
                 **({"host_transport_protocol": protocol} if protocol else {}),
                 "context_id": context_id,
@@ -975,6 +992,7 @@ class WorkItemA2AAuthority:
             "content_digest": digest,
             "a2a_run_id": run_id,
         }
+        metadata.update(await budget_part(self, run_id, None))
         metadata = await self._with_delegation(
             metadata,
             work_engine,
@@ -1063,6 +1081,8 @@ class WorkItemA2AAuthority:
         step: Any = None,
         choice: Mapping[str, Any] | None = None,
         admitted: str | None = None,
+        budget: TreeBudget | None = None,
+        goes_on: GoesOn | None = None,
     ) -> A2ATask:
         session = self._session(OWN_WORK_SCOPE)
         _engine, work_engine = self._engine()
@@ -1081,7 +1101,9 @@ class WorkItemA2AAuthority:
         context_id = await asyncio.to_thread(
             self._resolve_context_id, session, message, task_id, owner_ref
         )
-        request_digest = self._request_digest(message, context_id, decision, graph)
+        request_digest = self._request_digest(
+            message, context_id, decision, graph, budget
+        )
         metadata = self._metadata(
             message=message,
             context_id=context_id,
@@ -1090,7 +1112,10 @@ class WorkItemA2AAuthority:
             decision=decision,
             model_profile=model_profile,
         )
-        child_of = partial(child_task_id, session.tenant, owner_ref, task_id)
+        child_of = doers(
+            goes_on, partial(child_task_id, session.tenant, owner_ref, task_id)
+        )
+        metadata.update(await budget_part(self, task_id, budget, goes_on))
         metadata.update(admitted_definition(checked, graph, step, child_of))
         metadata.update(choice_part(choice))
         metadata.update(files_part(media))
@@ -1273,6 +1298,7 @@ class WorkItemA2AAuthority:
         task = self.project_held(item, task_id=task_id)
         await self._attach_run_usage(task, item, read_session)
         await self._attach_questions(task, item, read_session)
+        task.metadata["arbora"]["budget"] = await budget_shown(self, item)
         try:
             task.artifacts = await asyncio.to_thread(
                 self.projection._persisted_artifacts, task_id, item=item

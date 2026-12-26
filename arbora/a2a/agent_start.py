@@ -69,6 +69,8 @@ DEFINITION_KEY = "a2a_agent_definition"
 TEMPLATE_KEY = "a2a_agent_template"
 #: The key that names the first run above a run that another run started.
 ROOT_KEY = "a2a_root_run"
+#: Where the record of each run of a tree keeps the budget that the tree began with.
+BUDGET_KEY = "a2a_budget"
 #: How many definitions are remembered as compared; a digest never changes its meaning.
 _REMEMBERED = 256
 
@@ -97,6 +99,13 @@ class CheckedAgent:
     is_step: bool = False
     #: That run and that step, as the durable record names them.
     parent_step: Mapping[str, Any] | None = None
+    #: The budget with which the tree began; its account says what is left of it.
+    budget: Mapping[str, Any] | None = None
+
+    @property
+    def budgeted(self) -> bool:
+        """Whether each request of the run needs room in the budget of its tree."""
+        return self.budget is not None
 
 
 _LEADS = """
@@ -130,6 +139,7 @@ def as_recorded(checked: CheckedAgent, metadata: Mapping[str, Any]) -> CheckedAg
         root_run=str(metadata.get(ROOT_KEY) or ""),
         is_step=PARENT_KEY in metadata,
         parent_step=metadata.get(PARENT_KEY),
+        budget=metadata.get(BUDGET_KEY),
     )
     led = led_by(metadata)
     if led is None:

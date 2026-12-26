@@ -18,6 +18,7 @@ from arbora.api.domain.a2a.models import A2AMessage
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops.agents import ChoiceMade, PlanShown
 from arbora.core.run_graph import RunGraph, StepAgent
+from arbora.core.tree_budget import TreeBudget
 from arbora.security.session import use_session
 from arbora.usecase.run_graphs import UsecaseGraphs
 from tests.a2a._choosing_engine import ChoosingEngine
@@ -42,6 +43,8 @@ class Authority:
         self.revisions: dict[str, str] = {}
         #: Why an agent may not start.
         self.blocked: dict[str, str] = {}
+        #: What the operator gives to each start that names no budget.
+        self.budget: TreeBudget | None = None
         self.kept = KeptRecords()
         self.plans = ShownPlans(lambda: self.kept)
 
@@ -226,6 +229,18 @@ async def test_a_tie_is_never_settled_by_chance(
 
 
 @pytest.mark.spec("ARBORA-FLEET-R055.1")
+async def test_the_plan_says_the_budget_of_a_start_that_names_none(
+    engine: ChoosingEngine, authority: Authority
+) -> None:
+    engine.agents = {MAILER: 0.7}
+    for budget, text in ((None, "no limit set"), (TreeBudget(tokens=9), None)):
+        authority.budget = budget
+        with use_session(session()):
+            told = await plan_shown(authority, f"Mail the list, {text}")
+        shown = PlanShown.model_validate(told).budget
+        assert (shown.limit, shown.text) == (budget, text)
+
+
 async def test_the_plan_is_shown_and_nothing_starts(
     engine: ChoosingEngine, authority: Authority
 ) -> None:

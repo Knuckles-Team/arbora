@@ -19,6 +19,7 @@ from arbora.fleet.capacity_leases import EngineCapacityLeases
 from arbora.fleet.gated_model import model_resolver
 from arbora.fleet.running_agents import EngineRunningAgents
 from arbora.run_pauses import RunPauses
+from arbora.tree_budgets import TreeBudgets
 
 __all__ = ["build_operation_ports"]
 
@@ -32,7 +33,8 @@ class ServedRunSettings:
     def resolve_model(self, model_id: str, /, *, context: Any) -> Any:
         """The model behind the one door of this host (ARBORA-CAPACITY-R752.2)."""
         services = context.services
-        return model_resolver(services.get, services["config"])(model_id)
+        budgets = TreeBudgets(partial(services.get, "task_plan_work_engine"))
+        return model_resolver(services.get, services["config"], budgets)(model_id)
 
     def run_pauses(self, *, context: Any) -> RunPauses:
         """Holds a plan run that a person has paused (ARBORA-CAPACITY-R756.1)."""

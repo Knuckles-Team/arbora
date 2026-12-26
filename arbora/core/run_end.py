@@ -39,6 +39,12 @@ class RunEnd(StrEnum):
     RUN_FAILED = "RUN_FAILED"
     REQUESTS_USED_UP = "REQUESTS_USED_UP"
     TOKENS_USED_UP = "TOKENS_USED_UP"
+    #: The budget of the whole tree of agents (ARBORA-A2A-R043.4).
+    BUDGET_USED_UP = "BUDGET_USED_UP"
+    #: What the tree used could not be read or written, so nobody knows what is left.
+    BUDGET_NOT_KNOWN = "BUDGET_NOT_KNOWN"
+    #: The budget limits the cost, and the operator named no price for the model.
+    PRICE_NOT_KNOWN = "PRICE_NOT_KNOWN"
     TOOL_CALLS_USED_UP = "TOOL_CALLS_USED_UP"
     TIME_USED_UP = "TIME_USED_UP"
     WAITED_TOO_LONG = "WAITED_TOO_LONG"
@@ -71,6 +77,9 @@ RUN_END_STATES: Mapping[RunEnd, EndState] = MappingProxyType(
         RunEnd.RUN_FAILED: "failed",
         RunEnd.REQUESTS_USED_UP: "failed",
         RunEnd.TOKENS_USED_UP: "failed",
+        RunEnd.BUDGET_USED_UP: "failed",
+        RunEnd.BUDGET_NOT_KNOWN: "failed",
+        RunEnd.PRICE_NOT_KNOWN: "failed",
         RunEnd.TOOL_CALLS_USED_UP: "failed",
         RunEnd.TIME_USED_UP: "failed",
         RunEnd.WAITED_TOO_LONG: "failed",

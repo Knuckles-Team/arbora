@@ -40,6 +40,7 @@ from arbora.core.foreign_words import ForeignWords, Unknown
 from arbora.core.own_run_fields import named_own_field
 from arbora.core.run_graph import GraphInvalid
 from arbora.core.run_limit_fields import RUN_LIMIT_NOT_ENFORCED, named_run_limit
+from arbora.core.tree_budget import TreeBudget
 
 
 class WorkflowStart(Params):
@@ -70,6 +71,9 @@ class AgentRunParams(Params):
     #: The reference of a plan that ``agents.plan`` showed to the same person for the same
     #: words. Exactly that plan starts, or none (ARBORA-A2A-R045.5).
     plan: str | None = Field(default=None, min_length=1, max_length=128)
+    #: What the run and all agents below it may use together. Without it the operator's
+    #: setting holds, and without that one there is no limit (ARBORA-A2A-R043.4).
+    budget: TreeBudget | None = None
     context_budget_tokens: int | None = Field(default=None, ge=256, le=1_000_000)
     #: ``false`` answers at once with the task of the run, as ``message/send`` does
     #: (ARBORA-A2A-R001.6). ``agents.tasks`` then follows, leads and stops the run.
@@ -202,7 +206,7 @@ class StepInGraph(Params):
 
     step_id: str = Field(min_length=1, max_length=256)
     label: str = Field(min_length=1, max_length=1024)
-    after: list[str] = Field(default_factory=list, max_length=64)
+    after: list[str] = Field(default_factory=list, max_length=1_000)
     #: Empty when the run does the step itself, without any tool.
     agent_id: str | None = Field(default=None, min_length=1, max_length=256)
     #: The run of that agent; it exists from the start of the step on.
@@ -246,6 +250,43 @@ class PlanParams(Params):
     question: str = Field(min_length=1, max_length=16_384)
 
 
+class BudgetUsed(Params):
+    """What a run and all agents below it used until now."""
+
+    tokens: int = Field(ge=0, strict=True)
+    cost: float = Field(ge=0)
+    seconds: float = Field(ge=0)
+    #: Requests to a model without a price; their cost is not known and not in ``cost``.
+    requests_without_price: int = Field(ge=0, strict=True)
+
+
+class BudgetShown(Params):
+    """The budget of a run and of all agents below it."""
+
+    #: ``no limit set`` for a run without a budget.
+    text: str | None = Field(default=None, min_length=1, max_length=64)
+    limit: TreeBudget | None = None
+    #: Only one task that is read by its id says what was used.
+    spent: BudgetUsed | None = None
+    used_up: bool | None = None
+
+
+class BudgetRaise(Params):
+    """A higher budget for a run that the caller started."""
+
+    run_id: str = Field(
+        min_length=1, max_length=512, description=WHERE_THE_RUN_ID_STANDS
+    )
+    #: The new limits. Each one is higher than the present one of the run.
+    budget: TreeBudget
+
+
+class BudgetRaised(Params):
+    #: The run that works now; a new one when the named one had ended.
+    run_id: str = Field(min_length=1, max_length=512)
+    budget: BudgetShown
+
+
 class PlanShown(Params):
     """The plan that would run for a question. Nothing of it has started.
 
@@ -256,7 +297,9 @@ class PlanShown(Params):
     choice: ChoiceMade
     graph: FollowedGraph
     #: What keeps an agent of the plan from starting now, one sentence for each.
-    missing: list[str] = Field(default_factory=list, max_length=64)
+    missing: list[str] = Field(default_factory=list, max_length=1_000)
+    #: The budget of a start that names none.
+    budget: BudgetShown
     #: The reference that starts this plan, for the person who asked; none when something
     #: is missing. It confirms nothing.
     plan: str | None = Field(default=None, min_length=1, max_length=128)
@@ -288,6 +331,9 @@ class TaskRecord(Params, ForeignWords):
     graph: FollowedGraph | None = None
     parent: ParentStep | None = None
     choice: ChoiceMade | None = None
+    budget: BudgetShown | None = None
+    #: The ended run whose finished steps this one took over (ARBORA-A2A-R043.4).
+    goes_on_from: str | None = Field(default=None, min_length=1, max_length=512)
     #: What a finished run still waits for; its state is then ``open_questions``.
     open_questions: list[OpenQuestion] = Field(default_factory=list, max_length=20)
     #: The calls whose end nobody knows, and whether arbora could read what the run did.
@@ -336,6 +382,8 @@ def task_record(task: Any) -> dict[str, Any]:
             "graph": arbora.get("graph"),
             "parent": arbora.get("parent"),
             "choice": arbora.get("choice"),
+            "budget": arbora.get("budget"),
+            "goes_on_from": arbora.get("goesOnFrom"),
             "open_questions": arbora.get("openQuestions", []),
             "unknown_calls": arbora.get("unknownCalls", []),
             "record_unread": arbora.get("recordUnread", False),
@@ -819,8 +867,13 @@ async def _graph_of(
 
 
 def _plan_named(params: Mapping[str, Any]) -> dict[str, Any]:
-    """The plan that a start names; nothing without one."""
-    return {} if params.get("plan") is None else {"plan": params["plan"]}
+    """The plan and the budget that a start names; nothing without them."""
+    plan = {} if params.get("plan") is None else {"plan": params["plan"]}
+    return {**plan, **_budget_named(params.get("budget"))}
+
+
+def _budget_named(budget: Any) -> dict[str, Any]:
+    return {} if budget is None else {"budget": TreeBudget.model_validate(budget)}
 
 
 async def handle_agent(
@@ -937,6 +990,22 @@ async def handle_run_control(
     return {"value": {"run_id": agent.run_id, "state": agent.state}}
 
 
+async def handle_budget(
+    context: Any, params: Mapping[str, Any], op: OpSpec
+) -> dict[str, Any]:
+    """Raise the budget of an own run, and go on with it when that had ended it."""
+    from arbora.security.session import use_session
+
+    del op
+    service = bound_service(context, "a2a", reason="agents are not composed")
+    budget = TreeBudget.model_validate(params["budget"])
+    with use_session(context.caller.session):
+        raised = await service.raise_budget(
+            params["run_id"], budget, context.idempotency_key
+        )
+    return {"value": raised}
+
+
 @contextlib.asynccontextmanager
 async def _source_grant_scope(context: Any) -> AsyncIterator[None]:
     """Bind the verified caller's source grant for one admission; none when not composed."""
@@ -1016,6 +1085,22 @@ def _run_control_ops() -> tuple[OpSpec, ...]:
     )
 
 
+def _budget_op() -> OpSpec:
+    return OpSpec(
+        id="agents.tasks.raise_budget",
+        verb=Verb.ACT,
+        summary="Raise the budget of an agent run, and go on when it was used up",
+        examples=("give this run more budget and go on",),
+        params=BudgetRaise,
+        result=BudgetRaised,
+        binding=Composite(handler="arbora.api.ops.agents.handle_budget"),
+        scopes=frozenset({OWN_WORK_SCOPE}),
+        effect=Effect.WRITE,
+        idempotency=Idempotency.KEY_REQUIRED,
+        audit=AuditClass.EVENT,
+    )
+
+
 def operations() -> tuple[OpSpec, ...]:
     """Operation records consumed by the central registry and all projections."""
     handler = Composite(handler="arbora.api.ops.agents.handle_agent")
@@ -1065,6 +1150,7 @@ def operations() -> tuple[OpSpec, ...]:
             scopes=frozenset({"kg:read"}),
         ),
         *_run_control_ops(),
+        _budget_op(),
         OpSpec(
             id="agents.tasks.cancel",
             verb=Verb.ACT,

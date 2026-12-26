@@ -24,8 +24,11 @@ from meristem.graph.run_clock import PlacedModel
 from arbora.core.model_client import ModelClients
 from arbora.core.run_end import RunEnded
 from arbora.core.settings import RuntimeConfig
+from arbora.core.tree_budget import ModelPrice
+from arbora.fleet.budgeted_model import BudgetedModel
 from arbora.fleet.model_slots import ModelSlots
 from arbora.run_pauses import RunPauses
+from arbora.tree_budgets import TreeBudgets
 
 __all__ = ["ModelDoor", "model_resolver"]
 
@@ -41,9 +44,17 @@ class ModelDoor:
     slots: ModelSlots | None
     pauses: RunPauses | None = None
     run_of: Callable[[], Any] = _no_run
+    budgets: TreeBudgets | None = None
 
-    def __call__(self, model_id: str, model: Any) -> PlacedModel:
-        """``model`` behind the door; its places are those of ``model_id``."""
+    def __call__(
+        self, model_id: str, model: Any, price: ModelPrice | None = None
+    ) -> PlacedModel:
+        """``model`` behind the door; its places are those of ``model_id``.
+
+        A request takes its place first and spends from the budget of its tree then, so a
+        run that waits for a place holds nothing of the budget.
+        """
+        model = BudgetedModel(model, self.budgets, price, self.run_of)
         return PlacedModel(model, partial(self._place, model_id))
 
     @asynccontextmanager
@@ -104,7 +115,9 @@ def current_run() -> Any:
 
 
 def model_resolver(
-    bound: Callable[[str], Any], config: RuntimeConfig
+    bound: Callable[[str], Any],
+    config: RuntimeConfig,
+    budgets: TreeBudgets,
 ) -> Callable[[str], PlacedModel]:
     """Every model of this host, by its id, behind the one door.
 
@@ -112,9 +125,11 @@ def model_resolver(
     """
     from arbora.agent_runs import resolve_model
 
+    work_engine = partial(bound, "task_plan_work_engine")
     door = ModelDoor(
         bound("model_slots"),
-        RunPauses.of(partial(bound, "task_plan_work_engine"), config),
+        RunPauses.of(work_engine, config),
         current_run,
+        budgets,
     )
     return partial(resolve_model, config=config, door=door, client=ModelClients())

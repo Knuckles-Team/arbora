@@ -159,14 +159,18 @@ def _listening(port: int) -> bool:
 #: Below the ports that the system gives to outgoing connections (32768 and up). One of
 #: those could be taken by a connection before the fixture server listens on it.
 _FIXTURE_PORTS = range(20000, 30000)
+#: A port is chosen before its server starts, so nobody else of this test run gets it.
+_given_ports: set[int] = set()
 
 
 def _bound(taken: contextlib.ExitStack) -> int:
     """A port that nobody listens on; it stays bound until ``taken`` closes."""
-    for port in random.sample(_FIXTURE_PORTS, len(_FIXTURE_PORTS)):
+    left = sorted({*_FIXTURE_PORTS} - _given_ports)
+    for port in random.sample(left, len(left)):
         probe = taken.enter_context(socket.socket(socket.AF_INET, socket.SOCK_STREAM))
         with contextlib.suppress(OSError):
             probe.bind(("127.0.0.1", port))
+            _given_ports.add(port)
             return port
     raise RuntimeError("no port is free")
 

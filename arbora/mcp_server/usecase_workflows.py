@@ -36,11 +36,11 @@ def _split_of(services: Any) -> Any:
     from arbora.fleet.gated_model import model_resolver
     from arbora.mcp_server.harness_ports import bound_service
     from arbora.mcp_server.question_split import question_split
+    from arbora.tree_budgets import TreeBudgets
 
-    config = services.config
-    return question_split(
-        model_resolver(partial(bound_service, services), config), config
-    )
+    config, bound = services.config, partial(bound_service, services)
+    budgets = TreeBudgets(partial(bound, "task_plan_work_engine"))
+    return question_split(model_resolver(bound, config, budgets), config)
 
 
 def workflow_refresh(invocation: Any, a2a: Any) -> Callable[[], Awaitable[None]] | None:

@@ -33,6 +33,8 @@ _RECORD_KEYS = {
     "graph",
     "parent",
     "choice",
+    "budget",
+    "goes_on_from",
     "open_questions",
     "unknown_calls",
     "events_incomplete",

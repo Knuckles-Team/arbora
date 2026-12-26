@@ -26,6 +26,7 @@ exist: search with `find(intent="...")`.
 | Run one agent task | `agents.run` |
 | Run a plan of dependent tasks | `agents.plan_run` |
 | Follow, message, pause or stop it | `agents.tasks.get`, `agents.tasks.list`, `agents.tasks.message`, `agents.tasks.pause`, `agents.tasks.resume`, `agents.tasks.cancel` |
+| Bound what a run and its agents may use | `budget` of `agents.run`; a person raises it with `agents.tasks.raise_budget` |
 | Read what a run did | `runs.get`, `runs.events`, `runs.execution_graph`, `runs.node`; `runs.steps` for a plan that ended without a result |
 | Pick an agent, or publish one | `agents.library.list`, `agents.library.get`, `agents.library.create` |
 | Stored workflows | `workflows.list`, `workflows.create`, `workflows.run` |

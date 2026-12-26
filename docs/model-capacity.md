@@ -97,6 +97,41 @@ of the arbora process that answers. An agent that waits shows `waits_for_model`:
 endpoint, its position in the line and how long it waits. The metrics
 `arbora_model_requests` and `arbora_model_wait_seconds` show the same over time.
 
+## A budget for a tree of agents
+
+An agent may start agents, and those may start more. Arbora sets no limit on their number.
+A budget bounds what they use together: tokens, cost, and working time in seconds.
+
+- Name it with the start: `agents.run` with `budget: {"tokens": 200000}`. The parts are
+  `tokens`, `cost` and `seconds`; name one or more of them.
+- Or give one to every start that names none, with the setting
+  `ARBORA_TREE_BUDGET={"tokens": 200000, "cost": 5}`.
+- Without both there is no limit. The plan and the task record then say "no limit set".
+
+The first run has the budget, and every request of every agent below it counts there, in all
+processes and after a restart. Before each model request arbora reserves what the request may
+use, and settles afterwards. A request that does not fit waits for those that work. When
+none works any more, the budget is used up: no further request starts and the run ends with
+`BUDGET_USED_UP`. Steps that are done stay done.
+
+`agents.tasks.raise_budget` gives a run a higher budget, and goes on when the budget had ended
+it. The answer names the run that works now: a new one, which takes over the finished steps and
+what was used. Only a person can raise a budget. An agent can neither raise nor name one.
+A run with files, or one whose unfinished agent had sent an approved call, does not go on;
+start it anew.
+
+- **Cost** needs the price of each model: `"price": {"input_per_million": 0.5,
+  "output_per_million": 1.5}` in its entry of `CHAT_MODELS`, in the currency of the budget. With
+  a cost limit, a request to a model without a price does not start (`PRICE_NOT_KNOWN`). Write a
+  price of 0 for a model that costs nothing. Without a cost limit the record counts such
+  requests as `requests_without_price`.
+- **Working time** adds up the seconds of all model requests and tools of all agents. The time
+  in which a run waits for a person, for a place or for another agent does not count.
+- A run that was cut off in a model request counts that request as used in full.
+- When the account can not be read, no request starts, and the run ends with
+  `BUDGET_NOT_KNOWN`.
+- The question that splits a request into parts comes before the run and is in no budget.
+
 ## Pausing and resuming an agent
 
 `agents.tasks.pause` and `agents.tasks.resume` hold and release a running agent the

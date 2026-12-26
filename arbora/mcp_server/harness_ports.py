@@ -66,11 +66,12 @@ def build_host_ports(
         step_gate,
     )
     from arbora.api.domain.agent_host.host_port_adapters import bind_host_ports
-    from arbora.core.tool_work import tool_scope
     from arbora.current_plan_publication import publication_scope
     from arbora.fleet import client_toolsets
-    from arbora.fleet.gated_model import model_resolver
+    from arbora.fleet.budgeted_model import BudgetedTools
+    from arbora.fleet.gated_model import current_run, model_resolver
     from arbora.run_records import RUN_RECORDS
+    from arbora.tree_budgets import TreeBudgets
 
     slot = host.runs.ports
     # The accepted packs of the served fleet; a call that goes past it is judged by them.
@@ -94,9 +95,12 @@ def build_host_ports(
         notify=TERMINALS.note,
         put=RUN_RECORDS.put,
     )
+    bound = partial(bound_service, services)
+    # The requests and the tools of a run write to the account of its tree together.
+    budgets = TreeBudgets(partial(bound, "task_plan_work_engine"))
     base: dict[str, Any] = {
         "decide": partial(decide_run, config=host.config, shape_plan=shaped_run_plan),
-        "models": model_resolver(partial(bound_service, services), host.config),
+        "models": model_resolver(bound, host.config, budgets),
         "scaffold_publication": publication_scope,
         "native": NativeToolsetProvider(
             available_tools=partial(harness_host.available_tools, host.caches.tools),
@@ -113,7 +117,7 @@ def build_host_ports(
         ),
         "keepalive": partial(harness_host.keepalive, host.authority),
         "probe": HostProbeProvider(slot.current),
-        "tool_scope": tool_scope,
+        "tool_scope": BudgetedTools(budgets, current_run),
         "run_history": read_own_history,
         "step_gate": step_gate,
         "agent_steps": partial(run_agent_step, lambda: host.runs.a2a.authority),

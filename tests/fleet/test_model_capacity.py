@@ -12,6 +12,7 @@ from arbora.api.domain.fleet.throttle_service import (
     ModelCapacityGate,
 )
 from arbora.fleet.capacity_binding import model_capacity_ask, with_capacity
+from arbora.tree_budgets import TreeBudgets
 
 ANSWER = {
     "limit": 6,
@@ -218,7 +219,9 @@ async def test_every_model_of_the_host_stands_behind_the_door(monkeypatch) -> No
     gate: Any = _Gate((1, "closed", 1))
     observations = ModelObservations()
     bound = {"model_slots": ModelSlots(gate, observations)}
-    model = model_resolver(bound.get, RuntimeConfig())("test")
+    model = model_resolver(bound.get, RuntimeConfig(), TreeBudgets(lambda: None))(
+        "test"
+    )
     await model.request(
         [ModelRequest.user_text_prompt("hi")], None, ModelRequestParameters()
     )

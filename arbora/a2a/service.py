@@ -43,6 +43,7 @@ from arbora.core.a2a_errors import A2AInvalid, A2ARunLimitNotEnforced
 from arbora.core.run_graph import RunGraph
 from arbora.core.run_limit_fields import named_run_limit
 from arbora.core.settings import RuntimeConfig
+from arbora.core.tree_budget import TreeBudget
 
 from .admission import (
     ModelProfileDecision,
@@ -59,6 +60,7 @@ from .authority import (
 )
 from .choice import plan_shown, start_of
 from .routing import A2AAssemblyUnavailable, A2ARouter
+from .run_budget import raise_budget
 from .terminal_event import A2ATerminalEventUnavailable
 from .tool_task_card import (
     AttestationSigner,
@@ -186,6 +188,12 @@ class A2AService:
         """The agents that would do ``text``, and why; nothing starts (ARBORA-FLEET-R055.1)."""
         return await plan_shown(self.authority, text)
 
+    async def raise_budget(
+        self, run_id: str, budget: TreeBudget, key: str
+    ) -> dict[str, Any]:
+        """A higher budget for a run of this person, which then goes on."""
+        return await raise_budget(self.authority, run_id, budget, key)
+
     async def send_message(
         self,
         *,
@@ -195,6 +203,7 @@ class A2AService:
         blocking: bool = True,
         graph: RunGraph | None = None,
         plan: str | None = None,
+        budget: TreeBudget | None = None,
     ) -> A2ATask:
         parsed = (
             message
@@ -267,6 +276,7 @@ class A2AService:
             decision=decision,
             blocking=blocking,
             media=media or None,
+            budget=budget,
             **start.part(),
             **profile,
             **harness,

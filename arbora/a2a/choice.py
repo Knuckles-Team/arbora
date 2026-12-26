@@ -26,6 +26,7 @@ from arbora.core.run_graph import (
     RunGraph,
     StepAgent,
 )
+from arbora.core.tree_budget import limit_shown
 
 from .agent_start import AgentStartRefused
 from .agent_steps import GRAPH_KEY, shown_graph
@@ -554,6 +555,7 @@ async def plan_shown(authority: Any, text: str) -> dict[str, Any]:
         "choice": chosen.record(),
         "graph": shown_graph(graph.record()),
         "missing": missing,
+        "budget": limit_shown(authority.budget),
         **await _kept(authority, session, shown, missing),
     }
 

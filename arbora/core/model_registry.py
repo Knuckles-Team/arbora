@@ -2,7 +2,8 @@
 
 ``MODEL_REGISTRY_PATH`` names a JSON or YAML file; without it the ``CHAT_MODELS`` list is
 the registry. An endpoint entry may carry a ``capacity`` section: the bounds the engine
-decides the endpoint's concurrency inside (ARBORA-CAPACITY-R752).
+decides the endpoint's concurrency inside (ARBORA-CAPACITY-R752). Its ``price`` section says
+what a million input and output tokens cost (ARBORA-A2A-R043.4).
 """
 
 from __future__ import annotations
@@ -13,11 +14,13 @@ from pathlib import Path
 from typing import Any
 
 from arbora.core.settings import RuntimeConfig
+from arbora.core.tree_budget import ModelPrice
 
 __all__ = [
     "longest_wait_seconds",
     "model_entries",
     "model_entry",
+    "model_price",
     "model_registry",
     "slow_after_seconds",
     "wait_seconds",
@@ -46,7 +49,12 @@ def _chat_entry(entry: Mapping[str, Any], model_id: str) -> dict[str, Any]:
     }
     if isinstance(entry.get("capacity"), Mapping):
         built["capacity"] = dict(entry["capacity"])
-    return built
+    return {**built, **_price_of(entry)}
+
+
+def _price_of(entry: Mapping[str, Any]) -> dict[str, Any]:
+    """The price as it is written; a wrong one is refused when the library is read."""
+    return {} if entry.get("price") is None else {"price": entry["price"]}
 
 
 def _chat_models_registry(raw: Any) -> dict[str, Any]:
@@ -110,6 +118,12 @@ def slow_after_seconds(entry: Mapping[str, Any] | None) -> float | None:
     """
     named = ((entry or {}).get("capacity") or {}).get("slow_after_seconds")
     return None if named is None else float(named)
+
+
+def model_price(entry: Mapping[str, Any] | None) -> ModelPrice | None:
+    """What this model costs; ``None`` when the operator did not say it."""
+    named = (entry or {}).get("price")
+    return None if named is None else ModelPrice.model_validate(named)
 
 
 def longest_wait_seconds(config: RuntimeConfig) -> float:

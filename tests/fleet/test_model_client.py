@@ -12,6 +12,7 @@ import pytest
 from arbora.agent_runs import load_model_library
 from arbora.core.settings import RuntimeConfig
 from arbora.fleet.gated_model import model_resolver
+from arbora.tree_budgets import TreeBudgets
 
 
 def _client_of(model: Any) -> Any:
@@ -38,7 +39,7 @@ def test_two_models_share_one_client_and_read_no_certificates(
         raise AssertionError("the certificates are read again")
 
     monkeypatch.setattr("httpcore2.default_ssl_context", reads)
-    models = model_resolver(lambda _name: None, config)
+    models = model_resolver(lambda _name: None, config, TreeBudgets(lambda: None))
 
     async def made() -> list[Any]:
         return [_client_of(models(name)) for name in ("a", "b", "a")]
@@ -50,7 +51,7 @@ def test_two_models_share_one_client_and_read_no_certificates(
 
 @pytest.mark.spec("ARBORA-HOST-R053.4")
 def test_another_loop_gets_its_own_client(config: RuntimeConfig) -> None:
-    models = model_resolver(lambda _name: None, config)
+    models = model_resolver(lambda _name: None, config, TreeBudgets(lambda: None))
 
     async def made() -> Any:
         return _client_of(models("a"))

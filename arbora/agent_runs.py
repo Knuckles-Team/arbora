@@ -41,11 +41,13 @@ from arbora.api.contracts.agent_control_contracts import (
 )
 from arbora.core.agent_names import OWN_WORK_SCOPE
 from arbora.core.environment import read_reference
+from arbora.core.model_registry import model_entry, model_price
 from arbora.core.model_registry import model_registry as _registry
 from arbora.core.run_bounds import NO_BOUND, RunBounds, lower, within_bounds
 from arbora.core.run_end import RunEnd, RunEnded, end_of, require_completed
 from arbora.core.settings import RuntimeConfig
-from arbora.core.tool_work import current_tool_work
+from arbora.core.tool_work import current_tool_work, waited_time
+from arbora.core.tree_budget import ModelPrice
 from arbora.core.trust_store import trusted_certificates
 from arbora.graph_runs import admitted_plan, asker_of, follows_plan, with_missing
 from arbora.run_origin import RunOriginRegistry
@@ -601,7 +603,7 @@ def decide_run(
 
 
 #: Puts a model behind the one door; it takes the id and the model.
-ModelDoor = Callable[[str, Any], Any]
+ModelDoor = Callable[[str, Any, ModelPrice | None], Any]
 
 
 def _no_client() -> Any:
@@ -620,7 +622,8 @@ def resolve_model(
     Nothing else in arbora makes a model that can be called (ARBORA-CAPACITY-R752.2).
     ``client`` gives the HTTP client that all models share; without one each has its own.
     """
-    return door(model_id, _endpoint_model(model_id, config, client()))
+    model = _endpoint_model(model_id, config, client())
+    return door(model_id, model, model_price(model_entry(model_id, config=config)))
 
 
 def load_model_library(config: RuntimeConfig) -> None:
@@ -632,6 +635,7 @@ def load_model_library(config: RuntimeConfig) -> None:
     trusted_certificates()
     for model_id, entry in (_registry(config).get("models") or {}).items():
         if isinstance(entry, Mapping) and entry.get("base_url"):
+            model_price(entry)  # a price that nobody can read is told now
             _endpoint_model(str(model_id), config)
 
 
@@ -1041,7 +1045,9 @@ class AgentRunPort:
                     session, request.agent_name, request.run_id
                 ),
             ):
-                result = await self._executed(request, ownership, kwargs)
+                # This run counts its own time, so a tool that started it only waits.
+                with waited_time():
+                    result = await self._executed(request, ownership, kwargs)
         finished = AgentExecutionResult(
             run_id=result.run_id,
             output=with_missing(result.output, ownership),

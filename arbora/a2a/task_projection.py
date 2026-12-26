@@ -23,6 +23,7 @@ from arbora.api.domain.a2a.models import (
     A2ATextPart,
 )
 from arbora.core.a2a_errors import A2AInvalid
+from arbora.core.tree_budget import began_with
 from arbora.core.work_item_status import WorkItemStatus
 
 logger = logging.getLogger(__name__)
@@ -59,12 +60,18 @@ def task_id_of(tenant: str, owner_ref: str, key: str) -> str:
 
 
 def _made_of(metadata: Mapping[str, Any]) -> dict[str, Any]:
-    """What a run was made of: a template, a graph, or a step in the graph of another run.
+    """What a run was made of: a template, a graph, a step in the graph of another run, or
+    what an ended run had left.
 
     Empty for any other run.
     """
     from arbora.a2a.agent_start import TEMPLATE_KEY
-    from arbora.a2a.agent_steps import GRAPH_KEY, PARENT_KEY, shown_graph
+    from arbora.a2a.agent_steps import (
+        GOES_ON_KEY,
+        GRAPH_KEY,
+        PARENT_KEY,
+        shown_graph,
+    )
     from arbora.a2a.choice import CHOICE_KEY
 
     made_of = {
@@ -72,6 +79,7 @@ def _made_of(metadata: Mapping[str, Any]) -> dict[str, Any]:
         "graph": shown_graph(metadata.get(GRAPH_KEY)),
         "parent": metadata.get(PARENT_KEY),
         "choice": metadata.get(CHOICE_KEY),
+        "goesOnFrom": metadata.get(GOES_ON_KEY),
     }
     return dict(filter(itemgetter(1), made_of.items()))
 
@@ -87,6 +95,7 @@ def _task_record_facts(
     item: dict[str, Any], metadata: dict[str, Any]
 ) -> dict[str, Any]:
     """The step count, update time and failure code of one task (ARBORA-OPS-R967)."""
+    from arbora.a2a.agent_start import BUDGET_KEY
     from arbora.a2a.event_log import EVENT_SEQ_KEY, FAILURE_KEY
 
     seq = metadata.get(EVENT_SEQ_KEY)
@@ -98,6 +107,7 @@ def _task_record_facts(
         "step": seq if type(seq) is int and seq >= 0 else 0,
         "updatedAtMs": updated if type(updated) is int and updated >= 0 else None,
         "errorCode": code,
+        "budget": began_with(metadata.get(BUDGET_KEY)),
         **_gaps_of(metadata),
         **_made_of(metadata),
     }

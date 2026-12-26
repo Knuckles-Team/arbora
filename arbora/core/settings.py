@@ -160,6 +160,21 @@ class ArboraConfig(BaseModel):
         RunBounds(**value)
         return value
 
+    tree_budget: dict[str, Any] | None = Field(
+        default=None,
+        alias="ARBORA_TREE_BUDGET",
+        description="The budget of a run together with all agents below it, for each start that names none, as JSON: ``tokens`` of all model requests, ``cost`` in the currency of the ``price`` of the models, and ``seconds`` in which models and tools work. A part that is missing has no limit. Without this setting there is no limit. A person can raise the budget of a run.",
+    )
+
+    @field_validator("tree_budget")
+    @classmethod
+    def _validate_tree_budget(cls, value: Any) -> Any:
+        from arbora.core.tree_budget import TreeBudget
+
+        if value is not None:
+            TreeBudget(**value)
+        return value
+
     run_answer_seconds: float = Field(
         default=DEFAULT_ANSWER_SECONDS,
         gt=0,
@@ -1273,7 +1288,7 @@ def read_field(name: str) -> Any:
     if raw is None or raw == "":
         return info.get_default(call_default_factory=True)
     value = _structured_text(info.annotation, raw)
-    if name in {"task_plan", "run_bounds"}:
+    if name in {"task_plan", "run_bounds", "tree_budget"}:
         # Explicit invalid authority configuration must never silently disable itself.
         return getattr(ArboraConfig(**{name: value}), name)
     try:
