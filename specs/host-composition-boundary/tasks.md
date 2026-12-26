@@ -21,9 +21,9 @@
 - [ ] T019 ARBORA-HOST-R001 Run served authorization and receipt parity against an isolated release environment; attach redacted evidence.
 - [x] T020 ARBORA-HOST-R019 Mount `/api/dashboard/*` and `/ws/dashboard` from `arbora.gateway.dashboard_api`. Evidence: `tests/gateway/test_dashboard_api.py`.
 - [x] T021 ARBORA-HOST-R014 Pin `meristem`, `scion-sdk`, `medulla` and the web UI package as plain PEP 508 version ranges; `[tool.uv.sources]` stays a local-dev editable override. Evidence: `tests/test_dependency_manifest.py`.
-- [x] T022 ARBORA-HOST-R020 Install the decide consumers at serving start. Evidence: `tests/mcp_server/test_decide_wiring.py`.
-- [x] T023 ARBORA-HOST-R021 Bind Arbora commit and publish providers to the assembler; install the topology asker over the published reference templates. Evidence: `tests/mcp_server/test_decide_wiring.py`.
-- [x] T024 ARBORA-HOST-R022 Bind capability-search, guardrail and workflow lookups to the task planner. Evidence: `tests/mcp_server/test_decide_wiring.py`.
+- [x] T022 ARBORA-HOST-R020 RETIRED: serving start binds no assembler, planner or report; the engine makes these decisions when an operation asks.
+- [x] T023 ARBORA-HOST-R021 RETIRED: serving start binds no context for an assembler that arbora does not have.
+- [x] T024 ARBORA-HOST-R022 RETIRED: no planner of arbora searches agents; the engine chooses from its own index of all agents.
 - [x] T025 ARBORA-HOST-R008 Slice 1: move `security/security_policy_middleware.py` into `arbora/security/`. Evidence: `arbora/security/security_policy_middleware.py`, `tests/security/test_security_policy_middleware.py`.
 - [x] T026 ARBORA-HOST-R008 Slice 2: move `ecosystem/agent_manager_dashboard.py` into `arbora/ecosystem/`. Evidence: `arbora/ecosystem/agent_manager_dashboard.py`, `tests/ecosystem/test_agent_manager_dashboard.py`.
 - [x] T027 ARBORA-HOST-R008 Slice 3: move `observability/gateway_health.py` into `arbora/observability/`. Evidence: `arbora/observability/gateway_health.py`, `tests/observability/test_gateway_health_evidence_live_path.py`.
@@ -94,7 +94,7 @@
 - [ ] T093 ARBORA-HOST-R023.3 Deliver every requirement in requirements.md.
 - [ ] T094 ARBORA-HOST-R008.6 Deliver every requirement in requirements.md.
 - [ ] T095 ARBORA-HOST-R009.10 Deliver every requirement in requirements.md.
-- [ ] T096 ARBORA-HOST-R022.1 Deliver every requirement in requirements.md.
+- [x] T096 ARBORA-HOST-R022.1 RETIRED: no planner of arbora reads a workflow; the engine finds the workflow of a question.
 - [ ] T097 ARBORA-HOST-R010.8 Deliver every requirement in requirements.md.
 - [x] T099 ARBORA-HOST-R033 Route every unique-id record write through `create_record` (EG `CreateNodeIfAbsent`).
 - [x] T100 ARBORA-HOST-R033.1 Build every labelled body in `record_body`; one `ActionDecision` writer.

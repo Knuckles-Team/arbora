@@ -246,7 +246,6 @@ A controlled adapter can prove only the host handoff, not unified terminal rende
 - `ARBORA-HOST-R023.3`: Plan the owner work and dependencies defined in requirements.md.
 - `ARBORA-HOST-R008.6`: Plan the owner work and dependencies defined in requirements.md.
 - `ARBORA-HOST-R009.10`: Plan the owner work and dependencies defined in requirements.md.
-- `ARBORA-HOST-R022.1`: Plan the owner work and dependencies defined in requirements.md.
 - `ARBORA-HOST-R010.8`: Plan the owner work and dependencies defined in requirements.md.
 
 #### 2026-10-16 — Authorized natural-language fallback

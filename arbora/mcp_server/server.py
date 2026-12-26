@@ -920,24 +920,6 @@ def mcp_server(
             run_data_migrations(host_context.engine.served())
             boot_mark("data_migrations_done")
 
-            graph_compute = host_context.engine.served().graph_compute
-
-            def client_for_session(session: Any) -> Any:
-                # The session's own graph: AU graph views refuse any other.
-                return graph_compute.for_graph(str(session.graph)).async_client
-
-            from arbora.api.domain.mcp_server.decide_wiring import (
-                install_decide_consumers,
-            )
-
-            installed = install_decide_consumers(
-                client_for_session,
-                bootstrap_session,
-                host_context.engine.served(),
-            )
-            logger.info("Decide consumers installed: %s", installed)
-            boot_mark("decide_consumers_installed")
-
             # The checks that refuse a start run here; what the host does beside its
             # callers starts once it serves (ARBORA-HOST-R042, ARBORA-HOST-R051.3).
             from arbora.mcp_server.host_start import (

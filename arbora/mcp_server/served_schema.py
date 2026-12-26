@@ -132,7 +132,7 @@ async def _receipted_publish_context(
 
     from arbora.api.contracts import PolicyDisposition, PolicyReceipt
     from arbora.api.contracts.provisioning import opaque_principal
-    from arbora.api.domain.mcp_server.decide_wiring import mutation_context
+    from arbora.api.domain.mcp_server.mutation_context import mutation_context
 
     request = action_for(verify())
     digest = request.digest()

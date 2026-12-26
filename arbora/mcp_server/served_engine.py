@@ -5,7 +5,7 @@ The ``arbora`` process reaches medulla through exactly one
 ``GRAPH_SERVICE_ENDPOINTS``. The operation-invoke API
 (:mod:`arbora.mcp_server.served_invocation`) and the serving lifecycle's
 startup composition (base graphs, catalog authorities, fleet onboarding,
-decide consumers, co-services) share it.
+co-services) share it.
 
 Startup code addresses the engine as ``engine.graph_compute.for_graph(graph)
 .async_client``. That client is a *view*: every request it sends resolves the
