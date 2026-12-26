@@ -18,7 +18,7 @@ from pydantic_ai import FunctionToolset
 from pydantic_ai.messages import ModelResponse
 from pydantic_ai.models.function import FunctionModel
 
-from arbora.a2a.run_lifecycle import _refusal_message
+from arbora.a2a.run_end_notes import refusal_message
 from arbora.agent_runs import (
     AgentRunPort,
     canonical_run_statuses,
@@ -121,7 +121,7 @@ def test_only_a_completed_run_has_a_reply_to_read_again() -> None:
 def test_the_person_reads_why_the_run_ended(reason: RunEnd) -> None:
     from arbora.a2a.run_worker import _TEXT, CLAIM_REFUSED
 
-    text = _refusal_message("task", None, reason)["parts"][0]["text"]
+    text = refusal_message("task", None, reason)["parts"][0]["text"]
     assert text.startswith(_TEXT[reason])
     assert _TEXT[reason] != _TEXT[CLAIM_REFUSED]
 

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import json
 import logging
 import secrets
@@ -46,7 +45,12 @@ from arbora.api.invoke.autonomy import (
     require_autonomy_clearance,
 )
 from arbora.api.invoke.call_evidence import call_evidence
-from arbora.api.invoke.call_keys import derived_fleet_key, own_key, usable_key
+from arbora.api.invoke.call_keys import (
+    derived_fleet_key,
+    effect_key,
+    own_key,
+    usable_key,
+)
 from arbora.api.invoke.changed_connector import ask_which_release
 from arbora.api.invoke.executor import (
     execution_context,
@@ -166,14 +170,6 @@ def _request_caller(
     return replace(
         caller, request_id=effect_key(caller.tenant, caller.principal, op.id, *source)
     )
-
-
-def effect_key(tenant: str, principal: str, op_id: str, *source: str) -> str:
-    """The journal key of one call; for a confirmed one ``source`` names its plan."""
-    raw = json.dumps(
-        [tenant, principal, op_id, *source], ensure_ascii=False, separators=(",", ":")
-    ).encode()
-    return hashlib.sha256(raw).hexdigest()
 
 
 def may_change(op: Any) -> bool:

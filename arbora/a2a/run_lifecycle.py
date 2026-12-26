@@ -11,7 +11,7 @@ from collections.abc import Mapping as _Mapping
 from contextlib import ExitStack, asynccontextmanager
 from functools import partial
 from types import MappingProxyType
-from typing import Any, NamedTuple, TypedDict
+from typing import Any, NamedTuple
 
 from scion_sdk.privacy import persistence_reference
 
@@ -29,8 +29,8 @@ from arbora.core.run_end import RunEnd, RunEnded
 from arbora.security.actor_context import SessionUse
 from arbora.work_items import RUN_HOLD_SECONDS as _RUN_HOLD_SECONDS
 from arbora.work_items import RequestedOutcome
-from arbora.work_items import run_id_of as _run_id_of
 
+from .run_end_notes import kept_run, note_of, refusal_part
 from .run_events import nothing_said
 from .run_session import owner_session, run_ends_at, working_session, works_in
 from .run_stop import RunStops
@@ -76,46 +76,6 @@ def _refusal_reason(failed: Exception) -> str | None:
 def _state_of(failed: Exception) -> RequestedOutcome:
     """The state of a run without a result, from the closed list of its ends."""
     return failed.state if isinstance(failed, RunEnded) else "failed"
-
-
-def _refusal_part(task_id: str, claim: Any, failure: str | None) -> dict[str, Any]:
-    """The event's ``message`` part that names why the run ended, if it was refused."""
-    if failure is None:
-        return {}
-    return {"message": _refusal_message(task_id, claim, failure)}
-
-
-def _refusal_message(task_id: str, claim: Any, reason: str) -> dict[str, Any]:
-    """The last message of a run that arbora ended: the reason, and whether it had begun."""
-    from arbora.api.domain.agent_host.agent_refusal import refusal_sentence
-
-    from .run_worker import refusal_text, worker_of
-
-    worker = worker_of(claim)
-    began = claim is not None and (worker is None or worker.worked)
-    text = refusal_sentence(reason) or refusal_text(reason, worked=began)
-    return {
-        "kind": "message",
-        "role": "agent",
-        "messageId": f"{task_id}:end",
-        "taskId": task_id,
-        "parts": [{"kind": "text", "text": text}],
-    }
-
-
-def _note_of(failure: str | None, note: dict[str, Any] | None) -> dict[str, Any] | None:
-    """What the last event of a run says beside its state."""
-    return {**_kept_note(note), **_failure_note(failure)} or None
-
-
-def _kept_note(note: dict[str, Any] | None) -> dict[str, Any]:
-    return note or {}
-
-
-def _failure_note(reason: str | None) -> dict[str, str]:
-    from .event_log import FAILURE_KEY
-
-    return {} if reason is None else {FAILURE_KEY: reason}
 
 
 def _renew_hold(work_engine: Any, item_id: str, claim: Any) -> None:
@@ -242,30 +202,6 @@ def _ended_attempt(reason: str, usage: Any = None) -> _Attempt:
     if reason == CANCELLED:
         return _Attempt("cancelled", None, None, usage, None)
     return _refused_attempt(reason, usage)
-
-
-class _KeptRun(TypedDict):
-    """What a run needs to be worked on again."""
-
-    agent_name: str
-    task: str
-    task_id: str
-    context_id: str
-    run_id: str
-
-
-def _kept_run(item: _Mapping[str, Any]) -> _KeptRun:
-    """What the durable record of a run says about its work, to work on it again."""
-    metadata = item["metadata"]
-    route = metadata.get("a2a_route") or {}
-    task_id = str(item["work_item_id"]).removeprefix(_WORK_ITEM_PREFIX)
-    return {
-        "agent_name": str(route.get("agent_name") or route.get("agentName") or ""),
-        "task": str(metadata.get("description") or item.get("description") or ""),
-        "task_id": task_id,
-        "context_id": str(metadata.get("a2a_context_id") or ""),
-        "run_id": _run_id_of(item),
-    }
 
 
 class RunLifecycle:
@@ -790,7 +726,7 @@ class RunLifecycle:
         """
         from arbora.work_items import BEGINS_ANEW
 
-        kept = _kept_run(item)
+        kept = kept_run(item)
         names = {"task_id": kept["task_id"], "context_id": kept["context_id"]}
         item_id, run_id = str(item["work_item_id"]), kept["run_id"]
         async with self._held(work_engine, item_id, session, run_id, **names) as held:
@@ -841,7 +777,7 @@ class RunLifecycle:
                 item_id=str(item["work_item_id"]),
                 session=own,
                 resumed=True,
-                **_kept_run(item),
+                **kept_run(item),
             )
 
     async def resume_reclaimed(
@@ -873,7 +809,7 @@ class RunLifecycle:
             read=self._get_delegation_reader(),
             tenant=str(session.tenant),
         )
-        kept = _kept_run(item)
+        kept = kept_run(item)
         owner = owner_session(
             session,
             delegation,
@@ -1062,7 +998,7 @@ class RunLifecycle:
             raise
         except Exception:
             logger.warning("A2A run %s can not tell its end", item_id, exc_info=True)
-            notes = _note_of(attempt.failure, lost)
+            notes = note_of(attempt.failure, lost)
             await self._note_quietly(item_id, claim, notes)
 
     async def _note_quietly(self, item_id: str, claim: Any, notes: Any) -> None:
@@ -1469,7 +1405,7 @@ class RunLifecycle:
             "kind": kind,
             "state": state,
             "final": final,
-            **_refusal_part(task_id, claim, failure),
+            **refusal_part(task_id, claim, failure),
         }
         if reply is not None:
             draft["artifact"] = {
@@ -1478,7 +1414,7 @@ class RunLifecycle:
                 "parts": [{"kind": "text", "text": reply}],
             }
         await self._get_events().publish(
-            item_id, draft, claim=claim, metadata=_note_of(failure, note)
+            item_id, draft, claim=claim, metadata=note_of(failure, note)
         )
 
     def _run_observer(
