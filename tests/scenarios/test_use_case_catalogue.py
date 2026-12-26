@@ -25,7 +25,7 @@ from tests.scenarios._use_case_judge import (
     judge,
     must_name,
 )
-from tests.scenarios._use_case_orders import catalogue, changes_something, ordered
+from tests.scenarios._use_case_orders import catalogue, changes_something, ordered_parts
 from tests.scenarios._use_case_parts import Part, missing_names
 from tests.scenarios._use_case_systems import ANSWERS, Systems
 from tests.scenarios._use_case_targets import needs
@@ -98,7 +98,7 @@ class _Done:
 
     def __init__(self, case: UsecaseCase, systems: Systems) -> None:
         self.case, self.systems = case, systems
-        held = ordered([case], systems, _PACKS)
+        held = ordered_parts([case], systems, _PACKS)
         self.orders = [order for part in held.values() for order in part]
         self.rows: list[dict[str, Any]] = []
         self.asked = Asked(states=["done"])
