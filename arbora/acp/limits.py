@@ -41,6 +41,10 @@ class AcpLimits:
     run_requests: int
     history_turns: int
     history_bytes: int
+    connections: int
+    person_connections: int
+    queued_frames: int
+    queued_bytes: int
 
     def __post_init__(self) -> None:
         for field in fields(self):
@@ -71,6 +75,10 @@ class AcpLimits:
             run_requests=read_env("ACP_RUN_REQUESTS"),
             history_turns=read_env("ACP_HISTORY_TURNS"),
             history_bytes=read_env("ACP_HISTORY_BYTES"),
+            connections=read_env("ACP_CONNECTIONS"),
+            person_connections=read_env("ACP_PERSON_CONNECTIONS"),
+            queued_frames=read_env("ACP_QUEUED_FRAMES"),
+            queued_bytes=read_env("ACP_QUEUED_BYTES"),
         )
 
     @property

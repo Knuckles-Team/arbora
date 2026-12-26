@@ -11,7 +11,9 @@ import asyncio
 import inspect
 import json
 import logging
+import math
 import time
+from collections import OrderedDict
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -25,6 +27,7 @@ from arbora.core.agent_names import OWN_WORK_SCOPE
 from arbora.core.settings import RuntimeConfig
 from arbora.security.session import GraphSession, ScopeError, resolve_session
 
+from .limits import AcpLimits
 from .session_policy import PrincipalContext
 
 if TYPE_CHECKING:
@@ -33,12 +36,34 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-class _CarrierRefusal(ValueError):
-    """A closed, public-safe transport refusal reason."""
+#: How many request ids a connection remembers to refuse one that comes twice.
+_REMEMBERED_IDS = 65536
+_ID_CHARS = 256
 
-    def __init__(self, reason: str, status: int = 400) -> None:
+
+class _CarrierRefusal(ValueError):
+    """A closed, public-safe transport refusal; a limit names its setting."""
+
+    def __init__(self, reason: str, status: int = 400, *, limit: str = "") -> None:
         super().__init__(reason)
         self.status = status
+        self.limit = limit
+
+    @property
+    def body(self) -> dict[str, str]:
+        """What the client reads: the reason, and the setting of a limit."""
+        said = {"setting": AcpLimits.setting(self.limit)} if self.limit else {}
+        return {"error": str(self), **said}
+
+
+def _require_counts(*values: int) -> None:
+    if any(type(value) is not int or value < 1 for value in values):
+        raise ValueError("ACP HTTP count limits must be positive integers")
+
+
+def _require_times(*values: float) -> None:
+    if not all(math.isfinite(value) and value > 0 for value in values):
+        raise ValueError("ACP HTTP time limits must be above zero")
 
 
 @dataclass(frozen=True)
@@ -46,24 +71,42 @@ class AcpHttpLimits:
     """Received limits for a transient connection, never durable replay state."""
 
     connections: int = 8
+    person_connections: int = 8
     frame_bytes: int = 65536
     queued_frames: int = 32
+    queued_bytes: int = 1048576
     messages: int = 128
+    body_seconds: float = 60
     idle_seconds: float = 60
     lifetime_seconds: float = 600
 
     def __post_init__(self) -> None:
-        for value in (
+        _require_counts(
             self.connections,
+            self.person_connections,
             self.frame_bytes,
             self.queued_frames,
             self.messages,
-        ):
-            if type(value) is not int or value < 1:
-                raise ValueError("ACP HTTP count limits must be positive integers")
-        for duration in (self.idle_seconds, self.lifetime_seconds):
-            if not 0 < duration <= 3600:
-                raise ValueError("ACP HTTP time limits must be in (0, 3600]")
+        )
+        _require_times(self.body_seconds, self.idle_seconds, self.lifetime_seconds)
+        if self.queued_bytes < self.frame_bytes:
+            raise ValueError("ACP_QUEUED_BYTES must hold one frame of ACP_FRAME_BYTES")
+
+    @classmethod
+    def from_config(cls) -> AcpHttpLimits:
+        """The settings of coding sessions, as this carrier needs them."""
+        limits = AcpLimits.from_config()
+        return cls(
+            connections=limits.connections,
+            person_connections=limits.person_connections,
+            frame_bytes=limits.frame_bytes,
+            queued_frames=limits.queued_frames,
+            queued_bytes=limits.queued_bytes,
+            messages=limits.messages,
+            body_seconds=limits.timeout_seconds,
+            idle_seconds=limits.session_idle_seconds,
+            lifetime_seconds=limits.session_seconds,
+        )
 
 
 class _OutputTransport(asyncio.Transport):
@@ -91,7 +134,7 @@ class _OutputTransport(asyncio.Transport):
         if "method" in message and "id" in message:
             connection.pending.add(message["id"])
         try:
-            connection.output.put_nowait(data)
+            connection.queue(data)
         except asyncio.QueueFull:
             self.close()
             raise ConnectionError("ACP output queue limit") from None
@@ -139,7 +182,8 @@ class _Connection:
             self.transport, protocol, None, asyncio.get_running_loop()
         )
         self.pending: set[str | int] = set()
-        self.seen: set[str | int] = set()
+        self.seen: OrderedDict[str | int, None] = OrderedDict()
+        self.queued = 0
         self.count = 0
         self.sent = 0
         self.subscribed = False
@@ -149,6 +193,23 @@ class _Connection:
     @property
     def authority(self) -> GraphSession:
         return self.authority_ref[0]
+
+    def queue(self, frame: bytes) -> None:
+        """Hold a frame until the client reads it; a client that does not read ends."""
+        if self.queued + len(frame) > self.limits.queued_bytes:
+            raise asyncio.QueueFull
+        self.output.put_nowait(frame)
+        self.queued += len(frame)
+
+    def remember(self, identifier: str | int) -> None:
+        """Refuse a request that comes a second time."""
+        if isinstance(identifier, str) and len(identifier) > _ID_CHARS:
+            raise _CarrierRefusal("invalid_id")
+        if identifier in self.seen:
+            raise _CarrierRefusal("duplicate_request")
+        self.seen[identifier] = None
+        if len(self.seen) > _REMEMBERED_IDS:
+            self.seen.popitem(last=False)
 
     async def _watch_authority(self) -> None:
         while True:
@@ -199,7 +260,7 @@ class _Connection:
         if self.transport.closed:
             raise _CarrierRefusal("connection_closed")
         if self.count >= self.limits.messages:
-            raise _CarrierRefusal("message_limit")
+            raise _CarrierRefusal("message_limit", limit="messages")
         message = _decode_frame(body)
         self._correlate(message)
         self.count += 1
@@ -210,9 +271,7 @@ class _Connection:
         if "method" in message:
             if "id" in message:
                 assert isinstance(identifier, (str, int))
-                if identifier in self.seen:
-                    raise _CarrierRefusal("duplicate_request")
-                self.seen.add(identifier)
+                self.remember(identifier)
         else:
             if identifier not in self.pending or ("result" in message) == (
                 "error" in message
@@ -224,6 +283,7 @@ class _Connection:
         try:
             yield b": connected\n\n"
             while (frame := await self.output.get()) is not None:
+                self.queued -= len(frame)
                 self.authority.ensure_authority_current()
                 yield b"event: message\ndata: " + frame.rstrip(b"\n") + b"\n\n"
         finally:
@@ -245,7 +305,7 @@ async def _body(request: Request, limit: int, timeout: float) -> bytes:
     async with asyncio.timeout(timeout):
         async for chunk in request.stream():
             if len(body) + len(chunk) > limit:
-                raise _CarrierRefusal("frame_limit")
+                raise _CarrierRefusal("frame_limit", limit="frame_bytes")
             body.extend(chunk)
     return bytes(body)
 
@@ -352,18 +412,29 @@ class _Gateway:
             *(connection.close() for connection in tuple(self.connections.values()))
         )
 
+    def _require_room(self, principal: PrincipalContext) -> None:
+        """Refuse one connection too many, of all people or of this one."""
+        if len(self.connections) >= self.limits.connections:
+            raise _CarrierRefusal("connection_limit", 429, limit="connections")
+        own = sum(
+            (held.principal.tenant, held.principal.principal_id)
+            == (principal.tenant, principal.principal_id)
+            for held in self.connections.values()
+        )
+        if own >= self.limits.person_connections:
+            limit = "person_connections"
+            raise _CarrierRefusal("person_connection_limit", 429, limit=limit)
+
     async def create(
         self, request: Request, authority: GraphSession, principal: PrincipalContext
     ) -> Response:
         factory = getattr(self.app.state, "acp_agent_factory", None)
         if factory is None:
             raise _CarrierRefusal("chat_adapter_unavailable", 503)
-        if await _body(request, self.limits.frame_bytes, self.limits.idle_seconds):
+        if await _body(request, self.limits.frame_bytes, self.limits.body_seconds):
             raise _CarrierRefusal("empty_creation_body_required")
         authority.ensure_authority_current()
-        # No await between final capacity check and insertion.
-        if len(self.connections) >= self.limits.connections:
-            raise _CarrierRefusal("connection_limit", 429)
+        self._require_room(principal)
         agent_type = _hosted_agent_type()
         authority_ref = [authority]
         config = request.app.state.host.config
@@ -385,9 +456,12 @@ class _Gateway:
         if not isinstance(agent, agent_type):
             raise _CarrierRefusal("chat_adapter_unavailable", 503)
         # Async host authentication may yield; capacity must be checked again.
-        if len(self.connections) >= self.limits.connections:
+        # No await between this check and the insertion.
+        try:
+            self._require_room(principal)
+        except _CarrierRefusal:
             await agent.aclose()
-            raise _CarrierRefusal("connection_limit", 429)
+            raise
         connection = _Connection(
             agent, principal, authority_ref, self.limits, self.connections, config
         )
@@ -426,7 +500,7 @@ class _Gateway:
             )
         if not connection.subscribed:
             raise _CarrierRefusal("event_stream_required", 409)
-        body = await _body(request, self.limits.frame_bytes, self.limits.idle_seconds)
+        body = await _body(request, self.limits.frame_bytes, self.limits.body_seconds)
         _authority(request).ensure_authority_current()
         connection.authority.ensure_authority_current()
         connection.accept(body)
@@ -465,7 +539,7 @@ class _Gateway:
         except PermissionError:
             return JSONResponse({"error": "authentication_required"}, status_code=401)
         except _CarrierRefusal as exc:
-            return JSONResponse({"error": str(exc)}, status_code=exc.status)
+            return JSONResponse(exc.body, status_code=exc.status)
 
 
 def register_acp_routes(
@@ -481,7 +555,7 @@ def register_acp_routes(
     Existing application lifespan is preserved and closes all connections.
     ``app.state.acp_close_connections()`` also permits explicit host teardown.
     """
-    gateway = _Gateway(app, limits or AcpHttpLimits())
+    gateway = _Gateway(app, limits or AcpHttpLimits.from_config())
     app.state.acp_close_connections = gateway.close
     previous_lifespan = app.router.lifespan_context
 
