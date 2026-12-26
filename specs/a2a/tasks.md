@@ -252,3 +252,8 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
   - Outcome: The run must go on only without a part that could not be read.
   - Refusal triggers: PART_UNAVAILABLE, PART_REFUSED, OUTCOME_UNKNOWN.
   - Accept: `pytest tests/agent_host/test_missing_parts.py -q`.
+- [ ] T9804 [US1] ARBORA-A2A-R052 The content of a checkpoint goes when its run has ended.
+  - Files: `arbora/a2a/checkpoint.py`, `arbora/a2a/run_lifecycle.py`, new: `tests/a2a/test_checkpoint_content.py`.
+  - Outcome: The content must be gone from the engine after the end.
+  - Refusal triggers: RUN_NOT_RESUMABLE.
+  - Accept: `pytest tests/a2a/test_checkpoint_content.py -q`.
