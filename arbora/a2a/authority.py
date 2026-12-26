@@ -1067,7 +1067,7 @@ class WorkItemA2AAuthority:
         """The one team-coordination hook of ``dispatch`` (ARBORA-OPS-R877)."""
         if self.team is None:
             return metadata
-        record = await self.team(
+        part = await self.team(
             session,
             message,
             task_id,
@@ -1075,7 +1075,7 @@ class WorkItemA2AAuthority:
             decision.agent_name,
             int(self.clock() * 1000),
         )
-        return {**metadata, "a2a_team": record}
+        return {**metadata, **part}
 
     async def dispatch(
         self,

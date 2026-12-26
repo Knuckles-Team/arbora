@@ -132,6 +132,7 @@
 - The readers that an administrator sets for a server from the configuration file now take effect and stay after a restart. Before, they were stored and had no effect.
 - `artifact.*`, `finance.import.*`, `ingest.quarantine.list`, `ingest.maintenance.run` and `maintenance.paper_shortfall.run` are not offered in this version, because each lacks a part that it needs.
 - `policy.source.bind` has no parameter `approver` any more. The approver is the person who is signed in.
+- `a2a.team.get` answers `NOT_FOUND` for a run without a team. A team exists only while the channel of the caller is down, so other starts write less and begin sooner.
 - **Before you upgrade:** a refusal over A2A has its code and reason in `error.data.error`, as over HTTP. The numbers `-32011` to `-32019` are gone, except for a stream that lost events.
 - **Before you upgrade:** `tasks/pushNotificationConfig/set` takes `taskId` and `pushNotificationConfig` with `url`, `id` and `token`, as the protocol says. A task can have several addresses.
 - **Before you upgrade:** a message over A2A that sets a field which only arbora writes is refused with `INVALID_ARGUMENT`.

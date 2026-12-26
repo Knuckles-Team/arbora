@@ -35,7 +35,6 @@ PROCESS_METHODS = frozenset(
         "CapacityStatus",
         "CheckResourceAccess",
         "CompareAndSetNodeFields",
-        "CreateNodeIfAbsent",
         "CredentialReceipt",
         "Decide",
         "DecisionEval",

@@ -37,10 +37,9 @@ TeamSend = Callable[[str, dict[str, Any]], Awaitable[Any]]
 
 
 def _node(label: str, node_id: str, **fields: Any) -> dict[str, Any]:
-    return {
-        "node_id": node_id,
-        "properties_msgpack": msgpack.packb({"label": label, "id": node_id, **fields}),
-    }
+    """One operation of a batch that writes a node."""
+    properties = {"label": label, "id": node_id, **fields}
+    return {"op": "add_node", "id": node_id, "properties": properties}
 
 
 def team_request(
@@ -98,6 +97,33 @@ def chosen_option(record: Mapping[str, Any]) -> tuple[str, str | None]:
     if option not in (PRIMARY, TEAM):
         raise ValueError("the engine concluded an unknown team option")
     return option, None
+
+
+def _team_records(
+    team_node: str, members: Sequence[str], tasks: Mapping[str, str]
+) -> list[dict[str, Any]]:
+    """The team, its members and its tasks: one change, so no part of a team is ever seen."""
+    return [
+        _node("Team", team_node, _team=True),
+        *(
+            _node(
+                "TeamMember",
+                f"{team_node}:member:{member}",
+                _team_member=True,
+                boundToTeam=team_node,
+            )
+            for member in members
+        ),
+        *(
+            _node(
+                "TeamTask",
+                f"{team_node}:task:{task_id}",
+                boundToTeam=team_node,
+                taskStatus=status,
+            )
+            for task_id, status in tasks.items()
+        ),
+    ]
 
 
 class TeamCoordinator:
@@ -161,27 +187,11 @@ class TeamCoordinator:
             raise ValueError(f"not a TeamTaskStatus: {', '.join(unknown)}")
         send = self._send
         team_node = f"team:{team_id}"
-        await send("CreateNodeIfAbsent", _node("Team", team_node, _team=True))
-        for member in members:
-            await send(
-                "CreateNodeIfAbsent",
-                _node(
-                    "TeamMember",
-                    f"{team_node}:member:{member}",
-                    _team_member=True,
-                    boundToTeam=team_node,
-                ),
-            )
-        for task_id, status in tasks.items():
-            await send(
-                "CreateNodeIfAbsent",
-                _node(
-                    "TeamTask",
-                    f"{team_node}:task:{task_id}",
-                    boundToTeam=team_node,
-                    taskStatus=status,
-                ),
-            )
+        records = _team_records(team_node, members, tasks)
+        await send(
+            "BatchUpdate",
+            {"operations_msgpack": msgpack.packb(records, use_bin_type=True)},
+        )
         request = team_request(
             self._tenant,
             self._feature_schema,
@@ -260,7 +270,8 @@ async def read_team(send: TeamSend, team_id: str) -> dict[str, Any] | None:
 
 
 #: ``hook(session, message, task_id, owner_ref, agent_name, now_ms)`` is the one call
-#: ``WorkItemA2AAuthority.dispatch`` makes; it returns the team record for the task metadata.
+#: ``WorkItemA2AAuthority.dispatch`` makes. It returns what the task metadata holds of
+#: the team; nothing for a run without one.
 TeamHook = Callable[..., Awaitable[dict[str, Any]]]
 
 #: The two channel signals a caller may report on the message metadata.
@@ -278,8 +289,9 @@ def host_team_hook(
     """The dispatch hook over the host service engine send (ARBORA-OPS-R877).
 
     The signal is what the caller observed about its channel and when
-    (``channel_signal`` and ``observed_at_ms`` on the message metadata); a message that
-    reports none observed an available channel at the admission time.
+    (``channel_signal`` and ``observed_at_ms`` on the message metadata). While the channel
+    is available the run keeps its normal path, so nothing is asked and nothing is written:
+    the run's own record names its owner, its agent and its state (ARBORA-HOST-R053.9).
     """
 
     async def hook(
@@ -290,8 +302,8 @@ def host_team_hook(
         agent_name: str,
         now_ms: int,
     ) -> dict[str, Any]:
-        reported = message.metadata.get("channel_signal")
-        signal = UNAVAILABLE if reported == UNAVAILABLE else AVAILABLE
+        if message.metadata.get("channel_signal") != UNAVAILABLE:
+            return {}
         observed = message.metadata.get("observed_at_ms")
         tenant = str(session.tenant)
         decided = await TeamCoordinator.over_host(
@@ -304,10 +316,10 @@ def host_team_hook(
             team_id=task_id,
             members=(owner_ref, agent_name),
             tasks={task_id: "submitted"},
-            channel_signal=signal,
+            channel_signal=UNAVAILABLE,
             observed_at_ms=observed if type(observed) is int else now_ms,
         )
-        return {"team_id": task_id, **decided}
+        return {"a2a_team": {"team_id": task_id, **decided}}
 
     return hook
 

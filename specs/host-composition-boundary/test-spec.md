@@ -386,6 +386,7 @@ Each row below has no bound `Spec:` trailer yet; the table names the proving tes
 | ARBORA-HOST-R053.6 | `tests/core/test_engine_loop.py` (L1), `tests/core/test_engine_loop_real_engine.py` (L4). | Every edge of the states; a hanging request holds up nobody; a cancelled request's answer reaches nobody; a call from inside the loop is refused; two persons take turns on one connection and one loses a right; two tenants never share one; a restarted engine is found; a lost answer is not sent again. |
 | ARBORA-HOST-R053.7 | `tests/a2a/test_library_reads.py` (L2). | One read for each digest; a withdrawn part is refused; another tenant reads for itself; a text that does not fit its digest is not kept; the size limit holds. |
 | ARBORA-HOST-R053.8 | `tests/api/test_approvals_one_list.py` (L2). | One question for each rule and run in one list; the next list asks again; a decision always asks. |
+| ARBORA-HOST-R053.9 | `tests/a2a/test_team_coordination_served.py` (L2). | A run whose channel is down writes its whole team in one change; a run with its channel asks no team question and leaves no team node. |
 
 ## Door-origin hosted pages (ARBORA-HOST-R043, R043.1)
 

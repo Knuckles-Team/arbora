@@ -59,12 +59,12 @@ class _Graph:
         self.nodes: dict[str, dict[str, Any]] = {}
         self.requests: list[dict[str, Any]] = []
         self.abstain = False
+        self.batches = 0
 
     async def send(self, method: str, params: dict[str, Any], tenant: str) -> Any:
         require_own(method, params)
-        if method == "CreateNodeIfAbsent":
-            props = msgpack.unpackb(params["properties_msgpack"], raw=False)
-            self.nodes.setdefault(params["node_id"], props)
+        if method == "BatchUpdate":
+            self._add(msgpack.unpackb(params["operations_msgpack"], raw=False))
             return {}
         if method == "CompareAndSetNodeFields":
             updates = msgpack.unpackb(params["updates_msgpack"], raw=False)
@@ -72,6 +72,11 @@ class _Graph:
             return {}
         assert method == "Decide"
         return self._decide(unwrap_decide(params))
+
+    def _add(self, rows: list[dict[str, Any]]) -> None:
+        self.batches += 1
+        assert {row["op"] for row in rows} == {"add_node"}
+        self.nodes |= {row["id"]: row["properties"] for row in rows}
 
     def _decide(self, params: dict[str, Any]) -> Any:
         self.requests.append(params)
@@ -112,6 +117,7 @@ async def test_unavailable_starts_team_available_keeps_primary_and_status_surviv
     }
     started = await _coordinator(graph).coordinate(channel_signal="unavailable", **args)
     assert started["path"] == "team_coordination"
+    assert graph.batches == 1  # the whole team is one change
     labels = {n["label"] for n in graph.nodes.values()}
     assert labels == {"Team", "TeamMember", "TeamTask"}
     # The graph shape the engine reads: the team marker and each member bound to it.
@@ -175,9 +181,9 @@ async def test_a_task_status_outside_the_engine_machine_is_refused() -> None:
 
 
 def _assert_signals(requests: list[dict[str, Any]]) -> None:
+    """Only the run whose channel is down asks the question."""
     signals = [_signal(r) for r in requests]
-    assert [x["available"] for x in signals] == [False, True]
-    assert {x["observed_at_ms"] for x in signals} == {7}
+    assert [(x["available"], x["observed_at_ms"]) for x in signals] == [(False, 7)]
 
 
 def _bind(authority: Any, graph: _Graph) -> bool:
@@ -207,7 +213,7 @@ def _dispatch(host: Any, signal: str, key: str) -> Any:
     )
 
 
-@pytest.mark.spec("ARBORA-OPS-R877")
+@pytest.mark.spec("ARBORA-OPS-R877", "ARBORA-HOST-R053.9")
 def test_a2a_dispatch_runs_the_team_coordinator_and_status_survives_restart(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -231,16 +237,17 @@ def test_a2a_dispatch_runs_the_team_coordinator_and_status_survives_restart(
 
     _assert_signals(graph.requests)
     by_task = {
-        task_id: row["metadata"]["a2a_team"]
+        task_id: row["metadata"].get("a2a_team")
         for task_id, row in (
             (row["work_item_id"].removeprefix("workitem:orchestrator:"), row)
             for row in engine.work_items.rows.values()
         )
     }
     assert by_task[down_id]["path"] == "team_coordination"
-    assert by_task[up_id]["path"] == "primary_channel"
+    # A run with its channel writes no team and says so by naming none.
+    assert by_task[up_id] is None
+    assert up_id not in str(sorted(graph.nodes))
     labels = {node["label"] for node in graph.nodes.values()}
     assert labels == {"Team", "TeamMember", "TeamTask"}
     # Task status lives only in the engine graph: it is there after the restart.
     assert graph.nodes[f"team:{down_id}:task:{down_id}"]["taskStatus"] == "working"
-    assert graph.nodes[f"team:{up_id}:task:{up_id}"]["taskStatus"] == "submitted"

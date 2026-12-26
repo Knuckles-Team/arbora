@@ -303,4 +303,5 @@
 - [x] T9736 [US1] ARBORA-HOST-R053.7 Keep the checked texts of the agent library.
   - Files: `arbora/a2a/library_reads.py`.
 - [x] T9737 [US1] ARBORA-HOST-R053.8 Ask each equal question of one approval list once.
+- [x] T9745 [US1] ARBORA-HOST-R053.9 Write a team only for a run whose channel is down, in one change.
   - Files: `arbora/api/ops/approval_host.py`, `arbora/api/ops/approvals.py`.
