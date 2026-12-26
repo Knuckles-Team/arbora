@@ -54,6 +54,8 @@ RUN_RECORD_KINDS = frozenset(
         "tool_call",
         "run_paused",
         "run_resumed",
+        # A change or a command in the folder of a person (ARBORA-ACP-R001.11.8).
+        "client_effect",
     }
 )
 
