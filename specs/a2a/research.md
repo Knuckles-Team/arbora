@@ -60,3 +60,27 @@
 - Author: spec author agent F
 - Reviewer: pending independent read
 - R-1: each row needs an author-independent read against the implementation-ready table before landing. Closed by: ARBORA-A2A-R028
+
+## The agent graph and what the earlier one did
+
+An earlier graph of agents lived in the run loop and was removed. Its behaviour was read again before the rows from `ARBORA-A2A-R043` on were written.
+
+| Earlier behaviour | Now |
+|---|---|
+| Each step had its own agent, tools and model | Kept: `ARBORA-A2A-R043`, `ARBORA-A2A-R043.9` |
+| Steps ran in rounds, and results went to the next round | Changed: a step starts as soon as the ones it needs have ended, `ARBORA-A2A-R043` |
+| A large result was shortened by a model | Changed: the cut is said, and the whole stays readable, `ARBORA-A2A-R043` |
+| A failed agent was tried again | Kept with a bound: only when nothing was changed, `ARBORA-A2A-R043.6` |
+| An agent that kept failing was no longer called | Kept: `ARBORA-A2A-R043.7` |
+| A result was checked and sent back | Kept: `ARBORA-A2A-R043.8` |
+| A finished step was not repeated after a restart | Kept: `ARBORA-CAPACITY-R756.2` |
+| An agent of another host did a step | Kept: `ARBORA-A2A-R042.5` |
+| A budget was given to each agent | Changed: one budget for the tree, `ARBORA-A2A-R043.4` |
+
+These parts are left out on purpose:
+
+- **A similar agent takes over for one that failed.** The person would get the work of an agent that nobody chose. The engine may choose again, and the record says so.
+- **The planner, the router and their scores in the run loop.** The choice belongs to the engine, so that each door and each front end gets the same one.
+- **A store and a lock of the run loop.** The record of the run in the engine is the only one, and it survives a restart.
+- **Raw tool results that were added when a model said that it found no data.** Arbora names missing data itself, `ARBORA-A2A-R046.1`.
+- **Fixed forms of discussion between agents.** A use case can draw such a graph with ordinary steps.

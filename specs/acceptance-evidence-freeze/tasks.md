@@ -45,6 +45,8 @@ Governing spec: [spec.md](spec.md). Design: [plan.md](plan.md).
   - Accept: `uv run pytest tests/scenarios/test_reasoning_any_data.py -k test_reasoning_over_any_data_answers_peanut_recipes_and_explains_the_first_row`.
   - Docs: n/a: the operation and its refusals are documented by the generated registry and these rows
 - [ ] T9570 [US1] ARBORA-ACCEPTANCE-R007 Run every use case of the catalogue through the real way.
+- [ ] T9709 [US1] ARBORA-ACCEPTANCE-R007.1 A case passes only when its own agents did it, by its name and by the plain question. Bound to tests/scenarios/test_use_case_judge.py::test_a_right_answer_without_its_agents_does_not_pass. Size: M, 1 PR, 8 hours.
+- [ ] T9710 [US1] ARBORA-ACCEPTANCE-R007.2 The same case gives the same result at every door. Bound to tests/scenarios/test_every_door.py::test_a_use_case_has_the_same_verdict_at_every_door. Size: M, 2 PRs, 12 hours.
   - Files: new: `tests/scenarios/test_use_cases.py`, new: `tests/scenarios/use_case_support.py`, new: `tests/scenarios/fixtures/use_cases/catalogue.json`.
   - Outcome: The suite must run each case that works today and compare the calls, the approvals, the answer and the record of the run.
   - Refusal triggers: USE_CASE_NAME_UNKNOWN: a case names a connector, an agent or a tool that the installation does not serve (declared in `tests/scenarios/use_case_support.py`).

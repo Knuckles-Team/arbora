@@ -53,7 +53,11 @@
 - [ ] T034 ARBORA-CAPACITY-R754.6 The child never inherits the lease handle; hot-path proof.
 - [ ] T035 [US1] ARBORA-CAPACITY-R750.756 Deliver the admission wiring: the fleet admission asks the engine through the R750.755 transport; apply admit/queue/refuse per endpoint and class with the reserved chat share intact.
 - [ ] T036 [US1] ARBORA-CAPACITY-R755 Deliver the served running-agents read: one operation returning every running or queued agent with run, class, endpoint, state, stage and budget draw.
-- [ ] T037 [US1] ARBORA-CAPACITY-R756 Deliver the pause, resume and prioritise operations beside the existing cancel; the R755 read lists the controls per agent. Bound to tests/api/test_agent_run_controls.py::test_pause_resume_stop_and_prioritise_change_the_next_read.
+- [x] T037 [US1] ARBORA-CAPACITY-R756 Deliver the pause and resume operations beside the existing cancel; the R755 read lists the controls per agent. Bound to tests/api/test_agent_run_controls.py::test_pause_and_resume_change_the_next_read_and_refuse_wrong_transitions.
+- [ ] T9695 [US1] ARBORA-CAPACITY-R756.1 A pause of a run holds everything below it. Bound to tests/fleet/test_tree_pause.py::test_a_paused_tree_begins_nothing_new_and_goes_on_after_the_resume. Size: M, 2 PRs, 12 hours.
+- [ ] T9696 [US1] ARBORA-CAPACITY-R756.2 A paused tree is still paused after a restart, and a resume repeats nothing. Bound to tests/fleet/test_tree_pause.py::test_a_restart_keeps_the_pause_and_each_agent_runs_once. Size: M, 1 PR, 8 hours.
+- [ ] T9697 [US1] ARBORA-CAPACITY-R756.3 Everybody sees which part of a tree is paused. Bound to tests/fleet/test_tree_pause.py::test_the_pause_is_shown_per_step_and_for_the_tree. Size: S, 1 PR, 4 hours.
+- [ ] T9698 [US1] ARBORA-CAPACITY-R756.4 A person moves an agent to another priority. Bound to tests/api/test_agent_run_controls.py::test_a_background_agent_cannot_outrank_the_chat_reserve. Size: S, 1 PR, 4 hours.
 - [ ] T038 [US1] ARBORA-CAPACITY-R750.757 Make each admission one machine with a guard on the endpoint limit and an exact release. Size: M, 1 PR, 4 hours.
 - [ ] T9006 [US1] ARBORA-CAPACITY-R757 The model registry holds remote tensor endpoints with their capacity bounds.
   - Files: `arbora/api/ops/models.py`, new: `arbora/models/tensor_endpoints.py`, `arbora/api/errors.py`, new: `tests/api/test_model_endpoint_registry.py`.
