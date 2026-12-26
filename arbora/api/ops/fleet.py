@@ -467,7 +467,7 @@ async def handle_fleet_operation(
             context.services.get("tool_declarations"),
             _with_desired_status(context, await gateway.status(caller, **params)),
         )
-        result = await with_source_readers(context, result)
+        result = await with_source_readers(context, result, params.get("servers"))
         if params.get("require_full_coverage"):
             coverage = result.get("coverage")
             if not isinstance(coverage, Mapping) or coverage.get("ok") is not True:

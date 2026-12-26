@@ -37,26 +37,51 @@ class LateServerAdmin:
     """
 
     async def run(self, caller: Any, action: str, params: Mapping[str, Any]) -> Any:
-        from arbora.api.invoke.pipeline import OperationRefused
-        from arbora.fleet.server_admin import server_admin
-        from arbora.fleet.server_class import ServerClassConflict
-        from arbora.fleet.server_registry import RegistryRefused
-
-        admin = server_admin()
-        if admin is None:
-            raise OperationRefused(
-                "UNAVAILABLE", {"code": "SERVER_REGISTRY_UNAVAILABLE"}
-            )
-        try:
+        with _registry_refusals():
             if action in ("register", "update", "admit"):
-                return await getattr(admin, action)(caller, params)
+                return await getattr(_bound_admin(), action)(caller, params)
             desired = {"disable": "disabled", "enable": "enabled", "remove": "removed"}
-            return await admin.set_desired(caller, params, desired[action])
-        except (RegistryRefused, ServerClassConflict) as refusal:
-            raise OperationRefused(
-                "CONFLICT" if refusal.code.endswith("CONFLICT") else "INVALID_ARGUMENT",
-                {"code": refusal.code, **_way_out(refusal)},
-            ) from refusal
+            return await _bound_admin().set_desired(caller, params, desired[action])
+
+    async def registration(self, name: str) -> Any:
+        """The engine's record of one server, for the operation that sets its readers."""
+        with _registry_refusals():
+            return await _bound_admin().registration(name)
+
+    async def set_readers(
+        self, caller: Any, name: str, readers: tuple[str, ...], *, revision: int
+    ) -> tuple[str, ...]:
+        """Record who reads the sources of one server."""
+        with _registry_refusals():
+            return await _bound_admin().set_readers(
+                caller, name, readers, revision=revision
+            )
+
+
+def _bound_admin() -> Any:
+    from arbora.api.invoke.pipeline import OperationRefused
+    from arbora.fleet.server_admin import server_admin
+
+    admin = server_admin()
+    if admin is None:
+        raise OperationRefused("UNAVAILABLE", {"code": "SERVER_REGISTRY_UNAVAILABLE"})
+    return admin
+
+
+@contextmanager
+def _registry_refusals() -> Iterator[None]:
+    """What the registry refuses reaches the caller as a typed refusal."""
+    from arbora.api.invoke.pipeline import OperationRefused
+    from arbora.fleet.server_class import ServerClassConflict
+    from arbora.fleet.server_registry import RegistryRefused
+
+    try:
+        yield
+    except (RegistryRefused, ServerClassConflict) as refusal:
+        raise OperationRefused(
+            "CONFLICT" if refusal.code.endswith("CONFLICT") else "INVALID_ARGUMENT",
+            {"code": refusal.code, **_way_out(refusal)},
+        ) from refusal
 
 
 def _way_out(refusal: Any) -> dict[str, str]:

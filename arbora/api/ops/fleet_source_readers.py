@@ -10,7 +10,7 @@ no longer exist.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from types import MappingProxyType
 from typing import Any
 
@@ -150,17 +150,19 @@ async def _gone(context: Any, people: set[str]) -> set[str] | None:
         return None
 
 
-async def with_source_readers(context: Any, status: Any) -> Any:
-    """``status`` with the readers of each server, for an administrator only."""
+async def with_source_readers(
+    context: Any, status: Any, asked: Collection[str] | None = None
+) -> Any:
+    """``status`` with the readers of each ``asked`` server, for an administrator only."""
     readers_of = context.services.get("source_readers")
-    children = status.get("children") if isinstance(status, Mapping) else None
     if (
         readers_of is None
-        or not isinstance(children, Mapping)
+        or not isinstance(status, Mapping)
+        or not isinstance(status.get("children"), Mapping)
         or CONTROL not in context.caller.effective_scopes
     ):
         return status
-    readers = {name: _readers(readers_of, name) for name in children}
+    readers = {name: _readers(readers_of, name) for name in _servers(status, asked)}
     people = {e for row in readers.values() for e in row if e.startswith(PERSON_ID)}
     gone = await _gone(context, people)
     return {
@@ -170,6 +172,15 @@ async def with_source_readers(context: Any, status: Any) -> Any:
             for name, row in readers.items()
         },
     }
+
+
+def _servers(status: Mapping[str, Any], asked: Collection[str] | None) -> list[str]:
+    """Each configured server, also one that does not run now: it starts at its first use.
+
+    ``asked`` names the servers that the caller wants; none means all.
+    """
+    known = {*status["children"], *(status.get("release_proofs") or {})}
+    return sorted(known.intersection(asked) if asked else known)
 
 
 def _readers(readers_of: Any, name: str) -> tuple[str, ...]:

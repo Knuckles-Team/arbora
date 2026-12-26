@@ -508,6 +508,7 @@ class ConfiguredView(ServerRegistryView):
         if _admitted_outside(stored, named):
             return stored.model_copy(update={"desired": desired})
         kept = {"desired": desired, "revision": stored.revision}
+        kept |= _kept_readers(stored, named)
         return named.model_copy(update=kept | _kept_effects(stored, named))
 
 
@@ -550,6 +551,15 @@ def _doubtful(
     return _by_name(
         _switched_off(merged[name] for name in unreadable if name in merged)
     )
+
+
+def _kept_readers(
+    stored: ServerRegistration, named: ServerRegistration
+) -> dict[str, Any]:
+    """Who may read its records, as somebody set it for this address (R101.72)."""
+    if stored.endpoint_fields() != named.endpoint_fields():
+        return {}
+    return {"readers": stored.readers}
 
 
 def _kept_effects(

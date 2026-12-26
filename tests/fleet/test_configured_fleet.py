@@ -751,3 +751,24 @@ def test_one_record_that_fails_does_not_keep_the_others_back(tmp_path, caplog) -
     effects = release_proof.recorded_effects()
     assert effects == {"two": {}}
     assert release_proof.known_effect(effects, "two", "new") == "destructive"
+
+
+def _readers_of(registry: ConfiguredRegistry) -> tuple[int, tuple[str, ...]]:
+    found = registry.get("one")
+    assert found is not None
+    return found.revision, found.readers
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.72")
+def test_the_readers_set_for_a_configured_server_hold_at_its_address(tmp_path) -> None:
+    """The file names the address; who may read the records is what a person decided."""
+    engine = FakeEngine()
+    registry = _registry(engine, _view(tmp_path, one=INSIDE))
+    revision, readers = _readers_of(registry)
+    assert readers == ()
+    done = registry.set_readers("one", ("usr:a",), revision=revision, actor="usr:admin")
+    assert done.readers == _readers_of(registry)[1] == ("usr:a",)
+    for entry, kept in ((INSIDE, ("usr:a",)), (OUTSIDE, ())):
+        again = _registry(engine, _view(tmp_path, one=entry))
+        assert _readers_of(again)[1] == kept
+        assert [item.readers for item in again.load()] == [kept]

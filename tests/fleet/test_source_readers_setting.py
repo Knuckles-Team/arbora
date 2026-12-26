@@ -198,6 +198,12 @@ async def test_the_status_names_readers_without_an_account_to_administrators_onl
     shown = (await ops.with_source_readers(context, status))["source_readers"]["ext"]
     assert shown["missing_readers"] == ["usr:off", "usr:gone"]
     assert "disable or remove" in shown["hint"]
+    # A server that starts at its first use has readers too, before it runs.
+    waits = {"children": {}, "release_proofs": {"ext": {"state": "unproven"}}}
+    idle = (await ops.with_source_readers(context, waits))["source_readers"]
+    assert idle["ext"]["readers"] == shown["readers"]
+    asked = await ops.with_source_readers(context, waits, ("other",))
+    assert asked["source_readers"] == {}
     # A directory that does not answer is said, and nobody is called missing.
     context.services["identity_admin"].reachable = False
     shown = (await ops.with_source_readers(context, status))["source_readers"]["ext"]
