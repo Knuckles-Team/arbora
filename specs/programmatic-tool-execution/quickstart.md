@@ -1,60 +1,47 @@
 # ARBORA-PTE — Quickstart
 
-How to run the proof of each row. Tests use local fixtures, a fake fleet
-gateway and the real invoke pipeline over the production registry; no private
-network is required.
+How to run the proof of each row. The tests use a scripted model, prepared connectors
+and two tenants. No private network is required.
 
-## Scenario 1 — compose two admitted reads (R001, R002)
-
-```bash
-uv run pytest tests/test_execution_run_operation.py tests/test_execution_run_admission.py
-```
-
-`execution.run` is registered and listed; a requested name outside the admitted
-set refuses `UNKNOWN_TOOL` before anything runs.
-
-## Scenario 2 — every inner call takes the fleet.call chokepoint (R003)
+## Scenario 1 — a program with two reads (R001, R002, R007)
 
 ```bash
-uv run pytest tests/test_execution_run_audit.py tests/test_execution_run_chokepoint.py
+uv run pytest tests/execution/test_run_operation.py tests/test_execution_run_admission.py
 ```
 
-Each inner call persists its own `fleet.call` audit event; an admin item
-refuses `STEP_UP_REQUIRED` and a human-only item called by a service refuses
-`PRINCIPAL_NOT_ALLOWED`, each with no gateway call.
+The operation and a run give the same result, and no confirmation is asked. A name
+outside of the given tools is unknown.
 
-## Scenario 3 — effects (R005)
+## Scenario 2 — each call inside is judged (R003, R009, R012)
 
 ```bash
-uv run pytest tests/test_execution_run_effects.py
+uv run pytest tests/execution/test_calls_inside.py tests/execution/test_find_inside.py tests/execution/test_typed_functions.py
 ```
 
-A destructive item refuses by name with no effect. A dry run lists the exact
-writes under one plan and performs none; the confirmed run performs exactly
-the approved writes and refuses an unlisted one.
+A right that is taken away refuses the next call. Two equal calls are two calls.
 
-## Scenario 4 — the program runs in the harness code step (R004, R006, R007)
+## Scenario 3 — a program waits for a person (R005, R005.1, R005.2)
 
 ```bash
-uv run pytest tests/test_execution_run_isolation.py tests/test_execution_run_budgets.py tests/test_execution_run_credential.py
+uv run pytest tests/execution/test_program_waits.py tests/execution/test_program_parked.py
 ```
 
-Program text that escapes the language surface reads no host file, opens no
-socket but the run door and sees only the run's two variables. A missing code
-step or sandbox layer refuses `UNAVAILABLE` and runs nothing. Only the run's
-credential reaches the door, and nothing does after disposal.
+A held call in the middle of a program is sent once after the yes. After a no, a stop
+or a lost right it is not sent. A long wait is put aside, and a restart repeats nothing.
 
-## Scenario 5 — code mode against sequential calls (R011)
+## Scenario 4 — bounds and the closed process (R004, R006, R008)
 
 ```bash
-uv run pytest tests/test_execution_run_benchmark.py
+uv run pytest tests/execution/test_bounds.py tests/execution/test_isolation.py tests/execution/test_isolation_health.py
 ```
 
-The benchmark compares code mode — one program calling several tools in one
-`execution.run` — against sequential `fleet.call` for the same tools, over a
-stubbed door. Both sides enter through the production client path; the
-code-mode request is the registered operation's own `ProgramRunParams`
-model, which the door validates before answering. Code mode answers the door
-exactly once, sequential mode once per tool call; the round trips and the
-wall time are measured for both. A fan-out driver that makes one door call
-per tool refuses the comparison, and an empty program refuses.
+A program reaches no file, no variable and no network. Health names each missing layer.
+
+## Scenario 5 — the saving (R011)
+
+```bash
+uv run pytest tests/execution/test_saving.py
+```
+
+The same tasks run with programs and with one request for each call. The results are
+equal, and the report names the numbers of both ways.
