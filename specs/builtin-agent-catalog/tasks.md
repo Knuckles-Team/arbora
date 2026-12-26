@@ -116,3 +116,8 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
   - Outcome: The test must start a template with one required argument, without and with its value.
   - Refusal triggers: `agent_needs_arguments`.
   - Accept: `pytest tests/a2a/test_template_start.py::test_a_missing_argument_is_asked_for -q`.
+- [ ] T9564 ARBORA-BUILTIN-R097 One agent codes in the folder of a person.
+  - Files: `arbora/builtin_agents/catalog.json`, `arbora/prompts/builtin-folder-coder.json`, `tests/builtin_agents/test_folder_coder.py`.
+  - Outcome: The run must have the shipped instructions and only the client tools.
+  - Refusal triggers: `folder_needed`.
+  - Accept: `pytest tests/builtin_agents/test_folder_coder.py -q`.

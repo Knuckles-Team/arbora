@@ -18,3 +18,13 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. Tasks run p
 - [x] T012 [US2] ARBORA-ACP-R001.10.2 A model gets the tools that the client can serve.
 - [x] T013 [US2] ARBORA-ACP-R001.10.3 A person sees each step of a run.
 - [x] T014 [US2] ARBORA-ACP-R001.10.4 Each limit of a coding session is a setting.
+- [ ] T015 [US2] ARBORA-ACP-R001.11.1 The folder of a person is not a folder of the server.
+- [ ] T016 [US2] ARBORA-ACP-R001.11.2 Who may work in a client folder.
+- [ ] T017 [US2] ARBORA-ACP-R001.11.3 A folder run is a governed run.
+- [ ] T018 [US2] ARBORA-ACP-R001.11.4 One conversation has many turns.
+- [ ] T019 [US2] ARBORA-ACP-R001.11.5 A person finds only their own sessions.
+- [ ] T020 [US2] ARBORA-ACP-R001.11.6 One connection holds the client side of a session.
+- [ ] T021 [US2] ARBORA-ACP-R001.11.7 A yes for the session can be seen and withdrawn.
+- [ ] T022 [US2] ARBORA-ACP-R001.11.8 The run record tells each start and each effect.
+- [ ] T023 [US2] ARBORA-ACP-R001.11.9 The word of the client is content.
+- [ ] T024 [US2] ARBORA-ACP-R001.11.10 The running arbora serves the door.
