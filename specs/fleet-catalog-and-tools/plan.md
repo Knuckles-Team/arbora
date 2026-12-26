@@ -701,4 +701,6 @@ The `Depends on` lines of requirements.md name each dependency by the row ID tha
 
 ### Amendments
 
+2026-12-26: Withdrew `ARBORA-FLEET-R101.14`, `ARBORA-FLEET-R101.15` and `ARBORA-FLEET-R101.16` from the landed rows. Only planned behavior is described, and none of its tests exists.
+
 2026-12-19: Added the rollup `ARBORA-FLEET-R140` (computer-use operations served through the one door) and its child rows `.1` to `.10`. This family owns the `fleet.call` classification (`ARBORA-FLEET-R015`, `ARBORA-FLEET-R015.6`) and the intent surface, so the serving slice of the owner-approved computer-use feature extends this family instead of creating a new family. The approval gate reuses the identity family rollup `ARBORA-IDENTITY-R660`; the measurement numbers derive from the baseline record stated in `research.md`.
