@@ -69,6 +69,7 @@ async def test_submit_retry_get_list_cancel_use_returned_engine_id(
     monkeypatch.setattr(authority, "_owner_ref", lambda session: "owner")
     run = AsyncMock(return_value=None)
     monkeypatch.setattr(authority.runs, "_run", run)
+    authority.agents.use_stops(None)
     message = A2AMessage(
         role="user",
         message_id="one",

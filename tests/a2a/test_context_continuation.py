@@ -120,6 +120,7 @@ async def test_foreign_context_never_submits_or_executes(monkeypatch: Any) -> No
     authority, _ = reader(monkeypatch, [{"items": [], "next_cursor": None}])
     monkeypatch.setattr(authority, "_owner_ref", lambda session: "owner")
     monkeypatch.setattr(authority, "_submit", lambda *a, **kw: pytest.fail("admitted"))
+    authority.agents.use_stops(None)
     with pytest.raises(PermissionError):
         await authority.dispatch(
             message=message(),

@@ -123,3 +123,22 @@ stops, the run ends within about two minutes as failed (`RUN_INTERRUPTED`).
   comes at once.
 - A run that is not the caller's, or that is no longer running, answers `NOT_FOUND`
   without saying which; pausing a paused run, or resuming a running one, answers `CONFLICT`.
+
+## Stopping agents
+
+`agents.tasks.cancel` stops one run and everything below it. When another process works on
+the run, that process sees the stop before the next step, model request or tool call. A call
+that already runs ends at the latest with the next renewal of the lease, after about 40
+seconds.
+
+`agents.autonomy.stop` stops all your running agents at once and lets no new one start. It
+asks no second question. `agents.autonomy.lift` lets agents start again; what was stopped
+stays stopped. `agents.autonomy.state` shows both stops.
+
+- With `scope: all` an administrator (`ops:admin`) stops the agents of everybody in the
+  tenant. Only an administrator can take that back.
+- Only a person can stop or lift. An agent, a schedule or a program can not.
+- The stop is a record in the engine. It holds in every process and after a restart.
+- The process that gets the call ends its runs at once. Another process looks every two
+  seconds while an agent works there, also in a long model request.
+- While the record can not be read, no agent starts and a run does not go on.

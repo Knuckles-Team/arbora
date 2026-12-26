@@ -1,0 +1,66 @@
+"""Versioned JSON records that arbora's process keeps in the engine.
+
+The engine keeps a record private to its writer. Arbora's process writes and reads all of
+them, under the tenant of the verified caller, so no caller can change one by a call of the
+engine.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Callable, Mapping
+from typing import Any
+
+__all__ = ["ProcessKv"]
+
+
+class ProcessKv:
+    """The records of one constant namespace over the engine's ``KvGet`` and ``KvCas``."""
+
+    def __init__(self, engine_provider: Callable[[], Any], namespace: str) -> None:
+        self._engine_provider, self._namespace = engine_provider, namespace
+
+    async def _send(
+        self, method: str, params: dict[str, Any], key: str | None = None
+    ) -> Any:
+        engine = self._engine_provider()
+        if engine is None:
+            raise RuntimeError(f"the store of {self._namespace} is unavailable")
+        routed = getattr(
+            engine, "process_session_client", getattr(engine, "_session_client", None)
+        )
+        client = routed() if callable(routed) else engine
+        result = await client._send(method, params, None, idempotency_key=key)
+        return getattr(result, "payload", result)
+
+    async def get(self, key: str) -> tuple[dict[str, Any], int] | None:
+        entry = await self._send(
+            "KvGet", {"namespace": self._namespace, "key": key, "shared": False}
+        )
+        if not isinstance(entry, Mapping) or "value" not in entry:
+            return None
+        value = json.loads(bytes(entry["value"]))
+        return value, int(entry.get("version", 0))
+
+    async def cas(
+        self, key: str, expected_version: int, record: dict[str, Any]
+    ) -> bool:
+        raw = json.dumps(record, sort_keys=True, separators=(",", ":")).encode()
+        receipt = await self._send(
+            "KvCas",
+            {
+                "namespace": self._namespace,
+                "key": key,
+                "shared": False,
+                "expected_version": expected_version,
+                "new": raw,
+            },
+            self._write_key(key, expected_version, raw),
+        )
+        return bool(isinstance(receipt, Mapping) and receipt.get("swapped"))
+
+    def _write_key(self, key: str, expected_version: int, raw: bytes) -> str:
+        """One key for one content, so another writer's record is no repeat of it."""
+        digest = hashlib.sha256(raw).hexdigest()
+        return f"{self._namespace}:{key}:{expected_version}:{digest}"

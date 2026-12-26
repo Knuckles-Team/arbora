@@ -133,6 +133,7 @@ async def test_agents_run_reaches_provisioner_and_consumer(sdk: Any) -> None:
     authority = WorkItemA2AAuthority(
         lambda: None, origins=RunOriginRegistry(), config=RuntimeConfig()
     )
+    authority.agents.use_stops(None)
     authority.provisioning = ProvisioningService(
         provisioner=make_provisioner(sdk, adapter),
         ledger=ledger,
@@ -163,6 +164,7 @@ async def test_agents_run_refuses_a_foreign_tenant_and_a_lagging_sdk() -> None:
     authority = WorkItemA2AAuthority(
         lambda: None, origins=RunOriginRegistry(), config=RuntimeConfig()
     )
+    authority.agents.use_stops(None)
     service = _Service(authority)
     op = OpSpec.model_construct(id="agents.run")
     body = {

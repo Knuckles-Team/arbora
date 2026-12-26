@@ -83,6 +83,7 @@ def _answer(
 # spec: ARBORA-OPS-R867.11
 def test_the_list_is_exact() -> None:
     assert set(PERSON_ASKS) == {
+        "agents.autonomy.stop",
         "agents.run",
         "agents.tasks.cancel",
         "memory.write",

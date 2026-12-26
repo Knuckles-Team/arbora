@@ -278,3 +278,47 @@ def test_a_pause_survives_an_engine_restart_and_ends_with_its_run() -> None:
             raise AssertionError(
                 "pause on a real engine failed\n" + stack["logs"]()
             ) from exc
+
+
+@pytest.mark.spec("ARBORA-OPS-R022.2.36")
+def test_the_stop_of_all_agents_is_kept_over_an_engine_restart() -> None:
+    from arbora.agent_stop import AgentStops
+    from arbora.security.session import use_session
+    from arbora.semantic_provisioning import ensure_base_graphs
+    from tests.a2a.test_tool_task_native import _session
+
+    with _engine_process() as stack:
+        session = _session().with_graph(TENANT_GRAPH)
+
+        async def stopped_and_kept() -> None:
+            engine, pool = _engine(stack)
+            with use_session(session):
+                await ensure_base_graphs(engine=engine, session=session)
+                stops = AgentStops(lambda: engine)
+                assert not await stops.stopped(session)
+                first = await stops.write(session, "own", stopped=True, reason="one")
+                await stops.write(session, "all", stopped=True)
+                assert await stops.stopped(session)
+                await pool.close()
+
+            stack["restart_engine"]()
+
+            engine, pool = _engine(stack)
+            with use_session(session):
+                stops = AgentStops(lambda: engine)
+                assert await stops.read(session, "own") == first
+                await stops.write(session, "own", stopped=False)
+                assert await stops.stopped(session)
+                await stops.write(session, "all", stopped=False)
+                assert not await stops.stopped(session)
+                # The same words as the first time are a new stop, not a repeat of it.
+                await stops.write(session, "own", stopped=True, reason="one")
+                assert await stops.stopped(session)
+                await pool.close()
+
+        try:
+            asyncio.run(stopped_and_kept())
+        except Exception as exc:
+            raise AssertionError(
+                "the stop on a real engine failed\n" + stack["logs"]()
+            ) from exc

@@ -364,7 +364,7 @@ units = ["bound_client", "data_migrations", "ecosystem", "epistemic", "execution
 
 [[tool.pipelines_hooks.coupling.layers]]
 name = "operations"
-units = ["agent_runs", "api", "client", "current_plan_publication", "graph_runs", "inventory", "knowledge", "native_run_admission", "run_pauses", "work_items", "workflow_worker"]
+units = ["agent_runs", "agent_stop", "api", "client", "current_plan_publication", "graph_runs", "inventory", "knowledge", "native_run_admission", "run_pauses", "work_items", "workflow_worker"]
 
 [[tool.pipelines_hooks.coupling.layers]]
 name = "subsystems"

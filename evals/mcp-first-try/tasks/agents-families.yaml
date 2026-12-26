@@ -85,6 +85,15 @@ tasks:
     op: agents.plan_run
     params_match: {}
   budget: 4
+- id: agents-autonomy
+  area: agents
+  family: agents.autonomy
+  prompt: 'All my agents have to stop right now, and none may start again until I say so.'
+  expect:
+    kind: op_call
+    op: agents.autonomy.stop
+    params_match: {}
+  budget: 3
 - id: agents-tasks
   area: agents
   family: agents.tasks

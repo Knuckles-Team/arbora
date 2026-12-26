@@ -545,13 +545,24 @@ RUN_CLAIMS = 2
 #: The metadata key of the durable pauses of a tree of runs (ARBORA-CAPACITY-R756.1). It
 #: stands on the WorkItem of the first run and says since when which run is paused.
 PAUSE_KEY = "arbora_paused_runs"
+#: The same for the runs whose person asked them to stop (ARBORA-CAPACITY-R756.5).
+STOP_KEY = "arbora_stopped_runs"
 #: How many times a pause write retries when the item's metadata changed under it.
 _PAUSE_ATTEMPTS = 3
 
 
 def pauses_of(first: Mapping[str, Any]) -> dict[str, int]:
     """The pauses of a tree, from the WorkItem of its first run: item id to its start."""
-    kept = (first.get("metadata") or {}).get(PAUSE_KEY)
+    return _noted(first, PAUSE_KEY)
+
+
+def stops_of(first: Mapping[str, Any]) -> dict[str, int]:
+    """The runs of a tree that were asked to stop, from the WorkItem of its first run."""
+    return _noted(first, STOP_KEY)
+
+
+def _noted(first: Mapping[str, Any], key: str) -> dict[str, int]:
+    kept = (first.get("metadata") or {}).get(key)
     if not isinstance(kept, Mapping):
         return {}
     return {str(item): since for item, since in kept.items() if type(since) is int}
@@ -565,22 +576,18 @@ def paused_at(first: Mapping[str, Any], item_id: str = "") -> int | None:
     return pauses_of(first).get(item_id or str(first.get("work_item_id") or ""))
 
 
-def _with_pause(
-    first: Mapping[str, Any], item_id: str, paused: bool
+def _with_note(
+    first: Mapping[str, Any], key: str, item_id: str, noted: bool
 ) -> dict[str, Any] | None:
-    """The metadata with the pause set or cleared, or ``None`` when already so."""
-    pauses = pauses_of(first)
-    if (item_id in pauses) == paused:
+    """The metadata with the note set or cleared, or ``None`` when already so."""
+    notes = _noted(first, key)
+    if (item_id in notes) == noted:
         return None
-    if paused:
-        pauses[item_id] = _now_ms()
+    if noted:
+        notes[item_id] = _now_ms()
     else:
-        del pauses[item_id]
-    return {**(first.get("metadata") or {}), PAUSE_KEY: pauses}
-
-
-def _named_or_first(item_id: str, first_id: str) -> str:
-    return item_id or first_id
+        del notes[item_id]
+    return {**(first.get("metadata") or {}), key: notes}
 
 
 def write_pause(engine: Any, first_id: str, *, paused: bool, item_id: str = "") -> bool:
@@ -594,15 +601,30 @@ def write_pause(engine: Any, first_id: str, *, paused: bool, item_id: str = "") 
     ``False``. A pause means something only while the run is held; an item that goes back
     to ``ready`` for a retry keeps the record, so it is paused again once it is held.
     """
-    paused_item = _named_or_first(item_id, first_id)
+    return _write_note(engine, first_id, PAUSE_KEY, item_id or first_id, paused)
+
+
+def note_stop(engine: Any, first_id: str, *, item_id: str = "") -> bool:
+    """Note on the first run that a run of its tree was asked to stop; never taken back.
+
+    The engine tells a cancel only with the next renewal of the lease. A run reads the
+    record of the first run before each step anyway, so with the note a process that
+    works on it elsewhere learns of the stop there.
+    """
+    return _write_note(engine, first_id, STOP_KEY, item_id or first_id, True)
+
+
+def _write_note(
+    engine: Any, first_id: str, key: str, item_id: str, noted: bool
+) -> bool:
     for _ in range(_PAUSE_ATTEMPTS):
         first = get_work_item(engine, first_id)
         if first is None or first.get("status") not in ("leased", "running"):
             return False
-        metadata = _with_pause(first, paused_item, paused)
+        metadata = _with_note(first, key, item_id, noted)
         if metadata is None or cas_work_item_metadata(engine, first, metadata=metadata):
             return True
-    raise RuntimeError("the pause record changed under every attempt")
+    raise RuntimeError("the record of the first run changed under every attempt")
 
 
 def set_priority_bucket(engine: Any, item_id: str, *, bucket: int) -> bool:
@@ -624,11 +646,14 @@ def set_priority_bucket(engine: Any, item_id: str, *, bucket: int) -> bool:
 __all__ = [
     "SPEC_ROW",
     "PAUSE_KEY",
+    "STOP_KEY",
     "RUN_CLAIMS",
     "RUN_HOLD_SECONDS",
     "cas_work_item_metadata",
     "paused_at",
+    "note_stop",
     "pauses_of",
+    "stops_of",
     "write_pause",
     "list_work_items",
     "set_priority_bucket",

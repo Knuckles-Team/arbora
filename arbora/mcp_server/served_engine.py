@@ -472,6 +472,11 @@ class _TaskWorkItemEngine:
         return self._engine.graph_compute
 
     @property
+    def process_session_client(self) -> Callable[[], SessionRoutedClient]:
+        """The door's process in the caller's graph, for the records that it keeps."""
+        return self._engine.process_session_client
+
+    @property
     def work_items(self) -> _ScopedTaskWorkItems:
         """EG WorkItems: reads over the process-scoped view, writes under the caller."""
         graph = self._engine.work_item_graph

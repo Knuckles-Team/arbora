@@ -19,6 +19,7 @@ _TEXT: Mapping[str, str] = MappingProxyType(
     {
         "agent_check_unavailable": "The agent could not be checked, so it was not started. Try again later.",
         "arbora_may_not_ask": "Arbora is not allowed to ask {what}. This is a fault in arbora, please report it. Nothing was started.",
+        "agents_stopped": "All agents are stopped, by you or by an administrator, so none can start. agents.autonomy.state says by whom. Whoever stopped them can allow them again with agents.autonomy.lift.",
         "agent_not_found": "There is no agent with this name.",
         "agent_not_set_up": "This built-in agent is not set up in this workspace, so it can not run.",
         "agent_being_set_up": "Arbora is still setting up this built-in agent. Try again in a moment.",

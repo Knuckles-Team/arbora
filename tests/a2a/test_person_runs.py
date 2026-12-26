@@ -75,6 +75,10 @@ class Door:
             list_transitions=self.list_transitions,
         )
 
+    async def _send(self, method: str, params: Any, *_rest: Any, **_more: Any) -> Any:
+        """The engine holds no record of a stop of all agents."""
+        assert (method, params["namespace"]) == ("KvGet", "agents.stop")
+
     @property
     def work_items(self) -> Any:
         return self.person

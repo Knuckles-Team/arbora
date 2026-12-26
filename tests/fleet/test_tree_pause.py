@@ -221,7 +221,7 @@ async def test_a_pause_has_no_end_of_its_own_and_reminds_its_person_once(
     host = SimpleNamespace(tell=lambda *told: said.append(told))
     assert config.run_pause_max_s is None and config.run_pause_notice_s == 86_400
     pauses = RunPauses.of(lambda: SimpleNamespace(work_items=store), config, host)
-    pauses._poll_s = 0.01
+    pauses._poll_s, pauses.stops = 0.01, None
     run, *above = [_run(name) for name in ("deep", "left", "first")]
     held = asyncio.create_task(pauses.hold(run, above))
     assert await _waits(held)

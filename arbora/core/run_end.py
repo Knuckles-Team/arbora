@@ -13,6 +13,7 @@ from types import MappingProxyType
 from typing import Any, Literal
 
 __all__ = [
+    "CANCELLED",
     "RUN_END_STATES",
     "RUN_NOT_COMPLETED",
     "RunEnd",
@@ -25,6 +26,8 @@ __all__ = [
 EndState = Literal["succeeded", "failed", "cancelled"]
 
 
+#: The person who started the run asked to stop it, or stopped all agents.
+CANCELLED = "CANCELLED_BY_PERSON"
 #: The code of an operation whose run ended without a result.
 RUN_NOT_COMPLETED = "RUN_NOT_COMPLETED"
 

@@ -42,10 +42,11 @@ from arbora.run_pauses import RunPauses
 from arbora.security.people import directory_people
 
 from .agent_start import (
-    ROOT_KEY,
     AgentStartRefused,
     AgentStarts,
     admitted_definition,
+    root_of,
+    root_part,
 )
 from .agent_steps import child_task_id, graph_part, note_item
 from .engine_principal import PRINCIPAL_UNKNOWN, acting_context
@@ -60,6 +61,7 @@ from .run_lifecycle import (
 from .run_limit import RunLimit
 from .run_questions import open_questions
 from .run_session import run_seconds
+from .run_stop import stop_anywhere
 from .task_projection import (
     _STATE_MAP,
     TASK_PREFIX,
@@ -248,14 +250,6 @@ def _refuse_submission(refused: Any) -> None:
         ) from refused
     if refused.code in _START_REASONS:
         raise AgentStartRefused(_START_REASONS[refused.code]) from refused
-
-
-def _root_part() -> dict[str, str]:
-    """The first run above a run that starts now; nothing when a person starts it."""
-    from arbora.agent_runs import root_run
-
-    root = root_run()
-    return {ROOT_KEY: root} if root else {}
 
 
 class WorkItemA2AAuthority:
@@ -543,7 +537,7 @@ class WorkItemA2AAuthority:
 
         protocol = native_stream_protocol()
         return {
-            **_root_part(),
+            **root_part(),
             # Only the grant the verified admission bound; never message text.
             **work_item_grant_metadata(),
             **(
@@ -1447,14 +1441,17 @@ class WorkItemA2AAuthority:
             raise A2ATaskNotCancelable("A2A task is not cancelable")
         return outcome
 
-    async def _stop_working(self, item_id: str, task_id: str) -> A2ATask:
+    async def _stop_working(self, engine: Any, held: Any, task_id: str) -> A2ATask:
         """Stop a run that a worker holds; the answer says when it has not ended yet.
 
-        The engine noted the request. The run of this process is told at once, and the
-        answer waits a short time for its end. A worker in another process stops with its
-        next renewal, so the task then reads ``stopRequested`` and still ``working``.
+        The run of this process is told at once, and the answer waits a short time for its
+        end. A worker in another process stops before its next step, so the task then reads
+        ``stopRequested`` and still ``working``.
         """
-        await self.runs.stops.stop(item_id, wait_s=_STOP_WAIT_SECONDS)
+        root_id = self._work_item_id(root_of(held, task_id))
+        await stop_anywhere(
+            self.runs.stops, engine, held, root_id, wait_s=_STOP_WAIT_SECONDS
+        )
         item = await asyncio.to_thread(self._authorized_item, task_id, OWN_WORK_SCOPE)
         if item is None:
             raise A2ATaskNotCancelable("A2A task is not cancelable")
@@ -1481,7 +1478,7 @@ class WorkItemA2AAuthority:
         outcome = await self._request_cancel(work_engine, item_id)
         self._origins.revoke(cancellation_session, run_id)
         if outcome == "in_flight":
-            return await self._stop_working(item_id, task_id)
+            return await self._stop_working(work_engine, item, task_id)
         await self.runs._publish(
             item_id,
             None,

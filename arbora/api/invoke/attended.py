@@ -44,6 +44,8 @@ _DIRECT = frozenset({CALLED_TOOL_OPERATION, "secrets.sync"})
 PERSON_ASKS: Mapping[str, tuple[str, str] | None] = MappingProxyType(
     {
         "agents.run": None,
+        # A stop of all agents only ends work, and it must not wait for a second word.
+        "agents.autonomy.stop": None,
         # It finds the caller's own runs only.
         "agents.tasks.cancel": None,
         "memory.write": ("scope", "principal"),

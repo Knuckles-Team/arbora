@@ -256,7 +256,9 @@ class RunLifecycle:
         self._get_held_output_source = held_output_source
         self._get_hosted_invocation = hosted_invocation
         self.outputs = outputs
-        self.stops = RunStops()
+        #: The stop of all agents (ARBORA-OPS-R022.2.36), asked here and at each start.
+        self.stops = RunStops(getattr(pauses, "stops", None))
+        agents.use_stops(self.stops.everywhere)
         self._get_push = push
         self._get_task_plan_config = task_plan_config
         #: The one check of an agent before its model is called.
@@ -764,7 +766,7 @@ class RunLifecycle:
         """Run the agent under a lease already held and commit its outcome."""
         from .run_worker import worker_of
 
-        with self.stops.working(item_id, worker_of(claim)) as stop:
+        with self.stops.working(item_id, worker_of(claim), session) as stop:
             return await self._work(
                 work_engine,
                 claim,
@@ -973,7 +975,7 @@ class RunLifecycle:
         from .run_worker import RunWorkerRefused
 
         try:
-            async with stop.stoppable():
+            async with stop.stoppable(), self.stops.watched(stop):
                 return await self._kept_attempt(
                     worker, work_engine, claim, observer, **run
                 )

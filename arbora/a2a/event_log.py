@@ -15,7 +15,6 @@ Every payload passes the one output redactor before it is written
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import time
 from collections.abc import Callable, Mapping
@@ -25,6 +24,7 @@ from typing import Any, Protocol
 from weakref import WeakValueDictionary
 
 from arbora.api.invoke.screening import redact_result, screen_settings
+from arbora.core.process_kv import ProcessKv
 from arbora.core.settings import RuntimeConfig
 
 __all__ = [
@@ -132,57 +132,21 @@ class A2AEventStore(Protocol):
     ) -> bool: ...
 
 
-class EngineKvEventStore:
-    """``A2AEventStore`` over the engine ``KvGet`` and ``KvCas`` methods.
+class EngineKvEventStore(ProcessKv):
+    """``A2AEventStore`` in the records of arbora's process.
 
-    The engine keeps a record private to its writer. Arbora's process writes and reads
-    all of them; a reader gets here only with an item that the authority found to be its
-    own.
+    A reader gets here only with an item that the authority found to be its own.
     """
 
     def __init__(self, engine_provider: Callable[[], Any]) -> None:
-        self._engine_provider = engine_provider
+        super().__init__(engine_provider, EVENT_NAMESPACE)
 
-    async def _send(
-        self, method: str, params: dict[str, Any], key: str | None = None
-    ) -> Any:
-        engine = self._engine_provider()
-        if engine is None:
-            raise RuntimeError("Arbora event authority is unavailable")
-        routed = getattr(
-            engine, "process_session_client", getattr(engine, "_session_client", None)
-        )
-        client = routed() if callable(routed) else engine
-        result = await client._send(method, params, None, idempotency_key=key)
-        return getattr(result, "payload", result)
+    def _write_key(self, key: str, expected_version: int, raw: bytes) -> str:
+        """The key names the version that it replaces, so one record follows it.
 
-    async def get(self, key: str) -> tuple[dict[str, Any], int] | None:
-        entry = await self._send(
-            "KvGet", {"namespace": EVENT_NAMESPACE, "key": key, "shared": False}
-        )
-        if not isinstance(entry, Mapping) or "value" not in entry:
-            return None
-        value = json.loads(bytes(entry["value"]))
-        return value, int(entry.get("version", 0))
-
-    async def cas(
-        self, key: str, expected_version: int, record: dict[str, Any]
-    ) -> bool:
-        raw = json.dumps(record, sort_keys=True, separators=(",", ":")).encode()
-        receipt = await self._send(
-            "KvCas",
-            {
-                "namespace": EVENT_NAMESPACE,
-                "key": key,
-                "shared": False,
-                "expected_version": expected_version,
-                "new": raw,
-            },
-            # The key names the version that it replaces, so one record follows it. A second
-            # one with other words is refused by name, and nobody acts on it twice.
-            f"a2a-event:{key}:{expected_version}:{len(raw)}",
-        )
-        return bool(isinstance(receipt, Mapping) and receipt.get("swapped"))
+        A second one with other words is refused by name, and nobody acts on it twice.
+        """
+        return f"a2a-event:{key}:{expected_version}:{len(raw)}"
 
 
 #: The hand-off state each A2A task state reports to the observer log (ARBORA-OPS-R960.10).

@@ -20,7 +20,7 @@ from functools import partial
 from types import MappingProxyType
 from typing import Any, NoReturn
 
-from arbora.core.run_end import RunEnd
+from arbora.core.run_end import CANCELLED, RunEnd
 
 from .event_log import EVENT_SEQ_KEY, FAILURE_KEY
 from .run_delegation import DELEGATION_ENDED
@@ -56,8 +56,6 @@ TAKEN_OVER = "RUN_TAKEN_OVER"
 INTERRUPTED = "RUN_INTERRUPTED"
 #: The agent of a step was interrupted, or its end is not on the record.
 RESULT_NOT_KNOWN = "RESULT_NOT_KNOWN"
-#: The person who started the run asked to stop it.
-CANCELLED = "CANCELLED_BY_PERSON"
 _NOT_FOUND = "RUN_NOT_FOUND"
 _PROTECTED = "RUN_RECORD_PROTECTED"
 

@@ -16,7 +16,9 @@ operator sets ``ARBORA_RUN_PAUSE_MAX_S``: then each held run ends after it with 
 ``PAUSED_TOO_LONG``. After ``ARBORA_RUN_PAUSE_NOTICE_S`` the person is reminded once. After
 the pause the caller checks the right and the delegation of the run and of every run above
 it, so what ended meanwhile refuses to go on. A stop cancels the work of the run, and so
-it ends a pause at once.
+it ends a pause at once. The same read shows a stop that was asked for in another process
+(ARBORA-CAPACITY-R756.5), and the stop of all agents (``arbora.agent_stop``) is asked here
+too: a run that was stopped begins nothing.
 
 A read that fails is retried ``READ_ATTEMPTS`` times; a run nobody paused then goes on to
 that check, but a run last read as paused keeps holding while the read fails, never
@@ -31,12 +33,13 @@ import logging
 import math
 import time
 from collections.abc import Callable, Mapping, Sequence
-from typing import Any
+from typing import Any, NoReturn
 
 from medulla.client import EngineResponseError
 
 from arbora import work_items
-from arbora.core.run_end import RunEnd, RunEnded
+from arbora.agent_stop import AgentStops
+from arbora.core.run_end import CANCELLED, RunEnd, RunEnded
 from arbora.core.settings import RuntimeConfig
 from arbora.core.tool_work import only_waits
 from arbora.core.work_item_errors import WorkItemBackendUnavailable
@@ -47,6 +50,7 @@ __all__ = [
     "PausedRunEnded",
     "PausedTooLong",
     "RunPauses",
+    "RunStopped",
 ]
 
 #: How often a held run re-reads its pause record and renews its lease.
@@ -73,6 +77,14 @@ class PausedRunEnded(RuntimeError):
     """The run ended, or lost its claim, while it was paused."""
 
 
+class RunStopped(RunEnded):
+    """A run without a worker of its own was stopped."""
+
+    @classmethod
+    def of(cls, run_id: str) -> RunStopped:
+        return cls(RunEnd.RUN_CANCELLED, detail=f"run {run_id} was stopped")
+
+
 class PausedTooLong(RunEnded):
     """Nobody resumed the run within the time that the operator allows."""
 
@@ -80,6 +92,20 @@ class PausedTooLong(RunEnded):
     def after(cls, run_id: str, seconds: float) -> PausedTooLong:
         detail = f"run {run_id} was paused for {seconds:g} s"
         return cls(RunEnd.PAUSED_TOO_LONG, detail=detail)
+
+
+def _stop(run: Any) -> NoReturn:
+    """End ``run`` as stopped; its worker keeps the reason for every later effect."""
+    worker = getattr(run, "worker", None)
+    if worker is not None:
+        worker.refuse(CANCELLED)
+    raise RunStopped.of(run.run_id)
+
+
+def _require_not_stopped(run: Any, record: Mapping[str, Any], line: list[str]) -> None:
+    """End ``run`` when it, or a run above it, was asked to stop on the ``record``."""
+    if not work_items.stops_of(record).keys().isdisjoint(line):
+        _stop(run)
 
 
 def _lease_engine(run: Any, engine: Any) -> Any:
@@ -99,7 +125,10 @@ class RunPauses:
         notice_s: float = math.inf,
         emit: Callable[[dict[str, Any]], None] = _told_nobody,
         tell: Callable[[str, str], None] = _reaches_nobody,
+        stops: AgentStops | None = None,
     ) -> None:
+        #: The stop of all agents; the host always has one.
+        self.stops = stops
         self._engine_of, self._poll_s, self._max_s = engine_of, poll_s, max_s
         self._notice_s, self._emit, self._tell = notice_s, emit, tell
         #: The pauses whose person was reminded, by the paused run and its beginning.
@@ -118,6 +147,7 @@ class RunPauses:
             notice_s=config.run_pause_notice_s,
             emit=getattr(host, "emit", _told_nobody),
             tell=getattr(host, "tell", _reaches_nobody),
+            stops=AgentStops(engine_of),
         )
 
     async def hold(self, run: Any, above: Sequence[Any] = ()) -> None:
@@ -140,6 +170,7 @@ class RunPauses:
 
         Raises ``PausedRunEnded`` when the run is no longer held or the renewal is refused.
         """
+        await self._require_allowed(run)
         first = above[-1] if above else run
         item = await self._read(engine, first)
         if item is _UNREADABLE:
@@ -150,6 +181,11 @@ class RunPauses:
         self._require_time(run, since)
         await self._remind(run, first, since)
         return await self._renewed(engine, run)
+
+    async def _require_allowed(self, run: Any) -> None:
+        """End a run whose person, or an administrator, stopped all agents."""
+        if self.stops is not None and await self.stops.stopped(run.session):
+            _stop(run)
 
     def _held_since(
         self,
@@ -165,6 +201,7 @@ class RunPauses:
             raise PausedRunEnded(f"run {first.run_id} ended while paused")
         pauses = work_items.pauses_of(record)
         line = [str(one.work_item_id) for one in (run, *above)]
+        _require_not_stopped(run, record, line)
         since = min((pauses[one] for one in line if one in pauses), default=None)
         self._note(run, [one for one in line if one in pauses])
         return since
