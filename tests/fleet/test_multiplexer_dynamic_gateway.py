@@ -8,6 +8,7 @@ the knowledge-graph are mocked so these run with no processes or live engine.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import time
@@ -1687,6 +1688,57 @@ def test_require_fleet_capability_allows_stdio_caller_with_exact_scope():
     )
     with use_actor(actor):
         require_fleet_capability("discover")  # must not raise
+
+
+def _over_http(monkeypatch: pytest.MonkeyPatch, scopes: tuple[str, ...]) -> Any:
+    _mock_authenticated_http_caller(monkeypatch, scopes=scopes)
+    return contextlib.nullcontext()
+
+
+def _over_stdio(_monkeypatch: pytest.MonkeyPatch, scopes: tuple[str, ...]) -> Any:
+    from arbora.security.actor_context import ActorContext, use_actor
+
+    return use_actor(
+        ActorContext(
+            actor_id="stdio-caller",
+            roles=scopes,
+            tenant_id="test-tenant",
+            authenticated=True,
+            used_by=SessionUse.REQUEST,
+        )
+    )
+
+
+_TRANSPORTS = pytest.mark.parametrize("caller", [_over_http, _over_stdio])
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R022")
+@_TRANSPORTS
+@pytest.mark.parametrize("kind", ["discover", "delegate"])
+@pytest.mark.parametrize(
+    "held",
+    [("admin",), ("kg:admin",), ("mcp:admin",), ("admin", "kg:admin", "mcp:admin")],
+    ids="+".join,
+)
+def test_no_administrative_right_replaces_a_fleet_right_on_any_transport(
+    monkeypatch: pytest.MonkeyPatch, caller: Any, kind: str, held: tuple[str, ...]
+) -> None:
+    """``kg:admin`` administers the whole engine cluster, and it is no fleet right."""
+    refused = pytest.raises(ToolError, match=f"MCP fleet {kind} capability required")
+    with caller(monkeypatch, held), refused as error:
+        require_fleet_capability(kind)
+    # Both transports name the same missing right, so neither has a check of its own.
+    assert f"Missing: mcp:{kind}." in str(error.value)
+
+
+@pytest.mark.spec("ARBORA-IDENTITY-R022")
+@_TRANSPORTS
+@pytest.mark.parametrize("kind", ["discover", "delegate"])
+def test_the_exact_fleet_right_is_enough_on_any_transport(
+    monkeypatch: pytest.MonkeyPatch, caller: Any, kind: str
+) -> None:
+    with caller(monkeypatch, (f"mcp:{kind}",)):
+        require_fleet_capability(kind)
 
 
 @pytest.mark.spec("ARBORA-FLEET-R035")

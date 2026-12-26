@@ -61,7 +61,7 @@
 - [x] T9714 [US1] ARBORA-CAPACITY-R756.5 A stop reaches a run in another process before its next step. Bound to tests/fleet/test_agent_stop.py::test_a_stop_from_another_process_is_seen_before_the_next_step. Size: S, 1 PR, 4 hours.
 - [x] T9719 [US1] ARBORA-CAPACITY-R756.6 An administrator stops, pauses and resumes the run of another person. Bound to tests/scenarios/test_agent_graph_real_boot.py::test_people_control_runs_of_another_process_and_only_their_own. Size: S, 1 PR, 4 hours.
 - [ ] T9727 [US1] ARBORA-CAPACITY-R756.7 An administrator sees the running agents of everybody. Bound to tests/fleet/test_running_agents_read.py::test_an_administrator_lists_the_agents_of_everybody. Size: S, 1 PR, 4 hours.
-- [ ] T038 [US1] ARBORA-CAPACITY-R750.757 Make each admission one machine with a guard on the endpoint limit and an exact release. Size: M, 1 PR, 4 hours.
+- [x] T038 [US1] ARBORA-CAPACITY-R750.757 Make each admission one machine with a guard on the endpoint limit and an exact release. Size: M, 1 PR, 4 hours.
 - [ ] T9006 [US1] ARBORA-CAPACITY-R757 The model registry holds remote tensor endpoints with their capacity bounds.
   - Files: `arbora/api/ops/models.py`, new: `arbora/models/tensor_endpoints.py`, `arbora/api/errors.py`, new: `tests/api/test_model_endpoint_registry.py`.
   - Types: `TensorEndpoint` (frozen model: `name: str`, `url: AnyHttpUrl`, `artifact_digest: str`, `max_concurrency: int`, `max_payload_bytes: int`, `latency_classes: list[Literal["control","interactive","bulk"]]`, `credential_ref: str`); `AdmitRequest` (`name`, `artifact_digest`, `payload_bytes`, `latency_class`, `deadline_ms: int`, `idempotency_key`); `AdmitReceipt` (`token: str`, `endpoint: str`, `expires_at_ms: int`).

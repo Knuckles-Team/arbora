@@ -67,8 +67,11 @@ async def test_a_question_about_tools_names_what_its_caller_sees() -> None:
 
 
 @pytest.mark.spec("ARBORA-FLEET-R086")
-async def test_a_caller_without_the_right_reads_nothing() -> None:
-    stranger = SimpleNamespace(effective_scopes=frozenset(), session=None)
+@pytest.mark.spec("ARBORA-IDENTITY-R022")
+@pytest.mark.parametrize("held", [(), ("admin", "kg:admin", "mcp:admin")])
+async def test_a_caller_without_the_right_reads_nothing(held: tuple[str, ...]) -> None:
+    """The rights of an administrator are no right to the catalog."""
+    stranger = SimpleNamespace(effective_scopes=frozenset(held), session=None)
     for read in (
         _served().server_groups(stranger, ["mail"]),
         _served().with_capability(stranger, "meeting_summary"),
