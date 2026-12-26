@@ -552,6 +552,8 @@ def _confirmation(
         include={
             "approved",
             "approved_by",
+            "readers",
+            "system",
             "proof_failed",
             "pack_release",
             "pack_digest",

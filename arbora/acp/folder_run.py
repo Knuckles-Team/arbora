@@ -14,7 +14,7 @@ from arbora.builtin_agents.catalog import FOLDER_TOOLS
 
 from .client_transport import ClientTransport
 from .effect_book import EffectBook
-from .outgoing import OutgoingCall, sending
+from .outgoing import OutgoingCall, Standing, never_stands, sending
 from .run_question import PersonsAnswer, RunQuestions
 
 __all__ = ["CODING_AGENT", "FolderNotes", "FolderRun", "folder_notes", "notes_card"]
@@ -85,13 +85,19 @@ class FolderRun:
     #: Whether the run has the tools of the folder only.
     alone: bool = False
     questions: RunQuestions | None = None
+    #: What a yes for the session covers, judged by the admission of the session.
+    standing: Standing = never_stands
 
     def sending(
-        self, call: Mapping[str, Any], why: str
+        self, call: Mapping[str, Any], reason: tuple[str, str]
     ) -> AbstractAsyncContextManager[bool]:
-        """Whether the person lets this call leave, exactly as they read it."""
-        out = OutgoingCall(call, why)
-        return sending(self.session, self.person, self.book, out)
+        """Whether the person lets this call leave, exactly as they read it.
+
+        ``reason`` says why they read it, and the connector whose reads a yes for the
+        session can cover, or nothing.
+        """
+        out = OutgoingCall(call, *reason)
+        return sending(self.session, self.person, self.book, out, self.standing)
 
     async def show_question(self, approval_id: str, call: Mapping[str, Any]) -> None:
         """A call of the run waits for the person, who is in this session."""

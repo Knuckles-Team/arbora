@@ -191,6 +191,24 @@ also when that person is an administrator and another administrator asks; for a 
 is `idm:<role>`, `group:<id>` or `usr:<id>`; `everybody` alone opens the server to everybody
 who signs in. The answer gives the calls that send the older records again.
 
+## Whose system a server works at
+
+A read sends words away too, for example the words of a search. So each server has a mark:
+`own`, `outside` or `unknown`. `fleet.servers` shows it under `system`, with the reason.
+
+- `own`: the connector works only with an address or an account of yours, so your data is
+  there already. A read there asks nobody.
+- `outside`: the connector declares that it searches or reads the open web.
+- `unknown`: nothing says it. Arbora treats it as an outside system.
+
+In a coding session, a read at an outside system asks the person first. They can allow the
+reads at this one connector until the session ends. A call that names an address asks each
+time, at an own system too.
+
+`fleet.server.set_system` sets another mark, with the scope `fleet:control`. `replaces` is
+the mark of now, and `declared` takes back what you set. The mark ends when the server gets
+another address.
+
 ## Register a server on a running arbora
 
 `fleet.server.register` adds a server, and `fleet.server.update` changes one. Both need

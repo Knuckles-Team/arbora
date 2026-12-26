@@ -15,13 +15,14 @@ import pytest
 from tests import test_real_boot as boot
 from tests.access.test_approval_decision_real_engine import (
     AGENT,
+    COLLEAGUE,
     OWNER,
     Runtime,
     _prepare,
     enter_people,
 )
 from tests.acp._steered_coder import coder_model
-from tests.test_real_boot_governance import PERSON_ROLES, Door
+from tests.test_real_boot_governance import PERSON_ROLES, Door, carried_out
 
 ANN, BOB = OWNER, AGENT
 _CONNECTOR = ("_boot_open_connector.py", *boot.FIXTURES[0][1:])
@@ -61,6 +62,19 @@ class SignedIn:
         assert answer.status_code == 200 or "retry_after_s" in answer.text, answer.text
         return bool(answer.status_code == 200)
 
+    def set_system(self, system: str) -> None:
+        """An administrator says whose system the connector works at."""
+        roles = (*PERSON_ROLES, "fleet:control")
+        door = Door(self.stack, lambda: str(self.issuer.token(ANN, roles=roles)))
+        rows = door.answer("fleet.servers", {})["value"]["servers"]
+        (row,) = [row for row in rows if row["name"] == boot.CONNECTOR]
+        now = row["system"]["mark"]
+        if now == system:
+            return
+        params = {"name": boot.CONNECTOR, "system": system, "replaces": now}
+        done = carried_out(door, "fleet.server.set_system", params)
+        assert done.status_code == 200, f"{done.text}\n{self.stack['logs']()}"
+
     def left(self) -> str:
         """Everything that left through the connector."""
         return str(self.call(ANN, "left")["result"])
@@ -73,7 +87,9 @@ def signed_in_door(root: Path, **config: str) -> Iterator[SignedIn]:
     def two_people(value: dict[str, Any]) -> None:
         held["issuer"], runtime = value["issuer"], Runtime(value)
         asyncio.run(_prepare(runtime, value["signer_key"]))
-        asyncio.run(enter_people(runtime, ANN, BOB))
+        # A token without this right narrows it away again.
+        rights = (*COLLEAGUE, "fleet:control")
+        asyncio.run(enter_people(runtime, ANN, BOB, rights=rights))
 
     port = boot._free_port()
     model = {"id": "boot-model", "api_key_env": "ARBORA_BOOT_MODEL_KEY"}

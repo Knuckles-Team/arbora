@@ -192,6 +192,9 @@ class ServerRegistration(_Closed):
     #: Who may read the records of this server's sources, as somebody set it. Empty: the
     #: default holds (ARBORA-OPS-R020.6.11).
     readers: tuple[str, ...] = ()
+    #: Whose system it works at, as an administrator set it for this address. Empty: the
+    #: declaration of the connector says it (ARBORA-FLEET-R101.58).
+    system: Literal["", "own", "outside"] = ""
     #: Why the release of this connector does not fit, as the last check at this address
     #: found (ARBORA-FLEET-R101.42). No process serves it until a new check or a person
     #: ends that.
@@ -373,6 +376,8 @@ class ServerRegistryView:
         self.proven_packages: dict[str, str] = {}
         #: The recorded servers of the fleet file that it names no longer.
         self.gone: frozenset[str] = frozenset()
+        #: What the connectors declare, for the marks that come from it (R101.58).
+        self.declarations: Any = None
 
     def replace(self, registrations: tuple[ServerRegistration, ...]) -> None:
         with self._lock:
@@ -577,12 +582,7 @@ class ServerRegistry:
             raise RegistryRefused("REGISTRATION_INVALID", str(exc)[:200]) from exc
         _check_references(candidate, self._config)
         _check_moved(candidate, current, self._config)
-        if candidate.endpoint_fields() != current.endpoint_fields() and (
-            current.kind == "external"
-        ):
-            candidate = candidate.model_copy(
-                update={"kind": "pending", "approved": {}, "effects": {}}
-            )
+        candidate = _without_old_words(candidate, current)
         nxt = candidate.model_copy(
             update={"revision": current.revision + 1, "origin": "operator"}
         )
@@ -614,17 +614,22 @@ class ServerRegistry:
 
         ``revision`` is the record whose owner and readers the caller checked.
         """
-        current = self._at(name, revision)
-        # Validated again: ``model_copy`` checks nothing.
-        nxt = ServerRegistration.model_validate(
-            {
-                **current.model_dump(),
-                "readers": readers,
-                "revision": current.revision + 1,
-            }
-        )
+        return self._set("readers", readers, self._at(name, revision), actor)
+
+    def set_system(
+        self, name: str, system: str, *, revision: int, actor: str
+    ) -> ServerRegistration:
+        """Change only whose system the server works at (ARBORA-FLEET-R101.58)."""
+        return self._set("system", system, self._at(name, revision), actor)
+
+    def _set(
+        self, field: str, value: Any, current: ServerRegistration, actor: str
+    ) -> ServerRegistration:
+        """Write one field of a record. Validated again: ``model_copy`` checks nothing."""
+        changed = {field: value, "revision": current.revision + 1}
+        nxt = ServerRegistration.model_validate({**current.model_dump(), **changed})
         self._swap(current, nxt, actor)
-        return self._finish("readers", nxt, actor)
+        return self._finish(field, nxt, actor)
 
     def admit_external(
         self,
@@ -854,6 +859,18 @@ def _check_references(registration: ServerRegistration, config: RuntimeConfig) -
     values = (registration.auth.secret_ref, *registration.env.values())
     if any(names_own_secret(value, config) for value in values if value):
         raise RegistryRefused("REGISTRATION_INVALID", "a secret of arbora itself")
+
+
+def _without_old_words(
+    changed: ServerRegistration, current: ServerRegistration
+) -> ServerRegistration:
+    """What a person said about a server counts for its address, not for the next one."""
+    if changed.endpoint_fields() == current.endpoint_fields():
+        return changed
+    void: dict[str, Any] = {"system": ""}
+    if current.kind == "external":
+        void |= {"kind": "pending", "approved": {}, "effects": {}}
+    return changed.model_copy(update=void)
 
 
 def _check_moved(

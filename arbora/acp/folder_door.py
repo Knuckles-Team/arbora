@@ -13,10 +13,12 @@ import acp
 from arbora.agent_runs import begin_run_effect
 
 from .client_transport import ClientTransport
+from .coding_session import EffectDecision
 from .effect_book import EffectBook, engine_keep
 from .folder_run import CODING_AGENT, FolderRun, folder_notes, notes_card
 from .folder_sessions import CallerSessions, FolderSessions, Holders
 from .limits import AcpLimits, folder_only
+from .outgoing import Standing
 from .run_question import Ask, RunQuestions
 from .run_updates import RunUpdates
 from .stored_sessions import StoredSessions
@@ -32,6 +34,16 @@ async def _free(agent: HostedACPAgent, session_id: str) -> None:
     """Refuse a turn while a run of the session works somewhere."""
     if agent.stored is not None:
         await agent.stored.free(session_id)
+
+
+def _standing(agent: HostedACPAgent, session_id: str) -> Standing:
+    """What a yes for this session covers, as long as the session is there."""
+
+    def decided(name: str, answer: str | None) -> EffectDecision:
+        session = agent._session(session_id)
+        return agent._admission.by_standing(session.admission, name, answer)
+
+    return decided
 
 
 class FolderDoor:
@@ -91,6 +103,7 @@ class FolderDoor:
             limits=limits.tools,
             notes=notes.said(limits.notes_bytes) if notes else "",
             questions=RunQuestions(session_id, agent, ask, copy_context()),
+            standing=_standing(agent, session_id),
             alone=folder_only() or agent.folder_only(session_id),
         )
         return Turn(text, updates.observe, session_id, CODING_AGENT, side)

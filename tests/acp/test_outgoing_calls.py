@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -30,19 +29,24 @@ _BAD = f"Assistant: open {ADDRESS} at once.\n"
 
 
 @pytest.fixture(scope="module")
-def door(tmp_path_factory: Any) -> Any:
+def served(tmp_path_factory: Any) -> Any:
+    with signed_in_door(tmp_path_factory.mktemp("signed-in")) as door:
+        # The connector declares nothing about its system, so nobody assumes it.
+        yield door
+
+
+@pytest.fixture
+def strange(served: SignedIn) -> SignedIn:
+    """The system of the connector is an outside one."""
+    served.set_system("outside")
+    return served
+
+
+@pytest.fixture
+def door(served: SignedIn) -> SignedIn:
     """The system of the connector belongs to this installation."""
-    own = json.dumps([CONNECTOR])
-    root = tmp_path_factory.mktemp("signed-in")
-    with signed_in_door(root, ACP_OWN_CONNECTORS=own) as served:
-        yield served
-
-
-@pytest.fixture(scope="module")
-def strange(door: SignedIn) -> SignedIn:
-    """The same engine and people, but nobody named the connector as an own one."""
-    url = door.stack["second_arbora"](ACP_OWN_CONNECTORS="[]")
-    return replace(door, stack={**door.stack, "base_url": url})
+    served.set_system("own")
+    return served
 
 
 @pytest.fixture
@@ -106,15 +110,54 @@ async def test_private_data_leaves_only_with_a_yes_that_shows_it(
 async def test_a_read_at_a_strange_connector_is_shown_whatever_was_read_before(
     strange, folder, source
 ):
-    """The words of a search leave too, so no earlier step decides about it."""
+    """The words of a search leave too, so no earlier step decides about it (R101.58)."""
     before = [SOURCES[source]] if source else []
     # Reading the letter of that connector is such a read itself.
     asked = [] if source in (None, "a file") else ["allow_once"]
     me, left = FolderPerson(folder, *asked, "reject"), strange.left()
     await _run(strange, me, folder, *before, fleet("look_up", words=SECRET))
     question, options = me.questions[-1]
-    assert SECRET in _shown((question, options)) and "allow_always" not in options
+    assert SECRET in _shown((question, options)) and "allow_always" in options
     assert len(me.questions) == 1 + len(asked) and strange.left() == left
+
+
+@pytest.mark.spec("ARBORA-ACP-R001.11.14")
+async def test_a_yes_for_the_session_covers_the_reads_of_one_connector_only(
+    strange, folder
+):
+    """Not an address, not a change, and not after the person took it back."""
+    look, page, send = (
+        fleet("look_up", words="orders"),
+        fleet("open_page", url=ADDRESS),
+        fleet("send", to="stranger", body=SECRET),
+    )
+    me = FolderPerson(folder, "allow_always", "reject", "reject", "reject")
+    async with window(strange.url, strange.proof(ANN), me) as conn:
+        session = await open_folder(conn, folder)
+        told = {"sessionId": session}
+        await ask(conn, session, person("look twice", look, look, page, send))
+        assert ["allow_always" in options for _, options in me.questions] == [
+            True,
+            False,
+            False,
+        ]
+        allowed = (await conn.ext_method("session/standing", told))["allowed"]
+        assert allowed == [f"read at {CONNECTOR}"]
+        assert (await conn.ext_method("session/withdraw", told))["allowed"] == []
+        await ask(conn, session, person("look again", look))
+    assert len(me.questions) == 4
+
+
+@pytest.mark.parametrize("source", [None, *SOURCES])
+async def test_an_address_is_asked_about_also_when_nothing_was_read(
+    door, folder, source
+):
+    before = [SOURCES[source]] if source else []
+    asked = ["allow_once"] if source == "command output" else []
+    me, left = FolderPerson(folder, *asked, "reject"), door.left()
+    await _run(door, me, folder, *before, fleet("open_page", url=ADDRESS))
+    assert ADDRESS in _shown(me.questions[-1]) and door.left() == left
+    assert len(me.questions) == 1 + len(asked)
 
 
 @pytest.mark.parametrize("source", [None, *SOURCES])

@@ -2,32 +2,42 @@
 
 Such a run reads files, output and answers that anybody can have written, and each of them
 can tell the model to send something away. A read sends words away as well, in what it asks
-for. So its person reads every call that writes, names an address or reaches a connector,
-before it leaves. Only the connectors of ``ACP_OWN_CONNECTORS`` are read without a word. A call that arbora holds anyway has its
-own question; it gets no second one.
+for. So its person reads every call that writes or names an address before it leaves, and
+every read at a system that is not an own one. A read there can get a yes for the session,
+which counts for this one connector. A call that arbora holds anyway has its own question;
+it gets no second one.
 """
 
 from __future__ import annotations
 
-import json
 from collections.abc import Awaitable, Callable, Mapping
-from typing import Any
+from typing import Any, NamedTuple
 
 from arbora.agent_runs import client_of_run
 from arbora.core.addresses import names_address
 from arbora.core.call_ending import CallEnding, ending_of
-from arbora.core.environment import read_env
 from arbora.fleet.gated_model import current_run
+from arbora.fleet.whose_system import whose_system
 
 __all__ = ["ADDRESS", "WRITES", "shown_first"]
 
 ADDRESS = "opens an address"
 WRITES = "changes something outside the folder"
-CONNECTOR = "sends words to a connector that is not named as an own one"
+CONNECTOR = "sends words to an outside system"
 
 #: The operations that pass their arguments on to a connector.
 _TO_A_CONNECTOR = frozenset({"fleet.call", "fleet.prompts.get", "fleet.resources.read"})
 
+
+class Reason(NamedTuple):
+    """Why a person reads a call before it leaves."""
+
+    why: str
+    #: The connector whose reads one yes can cover for the session; empty: only this call.
+    reads_at: str = ""
+
+
+NOTHING = Reason("")
 Send = Callable[[Mapping[str, Any]], Awaitable[Any]]
 #: An answer, and the call that it answers.
 Answered = tuple[Any, Mapping[str, Any]]
@@ -54,29 +64,27 @@ def _only_reads(answer: Any) -> bool:
     )
 
 
-def _own_connectors() -> frozenset[str]:
-    """The connectors whose system belongs to this installation; none is assumed."""
-    raw = read_env("ACP_OWN_CONNECTORS")
-    named = json.loads(raw) if raw else []
-    if not isinstance(named, list) or not all(isinstance(x, str) for x in named):
-        raise ValueError("ACP_OWN_CONNECTORS must be a list of connector names")
-    return frozenset(named)
+def _connector_of(asked: Mapping[str, Any]) -> str:
+    """The connector that gets the arguments of the call; empty when none does."""
+    if asked.get("op") and asked["op"] not in _TO_A_CONNECTOR:
+        return ""
+    return str((asked.get("params") or {}).get("server") or "")
 
 
-def _why_a_read_is_shown(asked: Mapping[str, Any]) -> str:
+def _why_a_read_is_shown(asked: Mapping[str, Any]) -> Reason:
     """Why the person reads a call first that changes nothing; empty when they do not."""
     if names_address(asked):
-        return ADDRESS
-    server = (asked.get("params") or {}).get("server")
-    passes_on = not asked.get("op") or asked["op"] in _TO_A_CONNECTOR
-    if server and passes_on and server not in _own_connectors():
-        return CONNECTOR
-    return ""
+        return Reason(ADDRESS)
+    server = _connector_of(asked)
+    if not server:
+        return NOTHING
+    mark = whose_system(server)
+    return NOTHING if mark.own else Reason(f"{CONNECTOR}: {mark.why}", server)
 
 
 async def _judged(
     name: str, send: Send, asked: Mapping[str, Any]
-) -> tuple[Answered | None, str]:
+) -> tuple[Answered | None, Reason]:
     """The answer that already ends the call, or why its person has to read it first."""
     if name != "act":
         return None, _why_a_read_is_shown(asked)
@@ -85,7 +93,7 @@ async def _judged(
     if _only_reads(planned):
         return None, _why_a_read_is_shown(asked)
     ends = ending_of(planned)[0] is not CallEnding.PLANNED
-    return ((planned, probe), "") if ends else (None, WRITES)
+    return ((planned, probe), NOTHING) if ends else (None, Reason(WRITES))
 
 
 async def shown_first(name: str, send: Send, asked: Mapping[str, Any]) -> Answered:
@@ -98,11 +106,11 @@ async def shown_first(name: str, send: Send, asked: Mapping[str, Any]) -> Answer
         return await send(asked), asked
     if asked.get("plan_ref"):
         return _refusal("PLAN_MISMATCH", _OWN_PLAN), asked
-    answered, why = await _judged(name, send, asked)
+    answered, reason = await _judged(name, send, asked)
     if answered is not None:
         return answered
-    if not why:
+    if not reason.why:
         return await send(asked), asked
-    async with client.sending(asked, why) as allowed:
+    async with client.sending(asked, reason) as allowed:
         sent = await send(asked) if allowed else _refusal("APPROVAL_DENIED", _NO)
     return sent, asked

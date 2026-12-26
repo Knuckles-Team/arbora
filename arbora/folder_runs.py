@@ -50,7 +50,7 @@ class ClientSide(Protocol):
         """Show the person a call of the run that arbora holds for their decision."""
 
     def sending(
-        self, call: Mapping[str, Any], why: str
+        self, call: Mapping[str, Any], reason: tuple[str, str]
     ) -> AbstractAsyncContextManager[bool]:
         """Whether the person lets this call of the run leave; around the call itself."""
         ...

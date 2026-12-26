@@ -65,6 +65,7 @@ PERSONAL_OPERATIONS = frozenset(
         "fleet.server.register",
         "fleet.server.remove",
         "fleet.server.set_readers",
+        "fleet.server.set_system",
         "fleet.server.update",
         "fleet.servers.register",
         "fleet.servers.remove",
