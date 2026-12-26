@@ -7,7 +7,7 @@ assistant of the person, which is the default agent of arbora.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -15,7 +15,7 @@ from arbora.api.ops.registry_factory import get_registry
 from arbora.usecase.catalogue import CaseStep, UsecaseCase
 from tests.scenarios._use_case_fleet import pack_index, server_of
 
-__all__ = ["Part", "missing_names", "parts"]
+__all__ = ["Part", "missing_names", "parts", "split_by"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,6 +91,22 @@ def parts(case: UsecaseCase, packs: Path) -> list[Part]:
         for step in steps:
             del left[step.id]
     return found
+
+
+def as_one_question(case: UsecaseCase, packs: Path) -> list[Part]:
+    """The case as a person asks it: once, and nobody says which step comes when.
+
+    A case for one agent stays with it. Any other goes whole to the person's assistant.
+    """
+    found = parts(case, packs)
+    if len(found) == 1:
+        return found
+    return [Part(case, None, tuple(s for s in case.steps if s.kind != "input"))]
+
+
+def split_by(question_only: bool) -> Callable[[UsecaseCase, Path], list[Part]]:
+    """How a round asks its cases: each one whole, or in the parts of its agents."""
+    return as_one_question if question_only else parts
 
 
 def _reach(

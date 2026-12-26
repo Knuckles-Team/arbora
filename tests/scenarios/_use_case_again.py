@@ -23,7 +23,7 @@ from tests.scenarios._use_case_judge import (
     must_name,
 )
 from tests.scenarios._use_case_orders import changes_something
-from tests.scenarios._use_case_parts import parts
+from tests.scenarios._use_case_parts import split_by
 from tests.scenarios._use_case_report import file_digest
 from tests.scenarios._use_case_systems import Systems
 from tests.scenarios._use_case_targets import needs
@@ -58,7 +58,8 @@ def _ran(
     told: Mapping[str, Any], case: UsecaseCase, packs: Path, systems: Systems
 ) -> Ran:
     held = map(_asked, told["runs"][case.id])
-    done = list(zip(parts(case, packs), held, strict=True))
+    asked = split_by(told.get("question_only", False))(case, packs)
+    done = list(zip(asked, held, strict=True))
     values = must_name(case.id, systems)
     return Ran(case, done, needs(case.id, systems), values, told["told"][case.id])
 

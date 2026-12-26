@@ -67,7 +67,7 @@ from tests.scenarios._use_case_orders import (
     ordered,
     words,
 )
-from tests.scenarios._use_case_parts import Part, parts
+from tests.scenarios._use_case_parts import Part, split_by
 from tests.scenarios._use_case_places import Courtesy, OthersWait, counters
 from tests.scenarios._use_case_report import (
     JUDGED_BY,
@@ -99,6 +99,9 @@ pytestmark = [
 
 _PACKS = Path(os.environ.get("USE_CASE_PACKS", "."))
 _ROUNDS = int(os.environ.get("USE_CASE_ROUNDS", "1"))
+#: ``1`` asks each case once and in the words of a person, without the steps of the case.
+_BARE = os.environ.get("USE_CASE_BARE") == "1"
+_split = split_by(_BARE)
 _SERVER_LOG = "servers.log"
 _ENDED = {"done", "open_questions", "needs_check", "failed"}
 _PART_LIMIT_S = 1500.0
@@ -289,13 +292,17 @@ def _work(
     return held, context
 
 
+def _its_steps(part: Part, before: list[str]) -> str:
+    """What this part is about, when the case is asked in parts."""
+    if _BARE or (part.template is not None and not before):
+        return ""
+    return f"Your part now: {'; '.join(step.label for step in part.steps)}."
+
+
 def _spoken(part: Part, own: str, number: int, before: list[str]) -> str:
     """What the person says: the question, their own words and what is known by now."""
     case = part.case
-    said = [case.question, own]
-    if len(before) or part.template is None:
-        labels = "; ".join(step.label for step in part.steps)
-        said.append(f"Your part now: {labels}.")
+    said = [case.question, own, _its_steps(part, before)]
     if before:
         said.append("What is known by now:\n" + "\n".join(before))
     said.append(f"({PART}{case.id}/{number})")
@@ -335,6 +342,7 @@ class _Round:
         return {
             **self._kept,
             "began": self._began,
+            "question_only": _BARE,
             # With the seed and the time, anybody can make the values again.
             "seed": self._systems.seed,
             "drawn_at": self._systems.now.isoformat(),
@@ -368,7 +376,7 @@ class _Round:
         before: list[str] = []
         wanted, own = needs(case.id, self._systems), words(case.id, self._systems)
         decider = Decider(case, wanted)
-        for number, part in enumerate(parts(case, _PACKS)):
+        for number, part in enumerate(_split(case, _PACKS)):
             text = _spoken(part, own, number, before)
             known = contexts.get(part.template)
             held, contexts[part.template] = _work(

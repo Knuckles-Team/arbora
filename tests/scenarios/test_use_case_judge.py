@@ -21,7 +21,7 @@ from tests.scenarios._use_case_judge import (
     owners_of,
 )
 from tests.scenarios._use_case_model import PART, _answer, _heard
-from tests.scenarios._use_case_parts import Part, _reach
+from tests.scenarios._use_case_parts import Part, _reach, split_by
 from tests.scenarios._use_case_places import Courtesy, OthersWait, counters
 from tests.scenarios._use_case_report import arrived, lacks, room_of
 
@@ -361,6 +361,17 @@ def test_an_agent_goes_as_far_as_it_gets_without_the_others() -> None:
     owners = {"look": "a", "again": "a", "think": None, "do": "a"}
     assert [step.id for step in _reach(left, owners, "a")] == ["look", "again"]
     assert _reach(left, owners, None) == []
+
+
+def test_a_question_of_a_person_is_asked_once_and_not_step_by_step(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from tests.scenarios import _use_case_parts
+
+    for agents, asked in ((1, _PART), (2, Part(_CASE, None, _STEPS))):
+        found = [_PART] * agents
+        monkeypatch.setattr(_use_case_parts, "parts", lambda _case, _packs, f=found: f)
+        assert split_by(True)(_CASE, tmp_path) == [asked]
 
 
 def test_the_steered_model_asks_and_then_sends_the_approved_plan_once() -> None:
