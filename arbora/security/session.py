@@ -32,7 +32,7 @@ from __future__ import annotations
 
 import contextvars
 import logging
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from typing import Any
@@ -272,7 +272,7 @@ class GraphSession:
             continuity_expires_at=continuity_expires_at,
         )
 
-    def _signed_scopes(self) -> list[str]:
+    def signed_scopes(self) -> frozenset[str]:
         """The rights in the signed claims: in a run, those of its delegation.
 
         A marking is no right that a delegation names, so the person's own stay.
@@ -281,7 +281,7 @@ class GraphSession:
         if self.run_delegation:
             marks = {scope for scope in held if scope.startswith("marking:")}
             held = self.run_operations | marks
-        return sorted({name for scope in held if (name := str(scope).strip())})
+        return frozenset(name for scope in held if (name := str(scope).strip()))
 
     def _join_optional_claims(self, context: dict[str, Any]) -> None:
         """Join the optional ``priority`` claim, only when applicable."""
@@ -347,7 +347,7 @@ class GraphSession:
                     if (rendered := str(role).strip())
                 }
             ),
-            "scopes": self._signed_scopes(),
+            "scopes": sorted(self.signed_scopes()),
             "delegation": [],
             "policy_version": policy_version,
         }
@@ -487,12 +487,34 @@ _current: contextvars.ContextVar[GraphSession | None] = contextvars.ContextVar(
 )
 
 
+def scopes_in_claims(session: Any, scopes: Iterable[str]) -> frozenset[str]:
+    """What the claims of a caller name who holds ``scopes`` by ``session``.
+
+    They are the same, but in a run under its delegation the claims name less.
+    """
+    if getattr(session, "run_delegation", ""):
+        return frozenset(session.signed_scopes())
+    return frozenset(scopes)
+
+
 def current_session() -> GraphSession | None:
     """Return the ambient :class:`GraphSession` for this execution context, if any.
 
     ``None`` when nothing has scoped one. Authority is never synthesized.
     """
     return _current.get()
+
+
+def _refuse_wider_than_run(candidate: Any, ambient: Any) -> None:
+    """Refuse a session that would leave the delegation of the run that works here."""
+    run = (ambient.run_delegation, ambient.run_operations)
+    if ambient.run_delegation and run != (
+        candidate.run_delegation,
+        candidate.run_operations,
+    ):
+        raise SessionRequiredError(
+            "The supplied GraphSession does not belong to the run that works here"
+        )
 
 
 def resolve_session(
@@ -537,6 +559,7 @@ def resolve_session(
         raise SessionRequiredError(
             "The supplied GraphSession does not match the verified ambient authority"
         )
+    _refuse_wider_than_run(candidate, ambient)
     resolved = candidate
     resolved.ensure_authority_current()
 

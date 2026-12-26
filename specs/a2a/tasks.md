@@ -77,6 +77,7 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [ ] T095 [US1] ARBORA-A2A-R001.2.2.3 One caller starts a bounded number of runs per day
 - [x] T097 [US1] ARBORA-A2A-R001.2.2.4 A run that a restart cut off ends and says so
 - [x] T9734 [US1] ARBORA-A2A-R001.2.2.5 What a run may do at the engine is what its delegation names. Bound to tests/a2a/test_run_carried_rights.py. Size: M.
+- [x] T9735 [US1] ARBORA-A2A-R001.2.2.6 A call that a person approved is carried out for the starter of the run. Bound to tests/api/test_approved_work.py. Size: M.
 - [ ] T092 [US1] ARBORA-A2A-R001.4.1 Stream task events on the served A2A route. Size: S, 1 PR, 4 hours.
 - [ ] T092 [US4] ARBORA-A2A-R028 Run checkpoint journal is served
   - Files: `arbora/a2a/checkpoint.py` (edit: `EngineRunCheckpoints`), new: `arbora/a2a/effect_journal.py`, new: `arbora/api/ops/run_checkpoints.py`, `arbora/work_items.py` (edit: `record_effect_receipt`), `arbora/mcp_server/harness_ports.py` (edit: bind `effect_journal`), `arbora/api/ops/registry_factory.py` (edit), new: `tests/a2a/test_run_checkpoint_journal_served.py`, new: `tests/a2a/test_run_checkpoint_bench.py`, new: `tests/_receipt.py`, `docs/a2a.md` (edit).

@@ -52,6 +52,9 @@ class RunCall(Params):
     answers: str | None = None
     #: The person whose bypass answered a question of this call, so nobody was asked.
     bypass_of: str | None = None
+    #: The person on whose yes this one call was carried out for the starter of the run,
+    #: with the starter's rights and outside of the run's delegation.
+    approved_by: str | None = None
     at_ms: int = Field(ge=0)
 
 
@@ -59,6 +62,11 @@ class RunCallsResult(Params):
     run_id: str
     calls: list[RunCall]
     has_more: bool
+
+
+def _named(kept: Mapping[str, Any], *fields: str) -> dict[str, Any]:
+    """The kept fields; an empty one says nothing."""
+    return {name: kept.get(name) or None for name in fields}
 
 
 def project_call(payload: str) -> dict[str, Any]:
@@ -71,9 +79,8 @@ def project_call(payload: str) -> dict[str, Any]:
         tool=str(kept.get("tool") or ""),
         outcome=CallEnding(kept["outcome"]),
         error_code=kept.get("error") or None,
-        approval_id=kept.get("approval_id") or None,
         answers=kept.get("answers"),
-        bypass_of=kept.get("bypass_of") or None,
+        **_named(kept, "approval_id", "bypass_of", "approved_by"),
         at_ms=int(kept.get("at_ms") or 0),
     ).model_dump(mode="json")
 

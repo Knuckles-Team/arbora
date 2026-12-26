@@ -48,7 +48,7 @@ import logging
 import re
 import time
 import uuid
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from functools import partial
 from typing import TYPE_CHECKING, Any, cast
 
@@ -462,7 +462,7 @@ async def _call_native_intent(
     and, for ``fleet.call``, the connector tool. Without ``bounds`` the defaults of
     arbora hold for the wait at a connector that is not ready.
     """
-    from arbora.core.bypass_answers import bypass_answers
+    from arbora.core.bypass_answers import call_answers
     from arbora.mcp_server.folder_calls import shown_first
     from arbora.mcp_server.patient_calls import require_ready, settled
     from arbora.mcp_server.step_approval import after_decision
@@ -470,18 +470,19 @@ async def _call_native_intent(
     async def once(asked: Mapping[str, Any]) -> Any:
         return await _native_intent_answer(name, verb, run_id, dict(asked))
 
-    with bypass_answers() as bypass_of:
+    with call_answers() as answers:
         send = partial(settled, once, bounds=bounds)
         payload, sent = await shown_first(name, send, kwargs)
     if run_id:
-        _emit_native_intent_event(name, run_id, kwargs, payload, emit, bypass_of)
+        _emit_native_intent_event(name, run_id, kwargs, payload, emit, answers)
 
     async def approved(plan: Mapping[str, Any]) -> Any:
         """Send the plan that the person approved; it is a call of its own on the record."""
-        answer = await once(plan)
+        with call_answers() as said:
+            sent = await once(plan)
         shown = {**dict(plan), "params": kwargs.get("params")}
-        _emit_native_intent_event(name, run_id, shown, answer, emit)
-        return answer
+        _emit_native_intent_event(name, run_id, shown, sent, emit, said)
+        return sent
 
     payload = await after_decision(approved, sent, payload)
     require_ready(kwargs, payload)
@@ -536,8 +537,9 @@ def _emit_native_intent_event(
     kwargs: dict[str, Any],
     payload: Any,
     emit: Callable[[dict[str, Any]], None] = discard_event,
-    bypass_of: Sequence[str] = (),
+    answers: Any = None,
 ) -> None:
+    from arbora.core.bypass_answers import answer_fields
     from arbora.core.call_ending import CallEnding, ending_of
 
     params = kwargs.get("params")
@@ -558,8 +560,7 @@ def _emit_native_intent_event(
             "approval_id": question,
             # The question whose approval this call uses (ARBORA-OPS-R867.23).
             "answers": _answered_question(kwargs),
-            # Nobody was asked: the bypass of this person answered the question.
-            "bypass_of": ", ".join(bypass_of),
+            **answer_fields(answers),
             "at_ms": time.time_ns() // 1_000_000,
         }
     )

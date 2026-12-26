@@ -967,7 +967,7 @@ def record_run_event(
     if properties["event_type"] == "tool_call":
         # Queryable provenance: which governed verb and connector tool the run
         # used (UQL filters on properties; the payload is an opaque string).
-        for key in ("tool_name", "op", "server", "tool", "bypass_of"):
+        for key in ("tool_name", "op", "server", "tool", "bypass_of", "approved_by"):
             properties[key] = str(event.get(key) or "")[:256]
         properties["ok"] = bool(event.get("ok"))
         properties["at_ms"] = event.get("at_ms", 0)

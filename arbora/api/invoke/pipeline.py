@@ -25,6 +25,7 @@ from arbora.api.invoke.action_class import (
 )
 from arbora.api.invoke.admission_events import mark_admitted, observed
 from arbora.api.invoke.agent_ref import bind_agent_ref
+from arbora.api.invoke.approved_work import ApprovalNotRead, as_the_run, carried_out
 from arbora.api.invoke.attempts import by_another_attempt, used_in_time
 from arbora.api.invoke.attended import (
     attended_refusal,
@@ -1181,6 +1182,15 @@ async def _give_back(call: _Call, reservation: EffectReservation | None) -> None
         _logger.warning("the entry of %s stays taken", call.op.id, exc_info=True)
 
 
+async def _sent(call: _Call, audit_ref: str) -> OpResult | OpError:
+    """Dispatch the call, for the starter of the run when a person approved it."""
+    try:
+        async with carried_out(call) as sent:
+            return await _dispatch_outcome(sent, audit_ref)
+    except ApprovalNotRead as unread:
+        return OpError("UNAVAILABLE", {"reason": unread.reason})
+
+
 async def _execute(
     call: _Call, audit_ref: str, reservation: EffectReservation | None
 ) -> OpResult | OpError:
@@ -1191,7 +1201,7 @@ async def _execute(
     if effect is not None:
         return await _not_begun(call, audit_ref, reservation, effect)
     try:
-        result = await _dispatch_outcome(call, audit_ref)
+        result = await _sent(call, audit_ref)
     except asyncio.CancelledError:
         indeterminate = OpError("INDETERMINATE", {"audit_ref": audit_ref})
         await _record(call, audit_ref, reservation, indeterminate)
@@ -1438,33 +1448,34 @@ async def invoke(
     nested: NestedCall | None = None,
 ) -> OpResult | OpError:
     """One fail-closed validation, authorization, effect and outcome boundary."""
-    prepared = await _prepared(
-        op_id,
-        params,
-        caller,
-        surface,
-        services,
-        nested,
-        plan_ref=plan_ref,
-        idempotency_key=idempotency_key,
-        resolved_from_intent=resolved_from_intent,
-        hooks_enabled=hooks_enabled,
-        require_plan=require_plan,
-    )
-    if isinstance(prepared, OpError):
-        return prepared
-    if idempotency_key is None and plan_ref is None:
-        key = derived_fleet_key(prepared.op, prepared.arguments, prepared.caller)
-        prepared = replace(prepared, idempotency_key=key)
-    call = await _with_inner(prepared)
-    if isinstance(call, OpError):
-        return call
-    call = await with_run_rule(await as_approved(call), _is_held)
-    answered = await _ask_connector(call)
-    if answered is not None:
-        return answered
-    early = await _confirmation_gate(call)
-    return early if early is not None else await _run(call)
+    with as_the_run(caller, nested) as caller:
+        prepared = await _prepared(
+            op_id,
+            params,
+            caller,
+            surface,
+            services,
+            nested,
+            plan_ref=plan_ref,
+            idempotency_key=idempotency_key,
+            resolved_from_intent=resolved_from_intent,
+            hooks_enabled=hooks_enabled,
+            require_plan=require_plan,
+        )
+        if isinstance(prepared, OpError):
+            return prepared
+        if idempotency_key is None and plan_ref is None:
+            key = derived_fleet_key(prepared.op, prepared.arguments, prepared.caller)
+            prepared = replace(prepared, idempotency_key=key)
+        call = await _with_inner(prepared)
+        if isinstance(call, OpError):
+            return call
+        call = await with_run_rule(await as_approved(call), _is_held)
+        answered = await _ask_connector(call)
+        if answered is not None:
+            return answered
+        early = await _confirmation_gate(call)
+        return early if early is not None else await _run(call)
 
 
 async def _ask_connector(call: _Call) -> OpResult | OpError | None:

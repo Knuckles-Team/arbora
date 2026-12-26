@@ -190,6 +190,7 @@ async def test_the_delegation_names_the_engine_principal_never_the_subject(
     session = SimpleNamespace(
         tenant="acme",
         run_delegation="",
+        run_operations=frozenset(),
         scopes={"kg:read", "kg:write"},
         require_scope=lambda _scope: None,
         actor=SimpleNamespace(

@@ -162,7 +162,7 @@ class FixtureLeases:
             or row["status"] != "active"
         ):
             return {"outcome": "conflict"}
-        row.update(status=to, revision=row["revision"] + 1)
+        row.update(status=to, revision=row["revision"] + 1, updated_at_ms=1)
         self.transitions += 1
         return {"outcome": "applied"}
 

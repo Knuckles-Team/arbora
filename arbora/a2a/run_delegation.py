@@ -343,7 +343,7 @@ def passed_on(session: Any) -> Any:
     A run gives at most those of its own delegation. The engine adds the bound of the
     person: it takes no record with a right that the person does not hold now.
     """
-    if not session.run_delegation:
+    if not session.run_operations:
         return session
     return replace(session, scopes=session.run_operations)
 

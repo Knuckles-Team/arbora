@@ -162,7 +162,7 @@ async def _gate_now(
     return gate if subject == op.id else replace(gate, subject=subject)
 
 
-async def _gate_or_unreadable(
+async def gate_of_plan(
     op: Any, params: Mapping[str, Any], services: InvokeServices, binding: PlanBinding
 ) -> GateResolution | None:
     """The gate of now; ``None`` when no rule could be read, which approves nothing."""
@@ -187,7 +187,7 @@ async def _consume_plan(
     if stale is not None:
         return stale
     try:
-        gate = await _gate_or_unreadable(op, params, services, binding)
+        gate = await gate_of_plan(op, params, services, binding)
         return await services.plans.consume(
             plan_ref,
             binding,

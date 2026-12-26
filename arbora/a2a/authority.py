@@ -42,6 +42,7 @@ from arbora.core.work_item_errors import NativeWorkItemRequired
 from arbora.run_origin import RunOriginRegistry
 from arbora.run_pauses import RunPauses
 from arbora.security.people import directory_people
+from arbora.security.run_rights import starts_for_the_run
 from arbora.tree_budgets import TreeBudgets
 
 from .agent_start import (
@@ -892,6 +893,7 @@ class WorkItemA2AAuthority:
             **fields,
         )
 
+    @starts_for_the_run
     async def admit_child_message(
         self,
         *,
@@ -954,6 +956,7 @@ class WorkItemA2AAuthority:
             "created": created,
         }
 
+    @starts_for_the_run
     async def admit_continuation(
         self,
         *,
@@ -1085,6 +1088,7 @@ class WorkItemA2AAuthority:
         )
         return {**metadata, **part}
 
+    @starts_for_the_run
     async def dispatch(
         self,
         *,
