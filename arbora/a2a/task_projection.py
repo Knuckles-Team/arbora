@@ -1,4 +1,4 @@
-"""Projecting a WorkItem to an A2A task: the held output, the persisted reply and the list cursor (ARBORA-HOST-R038.11)."""
+"""Projecting a WorkItem to an A2A task: the persisted reply and the list cursor (ARBORA-HOST-R038.11)."""
 
 from __future__ import annotations
 
@@ -20,7 +20,9 @@ from arbora.api.domain.a2a.models import (
     A2ATask,
     A2ATaskState,
     A2ATaskStatus,
+    A2ATextPart,
 )
+from arbora.core.a2a_errors import A2AInvalid
 from arbora.core.work_item_status import WorkItemStatus
 
 logger = logging.getLogger(__name__)
@@ -125,6 +127,14 @@ def _replying_status(status: Any, *, allow_absent: bool = False) -> bool:
     return (status is None and allow_absent) or status in replying_run_statuses()
 
 
+def _reply_artifacts(task_id: str, text: str) -> list[A2AArtifact] | None:
+    """The reply of a run as the one artifact of its task; none without a text."""
+    if not text:
+        return None
+    parts = [A2ATextPart(text=text)]
+    return [A2AArtifact(artifact_id=f"{task_id}:reply", name="reply", parts=parts)]
+
+
 class TaskProjection:
     """Projects a stored WorkItem and its reply to the A2A task shape.
 
@@ -136,16 +146,14 @@ class TaskProjection:
         *,
         engine: _Callable[..., Any],
         work_item_id: _Callable[..., Any],
-        held_output_source: _Callable[[], Any],
         outputs: Any,
     ) -> None:
         self._engine = engine
         self._work_item_id = work_item_id
-        self._get_held_output_source = held_output_source
         self.outputs = outputs
 
     def held_task(self, item: dict[str, Any], *, task_id: str) -> A2ATask:
-        """The task of ``item``, with the held reply of a succeeded run."""
+        """The task of ``item``, with the reply of a succeeded run."""
         return self._project(
             item, task_id=task_id, artifacts=self.outputs.artifacts(task_id)
         )
@@ -289,14 +297,12 @@ class TaskProjection:
         self, task_id: str, *, item: dict[str, Any]
     ) -> list[A2AArtifact] | None:
         """Read an existing terminal payload, never reconstruct a receipt."""
-        return self._persisted_reply(task_id, item=item)[0]
+        return _reply_artifacts(task_id, self._stored_reply(task_id, item))
 
-    def _persisted_reply(
-        self, task_id: str, *, item: dict[str, Any]
-    ) -> tuple[list[A2AArtifact] | None, dict[str, Any] | None]:
-        """The terminal reply and the held-output block its run emitted, if any."""
+    def _stored_reply(self, task_id: str, item: dict[str, Any]) -> str:
+        """The text of the reply that the run stored; empty when it stored none."""
         if item.get("status") != "succeeded":
-            return None, None
+            return ""
         from arbora.run_records import read_run_records
 
         run_id = str(item.get("metadata", {}).get("a2a_run_id") or task_id)
@@ -309,7 +315,7 @@ class TaskProjection:
             {"run_id": run_id, "event_type": "graph_complete"},
         )
         if rows == []:
-            return None, None
+            return ""
         if not isinstance(rows, list) or len(rows) != 1:
             raise RuntimeError("durable A2A reply is unavailable")
         row = rows[0]
@@ -318,15 +324,7 @@ class TaskProjection:
         text = self._reply_text(event, run_id)
         if len(text) > _MAX_OUTPUT_CHARS:
             raise _ReplyUnavailable("reply_too_large")
-        if not text:
-            return None, None
-        from .held_output import reply_artifact
-        from .held_output_source import held_block
-
-        held = held_block(
-            event.get("result"), engine, task_id, self._get_held_output_source()
-        )
-        return [reply_artifact(task_id, text)], held
+        return text
 
     @staticmethod
     def _timestamp(value: Any) -> str | None:
@@ -354,7 +352,7 @@ class TaskProjection:
             or digest
             != _digest({"tenant": tenant, "owner": owner_ref, "cursor": native_cursor})
         ):
-            raise ValueError("A2A task cursor is invalid")
+            raise A2AInvalid("cursor_invalid", field="cursor")
         return native_cursor
 
     @staticmethod

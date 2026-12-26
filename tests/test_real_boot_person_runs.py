@@ -245,10 +245,15 @@ def test_a_person_starts_a_run_and_leads_it_while_it_works(
     listed = _lead(stack, "ada", "agents.tasks.list", {})["result"]["value"]
     assert started["id"] in {task["task_id"] for task in listed["items"]}
     for step, state in (("pause", "paused"), ("resume", "running")):
-        told = _lead(stack, "ada", f"agents.tasks.{step}", run)["result"]["value"]
+        told = _write_as_person(stack, "ada", f"agents.tasks.{step}", run)
+        told = told["result"]["value"]
         assert told["state"] == state
-    for op_id, params in (("get", named), ("pause", run), ("cancel", named)):
-        refused = _lead(stack, "bea", f"agents.tasks.{op_id}", params)
+    for call, op_id, params in (
+        (_lead, "get", named),
+        (_write_as_person, "pause", run),
+        (_lead, "cancel", named),
+    ):
+        refused = call(stack, "bea", f"agents.tasks.{op_id}", params)
         assert refused["error"]["code"] == "NOT_FOUND"
     done = _lead(stack, "ada", "agents.tasks.cancel", named)["result"]["value"]
     assert done["status"]["state"] == "canceled"

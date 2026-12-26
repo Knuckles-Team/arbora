@@ -136,14 +136,6 @@ ROWS: tuple[tuple[str, str, str | None, str, tuple[str, ...], bool], ...] = (
         False,
     ),
     (
-        "ARBORA_AGENT_MODEL",
-        "string",
-        None,
-        "ARBORA-HOST-R010.2",
-        ("arbora.host_bindings",),
-        False,
-    ),
-    (
         "ARBORA_APPROVER_CLAIM",
         "string",
         "",

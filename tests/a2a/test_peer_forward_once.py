@@ -11,7 +11,6 @@ from typing import Any
 import httpx
 import pytest
 
-from arbora.a2a.application import _unary_response
 from arbora.a2a.peer_transport import (
     PEER_CREDENTIAL_UNAVAILABLE,
     PEER_UNREACHABLE,
@@ -189,8 +188,9 @@ def _as_arbora(request: httpx.Request) -> httpx.Response:
         context_id="a2a-context-" + "0" * 64,
         status=A2ATaskStatus(state=A2ATaskState.SUBMITTED),
     )
-    body = _unary_response(task, json.loads(request.content)["id"]).body
-    return httpx.Response(200, content=bytes(body))
+    asked = json.loads(request.content)["id"]
+    answer = {"jsonrpc": "2.0", "id": asked, "result": task.document()}
+    return httpx.Response(200, json=answer)
 
 
 def test_the_client_reads_the_first_answer_of_an_arbora() -> None:

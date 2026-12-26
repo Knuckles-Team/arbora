@@ -74,15 +74,13 @@ def test_non_boolean_interface_flags_refuse_before_start(
         {"enable_web_ui": None},
     ],
 )
-def test_default_http_host_still_reaches_existing_server(
+def test_a_start_without_an_interface_is_refused_and_says_where_agents_run(
     monkeypatch: pytest.MonkeyPatch,
     selection: dict,
 ) -> None:
-    app = object()
-    build = Mock(return_value=app)
-    serve = Mock()
-    monkeypatch.setattr(host, "build_agent_host_app", build)
-    monkeypatch.setattr(uvicorn, "run", serve)
-    host.create_agent_server(graph=object(), graph_config={}, **selection)
-    build.assert_called_once()
-    serve.assert_called_once_with(app, host="127.0.0.1", port=9000)
+    forbidden = Mock(side_effect=AssertionError("must not construct or listen"))
+    monkeypatch.setattr(host, "build_agent_host_app", forbidden)
+    monkeypatch.setattr(uvicorn, "run", forbidden)
+    with pytest.raises(host.HostInterfaceUnavailable, match="A2A address of arbora"):
+        host.create_agent_server(graph=object(), graph_config={}, **selection)
+    forbidden.assert_not_called()

@@ -39,8 +39,6 @@ class HostedInvocation:
     #: authority before serving (the task-plan schema publication). No request
     #: path reaches it.
     process_startup: Callable[[], Coroutine[Any, Any, Any]] | None = None
-    #: The composed A2A human-approval chain; ``None`` leaves confirmation closed.
-    approval_chain: Any = None
     #: Host-owned schedulers (``async run(should_stop)``), started with the
     #: process on :class:`~arbora.mcp_server.background.BackgroundHost`.
     background_services: tuple[Any, ...] = ()
@@ -76,9 +74,6 @@ class HostedInvocation:
     #: The signed code-host delivery admitter, or ``None`` when no source is declared;
     #: the host binds it into its ingress slot.
     signed_ingress: Any = None
-    #: The conversation fork port the A2A application binds its storage and run
-    #: worker into once mounted (ARBORA-A2A-R001.3.1); ``None`` without a fork port.
-    fork_port: Any = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.services, InvokeServices) or not isinstance(

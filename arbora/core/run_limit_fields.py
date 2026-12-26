@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any
 
-__all__ = ["RUN_LIMIT_FIELDS", "RUN_LIMIT_NOT_ENFORCED", "named_run_limit"]
+__all__ = ["RUN_LIMIT_FIELDS", "RUN_LIMIT_NOT_ENFORCED", "folded", "named_run_limit"]
 
 #: The closed code of a run refused because the host would not hold its limit.
 RUN_LIMIT_NOT_ENFORCED = "RUN_LIMIT_NOT_ENFORCED"
@@ -22,13 +22,13 @@ RUN_LIMIT_FIELDS: frozenset[str] = frozenset(
 )
 
 
-def _folded(name: str) -> str:
+def folded(name: str) -> str:
     """``name`` without case and separators: ``toolAllowlist`` is ``tool_allowlist``."""
     return "".join(filter(str.isalnum, name)).casefold()
 
 
 _BY_FOLDED: Mapping[str, str] = MappingProxyType(
-    {_folded(field): field for field in RUN_LIMIT_FIELDS}
+    {folded(field): field for field in RUN_LIMIT_FIELDS}
 )
 
 
@@ -39,7 +39,7 @@ def named_run_limit(metadata: Mapping[str, Any]) -> str | None:
     would do more than its caller asked for.
     """
     for name in metadata:
-        field = _BY_FOLDED.get(_folded(str(name)))
+        field = _BY_FOLDED.get(folded(str(name)))
         if field is not None:
             return field
     return None

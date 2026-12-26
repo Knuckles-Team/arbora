@@ -8,10 +8,9 @@ from collections.abc import AsyncGenerator
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
 
 from arbora.a2a.faults import frames_with_code
-from tests.a2a.test_application import _app
+from tests.a2a.test_application import Authority, _client
 from tests.a2a.test_operation_bridge import post
 from tests.a2a.test_request_session_authority import fixture as operation_app
 
@@ -24,8 +23,9 @@ class _EngineFault(Exception):
 
 def _logged_reference(error: dict[str, Any], log: str) -> None:
     assert error["code"] == -32603
-    assert error["data"]["code"] == "INTERNAL"
-    assert error["data"]["request_id"] in log
+    told = error["data"].get("error", error["data"])
+    assert told["code"] == "INTERNAL"
+    assert told["request_id"] in log
     assert "_EngineFault" in log and "ACCESS_DENIED" in log
     assert "in failing" in log
     for private in ("private text", "ACCESS_DENIED", "_EngineFault"):
@@ -36,13 +36,14 @@ def _logged_reference(error: dict[str, Any], log: str) -> None:
 def test_a_fault_is_answered_with_a_code_and_a_reference(
     caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    app, _auth, authority = _app()
+    authority = Authority()
+    client = _client(authority)
 
     async def failing(_task_id: str) -> Any:
         raise _EngineFault("private text")
 
     monkeypatch.setattr(authority, "get", failing)
-    response = TestClient(app).post(
+    response = client.post(
         "/a2a",
         headers={"Authorization": "Bearer verified"},
         json={

@@ -45,7 +45,6 @@ def run_terminal_host(
         graph=runtime.graph,
         graph_config=runtime.graph_config,
         name=configuration.name,
-        description=configuration.system_prompt,
         executor=runtime.executor,
         host_logs=runtime.host_logs,
         host_log_runtime=log_runtime,

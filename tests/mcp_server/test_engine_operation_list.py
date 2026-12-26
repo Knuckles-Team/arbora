@@ -7,9 +7,9 @@ from typing import Any
 
 import pytest
 
-from arbora.a2a.application import _application_error
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.mcp_server.served_engine import SessionRoutedClient
+from tests.a2a._door import answer_of
 
 
 class _Connection:
@@ -98,5 +98,5 @@ async def test_an_unread_operation_list_is_unavailable_and_not_a_missing_right(
     with pytest.raises(OperationRefused) as refused:
         await routed(client).work_items.submit()
     assert refused.value.code == "UNAVAILABLE"
-    response = _application_error("1", refused.value)
+    response = answer_of(refused.value)
     assert response is not None and response.status_code == 503

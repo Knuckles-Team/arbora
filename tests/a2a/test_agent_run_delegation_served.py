@@ -8,7 +8,6 @@ starts.
 from __future__ import annotations
 
 import asyncio
-import json
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
@@ -101,8 +100,8 @@ class _Refusal(Exception):
 def test_an_engine_refusal_to_record_is_a_coded_refusal_not_a_server_error(
     code: str,
 ) -> None:
-    from arbora.a2a.application import _application_error
     from arbora.core.a2a_errors import A2ADelegationUnavailable
+    from tests.a2a._door import answer_of, refusal_of
 
     async def send(_op: object) -> object:
         raise _Refusal(code)
@@ -120,10 +119,13 @@ def test_an_engine_refusal_to_record_is_a_coded_refusal_not_a_server_error(
             )
         )
     assert raised.value.reason == code
-    response = _application_error("1", raised.value)
+    response = answer_of(raised.value)
     assert response.status_code == 403
-    assert b"DELEGATION_UNAVAILABLE" in response.body
-    assert code.encode() in response.body
+    told = refusal_of(response)
+    of_a_right = ("SCOPE_REQUIRED", {"missing_scopes": ["agent:helper"]})
+    expected = {"IDENTITY_DELEGATION_EXCEEDS_GRANTS": of_a_right}
+    other = ("POLICY_DENIED", {"reason": code.lower()})
+    assert (told["code"], told["details"]) == expected.get(code, other)
 
 
 @pytest.mark.spec("ARBORA-A2A-R001.2.2")
@@ -286,18 +288,17 @@ def test_a_run_delegates_what_it_needs_within_both_the_token_and_the_role(
 def test_a_missing_needed_scope_refuses_and_is_named(
     role: set[str], token: set[str], named: list[str]
 ) -> None:
-    from arbora.a2a.application import _application_error
     from arbora.core.a2a_errors import A2ADelegationUnavailable
+    from tests.a2a._door import answer_of, refusal_of
 
     with pytest.raises(A2ADelegationUnavailable) as refused:
         _admit(role, token)
 
-    response = _application_error("1", refused.value)
+    response = answer_of(refused.value)
     assert response is not None and response.status_code == 403
-    assert json.loads(bytes(response.body))["error"]["data"] == {
-        "reason": "IDENTITY_DELEGATION_EXCEEDS_GRANTS",
-        "required_scopes": named,
-    }
+    told = refusal_of(response)
+    assert told["code"] == "SCOPE_REQUIRED"
+    assert told["details"] == {"missing_scopes": named}
 
 
 def _unconfigured_authority(store: DelegationStore) -> WorkItemA2AAuthority:
@@ -685,16 +686,11 @@ def test_the_tools_add_at_most_three_scopes() -> None:
 def test_the_log_of_a_refused_message_never_carries_its_text(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    from pydantic import ValidationError
-
-    from arbora.a2a.application import _application_error
-    from arbora.api.domain.a2a.models import A2AMessage
+    from tests.a2a.test_application import _client, _post
 
     private = "a-private-word"
     message = {"role": private, "parts": private, private: private}
-    with pytest.raises(ValidationError) as invalid:
-        A2AMessage.model_validate(message)
-    for error in (invalid.value, ValueError(private), TypeError(private)):
-        assert _application_error("1", error).status_code == 400
-    assert "ValidationError" in caplog.text and "role" in caplog.text
+    response = _post(_client(), "message/send", {"message": message})
+    assert response.status_code == 400 and private not in response.text
+    assert "role" in caplog.text
     assert private not in caplog.text

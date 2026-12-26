@@ -70,6 +70,7 @@ def test_an_unpublished_task_plan_schema_names_itself_in_the_refusal() -> None:
     assert _details(_refusal(pins)) == {
         "reason": REASON_UNAVAILABLE,
         "cause": CAUSE_UNPUBLISHED,
+        "retry_after_s": 1,
     }
 
 

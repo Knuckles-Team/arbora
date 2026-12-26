@@ -20,7 +20,7 @@ __all__ = [
 logger = logging.getLogger(__name__)
 
 #: Arbora's own questions (verdict, approval rules, resource gate) and its own records
-#: (rule seeds, team coordination, critique of a held output). Beside them the receipt of a
+#: (rule seeds, team coordination). Beside them the receipt of a
 #: credential that arbora gave to a connector (``gateway/credential_engine.py``), the limits
 #: that the capacity controller sets (``fleet/capacity_binding.py``), and the staging of a
 #: changeset for the tenant of its run (``agent_host/changeset_seams.py``). Nothing else goes

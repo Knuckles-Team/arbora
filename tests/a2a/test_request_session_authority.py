@@ -8,17 +8,20 @@ from __future__ import annotations
 import asyncio
 import time
 from dataclasses import replace
+from functools import partial
 from types import SimpleNamespace
 from typing import Any
 
 import httpx
 import pytest
-from fastapi import FastAPI, HTTPException
-from starlette.routing import Route
+from fastapi import HTTPException
 
-from arbora.a2a import mcp as a2a_mcp
-from arbora.a2a.application import AmbientA2AAuthenticator
+from arbora.a2a.application import create_a2a_application
 from arbora.a2a.service import A2AService
+from arbora.api.http.auth import (
+    AmbientHTTPAuthenticator,
+    verified_bearer_session_for_request,
+)
 from arbora.api.registry import Surface
 from arbora.core.settings import RuntimeConfig
 from arbora.security import request_identity
@@ -31,9 +34,9 @@ from arbora.security.actor_context import (
 )
 from arbora.security.key_cache import JwksCache
 from arbora.security.session import current_session, use_session
+from tests.a2a._door import door_services
 from tests.a2a._support import authenticated_operation_app
 from tests.a2a.test_application import Authority, Router
-from tests.a2a.test_mcp import _Mcp
 from tests.a2a.test_operation_bridge import (
     SessionRuntime,
     assert_no_effect,
@@ -248,8 +251,7 @@ def test_verified_session_does_not_enable_unsigned_plan_invocation(
             "idempotencyKey": "effect:one",
         },
     )
-    assert response.status_code == 501
-    assert response.json()["error"]["code"] == -32011
+    assert response.status_code == 400
     assert_no_effect(runtime, audit, journal)
 
 
@@ -272,18 +274,16 @@ def registered_unary(monkeypatch: pytest.MonkeyPatch, failure: str = "") -> Any:
             return await super().cancel(task_id)
 
     authority = RecordingAuthority()
-    registrar = _Mcp()
-    a2a_mcp.register_a2a_tools(
-        registrar,
-        service=A2AService(
-            authority=authority, router=Router(), config=RuntimeConfig()
+    service = A2AService(authority=authority, router=Router(), config=RuntimeConfig())
+    app = create_a2a_application(
+        service=service,
+        operation_services=door_services(service)[0],
+        operation_authenticator=AmbientHTTPAuthenticator(
+            session_for_request=partial(
+                verified_bearer_session_for_request, JwksCache(RuntimeConfig())
+            )
         ),
-        tool_table={},
-        keys=JwksCache(RuntimeConfig()),
     )
-    app = FastAPI()
-    for (path, methods), handler in registrar.routes.items():
-        app.router.routes.append(Route(path, handler, methods=list(methods)))
     return app, authority, observed, verified
 
 
@@ -317,7 +317,7 @@ def unary_request(app: Any, method: str, params: Any, *, missing: bool = False) 
     return asyncio.run(execute())
 
 
-@pytest.mark.parametrize("failure,status", [("", 200), ("authority", 400)])
+@pytest.mark.parametrize("failure,status", [("", 200), ("authority", 500)])
 def test_default_registered_unary_binds_exact_session_and_restores_context(
     monkeypatch: pytest.MonkeyPatch,
     failure: str,
@@ -357,75 +357,6 @@ def test_default_registered_unary_denies_before_authority_dispatch(
     assert authority.task.status.state == "submitted"
 
 
-@pytest.mark.parametrize(
-    "failure",
-    [
-        "revoked",
-        "tenant",
-        "principal",
-        "scopes",
-        "policy_version",
-        "missing-session",
-        "session-mismatch",
-    ],
-)
-def test_unary_refresh_refuses_changed_authority_before_dispatch(
-    monkeypatch: pytest.MonkeyPatch, failure: str
-) -> None:
-    app, authority, observed, _verified = registered_unary(monkeypatch)
-    original = AmbientA2AAuthenticator.authenticate
-
-    async def authenticate(self: Any, request: Any, *, scope: str) -> Any:
-        caller = await original(self, request, scope=scope)
-        if failure == "missing-session":
-            return replace(caller, session=None)
-        if failure == "session-mismatch":
-            return replace(caller, principal="person:changed")
-        original_claims = type(caller.session).engine_verified_context
-
-        def changed_claims(bound: Any) -> Any:
-            if failure == "revoked":
-                raise PermissionError("fixture revocation detail")
-            claims = dict(original_claims(bound))
-            claims[failure] = [] if failure == "scopes" else "changed"
-            return claims
-
-        monkeypatch.setattr(
-            type(caller.session), "engine_verified_context", changed_claims
-        )
-        return caller
-
-    monkeypatch.setattr(AmbientA2AAuthenticator, "authenticate", authenticate)
-    response = unary_request(app, "tasks/cancel", {"id": authority.task.id})
-    assert response.status_code in {401, 403}
-    assert response.json()["error"]["message"] == "A2A authority refused"
-    assert observed == []
-    assert authority.task.status.state == "submitted"
-
-
-def test_default_registered_plan_confirm_stays_unavailable(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    app, _authority, observed, verified = registered_unary(monkeypatch)
-    response = unary_request(
-        app,
-        "arbora.plan/confirm",
-        {
-            "taskId": "task:one",
-            "pendingCallId": "pending:one",
-            "planRef": "plan:one",
-            "signature": "fixture-signature",
-            "confirmationKind": "tool_action",
-            "paramsDigest": "0" * 64,
-            "trustMarkRef": "trust:one",
-            "actionClass": "egress",
-        },
-    )
-    assert response.status_code == 501
-    assert response.json()["error"]["code"] == -32011
-    assert len(verified) == 1 and observed == []
-
-
 @pytest.mark.parametrize("mismatch", ["actor", "tenant"])
 def test_minter_cannot_substitute_verified_actor_or_tenant(
     monkeypatch: pytest.MonkeyPatch,
@@ -455,12 +386,7 @@ def test_verifier_outage_is_not_misreported_as_a_credential_denial(
     app, runtime, audit, journal, _requests, _verified = fixture(
         monkeypatch, failure=failure
     )
-    if failure == "verifier-http500":
-        response = post(app)
-        assert response.status_code == 500
-    else:
-        with pytest.raises(
-            RuntimeError, match="fixture verifier configuration unavailable"
-        ):
-            post(app)
+    response = post(app)
+    assert response.status_code == 500
+    assert "configuration" not in response.text
     assert_no_effect(runtime, audit, journal)

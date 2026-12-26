@@ -238,7 +238,7 @@ class RunHistory:
             reason = str((item.get("metadata") or {}).get(FAILURE_KEY) or "")
             return f"(This run ended without an answer. {refusal_text(reason, worked=True)})"
         try:
-            artifacts, _held = self._reply(run_id_of(item), item=item)
+            artifacts = self._reply(run_id_of(item), item=item)
         except Exception:
             logger.warning("the answer of an earlier run is unreadable", exc_info=True)
             return _UNREADABLE

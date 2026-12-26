@@ -290,7 +290,7 @@ def test_recovery_codes_are_single_use_and_enrollment_is_enforced(
     async def authenticate(client: Any, graph: str, operation: Any, kind: str) -> Any:
         return {"outcome": "mfa_enrollment_required"}
 
-    monkeypatch.setattr("arbora.identity.approval_engine.identity_value", authenticate)
+    monkeypatch.setattr("arbora.identity.native_call.identity_value", authenticate)
     resolved = len(world.authority.calls)
     login = asyncio.run(
         request(
@@ -314,7 +314,7 @@ def test_a_second_factor_login_answers_an_interim_cookie_that_grants_nothing(
     async def authenticate(client: Any, graph: str, operation: Any, kind: str) -> Any:
         return {"outcome": "mfa_required"}
 
-    monkeypatch.setattr("arbora.identity.approval_engine.identity_value", authenticate)
+    monkeypatch.setattr("arbora.identity.native_call.identity_value", authenticate)
     login = asyncio.run(
         request(
             world.app,

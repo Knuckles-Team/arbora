@@ -8,7 +8,6 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
 
-from arbora.a2a.application import create_a2a_application
 from arbora.a2a.service import A2AService
 from arbora.a2a.tool_task_card import (
     EXTENSION_URI,
@@ -18,7 +17,8 @@ from arbora.a2a.tool_task_card import (
 )
 from arbora.api.domain.a2a.models import A2ATask, A2ATaskState, A2ATaskStatus
 from arbora.core.settings import RuntimeConfig
-from tests.a2a.test_application import Authenticator, Authority, Router
+from tests.a2a._door import door, refusal_of
+from tests.a2a.test_application import Authority, Router
 
 HEADERS = {"Authorization": "Bearer verified", "Idempotency-Key": "send-key"}
 RECORD = "approval:record-1"
@@ -53,8 +53,7 @@ def _client(**kwargs: Any) -> TestClient:
     service = A2AService(
         authority=Authority(), router=Router(), **kwargs, config=RuntimeConfig()
     )
-    app = create_a2a_application(service=service, authenticator=Authenticator())
-    return TestClient(app)
+    return TestClient(door(service))
 
 
 def _send(client: TestClient, parts: list[dict[str, Any]], **extra: Any) -> Any:
@@ -107,8 +106,8 @@ def test_card_lists_extension_only_when_composed_and_refuses_client_approval() -
 @pytest.mark.spec("ARBORA-A2A-R002.2.4")
 def test_unserved_tool_task_part_is_refused_and_creates_no_task() -> None:
     answer = _send(_client(), _call())
-    assert answer.json()["error"]["code"] == -32003
-    assert "tool_task_unavailable" in answer.json()["error"]["message"]
+    assert answer.status_code == 503
+    assert refusal_of(answer)["details"]["reason"] == "tool_task_unavailable"
 
 
 @pytest.mark.spec("ARBORA-A2A-R002.2.4")

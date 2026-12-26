@@ -11,6 +11,7 @@ import asyncio
 import json
 import time
 from collections.abc import Callable, Coroutine
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -21,8 +22,10 @@ from starlette.requests import Request
 
 import arbora
 from arbora.api.http.auth import (
+    AmbientHTTPAuthenticator,
     HTTPAuthenticationError,
     _verify_bearer_headers,
+    verified_bearer_session_for_request,
     verify_local_bearer_request,
 )
 from arbora.core.settings import RuntimeConfig
@@ -131,17 +134,15 @@ async def _mcp_door(keys: JwksCache, headers: Headers) -> bool:
 
 
 async def _a2a_door(keys: JwksCache, headers: Headers) -> bool:
-    from starlette.requests import Request
-
-    from arbora.a2a.application import AmbientA2AAuthenticator
-
+    """The authenticator that the served A2A door gets from the host."""
+    door = AmbientHTTPAuthenticator(
+        session_for_request=partial(verified_bearer_session_for_request, keys)
+    )
     request = Request({"type": "http", "query_string": b"", **_scope(headers)})
     try:
-        await AmbientA2AAuthenticator(keys).authenticate(request, scope="a2a:none")
+        await door.authenticate(request)
     except HTTPAuthenticationError:
         return False
-    except PermissionError:  # the caller is known and lacks this scope
-        return True
     return True
 
 

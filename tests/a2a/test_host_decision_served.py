@@ -19,11 +19,11 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from arbora.a2a.application import create_a2a_application
 from arbora.mcp_server.host_context import bind_a2a_decision, build_host_context
 from arbora.security.actor_context import SessionUse
 from tests._support import unwrap_decide
 from tests.a2a._admission_support import DIGEST, TOOLS, answer_json
+from tests.a2a._door import SignedIn, door, refusal_of
 from tests.a2a._service_support import HEADERS, RecordingAuthority
 
 TENANT = "tenant:one"
@@ -46,6 +46,7 @@ def _caller() -> Any:
         authenticated=True,
         credential_lease=CredentialLease(int(time.time()) + 600),
         used_by=SessionUse.REQUEST,
+        session_ref="session:one",
     )
     session = GraphSession(
         actor=actor,
@@ -122,10 +123,6 @@ def _host(engine: Engine | None) -> tuple[Any, RecordingAuthority]:
 
 
 def _post(service: Any, *, agent: str | None, budget: int | None) -> Any:
-    class Authenticator:
-        async def authenticate(self, request: Any, *, scope: str) -> Any:
-            return _caller()
-
     message: dict[str, Any] = {
         "role": "user",
         "parts": [{"kind": "text", "text": "do work"}],
@@ -136,7 +133,7 @@ def _post(service: Any, *, agent: str | None, budget: int | None) -> Any:
     params: dict[str, Any] = {"message": message}
     if budget is not None:
         params["contextBudgetTokens"] = budget
-    app = create_a2a_application(service=service, authenticator=Authenticator())
+    app = door(service, SignedIn(session=_caller().session))
     return TestClient(app).post(
         "/a2a",
         headers=HEADERS,
@@ -173,14 +170,13 @@ def test_a_budgeted_message_admits_through_the_host_composition() -> None:
 def test_an_unbound_decision_port_refuses_closed() -> None:
     service, authority = _host(None)
     response = _post(service, agent="graph:known", budget=4_096)
-    error = response.json()["error"]
-    assert (response.status_code, error["code"]) == (503, -32003)
-    assert error["data"] == {"reason": "A2A_ROUTE_UNAVAILABLE"}
+    assert response.status_code == 503
+    assert refusal_of(response)["details"]["reason"] == "a2a_route_unavailable"
     assert authority.dispatched == []
     # No agent name keeps the default agent, which carries no capability: a budget
     # then refuses at admission, never by a guessed profile.
     bare = _post(service, agent=None, budget=4_096)
-    assert bare.json()["error"]["data"] == {"reason": "HARNESS_CONFIG_UNAVAILABLE"}
+    assert refusal_of(bare)["details"]["reason"] == "harness_config_unavailable"
     assert authority.dispatched == []
 
 
@@ -189,6 +185,6 @@ def test_a_route_record_without_the_typed_capability_asks_no_harness_question() 
     engine = Engine(typed_route=False)
     service, authority = _host(engine)
     response = _post(service, agent="graph:known", budget=4_096)
-    assert response.json()["error"]["data"] == {"reason": "HARNESS_CONFIG_UNAVAILABLE"}
+    assert refusal_of(response)["details"]["reason"] == "harness_config_unavailable"
     assert engine.kinds() == ["a2a_route"]
     assert authority.dispatched == []

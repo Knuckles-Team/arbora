@@ -407,11 +407,10 @@ class RunTraceReceipts:
 
 
 class RunVerdictConfirm:
-    """``confirm`` backend: a run-keyed verdict over the one plan-confirm flow.
+    """``confirm`` backend: a run-keyed verdict of the person who has to confirm a call.
 
-    ``exchange(kind, payload, run_ref)`` is the plan confirmation of ``arbora.plan/confirm``
-    under the run principal; its grant store consumes once, so a retry cannot ask a human
-    twice and this adapter keeps no verdict of its own. The harness applies ``admit`` and
+    ``exchange(kind, payload, run_ref)`` brings the answer, and this adapter keeps no
+    verdict of its own. The harness applies ``admit`` and
     denies on everything else, so an unknown kind, a missing verdict or an admit without a
     grant reference never reads as an approval.
     """

@@ -225,6 +225,11 @@ def _with_its_loss(observer: Any, attempt: _Attempt) -> _Attempt:
     return attempt
 
 
+async def _finished(observer: Any, reply: str | None) -> bool:
+    """End the stream with ``reply``; whether somebody publishes it with that."""
+    return await observer.finish(reply) if observer is not None else False
+
+
 def _ended_attempt(reason: str, usage: Any = None) -> _Attempt:
     """The attempt of a run that had to stop: ``cancelled`` when its person asked for it."""
     from .run_worker import CANCELLED
@@ -269,15 +274,12 @@ class RunLifecycle:
         *,
         engine: _Callable[..., Any],
         executor: _Callable[[], Any],
-        held_output_refs: Any,
         clock: _Callable[[], Any],
         delegation_reader: _Callable[[], Any],
         standing_reader: _Callable[[], Any],
         people: Any,
         seconds: float,
         events: _Callable[[], Any],
-        held_output_graph: _Callable[[], Any],
-        held_output_source: _Callable[[], Any],
         hosted_invocation: _Callable[[], Any],
         outputs: Any,
         push: _Callable[[], Any],
@@ -292,7 +294,6 @@ class RunLifecycle:
         #: Holds a run that a person has paused (ARBORA-CAPACITY-R756.1).
         self._pauses = pauses
         self._get_executor = executor
-        self._held_output_refs = held_output_refs
         self._get_clock = clock
         self._get_delegation_reader = delegation_reader
         self._get_standing_reader = standing_reader
@@ -301,8 +302,6 @@ class RunLifecycle:
         #: How long the delegation of a run lasts, unless the run is part of another.
         self.seconds = seconds
         self._get_events = events
-        self._get_held_output_graph = held_output_graph
-        self._get_held_output_source = held_output_source
         self._get_hosted_invocation = hosted_invocation
         self.outputs = outputs
         #: The stop of all agents (ARBORA-OPS-R022.2.36), asked here and at each start.
@@ -317,11 +316,6 @@ class RunLifecycle:
         if self._get_executor() is None:
             raise RuntimeError("the agent run port is not composed")
         return self._get_executor()
-
-    def _held_refs(self, task_id: str, session: Any) -> Any:
-        """The received refs of this run's held output, or ``None`` (none composed)."""
-        provider = self._held_output_refs
-        return None if provider is None else provider(task_id, session)
 
     async def _admitted(
         self, work_engine: Any, item_id: str, agent_name: str, session: Any
@@ -445,7 +439,6 @@ class RunLifecycle:
                 if native
                 else None,
                 hosted_invocation=self._get_hosted_invocation(),
-                held_output=self._held_refs(task_id, session),
                 tool_subset=subset,
                 definition=definition,
                 history=self._history,
@@ -1050,7 +1043,7 @@ class RunLifecycle:
         reply = attempt.reply
         if reply is not None:
             reply = reply[:_MAX_OUTPUT_CHARS]
-        answered = await self._end_stream(observer, session, task_id, reply, attempt)
+        answered = await self._end_stream(observer, reply, attempt)
         if reply is not None and not answered:
             await self._publish(
                 item_id,
@@ -1213,37 +1206,15 @@ class RunLifecycle:
     async def _end_stream(
         self,
         observer: Any,
-        session: Any,
-        task_id: str,
         reply: str | None,
         attempt: _Attempt,
     ) -> bool:
         """End the stream of the attempt; whether the reply is published with it."""
         if attempt.outcome == "succeeded":
-            return await self._finish_reply(observer, session, task_id, reply)
+            return await _finished(observer, reply)
         if observer is not None:
             await _given_up(observer, attempt.failure or _UNNAMED[attempt.outcome])
         return False
-
-    async def _finish_reply(
-        self, observer: Any, session: Any, task_id: str, reply: str | None
-    ) -> bool:
-        """Hold the reply as an output (R022.1), then finish its stream."""
-        if reply:
-            await self._hold_output(session, task_id, reply)
-        return await observer.finish(reply) if observer is not None else False
-
-    async def _hold_output(self, session: Any, task_id: str, reply: str) -> None:
-        """Hold the reply as an output, where outputs are held (R022.1)."""
-        source = self._get_held_output_source()
-        if source is not None:
-            await source.produce(
-                self._engine()[0],
-                tenant=str(session.tenant),
-                task_id=task_id,
-                text=reply,
-                graph=self._get_held_output_graph(),
-            )
 
     async def _commit_outcome(
         self,

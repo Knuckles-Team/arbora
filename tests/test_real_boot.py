@@ -1340,6 +1340,7 @@ def _do_booted_stack(
             "ARBORA_BOOT_PROCESS_TOKEN": process_token,
             "ARBORA_BOOT_BROKER_SECRET": broker_secret,
             "AUTH_APPROVAL_CLIENTS": json.dumps([PAGE_CLIENT]),
+            "AUTH_PERSON_CLIENTS": json.dumps([PAGE_CLIENT]),
             **_SIGN_IN[claim_tenant],
             "IDENTITY_BROKER_CLIENT_ID": BROKER_SUBJECT,
             "IDENTITY_BROKER_CLIENT_SECRET_REF": "env://ARBORA_BOOT_BROKER_SECRET",
@@ -2502,17 +2503,18 @@ def test_a2a_answers_a_rejected_bearer_with_401(stack: dict[str, Any]) -> None:
     """
     import httpx
 
+    # The card is public, so a broken token does not matter for it.
     card = httpx.get(
-        f"{stack['base_url']}/a2a/.well-known/agent-card.json",
+        f"{stack['base_url']}/.well-known/agent-card.json",
         headers={"Authorization": "Bearer not-a-valid-token"},
         timeout=30,
     )
-    assert card.status_code == 401, card.text
+    assert card.status_code == 200, card.text
     send = _a2a(
         stack, "message/send", {"message": _boot_message("hi")}, "not-a-valid-token"
     )
     assert send.status_code == 401, send.text
-    assert send.json()["error"]["message"] == "A2A authority refused"
+    assert send.json()["error"]["data"]["error"]["code"] == "UNAUTHENTICATED"
 
 
 @pytest.mark.spec("ARBORA-A2A-R014", "ARBORA-A2A-R001.4.1")
@@ -2535,35 +2537,18 @@ def test_message_stream_serves_the_run_as_an_event_stream(
     assert all("error" not in event for event in events), response.text
 
 
-@pytest.mark.spec("ARBORA-A2A-R022.3")
-def test_a_waiting_message_send_is_refused_before_a_run_starts(
-    stack: dict[str, Any],
-) -> None:
-    """The refusal names the method that works, and no task was created."""
+@pytest.mark.spec("ARBORA-A2A-R042.2")
+def test_a_waiting_message_send_answers_with_the_reply(stack: dict[str, Any]) -> None:
+    """Without a stream the same message gives the same task and its text."""
     token = stack["token"]
-    known = _a2a(stack, "tasks/list", {}, token).json()["result"]
-    prompt = f"refused-{uuid.uuid4().hex}"
+    prompt = f"waited-{uuid.uuid4().hex}"
     response = _a2a(stack, "message/send", {"message": _boot_message(prompt)}, token)
-    assert response.status_code == 501, f"{response.text}\n{stack['logs']()}"
-    error = response.json()["error"]
-    assert error["code"] == -32004
-    assert error["data"]["reason"] == "OUTPUT_REVIEW_UNAVAILABLE"
-    assert "message/stream" in error["message"]
-    assert _a2a(stack, "tasks/list", {}, token).json()["result"] == known
-
-    import httpx
-
-    card = httpx.get(
-        f"{stack['base_url']}/.well-known/agent-card.json",
-        headers={"Authorization": f"Bearer {token}"},
-        timeout=60,
-    ).json()
-    [skill] = card["skills"]
-    assert "message/stream" in skill["description"] and "unary" not in skill["tags"]
-
-    # The method that the refusal names answers the same message.
-    streamed = _a2a(stack, "message/stream", {"message": _boot_message(prompt)}, token)
-    assert "example.org/arbora-boot" in streamed.text, stack["logs"]()
+    assert response.status_code == 200, f"{response.text}\n{stack['logs']()}"
+    task = response.json()["result"]
+    assert task["status"]["state"] == "completed", stack["logs"]()
+    assert "example.org/arbora-boot" in response.text, stack["logs"]()
+    read = _a2a(stack, "tasks/get", {"id": task["id"]}, token).json()["result"]
+    assert read["artifacts"] == task["artifacts"]
 
 
 @pytest.mark.spec("ARBORA-OPS-R001")

@@ -12,6 +12,7 @@ import pytest
 from arbora.a2a.application import _event_frames
 from arbora.a2a.stream_standing import stream_standing
 from arbora.security.people import PeopleSlot, PersonRefused
+from tests.a2a._door import SignedIn
 
 pytestmark = pytest.mark.spec("ARBORA-A2A-R001.4.1")
 
@@ -97,7 +98,10 @@ def test_the_stream_ends_before_its_next_batch(change: Any, code: str) -> None:
             await admitted()
 
     async def frames() -> list[bytes]:
-        opened = _event_frames(None, stream, None, "rpc-1", after_two_batches)  # type: ignore[arg-type]
+        events: Any = stream
+        opened = _event_frames(
+            None, events, SignedIn().caller, "rpc-1", after_two_batches
+        )
         return [frame async for frame in opened]
 
     [last] = asyncio.run(asyncio.wait_for(frames(), 10))

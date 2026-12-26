@@ -131,19 +131,13 @@ def test_every_run_entry_point_receives_the_host_ports(
         def __init__(self, config: Any = None, *, ports: Any = None) -> None:
             seen["executor"] = ports
 
-    async def fake_graph(*args: Any, ports: Any = None, **kw: Any) -> dict:
-        seen["graph"] = ports
-        return {}
-
     async def fake_rlm(*args: Any, ports: Any = None, **kw: Any) -> dict:
         seen["rlm"] = ports
         return {"ok": True, "result": "x", "usage": {}}
 
     monkeypatch.setattr(graph, "AgentRunExecutor", Executor)
-    monkeypatch.setattr(graph, "execute_graph", fake_graph)
     monkeypatch.setattr(rlm, "run_rlm", fake_rlm)
 
-    from arbora.agent_host import _default_executor
     from arbora.agent_runs import AgentRunPort
     from arbora.api.contracts.agent_control_plane import (
         AgentControlPlane,
@@ -155,9 +149,6 @@ def test_every_run_entry_point_receives_the_host_ports(
         origins=RunOriginRegistry(), ports=slot, config=RuntimeConfig()
     )._executor
     assert seen["executor"] == slot.current()
-
-    _default_executor(slot.current())(object(), {}, "q")
-    assert seen["graph"] == slot.current()
 
     plane = object.__new__(AgentControlPlane)
     plane._ports = slot

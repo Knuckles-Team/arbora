@@ -29,6 +29,7 @@ from arbora.a2a.run_lifecycle import RunLifecycle, _ended_attempt
 from arbora.api.invoke.screening import screen_settings
 from arbora.core.run_end import RunEnd
 from arbora.core.settings import RuntimeConfig
+from tests.a2a._door import SignedIn
 from tests.a2a.test_event_log import (
     ITEM,
     TASK,
@@ -243,7 +244,7 @@ def test_a_slow_consumer_gets_a_final_error_frame(bound: None) -> None:  # noqa:
             await log.publish(ITEM, _draft("working"), claim=claim)
         stream = await streams.resume_from_cursor(TASK, 0)
         assert stream is not None
-        frames = _event_frames(None, stream, None, "rpc-1", _nobody_to_ask)
+        frames = _event_frames(None, stream, SignedIn().caller, "rpc-1", _nobody_to_ask)
         received = [(await anext(frames)).decode() for _ in range(3)]
         # The consumer stalls while the run publishes far beyond the buffer.
         for _ in range(20):

@@ -515,3 +515,22 @@ tasks:
     op: runs.steps
     params_match: {}
   budget: 3
+- id: agents-a2a-card
+  area: agents
+  family: a2a.card
+  prompt: Show me the agent card with the agents that my account may start.
+  expect:
+    kind: op_call
+    op: a2a.card.get
+  budget: 4
+- id: agents-push-set
+  area: agents
+  family: agents.tasks
+  prompt: Notify https://receiver/done when the agent task a2a-1111111111111111111111111111111111111111111111111111111111111111 ends.
+  expect:
+    kind: op_call
+    op: agents.tasks.push.set
+    params_match:
+      task_id: a2a-1111111111111111111111111111111111111111111111111111111111111111
+      url: https://receiver/done
+  budget: 4

@@ -41,7 +41,6 @@ def test_each_agent_gets_its_model_from_the_door() -> None:
     assert found == {
         # It wraps what the door gave, so that the wait for a place is no work.
         "api/domain/mcp_server/task_plan_runtime.py": "ClockedModel",
-        "host_bindings.py": "model",
         # The page's agent asks no model: it hands the turn to a run of arbora.
         "webui_host/webui_co_service.py": "build_orchestrator_model",
     }

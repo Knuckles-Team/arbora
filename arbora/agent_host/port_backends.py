@@ -6,7 +6,7 @@ backend is not composed, so the harness refuses the port instead of Arbora fakin
 * the approval lease reader is the served ``approvals.get`` read, as the run principal;
 * the sandbox process table is admitted by the action policy and refuses spawn until the
   host declares a verified isolation boundary;
-* the confirm exchange issues and reads the human grant of the A2A approval chain;
+* a call that a person has to confirm is refused in plain words, as no one is asked yet;
 * the terminal outcome is built from the run state machine's ``graph_complete`` event and
   the identity digests of the run's claim, never from a default.
 """
@@ -20,14 +20,10 @@ from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from arbora.api.domain.agent_host.host_port_adapters import RunCall
 from arbora.api.domain.agent_host.port_services import LeaseReader, SandboxProcessTable
-from arbora.core.lease_status import LeaseStatus
-
-if TYPE_CHECKING:
-    from arbora.a2a.grant_store import GrantView
 
 _STATUS_OF_STATE: Mapping[str, str] = MappingProxyType(
     {
@@ -115,52 +111,19 @@ def sandbox_process_table(
     return SandboxProcessTable(admit, sandbox_verified or (lambda: False))
 
 
-class RunConfirmExchange:
-    """``(kind, payload, run_ref)`` to a verdict over the A2A human grant.
+#: What a run learns about a call that a person has to confirm (ARBORA-OPS-R890.5).
+NEEDS_A_PERSON = (
+    "confirm_needs_a_person: a person has to confirm this call, "
+    "and this version can not ask yet"
+)
 
-    The pending call is keyed by the run task and the digest of the kind and payload, so a
-    retry of one question reads one grant and never asks a human twice. A grant the human
-    has signed and consumed is an admit carrying the grant id as its reference; a missing
-    grant is issued for the human and answers ``confirm_pending``; anything else denies.
-    """
 
-    def __init__(
-        self,
-        chain: Any,
-        resolve_run: Callable[[str], Any],
-        plan_for: Callable[[Any, str, str], Any],
-    ) -> None:
-        self._chain = chain
-        self._resolve = resolve_run
-        self._plan_for = plan_for
-
-    async def __call__(
-        self, kind: str, payload: Mapping[str, Any], run_ref: str
-    ) -> Mapping[str, Any]:
-        from arbora.a2a.confirm import emit_input_required, grant_id_for
-
-        owner = self._resolve(run_ref)
-        if owner is None or owner.run_id != run_ref:
-            return {"verdict": "deny", "refusal_code": "confirm_unavailable"}
-        body = json.dumps(dict(payload), sort_keys=True, default=repr)
-        digest = hashlib.sha256(f"{kind}\0{body}".encode()).hexdigest()
-        tenant = str(owner.session.tenant)
-        grant_id = grant_id_for(owner.task_id, digest)
-        view: GrantView | None = await self._chain.grants.get(tenant, grant_id)
-        if view is None:
-            await emit_input_required(
-                self._chain,
-                task_id=owner.task_id,
-                parent_work_item_id=owner.work_item_id,
-                child_work_item_id=f"{owner.work_item_id}:confirm:{digest}",
-                pending_call_id=digest,
-                plan_ref=f"run-confirm:{digest}",
-                plan=self._plan_for(owner, kind, digest),
-            )
-            return {"verdict": "deny", "refusal_code": "confirm_pending"}
-        if view.status == LeaseStatus.CONSUMED:
-            return {"verdict": "admit", "ref": grant_id}
-        return {"verdict": "deny", "refusal_code": f"confirm_{view.status}"}
+async def needs_a_person(
+    kind: str, payload: Mapping[str, Any], run_ref: str
+) -> Mapping[str, Any]:
+    """Refuse a call that needs a person, and say why; nobody else may confirm it."""
+    del kind, payload, run_ref
+    return {"verdict": "deny", "refusal_code": NEEDS_A_PERSON}
 
 
 class RunTerminalEvents:
@@ -280,8 +243,6 @@ class HostSeams:
 
     action_policy: Callable[[], Any] | None = None
     sandbox_verified: Callable[[], bool] | None = None
-    approval_chain: Any = None
-    plan_for: Callable[[Any, str, str], Any] | None = None
     summary_model: (
         Callable[[Mapping[str, Any], str], Awaitable[Mapping[str, Any]]] | None
     ) = None
@@ -301,15 +262,12 @@ def production_backends(
     from arbora.agent_host.host_port_composition import PortBackends
 
     seams = seams or HostSeams()
-    confirm = None
-    if seams.approval_chain is not None and seams.plan_for is not None:
-        confirm = RunConfirmExchange(seams.approval_chain, resolve_run, seams.plan_for)
     return PortBackends(
         read_lease=approval_lease_reader(call),
         now_ms=seams.clock_ms,
         processes=sandbox_process_table(seams.action_policy, seams.sandbox_verified),
         summary_model=seams.summary_model,
-        confirm_exchange=confirm,
+        confirm_exchange=needs_a_person,
         terminal_extension=terminal_extension_supplier(
             resolve_run, terminals, seams.clock_ms
         ),

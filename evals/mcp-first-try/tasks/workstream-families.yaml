@@ -82,16 +82,6 @@ tasks:
     op: chats.delete
     params_match: {}
   budget: 4
-- id: chats-fork
-  area: workstream
-  family: chats.fork
-  prompt: 'Read the lineage and run of one of my forked conversations. For example: show where this conversation
-    was forked from.'
-  expect:
-    kind: op_call
-    op: chats.fork.get
-    params_match: {}
-  budget: 3
 - id: chats-get
   area: workstream
   family: chats.get

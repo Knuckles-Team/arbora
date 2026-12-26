@@ -1,19 +1,14 @@
-"""A2A MCP registration, discovery, and REST-parity contract."""
+"""The routes of the A2A door on the served MCP application."""
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
 import pytest
 
 from arbora.a2a import mcp as a2a_mcp
 from arbora.a2a.service import A2AService
-from arbora.api.domain.a2a.models import A2ATask, A2ATaskState, A2ATaskStatus
 from arbora.core.settings import RuntimeConfig
-from arbora.mcp_server.host_caches import ToolTable
-from arbora.security.key_cache import JwksCache
-from arbora.security.process_authority import ProcessAuthority
 
 
 class _Mcp:
@@ -36,41 +31,24 @@ class _Mcp:
         return decorate
 
 
-@pytest.mark.asyncio
-async def test_registration_exposes_exact_mcp_rest_and_native_subset(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    task = A2ATask(
-        id="a2a-" + "1" * 64,
-        context_id="a2a-context-" + "2" * 64,
-        status=A2ATaskStatus(state=A2ATaskState("working")),
-    )
+@pytest.mark.spec("ARBORA-A2A-R042.1")
+def test_the_door_has_one_address_and_its_card_and_adds_no_tool() -> None:
+    from tests.a2a._door import SignedIn, door_services
+    from tests.a2a.test_application import Authority, Router
 
-    class Authority:
-        async def get(self, task_id: str) -> A2ATask | None:
-            return task if task_id == task.id else None
-
-    service = A2AService(authority=Authority(), router=object(), config=RuntimeConfig())  # type: ignore[arg-type]
+    service = A2AService(authority=Authority(), router=Router(), config=RuntimeConfig())
     mcp = _Mcp()
-    table = ToolTable(ProcessAuthority(config=RuntimeConfig()))
-    try:
-        a2a_mcp.register_a2a_tools(
-            mcp, service=service, tool_table=table, keys=JwksCache(RuntimeConfig())
-        )
-        assert table["graph_a2a"] is mcp.tools["graph_a2a"]
-        assert table.routes["graph_a2a"] == "/graph/a2a"
-        assert set(mcp.routes) == {
-            ("/.well-known/agent-card.json", ("GET",)),
-            # The card next to the endpoint it names: the TUI reads it there to
-            # learn that streaming is off.
-            ("/a2a/.well-known/agent-card.json", ("GET",)),
-            ("/a2a", ("POST",)),
-        }
-        payload = json.loads(
-            await mcp.tools["graph_a2a"](action="get", task_id=task.id)
-        )
-        assert payload["id"] == task.id
-        card = json.loads(await mcp.tools["graph_a2a"](action="card"))
-        assert card["capabilities"]["streaming"] is False
-    finally:
-        table.pop("graph_a2a", None)
+    who: Any = SignedIn()
+    a2a_mcp.register_a2a_routes(
+        mcp,
+        service=service,
+        operation_services=door_services(service)[0],
+        operation_authenticator=who,
+    )
+    assert set(mcp.routes) == {
+        ("/.well-known/agent-card.json", ("GET",)),
+        # The card next to the endpoint it names.
+        ("/a2a/.well-known/agent-card.json", ("GET",)),
+        ("/a2a", ("POST",)),
+    }
+    assert mcp.tools == {}

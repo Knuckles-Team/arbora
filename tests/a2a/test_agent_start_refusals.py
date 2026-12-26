@@ -12,11 +12,11 @@ import pytest
 
 from arbora import work_items
 from arbora.a2a.agent_start import AgentStartRefused, AgentStarts
-from arbora.a2a.application import _application_error
 from arbora.a2a.authority import WorkItemA2AAuthority
 from arbora.api.ops import agents
 from arbora.core.settings import RuntimeConfig
 from arbora.run_origin import RunOriginRegistry
+from tests.a2a._door import answer_of, refusal_of
 from tests.a2a.test_nonblocking_send import _headers, _send_body, _served_app
 from tests.a2a.test_operation_bridge import session
 from tests.test_agents_run_end_to_end import FakeEngine, engine  # noqa: F401
@@ -53,10 +53,10 @@ def test_a_person_the_engine_does_not_admit_reads_a_sentence(
     with pytest.raises(AgentStartRefused) as refused:
         _submit(monkeypatch, _denied)
     assert refused.value.reason == "person_without_access"
-    response = _application_error("1", refused.value)
+    response = answer_of(refused.value)
     assert response is not None and response.status_code == 403
     error = json.loads(bytes(response.body))["error"]
-    assert "Ask an administrator" in error["data"]["message"]
+    assert "Ask an administrator" in str(error["data"]["error"])
     assert "ACCESS_DENIED" not in json.dumps(error)
 
 
@@ -73,12 +73,22 @@ def test_another_engine_fault_is_not_called_a_missing_right(
 
 
 @pytest.mark.parametrize("method", ["message/send", "message/stream"])
-@pytest.mark.parametrize("key", ["workflow_id", "workflow_identity"])
-def test_a_workflow_named_at_the_a2a_door_starts_nothing(
+@pytest.mark.parametrize(
+    ("key", "status", "reason"),
+    [
+        # Only arbora writes the resolved identity.
+        ("workflow_identity", 403, "workflow_not_here"),
+        # A name goes to the registry of workflows, as at every door; here is none.
+        ("workflow_id", 503, "workflow_host_is_not_composed"),
+    ],
+)
+def test_a_workflow_that_nothing_resolves_starts_nothing(
     engine: FakeEngine,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
     method: str,
     key: str,
+    status: int,
+    reason: str,
 ) -> None:
     app = _served_app(monkeypatch, 0.0, engine)
     body = _send_body(None)
@@ -92,8 +102,8 @@ def test_a_workflow_named_at_the_a2a_door_starts_nothing(
             return await client.post("/a2a", headers=_headers("workflow-1"), json=body)
 
     response = asyncio.run(post())
-    assert response.status_code == 403
-    assert response.json()["error"]["data"]["reason"] == "workflow_not_here"
+    assert response.status_code == status
+    assert refusal_of(response)["details"]["reason"] == reason
     assert engine.work_items.outcomes == []
 
 
@@ -101,14 +111,13 @@ def test_an_agent_that_is_being_set_up_says_at_the_a2a_door_when_to_come_again()
     None
 ):
     from arbora.a2a.agent_start import AgentStartRefused
-    from arbora.a2a.application import _application_error
 
-    answer = _application_error("1", AgentStartRefused("agent_being_set_up"))
-    said = json.loads(bytes(answer.body))["error"]["data"]
+    answer = answer_of(AgentStartRefused("agent_being_set_up"))
+    said = refusal_of(answer)["details"]
     assert (answer.status_code, answer.headers["Retry-After"]) == (503, "1")
     assert (said["reason"], said["retry_after_s"]) == ("agent_being_set_up", 1)
-    assert "Try again in a moment" in said["message"]
-    denied = _application_error("1", AgentStartRefused("agent_removed"))
+    assert "Try again in a moment" in said["next_step"]
+    denied = answer_of(AgentStartRefused("agent_removed"))
     assert denied.status_code == 403 and "Retry-After" not in denied.headers
 
 

@@ -9,7 +9,6 @@ from typing import Any
 
 import pytest
 
-from arbora.a2a.application import _get_task
 from arbora.a2a.authority import WorkItemA2AAuthority
 from arbora.a2a.routing import OrchestratorA2ARouter
 from arbora.a2a.service import A2AService
@@ -138,7 +137,7 @@ def authority(monkeypatch: pytest.MonkeyPatch) -> WorkItemA2AAuthority:
     monkeypatch.setattr(instance, "_owner_ref", lambda _session: OWNER)
     # These fixtures isolate the opt-in committed receipt, not RunEvent replies.
     monkeypatch.setattr(
-        instance.projection, "_persisted_reply", lambda *args, **kwargs: (None, None)
+        instance.projection, "_persisted_artifacts", lambda *args, **kwargs: None
     )
     return instance
 
@@ -179,11 +178,11 @@ async def test_shared_service_opt_in_reads_public_au_run_client(
     ordinary = await service.get_task(TASK)
     assert calls == []
     assert ordinary is not None
+    assert ordinary is not None
     assert "terminalEvent" not in ordinary.metadata["arbora"]
-    task = await _get_task(
-        service, {"id": TASK, "includeCommittedEvent": True}, "request"
-    )
+    task = await service.get_task(TASK, include_committed_event=True)
     assert calls == ["workitem:orchestrator:" + TASK]
+    assert task is not None
     assert task.metadata["arbora"]["terminalEvent"] == record()["terminal_event"]
 
 
@@ -222,24 +221,18 @@ async def test_http_committed_read_and_refusal_are_privacy_safe(
     import httpx
 
     import arbora.a2a.terminal_event as terminal
-    from arbora.a2a.application import create_a2a_application
-
-    class Auth:
-        async def authenticate(self, request: Any, *, scope: str) -> None:
-            if request.headers.get("Authorization") != "Bearer fixture":
-                raise PermissionError("refused")
+    from tests.a2a._door import door, refusal_of
 
     async def read(*args: Any, **kwargs: Any) -> dict[str, Any]:
         return record()["terminal_event"]
 
     monkeypatch.setattr(terminal, "read_terminal_event", read)
-    app = create_a2a_application(
-        service=A2AService(
+    app = door(
+        A2AService(
             authority=authority,
             router=OrchestratorA2ARouter(lambda: object()),
             config=RuntimeConfig(),
         ),
-        authenticator=Auth(),
     )
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://fixture"
@@ -251,7 +244,7 @@ async def test_http_committed_read_and_refusal_are_privacy_safe(
             "params": {"id": TASK, "includeCommittedEvent": True},
         }
         response = await client.post(
-            "/a2a", json=body, headers={"Authorization": "Bearer fixture"}
+            "/a2a", json=body, headers={"Authorization": "Bearer verified"}
         )
         assert response.status_code == 200
         assert (
@@ -264,14 +257,15 @@ async def test_http_committed_read_and_refusal_are_privacy_safe(
 
         monkeypatch.setattr(terminal, "read_terminal_event", unavailable)
         response = await client.post(
-            "/a2a", json=body, headers={"Authorization": "Bearer fixture"}
+            "/a2a", json=body, headers={"Authorization": "Bearer verified"}
         )
         assert response.status_code == 503
-        assert response.json()["error"]["code"] == -32013
+        reason = refusal_of(response)["details"]["reason"]
+        assert reason == "task_event_unavailable"
         assert "batch-1" not in response.text
         body["params"]["includeCommittedEvent"] = "true"
         response = await client.post(
-            "/a2a", json=body, headers={"Authorization": "Bearer fixture"}
+            "/a2a", json=body, headers={"Authorization": "Bearer verified"}
         )
         assert response.status_code == 400
 

@@ -109,7 +109,7 @@ def test_changed_caller_after_read_refuses(monkeypatch: Any) -> None:
     monkeypatch.setattr(
         authority, "_session", lambda scope: SimpleNamespace(tenant="other")
     )
-    with pytest.raises(PermissionError, match="caller changed"):
+    with pytest.raises(PermissionError, match="caller_changed"):
         authority._resolve_context_id(SESSION, message(), "new-task", "owner")
 
 
@@ -154,32 +154,32 @@ def test_fixture_matches_published_eg_caller_view() -> None:
 
 
 def test_reader_outage_is_typed_and_privacy_safe(monkeypatch: Any) -> None:
-    from arbora.a2a.application import _application_error
     from arbora.a2a.authority import A2AContextUnavailable
+    from tests.a2a._door import answer_of, refusal_of
 
     authority, _ = reader(monkeypatch, [])
     with pytest.raises(A2AContextUnavailable) as error:
         authority._resolve_context_id(SESSION, message(), "task", "owner")
     assert isinstance(error.value.__cause__, IndexError)
-    response = _application_error("request", error.value)
+    response = answer_of(error.value)
     assert response.status_code == 503
-    assert b'"code":-32014' in response.body
+    assert refusal_of(response)["details"]["reason"] == "conversation_unavailable"
     assert b"pop" not in response.body
 
 
 def test_http_send_maps_context_outage(monkeypatch: Any) -> None:
-    from fastapi.testclient import TestClient
-
     from arbora.a2a.authority import A2AContextUnavailable
-    from tests.a2a.test_application import _app
+    from tests.a2a._door import refusal_of
+    from tests.a2a.test_application import Authority, _client
 
-    app, _auth, authority = _app()
+    authority = Authority()
+    client = _client(authority)
 
     async def unavailable(**kwargs: Any) -> Any:
         raise A2AContextUnavailable("durable A2A context lookup is unavailable")
 
     monkeypatch.setattr(authority, "dispatch", unavailable)
-    response = TestClient(app).post(
+    response = client.post(
         "/a2a",
         headers={"Authorization": "Bearer verified", "Idempotency-Key": "send-key"},
         json={
@@ -194,5 +194,5 @@ def test_http_send_maps_context_outage(monkeypatch: Any) -> None:
         },
     )
     assert response.status_code == 503
-    assert response.json()["error"]["code"] == -32014
+    assert refusal_of(response)["details"]["reason"] == "conversation_unavailable"
     assert "result" not in response.json()

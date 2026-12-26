@@ -1,4 +1,4 @@
-"""An answer survives host and native restarts (ARBORA-IDENTITY-R004.9.3.2, L6).
+"""An answer survives host and native restarts (ARBORA-A2A-R001, L6).
 
 ``ARBORA_QUAL_RECOVERY_BASE_URL`` is an installed local anonymous host and
 ``ARBORA_QUAL_RECOVERY_RESTART`` a command that restarts the host and its native process and
@@ -28,7 +28,7 @@ def _rpc(base: str, method: str, params: dict) -> dict:
     return json.loads(body)
 
 
-@pytest.mark.spec("ARBORA-IDENTITY-R004.9.3.2")
+@pytest.mark.spec("ARBORA-A2A-R001")
 def test_replay_survives_restarts() -> None:
     env = require("ARBORA_QUAL_RECOVERY_BASE_URL", "ARBORA_QUAL_RECOVERY_RESTART")
     base = env["ARBORA_QUAL_RECOVERY_BASE_URL"].rstrip("/")

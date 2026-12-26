@@ -19,6 +19,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
 from arbora.api.domain.a2a.models import A2AInlineMediaFile
+from arbora.core.a2a_errors import A2AInvalid, A2ARefusal
 from arbora.core.settings import RuntimeConfig
 
 logger = logging.getLogger(__name__)
@@ -28,7 +29,7 @@ REF_PATTERN = re.compile(r"^media:sha256:([0-9a-f]{64})$")
 NAMESPACE = "a2a.media"
 
 
-class MediaRefRefused(ValueError):
+class MediaRefRefused(A2AInvalid):
     """A media reference the caller cannot use; the message is the closed reason."""
 
     REASONS = frozenset({"media_ref_unknown", "media_ref_expired", "media_ref_invalid"})
@@ -36,12 +37,14 @@ class MediaRefRefused(ValueError):
     def __init__(self, reason: str) -> None:
         if reason not in self.REASONS:
             raise ValueError("unknown media reference refusal reason")
-        super().__init__(reason)
-        self.reason = reason
+        super().__init__(reason, field="message.parts")
 
 
-class MediaStoreUnavailable(RuntimeError):
+class MediaStoreUnavailable(A2ARefusal):
     """The engine cannot store or read media bytes; nothing is admitted."""
+
+    def details(self) -> dict[str, Any]:
+        return {"reason": "media_store_unavailable"}
 
 
 @dataclass(frozen=True, slots=True)

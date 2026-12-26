@@ -74,6 +74,12 @@ CAPABLE = MediaCapability(
 )
 
 
+def _told(body: dict[str, Any]) -> dict[str, Any]:
+    """The refusal in the answer, as every door gives it."""
+    told: dict[str, Any] = body["error"]["data"]["error"]
+    return told
+
+
 def _send_revision(client: Any, parts: list[dict[str, Any]], revision: str) -> Any:
     from tests.a2a._parts_support import send_with_metadata
 
@@ -88,14 +94,14 @@ def test_capable_model_accepts_png_and_unknown_stale_oversize_create_no_task() -
 
     # An unlisted type, an oversize part and a stale revision each refuse.
     refused = send(client, [file_part(WEBP, "image/webp")])
-    assert refused["error"]["data"]["reason"] == "media_type_not_accepted"
+    assert _told(refused)["details"]["reason"] == "media_type_not_accepted"
     big = PNG + b"\x00" * 5_000
-    assert send(client, [file_part(big, "image/png")])["error"]["data"]["reason"] == (
+    assert _told(send(client, [file_part(big, "image/png")]))["details"]["reason"] == (
         "media_part_too_large"
     )
     stale = _send_revision(client, [file_part(PNG, "image/png")], "b" * 64)
-    assert stale["error"]["message"] == "POLICY_DENIED"
-    assert stale["error"]["data"]["reason"] == "media_capability_stale"
+    assert _told(stale)["code"] == "POLICY_DENIED"
+    assert _told(stale)["details"]["reason"] == "media_capability_stale"
     current = _send_revision(client, [file_part(PNG, "image/png")], "a" * 64)
     assert current.get("error") is None
     assert len(authority.dispatched) == 2
@@ -103,8 +109,8 @@ def test_capable_model_accepts_png_and_unknown_stale_oversize_create_no_task() -
     # An unknown capability never admits an image.
     unknown_client, unknown = served()
     body = send(unknown_client, [file_part(PNG, "image/png")])
-    assert body["error"]["message"] == "UNAVAILABLE"
-    assert body["error"]["data"]["reason"] == "media_capability_unknown"
+    assert _told(body)["code"] == "UNAVAILABLE"
+    assert _told(body)["details"]["reason"] == "media_capability_unknown"
     assert unknown.dispatched == []
     # Text parts and parts for the modality seam are never checked against it.
     text_only, text_authority = served()
@@ -215,7 +221,9 @@ def test_upload_reference_resolves_for_owner_and_refuses_foreign_expired_unknown
     assert reason(send(client, [_ref_part(old)])) == "media_ref_expired"
     # With no store bound a reference is unavailable, never fetched.
     unbound, _ = served(CAPABLE, config=config)
-    assert send(unbound, [_ref_part(digest)])["error"]["message"] == "UNAVAILABLE"
+    told = _told(send(unbound, [_ref_part(digest)]))
+    assert told["code"] == "UNAVAILABLE"
+    assert told["details"]["reason"] == "media_store_unavailable"
     assert f_authority.dispatched == [] and len(authority.dispatched) == 1
 
 

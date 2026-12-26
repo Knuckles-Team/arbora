@@ -138,14 +138,10 @@ def _without_request(lease: Mapping[str, Any]) -> Mapping[str, Any]:
     Who may read the arguments of a request is decided by the approval operations alone
     (ARBORA-OPS-R918.51).
     """
-    from arbora.access.approval_leases import ACTION_APPROVAL_KIND, HUMAN_GRANT_KIND
+    from arbora.access.approval_leases import ACTION_APPROVAL_KIND
     from arbora.api.invoke.plan import PLAN_LEASE_KIND
 
-    if lease.get("kind") not in (
-        ACTION_APPROVAL_KIND,
-        PLAN_LEASE_KIND,
-        HUMAN_GRANT_KIND,
-    ):
+    if lease.get("kind") not in (ACTION_APPROVAL_KIND, PLAN_LEASE_KIND):
         return lease
     return {name: value for name, value in lease.items() if name != "grant"}
 

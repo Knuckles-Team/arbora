@@ -13,7 +13,7 @@ Harness to host, at the interrupt: `{interrupt_id, payload, schema_digest, appro
 
 Host to harness, at the resume: `ResumeValue{interrupt_id, value, resumed_by}`. Arbora stores `{interrupt_id, value_digest, value_ref, resumed_by, resumed_at_ms}` under the metadata key `resume`, then defers the item to now. The reclaim consumer claims the item and `resume_reclaimed` passes the `ResumeValue` to the harness.
 
-A2A: the task state `input-required` carries `{interrupt_id, payload, approver_role, deadline_ms}`. The `arbora.plan/confirm` resume message carries `{interrupt_id, value}` with the detached signature over its canonical bytes.
+A2A: the task state `input-required` carries `{interrupt_id, payload, approver_role, deadline_ms}`. A2A carries no resume message: the person decides on the page of arbora.
 
 Served read `runs.suspended` (provider arbora `ARBORA-A2A-R030`, consumer the overstory inbox `OVERSTORY-APPS-R058`): request `{since?: string, limit?: number}` with `limit` at most 100, reply `{items: [{interrupt_id, run_id, payload, node, suspended_at_ms, may_resume}], resolved: [interrupt_id], cursor}`. `since` is the `cursor` of an earlier reply. `resolved` lists interrupts resumed, cancelled or timed out after `since`, so a client drops them without a reload. `may_resume` is true when the caller holds the interrupt's approver role. The list is tenant-scoped, and p95 <= 60 ms for a 1,000-item page at limit 100.
 

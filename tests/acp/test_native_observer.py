@@ -1,5 +1,6 @@
 from arbora.core.settings import RuntimeConfig
 from arbora.run_origin import RunOriginRegistry
+from tests._no_agent_stop import no_agent_stop
 
 """Trusted observation never creates native execution authority."""
 
@@ -362,7 +363,7 @@ async def test_admission_callback_receives_owner_id_before_execution(
     context_id = "a2a-context-" + "c" * 64
     rows, receipts, started = {}, [], []
     authority = WorkItemA2AAuthority(
-        lambda: object(),
+        lambda: SimpleNamespace(_send=no_agent_stop),
         task_plan_config=TaskPlanConfig({}, {}, 1, 2),
         origins=RunOriginRegistry(),
         config=RuntimeConfig(),

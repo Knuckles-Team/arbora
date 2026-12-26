@@ -19,6 +19,7 @@ from pydantic import ConfigDict, Field, StrictStr, field_validator, model_valida
 from pydantic.alias_generators import to_camel
 
 from arbora.api.domain.a2a.models import A2AContextBudget, WireModel
+from arbora.core.a2a_errors import A2ADenied
 
 __all__ = [
     "ModelProfilePreference",
@@ -174,7 +175,7 @@ def priority_for(caller: Any) -> Priority:
         return "interactive"
     if kind == "service":
         return "orchestration"
-    raise PermissionError("principal class has no admission priority")
+    raise A2ADenied("no_priority_for_this_principal")
 
 
 def _refused(

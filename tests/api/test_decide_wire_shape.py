@@ -34,7 +34,7 @@ def _capture() -> tuple[list[tuple[str, dict[str, Any]]], Any]:
     return seen, send
 
 
-@pytest.mark.spec("ARBORA-A2A-R005.4")
+@pytest.mark.spec("ARBORA-IDENTITY-R023.2")
 async def test_the_admission_question_is_sent_wrapped() -> None:
     from arbora.a2a.engine_decide import build_ask_decide
 
@@ -47,8 +47,15 @@ async def test_the_admission_question_is_sent_wrapped() -> None:
     )
     with pytest.raises(_Stop):
         await ask(
-            "held_item_admission",
-            {"item_kind": "k", "item_ref": "r", "content_digest": "c"},
+            "credential_reuse",
+            {
+                "owner": "o",
+                "agent_id": "a",
+                "connector": "c",
+                "provider": "p",
+                "scopes": "s",
+                "purpose": "u",
+            },
             "tenant:one",
         )
     [(method, params)] = seen
@@ -56,7 +63,7 @@ async def test_the_admission_question_is_sent_wrapped() -> None:
     assert params["request"]["tenant_id"] == "tenant:one"
 
 
-@pytest.mark.spec("ARBORA-A2A-R005.4")
+@pytest.mark.spec("ARBORA-A2A-R016.5")
 async def test_the_host_decision_port_wraps_the_request() -> None:
     from arbora.a2a.engine_decide import HostDecide
 
@@ -121,7 +128,7 @@ async def test_the_tool_ranking_question_is_sent_wrapped() -> None:
     assert method == "Decide" and list(params) == ["request"]
 
 
-@pytest.mark.spec("ARBORA-A2A-R005.4")
+@pytest.mark.spec("ARBORA-A2A-R016.5")
 async def test_send_decide_wraps_once_and_keeps_the_tail() -> None:
     got: list[Any] = []
 
@@ -174,6 +181,6 @@ def _wrapped(node: ast.expr) -> bool:
     return False
 
 
-@pytest.mark.spec("ARBORA-A2A-R005.4")
+@pytest.mark.spec("ARBORA-A2A-R016.5")
 def test_no_decide_is_sent_without_the_request_wrapper() -> None:
     assert _bare_decide_sites() == []

@@ -75,7 +75,6 @@ def record(outcome="succeeded", counts=COUNTS):
 _PROJECTION = TaskProjection(
     work_item_id=WorkItemA2AAuthority._work_item_id,
     engine=lambda *a, **k: None,
-    held_output_source=lambda: None,
     outputs=TaskOutputs(),
 )
 

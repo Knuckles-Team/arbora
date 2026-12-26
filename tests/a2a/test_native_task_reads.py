@@ -170,7 +170,7 @@ async def test_changed_listing_caller_refuses_rows(monkeypatch: Any) -> None:
         return {"items": [record()], "next_cursor": None}
 
     monkeypatch.setattr(authority, "_list_rows", read)
-    with pytest.raises(PermissionError, match="caller changed"):
+    with pytest.raises(PermissionError, match="caller_changed"):
         await authority.list(cursor=None, limit=1)
 
 

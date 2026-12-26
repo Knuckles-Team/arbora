@@ -71,8 +71,8 @@ async def test_native_path_never_substitutes_immediate_counts(monkeypatch, usage
 @pytest.mark.asyncio
 async def test_native_refusal_propagates_without_legacy_fallback(monkeypatch):
     authority, task, attach = projection(monkeypatch, native=True)
-    attach.side_effect = PermissionError("caller changed")
-    with pytest.raises(PermissionError, match="caller changed"):
+    attach.side_effect = PermissionError("caller_changed")
+    with pytest.raises(PermissionError, match="caller_changed"):
         await authority._project_dispatch_task(
             {},
             task_id="task",

@@ -13,27 +13,9 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [x] T007 ARBORA-A2A-R002.2.3.2 Served consumer and original-caller recovery
 - [x] T008 ARBORA-A2A-R003 No duplicate skill or prompt harvesting in the multiplexer
 - [x] T009 ARBORA-A2A-R004 Served MCP bridge runs FastMCP 4, matching its declared version
-- [x] T010 ARBORA-A2A-R005.1 Fail-closed `arbora.plan/confirm` stub on the A2A method table
-- [x] T011 ARBORA-A2A-R005.2.1 Human-grant store over the engine pending-call lease with atomic consume-once
-- [x] T012 ARBORA-A2A-R005.2.2 Validate detached pending-call signatures without authorizing execution
-- [x] T013 ARBORA-A2A-R005.2.3 Human authority snapshot evaluation
-- [x] T014 ARBORA-A2A-R005.2.4 Native facts adapters and registration proof
-- [ ] T015 ARBORA-A2A-R005.2.5 Served full-chain qualification of the signed approval
-- [ ] T016 ARBORA-A2A-R005.3 Model: tool-action admission request and approval
-- [ ] T017 ARBORA-A2A-R005.4 Behavior: one engine round trip returns the verdict unchanged
-- [ ] T018 ARBORA-A2A-R005.5 Wiring
-- [ ] T019 ARBORA-A2A-R005.6 Refusal: a refusal never reads as approval
-- [ ] T020 ARBORA-A2A-R005.7 Evidence: audit entry names the decision without values
-- [ ] T021 ARBORA-A2A-R005.8 Hot-path proof: confirm returns the engine verdict with one audit entry
-- [x] T022 ARBORA-A2A-R006.1 Register `arbora.op/invoke` and `arbora.plan/confirm`, fail-closed
+- [x] T022 ARBORA-A2A-R006.1 Register `arbora.op/invoke` on the A2A method table
 - [ ] T023 ARBORA-A2A-R006.2.1.1 Wire request-bound caller retention and refresh
 - [x] T024 ARBORA-A2A-R006.2.2 Compose shared invocation into the served A2A routes
-- [ ] T025 ARBORA-A2A-R006.3 Model: held-item admission request and verdict
-- [ ] T026 ARBORA-A2A-R006.4 Behavior: the engine verdict on a held item returns unchanged
-- [ ] T027 ARBORA-A2A-R006.5 Wiring: the held_item branch of the confirm dispatcher
-- [ ] T028 ARBORA-A2A-R006.6 Refusal: a refusal leaves the item held
-- [ ] T029 ARBORA-A2A-R006.7 Evidence: audit entry names the verdict and the item
-- [ ] T030 ARBORA-A2A-R006.8 Hot-path proof: confirm admits or rejects a held item
 - [x] T031 ARBORA-A2A-R007 Pre-effect audit reservation for every governed write
 - [x] T032 ARBORA-A2A-R008 First-party A2A facade, not a vendored wrapper
 - [x] T033 ARBORA-A2A-R009.1 Typed Agent Card capability-advertisement model
@@ -60,13 +42,10 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [ ] T054 ARBORA-A2A-R020.1 Abstention refuses and records the named default
 - [ ] T055 ARBORA-A2A-R020.2 Unavailable, stale or partial answers refuse
 - [ ] T056 ARBORA-A2A-R021 Fresh checkout runs the admission tests
-- [x] T057 ARBORA-A2A-R022 Critique-gated output release
-- [ ] T090 ARBORA-A2A-R022.1 Compose the held-output refs source
-- [x] T096 ARBORA-A2A-R022.3 A waiting send is refused while nothing checks replies
+- [ ] T057 ARBORA-A2A-R022 Critique-gated output release
 - [ ] T058 ARBORA-A2A-R001.2 Run checkpoint and event-cursor binding
 - [ ] T086 ARBORA-A2A-R001.2.2 Agent-run delegation and reclaim of an expired-lease run
 - [x] T059 ARBORA-A2A-R010.1 Opt-in committed terminal point read
-- [x] T060 ARBORA-A2A-R001.3 Served agent keeps and lists caller conversations
 - [ ] T061 ARBORA-A2A-R001.4.1 Served A2A route streams task events
 - [x] T062 ARBORA-A2A-R001.6 Non-blocking `message/send`
 - [x] T063 ARBORA-A2A-R001.5.1 Bounded inline text input
@@ -90,13 +69,11 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [ ] T073 ARBORA-A2A-R016.6 Caller model preference is a request the engine decides
 - [ ] T074 ARBORA-A2A-R023 Inbound A2A tasks route through the medulla `A2aRoute` decision
 - [x] T075 ARBORA-A2A-R024 Hub federation forwards topic messages to a registered peer
-- [ ] T076 ARBORA-A2A-R025 Admit anonymous chat under the text-only constraint
 - [ ] T083 ARBORA-A2A-R026 Refuse a model task plan that breaks the plan model with a typed code
 - [ ] T085 ARBORA-A2A-R001.2.1 Durable event cursor and run-event publisher
 - [x] T087 ARBORA-A2A-R001.2.2.1 A run works under its delegation from its first step to its last
 - [ ] T095 [US1] ARBORA-A2A-R001.2.2.3 One caller starts a bounded number of runs per day
 - [x] T097 [US1] ARBORA-A2A-R001.2.2.4 A run that a restart cut off ends and says so
-- [x] T091 ARBORA-A2A-R001.3.1 Fork a conversation from an earlier own user turn
 - [ ] T092 [US1] ARBORA-A2A-R001.4.1 Stream task events on the served A2A route. Size: S, 1 PR, 4 hours.
 - [ ] T092 [US4] ARBORA-A2A-R028 Run checkpoint journal is served
   - Files: `arbora/a2a/checkpoint.py` (edit: `EngineRunCheckpoints`), new: `arbora/a2a/effect_journal.py`, new: `arbora/api/ops/run_checkpoints.py`, `arbora/work_items.py` (edit: `record_effect_receipt`), `arbora/mcp_server/harness_ports.py` (edit: bind `effect_journal`), `arbora/api/ops/registry_factory.py` (edit), new: `tests/a2a/test_run_checkpoint_journal_served.py`, new: `tests/a2a/test_run_checkpoint_bench.py`, new: `tests/_receipt.py`, `docs/a2a.md` (edit).
@@ -209,8 +186,8 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [ ] T9626 ARBORA-A2A-R041 A run that waits for a person goes on by itself. Bound to tests/a2a/test_run_waits_for_a_person.py::test_the_approved_call_runs_once_and_the_run_goes_on. Size: M, 2 PRs, 16 hours.
 - [ ] T9726 [US1] ARBORA-A2A-R049 A step can be done by an external coding agent. Bound to tests/a2a/test_external_coding_step.py::test_a_coding_agent_does_a_step_in_its_own_copy. Size: L, 3 PRs, 30 hours. Release: the release after the current one.
 - [ ] T9668 ARBORA-A2A-R042 One A2A address serves everything that the card names (rollup). Bound to tests/a2a/test_one_address.py::test_every_method_of_the_card_works_and_no_other. Size: S, 1 PR, 2 hours.
-- [ ] T9669 ARBORA-A2A-R042.1 There is one address and one card, and the card is true. Bound to tests/a2a/test_one_address.py::test_the_card_names_what_is_served_and_no_agent_in_public. Size: M, 1 PR, 6 hours.
-- [ ] T9670 ARBORA-A2A-R042.2 Every A2A method goes through its operation. Bound to tests/a2a/test_one_address.py::test_no_method_goes_past_its_operation. Size: M, 2 PRs, 12 hours.
+- [x] T9669 ARBORA-A2A-R042.1 There is one address and one card, and the card is true. Bound to tests/a2a/test_one_address.py::test_the_card_names_what_is_served_and_no_agent_in_public. Size: M, 1 PR, 6 hours.
+- [x] T9670 ARBORA-A2A-R042.2 Every A2A method goes through its operation. Bound to tests/a2a/test_one_address.py::test_no_method_goes_past_its_operation. Size: M, 2 PRs, 12 hours.
 - [ ] T9671 ARBORA-A2A-R042.3 A run over A2A is the same run as over every other door. Bound to tests/a2a/test_one_address.py::test_a_use_case_starts_by_its_name_over_a2a. Size: S, 1 PR, 4 hours.
 - [ ] T9672 ARBORA-A2A-R042.4 An A2A task that waits for a person says so and goes on. Bound to tests/a2a/test_one_address.py::test_a_waiting_task_goes_on_and_no_agent_answers_for_the_person. Size: M, 1 PR, 8 hours.
 - [ ] T9673 ARBORA-A2A-R042.5 Arbora calls a foreign agent as a step of a graph. Bound to tests/a2a/test_peer_step.py::test_a_foreign_agent_does_a_step_and_is_cancelled_with_the_tree. Size: M, 2 PRs, 12 hours.

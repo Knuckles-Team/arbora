@@ -53,7 +53,6 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, cast
 
 from arbora.api.domain.fleet.ranking import FLOOR_ONLY
-from arbora.core.agent_names import FLEET_TOOLS
 from arbora.core.environment import read_env
 from arbora.core.run_bounds import RunBounds, configured
 from arbora.core.settings import RuntimeConfig
@@ -363,13 +362,6 @@ async def _execute_tool(tools: ToolTable, tool_name: str, /, **kwargs) -> Any:
 
 def discard_event(_event: dict[str, Any]) -> None:
     """The run-event sink of a native toolset built without a host record."""
-
-
-def fleet_toolset(tools: ToolTable) -> Callable[[], Any]:
-    """The factory of the fleet agent's native toolset over the host tool table."""
-    return partial(
-        build_native_arbora_toolset, list(FLEET_TOOLS), tools, toolset_id="arbora-fleet"
-    )
 
 
 def build_native_arbora_toolset(
@@ -998,58 +990,10 @@ def _build_server(
         canonical=canonical_surface,
         invocation=invocation,
         host=host,
-        anonymous=_anonymous_a2a(args, invocation, host.config),
     )
 
     host.caches.tools.mark_complete()
     return args, mcp, middlewares
-
-
-async def _connect_anonymous_medulla(endpoint: Any) -> Any:
-    """Connect the anonymous A2A read client over the endpoint's unix socket or TCP address."""
-    from medulla import MedullaClient
-
-    return await MedullaClient.connect(**endpoint.client_kwargs(), auth_mode="none")
-
-
-def _anonymous_a2a_graph(invocation: Any) -> str:
-    """The decision graph of the none-mode ``/a2a`` application, or ``""``.
-
-    Its policy admits a loopback origin only, so a wide bind does not serve it.
-    """
-    from arbora.security.anonymous import enabled, wide_bind
-
-    if not enabled() or wide_bind():
-        return ""
-    return getattr(invocation, "decision_graph", "")
-
-
-def _anonymous_a2a(args: Any, invocation: Any, settings: RuntimeConfig) -> Any:
-    """The provider of the none-mode anonymous ``/a2a`` application, or ``None``."""
-    graph = _anonymous_a2a_graph(invocation)
-    if not graph:
-        return None
-    from arbora import __version__
-    from arbora.a2a.anonymous_host import anonymous_a2a_provider
-    from arbora.mcp_server.composition import (
-        parse_engine_endpoint,
-        served_engine_address,
-    )
-
-    endpoint = parse_engine_endpoint(served_engine_address(settings))
-
-    async def connect() -> Any:
-        return await _connect_anonymous_medulla(endpoint)
-
-    host, port = getattr(args, "host", "127.0.0.1"), int(getattr(args, "port", 8000))
-    return anonymous_a2a_provider(
-        origin=f"http://{host}:{port}",
-        graph=graph,
-        # The policy revision is a bare token: a dotted release version is not one.
-        revision=__version__.replace(".", "-"),
-        connect=connect,
-        config=settings,
-    )
 
 
 def _register_graph_tool_surface(
@@ -1058,7 +1002,6 @@ def _register_graph_tool_surface(
     host: Any,
     canonical: bool = False,
     invocation: Any = None,
-    anonymous: Any = None,
 ) -> None:
     """Mount arbora's one MCP tool contract.
 
@@ -1073,12 +1016,9 @@ def _register_graph_tool_surface(
     gateway reaches exactly what the intent tools route to.
     """
 
-    from arbora.a2a.mcp import register_a2a_tools
+    from arbora.a2a.mcp import register_a2a_routes
     from arbora.browser_control.mcp import register_browser_control_tools
-    from arbora.fleet.gated_model import model_resolver
-    from arbora.host_bindings import mount_sdk_a2a
     from arbora.mcp_server.backing.arbora_surface import register_arbora_surface
-    from arbora.mcp_server.harness_ports import bound_service
 
     if invocation is not None:
         from arbora.mcp_server.hosted_invocation import HostedInvocation
@@ -1139,27 +1079,15 @@ def _register_graph_tool_surface(
         origins=host.runs.origins,
         run_port=host.runs.run_port,
     )
-    if invocation is None:
-        rpc_handler = register_a2a_tools(
+    if invocation is not None:
+        # Without the registry of operations there is no A2A door (ARBORA-A2A-R042.2).
+        register_a2a_routes(
             mcp,
             service=host.runs.a2a,
-            tools=backing,
-            tool_table=host.caches.tools,
-            keys=host.caches.jwks,
-        )
-    else:
-        rpc_handler = register_a2a_tools(
-            mcp,
-            service=host.runs.a2a,
-            tools=backing,
-            tool_table=host.caches.tools,
-            anonymous=anonymous,
-            keys=host.caches.jwks,
             operation_services=invocation.services,
             operation_authenticator=invocation.authenticator,
             task_plan_config=invocation.task_plan_config,
             hosted_invocation=invocation if invocation.task_plan_config else None,
-            approval_chain=invocation.approval_chain,
         )
         from arbora.api.domain.a2a.team import bind_team_coordination
 
@@ -1187,21 +1115,6 @@ def _register_graph_tool_surface(
         from arbora.a2a.run_questions import bind_questions
 
         bind_questions(host.runs.a2a.authority, invocation.services)
-        from arbora.a2a.held_output_source import bind_held_output
-
-        # ARBORA-A2A-R022.1: a finished run's reply becomes a held output.
-        bind_held_output(host.runs.a2a.authority, invocation)
-    services = getattr(invocation, "services", None)
-    mount_sdk_a2a(
-        mcp,
-        host.caches.tools,
-        build_toolset=fleet_toolset(host.caches.tools),
-        engine_provider=host.engine.served,
-        resolve_model=model_resolver(partial(bound_service, services), host.config),
-        stream_handler=rpc_handler,
-        keys=host.caches.jwks,
-        fork_port=getattr(invocation, "fork_port", None),
-    )
 
 
 def _served_caller_session(authority: ProcessAuthority) -> Any:

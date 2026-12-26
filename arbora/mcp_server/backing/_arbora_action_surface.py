@@ -36,11 +36,6 @@ SURFACE_ACTIONS: tuple[ArboraAction, ...] = (
     },
     {"tool": "document_process", "action": None, "name": "document_process"},
     {"tool": "find", "action": None, "name": "find"},
-    {"tool": "graph_a2a", "action": "cancel", "name": "graph_a2a_cancel"},
-    {"tool": "graph_a2a", "action": "card", "name": "graph_a2a_card"},
-    {"tool": "graph_a2a", "action": "get", "name": "graph_a2a_get"},
-    {"tool": "graph_a2a", "action": "list", "name": "graph_a2a_list"},
-    {"tool": "graph_a2a", "action": "send", "name": "graph_a2a_send"},
     {
         "tool": "graph_analyze",
         "action": "distill_memory",

@@ -35,7 +35,6 @@ from arbora.api.invoke.executor import BoundOperationRuntime
 from arbora.api.ops import agents
 from arbora.api.registry import Registry, Surface
 from arbora.core.settings import RuntimeConfig
-from arbora.mcp_server import runtime as mcp_runtime
 from arbora.run_origin import RunOriginRegistry
 from arbora.security.actor_context import SessionUse
 from tests._model_door import bare_model
@@ -454,8 +453,9 @@ def test_served_process_runs_an_agent_over_its_http_a2a_route(
             events=run_events(engine),
         )
     )
-    _args, mcp, _middlewares = mcp_runtime._build_server(bootstrap=False, host=host)
-    app = mcp.http_app()
+    from tests.a2a._door import host_door
+
+    app = host_door(host)
 
     async def call() -> httpx.Response:
         async with httpx.AsyncClient(

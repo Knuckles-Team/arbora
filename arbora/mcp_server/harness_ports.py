@@ -17,11 +17,9 @@ __all__ = ["bind_host_ports_of", "bound_service", "build_host_ports"]
 
 
 def shaped_run_plan(plan: Any, owner: Any) -> Any:
-    """The decided plan with an A2A run's held-output block and enforced tool subset."""
-    from arbora.a2a.held_output import plan_for_owner
+    """The decided plan with an A2A run's enforced tool subset."""
     from arbora.a2a.tool_subset import plan_with_subset
 
-    plan = plan_for_owner(plan, owner)  # ARBORA-A2A-R022: the held-output block
     plan = plan_with_subset(plan, owner)  # ARBORA-A2A-R002.2.1: the enforced subset
     return _with_checked_instructions(plan, getattr(owner, "definition", None))
 

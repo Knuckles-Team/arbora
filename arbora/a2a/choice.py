@@ -14,6 +14,7 @@ from typing import Any
 
 from arbora.api.domain.a2a.models import A2ARouteDecision
 from arbora.api.invoke.pipeline import OperationRefused
+from arbora.builtin_agents.content import DEFAULT_AGENT_IDS
 from arbora.core.agent_names import FLEET_AGENT_NAME
 from arbora.core.run_graph import (
     ANSWER_STEP,
@@ -205,8 +206,10 @@ class AgentChoice:
         [choice] = record["answer"]["value"]["agent_choices"]
         speakers = _speakers(choice)
         reason = f"it speaks of: {', '.join(choice['words'])}"
-        way = "assistant" if speakers[0].id == FLEET_AGENT_NAME else "agent"
-        return Chosen(way, reason, speakers[0].id, speakers)
+        if speakers[0].id in DEFAULT_AGENT_IDS:
+            # Each of them is the assistant of the person, under the name of its door.
+            return Chosen("assistant", reason, candidates=speakers)
+        return Chosen("agent", reason, speakers[0].id, speakers)
 
     async def _answered(
         self, asked: dict[str, Any], tenant: str, reasons: Mapping[str, str]

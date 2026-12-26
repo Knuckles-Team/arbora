@@ -55,7 +55,6 @@ TOOL_VERBS: Mapping[str, tuple[str, ...]] = MappingProxyType(
         "graph_code_nav": ("ask",),
         "graph_reach": ("act",),
         "browser_control": ("act",),
-        "graph_a2a": ("act",),
         "graph_gis": ("ask",),
         "object_index": ("ask", "find"),
         "object_set": ("ask", "write"),

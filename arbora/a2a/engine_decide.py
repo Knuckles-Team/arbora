@@ -1,15 +1,14 @@
-"""The production ``ask_decide`` seam of the confirm chain (ARBORA-A2A-R005.4, R006.4).
+"""The ``ask_decide`` seam of the access questions, over the engine ``Decide`` method.
 
-``compose_approval_chain(ask_decide=...)`` reads engine verdicts through one seam of
-``(question kind, params, tenant)``. This module builds that seam over the engine
-``Decide`` method: the typed question, its one declared ``admission`` option, the
-tenant's published feature-schema pin, the default decision policy and the typed text
-params the two question families require (``graph`` included). The record is checked
-against the request and the verified principal before it is returned, so a record that
-answers another question, tenant or caller is never read as a verdict.
+This module builds one seam of ``(question kind, params, tenant)``: the typed question,
+its one declared ``admission`` option, the tenant's published feature-schema pin, the
+default decision policy and the typed text params the question family requires (``graph``
+included). The record is checked against the request and the verified principal before it
+is returned, so a record that answers another question, tenant or caller is never read
+as a verdict.
 
 Arbora decides nothing here. A missing ``Decide`` method, a missing feature-schema pin or
-a record that does not answer this request raises, and the admitters read a raise as
+a record that does not answer this request raises, and the caller reads a raise as
 ``ENGINE_UNAVAILABLE``.
 """
 
@@ -21,21 +20,12 @@ from typing import Any
 
 from arbora.access.credential_reuse_decider import CREDENTIAL_REUSE_KIND, AskDecide
 
-from .engine_deciders import HELD_ITEM_KIND, TOOL_ACTION_KIND
-
-#: The one option both admission families declare.
+#: The one option the admission family declares.
 ADMISSION_OPTION = "admission"
 
 #: The text params each family requires besides ``graph`` (engine ``constraints``).
 FAMILY_PARAMS: Mapping[str, tuple[str, ...]] = MappingProxyType(
     {
-        TOOL_ACTION_KIND: (
-            "pending_call_id",
-            "params_digest",
-            "trust_mark_ref",
-            "action_class",
-        ),
-        HELD_ITEM_KIND: ("item_kind", "item_ref", "content_digest"),
         CREDENTIAL_REUSE_KIND: (
             "owner",
             "agent_id",
@@ -51,11 +41,8 @@ Send = Callable[[str, dict[str, Any], str], Awaitable[Any]]
 
 
 def _anchor(params: Mapping[str, str]) -> str:
-    """The reference one question governs: the pending call, the held item or the agent."""
-    for name in ("pending_call_id", "item_ref", "agent_id"):
-        if params.get(name):
-            return str(params[name])
-    return ""
+    """The reference one question governs: the agent."""
+    return str(params.get("agent_id") or "")
 
 
 def question_id(kind: str, params: Mapping[str, str]) -> str:
@@ -131,7 +118,7 @@ class HostDecide:
     engine sender) is composed, so the port starts unbound and refuses closed: an
     unbound call raises, and the router and harness decider read a raise as
     unavailable. ``bind`` hands it the same ``Decide`` sender, tenant feature-schema
-    pin and service principal the confirm deciders use (ARBORA-A2A-R005.4).
+    pin and service principal the access questions use.
     """
 
     def __init__(self) -> None:

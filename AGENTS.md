@@ -32,7 +32,7 @@ Never write code for a row that is not SPECIFIED in this repository's `specs/`. 
 
 Arbora is the deployable composition layer for the Knuckles agent platform:
 MCP/REST composition, MCP fleet supervision, control-plane policy, optional
-Overstory hosting, unary A2A, governed browser control, and deployment
+Overstory hosting, A2A, governed browser control, and deployment
 operations under `arbora/`. Public operator documentation lives at
 <https://knuckles-team.github.io/arbora/>.
 

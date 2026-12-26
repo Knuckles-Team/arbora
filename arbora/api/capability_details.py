@@ -10,6 +10,7 @@ __all__ = [
     "capability_details",
     "group_details",
     "load_cap_details",
+    "rate_details",
     "matching_text",
     "short_names",
 ]
@@ -88,3 +89,13 @@ def load_cap_details(details: Mapping[str, Any]) -> dict[str, Any]:
         if names is not None:
             projected[key] = names
     return projected
+
+
+def rate_details(details: Mapping[str, Any]) -> dict[str, int]:
+    """The limit of a day and the seconds to wait; both are numbers of arbora."""
+    named = {name: details.get(name) for name in ("limit_per_day", "retry_after_s")}
+    return {
+        name: value
+        for name, value in named.items()
+        if type(value) is int and 0 < value <= 10**9
+    }

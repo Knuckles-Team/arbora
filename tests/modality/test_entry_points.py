@@ -29,7 +29,9 @@ def _normalizer(fleet: FakeFleet | None = None) -> ModalityNormalizer:
 
 class _Router:
     async def route(self, message: Any, **_: Any) -> Any:
-        return SimpleNamespace(agent_name="arbora", selected_tools=())
+        return SimpleNamespace(
+            agent_name="arbora", selected_tools=(), selection_mode="named-agent"
+        )
 
 
 class _Authority:
@@ -104,22 +106,6 @@ async def test_a2a_audio_without_a_capability_refuses_typed_before_dispatch() ->
 
 
 @pytest.mark.spec("ARBORA-OPS-R899.3")
-async def test_a2a_jsonrpc_error_names_the_modality_refusal() -> None:
-    import json
-
-    from arbora.a2a.application import _application_error
-
-    response = _application_error(
-        7, ModalityRefused("TRANSCRIPTION_UNAVAILABLE", "no reachable fleet tool")
-    )
-    body = json.loads(bytes(response.body))
-    assert response.status_code == 503 and body["error"]["code"] == -32015
-    assert body["error"]["message"].startswith("TRANSCRIPTION_UNAVAILABLE")
-    too_big = _application_error(7, ModalityRefused("MEDIA_TOO_LARGE", "limit"))
-    assert too_big.status_code == 422
-
-
-@pytest.mark.spec("ARBORA-OPS-R899.3")
 async def test_agents_run_maps_a_modality_refusal_to_a_typed_operation_refusal(
     monkeypatch,
 ) -> None:
@@ -180,44 +166,6 @@ async def test_a2a_message_model_keeps_text_bounds_and_takes_media() -> None:
     }
     with pytest.raises(ValidationError):
         A2AMessage.model_validate(big_text)
-
-
-# ── SDK A2A app for the fleet agent ───────────────────────────────────────
-
-
-@pytest.mark.spec("ARBORA-OPS-R899.5")
-async def test_fleet_agent_history_media_becomes_transcript_text() -> None:
-    from pydantic_ai import BinaryContent
-    from pydantic_ai.messages import ModelRequest, UserPromptPart
-
-    from arbora.modality.agent_input import MediaNormalizingAgent
-
-    seen: dict[str, Any] = {}
-
-    class _Agent:
-        name = "arbora"
-
-        async def run(self, user_prompt: Any = None, **kwargs: Any) -> str:
-            seen["history"] = kwargs["message_history"]
-            return "ran"
-
-    agent = MediaNormalizingAgent(_Agent(), _normalizer())
-    history = [
-        ModelRequest(parts=[UserPromptPart(content="hi")]),
-        ModelRequest(
-            parts=[
-                UserPromptPart(
-                    content=[BinaryContent(data=wav(), media_type="audio/wav")]
-                )
-            ]
-        ),
-    ]
-    assert await agent.run(message_history=history) == "ran"
-    assert agent.name == "arbora"
-    first, second = seen["history"]
-    assert first.parts[0].content == "hi"
-    assert isinstance(second.parts[0].content, str)
-    assert second.parts[0].content.endswith("what is the capital of france")
 
 
 # ── WebUI dictation ───────────────────────────────────────────────────────

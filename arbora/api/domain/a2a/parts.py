@@ -18,6 +18,7 @@ from arbora.api.domain.a2a.models import (
     A2AMediaRefFile,
     A2AMessage,
 )
+from arbora.core.a2a_errors import A2AInvalid, A2ARefusal
 
 IMAGE_TYPES = frozenset({"image/png", "image/jpeg", "image/webp"})
 TEXT_TYPES = frozenset({"text/plain", "text/markdown"})
@@ -40,14 +41,13 @@ REASONS = frozenset(
 )
 
 
-class FilePartRefused(ValueError):
+class FilePartRefused(A2AInvalid):
     """A file part the limit table refuses; the message is the closed reason."""
 
     def __init__(self, reason: str) -> None:
         if reason not in REASONS:
             raise ValueError("unknown file part refusal reason")
-        super().__init__(reason)
-        self.reason = reason
+        super().__init__(reason, field="message.parts")
 
 
 @dataclass(frozen=True, slots=True)
@@ -168,7 +168,7 @@ def _admitted_bytes(file: Any, limits: MediaLimits) -> bytes | None:
     return data
 
 
-class MediaCapabilityRefused(Exception):
+class MediaCapabilityRefused(A2ARefusal):
     """An image the selected model cannot take; ``code`` is the typed refusal."""
 
     def __init__(self, code: str, reason: str) -> None:
@@ -182,6 +182,9 @@ class MediaCapabilityRefused(Exception):
         super().__init__(f"{code}: {reason}")
         self.code = code
         self.reason = reason
+
+    def details(self) -> dict[str, Any]:
+        return {"reason": self.reason}
 
 
 @dataclass(frozen=True, slots=True)

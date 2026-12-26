@@ -6,9 +6,11 @@ import hashlib
 import inspect
 import json
 import re
-from collections.abc import AsyncIterator, Callable, Mapping
+import secrets
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from functools import partial
 from typing import Any
 
 from arbora.api.invoke.audit_evidence import REFUSED, RESULT_KEYS
@@ -211,6 +213,7 @@ class EgAuditAdapter:
         caller: RequestCaller,
         *,
         status: str,
+        request_id: str,
     ) -> Mapping[str, Any]:
         fields = self._fields(event, caller)
         if audit_class not in (AuditClass.EVENT, AuditClass.IDENTITY_CHAIN):
@@ -224,7 +227,7 @@ class EgAuditAdapter:
                 **fields,
                 evidence={**self._evidence(event), **actor},
                 status=status,
-                request_id=self._request_id(event, caller),
+                request_id=request_id,
                 audit_class=audit_class.value,
             )
         # EG records the entry on the graph the audit client is bound to; a
@@ -240,13 +243,30 @@ class EgAuditAdapter:
     async def preflight(
         self, event: Mapping[str, str], audit_class: AuditClass, caller: RequestCaller
     ) -> str:
-        receipt = await self._append(event, audit_class, caller, status="reserved")
-        return json.dumps(
-            [self._request_id(event, caller), receipt["reservation_seq"]],
-            separators=(",", ":"),
+        named, seq = await self._reserve(
+            self._request_id(event, caller),
+            partial(self._append, event, audit_class, caller, status="reserved"),
         )
+        return json.dumps([named, seq], separators=(",", ":"))
 
-    def _reservation_seq(self, event: Mapping[str, str], caller: RequestCaller) -> int:
+    @staticmethod
+    async def _reserve(
+        named: str, append: Callable[..., Awaitable[Mapping[str, Any]]]
+    ) -> tuple[str, int]:
+        """Reserve the entry of this attempt; a repeat never takes over one that ended.
+
+        The end of an entry stands. A call that was refused for a moment and then sent
+        again with its key would find the refusal there, and its own end no place.
+        """
+        receipt = await append(request_id=named)
+        if receipt["outcome_seq"] is not None:
+            named = _name_of_attempt(named)
+            receipt = await append(request_id=named)
+        return named, receipt["reservation_seq"]
+
+    def _reservation(
+        self, event: Mapping[str, str], caller: RequestCaller
+    ) -> tuple[str, int]:
         try:
             reference = json.loads(event.get("audit_ref", ""))
         except (TypeError, ValueError) as exc:
@@ -254,23 +274,27 @@ class EgAuditAdapter:
         if (
             not isinstance(reference, list)
             or len(reference) != 2
-            or reference[0] != self._request_id(event, caller)
+            or not _is_of_call(reference[0], self._request_id(event, caller))
             or not _sequence(reference[1])
         ):
             raise ValueError("invalid audit reservation reference")
-        return int(reference[1])
+        return str(reference[0]), int(reference[1])
 
     async def write(
         self, event: Mapping[str, str], audit_class: AuditClass, caller: RequestCaller
     ) -> None:
-        reservation_seq = self._reservation_seq(event, caller)
+        named, reservation_seq = self._reservation(event, caller)
         code = event.get("result_status", "")
         # AuditAppend has no uncertain terminal phase. Keep its reservation
         # unresolved for reconciliation; do not manufacture a definite error.
         if code in {"INDETERMINATE", "TIMEOUT"}:
             return
         receipt = await self._append(
-            event, audit_class, caller, status=_outcome_status(code)
+            event,
+            audit_class,
+            caller,
+            status=_outcome_status(code),
+            request_id=named,
         )
         if receipt["reservation_seq"] != reservation_seq:
             raise RuntimeError("EG audit outcome links a different reservation")
@@ -299,6 +323,22 @@ def _outcome_status(code: str) -> str:
     if state in _OK_STATES:
         return "ok"
     return "denied" if code in _DENIED_CODES else "error"
+
+
+#: How much of the name of an entry says which call it is; the rest names the attempt.
+_CALL_CHARS = 32
+
+
+def _name_of_attempt(named: str) -> str:
+    """The name of a further entry of the call whose first entry is ``named``."""
+    return named[:_CALL_CHARS] + secrets.token_hex(16)
+
+
+def _is_of_call(name: Any, named: str) -> bool:
+    """Whether ``name`` is an entry of the call whose first entry is ``named``."""
+    if not isinstance(name, str) or _DIGEST.fullmatch(name) is None:
+        return False
+    return name[:_CALL_CHARS] == named[:_CALL_CHARS]
 
 
 def _sequence(value: Any) -> bool:

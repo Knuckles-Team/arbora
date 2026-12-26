@@ -248,12 +248,11 @@ def test_an_unmapped_arbora_code_is_internal_and_projects_no_audit_reference():
     assert envelope["error"]["details"] == {"unmapped_code": "NOT_IN_CONTRACT"}
 
 
-def test_a2a_uses_the_closed_mapping_and_confirmation_is_a_result() -> None:
+def test_a2a_uses_the_closed_mapping_and_confirmation_is_a_refusal() -> None:
     assert a2a_error_status("SCOPE_REQUIRED") == (-32003, 403)
     assert a2a_error_status("UNKNOWN_OP") == (-32601, 404)
     assert a2a_error_status("INDETERMINATE") == (-32052, 500)
-    with pytest.raises(KeyError):
-        a2a_error_status("CONFIRMATION_REQUIRED")
+    assert a2a_error_status("CONFIRMATION_REQUIRED") == (-32003, 428)
 
 
 @pytest.mark.parametrize(

@@ -43,14 +43,11 @@ def _public(request_id: Any, reference: str) -> dict[str, Any]:
 async def answered_with_code(
     request_id: Any,
     answer: Awaitable[Any],
-    *,
-    refusals: tuple[type[Exception], ...] = (),
 ) -> Any:
-    """The answer, or the error of a fault. The caller answers `refusals` itself."""
-    answered: tuple[type[Exception], ...] = (HTTPException, *refusals)
+    """The answer, or the error of a fault."""
     try:
         return await answer
-    except answered:
+    except HTTPException:
         raise
     except Exception as error:
         reference = token_hex(12)

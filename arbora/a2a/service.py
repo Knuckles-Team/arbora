@@ -8,6 +8,8 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
+from pydantic import ValidationError
+
 from arbora.api.domain.a2a.media_refs import (
     MediaRefStore,
     resolve_media_refs,
@@ -27,6 +29,7 @@ from arbora.api.domain.a2a.models import (
     A2AStreamingAuthority,
     A2ATask,
     A2ATransitionHistoryAuthority,
+    sign_in_scheme,
 )
 from arbora.api.domain.a2a.parts import (
     IMAGE_TYPES,
@@ -36,7 +39,7 @@ from arbora.api.domain.a2a.parts import (
     admit_image_capability,
     check_inline_threshold,
 )
-from arbora.core.a2a_errors import A2ARunLimitNotEnforced
+from arbora.core.a2a_errors import A2AInvalid, A2ARunLimitNotEnforced
 from arbora.core.run_graph import RunGraph
 from arbora.core.run_limit_fields import named_run_limit
 from arbora.core.settings import RuntimeConfig
@@ -50,7 +53,7 @@ from .admission import (
     priority_for,
 )
 from .authority import (
-    A2AStreamingUnavailable,
+    A2APushUnavailable,
     A2ATaskAuthority,
     A2ATransitionHistoryUnavailable,
 )
@@ -72,15 +75,18 @@ logger = logging.getLogger(__name__)
 __all__ = ["A2ACardMetadata", "A2AService"]
 
 
-#: The card's note on a host that cannot check a reply (ARBORA-A2A-R022.3).
-_STREAM_ONLY = (
-    " Use message/stream: a message/send that waits for the reply is refused."
-)
-
-
 @runtime_checkable
 class _CommittedTerminalAuthority(Protocol):
     async def get_committed_task(self, task_id: str) -> A2ATask | None: ...
+
+
+def _preferred_profile(named: Any) -> ModelProfilePreference:
+    """The model profile that a message names."""
+    try:
+        return ModelProfilePreference(preferred_profile_ref=named)
+    except ValidationError:
+        field = "message.metadata.arboraModelProfile"
+        raise A2AInvalid("model_profile_invalid", field=field) from None
 
 
 @dataclass(frozen=True)
@@ -100,17 +106,17 @@ def _caller_owner() -> str:
     return f"{session.tenant}:{session.actor.actor_id}"
 
 
-def _delegation_skill(answers_send: bool) -> A2ASkill:
-    """The one skill of the card, with the way a caller gets the reply."""
-    note, transport = ("", "unary") if answers_send else (_STREAM_ONLY, "streaming")
+def _delegation_skill() -> A2ASkill:
+    """What anybody may know before signing in; it names nothing that is installed."""
     return A2ASkill(
         id="arbora-delegate",
         name="Governed task delegation",
         description=(
-            "Route a text task to an authorized existing agent and "
-            "manage its durable WorkItem lifecycle." + note
+            "Give a task to an agent and follow, stop or read it later. After "
+            "signing in, agent/getAuthenticatedExtendedCard lists the agents that "
+            "the caller may start."
         ),
-        tags=["orchestration", "knowledge-graph", transport],
+        tags=["orchestration", "knowledge-graph"],
         input_modes=["text/plain", "audio/*"],
         output_modes=["text/plain"],
     )
@@ -214,18 +220,16 @@ class A2AService:
         if attachment_size:
             limit = self.config.max_upload_size
             if type(limit) is not int or limit < 1 or attachment_size > limit:
-                raise ValueError("attachments exceed configured upload size")
+                raise A2AInvalid("attachments_too_large", field="message.parts")
         if "arboraModelProfile" in parsed.metadata:
-            preference = ModelProfilePreference(
-                preferred_profile_ref=parsed.metadata["arboraModelProfile"]
-            )
+            preference = _preferred_profile(parsed.metadata["arboraModelProfile"])
             outcome = (
                 await self.profile_resolver(preference)
                 if self.profile_resolver is not None
                 else ModelProfileUnavailable()
             )
             if isinstance(outcome, ModelProfileUnavailable):
-                raise A2AAssemblyUnavailable(outcome.reason)
+                raise A2AAssemblyUnavailable(outcome.reason, outcome.reason)
             profile = {"model_profile": outcome}
         harness: dict[str, Any] = {}
         decision = await self.router.route(
@@ -400,14 +404,24 @@ class A2AService:
         return A2AListResult(tasks=tasks, next_cursor=next_cursor)
 
     async def set_push_target(
-        self, task_id: str, url: str, token: str = ""
+        self, task_id: str, url: str, token: str = "", config_id: str = ""
     ) -> A2APushTarget:
         """Register one push webhook on the caller's task (ARBORA-A2A-R013.1)."""
-        if self.push is None:
-            raise A2AStreamingUnavailable("push notifications are not available")
         return await asyncio.to_thread(
-            self.push.register_push_target, task_id, url, token
+            self._push().register_push_target, task_id, url, token, config_id
         )
+
+    async def push_targets(self, task_id: str) -> list[A2APushTarget]:
+        """The webhooks of the caller's task, without their secrets."""
+        return await asyncio.to_thread(self._push().push_targets, task_id)
+
+    async def remove_push_target(self, task_id: str, config_id: str) -> None:
+        await asyncio.to_thread(self._push().remove_push_target, task_id, config_id)
+
+    def _push(self) -> A2APushNotificationAuthority:
+        if self.push is None:
+            raise A2APushUnavailable("push notifications are not available")
+        return self.push
 
     async def cancel_task(self, task_id: str) -> A2ATask:
         return await self.authority.cancel(task_id)
@@ -422,10 +436,8 @@ class A2AService:
             return None
         return self.history
 
-    def agent_card(
-        self, endpoint_url: str, *, answers_send: bool = True
-    ) -> A2AAgentCard:
-        """The card; ``answers_send`` says whether a waiting send returns the reply."""
+    def agent_card(self, endpoint_url: str) -> A2AAgentCard:
+        """The public card: what is served, and how a caller signs in."""
         metadata = self.card_metadata
         served = self.tool_task_admitter is not None and self.attestation_signer
         capabilities = A2AAgentCapabilities.from_wired_authorities(
@@ -440,5 +452,6 @@ class A2AService:
             version=metadata.version,
             url=endpoint_url,
             media=MediaLimits.from_config(self.config).card(),
-            skills=[_delegation_skill(answers_send)],
+            skills=[_delegation_skill()],
+            **sign_in_scheme(self.config.arbora_auth_mode),
         )

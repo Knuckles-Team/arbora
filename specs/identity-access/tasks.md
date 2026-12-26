@@ -184,17 +184,17 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
 - Complete independent review and upstream CI before merge.
 
 - [ ] T018 ARBORA-IDENTITY-R004.8 Complete all anonymous task access children.
-- [x] T019 ARBORA-IDENTITY-R004.8.1 Implement and test the served read contract with synthetic native evidence.
+- [ ] T019 ARBORA-IDENTITY-R004.8.1 Implement and test the served read contract with synthetic native evidence.
 - [ ] T020 ARBORA-IDENTITY-R004.8.2 Reconcile native anonymous ownership and qualify installed reads before activation.
-- [x] T021 ARBORA-IDENTITY-R004.8.3 Qualify the existing public native client adapter with synthetic transport tests.
+- [ ] T021 ARBORA-IDENTITY-R004.8.3 Qualify the existing public native client adapter with synthetic transport tests.
 
 
 - [ ] T022 ARBORA-IDENTITY-R004.9 Complete the local anonymous text execution children.
-- [x] T023 ARBORA-IDENTITY-R004.9.1 Compose native admission and the received text-only harness in source tests.
+- [ ] T023 ARBORA-IDENTITY-R004.9.1 Compose native admission and the received text-only harness in source tests.
 - [ ] T024 ARBORA-IDENTITY-R004.9.2 Qualify installed local sends and cancellation before activation.
 - [ ] T025 ARBORA-IDENTITY-R004.9.3 Qualify owner-bound durable answer recovery.
 
-- [x] T026 ARBORA-IDENTITY-R004.9.3.1 Test bounded native event storage and committed-reference recovery in source composition.
+- [ ] T026 ARBORA-IDENTITY-R004.9.3.1 Test bounded native event storage and committed-reference recovery in source composition.
 - [ ] T027 ARBORA-IDENTITY-R004.9.3.2 Qualify installed host and native restart recovery.
 - [ ] T028 ARBORA-IDENTITY-R001 Elevation request, approve and revoke operations on every surface.
 - [ ] T029 ARBORA-IDENTITY-R002 Domain scopes consume the generated scope registry.

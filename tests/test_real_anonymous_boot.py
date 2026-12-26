@@ -270,7 +270,8 @@ def _agent_is_set_up(stack):
         )
         waits = answer.status_code == 503
         assert waits or answer.status_code == 200, answer.text
-        assert not waits or "agent_being_set_up" in answer.text, answer.text
+        # Both end by themselves, and the refusal says when to come back.
+        assert not waits or "retry_after_s" in answer.text, answer.text
         return not waits
 
     _wait(served, timeout=60, what="the built-in agent")

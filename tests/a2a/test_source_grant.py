@@ -202,7 +202,7 @@ async def test_agents_run_binds_the_resolved_grant_for_the_admission(
     monkeypatch.setattr(agents, "_attest_run", attested)
     await agents.handle_agent(
         context,
-        {"message": {"kind": "message", "metadata": {"source_grant": {"x": 1}}}},
+        {"message": {"kind": "message", "metadata": {}}},
         run,
     )
     assert seen == [GRANT]

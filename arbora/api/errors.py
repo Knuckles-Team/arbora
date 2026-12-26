@@ -17,6 +17,7 @@ from arbora.api.capability_details import (
     group_details,
     load_cap_details,
     matching_text,
+    rate_details,
     short_names,
 )
 from arbora.api.child_detail import fleet_detail as fleet_detail
@@ -25,6 +26,7 @@ from arbora.api.error_texts import (
     EFFECT_APPLIED_MESSAGE,
     INDETERMINATE_MESSAGE,
     REPLY_NOT_STORED_MESSAGE,
+    RUNS_OF_THE_DAY_MESSAGE,
     STALE_REASONS,
 )
 from arbora.api.refusal_shapes import APPROVAL_TEXTS, ROLE, SENTENCE
@@ -949,10 +951,19 @@ def _indeterminate_message(details: Mapping[str, Any]) -> str:
     return EFFECT_APPLIED_MESSAGE
 
 
-def _default_message(code: str, source: str, details: Mapping[str, Any]) -> str:
-    """The fixed public text of a refusal."""
+def _message_by_details(code: str, details: Mapping[str, Any]) -> str:
+    """The text of a code that says more than one thing, or nothing."""
     if code == "INDETERMINATE":
         return _indeterminate_message(details)
+    if code == "RATE_LIMITED" and "limit_per_day" in details:
+        return RUNS_OF_THE_DAY_MESSAGE
+    return ""
+
+
+def _default_message(code: str, source: str, details: Mapping[str, Any]) -> str:
+    """The fixed public text of a refusal."""
+    if told := _message_by_details(code, details):
+        return told
     return (
         CODE_MESSAGES.get(code)
         or {
@@ -974,6 +985,7 @@ _DETAIL_PROJECTORS: Mapping[
         ArboraErrorCode.RUN_NOT_COMPLETED: run_end_details,
         ArboraErrorCode.FLEET_GROUP_INVALID: group_details,
         ArboraErrorCode.LOAD_CAP_EXCEEDED: load_cap_details,
+        ArboraErrorCode.RATE_LIMITED: rate_details,
         ArboraErrorCode.CAPACITY_THROTTLED: _coverage_details,
         ArboraErrorCode.UNAVAILABLE: _coverage_details,
         ArboraErrorCode.EFFECT_UNCERTAIN: _coverage_details,
@@ -1182,6 +1194,8 @@ _RPC_CODES: Mapping[ArboraErrorCode, int] = MappingProxyType(
         ArboraErrorCode.PRINCIPAL_NOT_ALLOWED: -32004,
         ArboraErrorCode.SCOPE_REQUIRED: -32003,
         ArboraErrorCode.SUBJECT_ACCESS_DENIED: -32003,
+        ArboraErrorCode.CONFIRMATION_REQUIRED: -32003,
+        ArboraErrorCode.STEP_UP_REQUIRED: -32003,
         ArboraErrorCode.VERB_MISMATCH: -32602,
         ArboraErrorCode.INVALID_ARGUMENT: -32602,
         ArboraErrorCode.PLAN_EXPIRED: -32009,

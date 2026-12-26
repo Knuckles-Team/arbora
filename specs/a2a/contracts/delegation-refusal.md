@@ -5,11 +5,11 @@ Consumer: arbora ARBORA-A2A-R001.2.2
 
 ## Wire shape
 
-The engine's refusal holds the code and `missing_operations`, a sorted list of at most 64 registered scope names. Arbora puts these names into `required_scopes` of its own answer and sends no second record with a smaller set. Without the list the answer holds the code alone.
+The engine's refusal holds the code and `missing_operations`, a sorted list of at most 64 registered scope names. Arbora puts these names into `missing_scopes` of its own answer and sends no second record with a smaller set. Without the list the answer holds the code alone.
 
 ## Refusal codes
 
-- `IDENTITY_DELEGATION_EXCEEDS_GRANTS`: the record names an operation that the roles of the caller do not grant. Arbora answers `-32019 DELEGATION_UNAVAILABLE` with this code as its reason.
+- `IDENTITY_DELEGATION_EXCEEDS_GRANTS`: the record names an operation that the roles of the caller do not grant. Arbora answers `SCOPE_REQUIRED` with the names, and `POLICY_DENIED` with this code as its reason when it has no names.
 
 ## Authoritative types
 

@@ -2,8 +2,8 @@
 
 Each test composes the ports the way ``build_host_ports`` does (no explicit backends) and
 drives one seam: the approval lease read through ``approvals.get`` as the run principal,
-the sandbox process table under the action policy, the run-keyed confirm over the A2A
-grant, and the terminal outcome built from the run state machine's terminal event.
+the sandbox process table under the action policy, the refusal of a call that a person
+confirms, and the terminal outcome built from the run state machine's terminal event.
 """
 
 from __future__ import annotations
@@ -20,7 +20,6 @@ from arbora.agent_host.host_port_composition import compose_host_ports
 from arbora.agent_host.port_backends import (
     TERMINALS,
     HostSeams,
-    RunConfirmExchange,
     RunTerminalEvents,
     TerminalOutcomeUnavailable,
     terminal_extension_supplier,
@@ -181,75 +180,21 @@ def test_production_process_table_refuses_without_policy_and_isolation(
 
 @pytest.mark.spec("ARBORA-OPS-R890.5")
 @pytest.mark.pin_lag
-def test_production_confirm_is_the_human_grant_and_closed_without_a_chain(
+def test_a_call_that_a_person_confirms_is_refused_in_plain_words(
     captured: Any,
     served: Any,  # noqa: F811
     main_shape: None,  # noqa: F811
 ) -> None:
     owner = _owner()
-    services = captured["invocation"].services
-    closed = compose_host_ports(
-        services,
+    ports = compose_host_ports(
+        captured["invocation"].services,
         wait=lambda s: asyncio.sleep(0),
         resolve_run=lambda ref: owner,
     )
-    assert closed is not None and closed.confirm is None
-
-    issued: list[dict[str, Any]] = []
-    state: dict[str, Any] = {"view": None}
-
-    class Grants:
-        async def get(self, tenant: str, grant_id: str) -> Any:
-            return state["view"]
-
-        async def issue(self, binding: Any, **_kw: Any) -> Any:
-            issued.append({"id": binding.grant_id, "call": binding.pending_call_id})
-            return SimpleNamespace(grant_id=binding.grant_id, revision=1)
-
-    chain = SimpleNamespace(grants=Grants(), clock_ms=lambda: 10)
-    exchange = RunConfirmExchange(
-        chain,
-        lambda ref: owner if ref == RUN else None,
-        lambda run, kind, digest: _plan(run, kind, digest),
-    )
-
-    async def scenario() -> list[Mapping[str, Any]]:
-        first = await exchange("tool_action", {"tool": "x"}, RUN)
-        state["view"] = SimpleNamespace(status="consumed")
-        second = await exchange("tool_action", {"tool": "x"}, RUN)
-        state["view"] = SimpleNamespace(status="revoked")
-        third = await exchange("tool_action", {"tool": "x"}, RUN)
-        foreign = await exchange("tool_action", {}, "run:other")
-        return [first, second, third, foreign]
-
-    first, second, third, foreign = asyncio.run(scenario())
-    assert first == {"verdict": "deny", "refusal_code": "confirm_pending"}
-    assert len(issued) == 1
-    assert second["verdict"] == "admit" and second["ref"] == issued[0]["id"]
-    assert third["refusal_code"] == "confirm_revoked"
-    assert foreign["refusal_code"] == "confirm_unavailable"
-    bound = compose_host_ports(
-        services,
-        wait=lambda s: asyncio.sleep(0),
-        resolve_run=lambda ref: owner,
-        seams=HostSeams(approval_chain=chain, plan_for=lambda *a: _plan(*a)),
-    )
-    assert bound is not None and bound.confirm is not None
-
-
-def _plan(owner: Any, kind: str, digest: str) -> Any:
-    from arbora.api.invoke.plan import PlanBinding
-
-    return PlanBinding(
-        op_id=f"run.confirm.{kind}",
-        params_digest=digest,
-        principal=owner.session.actor.actor_id,
-        tenant=owner.session.tenant,
-        policy_revision="p",
-        registry_digest="0" * 64,
-        effect="write",
-        confirm="plan",
-    )
+    assert ports is not None and ports.confirm is not None
+    verdict = asyncio.run(ports.confirm("tool_action", {"tool": "x"}, RUN))
+    assert "confirm_needs_a_person" in repr(verdict)
+    assert "admit" not in repr(verdict)
 
 
 @pytest.mark.spec("ARBORA-OPS-R890.4")

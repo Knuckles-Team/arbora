@@ -9,7 +9,7 @@ remain part of the request lifecycle.
 | Local MCP clients | `stdio` | [MCP server](mcp-server.md) |
 | Remote MCP clients | Authenticated streamable HTTP | [MCP server](mcp-server.md) |
 | HTTP applications and hosted clients | REST | [REST gateway](gateway.md) |
-| Agent peers | Unary A2A | [A2A](a2a.md) |
+| Agent peers | A2A | [A2A](a2a.md) |
 | Browser users | Hosted Overstory and attended browser control | [Browser control](browser-control-service.md) |
 | Operators | Health, readiness, and fleet surfaces | [Capability status](status.md) |
 

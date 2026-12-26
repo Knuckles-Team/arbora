@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import contextlib
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import replace
+from operator import methodcaller
 from types import MappingProxyType
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 from pydantic import Field, field_validator
 
@@ -16,7 +17,11 @@ from arbora.api.contracts.running_agents import (
     RunControlParams,
     RunControlResult,
 )
-from arbora.api.domain.a2a.models import A2AMessage, A2ARouteDecision
+from arbora.api.domain.a2a.models import (
+    TRANSITION_PAGE_LIMIT,
+    A2AMessage,
+    A2ARouteDecision,
+)
 from arbora.api.invoke.certification_gate import MAX_RUN_SKILLS, SkillRef
 from arbora.api.ops._common import Params, bound_service
 from arbora.api.ops.engine_calls import engine_send
@@ -31,6 +36,7 @@ from arbora.api.registry import (
 )
 from arbora.core.agent_names import OWN_WORK_SCOPE
 from arbora.core.foreign_words import ForeignWords, Unknown
+from arbora.core.own_run_fields import named_own_field
 from arbora.core.run_graph import GraphInvalid
 from arbora.core.run_limit_fields import RUN_LIMIT_NOT_ENFORCED, named_run_limit
 
@@ -95,7 +101,23 @@ class TaskCancelParams(Params):
     )
 
 
+#: ``record`` is the closed record of arbora; ``protocol`` is the task as A2A words it.
+TaskView = Literal["record", "protocol"]
+
+
+class TaskGetParams(TaskRefParams):
+    view: TaskView = "record"
+    #: These four only add to the ``protocol`` view.
+    include_committed_event: bool = False
+    include_transition_history: bool = False
+    history_cursor: str | None = Field(default=None, min_length=1, max_length=512)
+    history_limit: int = Field(
+        default=TRANSITION_PAGE_LIMIT, ge=1, le=TRANSITION_PAGE_LIMIT
+    )
+
+
 class TaskListParams(Params):
+    view: TaskView = "record"
     cursor: str | None = Field(default=None, max_length=1024)
     limit: int = Field(default=50, ge=1, le=100)
 
@@ -355,6 +377,22 @@ def _refuse_run_limits(params: Mapping[str, Any]) -> None:
         from arbora.api.invoke.pipeline import OperationRefused
 
         raise OperationRefused(RUN_LIMIT_NOT_ENFORCED, {"field": field})
+
+
+def _refuse_own_fields(params: Mapping[str, Any]) -> None:
+    """Refuse a caller who writes what only arbora writes about a run (ARBORA-A2A-R042.2).
+
+    The check is before everything else, so no field that arbora adds is ever judged.
+    """
+    metadata = params["message"].get("metadata")
+    field = named_own_field(metadata) if isinstance(metadata, Mapping) else None
+    if field is None:
+        return
+    from arbora.api.invoke.pipeline import OperationRefused
+
+    reason = "only arbora writes this field"
+    details = {"field": "message.metadata", "reason": reason}
+    raise OperationRefused("INVALID_ARGUMENT", details)
 
 
 async def _with_role_profile(context: Any, message: Mapping[str, Any]) -> Any:
@@ -623,12 +661,12 @@ def _skills_beside(
     return others
 
 
-async def _task_or_none(service: Any, task_id: str) -> Any:
+async def _task_or_none(service: Any, task_id: str, **parts: Any) -> Any:
     """The task, or ``None`` also for a text that can be no task id."""
     from arbora.core.a2a_errors import A2ATaskIdInvalid
 
     try:
-        return await service.get_task(task_id)
+        return await service.get_task(task_id, **parts)
     except A2ATaskIdInvalid:
         return None
 
@@ -651,19 +689,32 @@ async def _cancel_task(service: Any, task_id: str) -> Any:
         return await service.get_task(task_id)
 
 
+_TASK_PARTS = (
+    "include_committed_event",
+    "include_transition_history",
+    "history_cursor",
+    "history_limit",
+)
+
+
 async def _read_task(service: Any, params: Mapping[str, Any]) -> dict[str, Any]:
     from arbora.api.invoke.pipeline import OperationRefused
 
-    task = await _task_or_none(service, params["task_id"])
+    view = _VIEWS[params.get("view", "record")]
+    task = await _task_or_none(service, params["task_id"], **view.asked(params))
     if task is None:
         raise OperationRefused("NOT_FOUND")
-    return task_record(task)
+    return view.task(task)
 
 
 async def _list_tasks(service: Any, params: Mapping[str, Any]) -> dict[str, Any]:
     listed = await service.list_tasks(
         cursor=params.get("cursor"), limit=params["limit"]
     )
+    return _VIEWS[params.get("view", "record")].page(listed)
+
+
+def _record_page(listed: Any) -> dict[str, Any]:
     return {
         "items": [task_record(task) for task in listed.tasks],
         "next_cursor": listed.next_cursor,
@@ -673,6 +724,27 @@ async def _list_tasks(service: Any, params: Mapping[str, Any]) -> dict[str, Any]
 async def _show_plan(service: Any, params: Mapping[str, Any]) -> dict[str, Any]:
     shown = await service.show_plan(params["question"])
     return PlanShown.model_validate(shown).model_dump(mode="json")
+
+
+class _View(NamedTuple):
+    """How a caller reads tasks: one, a page of them, and what a read may add."""
+
+    task: Callable[[Any], dict[str, Any]]
+    page: Callable[[Any], dict[str, Any]]
+    parts: tuple[str, ...] = ()
+
+    def asked(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        return {name: params[name] for name in self.parts if name in params}
+
+
+_VIEWS: Mapping[str, _View] = MappingProxyType(
+    {
+        "record": _View(task_record, _record_page),
+        "protocol": _View(
+            methodcaller("document"), methodcaller("document"), _TASK_PARTS
+        ),
+    }
+)
 
 
 _TASK_READS = MappingProxyType(
@@ -732,6 +804,7 @@ async def handle_agent(
                 raise ValueError("Idempotency-Key is required")
             from arbora.modality.models import ModalityRefused
 
+            _refuse_own_fields(params)
             _refuse_run_limits(params)
             message = await _with_role_profile(context, _with_template(params))
             message = await admit_workflow(context, message)
@@ -936,7 +1009,7 @@ def operations() -> tuple[OpSpec, ...]:
             verb=Verb.ASK,
             summary="Get an owned agent task",
             examples=("show the status of this agent task",),
-            params=TaskRefParams,
+            params=TaskGetParams,
             result=AgentResult,
             binding=handler,
             scopes=frozenset({"kg:read"}),

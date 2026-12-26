@@ -52,7 +52,7 @@
   <div class="site-ownership__grid">
     <div class="site-ownership__item">
       <span class="site-ownership__label">Arbora owns</span>
-      <span class="site-ownership__value">Process lifecycle, MCP and REST composition, unary A2A, request policy, fleet supervision, and optional WebUI hosting.</span>
+      <span class="site-ownership__value">Process lifecycle, MCP and REST composition, A2A, request policy, fleet supervision, and optional WebUI hosting.</span>
     </div>
     <div class="site-ownership__item">
       <span class="site-ownership__label">Arbora delegates</span>

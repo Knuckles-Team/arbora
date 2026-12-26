@@ -1,52 +1,74 @@
-# Unary A2A facade
+# A2A
 
-Arbora exposes one authenticated, unary-only A2A boundary over the existing
-meristem WorkItem and signed agent-dispatch authorities. It does not
-create an A2A-specific task database, broker, worker, or orchestration loop.
+A program that speaks the agent-to-agent protocol works with arbora at one address:
+`POST /a2a`. A run that starts there is the same run as one from the web page or from an
+MCP client. It has the same agents, limits, approvals and record.
 
-## Discovery and transports
+## Find out what is served
 
-The authenticated Agent Card is served at
-`/.well-known/agent-card.json`. The card advertises JSON-RPC at `/a2a`,
-`text/plain` messages, bearer
-security. It lists streaming, push notifications, and state transition history
-only while the host serves them.
+Read the card at `/.well-known/agent-card.json`. It needs no sign-in. It names the address,
+the way to sign in, the media and what is switched on: streams, notifications and the
+history of a task. It names no agent, because an unknown reader learns nothing about what
+is installed.
 
-A person or an agent that works through the MCP tools uses operations for the same
-tasks. They are arbora operations with their own parameters:
+After signing in, `agent/getAuthenticatedExtendedCard` answers the same card with the agents
+that you may start. A message starts one of them with `"metadata": {"agent_template": "<id>"}`.
+Without a name, arbora looks for the
+agents that fit the question; the task says in `metadata.arbora.choice` who was chosen and why.
 
-| A2A JSON-RPC | Operation | Required scope |
-|---|---|---|
-| `message/send` | `agents.run` | `kg:write` |
-| `tasks/get` | `agents.tasks.get` | `kg:read` |
-| `tasks/list` | `agents.tasks.list` | `kg:read` |
-| `tasks/cancel` | `agents.tasks.cancel` | `kg:write` |
+## Sign in
 
-A `message/send` on `/a2a` that waits for its reply is refused with
-`OUTPUT_REVIEW_UNAVAILABLE` while the host has no reviewer for agent replies. No
-agent runs. Use `message/stream` instead; the Agent Card says so too.
+Send `Authorization: Bearer <token>` with each request. The token comes from the sign-in of
+this arbora or from its identity provider.
 
-This version does not review agent replies. A reply over `message/stream`, and a task
-that is read after `blocking: false`, is returned without a review. Over A2A, only
-the caller that started a run can read its reply.
+An arbora without sign-in takes its local secret as the token. Only programs that can read
+the secret on that machine reach it. A request without a token is refused on every arbora.
 
-A message whose metadata limits its run, with `role_instance_id`,
-`assistant_profile_ref`, `tool_allowlist`, `scope_ceiling` or `delegated_grants`, is
-refused with code `-32004` and reason `RUN_LIMIT_NOT_ENFORCED`; `data.field` names the
-field. An empty value counts too. This version holds no run to these limits.
+## Methods
 
-`message/send` requires an `Idempotency-Key` header on the native A2A route. Reusing a key with the same normalized
+Each method is one operation of arbora. The rights, limits, approvals and audit of that
+operation hold, and it is served over HTTP and MCP too.
+
+| A2A method | Operation |
+|---|---|
+| `message/send`, `message/stream` | `agents.run` |
+| `tasks/get`, `tasks/resubscribe` | `agents.tasks.get` |
+| `tasks/list` | `agents.tasks.list` |
+| `tasks/cancel` | `agents.tasks.cancel` |
+| `tasks/pushNotificationConfig/set`, `get`, `list`, `delete` | `agents.tasks.push.set`, `get`, `list`, `stop` |
+| `agent/getAuthenticatedExtendedCard` | `a2a.card.get` |
+| `arbora.op/invoke` | the operation that `op` names |
+
+Another method is refused with code `-32601`. A refusal carries the same code and the same
+reason as over HTTP, in `error.data.error`.
+
+`message/send` waits for the reply. With `"configuration": {"blocking": false}` it answers at
+once with the task. `message/stream` sends the events of the task as they happen.
+
+Only a person decides on a question of a run, on the page of arbora. Nothing that a program
+sends over A2A confirms a plan or answers for the person.
+
+A new arbora asks for a confirmation before a program starts an agent. A program in which a
+person writes the messages, for example a terminal, starts it at once when
+`AUTH_PERSON_CLIENTS` names its client. For a service, the operator writes a row for
+`agents.run` in `standing_authorizations.json`. Any other program is refused with
+`CONFIRMATION_REQUIRED`.
+
+Arbora does not check the text of a reply before you read it. Only the caller that started a
+run can read its reply.
+
+Some fields of a message belong to arbora, for example the name of the person or the session.
+A message that sets one is refused with `INVALID_ARGUMENT`. A message whose metadata limits
+its run, with `role_instance_id`, `assistant_profile_ref`, `tool_allowlist`, `scope_ceiling`
+or `delegated_grants`, is refused with `RUN_LIMIT_NOT_ENFORCED`. An empty value counts too.
+
+## Send once
+
+A message starts one run, also when you send it again: the `Idempotency-Key` header names the
+send, and without it the `messageId` does. Reusing a key with the same normalized
 request returns the same task. Reusing it with a different request is a conflict.
 Task reads, listing cursors, and cancellation are isolated to the verified
 tenant and task owner.
-
-<ol class="site-flow" aria-label="A2A request flow">
-  <li class="site-flow__step"><span class="site-flow__title">Authenticate</span><span class="site-flow__body">The A2A route establishes a verified bearer GraphSession.</span></li>
-  <li class="site-flow__step"><span class="site-flow__title">Normalize</span><span class="site-flow__body">The typed unary service resolves one canonical capability request.</span></li>
-  <li class="site-flow__step"><span class="site-flow__title">Admit</span><span class="site-flow__body">The WorkItem authority applies tenant, ownership, and idempotency fences.</span></li>
-  <li class="site-flow__step"><span class="site-flow__title">Dispatch</span><span class="site-flow__body">meristem receives a signed agent request.</span></li>
-  <li class="site-flow__step"><span class="site-flow__title">Record</span><span class="site-flow__body">RunTrace and tool-call provenance bind the result to the request.</span></li>
-</ol>
 
 ## How long a run lasts
 
@@ -83,16 +105,3 @@ same routing, redaction, authorization and model-input path as text parts.
 Names are labels only. URI references, invalid encodings and other media types
 are refused before task creation. Image input remains unavailable pending the
 selected model's authoritative media capability contract.
-
-## Tool-subset assembly status
-
-The intended multiplexer exposure is the smallest authorized tool subset that
-covers the selected agent graph within the caller's context budget. This is not
-treated as an advisory list: execution must cryptographically carry and enforce
-the exact selection.
-
-The current medulla `AgentAssemble` operation returns unavailable, and
-the signed AU `AgentTurnEnvelope` has no allowed-tool-subset field.
-Therefore a request containing `contextBudgetTokens`, or any route decision with
-a non-empty selected-tool set, fails closed before durable admission. Ordinary
-routing to an existing authorized agent remains live.

@@ -13,12 +13,12 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from arbora.a2a.application import create_a2a_application
 from arbora.a2a.authority import WorkItemA2AAuthority
 from arbora.a2a.history import EngineTransitionHistory
 from arbora.a2a.service import A2AService
 from arbora.core.settings import RuntimeConfig
-from tests.a2a.test_application import Authenticator, Authority, Router
+from tests.a2a._door import door, refusal_of
+from tests.a2a.test_application import Authority, Router
 
 HEADERS = {"Authorization": "Bearer verified"}
 LEDGER = [
@@ -69,15 +69,14 @@ class _Owned:
 
 def _client(history: Any = None, *, streaming: Any = None) -> tuple[TestClient, Any]:
     authority = Authority()
-    app = create_a2a_application(
-        service=A2AService(
+    app = door(
+        A2AService(
             authority=authority,
             router=Router(),
             history=history,
             streaming=streaming,
             config=RuntimeConfig(),
         ),
-        authenticator=Authenticator(),
     )
     return TestClient(app), authority
 
@@ -154,7 +153,8 @@ def test_a_foreign_task_reads_no_ledger() -> None:
 def test_get_task_raises_typed_refusal_without_authority() -> None:
     client, authority = _client(None)
     absent = _get(client, authority.task, includeTransitionHistory=True)
-    assert absent.status_code == 501 and absent.json()["error"]["code"] == -32012
+    assert absent.status_code == 503
+    assert refusal_of(absent)["details"]["reason"] == "task_history_unavailable"
 
     class Raising:
         async def transition_history(self, task_id: str, **kw: Any) -> Any:
@@ -162,5 +162,6 @@ def test_get_task_raises_typed_refusal_without_authority() -> None:
 
     client, authority = _client(Raising())
     failing = _get(client, authority.task, includeTransitionHistory=True)
-    assert failing.status_code == 501 and failing.json()["error"]["code"] == -32012
+    assert failing.status_code == 503
+    assert refusal_of(failing)["details"]["reason"] == "task_history_unavailable"
     assert "secret" not in failing.text and "result" not in failing.json()

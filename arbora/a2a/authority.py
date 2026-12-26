@@ -1,4 +1,4 @@
-"""Canonical WorkItem/RunTrace authority used by every unary A2A surface."""
+"""Canonical WorkItem/RunTrace authority used by every A2A surface."""
 
 from __future__ import annotations
 
@@ -26,7 +26,10 @@ from arbora.api.domain.a2a.models import (
 )
 from arbora.core.a2a_errors import (
     A2ADelegationUnavailable,
+    A2ADenied,
     A2AIdempotencyConflict,
+    A2AInvalid,
+    A2ARefusal,
     A2ATaskIdInvalid,
     A2ATaskNotCancelable,
 )
@@ -48,7 +51,6 @@ from .agent_start import (
 from .agent_steps import child_task_id, graph_part, note_item
 from .choice import AgentChoice, choice_part
 from .engine_principal import PRINCIPAL_UNKNOWN, acting_context
-from .held_output import held_metadata
 from .run_control import cancel_run
 from .run_history import RunHistory
 from .run_items import item_of_run
@@ -76,6 +78,7 @@ logger = logging.getLogger(__name__)
 
 __all__ = [
     "A2AContextUnavailable",
+    "A2APushUnavailable",
     "A2AStreamingUnavailable",
     "A2ATransitionHistoryUnavailable",
     "A2ATaskAuthority",
@@ -147,21 +150,28 @@ def _next_step(item: dict[str, Any]) -> dict[str, str]:
     return {} if item.get("status") in _TERMINAL else {"nextStep": _STILL_RUNNING}
 
 
-class A2AContextUnavailable(RuntimeError):
+class A2AContextUnavailable(A2ARefusal):
     """The durable context ownership reader could not supply a bounded answer."""
 
-
-class A2AStreamingUnavailable(RuntimeError):
-    """Durable task streaming/resubscribe has no event-cursor backing yet.
-
-    ARBORA-A2A-R001 adds durable task streaming and resubscribe without a
-    second task store. That bounded, restart-safe event-cursor backing does
-    not exist yet, so ``tasks/resubscribe`` must fail closed rather than
-    silently succeed or be reported as an unrecognized method.
-    """
+    def details(self) -> dict[str, Any]:
+        return {"reason": "conversation_unavailable"}
 
 
-class A2ATransitionHistoryUnavailable(RuntimeError):
+class A2AStreamingUnavailable(A2ARefusal):
+    """This host has no durable event log."""
+
+    def details(self) -> dict[str, Any]:
+        return {"reason": "task_events_unavailable"}
+
+
+class A2APushUnavailable(A2ARefusal):
+    """This host has no worker that sends notifications."""
+
+    def details(self) -> dict[str, Any]:
+        return {"reason": "push_notifications_unavailable"}
+
+
+class A2ATransitionHistoryUnavailable(A2ARefusal):
     """No reachable durable transition-history authority backs ``tasks/get`` history.
 
     ARBORA-A2A-R012.2: when no ``A2ATransitionHistoryAuthority`` is wired or
@@ -173,6 +183,9 @@ class A2ATransitionHistoryUnavailable(RuntimeError):
         self, message: str = "durable task transition history is not available"
     ) -> None:
         super().__init__(message)
+
+    def details(self) -> dict[str, Any]:
+        return {"reason": "task_history_unavailable"}
 
 
 @runtime_checkable
@@ -272,7 +285,6 @@ class WorkItemA2AAuthority:
         delegation_reader: Any = None,
         standing_reader: Any = None,
         clock: Callable[[], float] = time.time,
-        held_output_refs: Callable[[str, Any], Any] | None = None,
         ports: Any = None,
         config: RuntimeConfig,
     ) -> None:
@@ -285,15 +297,6 @@ class WorkItemA2AAuthority:
         self.run_limit = RunLimit.of(config)
         #: The host's ``HostPortsSlot`` the default agent executor runs on.
         self._ports = ports
-        #: ``(task_id, session) -> HeldOutputRefs | None``: the refs of the held
-        #: output of one run (ARBORA-A2A-R022). ``None`` sets no held output, and the
-        #: run then carries no block, so the critique gate holds its output.
-        self._held_output_refs = held_output_refs
-        #: Produces the held-output refs of a finished run from engine methods
-        #: (ARBORA-A2A-R022.1); ``None`` produces none and every output stays held.
-        self.held_output_source: Any = None
-        #: The graph the critique is recorded under; set with the source.
-        self.held_output_graph: str = ""
         #: Records the run's ``agent_run`` delegation at admission
         #: (``ARBORA-A2A-R001.2.2``); ``None`` admits a run without one.
         self.delegations = delegations
@@ -335,15 +338,12 @@ class WorkItemA2AAuthority:
         self.runs = RunLifecycle(
             engine=lambda *a, **k: self._engine(*a, **k),
             executor=lambda: self._executor,
-            held_output_refs=self._held_output_refs,
             clock=lambda: self.clock,
             delegation_reader=lambda: self.delegation_reader,
             standing_reader=lambda: self.standing_reader,
             people=directory_people(config),
             seconds=run_seconds(config),
             events=lambda: self.events,
-            held_output_graph=lambda: self.held_output_graph,
-            held_output_source=lambda: self.held_output_source,
             hosted_invocation=lambda: self.hosted_invocation,
             outputs=self.outputs,
             push=lambda: self.push,
@@ -351,7 +351,7 @@ class WorkItemA2AAuthority:
             agents=self.agents,
             history=RunHistory(
                 list_page=self._conversation_page,
-                reply=lambda *a, **k: self.projection._persisted_reply(*a, **k),
+                reply=lambda *a, **k: self.projection._persisted_artifacts(*a, **k),
                 engine=lambda: self._engine()[0],
                 runs=lambda: self._engine()[1],
                 questions=lambda: self.questions,
@@ -362,15 +362,8 @@ class WorkItemA2AAuthority:
         self.projection = TaskProjection(
             work_item_id=lambda *a, **k: self._work_item_id(*a, **k),
             engine=lambda *a, **k: self._engine(*a, **k),
-            held_output_source=lambda: self.held_output_source,
             outputs=self.outputs,
         )
-
-    @property
-    def reviews_output(self) -> bool:
-        """Whether a finished reply is checked, so that it can leave the held state."""
-        source = self.held_output_source
-        return source is not None and source.reviews
 
     def provision_capacity(self, request: Any) -> Any:
         """Provision instances for a run before its dispatch (ARBORA-FLEET-R024.6)."""
@@ -408,7 +401,7 @@ class WorkItemA2AAuthority:
     def _owner_ref(session: Any) -> str:
         actor_id = str(getattr(session.actor, "actor_id", "") or "").strip()
         if not actor_id:
-            raise PermissionError("Verified A2A task owner is unavailable")
+            raise A2ADenied("task_owner_unknown")
         return persistence_reference(
             "actor", actor_id, namespace=f"a2a-owner:{session.tenant}"
         )
@@ -421,7 +414,7 @@ class WorkItemA2AAuthority:
             or len(rendered) > 512
             or any(ord(character) < 32 for character in rendered)
         ):
-            raise ValueError("A2A idempotency key is invalid")
+            raise A2AInvalid("idempotency_key_invalid", field="idempotency_key")
         return task_id_of(tenant, owner_ref, rendered)
 
     @staticmethod
@@ -455,7 +448,7 @@ class WorkItemA2AAuthority:
             return self._context_id(session, message, task_id, owner_ref)
         suffix = context_id.removeprefix("a2a-context-")
         if len(suffix) != 64 or any(char not in "0123456789abcdef" for char in suffix):
-            raise ValueError("A2A context id is invalid")
+            raise A2AInvalid("context_id_invalid", field="message.contextId")
         _engine, work_engine = self._engine()
         match = {
             "a2a_schema": _A2A_METADATA_SCHEMA,
@@ -490,13 +483,13 @@ class WorkItemA2AAuthority:
                     self._owned(row, owner_ref)
                     and row["metadata"].get("a2a_context_id") == context_id
                 ):
-                    raise PermissionError("A2A context is unavailable")
+                    raise A2ADenied("conversation_not_yours")
                 if self._session(OWN_WORK_SCOPE) != session:
-                    raise PermissionError("A2A caller changed during context lookup")
+                    raise A2ADenied("caller_changed")
                 return context_id
             cursor = page.get("next_cursor")
             if cursor is None:
-                raise PermissionError("A2A context is unavailable")
+                raise A2ADenied("conversation_not_yours")
             if not isinstance(cursor, str) or not cursor or cursor in seen:
                 raise A2AContextUnavailable("durable A2A context lookup is unavailable")
             seen.add(cursor)
@@ -875,7 +868,7 @@ class WorkItemA2AAuthority:
         digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
         key = idempotency_key.strip()
         if not key or len(key) > 512:
-            raise ValueError("A2A idempotency key is invalid")
+            raise A2AInvalid("idempotency_key_invalid", field="idempotency_key")
         item_id = "child-input:" + _digest(
             {"tenant": session.tenant, "owner": owner_ref, "key": key}
         )
@@ -1234,7 +1227,7 @@ class WorkItemA2AAuthority:
         return item if self._owned(item, self._owner_ref(session)) else None
 
     def project_held(self, item: dict[str, Any], *, task_id: str) -> A2ATask:
-        """The task of ``item``, with the held reply of a succeeded run."""
+        """The task of ``item``, with the reply of a succeeded run."""
         return self.projection.held_task(item, task_id=task_id)
 
     async def get_committed_task(self, task_id: str) -> A2ATask | None:
@@ -1255,22 +1248,21 @@ class WorkItemA2AAuthority:
                 current != original
                 or item.get("metadata", {}).get("a2a_owner_ref") != owner_ref
             ):
-                raise PermissionError("A2A caller changed during task read")
+                raise A2ADenied("caller_changed")
         if self._session("kg:read") != read_session:
-            raise PermissionError("A2A caller changed during task read")
+            raise A2ADenied("caller_changed")
         task = self.project_held(item, task_id=task_id)
         await self._attach_run_usage(task, item, read_session)
         await self._attach_questions(task, item, read_session)
         try:
-            task.artifacts, held = await asyncio.to_thread(
-                self.projection._persisted_reply, task_id, item=item
+            task.artifacts = await asyncio.to_thread(
+                self.projection._persisted_artifacts, task_id, item=item
             )
-            task.metadata.update(held_metadata(held))
         except _ReplyUnavailable as exc:
             task.artifacts = None
             task.metadata["arbora"]["reply"] = exc.availability.model_dump(mode="json")
         if self._session("kg:read") != read_session:
-            raise PermissionError("A2A caller changed during reply read")
+            raise A2ADenied("caller_changed")
         if include_committed_event:
             await self._attach_terminal_event(task, task_id, original)
         return task
@@ -1286,7 +1278,7 @@ class WorkItemA2AAuthority:
         if not item.get("metadata", {}).get("a2a_run_id"):
             return
         if self._session("kg:read") != session:
-            raise PermissionError("A2A caller changed during usage read")
+            raise A2ADenied("caller_changed")
         engine, work_engine = self._engine()
         usage = await read_run_usage(
             engine,
@@ -1297,7 +1289,7 @@ class WorkItemA2AAuthority:
             owner_graph=work_items.native_owner_graph(work_engine),
         )
         if self._session("kg:read") != session:
-            raise PermissionError("A2A caller changed during usage read")
+            raise A2ADenied("caller_changed")
         task.metadata["arbora"]["usage"] = usage
 
     async def _attach_terminal_event(
@@ -1346,7 +1338,7 @@ class WorkItemA2AAuthority:
             or current.graph != session.graph
             or self._owner_ref(current) != owner_ref
         ):
-            raise PermissionError("A2A caller changed during terminal read")
+            raise A2ADenied("caller_changed")
 
     def _list_rows(
         self, *, cursor: str | None, limit: int, tenant: str, owner_ref: str
@@ -1424,7 +1416,7 @@ class WorkItemA2AAuthority:
             owner_ref=owner_ref,
         )
         if self._session("kg:read") != session:
-            raise PermissionError("A2A caller changed during task listing")
+            raise A2ADenied("caller_changed")
         rows, continuation = self.projection._validated_list_page(
             page, limit, native_cursor
         )

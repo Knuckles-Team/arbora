@@ -6,7 +6,6 @@ import json
 
 import pytest
 
-from arbora.a2a.application import _application_error
 from arbora.a2a.authority import (
     A2ATransitionHistoryUnavailable,
 )
@@ -14,6 +13,7 @@ from arbora.a2a.routing import A2AAssemblyUnavailable, OrchestratorA2ARouter
 from arbora.a2a.service import A2AService
 from arbora.api.domain.a2a.models import A2AMessage, A2ATextPart
 from arbora.core.settings import RuntimeConfig
+from tests.a2a._door import answer_of, refusal_of
 
 
 def _message(text: str = "do work") -> A2AMessage:
@@ -53,16 +53,11 @@ async def test_context_budget_fails_closed_while_agent_assemble_is_unavailable()
 
 @pytest.mark.spec("ARBORA-A2A-R012.2")
 def test_transition_history_unavailable_has_distinct_privacy_safe_error() -> None:
-    response = _application_error("rid", A2ATransitionHistoryUnavailable())
-    assert response.status_code == 501
-    assert json.loads(bytes(response.body)) == {
-        "jsonrpc": "2.0",
-        "id": "rid",
-        "error": {
-            "code": -32012,
-            "message": "durable task transition history is not available",
-        },
-    }
+    response = answer_of(A2ATransitionHistoryUnavailable())
+    assert response.status_code == 503
+    told = refusal_of(response)
+    assert told["code"] == "UNAVAILABLE"
+    assert told["details"] == {"reason": "task_history_unavailable"}
     assert "result" not in json.loads(bytes(response.body))
 
 

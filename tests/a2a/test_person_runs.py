@@ -24,6 +24,7 @@ from arbora.run_origin import RunOriginRegistry
 from arbora.security.people import directory_people
 from arbora.security.session import use_session
 from arbora.work_items import claim_specific
+from tests._no_agent_stop import no_agent_stop
 from tests.a2a.test_operation_bridge import session
 
 pytestmark = pytest.mark.spec("ARBORA-OPS-R021.4.5.1.2.1")
@@ -75,9 +76,7 @@ class Door:
             list_transitions=self.list_transitions,
         )
 
-    async def _send(self, method: str, params: Any, *_rest: Any, **_more: Any) -> Any:
-        """The engine holds no record of a stop of all agents."""
-        assert (method, params["namespace"]) == ("KvGet", "agents.stop")
+    _send = staticmethod(no_agent_stop)
 
     @property
     def work_items(self) -> Any:

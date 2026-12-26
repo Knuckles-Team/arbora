@@ -73,7 +73,7 @@ def _history(
 
     def answer(run: str, *, item: Any) -> Any:
         parts = [SimpleNamespace(text=reply or f"answer {run}")]
-        return [SimpleNamespace(parts=parts)], None
+        return [SimpleNamespace(parts=parts)]
 
     return RunHistory(
         list_page=lambda *_a, **_k: {"items": items, "next_cursor": None},

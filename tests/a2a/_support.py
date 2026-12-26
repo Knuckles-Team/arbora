@@ -8,7 +8,7 @@ from typing import Any
 
 from fastapi import FastAPI
 
-from arbora.a2a.application import AmbientA2AAuthenticator, create_a2a_application
+from arbora.a2a.application import create_a2a_application
 from arbora.a2a.service import A2AService
 from arbora.api.http.auth import (
     AmbientHTTPAuthenticator,
@@ -25,7 +25,6 @@ def authenticated_operation_app(services: InvokeServices) -> FastAPI:
         service=A2AService(
             authority=Authority(), router=Router(), config=RuntimeConfig()
         ),
-        authenticator=AmbientA2AAuthenticator(JwksCache(RuntimeConfig())),
         operation_services=services,
         operation_authenticator=AmbientHTTPAuthenticator(
             session_for_request=partial(

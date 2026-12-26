@@ -19,6 +19,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from pydantic import BaseModel, ConfigDict, Field
 
 from arbora.api.domain.a2a.models import A2AExtension, A2AMessage, A2ATask
+from arbora.core.a2a_errors import A2AInvalid
 
 from .routing import A2AAssemblyUnavailable
 
@@ -128,7 +129,7 @@ def tool_task_extension() -> A2AExtension:
 def reject_client_authority(message: A2AMessage) -> None:
     """Refuse any approval the caller tried to supply."""
     if ARBORA_METADATA in message.metadata:
-        raise ValueError("tool_task_client_approval_refused")
+        raise A2AInvalid("tool_task_client_approval_refused")
 
 
 def tool_task_calls(message: A2AMessage) -> list[ToolTaskInput]:
@@ -139,10 +140,10 @@ def tool_task_calls(message: A2AMessage) -> list[ToolTaskInput]:
         if body is None:
             continue
         if not isinstance(body, Mapping) or set(body) - {"operation", "parameters"}:
-            raise ValueError("tool_task_client_approval_refused")
+            raise A2AInvalid("tool_task_client_approval_refused")
         calls.append(ToolTaskInput.model_validate(dict(body)))
     if len(calls) > 1:
-        raise ValueError("tool_task_one_call_per_message")
+        raise A2AInvalid("tool_task_one_call_per_message")
     return calls
 
 
@@ -154,7 +155,7 @@ async def admit_tool_task(
     idempotency_key: str,
 ) -> A2ATask:
     if admitter is None or signer is None:
-        raise A2AAssemblyUnavailable("tool_task_unavailable")
+        raise A2AAssemblyUnavailable(reason="tool_task_unavailable")
     task, record_id, digest = await admitter.admit(
         call=call, message=message, idempotency_key=idempotency_key
     )

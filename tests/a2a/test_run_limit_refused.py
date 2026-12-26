@@ -9,20 +9,14 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from arbora.a2a import mcp as a2a_mcp
-from arbora.a2a.application import create_a2a_application
 from arbora.a2a.service import A2AService
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import agents, schedules
 from arbora.core.a2a_errors import A2ARunLimitNotEnforced
 from arbora.core.run_limit_fields import RUN_LIMIT_FIELDS
 from arbora.core.settings import RuntimeConfig
-from arbora.mcp_server.host_caches import ToolTable
-from arbora.security.key_cache import JwksCache
-from arbora.security.process_authority import ProcessAuthority
+from tests.a2a._door import door, refusal_of
 from tests.a2a._service_support import HEADERS, CapabilityRouter, RecordingAuthority
-from tests.a2a.test_application import Authenticator
-from tests.a2a.test_mcp import _Mcp
 
 pytestmark = pytest.mark.spec("ARBORA-A2A-R034")
 
@@ -87,9 +81,7 @@ def test_the_a2a_door_refuses_a_limit(
     method: str, field: str, key: str, value: Any
 ) -> None:
     service, authority = _service(streaming=SimpleNamespace())
-    client = TestClient(
-        create_a2a_application(service=service, authenticator=Authenticator())
-    )
+    client = TestClient(door(service))
     params: dict[str, Any] = {"message": _message(key, value)}
     if method == "message/send":
         params["configuration"] = {"blocking": False}
@@ -100,24 +92,8 @@ def test_the_a2a_door_refuses_a_limit(
     )
     error = response.json()["error"]
     assert (response.status_code, error["code"]) == (501, -32004)
-    assert error["message"].startswith(_CODE)
-    assert error["data"] == {"reason": _CODE, "field": field}
-    assert authority.dispatched == []
-
-
-@pytest.mark.parametrize("field", _FIELDS)
-async def test_the_tool_door_refuses_a_limit(field: str) -> None:
-    service, authority = _service()
-    mcp = _Mcp()
-    table = ToolTable(ProcessAuthority(config=RuntimeConfig()))
-    a2a_mcp.register_a2a_tools(
-        mcp, service=service, tool_table=table, keys=JwksCache(RuntimeConfig())
-    )
-    with pytest.raises(A2ARunLimitNotEnforced) as refused:
-        await mcp.tools["graph_a2a"](
-            action="send", message=_message(field, "x"), idempotency_key="k"
-        )
-    assert refused.value.field == field
+    refused = refusal_of(response)
+    assert (refused["code"], refused["details"]["field"]) == (_CODE, field)
     assert authority.dispatched == []
 
 

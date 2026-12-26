@@ -32,7 +32,6 @@ _ASKERS: dict[str, tuple[str, ...]] = {
     "TenantSeeds": ("api/invoke/approval_seeding.py", "api/invoke/approval_rules.py"),
     "WorkflowRecords": ("usecase/workflow_records.py",),
     "_admission_gate_from_config": (),
-    "_decision_wiring": ("a2a/engine_decide.py", "a2a/held_output_source.py"),
     "_seeded_gate_reader": (),
     "agents.bind": (
         "a2a/agent_start.py",
@@ -67,7 +66,7 @@ _OPERATIONS = {"op", "operation"}
 def _trees() -> Iterator[ast.Module]:
     for path in (_ROOT / "mcp_server").rglob("*.py"):
         yield ast.parse(path.read_text())
-    for name in ("api/invoke/bootstrap.py", "a2a/held_output_source.py"):
+    for name in ("api/invoke/bootstrap.py",):
         yield ast.parse((_ROOT / name).read_text())
 
 

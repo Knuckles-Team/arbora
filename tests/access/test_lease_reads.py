@@ -12,7 +12,7 @@ import pytest
 from arbora.api.ops import access_service, engine_calls
 
 GRANT = {"arguments": "who gets how much", "op_id": "money.transfer"}
-KINDS = ("action.approval", "arbora.plan", "arbora.human_grant", "capacity")
+KINDS = ("action.approval", "arbora.plan", "capacity")
 
 
 class Leases:
@@ -42,7 +42,7 @@ def test_a_reader_of_leases_sees_no_arguments_of_a_request(
     page = asyncio.run(access_service.list_leases(context, {}, None))
     shown = [row["lease_id"] for row in page["leases"] if "grant" in row]
     assert (shown, page["next_cursor"]) == (["capacity"], "c")
-    assert [row["status"] for row in page["leases"]] == ["active"] * 4
+    assert [row["status"] for row in page["leases"]] == ["active"] * len(KINDS)
     for kind in KINDS:
         row = asyncio.run(access_service.get_lease(context, {"lease_id": kind}, None))
         assert ("grant" in row) is (kind == "capacity")

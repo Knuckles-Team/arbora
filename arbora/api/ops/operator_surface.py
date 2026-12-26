@@ -310,6 +310,12 @@ async def handle_engine(
     return spec.project(await _send(context, spec, params), params)
 
 
+async def read_templates(context: Any, *, limit: int) -> dict[str, Any]:
+    """The first page of the agent templates that the caller's tenant can see."""
+    spec = _ENGINE["roles.templates.list"]
+    return _template_page(await _send(context, spec, {"limit": limit}))
+
+
 async def read_profile(context: Any) -> tuple[dict[str, Any], int]:
     """The tenant's business profile and its version; ``PROFILE_UNSET`` when absent."""
     kept = await role_setting(context, "business_profile")

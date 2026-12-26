@@ -135,13 +135,13 @@ def test_ensure_tools_registered_skips_rebuilding_when_fully_registered(
 def test_ensure_tools_registered_rebuilds_a_partial_table(monkeypatch) -> None:
     """A surface registrar's few entries are not a complete tool table.
 
-    A2A or browser control can register a tool before any full build; that
+    Browser control can register a tool before any full build; that
     used to make ``ensure_tools_registered`` a no-op and leave the REST
     gateway dispatching over a partial table (and made the suite order
     dependent).
     """
     caches = build_host_caches(RuntimeConfig())
-    caches.tools["graph_a2a"] = object()
+    caches.tools["browser_control"] = object()
     _assert_headless_build_attaches(caches)
 
 

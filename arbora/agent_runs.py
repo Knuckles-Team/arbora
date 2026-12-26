@@ -98,8 +98,6 @@ class NativeRunContext:
     claim: Mapping[str, Any] = field(repr=False)
     owner_graph: str | None = field(default=None, repr=False)
     hosted_invocation: Any = field(default=None, repr=False)
-    #: The received refs that make this run's output a held output (R022); host-only.
-    held_output: Any = field(default=None, repr=False)
     #: The tool subset the routing decision selected, carried to the harness (R002.2.1).
     tool_subset: tuple[str, ...] = field(default=(), repr=False)
     #: The checked agent of the run: its name, instructions and tools (ARBORA-OPS-R872).
@@ -365,7 +363,6 @@ def native_run_scope(
     claim: Mapping[str, Any],
     owner_graph: str | None = None,
     hosted_invocation: Any = None,
-    held_output: Any = None,
     tool_subset: tuple[str, ...] = (),
     definition: Any = None,
     history: Any = None,
@@ -388,7 +385,6 @@ def native_run_scope(
             MappingProxyType(dict(claim)),
             owner_graph,
             hosted_invocation,
-            held_output,
             tool_subset,
             definition,
             getattr(claim, "worker", None),
@@ -573,8 +569,8 @@ def decide_run(
 
     The engine serves no run-plan decision method, so this returns the
     harness's documented default plan. A run without a model fails closed.
-    ``shape_plan(plan, owner)`` is the host's per-run shaping of the plan (the held-output
-    block and the enforced tool subset of an A2A run), composed by the host.
+    ``shape_plan(plan, owner)`` is the host's per-run shaping of the plan (the
+    enforced tool subset of an A2A run), composed by the host.
     """
     from meristem.graph import default_run_plan
 

@@ -13,7 +13,6 @@ from arbora.mcp_server.host_context import build_host_context
 def test_surface_serves_intent_contract_and_registers_host_operations(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from arbora.a2a import mcp as a2a_mcp
     from arbora.browser_control import mcp as browser_mcp
     from arbora.mcp_server.backing import arbora_surface
 
@@ -31,22 +30,6 @@ def test_surface_serves_intent_contract_and_registers_host_operations(
         browser_mcp,
         "register_browser_control_tools",
         lambda target, tools, browser=None: calls.append(("browser", target, None)),
-    )
-    monkeypatch.setattr(
-        a2a_mcp,
-        "register_a2a_tools",
-        lambda mcp, *, service, tool_table, tools=None, **_: calls.append(
-            ("a2a", mcp, tools)
-        ),
-    )
-    from arbora import host_bindings
-
-    monkeypatch.setattr(
-        host_bindings,
-        "mount_sdk_a2a",
-        lambda mcp, tools, *, engine_provider, **_: calls.append(
-            ("sdk_a2a", mcp, None)
-        ),
     )
     from arbora.mcp_server import agent_control
 
@@ -68,13 +51,12 @@ def test_surface_serves_intent_contract_and_registers_host_operations(
 
     assert calls == [
         ("surface", served, None),
-        # Browser control and A2A are ``act`` operations on the backing server.
+        # Browser control is an ``act`` operation on the backing server.
         ("browser", backing, None),
         # The RLM operation registers on the backing server at build time and
         # never enters the tool table (ARBORA-FLEET-R029.2).
         ("rlm", backing, host.caches.tools),
-        ("a2a", served, backing),
-        ("sdk_a2a", served, None),
+        # Without the registry of operations there is no A2A door.
     ]
     # REST dispatches exactly what the intent tools route to.
     assert "graph_query" in host.caches.tools

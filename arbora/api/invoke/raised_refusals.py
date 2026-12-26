@@ -9,6 +9,7 @@ from typing import Any
 from arbora.api.engine_rights import engine_answer
 from arbora.api.errors import EngineRefusal, FleetRefusal
 from arbora.api.invoke.fault_causes import leaves_of
+from arbora.core.a2a_errors import A2ARefusal
 from arbora.core.fleet_errors import FleetScopeRequired
 from arbora.security.operation_result import OpError
 
@@ -33,7 +34,20 @@ def settled_refusal(exc: BaseException) -> OpError | None:
 
 def _single_refusal(exc: BaseException) -> OpError | None:
     """The refusal of the one fault behind a failed dispatch."""
-    return _missing_right(exc) or _engine_response_refusal(exc)
+    return _missing_right(exc) or _service_refusal(exc)
+
+
+def _service_refusal(exc: BaseException) -> OpError | None:
+    """What the run service or the engine refused."""
+    return _task_refusal(exc) or _engine_response_refusal(exc)
+
+
+def _task_refusal(exc: BaseException) -> OpError | None:
+    """The run service refused; its code is the same at every door (ARBORA-A2A-R042.2)."""
+    leaves = leaves_of(exc)
+    if len(leaves) != 1 or not isinstance(leaves[0], A2ARefusal):
+        return None
+    return OpError(leaves[0].code, leaves[0].details())
 
 
 def _missing_right(exc: BaseException) -> OpError | None:

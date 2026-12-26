@@ -145,7 +145,7 @@
 - [ ] T146 ARBORA-HOST-R008.1000 Startup bindings for messaging, A2A and readiness.
 - [ ] T147 ARBORA-HOST-R008.1001 Model of the send decision and the default agent.
 - [ ] T148 ARBORA-HOST-R008.1002 The send gate and the record of a sent message.
-- [ ] T149 ARBORA-HOST-R008.1003 Wiring of messaging, readiness and A2A mounting.
+- [ ] T149 ARBORA-HOST-R008.1003 Wiring of messaging and readiness.
 - [ ] T150 ARBORA-HOST-R008.1004 Refusals of send, A2A and readiness.
 - [x] T151 ARBORA-HOST-R008.1005 Evidence.
 - [x] T152 ARBORA-HOST-R008.1007 Behaviour of correlation and probes.

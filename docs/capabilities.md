@@ -8,7 +8,7 @@ exact surface shipped by the current release.
 |---|---|---|
 | MCP | Local `stdio` and authenticated streamable HTTP transports | [MCP server](mcp-server.md) |
 | REST | HTTP projection of the shared application services | [REST gateway](gateway.md) |
-| A2A | Unary task submission through the governed runtime | [A2A](a2a.md) |
+| A2A | Start, follow and stop agent runs through one address | [A2A](a2a.md) |
 | Fleet | Discovery, admission, supervision, and routing for connector servers | [Fleet gateway](fleet.md) |
 | Identity and policy | Tenant context, action policy, idempotency, and provenance | [Architecture](architecture.md) |
 | Hosted interfaces | Overstory plus terminal, desktop, messaging, and attended browser entrypoints | [Interfaces](interfaces.md) |

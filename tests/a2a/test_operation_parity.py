@@ -40,7 +40,7 @@ from arbora.api.registry import (
 )
 from arbora.core.settings import RuntimeConfig
 from arbora.observability.state import SubsystemWindows
-from tests.a2a.test_application import Authenticator, Authority, Router
+from tests.a2a.test_application import Authority, Router
 from tests.a2a.test_operation_bridge import DenyPolicy, SessionRuntime, session
 from tests.api.test_invoke_contract import operation, setup_services
 
@@ -161,7 +161,6 @@ class Surfaces:
             service=A2AService(
                 authority=Authority(), router=Router(), config=RuntimeConfig()
             ),
-            authenticator=Authenticator(),
             operation_services=services,
             operation_authenticator=AmbientHTTPAuthenticator(
                 session_for_request=self._resolve

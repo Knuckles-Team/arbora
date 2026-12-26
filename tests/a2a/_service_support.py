@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
-from arbora.a2a.application import create_a2a_application
+from arbora.a2a.agent_start import AgentStarts
 from arbora.a2a.service import A2AService
 from arbora.api.domain.a2a.models import (
     A2ARouteDecision,
@@ -14,7 +14,7 @@ from arbora.api.domain.a2a.models import (
     A2ATaskState,
     A2ATaskStatus,
 )
-from tests.a2a.test_application import Authenticator
+from tests.a2a._door import door
 
 HEADERS = {"Authorization": "Bearer verified", "Idempotency-Key": "send-key"}
 
@@ -37,6 +37,7 @@ class CapabilityRouter:
 
 class RecordingAuthority:
     def __init__(self) -> None:
+        self.agents = AgentStarts()
         self.dispatched: list[dict[str, Any]] = []
 
     async def dispatch(self, **kwargs: Any) -> A2ATask:
@@ -49,9 +50,7 @@ class RecordingAuthority:
 
 
 def client(service: A2AService) -> TestClient:
-    return TestClient(
-        create_a2a_application(service=service, authenticator=Authenticator())
-    )
+    return TestClient(door(service))
 
 
 def send(http: TestClient, budget: int | None = 4_096) -> Any:

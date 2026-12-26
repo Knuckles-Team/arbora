@@ -36,7 +36,7 @@ def test_native_action_route_contract_serves_only_registered_tools() -> None:
     runtime.ensure_tools_registered(caches)
     assert set(caches.tools.routes) == set(caches.tools)
     assert caches.tools.routes["browser_control"] == "/browser/control"
-    assert caches.tools.routes["graph_a2a"] == "/graph/a2a"
+    assert "graph_a2a" not in caches.tools
 
 
 def test_bootstrap_holds_no_injected_runtime_state() -> None:

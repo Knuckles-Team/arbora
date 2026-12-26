@@ -67,6 +67,7 @@ def test_bind_messaging_ports_starts_no_agent_from_a_channel():
 
 
 @pytest.mark.spec("ARBORA-HOST-R008.1002")
+@pytest.mark.spec("ARBORA-HOST-R008.1005")
 def test_outbound_mirror_records_one_node_per_message():
     written = {}
 
@@ -84,23 +85,3 @@ def test_outbound_mirror_records_one_node_per_message():
     label, properties = next(iter(written.values()))
     assert label == "OutboundMessage"
     assert properties["text"] == "hi"
-
-
-@pytest.mark.spec("ARBORA-HOST-R008.1005")
-@pytest.mark.parametrize(
-    ("path", "inner"),
-    [
-        ("/a2a/agent", "/"),
-        ("/a2a/agent/.well-known/agent-card.json", "/.well-known/agent-card.json"),
-    ],
-)
-def test_prefixed_app_strips_the_mount_path(path, inner):
-    seen = {}
-
-    async def app(scope, receive, send):
-        seen["path"] = scope["path"]
-
-    asyncio.run(
-        hb._PrefixedApp(app, hb.A2A_PATH)({"type": "http", "path": path}, None, None)
-    )
-    assert seen["path"] == inner

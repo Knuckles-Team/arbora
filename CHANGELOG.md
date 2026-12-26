@@ -4,6 +4,8 @@
 
 ### Added
 
+- A2A has one address, `/a2a`, and each of its methods is an operation of arbora with the same rights, limits, approvals and answers as over HTTP and MCP. New operations: `a2a.card.get`, `agents.tasks.push.set`, `agents.tasks.push.get`, `agents.tasks.push.list` and `agents.tasks.push.stop`.
+- After signing in, an A2A client reads the card with the agents that it may start (`agent/getAuthenticatedExtendedCard`).
 - A plain question finds its agents. For a request that names nobody, the engine looks for the use case that answers it and then for the one agent that speaks of it; only otherwise the assistant does it itself. The task record says in `choice` who was chosen, why, and what else came near. Name an agent, a template or a workflow to choose yourself.
 - `ask` with "how can I ..." shows which agents would do it, in which steps, and what is missing. Nothing starts. The operation is `agents.plan`.
 - The use cases whose agents can start are stored as workflows of the engine after each loading of connectors.
@@ -122,6 +124,13 @@
 
 ### Changed
 
+- **Before you upgrade:** a refusal over A2A has its code and reason in `error.data.error`, as over HTTP. The numbers `-32011` to `-32019` are gone, except for a stream that lost events.
+- **Before you upgrade:** `tasks/pushNotificationConfig/set` takes `taskId` and `pushNotificationConfig` with `url`, `id` and `token`, as the protocol says. A task can have several addresses.
+- **Before you upgrade:** a message over A2A that sets a field which only arbora writes is refused with `INVALID_ARGUMENT`.
+- A call that a person has to confirm is answered over A2A with `CONFIRMATION_REQUIRED`. Nothing sent over A2A confirms it; the person decides on the page of arbora.
+- **Before you upgrade:** a program that starts agents over A2A needs what it needs over HTTP. Name the client of a terminal program in `AUTH_PERSON_CLIENTS`, and give a service a row for `agents.run` in `standing_authorizations.json`. Otherwise a new arbora refuses its first starts with `CONFIRMATION_REQUIRED`.
+- `message/send` answers with the reply. Before, it was refused where no check of replies was set up.
+- The refusal of the daily limit of runs says that it is this limit, and in `retry_after_s` when to come back.
 - A start also checks the variables of the connector SDK and names those with a value that the SDK cannot read, for
   example a word where a number belongs. In this release it is a warning; the next release refuses such a start.
 - Arbora serves its tools before it has read the skills, prompts and ontologies of the installed packages. A request for
@@ -203,6 +212,10 @@
 
 ### Removed
 
+- The second A2A address `/a2a/agent` and the A2A server that a connector started itself. Agents run in arbora and are reached at `/a2a`. `ARBORA_AGENT_MODEL` has no effect any more.
+- `arbora.plan/confirm`, the tool `graph_a2a` and the operation `chats.fork`.
+- Reading over A2A without a token. The public card needs none. An arbora without sign-in takes its local secret as the token.
+- The check of a reply before it is shown. No version could switch it on completely; a later one brings it for all doors.
 - `GET /api/fleet/approvals` and `POST /api/fleet/approvals/grant` are gone. Use the operations `approvals.list` and `approvals.decide`. The desktop app still calls the two until its own next release: decide in the web interface until then.
 - `messaging.alert` is gone, and the alert intake sends nothing to a chat. Arbora keeps each alert as an event. A later release lets an agent read the alerts first and tell a person what matters. Remove a row for `messaging.alert` from `standing_authorizations.json`: arbora does not start with a row for an operation it does not have.
 - `POST /api/fleet/pause` and `POST /api/fleet/kill` are gone. They changed the state of sessions without asking whose they are. Stop a run with `agents.tasks.cancel` or in the web interface.
@@ -223,6 +236,7 @@
 
 ### Fixed
 
+- A call that was refused for a moment and is sent again with its key no longer ends as `INDETERMINATE` after it worked.
 - An agent run no longer ends when the access token of its person ends, nor when that person signs out on a device. It works until it is done, for at most `ARBORA_RUN_MAX_LIFETIME_SECONDS`. A disabled person, a withdrawn delegation or a lost right still ends it at its next step, and the end is always recorded.
 - An agent from a connector's template starts. Arbora did not allow itself two of the questions that the start needs, and answered "try again later". A question that arbora stops itself is now reported as a fault of arbora.
 - A run comes back by itself after a connection that could not be opened. Before, it took such a stop for an answer of the connector.

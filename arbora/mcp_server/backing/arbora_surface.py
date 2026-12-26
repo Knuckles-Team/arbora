@@ -94,8 +94,8 @@ ROUTING_GROUPS: tuple[RoutingGroup, ...] = (
     ),
     _group(
         "message",
-        "Conversations, reaching users on channels, the event bus and broker, A2A tasks.",
-        "graph_reach graph_broker graph_a2a",
+        "Conversations, reaching users on channels, the event bus and broker.",
+        "graph_reach graph_broker",
     ),
     _group(
         "reason",

@@ -652,18 +652,6 @@
   },
   {
    "actions": [
-    "cancel",
-    "card",
-    "get",
-    "list",
-    "send"
-   ],
-   "feature": null,
-   "name": "graph_a2a",
-   "surface": "granular"
-  },
-  {
-   "actions": [
     "distill_memory",
     "enrichment_coverage",
     "infra_sweep",
@@ -1382,7 +1370,7 @@
    "surface": "intent"
   }
  ],
- "registry_digest": "9829638e1aeabce40f65d4e4a9b122c734494a9507975e7772e60ce3248e2ac7",
+ "registry_digest": "ca89cc4bea6b5833a168368db702b1ac3e6b7e2d36d95e943bd0a021e3f53d02",
  "schema_version": 1,
  "source": "arbora operation registry (arbora.mcp_server.backing.tool_specs)",
  "supported_features": [
@@ -1491,9 +1479,6 @@
   "engine_viz": [
    "act",
    "ask"
-  ],
-  "graph_a2a": [
-   "act"
   ],
   "graph_analyze": [
    "ask",

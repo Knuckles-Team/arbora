@@ -209,7 +209,7 @@ def test_auth_routes_refuse_and_never_return_tokens(monkeypatch, fault):
             }
 
         monkeypatch.setattr(
-            "arbora.identity.approval_engine.identity_value", identity_value
+            "arbora.identity.native_call.identity_value", identity_value
         )
         app = BrowserAuthApplication(
             object(),
@@ -346,7 +346,7 @@ def test_malformed_login_does_not_reach_owner(monkeypatch, body):
     async def owner(*args):
         pytest.fail("malformed login reached native owner")
 
-    monkeypatch.setattr("arbora.identity.approval_engine.identity_value", owner)
+    monkeypatch.setattr("arbora.identity.native_call.identity_value", owner)
     app = BrowserAuthApplication(
         object(),
         object(),

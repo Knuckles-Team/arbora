@@ -32,9 +32,8 @@ from arbora.security.actor_context import (
     LeaseEvent,
     SessionUse,
 )
-from arbora.security.key_cache import JwksCache
 from arbora.security.session import GraphSession, use_session
-from tests.a2a.test_application import Authenticator, Authority, Router
+from tests.a2a.test_application import Authority, Router
 from tests.a2a.test_mcp import _Mcp
 from tests.api.test_invoke_contract import FixtureRuntime, operation, setup_services
 
@@ -108,7 +107,6 @@ def fixture(bound: GraphSession | None = None, **changes: Any) -> Any:
         service=A2AService(
             authority=Authority(), router=Router(), config=RuntimeConfig()
         ),
-        authenticator=Authenticator(),
         operation_services=services,
         operation_authenticator=auth,
     )
@@ -215,78 +213,21 @@ def test_denied_authority_has_zero_effects(failure: str) -> None:
     assert_no_effect(runtime, audit, journal)
 
 
-@pytest.mark.parametrize("part", ["services", "authenticator"])
-def test_partial_composition_is_rejected(part: str) -> None:
-    _app, services, _runtime, _audit, _journal, _requests = fixture()
-    kwargs = (
-        {"operation_services": services}
-        if part == "services"
-        else {"operation_authenticator": AmbientHTTPAuthenticator()}
-    )
-    with pytest.raises(ValueError):
-        create_a2a_application(
-            service=A2AService(
-                authority=Authority(), router=Router(), config=RuntimeConfig()
-            ),
-            authenticator=Authenticator(),
-            **kwargs,
-        )
-
-
-def test_missing_composition_still_refuses_without_effects() -> None:
-    app = create_a2a_application(
-        service=A2AService(
-            authority=Authority(), router=Router(), config=RuntimeConfig()
-        ),
-        authenticator=Authenticator(),
-    )
-    response = post(
-        app,
-        token="verified",  # sanitizer:ignore - synthetic ASGI credential
-    )
-    assert response.status_code == 501
-    assert response.json()["error"]["code"] == -32011
-
-
-@pytest.mark.parametrize(
-    "method,params",
-    [
-        (
-            "arbora.plan/confirm",
-            {
-                "taskId": "task:one",
-                "pendingCallId": "pending:one",
-                "planRef": "plan:one",
-                "signature": "fixture-signature",
-                "confirmationKind": "tool_action",
-                "paramsDigest": "0" * 64,
-                "trustMarkRef": "trust:one",
-                "actionClass": "egress",
-            },
-        ),
-        (
-            "arbora.op/invoke",
-            {
-                "op": "example.write",
-                "params": {},
-                "planRef": "plan:one",
-                "idempotencyKey": "effect:one",
-            },
-        ),
-    ],
-)
-def test_unqualified_signed_approval_routes_remain_refused(
-    method: str, params: Any
-) -> None:
+def test_a_plan_is_not_confirmed_over_a2a() -> None:
     app, _services, runtime, audit, journal, _requests = fixture()
-    # The legacy task facade has its own explicit fixture credential authority.
-    token = (  # sanitizer:ignore - synthetic ASGI credential
-        "verified" if method == "arbora.plan/confirm" else "fixture-verified"
-    )
-    response = post(app, params=params, method=method, token=token)
-    assert response.status_code == 501
-    assert response.json()["error"]["code"] == -32011
+    params = {
+        "op": "example.write",
+        "params": {},
+        "planRef": "plan:one",
+        "idempotencyKey": "effect:one",
+    }
+    response = post(app, params=params)
+    assert response.status_code == 400
+    refused = response.json()["error"]["data"]["error"]
+    assert refused["code"] == "INVALID_ARGUMENT"
     assert_no_effect(runtime, audit, journal)
+    gone = post(app, method="arbora.plan/confirm", params={"planRef": "plan:one"})
+    assert (gone.status_code, gone.json()["error"]["code"]) == (404, -32601)
 
 
 def test_registered_mcp_route_reaches_request_auth_and_shared_pipeline(
@@ -303,18 +244,14 @@ def test_registered_mcp_route_reaches_request_auth_and_shared_pipeline(
         requests.append(request)
         return bound
 
-    table: dict[str, Any] = {}
-    a2a_mcp.register_a2a_tools(
+    a2a_mcp.register_a2a_routes(
         registrar,
         service=A2AService(
             authority=Authority(), router=Router(), config=RuntimeConfig()
         ),
-        tool_table=table,
-        keys=JwksCache(RuntimeConfig()),
         operation_services=services,
         operation_authenticator=AmbientHTTPAuthenticator(session_for_request=resolve),
     )
-    assert table["graph_a2a"] is registrar.tools["graph_a2a"]
     app = FastAPI()
     for (path, methods), handler in registrar.routes.items():
         app.router.routes.append(Route(path, handler, methods=list(methods)))
@@ -327,16 +264,18 @@ def test_registered_mcp_route_reaches_request_auth_and_shared_pipeline(
     assert len(journal.completions) == 1
 
 
-def test_real_plan_preview_cannot_authorize_missing_signed_exchange() -> None:
+def test_a_preview_over_a2a_authorizes_nothing() -> None:
     app, _services, runtime, audit, journal, _requests = fixture(
         op=operation(confirm=Confirm.PLAN, surfaces=frozenset({Surface.A2A}))
     )
     preview = post(app)
     assert preview.status_code == 428
-    outcome = preview.json()["result"]["error"]
+    outcome = preview.json()["error"]["data"]["error"]
     assert outcome["code"] == "CONFIRMATION_REQUIRED"
     plan_ref = outcome["details"]["plan_ref"]
     assert isinstance(plan_ref, str) and plan_ref
+    # The text of the other doors would tell the program to send the plan back.
+    assert "on the page of arbora" in outcome["details"]["next_step"]
     assert_no_effect(runtime, audit, journal)
     confirmed = post(
         app,
@@ -347,8 +286,7 @@ def test_real_plan_preview_cannot_authorize_missing_signed_exchange() -> None:
             "planRef": plan_ref,
         },
     )
-    assert confirmed.status_code == 501
-    assert confirmed.json()["error"]["code"] == -32011
+    assert confirmed.status_code == 400
     assert_no_effect(runtime, audit, journal)
 
 
@@ -359,7 +297,6 @@ def test_ambient_session_cannot_replace_missing_request_authority() -> None:
         service=A2AService(
             authority=Authority(), router=Router(), config=RuntimeConfig()
         ),
-        authenticator=Authenticator(),
         operation_services=services,
         operation_authenticator=AmbientHTTPAuthenticator(),
     )

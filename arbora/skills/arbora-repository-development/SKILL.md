@@ -51,7 +51,7 @@ Never write code for a row that is not SPECIFIED. Feature directories use the st
 Arbora is the deployable composition layer for the Knuckles agent platform.
 It owns the Arbora serving process and the code under `arbora/`: MCP and
 REST composition, MCP fleet supervision, control-plane policy, optional Agent
-WebUI hosting, unary A2A, governed browser control, and deployment
+WebUI hosting, A2A, governed browser control, and deployment
 operations.
 
 | Package | Responsibility |
@@ -61,7 +61,7 @@ operations.
 | `arbora.gateway` | REST routes, dashboard aggregation, widget projection, and the host daemon |
 | `arbora.control_plane` | Fleet reconciliation and action-policy enforcement |
 | `arbora.webui_host` | Optional Overstory co-service lifecycle |
-| `arbora.a2a` | Authenticated Agent Card and unary A2A projection |
+| `arbora.a2a` | Authenticated Agent Card and A2A projection |
 | `arbora.browser_control` | Governed browser catalog, lease, dispatch, and outcome orchestration |
 | `arbora.deployment` | Configuration, diagnostics, canaries, environment plans, and production operations |
 

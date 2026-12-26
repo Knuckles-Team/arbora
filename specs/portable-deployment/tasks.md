@@ -177,7 +177,7 @@ Order: R017.1 (placement), R017.2 to R017.5 (assembly, view, confirm, refusal), 
 - Open: **ARBORA-DEPLOY-R017.1:** Placement Decide mapping
 - Open: **ARBORA-DEPLOY-R017.2:** Request assembly for a deployment task
 - Open: **ARBORA-DEPLOY-R017.3:** Present the assembled graph read-only
-- Open: **ARBORA-DEPLOY-R017.4:** Confirm through plan/confirm
+- Open: **ARBORA-DEPLOY-R017.4:** Confirm through the plan confirmation
 - Open: **ARBORA-DEPLOY-R017.5:** Typed refusal while unavailable
 - Open: **ARBORA-DEPLOY-R017.6:** Existing artifact per target
 - Open: **ARBORA-DEPLOY-R017.7:** In-process unchanged

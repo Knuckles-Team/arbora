@@ -97,6 +97,11 @@ async def test_a_question_gets_its_workflow_or_one_agent_or_the_assistant(
     assert start.graph is None
     assert (start.route.agent_name, start.route.selection_mode) == (MAILER, "template")
 
+    # The assistant of the web page is the same assistant, with fewer tools.
+    engine.agents = {"webui-assistant": 0.7}
+    start = await _start(authority, "What is my default page?")
+    assert (start.route, start.choice["id"]) == (ASSISTANT, "arbora")
+
     engine.agents = {}
     start = await _start(authority, "Hello, how are you?")
     assert (start.route, start.graph) == (ASSISTANT, None)

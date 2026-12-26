@@ -1,4 +1,4 @@
-"""Typed public contracts for the Arbora unary A2A facade."""
+"""Typed public contracts for the Arbora A2A facade."""
 
 from __future__ import annotations
 
@@ -6,13 +6,13 @@ import base64
 import binascii
 import builtins
 from enum import StrEnum
+from types import MappingProxyType
 from typing import Any, Literal, Protocol, runtime_checkable
 
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
-    ValidationError,
     field_validator,
     model_validator,
 )
@@ -29,7 +29,6 @@ __all__ = [
     "A2APushNotificationAuthority",
     "A2APushTarget",
     "A2AOperationInvokeParams",
-    "A2APlanConfirmParams",
     "A2ARouteDecision",
     "A2AReplyAvailability",
     "A2AReplyUnavailable",
@@ -42,6 +41,7 @@ __all__ = [
     "A2ATransition",
     "A2ATransitionHistoryAuthority",
     "A2ATransitionPage",
+    "sign_in_scheme",
 ]
 
 
@@ -274,59 +274,13 @@ class A2ARouteDecision(WireModel):
 class A2AOperationInvokeParams(WireModel):
     """``arbora.op/invoke`` params (ARBORA-A2A-R006.1).
 
-    Mirrors the shared hosted-operation registry's ``invoke`` call shape so
-    the eventual bridge passes these fields through unchanged.
+    ``plan_ref`` is refused: only a person confirms a plan, on the page of arbora.
     """
 
     op: str = Field(min_length=1, max_length=256)
     params: dict[str, Any] = Field(default_factory=dict)
     plan_ref: str | None = Field(default=None, max_length=512)
     idempotency_key: str | None = Field(default=None, min_length=1, max_length=256)
-
-
-class A2APlanConfirmParams(WireModel):
-    """``arbora.plan/confirm`` params (ARBORA-A2A-R005.1/R006.1).
-
-    The signed human approval exchange this carries is served by
-    ``arbora.a2a.confirm.confirm_dispatch`` (ARBORA-A2A-R005.2.5).
-    """
-
-    task_id: str = Field(min_length=1, max_length=80)
-    pending_call_id: str = Field(min_length=1, max_length=256)
-    plan_ref: str = Field(min_length=1, max_length=512)
-    signature: str = Field(min_length=1, max_length=4096)
-
-
-def parse_confirmation(raw: Any) -> A2APlanConfirmParams:
-    """The closed ``confirmation_kind`` union: ``tool_action`` or ``held_item``.
-
-    A missing, unknown or mixed kind (one kind's fields on the other) is refused with
-    ``CONFIRMATION_KIND_INVALID`` before any grant is read (ARBORA-A2A-R005.3).
-    """
-    from arbora.api.domain.a2a.held_item_admission import HeldItemAdmissionRequest
-    from arbora.api.domain.a2a.tool_action_admission import (
-        ConfirmationKindInvalid,
-        ToolActionAdmissionRequest,
-    )
-
-    kind = (
-        raw.get("confirmationKind", raw.get("confirmation_kind"))
-        if isinstance(raw, dict)
-        else None
-    )
-    members: dict[str, type[A2APlanConfirmParams]] = {
-        "tool_action": ToolActionAdmissionRequest,
-        "held_item": HeldItemAdmissionRequest,
-    }
-    member = members.get(kind) if isinstance(kind, str) else None
-    if member is None:
-        raise ConfirmationKindInvalid(ConfirmationKindInvalid.code)
-    try:
-        return member.model_validate(raw)
-    except ValidationError as error:
-        if any(e["type"] == "extra_forbidden" for e in error.errors()):
-            raise ConfirmationKindInvalid(ConfirmationKindInvalid.code) from None
-        raise
 
 
 class A2ATaskState(StrEnum):
@@ -445,6 +399,7 @@ class A2APushTarget(WireModel):
     """
 
     task_id: str = Field(min_length=1, max_length=512)
+    config_id: str = Field(min_length=1, max_length=128)
     url: str = Field(min_length=1, max_length=2048)
     has_token: bool = False
     signature_key: str = Field(default="", repr=False)
@@ -455,8 +410,12 @@ class A2APushNotificationAuthority(Protocol):
     """Durable push-notification delivery authority for task state changes."""
 
     def register_push_target(
-        self, task_id: str, target_url: str, token: str = ""
+        self, task_id: str, target_url: str, token: str = "", config_id: str = ""
     ) -> Any: ...
+
+    def push_targets(self, task_id: str) -> Any: ...
+
+    def remove_push_target(self, task_id: str, config_id: str) -> None: ...
 
 
 @runtime_checkable
@@ -553,6 +512,23 @@ class A2AMediaLimits(WireModel):
     inline_max_bytes: int
 
 
+_BEARER = MappingProxyType(
+    {
+        "external": "A token of the sign-in of this arbora, or of its identity provider",
+        "none": "This arbora has no sign-in: the local secret of its machine",
+    }
+)
+
+
+def sign_in_scheme(auth_mode: str) -> dict[str, Any]:
+    """How a caller proves who they are, in the words of the card."""
+    scheme = {"type": "http", "scheme": "bearer", "description": _BEARER[auth_mode]}
+    return {
+        "security": [{"bearerAuth": []}],
+        "security_schemes": {"bearerAuth": scheme},
+    }
+
+
 class A2AAgentCard(WireModel):
     name: str
     description: str
@@ -561,18 +537,9 @@ class A2AAgentCard(WireModel):
     protocol_version: Literal["0.3.0"] = "0.3.0"
     preferred_transport: Literal["JSONRPC"] = "JSONRPC"
     capabilities: A2AAgentCapabilities = Field(default_factory=A2AAgentCapabilities)
-    security: list[dict[str, list[str]]] = Field(
-        default_factory=lambda: [{"bearerAuth": ["kg:read", "kg:write"]}]
-    )
-    security_schemes: dict[str, dict[str, str]] = Field(
-        default_factory=lambda: {
-            "bearerAuth": {
-                "type": "http",
-                "scheme": "bearer",
-                "description": "Server-validated tenant bearer identity",
-            }
-        }
-    )
+    security: list[dict[str, list[str]]]
+    security_schemes: dict[str, dict[str, str]]
+    supports_authenticated_extended_card: bool = True
     default_input_modes: list[str] = Field(default_factory=lambda: ["text/plain"])
     default_output_modes: list[str] = Field(default_factory=lambda: ["text/plain"])
     skills: list[A2ASkill]

@@ -163,21 +163,6 @@ def _with_ingest_runner(
     return {**bindings, "ingest_runner": runner}
 
 
-def _with_a2a_fork(
-    bindings: Mapping[str, Any] | None,
-) -> Mapping[str, Any] | None:
-    """Bind the conversation fork port (ARBORA-A2A-R001.3.1).
-
-    The port holds the caller's A2A storage and the run worker; both exist only
-    once the A2A application is mounted, which binds them into this port.
-    """
-    if bindings is None or "a2a_fork" in bindings:
-        return bindings
-    from arbora.a2a.fork import ForkRuns
-
-    return {**bindings, "a2a_fork": ForkRuns()}
-
-
 def _with_workstream_tools(
     bindings: Mapping[str, Any] | None,
 ) -> Mapping[str, Any] | None:
@@ -196,11 +181,6 @@ def _with_workstream_tools(
 def _fleet_declarations(bindings: Mapping[str, Any] | None) -> Any:
     """The fleet's captured declarations the host bound, when it bound a fleet."""
     return None if bindings is None else bindings.get("fleet_declarations")
-
-
-def _fork_port(bindings: Mapping[str, Any] | None) -> Any:
-    """The composed fork port, which the A2A application binds once mounted."""
-    return dict(bindings or {}).get("a2a_fork")
 
 
 def _with_a2a_peer_transport(
@@ -992,7 +972,8 @@ def compose_served_invocation(
         _with_delivery_ports(_with_city_ports(_with_world_port(bindings)))
     )
     bindings = _with_provisioning_ports(bindings)
-    from arbora.api.invoke.eg_audit import EgAuditAdapter, ProcessAudit
+    from arbora.a2a.engine_decide import build_ask_decide
+    from arbora.api.invoke.eg_audit import ProcessAudit
 
     async def audit_client(tenant: str) -> Any:
         return await pool.connected_client(connect_context(tenant), graph)
@@ -1110,7 +1091,6 @@ def compose_served_invocation(
     bindings = _with_a2a_peer_transport(
         bindings, tuple(config.mcp_http_allowed_private_hosts)
     )
-    bindings = _with_a2a_fork(bindings)
     bindings = _with_workstream_tools(bindings)
     bindings = _with_finance_read_port(bindings)
     bindings = _with_market_compute_port(bindings)
@@ -1226,7 +1206,6 @@ def compose_served_invocation(
     )
 
     from arbora.api.task_plan_schema import published_pin
-    from arbora.security.session import current_session
 
     def confirm_principal() -> str:
         # The engine sees the host's service identity: the record's receipt names it.
@@ -1287,23 +1266,6 @@ def compose_served_invocation(
         (bindings or {}).get("finance_paper_door"),
         late_approvals,
     )
-    from arbora.a2a.chain_composition import compose_approval_chain
-    from arbora.a2a.engine_decide import build_ask_decide
-
-    approval_chain = compose_approval_chain(
-        ask_decide=build_ask_decide(
-            gate_send,
-            graph=graph,
-            feature_schema=tenant_pin,
-            principal=confirm_principal,
-        ),
-        leases=_LeaseClient(PoolLeases(bind_process)),
-        as_process=bind_process,
-        graph=graph,
-        tenant=minted.tenant,
-        audit_adapter=EgAuditAdapter(process_audit),
-        current_session=current_session,
-    )
     from arbora.mcp_server.process_identity import process_identity_startup
 
     # The process writes every governance record as itself; the engine takes those from
@@ -1351,9 +1313,7 @@ def compose_served_invocation(
     if outbox_runner is not None:
         health_probes["outbox_consumers"] = outbox_runner.probe
     invocation = HostedInvocation(
-        fork_port=_fork_port(bindings),
         services=services,
-        approval_chain=approval_chain,
         engine_send=gate_send,
         decision_feature_schema=tenant_pin,
         ranking_feature_schema=_rank_schema_lookup(bindings),

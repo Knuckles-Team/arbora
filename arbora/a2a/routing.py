@@ -7,51 +7,42 @@ from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, Protocol, runtime_checkable
 
 from arbora.api.domain.a2a.models import A2AMessage, A2ARouteDecision
+from arbora.core.a2a_errors import A2ARefusal
 
 logger = logging.getLogger(__name__)
 
 
 __all__ = [
     "A2AAssemblyUnavailable",
-    "A2AOperationBridgeUnavailable",
     "A2ARouter",
     "OrchestratorA2ARouter",
 ]
 
 
-class A2AAssemblyUnavailable(RuntimeError):
+class A2AAssemblyUnavailable(A2ARefusal):
     """The required governed agent/tool assembly path is not executable.
 
-    ``reason`` is the closed code the JSON-RPC error carries in ``data.reason``
-    (``ARBORA-A2A-R016.4``).
+    ``reason`` is the closed code that the refusal names (``ARBORA-A2A-R016.4``).
     """
 
     def __init__(self, message: str = "", reason: str | None = None) -> None:
         super().__init__(message)
         self.reason = reason
 
+    def details(self) -> dict[str, Any]:
+        return {"reason": (self.reason or "agent_route_unavailable").lower()}
 
-class A2ACapacityRefused(RuntimeError):
+
+class A2ACapacityRefused(A2ARefusal):
     """Capacity was denied; ``code`` says whether the one re-decision is spent."""
 
     def __init__(self, code: str) -> None:
-        self.code = code
         super().__init__(code)
+        self.reason = code
+        self.code = "CAPACITY_THROTTLED"
 
-
-class A2AOperationBridgeUnavailable(RuntimeError):
-    """``arbora.op/invoke``/``arbora.plan/confirm`` are not wired yet.
-
-    ARBORA-A2A-R006 reuses the shared hosted-operation registry's
-    ``invoke`` path (``Surface.A2A``) so a representative operation has
-    identical authorization and error semantics through A2A, MCP and HTTP.
-    That bridge does not exist yet, so both methods are registered on the
-    A2A method table with validated params but fail closed rather than
-    silently succeeding or being reported as unrecognized methods. This
-    also keeps ARBORA-A2A-R005's human approval response
-    (``arbora.plan/confirm``) disabled until the full signed exchange is
-    implemented end to end.
-    """
+    def details(self) -> dict[str, Any]:
+        return {"reason": self.reason.lower()}
 
 
 @runtime_checkable

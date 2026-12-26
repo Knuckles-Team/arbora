@@ -14,27 +14,17 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from arbora.a2a.application import create_a2a_application
 from arbora.a2a.push import PUSH_KIND
 from arbora.a2a.service import A2AService
 from arbora.core.settings import RuntimeConfig
 from arbora.security import session as session_module
+from tests.a2a._door import SignedIn, door, refusal_of
 from tests.a2a._push_support import ITEM_ID, TASK_ID, Target, seed_task, world
 from tests.a2a.test_application import Router
 
 HEADERS = {"Authorization": "Bearer verified"}
 GOOD = "https://good.example.test/hook"
 BAD = "https://bad.example.test/hook"
-
-
-class Authenticator:
-    """Binds the host's verified session for the request, as the served door does."""
-
-    def __init__(self, who: Any) -> None:
-        self.who = who
-
-    async def authenticate(self, request: Any, *, scope: str) -> None:
-        session_module._current.set(self.who)
 
 
 def _client(host: Any) -> TestClient:
@@ -44,9 +34,7 @@ def _client(host: Any) -> TestClient:
         push=host.worker,
         config=RuntimeConfig(),
     )
-    return TestClient(
-        create_a2a_application(service=service, authenticator=Authenticator(host.who))
-    )
+    return TestClient(door(service, SignedIn(session=host.who)))
 
 
 def _set(client: TestClient, url: str, **extra: Any) -> Any:
@@ -57,7 +45,10 @@ def _set(client: TestClient, url: str, **extra: Any) -> Any:
             "jsonrpc": "2.0",
             "id": "p",
             "method": "tasks/pushNotificationConfig/set",
-            "params": {"id": TASK_ID, "url": url, **extra},
+            "params": {
+                "taskId": TASK_ID,
+                "pushNotificationConfig": {"url": url, **extra},
+            },
         },
     )
 
@@ -123,10 +114,9 @@ def test_a_foreign_task_and_a_refused_target_are_typed_over_the_route() -> None:
     client = _client(host)
     refused = _set(client, "http://good.example.test/hook")
     assert refused.status_code == 400
-    assert refused.json()["error"]["code"] == -32602
-    assert refused.json()["error"]["data"] == {"reason": "PUSH_URL_INVALID"}
+    assert refusal_of(refused)["details"]["reason"] == "PUSH_URL_INVALID"
     private = _set(client, "https://10.0.0.1/hook")
-    assert private.json()["error"]["data"] == {"reason": "PUSH_TARGET_PRIVATE"}
+    assert refusal_of(private)["details"]["reason"] == "PUSH_TARGET_PRIVATE"
     host.items.rows[ITEM_ID]["metadata"]["a2a_owner_ref"] = "someone-else"
     foreign = _set(client, GOOD)
     assert (foreign.status_code, foreign.json()["error"]["code"]) == (404, -32001)

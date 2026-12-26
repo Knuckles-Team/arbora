@@ -30,11 +30,6 @@ CODE = re.compile(r"[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*\Z")
 _WIRE_CALLS = {"OperationRefused", "ManifestRefused", "OpError"}
 # Per-module refusal helpers in the served operations; write_back prefixes its codes.
 _OPS_HELPERS = {"_refuse", "_refused"}
-# Confirmation is a result on A2A, never an error.
-_RESULT_CODES = {
-    ArboraErrorCode.CONFIRMATION_REQUIRED,
-    ArboraErrorCode.STEP_UP_REQUIRED,
-}
 
 
 def _literal(node: ast.AST) -> str | None:
@@ -206,7 +201,7 @@ def test_every_access_refusal_passed_through_is_a_closed_enum_member() -> None:
 @pytest.mark.spec("ARBORA-OPS-R010")
 def test_every_member_has_an_http_status_and_a_json_rpc_code() -> None:
     assert set(_ARBORA_STATUS) == set(ArboraErrorCode)
-    assert set(_RPC_CODES) == set(ArboraErrorCode) - _RESULT_CODES
+    assert set(_RPC_CODES) == set(ArboraErrorCode)
     for code in ArboraErrorCode:
         assert 400 <= _ARBORA_STATUS[code] < 600
 

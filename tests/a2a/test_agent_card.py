@@ -50,6 +50,7 @@ def test_served_card_matches_wired_authorities() -> None:
         }
 
     def exercised(client: TestClient, task: Any) -> dict[str, bool]:
+        address = {"url": "https://hooks.example.test/a"}
         rpc = lambda method, params: client.post(  # noqa: E731
             "/a2a",
             headers=HEADERS,
@@ -57,11 +58,13 @@ def test_served_card_matches_wired_authorities() -> None:
         )
         history = rpc("tasks/get", {"id": task.id, "includeTransitionHistory": True})
         stream = rpc("tasks/resubscribe", {"id": task.id})
-        # Push has no registration method in the served table: an unknown method.
-        push = rpc("tasks/pushNotificationConfig/set", {"id": task.id})
+        push = rpc(
+            "tasks/pushNotificationConfig/set",
+            {"taskId": task.id, "pushNotificationConfig": address},
+        )
         return {
             "streaming": stream.status_code == 200,
-            "push": push.status_code != 404,
+            "push": push.status_code == 200,
             "history": history.status_code == 200
             and "transitionHistory" in history.json()["result"],
         }
@@ -91,15 +94,13 @@ def test_card_withholds_history_the_pinned_engine_would_refuse() -> None:
 
 @pytest.mark.spec("ARBORA-A2A-R013.3")
 def test_push_capability_follows_wired_worker() -> None:
-    from arbora.a2a.application import create_a2a_application
     from arbora.a2a.service import A2AService
+    from tests.a2a._door import door, refusal_of
     from tests.a2a._push_support import world
-    from tests.a2a.test_application import Authenticator, Authority, Router
+    from tests.a2a.test_application import Authority, Router
 
     def card(service: A2AService) -> dict[str, Any]:
-        client = TestClient(
-            create_a2a_application(service=service, authenticator=Authenticator())
-        )
+        client = TestClient(door(service))
         return client.get("/.well-known/agent-card.json", headers=HEADERS).json()[
             "capabilities"
         ]
@@ -111,10 +112,8 @@ def test_push_capability_follows_wired_worker() -> None:
         authority=Authority(), router=Router(), push=worker, config=RuntimeConfig()
     )
     assert card(wired)["pushNotifications"] is True
-    # The unwired method is unknown, so the card and the table agree.
-    client = TestClient(
-        create_a2a_application(service=unwired, authenticator=Authenticator())
-    )
+    # The method says that nothing is sent, so the card and the door agree.
+    client = TestClient(door(unwired))
     response = client.post(
         "/a2a",
         headers=HEADERS,
@@ -122,10 +121,15 @@ def test_push_capability_follows_wired_worker() -> None:
             "jsonrpc": "2.0",
             "id": "x",
             "method": "tasks/pushNotificationConfig/set",
-            "params": {"id": "t", "url": "https://hooks.example.test/a"},
+            "params": {
+                "taskId": "t",
+                "pushNotificationConfig": {"url": "https://hooks.example.test/a"},
+            },
         },
     )
-    assert response.status_code == 404
+    assert refusal_of(response)["details"]["reason"] == (
+        "push_notifications_unavailable"
+    )
 
 
 @pytest.mark.spec("ARBORA-A2A-R014.1")

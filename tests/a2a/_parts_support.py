@@ -7,11 +7,11 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
-from arbora.a2a.application import create_a2a_application
 from arbora.a2a.service import A2AService
 from arbora.api.domain.a2a.models import A2ARouteDecision
 from arbora.core.settings import RuntimeConfig
-from tests.a2a.test_application import Authenticator, Authority
+from tests.a2a._door import door
+from tests.a2a.test_application import Authority
 
 _CONFIG = RuntimeConfig()
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 24
@@ -55,11 +55,7 @@ def served(
         caller_owner=lambda: owner,
         config=config,
     )
-    app = create_a2a_application(
-        service=service,
-        authenticator=Authenticator(),
-    )
-    return TestClient(app), authority
+    return TestClient(door(service)), authority
 
 
 def file_part(data: bytes, mime_type: str) -> dict[str, Any]:
@@ -102,4 +98,4 @@ def reason(body: dict[str, Any]) -> str | None:
     if error is None:
         return None
     assert error["code"] == -32602, body
-    return str(error["data"]["reason"])
+    return str(error["data"]["error"]["details"]["reason"])

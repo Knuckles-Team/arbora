@@ -167,7 +167,6 @@ def test_the_run_id_is_the_stored_one_or_the_task_id_before_the_run_starts(
     projection = TaskProjection(
         work_item_id=lambda task_id: f"work-item:{task_id}",
         engine=lambda *_args, **_options: None,
-        held_output_source=lambda: None,
         outputs=TaskOutputs(),
     )
     task = projection._project(

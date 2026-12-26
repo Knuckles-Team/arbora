@@ -16,10 +16,11 @@ def test_evaluate_commit_publish_with_capacity() -> None:
     assert ledger.held_by("run-a") == 2 and ledger.available == 0
     with pytest.raises(A2ACapacityRefused) as first:
         router.acquire_capacity("run-b", 1)
-    assert first.value.code == "CAPACITY_REDECISION_OFFERED"
+    assert first.value.code == "CAPACITY_THROTTLED"
+    assert first.value.reason == "CAPACITY_REDECISION_OFFERED"
     with pytest.raises(A2ACapacityRefused) as second:
         router.acquire_capacity("run-b", 1)
-    assert second.value.code == "CAPACITY_REDECISION_EXHAUSTED"
+    assert second.value.reason == "CAPACITY_REDECISION_EXHAUSTED"
     assert router.stop("run-a") == 2
     assert ledger.available == 2 and ledger.held_by("run-b") == 0
 

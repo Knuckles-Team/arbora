@@ -36,6 +36,11 @@ STALE_REASONS: Mapping[str, str] = MappingProxyType(
 )
 
 
+RUNS_OF_THE_DAY_MESSAGE = (
+    "You started as many runs as one day allows. retry_after_s says how many seconds to "
+    "wait"
+)
+
 CODE_MESSAGES: Mapping[str, str] = MappingProxyType(
     {
         "SECRET_REFERENCE_REFUSED": (

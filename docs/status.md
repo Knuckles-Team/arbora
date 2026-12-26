@@ -12,7 +12,7 @@ a static catalog, process-local durable store, or fabricated success receipt.
 | REST gateway | Available | The same application services used by MCP, projected through Arbora routes |
 | Fleet gateway | Available with a checked catalog | Child lifecycle, health, OAuth admission, collision-safe naming, and per-session discovery |
 | Overstory host | Available through the `webui` extra | Co-service supervision with an injected Arbora application composer |
-| Unary A2A | Available | Authenticated Agent Card plus send, get, list, and cancel over durable WorkItems |
+| A2A | Available | One address with a public card; send, stream, get, list, cancel, resubscribe and notifications over durable WorkItems |
 | Browser control | Available when attended identity is configured | Catalog, lease, policy, dispatch, cancellation, and provenance orchestration |
 | Deployment operations | Available | Configuration, diagnostics, release canary, managed environments, backup, and restore validation |
 
@@ -36,11 +36,8 @@ same multiplexer owned by the serving loop.
 |---|---|
 | Durable four-family MCP resource/template reconciliation | `reingestion-unreconciled`; Arbora does not claim publication |
 | Context-budget-selected A2A tool subsets | Refused before admission because the signed request does not bind an enforceable subset |
-| A2A streaming, push notifications, and transition history | Not advertised by the Agent Card |
+| Check of an agent reply before it is shown | Not available; a reply is returned unchecked |
 | Agent Client Protocol (ACP) | Experimental source stdio and authenticated HTTP/SSE. Opt-in central first-turn answer; unconfigured 503. Central continuation and installed pairing pending. |
-
-Ordinary authenticated unary A2A routing to an authorized agent remains
-available.
 
 ## Release evidence
 
@@ -53,7 +50,7 @@ deployment doctor, and run the release canary described in the
 [deployment guide](deployment.md).
 
 
-An active unary A2A send response includes measured AU run counts, when
+An active A2A send response includes measured AU run counts, when
 available, under `metadata.arbora.usage`: `runId`, `taskId`, `contextId`,
 `scope: "turn"`, and `counts`. Counts preserve the producer's nonnegative
 integer request, tool-call, input-token, output-token and total-token values.

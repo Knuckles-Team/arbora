@@ -75,6 +75,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
+from arbora.core.agent_names import PUBLIC_CARD_PATHS
 from arbora.core.environment import read_env
 from arbora.core.settings import RuntimeConfig
 from arbora.security.asgi_replies import (
@@ -197,6 +198,7 @@ HEALTH_PATHS: frozenset[str] = frozenset(
 UNAUTHENTICATED_PATHS: frozenset[str] = HEALTH_PATHS | {
     FORWARD_JWKS_PATH,
     ISSUER_JWKS_PATH,
+    *PUBLIC_CARD_PATHS,
 }
 
 # The shared signed inbound webhook route (ARBORA-MESSAGING-R008.1) carries no

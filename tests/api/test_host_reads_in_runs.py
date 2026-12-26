@@ -45,14 +45,3 @@ def test_a_run_without_a_tool_list_still_counts_as_a_run() -> None:
         assert run_tool_subset.inside_agent_run()
         assert run_tool_subset.run_tool_subset() == ()
     assert not run_tool_subset.inside_agent_run()
-
-
-async def test_an_agent_behind_the_a2a_route_runs_inside_a_run() -> None:
-    from arbora.modality.agent_input import MediaNormalizingAgent
-
-    class Agent:
-        async def run(self, _prompt: object, **_options: object) -> bool:
-            return run_tool_subset.inside_agent_run()
-
-    assert await MediaNormalizingAgent(Agent(), None).run("a question")
-    assert not run_tool_subset.inside_agent_run()

@@ -315,7 +315,7 @@ class BrowserAuthApplication:
 
         from arbora.security.people import PersonRefused
 
-        from .approval_engine import identity_value
+        from .native_call import identity_value
 
         credential = secrets.token_urlsafe(32)
         request: dict[str, Any] = {
@@ -493,8 +493,8 @@ class BrowserAuthApplication:
 
     async def _logout(self, scope: Any) -> Any:
 
-        from .approval_engine import identity_value
         from .browser import require_mutation_proof, session_from_scope
+        from .native_call import identity_value
 
         require_mutation_proof(scope, trusted_origin=self.origin)
         token = session_from_scope(scope)
@@ -546,7 +546,7 @@ class BrowserAuthApplication:
     async def _login(self, scope: Any, body: dict[str, str]) -> Any:
         import secrets
 
-        from .approval_engine import identity_value
+        from .native_call import identity_value
 
         credential = secrets.token_urlsafe(32)
         try:
@@ -578,7 +578,7 @@ class BrowserAuthApplication:
             raise
 
     async def _revoke(self, credential: str) -> None:
-        from .approval_engine import identity_value
+        from .native_call import identity_value
 
         try:
             await identity_value(

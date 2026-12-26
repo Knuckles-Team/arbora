@@ -35,6 +35,7 @@ from urllib.parse import urlsplit
 
 from arbora import work_items
 from arbora.api.domain.a2a.models import A2APushTarget
+from arbora.core.a2a_errors import A2AInvalid, A2ARefusal
 from arbora.messaging.webhook_delivery import (
     canonical_body,
     clamp_setting,
@@ -62,13 +63,13 @@ _TASK_KIND = "orchestrator_task"
 TARGETS_KEY = "a2a_push_targets"
 DEAD_LETTER = "PUSH_DEAD_LETTER"
 #: A target that names a secret of the installation; it is never resolved.
-TOKEN_REFERENCE = "PUSH_TOKEN_REFERENCE_REFUSED"
 MAX_TARGETS = 8
 #: ``token_ref`` is the reference of an old target; it only says why nothing is sent.
 _TOKEN_FIELDS = ("token_handle", "token_ref")
 _LEASE_S = 60.0
 _PAGE = 100
 _CAS_TRIES = 3
+TOKEN_REFERENCE = "PUSH_TOKEN_REFERENCE_REFUSED"
 DEFAULT_POLL_INTERVAL_S = 5.0
 
 #: ``(default, (low, high))`` per configuration key.
@@ -84,12 +85,31 @@ Resolver = Callable[[str], Iterable[str]]
 HttpPost = Callable[[str, str, dict[str, Any], dict[str, str]], int]
 
 
-class PushRefused(ValueError):
-    """A push target refusal with a closed code (JSON-RPC ``-32602``)."""
+class PushRefused(A2AInvalid):
+    """A push target that arbora does not take; ``reason`` is a closed code."""
 
-    def __init__(self, code: str) -> None:
-        super().__init__(code)
-        self.code = code
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason, field="url")
+
+
+class A2AStillChanging(A2ARefusal):
+    """Others changed the task each time; nothing was changed, so try again."""
+
+    def details(self) -> dict[str, Any]:
+        return {"reason": "task_is_changing", "retry_after_s": 1}
+
+
+def _config_id(url: str) -> str:
+    return hashlib.sha256(url.encode()).hexdigest()[:32]
+
+
+def _id_of(target: Mapping[str, Any]) -> str:
+    return str(target.get("id") or _config_id(str(target.get("url"))))
+
+
+def _same_target(one: Mapping[str, Any], other: Mapping[str, Any]) -> bool:
+    """One address and one name stand once on a task."""
+    return one.get("url") == other.get("url") or _id_of(one) == _id_of(other)
 
 
 def _resolve(host: str) -> Iterable[str]:
@@ -215,7 +235,7 @@ class PushDeliveryWorker:
     # -- registration (R013.1) ------------------------------------------------
 
     def register_push_target(
-        self, task_id: str, target_url: str, token: str = ""
+        self, task_id: str, target_url: str, token: str = "", config_id: str = ""
     ) -> A2APushTarget:
         """Validate and store one target on the caller's own task.
 
@@ -226,15 +246,7 @@ class PushDeliveryWorker:
         A task the caller does not own answers like an absent task
         (``LookupError``). A terminal task is pushed to the new target at once.
         """
-        try:
-            target = A2APushTarget(
-                task_id=task_id,
-                url=target_url,
-                has_token=bool(token),
-                signature_key=secrets.token_urlsafe(32),
-            )
-        except ValueError:
-            raise PushRefused("PUSH_URL_INVALID") from None
+        target = _new_target(task_id, target_url, token, config_id)
         validate_push_url(
             target.url,
             allowed_private_hosts=self.settings.allowed_private_hosts,
@@ -248,7 +260,16 @@ class PushDeliveryWorker:
                 break
             owner = str((item.get("metadata") or {}).get("a2a_owner_ref") or "")
             handle = handle or self._tokens.keep(owner, kept)
-            if self._stored(task_id, item, {"url": target.url, "token_handle": handle}):
+            if self._stored(
+                task_id,
+                item,
+                {
+                    "id": target.config_id,
+                    "url": target.url,
+                    "token_handle": handle,
+                    "has_token": bool(token),
+                },
+            ):
                 return target
         if handle:
             self._forget({"owner_ref": owner}, handle)
@@ -262,7 +283,7 @@ class PushDeliveryWorker:
         """Put the target on the task; False when it is full or somebody else was first."""
         metadata = dict(item.get("metadata") or {})
         held = list(metadata.get(TARGETS_KEY, ()))
-        others = [target for target in held if target.get("url") != entry["url"]]
+        others = [target for target in held if not _same_target(target, entry)]
         if len(others) >= MAX_TARGETS:
             return False
         metadata[TARGETS_KEY] = [*others, dict(entry)]
@@ -281,7 +302,54 @@ class PushDeliveryWorker:
     ) -> None:
         """Nothing was sent with the key of the registration that this one replaces."""
         for target in held:
-            if target.get("url") == entry["url"] and target.get("token_handle"):
+            if _same_target(target, entry) and target.get("token_handle"):
+                self._forget({"owner_ref": owner}, str(target["token_handle"]))
+
+    def push_targets(self, task_id: str) -> list[A2APushTarget]:
+        """The targets of the caller's task; an unknown task is a ``LookupError``."""
+        item = self._authority._authorized_item(task_id, "kg:read")
+        if item is None:
+            raise LookupError("task not found")
+        return [
+            A2APushTarget(
+                task_id=task_id,
+                config_id=_id_of(target),
+                url=str(target["url"]),
+                has_token=bool(target.get("has_token")),
+            )
+            for target in (item.get("metadata") or {}).get(TARGETS_KEY, ())
+        ]
+
+    def remove_push_target(self, task_id: str, config_id: str) -> None:
+        """Take one target from the caller's task and forget its secret."""
+        for _ in range(_CAS_TRIES):
+            if self._removed(task_id, config_id):
+                return
+        raise A2AStillChanging()
+
+    def _removed(self, task_id: str, config_id: str) -> bool:
+        """Take the target away; False when the task changed under it."""
+        item = self._authority._authorized_item(task_id, "kg:write") or {}
+        metadata = dict(item.get("metadata") or {})
+        held = list(metadata.get(TARGETS_KEY, ()))
+        gone = [target for target in held if _id_of(target) == config_id]
+        if not gone:
+            raise LookupError("no such notification")
+        metadata[TARGETS_KEY] = [target for target in held if target not in gone]
+        engine = self._authority.work_engine()
+        if not work_items.cas_work_item_metadata(engine, item, metadata=metadata):
+            return False
+        self._forget_ended(item, metadata.get("a2a_owner_ref"), gone)
+        return True
+
+    def _forget_ended(
+        self, item: Mapping[str, Any], owner: Any, gone: Iterable[Mapping[str, Any]]
+    ) -> None:
+        """A notification that already waits still needs its key and forgets it itself."""
+        if item.get("status") in work_items.TERMINAL_WORK_ITEM_STATUSES:
+            return
+        for target in gone:
+            if target.get("token_handle"):
                 self._forget({"owner_ref": owner}, str(target["token_handle"]))
 
     # -- enqueue (R013.2) -----------------------------------------------------
@@ -468,6 +536,22 @@ class PushDeliveryWorker:
             tasks = [i.get("metadata") or {} async for i in self._open(_TASK_KIND)]
         targets = [t for task in tasks for t in task.get(TARGETS_KEY, ())]
         return sum(1 for held in (*waiting, *targets) if held.get("token_ref"))
+
+
+def _new_target(
+    task_id: str, target_url: str, token: str, config_id: str
+) -> A2APushTarget:
+    """A target with a new signature key; without an id of the caller it gets its own."""
+    try:
+        return A2APushTarget(
+            task_id=task_id,
+            config_id=config_id or _config_id(target_url),
+            url=target_url,
+            has_token=bool(token),
+            signature_key=secrets.token_urlsafe(32),
+        )
+    except ValueError:
+        raise PushRefused("PUSH_URL_INVALID") from None
 
 
 class PushDeliveryService:

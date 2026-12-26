@@ -7,6 +7,7 @@ import pytest
 from arbora.a2a.service import A2AService
 from arbora.core.settings import RuntimeConfig
 from tests.a2a._admission_support import Scripted, part, record
+from tests.a2a._door import refusal_of
 from tests.a2a._service_support import (
     CapabilityRouter,
     RecordingAuthority,
@@ -51,9 +52,8 @@ def test_send_message_refuses_without_admission() -> None:
     for label, (decider, router, reason) in cases.items():
         authority = RecordingAuthority()
         response = send(client(_service(decider, authority, router)))
-        error = response.json()["error"]
-        assert (response.status_code, error["code"]) == (503, -32003), label
-        assert error["data"] == {"reason": reason}, label
+        assert response.status_code == 503, label
+        assert refusal_of(response)["details"]["reason"] == reason.lower(), label
         assert authority.dispatched == [], label  # no WorkItem is enqueued
 
 

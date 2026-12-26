@@ -9,6 +9,7 @@ from arbora.a2a.admission import (
     ModelProfileUnavailable,
     resolve_model_profile,
 )
+from arbora.a2a.agent_start import AgentStarts
 from arbora.core.settings import RuntimeConfig
 
 
@@ -60,7 +61,6 @@ def test_unavailable_result_cannot_carry_success_or_secrets(value):
 
 @pytest.mark.asyncio
 async def test_configured_provider_is_not_permission(monkeypatch):
-    monkeypatch.setenv("ARBORA_AGENT_MODEL", "configured-model")
     monkeypatch.setenv("CHAT_MODELS", '[{"id":"profile-one"}]')
     monkeypatch.setenv("MODEL_REGISTRY_PATH", "/must-not-be-opened")
     result = await resolve_model_profile(
@@ -131,16 +131,12 @@ def test_http_profile_admission_has_no_dispatch(reference, expected):
 
     from fastapi.testclient import TestClient
 
-    from arbora.a2a.application import create_a2a_application
     from arbora.a2a.service import A2AService
-    from tests.a2a.test_application import Authenticator
+    from tests.a2a._door import door
 
-    authority = Mock(dispatch=AsyncMock())
+    authority = Mock(dispatch=AsyncMock(), agents=AgentStarts())
     router = Mock(route=AsyncMock())
-    app = create_a2a_application(
-        service=A2AService(authority=authority, router=router, config=RuntimeConfig()),
-        authenticator=Authenticator(),
-    )
+    app = door(A2AService(authority=authority, router=router, config=RuntimeConfig()))
     with TestClient(app) as client:
         response = client.post(
             "/a2a",

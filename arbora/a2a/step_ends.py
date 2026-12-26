@@ -90,8 +90,8 @@ def _task(authority: Any, task_id: str) -> A2ATask | None:
     task: A2ATask = authority.project_held(item, task_id=task_id)
     if not task.artifacts:
         try:
-            read = authority.projection._persisted_reply(task_id, item=item)
-            task.artifacts = read[0]
+            read = authority.projection._persisted_artifacts(task_id, item=item)
+            task.artifacts = read
         except _ReplyUnavailable:
             logger.warning("the reply of %s is not kept", task_id, exc_info=True)
     return task

@@ -136,3 +136,58 @@ def test_an_event_with_no_evidence_names_the_caller_only() -> None:
     bare = {k: v for k, v in EVENT.items() if k not in EgAuditAdapter.EVIDENCE_KEYS}
     asyncio.run(_adapter(append).preflight(bare, AuditClass.EVENT, caller()))
     assert seen == [ACTOR]
+
+
+class _Entries:
+    """The entries as the engine keeps them: an end stands, and another one is refused."""
+
+    def __init__(self) -> None:
+        self.reserved: dict[str, int] = {}
+        self.ended: dict[str, tuple[int, str]] = {}
+
+    async def append(self, *, status: str, request_id: str, **_: Any) -> dict[str, Any]:
+        after = len(self.reserved) + len(self.ended) + 1
+        if status == "reserved":
+            seq = self.reserved.setdefault(request_id, after)
+        else:
+            seq, held = self.ended.setdefault(request_id, (after, status))
+            if held != status:
+                raise RuntimeError("AUDIT_IDEMPOTENCY_CONFLICT")
+        return {
+            **_receipt(status),
+            "seq": seq,
+            "reservation_seq": self.reserved[request_id],
+            "outcome_seq": self.ended.get(request_id, (None,))[0],
+        }
+
+
+def _attempt(adapter: EgAuditAdapter, code: str) -> None:
+    async def both() -> None:
+        reference = await adapter.preflight(EVENT, AuditClass.EVENT, caller())
+        ended = {**EVENT, "audit_ref": reference, "result_status": code}
+        await adapter.write(ended, AuditClass.EVENT, caller())
+
+    asyncio.run(both())
+
+
+@pytest.mark.spec("ARBORA-OPS-R009.19")
+def test_a_call_that_is_sent_again_after_a_refusal_has_an_entry_of_its_own() -> None:
+    entries = _Entries()
+    adapter = _adapter(entries.append)
+    _attempt(adapter, "UNAVAILABLE")
+    _attempt(adapter, "OK")
+    assert [status for _seq, status in entries.ended.values()] == ["error", "ok"]
+    assert entries.reserved.keys() == entries.ended.keys()
+
+
+@pytest.mark.spec("ARBORA-OPS-R009.19")
+def test_an_entry_that_is_still_open_is_taken_up_and_a_foreign_one_never() -> None:
+    entries = _Entries()
+    adapter = _adapter(entries.append)
+    first = asyncio.run(adapter.preflight(EVENT, AuditClass.EVENT, caller()))
+    assert asyncio.run(adapter.preflight(EVENT, AuditClass.EVENT, caller())) == first
+    assert len(entries.reserved) == 1
+    foreign = {**EVENT, "audit_ref": f'["{"c" * 64}",1]', "result_status": "OK"}
+    with pytest.raises(ValueError, match="invalid audit reservation"):
+        asyncio.run(adapter.write(foreign, AuditClass.EVENT, caller()))
+    assert not entries.ended

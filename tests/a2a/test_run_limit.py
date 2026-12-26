@@ -9,13 +9,13 @@ from typing import Any
 
 import pytest
 
-from arbora.a2a.application import _application_error
 from arbora.a2a.authority import WorkItemA2AAuthority
 from arbora.a2a.run_limit import RunLimit
 from arbora.core.a2a_errors import A2ARunLimitReached
 from arbora.core.settings import RuntimeConfig
 from arbora.run_origin import RunOriginRegistry
 from arbora.security.actor_context import ActorType
+from tests.a2a._door import answer_of
 
 pytestmark = pytest.mark.spec("ARBORA-A2A-R001.2.2.3")
 
@@ -66,12 +66,15 @@ def test_the_deployment_sets_both_numbers(monkeypatch: pytest.MonkeyPatch) -> No
 
 
 def test_the_refusal_names_the_limit_and_the_time_to_wait() -> None:
-    answer = _application_error("1", A2ARunLimitReached(1_000, 87))
+    answer = answer_of(A2ARunLimitReached(1_000, 87))
     assert answer.status_code == 429
     assert answer.headers["retry-after"] == "87"
     error = json.loads(bytes(answer.body))["error"]
-    assert (error["code"], error["message"]) == (-32029, "RATE_LIMITED")
-    assert error["data"] == {"limit_per_day": 1_000, "retry_after_seconds": 87}
+    assert error["code"] == -32029
+    assert "one day allows" in error["message"]
+    told = error["data"]["error"]
+    assert told["code"] == "RATE_LIMITED"
+    assert told["details"] == {"limit_per_day": 1_000, "retry_after_s": 87}
 
 
 def test_a_repeated_message_does_not_count_and_a_refused_one_records_nothing(

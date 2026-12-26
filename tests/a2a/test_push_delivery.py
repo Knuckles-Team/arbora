@@ -82,7 +82,7 @@ def test_registration_refuses_private_and_non_https_targets(
     seed_task(host)
     with pytest.raises(PushRefused) as refused:
         _register(host, url)
-    assert refused.value.code == code
+    assert refused.value.reason == code
     assert TARGETS_KEY not in host.items.rows[ITEM_ID]["metadata"]
 
 
@@ -93,7 +93,7 @@ def test_a_hostname_resolving_private_is_refused_unless_allowlisted() -> None:
 
     with pytest.raises(PushRefused) as refused:
         validate_push_url(URL, resolve=private)
-    assert refused.value.code == "PUSH_TARGET_PRIVATE"
+    assert refused.value.reason == "PUSH_TARGET_PRIVATE"
     assert (
         validate_push_url(
             URL, allowed_private_hosts=("hooks.example.test",), resolve=private
@@ -108,7 +108,7 @@ def test_a_hostname_resolving_private_is_refused_unless_allowlisted() -> None:
     seed_task(host)
     with pytest.raises(PushRefused) as refused:
         _register(host)
-    assert refused.value.code == "PUSH_URL_INVALID"
+    assert refused.value.reason == "PUSH_URL_INVALID"
 
 
 @pytest.mark.spec("ARBORA-A2A-R013.1")
@@ -118,11 +118,16 @@ def test_registration_stores_the_target_and_a_foreign_task_reads_as_absent() -> 
     target = _register(host)
     assert target.task_id == TASK_ID
     [entry] = host.items.rows[ITEM_ID]["metadata"][TARGETS_KEY]
-    assert entry == {"url": URL, "token_handle": entry["token_handle"]}
+    assert entry == {
+        "id": target.config_id,
+        "url": URL,
+        "token_handle": entry["token_handle"],
+        "has_token": True,
+    }
     # Registering the same URL again replaces it; it does not duplicate it.
     _register(host, token="another-one")
     [again] = host.items.rows[ITEM_ID]["metadata"][TARGETS_KEY]
-    assert again == {"url": URL, "token_handle": again["token_handle"]}
+    assert again == {**entry, "token_handle": again["token_handle"]}
     [kept] = host.place.values()
     assert "another-one" in kept
     # A task another owner holds answers like an absent one and stores nothing.

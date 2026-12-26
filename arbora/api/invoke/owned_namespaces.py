@@ -18,7 +18,6 @@ __all__ = ["OWNED_NAMESPACES", "refuse_idle_rule", "refuse_owned_namespace"]
 #: the namespace constants of the package, so a new one can not be forgotten.
 OWNED_NAMESPACES = frozenset(
     {
-        "a2a",
         "a2a-owner",
         "a2a.media",
         "a2a_events",

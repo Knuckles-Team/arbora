@@ -18,6 +18,7 @@ import pytest
 
 from arbora.a2a.push import PushDeliveryService
 from arbora.security import session as session_module
+from tests.a2a._door import refusal_of
 from tests.a2a._push_support import ITEM_ID, TASK_ID, Place, Target, seed_task, world
 from tests.a2a.test_push_delivery_served import BAD, GOOD, _client, _set
 
@@ -40,6 +41,12 @@ def host(monkeypatch: pytest.MonkeyPatch) -> Any:
 
 def _targets(host: Any) -> list[dict[str, Any]]:
     return host.items.rows[ITEM_ID]["metadata"].get("a2a_push_targets", [])
+
+
+def _shown(answer: Any) -> dict[str, Any]:
+    """What the owner reads of the address that was set."""
+    shown: dict[str, Any] = answer.json()["result"]["pushNotificationConfig"]
+    return shown
 
 
 def _finish(host: Any) -> list[tuple[str, str]]:
@@ -66,10 +73,8 @@ def test_a_caller_names_no_secret_of_the_installation(
     host: Any, reference: Any
 ) -> None:
     said = _set(_client(host), GOOD, tokenRef=reference)
-    assert (said.status_code, said.json()["error"]["data"]) == (
-        400,
-        {"reason": REFUSED},
-    )
+    assert said.status_code == 400
+    assert refusal_of(said)["details"]["reason"] == REFUSED
     assert _targets(host) == [] and _finish(host) == []
 
 
@@ -103,7 +108,7 @@ def test_the_own_token_reaches_the_own_receiver_and_nothing_else_shows_it(
 ) -> None:
     with caplog.at_level(logging.DEBUG):
         said = _set(_client(host), GOOD, token=OWN)
-        assert said.json()["result"]["hasToken"] is True
+        assert _shown(said)["hasToken"] is True
         written = json.dumps(host.items.rows)
         _finish(host)
     [(url, headers, _body)] = host.worker._post.posts
@@ -149,8 +154,8 @@ def test_arbora_signs_with_a_key_of_its_own_that_the_owner_sees_once(
 ) -> None:
     """The receiver can not guess a token from the signature, because none is in it."""
     client = _client(host)
-    first = _set(client, GOOD, **extra).json()["result"]
-    second = _set(client, GOOD, **extra).json()["result"]
+    first = _shown(_set(client, GOOD, **extra))
+    second = _shown(_set(client, GOOD, **extra))
     assert first["signatureKey"] != second["signatureKey"]
     assert len(host.place) == 1  # the key of the first registration is forgotten
     written = json.dumps(host.items.rows)
@@ -170,7 +175,7 @@ def test_a_finished_task_tells_each_new_registration_with_its_own_key(
 ) -> None:
     host.items.rows[ITEM_ID]["status"] = "succeeded"
     client = _client(host)
-    keys = [_set(client, GOOD).json()["result"]["signatureKey"] for _ in range(2)]
+    keys = [_shown(_set(client, GOOD))["signatureKey"] for _ in range(2)]
     asyncio.run(host.worker.run_once((host.who,)))
     posts = host.worker._post.posts
     assert [_signed(k, *post[1:]) for k, post in zip(keys, posts, strict=True)] == [
@@ -187,7 +192,7 @@ def test_a_registration_that_does_not_count_leaves_no_secret(host: Any) -> None:
 
 
 def test_a_restart_loses_neither_key_nor_token(host: Any) -> None:
-    key = _set(_client(host), GOOD, token=OWN).json()["result"]["signatureKey"]
+    key = _shown(_set(_client(host), GOOD, token=OWN))["signatureKey"]
     host.worker.run_once = _nobody  # this process stops before it delivers
     _finish(host)
     post = Target(200)

@@ -19,7 +19,6 @@ from .service import A2ACardMetadata, A2AService
 
 __all__ = [
     "build_a2a_service",
-    "compose_anonymous_a2a",
 ]
 
 
@@ -69,29 +68,6 @@ def _harness_decider(
         decide,
         feature_schema=feature_schema or (lambda tenant: {}),
         principal=principal or _principal,
-    )
-
-
-async def compose_anonymous_a2a(
-    client: Any, *, graph: str, policy: Any, config: RuntimeConfig, audit: Any = None
-) -> Any:
-    """The read-only anonymous ``/a2a`` application, or ``None`` when it must not compose.
-
-    The owner composes only for a client in explicit none mode that reports
-    ``GetRunWorkItem`` support (ARBORA-IDENTITY-R004.8.2); the application is mounted
-    beside, never in place of, the verified one.
-    """
-    from .anonymous import AnonymousNoRouter, create_anonymous_a2a_application
-    from .anonymous_native import compose_anonymous_task_reads, log_audit
-
-    owner = await compose_anonymous_task_reads(
-        client, graph=graph, policy=policy, audit=audit or log_audit
-    )
-    if owner is None:
-        return None
-    return create_anonymous_a2a_application(
-        owner=owner,
-        service=A2AService(authority=owner, router=AnonymousNoRouter(), config=config),
     )
 
 

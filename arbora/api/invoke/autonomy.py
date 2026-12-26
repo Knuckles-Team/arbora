@@ -13,6 +13,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Awaitable, Callable, Mapping
 from importlib import import_module
+from types import MappingProxyType
 from typing import Any
 
 from arbora.security.operation_result import OpError
@@ -48,20 +49,26 @@ class Verdict(str):
         return self
 
 
-#: The closed causes a refusal may name beside the reason (ARBORA-OPS-R867.1).
-_CAUSES = frozenset({"task_plan_schema_unverified", "task_plan_schema_unpublished"})
+#: The closed causes a refusal may name beside the reason (ARBORA-OPS-R867.1), each with
+#: what else it says. Arbora publishes the schema while it starts, so that one ends by itself.
+_CAUSES: Mapping[str, Mapping[str, Any]] = MappingProxyType(
+    {
+        "task_plan_schema_unverified": {},
+        "task_plan_schema_unpublished": {"retry_after_s": 1},
+    }
+)
 
 
-def _unavailable_details(exc: BaseException) -> dict[str, str]:
+def _unavailable_details(exc: BaseException) -> dict[str, Any]:
     """The typed reason, plus the closed cause when the failed read named one.
 
     The refusal is never bare: a caller learns that the verdict was unreadable and,
     when the task-plan schema is not in force, that this is why.
     """
-    details: dict[str, str] = {"reason": REASON_UNAVAILABLE}
+    details: dict[str, Any] = {"reason": REASON_UNAVAILABLE}
     cause = getattr(exc, "details", {}).get("cause")
     if cause in _CAUSES:
-        details["cause"] = cause
+        details |= {"cause": cause, **_CAUSES[cause]}
     return details
 
 

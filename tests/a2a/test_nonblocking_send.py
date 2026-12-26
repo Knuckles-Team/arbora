@@ -9,8 +9,8 @@ from typing import Any
 import httpx
 import pytest
 
-from arbora.mcp_server import runtime as mcp_runtime
 from arbora.security.actor_context import SessionUse
+from tests.a2a._door import host_door
 from tests.a2a._route_support import bind_route_decision, bind_run_models
 from tests.a2a._support import streaming_model
 from tests.test_agents_run_end_to_end import FakeEngine, engine  # noqa: F401
@@ -52,8 +52,7 @@ def _served_app(
 
     bind_run_models(monkeypatch, lambda _id: streaming_model(slow_model), served_engine)
     bind_route_decision(monkeypatch)
-    _args, mcp, _middlewares = mcp_runtime._build_server(bootstrap=False)
-    return mcp.http_app()
+    return host_door()
 
 
 def _headers(key: str = "") -> dict[str, str]:

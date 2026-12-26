@@ -25,6 +25,12 @@ class _PushAuthority:
     def register_push_target(self, task_id: str, target_url: str) -> None:
         return None
 
+    def push_targets(self, task_id: str) -> list[object]:
+        return []
+
+    def remove_push_target(self, task_id: str, config_id: str) -> None:
+        return None
+
 
 class _HistoryAuthority:
     def transition_history(self, task_id: str) -> list[object]:

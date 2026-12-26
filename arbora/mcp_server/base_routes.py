@@ -67,6 +67,5 @@ BASE_ACTION_TOOL_ROUTES: Mapping[str, str] = MappingProxyType(
         "graph_candidate_claims": "/graph/candidate-claims",
         "skill_classify": "/skill/classify",
         "browser_control": "/browser/control",
-        "graph_a2a": "/graph/a2a",
     }
 )

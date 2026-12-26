@@ -115,28 +115,14 @@ def test_falsey_admitted_executor_is_preserved(tmp_path: Path):
             return False
 
         def __call__(self, graph, config, query):
-            assert graph is owner.resources.graph
-            assert config is owner.resources.graph_config
-            assert query == "hello"
-            return {"output": "borrowed executor"}
+            raise AssertionError("the host runs no agent")
 
     owner = ConstructionOwner(tmp_path)
     owner.resources = replace(owner.resources, executor=Executor())
     assert owner.binding is not None
     owner.binding = replace(owner.binding, runtime=owner.resources)
     with TestClient(application(owner)) as client:
-        response = client.post(
-            "/a2a",
-            json={
-                "jsonrpc": "2.0",
-                "id": "test",
-                "method": "message/send",
-                "params": {"message": {"parts": [{"kind": "text", "text": "hello"}]}},
-            },
-        )
-        assert response.status_code == 200
-        assert "error" not in response.json()
-        assert "borrowed executor" in response.text
+        assert client.get("/health").status_code == 200
 
 
 @pytest.mark.spec("ARBORA-HOST-R010.7.2.4")

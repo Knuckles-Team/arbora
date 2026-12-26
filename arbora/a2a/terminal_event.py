@@ -14,9 +14,14 @@ from pydantic import (
     field_validator,
 )
 
+from arbora.core.a2a_errors import A2ARefusal
 
-class A2ATerminalEventUnavailable(RuntimeError):
+
+class A2ATerminalEventUnavailable(A2ARefusal):
     """The committed terminal reader could not supply a valid projection."""
+
+    def details(self) -> dict[str, Any]:
+        return {"reason": "task_event_unavailable"}
 
 
 def _bounded_text(value: str) -> str:

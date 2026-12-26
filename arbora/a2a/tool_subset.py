@@ -5,7 +5,7 @@ The harness carries and enforces the subset: with ``HarnessConfig.action_space``
 before any tool runs. Arbora
 
 * reads the routing decision's ``selected_tools`` from the durable WorkItem route,
-* sets that carrier on the run plan (``plan_for_owner``'s sibling, read by ``decide_run``),
+* sets that carrier on the run plan (read by ``decide_run``),
   never a list it computed itself, and
 * never passes a subset through unenforced: the harness's ``action_space`` carrier is
   the only way a subset reaches a run (``ARBORA-A2A-R002.1``).

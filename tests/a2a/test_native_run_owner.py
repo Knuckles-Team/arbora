@@ -122,14 +122,12 @@ def test_old_client_refuses_native_owner_before_submit(monkeypatch):
 
 
 def test_upgrade_refusal_has_explicit_a2a_error():
-    import json
-
-    from arbora.a2a.application import _application_error
     from arbora.api.invoke.pipeline import OperationRefused
+    from tests.a2a._door import answer_of, refusal_of
 
-    response = _application_error("one", OperationRefused("UPGRADE_REQUIRED"))
-    assert response.status_code == 501
-    assert "UPGRADE_REQUIRED" in json.loads(bytes(response.body))["error"]["message"]
+    response = answer_of(OperationRefused("UPGRADE_REQUIRED"))
+    assert response.status_code == 426
+    assert refusal_of(response)["code"] == "UPGRADE_REQUIRED"
 
 
 def test_owner_graph_comes_from_work_item_engine_not_session():
