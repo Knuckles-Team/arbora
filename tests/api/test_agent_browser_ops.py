@@ -71,6 +71,7 @@ async def test_agent_run_uses_the_existing_a2a_service(
             "idempotency_key": "key-1",
             "context_budget_tokens": None,
             "blocking": True,
+            "graph": None,
         }
     ]
 

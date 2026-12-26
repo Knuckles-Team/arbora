@@ -12,6 +12,7 @@ from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import agents
 from arbora.api.ops.ports import OperationPorts
 from arbora.api.registry import Effect, Idempotency
+from arbora.core.run_graph import PARENT_KEY
 from arbora.fleet.running_agents import EngineRunningAgents
 from tests.api._knowledge_support import NO_OP
 from tests.fleet.test_run_pauses import TENANT, DurableStore
@@ -125,3 +126,21 @@ def test_the_controls_are_registered_as_audited_idempotent_writes_and_no_priorit
         assert op.audit.name == "EVENT"
     # Re-prioritising needs the engine admission queue; it is not served.
     assert registry.get("agents.tasks.prioritise") is None
+
+
+@pytest.mark.spec("ARBORA-CAPACITY-R756.1.1")
+async def test_a_run_is_paused_by_its_own_record_and_no_list_is_read(
+    monkeypatch,
+) -> None:
+    first = _item("w1", "alice", "running")
+    below = _item("w2", "alice", "running", **{PARENT_KEY: {"run_id": "run-w1"}})
+    store = DurableStore([first, below])
+
+    def no_list(**_: Any) -> Any:
+        raise AssertionError("a pause reads no list of runs")
+
+    monkeypatch.setattr(store, "list", no_list)
+    paused = await _call(_context(store), "agents.tasks.pause", "run-w2")
+    assert paused == {"run_id": "run-w2", "state": "paused"}
+    kept = store.get(tenant=TENANT, work_item_id="w1")
+    assert set(work_items.pauses_of(kept)) == {"w2"}

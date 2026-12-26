@@ -42,6 +42,14 @@ SERVED_AS = {
 }
 
 
+_PACKAGES = {server: package for package, server in SERVED_AS.items()}
+
+
+def package_of(server: str) -> str:
+    """The package that serves ``server``, as the catalogue names it."""
+    return _PACKAGES.get(server, server)
+
+
 def server_of(connector: str) -> str:
     return SERVED_AS.get(connector, connector)
 
@@ -95,11 +103,12 @@ def with_agent(pack: Path, prompt: str, agent: dict[str, Any], into: Path) -> No
 def _wheel(directory: Path, name: str, pack: Path, version: str = "1.0.0") -> Path:
     """The wheel of one captured connector: the server, its pack and the release record."""
     module = f"{name}_captured".replace("-", "_")
-    info, source = f"{module}-{version}.dist-info", "https://github.com/acme/captured"
+    package = package_of(name).replace("-", "_")
+    info, source = f"{package}-{version}.dist-info", "https://github.com/acme/captured"
     commit = hashlib.sha256(f"{name} {version}".encode()).hexdigest()
     lines = [
         "Metadata-Version: 2.1",
-        f"Name: {name}-captured",
+        f"Name: {package_of(name)}",
         f"Version: {version}",
         f"Project-URL: Source, {source}",
         f"Project-URL: Commit, {source}/commit/{commit}",
@@ -120,7 +129,7 @@ def _wheel(directory: Path, name: str, pack: Path, version: str = "1.0.0") -> Pa
 
     rows = [row(path, data) for path, data in files.items()]
     files[f"{info}/RECORD"] = "\n".join([*rows, f"{info}/RECORD,,", ""]).encode()
-    wheel = directory / f"{name}-captured-{version}-py3-none-any.whl"
+    wheel = directory / f"{package}-{version}-py3-none-any.whl"
     with zipfile.ZipFile(wheel, "w") as archive:
         for path, data in files.items():
             archive.writestr(path, data)
@@ -170,9 +179,7 @@ class CapturedFleet:
         site.mkdir(parents=True)
         wheels.mkdir()
         made = {
-            f"{name}-captured": _wheel(
-                wheels, name, self._packs / f"{name}.gz", version
-            )
+            package_of(name): _wheel(wheels, name, self._packs / f"{name}.gz", version)
             for name in self.names
         }
         real_boot._install_fixture_wheels(made, site)
@@ -182,7 +189,10 @@ class CapturedFleet:
 
     def _serve(self, config: Path) -> None:
         ports = self._ports
-        places = [f"{p}:{n}" for p, n in zip(ports, self.names, strict=True)]
+        places = [
+            f"{port}:{name}:{package_of(name)}"
+            for port, name in zip(ports, self.names, strict=True)
+        ]
         environment = {
             **os.environ,
             "PYTHONPATH": str(self._site),

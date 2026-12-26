@@ -273,3 +273,30 @@ def test_expired_item_refuses_consume_and_lists_expired() -> None:
     editor = person_context(leases, check.host, "ed", "editors")
     listed = _run(approvals.handle_approvals_list(editor, {"limit": 50}, None))  # type: ignore[arg-type]
     assert {i["approval_id"]: i["state"] for i in listed["items"]}[item_id] == "expired"
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.1")
+@pytest.mark.parametrize("wanted", [{}, {"state": "pending"}])
+def test_an_open_item_behind_a_page_without_any_is_listed(
+    wanted: dict[str, Any],
+) -> None:
+    """The engine ends a page after a number of records, whatever they are."""
+    leases = _Leases.checked(_now, PEOPLE)
+    first, second = leases.add("one"), leases.add("two")
+    whole = leases.list
+
+    async def in_pages(*, cursor: str | None = None, **asked: Any) -> dict[str, Any]:
+        rows = (await whole(**asked))["leases"]
+        pages: dict[str | None, tuple[list[Any], str | None]] = {
+            None: ([], "a"),
+            "a": (rows[:1], "b"),
+            "b": ([], "c"),
+            "c": (rows[1:], None),
+        }
+        found, after = pages[cursor]
+        return {"leases": found, "next_cursor": after}
+
+    editor = _context(leases, "ed-1", "editors")
+    editor.client.control_leases.list = in_pages
+    listed = _list(editor, **wanted)
+    assert [item["approval_id"] for item in listed] == [first, second]

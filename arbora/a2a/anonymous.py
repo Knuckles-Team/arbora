@@ -329,6 +329,8 @@ class AnonymousTaskReadOwner:
         model_profile: Any = None,
         media: dict[str, Any] | None = None,
         harness: Any = None,
+        graph: Any = None,
+        step: Any = None,
     ) -> A2ATask:
         raise PermissionError("Anonymous mutation is unavailable")
 

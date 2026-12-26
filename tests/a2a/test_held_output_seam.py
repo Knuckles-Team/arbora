@@ -190,6 +190,8 @@ def test_encode_is_the_exact_bytes_the_gate_digests(pinned_config: None) -> None
 class _Harness:
     held_output: Any = None
     retries: int = 1
+    repeated_call_hint: int = 0
+    repeated_call_end: int = 0
 
 
 @dataclass(frozen=True)

@@ -40,10 +40,10 @@ async def _require_unasked(
 
     The run is asked again after the server was read, directly before the call.
     """
-    from arbora.agent_runs import require_run_effect
+    from arbora.agent_runs import begin_run_effect, require_run_effect
 
     refuse_unnamed_call(name)
-    await require_run_effect()
+    await begin_run_effect()
     unasked.require(await client.list_tools(), name, arguments)
     await require_run_effect()
 

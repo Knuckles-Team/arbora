@@ -86,7 +86,13 @@ class RunStop:
                 stopped = True
                 body.cancel()
 
-        working = RUN_STOP.set(self.check)
+        around = RUN_STOP.get()
+
+        def stopped_here_or_above() -> None:
+            around()
+            self.check()
+
+        working = RUN_STOP.set(stopped_here_or_above)
         try:
             self._begin(lambda: loop.call_soon_threadsafe(end))
             yield

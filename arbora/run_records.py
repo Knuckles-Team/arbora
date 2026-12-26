@@ -49,8 +49,11 @@ RUN_RECORD_KINDS = frozenset(
         "render_receipt_checked",
         "program_reuse",
         "step_usage",
-        # What arbora reports: an intent tool that the run called.
+        # What arbora reports: an intent tool that the run called, and that a person's
+        # pause holds the run or holds it no more (ARBORA-CAPACITY-R756.3).
         "tool_call",
+        "run_paused",
+        "run_resumed",
     }
 )
 

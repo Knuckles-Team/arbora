@@ -27,7 +27,7 @@ import logging
 import re
 import threading
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from types import MappingProxyType
 from typing import Any, Literal
 from uuid import uuid4
@@ -369,6 +369,8 @@ class ServerRegistryView:
         #: The servers whose name led to a private address when arbora looked last, each
         #: with the address and the named hosts that this counts for (R101.49).
         self.leads_inside: dict[str, tuple[str, tuple[str, ...]]] = {}
+        #: The package whose release each server proved, in the form of the package index.
+        self.proven_packages: dict[str, str] = {}
         #: The recorded servers of the fleet file that it names no longer.
         self.gone: frozenset[str] = frozenset()
 
@@ -430,6 +432,47 @@ def note_record_refusal(server: str, why: str = "") -> None:
     view.record_refused.pop(server, None)
     if why:
         view.record_refused[server] = why
+
+
+def note_proven_package(server: str, package: str) -> None:
+    """Keep which package a server is, once its release has been verified."""
+    view = registry_view()
+    if view is not None:
+        view.proven_packages[server] = _package_name(package)
+
+
+def server_of_package(package: str) -> str | None:
+    """The server that proved to be ``package``; ``None`` when none did.
+
+    A name alone proves nothing, so a server that only carries the name does not count.
+    The first name counts where two servers serve one package.
+    """
+    view = registry_view()
+    if view is None:
+        return None
+    wanted = _package_name(package)
+    known = {item.name for item in view.snapshot()}
+    proven = sorted(
+        name for name, made in dict(view.proven_packages).items() if made == wanted
+    )
+    return next((name for name in proven if name in known), None)
+
+
+def package_of_server(server: str) -> str:
+    """The package that ``server`` proved to be, or its own name while none is proven."""
+    view = registry_view()
+    proven = {} if view is None else view.proven_packages
+    return proven.get(server, server)
+
+
+def packages_of(servers: Iterable[str]) -> set[str]:
+    """The packages of ``servers``: a use case names a package, a server can differ."""
+    return set(map(package_of_server, servers))
+
+
+def by_package(of_servers: Mapping[str, Any]) -> dict[str, Any]:
+    """``of_servers`` with the package of each server as its key."""
+    return {package_of_server(name): value for name, value in of_servers.items()}
 
 
 def record_refusal(server: str) -> dict[str, str]:

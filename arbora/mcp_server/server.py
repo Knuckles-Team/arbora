@@ -404,13 +404,15 @@ def _bind_usecase_prompts(mcp: Any, fleet_mux: Any, declarations: Any) -> Any:
         catalogue = load_usecase_catalogue(bundle)
     except Exception as exc:
         raise RuntimeError(f"the bundled use-case catalogue is invalid: {exc}") from exc
+    from arbora.fleet.server_registry import by_package, packages_of
     from arbora.usecase.running import offered_builtin_agents, running_versions
 
     return serve_builtin_agents(
         mcp,
         catalogue,
-        lambda: set(fleet_mux.admitted_connectors()),
-        lambda: running_versions(fleet_mux),
+        # A case names a package, and a server can have another name.
+        lambda: packages_of(fleet_mux.admitted_connectors()),
+        lambda: by_package(running_versions(fleet_mux)),
         lambda: offered_builtin_agents(declarations),
     )
 

@@ -24,7 +24,7 @@ from meristem.graph.run_clock import PlacedModel
 from arbora.core.run_end import RunEnded
 from arbora.core.settings import RuntimeConfig
 from arbora.fleet.model_slots import ModelSlots
-from arbora.fleet.run_pauses import RunPauses
+from arbora.run_pauses import RunPauses
 
 __all__ = ["ModelDoor", "model_resolver"]
 
@@ -61,9 +61,16 @@ class ModelDoor:
 
     async def _go_on(self, run: Any) -> None:
         """Wait while a person has paused the run (ARBORA-CAPACITY-R756)."""
-        if self.pauses is not None:
-            await self.pauses.hold(run)
+        pauses = self._pauses_of(run)
+        if pauses is not None:
+            from arbora.agent_runs import runs_above
+
+            await pauses.hold(run, runs_above())
         await _require_right()
+
+    def _pauses_of(self, run: Any) -> RunPauses | None:
+        """A run brings the one holder that also tells its record of the pause."""
+        return getattr(run, "pauses", None) or self.pauses
 
     def _slot(self, endpoint: str, run: Any) -> AbstractAsyncContextManager[Any]:
         if self.slots is None:
@@ -106,9 +113,7 @@ def model_resolver(
 
     door = ModelDoor(
         bound("model_slots"),
-        RunPauses(
-            partial(bound, "task_plan_work_engine"), max_s=config.run_pause_max_s
-        ),
+        RunPauses.of(partial(bound, "task_plan_work_engine"), config),
         current_run,
     )
     return partial(resolve_model, config=config, door=door)

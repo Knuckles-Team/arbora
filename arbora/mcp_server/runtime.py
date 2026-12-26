@@ -472,6 +472,7 @@ async def _call_native_intent(
     """
     from arbora.core.bypass_answers import bypass_answers
     from arbora.mcp_server.patient_calls import require_ready, settled
+    from arbora.mcp_server.step_approval import after_decision
 
     async def once(asked: Mapping[str, Any]) -> Any:
         return await _native_intent_answer(name, verb, run_id, dict(asked))
@@ -480,6 +481,15 @@ async def _call_native_intent(
         payload = await settled(once, kwargs, bounds)
     if run_id:
         _emit_native_intent_event(name, run_id, kwargs, payload, emit, bypass_of)
+
+    async def approved(plan: Mapping[str, Any]) -> Any:
+        """Send the plan that the person approved; it is a call of its own on the record."""
+        sent = await once(plan)
+        shown = {**dict(plan), "params": kwargs.get("params")}
+        _emit_native_intent_event(name, run_id, shown, sent, emit)
+        return sent
+
+    payload = await after_decision(approved, kwargs, payload)
     require_ready(kwargs, payload)
     return payload
 
@@ -490,11 +500,11 @@ async def _native_intent_answer(
     """One try of the call, after the question whether the run may still act."""
     import uuid as _uuid
 
-    from arbora.agent_runs import require_run_effect
+    from arbora.agent_runs import begin_run_effect
     from arbora.api.mcp.caller import use_request_ref
     from arbora.run_origin import native_call_origin_scope
 
-    await require_run_effect()
+    await begin_run_effect()
     with (
         use_request_ref(f"run:{run_id or '-'}:{_uuid.uuid4().hex}"),
         native_call_origin_scope(run_id),

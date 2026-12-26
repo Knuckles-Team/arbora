@@ -20,6 +20,7 @@ from arbora.api.domain.fleet.outbox_consumer import (
     notify_each,
 )
 from arbora.api.ops.engine_calls import decode
+from arbora.core.all_pages import after_last_row, all_pages
 from arbora.messaging.action_dispatch import Notifier
 
 __all__ = [
@@ -36,38 +37,38 @@ OWNER_ROLE = "admin"
 
 APPROVALS_TOPIC = "approvals.pending"
 _PAGE = 100
-_MAX_PAGES = 64
 
 #: ``holders(role)`` returns the principals that hold one role.
 RoleHolders = Callable[[str], Awaitable[list[str]]]
+
+
+def _users(reply: Any) -> list[Mapping[str, Any]]:
+    return (decode(reply) or {}).get("value") or []
+
+
+_goes_on = after_last_row(_PAGE, lambda user: str(user["principal_id"]))
 
 
 def role_holders(send: Send) -> RoleHolders:
     """Read role holders from the engine identity users listing."""
 
     async def holders(role: str) -> list[str]:
-        found: list[str] = []
-        after: str | None = None
-        for _ in range(_MAX_PAGES):
-            request: dict[str, Any] = {"limit": _PAGE}
-            if after is not None:
-                request["after"] = after
-            reply = decode(
-                await send(
-                    "Identity",
-                    {"op": {"family": "user", "op": "list", "request": request}},
-                )
-            )
-            users = (reply or {}).get("value") or []
-            found += [
-                str(user["principal_id"])
-                for user in users
-                if role in (user.get("roles") or ()) and user.get("status") == "active"
-            ]
-            if len(users) < _PAGE:
-                break
-            after = str(users[-1]["principal_id"])
-        return found
+        def read(after: str | None) -> Any:
+            place = {} if after is None else {"after": after}
+            request = {"limit": _PAGE, **place}
+            op = {"family": "user", "op": "list", "request": request}
+            return send("Identity", {"op": op})
+
+        def last(reply: Any) -> str | None:
+            return _goes_on(_users(reply))
+
+        pages = [_users(reply) async for reply in all_pages(read, last)]
+        return [
+            str(user["principal_id"])
+            for users in pages
+            for user in users
+            if role in (user.get("roles") or ()) and user.get("status") == "active"
+        ]
 
     return holders
 

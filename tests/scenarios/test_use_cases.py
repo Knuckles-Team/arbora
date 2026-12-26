@@ -25,6 +25,7 @@ import time
 import uuid
 from collections.abc import Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -62,6 +63,7 @@ from tests.scenarios._use_case_judge import (
     owners_of,
 )
 from tests.scenarios._use_case_model import MODEL, PART
+from tests.scenarios._use_case_named import bundled, inputs_of, own_questions
 from tests.scenarios._use_case_orders import (
     catalogue,
     changes_something,
@@ -103,7 +105,10 @@ _PACKS = Path(os.environ.get("USE_CASE_PACKS", "."))
 _ROUNDS = int(os.environ.get("USE_CASE_ROUNDS", "1"))
 #: ``1`` asks each case once and in the words of a person, without the steps of the case.
 _BARE = os.environ.get("USE_CASE_BARE") == "1"
-_split = split_by(_BARE)
+#: ``1`` starts each case by its name, so that its agents do its steps.
+_NAMED = os.environ.get("USE_CASE_BY_NAME") == "1"
+_WHOLE = _BARE or _NAMED
+_split = split_by(_WHOLE)
 #: Whether the model of an installation answers, and not the steered one.
 _FREE = bool(os.environ.get("USE_CASE_MODELS"))
 _SERVER_LOG = "servers.log"
@@ -172,6 +177,29 @@ class _Person:
         if part.template:
             params["template"] = part.template
         return dict(self._keyed(self.asks, "agents.run", params)["value"])
+
+    def start_named(self, case: UsecaseCase, text: str, own: str) -> dict[str, Any]:
+        """Start the case by its name; the person says what its inputs ask for."""
+        message = {
+            "kind": "message",
+            "role": "user",
+            "parts": [{"kind": "text", "text": text}],
+            "messageId": uuid.uuid4().hex,
+            "metadata": {},
+        }
+        asked = {"id": f"usecase/{case.id}", "inputs": inputs_of(case, own)}
+        params = {"message": message, "blocking": False, "workflow": asked}
+        return dict(self._keyed(self.asks, "agents.run", params)["value"])
+
+    def child(self, run: str) -> dict[str, Any] | None:
+        """The record of the run of one step; ``None`` when the step never started."""
+        read = self.asks.post("agents.tasks.get", {"task_id": run})
+        return None if read.status_code == 404 else _told_state(read, [])
+
+    def waiting(self) -> list[dict[str, Any]]:
+        """The open questions, as the person who decides sees them."""
+        read = self.decides.answer("approvals.list", {"state": "pending", "limit": 100})
+        return list(read["items"])
 
     def state(self, task: str, again: list[str]) -> dict[str, Any] | None:
         """The state of a run, or ``None`` when arbora says that it has to wait."""
@@ -315,6 +343,81 @@ def _turn(
     return task.get("contextId"), bool(waiting)
 
 
+def _led_turn(
+    person: _Person, part: Part, text: str, held: Asked, room: Courtesy, way: _Way
+) -> None:
+    """The case started by its name, to its end; its agents wait for the answers."""
+    began = time.time()
+    with room.turn():
+        task = person.start_named(part.case, text, way.own)
+        held.tasks.append(task["id"])
+        held.began.append(began)
+        first = _first_state(person, task["id"], held.again)
+        steps = [step for step in first["graph"]["steps"] if step["run_id"]]
+        runs = [step["run_id"] for step in steps]
+        state = _answered_until_its_end(person, task["id"], runs, room, held, way)
+    failed = state["state"] == "failed"
+    held.states.append(state["error_code"] if failed else state["state"])
+    held.answers.append(person.answer_of(task["id"]))
+    held.lead_calls = len(person.calls(state["run_id"], task["id"]))
+    held.agents = []
+    for step in steps:
+        child = person.child(step["run_id"])
+        if child is None:
+            continue
+        row = {"step": step["step_id"], "agent": child["agent_id"]}
+        row["state"] = child["state"]
+        row["parent_step"] = (child["parent"] or {}).get("task_id")
+        held.agents.append(row)
+        held.calls += _since(began, person.calls(step["run_id"], step["run_id"]))
+
+
+def _first_state(person: _Person, task: str, again: list[str]) -> dict[str, Any]:
+    ends = time.monotonic() + _STOP_LIMIT_S
+    while (state := person.state(task, again)) is None:
+        assert time.monotonic() < ends, "the run can not be read"
+        time.sleep(0.5)
+    return state
+
+
+def _answered_until_its_end(
+    person: _Person,
+    task: str,
+    runs: list[str],
+    room: Courtesy,
+    held: Asked,
+    way: _Way,
+) -> dict[str, Any]:
+    ends = time.monotonic() + _PART_LIMIT_S
+    while not _is_over(state := person.state(task, held.again)):
+        assert time.monotonic() < ends, f"no end: {state}"
+        room.require()
+        for approval in own_questions(person.waiting(), runs):
+            _answer(person, approval, way.decider, held)
+        time.sleep(1)
+    return dict(state or {})
+
+
+@dataclass(frozen=True, slots=True)
+class _Way:
+    """What the person says for the inputs of a case, and how they decide."""
+
+    own: str
+    decider: Decider
+
+
+def _work_named(
+    person: _Person, part: Part, text: str, room: Courtesy, way: _Way
+) -> Asked:
+    held, began = Asked(agents=[]), time.monotonic()
+    try:
+        _led_turn(person, part, text, held, room, way)
+    except (AssertionError, OthersWait) as failed:
+        held.error = str(failed)[:1500]
+    held.seconds = round(time.monotonic() - began, 1)
+    return held
+
+
 def _work(
     person: _Person,
     part: Part,
@@ -339,7 +442,7 @@ def _work(
 
 def _its_steps(part: Part, before: list[str]) -> str:
     """What this part is about, when the case is asked in parts."""
-    if _BARE or (part.template is not None and not before):
+    if _WHOLE or (part.template is not None and not before):
         return ""
     return f"Your part now: {'; '.join(step.label for step in part.steps)}."
 
@@ -387,7 +490,8 @@ class _Round:
         return {
             **self._kept,
             "began": self._began,
-            "question_only": _BARE,
+            "question_only": _WHOLE,
+            "by_name": _NAMED,
             "effect_marks": os.environ.get("USE_CASE_MARKS", "of the packs"),
             # With the seed and the time, anybody can make the values again.
             "seed": self._systems.seed,
@@ -415,6 +519,14 @@ class _Round:
         """The calls of this round that came to the systems."""
         return [call for call in self._fleet.calls() if call["at"] >= self._began]
 
+    def _work(
+        self, part: Part, text: str, context: Any, way: _Way
+    ) -> tuple[Asked, Any]:
+        """One part of a case, by its name or by its question."""
+        if _NAMED:
+            return _work_named(self._person, part, text, self._room, way), None
+        return _work(self._person, part, text, context, self._room, way.decider)
+
     def _case(self, case: UsecaseCase) -> Ran:
         done: list[tuple[Part, Asked]] = []
         contexts: dict[str | None, Any] = {}
@@ -424,9 +536,8 @@ class _Round:
         decider = Decider(case, wanted, is_read)
         for number, part in enumerate(_split(case, _PACKS)):
             text = _spoken(part, own, number, before)
-            known = contexts.get(part.template)
-            held, contexts[part.template] = _work(
-                self._person, part, text, known, self._room, decider
+            held, contexts[part.template] = self._work(
+                part, text, contexts.get(part.template), _Way(own, decider)
             )
             told.append(text)
             before += held.answers[-1:]
@@ -487,8 +598,15 @@ def _room(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return room_of(report) if report else tmp_path_factory.mktemp("use-cases")
 
 
+@pytest.fixture(scope="module", autouse=True)
+def named() -> Iterator[None]:
+    """The catalogue in the arbora under test, when the cases are started by name."""
+    with bundled(_CASES) if _NAMED else nullcontext():
+        yield
+
+
 @pytest.fixture(scope="module")
-def rounds(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_Rounds]:
+def rounds(named: None, tmp_path_factory: pytest.TempPathFactory) -> Iterator[_Rounds]:
     room = _room(tmp_path_factory)
     names = {server_of(s.connector) for c in _CASES for s in c.steps if s.connector}
     fleet = CapturedFleet(sorted(names), _PACKS, room)

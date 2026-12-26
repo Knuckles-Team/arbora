@@ -30,6 +30,8 @@ _RECORD_KEYS = {
     "error_code",
     "run_id",
     "template",
+    "graph",
+    "parent",
     "open_questions",
     "unknown_calls",
     "record_unread",

@@ -166,11 +166,17 @@ class ArboraConfig(BaseModel):
         alias="ARBORA_RUN_ANSWER_S",
         description='After this many seconds a call that waits for an agent run is answered with "still running" and the id of the run. The run goes on. Keep it below the limit that your clients have for an answer.',
     )
-    run_pause_max_s: float = Field(
-        default=604_800.0,
+    run_pause_max_s: float | None = Field(
+        default=None,
         gt=0,
         alias="ARBORA_RUN_PAUSE_MAX_S",
-        description="How many seconds a person's pause of a running agent may last. Default seven days. After that the run ends with the reason ``PAUSED_TOO_LONG``.",
+        description="How many seconds a person's pause of a running agent may last. After that the run ends with the reason ``PAUSED_TOO_LONG``. Empty (the default) means that a pause has no end of its own.",
+    )
+    run_pause_notice_s: float = Field(
+        default=86_400.0,
+        gt=0,
+        alias="ARBORA_RUN_PAUSE_NOTICE_S",
+        description="After this many seconds arbora reminds the person once that their run is still paused. Default one day.",
     )
     agent_dispatch_claim_ttl_s: float = Field(
         default=120.0,

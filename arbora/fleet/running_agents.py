@@ -3,33 +3,38 @@
 A running agent is a WorkItem the caller owns whose status is ``leased`` or ``running``.
 The registry (the WorkItem store, scoped to the verified tenant and owner) says who runs;
 the engine's held leases of the run capacity cell say what each draws, summed through
-:func:`arbora.core.capacity_leases.held_amount`. The read is whole or it refuses: a census
-that cannot be completed within its bound is ``UNAVAILABLE``, never a truncated list.
+:func:`arbora.core.capacity_leases.held_amount`. The list is read to its end. A pause finds
+its run and the tree above it by their own records, so no number of runs is in its way.
 """
 
 from __future__ import annotations
 
 import asyncio
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from typing import Any
 
 from arbora import work_items
 from arbora.api.contracts.running_agents import ModelWait, RunningAgent
 from arbora.api.ops.engine_calls import engine_send_as_process, unavailable
 from arbora.api.ops.run_capacity import RUN_CELL_ID
+from arbora.core.all_pages import all_pages, all_pages_now
 from arbora.core.capacity_leases import held_amount
 from arbora.core.model_registry import model_entries
 from arbora.fleet.model_slots import ModelSlots, model_limits
+from arbora.fleet.run_tree import (
+    RUNNING_STATUSES,
+    RunTrees,
+    line_of,
+    parent_of,
+    paused_in,
+    run_id_of,
+)
 from arbora.security.session import use_session
 
 __all__ = ["RUNNING_STATUSES", "EngineRunningAgents"]
 
-#: The WorkItem statuses of a run that is executing.
-RUNNING_STATUSES = frozenset({"leased", "running"})
 _PAGE = 100
-#: Pages the census may read before it refuses rather than answer a part.
-_MAX_PAGES = 100
 
 
 def _declared(metadata: Mapping[str, Any], key: str) -> dict[str, Any] | None:
@@ -49,9 +54,31 @@ def _optional_int(value: Any) -> int | None:
     return value if type(value) is int else None
 
 
-def controls_of(state: str) -> list[str]:
-    """The served controls that apply to an agent in ``state`` (ARBORA-CAPACITY-R756)."""
-    return ["resume", "stop"] if state == "paused" else ["pause", "stop"]
+def controls_of(paused_itself: bool) -> list[str]:
+    """The served controls that apply to an agent (ARBORA-CAPACITY-R756).
+
+    An agent that only a pause above it holds can be paused for itself; it then stays
+    paused when the tree goes on.
+    """
+    return ["resume", "stop"] if paused_itself else ["pause", "stop"]
+
+
+def _running_once(items: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """The items that run, each one time."""
+    running = (item for item in items if item.get("status") in RUNNING_STATUSES)
+    return list(
+        {str(item.get("work_item_id") or ""): item for item in running}.values()
+    )
+
+
+def _by_item(
+    leases: Iterable[Mapping[str, Any]], tenant: str
+) -> dict[str, list[Mapping[str, Any]]]:
+    held: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
+    for lease in leases:
+        if str(lease.get("tenant_ref", tenant)) == tenant:
+            held[str(lease.get("work_item_id"))].append(lease)
+    return held
 
 
 def project(
@@ -61,39 +88,34 @@ def project(
     tenant: str,
 ) -> list[RunningAgent]:
     """The running agents among ``items`` with the budget each draws from ``leases``."""
-    by_item: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
-    for lease in leases:
-        if str(lease.get("tenant_ref", tenant)) == tenant:
-            by_item[str(lease.get("work_item_id"))].append(lease)
-    agents: list[RunningAgent] = []
-    seen: set[str] = set()
-    for item in items:
-        item_id = str(item.get("work_item_id") or "")
-        if item.get("status") not in RUNNING_STATUSES or item_id in seen:
-            continue
-        seen.add(item_id)
-        agents.append(_agent(item, by_item.get(item_id, [])))
-    return agents
+    held, running = _by_item(leases, tenant), _running_once(items)
+    trees = RunTrees(running)
+    return [
+        _agent(item, held[str(item.get("work_item_id") or "")], trees.paused_by(item))
+        for item in running
+    ]
 
 
 def _agent(
     item: Mapping[str, Any],
     held: list[Mapping[str, Any]],
+    paused_by: list[str],
 ) -> RunningAgent:
     """One running agent: its identity, state, controls and budget draw."""
     item_id = str(item.get("work_item_id") or "")
     metadata = item.get("metadata")
     metadata = metadata if isinstance(metadata, Mapping) else {}
-    run_id = str(metadata.get("a2a_run_id") or item_id.removeprefix("work-item:"))
-    state = "paused" if work_items.paused_at(item) is not None else "running"
+    run_id = run_id_of(item)
     return RunningAgent.model_validate(
         {
             "agent_id": _agent_of(metadata),
             "run_id": run_id,
             "work_item_id": item_id,
             "stage": str(item["status"]),
-            "state": state,
-            "controls": controls_of(state),
+            "state": "paused" if paused_by else "running",
+            "controls": controls_of(run_id in paused_by),
+            "parent_run_id": parent_of(item) or None,
+            "paused_by": paused_by,
             "budget_draw": {
                 "slots": held_amount(held),
                 "cost_budget_micros": _first_int(held, "cost_budget_micros"),
@@ -124,6 +146,108 @@ def _first_int(leases: list[Mapping[str, Any]], key: str) -> int | None:
     return sum(values) if values else None
 
 
+def _leases_of(answer: Any) -> list[Mapping[str, Any]]:
+    held = answer.get("leases") if isinstance(answer, Mapping) else None
+    if not isinstance(held, list):
+        raise unavailable("the engine capacity status is malformed")
+    return [lease for lease in held if isinstance(lease, Mapping)]
+
+
+def _absent() -> Exception:
+    from arbora.api.invoke.pipeline import OperationRefused
+
+    return OperationRefused("NOT_FOUND", {"resource": "agent"})
+
+
+def _require_change(run_id: str, paused_by: list[str], pause: bool) -> None:
+    """Refuse a pause of a run that is paused for itself, and a resume of one that is not."""
+    from arbora.api.invoke.pipeline import OperationRefused
+
+    if (run_id in paused_by) == pause:
+        state = "paused" if paused_by else "running"
+        raise OperationRefused("CONFLICT", {"state": state})
+
+
+class _OwnRuns:
+    """The runs of one person in the durable store; each method blocks its thread."""
+
+    def __init__(self, engine: Any, session: Any, identity: Any) -> None:
+        self._engine, self._session, self._identity = engine, session, identity
+        self._owner_ref = identity.owner_ref(session)
+
+    def running(self) -> list[Mapping[str, Any]]:
+        """All of them that run now, read to the end."""
+        with use_session(self._session):
+            return [
+                row for page in self._pages({}) for row in self._mine(page["items"])
+            ]
+
+    def line(self, run_id: str) -> list[Mapping[str, Any]]:
+        """The run and those above it, each by its own record."""
+        with use_session(self._session):
+            item = self._run(run_id)
+            if item is None:
+                raise _absent()
+            return line_of(item, self._run)
+
+    def write_pause(self, line: list[Mapping[str, Any]], pause: bool) -> bool:
+        first, own = (str(line[at]["work_item_id"]) for at in (-1, 0))
+        with use_session(self._session):
+            return work_items.write_pause(
+                self._engine, first, paused=pause, item_id=own
+            )
+
+    def _run(self, run_id: str) -> Mapping[str, Any] | None:
+        """One running run by its id, which names its record or stands in it."""
+        if not run_id:
+            return None
+        item = self._named(run_id)
+        if item is not None and run_id_of(item) == run_id:
+            return next(iter(self._mine([item])), None)
+        pages = self._pages({"a2a_run_id": run_id})
+        return next((row for page in pages for row in self._mine(page["items"])), None)
+
+    def _named(self, run_id: str) -> Mapping[str, Any] | None:
+        try:
+            item_id = self._identity.opaque_work_item_id(run_id)
+        except ValueError:  # the id of a plan run stands in its record only
+            return None
+        return work_items.get_work_item(self._engine, item_id)
+
+    def _pages(self, match: Mapping[str, str]) -> Iterator[Any]:
+        def read(cursor: str | None) -> Any:
+            return self._engine.work_items.list(
+                tenant=str(self._session.tenant),
+                kind="orchestrator_task",
+                metadata_match={
+                    "a2a_schema": self._identity.metadata_schema,
+                    "a2a_owner_ref": self._owner_ref,
+                    **match,
+                },
+                cursor=cursor,
+                limit=_PAGE,
+            )
+
+        return all_pages_now(read)
+
+    def _mine(self, rows: Iterable[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+        return [
+            row
+            for row in rows
+            if row.get("status") in RUNNING_STATUSES
+            and self._identity.owned(row, self._owner_ref)
+        ]
+
+
+def _own_runs(context: Any, identity: Any) -> _OwnRuns:
+    caller = context.caller
+    session = getattr(caller, "session", None)
+    engine = context.services.get("task_plan_work_engine")
+    if session is None or session.tenant != caller.tenant or engine is None:
+        raise unavailable("the running-agents registry is not composed")
+    return _OwnRuns(engine, session, identity)
+
+
 class EngineRunningAgents:
     """``RunningAgents`` over the WorkItem registry and the engine's capacity status."""
 
@@ -134,106 +258,53 @@ class EngineRunningAgents:
         return model_limits(entries, context.services.get("model_slots"))
 
     async def running(self, context: Any, *, identity: Any) -> list[RunningAgent]:
-        caller = context.caller
-        session = getattr(caller, "session", None)
-        engine = context.services.get("task_plan_work_engine")
-        if session is None or session.tenant != caller.tenant or engine is None:
-            raise unavailable("the running-agents registry is not composed")
-        tenant = str(caller.tenant)
-        owner_ref = identity.owner_ref(session)
-        items = await asyncio.to_thread(
-            self._owned_running, engine, session, tenant, owner_ref, identity
-        )
+        items = await self._items(context, identity)
+        tenant = str(context.caller.tenant)
         leases = await self._leases(context, tenant) if items else []
         agents = project(items, leases, tenant=tenant)
         return _with_waits(agents, context.services.get("model_slots"))
 
+    async def _items(self, context: Any, identity: Any) -> list[Mapping[str, Any]]:
+        own = _own_runs(context, identity)
+        return await asyncio.to_thread(own.running)
+
     async def control(
         self, context: Any, *, identity: Any, run_id: str, pause: bool
     ) -> RunningAgent:
-        """Pause or resume one run the caller owns, in the run's durable record.
+        """Pause or resume one run the caller owns, and with it all runs below it.
 
-        A run that is not among the caller's own running agents (absent, ended, or
-        another owner's) is ``NOT_FOUND`` without saying which; a run already in the
-        requested state is ``CONFLICT``.
+        The pause stands in the durable record of the first run of the tree, which is
+        found from the record of the run itself. A run that is not running for the caller
+        (absent, ended, or another owner's) is ``NOT_FOUND`` without saying which; a run
+        already in the requested state is ``CONFLICT``. A run can be resumed for itself
+        while a pause above still holds it; the answer then still says ``paused``.
         """
-        from arbora.api.invoke.pipeline import OperationRefused
-
-        owned = await self.running(context, identity=identity)
-        agent = next((a for a in owned if a.run_id == run_id), None)
-        if agent is None:
-            raise OperationRefused("NOT_FOUND", {"resource": "agent"})
-        if (agent.state == "paused") == pause:
-            raise OperationRefused("CONFLICT", {"state": agent.state})
-        engine = context.services.get("task_plan_work_engine")
-        with use_session(context.caller.session):
-            written = await asyncio.to_thread(
-                work_items.write_pause, engine, agent.work_item_id, paused=pause
-            )
-        if not written:
-            raise OperationRefused("NOT_FOUND", {"resource": "agent"})
-        return agent.model_copy(
-            update={
-                "state": "paused" if pause else "running",
-                "controls": controls_of("paused" if pause else "running"),
-            }
-        )
-
-    @staticmethod
-    def _owned_running(
-        engine: Any, session: Any, tenant: str, owner_ref: str, identity: Any
-    ) -> list[Mapping[str, Any]]:
-        found: list[Mapping[str, Any]] = []
-        cursor: str | None = None
-        with use_session(session):
-            for _ in range(_MAX_PAGES):
-                page = engine.work_items.list(
-                    tenant=tenant,
-                    kind="orchestrator_task",
-                    metadata_match={
-                        "a2a_schema": identity.metadata_schema,
-                        "a2a_owner_ref": owner_ref,
-                    },
-                    cursor=cursor,
-                    limit=_PAGE,
-                )
-                found += [
-                    row
-                    for row in page["items"]
-                    if row.get("status") in RUNNING_STATUSES
-                    and identity.owned(row, owner_ref)
-                ]
-                cursor = page.get("next_cursor")
-                if cursor is None:
-                    return found
-        raise unavailable("the running-agents census exceeds its bound")
+        own = _own_runs(context, identity)
+        line = await asyncio.to_thread(own.line, run_id)
+        paused_by = paused_in(line)
+        _require_change(run_id, paused_by, pause)
+        if not await asyncio.to_thread(own.write_pause, line, pause):
+            raise _absent()
+        above = [one for one in paused_by if one != run_id]
+        return _agent(line[0], [], [run_id, *above] if pause else above)
 
     @staticmethod
     async def _leases(context: Any, tenant: str) -> list[Mapping[str, Any]]:
-        leases: list[Mapping[str, Any]] = []
-        cursor: str | None = None
-        for _ in range(_MAX_PAGES):
-            # The items are the caller's own; only their leases leave ``project``.
-            answer = await engine_send_as_process(
-                context,
-                "CapacityStatus",
-                {
-                    "request": {
-                        "cell_id": RUN_CELL_ID,
-                        "cursor": cursor,
-                        "lease_id": None,
-                        "max_count": _PAGE,
-                        "schema_version": "1",
-                        "tenant_ref": tenant,
-                    }
-                },
-                scope="capacity:read",
+        # The items are the caller's own; only their leases leave ``project``.
+        def read(cursor: str | None) -> Any:
+            request = {
+                "cell_id": RUN_CELL_ID,
+                "cursor": cursor,
+                "lease_id": None,
+                "max_count": _PAGE,
+                "schema_version": "1",
+                "tenant_ref": tenant,
+            }
+            return engine_send_as_process(
+                context, "CapacityStatus", {"request": request}, scope="capacity:read"
             )
-            page = answer.get("leases") if isinstance(answer, Mapping) else None
-            if not isinstance(page, list):
-                raise unavailable("the engine capacity status is malformed")
-            leases += [lease for lease in page if isinstance(lease, Mapping)]
-            cursor = answer.get("next_cursor")
-            if cursor is None:
-                return leases
-        raise unavailable("the running-agents lease census exceeds its bound")
+
+        leases: list[Mapping[str, Any]] = []
+        async for page in all_pages(read):
+            leases += _leases_of(page)
+        return leases

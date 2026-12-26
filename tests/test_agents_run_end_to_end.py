@@ -121,6 +121,9 @@ class FakeWorkItems:
         row["metadata"] = dict(request["set_metadata"])
         return {"outcome": "applied"}
 
+    def renew(self, **_request: Any) -> dict[str, Any]:
+        return {"renewed": True}
+
     def commit_result(self, **request: Any) -> dict[str, Any]:
         self.rows[request["work_item_id"]]["status"] = request["outcome"]
         self.outcomes.append(request["outcome"])

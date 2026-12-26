@@ -51,7 +51,7 @@ from arbora.run_origin import AGENT_RUN, asked_over, current_run_id
 from arbora.security.anonymous import how_to_decide, page_port
 from arbora.security.operation_result import OpError
 from arbora.security.proposer import UNKNOWN, proposer_of
-from arbora.security.run_tool_subset import asking_run_item
+from arbora.security.run_tool_subset import asking_agent, asking_run_item
 
 logger = logging.getLogger(__name__)
 
@@ -198,6 +198,9 @@ class PlanBinding:
     #: The port of the page of the arbora that asked, without sign-in only
     #: (ARBORA-IDENTITY-R004.6.2).
     asked_at: str = ""
+    #: Which agent asked, for which step of which run; empty outside of a run
+    #: (ARBORA-A2A-R043.1).
+    asked_as: str = ""
 
     def as_issued(self, grant: Mapping[str, Any]) -> PlanBinding:
         """This binding with the way in which the plan of ``grant`` was asked for."""
@@ -206,6 +209,7 @@ class PlanBinding:
             asked_over=str(grant.get("asked_over") or ""),
             asked_by_run=str(grant.get("asked_by_run", "")),
             asked_at=str(grant.get("asked_at", "")),
+            asked_as=str(grant.get("asked_as", "")),
         )
 
     def as_grant(self) -> dict[str, str]:
@@ -252,6 +256,7 @@ def approval_grant(
         "asked_over": binding.asked_over,
         "asked_by_run": binding.asked_by_run,
         "asked_at": binding.asked_at,
+        "asked_as": binding.asked_as,
         "arguments": binding.arguments,
         "pays": _yes(is_payment(binding.as_grant())),
         **gate.as_grant(),
@@ -312,6 +317,7 @@ def bind_plan(
         op.definition,
         _yes(op.pays),
         page_port(),
+        asking_agent(),
     )
 
 

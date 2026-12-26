@@ -7,6 +7,7 @@ implements it, and the host composes the one record that every handler reads fro
 
 from __future__ import annotations
 
+from functools import partial
 from typing import Any
 
 from arbora import agent_runs, current_plan_publication, work_items
@@ -17,6 +18,7 @@ from arbora.fleet.acceptance_source import OnboardingAcceptance
 from arbora.fleet.capacity_leases import EngineCapacityLeases
 from arbora.fleet.gated_model import model_resolver
 from arbora.fleet.running_agents import EngineRunningAgents
+from arbora.run_pauses import RunPauses
 
 __all__ = ["build_operation_ports"]
 
@@ -31,6 +33,12 @@ class ServedRunSettings:
         """The model behind the one door of this host (ARBORA-CAPACITY-R752.2)."""
         services = context.services
         return model_resolver(services.get, services["config"])(model_id)
+
+    def run_pauses(self, *, context: Any) -> RunPauses:
+        """Holds a plan run that a person has paused (ARBORA-CAPACITY-R756.1)."""
+        services = context.services
+        engine = partial(services.get, "task_plan_work_engine")
+        return RunPauses.of(engine, services["config"])
 
 
 def build_operation_ports() -> OperationPorts:

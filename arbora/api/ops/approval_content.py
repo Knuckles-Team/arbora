@@ -55,6 +55,12 @@ class AskedBy(Params):
     kind: str
     #: The client, or that it was an agent run.
     over: str
+    #: The work item of the run that asked, when an agent did.
+    run_item: str | None = None
+    #: The agent, its step, and the run whose graph the step belongs to.
+    agent: str | None = None
+    step: str | None = None
+    above_run: str | None = None
 
 
 def _all_said(call: ApprovalCall) -> ApprovalCall:
@@ -135,16 +141,24 @@ def call_of(grant: Mapping[str, Any]) -> ApprovalCall:
     return _all_said(read(grant))
 
 
-def circumstances(lease: Mapping[str, Any]) -> dict[str, Any]:
-    """Who asked, when, why arbora asks a person, and how many people have to agree."""
-    grant = lease.get("grant") or {}
-    asked = AskedBy(
+def _asked_by(grant: Mapping[str, Any]) -> AskedBy:
+    who = _object(grant.get("asked_as"))
+    return AskedBy(
         id=str(grant.get("proposer") or ""),
         kind=str(grant.get("proposer_kind") or "unknown"),
         over=str(grant.get("asked_over") or ""),
+        run_item=str(grant.get("asked_by_run") or "") or None,
+        agent=who.get("agent"),
+        step=who.get("step"),
+        above_run=who.get("above"),
     )
+
+
+def circumstances(lease: Mapping[str, Any]) -> dict[str, Any]:
+    """Who asked, when, why arbora asks a person, and how many people have to agree."""
+    grant = lease.get("grant") or {}
     return {
-        "asked_by": asked.model_dump(),
+        "asked_by": _asked_by(grant).model_dump(),
         "asked_at_ms": lease.get("issued_at_ms"),
         "why_asked": _form(grant)[1],
         "approvers_needed": 1 + (grant.get("gate_two_person") is True),

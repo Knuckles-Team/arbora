@@ -519,7 +519,8 @@ def test_a_question_of_a_person_is_asked_once_and_not_step_by_step(
 def test_the_steered_model_asks_and_then_sends_the_approved_plan_once() -> None:
     orders = {"a-case/0": [{"server": "s", "tool": "change", "arguments": {}}]}
     ask = {"role": "user", "content": f"Do it. ({PART}a-case/0)"}
-    request: dict[str, Any] = {"messages": [ask], "tools": [{}]}
+    tools = [{"type": "function", "function": {"name": "act"}}]
+    request: dict[str, Any] = {"messages": [ask], "tools": tools}
     first = _answer(request, orders)["tool_calls"][0]
     asked = json.loads(first["function"]["arguments"])
     assert (asked["op"], asked["params"]["tool"]) == ("fleet.call", "change")

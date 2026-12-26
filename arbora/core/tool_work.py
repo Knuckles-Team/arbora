@@ -11,7 +11,7 @@ import asyncio
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from meristem.graph.run_clock import ToolWork
@@ -37,12 +37,22 @@ def current_tool_work() -> ToolWork | None:
     return _TOOL_WORK.get()
 
 
+def _wait_of(for_a_person: bool) -> Any:
+    from meristem.graph.run_clock import Wait
+
+    return Wait.PERSON if for_a_person else Wait.PLACE
+
+
 @asynccontextmanager
-async def only_waits() -> AsyncIterator[None]:
-    """The tool does nothing in this block, so the time of its run stands still."""
+async def only_waits(*, for_a_person: bool = False) -> AsyncIterator[None]:
+    """The tool does nothing in this block, so the time of its run stands still.
+
+    A wait ``for_a_person`` has an end of its own, the one of the question. The limit for
+    a place at the model does not end it.
+    """
     from meristem.graph.run_clock import RunClock
 
     clock = RunClock(outer=current_tool_work())
     async with clock.limited(asyncio.timeout(None)):
-        with clock.waiting():
+        with clock.waiting(_wait_of(for_a_person)):
             yield

@@ -8,6 +8,7 @@ import logging
 from collections.abc import Callable as _Callable
 from collections.abc import Mapping
 from datetime import UTC, datetime
+from operator import itemgetter
 from types import MappingProxyType
 from typing import Any, cast
 
@@ -46,12 +47,29 @@ _STATUS_ERROR = MappingProxyType(
 )
 
 
-def _made_of(metadata: Mapping[str, Any]) -> dict[str, Any]:
-    """The template that a run was made of; empty for any other run."""
-    from arbora.a2a.agent_start import TEMPLATE_KEY
+#: The ids of agent tasks begin with it.
+TASK_PREFIX = "a2a-"
 
-    template = metadata.get(TEMPLATE_KEY)
-    return {"template": template} if template else {}
+
+def task_id_of(tenant: str, owner_ref: str, key: str) -> str:
+    """The id of the task that ``owner_ref`` starts with the key ``key``."""
+    return TASK_PREFIX + _digest({"tenant": tenant, "owner": owner_ref, "key": key})
+
+
+def _made_of(metadata: Mapping[str, Any]) -> dict[str, Any]:
+    """What a run was made of: a template, a graph, or a step in the graph of another run.
+
+    Empty for any other run.
+    """
+    from arbora.a2a.agent_start import TEMPLATE_KEY
+    from arbora.a2a.agent_steps import GRAPH_KEY, PARENT_KEY, shown_graph
+
+    made_of = {
+        "template": metadata.get(TEMPLATE_KEY),
+        "graph": shown_graph(metadata.get(GRAPH_KEY)),
+        "parent": metadata.get(PARENT_KEY),
+    }
+    return dict(filter(itemgetter(1), made_of.items()))
 
 
 def _task_record_facts(

@@ -67,6 +67,12 @@ class RunningAgent(_Model):
     controls: list[Literal["pause", "resume", "stop"]] = Field(
         description="the served operations that apply to this agent now"
     )
+    #: The run whose graph this one is a step of (ARBORA-A2A-R043); none for a first run.
+    parent_run_id: str | None = None
+    paused_by: list[str] = Field(
+        default_factory=list,
+        description="the paused runs that hold this one: itself or runs above it",
+    )
     budget_draw: BudgetDraw
     waits_for_model: ModelWait | None = Field(
         default=None, description="none while the run does not wait for a model"

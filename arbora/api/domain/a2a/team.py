@@ -15,9 +15,12 @@ restart.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from operator import itemgetter
 from typing import Any
 
 import msgpack
+
+from arbora.core.all_pages import after_last_row, all_pages
 
 PRIMARY = "primary_channel"
 TEAM = "team_coordination"
@@ -209,25 +212,19 @@ class TeamCoordinator:
 
 #: The nodes read per label and page; a team larger than this many nodes is read in pages.
 READ_PAGE = 500
-MAX_READ_PAGES = 64
 
 
 async def _nodes(send: TeamSend, label: str) -> list[tuple[str, dict[str, Any]]]:
-    """Every node of ``label`` the verified caller may see, in pages."""
+    """Every node of ``label`` the verified caller may see, read to the end."""
     from arbora.api.ops.engine_calls import node_rows
 
-    rows: list[tuple[str, dict[str, Any]]] = []
-    after: str | None = None
-    for _ in range(MAX_READ_PAGES):
-        request: dict[str, Any] = {"label": label, "limit": READ_PAGE}
-        if after is not None:
-            request["after"] = after
-        page = node_rows(await send("GetNodesByLabel", request))
-        rows.extend(page)
-        if len(page) < READ_PAGE:
-            break
-        after = page[-1][0]
-    return rows
+    async def read(after: str | None) -> list[tuple[str, dict[str, Any]]]:
+        place = {} if after is None else {"after": after}
+        request = {"label": label, "limit": READ_PAGE, **place}
+        return node_rows(await send("GetNodesByLabel", request))
+
+    goes_on = after_last_row(READ_PAGE, itemgetter(0))
+    return [row async for page in all_pages(read, goes_on) for row in page]
 
 
 async def read_team(send: TeamSend, team_id: str) -> dict[str, Any] | None:

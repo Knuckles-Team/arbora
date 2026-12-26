@@ -28,7 +28,7 @@ import logging
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping
 from contextlib import contextmanager
-from contextvars import ContextVar
+from contextvars import Context, ContextVar, copy_context
 from dataclasses import dataclass, field, replace
 from functools import partial
 from operator import attrgetter
@@ -46,6 +46,7 @@ from arbora.core.run_bounds import NO_BOUND, RunBounds, lower, within_bounds
 from arbora.core.run_end import RunEnd, RunEnded, end_of, require_completed
 from arbora.core.settings import RuntimeConfig
 from arbora.core.tool_work import current_tool_work
+from arbora.graph_runs import admitted_plan, asker_of, follows_plan, with_missing
 from arbora.run_origin import RunOriginRegistry
 from arbora.security.run_limits import NO_LIMITS, bind_run_limits
 from arbora.security.run_rights import run_session, without_approvals
@@ -64,6 +65,7 @@ RUN_EVENT_PAYLOAD_ERROR_SCHEMA = "arbora-run-event-payload-error-v1"
 
 __all__ = [
     "AgentRunPort",
+    "begin_run_effect",
     "MAX_RUN_EVENT_PAYLOAD_BYTES",
     "RUN_EVENT_PAYLOAD_ERROR_SCHEMA",
     "decide_run",
@@ -74,6 +76,8 @@ __all__ = [
     "require_run_effect",
     "resolve_model",
     "run_config",
+    "runs_above",
+    "step_gate",
 ]
 
 
@@ -109,6 +113,8 @@ class NativeRunContext:
     history: Any = field(default=None, repr=False)
     #: The first run above this one; itself when no run started it.
     root_run: str = ""
+    #: Holds the run while a person has paused it or a run above it.
+    pauses: Any = field(default=None, repr=False)
 
     def end(self, why: RunEnded) -> RunEnded:
         """Note why the run ends, for its record; the caller raises it."""
@@ -120,6 +126,11 @@ class NativeRunContext:
 class _NativeRunScope:
     ownership: NativeRunContext = field(repr=False)
     active: bool = True
+    #: The run whose graph this one is a step of; it ends with that one.
+    outer: _NativeRunScope | None = field(default=None, repr=False)
+    #: The context of the run before its harness began; the agents of its steps start in
+    #: it (ARBORA-A2A-R043).
+    around: Context | None = field(default=None, repr=False)
 
 
 NATIVE_RUN: ContextVar[_NativeRunScope | None] = ContextVar(
@@ -179,6 +190,11 @@ def native_stream_scope(
     finally:
         scope.active = False
         _NATIVE_STREAM.reset(token)
+
+
+def unwatched() -> None:
+    """Leave the observer behind: a run that starts in this context is not watched by it."""
+    _NATIVE_STREAM.set(None)
 
 
 def native_stream_open() -> bool:
@@ -242,13 +258,12 @@ def _separately_admitted_child(
 
 
 def _observer_of(scope: Any, owner: NativeRunContext) -> Any:
-    """Who watches the text of the run; nobody when it follows a plan that the engine holds.
+    """Who watches the text of the run; nobody when it follows a plan or a graph.
 
     The harness executes such a plan and streams only a run without one, so the answer
     comes whole when the run ends.
     """
-    plan = getattr(owner.hosted_invocation, "task_plan_config", None)
-    return scope.observer if plan is None else None
+    return None if follows_plan(owner) else scope.observer
 
 
 def _is_the_watched_run(scope: Any, owner: NativeRunContext) -> bool:
@@ -333,6 +348,11 @@ def _root_of(definition: Any, run_id: str) -> str:
     return getattr(definition, "root_run", "") or root_run() or run_id
 
 
+def _outer_of(definition: Any) -> _NativeRunScope | None:
+    """The run around the step of a graph, which ends with it; ``None`` for a first run."""
+    return NATIVE_RUN.get() if getattr(definition, "is_step", False) else None
+
+
 @contextmanager
 def native_run_scope(
     *,
@@ -348,6 +368,7 @@ def native_run_scope(
     tool_subset: tuple[str, ...] = (),
     definition: Any = None,
     history: Any = None,
+    pauses: Any = None,
 ) -> Iterator[None]:
     """Bind only a claim obtained by the trusted A2A authority for this run."""
     # The run is owned by the session without the scopes that decide approvals.
@@ -372,12 +393,18 @@ def native_run_scope(
             getattr(claim, "worker", None),
             history=history,
             root_run=_root_of(definition, run_id),
-        )
+            pauses=pauses,
+        ),
+        outer=_outer_of(definition),
     )
     token = NATIVE_RUN.set(scope)
     limits = getattr(definition, "limits", NO_LIMITS)
     try:
-        with bind_run_tool_subset(tool_subset, work_item_id), bind_run_limits(limits):
+        with (
+            bind_run_tool_subset(tool_subset, work_item_id, asker_of(definition)),
+            bind_run_limits(limits),
+        ):
+            scope.around = copy_context()
             yield
     finally:
         # Context copies in child tasks share revocation, not an everlasting fence.
@@ -415,12 +442,52 @@ async def require_run_effect() -> None:
     Every way out of a run calls this: a model request, a tool call and an operation of the
     host's ports. A run that was asked to stop has no further effect. Otherwise it passes
     outside a run and in arbora's own runs. A person's run needs its live lease and the
-    person's right at this moment; a scope that has ended has neither.
+    person's right at this moment; a scope that has ended has neither. The agent of a step
+    needs the same of every run above it, so that it never goes on alone.
     """
     RUN_STOP.get()()
     scope = NATIVE_RUN.get()
-    worker = None if scope is None else scope.ownership.worker
-    if scope is None or worker is None:
+    while scope is not None:
+        await _require_scope_effect(scope)
+        scope = scope.outer
+
+
+def runs_above() -> tuple[NativeRunContext, ...]:
+    """The runs above the one that works here, from its starter to the first one."""
+    scope, above = NATIVE_RUN.get(), []
+    while scope is not None and scope.outer is not None:
+        scope = scope.outer
+        above.append(scope.ownership)
+    return tuple(above)
+
+
+async def begin_run_effect() -> None:
+    """Wait while a person has paused the run, then ask like :func:`require_run_effect`.
+
+    What begins something new calls this: a tool call and the steps of a graph
+    (ARBORA-CAPACITY-R756.1). What only records or ends work does not wait.
+    """
+    scope = NATIVE_RUN.get()
+    if scope is not None and scope.ownership.pauses is not None:
+        run = scope.ownership
+        try:
+            await run.pauses.hold(run, runs_above())
+        except RunEnded as ended:
+            raise run.end(ended) from None
+    await require_run_effect()
+
+
+async def step_gate(run_id: str) -> None:
+    """The harness port ``step_gate``: no step of a paused run starts."""
+    scope = NATIVE_RUN.get()
+    if scope is None or scope.ownership.run_id != run_id:
+        raise RuntimeError("only the run itself starts its steps")
+    await begin_run_effect()
+
+
+async def _require_scope_effect(scope: _NativeRunScope) -> None:
+    worker = scope.ownership.worker
+    if worker is None:
         return
     if not scope.active:
         raise RuntimeError("native run scope is closed")
@@ -483,6 +550,18 @@ def keep_plan(plan: Any, owner: Any) -> Any:
     return plan
 
 
+def with_missing_steps(event: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The last event of a run, with the answer as the person reads it."""
+    scope = NATIVE_RUN.get()
+    result = event.get("result")
+    if scope is None or event.get("type") != "graph_complete":
+        return event
+    if not isinstance(result, Mapping) or scope.ownership.run_id != event.get("run_id"):
+        return event
+    said = with_missing(result.get("output"), scope.ownership)
+    return {**event, "result": {**result, "output": said}}
+
+
 def decide_run(
     request: Any,
     *,
@@ -512,17 +591,9 @@ def decide_run(
         ),
     )
     plan = shape_plan(plan, owner)
-    if owner is not None and owner.hosted_invocation is not None:
-        from arbora.api.domain.mcp_server.task_plan_runtime import admitted_run_plan
-
-        return admitted_run_plan(
-            request,
-            plan,
-            owner,
-            current_native_run=current_native_run,
-            resolve_model=request.ports.resolve_model,
-        )
-    return plan
+    if owner is None:
+        return plan
+    return admitted_plan(request, plan, owner, current_native_run)
 
 
 #: Puts a model behind the one door; it takes the id and the model.
@@ -613,6 +684,17 @@ def canonical_run_status(value: str, from_state: str = "") -> str:
     return value
 
 
+def _status_of_event(event: Mapping[str, Any], event_type: str) -> str | None:
+    """The status that an event names; the one of a run is of the closed set, else refused.
+
+    An event of a step names how the step stands, which is no state of the run.
+    """
+    status = event.get("status")
+    if not isinstance(status, str) or event_type.startswith("task_"):
+        return status if isinstance(status, str) else None
+    return canonical_run_status(status, str(event.get("previous_status") or ""))
+
+
 def _run_event_payload(
     event: Mapping[str, Any], run_id: str, event_type: str, step: int
 ) -> str:
@@ -642,9 +724,9 @@ def _run_event_payload(
                 "max_bytes": MAX_RUN_EVENT_PAYLOAD_BYTES,
             },
         }
-        status = event.get("status")
-        if isinstance(status, str):
-            marker["status"] = canonical_run_status(status)
+        status = _status_of_event(event, event_type)
+        if status is not None:
+            marker["status"] = status
         payload = json.dumps(marker, sort_keys=True, ensure_ascii=True)
         logger.warning("run event body unavailable: %s", payload_error)
     return payload
@@ -723,6 +805,7 @@ def record_run_event(
     logged, never raised: a run does not fail because its trace could not be stored.
     ``put`` does the write of a run; the served host takes it off the event loop.
     """
+    event = with_missing_steps(event)
     run_id = event.get("run_id")
     event_type = event.get("type")
     step = event.get("step", 0)
@@ -733,9 +816,7 @@ def record_run_event(
 
     if event_type == "step_usage":
         forward_step_usage(event)
-    status = event.get("status")
-    if isinstance(status, str):
-        canonical_run_status(status, str(event.get("previous_status") or ""))
+    _status_of_event(event, cast(str, event_type))
     notify(event)  # the host watches each run to its terminal outcome
     payload = _run_event_payload(event, cast(str, run_id), cast(str, event_type), step)
     engine = _engine(engine_provider)
@@ -945,7 +1026,7 @@ class AgentRunPort:
                 result = await self._executed(request, ownership, kwargs)
         finished = AgentExecutionResult(
             run_id=result.run_id,
-            output=result.output,
+            output=with_missing(result.output, ownership),
             execution_mode=result.execution_mode,
             usage=getattr(result, "usage", None),
         )

@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from arbora import work_items
-from arbora.fleet.run_pauses import PausedRunEnded, RunPauses
+from arbora.run_pauses import PausedRunEnded, RunPauses
 from tests.fleet.test_running_agents_read import (
     Identity,
     WorkItemStore,
@@ -26,6 +26,15 @@ CLAIM = {
 }
 
 
+def _copy_of(rows: Any, item_id: str) -> dict[str, Any] | None:
+    copies = [
+        {**row, "metadata": dict(row["metadata"])}
+        for row in rows
+        if row["work_item_id"] == item_id
+    ]
+    return copies[0] if copies else None
+
+
 class DurableStore(WorkItemStore):
     """The WorkItem records of the engine: they outlive every process that reads them."""
 
@@ -38,8 +47,7 @@ class DurableStore(WorkItemStore):
         return next(r for r in self.rows[TENANT] if r["work_item_id"] == item_id)
 
     def get(self, *, tenant, work_item_id):
-        row = self._row(work_item_id)
-        return {**row, "metadata": dict(row["metadata"])}
+        return _copy_of(self.rows[TENANT], work_item_id)
 
     def cas_metadata(self, **kw):
         row = self._row(kw["work_item_id"])
@@ -64,7 +72,9 @@ class DurableStore(WorkItemStore):
 
 
 def _run(item_id: str = "w1") -> Any:
-    return SimpleNamespace(run_id=f"run-{item_id}", work_item_id=item_id, claim=CLAIM)
+    session = SimpleNamespace(actor=SimpleNamespace(actor_id="alice"))
+    names = {"run_id": f"run-{item_id}", "work_item_id": item_id}
+    return SimpleNamespace(**names, claim=CLAIM, session=session)
 
 
 @pytest.fixture
@@ -104,10 +114,8 @@ async def test_a_pause_survives_a_restart_and_holds_until_resumed(store) -> None
     assert await _waits(held)
     assert work_items.write_pause(_engine(store), "w1", paused=False)
     await asyncio.wait_for(held, 1)
-    assert (
-        work_items.PAUSE_KEY
-        not in store.get(tenant=TENANT, work_item_id="w1")["metadata"]
-    )
+    kept = store.get(tenant=TENANT, work_item_id="w1")
+    assert work_items.pauses_of(kept) == {}
 
 
 @pytest.mark.spec("ARBORA-CAPACITY-R756")
@@ -125,7 +133,7 @@ async def test_a_paused_run_renews_its_lease_and_stops_loudly_when_it_loses_it(
 
 @pytest.mark.spec("ARBORA-CAPACITY-R752.4")
 async def test_a_pause_that_nobody_ends_ends_the_run_with_its_own_reason(store) -> None:
-    from arbora.fleet.run_pauses import PausedTooLong, RunPauses
+    from arbora.run_pauses import PausedTooLong, RunPauses
 
     engine = _engine(store)
     work_items.write_pause(engine, "w1", paused=True)

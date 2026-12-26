@@ -33,6 +33,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
+from arbora.core.all_pages import all_pages
 from arbora.gateway.aggregator import WIDGET_READ_OP, Aggregator, WidgetReader
 from arbora.gateway.config import ConfigManager
 from arbora.gateway.models import DashboardLayout, WidgetData, WidgetStatus
@@ -57,8 +58,6 @@ _HYDRATION_SOURCE_RE = re.compile(r"[A-Za-z0-9_.-]{1,128}")
 #: Bound on how many widget ids one ``subscribe`` message may name.
 _MAX_SUBSCRIBE_WIDGET_IDS = 256
 _SYNC = "ingest.sources.sync"
-#: Bound on census pages read to list the widgets.
-_CENSUS_PAGES = 20
 #: Push cadence after the initial snapshot. Matches the aggregator read cache.
 _WS_PUSH_INTERVAL_SECONDS = 15.0
 _READ_CAPABILITIES = frozenset(
@@ -208,32 +207,32 @@ async def get_dashboard_subset(
     return await fetch_dashboard_subset(set(widget_id or ()), request)
 
 
+def _names(row: Any) -> bool:
+    return isinstance(row, dict) and isinstance(row.get("server"), str)
+
+
+def _widget(server: str) -> WidgetListItem:
+    return WidgetListItem(
+        widget_type=server.replace("-", "_"),
+        display_name=server,
+        icon="",
+        category="",
+        description="",
+        supports_websocket=False,
+    )
+
+
 @route("GET", "/widgets")
 async def list_available_widgets(request: Request) -> list[WidgetListItem]:
     """List every connector of the fleet census a widget can read."""
-    items: list[WidgetListItem] = []
-    cursor: str | None = None
-    for _page in range(_CENSUS_PAGES):
-        arguments: dict[str, Any] = {"summary": True, "limit": 100}
-        if cursor:
-            arguments["cursor"] = cursor
-        census = await _served(request, "fleet.catalog.list", arguments)
-        items.extend(
-            WidgetListItem(
-                widget_type=row["server"].replace("-", "_"),
-                display_name=row["server"],
-                icon="",
-                category="",
-                description="",
-                supports_websocket=False,
-            )
-            for row in census.get("servers", ())
-            if isinstance(row, dict) and isinstance(row.get("server"), str)
-        )
-        cursor = census.get("next_cursor")
-        if not cursor:
-            break
-    return items
+
+    def read(cursor: str | None) -> Any:
+        place = {"cursor": cursor} if cursor else {}
+        arguments = {"summary": True, "limit": 100, **place}
+        return _served(request, "fleet.catalog.list", arguments)
+
+    pages = [page.get("servers", ()) async for page in all_pages(read)]
+    return [_widget(row["server"]) for page in pages for row in page if _names(row)]
 
 
 @route("GET", "/health")

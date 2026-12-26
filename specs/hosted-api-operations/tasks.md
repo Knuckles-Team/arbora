@@ -536,6 +536,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T428 [US1] ARBORA-OPS-R917.4 Hot-path proof: one template serves two tenants. Size: M, 1 PR, 4 hours.
 - [ ] T429 [US1] ARBORA-OPS-R918 Per-tenant approval inbox over the plan flow (rollup). Size: S, 1 PR, 2 hours.
 - [ ] T430 [US1] ARBORA-OPS-R918.1 The approvals.list and approvals.get reads. Size: M, 1 PR, 4 hours.
+- [x] T9711 [US1] ARBORA-OPS-R918.1.1 A list is whole, or it says that it is not. Bound to tests/core/test_all_pages.py::test_an_empty_page_with_a_place_to_go_on_is_not_the_end. Size: S, 1 PR, 3 hours.
 - [ ] T431 [US1] ARBORA-OPS-R918.2 Gate class and approver roles come from the engine. Size: M, 1 PR, 4 hours.
 - [ ] T432 [US1] ARBORA-OPS-R918.3 The approvals.decide write records provenance. Size: M, 1 PR, 4 hours.
 - [ ] T433 [US1] ARBORA-OPS-R918.4 An expired plan item refuses execution. Size: S, 1 PR, 2 hours.

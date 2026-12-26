@@ -29,6 +29,8 @@ class CarryingHarness:
 
     response_format: str = "text"
     action_space: Mapping[str, Any] | None = field(default=None)
+    repeated_call_hint: int = 0
+    repeated_call_end: int = 0
 
 
 @pytest.fixture

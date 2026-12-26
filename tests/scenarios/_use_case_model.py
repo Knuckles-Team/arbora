@@ -136,13 +136,46 @@ def _next(messages: list[dict[str, Any]], part: list[dict[str, Any]]) -> Any:
     return f"{_heard(messages)}{DONE}{done}"
 
 
+#: The line that tells the agent of a step what it has to do, and the results before it.
+_STEP = re.compile(r"one step of a larger question: (.+)\.")
+_RESULTS = "# Results of earlier steps"
+#: The same heading as the harness writes it for the run that leads the case.
+_OUTPUTS = "Dependency outputs (data):"
+
+
+def _read_back(said: str) -> str:
+    """What the earlier steps found; the run that leads a case has it in its message."""
+    _, _, results = said.partition(_RESULTS if _RESULTS in said else _OUTPUTS)
+    return f"The steps say: {results or said}"
+
+
+def _part_of(said: str, named: list[str], cases: dict[str, Any]) -> Any:
+    """The calls of this run: those of its step, or those of the part of its case."""
+    step = _STEP.findall(said)
+    key = f"{named[-1].partition('/')[0]}/step/{step[0]}" if step else named[-1]
+    return cases.get(key, [])
+
+
+def _can_call(request: dict[str, Any]) -> bool:
+    """Whether the run was given the tool that all calls go through; a leading run is not."""
+    return "act" in {tool["function"]["name"] for tool in request.get("tools") or ()}
+
+
+def _does(
+    request: dict[str, Any], said: str, named: list[str], cases: dict[str, Any]
+) -> Any:
+    """The next call of this run, or what it reads back when it has none."""
+    part = _part_of(said, named, cases)
+    if not _can_call(request) or (not part and _RESULTS in said):
+        return _read_back(said)
+    return _next(_this_part(request["messages"]), part)
+
+
 def _answer(request: dict[str, Any], cases: dict[str, Any]) -> dict[str, Any]:
     messages = request["messages"]
     said = " ".join(_text(m) for m in messages if m.get("role") == "user")
     named = re.findall(re.escape(PART) + r"([\w/-]+)", said)
-    step: Any = "Nothing to do."
-    if named and request.get("tools"):
-        step = _next(_this_part(messages), cases[named[-1]])
+    step: Any = _does(request, said, named, cases) if named else "Nothing to do."
     if isinstance(step, str):
         return {"role": "assistant", "content": step}
     verb = step.pop("verb", "act")

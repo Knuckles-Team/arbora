@@ -45,7 +45,9 @@ from arbora.api.ops.approval_host import (
     approvals_of,
     refused,
 )
+from arbora.api.ops.approval_pages import ApprovalPages
 from arbora.api.registry import OpSpec, PrincipalRule
+from arbora.core.all_pages import all_pages
 from arbora.run_origin import acts_in_run
 
 logger = logging.getLogger(__name__)
@@ -67,7 +69,6 @@ _DECISION_STATUS: Mapping[str, str] = MappingProxyType(
 _STATE_OF_STATUS: Mapping[str, str] = MappingProxyType(
     {"consumed": "approved", "revoked": "denied"}
 )
-_MAX_PAGES = 16
 
 
 class ApprovalsListParams(Params):
@@ -388,36 +389,53 @@ async def _all_checked(
     return list(await asyncio.gather(*(check(*row) for row in found)))
 
 
+def _is_asked_for(item: Mapping[str, Any], params: Mapping[str, Any]) -> bool:
+    """Whether ``item`` passes the filters of the request."""
+    role = params.get("approver_role")
+    return all(
+        (
+            params.get("state") in (None, item["state"]),
+            params.get("gate_class") in (None, item["gate_class"]),
+            not role or role in item["approver_roles"],
+        )
+    )
+
+
+def _pages(context: Any, params: Mapping[str, Any]) -> ApprovalPages:
+    """The items that the request asks for, of those that the caller may see."""
+    now_ms = _now_ms(context)
+
+    def shown(lease: Mapping[str, Any]) -> dict[str, Any] | None:
+        item = _item(lease, now_ms)
+        wanted = _is_asked_for(item, params) and _visible(item, context.caller)
+        return item if wanted else None
+
+    return ApprovalPages(_leases(context), context.caller.tenant, shown)
+
+
+async def _found(
+    context: Any, params: Mapping[str, Any]
+) -> tuple[list[tuple[Mapping[str, Any], dict[str, Any]]], str | None]:
+    """The items of the request, and where the next ones begin; ``None`` at the end."""
+    pages, cursor, limit = (
+        _pages(context, params),
+        params.get("cursor"),
+        params["limit"],
+    )
+    if params.get("state"):
+        return await pages.of_status(_STATUS_OF[params["state"]], cursor, limit)
+    try:
+        return await pages.of_all(cursor, limit)
+    except ValueError:
+        raise OperationRefused("INVALID_ARGUMENT", {"field": "cursor"}) from None
+
+
 async def handle_approvals_list(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
     """Pending, decided and expired items the caller may see, filtered."""
-    now_ms = _now_ms(context)
-    wanted = params.get("state")
-    statuses = [_STATUS_OF[wanted]] if wanted else ["active", "consumed", "revoked"]
-    found: list[tuple[Mapping[str, Any], dict[str, Any]]] = []
-    cursor = params.get("cursor")
-    for status in statuses:
-        page = await _leases(context).list(
-            tenant=context.caller.tenant,
-            kind=ACTION_APPROVAL_KIND,
-            status=status,
-            cursor=cursor if len(statuses) == 1 else None,
-            limit=params["limit"],
-        )
-        cursor = page.get("next_cursor") if len(statuses) == 1 else None
-        for lease in page.get("leases") or ():
-            item = _item(lease, now_ms)
-            if wanted and item["state"] != wanted:
-                continue
-            if params.get("gate_class") and item["gate_class"] != params["gate_class"]:
-                continue
-            role = params.get("approver_role")
-            if role and role not in item["approver_roles"]:
-                continue
-            if _visible(item, context.caller):
-                found.append((lease, item))
-    items = await _all_checked(context, found[: params["limit"]])
+    found, cursor = await _found(context, params)
+    items = await _all_checked(context, found)
     own = await _ran_for(context, params["limit"])
     return {"items": items, "next_cursor": cursor, **own}
 
@@ -469,34 +487,39 @@ async def handle_approvals_get(
     return {"item": {**shown, "decide": await _answers(context, lease, item)}}
 
 
-async def _digest_counts(
-    context: Any, params: Mapping[str, Any]
-) -> tuple[list[dict[str, Any]], int]:
-    now_ms = _now_ms(context)
-    counts: dict[str, dict[str, Any]] = {}
-    cursor: str | None = None
-    for _ in range(_MAX_PAGES):
-        page = await _leases(context).list(
+async def _open_items(context: Any, now_ms: int) -> list[tuple[dict[str, Any], int]]:
+    """Every item that waits, with the time it was asked; the list is read to its end."""
+
+    def read(cursor: Any) -> Any:
+        return _leases(context).list(
             tenant=context.caller.tenant,
             kind=ACTION_APPROVAL_KIND,
             status="active",
             cursor=cursor,
             limit=100,
         )
-        for lease in page.get("leases") or ():
-            item = _item(lease, now_ms)
-            issued = int(lease.get("issued_at_ms", 0) or 0)
-            if item["state"] != "pending" or issued < params["since_ms"]:
-                continue
-            row = counts.setdefault(
-                str(item["gate_class"]),
-                {"gate_class": item["gate_class"], "pending": 0, "oldest_age_ms": 0},
-            )
-            row["pending"] += 1
-            row["oldest_age_ms"] = max(row["oldest_age_ms"], now_ms - issued)
-        cursor = page.get("next_cursor")
-        if not cursor:
-            break
+
+    leases = [
+        lease async for page in all_pages(read) for lease in page.get("leases") or ()
+    ]
+    rows = [(_item(one, now_ms), int(one.get("issued_at_ms") or 0)) for one in leases]
+    return [(item, issued) for item, issued in rows if item["state"] == "pending"]
+
+
+async def _digest_counts(
+    context: Any, params: Mapping[str, Any]
+) -> tuple[list[dict[str, Any]], int]:
+    now_ms = _now_ms(context)
+    counts: dict[str, dict[str, Any]] = {}
+    for item, issued in await _open_items(context, now_ms):
+        if issued < params["since_ms"]:
+            continue
+        row = counts.setdefault(
+            str(item["gate_class"]),
+            {"gate_class": item["gate_class"], "pending": 0, "oldest_age_ms": 0},
+        )
+        row["pending"] += 1
+        row["oldest_age_ms"] = max(row["oldest_age_ms"], now_ms - issued)
     return [counts[name] for name in GATE_CLASSES if name in counts], now_ms
 
 

@@ -10,6 +10,7 @@ import threading
 import time
 from collections import OrderedDict
 from collections.abc import Callable, Mapping
+from functools import partial
 from types import MappingProxyType
 from typing import Any, Protocol, runtime_checkable
 
@@ -37,6 +38,7 @@ from arbora.core.settings import RuntimeConfig
 from arbora.core.tool_work import tool_scope
 from arbora.core.work_item_errors import NativeWorkItemRequired
 from arbora.run_origin import RunOriginRegistry
+from arbora.run_pauses import RunPauses
 from arbora.security.people import directory_people
 
 from .agent_start import (
@@ -45,6 +47,7 @@ from .agent_start import (
     AgentStarts,
     admitted_definition,
 )
+from .agent_steps import child_task_id, graph_part, note_item
 from .engine_principal import PRINCIPAL_UNKNOWN, acting_context
 from .held_output import held_metadata
 from .run_history import RunHistory
@@ -59,9 +62,11 @@ from .run_questions import open_questions
 from .run_session import run_seconds
 from .task_projection import (
     _STATE_MAP,
+    TASK_PREFIX,
     TaskProjection,
     _digest,
     _ReplyUnavailable,
+    task_id_of,
 )
 
 logger = logging.getLogger(__name__)
@@ -76,7 +81,6 @@ __all__ = [
     "WorkItemA2AAuthority",
 ]
 
-_TASK_PREFIX = "a2a-"
 _A2A_METADATA_SCHEMA = "arbora-a2a-unary-v1"
 #: The most content one child message carries (ARBORA-RELEASE-R003.4.12).
 CHILD_INPUT_MAX_BYTES = 16_384
@@ -183,6 +187,8 @@ class A2ATaskAuthority(Protocol):
         model_profile: Any = None,
         media: dict[str, Any] | None = None,
         harness: Any = None,
+        graph: Any = None,
+        step: Any = None,
     ) -> A2ATask: ...
 
     async def get(self, task_id: str) -> A2ATask | None: ...
@@ -352,6 +358,7 @@ class WorkItemA2AAuthority:
                 questions=lambda: self.questions,
                 config=config,
             ),
+            pauses=RunPauses.of(self.work_engine, config, ports),
         )
         self.projection = TaskProjection(
             work_item_id=lambda *a, **k: self._work_item_id(*a, **k),
@@ -416,17 +423,15 @@ class WorkItemA2AAuthority:
             or any(ord(character) < 32 for character in rendered)
         ):
             raise ValueError("A2A idempotency key is invalid")
-        return _TASK_PREFIX + _digest(
-            {"tenant": tenant, "owner": owner_ref, "key": rendered}
-        )
+        return task_id_of(tenant, owner_ref, rendered)
 
     @staticmethod
     def _work_item_id(task_id: str) -> str:
         if task_id.startswith("work-item:") and len(task_id) <= 512:
             if not any(ord(char) < 32 for char in task_id):
                 return task_id
-        suffix = task_id.removeprefix(_TASK_PREFIX)
-        if not task_id.startswith(_TASK_PREFIX) or len(suffix) != 64:
+        suffix = task_id.removeprefix(TASK_PREFIX)
+        if not task_id.startswith(TASK_PREFIX) or len(suffix) != 64:
             raise A2ATaskIdInvalid("A2A task id is invalid")
         if any(character not in "0123456789abcdef" for character in suffix):
             raise A2ATaskIdInvalid("A2A task id is invalid")
@@ -502,7 +507,10 @@ class WorkItemA2AAuthority:
 
     @staticmethod
     def _request_digest(
-        message: A2AMessage, context_id: str, decision: A2ARouteDecision
+        message: A2AMessage,
+        context_id: str,
+        decision: A2ARouteDecision,
+        graph: Any = None,
     ) -> str:
         from arbora.a2a.source_grant import bound_source_grant
         from arbora.agent_runs import native_stream_protocol
@@ -511,6 +519,7 @@ class WorkItemA2AAuthority:
         grant = bound_source_grant()
         return _digest(
             {
+                **graph_part(graph),
                 **({"source_grant": grant} if grant is not None else {}),
                 **({"host_transport_protocol": protocol} if protocol else {}),
                 "context_id": context_id,
@@ -656,6 +665,7 @@ class WorkItemA2AAuthority:
         session: Any,
         task_id: str,
         tools: tuple[str, ...],
+        step: Any = None,
     ) -> dict[str, Any]:
         """Name the run's ``agent_run`` delegation in the item metadata.
 
@@ -688,7 +698,7 @@ class WorkItemA2AAuthority:
         )
         principal = await self.principals.resolve(session)
         if existing is None:
-            self.run_limit.admit(session, principal)
+            self.run_limit.admit(session, principal, step=step)
             await self.delegations.record(
                 tenant=session.tenant,
                 principal=principal,
@@ -1044,19 +1054,21 @@ class WorkItemA2AAuthority:
         model_profile: Any = None,
         media: dict[str, Any] | None = None,
         harness: Any = None,
+        graph: Any = None,
+        step: Any = None,
     ) -> A2ATask:
         session = self._session(OWN_WORK_SCOPE)
         _engine, work_engine = self._engine()
         owner_ref = self._owner_ref(session)
         await self.agents.require_worker(str(session.actor.actor_id), work_engine)
         checked = await self.agents.check_start(
-            decision, session, asked=message.metadata.get("agent_name")
+            decision, session, asked=message.metadata.get("agent_name"), step=step
         )
         task_id = self._task_id(session.tenant, owner_ref, idempotency_key)
         context_id = await asyncio.to_thread(
             self._resolve_context_id, session, message, task_id, owner_ref
         )
-        request_digest = self._request_digest(message, context_id, decision)
+        request_digest = self._request_digest(message, context_id, decision, graph)
         metadata = self._metadata(
             message=message,
             context_id=context_id,
@@ -1065,7 +1077,8 @@ class WorkItemA2AAuthority:
             decision=decision,
             model_profile=model_profile,
         )
-        metadata.update(admitted_definition(checked))
+        child_of = partial(child_task_id, session.tenant, owner_ref, task_id)
+        metadata.update(admitted_definition(checked, graph, step, child_of))
         if harness is not None:
             metadata["a2a_harness"] = harness_metadata(harness)
         metadata = await self._with_team(
@@ -1080,6 +1093,7 @@ class WorkItemA2AAuthority:
             session=session,
             task_id=task_id,
             tools=checked.tools,
+            step=step,
         )
         item_id, created = await asyncio.to_thread(
             self._submit,
@@ -1090,6 +1104,7 @@ class WorkItemA2AAuthority:
             description=description,
             metadata=metadata,
         )
+        note_item(step, item_id)
         run_id = task_id
         if self.task_plan_config is not None:
             task_id = item_id

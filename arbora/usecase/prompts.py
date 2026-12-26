@@ -45,12 +45,14 @@ from arbora.fleet.session_notifications import (
 )
 from arbora.usecase.catalogue import (
     ARBORA_OWNER,
+    BUILTIN_PREFIX,
     UsecaseCase,
     UsecaseCatalogue,
     served_agent_prompts,
     uncovered_builtin_agents,
 )
 from arbora.usecase.plan import compile_run
+from arbora.usecase.run_graphs import WORKFLOW_PREFIX
 from arbora.usecase.step_graph import step_graph_for
 from arbora.work_items import TransitionRefused
 
@@ -72,10 +74,7 @@ __all__ = [
 USECASE_META_KEY = "team.knuckles/usecase"
 
 #: Every served prompt of this family is named ``usecase/<id>``.
-USECASE_PROMPT_PREFIX = "usecase/"
-
-#: The built-in agent prompts are ``builtin-<agent id>`` under arbora.
-_BUILTIN_PREFIX = "builtin-"
+USECASE_PROMPT_PREFIX = WORKFLOW_PREFIX
 
 
 def usecase_prompt_name(case_id: str) -> str:
@@ -97,9 +96,9 @@ def _builtins_offered(case: UsecaseCase, offered: frozenset[str] | None) -> bool
         return True
     stems = (agent.rsplit("/", 1)[1] for agent in case.agent_refs(ARBORA_OWNER))
     return all(
-        stem.removeprefix(_BUILTIN_PREFIX) in offered
+        stem.removeprefix(BUILTIN_PREFIX) in offered
         for stem in stems
-        if stem.startswith(_BUILTIN_PREFIX)
+        if stem.startswith(BUILTIN_PREFIX)
     )
 
 

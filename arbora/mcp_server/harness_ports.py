@@ -57,10 +57,16 @@ def build_host_ports(
 
     from meristem.host_ports import NativeToolsetProvider
 
+    from arbora.a2a.agent_steps import run_agent_step
     from arbora.a2a.checkpoint import checkpoint_store
     from arbora.agent_host.harness_cycle import HostProbeProvider
     from arbora.agent_host.port_backends import TERMINALS
-    from arbora.agent_runs import decide_run, read_own_history, record_run_event
+    from arbora.agent_runs import (
+        decide_run,
+        read_own_history,
+        record_run_event,
+        step_gate,
+    )
     from arbora.api.domain.agent_host.host_port_adapters import bind_host_ports
     from arbora.core.tool_work import tool_scope
     from arbora.current_plan_publication import publication_scope
@@ -111,6 +117,8 @@ def build_host_ports(
         "probe": HostProbeProvider(slot.current),
         "tool_scope": tool_scope,
         "run_history": read_own_history,
+        "step_gate": step_gate,
+        "agent_steps": partial(run_agent_step, lambda: host.runs.a2a.authority),
     }
     if services is None:
         return bind_host_ports(**base, checkpoint_store=store, events=record_events)
@@ -127,6 +135,14 @@ def build_host_ports(
         )
 
 
+def _reach_person(person: str, text: str) -> None:
+    """Bring a word of the host to a person by the way that the operator configured."""
+    from arbora.api.domain.fleet.outbox_consumer import notify_each
+    from arbora.messaging.service import ReachNotifier
+
+    notify_each(ReachNotifier(), [person], text)
+
+
 def bind_host_ports_of(host: HostContext, **composition: Any) -> None:
     """Build the record and hold it on ``host.runs.ports``."""
-    host.runs.ports.bind(build_host_ports(host, **composition))
+    host.runs.ports.bind(build_host_ports(host, **composition), _reach_person)

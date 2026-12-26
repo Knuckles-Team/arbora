@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 from collections.abc import AsyncIterator, Mapping, Sequence
+from dataclasses import replace
 from types import MappingProxyType
 from typing import Any, Literal
 
@@ -26,7 +27,17 @@ from arbora.api.registry import (
 )
 from arbora.core.agent_names import OWN_WORK_SCOPE
 from arbora.core.foreign_words import ForeignWords, Unknown
+from arbora.core.run_graph import GraphInvalid
 from arbora.core.run_limit_fields import RUN_LIMIT_NOT_ENFORCED, named_run_limit
+
+
+class WorkflowStart(Params):
+    """A workflow that a person starts by its name (ARBORA-FLEET-R100.4)."""
+
+    #: ``usecase/<id>``, the name of the prompt of a use case.
+    id: str = Field(min_length=1, max_length=256, examples=["usecase/find-a-paper"])
+    #: What the person says for each input step of the workflow, by the id of the step.
+    inputs: dict[str, str] = Field(default_factory=dict, max_length=32)
 
 
 class AgentRunParams(Params):
@@ -42,6 +53,9 @@ class AgentRunParams(Params):
     #: The template of a connector, ``<connector>/<prompt>``, that a person starts as an
     #: agent (ARBORA-BUILTIN-R096). Names the agent instead of ``metadata.agent_name``.
     template: str | None = Field(default=None, min_length=1, max_length=256)
+    #: A workflow whose steps are done by the agents that it names. The assistant only leads
+    #: it, so neither ``template`` nor ``metadata.agent_name`` goes with it.
+    workflow: WorkflowStart | None = None
     context_budget_tokens: int | None = Field(default=None, ge=256, le=1_000_000)
     #: ``false`` answers at once with the task of the run, as ``message/send`` does
     #: (ARBORA-A2A-R001.6). ``agents.tasks`` then follows, leads and stops the run.
@@ -147,6 +161,35 @@ class CallNames(Params):
     tool: str = Field(max_length=256)
 
 
+class StepInGraph(Params):
+    """One step of the graph that a run follows, and the agent that does it."""
+
+    step_id: str = Field(min_length=1, max_length=256)
+    label: str = Field(min_length=1, max_length=1024)
+    after: list[str] = Field(default_factory=list, max_length=64)
+    #: Empty when the run does the step itself, without any tool.
+    agent_id: str | None = Field(default=None, min_length=1, max_length=256)
+    #: The run of that agent; it exists from the start of the step on.
+    run_id: str | None = Field(default=None, min_length=1, max_length=512)
+    changes: bool = False
+
+
+class FollowedGraph(Params):
+    """The graph that a run follows; each step with an agent is a run of its own."""
+
+    workflow_id: str = Field(min_length=1, max_length=256)
+    steps: list[StepInGraph] = Field(max_length=64)
+
+
+class ParentStep(Params):
+    """The place of a run in the graph of the run that started it."""
+
+    run_id: str = Field(min_length=1, max_length=512)
+    plan_digest: str = Field(min_length=1, max_length=128)
+    task_id: str = Field(min_length=1, max_length=256)
+    label: str = Field(min_length=1, max_length=1024)
+
+
 class TaskRecord(Params, ForeignWords):
     """One agent task as list and get both serve it (ARBORA-OPS-R967)."""
 
@@ -159,6 +202,9 @@ class TaskRecord(Params, ForeignWords):
     run_id: str | None = Field(default=None, min_length=1, max_length=512)
     #: Set for a run that a person started from a template (ARBORA-BUILTIN-R096).
     template: MadeOf | None = None
+    #: The graph that the run follows, or its place in one (ARBORA-A2A-R043).
+    graph: FollowedGraph | None = None
+    parent: ParentStep | None = None
     #: What a finished run still waits for; its state is then ``open_questions``.
     open_questions: list[OpenQuestion] = Field(default_factory=list, max_length=20)
     #: The calls whose end nobody knows, and whether arbora could read what the run did.
@@ -202,6 +248,8 @@ def task_record(task: Any) -> dict[str, Any]:
             ),
             "run_id": arbora.get("runId"),
             "template": arbora.get("template"),
+            "graph": arbora.get("graph"),
+            "parent": arbora.get("parent"),
             "open_questions": arbora.get("openQuestions", []),
             "unknown_calls": arbora.get("unknownCalls", []),
             "record_unread": arbora.get("recordUnread", False),
@@ -574,6 +622,37 @@ _TASK_READS = MappingProxyType(
 )
 
 
+async def _graph_of(
+    context: Any, service: Any, params: Mapping[str, Any], message: Mapping[str, Any]
+) -> Any:
+    """The graph of the workflow that a start names, with every agent pinned."""
+    from arbora.api.invoke.pipeline import OperationRefused
+
+    asked = params.get("workflow")
+    if asked is None:
+        return None
+    if _asked_route(message.get("metadata") or {}).selection_mode != "default-agent":
+        raise OperationRefused("INVALID_ARGUMENT", {"field": "workflow"})
+    asked = WorkflowStart.model_validate(asked)
+    graphs = bound_service(
+        context, "run_graphs", reason="the workflows are not composed"
+    )
+    said = "\n".join(
+        str(part.get("text") or "")
+        for part in message.get("parts") or ()
+        if isinstance(part, Mapping)
+    )
+    graph = replace(graphs.graph(asked.id, asked.inputs), said=said.strip())
+    pinned = await service.authority.agents.pinned(graph, context.caller.session)
+    try:
+        pinned.record()
+    except GraphInvalid as refused:
+        # Only the words of the person can make it too large for the record of its run.
+        details = {"field": "message", "reason": refused.reason}
+        raise OperationRefused("INVALID_ARGUMENT", details) from refused
+    return pinned
+
+
 async def handle_agent(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
@@ -603,6 +682,7 @@ async def handle_agent(
                         "assistant_profile_ref": params["assistant_profile_ref"],
                     },
                 }
+            graph = await _graph_of(context, service, params, message)
             message = _with_client_session(context, message)
             message = await _provision_for_run(context, service, params, message)
             try:
@@ -612,6 +692,7 @@ async def handle_agent(
                         idempotency_key=context.idempotency_key,
                         context_budget_tokens=params.get("context_budget_tokens"),
                         blocking=params.get("blocking", True),
+                        graph=graph,
                     )
             except ModalityRefused as refusal:
                 # ARBORA-OPS-R899.3: a typed refusal on MCP, HTTP and A2A alike.
@@ -662,7 +743,7 @@ async def handle_run_control(
 ) -> dict[str, Any]:
     """Pause or resume one agent the caller owns and that is running (ARBORA-CAPACITY-R756).
 
-    The pause is the run's durable record (see ``arbora.fleet.run_pauses``). A run the
+    The pause is the run's durable record (see ``arbora.run_pauses``). A run the
     caller does not own answers ``NOT_FOUND`` exactly like one that no longer runs.
     """
     agent = await port_of(context, "running_agents").control(

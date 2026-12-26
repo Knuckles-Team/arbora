@@ -49,8 +49,15 @@ class RunLimit:
             per_service=config.a2a_runs_per_service_per_day,
         )
 
-    def admit(self, session: Any, principal: str) -> None:
-        """Count one new run of ``principal``, or refuse it with the time to wait."""
+    def admit(self, session: Any, principal: str, *, step: Any = None) -> None:
+        """Count one new run of ``principal``, or refuse it with the time to wait.
+
+        A ``step`` of a graph belongs to the run that the person started and counted.
+        """
+        if step is None:
+            self._count(session, principal)
+
+    def _count(self, session: Any, principal: str) -> None:
         limit = self._per_day[session.actor.actor_type is ActorType.HUMAN]
         now = self._clock()
         key = (str(session.tenant), principal)

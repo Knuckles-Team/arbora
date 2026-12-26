@@ -42,6 +42,8 @@ __all__ = [
     "UsecaseCase",
     "UsecaseCatalogue",
     "builtin_agent_prompts",
+    "ARBORA_OWNER",
+    "BUILTIN_PREFIX",
     "bundle_path",
     "load_usecase_catalogue",
     "served_agent_prompts",
@@ -62,6 +64,9 @@ _AGENT_REF_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*/prompts/[A-Za-z0-9][A-Za-z0-9
 
 #: The owner whose prompts live in this package.
 ARBORA_OWNER = "arbora"
+
+#: The prompt of a built-in agent is ``builtin-<agent id>``.
+BUILTIN_PREFIX = "builtin-"
 
 _BUNDLE_DIR = Path(__file__).resolve().parent / "data"
 

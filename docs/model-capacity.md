@@ -76,6 +76,8 @@ for one plan and names them when a plan is larger.
 | `steps` | Steps of a dependency plan. Not set means no bound. |
 | `ready_tries` | How often a run sends a call again while arbora still reads the connector. Default 20. |
 | `ready_seconds` | How long the run waits for one such call. Default 60. A fleet that takes longer to load needs more. |
+| `repeated_call_hint` | After how many equal calls with the equal answer the model is told so. Default 3; 0 is never. |
+| `repeated_call_end` | After how many equal calls with the equal answer the step ends as failed. Default 10; 0 is never. An agent that asks again until a long job is done needs more. |
 
 `null` takes a default away. A run that meets a bound ends without a result. It names the
 bound and the field that an operator can raise. The finished steps of a plan can be read
@@ -106,9 +108,13 @@ stops, the run ends within about two minutes as failed (`RUN_INTERRUPTED`).
   next model slot. It holds no slot while paused, so other runs use it.
 - While paused the agent renews its lease, so its claim is not lost. If the renewal is
   refused (the lease was lost) the run stops with an error rather than carrying on.
-- The time limit of the run stands still while it is paused. A pause lasts at most
-  `ARBORA_RUN_PAUSE_MAX_S` seconds (default seven days). Then the run ends with the reason
-  `PAUSED_TOO_LONG`.
+- A pause of a run holds every run below it as well. A pause of one child holds only its
+  own branch, and it stays when the tree goes on.
+- The time limit of the run stands still while it is paused. A pause has no end of its own.
+  After `ARBORA_RUN_PAUSE_NOTICE_S` seconds (default one day) arbora reminds the person
+  once. With `ARBORA_RUN_PAUSE_MAX_S` a paused run ends after so many seconds, with the
+  reason `PAUSED_TOO_LONG`.
+- A resumed run goes on only with the rights that its person has now.
 - A pause means something only while the run is leased or running. A run that ends is no longer listed or held; if it goes back to pending for a retry it keeps the pause and is paused again once it is held, and it can be resumed then.
 - Every model request reads the record once. A failed read is retried 3 times; a run nobody paused then goes on, but a run last read as paused keeps holding while the read fails.
 - A call that waits for a run is answered after `ARBORA_RUN_ANSWER_S` seconds (default 25)

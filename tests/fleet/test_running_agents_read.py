@@ -24,6 +24,10 @@ class Identity:
         return f"owner:{session.owner}"
 
     @staticmethod
+    def opaque_work_item_id(run_id: str) -> str:
+        return run_id.removeprefix("run-")
+
+    @staticmethod
     def owned(item: Any, owner_ref: str) -> bool:
         meta = item["metadata"]
         return meta["a2a_schema"] == SCHEMA and meta["a2a_owner_ref"] == owner_ref
@@ -214,18 +218,13 @@ async def test_a_caller_sees_only_the_agents_its_identity_and_tenant_may_see(
 
 
 @pytest.mark.spec("ARBORA-CAPACITY-R755")
-async def test_a_census_past_its_bound_refuses_instead_of_answering_a_part(
+async def test_the_list_is_read_to_its_end_however_many_pages_it_has(
     monkeypatch,
 ) -> None:
-    from arbora.api.invoke.pipeline import OperationRefused
-
-    monkeypatch.setattr("arbora.fleet.running_agents._MAX_PAGES", 1)
     monkeypatch.setattr("arbora.fleet.running_agents._PAGE", 1)
-    context, _ = _context(
-        monkeypatch, tenant="t1", owner="alice", rows=ROWS, leases=LEASES
-    )
-    with pytest.raises(OperationRefused):
-        await _read(context)
+    rows = {"t1": [_item(f"w{n}", "alice", "running") for n in range(150)]}
+    context, _ = _context(monkeypatch, tenant="t1", owner="alice", rows=rows, leases=[])
+    assert len((await _read(context))["agents"]) == 150
 
 
 @pytest.mark.spec("ARBORA-CAPACITY-R755")
@@ -245,7 +244,7 @@ async def test_a_paused_agent_lists_its_state_and_controls(monkeypatch) -> None:
     rows = {
         "t1": [
             _item("w1", "alice", "running"),
-            _item("w2", "alice", "leased", **{work_items.PAUSE_KEY: 1234}),
+            _item("w2", "alice", "leased", **{work_items.PAUSE_KEY: {"w2": 1234}}),
         ]
     }
     context, _ = _context(monkeypatch, tenant="t1", owner="alice", rows=rows, leases=[])
@@ -267,6 +266,8 @@ async def test_a_paused_agent_lists_its_state_and_controls(monkeypatch) -> None:
             "controls",
             "budget_draw",
             "waits_for_model",
+            "parent_run_id",
+            "paused_by",
         }
         for a in value["agents"]
     )

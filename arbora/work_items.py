@@ -542,44 +542,65 @@ def cas_work_item_metadata(
 RUN_HOLD_SECONDS = 120.0
 #: One claim to work on a run, and one to end it when that worker died.
 RUN_CLAIMS = 2
-#: The metadata key of a durable pause on a run's WorkItem (ARBORA-CAPACITY-R756).
-PAUSE_KEY = "arbora_paused_at_ms"
+#: The metadata key of the durable pauses of a tree of runs (ARBORA-CAPACITY-R756.1). It
+#: stands on the WorkItem of the first run and says since when which run is paused.
+PAUSE_KEY = "arbora_paused_runs"
 #: How many times a pause write retries when the item's metadata changed under it.
 _PAUSE_ATTEMPTS = 3
 
 
-def paused_at(item: Mapping[str, Any]) -> int | None:
-    """When the run's WorkItem was paused, or ``None`` when it is not paused."""
-    value = (item.get("metadata") or {}).get(PAUSE_KEY)
-    return value if isinstance(value, int) else None
+def pauses_of(first: Mapping[str, Any]) -> dict[str, int]:
+    """The pauses of a tree, from the WorkItem of its first run: item id to its start."""
+    kept = (first.get("metadata") or {}).get(PAUSE_KEY)
+    if not isinstance(kept, Mapping):
+        return {}
+    return {str(item): since for item, since in kept.items() if type(since) is int}
 
 
-def _with_pause(item: Mapping[str, Any], paused: bool) -> dict[str, Any] | None:
-    """The item's metadata with the pause set or cleared, or ``None`` when already so."""
-    if (paused_at(item) is not None) == paused:
-        return None
-    metadata = {k: v for k, v in (item.get("metadata") or {}).items() if k != PAUSE_KEY}
-    if paused:
-        metadata[PAUSE_KEY] = _now_ms()
-    return metadata
+def paused_at(first: Mapping[str, Any], item_id: str = "") -> int | None:
+    """When a run of the tree of ``first`` was paused, or ``None`` when it was not.
 
-
-def write_pause(engine: Any, item_id: str, *, paused: bool) -> bool:
-    """Set or clear the durable pause of a held WorkItem; ``True`` when it ends so.
-
-    The pause is a metadata key written with the engine's compare-and-set, so every
-    replica and every restart sees one record. A write that loses to a concurrent
-    metadata change reads again and retries; the item leaving ``leased``/``running``
-    (it ended) answers ``False``. A pause means something only while the item is held;
-    an item that goes back to ``ready`` for a retry keeps the record, so it is paused
-    again once it is held.
+    Without ``item_id`` the first run itself is meant.
     """
+    return pauses_of(first).get(item_id or str(first.get("work_item_id") or ""))
+
+
+def _with_pause(
+    first: Mapping[str, Any], item_id: str, paused: bool
+) -> dict[str, Any] | None:
+    """The metadata with the pause set or cleared, or ``None`` when already so."""
+    pauses = pauses_of(first)
+    if (item_id in pauses) == paused:
+        return None
+    if paused:
+        pauses[item_id] = _now_ms()
+    else:
+        del pauses[item_id]
+    return {**(first.get("metadata") or {}), PAUSE_KEY: pauses}
+
+
+def _named_or_first(item_id: str, first_id: str) -> str:
+    return item_id or first_id
+
+
+def write_pause(engine: Any, first_id: str, *, paused: bool, item_id: str = "") -> bool:
+    """Set or clear the durable pause of a run; ``True`` when it ends so.
+
+    ``first_id`` is the WorkItem of the first run of the tree, which keeps the pauses of
+    all its runs; ``item_id`` is the paused one, the first run itself when it is left out.
+    The pause is written with the engine's compare-and-set, so every replica and every
+    restart sees one record. A write that loses to a concurrent metadata change reads
+    again and retries; a first run that left ``leased``/``running`` (it ended) answers
+    ``False``. A pause means something only while the run is held; an item that goes back
+    to ``ready`` for a retry keeps the record, so it is paused again once it is held.
+    """
+    paused_item = _named_or_first(item_id, first_id)
     for _ in range(_PAUSE_ATTEMPTS):
-        item = get_work_item(engine, item_id)
-        if item is None or item.get("status") not in ("leased", "running"):
+        first = get_work_item(engine, first_id)
+        if first is None or first.get("status") not in ("leased", "running"):
             return False
-        metadata = _with_pause(item, paused)
-        if metadata is None or cas_work_item_metadata(engine, item, metadata=metadata):
+        metadata = _with_pause(first, paused_item, paused)
+        if metadata is None or cas_work_item_metadata(engine, first, metadata=metadata):
             return True
     raise RuntimeError("the pause record changed under every attempt")
 
@@ -607,6 +628,7 @@ __all__ = [
     "RUN_HOLD_SECONDS",
     "cas_work_item_metadata",
     "paused_at",
+    "pauses_of",
     "write_pause",
     "list_work_items",
     "set_priority_bucket",

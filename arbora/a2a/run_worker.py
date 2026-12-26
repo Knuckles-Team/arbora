@@ -134,6 +134,13 @@ class RunWorkerRefused(PermissionError):
         self.reason = reason
 
 
+def end_sentence(reason: str) -> str | None:
+    """The plain text of why a run ended or did not start; ``None`` for an unknown code."""
+    from arbora.api.domain.agent_host.agent_refusal import refusal_sentence
+
+    return refusal_sentence(reason) or _TEXT.get(reason)
+
+
 def refusal_text(reason: str, *, worked: bool) -> str:
     """What a person reads about a run that arbora ended; ``worked`` when it had begun."""
     text = _TEXT.get(reason, _TEXT[CLAIM_REFUSED])

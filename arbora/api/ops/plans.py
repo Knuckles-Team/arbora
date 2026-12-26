@@ -814,6 +814,7 @@ async def _publish_and_execute_native_plan(
             claim=admission.claim,
             owner_graph=owner_graph,
             hosted_invocation=None,
+            pauses=agent_runs.run_pauses(context=context),
         ),
         bind_admitted_claim(
             context.services["task_plan_work_engine"],

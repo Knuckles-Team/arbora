@@ -715,6 +715,8 @@ HOST_PORT_FIELDS: tuple[str, ...] = (
     "keepalive",
     "tool_scope",
     "run_history",
+    "agent_steps",
+    "step_gate",
     "caller",
     "engine_decision",
     "decision",
@@ -743,22 +745,34 @@ class HostPortsSlot:
     the harness's empty record (every binding port fails closed).
     """
 
-    __slots__ = ("_lock", "_ports")
+    __slots__ = ("_lock", "_ports", "_teller")
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._ports: Any | None = None
+        self._teller: Callable[[str, str], Any] | None = None
 
-    def bind(self, ports: Any) -> None:
-        """Hold ``ports`` as the host's record."""
+    def bind(self, ports: Any, teller: Callable[[str, str], Any] | None = None) -> None:
+        """Hold ``ports`` as the host's record, and what brings a word to a person."""
         with self._lock:
-            self._ports = ports
+            self._ports, self._teller = ports, teller
+
+    def tell(self, person: str, text: str) -> None:
+        """Bring ``text`` to ``person`` outside of any run, where the host can do that."""
+        if self._teller is not None:
+            self._teller(person, text)
 
     @property
     def ports(self) -> Any | None:
         """The bound ``HostPorts``, or ``None`` before the host binds."""
         with self._lock:
             return self._ports
+
+    def emit(self, event: dict[str, Any]) -> None:
+        """Record what the host itself has to say of a run."""
+        ports = self.ports
+        if ports is not None:
+            ports.emit_run_event(event)
 
     def current(self) -> Any:
         """The bound ``HostPorts``; the harness's empty record before the host binds."""

@@ -155,7 +155,7 @@ async def _retried_while_paused(
 ) -> tuple[Any, Any]:
     """Pause, send the item back to ready for a retry, claim it again: still paused."""
     from arbora import work_items
-    from arbora.fleet.run_pauses import RunPauses
+    from arbora.run_pauses import RunPauses
 
     run_id = run.run_id
     # Paused, then the item goes back to ready for a retry: it keeps the
@@ -178,12 +178,19 @@ async def _retried_while_paused(
     return claim, held
 
 
+def _state_of(row: Any) -> tuple[str, str]:
+    from arbora import work_items
+
+    state = "running" if work_items.paused_at(row) is None else "paused"
+    return str(row["metadata"]["a2a_run_id"]), state
+
+
 def test_a_pause_survives_an_engine_restart_and_ends_with_its_run() -> None:
     from arbora import work_items
     from arbora.a2a.authority import WorkItemA2AAuthority
     from arbora.a2a.run_identity import A2ARunIdentity
-    from arbora.fleet.run_pauses import PausedRunEnded, RunPauses
-    from arbora.fleet.running_agents import EngineRunningAgents
+    from arbora.fleet.running_agents import _OwnRuns
+    from arbora.run_pauses import PausedRunEnded, RunPauses
     from arbora.security.session import use_session
     from arbora.semantic_provisioning import ensure_base_graphs
     from tests.a2a.test_tool_task_native import _session
@@ -194,15 +201,8 @@ def test_a_pause_survives_an_engine_restart_and_ends_with_its_run() -> None:
         owner_ref = WorkItemA2AAuthority._owner_ref(session)
 
         def running(engine: Any) -> dict[str, str]:
-            rows = EngineRunningAgents._owned_running(
-                engine, session, TENANT, owner_ref, A2ARunIdentity()
-            )
-            return {
-                str(r["metadata"]["a2a_run_id"]): (
-                    "paused" if work_items.paused_at(r) is not None else "running"
-                )
-                for r in rows
-            }
+            rows = _OwnRuns(engine, session, A2ARunIdentity()).running()
+            return dict(map(_state_of, rows))
 
         async def exercise() -> None:
             engine, pool = _engine(stack)

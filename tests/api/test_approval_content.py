@@ -32,6 +32,7 @@ def _call_grant(arguments: dict[str, Any]) -> dict[str, Any]:
         "proposer": "agent-1",
         "proposer_kind": "service",
         "asked_over": "agent run",
+        "asked_as": '{"agent": "hosts/a", "step": "Check the host", "above": "a2a-1"}',
         "gate_class": "publishing",
         "gate_source": "builtin",
         "approver_roles": ["editors"],
@@ -89,6 +90,11 @@ def test_an_approver_reads_the_exact_call_and_who_asked() -> None:
         "id": "agent-1",
         "kind": "service",
         "over": "agent run",
+        "run_item": None,
+        # The person reads which agent of which step asks (ARBORA-A2A-R043.1).
+        "agent": "hosts/a",
+        "step": "Check the host",
+        "above_run": "a2a-1",
     }
     assert (item["asked_at_ms"], item["expires_at_ms"]) == (NOW - 5, NOW + 60_000)
     assert "no approval rule covers it" in item["why_asked"]

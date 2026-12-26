@@ -37,6 +37,7 @@ from arbora.api.domain.a2a.parts import (
     check_inline_threshold,
 )
 from arbora.core.a2a_errors import A2ARunLimitNotEnforced
+from arbora.core.run_graph import RunGraph
 from arbora.core.run_limit_fields import named_run_limit
 from arbora.core.settings import RuntimeConfig
 
@@ -181,6 +182,7 @@ class A2AService:
         idempotency_key: str,
         context_budget_tokens: int | None = None,
         blocking: bool = True,
+        graph: RunGraph | None = None,
     ) -> A2ATask:
         parsed = (
             message
@@ -251,6 +253,7 @@ class A2AService:
             decision=decision,
             blocking=blocking,
             media=media or None,
+            graph=graph,
             **profile,
             **harness,
         )

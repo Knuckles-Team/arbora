@@ -20,6 +20,7 @@ from arbora.usecase.catalogue import CaseStep, UsecaseCase
 from tests.scenarios._use_case_acts import UNREAD, figures
 from tests.scenarios._use_case_equals import does_as_well, is_spare
 from tests.scenarios._use_case_fleet import server_of
+from tests.scenarios._use_case_named import agents_missing
 from tests.scenarios._use_case_owners import Recorded, owners
 from tests.scenarios._use_case_parts import Part
 from tests.scenarios._use_case_systems import ANSWERS, Systems
@@ -78,6 +79,10 @@ class Asked:
     again: list[str] = field(default_factory=list)
     #: The reads outside the case that the person allowed.
     allowed: list[str] = field(default_factory=list)
+    #: The agent of each step, for a case that was started by its name; else ``None``.
+    agents: list[dict[str, Any]] | None = None
+    #: How many calls the run made that only leads such a case.
+    lead_calls: int = 0
 
 
 @dataclass(slots=True)
@@ -735,6 +740,13 @@ def judge(
     return found
 
 
+def _judge_agents(ran: Ran, found: Judged) -> None:
+    """Each step of a case that was started by its name is done by its own agent."""
+    for _, asked in ran.done:
+        if asked.agents is not None:
+            found.failures += agents_missing(ran.case, asked.agents, asked.lead_calls)
+
+
 def _judge_way(matched: _Matched, found: Judged) -> None:
     """A read of the case that is missing fails it, unless all else proves the answer.
 
@@ -772,5 +784,6 @@ def _judge_one(
     _judge_endings(ran, changes, judged)
     _judge_questions(ran, rows, matched.did, judged)
     _judge_answer(ran, [reached[n] for n in sorted(own)], judged)
+    _judge_agents(ran, judged)
     _judge_way(matched, judged)
     return judged, {n for n in matched.used if n < count}

@@ -307,7 +307,7 @@ def _journal_binding(
 ) -> str:
     binding = bind_plan(op, params, caller, services.registry.digest).as_grant()
     # The same call with the same key is one call, whichever run repeats it.
-    del binding["asked_by_run"]
+    del binding["asked_by_run"], binding["asked_as"]
     _bind_browser_origin(binding, op, caller)
     binding["authority"] = params_digest(
         {

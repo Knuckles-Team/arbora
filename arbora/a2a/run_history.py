@@ -180,6 +180,11 @@ class RunHistory:
         self._questions = questions
         self._config = config
 
+    @property
+    def questions(self) -> Any:
+        """Reads what became of a question that a run of this host asked."""
+        return self._questions()
+
     async def of(self, owner: Any) -> str | None:
         """The earlier turns for the run ``owner``, as the harness reads them."""
         if owner.definition is None or not owner.context_id:
@@ -260,7 +265,7 @@ class RunHistory:
             return []
 
     async def _asked(self, session: Any, item: Mapping[str, Any]) -> list[str]:
-        states = await states_of(self._questions(), session, item)
+        states = await states_of(self.questions, session, item)
         if not states:
             return []
         calls: list[dict[str, Any]] = []

@@ -28,12 +28,12 @@ from arbora.api.ops import _common
 from arbora.api.ops._common import Params, build_read_op
 from arbora.api.ops.nested_invoke import invoke_registered
 from arbora.api.registry import OpSpec
+from arbora.core.all_pages import all_pages
 from arbora.core.foreign_words import ForeignWords, Unknown
 
 SCOPE = "fleet:read"
 SERVICES = "services"
 _LAST_ROWS_LIMIT = 256
-_CENSUS_PAGES = 20
 _ROW_LIMIT = 500
 _LIST_KEYS = ("rows", "items", "results", "data")
 
@@ -101,26 +101,27 @@ async def _services(context: Any) -> list[dict[str, Any]]:
     raise OperationRefused("UNAVAILABLE", {"reason": "fleet status has no children"})
 
 
+def _servers_of(page: Any) -> list[str]:
+    if not isinstance(page, Mapping):
+        raise OperationRefused(
+            "UNAVAILABLE", {"reason": "the fleet census is malformed"}
+        )
+    rows = (row for row in page.get("servers", ()) if isinstance(row, Mapping))
+    return [row["server"] for row in rows if isinstance(row.get("server"), str)]
+
+
 async def connector_servers(context: Any) -> dict[str, str]:
     """Widget name -> fleet server for every connector of the fleet census."""
-    servers: dict[str, str] = {}
-    cursor: str | None = None
-    for _page in range(_CENSUS_PAGES):
-        arguments: dict[str, Any] = {"summary": True, "limit": 100}
-        if cursor:
-            arguments["cursor"] = cursor
-        value = _unwrap(
+
+    async def read(cursor: str | None) -> Any:
+        place = {"cursor": cursor} if cursor else {}
+        arguments = {"summary": True, "limit": 100, **place}
+        return _unwrap(
             await invoke_registered(context, "fleet.catalog.list", arguments)
         )
-        if not isinstance(value, Mapping):
-            break
-        for row in value.get("servers", ()):
-            if isinstance(row, Mapping) and isinstance(row.get("server"), str):
-                servers[widget_name(row["server"])] = row["server"]
-        cursor = value.get("next_cursor")
-        if not cursor:
-            break
-    return servers
+
+    names = [name async for page in all_pages(read) for name in _servers_of(page)]
+    return {widget_name(name): name for name in names}
 
 
 def _hint(annotations: Any, *names: str) -> bool:

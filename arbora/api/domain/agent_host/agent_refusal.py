@@ -81,9 +81,10 @@ _BLOCKED: Mapping[str, str] = MappingProxyType(
 class AgentStartRefused(OperationRefused):
     """An agent that may not start; ``reason`` is a closed code with a plain text."""
 
-    def __init__(self, reason: str, what: str = "this") -> None:
+    def __init__(self, reason: str, what: str = "this", *, agent: str = "") -> None:
+        """``agent`` names the one that is refused, where a start needs several."""
         self.reason = reason
-        self.text = _TEXT[reason].replace("{what}", what)
+        self.text = f"{agent}: " * bool(agent) + _TEXT[reason].replace("{what}", what)
         details = {"reason": reason, "message": self.text, "next_step": self.text}
         code, again = _OTHER_CODES.get(reason, ("POLICY_DENIED", {}))
         super().__init__(code, {**details, **again})

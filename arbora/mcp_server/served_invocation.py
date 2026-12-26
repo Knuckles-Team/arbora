@@ -227,13 +227,20 @@ def _with_usecase_runs(
     """Bind the use-case run gate over the bundled catalogue (ARBORA-FLEET-R100.1)."""
     if bindings is None or "usecase_runs" in bindings:
         return bindings
+    from arbora.fleet.server_registry import server_of_package
     from arbora.usecase.catalogue import bundle_path, load_usecase_catalogue
     from arbora.usecase.run_gate import UsecaseRunGate
+    from arbora.usecase.run_graphs import UsecaseGraphs
 
     bundle = bundle_path()
     if not bundle.is_file():
         return bindings
-    return {**bindings, "usecase_runs": UsecaseRunGate(load_usecase_catalogue(bundle))}
+    catalogue = load_usecase_catalogue(bundle)
+    return {
+        **bindings,
+        "usecase_runs": UsecaseRunGate(catalogue),
+        "run_graphs": UsecaseGraphs(catalogue, server_of_package),
+    }
 
 
 def _with_meeting_summarizer(

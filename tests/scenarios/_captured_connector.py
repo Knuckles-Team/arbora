@@ -134,7 +134,7 @@ def _tool(connector: str, pack: _Pack, entry: dict[str, Any]) -> Tool:
     return served
 
 
-def _served(name: str) -> FastMCP:
+def _served(name: str, package: str) -> FastMCP:
     pack = _Pack(Path(os.environ["USE_CASE_PACKS"]) / f"{name}.gz")
     server: FastMCP = FastMCP(name, dereference_schemas=False)
     for entry in pack.of("tool"):
@@ -152,18 +152,18 @@ def _served(name: str) -> FastMCP:
         connector=name,
         package_root=Path(__file__).resolve().parent,
         package_version="0.0.0-fixture",
-        distribution=f"{name}-captured",
+        distribution=package,
     )
     if not register_release_resource(server, content):
-        raise SystemExit(f"{name}-captured is not installed")
+        raise SystemExit(f"{package} is not installed")
     return server
 
 
 async def _serve(connectors: list[str]) -> None:
     running = []
     for connector in connectors:
-        port, name = connector.split(":")
-        app = _served(name).http_app(path="/mcp")
+        port, name, package = connector.split(":")
+        app = _served(name, package).http_app(path="/mcp")
         config = uvicorn.Config(
             app, host="127.0.0.1", port=int(port), log_level="error"
         )

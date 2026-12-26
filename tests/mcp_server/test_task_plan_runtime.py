@@ -31,6 +31,7 @@ from arbora.api.ops import plans
 from arbora.api.ops.ports import PORTS_BINDING, OperationPorts
 from arbora.api.registry import Effect, Registry
 from arbora.mcp_server import task_plan
+from arbora.mcp_server.operation_ports import ServedRunSettings
 from arbora.security.actor_context import ActorContext, ActorType, SessionUse
 from arbora.security.run_rights import run_session
 from arbora.security.session import GraphSession
@@ -264,7 +265,7 @@ async def test_native_plan_helper_wires_real_publication_and_owner_scopes(
             "task_plan_model": object(),
             PORTS_BINDING: OperationPorts(
                 work_items=work_items,
-                run_settings=agent_runs,
+                run_settings=ServedRunSettings(),
                 plan_publication=current_plan_publication,
             ),
             "config": host.services.config,

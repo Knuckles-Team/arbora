@@ -29,7 +29,7 @@ from scion_sdk.runner.errors import ReleaseVerificationError
 from scion_sdk.runner.provisioning import verify_release
 
 from arbora.fleet.release_record import RecordSender, SourceIndexer
-from arbora.fleet.server_registry import note_record_refusal
+from arbora.fleet.server_registry import note_proven_package, note_record_refusal
 
 logger = logging.getLogger(__name__)
 
@@ -122,8 +122,10 @@ class ReleaseGate:
                 raise
             digests = await self.recorder.check(served, connector)
             await verify_release(view, connector, _Published(digests))
+            _note_package(connector, served)
             return self._report("published", served)
         note_record_refusal(connector)
+        _note_package(connector, served)
         return self._report("recorded", served)
 
     @staticmethod
@@ -145,6 +147,7 @@ class ReleaseGate:
             told = (report.get("code"), report.get("detail"))
             note_record_refusal(connector, ": ".join(filter(None, told)))
         await verify_release(view, connector, self.pins)
+        _note_package(connector, served)
         version = getattr(served, "version", "")
         return {**report, "version": version, "verified": True}
 
@@ -161,6 +164,12 @@ class ReleaseGate:
             return read_release_evidence(await view.read_resource(RELEASE_URI))
         except ReleaseDigestError:
             return None
+
+
+def _note_package(connector: str, served: Any) -> None:
+    """Keep which package the connector is; only its verified release says so."""
+    if served is not None:
+        note_proven_package(connector, served.distribution)
 
 
 def refuse_other_package(connector: str, distribution: str) -> None:

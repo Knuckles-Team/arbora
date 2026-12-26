@@ -15,6 +15,13 @@ _SUBSET: ContextVar[tuple[str, ...]] = ContextVar("arbora_run_tool_subset", defa
 _INSIDE_RUN: ContextVar[bool] = ContextVar("arbora_inside_agent_run", default=False)
 #: The WorkItem of the durable run this call is made in; empty outside of one.
 _ITEM: ContextVar[str] = ContextVar("arbora_asking_run_item", default="")
+#: Which agent of which step makes this call, as the text that the approver reads.
+_AGENT: ContextVar[str] = ContextVar("arbora_asking_agent", default="")
+
+
+def asking_agent() -> str:
+    """The agent, its step and the run above it, as JSON; empty outside of a run."""
+    return _AGENT.get()
 
 
 def asking_run_item() -> str:
@@ -36,18 +43,27 @@ def _item_inside(item: str) -> str:
     return item or _ITEM.get()
 
 
+def _agent_inside(agent: str) -> str:
+    return agent or _AGENT.get()
+
+
 @contextmanager
-def bind_run_tool_subset(subset: tuple[str, ...], item: str = "") -> Iterator[None]:
+def bind_run_tool_subset(
+    subset: tuple[str, ...], item: str = "", agent: str = ""
+) -> Iterator[None]:
     """Make ``subset`` the one the door enforces for calls made inside the block.
 
-    ``item`` names the WorkItem of the run; a block without one stays in the run around it.
+    ``item`` names the WorkItem of the run and ``agent`` who works in it; a block without
+    them stays in the run around it.
     """
     token = _SUBSET.set(tuple(subset))
     inside = _INSIDE_RUN.set(True)
     held = _ITEM.set(_item_inside(item))
+    asking = _AGENT.set(_agent_inside(agent))
     try:
         yield
     finally:
+        _AGENT.reset(asking)
         _ITEM.reset(held)
         _INSIDE_RUN.reset(inside)
         _SUBSET.reset(token)

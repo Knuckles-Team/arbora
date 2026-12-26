@@ -67,12 +67,21 @@ def words(case_id: str, systems: Systems) -> str:
 
 def ordered(cases: list[UsecaseCase], systems: Systems, packs: Path) -> dict[str, Any]:
     """The calls that the steered model makes for each part of each case."""
-    return {
+    of_parts = {
         f"{case.id}/{number}": [
             *chain.from_iterable(orders(step, systems) for step in part.tools)
         ]
         for case in cases
         for number, part in enumerate(parts(case, packs))
+    }
+    return {**of_parts, **_ordered_steps(cases, systems)}
+
+
+def _ordered_steps(cases: list[UsecaseCase], systems: Systems) -> dict[str, Any]:
+    """The same for each step that has an agent of its own."""
+    steps = ((case, step) for case in cases for step in case.steps if step.tool)
+    return {
+        f"{case.id}/step/{step.label}": orders(step, systems) for case, step in steps
     }
 
 

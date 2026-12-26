@@ -342,6 +342,7 @@ def test_only_the_known_modules_read_an_approval_item() -> None:
         "api/ops/access_service.py",  # takes the request out of the list of leases
         "api/ops/action_approvals.py",  # lists candidates, the check judges each
         "api/ops/approval_host.py",  # files and judges for every other caller
+        "api/ops/approval_pages.py",  # the pages of the inbox, which judges each item
         "api/ops/approvals.py",  # the inbox
     }
 

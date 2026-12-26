@@ -23,6 +23,7 @@ from arbora.access.approval_leases import (
 from arbora.api.errors import EngineRefusal
 from arbora.api.invoke.approval_rules import OPERATOR_ROLE
 from arbora.api.ops.approval_host import Approvals
+from arbora.core.all_pages import all_pages
 from arbora.epistemic import run_blocking
 from arbora.run_origin import asked_over
 from arbora.security.proposer import proposer_of
@@ -32,8 +33,6 @@ __all__ = ["SPENT_NAMESPACE", "ActionApprovals"]
 
 #: Which approvals were used already, in the process identity's own key space.
 SPENT_NAMESPACE = "approval.spent"
-#: Most pages one listing follows; a page holds at most 100 items.
-_MAX_PAGES = 64
 #: The content of an action that a used approval has to repeat exactly.
 _ACTION = ("kind", "target", "request_digest", "actor_id", "params_json", "source")
 
@@ -88,10 +87,10 @@ class ActionApprovals:
     async def _listed(
         self, tenant: str, status: str, match: Mapping[str, Any] | None
     ) -> list[Mapping[str, Any]]:
-        found: list[Mapping[str, Any]] = []
-        cursor = None
-        for _ in range(_MAX_PAGES):
-            page = await self._leases.list(
+        """Every such item, to the end: a missed one would ask a person twice."""
+
+        def read(cursor: Any) -> Any:
+            return self._leases.list(
                 tenant=tenant,
                 kind=ACTION_APPROVAL_KIND,
                 status=status,
@@ -99,10 +98,10 @@ class ActionApprovals:
                 cursor=cursor,
                 limit=100,
             )
-            found.extend(page.get("leases") or ())
-            cursor = page.get("next_cursor")
-            if not cursor:
-                break
+
+        found: list[Mapping[str, Any]] = []
+        async for page in all_pages(read):
+            found += page.get("leases") or ()
         return found
 
     async def _file(

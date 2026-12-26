@@ -37,6 +37,8 @@ PORTS = {
     "run_trace": "operation",
     "changeset_submitter": "operation",
     "confirm": "operation",
+    # Starts the agent of a step, as a run of its own for the same person.
+    "agent_steps": "asks",
     # The run's own record. The engine checks owner and fence of each write.
     "checkpoint_store": "record",
     "scaffold_publication": "record",
@@ -47,6 +49,7 @@ PORTS = {
     "keepalive": "reads",
     "approval": "reads",
     "liveness_wait": "reads",
+    "step_gate": "reads",
     "sandbox_processes": "reads",
     # Belongs to the harness cycle, which a person's run does not start.
     "probe": "cycle",
@@ -161,6 +164,12 @@ async def _sandbox() -> None:
     await SandboxGateRunner(seams).run_gate(workspace, "true")
 
 
+async def _agent_of_a_step() -> None:
+    from arbora.a2a.agent_steps import run_agent_step
+
+    await run_agent_step(lambda: SimpleNamespace(dispatch=_never), SimpleNamespace())  # type: ignore[arg-type]
+
+
 WAYS: list[Callable[[], Awaitable[None]]] = [
     _model_without_slots,
     _model_by_its_id,
@@ -171,6 +180,7 @@ WAYS: list[Callable[[], Awaitable[None]]] = [
     _operation,
     _staged_blob,
     _sandbox,
+    _agent_of_a_step,
 ]
 
 

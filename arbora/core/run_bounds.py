@@ -48,6 +48,11 @@ class RunBounds(BaseModel):
     #: the run waits for it (ARBORA-A2A-R038.3).
     ready_tries: int = Field(default=20, ge=0)
     ready_seconds: float = Field(default=60.0, ge=0, allow_inf_nan=False)
+    #: After how many equal calls with the equal answer the model is told so, and after how
+    #: many the step ends; 0 is never. An agent that asks again until a long job is done
+    #: needs more.
+    repeated_call_hint: int = Field(default=3, ge=0)
+    repeated_call_end: int = Field(default=10, ge=0)
 
 
 def configured(config: RuntimeConfig) -> RunBounds:
@@ -69,9 +74,20 @@ def within_bounds(plan: Any, config: RuntimeConfig) -> Any:
             max_held_seconds=_longest_wait(config),
             max_open_seconds=bounds.open_seconds,
         ),
+        harness=replace(
+            plan.harness,
+            repeated_call_hint=bounds.repeated_call_hint,
+            repeated_call_end=bounds.repeated_call_end,
+        ),
     )
 
 
 def _longest_wait(config: RuntimeConfig) -> float:
     """The door ends each wait with a reason of its own; the harness only catches the rest."""
-    return float(config.run_pause_max_s + longest_wait_seconds(config) + 60)
+    return min(NO_BOUND, _longest_pause(config) + longest_wait_seconds(config) + 60)
+
+
+def _longest_pause(config: RuntimeConfig) -> float:
+    """How long a person may pause a run; the harness takes only a finite number."""
+    most = config.run_pause_max_s
+    return float(NO_BOUND) if most is None else most

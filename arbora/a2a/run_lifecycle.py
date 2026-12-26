@@ -235,10 +235,13 @@ class RunLifecycle:
         task_plan_config: _Callable[[], Any],
         agents: Any,
         history: Any = None,
+        pauses: Any = None,
     ) -> None:
         self._engine = engine
         #: Reads the earlier turns of a conversation (ARBORA-A2A-R040).
         self._history = history
+        #: Holds a run that a person has paused (ARBORA-CAPACITY-R756.1).
+        self._pauses = pauses
         self._get_executor = executor
         self._held_output_refs = held_output_refs
         self._get_clock = clock
@@ -279,7 +282,7 @@ class RunLifecycle:
         """
         from arbora import work_items
 
-        from .agent_start import DEFINITION_KEY, AgentStartRefused, with_root
+        from .agent_start import DEFINITION_KEY, AgentStartRefused, as_recorded
         from .template_start import route_of
         from .tool_subset import selected_tools_of
 
@@ -291,7 +294,7 @@ class RunLifecycle:
         checked = await self._agents.check_route(
             route_of(metadata, agent_name), str(session.tenant), admitted=admitted
         )
-        return selected_tools_of(item or {}), with_root(checked, metadata)
+        return selected_tools_of(item or {}), as_recorded(checked, metadata)
 
     async def _execute_claimed_run(
         self,
@@ -395,6 +398,7 @@ class RunLifecycle:
                 tool_subset=subset,
                 definition=definition,
                 history=self._history,
+                pauses=self._pauses,
             )
         )
         if native:

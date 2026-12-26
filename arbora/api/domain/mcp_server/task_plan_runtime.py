@@ -16,6 +16,7 @@ from pydantic_ai import Agent
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.usage import RunUsage, UsageLimits
 
+from arbora.api.domain.agent_host.graph_plan import plan_of_graph, proposal_of_graph
 from arbora.api.invoke.bootstrap import caller_dispatch_graph
 from arbora.api.invoke.executor import execution_context
 from arbora.api.invoke.pipeline import OperationRefused
@@ -24,6 +25,7 @@ from arbora.api.mcp.caller import caller_from_session
 from arbora.core.claims import claim_values
 from arbora.core.run_bounds import lower
 from arbora.core.run_end import RunEnd, RunEnded
+from arbora.core.run_graph import RunGraph
 from arbora.security.operation_result import OpError
 
 
@@ -254,6 +256,40 @@ def _require_fit(owner: Any, base: Any, config: Any, steps: int) -> None:
     if steps > most:
         detail = f"the plan has {steps} steps, and the operator allows {most}"
         raise owner.end(RunEnded(RunEnd.PLAN_TOO_LONG, detail=detail))
+
+
+def _admitting_host(request: Any, owner: Any, current: Callable[[Any], Any]) -> Any:
+    """The host that admits the plan of ``owner``; only the live scope of the run has one."""
+    if current(request) is not owner or owner is None:
+        raise OperationRefused("UNAVAILABLE", {"capability": "task_plan"})
+    host = owner.hosted_invocation
+    if host.task_plan_config is None:
+        raise OperationRefused("UNAVAILABLE", {"capability": "task_plan"})
+    return host
+
+
+async def admitted_graph_plan(
+    request: Any,
+    base: Any,
+    owner: Any,
+    graph: RunGraph,
+    *,
+    current_native_run: Callable[[Any], Any],
+) -> Any:
+    """The plan of a run whose graph is fixed: the engine admits it, and no model plans."""
+    _au, eg = _contracts()
+    host = _admitting_host(request, owner, current_native_run)
+    config = host.task_plan_config
+    caller = caller_from_session(owner.session, credential_kind="session")
+    await admit(host, caller, "agents.run")
+    _require_fit(owner, base, config, len(graph.steps))
+    proposal = proposal_of_graph(graph)
+    plan = await host.evaluate_task_plan(caller, f"task-plan:{owner.run_id}", proposal)
+    bounded = {**proposal, **config.engine_bounds(len(graph.steps))}
+    canonical = await _publish(host, caller, owner, plan, bounded, eg)
+    current_native_run(request)
+    await admit(host, caller, "agents.run")
+    return plan_of_graph(base, graph, canonical)
 
 
 async def admitted_run_plan(
