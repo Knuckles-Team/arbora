@@ -170,7 +170,14 @@ class _Client:
     async def read_text_file(self, session_id, path, **kwargs):
         target = Path(path)
         assert target.is_absolute() and target.is_relative_to(self.root)
-        return schema.ReadTextFileResponse(content=target.read_text())
+        return schema.ReadTextFileResponse(content=text_or_not_found(target))
+
+
+def text_or_not_found(target: Path) -> str:
+    try:
+        return target.read_text()
+    except FileNotFoundError:
+        raise acp.RequestError.resource_not_found(str(target)) from None
 
 
 class _HttpTransport(asyncio.Transport):

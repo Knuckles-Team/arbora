@@ -23,7 +23,20 @@ class ClientCapability(StrEnum):
     TERMINAL_OUTPUT = "terminal/output"
     TERMINAL_WAIT_FOR_EXIT = "terminal/wait_for_exit"
     TERMINAL_KILL = "terminal/kill"
+    TERMINAL_RELEASE = "terminal/release"
+    LIST_FILES = "fs/list_files"
+    SEARCH_FILES = "fs/search_files"
     REQUEST_PERMISSION = "session/request_permission"
+
+
+#: Steps that change nothing; the client still keeps them inside its folder.
+READS = frozenset(
+    {
+        ClientCapability.READ_TEXT_FILE,
+        ClientCapability.LIST_FILES,
+        ClientCapability.SEARCH_FILES,
+    }
+)
 
 
 def _validate_root(root: str) -> None:
@@ -108,6 +121,27 @@ class CodingSessionAdmission:
             raise AcpRefusal(AcpRefusalReason.UNTRUSTED_ROOT)
         return CodingSessionAdmitted(snapshot, request)
 
+    def _checked(
+        self,
+        session: CodingSessionAdmitted,
+        method: str,
+        *,
+        client_connected: bool,
+        chat_adapter_available: bool,
+        now: datetime | None,
+    ) -> tuple[AcpSessionSnapshot, ClientCapability]:
+        """The live session and the declared step, or the typed reason for a refusal."""
+        snapshot = self._sessions.check_message(
+            session.snapshot, chat_adapter_available=chat_adapter_available, now=now
+        )
+        if session.request.workspace_root not in self._trusted_roots:
+            raise AcpRefusal(AcpRefusalReason.UNTRUSTED_ROOT)
+        if not client_connected:
+            raise AcpRefusal(AcpRefusalReason.CLIENT_DISCONNECTED)
+        if method not in session.request.client_capabilities:
+            raise AcpRefusal(AcpRefusalReason.CAPABILITY_NOT_DECLARED)
+        return snapshot, ClientCapability(method)
+
     def check_capability(
         self,
         session: CodingSessionAdmitted,
@@ -118,18 +152,14 @@ class CodingSessionAdmission:
         now: datetime | None = None,
     ) -> CodingSessionAdmitted:
         """Check a declared read; no caller-supplied grant can enable effects."""
-        snapshot = self._sessions.check_message(
-            session.snapshot,
+        snapshot, capability = self._checked(
+            session,
+            method,
+            client_connected=client_connected,
             chat_adapter_available=chat_adapter_available,
             now=now,
         )
-        if session.request.workspace_root not in self._trusted_roots:
-            raise AcpRefusal(AcpRefusalReason.UNTRUSTED_ROOT)
-        if not client_connected:
-            raise AcpRefusal(AcpRefusalReason.CLIENT_DISCONNECTED)
-        if method not in session.request.client_capabilities:
-            raise AcpRefusal(AcpRefusalReason.CAPABILITY_NOT_DECLARED)
-        if method != ClientCapability.READ_TEXT_FILE:
+        if capability not in READS:
             raise AcpRefusal(AcpRefusalReason.PERMISSION_REQUIRED)
         return replace(session, snapshot=snapshot)
 
@@ -140,42 +170,42 @@ class CodingSessionAdmission:
         *,
         client_connected: bool,
         chat_adapter_available: bool,
+        can_stand: bool = True,
         permission_answer: str | None = None,
         now: datetime | None = None,
     ) -> EffectDecision:
-        """Apply one client answer for an admitted capability without forwarding it."""
-        snapshot = self._sessions.check_message(
-            session.snapshot, chat_adapter_available=chat_adapter_available, now=now
+        """Apply one client answer for an admitted capability without forwarding it.
+
+        ``can_stand`` says whether a yes for the whole session can cover this effect.
+        Only a plain edit can; a command never does.
+        """
+        snapshot, capability = self._checked(
+            session,
+            method,
+            client_connected=client_connected,
+            chat_adapter_available=chat_adapter_available,
+            now=now,
         )
-        if session.request.workspace_root not in self._trusted_roots:
-            raise AcpRefusal(AcpRefusalReason.UNTRUSTED_ROOT)
-        if not client_connected:
-            raise AcpRefusal(AcpRefusalReason.CLIENT_DISCONNECTED)
-        try:
-            capability = ClientCapability(method)
-        except ValueError:
-            raise AcpRefusal(AcpRefusalReason.CAPABILITY_NOT_DECLARED) from None
-        if capability not in session.request.client_capabilities:
-            raise AcpRefusal(AcpRefusalReason.CAPABILITY_NOT_DECLARED)
-        if capability is ClientCapability.READ_TEXT_FILE:
+        if capability in READS:
             return EffectDecision("granted")
+        if not can_stand or capability is not ClientCapability.WRITE_TEXT_FILE:
+            return _ONCE.get(permission_answer, _NO_YES)
         key = (snapshot.principal, snapshot.admitted_at, session.request.workspace_root)
-        if capability in self._standing_grants.get(key, set()):
+        granted = self._standing_grants.setdefault(key, set())
+        if capability in granted:
             return EffectDecision("standing")
-        if permission_answer is None:
-            return EffectDecision(
-                "permission_required", AcpRefusalReason.PERMISSION_REQUIRED
-            )
-        if permission_answer == "allow_once":
-            return EffectDecision("granted")
         if permission_answer == "allow_always":
-            self._standing_grants.setdefault(key, set()).add(capability)
+            granted.add(capability)
             return EffectDecision("granted")
-        if permission_answer == "reject":
-            return EffectDecision("denied", AcpRefusalReason.PERMISSION_DENIED)
-        return EffectDecision(
-            "permission_required", AcpRefusalReason.PERMISSION_REQUIRED
-        )
+        return _ONCE.get(permission_answer, _NO_YES)
+
+
+#: What an answer means for this one effect; every other answer is no yes.
+_ONCE: dict[str | None, EffectDecision] = {
+    "allow_once": EffectDecision("granted"),
+    "reject": EffectDecision("denied", AcpRefusalReason.PERMISSION_DENIED),
+}
+_NO_YES = EffectDecision("permission_required", AcpRefusalReason.PERMISSION_REQUIRED)
 
 
 def trusted_roots_from_config() -> frozenset[str]:

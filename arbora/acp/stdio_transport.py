@@ -7,6 +7,8 @@ from typing import TYPE_CHECKING
 
 import acp
 
+from .limits import AcpLimits
+
 if TYPE_CHECKING:
     from .adapter import HostedACPAgent
 
@@ -37,16 +39,17 @@ class _BoundedReader(asyncio.StreamReader):
 
 async def serve(agent: HostedACPAgent) -> None:
     """No RPC reimplementation, listeners, unlimited frames or retained replay."""
-    reader, writer = await acp.stdio_streams(limit=65536)
-    bounded = _BoundedReader(reader, 65536, 512)
+    limits = AcpLimits.from_config()
+    reader, writer = await acp.stdio_streams(limit=limits.frame_bytes)
+    bounded = _BoundedReader(reader, limits.frame_bytes, limits.messages)
     try:
-        async with asyncio.timeout(3600):
+        async with asyncio.timeout(limits.session_seconds):
             await acp.run_agent(
                 agent,
                 use_unstable_protocol=True,  # Pinned session/close only; others refuse.
                 input_stream=writer,
                 output_stream=bounded,
-                receive_timeout=300,
+                receive_timeout=limits.session_idle_seconds,
             )
     finally:
         try:

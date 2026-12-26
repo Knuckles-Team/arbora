@@ -10,7 +10,8 @@ import acp
 import pytest
 from meristem.host_ports import ClientCapabilityRefused
 
-from arbora.acp.adapter import HostedACPAgent, _EffectTransport, _refusal_error
+from arbora.acp.adapter import HostedACPAgent, _refusal_error
+from arbora.acp.client_transport import ClientTransport
 from arbora.acp.coding_session import (
     ClientCapability,
     CodingSessionAdmission,
@@ -119,7 +120,7 @@ def test_each_reason_is_typed_and_forwards_nothing() -> None:
         agent = _agent(declared)
         client = _Forwarded(answer)
         agent._client = client
-        transport = _EffectTransport(agent, "s")
+        transport = ClientTransport(agent, "s")
         with pytest.raises(ClientCapabilityRefused) as denied:
             asyncio.run(
                 transport.call(
@@ -134,6 +135,6 @@ def test_each_reason_is_typed_and_forwards_nothing() -> None:
     client = _Forwarded()
     agent._client = client
     with pytest.raises(ClientCapabilityRefused):
-        asyncio.run(_EffectTransport(agent, "s").call("terminal/create", {}))
+        asyncio.run(ClientTransport(agent, "s").call("terminal/create", {}))
     assert client.calls == []
     assert isinstance(_refusal_error(AcpRefusalReason.UNTRUSTED_ROOT), acp.RequestError)

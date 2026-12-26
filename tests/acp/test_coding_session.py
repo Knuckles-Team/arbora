@@ -16,6 +16,7 @@ from arbora.acp import (
     PrincipalContext,
     WorkspaceGrant,
 )
+from arbora.acp.coding_session import READS
 
 ROOT = "/workspace/project"
 NOW = datetime(2026, 10, 17, tzinfo=UTC)
@@ -112,7 +113,7 @@ def test_read_reuses_session_binding_and_updates_only_activity() -> None:
 
 @pytest.mark.parametrize(
     "method",
-    [c.value for c in ClientCapability if c != ClientCapability.READ_TEXT_FILE],
+    [c.value for c in ClientCapability if c not in READS],
 )
 def test_effects_and_permission_method_cannot_self_authorize(method: str) -> None:
     policy = admission()

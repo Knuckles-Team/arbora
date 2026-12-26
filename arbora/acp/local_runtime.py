@@ -5,11 +5,11 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
-import math
 import sys
 from dataclasses import replace
-from datetime import timedelta
 from typing import Any
+
+from .limits import AcpLimits
 
 logger = logging.getLogger(__name__)
 
@@ -34,14 +34,23 @@ def parser() -> argparse.ArgumentParser:
         required=True,
         help="Exact absolute POSIX client workspace root",
     )
-    result.add_argument("--request-limit", type=int, default=16)
-    result.add_argument("--timeout-seconds", type=float, default=120.0)
     result.add_argument(
-        "--client-reads",
-        action="store_true",
-        help="Enable declared client reads; no local filesystem tools",
+        "--request-limit",
+        type=int,
+        help="Model requests of one turn; the setting ACP_RUN_REQUESTS otherwise",
+    )
+    result.add_argument(
+        "--timeout-seconds",
+        type=float,
+        help="Working time of one turn; the setting ACP_RUN_SECONDS otherwise",
     )
     return result
+
+
+def _run_limits(args: argparse.Namespace, limits: AcpLimits) -> AcpLimits:
+    """The settings, and what the command line says about one turn instead."""
+    said = {"run_requests": args.request_limit, "run_seconds": args.timeout_seconds}
+    return replace(limits, **{k: v for k, v in said.items() if v is not None})
 
 
 def compose_local(args: argparse.Namespace) -> Any:
@@ -57,11 +66,19 @@ def compose_local(args: argparse.Namespace) -> Any:
     from arbora.security.system_session import mint_local_process_session
 
     from .adapter import HostedACPAgent
+    from .folder_instructions import folder_instructions
+    from .limits import QUESTION_ROOM, show_thinking
     from .local_history import LocalConversationHistory
-    from .session_policy import AcpSessionPolicy, PrincipalContext
+    from .session_policy import PrincipalContext
 
+    limits = _run_limits(args, AcpLimits.from_config())
     session = mint_local_process_session()
-    history = LocalConversationHistory(args.model)
+    history = LocalConversationHistory(
+        args.model,
+        max_sessions=limits.sessions,
+        max_turns=limits.history_turns,
+        max_bytes=limits.history_bytes,
+    )
 
     def principal() -> PrincipalContext:
         nonlocal session
@@ -76,28 +93,34 @@ def compose_local(args: argparse.Namespace) -> Any:
         selected = default_run_plan(value, {})
         return replace(
             selected,
+            instructions=folder_instructions(args.workspace_root),
             budget=replace(
                 selected.budget,
-                request_limit=args.request_limit,
-                timeout_seconds=args.timeout_seconds,
+                request_limit=limits.run_requests,
+                timeout_seconds=limits.run_seconds,
             ),
             harness=replace(
                 selected.harness,
-                client_tools=("read_file",) if args.client_reads else (),
+                client_tools=agent.client_tools,
+                client_tool_limits=limits.tools,
             ),
         )
 
     history.bind_ports(HostPorts(decide=plan, run_history=history.read))
-    return HostedACPAgent(
+    agent = HostedACPAgent(
         principal,
-        policy=AcpSessionPolicy(timedelta(minutes=5), timedelta(hours=1)),
+        policy=limits.policy,
         trusted_roots=frozenset({args.workspace_root}),
         request_factory=history.request,
         completed=history.complete,
         closed=history.close,
-        max_prompt_bytes=16384,
-        max_output_bytes=65536,
+        max_sessions=limits.sessions,
+        max_prompt_bytes=limits.prompt_bytes,
+        max_output_bytes=limits.turn_bytes,
+        max_question_bytes=max(limits.frame_bytes - QUESTION_ROOM, 1),
+        show_thinking=show_thinking,
     )
+    return agent
 
 
 def _validate_arguments(
@@ -111,12 +134,10 @@ def _validate_arguments(
         arguments.error("--model must be an explicit provider:model")
     if not args.workspace_root.startswith("/") or "\\" in args.workspace_root:
         arguments.error("this local profile requires an absolute POSIX workspace root")
-    if (
-        args.request_limit < 1
-        or not math.isfinite(args.timeout_seconds)
-        or args.timeout_seconds <= 0
-    ):
-        arguments.error("run limits must be positive and finite")
+    try:
+        _run_limits(args, AcpLimits.from_config())
+    except ValueError as refusal:
+        arguments.error(str(refusal))
 
 
 def main(argv: list[str] | None = None) -> int:
