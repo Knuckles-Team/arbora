@@ -186,7 +186,6 @@ class PolicySourceBindParams(_common.Params):
     source_revision: str = Field(min_length=1, max_length=128)
     source_digest: str
     policy_iri: str = Field(min_length=1, max_length=512)
-    approver: str = Field(min_length=1, max_length=256)
     component_version: str = Field(min_length=1, max_length=128)
 
     _source = field_validator("source_digest")(_digest)
@@ -297,9 +296,13 @@ async def handle_policy_change(
 async def handle_policy_source_bind(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
-    """Bind a reviewed source file to the active policy; engine refusals pass through."""
+    """Bind a reviewed source file to the active policy; engine refusals pass through.
+
+    Who approves it is the verified caller, and no parameter can name somebody else.
+    """
+    request = {**params, "approver": str(context.caller.principal)}
     answer = await engine_send(
-        context, "PolicySourceBind", {"request": dict(params)}, idempotent=True
+        context, "PolicySourceBind", {"request": request}, idempotent=True
     )
     return {"binding": dict(answer) if isinstance(answer, Mapping) else {}}
 

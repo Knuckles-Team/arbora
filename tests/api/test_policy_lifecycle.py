@@ -261,7 +261,6 @@ BIND = {
     "source_revision": "abcdef1234",
     "source_digest": D,
     "policy_iri": "urn:policy:org",
-    "approver": "alice",
     "component_version": "1",
 }
 
@@ -276,7 +275,10 @@ async def test_bind_sends_receipt_fields_and_stale_review_leaves_policy_unchange
     answer = await policy.handle_policy_source_bind(
         context(client, monkeypatch), BIND, OPS["policy.source.bind"]
     )
-    assert client.sent[0][1] == {"request": BIND}
+    # The approver is who signed in; a name in the request has no field to stand in.
+    assert client.sent[0][1] == {"request": {**BIND, "approver": "alice"}}
+    with pytest.raises(ValidationError):
+        policy.PolicySourceBindParams(**{**BIND, "approver": "bob"})
     assert answer["binding"]["bound_at_ms"] == 5
     for code in (
         "POLICY_SOURCE_DIGEST_MISMATCH",
