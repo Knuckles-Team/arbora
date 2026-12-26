@@ -13,7 +13,7 @@ the call starts gets no more than the run around it has.
 from __future__ import annotations
 
 import logging
-from collections.abc import AsyncIterator, Iterator, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import replace
 from typing import Any
@@ -25,9 +25,10 @@ from arbora.api.invoke.plan import bind_plan
 from arbora.api.registry import Effect
 from arbora.core.bypass_answers import note_approval
 from arbora.core.claims import freeze_claims
+from arbora.security.operation_result import OpError
 from arbora.security.run_rights import for_the_starter, in_the_run_again
 
-__all__ = ["ApprovalNotRead", "as_the_run", "carried_out"]
+__all__ = ["ApprovalNotRead", "as_the_run", "carried_out", "sent_as_approved"]
 
 logger = logging.getLogger(__name__)
 
@@ -86,6 +87,17 @@ async def carried_out(call: Any) -> AsyncIterator[Any]:
     with for_the_starter(call.caller.session) as session:
         caller = replace(call.caller, session=session, engine_claims=_claims(session))
         yield replace(call, caller=caller)
+
+
+async def sent_as_approved(
+    call: Any, send: Callable[[Any, str], Awaitable[Any]], audit_ref: str
+) -> Any:
+    """``send`` the call, for the starter of the run when a person approved it."""
+    try:
+        async with carried_out(call) as sent:
+            return await send(sent, audit_ref)
+    except ApprovalNotRead as unread:
+        return OpError("UNAVAILABLE", {"reason": unread.reason})
 
 
 def _of_the_run(caller: Any, session: Any) -> Any:

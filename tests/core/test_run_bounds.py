@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from typing import Any
 
@@ -12,8 +13,14 @@ from arbora.a2a.run_worker import _TEXT
 from arbora.agent_runs import decide_run
 from arbora.api.errors import _DETAIL_PROJECTORS, ArboraErrorCode
 from arbora.api.invoke.pipeline import OperationRefused
-from arbora.api.ops.plan_execution import _require_steps
-from arbora.core.run_bounds import NO_BOUND, RunBounds, lower
+from arbora.api.ops.plan_execution import _require_steps, run_plan_for
+from arbora.core.run_bounds import (
+    NO_BOUND,
+    ProgramLimits,
+    RunBounds,
+    lower,
+    within_bounds,
+)
 from arbora.core.run_end import RunEnd
 from arbora.core.settings import ArboraConfig, RuntimeConfig
 
@@ -111,3 +118,34 @@ def test_the_person_reads_which_bound_can_be_raised(end: RunEnd, field: str) -> 
 
 def test_the_lowest_limit_that_is_set_counts() -> None:
     assert (lower(None, 3, 2), lower(None)) == (2, None)
+
+
+@pytest.mark.spec("ARBORA-PTE-R004.1")
+@pytest.mark.parametrize("way", ["a run", "a plan"])
+def test_each_bound_of_a_program_comes_from_the_operator(
+    monkeypatch: pytest.MonkeyPatch, way: str
+) -> None:
+    limits = {
+        "seconds": 3.5,
+        "memory_mb": 32,
+        "calls": 41,
+        "changes": 4,
+        "run_reads": 42,
+        "run_changes": 43,
+        "printed_chars": 44,
+        "faults": 5,
+        "layers": ["filter"],
+    }
+    # A bound that is added later has to be set here too.
+    assert limits.keys() == ProgramLimits.model_fields.keys()
+    config = _config(monkeypatch, program=limits)
+    if way == "a run":
+        plan = _decided(config)
+    else:
+        task = {"task_id": "a", "prompt": "a question", "depends_on": []}
+        plan = {"tasks": [task], "output_task_id": "a", "plan_digest": "d"}
+        plan |= {"max_concurrency": 1, "max_steps": 1}
+        plan = within_bounds(run_plan_for(plan, "m"), config)
+    program = dataclasses.asdict(plan.harness.program)
+    assert program.pop("memory_bytes") == 32 * 1024 * 1024
+    assert program | {"memory_mb": 32} == limits | {"layers": ("filter",)}

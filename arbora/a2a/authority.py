@@ -699,12 +699,8 @@ class WorkItemA2AAuthority:
 
         from .run_delegation import (
             DELEGATION_KEY,
-            carried_scopes,
-            granted_scopes,
-            needed_scopes,
-            offered_tool_scopes,
             owner_ref_of,
-            passed_on,
+            passed_on_rights,
             run_delegation_id,
         )
         from .run_session import run_ends_at
@@ -715,21 +711,15 @@ class WorkItemA2AAuthority:
         principal = await self.principals.resolve(session)
         if existing is None:
             self.run_limit.admit(session, principal, step=step)
-            giver = passed_on(session)
             await self.delegations.record(
                 tenant=session.tenant,
                 principal=principal,
                 task_id=task_id,
                 run_id=task_id,
-                # Scopes, never operation ids: what a run needs and the scopes of its
-                # tools that the token carries. The engine bounds them by the user's role.
-                operations=needed_scopes(giver),
                 ends_at=run_ends_at(
                     session, now=self.clock(), seconds=self.runs.seconds
                 ),
-                optional=offered_tool_scopes(giver, tools),
-                carried=carried_scopes(giver),
-                within=granted_scopes(giver),
+                **passed_on_rights(session, tools),
                 agent=agent,
                 acting_as=acting_context(session, principal),
             )

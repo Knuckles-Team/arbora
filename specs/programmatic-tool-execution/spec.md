@@ -65,6 +65,7 @@ As a platform owner, I need each run bounded in time, calls, output size and mem
 - **FR-010**: An operator can compare one composed run with the same calls made one by one, for tokens and latency. Rows: `ARBORA-PTE-R010`.
 - **FR-011**: The saving of programs is measured on the same tasks against one request for each call, in the test tool only. Rows: `ARBORA-PTE-R011`.
 - **FR-012**: Each connector tool is a function with names and types, made from the live catalogue. Rows: `ARBORA-PTE-R012`.
+- **FR-013**: Arbora offers, stores and withdraws programs that worked. Rows: `ARBORA-PTE-R013`.
 
 ## Success Criteria
 
@@ -123,3 +124,4 @@ Non-goals: durable engine-backed receipts and replay, per-tenant concurrent-run 
 | FR-010 | `ARBORA-PTE-R010` | plan.md Phase 1 | T-010 |  |
 | FR-011 | `ARBORA-PTE-R011` | plan.md Phase 1 | T-011 |  |
 | FR-012 | `ARBORA-PTE-R012` | plan.md Phase 1 | T-012 |  |
+| FR-013 | `ARBORA-PTE-R013` | plan.md Phase 1 | T-013 |  |

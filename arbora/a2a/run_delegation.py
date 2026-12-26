@@ -348,6 +348,37 @@ def passed_on(session: Any) -> Any:
     return replace(session, scopes=session.run_operations)
 
 
+def passed_on_rights(session: Any, tools: Sequence[str]) -> dict[str, Any]:
+    """What the record of a run names, which ``session`` starts with ``tools``.
+
+    Scopes, never operation ids: what a run needs and the scopes of its tools that the
+    token carries. The engine bounds them by the role of the person.
+    """
+    giver = passed_on(session)
+    return {
+        "operations": needed_scopes(giver),
+        "optional": offered_tool_scopes(giver, tools),
+        "carried": carried_scopes(giver),
+        "within": granted_scopes(giver),
+    }
+
+
+async def delegation_of_work(
+    read: DelegationStateReader | None, session: Any, task_id: str
+) -> ResolvedRunDelegation | None:
+    """The delegation of the admission, or refuse.
+
+    There is none where nobody signs in, nor with an engine that takes none in a request of
+    the person.
+    """
+    from arbora.pin_lag.medulla import own_delegation_served
+    from arbora.security.anonymous import admitted_actor
+
+    if not own_delegation_served() or admitted_actor(session.actor):
+        return None
+    return await delegation_of_start(read, tenant=str(session.tenant), task_id=task_id)
+
+
 def carried_scopes(session: Any) -> tuple[str, ...]:
     """The single rights of the starter that a run carries (ARBORA-A2A-R001.2.2.5)."""
     from arbora.pin_lag.medulla import own_delegation_served

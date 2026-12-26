@@ -25,7 +25,7 @@ from arbora.api.invoke.action_class import (
 )
 from arbora.api.invoke.admission_events import mark_admitted, observed
 from arbora.api.invoke.agent_ref import bind_agent_ref
-from arbora.api.invoke.approved_work import ApprovalNotRead, as_the_run, carried_out
+from arbora.api.invoke.approved_work import as_the_run, sent_as_approved
 from arbora.api.invoke.attempts import by_another_attempt, used_in_time
 from arbora.api.invoke.attended import (
     attended_refusal,
@@ -1182,15 +1182,6 @@ async def _give_back(call: _Call, reservation: EffectReservation | None) -> None
         _logger.warning("the entry of %s stays taken", call.op.id, exc_info=True)
 
 
-async def _sent(call: _Call, audit_ref: str) -> OpResult | OpError:
-    """Dispatch the call, for the starter of the run when a person approved it."""
-    try:
-        async with carried_out(call) as sent:
-            return await _dispatch_outcome(sent, audit_ref)
-    except ApprovalNotRead as unread:
-        return OpError("UNAVAILABLE", {"reason": unread.reason})
-
-
 async def _execute(
     call: _Call, audit_ref: str, reservation: EffectReservation | None
 ) -> OpResult | OpError:
@@ -1201,7 +1192,7 @@ async def _execute(
     if effect is not None:
         return await _not_begun(call, audit_ref, reservation, effect)
     try:
-        result = await _sent(call, audit_ref)
+        result = await sent_as_approved(call, _dispatch_outcome, audit_ref)
     except asyncio.CancelledError:
         indeterminate = OpError("INDETERMINATE", {"audit_ref": audit_ref})
         await _record(call, audit_ref, reservation, indeterminate)

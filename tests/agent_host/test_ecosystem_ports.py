@@ -6,8 +6,9 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from meristem.host_ports import PartRefused
 
-from arbora.agent_host.ecosystem_ports import LookupFailed, look_port, typed_tools
+from arbora.agent_host.ecosystem_ports import look_port, typed_tools
 
 pytestmark = pytest.mark.spec("ARBORA-FLEET-R170.3")
 
@@ -97,5 +98,5 @@ async def test_only_an_agent_with_act_gets_the_tools_of_connectors() -> None:
 
 async def test_a_refused_look_says_so_instead_of_nothing_found() -> None:
     refused = {"outcome": "refused", "refusal_code": "SCOPE_REQUIRED"}
-    with pytest.raises(LookupFailed, match="SCOPE_REQUIRED"):
+    with pytest.raises(PartRefused, match="SCOPE_REQUIRED"):
         await _port(refused, {"act"})(SimpleNamespace(task="hello"))

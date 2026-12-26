@@ -98,7 +98,7 @@ class EcosystemGuide:
         waiting: list[str] = []
         try:
             servers, waiting = await self._servers(context)
-        except Exception as fault:  # noqa: BLE001 - said in the brief instead of a shorter list
+        except Exception as fault:  # said in the brief instead of a shorter list
             logger.info("the brief has no list of connectors", exc_info=True)
             missing["connectors"] = _reason(fault)
         declarations = context.services.get("fleet_declarations")
@@ -118,7 +118,7 @@ class EcosystemGuide:
         async def asked(part: str, answer: Awaitable[Any], nothing: Any) -> Any:
             try:
                 return await answer
-            except Exception as fault:  # noqa: BLE001 - named in the look, the rest stands
+            except Exception as fault:  # named in the look, the rest stands
                 logger.info("the look has no %s", part, exc_info=True)
                 missing[part] = _reason(fault)
                 return nothing

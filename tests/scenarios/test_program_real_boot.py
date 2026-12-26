@@ -15,6 +15,7 @@ from typing import Any, ClassVar
 import pytest
 
 from arbora.api.http.routes import MAX_BODY_BYTES
+from tests import program_calls
 from tests.scenarios import test_agent_graph_real_boot as five
 from tests.scenarios import test_template_start_real_boot as template
 from tests.scenarios import test_tree_budget_real_boot as budgets
@@ -56,8 +57,7 @@ class _Model(five._Model):
     def _reads(self, answers: list[str]) -> dict[str, Any]:
         if answers:
             return {"role": "assistant", "content": answers[-1].split()[-1]}
-        where = json.dumps({"start": len(_TEXT) - 100})
-        function = {"name": "read_input", "arguments": where}
+        function = program_calls.function("read_input", {"start": len(_TEXT) - 100})
         call = {"id": "call-read", "type": "function", "function": function}
         return {"role": "assistant", "content": None, "tool_calls": [call]}
 

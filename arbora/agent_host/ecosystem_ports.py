@@ -7,7 +7,6 @@ the session of the run, so a run is told exactly what every other door would be 
 from __future__ import annotations
 
 import hashlib
-import logging
 import re
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from functools import partial
@@ -16,12 +15,11 @@ from typing import Any
 from meristem.host_ports import EcosystemBrief, EcosystemLook
 
 from arbora.api.domain.agent_host.host_port_adapters import RunCall
+from arbora.api.domain.agent_host.missing_part import missing_part
 from arbora.api.ops.ecosystem_guide import BRIEF_OP, LOOKUP_OP
 from arbora.ecosystem.look import Look, rendered
 
 __all__ = ["brief_port", "look_port", "typed_tools"]
-
-logger = logging.getLogger(__name__)
 
 #: ``call(run id, verb, arguments)``: one governed intent call of a run.
 IntentCall = Callable[[str, str, dict[str, Any]], Awaitable[Any]]
@@ -29,18 +27,12 @@ _MOST_WORDS = 16_384
 _NOT_IN_A_NAME = re.compile(r"[^a-zA-Z0-9_-]+")
 
 
-class LookupFailed(RuntimeError):
-    """The served operation refused; the harness names it to the model and goes on."""
-
-
 async def _read(
     call: RunCall, run: str, op_id: str, params: Mapping[str, Any]
 ) -> dict[str, Any]:
     answer = await call(op_id, params, run)
     if answer.get("outcome") != "answered":
-        code = str(answer.get("refusal_code") or "refused")
-        logger.warning("%s refused a run: %s %s", op_id, code, answer.get("payload"))
-        raise LookupFailed(code)
+        raise missing_part(op_id, answer.get("refusal_code"))
     return dict(answer["payload"]["value"])
 
 

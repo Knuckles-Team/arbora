@@ -18,7 +18,7 @@ from typing import Any
 
 import pytest
 from meristem.graph import default_run_plan
-from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolReturnPart
+from pydantic_ai.messages import ModelResponse, TextPart, ToolReturnPart
 from pydantic_ai.models.function import FunctionModel
 
 from arbora.access.action_policy import ActionPolicies
@@ -50,6 +50,7 @@ from arbora.security import request_identity
 from arbora.security.actor_context import use_actor
 from arbora.security.key_cache import JwksCache
 from arbora.security.session import use_session
+from tests import program_calls
 from tests._checked_agent import checked_agent
 from tests._support import FixedEngineHandles
 from tests.browser_control.test_browser_control_service import _setup
@@ -201,7 +202,7 @@ class _Model:
         ):
             return ModelResponse(
                 parts=[
-                    ToolCallPart(
+                    program_calls.part(
                         "act",
                         {
                             "op": "browser.request_call",

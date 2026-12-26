@@ -63,6 +63,9 @@ the durable database, a connector implementation, or the browser UI.
 - Host Overstory and coordinate terminal, desktop, messaging, and attended
   browser capabilities.
 - Generate deployment configuration and report live readiness through `/health`.
+- Runs of agents that work with programs: the model writes a short program, and it calls
+  the tools under the rights and approvals of the person. Arbora does not store and offer
+  such programs for later runs yet.
 
 ## Documentation
 

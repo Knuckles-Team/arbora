@@ -247,3 +247,8 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
   - Outcome: The answer must come from the asked source, or name the declared way and its loss.
   - Refusal triggers: ALTERNATIVE_NOT_DECLARED, ALTERNATIVE_NOT_ALLOWED.
   - Accept: `pytest tests/agent_runs/test_declared_ways.py -q`.
+- [x] T9758 [US1] ARBORA-A2A-R051.1 A port of arbora says why a part is missing.
+  - Files: `arbora/api/error_kinds.py`, `arbora/api/domain/agent_host/missing_part.py`, `arbora/agent_host/declared_ways.py`.
+  - Outcome: The run must go on only without a part that could not be read.
+  - Refusal triggers: PART_UNAVAILABLE, PART_REFUSED, OUTCOME_UNKNOWN.
+  - Accept: `pytest tests/agent_host/test_missing_parts.py -q`.

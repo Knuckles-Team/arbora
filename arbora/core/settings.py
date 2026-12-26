@@ -161,7 +161,7 @@ class ArboraConfig(BaseModel):
     run_bounds: dict[str, Any] = Field(
         default_factory=dict,
         alias="ARBORA_RUN_BOUNDS",
-        description="What each run may use, as JSON: ``requests`` (default 50), ``tokens``, ``tool_calls``, ``seconds`` of work (default 600), ``open_seconds`` from its start to its end, ``steps`` of a plan, and ``ready_tries`` (default 20) and ``ready_seconds`` (default 60) for a call to a connector that is not ready yet. ``null``, or a field that is missing and has no default, means no bound.",
+        description="What each run may use, as JSON: ``requests`` (default 50), ``tokens``, ``tool_calls``, ``seconds`` of work (default 600), ``open_seconds`` from its start to its end, ``steps`` of a plan, and ``ready_tries`` (default 20) and ``ready_seconds`` (default 60) for a call to a connector that is not ready yet. ``program`` is an object with what one program of a run may use: ``seconds`` (30), ``memory_mb`` (128), ``calls`` (1000), ``changes`` before a person is asked (20), ``run_reads`` and ``run_changes`` of all programs of the run (1000 each), ``printed_chars`` (4000), ``faults`` one after the other (10), and the ``layers`` of its process that must be there. ``null``, or a field that is missing and has no default, means no bound.",
     )
 
     @field_validator("run_bounds")

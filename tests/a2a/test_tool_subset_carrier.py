@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import pytest
+from meristem.graph.own_settings import own_harness
 from meristem.graph.state import RunBudget, RunRequest, StopRule
 
 from arbora import agent_runs
@@ -102,7 +103,6 @@ def test_the_released_harness_config_carries_the_subset() -> None:
     ``MERISTEM-HARNESS-CYCLE-R054``); arbora's own second layer is the door check proved
     in ``tests/api/test_tool_subset_door_served.py``.
     """
-    from meristem.graph.state import HarnessConfig
 
-    carried = with_tool_subset(Plan(HarnessConfig()), ("graph_query",))
+    carried = with_tool_subset(Plan(own_harness()), ("graph_query",))
     assert carried.harness.action_space == {"tool_subset": ["graph_query"]}

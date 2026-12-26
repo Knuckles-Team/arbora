@@ -14,15 +14,17 @@ import acp
 import httpx
 import pytest
 from acp import schema
-from meristem.graph import RunPlan, RunRequest
+from meristem.graph import RunRequest
+from meristem.graph.own_settings import own_plan
 from meristem.host_ports import HostPorts
-from pydantic_ai.models.function import DeltaToolCall, FunctionModel
+from pydantic_ai.models.function import FunctionModel
 from starlette.applications import Starlette
 
 from arbora.acp.adapter import HostedACPAgent
 from arbora.acp.http_transport import AcpHttpLimits, register_acp_routes
 from arbora.acp.session_policy import AcpSessionPolicy
 from arbora.core.settings import RuntimeConfig
+from tests import program_calls
 from tests.acp.test_http_transport import (
     _Client,
     _Server,
@@ -68,18 +70,15 @@ async def coding_server(tmp_path):
             yield "done"
         elif part.content == "write":
             yield {
-                0: DeltaToolCall(
-                    name="write_file",
-                    json_args='{"path":"out.txt","content":"written"}',
+                0: program_calls.delta(
+                    "write_file", {"path": "out.txt", "content": "written"}
                 )
             }
         else:
-            yield {
-                0: DeltaToolCall(name="read_file", json_args='{"path":"sample.txt"}')
-            }
+            yield {0: program_calls.delta("read_file", {"path": "sample.txt"})}
 
     def plan(request):
-        value = RunPlan(
+        value = own_plan(
             model=FunctionModel(stream_function=model), steps=(request.task,)
         )
         return replace(

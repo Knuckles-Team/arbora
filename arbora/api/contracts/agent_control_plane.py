@@ -138,7 +138,7 @@ def limit_in_words(error: str, failure_class: str = "") -> str | None:
 def _program_ports(slot: Any) -> Any:
     """The ports of a program, or ``None`` (the harness default) without a slot.
 
-    A program is no run. It gets the plan and the model of the host, and none of the
+    A program is no run. It gets the plan, the model and the workers of the host, and none of the
     ports that work in the name of a run, for example its checkpoints or decisions.
     """
     from meristem.host_ports import HostPorts
@@ -146,7 +146,12 @@ def _program_ports(slot: Any) -> Any:
     if slot is None:
         return None
     ports = slot.current()
-    return HostPorts(decide=ports.decide, models=ports.models)
+    return HostPorts(
+        decide=ports.decide,
+        models=ports.models,
+        alternatives=ports.alternatives,
+        program_workers=ports.program_workers,
+    )
 
 
 class AgentControlPlane:

@@ -14,12 +14,15 @@ from typing import Any, Protocol, runtime_checkable
 
 from arbora.api.capability_details import (
     capability_details,
+    comes_again,
     group_details,
     load_cap_details,
     matching_text,
+    near_details,
     rate_details,
     short_names,
     too_large_details,
+    verb_details,
 )
 from arbora.api.child_detail import fleet_detail as fleet_detail
 from arbora.api.error_texts import (
@@ -975,25 +978,15 @@ def _default_message(code: str, source: str, details: Mapping[str, Any]) -> str:
     )
 
 
-def _near_details(details: Mapping[str, Any]) -> dict[str, Any]:
-    """The names that exist, for one that does not (ARBORA-FLEET-R170.4)."""
-    near = short_names(details.get("nearest"))
-    return {} if near is None else {"nearest": near}
-
-
-def _verb_details(details: Mapping[str, Any]) -> dict[str, Any]:
-    return _texts(details, {"verb": re.compile(r"[a-z]{1,16}")})
-
-
 _DETAIL_PROJECTORS: Mapping[
     ArboraErrorCode, Callable[[Mapping[str, Any]], dict[str, Any]]
 ] = MappingProxyType(
     {
         ArboraErrorCode.INDETERMINATE: _indeterminate_details,
         ArboraErrorCode.INVALID_ARGUMENT: _argument_details,
-        ArboraErrorCode.UNKNOWN_OP: _near_details,
-        ArboraErrorCode.UNKNOWN_TOOL: _near_details,
-        ArboraErrorCode.VERB_MISMATCH: _verb_details,
+        ArboraErrorCode.UNKNOWN_OP: near_details,
+        ArboraErrorCode.UNKNOWN_TOOL: near_details,
+        ArboraErrorCode.VERB_MISMATCH: verb_details,
         ArboraErrorCode.RUN_LIMIT_EXCEEDED: _argument_details,
         ArboraErrorCode.RUN_LIMIT_NOT_ENFORCED: _argument_details,
         ArboraErrorCode.RUN_NOT_COMPLETED: run_end_details,
@@ -1497,7 +1490,7 @@ def to_envelope(
             "code": code,
             "source": source,
             "message": message,
-            "retryable": retryable,
+            "retryable": comes_again(details, retryable),
             "op": op,
             "request_id": request_id,
             "details": details,

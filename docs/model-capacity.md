@@ -78,6 +78,20 @@ for one plan and names them when a plan is larger.
 | `ready_seconds` | How long the run waits for one such call. Default 60. A fleet that takes longer to load needs more. |
 | `repeated_call_hint` | After how many equal calls with the equal answer the model is told so. Default 3; 0 is never. |
 | `repeated_call_end` | After how many equal calls with the equal answer the step ends as failed. Default 10; 0 is never. An agent that asks again until a long job is done needs more. |
+| `program` | What one program of the run may use, as an object. See below. |
+
+The model writes programs, and a program calls the tools. `program` has these fields:
+
+| Field | Meaning |
+|-------|---------|
+| `seconds` | Seconds in which one program works. Waiting for a tool or a person does not count. Default 30. |
+| `memory_mb` | Memory of one program in MiB. Default 128. |
+| `calls` | Tool calls of one program. Default 1000. |
+| `changes` | Changes of one program before a person is asked for more. Default 20. |
+| `run_reads`, `run_changes` | Reads and changes of all programs of the run together. Default 1000 each. |
+| `printed_chars` | Characters that the model reads of what a program printed. Default 4000. |
+| `faults` | Programs with a fault, one after the other, before the run ends. Default 10. |
+| `layers` | Layers of the process of a program that must be there. Without one of them no program runs. Default none. |
 
 `null` takes a default away. A run that meets a bound ends without a result. It names the
 bound and the field that an operator can raise. The finished steps of a plan can be read

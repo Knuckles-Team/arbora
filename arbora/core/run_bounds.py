@@ -9,14 +9,21 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from arbora.core.model_registry import longest_wait_seconds
 
 if TYPE_CHECKING:
     from arbora.core.settings import RuntimeConfig
 
-__all__ = ["NO_BOUND", "RunBounds", "configured", "lower", "within_bounds"]
+__all__ = [
+    "NO_BOUND",
+    "ProgramLimits",
+    "RunBounds",
+    "configured",
+    "lower",
+    "within_bounds",
+]
 
 #: A count that no run reaches, for a harness field that needs a number.
 NO_BOUND = 2**31 - 1
@@ -25,6 +32,36 @@ NO_BOUND = 2**31 - 1
 def lower(*limits: Any) -> Any:
     """The lowest limit that is set; ``None`` where none is."""
     return min((limit for limit in limits if limit is not None), default=None)
+
+
+class ProgramLimits(BaseModel):
+    """What one program of a run may use (ARBORA-PTE-R004).
+
+    The text of a model runs as a program, and its calls are the calls of the run.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+    #: Seconds in which the program works. Waiting for a tool or a person does not count.
+    seconds: float = Field(default=30.0, gt=0, allow_inf_nan=False)
+    memory_mb: int = Field(default=128, ge=16)
+    #: Calls of tools in one program, and after how many changes a person is asked for more.
+    calls: int = Field(default=1_000, ge=1)
+    changes: int = Field(default=20, ge=1)
+    #: Reads and changes of all programs of the run together.
+    run_reads: int = Field(default=1_000, ge=1)
+    run_changes: int = Field(default=1_000, ge=1)
+    #: Characters that the model reads of what a program printed.
+    printed_chars: int = Field(default=4_000, ge=1)
+    #: Programs with a fault, one after the other, before the run ends.
+    faults: int = Field(default=10, ge=1)
+    #: Layers of its process without which no program runs (ARBORA-PTE-R008).
+    layers: tuple[str, ...] = ()
+
+    @field_validator("layers", mode="before")
+    @classmethod
+    def _from_json(cls, value: Any) -> Any:
+        return tuple(value) if isinstance(value, list) else value
 
 
 class RunBounds(BaseModel):
@@ -53,6 +90,7 @@ class RunBounds(BaseModel):
     #: needs more.
     repeated_call_hint: int = Field(default=3, ge=0)
     repeated_call_end: int = Field(default=10, ge=0)
+    program: ProgramLimits = Field(default_factory=ProgramLimits)
 
 
 def configured(config: RuntimeConfig) -> RunBounds:
@@ -78,7 +116,25 @@ def within_bounds(plan: Any, config: RuntimeConfig) -> Any:
             plan.harness,
             repeated_call_hint=bounds.repeated_call_hint,
             repeated_call_end=bounds.repeated_call_end,
+            program=_program(bounds.program),
         ),
+    )
+
+
+def _program(limits: ProgramLimits) -> Any:
+    """Each bound of a program as the operator set it; the harness has none of its own."""
+    from meristem.harness.program_bounds import ProgramBounds
+
+    return ProgramBounds(
+        seconds=limits.seconds,
+        memory_bytes=limits.memory_mb * 1024 * 1024,
+        calls=limits.calls,
+        changes=limits.changes,
+        run_reads=limits.run_reads,
+        run_changes=limits.run_changes,
+        printed_chars=limits.printed_chars,
+        faults=limits.faults,
+        layers=limits.layers,
     )
 
 

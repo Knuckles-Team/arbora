@@ -559,10 +559,8 @@ class RunLifecycle:
             yield None, None
             return
         with works_in(own_session, session) as own:
-            yield (
-                own,
-                await self._claim_or_end(work_engine, own, item_id, run_id, **names),
-            )
+            claim = await self._claim_or_end(work_engine, own, item_id, run_id, **names)
+            yield own, claim
 
     async def _own_or_end(
         self,
@@ -570,54 +568,34 @@ class RunLifecycle:
         item_id: str,
         session: Any,
         run_id: str | None,
-        *,
-        task_id: str,
-        context_id: str,
+        **names: str,
     ) -> Any:
         """The session of a run that ``session`` started; ``None`` when the run ended.
 
         It ends when its delegation is not there: its requests would hold every right of
         the person (ARBORA-A2A-R001.2.2.5).
         """
+        from .run_delegation import delegation_of_work
         from .run_worker import RunWorkerRefused
 
-        now = self._get_clock()()
+        now, task_id = self._get_clock()(), names["task_id"]
         try:
             return working_session(
                 session,
                 run_id=run_id or task_id,
                 ends_at=run_ends_at(session, now=now, seconds=self.seconds),
                 rights_of=self._people.rights,
-                delegation=await self._delegation_of(session, task_id),
+                delegation=await delegation_of_work(
+                    self._get_standing_reader(), session, task_id
+                ),
             )
         except RunWorkerRefused as refused:
-            await self._end_unclaimed(
-                work_engine,
-                await self._worker_of_caller(
-                    work_engine, session, item_id, run_id or task_id
-                ),
-                item_id,
-                refused.reason,
-                task_id=task_id,
-                context_id=context_id,
+            worker = await self._worker_of_caller(
+                work_engine, session, item_id, run_id or task_id
             )
+            reason = refused.reason
+            await self._end_unclaimed(work_engine, worker, item_id, reason, **names)
             return None
-
-    async def _delegation_of(self, session: Any, task_id: str) -> Any:
-        """The delegation of the admission, or refuse.
-
-        There is none where nobody signs in, nor with an engine that takes none in a
-        request of the person.
-        """
-        from arbora.pin_lag.medulla import own_delegation_served
-        from arbora.security.anonymous import admitted_actor
-
-        from .run_delegation import delegation_of_start
-
-        if not own_delegation_served() or admitted_actor(session.actor):
-            return None
-        read, tenant = self._get_standing_reader(), str(session.tenant)
-        return await delegation_of_start(read, tenant=tenant, task_id=task_id)
 
     async def _worker_of_caller(
         self, work_engine: Any, session: Any, item_id: str, run_id: str, **person: str

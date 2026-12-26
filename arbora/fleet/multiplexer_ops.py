@@ -30,9 +30,9 @@ from arbora.fleet.person_questions import refuse_unanswered
 from arbora.fleet.pin_store import PinStore
 from arbora.fleet.release_proof import (
     as_declared_to,
-    asked_scopes,
     is_unread,
     known_facts,
+    may_know,
     release_fields,
 )
 from arbora.fleet.server_registry import record_refusal
@@ -162,12 +162,6 @@ def _tool_verb(item: CatalogItem | None) -> str:
         return "act"
     tokens = item.name.casefold().split("_")
     return "ask" if any(is_read_name(t) for t in tokens[:2]) else "act"
-
-
-def _may_know(caller: Any, server: str) -> bool:
-    """Whether the caller could use a connector whose tools nobody lists now."""
-    scopes, asked = caller.effective_scopes, asked_scopes(server)
-    return "fleet:control" in scopes or (asked is not None and asked <= scopes)
 
 
 def _require_discover_scope(caller: Any) -> None:
@@ -356,7 +350,7 @@ class MultiplexerOps(PinOperations):
         """Only who could call the tool learns why nobody can now (R101.43)."""
         if item is not None:
             await self._require_callable(item, caller)
-        elif not _may_know(caller, server):
+        elif not may_know(caller, server):
             raise ToolNotCallable("fleet tool is unavailable")
 
     async def current_tool(self, server: str, tool: str) -> CatalogItem | None:
@@ -390,7 +384,7 @@ class MultiplexerOps(PinOperations):
             return None
         told = await self._refresh((server,))
         item = await self.held_tool(server, tool, **options)
-        if item is None and _may_know(caller, server):
+        if item is None and may_know(caller, server):
             listed = await self._tool_item(server, tool)
             refuse_unanswered(server, tool, told, listed=listed is not None)
         return item
@@ -519,7 +513,7 @@ class MultiplexerOps(PinOperations):
         self, caller: Any, family: str, server: str, item: CatalogItem | None
     ) -> None:
         """Only who could read the item learns why nobody can now (R101.43)."""
-        if item is not None or not _may_know(caller, server):
+        if item is not None or not may_know(caller, server):
             await self._require_readable(caller, family, server, item)
 
     async def _require_readable(
@@ -667,10 +661,9 @@ class MultiplexerOps(PinOperations):
     async def waiting_servers(self, caller: Any) -> builtins.list[str]:
         """The servers of the fleet that this caller may know and that serve no tool yet."""
         _require_discover_scope(caller)
-        registered, endpoints = self._fleet_names()
         served = await self.catalog.tool_counts()
-        waiting = sorted((registered | endpoints) - set(served))
-        return [name for name in waiting if _may_know(caller, name)]
+        waiting = set().union(*self._fleet_names()) - set(served)
+        return [name for name in sorted(waiting) if may_know(caller, name)]
 
     async def catalog_item(self, caller: Any, item_id: str) -> Any:
         """One caller-visible catalog item, or ``None``."""

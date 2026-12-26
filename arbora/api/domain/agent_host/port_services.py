@@ -17,6 +17,7 @@ from typing import Any
 from urllib.parse import quote
 
 from arbora.api.domain.agent_host.host_port_adapters import RunCall
+from arbora.api.domain.agent_host.missing_part import kind_of_code, missing_part
 from arbora.api.invoke.plan import approval_id_for
 from arbora.core.stored_run_event import stored_event
 from arbora.observer.emit import emit
@@ -228,20 +229,26 @@ class SummaryService:
             run_ref,
         )
         if compiled.get("outcome") != "answered":
-            raise RuntimeError(
-                f"context compile refused: {compiled.get('refusal_code')}"
-            )
+            raise missing_part(COMPILE_OP, compiled.get("refusal_code"))
         return await self._provider(
             {"context": dict(context), "compiled": dict(compiled.get("payload") or {})},
             admission_ref,
         )
 
 
+def _refuse_unread(answer: Mapping[str, Any]) -> None:
+    """A source that could not be read is a fault; a refused one reads as absent."""
+    code = str(answer.get("refusal_code") or "UNAVAILABLE")
+    if kind_of_code(code) in {"fault", "unknown_end"}:
+        raise missing_part(NODE_OP, code)
+
+
 class StudyContentService:
     """``study_content`` backend: one graph-held source body, by the run principal.
 
     A source the run principal cannot read, in a graph or tenant it does not own, or at
-    another revision answers ``None`` exactly like an absent one.
+    another revision answers ``None`` exactly like an absent one. A graph that can not be
+    read at this moment says so.
     """
 
     def __init__(
@@ -261,6 +268,7 @@ class StudyContentService:
             NODE_OP, {"node_id": node, "graph": graph, "revision": revision}, run_ref
         )
         if answer.get("outcome") != "answered":
+            _refuse_unread(answer)
             return None
         properties = (
             (answer.get("payload") or {}).get("properties")
@@ -315,7 +323,7 @@ class TechniqueMeasureService:
             run_ref,
         )
         if answer.get("outcome") != "answered":
-            raise RuntimeError(f"technique measure refused: {dict(answer)}")
+            raise missing_part(LOG_OP, answer.get("refusal_code"))
         rows = (answer.get("payload") or {}).get("rows") or ()
         row: Mapping[str, Any] = next(
             (r for r in rows if r.get("option_id") == arm), {}
@@ -402,9 +410,7 @@ class RunTraceReceipts:
             run_id,
         )
         if answer.get("outcome") != "answered":
-            raise RuntimeError(
-                f"run trace commit refused: {answer.get('refusal_code')}"
-            )
+            raise missing_part(COMMIT_OP, answer.get("refusal_code"), writes=True)
 
 
 class RunVerdictConfirm:

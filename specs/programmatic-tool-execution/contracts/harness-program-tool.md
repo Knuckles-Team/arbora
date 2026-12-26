@@ -7,6 +7,8 @@ Provider: meristem MERISTEM-RUN-R037.3
 Provider: meristem MERISTEM-RUN-R037.4
 Provider: meristem MERISTEM-RUN-R037.5
 Provider: meristem MERISTEM-RUN-R040
+Provider: meristem MERISTEM-HARNESS-CYCLE-R022.9
+Provider: medulla MEDULLA-DECISION-ENGINE-R135.18
 Consumer: arbora ARBORA-PTE-R001
 Consumer: arbora ARBORA-PTE-R003
 Consumer: arbora ARBORA-PTE-R004
@@ -15,6 +17,7 @@ Consumer: arbora ARBORA-PTE-R005.1
 Consumer: arbora ARBORA-PTE-R006
 Consumer: arbora ARBORA-PTE-R008
 Consumer: arbora ARBORA-PTE-R012
+Consumer: arbora ARBORA-PTE-R013
 
 ## Wire shape
 

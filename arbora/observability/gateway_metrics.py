@@ -1071,6 +1071,11 @@ REFUSED_NAMES = _counter(
     "Calls refused before they ran, by the kind of what was wrong",
     ("kind",),
 )
+WENT_WITHOUT = _counter(
+    "arbora_run_went_without_total",
+    "Steps of runs that took a declared second way or lost a record, by the step",
+    ("step",),
+)
 
 
 def _run_scrape_samplers(metrics: Metrics) -> None:

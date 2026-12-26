@@ -54,9 +54,11 @@ def build_host_ports(
     from functools import partial
 
     from meristem.host_ports import NativeToolsetProvider
+    from meristem.runtime.program_pool import ProgramWorkers
 
     from arbora.a2a.agent_steps import run_agent_step
     from arbora.a2a.checkpoint import checkpoint_store
+    from arbora.agent_host.declared_ways import RunWays
     from arbora.agent_host.harness_cycle import HostProbeProvider
     from arbora.agent_host.port_backends import TERMINALS
     from arbora.agent_runs import (
@@ -120,6 +122,9 @@ def build_host_ports(
         "tool_scope": BudgetedTools(budgets, current_run),
         "run_history": read_own_history,
         "step_gate": step_gate,
+        "alternatives": RunWays(),
+        # One pool for this process: runs, programs of a caller and the recursive runner.
+        "program_workers": ProgramWorkers(),
         "agent_steps": partial(run_agent_step, lambda: host.runs.a2a.authority),
         **_ecosystem_ports(host, services, emit),
     }
