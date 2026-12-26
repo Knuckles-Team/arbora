@@ -865,6 +865,12 @@ def mcp_server(
 
         with use_actor(bootstrap_session.actor), use_session(bootstrap_session):
             boot_mark("engine_bootstrap_started")
+            from arbora.agent_runs import load_model_library
+            from arbora.mcp_server.host_start import beside_the_start
+
+            libraries_loaded = beside_the_start(
+                partial(load_model_library, host_context.config)
+            )
             runtime._start_engine_bootstrap(
                 host_context.engine.served(), bootstrap_session, host_context.authority
             )
@@ -957,6 +963,8 @@ def mcp_server(
                 session_boundary=invocation.browser_boundary if invocation else None,
             )
             boot_mark("composed_services_started")
+            libraries_loaded()
+            boot_mark("libraries_loaded")
 
         boot_mark("serving")
         arbora_start.fire(StartEvent.SERVE)

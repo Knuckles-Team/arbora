@@ -15,11 +15,12 @@ from arbora.api.mcp.descriptions import DESCRIPTIONS, instructions
 from arbora.api.mcp.discovery import (
     FleetCatalog,
     FleetSearch,
-    describe_op,
     discovery_budget_s,
     find_visible,
+    op_facts,
     visible_ops,
 )
+from arbora.api.mcp.op_facts import OpFacts
 from arbora.api.mcp.resolve import _READ_VERBS
 from arbora.api.registry import Invoke
 from arbora.core.caller_line import on_a_line
@@ -85,6 +86,10 @@ class MCPProjection:
     fleet_search: FleetSearch | None = None
     fleet_catalog: FleetCatalog | None = None
     windows: SubsystemWindows = field(kw_only=True)
+    facts: OpFacts = field(init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "facts", op_facts(self.registry))
 
 
 def _envelope(
@@ -197,6 +202,7 @@ async def _try_find_discovery(
             op=op,
             params=arguments,
             scope_ref=scope_ref,
+            facts=projection.facts,
         )
     except PolicyUnavailable:
         return _refusal("POLICY_UNAVAILABLE", projection, caller, op or verb)
@@ -229,15 +235,24 @@ def _missing_required_preview(
     )
 
 
-def _no_match(
+async def _compared(
+    projection: MCPProjection, resolution: Any, visible: tuple[Any, ...]
+) -> list[dict[str, Any]]:
+    """The operations that the intent was compared with, in full."""
+    scored = {op for op, _score in resolution.scored}
+    return await projection.facts.described(op for op in visible if op.id in scored)
+
+
+async def _no_match(
     projection: MCPProjection,
     caller: Any,
     verb: str,
     resolution: Any,
-    described: list[dict[str, Any]],
+    visible: tuple[Any, ...],
 ) -> dict[str, Any]:
     """The ranked candidates of an unclear intent, else the unknown-op refusal."""
     if getattr(resolution, "ambiguous", False):
+        described = await _compared(projection, resolution, visible)
         return _candidate_list(projection, resolution, described)
     return _refusal("UNKNOWN_OP", projection, caller, verb)
 
@@ -319,7 +334,7 @@ async def _resolve_op(
             None,
             _refusal("POLICY_UNAVAILABLE", projection, caller, verb),
         )
-    candidates = [describe_op(item) for item in visible]
+    candidates = [projection.facts.route(item) for item in visible]
     resolution = await projection.resolver.resolve_async(
         verb, intent, candidates, scope_ref=scope_ref, params=arguments
     )
@@ -329,7 +344,7 @@ async def _resolve_op(
             "",
             arguments,
             None,
-            _no_match(projection, caller, verb, resolution, candidates),
+            await _no_match(projection, caller, verb, resolution, visible),
         )
     resolved_arguments = resolution.params
     if not resolution.missing_required:
@@ -448,12 +463,13 @@ async def _dispatch_resolved_op(
     if not _verb_matches(verb, selected, resolution):
         return _refusal("VERB_MISMATCH", projection, caller, op)
     if not execute:
+        [spec] = await projection.facts.described([selected])
         return _envelope(
             {
                 "preview": True,
                 "op": op,
                 "params": arguments,
-                "spec": describe_op(selected),
+                "spec": spec,
             },
             projection.registry,
         )

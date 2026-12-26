@@ -101,12 +101,7 @@ class Resolver:
         self, _verb: str, _intent: str, items: Any, **_kwargs: Any
     ) -> tuple[tuple[Any, ...], None]:
         return (
-            tuple(
-                SimpleNamespace(
-                    descriptor=SimpleNamespace(id=item.get("id") or item["op"])
-                )
-                for item in items
-            ),
+            tuple(SimpleNamespace(descriptor=item) for item in items),
             None,
         )
 

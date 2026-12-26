@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from typing import Any
 
 import pytest
@@ -282,6 +284,45 @@ async def test_one_lost_renewal_ends_no_run(
         with pytest.raises(RunWorkerRefused, match="RUN_TAKEN_OVER"):
             await body()
         assert len(asked) == fails
+
+
+async def _kept_until(renewed: asyncio.Event, renew: Any, lease_s: float) -> None:
+    async with lease_kept(None, renew, lease_s=lease_s):
+        await asyncio.wait_for(renewed.wait(), 10)
+
+
+@pytest.mark.spec("ARBORA-A2A-R001.11")
+async def test_a_hold_is_renewed_while_all_other_threads_wait() -> None:
+    loop, renewed, go_on = asyncio.get_running_loop(), asyncio.Event(), Event()
+    loop.set_default_executor(ThreadPoolExecutor(2))
+    others = [asyncio.create_task(asyncio.to_thread(go_on.wait, 20)) for _ in range(4)]
+    await asyncio.sleep(0)
+    try:
+        await _kept_until(
+            renewed, lambda: loop.call_soon_threadsafe(renewed.set), lease_s=0.3
+        )
+    finally:
+        go_on.set()
+        await asyncio.gather(*others)
+
+
+@pytest.mark.spec("ARBORA-A2A-R001.11")
+async def test_a_renewal_that_never_answers_ends_no_run() -> None:
+    loop, renewed, go_on = asyncio.get_running_loop(), asyncio.Event(), Event()
+    asked: list[int] = []
+
+    def renew() -> None:
+        asked.append(1)
+        if len(asked) == 1:
+            go_on.wait(20)
+        else:
+            loop.call_soon_threadsafe(renewed.set)
+
+    try:
+        await _kept_until(renewed, renew, lease_s=0.6)
+    finally:
+        go_on.set()
+    assert len(asked) == 2
 
 
 async def test_a_run_longer_than_its_lease_keeps_it_and_nobody_takes_it_over() -> None:

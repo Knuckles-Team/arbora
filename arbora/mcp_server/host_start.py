@@ -8,11 +8,33 @@ nothing from the start that people wait for (ARBORA-HOST-R051.3).
 from __future__ import annotations
 
 import asyncio
+import logging
+import threading
+from collections.abc import Callable
 from typing import Any
 
 from arbora.observability.state import Errors
 
-__all__ = ["run_process_startup", "start_background_services"]
+__all__ = ["beside_the_start", "run_process_startup", "start_background_services"]
+
+logger = logging.getLogger(__name__)
+
+
+def beside_the_start(load: Callable[[], None]) -> Callable[[], None]:
+    """Run ``load`` beside the rest of the start; the answer waits until it is done.
+
+    A failure is logged and ends no start: the first use meets it again and names it.
+    """
+
+    def loaded() -> None:
+        try:
+            load()
+        except Exception:
+            logger.warning("a library was not loaded at the start", exc_info=True)
+
+    thread = threading.Thread(target=loaded, name="arbora-libraries", daemon=True)
+    thread.start()
+    return thread.join
 
 
 def run_process_startup(invocation: Any) -> None:

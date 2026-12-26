@@ -9,6 +9,7 @@ published.
 
 from __future__ import annotations
 
+import gc
 import threading
 from collections.abc import Callable, Mapping
 from enum import StrEnum
@@ -132,6 +133,19 @@ def transition(
     return target
 
 
+def _entered(state: StartState) -> None:
+    """Mark the time of a state; at the end of the start, keep what the start built.
+
+    What is built then lives as long as the process (ARBORA-HOST-R053.3).
+
+    A full collection stops every thread for as long as it searches. After this it
+    searches only what the work since the start has left.
+    """
+    boot_mark(f"start_{state.value}")
+    if state is _S.COMPLETE:
+        gc.freeze()
+
+
 class ArboraStart:
     """The state of one process; :meth:`fire` is its only writer. Safe on any thread."""
 
@@ -152,7 +166,7 @@ class ArboraStart:
             self._state = transition(before, event, published=self.published())
             self._changed.notify_all()
         if self._state is not before:
-            boot_mark(f"start_{self._state.value}")
+            _entered(self._state)
         return self._state
 
     def tell(self, event: StartEvent) -> bool:

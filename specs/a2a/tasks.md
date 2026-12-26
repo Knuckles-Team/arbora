@@ -210,6 +210,7 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [x] T9596 ARBORA-A2A-R001.8 A caller who waits for a run is answered before the line ends. Bound to tests/a2a/test_answer_in_time.py::test_a_long_run_is_answered_with_its_id_and_goes_on. Size: S, 1 PR, 3 hours.
 - [ ] T9600 ARBORA-A2A-R001.9 A plan run answers in time as well. Bound to tests/a2a/test_answer_in_time.py::test_a_long_plan_is_answered_with_its_id_and_goes_on. Size: S, 1 PR, 3 hours.
 - [x] T9661 ARBORA-A2A-R001.10 A record of a run holds up nobody. Bound to tests/test_run_records.py::test_a_slow_engine_holds_up_nobody_while_it_keeps_a_record.
+- [x] T9665 ARBORA-A2A-R001.11 The hold of a run is renewed whatever else arbora does. Bound to tests/a2a/test_run_worker.py::test_a_hold_is_renewed_while_all_other_threads_wait.
   - Release: the release after the current one.
 - [ ] T9014 [US1] ARBORA-A2A-R002.2.3.2 Start the tool-task consumer only where an admitter is composed.
   - Files: `arbora/mcp_server/served_background.py`, `tests/a2a/test_tool_task_served.py`, `tests/test_real_boot.py`.

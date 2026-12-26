@@ -378,6 +378,10 @@ Each row below has no bound `Spec:` trailer yet; the table names the proving tes
 | ARBORA-HOST-R052.2 | n/a: a rule for a design. | The numbers are in `research.md`. |
 | ARBORA-HOST-R052.3 | n/a while no worker exists. | Planned with the first worker. |
 | ARBORA-HOST-R052.4 | Planned with the design that the security review accepts. | No conversation runs in a worker before the review. |
+| ARBORA-HOST-R053 | `tests/scenarios/test_use_cases.py` (L5). | A small request is answered at once while the agents of all use cases work. |
+| ARBORA-HOST-R053.1 | `tests/api/test_find_without_waiting.py` (L2). | A search holds up nobody; its answer has the full descriptions; several askers cause one build. |
+| ARBORA-HOST-R053.2 | `tests/api/test_find_without_waiting.py` (L2). | The first model request imports nothing more; the start waits for the library and survives one that fails. |
+| ARBORA-HOST-R053.3 | `tests/observability/test_start_machine.py` (L1). | The collector no longer searches what the start built once the start is complete. |
 
 ## Door-origin hosted pages (ARBORA-HOST-R043, R043.1)
 

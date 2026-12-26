@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gzip
 import json
 from itertools import chain
 from pathlib import Path
@@ -10,6 +11,7 @@ from typing import Any
 import pytest
 
 from arbora.usecase.catalogue import CaseStep, UsecaseCase
+from tests.scenarios import test_use_cases as use_cases
 from tests.scenarios._use_case_acts import UNREAD
 from tests.scenarios._use_case_judge import (
     Approved,
@@ -21,6 +23,7 @@ from tests.scenarios._use_case_judge import (
     owners_of,
 )
 from tests.scenarios._use_case_model import PART, _answer, _heard
+from tests.scenarios._use_case_orders import declared_reads
 from tests.scenarios._use_case_parts import Part, _reach, split_by
 from tests.scenarios._use_case_places import Courtesy, OthersWait, counters
 from tests.scenarios._use_case_report import arrived, lacks, room_of
@@ -259,6 +262,52 @@ def test_an_earlier_run_that_failed_is_told() -> None:
 
 def test_the_report_can_name_the_call_of_each_step() -> None:
     assert _judge(_asked()).did == {"look": [0], "again": [1], "do": [2]}
+
+
+def _pack(path: Path, **tools: bool) -> None:
+    """The content pack of a release that serves ``tools``, each a read or not."""
+    place = {"offset": 0, "length": 2}
+    entries = [
+        {"kind": "tool", "name": n, "body": place, "annotations": {"read_only_hint": r}}
+        for n, r in tools.items()
+    ]
+    index = json.dumps({"pack": {"archive": {"entries": entries}}}).encode()
+    path.write_bytes(gzip.compress(index + b"\n{}"))
+
+
+def test_only_a_tool_that_every_release_declares_a_read_is_one(tmp_path: Path) -> None:
+    _pack(tmp_path / "one.gz", list_hosts=True, send_all=False, both=True)
+    _pack(tmp_path / "two.gz", both=False)
+    assert declared_reads(tmp_path) == {"list_hosts"}
+
+
+@pytest.mark.parametrize("ends", [True, False])
+def test_the_calls_of_a_part_that_was_given_up_stay_calls_of_its_case(
+    ends: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No call loses its case; one that nobody can explain goes on failing."""
+
+    class _Person:
+        stopped = False
+
+        def state(self, _task: str, _again: list[str]) -> dict[str, Any]:
+            done = self.stopped and ends
+            return {"state": "failed" if done else "active", "run_id": "r-1"}
+
+        def cancel(self, _task: str) -> None:
+            self.stopped = True
+
+        def calls(self, _run: str, _task: str) -> list[dict[str, Any]]:
+            return [_call("look_up")]
+
+    monkeypatch.setattr(use_cases, "_PART_LIMIT_S", 0.0)
+    monkeypatch.setattr(use_cases, "_STOP_LIMIT_S", 0.1)
+    held, room = Asked(), Courtesy(4, None)
+    person: Any = _Person()
+    with pytest.raises(AssertionError, match="no end"):
+        use_cases._followed(person, "t-1", room, held, 1.0)
+    assert person.stopped
+    assert [call["tool"] for call in held.calls] == (["look_up"] if ends else [])
 
 
 def test_two_cases_do_not_share_a_change() -> None:

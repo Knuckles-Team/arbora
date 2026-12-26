@@ -47,7 +47,7 @@ def test_register_intent_surface_adds_no_tool_of_its_own() -> None:
     from fastmcp import FastMCP
 
     mcp = FastMCP("arbora-test")
-    registry = SimpleNamespace(digest="digest-one", api_version="1")
+    registry = Registry(())
 
     async def _unused_invoke(*_args: Any, **_kwargs: Any) -> Any:
         raise AssertionError("not called by this test")

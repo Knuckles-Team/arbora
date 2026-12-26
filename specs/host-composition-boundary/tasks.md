@@ -286,3 +286,11 @@
 - [ ] T9206 [US1] ARBORA-HOST-R052.4 Review the security of a conversation in a worker.
   - Files: n/a until the review has decided.
   - Release: the release after the current one.
+- [x] T9662 [US1] ARBORA-HOST-R053 Ask for a small answer all the time while the agents of the use cases work.
+  - Files: `tests/scenarios/_use_case_beside.py`, `tests/scenarios/test_use_cases.py`.
+- [x] T9663 [US1] ARBORA-HOST-R053.1 Describe an operation once, and only for an answer.
+  - Files: `arbora/api/mcp/op_facts.py`, `arbora/api/mcp/discovery.py`, `arbora/api/mcp/verbs.py`.
+- [x] T9664 [US1] ARBORA-HOST-R053.2 Load the library of the models before arbora serves.
+  - Files: `arbora/agent_runs.py`, `arbora/mcp_server/host_start.py`, `arbora/mcp_server/server.py`.
+- [x] T9666 [US1] ARBORA-HOST-R053.3 Take what the start built out of the reach of the garbage collector.
+  - Files: `arbora/observability/start_machine.py`.

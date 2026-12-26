@@ -68,6 +68,7 @@ def register_intent_surface(
         fleet_catalog,
         windows=windows,
     )
+    projection.facts.learn()
     # The verbs are attached to MCP by ``register_mcp_tools`` at startup
     # (ARBORA-OPS-R035.2), the one registration path; the native twins below
     # are what the REST gateway reaches.

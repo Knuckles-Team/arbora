@@ -8,6 +8,8 @@ from typing import Any
 from pydantic import BaseModel
 
 from arbora.api.mcp.examples import execute_example, fleet_example, minimal_example
+from arbora.api.mcp.op_facts import OpFacts
+from arbora.api.mcp.resolve import Descriptor
 from arbora.core.call_facts import waited_for
 from arbora.security.run_limits import run_limits
 
@@ -117,6 +119,11 @@ def describe_op(op: Any) -> dict[str, Any]:
     }
 
 
+def op_facts(registry: Any) -> OpFacts:
+    """The facts of the operations of ``registry``, each worked out at most once."""
+    return OpFacts(registry, describe=describe_op, schema=_schema)
+
+
 def _fleet_examples(server: Any, tool: Any) -> dict[str, Any]:
     """The copyable call for one fleet tool, and its resubmit form."""
     named = isinstance(server, str) and isinstance(tool, str)
@@ -194,32 +201,41 @@ class FleetPartial(Exception):
         self.reason = reason
 
 
-async def _arranged_entries(
-    entries: list[dict[str, Any]],
+def _fleet_route(item: Mapping[str, Any]) -> Descriptor:
+    return Descriptor.from_mapping({**item, "op": item.get("id") or item["op"]})
+
+
+async def _arranged(
+    ops: Sequence[Any],
+    fleet: Sequence[Mapping[str, Any]],
+    facts: OpFacts,
     *,
     resolver: Any,
     intent: str,
     scope_ref: str | None,
-) -> tuple[list[dict[str, Any]], Any]:
-    """Reorder merged op and fleet entries by the ranking port's order.
-
-    Returns the entries and the order's source (``None`` for a resolver that
-    reports none)."""
-
-    routing = [
-        {**item, "op": item["id"]}
-        if item["kind"] == "fleet" and item.get("id")
-        else item
-        for item in entries
-    ]
+) -> tuple[list[Any], Any]:
+    """The best operations and fleet items in the ranking port's order, and its source."""
+    by_id: dict[str, Any] = {op.id: op for op in ops}
+    routes = [facts.route(op) for op in ops]
+    for item in fleet:
+        route = _fleet_route(item)
+        by_id[route.id] = item
+        routes.append(route)
     ranked, sourced = await resolver.arrange_sourced(
-        "find", intent, routing, scope_ref=scope_ref, top_k=20
+        "find", intent, routes, scope_ref=scope_ref, top_k=20
     )
-    by_id = {str(item.get("id") or item["op"]): item for item in entries}
-    ordered = [
-        by_id[item.descriptor.id] for item in ranked if item.descriptor.id in by_id
+    ids = (item.descriptor.id for item in ranked)
+    return [by_id[each] for each in ids if each in by_id], sourced
+
+
+async def _full(found: Sequence[Any], facts: OpFacts) -> list[dict[str, Any]]:
+    """The answer's entries: each operation in full, each fleet item as it is."""
+    ops = [item for item in found if not isinstance(item, Mapping)]
+    described = {item["op"]: item for item in await facts.described(ops)}
+    return [
+        dict(item) if isinstance(item, Mapping) else described[item.id]
+        for item in found
     ]
-    return ordered, sourced
 
 
 def _order_fields(arranged: Any) -> dict[str, Any]:
@@ -237,6 +253,18 @@ def _bounded_limit(params: Mapping[str, Any] | None) -> int:
     return max(1, min(limit, 100)) if isinstance(limit, int) else 20
 
 
+async def _fleet_part(
+    fleet_search: FleetSearch | None, op: str | None, **wanted: Any
+) -> tuple[list[dict[str, Any]], str | None]:
+    """The fleet items of a search, and why there are not all of them."""
+    if op is not None or fleet_search is None:
+        return [], None
+    try:
+        return await _fleet_entries(fleet_search, **wanted), None
+    except FleetPartial as exc:
+        return [], exc.reason
+
+
 async def find_visible(
     *,
     registry: Any,
@@ -250,6 +278,7 @@ async def find_visible(
     op: str | None = None,
     params: Mapping[str, Any] | None = None,
     scope_ref: str | None = None,
+    facts: OpFacts | None = None,
 ) -> dict[str, Any]:
     """Search only the caller's authorized operations and fleet items.
 
@@ -261,36 +290,33 @@ async def find_visible(
         return await _fleet_catalog(fleet_catalog, caller, params, registry)
     visible = await visible_ops(registry, caller, policy_gate)
     selected = _matching_ops(visible, op, (params or {}).get("domain"))
-    entries = [describe_op(item) for item in selected]
-    partial: str | None = None
+    facts = facts or op_facts(registry)
+    found: list[Any] = list(selected)
     arranged = None
-    if op is None and fleet_search is not None:
-        try:
-            entries.extend(
-                await _fleet_entries(
-                    fleet_search,
-                    caller=caller,
-                    intent=intent,
-                    params=params,
-                    budget_s=budget_s,
-                )
-            )
-        except FleetPartial as exc:
-            partial = exc.reason
+    fleet, partial = await _fleet_part(
+        fleet_search, op, caller=caller, intent=intent, params=params, budget_s=budget_s
+    )
     if intent and op is None:
-        entries, arranged = await _arranged_entries(
-            entries, resolver=resolver, intent=intent, scope_ref=scope_ref
+        found, arranged = await _arranged(
+            selected,
+            fleet,
+            facts,
+            resolver=resolver,
+            intent=intent,
+            scope_ref=scope_ref,
         )
-    found: dict[str, Any] = {
-        "items": entries[: _bounded_limit(params)],
+    else:
+        found.extend(fleet)
+    answer: dict[str, Any] = {
+        "items": await _full(found[: _bounded_limit(params)], facts),
         "registry_digest": registry.digest,
         "next_cursor": None,
     }
-    found.update(_order_fields(arranged))
+    answer.update(_order_fields(arranged))
     if partial is not None:
-        found["fleet_partial"] = True
-        found["fleet"] = partial
-    return found
+        answer["fleet_partial"] = True
+        answer["fleet"] = partial
+    return answer
 
 
 async def _fleet_catalog(

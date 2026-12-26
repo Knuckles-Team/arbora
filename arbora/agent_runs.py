@@ -537,6 +537,16 @@ def resolve_model(model_id: str, *, config: RuntimeConfig, door: ModelDoor) -> A
     return door(model_id, _endpoint_model(model_id, config))
 
 
+def load_model_library(config: RuntimeConfig) -> None:
+    """Make each configured endpoint once, before arbora serves (ARBORA-HOST-R053.2).
+
+    The library is large, and it reads most of itself when the first model is made.
+    """
+    for model_id, entry in (_registry(config).get("models") or {}).items():
+        if isinstance(entry, Mapping) and entry.get("base_url"):
+            _endpoint_model(str(model_id), config)
+
+
 def _endpoint_model(model_id: str, config: RuntimeConfig) -> Any:
     """A registry endpoint, else the id itself, which the model library resolves."""
     entry = (_registry(config).get("models") or {}).get(model_id)

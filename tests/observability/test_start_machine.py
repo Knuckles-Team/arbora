@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import itertools
 import threading
 
@@ -116,3 +117,17 @@ def test_the_health_report_names_the_state_and_what_it_serves() -> None:
     health.probes.bind(HEALTH_PROBE, start.probe)
     assert start_field(collect_health(health)) == {"start": "composing"}
     assert start.probe()["detail"] == {"state": "composing", "serves": []}
+
+
+@pytest.mark.spec("ARBORA-HOST-R053.3")
+def test_what_the_start_built_is_searched_by_no_later_collection() -> None:
+    start = ArboraStart()
+    built = [[index] for index in range(200_000)]
+    try:
+        for event in (E.ENGINE_ANSWERED, E.READ_RECORDS, E.SERVE):
+            start.fire(event)
+        assert any(thing is built for thing in gc.get_objects())
+        assert start.fire(E.ASKED_FLEET) is S.COMPLETE
+        assert not any(thing is built for thing in gc.get_objects())
+    finally:
+        gc.unfreeze()

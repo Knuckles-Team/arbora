@@ -69,6 +69,8 @@ class Asked:
     states: list[str] = field(default_factory=list)
     error: str = ""
     seconds: float = 0.0
+    #: The refusals that said "try again", for which the person did so.
+    again: list[str] = field(default_factory=list)
 
 
 @dataclass(slots=True)

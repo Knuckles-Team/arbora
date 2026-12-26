@@ -23,7 +23,7 @@ import subprocess
 import sys
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -49,6 +49,7 @@ from tests.access.test_approval_decision_real_engine import (
 )
 from tests.scenarios import _use_case_sources as sources
 from tests.scenarios._use_case_again import judged_again, keep
+from tests.scenarios._use_case_beside import Beside, small_request
 from tests.scenarios._use_case_fleet import CapturedFleet, server_of
 from tests.scenarios._use_case_judge import (
     Approved,
@@ -105,6 +106,8 @@ _split = split_by(_BARE)
 _SERVER_LOG = "servers.log"
 _ENDED = {"done", "open_questions", "needs_check", "failed"}
 _PART_LIMIT_S = 1500.0
+#: How long a run that the suite stopped may need to end.
+_STOP_LIMIT_S = 60.0
 #: The first test waits for the start and for all rounds; a part has its own limit.
 pytestmark.append(pytest.mark.timeout(1800 + 4 * _PART_LIMIT_S * _ROUNDS))
 
@@ -118,6 +121,16 @@ _CASES = catalogue()
 _REFUSED_CASE = "outage-or-flapping"
 _REFUSES = "uptime_kuma_get_important_heartbeats"
 _EVERY_CASE = pytest.mark.parametrize("case", _CASES, ids=[case.id for case in _CASES])
+
+
+def _told_state(read: httpx.Response, again: list[str]) -> dict[str, Any] | None:
+    """The state in the answer; a refusal that asks to try again is noted instead."""
+    if read.status_code == 200:
+        return dict(read.json()["result"]["value"])
+    refusal = read.json()["error"]
+    assert refusal["retryable"] is True, f"{read.url}: {read.text[:1500]}"
+    again.append(refusal["code"])
+    return None
 
 
 class _Person:
@@ -157,8 +170,10 @@ class _Person:
             params["template"] = part.template
         return dict(self._keyed(self.asks, "agents.run", params)["value"])
 
-    def state(self, task: str) -> dict[str, Any]:
-        return dict(self.asks.answer("agents.tasks.get", {"task_id": task})["value"])
+    def state(self, task: str, again: list[str]) -> dict[str, Any] | None:
+        """The state of a run, or ``None`` when arbora says that it has to wait."""
+        read = self.asks.post("agents.tasks.get", {"task_id": task})
+        return _told_state(read, again)
 
     def cancel(self, task: str) -> None:
         self._keyed(self.asks, "agents.tasks.cancel", {"task_id": task})
@@ -207,19 +222,21 @@ class _Rpc(Door):
         return dict(httpx.post(url, json=body, headers=headers, timeout=120).json())
 
 
-def _ended(person: _Person, task: str, room: Courtesy) -> dict[str, Any]:
+def _is_over(state: Mapping[str, Any] | None) -> bool:
+    return state is not None and state["state"] in _ENDED
+
+
+def _ended(
+    person: _Person, task: str, room: Courtesy, again: list[str]
+) -> dict[str, Any]:
     ends = time.monotonic() + _PART_LIMIT_S
-    state = person.state(task)
-    while state["state"] not in _ENDED:
+    state = person.state(task, again)
+    while not _is_over(state):
         assert time.monotonic() < ends, f"no end: {state}"
-        try:
-            room.require()
-        except OthersWait:
-            person.cancel(task)
-            raise
+        room.require()
         time.sleep(0.5)
-        state = person.state(task)
-    return state
+        state = person.state(task, again)
+    return dict(state or {})
 
 
 def _answer(person: _Person, approval: str, decider: Decider, held: Asked) -> None:
@@ -242,6 +259,33 @@ def _since(began: float, calls: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [{**call, "since": began} for call in calls]
 
 
+def _stopped(person: _Person, task: str, again: list[str]) -> dict[str, Any] | None:
+    """The state of a run that the suite gave up and stopped; ``None`` if it goes on."""
+    person.cancel(task)
+    ends = time.monotonic() + _STOP_LIMIT_S
+    while time.monotonic() < ends:
+        state = person.state(task, again)
+        if _is_over(state):
+            return state
+        time.sleep(0.5)
+    return None
+
+
+def _followed(
+    person: _Person, task: str, room: Courtesy, held: Asked, began: float
+) -> dict[str, Any]:
+    """The run to its end. Its calls stay calls of this case, also when it is given up."""
+    try:
+        state = _ended(person, task, room, held.again)
+    except (AssertionError, OthersWait):
+        stopped = _stopped(person, task, held.again)
+        if stopped is not None:
+            held.calls += _since(began, person.calls(stopped["run_id"], task))
+        raise
+    held.calls += _since(began, person.calls(state["run_id"], task))
+    return state
+
+
 def _turn(
     person: _Person,
     part: Part,
@@ -257,12 +301,10 @@ def _turn(
         task = person.start(part, text, context)
         held.tasks.append(task["id"])
         held.began.append(began)
-        state = _ended(person, task["id"], room)
+        state = _followed(person, task["id"], room, held, began)
     assert (state["template"] or {}).get("template_id") == part.template, state
     failed = state["state"] == "failed"
     held.states.append(state["error_code"] if failed else state["state"])
-    calls = _since(began, person.calls(state["run_id"], task["id"]))
-    held.calls += calls
     held.answers.append(person.answer_of(task["id"]))
     waiting = [each["approval_id"] for each in state["open_questions"]]
     for approval in waiting:
@@ -412,6 +454,8 @@ class _Rounds:
     refused: _Round
     #: What the round ran with; it is read before the start and compared at the end.
     run: dict[str, Any]
+    #: The small requests that were sent all the time beside the runs.
+    beside: Beside
 
 
 def _installed(models: str) -> dict[str, str]:
@@ -480,7 +524,9 @@ def rounds(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_Rounds]:
             person.asks.answer("identity.self.get", {})  # the first sign-in
             asyncio.run(_attach(held["runtime"], room))
             courtesy = _courtesy(models)
-            with courtesy.watching():
+            beside = Beside(small_request(stack["base_url"]))
+            held["asked"] = lambda: beside.told
+            with courtesy.watching(), beside.asking():
                 for number in range(1, _ROUNDS + 1):
                     name = f"round-{number}"
                     done.append(_Round(person, fleet, systems, courtesy, name=name))
@@ -492,11 +538,13 @@ def rounds(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_Rounds]:
                 refused.run(room)
             _keep_log(stack, room)
             run = _run_of(run, models, room, fleet.names)
-            yield _Rounds(done, refused, run)
+            yield _Rounds(done, refused, run, beside)
     finally:
         fleet.stop()
         real_boot._kill(model)
-        _report(done, _run_of(run, models, room, fleet.names))
+        _report(
+            done, _run_of(run, models, room, fleet.names), held.get("asked", dict)()
+        )
 
 
 def _run_of(
@@ -551,11 +599,12 @@ def _servers(answer: Any) -> list[dict[str, Any]]:
     return list(answer["servers"])
 
 
-def _report(done: list[_Round], run: dict[str, Any]) -> None:
+def _report(done: list[_Round], run: dict[str, Any], asked: Mapping[str, Any]) -> None:
     path = os.environ.get("USE_CASE_REPORT")
     if path:
         rows = [each.told for each in done]
         told = {"judged_by": JUDGED_BY, "run": run, "rounds": rows}
+        told["small_requests"] = dict(asked)
         Path(path).write_text(json.dumps(told, indent=1))
 
 
@@ -585,3 +634,9 @@ def test_the_run_can_stand_for_a_release(rounds: _Rounds) -> None:
 def test_a_case_whose_connector_refuses_a_step_does_not_pass(rounds: _Rounds) -> None:
     failures = rounds.refused.judged[_REFUSED_CASE].failures
     assert f"step beats: {_REFUSES} was not called" in failures
+
+
+@pytest.mark.spec("ARBORA-HOST-R053")
+def test_a_small_request_beside_the_runs_is_answered_at_once(rounds: _Rounds) -> None:
+    assert rounds.beside.took
+    assert rounds.beside.late == [], rounds.beside.told

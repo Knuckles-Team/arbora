@@ -102,7 +102,7 @@ def _run(
     """One run to its end: its record, its calls and the id of the conversation."""
     part = Part(cast(Any, None), template, ())
     task = person.start(part, text or f"Go ({cases.PART}{order})", context)
-    state = cases._ended(person, task["id"], _NO_ROOM)
+    state = cases._ended(person, task["id"], _NO_ROOM, [])
     calls = person.calls(state["run_id"], task["id"])
     print(json.dumps([order, state, calls]), person.answer_of(task["id"])[:900])
     return state, calls, str(task["contextId"])

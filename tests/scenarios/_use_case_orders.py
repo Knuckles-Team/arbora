@@ -13,12 +13,19 @@ from typing import Any
 from arbora.api.ops.registry_factory import get_registry
 from arbora.usecase.catalogue import CaseStep, UsecaseCase
 from tests.scenarios import _use_case_sources as sources
-from tests.scenarios._use_case_fleet import server_of
+from tests.scenarios._use_case_fleet import pack_index, server_of
 from tests.scenarios._use_case_parts import parts
 from tests.scenarios._use_case_systems import Systems, changes
 
 RUNS = ("early", "later")
-__all__ = ["catalogue", "changes_something", "ordered", "orders", "words"]
+__all__ = [
+    "catalogue",
+    "changes_something",
+    "declared_reads",
+    "ordered",
+    "orders",
+    "words",
+]
 
 #: What the person adds to the question, because the case leaves it to them.
 SAID: Mapping[str, str] = {
@@ -179,10 +186,34 @@ def _arguments(step: str, tool: str, s: Systems) -> dict[str, Any]:
     return kept.get(tool, {})
 
 
+def declared_reads(packs: Path) -> frozenset[str]:
+    """The tools that every release which serves them declares as a read."""
+    reads: dict[str, bool] = {}
+    for pack in sorted(packs.glob("*.gz")):
+        for (kind, name), entry in pack_index(pack).items():
+            if kind == "tool":
+                read = entry["annotations"].get("read_only_hint") is True
+                reads[name] = read and reads.get(name, True)
+    return frozenset(name for name, read in reads.items() if read)
+
+
+@cache
+def _reads() -> frozenset[str]:
+    packs = os.environ.get("USE_CASE_PACKS")
+    return declared_reads(Path(packs)) if packs else frozenset()
+
+
+def _changes(tool: str) -> bool:
+    return changes(tool) and tool not in _reads()
+
+
 def changes_something(tool: str) -> bool:
-    """Whether an operation of arbora or a tool of a connector changes something."""
+    """Whether an operation of arbora or a tool of a connector changes something.
+
+    A tool that nobody knows changes something, unless its release declares it a read.
+    """
     verb = _verbs().get(tool)
-    return changes(tool) if verb is None else verb not in {"find", "ask", "why"}
+    return _changes(tool) if verb is None else verb not in {"find", "ask", "why"}
 
 
 def catalogue() -> list[UsecaseCase]:

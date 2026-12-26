@@ -13,7 +13,10 @@ import asyncio
 import logging
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
+from contextvars import copy_context
+from functools import partial
 from types import MappingProxyType
 from typing import Any, NoReturn
 
@@ -112,6 +115,8 @@ _TEXT: Mapping[str, str] = MappingProxyType(
 _WRITABLE = frozenset({EVENT_SEQ_KEY, FAILURE_KEY, QUESTIONS_KEY, DOUBTS_KEY})
 #: A lease is renewed when a third of it has passed.
 _RENEW_PART = 3
+#: Only renewals use these threads, so nothing else that waits delays one.
+_RENEWERS = ThreadPoolExecutor(4, thread_name_prefix="arbora-run-hold")
 
 
 #: What a person reads about the work of an ended run, by whether it had begun.
@@ -408,12 +413,19 @@ class RunWorker:
             raise RunWorkerRefused(_NOT_FOUND)
 
 
+async def _renew_in_time(renew: Callable[[], Any], limit_s: float) -> None:
+    """Renew on a thread of its own; without an answer in time it counts as failed."""
+    call = partial(copy_context().run, renew)
+    loop = asyncio.get_running_loop()
+    await asyncio.wait_for(loop.run_in_executor(_RENEWERS, call), limit_s)
+
+
 async def _renew_again(
-    renew: Callable[[], Any], failures: int
+    renew: Callable[[], Any], failures: int, limit_s: float
 ) -> tuple[int, Exception | None]:
     """Renew once: the failures in a row, and the error that ends the run."""
     try:
-        await asyncio.to_thread(renew)
+        await _renew_in_time(renew, limit_s)
     except Exception as failed:
         logger.warning("the lease of a run was not renewed", exc_info=True)
         failures += 1
@@ -456,11 +468,14 @@ async def lease_kept(
     assert body is not None
     refused: list[RunWorkerRefused] = []
 
+    # Two waits and one lost renewal end before the lease does.
+    part = lease_s / _RENEW_PART
+
     async def keep() -> None:
         failures = 0
         while True:
-            await sleep(lease_s / _RENEW_PART)
-            failures, final = await _renew_again(renew, failures)
+            await sleep(part)
+            failures, final = await _renew_again(renew, failures, part / 2)
             if final is not None:
                 refused.append(RunWorkerRefused(_lost(worker, final)))
                 body.cancel()
