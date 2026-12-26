@@ -207,6 +207,7 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [x] T9638 ARBORA-A2A-R039.1 A run with a call whose end nobody knows is not simply done. Bound to tests/a2a/test_run_questions.py::test_a_run_whose_calls_are_not_known_needs_a_look. Size: S.
 - [x] T9625 ARBORA-A2A-R040 A run that goes on with a conversation knows what was said. Bound to tests/a2a/test_run_history.py::test_only_ended_runs_of_the_same_agent_before_this_one_are_told. Size: M, 1 PR, 8 hours.
 - [ ] T9626 ARBORA-A2A-R041 A run that waits for a person goes on by itself. Bound to tests/a2a/test_run_waits_for_a_person.py::test_the_approved_call_runs_once_and_the_run_goes_on. Size: M, 2 PRs, 16 hours.
+- [ ] T9726 [US1] ARBORA-A2A-R049 A step can be done by an external coding agent. Bound to tests/a2a/test_external_coding_step.py::test_a_coding_agent_does_a_step_in_its_own_copy. Size: L, 3 PRs, 30 hours. Release: the release after the current one.
 - [ ] T9668 ARBORA-A2A-R042 One A2A address serves everything that the card names (rollup). Bound to tests/a2a/test_one_address.py::test_every_method_of_the_card_works_and_no_other. Size: S, 1 PR, 2 hours.
 - [ ] T9669 ARBORA-A2A-R042.1 There is one address and one card, and the card is true. Bound to tests/a2a/test_one_address.py::test_the_card_names_what_is_served_and_no_agent_in_public. Size: M, 1 PR, 6 hours.
 - [ ] T9670 ARBORA-A2A-R042.2 Every A2A method goes through its operation. Bound to tests/a2a/test_one_address.py::test_no_method_goes_past_its_operation. Size: M, 2 PRs, 12 hours.

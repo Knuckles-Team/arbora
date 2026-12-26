@@ -548,6 +548,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T438 [US1] ARBORA-OPS-R919.1 Admission resolves the model route and probes it. Size: M, 1 PR, 4 hours.
 - [ ] T439 [US1] ARBORA-OPS-R919.2 Escalation to a hosted model needs a policy and leaves a record. Size: M, 1 PR, 4 hours.
 - [ ] T440 [US1] ARBORA-OPS-R919.3 Role tool allowlists include the deterministic engine operations. Size: S, 1 PR, 2 hours.
+- [ ] T9722 [US1] ARBORA-OPS-R919.4 A named second model takes over when the first one fails. Bound to tests/api/test_second_model.py::test_a_named_second_model_takes_over_between_two_requests. Size: M, 1 PR, 8 hours. Release: the release after the current one.
 - [x] T441 [US1] ARBORA-OPS-R920 Decision evidence reads are served operations (rollup). Size: S, 1 PR, 2 hours.
 - [x] T442 [US1] ARBORA-OPS-R920.1 List decisions of a tenant. Size: M, 1 PR, 4 hours.
 - [x] T443 [US1] ARBORA-OPS-R920.2 Read the provenance of one decision. Size: M, 1 PR, 4 hours.
@@ -700,6 +701,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [x] T9591 [US1] ARBORA-OPS-R918.74 A record that limits a person is out of that person's reach. Bound to tests/api/test_person_records.py. Size: M, 1 PR, 5 hours.
 - [x] T9592 [US1] ARBORA-OPS-R918.75 The model route and the business profile are set by an administrator alone. Bound to tests/api/test_role_settings.py. Size: M, 1 PR, 5 hours.
 - [x] T9593 [US1] ARBORA-OPS-R918.76 The checkpoint of a source is moved by arbora alone. Bound to tests/ingest/test_source_checkpoints.py. Size: S, 1 PR, 3 hours.
+- [ ] T9723 [US1] ARBORA-OPS-R918.85 Rules get stricter by themselves and looser only by a person. Bound to tests/access/test_stricter_rules.py::test_refusals_make_a_rule_stricter_and_never_looser. Size: S, 1 PR, 6 hours. Release: the release after the current one.
 - [x] T9595 [US1] ARBORA-OPS-R916.2 A person reads what their own run called. Bound to tests/api/test_run_calls.py. Size: S, 1 PR, 3 hours.
 - [ ] T9521 [US1] ARBORA-OPS-R918.60 One approval for one desktop session. Size: S, 1 PR, 4 hours.
 - [ ] T9195 [US1] ARBORA-OPS-R918.16 A governance record of a person's operation is written and read back by the process.
@@ -1392,6 +1394,8 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T9552 [US1] ARBORA-OPS-R022.2.21 A signed webhook starts one named agent. Bound to tests/api/test_agent_triggers_served.py. Size: M, 1 PR, 6 hours
 - [ ] T9553 [US1] ARBORA-OPS-R022.2.22 A run starts or schedules another agent. Bound to tests/api/test_scheduled_agent_run_served.py. Size: M, 1 PR, 6 hours
 - [ ] T9554 [US1] ARBORA-OPS-R022.2.23 One admission and one stop for all starts. Bound to tests/api/test_agent_starts_served.py. Size: M, 1 PR, 6 hours
+- [ ] T9720 [US1] ARBORA-OPS-R022.2.34 An event in the graph starts one named agent. Bound to tests/api/test_event_triggers.py::test_one_event_starts_one_run_as_its_person. Size: M, 2 PRs, 12 hours. Release: the release after the current one.
+- [ ] T9721 [US1] ARBORA-OPS-R022.2.35 A goal is worked on unattended until it is met or stuck. Bound to tests/api/test_unattended_goal.py::test_a_goal_ends_met_or_stuck_with_one_summary. Size: M, 2 PRs, 16 hours. Release: the release after the current one.
 - [ ] T9476 [US1] ARBORA-OPS-R020.6.13.1 Store a text in one plain call, private by default.
 - [ ] T9494 [US1] ARBORA-OPS-R020.6.15 Who sees less in a source never moves the common checkpoint. Size: S, 1 PR, 2 hours.
 - [ ] T9620 [US1] ARBORA-OPS-R020.6.16 A list of the sources asks no connector. Size: S, 1 PR, 3 hours.

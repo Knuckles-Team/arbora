@@ -499,6 +499,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T205 ARBORA-FLEET-R052.5 Serve the cross-source questions through the intent surface.
 - [x] T206 ARBORA-FLEET-R054 Onboarding sends the seed as SeedPart entries of the pack.
 - [ ] T207 ARBORA-FLEET-R055 Serve the composed execution answer through the intent surface.
+- [ ] T9724 [US1] ARBORA-FLEET-R055.1 A question how something can be done gives the plan and starts nothing. Bound to tests/mcp_server/test_how_question.py::test_a_plain_question_shows_the_plan_and_starts_nothing. Size: S, 1 PR, 6 hours.
 - [ ] T208 ARBORA-FLEET-R056 Intent surface answers the job, downtime and plan questions.
 - [ ] T209 ARBORA-FLEET-R057 Source executor relays read-time access checks.
 - [ ] T210 ARBORA-FLEET-R058 Host bootstrap declares data-prep fields to the engine.
@@ -621,6 +622,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T322 [US1] ARBORA-FLEET-R099.3 Connector questions follow onboarding. Size: M, 1 PR, 4 hours.
 - [ ] T323 [US1] ARBORA-FLEET-R099.4 arbora's out-of-the-box agents are catalogue agents. Size: S, 1 PR, 2 hours.
 - [ ] T324 [US1] ARBORA-FLEET-R099.5 The bundled catalogue is built, not committed, and has one schema. Size: M, 1 PR, 4 hours.
+- [ ] T9725 [US1] ARBORA-FLEET-R099.10 A plan that works again and again is offered as a saved workflow. Bound to tests/test_usecase_workflows.py::test_a_plan_that_works_three_times_is_offered_once. Size: M, 1 PR, 8 hours. Release: the release after the current one.
 - [ ] T325 [US1] ARBORA-FLEET-R100 A use-case run is the served plan operation, in parallel, with approvals as arbora enforces them. Size: L, 2 PRs, 8 hours.
 - [ ] T327 [US1] ARBORA-FLEET-R041.22 Deliver built-connector admission: a built pack enters the fleet only through the R041 admission with recorded human approval; served surfaces count in the R040.3 census.
 - [ ] T9115 [US1] ARBORA-FLEET-R041.23 A pass onboards each registered connector that the engine does not hold.
