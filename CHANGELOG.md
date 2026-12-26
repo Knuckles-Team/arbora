@@ -5,7 +5,7 @@
 ### Added
 
 - A2A has one address, `/a2a`, and each of its methods is an operation of arbora with the same rights, limits, approvals and answers as over HTTP and MCP. New operations: `a2a.card.get`, `agents.tasks.push.set`, `agents.tasks.push.get`, `agents.tasks.push.list` and `agents.tasks.push.stop`.
-- One budget holds for a run and all agents below it: tokens, cost or working time. Name it in `budget` of `agents.run`, or set `ARBORA_TREE_BUDGET` for every start. When it is used up the run ends with `BUDGET_USED_UP`, and `agents.tasks.raise_budget` goes on with the finished steps. Without a budget the record says "no limit set". See `docs/model-capacity.md`.
+- One budget holds for a run and all agents below it: tokens, cost or working time. Name it in `budget` of `agents.run`, or set `ARBORA_TREE_BUDGET` for every start, with `ARBORA_TREE_BUDGET_MAX` as the most that a person can name. When it is used up the run ends with `BUDGET_USED_UP`, and `agents.tasks.raise_budget` goes on with the finished steps. Without a budget the record says "no limit set". See `docs/model-capacity.md`.
 - After signing in, an A2A client reads the card with the agents that it may start (`agent/getAuthenticatedExtendedCard`).
 - A plain question finds its agents. For a request that names nobody, the engine looks for the use case that answers it and then for the one agent that speaks of it; only otherwise the assistant does it itself. The task record says in `choice` who was chosen, why, and what else came near. Name an agent, a template or a workflow to choose yourself.
 - `ask` with "how can I ..." shows which agents would do it, in which steps, and what is missing. Nothing starts. The operation is `agents.plan`.
@@ -241,6 +241,7 @@
 
 ### Fixed
 
+- `rlm.run` works on a served arbora again. It always answered `operation_failed` there, because the program got ports that work only for a run.
 - `ask` no longer answers "several operations match" when all but one of them need a value that the question does not give.
 - A service client that starts an agent reads that a service sign-in can not do this in this version, and that the sign-in of a person works.
 - A call that was refused for a moment and is sent again with its key no longer ends as `INDETERMINATE` after it worked.

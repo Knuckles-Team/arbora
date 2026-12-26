@@ -18,15 +18,20 @@ from typing import Any, cast
 
 import pytest
 from medulla.client import EngineResponseError
+from pydantic_ai import Agent
 from pydantic_ai.models.function import FunctionModel
+from pydantic_ai.models.test import TestModel
 
 from arbora.a2a.agent_start import BUDGET_KEY
+from arbora.a2a.checkpoint import checkpoint_store
 from arbora.a2a.event_log import A2AEventLog
-from arbora.a2a.run_budget import budget_part, raise_budget
-from arbora.agent_runs import step_gate
+from arbora.a2a.run_budget import BudgetLimits, budget_part, raise_budget
+from arbora.agent_runs import read_own_history, step_gate
 from arbora.api.domain.agent_host.agent_refusal import AgentStartRefused
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops.agents import BudgetShown, task_record
+from arbora.api.ops.registry_factory import get_registry
+from arbora.core.budget_scope import used_before_a_run
 from arbora.core.run_end import RunEnd, RunEnded
 from arbora.core.settings import RuntimeConfig
 from arbora.core.tool_work import timed_tool, waited_time
@@ -44,6 +49,7 @@ from arbora.run_pauses import RunPauses
 from arbora.security.session import use_session
 from arbora.tree_budgets import TreeBudgets
 from tests.a2a.test_agent_steps import LEAD, _message, children, graph, served
+from tests.fleet.test_agent_stop import _Client, _context
 from tests.fleet.test_many_parts import PARTS, PLACES, _Limit, _parts
 from tests.fleet.test_tree_pause import first_item, until
 from tests.test_agents_run_end_to_end import FakeEngine, session
@@ -64,6 +70,7 @@ HOLDER = Holder("item:one", 1)
 def host(served: Any) -> Any:
     """The served graph behind the real door, with four places at the model."""
     served.price = None
+    served.authority.limits = BudgetLimits()
     slots = ModelSlots(
         cast(Any, _Limit()), ModelObservations(), entry_of=lambda _name: {}, processes=1
     )
@@ -87,7 +94,7 @@ def host(served: Any) -> Any:
     return served
 
 
-async def _start(host: Any, made: Any, budget: TreeBudget | None) -> Any:
+async def _start(host: Any, made: Any, budget: TreeBudget | None, **more: Any) -> Any:
     with use_session(WHO):
         pinned = await host.authority.agents.pinned(made, WHO)
         return await asyncio.wait_for(
@@ -97,6 +104,7 @@ async def _start(host: Any, made: Any, budget: TreeBudget | None) -> Any:
                 decision=LEAD,
                 graph=pinned,
                 budget=budget,
+                **more,
             ),
             60,
         )
@@ -223,11 +231,176 @@ async def test_without_a_budget_the_record_says_that_there_is_no_limit(
 async def test_the_operator_gives_a_budget_to_each_start_that_names_none(
     host: Any,
 ) -> None:
-    host.authority.budget = TreeBudget(seconds=500)
+    host.authority.limits = BudgetLimits(TreeBudget(seconds=500))
     task = await _start(host, graph(), None)
     shown = (await _read(host, task.id))["budget"]
     assert shown["limit"] == {"tokens": None, "cost": None, "seconds": 500.0}
     assert 0.15 < shown["spent"]["seconds"] < 30
+
+
+async def test_a_cost_without_a_price_starts_nothing(host: Any) -> None:
+    host.authority.limits = BudgetLimits(priced=False)
+    with pytest.raises(OperationRefused) as refused:
+        await _start(host, graph(), TreeBudget(cost=5.0))
+    assert refused.value.details["field"] == "budget"
+    assert "the model has no price" in refused.value.details["reason"]
+    assert not host.engine.work_items.rows and not host.engine.kv
+
+
+async def test_a_person_goes_over_the_default_and_never_over_the_maximum(
+    host: Any,
+) -> None:
+    most = TreeBudget(tokens=10**7, seconds=600)
+    host.authority.limits = BudgetLimits(TreeBudget(tokens=10), most)
+    task = await _start(host, graph(), TreeBudget(tokens=10**6))
+    shown = (await _read(host, task.id))["budget"]
+    # What the start did not name has the maximum too.
+    assert shown["limit"] == {"tokens": 10**6, "cost": None, "seconds": 600.0}
+    before = len(host.engine.work_items.rows)
+    with pytest.raises(OperationRefused) as over:
+        await _start(host, graph(), TreeBudget(tokens=10**7 + 1))
+    assert over.value.details["reason"] == "the operator allows at most 10000000 tokens"
+    assert len(host.engine.work_items.rows) == before
+
+
+async def test_a_raise_ends_at_the_maximum(host: Any) -> None:
+    host.authority.limits = BudgetLimits(most=TreeBudget(tokens=10**6))
+    task = await _start(host, graph(), TreeBudget(tokens=5))
+    assert (await _read(host, task.id))["error_code"] == "BUDGET_USED_UP"
+    with pytest.raises(OperationRefused) as over:
+        await _raise(host, task.id, tokens=10**6 + 1)
+    assert "at most 1000000 tokens" in over.value.details["reason"]
+    assert (await _raise(host, task.id, tokens=10**6))["run_id"] != task.id
+
+
+def test_the_default_of_the_operator_is_inside_the_maximum(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("ARBORA_TREE_BUDGET_MAX", '{"tokens": 100}')
+    assert BudgetLimits.of(RuntimeConfig()).budget == TreeBudget(tokens=100)
+    monkeypatch.setenv("ARBORA_TREE_BUDGET", '{"tokens": 101, "seconds": 5}')
+    with pytest.raises(ValueError, match="more tokens than ARBORA_TREE_BUDGET_MAX"):
+        BudgetLimits.of(RuntimeConfig())
+    monkeypatch.setenv("ARBORA_TREE_BUDGET", '{"seconds": 5}')
+    limits = BudgetLimits.of(RuntimeConfig())
+    assert limits.budget == TreeBudget(tokens=100, seconds=5)
+    assert limits.for_start(None) == limits.budget and not limits.priced
+
+
+async def test_the_unused_rest_is_named_when_a_request_does_not_fit(host: Any) -> None:
+    task = await _start(host, graph(), TreeBudget(tokens=5))
+    shown = (await _read(host, task.id))["budget"]
+    assert (shown["used_up"], shown["left"]["tokens"]) == (True, 5)
+
+
+async def test_what_was_used_before_the_run_counts_even_over_the_budget(
+    host: Any,
+) -> None:
+    early = Amount(tokens=60, seconds=1.0)
+    task = await _start(host, graph(), TreeBudget(tokens=50), early=early)
+    record = await _read(host, task.id)
+    assert record["error_code"] == "BUDGET_USED_UP" and host.told.asked == []
+    assert record["budget"]["spent"]["tokens"] == 60
+    # A tree that has its account already takes a later one over as well.
+    with use_session(WHO):
+        budgets = host.authority.budgets
+        await budgets.open(task.id, TreeBudget(tokens=50), None, early)
+        assert (await budgets.read(task.id)).spent.tokens == 120
+
+
+async def test_a_request_without_a_run_is_noted_for_the_run_after_it() -> None:
+    door = ModelDoor(None, None, current_run, None)
+    price = ModelPrice(input_per_million=1000.0, output_per_million=0)
+    with used_before_a_run() as noted:
+        await Agent(door("m", TestModel(), price)).run("Which parts has this?")
+    [used] = noted
+    assert used.tokens > 0 and used.cost_micros > 0
+
+
+class _OfRuns:
+    """The engine's decisions, which arbora asks for in the name of a run only."""
+
+    async def decide(self, *_asked: Any, run_ref: str) -> Any:
+        raise AssertionError(f"{run_ref} is no run")
+
+
+@pytest.fixture
+def program(host: Any) -> Any:
+    """``rlm.run`` as the door calls it, with the real program and the scripted model."""
+    from arbora.api.ops import agents
+    from arbora.api.ops.ports import PORTS_BINDING, OperationPorts
+
+    door = ModelDoor(None, None, current_run, host.authority.budgets)
+    context: Any = _context(host)
+    unbound = OperationPorts.unbound()
+    said = TestModel(call_tools=[])
+    served = host.authority._ports.ports
+    # A served host always binds these for its runs; a program can use none of them.
+    ports = replace(
+        served,
+        models=lambda name: door(name, said, None),
+        checkpoint_store=checkpoint_store(lambda: None),
+        run_history=read_own_history,
+        engine_decision=_OfRuns(),
+    )
+    context.services |= {
+        PORTS_BINDING: replace(unbound, run_executors=lambda **_ports: object()),
+        "run_origins": object(),
+        "run_ports": SimpleNamespace(current=lambda: ports),
+        "config": RuntimeConfig(),
+    }
+    context.client = _Client()
+
+    async def call(**more: Any) -> Any:
+        op = get_registry().get("rlm.run")
+        assert op is not None
+        request = {"action": "run", "task": "inspect", "input_text": "state"}
+        with use_session(context.caller.session):
+            asked = {"request": request, **more}
+            return (await agents.handle_rlm(context, asked, op))["value"]
+
+    return call
+
+
+async def test_a_program_beside_the_runs_has_a_budget_of_its_own(
+    host: Any, program: Any
+) -> None:
+    free = await program()
+    assert free["ok"] and free["budget"] == {"text": "no limit set"}
+    done = await program(budget={"tokens": 10**6})
+    assert done["ok"] and done["budget"]["spent"]["tokens"] > 0
+    ended = await program(budget={"tokens": 5})
+    assert not ended["ok"] and ended["budget"]["used_up"]
+    host.authority.limits = BudgetLimits(TreeBudget(tokens=5))
+    assert (await program())["budget"]["used_up"]
+
+
+async def _found() -> str:
+    return "found"
+
+
+async def test_a_program_that_an_agent_starts_spends_from_the_tree(
+    host: Any, program: Any
+) -> None:
+    heard: list[Any] = []
+
+    async def asks() -> str:
+        with pytest.raises(AgentStartRefused) as own:
+            await program(budget={"tokens": 10**9})
+        heard.append((own.value.reason, await program()))
+        return "found"
+
+    host.told.answers["hosts/a"] = asks
+    plain = await _start(host, graph(), TreeBudget(tokens=10**9))
+    [(reason, answer)] = heard
+    assert reason == "budget_only_by_a_person" and answer["ok"]
+    assert answer["budget"]["limit"] == {"tokens": 10**9}
+    inner = answer["usage"]["input_tokens"] + answer["usage"]["output_tokens"]
+    spent = (await _read(host, plain.id))["budget"]["spent"]["tokens"]
+    host.told.answers["hosts/a"] = _found
+    without = await _start(host, graph(), TreeBudget(tokens=10**9))
+    left = (await _read(host, without.id))["budget"]["spent"]["tokens"]
+    assert inner > 0 and spent == left + inner
 
 
 async def test_a_cost_without_a_price_is_not_known_and_not_zero(host: Any) -> None:

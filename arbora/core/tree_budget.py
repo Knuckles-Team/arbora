@@ -67,6 +67,18 @@ class TreeBudget(BaseModel):
         }
         return {name: limit for name, limit in named.items() if limit is not None}
 
+    def within(self, most: TreeBudget) -> TreeBudget:
+        """This budget under the operator's maximum, which also bounds what is not named.
+
+        Raises:
+            ValueError: a named limit is higher; the text is its name.
+        """
+        named = self.kept()
+        for name, limit in most.kept().items():
+            if named.setdefault(name, limit) > limit:
+                raise ValueError(name)
+        return TreeBudget(**named)
+
     def raised_by(self, more: TreeBudget) -> TreeBudget:
         """This budget with the higher limits of ``more``.
 
@@ -115,6 +127,9 @@ class Amount:
     seconds: float = 0.0
     #: Requests to a model without a price; their cost is not known and never zero.
     unpriced: int = 0
+
+    def __bool__(self) -> bool:
+        return self != Amount()
 
     def plus(self, other: Amount) -> Amount:
         return Amount(
@@ -169,6 +184,14 @@ class Account:
             "",
         )
 
+    def left(self) -> dict[str, float]:
+        """What no request used or holds, for each limit; the unused rest at the end."""
+        held = self.spent
+        for one in self.open.values():
+            held = held.plus(one.amount)
+        limits = self.budget.limits().items()
+        return {name: max(0, limit - getattr(held, name)) for name, limit in limits}
+
     def reserved(self, new: Reservation) -> Account:
         """With ``new``; the same id again changes nothing."""
         return replace(self, open={**self.open, new.id: new})
@@ -208,6 +231,10 @@ class Account:
     def raised(self, more: TreeBudget) -> Account:
         """With a higher budget, so that requests start again."""
         return replace(self, budget=self.budget.raised_by(more), used_up="")
+
+    def also(self, used: Amount) -> Account:
+        """With what was used outside a reservation; it counts even over the budget."""
+        return replace(self, spent=self.spent.plus(used))
 
     def goes_on(self, budget: TreeBudget) -> Account:
         """The account of a tree that goes on from this one, which has ended."""

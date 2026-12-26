@@ -121,7 +121,8 @@ def test_every_run_entry_point_receives_the_host_ports(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     marker = HostPorts(events=lambda _event: None)
-    slot = _slot(events=marker.events)
+    of_a_program = {"decide": lambda _request: None, "models": lambda _name: None}
+    slot = _slot(events=marker.events, **of_a_program)
     seen: dict[str, Any] = {}
 
     import meristem.graph as graph
@@ -154,7 +155,8 @@ def test_every_run_entry_point_receives_the_host_ports(
     plane._ports = slot
     request = GraphRlmRunRequest(task="t", input_text="i")
     asyncio.run(AgentControlPlane._execute(plane, request))
-    assert seen["rlm"] == slot.current()
+    # A program is no run: it plans and asks the model, and nothing else is the host's.
+    assert seen["rlm"] == HostPorts(**of_a_program)  # type: ignore[arg-type]
 
     from arbora.api.ops.plan_execution import _run_request
 

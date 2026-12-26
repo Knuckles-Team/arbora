@@ -12,6 +12,7 @@ import uuid
 from collections.abc import AsyncGenerator, Callable, Iterator, Mapping, Sequence
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any
 
 from pydantic import TypeAdapter
@@ -21,6 +22,7 @@ from pydantic_ai.models import ModelRequestParameters
 from pydantic_ai.models.wrapper import WrapperModel
 
 from arbora.agent_runs import require_run_effect
+from arbora.core.budget_scope import current_tree, note_early_use
 from arbora.core.run_end import RunEnd, RunEnded
 from arbora.core.tool_work import timed_tool, tool_scope
 from arbora.core.tree_budget import Amount, Holder, ModelPrice, Reservation
@@ -36,6 +38,11 @@ _BYTES_PER_TOKEN = 3
 
 def _budgeted(run: Any) -> bool:
     return bool(getattr(getattr(run, "definition", None), "budgeted", False))
+
+
+def _worker(run_of: Callable[[], Any]) -> Any:
+    """The run that works here, or the program that a person started beside the runs."""
+    return run_of() or current_tree()
 
 
 def _input_tokens(
@@ -116,7 +123,7 @@ class _Purse:
             spending.nothing()  # the model refused the request and answered nothing
             raise
         finally:
-            used = spending.used or spending.reserved
+            used = spending.reserved if spending.used is None else spending.used
             took = Amount(seconds=time.monotonic() - begun)
             await self.budgets.settle(root, name, used.plus(took), spending.output)
 
@@ -132,6 +139,7 @@ class BudgetedModel(WrapperModel):
         run_of: Callable[[], Any],
     ) -> None:
         super().__init__(wrapped)
+        self._price = price
         self._purse = None if budgets is None else _Purse(budgets, price)
         self._run_of = run_of
 
@@ -139,18 +147,42 @@ class BudgetedModel(WrapperModel):
     async def _spend(
         self, messages: Any, settings: Any, parameters: Any
     ) -> AsyncGenerator[_Spending]:
-        run = self._run_of()
-        if not _budgeted(run):
-            yield _Spending(Amount(), None)
-            return
+        run = _worker(self._run_of)
+        block = self._counted if _budgeted(run) else self._noted
+        tokens_in = partial(_input_tokens, messages, parameters)
+        async with block(run, tokens_in, settings) as spending:
+            yield spending
+
+    @asynccontextmanager
+    async def _counted(
+        self, run: Any, tokens_in: Callable[[], int], settings: Any
+    ) -> AsyncGenerator[_Spending]:
         try:
             if self._purse is None:
                 raise RunEnded(RunEnd.BUDGET_NOT_KNOWN)
-            tokens_in = _input_tokens(messages, parameters)
-            async with self._purse.spend(run, tokens_in, settings) as spending:
+            async with self._purse.spend(run, tokens_in(), settings) as spending:
                 yield spending
         except RunEnded as ended:
             raise run.end(ended) from None
+
+    @asynccontextmanager
+    async def _noted(
+        self, run: Any, tokens_in: Callable[[], int], _settings: Any
+    ) -> AsyncGenerator[_Spending]:
+        """A request without a budget; before a run exists its use is noted for it."""
+        if run is not None:
+            yield _Spending(Amount(), None)
+            return
+        reserved = _amount(self._price, tokens_in(), 0)
+        spending, begun = _Spending(reserved, self._price), time.monotonic()
+        try:
+            yield spending
+        except ModelHTTPError:
+            spending.nothing()
+            raise
+        finally:
+            used = reserved if spending.used is None else spending.used
+            note_early_use(used.plus(Amount(seconds=time.monotonic() - begun)))
 
     async def request(
         self,
@@ -190,7 +222,7 @@ class BudgetedTools:
 
     @contextmanager
     def __call__(self, work: Any) -> Iterator[None]:
-        run = self.run_of()
+        run = _worker(self.run_of)
         time_of = None
         try:
             with timed_tool() as time_of, tool_scope(work):

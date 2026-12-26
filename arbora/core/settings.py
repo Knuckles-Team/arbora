@@ -163,10 +163,15 @@ class ArboraConfig(BaseModel):
     tree_budget: dict[str, Any] | None = Field(
         default=None,
         alias="ARBORA_TREE_BUDGET",
-        description="The budget of a run together with all agents below it, for each start that names none, as JSON: ``tokens`` of all model requests, ``cost`` in the currency of the ``price`` of the models, and ``seconds`` in which models and tools work. A part that is missing has no limit. Without this setting there is no limit. A person can raise the budget of a run.",
+        description="The budget of a run together with all agents below it, for each start that names none, as JSON: ``tokens`` of all model requests, ``cost`` in the currency of the ``price`` of the models, and ``seconds`` in which models and tools work. A part that is missing has no limit. Without this setting there is no limit. A person can name another budget and raise it, up to ``ARBORA_TREE_BUDGET_MAX``.",
+    )
+    tree_budget_max: dict[str, Any] | None = Field(
+        default=None,
+        alias="ARBORA_TREE_BUDGET_MAX",
+        description="The most that a person can give a run together with all agents below it, as JSON like ``ARBORA_TREE_BUDGET``. It also bounds each part that a start does not name. Without it there is no maximum.",
     )
 
-    @field_validator("tree_budget")
+    @field_validator("tree_budget", "tree_budget_max")
     @classmethod
     def _validate_tree_budget(cls, value: Any) -> Any:
         from arbora.core.tree_budget import TreeBudget
@@ -1288,7 +1293,7 @@ def read_field(name: str) -> Any:
     if raw is None or raw == "":
         return info.get_default(call_default_factory=True)
     value = _structured_text(info.annotation, raw)
-    if name in {"task_plan", "run_bounds", "tree_budget"}:
+    if name in {"task_plan", "run_bounds", "tree_budget", "tree_budget_max"}:
         # Explicit invalid authority configuration must never silently disable itself.
         return getattr(ArboraConfig(**{name: value}), name)
     try:

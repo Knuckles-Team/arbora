@@ -373,7 +373,7 @@ Each entry names the test that proves the row Outcome.
 - `ARBORA-A2A-R043.1`: L1 `tests/mcp_server/test_step_approval.py::test_the_approved_plan_is_sent_once_and_its_answer_goes_to_the_model`.
 - `ARBORA-A2A-R043.2`: L4 `tests/scenarios/test_use_case_agents.py::test_the_expected_agents_are_the_agents_that_ran` (planned).
 - `ARBORA-A2A-R043.3`: L4 `tests/a2a/test_plan_step_real_engine.py::test_the_engine_starts_only_the_steps_of_the_admitted_plan` (planned).
-- `ARBORA-A2A-R043.4`: L4 `tests/fleet/test_tree_budget_real_engine.py::test_two_processes_and_a_restart_never_spend_more_than_the_budget` and `test_no_other_writer_reaches_the_account`; L2 `tests/fleet/test_tree_budget.py`; L4 `tests/scenarios/test_tree_budget_real_boot.py`.
+- `ARBORA-A2A-R043.4`: L4 `tests/fleet/test_tree_budget_real_engine.py::test_two_processes_and_a_restart_never_spend_more_than_the_budget` and `test_no_other_writer_reaches_the_account`; L2 `tests/fleet/test_tree_budget.py`; L4 `tests/scenarios/test_tree_budget_real_boot.py` (a run with the rights of its person neither names nor raises a budget).
 - `ARBORA-A2A-R043.5`: L4 `tests/a2a/test_graph_growth.py::test_a_graph_grows_by_admitted_steps_and_shows_added_changes` (planned).
 - `ARBORA-A2A-R043.6`: L2 `tests/a2a/test_step_tries.py::test_a_step_is_tried_again_only_when_it_changed_nothing` (planned).
 - `ARBORA-A2A-R043.7`: L2 `tests/a2a/test_failing_agent.py::test_an_agent_that_keeps_failing_is_named_and_not_started` (planned).

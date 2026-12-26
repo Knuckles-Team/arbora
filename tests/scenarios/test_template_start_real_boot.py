@@ -93,7 +93,7 @@ def _served(
     held: dict[str, Any] = {}
 
     def before_serve(setup: dict[str, Any]) -> None:
-        held["issuer"] = setup["issuer"]
+        held.update(issuer=setup["issuer"], config_dir=setup["config_dir"])
         fleet.before_serve(setup)
         asyncio.run(_prepare(Runtime(setup), setup["signer_key"]))
         asyncio.run(enter_people(Runtime(setup), *people))
@@ -108,6 +108,7 @@ def _served(
                 extra_config=cases._installed(json.dumps(cases._steered(port))),
             ) as stack,
         ):
+            stack["config_dir"] = held["config_dir"]
             try:
                 cases._until_read(stack, _NAMES)
                 yield cases._Person(stack, held["issuer"]), fleet, stack

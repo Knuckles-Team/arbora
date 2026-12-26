@@ -72,6 +72,7 @@ __all__ = [
     "MAX_RUN_EVENT_PAYLOAD_BYTES",
     "RUN_EVENT_PAYLOAD_ERROR_SCHEMA",
     "decide_run",
+    "program_beside_the_runs",
     "ignore_event",
     "keep_plan",
     "record_run_event",
@@ -545,6 +546,24 @@ def current_native_run(request: Any) -> NativeRunContext | None:
     return owner
 
 
+#: Set while a program of the harness works that is no run of its own.
+_PROGRAM: ContextVar[bool] = ContextVar("arbora_program", default=False)
+
+
+@contextmanager
+def program_beside_the_runs() -> Iterator[None]:
+    """A program works in this block. It has no identity that could be the one of a run.
+
+    One that an agent starts still works in the scope of that run: each of its model
+    requests needs the right, the stop and the budget of the run.
+    """
+    token = _PROGRAM.set(True)
+    try:
+        yield
+    finally:
+        _PROGRAM.reset(token)
+
+
 def run_config(config: RuntimeConfig) -> dict[str, Any]:
     """Harness config for one run: the registry's default model, when named."""
     default = str(_registry(config).get("default") or "").strip()
@@ -568,6 +587,11 @@ def with_missing_steps(event: Mapping[str, Any]) -> Mapping[str, Any]:
     return {**event, "result": {**result, "output": said}}
 
 
+def _owner_of(request: Any) -> NativeRunContext | None:
+    """The run that ``request`` belongs to; a program has none."""
+    return None if _PROGRAM.get() else current_native_run(request)
+
+
 def decide_run(
     request: Any,
     *,
@@ -583,7 +607,7 @@ def decide_run(
     """
     from meristem.graph import default_run_plan
 
-    owner = current_native_run(request)
+    owner = _owner_of(request)
     plan = within_bounds(default_run_plan(request, run_config(config)), config)
     plan = replace(
         plan,

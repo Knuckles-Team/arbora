@@ -9,12 +9,14 @@ import pytest
 
 from arbora.a2a.agent_start import AgentStartRefused
 from arbora.a2a.choice import CHOICE_KEY, Start, plan_shown, start_of
+from arbora.a2a.question_parts import PartsUnusable
 from arbora.a2a.shown_plans import ShownPlans
 from arbora.api.errors import ArboraErrorCode, _projected_details
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.invoke.plan import PLAN_TTL_MS
 from arbora.api.ops.agents import ChoiceMade, PlanShown
 from arbora.core.a2a_errors import A2AIdempotencyConflict
+from arbora.core.tree_budget import Amount
 from arbora.security.session import use_session
 from tests.a2a._choosing_engine import ChoosingEngine
 from tests.a2a.test_agent_steps import session
@@ -96,6 +98,22 @@ async def test_the_plan_that_was_shown_starts_though_a_model_would_split_again(
     other = await _begin(authority, None, key="another")
     assert model.asked == 2 and other.graph != start.graph
     assert "plan" not in other.choice
+
+
+@pytest.mark.spec("ARBORA-A2A-R043.4")
+async def test_what_the_split_used_goes_to_the_run_that_starts(
+    engine: ChoosingEngine, model: Model, authority: Authority
+) -> None:
+    used = Amount(tokens=70, cost_micros=5, seconds=1.5)
+    model.used = used
+    shown = await _shown(authority)
+    assert (await _begin(authority, shown["plan"])).part()["early"] == used
+    # Asked anew, the second split is what counts; a choice without a model used nothing.
+    assert (await _begin(authority, None, key="again")).used == used
+    model.fault = PartsUnusable("nothing")
+    assert (await _begin(authority, None, key="failed")).used == used
+    engine.workflows = {TICKET: 0.8}
+    assert "early" not in (await _begin(authority, None, key="flow")).part()
 
 
 async def test_a_stored_workflow_and_a_single_agent_start_as_shown(

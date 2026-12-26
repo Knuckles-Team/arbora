@@ -106,13 +106,16 @@ A budget bounds what they use together: tokens, cost, and working time in second
   `tokens`, `cost` and `seconds`; name one or more of them.
 - Or give one to every start that names none, with the setting
   `ARBORA_TREE_BUDGET={"tokens": 200000, "cost": 5}`.
-- Without both there is no limit. The plan and the task record then say "no limit set".
+- A person may name more than that. `ARBORA_TREE_BUDGET_MAX={"tokens": 2000000}` is the most
+  that a start or a raise can give, and it also bounds each part that a start does not name.
+- Without any of these there is no limit. The plan and the task record then say "no limit set".
 
 The first run has the budget, and every request of every agent below it counts there, in all
 processes and after a restart. Before each model request arbora reserves what the request may
 use, and settles afterwards. A request that does not fit waits for those that work. When
 none works any more, the budget is used up: no further request starts and the run ends with
-`BUDGET_USED_UP`. Steps that are done stay done.
+`BUDGET_USED_UP`. Steps that are done stay done. The record says in `budget.left` what nobody
+used, because a request that needs more than the rest ends the budget too.
 
 `agents.tasks.raise_budget` gives a run a higher budget, and goes on when the budget had ended
 it. The answer names the run that works now: a new one, which takes over the finished steps and
@@ -122,7 +125,7 @@ start it anew.
 
 - **Cost** needs the price of each model: `"price": {"input_per_million": 0.5,
   "output_per_million": 1.5}` in its entry of `CHAT_MODELS`, in the currency of the budget. With
-  a cost limit, a request to a model without a price does not start (`PRICE_NOT_KNOWN`). Write a
+  a cost limit, a start is refused while the model of the agents has no price. Write a
   price of 0 for a model that costs nothing. Without a cost limit the record counts such
   requests as `requests_without_price`.
 - **Working time** adds up the seconds of all model requests and tools of all agents. The time
@@ -130,7 +133,10 @@ start it anew.
 - A run that was cut off in a model request counts that request as used in full.
 - When the account can not be read, no request starts, and the run ends with
   `BUDGET_NOT_KNOWN`.
-- The question that splits a request into parts comes before the run and is in no budget.
+- The question that splits a request into parts comes before the run. What it used counts as
+  soon as the run has its account, even when that goes over the budget.
+- `rlm.run` spends from the tree of the agent that starts it. Started by a person it has a
+  budget of its own, which its answer shows.
 
 ## Pausing and resuming an agent
 

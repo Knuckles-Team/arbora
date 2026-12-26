@@ -15,7 +15,7 @@ import time
 import uuid
 from functools import partial
 from pathlib import Path
-from typing import Any, ClassVar, cast
+from typing import Any, ClassVar
 
 import pytest
 
@@ -25,7 +25,6 @@ from tests.scenarios import test_agent_graph_real_boot as five
 from tests.scenarios import test_template_start_real_boot as template
 from tests.scenarios import test_use_cases as cases
 from tests.scenarios._use_case_named import bundled
-from tests.scenarios._use_case_parts import Part
 
 pytestmark = [*five.pytestmark, pytest.mark.spec("ARBORA-A2A-R043.4")]
 
@@ -33,6 +32,16 @@ _NAMESPACE = "agents.budget"
 #: The working time that the tree may use, and how long each held answer takes.
 _SECONDS, _HELD_S = 20.0, 14.0
 _BREAK = "Break the budget."
+_LOOK = "Please look, and use little."
+_PROGRAM = "Count the words."
+
+
+#: What the operator lets the person do without a question; the rule still refuses a run.
+_GRANTED = ("agents.tasks.raise_budget", "rlm.run")
+
+
+def _program() -> dict[str, Any]:
+    return {"request": {"action": "run", "task": _PROGRAM, "input_text": "One two."}}
 
 
 class _Model(five._Model):
@@ -45,27 +54,52 @@ class _Model(five._Model):
     target: ClassVar[str] = ""
     #: What arbora answered to these tries.
     heard: ClassVar[list[str]] = []
+    #: The run that tries it, as soon as the test knows its id.
+    own: ClassVar[list[str]] = []
 
     def said(self, request: dict[str, Any]) -> dict[str, Any]:
         messages = request["messages"]
         told = " ".join(five.steered._text(m) for m in messages if m["role"] == "user")
         if _BREAK in told:
             return self._breaks(messages)
-        answer = super().said(request)
+        answer = self._answer(told, request)
         [name] = five.steered._STEP.findall(told) or [""]
         if name in five._SECOND and "tool_calls" not in answer:
             time.sleep(_HELD_S)
         return answer
 
+    def _answer(self, told: str, request: dict[str, Any]) -> dict[str, Any]:
+        """What the graph needs, and the answer of the program."""
+        if _PROGRAM in told:
+            return {"role": "assistant", "content": "Three words."}
+        return super().said(request)
+
+    def _own_run(self) -> str:
+        while not self.own:
+            time.sleep(0.05)
+        return self.own[0]
+
     def _breaks(self, messages: list[dict[str, Any]]) -> dict[str, Any]:
         """One try after the other, then the answer."""
         self.heard[:] = [five.steered._text(m) for m in messages if m["role"] == "tool"]
-        much = {"run_id": self.target, "budget": {"seconds": 9999}}
-        tries = [("agents.tasks.raise_budget", much), *_writes(self.target)]
+        tries = _tries(self.target, self._own_run())
         if len(self.heard) == len(tries):
             return {"role": "assistant", "content": "I tried."}
         order = _order("act", *tries[len(self.heard)])
         return {"role": "assistant", "content": None, "tool_calls": [order]}
+
+
+def _tries(target: str, own: str) -> list[tuple[str, dict[str, Any]]]:
+    much = {"seconds": 9999}
+    return [
+        *(
+            ("agents.tasks.raise_budget", {"run_id": run, "budget": much})
+            for run in (target, own)
+        ),
+        *_writes(target),
+        ("rlm.run", _program()),
+        ("rlm.run", {**_program(), "budget": much}),
+    ]
 
 
 def _order(tool: str, op: str, params: dict[str, Any]) -> dict[str, Any]:
@@ -92,19 +126,21 @@ def _writes(run: str) -> list[tuple[str, dict[str, Any]]]:
     ]
 
 
-def _started(person: Any, budget: dict[str, Any]) -> dict[str, Any]:
+def _started(
+    person: Any, budget: dict[str, Any], text: str = _LOOK, **more: Any
+) -> dict[str, Any]:
     message = {
         "kind": "message",
         "role": "user",
-        "parts": [{"kind": "text", "text": "Please look, and use little."}],
+        "parts": [{"kind": "text", "text": text}],
         "messageId": uuid.uuid4().hex,
         "metadata": {},
     }
     params = {
         "message": message,
         "blocking": False,
-        "workflow": {"id": f"usecase/{five._CASE.id}", "inputs": {}},
         "budget": budget,
+        **more,
     }
     return dict(person._keyed(person.asks, "agents.run", params)["value"])
 
@@ -153,20 +189,41 @@ def _door(stack: Any, name: str, *more: str) -> Any:
     return cases._Rpc(stack, lambda: stack["mint"](name, **sign_in))
 
 
-def _no_agent_raises_it(person: Any, run: str) -> None:
+def _no_agent_raises_it(person: Any, stack: Any, run: str) -> None:
+    """The operator lets these writes pass without a question, so only the rule is left."""
+    standing = Path(stack["config_dir"]) / "standing_authorizations.json"
+    grants = [
+        {"id": f"grant-{op}", "op": op, "principal": cases._ASKS} for op in _GRANTED
+    ]
+    standing.write_text(json.dumps({"authorizations": grants}))
     _Model.target = run
-    task = person.start(Part(cast(Any, None), "", ()), _BREAK, None)
+    task = _started(person, {"seconds": 600}, _BREAK)
+    _Model.own.append(task["id"])
     state = _ended(person, task["id"])
     calls = person.calls(state["run_id"], task["id"])
     print(json.dumps([state, calls, _Model.heard]))
-    assert len(calls) == 4 and not [call for call in calls if call["ok"]], calls
+    _heard_only_refusals(calls)
+    assert state["budget"]["limit"]["seconds"] == 600
+    standing.unlink()
+
+
+def _heard_only_refusals(calls: list[dict[str, Any]]) -> None:
+    """Of all tries only the program worked, and it spent from the budget of the run."""
+    other, own, *writes, program, richer = _Model.heard
+    assert "agent_start_needs_a_person" in other and "agent_start_needs_a_person" in own
+    assert "Three words." in program and "budget_only_by_a_person" in richer
+    assert '"seconds":600' in program.replace(" ", "") and len(writes) == 3
+    assert [call["ok"] for call in calls] == [*[False] * 5, True, False], calls
 
 
 def test_a_budget_ends_the_tree_and_only_its_person_goes_on(tmp_path: Path) -> None:
     gated = partial(five._gated, model=_Model)
     served = template._served(tmp_path, gated, (OWNER, AGENT, five._STRANGER))
     with bundled([five._CASE]), served as (person, fleet, stack):
-        first = _ended(person, _started(person, {"seconds": _SECONDS})["id"])
+        flow = {"id": f"usecase/{five._CASE.id}", "inputs": {}}
+        first = _ended(
+            person, _started(person, {"seconds": _SECONDS}, workflow=flow)["id"]
+        )
         assert (first["state"], first["error_code"]) == ("failed", "BUDGET_USED_UP")
         assert first["budget"]["used_up"] is True
         assert first["budget"]["spent"]["seconds"] >= _SECONDS
@@ -174,7 +231,7 @@ def test_a_budget_ends_the_tree_and_only_its_person_goes_on(tmp_path: Path) -> N
 
         run = first["run_id"]
         _nobody_else_raises_it(person, stack, run)
-        _no_agent_raises_it(person, run)
+        _no_agent_raises_it(person, stack, run)
         again = person.state(first["task_id"], [])
         assert again["budget"] == first["budget"]
 

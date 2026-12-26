@@ -11,7 +11,9 @@ from arbora.a2a.agent_start import AgentStartRefused
 from arbora.a2a.choice import plan_shown
 from arbora.a2a.question_parts import PartsUnusable, ProposedParts
 from arbora.api.ops.agents import ChoiceMade, PlanShown
+from arbora.core.budget_scope import note_early_use
 from arbora.core.run_graph import ANSWER_STEP, RunGraph
+from arbora.core.tree_budget import Amount
 from arbora.security.session import use_session
 from arbora.usecase.run_graphs import UsecaseGraphs
 from tests.a2a._choosing_engine import ChoosingEngine
@@ -43,9 +45,11 @@ class Model:
         ]
         self.fault: Exception | None = None
         self.asked = 0
+        self.used = Amount()
 
     async def __call__(self, _text: str) -> ProposedParts:
         self.asked += 1
+        note_early_use(self.used)
         if self.fault is not None:
             raise self.fault
         rows = [{"id": i, "text": t, "needs": needs} for i, t, *needs in self.parts]

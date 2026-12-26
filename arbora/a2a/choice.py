@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import asdict, dataclass, field, replace
+from functools import reduce
 from types import MappingProxyType
 from typing import Any
 
@@ -19,6 +20,7 @@ from arbora.api.invoke.pipeline import OperationRefused
 from arbora.builtin_agents.content import DEFAULT_AGENT_IDS
 from arbora.core.a2a_errors import A2AIdempotencyConflict
 from arbora.core.agent_names import FLEET_AGENT_NAME
+from arbora.core.budget_scope import used_before_a_run
 from arbora.core.run_graph import (
     ANSWER_STEP,
     GraphInvalid,
@@ -26,7 +28,7 @@ from arbora.core.run_graph import (
     RunGraph,
     StepAgent,
 )
-from arbora.core.tree_budget import limit_shown
+from arbora.core.tree_budget import Amount, limit_shown
 
 from .agent_start import AgentStartRefused
 from .agent_steps import GRAPH_KEY, shown_graph
@@ -381,6 +383,11 @@ def choice_part(choice: Mapping[str, Any] | None) -> dict[str, Any]:
     return {CHOICE_KEY: dict(choice)} if choice else {}
 
 
+def _held(**named: Any) -> dict[str, Any]:
+    """What is there; a run service is not told about the rest."""
+    return {name: value for name, value in named.items() if value}
+
+
 @dataclass(frozen=True, slots=True)
 class Start:
     """What a run starts with: its agent, its graph and why."""
@@ -391,10 +398,12 @@ class Start:
     choice: Mapping[str, Any] = field(default_factory=dict)
     #: The revision of the one agent of a plan that the person was shown.
     admitted: str | None = None
+    #: What the model used for the choice, before there was a run.
+    used: Amount = Amount()
 
     def part(self) -> dict[str, Any]:
         """What the run service is told beside the agent."""
-        held = {} if self.admitted is None else {"admitted": self.admitted}
+        held = _held(admitted=self.admitted, early=self.used)
         return {"graph": self.graph, "choice": self.choice, **held}
 
 
@@ -460,12 +469,12 @@ async def _as_shown(
     await _require_unchanged(authority.agents, shown.graph, str(session.tenant))
     choice = {**shown.choice, "plan": plan}
     if not shown.alone:
-        return Start(route, shown.graph, choice)
+        return Start(route, shown.graph, choice, used=shown.used)
     [agent] = shown.graph.agents
     if agent.mode != "default-agent":
         alone = {"agent_name": agent.agent_id, "selection_mode": agent.mode}
         route = route.model_copy(update=alone)
-    return Start(route, None, choice, agent.definition_digest)
+    return Start(route, None, choice, agent.definition_digest, shown.used)
 
 
 async def _require_unchanged(agents: Any, graph: RunGraph, tenant: str) -> None:
@@ -489,7 +498,8 @@ async def _chosen_once(
         return start
     # A model takes its time and proposes something else each time. When the same request
     # came again meanwhile, the run that it started has the parts.
-    return await _earlier(authority, key) or start
+    earlier = await _earlier(authority, key)
+    return start if earlier is None else replace(earlier, used=start.used)
 
 
 async def _chosen(
@@ -498,12 +508,21 @@ async def _chosen(
     from arbora.security.session import current_session
 
     session = current_session()
-    chosen = await choice.choose(message.task_text(), session, authority.agents)
+    chosen, used = await _choose(authority, choice, message.task_text(), session)
     graph = chosen.graph
     if graph is not None:
         graph = await authority.agents.pinned(graph, session)
         _require_room(graph)
-    return Start(chosen.route(route), graph, chosen.record())
+    return Start(chosen.route(route), graph, chosen.record(), used=used)
+
+
+async def _choose(
+    authority: Any, choice: AgentChoice, text: str, session: Any
+) -> tuple[Chosen, Amount]:
+    """The choice, and what the model used for it."""
+    with used_before_a_run() as noted:
+        chosen = await choice.choose(text, session, authority.agents)
+    return chosen, reduce(Amount.plus, noted, Amount())
 
 
 def _require_room(graph: RunGraph) -> None:
@@ -547,15 +566,17 @@ async def plan_shown(authority: Any, text: str) -> dict[str, Any]:
         details = {"reason": "the choice of agents is not composed"}
         raise OperationRefused("UNAVAILABLE", details)
     session = current_session()
-    chosen = await choice.choose(text, session, authority.agents)
+    chosen, used = await _choose(authority, choice, text, session)
     graph, missing = await _pinned(authority, chosen.graph or _alone(chosen), session)
+    missing += authority.limits.obstacles()
     _require_room(graph)
-    shown = ShownPlan(text.strip(), graph, chosen.graph is None, chosen.record())
+    alone = chosen.graph is None
+    shown = ShownPlan(text.strip(), graph, alone, chosen.record(), used)
     return {
         "choice": chosen.record(),
         "graph": shown_graph(graph.record()),
         "missing": missing,
-        "budget": limit_shown(authority.budget),
+        "budget": limit_shown(authority.limits.budget),
         **await _kept(authority, session, shown, missing),
     }
 

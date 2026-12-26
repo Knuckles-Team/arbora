@@ -37,7 +37,7 @@ from arbora.core.agent_names import OWN_WORK_SCOPE
 from arbora.core.caller_line import line_seconds_left
 from arbora.core.settings import RuntimeConfig
 from arbora.core.tool_work import tool_scope
-from arbora.core.tree_budget import TreeBudget
+from arbora.core.tree_budget import Amount, TreeBudget
 from arbora.core.work_item_errors import NativeWorkItemRequired
 from arbora.run_origin import RunOriginRegistry
 from arbora.run_pauses import RunPauses
@@ -54,12 +54,14 @@ from .agent_steps import child_task_id, graph_part, note_item
 from .choice import AgentChoice, choice_part
 from .engine_principal import PRINCIPAL_UNKNOWN, acting_context
 from .run_budget import (
+    BudgetLimits,
     GoesOn,
+    budget_here,
     budget_named,
     budget_part,
     budget_shown,
-    configured_budget,
     doers,
+    own_tree,
 )
 from .run_control import cancel_run
 from .run_history import RunHistory
@@ -341,7 +343,7 @@ class WorkItemA2AAuthority:
         self.plans = ShownPlans(engine_provider)
         #: What each tree of agents may use, and what it used (ARBORA-A2A-R043.4).
         self.budgets = TreeBudgets(self.work_engine)
-        self.budget = configured_budget(config)
+        self.limits = BudgetLimits.of(config)
         self._executor = executor
         self._origins = origins
         # Runs admitted by a non-blocking send (ARBORA-A2A-R001.6). The set
@@ -743,14 +745,22 @@ class WorkItemA2AAuthority:
         return await self.runs.end_interrupted(work_engine, item, claim, **ends)
 
     async def beside_runs(
-        self, session: Any, work: Callable[[], Awaitable[Any]]
+        self,
+        session: Any,
+        work: Callable[[], Awaitable[Any]],
+        budget: TreeBudget | None = None,
     ) -> Any:
-        """Agent work without a run of its own; the stop of all agents counts for it."""
+        """Agent work without a run of its own; it stops and spends like the runs."""
         from arbora.security.session import use_session
 
         with use_session(session):
             await self.agents.require_allowed(session)
-            return await self.runs.stops.beside_runs(session, work)
+            async with own_tree(self, session, budget):
+                return await self.runs.stops.beside_runs(session, work)
+
+    async def budget_here(self) -> dict[str, Any]:
+        """The budget that the calling work spends from, as a person reads it."""
+        return await budget_here(self)
 
     def goes_on(self, item_id: str, session: Any) -> None:
         """Work on a run that was resumed after a restart; a run with a worker has it."""
@@ -1083,6 +1093,7 @@ class WorkItemA2AAuthority:
         admitted: str | None = None,
         budget: TreeBudget | None = None,
         goes_on: GoesOn | None = None,
+        early: Amount | None = None,
     ) -> A2ATask:
         session = self._session(OWN_WORK_SCOPE)
         _engine, work_engine = self._engine()
@@ -1115,7 +1126,7 @@ class WorkItemA2AAuthority:
         child_of = doers(
             goes_on, partial(child_task_id, session.tenant, owner_ref, task_id)
         )
-        metadata.update(await budget_part(self, task_id, budget, goes_on))
+        metadata.update(await budget_part(self, task_id, budget, goes_on, early))
         metadata.update(admitted_definition(checked, graph, step, child_of))
         metadata.update(choice_part(choice))
         metadata.update(files_part(media))

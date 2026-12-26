@@ -53,6 +53,10 @@ async def _works(_session: Any, work: Any) -> Any:
     return await work()
 
 
+async def _no_limit() -> dict[str, Any]:
+    return {"text": "no limit set"}
+
+
 REQUEST = {"action": "run", "task": "inspect", "input_text": "state"}
 
 
@@ -101,7 +105,9 @@ async def test_the_served_program_decides_no_approval(programs: list[Any]) -> No
         PORTS_BINDING: ports,
         "run_origins": object(),
         "config": RuntimeConfig(),
-        "a2a": SimpleNamespace(authority=SimpleNamespace(beside_runs=_works)),
+        "a2a": SimpleNamespace(
+            authority=SimpleNamespace(beside_runs=_works, budget_here=_no_limit)
+        ),
     }
     person = approver()
     context: Any = SimpleNamespace(

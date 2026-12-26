@@ -5,7 +5,6 @@ from __future__ import annotations
 import contextlib
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import replace
-from functools import partial
 from operator import methodcaller
 from types import MappingProxyType
 from typing import Any, Literal, NamedTuple
@@ -144,6 +143,9 @@ class ContinuationParams(Params):
 
 class RlmParams(Params):
     request: dict[str, Any]
+    #: What all its model requests may use together. Without it the operator's setting
+    #: holds. An agent can not name one; its own budget counts (ARBORA-A2A-R043.4).
+    budget: TreeBudget | None = None
 
 
 TaskState = Literal[
@@ -260,6 +262,14 @@ class BudgetUsed(Params):
     requests_without_price: int = Field(ge=0, strict=True)
 
 
+class BudgetLeft(Params):
+    """The part of each limit that nobody used or holds."""
+
+    tokens: int | None = Field(default=None, ge=0, strict=True)
+    cost: float | None = Field(default=None, ge=0)
+    seconds: float | None = Field(default=None, ge=0)
+
+
 class BudgetShown(Params):
     """The budget of a run and of all agents below it."""
 
@@ -268,6 +278,8 @@ class BudgetShown(Params):
     limit: TreeBudget | None = None
     #: Only one task that is read by its id says what was used.
     spent: BudgetUsed | None = None
+    #: A budget is used up when the next request needs more than this.
+    left: BudgetLeft | None = None
     used_up: bool | None = None
 
 
@@ -1048,10 +1060,17 @@ async def handle_rlm(
             agent_executor=executor,
             ports=ports,
         )
-        result = await host.authority.beside_runs(
-            session, partial(control_plane.graph_rlm, request)
+
+        async def work() -> tuple[Any, dict[str, Any]]:
+            done = await control_plane.graph_rlm(request)
+            return done, await host.authority.budget_here()
+
+        result, spent = await host.authority.beside_runs(
+            session,
+            work,
+            **_budget_named(params.get("budget")),
         )
-    return {"value": result.model_dump(mode="json")}
+    return {"value": {**result.model_dump(mode="json"), "budget": spent}}
 
 
 #: Operations whose idempotency the A2A WorkItem authority owns: the

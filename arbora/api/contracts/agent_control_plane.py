@@ -113,9 +113,18 @@ _GRAPH_RLM_SCOPES: Mapping[type[BaseModel], Literal["kg:read", "kg:write"]] = (
 )
 
 
-def _current_ports(slot: Any) -> Any:
-    """The host's ``HostPorts`` for a run, or ``None`` (the harness default) without a slot."""
-    return None if slot is None else slot.current()
+def _program_ports(slot: Any) -> Any:
+    """The ports of a program, or ``None`` (the harness default) without a slot.
+
+    A program is no run. It gets the plan and the model of the host, and none of the
+    ports that work in the name of a run, for example its checkpoints or decisions.
+    """
+    from meristem.host_ports import HostPorts
+
+    if slot is None:
+        return None
+    ports = slot.current()
+    return HostPorts(decide=ports.decide, models=ports.models)
 
 
 class AgentControlPlane:
@@ -458,7 +467,7 @@ class AgentControlPlane:
         from meristem.rlm import run_rlm
 
         outcome = await run_rlm(
-            request.task, request.input_text, ports=_current_ports(self._ports)
+            request.task, request.input_text, ports=_program_ports(self._ports)
         )
         if outcome.get("ok"):
             return GraphRlmRunResult(
@@ -475,7 +484,8 @@ class AgentControlPlane:
             task=request.task,
             failure_class=str(outcome.get("failure_class") or "") or None,
             error=self._failure(
-                RuntimeError("recursive run failed"), code="operation_failed"
+                RuntimeError(f"recursive run failed: {outcome.get('error')}"),
+                code="operation_failed",
             ),
         )
 

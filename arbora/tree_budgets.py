@@ -45,6 +45,7 @@ _LONGEST_WAIT_S = 0.25
 #: How often a waiting request looks whether the open ones left room for it.
 _LOOK_S = 0.5
 _CHANCE = random.SystemRandom()
+_NOTHING = Amount()
 _HELD = frozenset({"leased", "running"})
 #: What can go wrong with one question to the engine and not with the next one.
 _NO_ANSWER = (OSError, EngineResponseError, WorkItemBackendUnavailable)
@@ -76,6 +77,15 @@ class _Later:
         return account
 
 
+def _with_a_lease(account: Account) -> set[Holder]:
+    """The runs that hold a reservation.
+
+    Work without an item (``OwnTree``) lives in the process that asks, so it is no question.
+    """
+    holders = {one.holder for one in account.open.values()}
+    return {holder for holder in holders if holder.item_id}
+
+
 class TreeBudgets:
     """Reserves and settles in the accounts of the tenant of the verified session."""
 
@@ -92,16 +102,31 @@ class TreeBudgets:
         self._later: defaultdict[str, _Later] = defaultdict(_Later)
 
     async def open(
-        self, run_id: str, budget: TreeBudget, used: Account | None = None
+        self,
+        run_id: str,
+        budget: TreeBudget,
+        used: Account | None = None,
+        early: Amount = _NOTHING,
     ) -> None:
         """Begin the account of the tree of ``run_id``; one that is there stays.
 
         ``used`` is the account of an ended tree, whose whole use counts for this one too.
+        ``early`` is what was used for the tree before it had an account.
         """
         account = Account(budget) if used is None else used.goes_on(budget)
-        if await self._records.get(run_id) is None:
-            await self._records.cas(run_id, 0, account.record())
+        if not await self._begun(run_id, account.also(early)):
+            await self._also(run_id, early)
         await self.read(run_id)
+
+    async def _begun(self, run_id: str, account: Account) -> bool:
+        """Whether ``account`` is the new one of the tree; one that is there stays."""
+        if await self._records.get(run_id) is not None:
+            return False
+        return bool(await self._records.cas(run_id, 0, account.record()))
+
+    async def _also(self, run_id: str, early: Amount) -> None:
+        if early:
+            await self._change(run_id, lambda now: now.also(early))
 
     async def read(self, root: str) -> Account:
         """The account as it is now.
@@ -238,7 +263,7 @@ class TreeBudgets:
 
     async def _dead(self, account: Account) -> frozenset[Holder]:
         """The runs with open reservations that ended, or that lost their lease."""
-        holders = {one.holder for one in account.open.values()}
+        holders = _with_a_lease(account)
         works = await asyncio.gather(*map(self._works, holders))
         return frozenset(
             holder for holder, alive in zip(holders, works, strict=True) if not alive

@@ -17,13 +17,14 @@ import json
 import re
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from arbora.api.domain.agent_host.agent_refusal import AgentStartRefused
 from arbora.api.invoke.plan import PLAN_TTL_MS
 from arbora.core.process_kv import ProcessKv
 from arbora.core.run_graph import RunGraph
+from arbora.core.tree_budget import Amount
 from arbora.security.proposer import proposer_of
 
 __all__ = ["PLANS_NAMESPACE", "ShownPlan", "ShownPlans"]
@@ -44,6 +45,8 @@ class ShownPlan:
     #: One agent does it all, so its run has no graph of steps.
     alone: bool = False
     choice: Mapping[str, Any] = field(default_factory=dict)
+    #: What the model used to make the plan; it counts for the tree that starts with it.
+    used: Amount = Amount()
 
     def record(self) -> dict[str, Any]:
         return {
@@ -51,12 +54,14 @@ class ShownPlan:
             "graph": self.graph.record(),
             "alone": self.alone,
             "choice": dict(self.choice),
+            "used": asdict(self.used),
         }
 
     @classmethod
     def of_record(cls, kept: Mapping[str, Any]) -> ShownPlan:
         graph = RunGraph.of_record(kept["graph"])
-        return cls(kept["question"], graph, kept["alone"], kept["choice"])
+        used = Amount(**kept["used"])
+        return cls(kept["question"], graph, kept["alone"], kept["choice"], used)
 
 
 def _key(ends_ms: str, session: Any, digest: str) -> str:

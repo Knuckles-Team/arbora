@@ -12,6 +12,7 @@ import pytest
 from arbora.a2a.agent_start import AgentStartRefused
 from arbora.a2a.choice import CHOICE_KEY, Start, plan_shown, start_of
 from arbora.a2a.routing import A2ARouteDecision
+from arbora.a2a.run_budget import BudgetLimits
 from arbora.a2a.shown_plans import ShownPlans
 from arbora.a2a.task_projection import _made_of
 from arbora.api.domain.a2a.models import A2AMessage
@@ -44,7 +45,7 @@ class Authority:
         #: Why an agent may not start.
         self.blocked: dict[str, str] = {}
         #: What the operator gives to each start that names no budget.
-        self.budget: TreeBudget | None = None
+        self.limits = BudgetLimits()
         self.kept = KeptRecords()
         self.plans = ShownPlans(lambda: self.kept)
 
@@ -234,11 +235,22 @@ async def test_the_plan_says_the_budget_of_a_start_that_names_none(
 ) -> None:
     engine.agents = {MAILER: 0.7}
     for budget, text in ((None, "no limit set"), (TreeBudget(tokens=9), None)):
-        authority.budget = budget
+        authority.limits = BudgetLimits(budget)
         with use_session(session()):
             told = await plan_shown(authority, f"Mail the list, {text}")
         shown = PlanShown.model_validate(told).budget
         assert (shown.limit, shown.text) == (budget, text)
+
+
+@pytest.mark.spec("ARBORA-A2A-R043.4")
+async def test_a_plan_that_a_cost_without_a_price_stops_says_so(
+    engine: ChoosingEngine, authority: Authority
+) -> None:
+    engine.agents = {MAILER: 0.7}
+    authority.limits = BudgetLimits(TreeBudget(cost=2.0), priced=False)
+    with use_session(session()):
+        told = PlanShown.model_validate(await plan_shown(authority, "Mail the list"))
+    assert "the model has no price" in " ".join(told.missing) and told.plan is None
 
 
 async def test_the_plan_is_shown_and_nothing_starts(
