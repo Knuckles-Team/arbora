@@ -701,8 +701,10 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Files: `arbora/webui_host/confirm_page.py`, `arbora/access/local_approval.py`.
 - [ ] T9748 [US1] ARBORA-OPS-R918.29.7 A message channel shows the bypass, ends it and links to the page. Size: S.
   - Files: `arbora/messaging/`.
-- [ ] T9749 [US1] ARBORA-OPS-R918.29.8 The bypass accepts proposed actions in the attended page. Size: S.
+- [ ] T9749 [US1] ARBORA-OPS-R918.29.8 The bypass accepts the named tools of arbora's own page. Size: S.
   - Files: `arbora/browser_control/browser_control_proposals.py`.
+- [ ] T9750 [US1] ARBORA-OPS-R918.29.9 On a foreign site the bypass covers only sites that the person named. Size: M.
+  - Release: with the first tool that drives a foreign site.
 - [ ] T9202 [US1] ARBORA-OPS-R918.34 A stored action rule that cannot be read holds what it may cover. Bound to tests/access/test_action_rules_real_engine.py. Size: M, 1 PR, 6 hours.
 - [ ] T9204 [US1] ARBORA-OPS-R918.51 An approver reads exactly what they approve, and whether they can decide now. Bound to tests/api/test_approval_content.py. Size: S, 1 PR, 3 hours.
 - [x] T9241 [US1] ARBORA-OPS-R918.35 What a run asked for ends with a run that did not finish. Bound to tests/access/test_asking_run.py. Size: S, 1 PR, 3 hours.
