@@ -291,7 +291,7 @@ async def test_a_graph_with_an_agent_that_may_not_start_starts_nothing(
     served.authority.agents.refuses["alerts/b"] = "agent_removed"
     with pytest.raises(AgentStartRefused) as refused:
         await start(served)
-    assert refused.value.details["next_step"].startswith("alerts/b: ")
+    assert refused.value.details["next_step"].startswith("b of alerts: ")
     assert not served.engine.work_items.rows
 
 

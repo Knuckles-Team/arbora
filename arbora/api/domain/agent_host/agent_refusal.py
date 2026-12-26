@@ -7,6 +7,7 @@ from types import MappingProxyType
 from typing import Any
 
 from arbora.api.invoke.pipeline import OperationRefused
+from arbora.api.refusal_shapes import SENTENCE
 
 __all__ = [
     "AgentStartRefused",
@@ -48,6 +49,10 @@ _TEXT: Mapping[str, str] = MappingProxyType(
         "agent_without_tools": "This agent names no tool that its connector offers, so it can not run.",
         "agent_not_startable": "The description of this agent holds something that arbora does not know, so it can not run.",
         "agent_limits_tightened": "The template of this agent became stricter after the agent was made, so it takes no new work. Make it of its template again.",
+        "plan_not_found": "You were not shown a plan with this reference, or it is gone. Nothing was started. Ask agents.plan again and start the new plan.",
+        "plan_expired": "This plan is too old to start. Nothing was started. Ask agents.plan again and start the new plan.",
+        "plan_agent_changed": "This agent was changed after the plan was shown. Nothing was started. Ask agents.plan again and start the new plan.",
+        "plan_agent_gone": "This agent of the plan can not start any more. Nothing was started. Ask agents.plan again and start the new plan.",
         "agent_definition_missing": "This run does not say which version of the agent it was accepted with. Start a new run.",
     }
 )
@@ -79,14 +84,23 @@ _BLOCKED: Mapping[str, str] = MappingProxyType(
 )
 
 
+def _next_step(agent: str, text: str) -> str:
+    """``text`` as every door passes it on; a template is named as one of its connector."""
+    connector, slash, prompt = agent.partition("/")
+    named = f"{prompt} of {connector}: {text}" if slash else f"{agent}: {text}"
+    return named if agent and SENTENCE.fullmatch(named) else text
+
+
 class AgentStartRefused(OperationRefused):
     """An agent that may not start; ``reason`` is a closed code with a plain text."""
 
     def __init__(self, reason: str, what: str = "this", *, agent: str = "") -> None:
         """``agent`` names the one that is refused, where a start needs several."""
         self.reason = reason
-        self.text = f"{agent}: " * bool(agent) + _TEXT[reason].replace("{what}", what)
-        details = {"reason": reason, "message": self.text, "next_step": self.text}
+        text = _TEXT[reason].replace("{what}", what)
+        self.agent, self.text = agent, f"{agent}: " * bool(agent) + text
+        next_step = _next_step(agent, text)
+        details = {"reason": reason, "message": self.text, "next_step": next_step}
         code, again = _OTHER_CODES.get(reason, ("POLICY_DENIED", {}))
         super().__init__(code, {**details, **again})
 

@@ -2,22 +2,26 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from arbora.a2a.agent_start import AgentStartRefused
 from arbora.a2a.choice import CHOICE_KEY, Start, plan_shown, start_of
 from arbora.a2a.routing import A2ARouteDecision
+from arbora.a2a.shown_plans import ShownPlans
 from arbora.a2a.task_projection import _made_of
 from arbora.api.domain.a2a.models import A2AMessage
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops.agents import ChoiceMade, PlanShown
-from arbora.core.run_graph import RunGraph
+from arbora.core.run_graph import RunGraph, StepAgent
 from arbora.security.session import use_session
 from arbora.usecase.run_graphs import UsecaseGraphs
 from tests.a2a._choosing_engine import ChoosingEngine
+from tests.a2a._kept_records import KeptRecords
 from tests.a2a.test_agent_steps import session
 from tests.test_usecase_prompts import _catalogue
 
@@ -34,6 +38,12 @@ class Authority:
         self.choice = choice
         self.agents = self
         self.runs: dict[str, dict[str, Any]] = {}
+        #: The present revision of an agent; ``1`` for one that is not named.
+        self.revisions: dict[str, str] = {}
+        #: Why an agent may not start.
+        self.blocked: dict[str, str] = {}
+        self.kept = KeptRecords()
+        self.plans = ShownPlans(lambda: self.kept)
 
     async def run_of_key(self, key: str) -> dict[str, Any] | None:
         return self.runs.get(key)
@@ -45,7 +55,13 @@ class Authority:
         return graph
 
     async def now(self, graph: RunGraph, _tenant: str) -> RunGraph:
-        return graph
+        return graph.with_agents(self._revised)
+
+    def _revised(self, agent: StepAgent) -> StepAgent:
+        if reason := self.blocked.get(agent.agent_id):
+            raise AgentStartRefused(reason, agent=agent.agent_id)
+        version = self.revisions.get(agent.agent_id, "1")
+        return replace(agent, version=version, definition_digest=f"sha256:{version}")
 
 
 @pytest.fixture

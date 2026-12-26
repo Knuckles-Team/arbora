@@ -52,9 +52,9 @@ _CONFIRM_HERE = "A plan is confirmed by a person on the page of arbora, never ov
 _NOT_CONFIRMED = (
     "Nothing has run, and nothing sent over A2A confirms it. A person with the right to do "
     "this can do it on the page of arbora, after signing in. The operator can let a program "
-    "do it: one in which a person writes the messages by its client name in the setting "
-    "AUTH_PERSON_CLIENTS, a service by a row in standing_authorizations.json in the folder "
-    "of arbora's configuration."
+    "do it. A program in which a person writes the messages is named by its client in the "
+    "setting AUTH_PERSON_CLIENTS. For any other program that a person has signed in to, a "
+    "row in standing_authorizations.json in the folder of arbora's configuration does it."
 )
 #: How many refused fields one answer and one log line name.
 _MAX_NAMED_FIELDS = 16

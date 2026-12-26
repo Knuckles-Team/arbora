@@ -66,6 +66,9 @@ class AgentRunParams(Params):
     #: A workflow whose steps are done by the agents that it names. The assistant only leads
     #: it, so neither ``template`` nor ``metadata.agent_name`` goes with it.
     workflow: WorkflowStart | None = None
+    #: The reference of a plan that ``agents.plan`` showed to the same person for the same
+    #: words. Exactly that plan starts, or none (ARBORA-A2A-R045.5).
+    plan: str | None = Field(default=None, min_length=1, max_length=128)
     context_budget_tokens: int | None = Field(default=None, ge=256, le=1_000_000)
     #: ``false`` answers at once with the task of the run, as ``message/send`` does
     #: (ARBORA-A2A-R001.6). ``agents.tasks`` then follows, leads and stops the run.
@@ -232,6 +235,8 @@ class ChoiceMade(Params):
     candidates: list[ComparedWith] = Field(default_factory=list, max_length=8)
     #: How many more the engine compared.
     more: int = Field(default=0, ge=0, strict=True)
+    #: The plan that the person was shown and started.
+    plan: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 class PlanParams(Params):
@@ -243,13 +248,18 @@ class PlanParams(Params):
 class PlanShown(Params):
     """The plan that would run for a question. Nothing of it has started.
 
-    ``agents.run`` with the same words starts it.
+    ``agents.run`` with the same words and with ``plan`` starts exactly this one. Without
+    ``plan`` it plans anew, and a question may then be split in another way.
     """
 
     choice: ChoiceMade
     graph: FollowedGraph
     #: What keeps an agent of the plan from starting now, one sentence for each.
     missing: list[str] = Field(default_factory=list, max_length=64)
+    #: The reference that starts this plan, for the person who asked; none when something
+    #: is missing. It confirms nothing.
+    plan: str | None = Field(default=None, min_length=1, max_length=128)
+    expires_at_ms: int | None = Field(default=None, ge=0, strict=True)
 
 
 class ParentStep(Params):
@@ -500,13 +510,12 @@ def client_session_id(caller: Any) -> str:
     return _mcp_session_id(mcp_request_ref()) or _provider_sign_in(caller)
 
 
-#: What a client of a provider reads whose token names no session (ARBORA-IDENTITY-R026.11).
+#: What a client reads that signed in as a service (ARBORA-IDENTITY-R026.11).
 _NO_SESSION = MappingProxyType(
     {
-        "reason": "token_names_no_session",
-        "next_step": "Nothing was started. The token has no claim session_ref, which names "
-        "a session. Arbora can not start agents for a service client yet. Start the agent "
-        "in a program that a person has signed in to. Other operations take this token.",
+        "reason": "service_sign_in",
+        "next_step": "Nothing was started. A service sign-in can not start agents in this "
+        "version. The sign-in of a person works. Other operations take this sign-in.",
     }
 )
 
@@ -799,6 +808,11 @@ async def _graph_of(
     return pinned
 
 
+def _plan_named(params: Mapping[str, Any]) -> dict[str, Any]:
+    """The plan that a start names; nothing without one."""
+    return {} if params.get("plan") is None else {"plan": params["plan"]}
+
+
 async def handle_agent(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
@@ -840,6 +854,7 @@ async def handle_agent(
                         context_budget_tokens=params.get("context_budget_tokens"),
                         blocking=params.get("blocking", True),
                         graph=graph,
+                        **_plan_named(params),
                     )
             except ModalityRefused as refusal:
                 # ARBORA-OPS-R899.3: a typed refusal on MCP, HTTP and A2A alike.

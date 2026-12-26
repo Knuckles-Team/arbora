@@ -214,17 +214,19 @@ class AgentStarts:
         *,
         asked: Any = None,
         step: StepStart | None = None,
+        admitted: str | None = None,
     ) -> CheckedAgent:
         """The agent of ``route`` for a new run that ``session`` asks for.
 
         ``step`` is a step of a graph that a person started. Its agent must still be the
-        one that the graph pins, and nobody is asked a second time.
+        one that the graph pins, and nobody is asked a second time. ``admitted`` is the
+        definition that a person was shown in a plan.
         """
         await self.require_allowed(session)
         if _starts_template(route, step):
             require_person(session)
         return await self.check_route(
-            route, str(session.tenant), asked=asked, admitted=pin_of(step)
+            route, str(session.tenant), asked=asked, admitted=pin_of(step, admitted)
         )
 
     async def pinned(self, graph: RunGraph, session: Any) -> RunGraph:

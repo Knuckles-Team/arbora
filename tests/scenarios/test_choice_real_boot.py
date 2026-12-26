@@ -9,6 +9,7 @@ from __future__ import annotations
 import collections
 import json
 import threading
+import uuid
 from functools import partial
 from pathlib import Path
 from typing import Any, cast
@@ -40,7 +41,27 @@ _BY_ASSISTANT = UsecaseCase.model_validate(
 
 
 def _asked(person: Any, text: str) -> dict[str, Any]:
-    task = person.start(Part(cast(Any, None), "", ()), text, None)
+    return _ended(person, person.start(Part(cast(Any, None), "", ()), text, None))
+
+
+def _over_a2a(person: Any, text: str, **named: Any) -> dict[str, Any]:
+    """Start a run through the address of the protocol; ``named`` goes beside the words."""
+    parts = [{"kind": "text", "text": text}]
+    message = {"kind": "message", "role": "user", "parts": parts, "metadata": {}}
+    sent = {**message, "messageId": uuid.uuid4().hex}
+    params = {"message": sent, "blocking": False, **named}
+    asked = {"op": "agents.run", "params": params, "idempotencyKey": uuid.uuid4().hex}
+    body = {"jsonrpc": "2.0", "id": "1", "method": "arbora.op/invoke", "params": asked}
+    return dict(person.asks.rpc(body))
+
+
+def _begun_over_a2a(person: Any, text: str, **named: Any) -> dict[str, Any]:
+    answer = _over_a2a(person, text, **named)
+    assert "result" in answer, answer
+    return dict(answer["result"]["result"]["value"])
+
+
+def _ended(person: Any, task: dict[str, Any]) -> dict[str, Any]:
     tree._until(
         person,
         lambda: tree._state(person, task) in cases._ENDED,
@@ -53,6 +74,10 @@ def _asked(person: Any, text: str) -> dict[str, Any]:
 def _plan(person: Any, question: str) -> dict[str, Any]:
     answer = person.asks.answer("agents.plan", {"question": question})
     return dict(answer["value"])
+
+
+def _did(run: dict[str, Any]) -> dict[str, Any]:
+    return {step["step_id"]: step["agent_id"] for step in run["graph"]["steps"]}
 
 
 def _found(person: Any, case: UsecaseCase) -> None:
@@ -70,19 +95,30 @@ def _runs_as_shown(person: Any, fleet: Any, case: UsecaseCase) -> None:
     _found(person, case)
     plan, before = _plan(person, case.question), len(fleet.calls())
     assert plan["missing"] == [] and plan["choice"]["way"] == "workflow"
-    agents = {step["step_id"]: step["agent_id"] for step in plan["graph"]["steps"]}
+    agents = _did(plan)
     assert expected_agents(case).items() <= agents.items()
     # Looking at a plan starts nothing.
     assert tree._running(person) == {} and len(fleet.calls()) == before
 
     ended = _asked(person, case.question)
     assert (ended["state"], ended["choice"]) == ("done", plan["choice"])
-    did = {step["step_id"]: step["agent_id"] for step in ended["graph"]["steps"]}
-    assert did == agents
+    assert _did(ended) == agents
     called = sorted(call["tool"] for call in fleet.calls()[before:])
     assert called == sorted(step.tool for step in case.steps)
 
 
+def _starts_by_its_name_over_a2a(person: Any, case: UsecaseCase) -> None:
+    """The run has the graph of the case, as it has over HTTP and MCP."""
+    agents = _did(_plan(person, case.question))
+    named = {"id": f"usecase/{case.id}"}
+    ended = _ended(person, _begun_over_a2a(person, "Please look.", workflow=named))
+    assert (ended["state"], _did(ended)) == ("done", agents)
+    assert (ended["choice"]["way"], ended["choice"]["id"]) == ("name", named["id"])
+    unknown = _over_a2a(person, "Please look.", workflow={"id": "usecase/none"})
+    assert unknown["error"]["data"]["error"]["code"] == "USECASE_UNKNOWN", unknown
+
+
+@pytest.mark.spec("ARBORA-A2A-R042.3")
 @pytest.mark.spec("ARBORA-A2A-R045")
 @pytest.mark.spec("ARBORA-FLEET-R099.6")
 def test_a_plain_question_runs_the_graph_that_was_shown(tmp_path: Path) -> None:
@@ -90,6 +126,7 @@ def test_a_plain_question_runs_the_graph_that_was_shown(tmp_path: Path) -> None:
     stack = template._served(tmp_path, tree._gated)
     with bundled([_BY_ASSISTANT]), stack as (person, fleet, _stack):
         _runs_as_shown(person, fleet, _BY_ASSISTANT)
+        _starts_by_its_name_over_a2a(person, _BY_ASSISTANT)
         # No workflow speaks of this, and one agent of arbora's own library does.
         code = _asked(person, "Review the change set and report code quality")
         assert (code["choice"]["way"], code["agent_id"]) == (
@@ -106,7 +143,10 @@ _NOBODY = "Qwertz zyxwvu"
 
 
 class _Splits(tree._Model):
-    """Proposes three parts, and lets the two that wait for nobody go on only together."""
+    """Proposes three parts at first and two later.
+
+    The two that wait for nobody go on only together.
+    """
 
     asked: collections.Counter[str] = collections.Counter()
     may_go_on = threading.Event()
@@ -120,7 +160,7 @@ class _Splits(tree._Model):
                 {"id": "code", "text": _REVIEW},
                 {"id": "jobs", "text": _JOBS},
                 {"id": "both", "text": _NOBODY, "needs": ["code", "jobs"]},
-            ]
+            ][: max(2, 4 - self.asked["split"])]
             function = {
                 "name": "final_result",
                 "arguments": json.dumps({"parts": parts}),
@@ -137,6 +177,7 @@ class _Splits(tree._Model):
 
 
 @pytest.mark.spec("ARBORA-A2A-R045.3")
+@pytest.mark.spec("ARBORA-A2A-R045.5")
 def test_a_question_without_a_workflow_is_done_by_the_agents_of_its_parts(
     tmp_path: Path,
 ) -> None:
@@ -152,11 +193,21 @@ def test_a_question_without_a_workflow_is_done_by_the_agents_of_its_parts(
         assert "the assistant does part-3" in plan["choice"]["reason"]
         assert tree._running(person) == {} and _Splits.asked == {"split": 1}
 
-        ended = _asked(person, question)
-        assert (ended["state"], ended["choice"]) == ("done", plan["choice"])
-        did = {step["step_id"]: step["agent_id"] for step in ended["graph"]["steps"]}
-        assert did == {name: step["agent_id"] for name, step in steps.items()}
-        assert _Splits.asked == {"split": 2, _REVIEW: 1, _JOBS: 1, _NOBODY: 1}
+        # The model would split it in another way now, and the plan that was shown runs.
+        begun = _begun_over_a2a(person, question, plan=plan["plan"])
+        ended = _ended(person, begun)
+        chosen = {**plan["choice"], "plan": plan["plan"]}
+        assert (ended["state"], ended["choice"]) == ("done", chosen)
+        assert _did(ended) == _did(plan)
+        assert _Splits.asked == {"split": 1, _REVIEW: 1, _JOBS: 1, _NOBODY: 1}
+        refused = _over_a2a(person, question, plan=plan["plan"][:-1] + "x")
+        told = refused["error"]["data"]["error"]["details"]
+        assert told["reason"] == "plan_not_found" and "agents.plan" in told["next_step"]
+
+        # Without its reference the question is planned once more, and the run says how.
+        anew = _asked(person, question)
+        assert (anew["state"], len(anew["graph"]["steps"])) == ("done", 3)
+        assert _Splits.asked == {"split": 2, _REVIEW: 2, _JOBS: 2, _NOBODY: 1}
 
         # Nobody but the assistant speaks of a greeting, so no model is asked for parts.
         hello = _asked(person, "Hello there!")

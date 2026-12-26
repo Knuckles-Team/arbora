@@ -194,6 +194,7 @@ class A2AService:
         context_budget_tokens: int | None = None,
         blocking: bool = True,
         graph: RunGraph | None = None,
+        plan: str | None = None,
     ) -> A2ATask:
         parsed = (
             message
@@ -211,7 +212,7 @@ class A2AService:
                 calls[0],
                 idempotency_key,
             )
-        profile: dict[str, ModelProfileDecision] = {}
+        profile: dict[str, Any] = {}
         limits = MediaLimits.from_config(self.config)
         check_inline_threshold(parsed, limits)
         parsed = await resolve_media_refs(parsed, self.media_refs, self.caller_owner())
@@ -235,7 +236,9 @@ class A2AService:
         decision = await self.router.route(
             parsed, context_budget_tokens=context_budget_tokens
         )
-        start = await start_of(self.authority, parsed, decision, graph, idempotency_key)
+        start = await start_of(
+            self.authority, parsed, decision, graph, idempotency_key, plan
+        )
         decision = start.route
         if context_budget_tokens is not None:
             harness = await self._admit(decision, context_budget_tokens)
@@ -264,8 +267,7 @@ class A2AService:
             decision=decision,
             blocking=blocking,
             media=media or None,
-            graph=start.graph,
-            choice=start.choice,
+            **start.part(),
             **profile,
             **harness,
         )

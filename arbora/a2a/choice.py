@@ -17,6 +17,7 @@ from typing import Any
 from arbora.api.domain.a2a.models import A2ARouteDecision
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.builtin_agents.content import DEFAULT_AGENT_IDS
+from arbora.core.a2a_errors import A2AIdempotencyConflict
 from arbora.core.agent_names import FLEET_AGENT_NAME
 from arbora.core.run_graph import (
     ANSWER_STEP,
@@ -39,6 +40,7 @@ from .question_parts import (
     step_agent,
     with_part_agents,
 )
+from .shown_plans import ShownPlan
 from .template_start import require_person
 
 __all__ = [
@@ -386,24 +388,96 @@ class Start:
     graph: RunGraph | None = None
     #: Empty when nothing was to choose.
     choice: Mapping[str, Any] = field(default_factory=dict)
+    #: The revision of the one agent of a plan that the person was shown.
+    admitted: str | None = None
+
+    def part(self) -> dict[str, Any]:
+        """What the run service is told beside the agent."""
+        held = {} if self.admitted is None else {"admitted": self.admitted}
+        return {"graph": self.graph, "choice": self.choice, **held}
 
 
 async def start_of(
-    authority: Any, message: Any, route: A2ARouteDecision, graph: Any, key: str
+    authority: Any,
+    message: Any,
+    route: A2ARouteDecision,
+    graph: Any,
+    key: str,
+    plan: str | None = None,
 ) -> Start:
-    """Who does ``message``. A request that names nobody is chosen for, once for each key."""
-    if graph is not None:
-        named = Chosen("name", "the request names it", graph.workflow_id)
-        return Start(route, graph, named.record())
-    if route.selection_mode != "default-agent":
-        named = Chosen("name", "the request names it", route.agent_name)
-        return Start(route, None, named.record())
+    """Who does ``message``. A request that names nobody is chosen for, once for each key.
+
+    ``plan`` is the reference of a plan that the person was shown; exactly that one starts.
+    """
+    named = _named(message, route, graph)
+    if plan is not None:
+        return await _as_shown(authority, message, route, named, key, plan)
     choice = getattr(authority, "choice", None)
-    if choice is None or message.metadata.get("assistant_profile_ref"):
-        return Start(route)
+    if named is not None or choice is None:
+        return named or Start(route)
     return await _earlier(authority, key) or await _chosen_once(
         authority, choice, message, route, key
     )
+
+
+def _named(message: Any, route: A2ARouteDecision, graph: Any) -> Start | None:
+    """The workflow, the agent or the assistant's profile that a request names itself."""
+    reason = "the request names it"
+    if graph is not None:
+        return Start(route, graph, Chosen("name", reason, graph.workflow_id).record())
+    if route.selection_mode != "default-agent":
+        return Start(route, None, Chosen("name", reason, route.agent_name).record())
+    if message.metadata.get("assistant_profile_ref"):
+        return Start(route)
+    return None
+
+
+def _not_the_plan(name: str, reason: str) -> OperationRefused:
+    return OperationRefused("INVALID_ARGUMENT", {"field": name, "reason": reason})
+
+
+async def _as_shown(
+    authority: Any,
+    message: Any,
+    route: A2ARouteDecision,
+    named: Start | None,
+    key: str,
+    plan: str,
+) -> Start:
+    """The plan as it was shown. Nothing is chosen again, and no model is asked."""
+    from arbora.security.session import current_session
+
+    if named is not None:
+        raise _not_the_plan("plan", "a plan already says who does the request")
+    if earlier := await _earlier(authority, key, plan):
+        return earlier
+    session: Any = current_session()
+    require_person(session)
+    shown = await authority.plans.read(session, plan)
+    if message.task_text().strip() != shown.question:
+        raise _not_the_plan("message", "the plan was shown for another question")
+    await _require_unchanged(authority.agents, shown.graph, str(session.tenant))
+    choice = {**shown.choice, "plan": plan}
+    if not shown.alone:
+        return Start(route, shown.graph, choice)
+    [agent] = shown.graph.agents
+    if agent.mode != "default-agent":
+        alone = {"agent_name": agent.agent_id, "selection_mode": agent.mode}
+        route = route.model_copy(update=alone)
+    return Start(route, None, choice, agent.definition_digest)
+
+
+async def _require_unchanged(agents: Any, graph: RunGraph, tenant: str) -> None:
+    """Refuse a plan of which an agent changed or may not start any more."""
+    try:
+        now = await agents.now(graph, tenant)
+    except AgentStartRefused as refused:
+        if refused.code != "POLICY_DENIED":
+            raise  # it could not be checked at the moment
+        raise AgentStartRefused("plan_agent_gone", agent=refused.agent) from refused
+    for shown, found in zip(graph.agents, now.agents, strict=True):
+        if shown != found:
+            raise AgentStartRefused("plan_agent_changed", agent=shown.agent_id)
 
 
 async def _chosen_once(
@@ -440,19 +514,31 @@ def _require_room(graph: RunGraph) -> None:
         raise OperationRefused("INVALID_ARGUMENT", details) from refused
 
 
-async def _earlier(authority: Any, key: str) -> Start | None:
-    """What the run that this key had already started was given."""
+async def _earlier(authority: Any, key: str, plan: str | None = None) -> Start | None:
+    """What the run that this key had already started was given.
+
+    The same key with another plan is another request.
+    """
     item = await authority.run_of_key(key)
     kept = {} if item is None else item.get("metadata") or {}
     if CHOICE_KEY not in kept:
         return None
+    _require_same_plan(kept[CHOICE_KEY], plan)
     graph = RunGraph.of_record(kept[GRAPH_KEY]) if GRAPH_KEY in kept else None
     route = A2ARouteDecision.model_validate(kept["a2a_route"])
     return Start(route, graph, kept[CHOICE_KEY])
 
 
+def _require_same_plan(choice: Mapping[str, Any], plan: str | None) -> None:
+    if choice.get("plan") != plan:
+        raise A2AIdempotencyConflict("idempotency key conflicts with another plan")
+
+
 async def plan_shown(authority: Any, text: str) -> dict[str, Any]:
-    """Who would do ``text``, in which steps, and what is missing for it."""
+    """Who would do ``text``, in which steps, and what is missing for it.
+
+    A plan that could start now is kept, and its reference starts exactly it.
+    """
     from arbora.security.session import current_session
 
     choice = authority.choice
@@ -461,13 +547,24 @@ async def plan_shown(authority: Any, text: str) -> dict[str, Any]:
         raise OperationRefused("UNAVAILABLE", details)
     session = current_session()
     chosen = await choice.choose(text, session, authority.agents)
-    graph = chosen.graph or _alone(chosen)
-    missing = await _missing(authority, graph, session)
+    graph, missing = await _pinned(authority, chosen.graph or _alone(chosen), session)
+    _require_room(graph)
+    shown = ShownPlan(text.strip(), graph, chosen.graph is None, chosen.record())
     return {
         "choice": chosen.record(),
         "graph": shown_graph(graph.record()),
         "missing": missing,
+        **await _kept(authority, session, shown, missing),
     }
+
+
+async def _kept(
+    authority: Any, session: Any, shown: ShownPlan, missing: list[str]
+) -> dict[str, Any]:
+    """The reference that starts the plan; none while something is missing."""
+    if missing:
+        return {}
+    return dict(await authority.plans.keep(session, shown))
 
 
 def _alone(chosen: Chosen) -> RunGraph:
@@ -479,12 +576,16 @@ def _alone(chosen: Chosen) -> RunGraph:
     return RunGraph(chosen.id, (step,))
 
 
-async def _missing(authority: Any, graph: RunGraph, session: Any) -> list[str]:
-    """What keeps an agent of ``graph`` from starting now, one sentence for each."""
-    found = []
+async def _pinned(
+    authority: Any, graph: RunGraph, session: Any
+) -> tuple[RunGraph, list[str]]:
+    """``graph`` with each agent in its present revision, and what keeps one from starting."""
+    found: dict[StepAgent, StepAgent] = {}
+    missing = []
     for agent in graph.agents:
         try:
-            await authority.agents.now(only_step(agent), str(session.tenant))
+            now = await authority.agents.now(only_step(agent), str(session.tenant))
+            found[agent] = now.agents[0]
         except AgentStartRefused as refused:
-            found.append(refused.text)
-    return found
+            missing.append(refused.text)
+    return graph.with_agents(lambda agent: found.get(agent, agent)), missing

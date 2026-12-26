@@ -23,12 +23,12 @@ def test_run_record_shows_opening_session_id() -> None:
     assert message["metadata"]["k"] == "v"
     with pytest.raises(OperationRefused) as refused:
         _with_client_session(context(caller()), {})
-    # The caller reads which claim is missing and what works today.
+    # The caller reads what does not work in this version, and what does.
     assert refused.value.code == "CLIENT_SESSION_MISSING"
     code = ArboraErrorCode.CLIENT_SESSION_MISSING
     told = _projected_details(code, refused.value.details)
-    assert "claim session_ref" in told["next_step"]
-    assert "a person has signed in" in told["next_step"]
+    assert "A service sign-in can not start agents" in told["next_step"]
+    assert "The sign-in of a person works" in told["next_step"]
     assert asyncio.iscoroutinefunction(
         __import__("arbora.api.ops.agents", fromlist=["x"]).handle_agent
     )

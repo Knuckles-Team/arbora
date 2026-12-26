@@ -514,7 +514,7 @@ class A2AMediaLimits(WireModel):
 
 _BEARER = MappingProxyType(
     {
-        "external": "A token of the sign-in of this arbora, or of its identity provider",
+        "external": "A token of the identity provider of this arbora",
         "none": "This arbora has no sign-in: the local secret of its machine",
     }
 )

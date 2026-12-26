@@ -188,7 +188,7 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [ ] T9668 ARBORA-A2A-R042 One A2A address serves everything that the card names (rollup). Bound to tests/a2a/test_one_address.py::test_every_method_of_the_card_works_and_no_other. Size: S, 1 PR, 2 hours.
 - [x] T9669 ARBORA-A2A-R042.1 There is one address and one card, and the card is true. Bound to tests/a2a/test_one_address.py::test_the_card_names_what_is_served_and_no_agent_in_public. Size: M, 1 PR, 6 hours.
 - [x] T9670 ARBORA-A2A-R042.2 Every A2A method goes through its operation. Bound to tests/a2a/test_one_address.py::test_no_method_goes_past_its_operation. Size: M, 2 PRs, 12 hours.
-- [ ] T9671 ARBORA-A2A-R042.3 A run over A2A is the same run as over every other door. Bound to tests/a2a/test_one_address.py::test_a_use_case_starts_by_its_name_over_a2a. Size: S, 1 PR, 4 hours.
+- [x] T9671 ARBORA-A2A-R042.3 A run over A2A is the same run as over every other door. Bound to tests/scenarios/test_choice_real_boot.py::test_a_plain_question_runs_the_graph_that_was_shown. Size: S, 1 PR, 4 hours.
 - [ ] T9672 ARBORA-A2A-R042.4 An A2A task that waits for a person says so and goes on. Bound to tests/a2a/test_one_address.py::test_a_waiting_task_goes_on_and_no_agent_answers_for_the_person. Size: M, 1 PR, 8 hours.
 - [ ] T9673 ARBORA-A2A-R042.5 Arbora calls a foreign agent as a step of a graph. Bound to tests/a2a/test_peer_step.py::test_a_foreign_agent_does_a_step_and_is_cancelled_with_the_tree. Size: M, 2 PRs, 12 hours.
 - [ ] T9674 ARBORA-A2A-R042.6 A2A works with each way to sign in. Bound to tests/a2a/test_one_address.py::test_the_three_ways_to_sign_in_serve_the_same_methods. Size: S, 1 PR, 4 hours.
@@ -212,6 +212,7 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
 - [x] T9689 ARBORA-A2A-R045.2 A tie is never settled by chance. Bound to tests/a2a/test_choice_of_agents.py::test_a_tie_is_never_settled_by_chance. Size: S, 1 PR, 4 hours.
 - [x] T9728 ARBORA-A2A-R045.3 A question for several agents is split when no workflow fits. Bound to tests/a2a/test_split_question.py::test_a_question_for_two_agents_gets_two_steps. Size: M, 1 PR, 8 hours.
 - [ ] T9729 ARBORA-A2A-R045.4 A tie becomes a question to the person. Bound to tests/a2a/test_choice_question.py::test_a_tie_asks_only_when_a_step_changes_something. Size: S, 1 PR, 4 hours.
+- [x] T9733 ARBORA-A2A-R045.5 The plan that a person was shown is the plan that starts. Bound to tests/a2a/test_shown_plan.py::test_the_plan_that_was_shown_starts_though_a_model_would_split_again. Size: M, 1 PR, 8 hours.
 - [ ] T9690 ARBORA-A2A-R046 Each statement of an answer names its step and its call. Bound to tests/a2a/test_answer_sources.py::test_each_fact_names_a_call_that_came_back. Size: M, 1 PR, 8 hours.
 - [ ] T9691 ARBORA-A2A-R046.1 Arbora itself says what an answer does not have. Bound to tests/a2a/test_missing_data.py::test_each_call_without_data_has_its_line_and_the_end_says_so. Size: M, 1 PR, 6 hours.
 - [ ] T9692 ARBORA-A2A-R046.2 A run stores a finding only with the call that it came from. Bound to tests/a2a/test_missing_data.py::test_a_run_stores_nothing_without_the_call_it_came_from. Size: S, 1 PR, 4 hours.

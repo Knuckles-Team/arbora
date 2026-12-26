@@ -182,9 +182,9 @@ class StepStart:
             raise RunWorkerRefused(CANCELLED)
 
 
-def pin_of(start: StepStart | None) -> str | None:
-    """The definition that a graph pins for its step; ``None`` for any other start."""
-    return None if start is None else start.agent.definition_digest
+def pin_of(start: StepStart | None, admitted: str | None = None) -> str | None:
+    """The definition that a graph pins for its step; ``admitted`` for any other start."""
+    return admitted if start is None else start.agent.definition_digest
 
 
 def step_part(start: StepStart | None) -> dict[str, Any]:

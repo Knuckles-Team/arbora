@@ -8,6 +8,7 @@
 - After signing in, an A2A client reads the card with the agents that it may start (`agent/getAuthenticatedExtendedCard`).
 - A plain question finds its agents. For a request that names nobody, the engine looks for the use case that answers it and then for the one agent that speaks of it; only otherwise the assistant does it itself. The task record says in `choice` who was chosen, why, and what else came near. Name an agent, a template or a workflow to choose yourself.
 - `ask` with "how can I ..." shows which agents would do it, in which steps, and what is missing. Nothing starts. The operation is `agents.plan`.
+- The plan of `agents.plan` has a reference. `agents.run` with this reference in `plan` runs exactly the plan that you saw. When an agent of it changed, or after ten minutes, the start is refused and you ask for a new plan.
 - A question that no stored workflow answers can now be done by several agents. A model proposes its parts once, the engine gives each part its agent, and parts that do not need each other run at the same time. The task says how the question was split.
 - The use cases whose agents can start are stored as workflows of the engine after each loading of connectors.
 - An agent run never counts as the person it works for, also after arbora took it up again or when it comes back with a token that it was given. It confirms no plan of its own and approves nothing.
@@ -238,7 +239,7 @@
 ### Fixed
 
 - `ask` no longer answers "several operations match" when all but one of them need a value that the question does not give.
-- A service client that can not start an agent, because its token names no session, reads which claim is missing and what works instead.
+- A service client that starts an agent reads that a service sign-in can not do this in this version, and that the sign-in of a person works.
 - A call that was refused for a moment and is sent again with its key no longer ends as `INDETERMINATE` after it worked.
 - An agent run no longer ends when the access token of its person ends, nor when that person signs out on a device. It works until it is done, for at most `ARBORA_RUN_MAX_LIFETIME_SECONDS`. A disabled person, a withdrawn delegation or a lost right still ends it at its next step, and the end is always recorded.
 - An agent from a connector's template starts. Arbora did not allow itself two of the questions that the start needs, and answered "try again later". A question that arbora stops itself is now reported as a fault of arbora.

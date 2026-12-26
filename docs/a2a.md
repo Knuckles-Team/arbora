@@ -18,10 +18,20 @@ none, a question for several agents is split: each part goes to the agent that f
 assistant takes a part that no agent fits. The task says in `metadata.arbora.choice` who was
 chosen and why.
 
+`arbora.op/invoke` with `agents.run` starts a use case by its name, with
+`"workflow": {"id": "usecase/<id>"}` beside the message.
+
+To see the plan first, invoke `agents.plan` with the `question`. It starts nothing and answers
+the steps, their agents and a reference in `plan`. `agents.run` with the same words and this
+`plan` runs exactly what was shown. Arbora refuses the start when an agent of the plan changed,
+or when the plan is older than ten minutes. Ask for a new plan then. Without `plan`, arbora
+plans anew and can split a question in another way.
+
 ## Sign in
 
-Send `Authorization: Bearer <token>` with each request. The token comes from the sign-in of
-this arbora or from its identity provider.
+Send `Authorization: Bearer <token>` with each request. The token comes from the identity
+provider of this arbora. To start an agent, it has to be the token of a person: a service
+sign-in can not start agents in this version.
 
 An arbora without sign-in takes its local secret as the token. Only programs that can read
 the secret on that machine reach it. A request without a token is refused on every arbora.
@@ -56,8 +66,8 @@ agents can start the agent there. The operator can let a program start agents it
 
 - For a program in which a person writes the messages, for example a terminal, name its client
   in the setting `AUTH_PERSON_CLIENTS`.
-- For a service, write a row for `agents.run` in `standing_authorizations.json`, in the
-  folder of the configuration of arbora.
+- For another program that a person has signed in to, write a row for `agents.run` and this
+  person in `standing_authorizations.json`, in the folder of the configuration of arbora.
 
 Arbora does not check the text of a reply before you read it. Only the caller that started a
 run can read its reply.

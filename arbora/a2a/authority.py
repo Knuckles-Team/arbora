@@ -64,6 +64,7 @@ from .run_limit import RunLimit
 from .run_questions import open_questions
 from .run_session import run_seconds
 from .run_take_up import files_part, go_on_after_restart, step_again
+from .shown_plans import ShownPlans
 from .task_projection import (
     _STATE_MAP,
     TASK_PREFIX,
@@ -203,6 +204,7 @@ class A2ATaskAuthority(Protocol):
         graph: Any = None,
         step: Any = None,
         choice: Mapping[str, Any] | None = None,
+        admitted: str | None = None,
     ) -> A2ATask: ...
 
     async def get(self, task_id: str) -> A2ATask | None: ...
@@ -323,6 +325,8 @@ class WorkItemA2AAuthority:
         self.agents = AgentStarts()
         #: Who does a request that names nobody (ARBORA-A2A-R045). Unbound, the assistant.
         self.choice: AgentChoice | None = None
+        #: The plans that people were shown and can start as they are (ARBORA-A2A-R045.5).
+        self.plans = ShownPlans(engine_provider)
         self._executor = executor
         self._origins = origins
         # Runs admitted by a non-blocking send (ARBORA-A2A-R001.6). The set
@@ -1048,6 +1052,7 @@ class WorkItemA2AAuthority:
         graph: Any = None,
         step: Any = None,
         choice: Mapping[str, Any] | None = None,
+        admitted: str | None = None,
     ) -> A2ATask:
         session = self._session(OWN_WORK_SCOPE)
         _engine, work_engine = self._engine()
@@ -1057,7 +1062,11 @@ class WorkItemA2AAuthority:
         if again := await step_again(self, step, task_id, session):
             return again
         checked = await self.agents.check_start(
-            decision, session, asked=message.metadata.get("agent_name"), step=step
+            decision,
+            session,
+            asked=message.metadata.get("agent_name"),
+            step=step,
+            admitted=admitted,
         )
         context_id = await asyncio.to_thread(
             self._resolve_context_id, session, message, task_id, owner_ref

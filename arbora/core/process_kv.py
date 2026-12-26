@@ -60,6 +60,33 @@ class ProcessKv:
         )
         return bool(isinstance(receipt, Mapping) and receipt.get("swapped"))
 
+    async def first(self, limit: int) -> list[tuple[str, int]]:
+        """The key and the version of the first ``limit`` records, in the order of the keys."""
+        page = await self._send(
+            "KvScan",
+            {
+                "namespace": self._namespace,
+                "prefix": "",
+                "limit": limit,
+                "shared": False,
+            },
+        )
+        return [(str(row["key"]), int(row["version"])) for row in page["entries"]]
+
+    async def remove(self, key: str, version: int) -> None:
+        """Remove ``key`` as it was read; one that changed since stays."""
+        await self._send(
+            "KvCas",
+            {
+                "namespace": self._namespace,
+                "key": key,
+                "shared": False,
+                "expected_version": version,
+                "new": None,
+            },
+            f"{self._namespace}:{key}:{version}:removed",
+        )
+
     def _write_key(self, key: str, expected_version: int, raw: bytes) -> str:
         """One key for one content, so another writer's record is no repeat of it."""
         digest = hashlib.sha256(raw).hexdigest()
