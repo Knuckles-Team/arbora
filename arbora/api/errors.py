@@ -975,12 +975,25 @@ def _default_message(code: str, source: str, details: Mapping[str, Any]) -> str:
     )
 
 
+def _near_details(details: Mapping[str, Any]) -> dict[str, Any]:
+    """The names that exist, for one that does not (ARBORA-FLEET-R170.4)."""
+    near = short_names(details.get("nearest"))
+    return {} if near is None else {"nearest": near}
+
+
+def _verb_details(details: Mapping[str, Any]) -> dict[str, Any]:
+    return _texts(details, {"verb": re.compile(r"[a-z]{1,16}")})
+
+
 _DETAIL_PROJECTORS: Mapping[
     ArboraErrorCode, Callable[[Mapping[str, Any]], dict[str, Any]]
 ] = MappingProxyType(
     {
         ArboraErrorCode.INDETERMINATE: _indeterminate_details,
         ArboraErrorCode.INVALID_ARGUMENT: _argument_details,
+        ArboraErrorCode.UNKNOWN_OP: _near_details,
+        ArboraErrorCode.UNKNOWN_TOOL: _near_details,
+        ArboraErrorCode.VERB_MISMATCH: _verb_details,
         ArboraErrorCode.RUN_LIMIT_EXCEEDED: _argument_details,
         ArboraErrorCode.RUN_LIMIT_NOT_ENFORCED: _argument_details,
         ArboraErrorCode.RUN_NOT_COMPLETED: run_end_details,

@@ -1066,6 +1066,11 @@ RANKING_TOTAL = _counter(
     "medulla when the engine answered, floor when the lexical floor answered.",
     ("source",),
 )
+REFUSED_NAMES = _counter(
+    "arbora_guessed_name_refused_total",
+    "Calls refused before they ran, by the kind of what was wrong",
+    ("kind",),
+)
 
 
 def _run_scrape_samplers(metrics: Metrics) -> None:

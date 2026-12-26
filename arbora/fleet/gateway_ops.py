@@ -39,6 +39,8 @@ from arbora.core.connector_calls import (
     mark_connector_call,
 )
 from arbora.core.fleet_errors import FleetScopeRequired, ToolNotCallable
+from arbora.ecosystem.nearest import nearest
+from arbora.ecosystem.unknown_names import argument_fault
 from arbora.fleet.asked_calls import UNLISTED, AskedCalls, shown_target
 from arbora.fleet.by_call_trust import ByCallTrust, trace_effect
 from arbora.fleet.catalog_items import definition_digest
@@ -345,6 +347,8 @@ class AdmittedTool:
     confirm_argument: bool = False
     #: The arguments that the input schema names; ``None`` when it names none at all.
     argument_names: frozenset[str] | None = None
+    #: The input schema, by which wrong arguments are refused before the call.
+    schema: Any = None
     #: An external tool whose call needs a person's approval each time: its
     #: approved effect is not read and the operator did not list it as unattended.
     attended_only: bool = False
@@ -382,6 +386,7 @@ _CHANGED: Mapping[str, str] = MappingProxyType(
         "plain_arguments": "the arguments that it calls no secret",
         "fixed_values": "the input schema",
         "argument_names": "the input schema",
+        "schema": "the input schema",
         "confirm_argument": "the input schema",
         "definition": "the definition of the tool",
         "effect_by_call": "who judges the effect of a call",
@@ -615,6 +620,7 @@ def _described(
         subject_id=subject_id if mode == "service" else None,
         confirm_argument=declares_confirm(getattr(item, "schema", None)),
         argument_names=argument_names(getattr(item, "schema", None)),
+        schema=getattr(item, "schema", None),
         attended_only=_attended_only(item),
         connection=connection,
         release=_release_mark(item),
@@ -695,6 +701,14 @@ def _refuse_unknown_claim(descriptor: AdmittedTool, arguments: Any) -> None:
                 "call without it, and arbora asks where the tool needs that",
             },
         )
+
+
+def _refuse_misfit(descriptor: AdmittedTool, arguments: Any) -> None:
+    """Arguments that the tool does not have are refused here, with those it has."""
+    from arbora.api.invoke.pipeline import OperationRefused
+
+    if fault := argument_fault(descriptor.schema, arguments):
+        raise OperationRefused("INVALID_ARGUMENT", fault)
 
 
 def _confirmed_arguments(
@@ -917,6 +931,9 @@ class FleetGateway:
     async def tool_set(self, caller: Any) -> Any:
         return await self._catalog(caller, "mcp:discover").tool_set(caller)
 
+    async def waiting_servers(self, caller: Any) -> Any:
+        return await self._catalog(caller, "mcp:discover").waiting_servers(caller)
+
     async def catalog_item(self, caller: Any, item_id: str) -> Any:
         return await self._catalog(caller, "mcp:discover").catalog_item(caller, item_id)
 
@@ -1088,6 +1105,29 @@ class FleetGateway:
             limit=params.get("limit", 50),
         )
 
+    async def _admitted_or_near(
+        self, caller: Any, server: str, tool: str
+    ) -> AdmittedTool:
+        """The admitted tool; the refusal of another one names those like it."""
+        try:
+            return await self._admitted_tool(caller, server, tool)
+        except ToolNotCallable as unknown:
+            unknown.nearest = await self._near(caller, server, tool)
+            raise
+
+    async def _near(self, caller: Any, server: str, tool: str) -> tuple[str, ...]:
+        """The tools like this one that the caller sees; none without the right to look."""
+        if "mcp:discover" not in caller.effective_scopes:
+            return ()
+        asked = f"{server}/{tool}"
+        try:
+            seen = await self._catalog(caller, "mcp:discover").tool_names(caller)
+        except Exception:
+            logger.warning("no near names for an unknown tool", exc_info=True)
+            return ()
+        names = (f"{home}/{name}" for home, held in seen.items() for name in held)
+        return tuple(nearest(asked, (name for name in names if name != asked)))
+
     async def effect(
         self, _op: Any, params: Mapping[str, Any], caller: Any
     ) -> FleetCallDecision:
@@ -1095,7 +1135,7 @@ class FleetGateway:
         server, tool = params["server"], params["tool"]
         self._asked_calls.require_direct(server, caller)
         target = shown_target(tool, params.get("arguments"))
-        descriptor = await self._admitted_tool(caller, server, tool)
+        descriptor = await self._admitted_or_near(caller, server, tool)
         _refuse_unread(server, descriptor)
         decision = await beside_the_loop(
             params.get("arguments"),
@@ -1174,6 +1214,7 @@ class FleetGateway:
     ) -> tuple[Effect, Confirm, PrincipalRule]:
         """What the call counts as: the declared effect, or more where a person is asked."""
         _refuse_unknown_claim(descriptor, arguments)
+        _refuse_misfit(descriptor, arguments)
         declared = self._declared(server, tool, descriptor, arguments)
         return self._asked_calls.judged(server, tool, declared, arguments)
 

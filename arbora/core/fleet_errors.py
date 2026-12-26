@@ -9,6 +9,9 @@ class ToolNotCallable(PermissionError):
     A tool that does not exist and one that the caller may not call answer the same.
     """
 
+    #: Names like the asked one that this caller sees, as ``server/tool``.
+    nearest: tuple[str, ...] = ()
+
 
 class FleetScopeRequired(PermissionError):
     """The caller lacks a right that the fleet needs; nothing was sent."""

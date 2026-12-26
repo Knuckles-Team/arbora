@@ -202,6 +202,7 @@ The owner of a world shares it for a session. The players dig and build, and eve
 - **FR-007**: The door keeps the edits, snapshots and rights of a shared planet, under one confirmed grant for edits and one preview for every other action. Rows: `ARBORA-FLEET-R160.1`, `ARBORA-FLEET-R160.2`, `ARBORA-FLEET-R160.3`, `ARBORA-FLEET-R160.4`, `ARBORA-FLEET-R160.5`, `ARBORA-FLEET-R160.6`, `ARBORA-FLEET-R160.7`.
 - **FR-008**: A connector write goes only to the system that the ontology names for its concept. Rows: `ARBORA-FLEET-R150`.
 - **FR-009**: A caller uses a screen through the one door: one provider per host, evidence without screen content, and a stop that any operator can use. Rows: `ARBORA-FLEET-R140`, `ARBORA-FLEET-R140.8`, `ARBORA-FLEET-R140.9`, `ARBORA-FLEET-R140.10`.
+- **FR-010**: Each agent run is told what this person has, what fits the request and what is remembered, before its first model request. Rows: `ARBORA-FLEET-R170`.
 
 ## Success Criteria
 
@@ -212,6 +213,7 @@ The owner of a world shares it for a session. The players dig and build, and eve
 - **SC-005**: 4800 edits of a 60 s session come back in order after a restart, and an append of 256 entries has a p95 of at most 100 ms. Rows: `ARBORA-FLEET-R160.8`.
 - **SC-006**: Two connectors that both serve a shopping list never hold two lists after any sequence of served writes. Rows: `ARBORA-FLEET-R150.6`.
 - **SC-007**: 0 evidence entries, logs or errors hold the marker text of the test screen, and a stopped session takes no further call. Rows: `ARBORA-FLEET-R140.8`, `ARBORA-FLEET-R140.9`.
+- **SC-008**: The brief and the look take a p95 of at most 300 ms before the first model request, and no unknown name reaches a connector. Rows: `ARBORA-FLEET-R170.4`, `ARBORA-FLEET-R170.12`.
 
 ## Assumptions
 

@@ -659,6 +659,19 @@ class MultiplexerOps(PinOperations):
         rest = [f"{n}/{t}" for n in sorted(seen.keys() - {*whole}) for t in seen[n]]
         return {"servers": sorted(whole), "tools": rest}
 
+    async def tool_names(self, caller: Any) -> dict[str, builtins.list[str]]:
+        """The tools that the caller sees, by server."""
+        _require_discover_scope(caller)
+        return await self.catalog.tool_names(caller)
+
+    async def waiting_servers(self, caller: Any) -> builtins.list[str]:
+        """The servers of the fleet that this caller may know and that serve no tool yet."""
+        _require_discover_scope(caller)
+        registered, endpoints = self._fleet_names()
+        served = await self.catalog.tool_counts()
+        waiting = sorted((registered | endpoints) - set(served))
+        return [name for name in waiting if _may_know(caller, name)]
+
     async def catalog_item(self, caller: Any, item_id: str) -> Any:
         """One caller-visible catalog item, or ``None``."""
         _require_discover_scope(caller)

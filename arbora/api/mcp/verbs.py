@@ -24,6 +24,8 @@ from arbora.api.mcp.op_facts import OpFacts
 from arbora.api.mcp.resolve import _READ_VERBS
 from arbora.api.registry import Invoke
 from arbora.core.caller_line import on_a_line
+from arbora.ecosystem.nearest import nearest
+from arbora.ecosystem.unknown_names import count_refused
 from arbora.observability.state import SubsystemWindows
 
 VERBS = ("find", "ask", "why", "write", "act", "manage")
@@ -442,6 +444,33 @@ def _verb_matches(verb: str, selected: Any, resolution: Any) -> bool:
     )
 
 
+async def _seen(projection: MCPProjection, caller: Any) -> tuple[Any, ...]:
+    """The operations that the caller sees; none when nobody can say which."""
+    from arbora.api.policy import PolicyUnavailable
+
+    try:
+        return await visible_ops(projection.registry, caller, projection.policy_gate)
+    except PolicyUnavailable:
+        return ()
+
+
+async def _unknown_op(
+    projection: MCPProjection, caller: Any, op: str
+) -> dict[str, Any]:
+    """The refusal of an operation that does not exist, with those like it."""
+    near = nearest(op, (one.id for one in await _seen(projection, caller)))
+    return _refusal("UNKNOWN_OP", projection, caller, op, {"nearest": near})
+
+
+async def _wrong_verb(
+    projection: MCPProjection, caller: Any, selected: Any
+) -> dict[str, Any]:
+    """The refusal of a wrong verb; who sees the operation reads the right one."""
+    seen = selected in await _seen(projection, caller)
+    details = {"verb": selected.verb.value} if seen else {}
+    return _refusal("VERB_MISMATCH", projection, caller, selected.id, details)
+
+
 async def _dispatch_resolved_op(
     verb: str,
     projection: MCPProjection,
@@ -459,9 +488,9 @@ async def _dispatch_resolved_op(
 
     selected = projection.registry.get(op)
     if selected is None:
-        return _refusal("UNKNOWN_OP", projection, caller, op)
+        return await _unknown_op(projection, caller, op)
     if not _verb_matches(verb, selected, resolution):
-        return _refusal("VERB_MISMATCH", projection, caller, op)
+        return await _wrong_verb(projection, caller, selected)
     if not execute:
         [spec] = await projection.facts.described([selected])
         return _envelope(
@@ -483,6 +512,14 @@ async def _dispatch_resolved_op(
         resolution=resolution,
         require_plan=require_plan,
     )
+
+
+def _refused_and_counted(result: Any) -> bool:
+    """Whether the call was refused; one for a name that does not exist is counted."""
+    if not isinstance(result, dict) or result.get("ok") is not False:
+        return False
+    count_refused((result.get("error") or {}).get("code"))
+    return True
 
 
 async def dispatch_verb(
@@ -513,8 +550,7 @@ async def dispatch_verb(
             idempotency_key=idempotency_key,
             require_plan=require_plan,
         )
-        if isinstance(result, dict) and result.get("ok") is False:
-            outcome["ok"] = False
+        outcome["ok"] = not _refused_and_counted(result)
         return result
 
 
