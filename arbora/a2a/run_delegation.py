@@ -21,6 +21,7 @@ from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass
 from itertools import combinations
+from types import MappingProxyType
 from typing import Any
 
 from arbora.core.a2a_errors import A2ADelegationUnavailable
@@ -97,6 +98,10 @@ def _refusal_reason(error: BaseException) -> str | None:
     return code if code in _RECORD_REFUSALS else None
 
 
+#: What the person of a run reads for a reason that is not the general one.
+_WHY: Mapping[str, str] = MappingProxyType({"ended": DELEGATION_ENDED})
+
+
 class RunDelegationRefused(Exception):
     """The resumed run has no delegation held by its owner; it must end ``failed``.
 
@@ -110,6 +115,8 @@ class RunDelegationRefused(Exception):
         super().__init__(f"{DELEGATION_INVALID}: {reason}")
         #: The internal reason, for the host's own log; never sent to a client.
         self.reason = reason
+        #: Why the run ends, as its own person reads it.
+        self.why = _WHY.get(reason, "DELEGATION_REVOKED")
 
 
 @dataclass(frozen=True, slots=True)
@@ -175,13 +182,7 @@ async def resolve_run_delegation(
         or not metadata.get("a2a_principal_ref")
         or owner_ref_of(tenant, principal) != metadata.get("a2a_principal_ref")
         or (delegator is not None and delegator != principal)
-        else "standing"
-        if str(getattr(state.get("standing"), "value", state.get("standing")))
-        != "active"
-        or record.get("revoked_at") is not None
-        or state.get("principal_active") is not True
-        or state.get("holds_tool_scope") is not True
-        else ""
+        else _standing_refusal(record, state)
     )
     if refusal:
         raise RunDelegationRefused(refusal)
@@ -191,6 +192,20 @@ async def resolve_run_delegation(
         operations=tuple(str(op) for op in record.get("operations") or ()),
         expires_at_ms=_ends_at_ms(record),
     )
+
+
+def _standing_refusal(record: Mapping[str, Any], state: Mapping[str, Any]) -> str:
+    """Why a run's own delegation gives no right any more; empty while it does."""
+    standing = _text(state.get("standing"))
+    if _ended(record, standing) == DELEGATION_ENDED:
+        return "ended"
+    holds = (
+        standing == "active"
+        and record.get("revoked_at") is None
+        and state.get("principal_active") is True
+        and state.get("holds_tool_scope") is True
+    )
+    return "" if holds else "standing"
 
 
 def delegation_reason(

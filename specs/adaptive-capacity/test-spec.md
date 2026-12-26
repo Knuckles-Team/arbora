@@ -45,14 +45,14 @@ Property tests should generate outcome sequences and assert `floor <= effective 
 - `ARBORA-CAPACITY-R755`: `tests/fleet/test_running_agents_read.py::test_one_read_lists_every_running_agent_with_run_stage_and_budget` (planned; the read lists every running or queued agent once with run, class, endpoint, state, stage and budget draw; an empty fleet answers the empty set)
 - `ARBORA-CAPACITY-R756`: `tests/api/test_agent_run_controls.py::test_pause_and_resume_change_the_next_read_and_refuse_wrong_transitions`; `tests/fleet/test_run_pauses.py::test_a_pause_survives_a_restart_and_holds_until_resumed`
 - `ARBORA-CAPACITY-R756.1`: L2 `tests/fleet/test_tree_pause.py::test_a_paused_tree_begins_nothing_new_and_goes_on_after_the_resume`.
-- `ARBORA-CAPACITY-R756.2`: L2 `tests/fleet/test_tree_pause.py::test_a_restart_keeps_the_pause_and_each_agent_runs_once`; L4 `tests/scenarios/test_agent_graph_real_boot.py::test_five_agents_over_three_levels_pause_restart_and_stop`.
+- `ARBORA-CAPACITY-R756.2`: L2 `tests/fleet/test_tree_pause.py::test_a_restart_keeps_the_pause_and_each_agent_runs_once`; L4 `tests/scenarios/test_agent_graph_real_boot.py::test_five_agents_over_three_levels_pause_restart_and_stop`; L4 `tests/scenarios/test_resumed_tree_real_boot.py::test_a_tree_that_is_resumed_after_a_restart_keeps_the_rights_of_its_start`; L4 `tests/test_real_boot_resumed_run.py::test_the_switch_covers_a_run_and_not_the_one_that_was_taken_up_again`.
 - `ARBORA-CAPACITY-R756.3`: L2 `tests/fleet/test_tree_pause.py::test_the_pause_is_shown_per_step_and_for_the_tree` (planned).
 - `ARBORA-CAPACITY-R756.4`: L2 `tests/api/test_agent_run_controls.py::test_a_background_agent_cannot_outrank_the_chat_reserve` (planned).
 - `ARBORA-CAPACITY-R756.5`: L2 `tests/fleet/test_agent_stop.py::test_a_stop_from_another_process_is_seen_before_the_next_step`; L4 `tests/scenarios/test_agent_graph_real_boot.py::test_people_control_runs_of_another_process_and_only_their_own`; L4 `tests/scenarios/test_agent_graph_real_boot.py::test_the_same_holds_for_one_person_without_sign_in`.
 - `ARBORA-CAPACITY-R756.6`: L2 `tests/a2a/test_run_notes.py`; L4 `tests/scenarios/test_agent_graph_real_boot.py::test_people_control_runs_of_another_process_and_only_their_own`.
 - `ARBORA-CAPACITY-R756.7`: L4 `tests/fleet/test_running_agents_read.py::test_an_administrator_lists_the_agents_of_everybody` (planned).
 - `ARBORA-CAPACITY-R752`: `tests/fleet/test_model_capacity.py::test_limit_comes_from_engine_decision` (the gate returns the engine limit, breaker state and fallback of 1 against a recorded engine)
-- `ARBORA-CAPACITY-R752.1`: `tests/fleet/test_model_places.py::test_a_run_with_many_requests_does_not_keep_out_another_run`
+- `ARBORA-CAPACITY-R752.1`: `tests/fleet/test_model_places.py::test_a_run_with_many_requests_does_not_keep_out_another_run`; `tests/fleet/test_many_parts.py::test_eighty_parts_wait_for_a_place_and_each_is_done_once`
 - `ARBORA-CAPACITY-R752.2`: `tests/architecture/test_one_model_door.py::test_nothing_in_arbora_reaches_a_model_past_the_door`
 - `ARBORA-CAPACITY-R752.3`: `tests/fleet/test_model_places.py::test_the_health_report_names_another_number_of_live_processes`
 - `ARBORA-CAPACITY-R752.4`: `tests/fleet/test_model_places.py::test_nobody_waits_for_ever_and_the_answer_has_a_name`

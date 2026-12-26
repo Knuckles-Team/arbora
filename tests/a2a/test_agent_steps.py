@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 from collections.abc import Callable
 from functools import partial
@@ -428,5 +429,94 @@ async def test_a_step_whose_agent_never_began_keeps_its_fault(served: Any) -> No
         use_session(session(frozenset({"work:write"}))),
         pytest.raises(ConnectionError) as told,
     ):
-        await recorded_end(served.authority, f"a2a-{'0' * 64}", fault)
+        await recorded_end(
+            served.authority, f"a2a-{'0' * 64}", fault, lambda _item: None
+        )
     assert told.value is fault
+
+
+@pytest.mark.spec("ARBORA-A2A-R043.10")
+@pytest.mark.parametrize("ended", [True, False])
+async def test_a_run_of_its_own_under_the_key_of_a_step_is_never_its_result(
+    served: Any, ended: bool
+) -> None:
+    """The person can use the key of a step for another start, before the step begins."""
+    from arbora.a2a.agent_steps import step_key
+
+    def take_the_key() -> str:
+        [lead] = [
+            key.rpartition(":")[2]
+            for key, row in served.engine.work_items.rows.items()
+            if GRAPH_KEY in row["metadata"]
+        ]
+        own = _own_start(served, step_key(lead, "fix"))
+        # The person asks from outside, so nothing of the run around it is known there.
+        taken.append(asyncio.create_task(own, context=contextvars.Context()))
+        return "fine"
+
+    taken: list[Any] = []
+    held = asyncio.Event()
+
+    async def other() -> str:
+        await held.wait()
+        return "The result of something else."
+
+    served.told.answers |= {"alerts/b": take_the_key, "other/d": other}
+    if ended:
+        held.set()
+        served.told.answers["hosts/a"] = lambda: asyncio.sleep(0.4, "slow")
+    try:
+        task = await asyncio.wait_for(start(served), 20)
+    finally:
+        held.set()
+    own = await taken[0]
+    assert text_of(own) == "The result of something else."
+    said = text_of(task)
+    assert "Plan the fix (hosts/c): Another run already has the key" in said, said
+    assert "The result of something else." not in served.told.of("arbora")
+
+
+async def _own_start(served: Any, key: str) -> Any:
+    with use_session(session(frozenset({"kg:read", "kg:write"}))):
+        return await served.authority.dispatch(
+            message=_message("Something else."),
+            idempotency_key=key,
+            decision=A2ARouteDecision(agent_name="other/d", selection_mode="template"),
+        )
+
+
+def _of_the_step(**other: Any) -> tuple[Any, dict[str, Any]]:
+    from arbora.a2a.agent_start import DEFINITION_KEY
+    from arbora.a2a.agent_steps import StepStart
+
+    [step] = [step for step in graph().steps if step.step_id == "fix"]
+    pinned = StepAgent("hosts/c", "template", "1", "sha256:one")
+    begun = StepStart("lead", "sha256:plan", step, pinned)
+    kept = {
+        PARENT_KEY: {"run_id": "lead", "task_id": "fix"},
+        DEFINITION_KEY: "sha256:one",
+    }
+    return begun, {"work_item_id": "item", "metadata": kept | other}
+
+
+@pytest.mark.spec("ARBORA-A2A-R043.10")
+def test_a_record_counts_for_a_step_with_its_parent_and_its_definition() -> None:
+    from arbora.a2a.agent_start import DEFINITION_KEY
+    from arbora.a2a.agent_steps import note_item
+    from arbora.api.invoke.pipeline import OperationRefused
+
+    begun, own = _of_the_step()
+    note_item(begun, own)
+    assert begun.item_id == "item"
+    others: tuple[dict[str, Any], ...] = (
+        {PARENT_KEY: None},
+        {PARENT_KEY: {"run_id": "another", "task_id": "fix"}},
+        {PARENT_KEY: {"run_id": "lead", "task_id": "hosts"}},
+        {DEFINITION_KEY: "sha256:two"},
+    )
+    for other in others:
+        begun, foreign = _of_the_step(**other)
+        with pytest.raises(OperationRefused) as refused:
+            note_item(begun, foreign)
+        assert refused.value.code == "IDEMPOTENCY_CONFLICT"
+        assert not begun.item_id

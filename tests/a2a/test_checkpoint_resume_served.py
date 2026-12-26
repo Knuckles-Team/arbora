@@ -25,6 +25,7 @@ from arbora.a2a.run_reclaim import A2ARunReclaimConsumer, ExpiredLeaseCandidates
 from arbora.api.domain.a2a.models import A2AMessage, A2ARouteDecision, A2ATextPart
 from arbora.core.settings import RuntimeConfig
 from arbora.run_origin import RunOriginRegistry
+from arbora.security.actor_context import SessionUse
 from arbora.security.session import use_session
 from arbora.work_items import RUN_HOLD_SECONDS
 from tests.a2a._agent_run_delegation import (
@@ -234,6 +235,59 @@ def test_run_resumes_after_restart_with_same_cursor(
     assert out["whole"][-1]["final"] is True
     # A client that saw the first event gets exactly the remaining ones.
     assert out["rest"] == out["whole"][out["before"] :]
+
+
+def _resumed_by_its_person(
+    monkeypatch: pytest.MonkeyPatch, before: Any
+) -> tuple[Any, dict[str, Any]]:
+    """The host that goes on with a run, for its person with more rights than at the start.
+
+    ``before`` changes the delegation before the run goes on. The engine ends the hold.
+    """
+    engine, store, checkpoints, clock = _world(monkeypatch)
+    few = session(frozenset({"kg:read", "kg:write"}))
+    more = session(frozenset({"kg:read", "kg:write", "mcp:delegate", "ops:admin"}))
+
+    async def scenario() -> tuple[Any, dict[str, Any]]:
+        with use_session(few):
+            await _interrupted_run(Host(engine, store, checkpoints, "write", clock))
+        [row] = engine.work_items.rows.values()
+        row["lease_expires_at_ms"] = 0
+        before(store, row["metadata"]["delegation_id"])
+        after = Host(engine, store, checkpoints, None, clock)
+        with use_session(more):
+            await after.authority.runs.run_again(engine, row, session=more, ends=False)
+        return after, row
+
+    return asyncio.run(scenario())
+
+
+@pytest.mark.spec("ARBORA-CAPACITY-R756.2")
+def test_a_run_that_its_person_resumes_keeps_the_rights_of_its_start(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    host, row = _resumed_by_its_person(monkeypatch, lambda _store, _id: None)
+    assert row["status"] == "succeeded" and host.executor.effects == list(STEPS)
+    [own] = host.executor.sessions
+    assert own.scopes == {"kg:read", "kg:write"}
+    # Nobody looks at what it does, so no switch of the person covers its calls.
+    assert own.actor.used_by is SessionUse.TAKEN_UP
+
+
+@pytest.mark.spec("ARBORA-CAPACITY-R756.2")
+def test_a_resumed_run_without_its_permission_ends_and_says_why(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def reassign(store: Any, delegation_id: str) -> None:
+        store.reassign(delegation_id, "somebody-else")
+
+    host, row = _resumed_by_its_person(monkeypatch, reassign)
+    assert not host.executor.effects
+    task = host.authority.project_held(
+        row, task_id=row["work_item_id"].rpartition(":")[2]
+    )
+    assert task.status.state == "failed"
+    assert task.metadata["arbora"]["errorCode"] == "DELEGATION_REVOKED"
 
 
 # spec: ARBORA-A2A-R001.2.2.4

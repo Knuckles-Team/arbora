@@ -120,7 +120,7 @@ async def step_again(authority: Any, step: Any, task_id: str, session: Any) -> A
     item = await asyncio.to_thread(authority._admitted_item, engine, session, task_id)
     if item is None or not authority._owned(item, authority._owner_ref(session)):
         return None
-    note_item(step, _own(item))
+    note_item(step, item)
     left = await _free(authority, _own(item), lambda _item: True)
     if left is not None:
         await _begin_anew(authority, left, session)

@@ -35,6 +35,9 @@ class Authority:
             status=A2ATaskStatus(state=A2ATaskState("submitted")),
         )
 
+    async def beside_runs(self, _session: Any, work: Any) -> Any:
+        return await work()
+
     async def dispatch(self, **kwargs: Any) -> A2ATask:
         assert kwargs["idempotency_key"] == "send-key"
         return self.task

@@ -221,7 +221,21 @@ async def test_a_cancel_of_an_ended_task_answers_the_task(
     assert answer["value"]["status"]["state"] == "completed"
 
 
-async def _cancelled(monkeypatch: pytest.MonkeyPatch, asked: str, stored: Any) -> Any:
+@pytest.mark.spec("ARBORA-CAPACITY-R756.6")
+async def test_a_cancel_of_an_ended_task_that_the_caller_may_not_read_finds_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An administrator stops the run of another person, but never reads it."""
+    refused = await _cancelled(monkeypatch, _TASK_ID, {"status": "succeeded"}, "")
+    assert isinstance(refused, OperationRefused) and refused.code == "NOT_FOUND"
+
+
+async def _cancelled(
+    monkeypatch: pytest.MonkeyPatch,
+    asked: str,
+    stored: Any,
+    readable: str = _TASK_ID,
+) -> Any:
     """What the operation answers over the real authority and one stored work item."""
     from arbora import work_items
 
@@ -240,7 +254,7 @@ async def _cancelled(monkeypatch: pytest.MonkeyPatch, asked: str, stored: Any) -
         async def cancel_task(self, task_id: str) -> A2ATask:
             return await authority.cancel(task_id)
 
-    ended = _task(0, A2ATaskState.COMPLETED).model_copy(update={"id": _TASK_ID})
+    ended = _task(0, A2ATaskState.COMPLETED).model_copy(update={"id": readable})
     ops = {op.id: op for op in agents.operations()}
     try:
         return await agents.handle_agent(

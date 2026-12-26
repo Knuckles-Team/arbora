@@ -14,7 +14,7 @@ import json
 import threading
 import time
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, cast
@@ -86,18 +86,20 @@ class _Model(steered._Handler):
 
     asked: collections.Counter[str] = collections.Counter()
     may_go_on = threading.Event()
+    steps = _TOOLS
+    held: Collection[str] = _SECOND
 
     def said(self, request: dict[str, Any]) -> dict[str, Any]:
         messages = request["messages"]
         told = " ".join(steered._text(m) for m in messages if m["role"] == "user")
         [name] = steered._STEP.findall(told) or ["the answer"]
         after_call = any(m["role"] == "tool" for m in messages)
-        if name not in _TOOLS or after_call:
+        if name not in self.steps or after_call:
             return {"role": "assistant", "content": f"{name}: done"}
         self.asked[name] += 1
-        if name in _SECOND:
+        if name in self.held:
             self.may_go_on.wait(60)
-        step = _TOOLS[name]
+        step = self.steps[name]
         order = {"server": server_of(step.connector), "tool": step.tool}
         call = {"op": "fleet.call", "params": {**order, "arguments": {}}}
         function = {

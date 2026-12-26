@@ -11,12 +11,13 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from types import MappingProxyType
 from typing import Any
 
 from arbora import work_items
 from arbora.api.domain.a2a.models import A2ATask
+from arbora.api.invoke.pipeline import OperationRefused
 from arbora.core.agent_names import OWN_WORK_SCOPE
 from arbora.core.call_ending import CallEnding
 
@@ -57,14 +58,20 @@ def has_ended(task: A2ATask | None) -> bool:
     return task is not None and task.status.state.value in _ENDED
 
 
-async def recorded_end(authority: Any, task_id: str, fault: Exception) -> A2ATask:
+async def recorded_end(
+    authority: Any,
+    task_id: str,
+    fault: Exception,
+    require_own: Callable[[Mapping[str, Any]], None],
+) -> A2ATask:
     """The task of the agent once its record has an end, as far as one comes.
 
-    Raises ``fault`` when the engine holds no such run, so nothing had begun.
+    Raises ``fault`` when the engine holds no such run, so nothing had begun. A record that
+    ``require_own`` refuses belongs to another run.
     """
     until = time.monotonic() + _OPEN_S
     while True:
-        task, read = await _task_now(authority, task_id)
+        task, read = await _task_now(authority, task_id, require_own)
         if read and task is None:
             raise fault
         if has_ended(task) or time.monotonic() >= until:
@@ -83,10 +90,13 @@ def _item(authority: Any, task_id: str) -> dict[str, Any] | None:
     return item if item is not None and authority._owned(item, owner) else None
 
 
-def _task(authority: Any, task_id: str) -> A2ATask | None:
+def _task(
+    authority: Any, task_id: str, require_own: Callable[[Mapping[str, Any]], None]
+) -> A2ATask | None:
     item = _item(authority, task_id)
     if item is None:
         return None
+    require_own(item)
     task: A2ATask = authority.project_held(item, task_id=task_id)
     if not task.artifacts:
         try:
@@ -97,11 +107,13 @@ def _task(authority: Any, task_id: str) -> A2ATask | None:
     return task
 
 
-async def _task_now(authority: Any, task_id: str) -> tuple[A2ATask | None, bool]:
+async def _task_now(
+    authority: Any, task_id: str, require_own: Callable[[Mapping[str, Any]], None]
+) -> tuple[A2ATask | None, bool]:
     """The task, and whether the engine answered."""
     try:
-        return await asyncio.to_thread(_task, authority, task_id), True
-    except PermissionError:
+        return await asyncio.to_thread(_task, authority, task_id, require_own), True
+    except (OperationRefused, PermissionError):
         raise
     except Exception:
         logger.warning("the run %s of a step was not read", task_id, exc_info=True)

@@ -9,7 +9,8 @@ no right. The rights are proven in ``tests/scenarios/test_agent_graph_real_boot.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+import contextlib
+from collections.abc import Callable, Iterator
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
@@ -24,7 +25,9 @@ from arbora.agent_stop import AgentStops
 from arbora.api.domain.agent_host.agent_refusal import AgentStartRefused
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.ops import agent_stop as ops
+from arbora.api.ops.registry_factory import get_registry
 from arbora.core.run_end import CANCELLED
+from arbora.core.settings import RuntimeConfig
 from arbora.fleet.gated_model import ModelDoor, current_run
 from arbora.run_pauses import RunPauses
 from arbora.security.session import use_session
@@ -136,6 +139,85 @@ async def test_a_long_model_request_in_another_process_ends_as_well(
         )
     task = await asyncio.wait_for(running, 10)
     assert task.status.state.value == "canceled" and len(host.told.asked) == 2
+
+
+@pytest.fixture
+def program(host: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
+    """``rlm.run`` as the door calls it, with a program that asks the model many times."""
+    from arbora.api.ops import agents
+    from arbora.api.ops.ports import PORTS_BINDING, OperationPorts
+
+    door = ModelDoor(None, host.authority.runs._pauses, current_run)
+    asked: list[int] = []
+
+    async def run_rlm(_task: str, _text: str, **_ports: Any) -> dict[str, Any]:
+        for number in range(1000):
+            async with door._place("test"):
+                asked.append(number)
+                await asyncio.sleep(0.01)
+        return {"ok": True, "result": "done"}
+
+    monkeypatch.setattr("meristem.rlm.run_rlm", run_rlm)
+    context: Any = _context(host)
+    unbound = OperationPorts.unbound()
+    context.services |= {
+        PORTS_BINDING: replace(unbound, run_executors=lambda **_ports: object()),
+        "run_origins": object(),
+        "config": RuntimeConfig(),
+    }
+    context.client = _Client()
+
+    async def call() -> Any:
+        op = get_registry().get("rlm.run")
+        assert op is not None
+        request = {"action": "run", "task": "inspect", "input_text": "state"}
+        with use_session(context.caller.session):
+            return await agents.handle_rlm(context, {"request": request}, op)
+
+    return SimpleNamespace(call=call, asked=asked, context=context)
+
+
+class _Client:
+    """What the control plane asks of the client of the engine."""
+
+    def for_graph(self, _graph: str) -> _Client:
+        return self
+
+    @contextlib.contextmanager
+    def use_verified_context(self, _context: Any) -> Iterator[None]:
+        yield
+
+
+@STOP
+async def test_a_program_beside_the_runs_does_not_start_while_agents_are_stopped(
+    host: Any, program: Any
+) -> None:
+    await _call(program.context, "stop")
+    with pytest.raises(AgentStartRefused) as refused:
+        await program.call()
+    assert refused.value.reason == "agents_stopped" and not program.asked
+
+
+@STOP
+@pytest.mark.parametrize("elsewhere", [False, True])
+async def test_a_program_that_works_ends_at_the_stop_of_all_agents(
+    host: Any, program: Any, monkeypatch: pytest.MonkeyPatch, elsewhere: bool
+) -> None:
+    monkeypatch.setattr(run_stop, "WATCH_S", 0.05)
+    monkeypatch.setattr("arbora.agent_stop.FRESH_S", 0.01)
+    running = asyncio.create_task(program.call())
+    await until(lambda: len(program.asked) > 2)
+    if elsewhere:
+        stops = AgentStops(lambda: host.engine)
+        await stops.write(session(SCOPES), "own", stopped=True)
+    else:
+        await _call(program.context, "stop")
+    with pytest.raises(AgentStartRefused) as refused:
+        await asyncio.wait_for(running, 5)
+    assert refused.value.reason == "agents_stopped"
+    before = len(program.asked)
+    await asyncio.sleep(0.1)
+    assert len(program.asked) == before < 1000
 
 
 @STOP

@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from arbora.api.domain.a2a.models import A2AMessage, A2ARouteDecision, A2ATask
 from arbora.api.invoke.pipeline import OperationRefused
-from arbora.core.a2a_errors import A2ADelegationUnavailable
+from arbora.core.a2a_errors import A2ADelegationUnavailable, A2AIdempotencyConflict
 from arbora.core.agent_names import OWN_WORK_SCOPE
 from arbora.core.run_graph import (
     PARENT_KEY,
@@ -174,6 +174,21 @@ class StepStart:
             }
         }
 
+    def require_own(self, item: Mapping[str, Any]) -> None:
+        """Refuse a run that was not started for this step, with exactly its agent.
+
+        The key of a step can be used for another start too, so the key alone proves nothing.
+        """
+        from .agent_start import DEFINITION_KEY
+
+        kept = item.get("metadata") or {}
+        place = kept.get(PARENT_KEY) or {}
+        held = (place.get("run_id"), place.get("task_id"), kept.get(DEFINITION_KEY))
+        asked = (self.parent_run, self.step.step_id, self.agent.definition_digest)
+        if held != asked:
+            logger.warning("another run has the key of step %s", self.step.step_id)
+            raise OperationRefused("IDEMPOTENCY_CONFLICT", {})
+
     def check(self) -> None:
         """Refuse an effect of the child once the run around it ends."""
         if self.over:
@@ -192,10 +207,14 @@ def step_part(start: StepStart | None) -> dict[str, Any]:
     return {} if start is None else start.part()
 
 
-def note_item(start: StepStart | None, item_id: str) -> None:
-    """Tell the starter which work item its child has, so that it can end it."""
+def note_item(start: StepStart | None, item: Mapping[str, Any]) -> None:
+    """Tell the starter which work item its child has, so that it can end it.
+
+    Refused for the item of any other run, so nothing of it is read, stopped or repeated.
+    """
     if start is not None:
-        start.item_id = item_id
+        start.require_own(item)
+        start.item_id = str(item["work_item_id"])
 
 
 def _live_run(step: AgentStep) -> tuple[Any, LedRun]:
@@ -331,6 +350,9 @@ async def _end(authority: Any, start: StepStart, child: asyncio.Task[A2ATask]) -
         logger.warning("the agent of a step ended with a fault", exc_info=True)
 
 
+#: The start of an agent that was refused, so that nothing of the step ran.
+_REFUSED = (OperationRefused, A2ADelegationUnavailable, A2AIdempotencyConflict)
+
 #: How a child that did not fail ended, in the words of the harness.
 _STATUS: Mapping[str, Literal["done", "cancelled"]] = MappingProxyType(
     {"completed": "done", "canceled": "cancelled"}
@@ -399,7 +421,7 @@ async def run_agent_step(
     context = _child_context(scope, start)
     try:
         task = await _whole(authority, start, dispatch, context)
-    except (OperationRefused, A2ADelegationUnavailable) as refused:
+    except _REFUSED as refused:
         logger.warning("the agent of step %s was refused", node.step_id, exc_info=True)
         reason = _refusal(refused)
         led.ends[node.step_id] = StepEnd("refused", reason)
@@ -417,7 +439,7 @@ async def _whole(
     task = None
     try:
         task = await _to_its_end(authority, start, dispatch, context)
-    except (OperationRefused, A2ADelegationUnavailable):
+    except _REFUSED:
         raise
     except Exception as lost:
         logger.warning(
@@ -428,7 +450,7 @@ async def _whole(
         return task
     known = child_task_id(*_owner(authority), start.parent_run, start.step.step_id)
     child = step_task_id(authority, start.item_id, known)
-    return await recorded_end(authority, child, fault)
+    return await recorded_end(authority, child, fault, start.require_own)
 
 
 def _owner(authority: Any) -> tuple[str, str]:

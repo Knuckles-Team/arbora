@@ -9,7 +9,7 @@ import logging
 import threading
 import time
 from collections import OrderedDict
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from functools import partial
 from types import MappingProxyType
 from typing import Any, Protocol, runtime_checkable
@@ -725,6 +725,16 @@ class WorkItemA2AAuthority:
         """End a run that a restart cut off (``RunLifecycle.end_interrupted``)."""
         return await self.runs.end_interrupted(work_engine, item, claim, **ends)
 
+    async def beside_runs(
+        self, session: Any, work: Callable[[], Awaitable[Any]]
+    ) -> Any:
+        """Agent work without a run of its own; the stop of all agents counts for it."""
+        from arbora.security.session import use_session
+
+        with use_session(session):
+            await self.agents.require_allowed(session)
+            return await self.runs.stops.beside_runs(session, work)
+
     def goes_on(self, item_id: str, session: Any) -> None:
         """Work on a run that was resumed after a restart; a run with a worker has it."""
         run = go_on_after_restart(self, item_id, session=session)
@@ -1108,7 +1118,6 @@ class WorkItemA2AAuthority:
             description=description,
             metadata=metadata,
         )
-        note_item(step, item_id)
         run_id = task_id
         if self.task_plan_config is not None:
             task_id = item_id
@@ -1125,6 +1134,7 @@ class WorkItemA2AAuthority:
             request_digest=request_digest,
             run_id=run_id,
         )
+        note_item(step, item)
         await self._notify_admission_or_settle(
             session,
             task_id=task_id,

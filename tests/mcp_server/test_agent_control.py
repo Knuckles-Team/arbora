@@ -48,6 +48,11 @@ class Mcp:
         return decorate
 
 
+async def _works(_session: Any, work: Any) -> Any:
+    """No agent of the person is stopped."""
+    return await work()
+
+
 REQUEST = {"action": "run", "task": "inspect", "input_text": "state"}
 
 
@@ -82,6 +87,7 @@ async def test_the_program_of_a_run_decides_no_approval(programs: list[Any]) -> 
         client_for_session=lambda _session: _Client(),
         origins=object(),
         run_port=object(),  # type: ignore[arg-type]
+        beside_runs=_works,
     )
     answer = await mcp.tools["graph_rlm"](GraphRlmRunRequest.model_validate(REQUEST))
     assert json.loads(answer)["result"] == "done", answer
@@ -95,6 +101,7 @@ async def test_the_served_program_decides_no_approval(programs: list[Any]) -> No
         PORTS_BINDING: ports,
         "run_origins": object(),
         "config": RuntimeConfig(),
+        "a2a": SimpleNamespace(authority=SimpleNamespace(beside_runs=_works)),
     }
     person = approver()
     context: Any = SimpleNamespace(
@@ -158,6 +165,7 @@ async def test_graph_rlm_is_composed_from_injected_authorities() -> None:
         ),
         origins=object(),
         run_port=object(),  # type: ignore[arg-type]
+        beside_runs=_works,
         factory=factory,
     )
     request = GraphRlmRunRequest(task="inspect", input_text="state")
@@ -188,6 +196,7 @@ async def test_graph_rlm_call_has_no_unverified_fallback() -> None:
             client_for_session=lambda session: object(),
             origins=object(),
             run_port=object(),  # type: ignore[arg-type]
+            beside_runs=_works,
         )
         with pytest.raises(PermissionError, match="verified authorities required"):
             await mcp.tools["graph_rlm"](
@@ -215,6 +224,7 @@ async def test_graph_rlm_rejects_mismatched_ambient_session() -> None:
             client_for_session=lambda session: object(),
             origins=object(),
             run_port=object(),  # type: ignore[arg-type]
+            beside_runs=_works,
         )
         with pytest.raises(PermissionError, match="authority differ"):
             await mcp.tools["graph_rlm"](

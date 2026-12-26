@@ -1078,6 +1078,7 @@ def _register_graph_tool_surface(
         client_for_session=_rlm_client_for_session,
         origins=host.runs.origins,
         run_port=host.runs.run_port,
+        beside_runs=host.runs.a2a.authority.beside_runs,
     )
     if invocation is not None:
         # Without the registry of operations there is no A2A door (ARBORA-A2A-R042.2).

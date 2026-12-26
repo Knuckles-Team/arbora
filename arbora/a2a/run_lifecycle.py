@@ -23,6 +23,7 @@ _WORK_ITEM_PREFIX = "workitem:orchestrator:"
 
 
 from arbora.core.run_end import RunEnd, RunEnded
+from arbora.security.actor_context import SessionUse
 from arbora.work_items import RUN_HOLD_SECONDS as _RUN_HOLD_SECONDS
 from arbora.work_items import RequestedOutcome
 from arbora.work_items import run_id_of as _run_id_of
@@ -738,7 +739,8 @@ class RunLifecycle:
     ) -> dict[str, int] | None:
         """Begin a run anew that nobody holds, for the person of ``session``.
 
-        It keeps its id, its delegation and its agent (ARBORA-CAPACITY-R756.2). With
+        It keeps its id, its delegation and its agent (ARBORA-CAPACITY-R756.2). Its rights
+        are those of its delegation, never those of the ``session`` that resumes it. With
         ``ends`` it may not begin anew and ends as interrupted.
         """
         from arbora.work_items import BEGINS_ANEW
@@ -755,8 +757,47 @@ class RunLifecycle:
                 await self.end_interrupted(work_engine, item, claim, session=own)
                 return None
             claim[BEGINS_ANEW] = True
+            return await self._go_on_or_end(work_engine, item, claim, own)
+
+    async def _go_on_or_end(
+        self, work_engine: Any, item: _Mapping[str, Any], claim: Any, session: Any
+    ) -> dict[str, int] | None:
+        """Go on with a resumed run, or end it when its permission gives nothing more."""
+        from .run_delegation import RunDelegationRefused
+
+        try:
+            return await self._go_on(work_engine, item, claim, session)
+        except RunDelegationRefused as refused:
+            logger.warning("a resumed run may not go on: %s", refused.reason)
+            await self.end_interrupted(
+                work_engine, item, claim, session=session, why=refused.why
+            )
+            return None
+
+    async def _go_on(
+        self, work_engine: Any, item: _Mapping[str, Any], claim: Any, session: Any
+    ) -> dict[str, int] | None:
+        """Work on a resumed run with what it was started with, and never as the person."""
+        from arbora.security.anonymous import admitted_actor
+
+        from .run_delegation import DELEGATION_KEY
+
+        kept = item.get("metadata") or {}
+        bound = DELEGATION_KEY in kept or self._get_delegation_reader() is not None
+        if bound and not admitted_actor(session.actor):
+            return await self.resume_reclaimed(
+                work_engine, dict(item), claim, session=session
+            )
+        # The one local person has fixed rights, and no run of theirs has a delegation.
+        actor = dataclasses.replace(session.actor, used_by=SessionUse.TAKEN_UP)
+        with works_in(session.with_actor(actor), session) as own:
             return await self._run_claimed(
-                work_engine, claim, item_id=item_id, session=own, resumed=True, **kept
+                work_engine,
+                claim,
+                item_id=str(item["work_item_id"]),
+                session=own,
+                resumed=True,
+                **_kept_run(item),
             )
 
     async def resume_reclaimed(

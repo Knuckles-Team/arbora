@@ -11,6 +11,7 @@ import json
 import sys
 import time
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -97,9 +98,9 @@ class Host:
         given = {"Arbora-Plan-Ref": plan, **once()}
         return door.post("fleet.call", _wanted(path, tool), **given)
 
-    def restart(self) -> None:
+    def restart(self, stop: Callable[[Any], None] = test_real_boot._terminate) -> None:
         """Arbora starts again, and has read the connector."""
-        self.held["restart_arbora"]()
+        self.held["restart_arbora"](stop)
         logs = self.held["logs"]
         _wait(self.read, timeout=120, what="the connector", logs=logs)
         _wait(self.is_known, timeout=120, what="its pack", logs=logs)
@@ -122,9 +123,11 @@ class Host:
         return str(answer["value"]["structuredContent"]["result"])
 
 
-@pytest.fixture(scope="module")
-def host(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Host]:
-    folder = tmp_path_factory.mktemp("bypass") / "switch"
+@contextmanager
+def served_with_switch(
+    folder: Path, config: dict[str, str] | None = None
+) -> Iterator[Host]:
+    """The stack with the connector that destroys, and the switch in ``folder``."""
     held: dict[str, Any] = {}
 
     def prepared(value: dict[str, Any]) -> None:
@@ -145,10 +148,17 @@ def host(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Host]:
         with _booted_stack(
             before_serve=prepared,
             signer_grants=(f"tenant:{TENANT}",),
+            extra_config=config,
             extra_env={"BOOT_VOUCHER_KEY": KEY, "BOOT_BYPASS_FOLDER": str(folder)},
         ) as stack:
             yield Host(held | stack, switch)
     switch.off()
+
+
+@pytest.fixture(scope="module")
+def host(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Host]:
+    with served_with_switch(tmp_path_factory.mktemp("bypass") / "switch") as made:
+        yield made
 
 
 @pytest.fixture(autouse=True)

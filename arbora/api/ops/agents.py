@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import replace
+from functools import partial
 from operator import methodcaller
 from types import MappingProxyType
 from typing import Any, Literal, NamedTuple
@@ -692,6 +693,15 @@ async def _task_or_none(service: Any, task_id: str, **parts: Any) -> Any:
         return None
 
 
+def _readable(task: Any) -> Any:
+    """The task; an administrator can stop the run of another person, but not read it."""
+    from arbora.api.invoke.pipeline import OperationRefused
+
+    if task is None:
+        raise OperationRefused("NOT_FOUND")
+    return task
+
+
 async def _cancel_task(service: Any, task_id: str) -> Any:
     """The task after its cancel; one that had ended is answered as it is.
 
@@ -701,13 +711,13 @@ async def _cancel_task(service: Any, task_id: str) -> Any:
     from arbora.core.a2a_errors import A2ATaskEnded, A2ATaskIdInvalid, A2ATaskUnknown
 
     try:
-        return await service.cancel_task(task_id)
+        return _readable(await service.cancel_task(task_id))
     except A2ATaskIdInvalid:
         raise OperationRefused("INVALID_ARGUMENT", {"field": "task_id"}) from None
     except A2ATaskUnknown:
         raise OperationRefused("NOT_FOUND") from None
     except A2ATaskEnded:
-        return await service.get_task(task_id)
+        return _readable(await _task_or_none(service, task_id))
 
 
 _TASK_PARTS = (
@@ -960,6 +970,7 @@ async def handle_rlm(
     executor = port_of(context, "run_executors")(
         origins=origins, ports=ports, config=context.services["config"]
     )
+    host = bound_service(context, "a2a", reason="the host of agents is not composed")
     with run_session(context.caller.session) as session:
         control_plane = compose_agent_control_plane(
             context.client,
@@ -968,7 +979,9 @@ async def handle_rlm(
             agent_executor=executor,
             ports=ports,
         )
-        result = await control_plane.graph_rlm(request)
+        result = await host.authority.beside_runs(
+            session, partial(control_plane.graph_rlm, request)
+        )
     return {"value": result.model_dump(mode="json")}
 
 

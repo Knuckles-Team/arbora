@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
+from functools import partial
 from typing import Any, Protocol
 
 from arbora.agent_runs import AgentRunPort
@@ -17,6 +18,8 @@ from arbora.security.run_rights import run_session
 
 ControlPlaneFactory = Callable[..., AgentControlPlane]
 ClientForSession = Callable[[Any], Any]
+#: Works for a session so that the stop of all agents ends the work (ARBORA-OPS-R022.2.36).
+BesideRuns = Callable[[Any, Callable[[], Awaitable[Any]]], Awaitable[Any]]
 
 
 def compose_run_control_plane(
@@ -39,6 +42,7 @@ def register_graph_rlm(
     client_for_session: ClientForSession,
     origins: Any,
     run_port: AgentRunPort,
+    beside_runs: BesideRuns,
     factory: ControlPlaneFactory = compose_run_control_plane,
 ) -> None:
     """Register the sole retained AU operation from verified injected inputs.
@@ -66,7 +70,9 @@ def register_graph_rlm(
             control_plane = factory(
                 client_for_session(session), session, origins=origins, run_port=run_port
             )
-            result = await control_plane.graph_rlm(request)
+            result = await beside_runs(
+                session, partial(control_plane.graph_rlm, request)
+            )
         return result.model_dump_json()
 
 

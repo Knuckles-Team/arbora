@@ -15,7 +15,8 @@ import asyncio
 import concurrent.futures
 import logging
 import threading
-from collections.abc import AsyncIterator, Callable, Iterator, Mapping
+import uuid
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping
 from contextlib import asynccontextmanager, contextmanager
 from typing import Any
 
@@ -24,7 +25,7 @@ from arbora.agent_runs import RUN_STOP
 from arbora.agent_stop import AgentStops
 from arbora.security.proposer import proposer_of
 
-from .agent_start import root_of
+from .agent_start import AgentStartRefused, root_of
 from .run_worker import CANCELLED, RunWorker, RunWorkerRefused
 
 __all__ = ["WATCH_S", "RunStop", "RunStops", "note_stop", "stop_anywhere"]
@@ -207,6 +208,21 @@ class RunStops:
         finally:
             watch.cancel()
             await asyncio.gather(watch, return_exceptions=True)
+
+    async def beside_runs[Told](
+        self, session: Any, work: Callable[[], Awaitable[Told]]
+    ) -> Told:
+        """Work of an agent that has no run of its own; a stop of all agents ends it too.
+
+        Raises:
+            AgentStartRefused: all agents of the person are stopped, before or meanwhile.
+        """
+        with self.working(f"beside:{uuid.uuid4().hex}", None, session) as stop:
+            try:
+                async with self.watched(stop), stop.stoppable():
+                    return await work()
+            except RunWorkerRefused:
+                raise AgentStartRefused("agents_stopped") from None
 
     @staticmethod
     async def _watch(everywhere: AgentStops, stop: RunStop) -> None:
