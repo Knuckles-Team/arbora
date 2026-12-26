@@ -15,6 +15,7 @@ from scion_sdk.mcp.network import build_network_serving_config
 from arbora.access.action_policy import ActionPolicies
 from arbora.browser_control.browser_state import BrowserState
 from arbora.content import register_installed_content
+from arbora.core.engine_loop import ENGINE_LOOP
 from arbora.core.environment import read_env, write_env
 from arbora.core.settings import RuntimeConfig
 from arbora.fleet.state import FleetState
@@ -826,8 +827,12 @@ def mcp_server(
     catalog_warmup = None
     background_host = None
     try:
+        from arbora.epistemic import lasting_engine_loop
         from arbora.mcp_server.serving_options import log_startup
 
+        ENGINE_LOOP.open(
+            lasting_engine_loop(host_context.config.engine_loop_connections)
+        )
         log_startup(logger, transport, host_context.caches.tools.projection, fleet_mux)
 
         from arbora.security.request_identity import (
@@ -1036,3 +1041,5 @@ def mcp_server(
                 asyncio.run(fleet_mux.aclose())
             except Exception as exc:  # best-effort teardown of a lazily-mounted fleet child at process exit
                 logger.warning("fleet loader close failed: %s", exc, exc_info=True)
+        # Last, because everything above may still ask the engine.
+        ENGINE_LOOP.close()

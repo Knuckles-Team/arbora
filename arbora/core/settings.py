@@ -567,6 +567,12 @@ class ArboraConfig(BaseModel):
     google_workspace_oauth_client_id: str | None = Field(
         default=None, alias="GOOGLE_WORKSPACE_OAUTH_CLIENT_ID", description=""
     )
+    engine_loop_connections: int = Field(
+        default=16,
+        ge=1,
+        alias="ARBORA_ENGINE_LOOP_CONNECTIONS",
+        description="How many requests of waiting code, such as the steps of agent runs, arbora sends to the engine at the same time. Each has a connection of its own, which stays open for the next request. More requests wait for a free one.",
+    )
     graph_service_endpoints: list[str] | None = Field(
         default=None,
         alias="GRAPH_SERVICE_ENDPOINTS",

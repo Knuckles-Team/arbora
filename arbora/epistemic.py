@@ -22,6 +22,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Protocol, Self
 
 from arbora.bound_client import requiring_claims
+from arbora.core.engine_loop import ENGINE_LOOP, EngineLoop
 from arbora.core.turns import WriterTurns
 from arbora.security.anonymous import client_scope
 
@@ -301,24 +302,85 @@ class ClusterTopology:
             ) from exc
 
 
-# A blocking bridge creates a short-lived event loop. Its clients must not
-# replace the process pool's serving-loop clients or outlive that short loop.
-_temporary_clients: contextvars.ContextVar[
-    dict[object, dict[str, EpistemicClient]] | None
-] = contextvars.ContextVar("arbora_temporary_clients", default=None)
+class KeptClients:
+    """The open engine clients of the lasting loop, between two requests of it.
+
+    A request takes a client for itself and gives it back, so one that hangs or fails
+    can break no other. A client heals itself: it connects again after its engine went
+    away. It holds no rights; each request brings those of its caller.
+    """
+
+    def __init__(self, most: int) -> None:
+        self._most = most
+        #: The one that was used last stands at the end.
+        self._idle: list[tuple[object, str, EpistemicClient]] = []
+
+    def take(self, pool: object, graph: str) -> EpistemicClient | None:
+        for at in reversed(range(len(self._idle))):
+            owner, bound, client = self._idle[at]
+            if owner is pool and bound == graph:
+                del self._idle[at]
+                return client
+        return None
+
+    async def give_back(self, clients: _CallClients) -> None:
+        self._idle += [
+            (pool, graph, client)
+            for pool, by_graph in clients.of.items()
+            for graph, client in by_graph.items()
+        ]
+        while len(self._idle) > self._most:
+            await self._idle.pop(0)[2].close()
+
+    @contextlib.asynccontextmanager
+    async def lent(self) -> AsyncIterator[None]:
+        """What the block connects or takes from here is its own until it ends."""
+        owned = _CallClients(self)
+        token = _call_clients.set(owned)
+        try:
+            yield
+        finally:
+            _call_clients.reset(token)
+            await self.give_back(owned)
+
+    async def close(self) -> None:
+        idle, self._idle = self._idle, []
+        await _close_clients(client for _pool, _graph, client in idle)
 
 
-async def _close_temporary_clients(
-    owned: dict[object, dict[str, EpistemicClient]],
-) -> None:
+class _CallClients:
+    """The clients of one blocking request, by pool and graph.
+
+    They must not replace the clients that the pool keeps for the loop of the host.
+    """
+
+    def __init__(self, kept: KeptClients | None = None) -> None:
+        self.of: dict[object, dict[str, EpistemicClient]] = {}
+        self._kept = kept
+
+    def by_graph(self, pool: object) -> dict[str, EpistemicClient]:
+        return self.of.setdefault(pool, {})
+
+    def every(self) -> list[EpistemicClient]:
+        return [client for by_graph in self.of.values() for client in by_graph.values()]
+
+    def idle(self, pool: object, graph: str) -> EpistemicClient | None:
+        return None if self._kept is None else self._kept.take(pool, graph)
+
+
+_call_clients: contextvars.ContextVar[_CallClients | None] = contextvars.ContextVar(
+    "arbora_call_clients", default=None
+)
+
+
+async def _close_clients(clients: Iterable[EpistemicClient]) -> None:
     failures: list[Exception] = []
-    for clients in owned.values():
-        for client in clients.values():
-            try:
-                await client.close()
-            except Exception as exc:  # Close all owned transports before reporting.
-                logger.debug("temporary client close failed", exc_info=True)
-                failures.append(exc)
+    for client in clients:
+        try:
+            await client.close()
+        except Exception as exc:  # Close all owned transports before reporting.
+            logger.debug("temporary client close failed", exc_info=True)
+            failures.append(exc)
     if failures:
         raise ExceptionGroup("temporary client cleanup failed", failures)
 
@@ -326,13 +388,13 @@ async def _close_temporary_clients(
 @contextlib.asynccontextmanager
 async def temporary_client_scope() -> AsyncIterator[None]:
     """Own request-loop transports until their readers have been joined."""
-    owned: dict[object, dict[str, EpistemicClient]] = {}
-    token = _temporary_clients.set(owned)
+    owned = _CallClients()
+    token = _call_clients.set(owned)
     try:
         yield
     finally:
-        _temporary_clients.reset(token)
-        cleanup = asyncio.create_task(_close_temporary_clients(owned))
+        _call_clients.reset(token)
+        cleanup = asyncio.create_task(_close_clients(owned.every()))
         cancelled = False
         while not cleanup.done():
             try:
@@ -408,12 +470,12 @@ class EpistemicClientPool:
             raise AuthorityError("Client pool authentication mode mismatch")
         target = _non_empty("graph", graph)
         loop = asyncio.get_running_loop()
-        temporary = _temporary_clients.get()
+        of_the_call = _call_clients.get()
         with self._lock:
             clients = (
                 self._loop_clients(loop)
-                if temporary is None
-                else temporary.setdefault(self, {})
+                if of_the_call is None
+                else of_the_call.by_graph(self)
             )
             existing = self._cached_client(context, target, clients)
             if existing is not None:
@@ -423,9 +485,7 @@ class EpistemicClientPool:
             if self._auth_mode == "none"
             else {"verified_context": context.to_claims()}
         )
-        client = await self._connect(
-            graph_name=target, **authority, **self._connect_kwargs
-        )
+        client = await self._open(target, authority)
         surplus: EpistemicClient | None = None
         refusal: Exception | None = None
         with self._lock:
@@ -447,6 +507,14 @@ class EpistemicClientPool:
         if refusal is not None:
             raise refusal
         return client
+
+    async def _open(self, target: str, authority: dict[str, Any]) -> EpistemicClient:
+        """A new client, or an open one that the lasting loop kept."""
+        of_the_call = _call_clients.get()
+        kept = None if of_the_call is None else of_the_call.idle(self, target)
+        return kept or await self._connect(
+            graph_name=target, **authority, **self._connect_kwargs
+        )
 
     def _cached_client(
         self,
@@ -566,11 +634,18 @@ def _loop_is_running() -> bool:
 def run_blocking(coroutine_factory: Any) -> Any:
     """Run one EG request to completion from synchronous code.
 
-    Synchronous callers (the action-policy ledger) may run inside an event
-    loop; the request then runs on a worker thread with its own loop, under a
-    copy of the caller's context so the ambient session still authorizes it.
+    In a host it runs on the one lasting engine loop (ARBORA-HOST-R053.6), under a copy of
+    the caller's context, so the ambient session still authorizes it. A process without a
+    host, such as a command, asks through a loop of its own for this request.
     """
-    from arbora.epistemic import temporary_client_scope
+    engine_loop = ENGINE_LOOP.loop
+    if engine_loop is not None:
+        return engine_loop.run(coroutine_factory)
+    return _run_alone(coroutine_factory)
+
+
+def _run_alone(coroutine_factory: Any) -> Any:
+    """One request on a loop that begins and ends with it."""
 
     async def request() -> Any:
         async with temporary_client_scope():
@@ -583,3 +658,8 @@ def run_blocking(coroutine_factory: Any) -> Any:
     context = contextvars.copy_context()
     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as worker:
         return worker.submit(context.run, asyncio.run, request()).result()
+
+
+def lasting_engine_loop(at_once: int) -> EngineLoop:
+    """The engine loop of a host, with at most ``at_once`` connections at work."""
+    return EngineLoop(KeptClients(at_once), at_once)

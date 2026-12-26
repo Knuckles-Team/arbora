@@ -175,7 +175,7 @@ def test_the_warmup_composes_inside_its_own_client_scope(monkeypatch) -> None:
     scoped: list[bool] = []
 
     async def compose(**_kwargs: Any) -> None:
-        scoped.append(epistemic._temporary_clients.get() is not None)
+        scoped.append(epistemic._call_clients.get() is not None)
 
     monkeypatch.setattr(composition, "compose_catalog_authorities", compose)
     monkeypatch.setattr(actor_module, "use_actor", lambda _a: contextlib.nullcontext())
@@ -198,7 +198,7 @@ def test_the_warmup_composes_inside_its_own_client_scope(monkeypatch) -> None:
     async def own_packs(before: Callable[[], object], **_kwargs: Any) -> None:
         before()  # the store lacks them: the connectors are served meanwhile
         assert installed[0]["deferred_fleet"] is reader
-        scoped.append(epistemic._temporary_clients.get() is not None)
+        scoped.append(epistemic._call_clients.get() is not None)
 
     monkeypatch.setattr(
         "arbora.mcp_server.own_packs.import_missing_own_packs", own_packs

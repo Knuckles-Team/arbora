@@ -293,6 +293,14 @@
 - [x] T9664 [US1] ARBORA-HOST-R053.2 Load the library of the models before arbora serves.
   - Files: `arbora/agent_runs.py`, `arbora/mcp_server/host_start.py`, `arbora/mcp_server/server.py`.
 - [x] T9666 [US1] ARBORA-HOST-R053.3 Take what the start built out of the reach of the garbage collector.
-
-- [x] T9718 [US1] ARBORA-HOST-R053.4 Send all model requests through one HTTP client.
   - Files: `arbora/observability/start_machine.py`.
+- [x] T9718 [US1] ARBORA-HOST-R053.4 Send all model requests through one HTTP client.
+  - Files: `arbora/core/model_client.py`, `arbora/core/trust_store.py`, `arbora/fleet/gated_model.py`.
+- [x] T9734 [US1] ARBORA-HOST-R053.5 Keep an equal server record, and read one record for one check.
+  - Files: `arbora/fleet/server_registry.py`, `arbora/fleet/configured_fleet.py`.
+- [x] T9735 [US1] ARBORA-HOST-R053.6 Ask the engine from waiting code through one lasting loop.
+  - Files: `arbora/core/engine_loop.py`, `arbora/epistemic.py`, `arbora/mcp_server/server.py`.
+- [x] T9736 [US1] ARBORA-HOST-R053.7 Keep the checked texts of the agent library.
+  - Files: `arbora/a2a/library_reads.py`.
+- [x] T9737 [US1] ARBORA-HOST-R053.8 Ask each equal question of one approval list once.
+  - Files: `arbora/api/ops/approval_host.py`, `arbora/api/ops/approvals.py`.

@@ -242,6 +242,7 @@
 ### Fixed
 
 - `rlm.run` works on a served arbora again. It always answered `operation_failed` there, because the program got ports that work only for a run.
+- Small requests wait less while many agents work. Arbora asks the engine over connections that stay open, and makes the list of tools anew only after a change. `ARBORA_ENGINE_LOOP_CONNECTIONS` says how many requests of waiting code go to the engine at the same time, 16 without it.
 - `ask` no longer answers "several operations match" when all but one of them need a value that the question does not give.
 - A service client that starts an agent reads that a service sign-in can not do this in this version, and that the sign-in of a person works.
 - A call that was refused for a moment and is sent again with its key no longer ends as `INDETERMINATE` after it worked.

@@ -379,7 +379,7 @@ async def _all_checked(
     context: Any, found: list[tuple[Mapping[str, Any], dict[str, Any]]]
 ) -> list[dict[str, Any]]:
     """Every found item with the answer of the approval check, a few at a time."""
-    approvals = approvals_of(context)
+    approvals = approvals_of(context).for_one_list()
     slots = asyncio.Semaphore(_CHECKS)
 
     async def check(lease: Mapping[str, Any], item: dict[str, Any]) -> dict[str, Any]:

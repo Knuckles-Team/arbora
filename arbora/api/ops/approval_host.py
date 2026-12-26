@@ -7,8 +7,11 @@ looks at the state of the lease itself; a structural test keeps it that way.
 
 from __future__ import annotations
 
+import asyncio
+import copy
 import dataclasses
 import time
+from collections import defaultdict
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -149,6 +152,38 @@ def _known_here(caller: Any) -> bool:
     return is_directory_id(caller.session, caller.principal)
 
 
+class _AskedOnce:
+    """The answers of one list, so that equal questions are asked once.
+
+    A question that failed has no answer: the next one who has it asks again.
+    """
+
+    def __init__(self) -> None:
+        self._answers: dict[tuple[Any, ...], Any] = {}
+        self._turns: defaultdict[tuple[Any, ...], asyncio.Lock] = defaultdict(
+            asyncio.Lock
+        )
+
+    async def of(
+        self, question: tuple[Any, ...], ask: Callable[[], Awaitable[Any]]
+    ) -> Any:
+        async with self._turns[question]:
+            if question not in self._answers:
+                self._answers[question] = await ask()
+            return self._answers[question]
+
+
+class _RunsOnce:
+    """The records of the runs, each read once."""
+
+    def __init__(self, runs: Any, once: _AskedOnce) -> None:
+        self._runs, self._once = runs, once
+
+    async def get(self, **which: Any) -> Any:
+        question = ("run", *sorted(which.items()))
+        return await self._once.of(question, lambda: self._runs.get(**which))
+
+
 class Approvals:
     """Resolves approval items for one host."""
 
@@ -174,6 +209,24 @@ class Approvals:
         self._gate_reader = gate_reader
         self._expected = expected
         self._clock_ms = clock_ms
+
+    def for_one_list(self) -> Approvals:
+        """This check for the items of one answer (ARBORA-HOST-R053.8).
+
+        Many items stand under one rule or come from one run, and each rule and run is read
+        once for all of them. Take a new one for each answer, and none for a decision.
+        """
+        once, reader = _AskedOnce(), self._gate_reader
+
+        async def gate_reader(subject: str, tenant: str) -> Any:
+            return await once.of(
+                ("rule", subject, tenant), lambda: reader(subject, tenant)
+            )
+
+        one = copy.copy(self)
+        one._gate_reader = gate_reader
+        one._runs = None if self._runs is None else _RunsOnce(self._runs, once)
+        return one
 
     async def request_of(self, tenant: str, lease: Mapping[str, Any]) -> Request | None:
         """What ``lease`` has to ask for; ``None`` when the process never recorded it.

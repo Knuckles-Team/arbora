@@ -382,6 +382,10 @@ Each row below has no bound `Spec:` trailer yet; the table names the proving tes
 | ARBORA-HOST-R053.2 | `tests/api/test_find_without_waiting.py` (L2). | The first model request imports nothing more; the start waits for the library and survives one that fails. |
 | ARBORA-HOST-R053.3 | `tests/observability/test_start_machine.py` (L1). | The collector no longer searches what the start built once the start is complete. |
 | ARBORA-HOST-R053.4 | `tests/fleet/test_model_client.py` (L2). | Two models share one client and read no certificates; another loop gets its own client. |
+| ARBORA-HOST-R053.5 | `tests/fleet/test_equal_records.py` (L2). | A check of an equal record makes no new catalogue; a server that another process switched off, changed or deleted between two checks of one open approval is refused at the second. |
+| ARBORA-HOST-R053.6 | `tests/core/test_engine_loop.py` (L1), `tests/core/test_engine_loop_real_engine.py` (L4). | Every edge of the states; a hanging request holds up nobody; a cancelled request's answer reaches nobody; a call from inside the loop is refused; two persons take turns on one connection and one loses a right; two tenants never share one; a restarted engine is found; a lost answer is not sent again. |
+| ARBORA-HOST-R053.7 | `tests/a2a/test_library_reads.py` (L2). | One read for each digest; a withdrawn part is refused; another tenant reads for itself; a text that does not fit its digest is not kept; the size limit holds. |
+| ARBORA-HOST-R053.8 | `tests/api/test_approvals_one_list.py` (L2). | One question for each rule and run in one list; the next list asks again; a decision always asks. |
 
 ## Door-origin hosted pages (ARBORA-HOST-R043, R043.1)
 

@@ -337,6 +337,12 @@ def _encode(registration: ServerRegistration) -> str:
     return json.dumps(registration.model_dump(mode="json"), sort_keys=True)
 
 
+def _content(body: Any) -> str:
+    if not isinstance(body, str):
+        raise ValueError("a server record has no content")
+    return body
+
+
 def _decode(body: str) -> ServerRegistration:
     return ServerRegistration.model_validate(json.loads(body))
 
@@ -376,8 +382,25 @@ class ServerRegistryView:
 
     def replace(self, registrations: tuple[ServerRegistration, ...]) -> None:
         with self._lock:
-            self._by_name = {r.name: r for r in registrations}
+            self._by_name = {r.name: self._same_or(r) for r in registrations}
             self.loaded = True
+
+    def _same_or(self, registration: ServerRegistration) -> ServerRegistration:
+        """The kept record when it is equal in every field, else the new one.
+
+        What is made from a record is kept as long as the record is the same object
+        (ARBORA-HOST-R053.5). Called with the lock held.
+        """
+        kept = self._by_name.get(registration.name)
+        return kept if kept == registration else registration
+
+    def take(self, name: str, stored: ServerRegistration | None) -> None:
+        """Follow the engine's record of one server; ``None`` when it holds none."""
+        with self._lock:
+            if stored is None:
+                self._by_name.pop(name, None)
+            else:
+                self._by_name[name] = self._same_or(stored)
 
     def put(self, registration: ServerRegistration) -> None:
         """Take a new record; its server may be tried again with its key."""
@@ -526,8 +549,28 @@ class ServerRegistry:
         return self._view.snapshot()
 
     def get(self, name: str) -> ServerRegistration | None:
-        self.load()
+        """The registration of one server, as the engine records it now.
+
+        A record that another process deleted is not found, and its server ends here.
+        """
+        self._view.take(name, self._stored(name))
         return self._view.get(name)
+
+    def _stored(self, name: str) -> ServerRegistration | None:
+        """The record alone, as the engine holds it.
+
+        Raises:
+            ValueError: there is a record and nobody can read it.
+        """
+        rows = self._rows_of(name)
+        return _decode(_content(rows[0]["body"])) if rows else None
+
+    def _rows_of(self, name: str) -> list[Any]:
+        found = self._engine.query_cypher(
+            f"MATCH (n:{REGISTRATION_LABEL} {{name: $name}}) RETURN n.body_json AS body",
+            {"name": name},
+        )
+        return list(found or ())
 
     # -- writes --------------------------------------------------------
 
@@ -740,11 +783,7 @@ class ServerRegistry:
             raise RegistryRefused("SERVER_NAME_RESERVED", name)
 
     def _record(self, name: str) -> ServerRegistration | None:
-        rows = self._engine.query_cypher(
-            f"MATCH (n:{REGISTRATION_LABEL} {{name: $name}}) RETURN n.body_json AS body",
-            {"name": name},
-        )
-        for row in rows or ():
+        for row in self._rows_of(name):
             body = row.get("body") if isinstance(row, Mapping) else None
             if isinstance(body, str):
                 return _decode(body)

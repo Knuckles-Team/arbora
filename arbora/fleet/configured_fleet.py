@@ -269,6 +269,23 @@ class ConfiguredView(ServerRegistryView):
         super().replace(tuple(map(self._without_failed, merged.values())))
         self.recorded = True
 
+    def take(
+        self, name: str, stored: ServerRegistration | None, *, unreadable: bool = False
+    ) -> None:
+        """Follow the engine's record of one server, by the same rules as ``replace``."""
+        item = self.configured.get(name) if stored is None else self._followed(stored)
+        if item is not None and unreadable:
+            [item] = _switched_off([item])
+        super().take(name, None if item is None else self._without_failed(item))
+
+    def _followed(self, stored: ServerRegistration) -> ServerRegistration | None:
+        """What a record says here; ``None`` once the fleet file names its server no longer."""
+        if self.configured and self.left_the_file(stored):
+            self._note_gone(self.gone | {stored.name})
+            return None
+        self.gone -= {stored.name}
+        return self._merged(stored)
+
     def _still_named(
         self, registrations: tuple[ServerRegistration, ...]
     ) -> tuple[ServerRegistration, ...]:
@@ -281,13 +298,16 @@ class ConfiguredView(ServerRegistryView):
         if gone and not self.configured:
             self.faults.setdefault("fleet_file", "NO_USABLE_ENTRY")
             gone = frozenset()
+        self._note_gone(gone)
+        return tuple(r for r in registrations if r.name not in gone)
+
+    def _note_gone(self, gone: frozenset[str]) -> None:
         if gone - self.gone:
             logger.warning(
                 "not served, removed from the configuration: %s",
                 ", ".join(sorted(gone)),
             )
         self.gone = gone
-        return tuple(r for r in registrations if r.name not in gone)
 
     def left_the_file(self, stored: ServerRegistration) -> bool:
         """Whether the record is of the fleet file and its entry is not there now."""
@@ -632,6 +652,15 @@ class ConfiguredRegistry(ServerRegistry):
             )
         self._view.replace(tuple(found), unreadable)
         return self._view.snapshot()
+
+    def get(self, name: str) -> ServerRegistration | None:
+        """The registration as the engine records it now; an unreadable record is off."""
+        try:
+            return super().get(name)
+        except ValueError:
+            logger.error("switched off, its record is unreadable: %s", name)
+        self._view.take(name, None, unreadable=True)
+        return self._view.get(name)
 
     def register(
         self, registration: ServerRegistration, *, actor: str
