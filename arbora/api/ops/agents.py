@@ -741,6 +741,15 @@ async def handle_agent(
     return {"value": result.model_dump(mode="json", by_alias=True)}
 
 
+def _go_on(context: Any, agent: Any, op_id: str) -> None:
+    """Take up a resumed tree that no process works on since a restart (R756.2)."""
+    if op_id != "agents.tasks.resume" or agent.parent_run_id is not None:
+        return
+    service = context.services.get("a2a")
+    if service is not None:
+        service.authority.goes_on(agent.work_item_id, context.caller.session)
+
+
 async def handle_run_control(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
@@ -755,6 +764,7 @@ async def handle_run_control(
         run_id=params["run_id"],
         pause=op.id == "agents.tasks.pause",
     )
+    _go_on(context, agent, op.id)
     return {"value": {"run_id": agent.run_id, "state": agent.state}}
 
 

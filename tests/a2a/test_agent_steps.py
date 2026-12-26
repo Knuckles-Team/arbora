@@ -113,7 +113,12 @@ def served(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     registry = tmp_path / "models.json"
     registry.write_text(json.dumps({"default": "test"}), encoding="utf-8")
     monkeypatch.setenv("MODEL_REGISTRY_PATH", str(registry))
-    engine, told, slot = FakeEngine(), Told(), HostPortsSlot()
+    return host_of(FakeEngine(), Told())
+
+
+def host_of(engine: Any, told: Told) -> Any:
+    """One process of arbora on ``engine``; another one can come after it."""
+    slot = HostPortsSlot()
     config, origins = RuntimeConfig(), RunOriginRegistry()
     authority = WorkItemA2AAuthority(
         lambda: engine,

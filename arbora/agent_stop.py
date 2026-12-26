@@ -64,7 +64,10 @@ class AgentStops:
 
     async def read(self, session: Any, scope: Scope) -> AgentStop:
         """The record as it is now."""
-        found = await self._records.get(_key_of(scope, proposer_of(session)[0]))
+        return await self._read(_key_of(scope, proposer_of(session)[0]))
+
+    async def _read(self, key: str) -> AgentStop:
+        found = await self._records.get(key)
         return AgentStop() if found is None else AgentStop(**found[0])
 
     async def write(
@@ -90,13 +93,20 @@ class AgentStops:
 
     async def stopped(self, session: Any) -> bool:
         """Whether the agents of the person of ``session`` are stopped."""
-        who = (str(session.tenant), proposer_of(session)[0])
+        return await self.stopped_for(str(session.tenant), proposer_of(session)[0])
+
+    async def stopped_for(self, tenant: str, person: str) -> bool:
+        """The same for ``person``; the bound session is of the same ``tenant``."""
+        who = (tenant, person)
         asked_at = self._clock()
         kept = self._kept.get(who)
         if kept is not None and asked_at - kept[0] < FRESH_S:
             return kept[1]
         records = await asyncio.gather(
-            *(self.read(session, cast("Scope", scope)) for scope in ("own", "all"))
+            *(
+                self._read(_key_of(cast("Scope", scope), person))
+                for scope in ("own", "all")
+            )
         )
         answer = any(record.stopped for record in records)
         if len(self._kept) >= _MOST_KEPT:

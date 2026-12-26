@@ -10,7 +10,7 @@ from collections.abc import Mapping as _Mapping
 from contextlib import ExitStack
 from functools import partial
 from types import MappingProxyType
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, TypedDict
 
 from scion_sdk.privacy import persistence_reference
 
@@ -25,9 +25,11 @@ _WORK_ITEM_PREFIX = "workitem:orchestrator:"
 from arbora.core.run_end import RunEnd, RunEnded
 from arbora.work_items import RUN_HOLD_SECONDS as _RUN_HOLD_SECONDS
 from arbora.work_items import RequestedOutcome
+from arbora.work_items import run_id_of as _run_id_of
 
 from .run_session import owner_session, run_ends_at, working_session, works_in
 from .run_stop import RunStops
+from .run_worker import INTERRUPTED
 
 _TERMINAL = frozenset({"succeeded", "failed", "cancelled", "dead_letter"})
 
@@ -229,6 +231,30 @@ def _ended_attempt(reason: str, usage: Any = None) -> _Attempt:
     if reason == CANCELLED:
         return _Attempt("cancelled", None, None, usage, None)
     return _refused_attempt(reason, usage)
+
+
+class _KeptRun(TypedDict):
+    """What a run needs to be worked on again."""
+
+    agent_name: str
+    task: str
+    task_id: str
+    context_id: str
+    run_id: str
+
+
+def _kept_run(item: _Mapping[str, Any]) -> _KeptRun:
+    """What the durable record of a run says about its work, to work on it again."""
+    metadata = item["metadata"]
+    route = metadata.get("a2a_route") or {}
+    task_id = str(item["work_item_id"]).removeprefix(_WORK_ITEM_PREFIX)
+    return {
+        "agent_name": str(route.get("agent_name") or route.get("agentName") or ""),
+        "task": str(metadata.get("description") or item.get("description") or ""),
+        "task_id": task_id,
+        "context_id": str(metadata.get("a2a_context_id") or ""),
+        "run_id": _run_id_of(item),
+    }
 
 
 class RunLifecycle:
@@ -653,18 +679,19 @@ class RunLifecycle:
         claim: Any,
         *,
         session: Any,
+        why: str = INTERRUPTED,
     ) -> str:
         """End a run that a restart cut off, under the claim that arbora won; the reason.
 
         No step of the run is repeated. A run whose person may not go on ends with that
-        reason instead.
+        reason instead of ``why``.
         """
-        from .run_worker import INTERRUPTED, worker_of
+        from .run_worker import worker_of
 
         worker = worker_of(claim)
         if worker is not None:
-            worker.stop(INTERRUPTED)
-        reason = INTERRUPTED if worker is None else str(worker.refused)
+            worker.stop(why)
+        reason = why if worker is None else str(worker.refused)
         metadata = item["metadata"]
         item_id = str(item["work_item_id"])
         task_id = item_id.removeprefix(_WORK_ITEM_PREFIX)
@@ -712,6 +739,32 @@ class RunLifecycle:
             observer.streamed = await self._get_events().streamed_text(item, task_id)
         return observer
 
+    async def run_again(
+        self, work_engine: Any, item: _Mapping[str, Any], *, session: Any, ends: bool
+    ) -> dict[str, int] | None:
+        """Begin a run anew that nobody holds, for the person of ``session``.
+
+        It keeps its id, its delegation and its agent (ARBORA-CAPACITY-R756.2). With
+        ``ends`` it may not begin anew and ends as interrupted.
+        """
+        from arbora.work_items import BEGINS_ANEW
+
+        kept = _kept_run(item)
+        names = {"task_id": kept["task_id"], "context_id": kept["context_id"]}
+        item_id, run_id = str(item["work_item_id"]), kept["run_id"]
+        own_session = self._own_session(session, run_id, kept["task_id"])
+        with works_in(own_session, session) as own:
+            claim = await self._claim_or_end(work_engine, own, item_id, run_id, **names)
+            if claim is None:
+                return None
+            if ends:
+                await self.end_interrupted(work_engine, item, claim, session=own)
+                return None
+            claim[BEGINS_ANEW] = True
+            return await self._run_claimed(
+                work_engine, claim, item_id=item_id, session=own, resumed=True, **kept
+            )
+
     async def resume_reclaimed(
         self,
         work_engine: Any,
@@ -741,31 +794,22 @@ class RunLifecycle:
             read=self._get_delegation_reader(),
             tenant=str(session.tenant),
         )
-        metadata = item["metadata"]
-        item_id = str(item["work_item_id"])
-        route = metadata.get("a2a_route") or {}
-        agent_name = str(route.get("agent_name") or route.get("agentName") or "")
-        task_id = item_id.removeprefix(_WORK_ITEM_PREFIX)
-        run_id = str(metadata.get("a2a_run_id") or task_id)
+        kept = _kept_run(item)
         owner = owner_session(
             session,
             delegation,
             await self._people.standing(delegation.principal),
-            run_id=run_id,
+            run_id=kept["run_id"],
             ends_at=delegation.expires_at_ms // 1000,
         )
         with works_in(owner, session):
             return await self._run_claimed(
                 work_engine,
                 claim,
-                item_id=item_id,
+                item_id=str(item["work_item_id"]),
                 session=owner,
-                agent_name=agent_name,
-                task=str(metadata.get("description") or ""),
-                task_id=task_id,
-                context_id=str(metadata.get("a2a_context_id") or ""),
-                run_id=run_id,
                 resumed=True,
+                **kept,
                 delegated_operations=delegation.operations,
             )
 

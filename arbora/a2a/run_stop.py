@@ -24,6 +24,7 @@ from arbora.agent_runs import RUN_STOP
 from arbora.agent_stop import AgentStops
 from arbora.security.proposer import proposer_of
 
+from .agent_start import root_of
 from .run_worker import CANCELLED, RunWorker, RunWorkerRefused
 
 __all__ = ["WATCH_S", "RunStop", "RunStops", "note_stop", "stop_anywhere"]
@@ -33,13 +34,22 @@ logger = logging.getLogger(__name__)
 WATCH_S = 2.0
 
 
-async def note_stop(engine: Any, item: Mapping[str, Any], root_id: str) -> None:
+def _other_first(item: Mapping[str, Any], first: Callable[[], Any]) -> str:
+    """The WorkItem of the first run above ``item``; empty when there is none."""
+    found = first() if root_of(item, "") else None
+    return "" if found is None else str(found["work_item_id"])
+
+
+async def note_stop(
+    engine: Any, item: Mapping[str, Any], first: Callable[[], Any]
+) -> None:
     """Tell the process that works on ``item``, wherever it is, to stop it.
 
-    ``root_id`` is the WorkItem of the first run of its tree. A first run that has ended
-    needs no note: its steps have ended with it.
+    ``first`` reads the first run of its tree, when that is another one. A first run that
+    has ended needs no note: its steps have ended with it.
     """
     item_id = str(item["work_item_id"])
+    root_id = await asyncio.to_thread(_other_first, item, first)
     await asyncio.to_thread(
         work_items.note_stop, engine, root_id or item_id, item_id=item_id
     )
@@ -157,6 +167,10 @@ class RunStops:
                 del self._runs[item_id]
             stop.ended.set_result(None)
 
+    def works_on(self, item_id: str) -> bool:
+        """Whether this process works on the run."""
+        return item_id in self._runs
+
     async def stop(self, item_id: str, *, wait_s: float) -> bool:
         """Stop a run of this process; whether it ended within ``wait_s`` seconds."""
         stop = self._runs.get(item_id)
@@ -215,10 +229,10 @@ async def stop_anywhere(
     stops: RunStops,
     engine: Any,
     item: Mapping[str, Any],
-    root_id: str,
+    first: Callable[[], Any],
     *,
     wait_s: float,
 ) -> None:
     """Stop ``item`` here, or tell the process that works on it when it is not here."""
     if not await stops.stop(str(item["work_item_id"]), wait_s=wait_s):
-        await note_stop(engine, item, root_id)
+        await note_stop(engine, item, first)

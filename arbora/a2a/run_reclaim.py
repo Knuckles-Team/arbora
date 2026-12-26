@@ -25,9 +25,11 @@ import contextlib
 import logging
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
+from functools import partial
 from typing import Any
 
 from arbora import work_items
+from arbora.core.run_end import CANCELLED
 from arbora.security.session import use_session
 
 from .event_log import FAILURE_KEY
@@ -36,7 +38,8 @@ from .run_delegation import (
     RunDelegationRefused,
     delegation_refused,
 )
-from .run_worker import held_claim
+from .run_take_up import end_of_left
+from .run_worker import INTERRUPTED, held_claim
 
 __all__ = [
     "A2ARunReclaimConsumer",
@@ -70,7 +73,8 @@ class ReclaimCandidate:
 @dataclass(frozen=True, slots=True)
 class ReclaimOutcome:
     item_id: str
-    #: ``interrupted``, ``resumed``, ``failed`` (the delegation was refused) or ``skipped``.
+    #: ``interrupted``, ``resumed``, ``failed`` (the delegation was refused), ``left``
+    #: (it is paused) or ``skipped``.
     outcome: str
 
 
@@ -166,6 +170,9 @@ class A2ARunReclaimConsumer:
         item_id = str(item["work_item_id"])
         engine = self._engine()
         with use_session(candidate.session):
+            why = await self._end_of(engine, candidate)
+            if why is None:
+                return ReclaimOutcome(item_id, "left")
             try:
                 claim = await self._claim(engine, item_id, candidate)
             except Exception as exc:  # only the delegation refusal is an answer
@@ -176,15 +183,38 @@ class A2ARunReclaimConsumer:
                 return ReclaimOutcome(item_id, "failed")
             if claim is None:
                 return ReclaimOutcome(item_id, "skipped")
-            if not self._resumes:
-                reason = await self._authority.end_interrupted(
-                    engine, item, claim, session=candidate.session
-                )
-                self._emit(
-                    "a2a_run_interrupted", {"work_item_id": item_id, "reason": reason}
-                )
-                return ReclaimOutcome(item_id, "interrupted")
-            return await self._resume(engine, item, claim, candidate.session)
+            return await self._end_or_resume(engine, candidate, claim, why)
+
+    async def _end_or_resume(
+        self, engine: Any, candidate: ReclaimCandidate, claim: Any, why: str
+    ) -> ReclaimOutcome:
+        item, session = candidate.item, candidate.session
+        if why == INTERRUPTED and self._resumes:
+            return await self._resume(engine, item, claim, session)
+        item_id = str(item["work_item_id"])
+        reason = await self._authority.end_interrupted(
+            engine, item, claim, session=session, why=why
+        )
+        self._emit("a2a_run_interrupted", {"work_item_id": item_id, "reason": reason})
+        return ReclaimOutcome(item_id, "interrupted")
+
+    async def _end_of(self, engine: Any, candidate: ReclaimCandidate) -> str | None:
+        """Why the run ends; ``None`` while it is paused, for itself or by its first run."""
+        item, session = candidate.item, candidate.session
+        first_of = partial(self._authority._admitted_item, engine, session)
+        pauses, now_ms = self._authority.runs._pauses, int(self._clock() * 1000)
+        why = await asyncio.to_thread(
+            end_of_left, item, first_of, pauses.too_long, now_ms
+        )
+        since = work_items.paused_at(item)
+        if why is not None or since is None:
+            return why
+        person = str((item.get("submitter") or {}).get("principal") or "")
+        if await pauses.stopped_for(str(session.tenant), person):
+            return CANCELLED
+        run_id = work_items.run_id_of(item)
+        await pauses.remind(person, run_id, str(item["work_item_id"]), since)
+        return None
 
     async def _resume(
         self, engine: Any, item: Mapping[str, Any], claim: Any, session: Any

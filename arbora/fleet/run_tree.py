@@ -12,6 +12,7 @@ from typing import Any
 
 from arbora import work_items
 from arbora.core.run_graph import PARENT_KEY
+from arbora.work_items import run_id_of
 
 __all__ = [
     "RUNNING_STATUSES",
@@ -26,11 +27,6 @@ __all__ = [
 RUNNING_STATUSES = frozenset({"leased", "running"})
 
 Item = Mapping[str, Any]
-
-
-def run_id_of(item: Item) -> str:
-    kept = (item.get("metadata") or {}).get("a2a_run_id")
-    return str(kept or str(item.get("work_item_id") or "").removeprefix("work-item:"))
 
 
 def parent_of(item: Item) -> str:

@@ -182,6 +182,10 @@ class RunPauses:
         await self._remind(run, first, since)
         return await self._renewed(engine, run)
 
+    async def stopped_for(self, tenant: str, person: str) -> bool:
+        """Whether the agents of ``person`` are stopped, for a run that nobody holds."""
+        return self.stops is not None and await self.stops.stopped_for(tenant, person)
+
     async def _require_allowed(self, run: Any) -> None:
         """End a run whose person, or an administrator, stopped all agents."""
         if self.stops is not None and await self.stops.stopped(run.session):
@@ -220,27 +224,37 @@ class RunPauses:
 
     async def _remind(self, run: Any, first: Any, since_ms: int) -> None:
         """Tell the person once that their pause still holds; a failure changes nothing."""
-        pause = (str(first.work_item_id), since_ms)
+        person = str(run.session.actor.actor_id)
+        await self.remind(person, first.run_id, str(first.work_item_id), since_ms)
+
+    async def remind(
+        self, person: str, run_id: str, item_id: str, since_ms: int
+    ) -> None:
+        """The same for a paused run that no process holds after a restart."""
+        pause = (item_id, since_ms)
         waited_s = time.time() - since_ms / 1000
         if waited_s < self._notice_s or pause in self._reminded:
             return
         self._reminded.add(pause)
         text = (
-            f"Your run {first.run_id} is paused since {waited_s / 3600:.0f} hours. "
+            f"Your run {run_id} is paused since {waited_s / 3600:.0f} hours. "
             "It goes on when you resume it, and you can also stop it."
         )
-        person = str(run.session.actor.actor_id)
         try:
             await asyncio.to_thread(self._tell, person, text)
         except Exception:  # a reminder never changes the run
             logger.warning("the reminder of a pause was not sent", exc_info=True)
 
     def _require_time(self, run: Any, since_ms: int) -> None:
-        """End a run whose pause, by its own record, lasts longer than allowed."""
-        if self._max_s is None or time.time() * 1000 - since_ms <= self._max_s * 1000:
-            return
-        self._known.discard(run.run_id)
-        raise PausedTooLong.after(run.run_id, self._max_s)
+        """End a run whose pause lasts longer than allowed."""
+        if self.too_long(since_ms):
+            self._known.discard(run.run_id)
+            raise PausedTooLong.after(run.run_id, self._max_s or 0)
+
+    def too_long(self, since_ms: int) -> bool:
+        """Whether a pause, by its own record, lasts longer than the operator allows."""
+        waited_ms = time.time() * 1000 - since_ms
+        return self._max_s is not None and waited_ms > self._max_s * 1000
 
     async def _read(self, engine: Any, run: Any) -> Mapping[str, Any] | None:
         """The WorkItem of ``run``, retried on a read error, or ``_UNREADABLE``."""

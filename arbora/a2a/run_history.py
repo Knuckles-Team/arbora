@@ -19,6 +19,7 @@ from arbora.a2a.run_worker import accepted_ms
 from arbora.api.invoke.asked_questions import QuestionState, plan_ref_of
 from arbora.api.invoke.screening import redact_result, screen_settings
 from arbora.core.call_ending import CallEnding
+from arbora.work_items import run_id_of
 
 from .event_log import FAILURE_KEY
 from .run_questions import calls_of, states_of
@@ -152,14 +153,6 @@ def _within(
     return kept[::-1]
 
 
-def _run_id_of(item: Mapping[str, Any]) -> str:
-    metadata = item.get("metadata") or {}
-    item_id = str(item.get("work_item_id") or "")
-    return str(
-        metadata.get("a2a_run_id") or item_id.removeprefix("workitem:orchestrator:")
-    )
-
-
 class RunHistory:
     """Reads the earlier turns for a run, in the scope of that run."""
 
@@ -199,7 +192,7 @@ class RunHistory:
         turns = _within([await self._turn(owner.session, item) for item in newest])
         older = len(ended[:-MAX_TURNS])
         lacks = _lacks(older + len(newest) - len(turns), whole)
-        return _envelope(turns, lacks, _run_id_of(newest[-1]))
+        return _envelope(turns, lacks, run_id_of(newest[-1]))
 
     def _newest(
         self, owner: Any, ended: Sequence[Mapping[str, Any]]
@@ -245,7 +238,7 @@ class RunHistory:
             reason = str((item.get("metadata") or {}).get(FAILURE_KEY) or "")
             return f"(This run ended without an answer. {refusal_text(reason, worked=True)})"
         try:
-            artifacts, _held = self._reply(_run_id_of(item), item=item)
+            artifacts, _held = self._reply(run_id_of(item), item=item)
         except Exception:
             logger.warning("the answer of an earlier run is unreadable", exc_info=True)
             return _UNREADABLE
@@ -257,7 +250,7 @@ class RunHistory:
 
         A sent call then reads as "ended: unknown". One old record stops no conversation.
         """
-        run_id = _run_id_of(item)
+        run_id = run_id_of(item)
         try:
             return await asyncio.to_thread(calls_of, self._engine(), item, run_id)
         except Exception:

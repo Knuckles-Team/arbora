@@ -20,7 +20,7 @@ from arbora.api.domain.a2a.models import A2ATask
 from arbora.core.agent_names import OWN_WORK_SCOPE
 from arbora.core.call_ending import CallEnding
 
-from .run_questions import calls_of
+from .run_questions import MAX_CALLS, calls_of
 from .run_worker import INTERRUPTED, RESULT_NOT_KNOWN, TAKEN_OVER
 from .task_projection import _ReplyUnavailable
 
@@ -30,6 +30,7 @@ __all__ = [
     "has_ended",
     "reason_of",
     "recorded_end",
+    "sent_calls",
     "step_task_id",
 ]
 
@@ -130,6 +131,16 @@ def _calls(authority: Any, task_id: str, run_id: str) -> Sequence[Mapping[str, A
     if item is None:
         raise RuntimeError("the record of the run is not there")
     return calls_of(authority._engine()[0], item, run_id)
+
+
+def sent_calls(
+    authority: Any, item: Mapping[str, Any], run_id: str
+) -> list[Mapping[str, Any]]:
+    """The approved calls that the run of ``item`` sent; refused when some may be missing."""
+    calls = calls_of(authority._engine()[0], item, run_id)
+    if len(calls) >= MAX_CALLS:
+        raise RuntimeError("the run made more calls than one read shows")
+    return [call for call in calls if _was_sent(call)]
 
 
 def _was_sent(call: Mapping[str, Any]) -> bool:

@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from medulla import EngineResponseError
 from meristem.host_ports import HostPorts
 
 from arbora import agent_runs
@@ -46,17 +47,32 @@ from tests.api._support import make_verified_caller
 from tests.api.test_invoke_contract import FixtureRuntime, setup_services
 
 
+def _is_free(row: dict[str, Any], now_ms: int) -> bool:
+    """Whether a worker may claim the item: nobody holds it, or the hold is over."""
+    held = row["status"] in ("leased", "running")
+    return row["status"] == "ready" or (
+        held and row.get("lease_expires_at_ms", 1) <= now_ms
+    )
+
+
 class FakeWorkItems:
     """The engine ``work_items`` namespace: rows, one lease, outcomes."""
 
     def __init__(self) -> None:
         self.rows: dict[str, dict[str, Any]] = {}
+        self.digests: dict[str, str] = {}
         self.leases: list[str] = []
         self.outcomes: list[str] = []
+
+    def _require_same(self, item_id: str, digest: str) -> None:
+        """As the engine: one key is one request."""
+        if self.digests.setdefault(item_id, digest) != digest:
+            raise EngineResponseError("IDEMPOTENCY_CONFLICT", item_id)
 
     def submit(self, request: dict[str, Any]) -> dict[str, Any]:
         item_id = request["work_item_id"]
         created = item_id not in self.rows
+        self._require_same(item_id, str(request.get("command_digest")))
         self.rows.setdefault(
             item_id,
             {
@@ -88,9 +104,11 @@ class FakeWorkItems:
 
     def claim(self, request: dict[str, Any]) -> dict[str, Any]:
         row = self.rows[request["work_item_id"]]
-        if row["status"] != "ready":
+        now_ms = request.get("now_ms", 0)
+        if not _is_free(row, now_ms):
             return {"claimed": False}
         row["status"] = "leased"
+        row["lease_expires_at_ms"] = now_ms + request.get("lease_ms", 0)
         self.leases.append(request["work_item_id"])
         token = self.leases.count(request["work_item_id"])
         row["lease"] = (request["worker_ref"], 1, token)
@@ -121,7 +139,9 @@ class FakeWorkItems:
         row["metadata"] = dict(request["set_metadata"])
         return {"outcome": "applied"}
 
-    def renew(self, **_request: Any) -> dict[str, Any]:
+    def renew(self, **request: Any) -> dict[str, Any]:
+        until = request.get("now_ms", 0) + request.get("lease_ms", 0)
+        self.rows[request["work_item_id"]]["lease_expires_at_ms"] = until
         return {"renewed": True}
 
     def commit_result(self, **request: Any) -> dict[str, Any]:
@@ -134,6 +154,8 @@ class FakeEngine:
     def __init__(self) -> None:
         self.work_items = FakeWorkItems()
         self.events: list[dict[str, Any]] = []
+        #: The recorded tool calls of a run, by its id.
+        self.calls: dict[str, list[dict[str, Any]]] = {}
         #: The engine KV store: (namespace, key) -> (value, version).
         self.kv: dict[tuple[str, str], tuple[bytes, int]] = {}
 
@@ -171,6 +193,11 @@ class FakeEngine:
 
     def query_cypher(self, query: str, params: dict[str, Any]) -> list[Any]:
         assert "MATCH (e) WHERE e.type = 'RunEvent'" in query
+        if "event_type = 'tool_call'" in query:
+            return self.calls.get(params["run_id"], [])
+        return self._payloads(params)
+
+    def _payloads(self, params: dict[str, Any]) -> list[Any]:
         return [
             {"payload": event["properties"]["payload"]}
             for event in self.events

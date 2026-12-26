@@ -542,6 +542,18 @@ class _TaskWorkItemEngine:
             standing=lambda: standing(submitter),
         )
 
+    def run_notes(self) -> Any:
+        """Where the current caller pauses and stops their own runs."""
+        from arbora.a2a.run_notes import RunNotes
+        from arbora.a2a.run_worker import CLAIM_REFUSED, RunWorkerRefused
+
+        if not self.records_submitters():
+            raise RunWorkerRefused(CLAIM_REFUSED)
+        principal, tenant = _principal_of(_ambient_session())
+        reads = self._engine.process_read_client(self._engine.work_item_graph)
+        door = _BlockingWorkItems(reads.work_items)
+        return RunNotes(door, submitter=principal, tenant=tenant)
+
 
 class ServedEngine:
     """The served process's engine handle over the one EG client pool."""
@@ -622,6 +634,10 @@ class ServedEngine:
         every other consumer.
         """
         return _TaskWorkItemEngine(self)
+
+    def run_notes(self) -> Any:
+        """Where the current caller pauses and stops their own runs."""
+        return self._work_item_engine.run_notes()
 
     async def health(self, graph: str) -> Mapping[str, Any]:
         """EG's own health document, read under the ambient session."""

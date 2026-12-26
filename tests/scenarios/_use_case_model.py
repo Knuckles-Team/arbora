@@ -200,11 +200,15 @@ class _Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802 - http.server API
         self._send("application/json", {"data": [{"id": MODEL, "object": "model"}]})
 
+    def said(self, request: dict[str, Any]) -> dict[str, Any]:
+        """The answer of the model to one request."""
+        return _answer(request, json.loads(self.orders.read_text()))
+
     def do_POST(self) -> None:  # noqa: N802 - http.server API
         length = int(self.headers.get("Content-Length") or 0)
         request = json.loads(self.rfile.read(length))
         _keep(request)
-        said = _answer(request, json.loads(self.orders.read_text()))
+        said = self.said(request)
         ends = "tool_calls" if said.get("tool_calls") else "stop"
         head = {"id": "steered", "created": int(time.time()), "model": MODEL}
         usage = {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}

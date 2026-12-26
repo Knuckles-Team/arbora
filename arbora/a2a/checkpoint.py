@@ -18,6 +18,7 @@ from typing import Any
 
 from arbora.agent_runs import NativeRunContext, current_native_run
 from arbora.semantic_provisioning import CONTROL_GRAPH
+from arbora.work_items import BEGINS_ANEW
 
 logger = logging.getLogger(__name__)
 
@@ -50,7 +51,7 @@ class EngineHostCheckpoint:
         )
 
     async def restore(self) -> str | None:
-        """The last saved content, or ``None`` when this run has none."""
+        """The last saved content; ``None`` when there is none or the run begins anew."""
         from medulla.generated.coordination import (
             decode_get_run_checkpoint,
             send_get_run_checkpoint,
@@ -82,7 +83,11 @@ class EngineHostCheckpoint:
         if _digest(read.content) != read.payload_digest:
             raise CheckpointUnavailable("checkpoint content does not match its digest")
         self._revision = read.revision
-        return read.content
+        return self._taken_up(read.content)
+
+    def _taken_up(self, content: str) -> str | None:
+        """Nothing for a run that begins anew: its next save replaces ``content``."""
+        return None if self._owner.claim.get(BEGINS_ANEW) else content
 
     async def save(self, content: str) -> None:
         """Save ``content`` as the next revision; a concurrent writer conflicts."""

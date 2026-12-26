@@ -13,8 +13,8 @@ import os
 import shutil
 import subprocess
 import sys
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 from typing import Any, cast
 
@@ -63,7 +63,20 @@ def _orders(systems: Systems) -> dict[str, Any]:
 
 
 @contextmanager
-def _served(tmp_path: Path) -> Iterator[tuple[Any, CapturedFleet, Any]]:
+def _steered(port: int, orders: Path) -> Iterator[None]:
+    script = Path(__file__).with_name("_use_case_model.py")
+    model = subprocess.Popen([sys.executable, str(script), str(port), str(orders)])
+    try:
+        yield
+    finally:
+        real_boot._kill(model)
+
+
+@contextmanager
+def _served(
+    tmp_path: Path,
+    model: Callable[[int, Path], AbstractContextManager[None]] = _steered,
+) -> Iterator[tuple[Any, CapturedFleet, Any]]:
     """A person before a served arbora with two released connectors and a steered model."""
     (tmp_path / "seed").write_text("first")
     fleet, port = CapturedFleet(_NAMES, _PACKS, tmp_path), real_boot._free_port()
@@ -77,23 +90,23 @@ def _served(tmp_path: Path) -> Iterator[tuple[Any, CapturedFleet, Any]]:
         asyncio.run(_prepare(Runtime(setup), setup["signer_key"]))
         asyncio.run(enter_people(Runtime(setup), OWNER, AGENT))
 
-    script = Path(__file__).with_name("_use_case_model.py")
-    model = subprocess.Popen([sys.executable, str(script), str(port), str(orders)])
     try:
-        with real_boot._booted_stack(
-            before_serve=before_serve,
-            signer_grants=(f"tenant:{real_boot.TENANT}",),
-            extra_config=cases._installed(json.dumps(cases._steered(port))),
-        ) as stack:
+        with (
+            model(port, orders),
+            real_boot._booted_stack(
+                before_serve=before_serve,
+                signer_grants=(f"tenant:{real_boot.TENANT}",),
+                extra_config=cases._installed(json.dumps(cases._steered(port))),
+            ) as stack,
+        ):
             try:
                 cases._until_read(stack, _NAMES)
                 yield cases._Person(stack, held["issuer"]), fleet, stack
             finally:
                 if kept := os.environ.get("USE_CASE_SERVER_LOG"):
-                    Path(kept).write_text(stack["logs"]())
+                    Path(kept).write_text(stack["log_path"].read_text(errors="replace"))
     finally:
         fleet.stop()
-        real_boot._kill(model)
 
 
 def _run(
@@ -110,7 +123,7 @@ def _run(
 
 def _again(person: Any, state: dict[str, Any]) -> tuple[Any, list[dict[str, Any]]]:
     """The record of an ended run and its calls, as they are now."""
-    now = person.state(state["task_id"])
+    now = person.state(state["task_id"], [])
     return now, person.calls(state["run_id"], state["task_id"])
 
 

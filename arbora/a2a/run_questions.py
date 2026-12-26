@@ -42,7 +42,7 @@ _MAX_NAMED = 20
 _UNKNOWN = CallEnding.UNKNOWN.value
 #: A run asks at most 20 questions; each has the names of one call.
 _MAX_QUESTIONS = 20
-_MAX_CALLS = 5_000
+MAX_CALLS = 5_000
 _NAMES = ("op", "server", "tool")
 _NOT_DONE_YET = frozenset({QuestionState.OPEN, QuestionState.APPROVED})
 #: Endings after which the approval was not used, so the question stands as before.
@@ -56,7 +56,7 @@ def calls_of(engine: Any, item: Mapping[str, Any], run_id: str) -> list[dict[str
         item,
         "e.event_type = 'tool_call'",
         "e.payload AS payload, e.at_ms AS at_ms ORDER BY e.at_ms LIMIT $limit",
-        {"run_id": run_id, "limit": _MAX_CALLS},
+        {"run_id": run_id, "limit": MAX_CALLS},
     )
     if rows is None:
         raise RuntimeError("the engine has no answer about the calls of a run")

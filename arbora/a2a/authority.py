@@ -52,6 +52,7 @@ from .agent_steps import child_task_id, graph_part, note_item
 from .engine_principal import PRINCIPAL_UNKNOWN, acting_context
 from .held_output import held_metadata
 from .run_history import RunHistory
+from .run_items import item_of_run
 from .run_lifecycle import (
     _MAX_OUTPUT_CHARS,
     _TERMINAL,
@@ -62,6 +63,7 @@ from .run_limit import RunLimit
 from .run_questions import open_questions
 from .run_session import run_seconds
 from .run_stop import stop_anywhere
+from .run_take_up import files_part, go_on_after_restart, step_again
 from .task_projection import (
     _STATE_MAP,
     TASK_PREFIX,
@@ -225,6 +227,10 @@ def harness_metadata(harness: Any) -> dict[str, Any]:
         "allowed_tool_subset": list(harness.admitted_tools),
         "context_budget_tokens": harness.context_budget_tokens,
     }
+
+
+def _harness_part(harness: Any) -> dict[str, Any]:
+    return {} if harness is None else {"a2a_harness": harness_metadata(harness)}
 
 
 #: The engine code for an agent that is looser than its template says today.
@@ -635,21 +641,10 @@ class WorkItemA2AAuthority:
         A native run gets its item id from the engine, so the item is found by its run
         id. Any other item has the id that arbora gave it.
         """
-        from arbora import work_items
-
-        if self.task_plan_config is None:
-            return work_items.get_work_item(work_engine, self._work_item_id(task_id))
-        page = work_engine.work_items.list(
-            tenant=session.tenant,
-            kind="orchestrator_task",
-            metadata_match={
-                "a2a_schema": _A2A_METADATA_SCHEMA,
-                "a2a_run_id": task_id,
-            },
-            cursor=None,
-            limit=1,
-        )
-        return next(iter(page["items"]), None)
+        named = self._work_item_id(task_id) if self.task_plan_config is None else ""
+        match = {"a2a_schema": _A2A_METADATA_SCHEMA}
+        tenant = str(session.tenant)
+        return item_of_run(work_engine, tenant, task_id, item_id=named, match=match)
 
     async def _with_delegation(
         self,
@@ -722,12 +717,15 @@ class WorkItemA2AAuthority:
             return None
 
     async def end_interrupted(
-        self, work_engine: Any, item: Any, claim: Any, *, session: Any
+        self, work_engine: Any, item: Any, claim: Any, **ends: Any
     ) -> str:
         """End a run that a restart cut off (``RunLifecycle.end_interrupted``)."""
-        return await self.runs.end_interrupted(
-            work_engine, item, claim, session=session
-        )
+        return await self.runs.end_interrupted(work_engine, item, claim, **ends)
+
+    def goes_on(self, item_id: str, session: Any) -> None:
+        """Work on a run that was resumed after a restart; a run with a worker has it."""
+        run = go_on_after_restart(self, item_id, session=session)
+        self._detach(run, item_id)
 
     async def resume_reclaimed(
         self,
@@ -1055,10 +1053,12 @@ class WorkItemA2AAuthority:
         _engine, work_engine = self._engine()
         owner_ref = self._owner_ref(session)
         await self.agents.require_worker(str(session.actor.actor_id), work_engine)
+        task_id = self._task_id(session.tenant, owner_ref, idempotency_key)
+        if again := await step_again(self, step, task_id, session):
+            return again
         checked = await self.agents.check_start(
             decision, session, asked=message.metadata.get("agent_name"), step=step
         )
-        task_id = self._task_id(session.tenant, owner_ref, idempotency_key)
         context_id = await asyncio.to_thread(
             self._resolve_context_id, session, message, task_id, owner_ref
         )
@@ -1073,8 +1073,8 @@ class WorkItemA2AAuthority:
         )
         child_of = partial(child_task_id, session.tenant, owner_ref, task_id)
         metadata.update(admitted_definition(checked, graph, step, child_of))
-        if harness is not None:
-            metadata["a2a_harness"] = harness_metadata(harness)
+        metadata.update(files_part(media))
+        metadata.update(_harness_part(harness))
         metadata = await self._with_team(
             metadata, session, message, task_id, owner_ref, decision
         )
@@ -1448,9 +1448,10 @@ class WorkItemA2AAuthority:
         end. A worker in another process stops before its next step, so the task then reads
         ``stopRequested`` and still ``working``.
         """
-        root_id = self._work_item_id(root_of(held, task_id))
+        session = self._session(OWN_WORK_SCOPE)
+        first = partial(self._admitted_item, engine, session, root_of(held, ""))
         await stop_anywhere(
-            self.runs.stops, engine, held, root_id, wait_s=_STOP_WAIT_SECONDS
+            self.runs.stops, engine, held, first, wait_s=_STOP_WAIT_SECONDS
         )
         item = await asyncio.to_thread(self._authorized_item, task_id, OWN_WORK_SCOPE)
         if item is None:

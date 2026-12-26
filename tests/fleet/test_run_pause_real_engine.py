@@ -205,7 +205,7 @@ def test_a_pause_survives_an_engine_restart_and_ends_with_its_run() -> None:
             return dict(map(_state_of, rows))
 
         async def exercise() -> None:
-            engine, pool = _engine(stack)
+            engine, pool = _engine(stack, session)
             with use_session(session):
                 # A fresh store has no graphs: the production boot step creates them.
                 await ensure_base_graphs(engine=engine, session=session)
@@ -231,6 +231,7 @@ def test_a_pause_survives_an_engine_restart_and_ends_with_its_run() -> None:
                 assert claim is not None
                 run = type("Run", (), {})()
                 run.run_id, run.work_item_id, run.claim = run_id, item_id, claim
+                run.session = session
                 assert (await asyncio.to_thread(running, engine)) == {run_id: "running"}
                 assert work_items.write_pause(engine, item_id, paused=True)
                 assert (await asyncio.to_thread(running, engine)) == {run_id: "paused"}
@@ -238,7 +239,7 @@ def test_a_pause_survives_an_engine_restart_and_ends_with_its_run() -> None:
 
             stack["restart_engine"]()  # the engine reopens its durable store
 
-            engine, pool = _engine(stack)
+            engine, pool = _engine(stack, session)
             with use_session(session):
                 # A fresh process: the run is still paused in the record, and its
                 # next model request holds (renewing the lease) until resumed.

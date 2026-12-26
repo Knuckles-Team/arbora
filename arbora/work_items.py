@@ -540,11 +540,19 @@ def cas_work_item_metadata(
 
 #: How long a worker holds a run without renewing. A run whose arbora died ends after it.
 RUN_HOLD_SECONDS = 120.0
-#: One claim to work on a run, and one to end it when that worker died.
-RUN_CLAIMS = 2
+#: What stands before the id of a run in the id of its item, when arbora gave it.
+RUN_ITEM = "workitem:orchestrator:"
+#: One claim to work on a run, one to end it when that worker died, and one for each time
+#: that a person resumes it after a restart in a pause (ARBORA-CAPACITY-R756.2).
+RUN_CLAIMS = 100
+#: Set in a claim whose run begins anew: what an earlier claim had kept does not count.
+BEGINS_ANEW = "begins_anew"
 #: The metadata key of the durable pauses of a tree of runs (ARBORA-CAPACITY-R756.1). It
 #: stands on the WorkItem of the first run and says since when which run is paused.
 PAUSE_KEY = "arbora_paused_runs"
+#: When the last pause of each run ended. A run that was not renewed since then was still
+#: held in that pause when its arbora died.
+PAUSE_END_KEY = "arbora_resumed_runs"
 #: The same for the runs whose person asked them to stop (ARBORA-CAPACITY-R756.5).
 STOP_KEY = "arbora_stopped_runs"
 #: How many times a pause write retries when the item's metadata changed under it.
@@ -554,6 +562,17 @@ _PAUSE_ATTEMPTS = 3
 def pauses_of(first: Mapping[str, Any]) -> dict[str, int]:
     """The pauses of a tree, from the WorkItem of its first run: item id to its start."""
     return _noted(first, PAUSE_KEY)
+
+
+def run_id_of(item: Mapping[str, Any]) -> str:
+    """The id of the run of an item, which its record names or its own id holds."""
+    kept = (item.get("metadata") or {}).get("a2a_run_id")
+    return str(kept or str(item.get("work_item_id") or "").removeprefix(RUN_ITEM))
+
+
+def pause_ends_of(first: Mapping[str, Any]) -> dict[str, int]:
+    """When the last pause of each run of a tree ended, from the same record."""
+    return _noted(first, PAUSE_END_KEY)
 
 
 def stops_of(first: Mapping[str, Any]) -> dict[str, int]:
@@ -583,11 +602,13 @@ def _with_note(
     notes = _noted(first, key)
     if (item_id in notes) == noted:
         return None
+    metadata = {**(first.get("metadata") or {}), key: notes}
     if noted:
         notes[item_id] = _now_ms()
     else:
         del notes[item_id]
-    return {**(first.get("metadata") or {}), key: notes}
+        metadata[PAUSE_END_KEY] = {**pause_ends_of(first), item_id: _now_ms()}
+    return metadata
 
 
 def write_pause(engine: Any, first_id: str, *, paused: bool, item_id: str = "") -> bool:
@@ -614,9 +635,19 @@ def note_stop(engine: Any, first_id: str, *, item_id: str = "") -> bool:
     return _write_note(engine, first_id, STOP_KEY, item_id or first_id, True)
 
 
+def own_runs(engine: Any) -> Any:
+    """The records of the caller's own runs, through the process of arbora.
+
+    Only the process may write to the record of a run, or read when its hold ends.
+    """
+    notes = getattr(engine, "run_notes", None)
+    return engine if notes is None else notes()
+
+
 def _write_note(
     engine: Any, first_id: str, key: str, item_id: str, noted: bool
 ) -> bool:
+    engine = own_runs(engine)
     for _ in range(_PAUSE_ATTEMPTS):
         first = get_work_item(engine, first_id)
         if first is None or first.get("status") not in ("leased", "running"):
@@ -645,13 +676,18 @@ def set_priority_bucket(engine: Any, item_id: str, *, bucket: int) -> bool:
 
 __all__ = [
     "SPEC_ROW",
+    "BEGINS_ANEW",
+    "PAUSE_END_KEY",
     "PAUSE_KEY",
     "STOP_KEY",
     "RUN_CLAIMS",
+    "RUN_ITEM",
     "RUN_HOLD_SECONDS",
     "cas_work_item_metadata",
     "paused_at",
     "note_stop",
+    "own_runs",
+    "pause_ends_of",
     "pauses_of",
     "stops_of",
     "write_pause",
@@ -666,5 +702,6 @@ __all__ = [
     "heartbeat",
     "native_owner_graph",
     "renewal",
+    "run_id_of",
     "submit_work_item_atomic",
 ]

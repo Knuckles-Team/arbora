@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
@@ -21,9 +22,11 @@ from arbora.core.settings import RuntimeConfig
 from arbora.fleet.gated_model import ModelDoor, current_run
 from arbora.fleet.running_agents import project
 from arbora.run_pauses import PausedTooLong, RunPauses
-from tests.a2a.test_agent_steps import children, served, start, text_of
+from arbora.security.session import use_session
+from tests.a2a.test_agent_steps import children, host_of, served, start, text_of
 from tests.fleet.test_run_pauses import DurableStore, _run, _waits
 from tests.fleet.test_running_agents_read import _item
+from tests.test_agents_run_end_to_end import session
 
 __all__ = ["served"]
 
@@ -33,11 +36,16 @@ pytestmark = [
 ]
 
 TENANT = "t1"
+WHO = session(frozenset({"kg:read", "kg:write"}))
 
 
 @pytest.fixture
 def tree(served: Any) -> Any:
     """The served graph of three agents, whose pauses are read often."""
+    return with_pauses(served)
+
+
+def with_pauses(served: Any) -> Any:
     pauses = RunPauses(served.authority.work_engine, poll_s=0.01)
     served.authority.runs._pauses = pauses
     door = ModelDoor(None, pauses, current_run)
@@ -59,10 +67,8 @@ def first_item(served: Any) -> str:
 
 
 def pause(served: Any, paused: bool = True, item_id: str = "") -> None:
-    from arbora.security.session import use_session
-    from tests.test_agents_run_end_to_end import session
 
-    with use_session(session(frozenset({"kg:read", "kg:write"}))):
+    with use_session(WHO):
         assert work_items.write_pause(
             served.engine, first_item(served), paused=paused, item_id=item_id
         )
@@ -144,6 +150,118 @@ async def test_a_pause_that_nobody_ends_ends_the_tree_and_says_why(
     assert task.status.state.value == "failed"
     assert ended == [None, None, "PAUSED_TOO_LONG"]
     assert set(children(tree)) == {"hosts", "alerts"}
+
+
+class Link:
+    """The engine as one process of arbora reaches it; a dead process reaches nothing."""
+
+    def __init__(self, engine: Any) -> None:
+        self._engine, self.dead = engine, False
+
+    def __getattr__(self, name: str) -> Any:
+        if self.dead:
+            raise ConnectionError("this process is gone")
+        return getattr(self._engine, name)
+
+
+def _holds_pass(tree: Any) -> None:
+    """Nobody renews the holds of the dead process, so they end."""
+    for row in tree.engine.work_items.rows.values():
+        row["lease_expires_at_ms"] = int(time.time() * 1000) - 1
+
+
+@asynccontextmanager
+async def restarted_in_the_pause(tree: Any) -> AsyncIterator[Any]:
+    """Another process of arbora on the same engine; the first one died in the pause."""
+    link = Link(tree.engine)
+    tree.authority._engine_provider = lambda: link
+    async with paused_while_two_work(tree) as running:
+        await _waits(running)
+        link.dead = True
+        running.cancel()
+        await asyncio.wait({running})
+    _holds_pass(tree)
+    tree.told.answers.clear()
+    yield with_pauses(host_of(tree.engine, tree.told))
+
+
+async def _swept(tree: Any) -> list[str]:
+    """What the watch over the ended holds does with each run, in one round."""
+    from arbora.a2a.run_reclaim import A2ARunReclaimConsumer, ExpiredLeaseCandidates
+
+    consumer = A2ARunReclaimConsumer(
+        authority=tree.authority,
+        candidates=ExpiredLeaseCandidates(
+            tree.authority.work_engine, lambda: (WHO,), clock=time.time
+        ),
+        clock=time.time,
+        work_engine_provider=tree.authority.work_engine,
+    )
+    return [one.outcome for one in await consumer.run_once()]
+
+
+def _goes_on(tree: Any) -> None:
+
+    with use_session(WHO):
+        tree.authority.goes_on(first_item(tree), WHO)
+
+
+def _status(tree: Any) -> str:
+    return str(tree.engine.work_items.rows[first_item(tree)]["status"])
+
+
+@pytest.mark.spec("ARBORA-CAPACITY-R756.2")
+async def test_a_restart_keeps_the_pause_and_each_agent_runs_once(tree: Any) -> None:
+    async with restarted_in_the_pause(tree) as after:
+        assert await _swept(after) == ["left"]
+        assert _status(after) == "leased" and len(tree.told.asked) == 2
+        pause(after, paused=False)
+        _goes_on(after)
+        await until(lambda: _status(after) == "succeeded")
+    asked = sorted(name for name, _text in tree.told.asked)
+    assert asked == ["alerts/b", "arbora", "hosts/a", "hosts/c"]
+    assert {row["status"] for row in children(after).values()} == {"succeeded"}
+    assert "found by hosts/a" in tree.told.of("hosts/c")
+
+
+@pytest.mark.spec("ARBORA-CAPACITY-R756.2")
+async def test_a_stop_after_the_restart_ends_the_paused_tree(tree: Any) -> None:
+    async with restarted_in_the_pause(tree) as after:
+        item = first_item(after)
+        with use_session(WHO):
+            assert work_items.note_stop(after.engine, item, item_id=item)
+        assert await _swept(after) == ["interrupted"]
+    assert _status(after) == "cancelled" and len(tree.told.asked) == 2
+
+
+@pytest.mark.spec("ARBORA-CAPACITY-R756.2")
+async def test_a_run_that_was_not_paused_ends_with_the_restart(tree: Any) -> None:
+    async with restarted_in_the_pause(tree) as after:
+        row = after.engine.work_items.rows[first_item(after)]
+        row["metadata"].pop(work_items.PAUSE_KEY)
+        assert await _swept(after) == ["interrupted"]
+    assert _status(after) == "failed" and len(tree.told.asked) == 2
+
+
+@pytest.mark.spec("ARBORA-CAPACITY-R756.2")
+@pytest.mark.parametrize("sent", [True, False])
+async def test_an_agent_cut_off_in_its_work_is_begun_anew_only_without_a_sent_call(
+    tree: Any, sent: bool
+) -> None:
+    async with restarted_in_the_pause(tree) as after:
+        hosts = children(after)["hosts"]
+        hosts["status"] = "running"
+        if sent:
+            call = {"tool": "remove", "answers": "approval-1", "outcome": "ok"}
+            run = hosts["work_item_id"].rpartition(":")[2]
+            after.engine.calls[run] = [{"payload": json.dumps(call), "at_ms": 1}]
+        assert await _swept(after) == ["left", "left"]
+        pause(after, paused=False)
+        _goes_on(after)
+        await until(lambda: _status(after) not in ("leased", "running"))
+    asked = [name for name, _text in tree.told.asked]
+    assert asked.count("hosts/a") == (1 if sent else 2)
+    assert children(after)["hosts"]["status"] == ("failed" if sent else "succeeded")
 
 
 @pytest.fixture
