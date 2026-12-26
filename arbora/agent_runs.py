@@ -46,6 +46,7 @@ from arbora.core.run_bounds import NO_BOUND, RunBounds, lower, within_bounds
 from arbora.core.run_end import RunEnd, RunEnded, end_of, require_completed
 from arbora.core.settings import RuntimeConfig
 from arbora.core.tool_work import current_tool_work
+from arbora.core.trust_store import trusted_certificates
 from arbora.graph_runs import admitted_plan, asker_of, follows_plan, with_missing
 from arbora.run_origin import RunOriginRegistry
 from arbora.security.run_limits import NO_LIMITS, bind_run_limits
@@ -600,25 +601,38 @@ def decide_run(
 ModelDoor = Callable[[str, Any], Any]
 
 
-def resolve_model(model_id: str, *, config: RuntimeConfig, door: ModelDoor) -> Any:
+def _no_client() -> Any:
+    return None
+
+
+def resolve_model(
+    model_id: str,
+    *,
+    config: RuntimeConfig,
+    door: ModelDoor,
+    client: Callable[[], Any] = _no_client,
+) -> Any:
     """The model for ``model_id`` behind the door that places and checks every request.
 
     Nothing else in arbora makes a model that can be called (ARBORA-CAPACITY-R752.2).
+    ``client`` gives the HTTP client that all models share; without one each has its own.
     """
-    return door(model_id, _endpoint_model(model_id, config))
+    return door(model_id, _endpoint_model(model_id, config, client()))
 
 
 def load_model_library(config: RuntimeConfig) -> None:
     """Make each configured endpoint once, before arbora serves (ARBORA-HOST-R053.2).
 
-    The library is large, and it reads most of itself when the first model is made.
+    The library is large, and it reads most of itself when the first model is made. The
+    trusted certificates are read here too.
     """
+    trusted_certificates()
     for model_id, entry in (_registry(config).get("models") or {}).items():
         if isinstance(entry, Mapping) and entry.get("base_url"):
             _endpoint_model(str(model_id), config)
 
 
-def _endpoint_model(model_id: str, config: RuntimeConfig) -> Any:
+def _endpoint_model(model_id: str, config: RuntimeConfig, client: Any = None) -> Any:
     """A registry endpoint, else the id itself, which the model library resolves."""
     entry = (_registry(config).get("models") or {}).get(model_id)
     if not isinstance(entry, Mapping) or not entry.get("base_url"):
@@ -630,6 +644,7 @@ def _endpoint_model(model_id: str, config: RuntimeConfig) -> Any:
     provider = OpenAIProvider(
         base_url=str(entry["base_url"]),
         api_key=read_reference(api_key_env) if api_key_env else None,
+        http_client=client,
     )
     return OpenAIChatModel(str(entry.get("model") or model_id), provider=provider)
 

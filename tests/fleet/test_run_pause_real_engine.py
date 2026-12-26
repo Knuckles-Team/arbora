@@ -135,7 +135,7 @@ def _engine_process(
         shutil.rmtree(socket_dir, ignore_errors=True)
 
 
-def _engine(stack: dict[str, Any]) -> tuple[Any, Any]:
+def _engine(stack: dict[str, Any], process: Any = None) -> tuple[Any, Any]:
     """A fresh client of the engine, as a restarted or another replica's process builds it."""
     from medulla import MedullaClient
 
@@ -147,7 +147,7 @@ def _engine(stack: dict[str, Any]) -> tuple[Any, Any]:
         socket_path=stack["socket_path"],
         auth_secret=stack["secret"],
     )
-    return ServedEngine(pool), pool
+    return ServedEngine(pool, process_session=lambda: process), pool
 
 
 async def _retried_while_paused(
@@ -291,7 +291,7 @@ def test_the_stop_of_all_agents_is_kept_over_an_engine_restart() -> None:
         session = _session().with_graph(TENANT_GRAPH)
 
         async def stopped_and_kept() -> None:
-            engine, pool = _engine(stack)
+            engine, pool = _engine(stack, session)
             with use_session(session):
                 await ensure_base_graphs(engine=engine, session=session)
                 stops = AgentStops(lambda: engine)
@@ -303,7 +303,7 @@ def test_the_stop_of_all_agents_is_kept_over_an_engine_restart() -> None:
 
             stack["restart_engine"]()
 
-            engine, pool = _engine(stack)
+            engine, pool = _engine(stack, session)
             with use_session(session):
                 stops = AgentStops(lambda: engine)
                 assert await stops.read(session, "own") == first

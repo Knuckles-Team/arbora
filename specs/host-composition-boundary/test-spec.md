@@ -382,6 +382,7 @@ Each row below has no bound `Spec:` trailer yet; the table names the proving tes
 | ARBORA-HOST-R053.1 | `tests/api/test_find_without_waiting.py` (L2). | A search holds up nobody; its answer has the full descriptions; several askers cause one build. |
 | ARBORA-HOST-R053.2 | `tests/api/test_find_without_waiting.py` (L2). | The first model request imports nothing more; the start waits for the library and survives one that fails. |
 | ARBORA-HOST-R053.3 | `tests/observability/test_start_machine.py` (L1). | The collector no longer searches what the start built once the start is complete. |
+| ARBORA-HOST-R053.4 | `tests/fleet/test_model_client.py` (L2). | Two models share one client and read no certificates; another loop gets its own client. |
 
 ## Door-origin hosted pages (ARBORA-HOST-R043, R043.1)
 

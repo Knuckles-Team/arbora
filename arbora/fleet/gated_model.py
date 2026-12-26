@@ -21,6 +21,7 @@ from typing import Any
 
 from meristem.graph.run_clock import PlacedModel
 
+from arbora.core.model_client import ModelClients
 from arbora.core.run_end import RunEnded
 from arbora.core.settings import RuntimeConfig
 from arbora.fleet.model_slots import ModelSlots
@@ -116,4 +117,4 @@ def model_resolver(
         RunPauses.of(partial(bound, "task_plan_work_engine"), config),
         current_run,
     )
-    return partial(resolve_model, config=config, door=door)
+    return partial(resolve_model, config=config, door=door, client=ModelClients())

@@ -293,4 +293,6 @@
 - [x] T9664 [US1] ARBORA-HOST-R053.2 Load the library of the models before arbora serves.
   - Files: `arbora/agent_runs.py`, `arbora/mcp_server/host_start.py`, `arbora/mcp_server/server.py`.
 - [x] T9666 [US1] ARBORA-HOST-R053.3 Take what the start built out of the reach of the garbage collector.
+
+- [x] T9718 [US1] ARBORA-HOST-R053.4 Send all model requests through one HTTP client.
   - Files: `arbora/observability/start_machine.py`.
