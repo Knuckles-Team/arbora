@@ -89,7 +89,7 @@ class CheckedAgent:
     template: Mapping[str, Any] | None = None
     #: The first run above this one, which a person or a program started.
     root_run: str = ""
-    #: The revision of the entry in the library; a graph pins it beside the digest.
+    #: The version by which the engine names it; a graph pins it beside the digest.
     version: str = ""
     #: The graph that the run follows, for a run that has one (ARBORA-A2A-R043).
     led: LedRun | None = None
@@ -233,10 +233,12 @@ class AgentStarts:
         A graph starts whole or not at all: one agent that may not start refuses it.
         """
         require_person(session)
+        return await self.now(graph, str(session.tenant))
+
+    async def now(self, graph: RunGraph, tenant: str) -> RunGraph:
+        """``graph`` with the present definition of each agent. It starts nothing."""
         agents = graph.agents
-        found = await asyncio.gather(
-            *(self._pin(agent, str(session.tenant)) for agent in agents)
-        )
+        found = await asyncio.gather(*(self._pin(agent, tenant) for agent in agents))
         return graph.with_agents(dict(zip(agents, found, strict=True)).__getitem__)
 
     async def _pin(self, agent: StepAgent, tenant: str) -> StepAgent:
@@ -276,7 +278,7 @@ class AgentStarts:
             found.skills,
             found.limits,
             found.record,
-            version=str(found.record["entry_revision"]),
+            version=found.version,
         )
 
     async def check(
@@ -310,7 +312,7 @@ class AgentStarts:
                 shipped.instructions(),
                 shipped.tool_names,
                 _skills(entry),
-                version=str(entry["entry_revision"]),
+                version=str(entry["version"]),
             )
         return await self._saved(name, digest, entry, tenant)
 
@@ -404,7 +406,7 @@ class AgentStarts:
             text,
             names,
             _skills(entry),
-            version=str(entry["entry_revision"]),
+            version=str(entry["version"]),
         )
 
     async def _require_applied(self, entry: Mapping[str, Any], tenant: str) -> None:

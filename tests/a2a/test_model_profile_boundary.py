@@ -105,7 +105,7 @@ def test_service_without_preference_preserves_dispatch():
     from arbora.api.domain.a2a.models import A2ARouteDecision
 
     decision = A2ARouteDecision(agent_name="existing", selection_mode="default-agent")
-    authority = Mock(dispatch=AsyncMock(return_value="existing-result"))
+    authority = Mock(dispatch=AsyncMock(return_value="existing-result"), choice=None)
     router = Mock(route=AsyncMock(return_value=decision))
     result = asyncio.run(
         A2AService(

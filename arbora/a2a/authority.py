@@ -46,6 +46,7 @@ from .agent_start import (
     root_part,
 )
 from .agent_steps import child_task_id, graph_part, note_item
+from .choice import AgentChoice, choice_part
 from .engine_principal import PRINCIPAL_UNKNOWN, acting_context
 from .held_output import held_metadata
 from .run_control import cancel_run
@@ -188,6 +189,7 @@ class A2ATaskAuthority(Protocol):
         harness: Any = None,
         graph: Any = None,
         step: Any = None,
+        choice: Mapping[str, Any] | None = None,
     ) -> A2ATask: ...
 
     async def get(self, task_id: str) -> A2ATask | None: ...
@@ -316,6 +318,8 @@ class WorkItemA2AAuthority:
         #: before its model is called (ARBORA-OPS-R872).
         #: Unbound it refuses every run.
         self.agents = AgentStarts()
+        #: Who does a request that names nobody (ARBORA-A2A-R045). Unbound, the assistant.
+        self.choice: AgentChoice | None = None
         self._executor = executor
         self._origins = origins
         # Runs admitted by a non-blocking send (ARBORA-A2A-R001.6). The set
@@ -627,6 +631,13 @@ class WorkItemA2AAuthority:
         except (OperationRefused, EngineResponseError) as exc:
             _refuse_submission(exc)
             raise
+
+    async def run_of_key(self, key: str) -> dict[str, Any] | None:
+        """The item of the run that this caller started with ``key``, if there is one."""
+        session = self._session(OWN_WORK_SCOPE)
+        run = self._task_id(session.tenant, self._owner_ref(session), key)
+        _engine, work_engine = self._engine()
+        return await asyncio.to_thread(self._admitted_item, work_engine, session, run)
 
     def _admitted_item(
         self, work_engine: Any, session: Any, task_id: str
@@ -1043,6 +1054,7 @@ class WorkItemA2AAuthority:
         harness: Any = None,
         graph: Any = None,
         step: Any = None,
+        choice: Mapping[str, Any] | None = None,
     ) -> A2ATask:
         session = self._session(OWN_WORK_SCOPE)
         _engine, work_engine = self._engine()
@@ -1068,6 +1080,7 @@ class WorkItemA2AAuthority:
         )
         child_of = partial(child_task_id, session.tenant, owner_ref, task_id)
         metadata.update(admitted_definition(checked, graph, step, child_of))
+        metadata.update(choice_part(choice))
         metadata.update(files_part(media))
         metadata.update(_harness_part(harness))
         metadata = await self._with_team(

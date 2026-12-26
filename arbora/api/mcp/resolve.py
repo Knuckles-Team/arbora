@@ -55,6 +55,14 @@ _AGENT_LIBRARY_OP = "eg.storage.AgentLibrary"
 _EXECUTE_TASK_QUESTION = re.compile(
     r"^\W*how can i execute task\s+(\S+)", re.IGNORECASE
 )
+#: ARBORA-FLEET-R055.1: any other question how something can be done shows its plan.
+_HOW_QUESTION = re.compile(
+    r"^\W*how (can|could|do|should|would) (i|we)\b", re.IGNORECASE
+)
+#: One that names its connector ("... with container-manager") asks for the tools of that
+#: connector, which the graph answers (ARBORA-FLEET-R052.4.2).
+_NAMES_CONNECTOR = re.compile(r"\bwith\s+[a-z0-9]+(-[a-z0-9]+)+\b", re.IGNORECASE)
+_PLAN_OP = "agents.plan"
 _EXECUTION_ANSWER_OP = re.compile(r"^eg\.[a-z_]+\.AgentExecutionAnswer$")
 #: ARBORA-OPS-R988.3: a question about one fact is the engine's
 #: ``ExplainFact`` -- asserted, entailed or linked, with its confidence, proof
@@ -679,6 +687,28 @@ def _orchestration_route(
     return None
 
 
+def _asks_for_plan(
+    intent: str, descriptors: Sequence[Descriptor | Mapping[str, Any]]
+) -> bool:
+    """Whether ``intent`` asks how something can be done, and the caller may see a plan."""
+    if not _HOW_QUESTION.match(intent) or _NAMES_CONNECTOR.search(intent):
+        return False
+    return any(_coerce(entry).id == _PLAN_OP for entry in descriptors)
+
+
+def _plan_route(
+    intent: str,
+    params: Mapping[str, Any],
+    descriptors: Sequence[Descriptor | Mapping[str, Any]],
+) -> Resolution | None:
+    """Route ``how can I ...`` to the plan that would run; it starts nothing."""
+    if not _asks_for_plan(intent, descriptors):
+        return None
+    filled = {"question": intent.strip(), **params}
+    reason = "How something can be done: the agents and steps that would do it"
+    return Resolution(_PLAN_OP, filled, False, (), (), reason)
+
+
 def _execution_answer_route(
     intent: str,
     params: Mapping[str, Any],
@@ -706,6 +736,17 @@ def _execution_answer_route(
                 "Execution question: the engine's composed AgentExecutionAnswer",
             )
     return None
+
+
+def _how_route(
+    intent: str,
+    params: Mapping[str, Any],
+    descriptors: Sequence[Descriptor | Mapping[str, Any]],
+) -> Resolution | None:
+    """The engine's answer for one task by its address, else the plan of its agents."""
+    return _execution_answer_route(intent, params, descriptors) or _plan_route(
+        intent, params, descriptors
+    )
 
 
 def _fact_question_route(
@@ -780,7 +821,7 @@ def _ask_route(
         library = _agent_library_route(supplied, descriptors)
         if library is not None:
             return library
-    execution = _execution_answer_route(intent, supplied, descriptors)
+    execution = _how_route(intent, supplied, descriptors)
     if execution is not None:
         return execution
     if graph_question and "text" not in supplied:

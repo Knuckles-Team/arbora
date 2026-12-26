@@ -4,6 +4,9 @@
 
 ### Added
 
+- A plain question finds its agents. For a request that names nobody, the engine looks for the use case that answers it and then for the one agent that speaks of it; only otherwise the assistant does it itself. The task record says in `choice` who was chosen, why, and what else came near. Name an agent, a template or a workflow to choose yourself.
+- `ask` with "how can I ..." shows which agents would do it, in which steps, and what is missing. Nothing starts. The operation is `agents.plan`.
+- The use cases whose agents can start are stored as workflows of the engine after each loading of connectors.
 - An agent run never counts as the person it works for, also after arbora took it up again or when it comes back with a token that it was given. It confirms no plan of its own and approves nothing.
 - `slow_after_seconds` in the capacity section of a model says from when on an answer counts as slow. Before, each answer that took more than two seconds took a place away, so a model that thinks soon served one request at a time.
 - A search no longer stops everybody else for several seconds. Before, each search built the description of every operation of arbora anew, and all runs and people waited meanwhile. The library of the models is loaded at the start and not by the first request.

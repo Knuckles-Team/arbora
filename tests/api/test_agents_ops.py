@@ -32,6 +32,7 @@ _RECORD_KEYS = {
     "template",
     "graph",
     "parent",
+    "choice",
     "open_questions",
     "unknown_calls",
     "events_incomplete",

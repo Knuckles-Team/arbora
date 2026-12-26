@@ -417,11 +417,12 @@ def _bind_usecase_prompts(mcp: Any, fleet_mux: Any, declarations: Any) -> Any:
     )
 
 
-def _after_pass(mcp: Any, usecase_prompts: Any, door: Any) -> Any:
+def _after_pass(mcp: Any, usecase_prompts: Any, door: Any, *others: Any) -> Any:
     """The onboarding pass's listener: the use-case prompts, then the door lists.
 
     ARBORA-FLEET-R099.3 and R102: every successful pass re-evaluates the
     use-case prompts and announces a changed set of admitted connector content.
+    Then the cases that can run are stored as workflows (R099.6).
     """
     listeners = []
     if usecase_prompts is not None:
@@ -430,6 +431,7 @@ def _after_pass(mcp: Any, usecase_prompts: Any, door: Any) -> Any:
         listeners.append(usecase_prompts.refresh_and_notify)
     if door is not None:
         listeners.append(lambda: door.refresh_and_notify(mcp))
+    listeners.extend(filter(None, others))
     if not listeners:
         return None
 
@@ -771,6 +773,9 @@ def mcp_server(
     from arbora.fleet.credential_reuse import bind_credential_reuse
 
     bind_credential_reuse(host_context.fleet, invocation)
+    from arbora.mcp_server.usecase_workflows import workflow_refresh
+
+    workflows = workflow_refresh(invocation, host_context.runs.a2a)
     door = _register_resident_surface(
         mcp, fleet_mux, invocation, host_context.caches.tools
     )
@@ -990,7 +995,7 @@ def mcp_server(
             host_context.authority,
             host_context.gateway,
             getattr(invocation, "decision_feature_schema", None),
-            after_pass=_after_pass(mcp, usecase_prompts, door),
+            after_pass=_after_pass(mcp, usecase_prompts, door, workflows),
             served_url=own_served_url(host, port),
             engine_address=served_engine_address(host_context.config),
             fleet_start=fleet_start,

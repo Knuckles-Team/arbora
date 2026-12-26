@@ -191,6 +191,44 @@ class FollowedGraph(Params):
     steps: list[StepInGraph] = Field(max_length=64)
 
 
+class ComparedWith(Params):
+    """One workflow or agent that the engine compared with a request."""
+
+    id: str = Field(min_length=1, max_length=256)
+    #: The likeness, from 0 to 1.
+    score: float = Field(ge=0, le=1)
+
+
+class ChoiceMade(Params):
+    """Who does a request, and why (ARBORA-A2A-R045.1)."""
+
+    way: Literal["name", "workflow", "agent", "assistant"]
+    #: The workflow or the agent.
+    id: str = Field(min_length=1, max_length=256)
+    reason: str = Field(min_length=1, max_length=1024)
+    candidates: list[ComparedWith] = Field(default_factory=list, max_length=8)
+    #: How many more the engine compared.
+    more: int = Field(default=0, ge=0, strict=True)
+
+
+class PlanParams(Params):
+    """A question how something can be done, in the words of the person."""
+
+    question: str = Field(min_length=1, max_length=16_384)
+
+
+class PlanShown(Params):
+    """The plan that would run for a question. Nothing of it has started.
+
+    ``agents.run`` with the same words starts it.
+    """
+
+    choice: ChoiceMade
+    graph: FollowedGraph
+    #: What keeps an agent of the plan from starting now, one sentence for each.
+    missing: list[str] = Field(default_factory=list, max_length=64)
+
+
 class ParentStep(Params):
     """The place of a run in the graph of the run that started it."""
 
@@ -215,6 +253,7 @@ class TaskRecord(Params, ForeignWords):
     #: The graph that the run follows, or its place in one (ARBORA-A2A-R043).
     graph: FollowedGraph | None = None
     parent: ParentStep | None = None
+    choice: ChoiceMade | None = None
     #: What a finished run still waits for; its state is then ``open_questions``.
     open_questions: list[OpenQuestion] = Field(default_factory=list, max_length=20)
     #: The calls whose end nobody knows, and whether arbora could read what the run did.
@@ -262,6 +301,7 @@ def task_record(task: Any) -> dict[str, Any]:
             "template": arbora.get("template"),
             "graph": arbora.get("graph"),
             "parent": arbora.get("parent"),
+            "choice": arbora.get("choice"),
             "open_questions": arbora.get("openQuestions", []),
             "unknown_calls": arbora.get("unknownCalls", []),
             "record_unread": arbora.get("recordUnread", False),
@@ -630,8 +670,17 @@ async def _list_tasks(service: Any, params: Mapping[str, Any]) -> dict[str, Any]
     }
 
 
+async def _show_plan(service: Any, params: Mapping[str, Any]) -> dict[str, Any]:
+    shown = await service.show_plan(params["question"])
+    return PlanShown.model_validate(shown).model_dump(mode="json")
+
+
 _TASK_READS = MappingProxyType(
-    {"agents.tasks.get": _read_task, "agents.tasks.list": _list_tasks}
+    {
+        "agents.plan": _show_plan,
+        "agents.tasks.get": _read_task,
+        "agents.tasks.list": _list_tasks,
+    }
 )
 
 
@@ -871,6 +920,16 @@ def operations() -> tuple[OpSpec, ...]:
             effect=Effect.WRITE,
             idempotency=Idempotency.KEY_REQUIRED,
             audit=AuditClass.EVENT,
+        ),
+        OpSpec(
+            id="agents.plan",
+            verb=Verb.ASK,
+            summary="Show which agents would do a task, in which steps, and start nothing",
+            examples=("how can I move my playlists",),
+            params=PlanParams,
+            result=AgentResult,
+            binding=handler,
+            scopes=frozenset({"kg:read"}),
         ),
         OpSpec(
             id="agents.tasks.get",

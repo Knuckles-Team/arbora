@@ -114,8 +114,13 @@ def graph_of_case(
     case: UsecaseCase, inputs: Mapping[str, str], server_of: ServerOf
 ) -> RunGraph:
     """The graph of ``case`` with what the person said; its agents are not pinned yet."""
+    return _graph(case, _given(case, inputs), server_of)
+
+
+def _graph(
+    case: UsecaseCase, given: Mapping[str, str], server_of: ServerOf
+) -> RunGraph:
     order = step_graph_for(case)
-    given = _given(case, inputs)
     steps = [
         GraphStep(
             step.id,
@@ -140,7 +145,28 @@ class UsecaseGraphs:
         self._catalogue = catalogue
         self._server_of = server_of
 
+    @property
+    def cases(self) -> tuple[UsecaseCase, ...]:
+        """Every case that can be started."""
+        return tuple(
+            case for case in self._catalogue.cases if case.availability != "planned"
+        )
+
+    def in_words(self, case: UsecaseCase) -> RunGraph:
+        """The graph of ``case`` for a person who asks in their own words.
+
+        These words are the only input. Every step reads them, and one that needs more
+        says so.
+        """
+        return _graph(case, {}, self._server_of)
+
+    def graph_for_question(self, workflow_id: str) -> RunGraph:
+        return self.in_words(self._case(workflow_id))
+
     def graph(self, workflow_id: str, inputs: Mapping[str, str]) -> RunGraph:
+        return graph_of_case(self._case(workflow_id), inputs, self._server_of)
+
+    def _case(self, workflow_id: str) -> UsecaseCase:
         case_id = workflow_id.removeprefix(WORKFLOW_PREFIX)
         try:
             case = self._catalogue.case(case_id)
@@ -148,4 +174,4 @@ class UsecaseGraphs:
             raise _refused("USECASE_UNKNOWN", case=case_id) from None
         if case.availability == "planned":
             raise _refused("USECASE_UNKNOWN", case=case_id, reason="planned")
-        return graph_of_case(case, inputs, self._server_of)
+        return case

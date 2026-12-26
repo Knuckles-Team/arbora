@@ -62,6 +62,7 @@ class Store:
         self.template: dict[str, Any] | None = {
             "template_id": TEMPLATE,
             "entry_revision": 3,
+            "version": "entry-3",
             "lifecycle": "published",
             "blocked": None,
             "origin": {

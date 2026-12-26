@@ -95,6 +95,8 @@ class TemplateAgent:
     limits: RunLimits
     #: What the durable record of the run says about the template.
     record: Mapping[str, Any]
+    #: The version by which the engine names this definition in a step of a plan.
+    version: str
 
 
 class TemplateStarts:
@@ -136,7 +138,12 @@ class TemplateStarts:
         for skill in texts:
             text = with_skill(text, skill)
         return TemplateAgent(
-            str(entry["definition_digest"]), text, skills, limits, _record(entry)
+            str(entry["definition_digest"]),
+            text,
+            skills,
+            limits,
+            _record(entry),
+            str(entry["version"]),
         )
 
 

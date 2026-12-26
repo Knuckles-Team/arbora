@@ -499,7 +499,7 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T205 ARBORA-FLEET-R052.5 Serve the cross-source questions through the intent surface.
 - [x] T206 ARBORA-FLEET-R054 Onboarding sends the seed as SeedPart entries of the pack.
 - [ ] T207 ARBORA-FLEET-R055 Serve the composed execution answer through the intent surface.
-- [ ] T9724 [US1] ARBORA-FLEET-R055.1 A question how something can be done gives the plan and starts nothing. Bound to tests/mcp_server/test_how_question.py::test_a_plain_question_shows_the_plan_and_starts_nothing. Size: S, 1 PR, 6 hours.
+- [x] T9724 [US1] ARBORA-FLEET-R055.1 A question how something can be done gives the plan and starts nothing. Bound to tests/mcp_server/test_how_question.py::test_a_plain_question_shows_the_plan_and_starts_nothing. Size: S, 1 PR, 6 hours.
 - [ ] T208 ARBORA-FLEET-R056 Intent surface answers the job, downtime and plan questions.
 - [ ] T209 ARBORA-FLEET-R057 Source executor relays read-time access checks.
 - [ ] T210 ARBORA-FLEET-R058 Host bootstrap declares data-prep fields to the engine.
@@ -727,7 +727,8 @@ The WebUI bridge is configured by the host and discovered through the existing p
 - [ ] T9127 [US1] ARBORA-FLEET-R140.7 The bound test enforces the served phase caps. Size: M, 1 PR, 4 hours.
 - [ ] T9016 [US1] ARBORA-FLEET-R100.3 A use-case run that installs packs asks for one approval that covers each pack admission.
 - [x] T9704 [US1] ARBORA-FLEET-R100.4 A person starts a use case by its name, and its agents do its steps. Bound to tests/test_usecase_run_graphs.py::test_each_step_has_the_agent_that_the_case_names. Size: M, 1 PR, 8 hours.
-- [ ] T9699 [US1] ARBORA-FLEET-R099.6 Each use case is a stored workflow of the engine from the first start. Bound to tests/test_usecase_workflows.py::test_each_case_is_registered_once_and_changes_with_its_catalogue. Size: M, 2 PRs, 16 hours.
+- [ ] T9699 [US1] ARBORA-FLEET-R099.6 Each use case that can run is a stored workflow of the engine. Bound to tests/test_usecase_workflows.py::test_each_case_is_registered_once_and_changes_with_its_catalogue. Size: M, 2 PRs, 16 hours.
+- [ ] T9730 [US1] ARBORA-FLEET-R099.12 A stored workflow is found and shown with its timetable. Bound to tests/test_usecase_workflows.py::test_find_shows_a_workflow_with_its_prompt_and_its_timetable. Size: S, 1 PR, 4 hours.
 - [ ] T9700 [US1] ARBORA-FLEET-R099.7 A prompt, a name and an agent start the same workflow. Bound to tests/test_usecase_workflows.py::test_the_prompt_and_the_name_start_the_same_graph. Size: M, 1 PR, 8 hours.
 - [ ] T9701 [US1] ARBORA-FLEET-R099.8 A workflow follows its agents when they change. Bound to tests/test_usecase_workflows.py::test_a_changed_agent_gives_new_versions_and_a_person_confirms_their_own. Size: M, 1 PR, 8 hours.
 - [ ] T9702 [US1] ARBORA-FLEET-R099.9 The number of tools of a case has no limit of its own. Bound to tests/test_usecase_workflows.py::test_a_case_with_many_tools_is_served. Size: S, 1 PR, 1 hour.

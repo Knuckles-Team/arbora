@@ -54,6 +54,7 @@ from .authority import (
     A2ATaskAuthority,
     A2ATransitionHistoryUnavailable,
 )
+from .choice import plan_shown, start_of
 from .routing import A2AAssemblyUnavailable, A2ARouter
 from .terminal_event import A2ATerminalEventUnavailable
 from .tool_task_card import (
@@ -175,6 +176,10 @@ class A2AService:
     #: The host's runtime settings: media limits and the upload size.
     config: RuntimeConfig = field(kw_only=True)
 
+    async def show_plan(self, text: str) -> dict[str, Any]:
+        """The agents that would do ``text``, and why; nothing starts (ARBORA-FLEET-R055.1)."""
+        return await plan_shown(self.authority, text)
+
     async def send_message(
         self,
         *,
@@ -226,6 +231,8 @@ class A2AService:
         decision = await self.router.route(
             parsed, context_budget_tokens=context_budget_tokens
         )
+        start = await start_of(self.authority, parsed, decision, graph, idempotency_key)
+        decision = start.route
         if context_budget_tokens is not None:
             harness = await self._admit(decision, context_budget_tokens)
         media: dict[str, Any] = {}
@@ -253,7 +260,8 @@ class A2AService:
             decision=decision,
             blocking=blocking,
             media=media or None,
-            graph=graph,
+            graph=start.graph,
+            choice=start.choice,
             **profile,
             **harness,
         )

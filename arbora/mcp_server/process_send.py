@@ -47,15 +47,17 @@ PROCESS_METHODS = frozenset(
 )
 
 
-#: Methods of which the process sends only these reads: the check of an agent before its run
-#: (``a2a/agent_start.py``, ``a2a/template_start.py``). The name of the read stands in
-#: ``op`` under the given field. Each other operation of the method, a write above all,
-#: belongs to the caller.
+#: Methods of which the process sends only these operations: the check of an agent before its
+#: run (``a2a/agent_start.py``, ``a2a/template_start.py``) and the record of its own use
+#: cases (``usecase/workflow_records.py``). The name of the operation stands in ``op`` under
+#: the given field. Each other operation of the method belongs to the caller.
 PROCESS_READS = MappingProxyType(
     {
         "AgentLibrary": ("operation", frozenset({"current"})),
         "AgentComponent": ("op", frozenset({"content", "current", "history"})),
         "AgentTemplate": ("op", frozenset({"current"})),
+        # The use cases as workflows: arbora writes its own catalogue (ARBORA-FLEET-R099.6).
+        "WorkflowRegistry": ("op", frozenset({"register"})),
     }
 )
 

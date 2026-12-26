@@ -94,6 +94,15 @@ tasks:
     op: agents.autonomy.stop
     params_match: {}
   budget: 3
+- id: agents-plan
+  area: agents
+  family: agents.plan
+  prompt: 'Before anything starts, show me how I can find out which of my services are down: which agents would do it, in which steps?'
+  expect:
+    kind: op_call
+    op: agents.plan
+    params_match: {}
+  budget: 3
 - id: agents-tasks
   area: agents
   family: agents.tasks

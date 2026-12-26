@@ -63,11 +63,13 @@ def _made_of(metadata: Mapping[str, Any]) -> dict[str, Any]:
     """
     from arbora.a2a.agent_start import TEMPLATE_KEY
     from arbora.a2a.agent_steps import GRAPH_KEY, PARENT_KEY, shown_graph
+    from arbora.a2a.choice import CHOICE_KEY
 
     made_of = {
         "template": metadata.get(TEMPLATE_KEY),
         "graph": shown_graph(metadata.get(GRAPH_KEY)),
         "parent": metadata.get(PARENT_KEY),
+        "choice": metadata.get(CHOICE_KEY),
     }
     return dict(filter(itemgetter(1), made_of.items()))
 

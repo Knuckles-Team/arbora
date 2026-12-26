@@ -27,8 +27,10 @@ _ROOT = Path(arbora.__file__).parent
 #: Who gets the sender, and the modules in which it is asked. An empty entry only passes
 #: the sender on, and whoever gets it from there has its own entry.
 _ASKERS: dict[str, tuple[str, ...]] = {
+    "AgentChoice": ("a2a/choice.py",),
     "HostedInvocation": (),
     "TenantSeeds": ("api/invoke/approval_seeding.py", "api/invoke/approval_rules.py"),
+    "WorkflowRecords": ("usecase/workflow_records.py",),
     "_admission_gate_from_config": (),
     "_decision_wiring": ("a2a/engine_decide.py", "a2a/held_output_source.py"),
     "_seeded_gate_reader": (),

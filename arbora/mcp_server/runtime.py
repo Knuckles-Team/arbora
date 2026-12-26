@@ -1180,6 +1180,10 @@ def _register_graph_tool_surface(
             invocation.agents_missing,
             require_agent_connector,
         )
+        from arbora.mcp_server.usecase_workflows import choice_of_agents
+
+        # ARBORA-A2A-R045: a request without a name gets the agents that the engine chose.
+        host.runs.a2a.authority.choice = choice_of_agents(invocation)
         from arbora.a2a.run_questions import bind_questions
 
         bind_questions(host.runs.a2a.authority, invocation.services)

@@ -374,9 +374,10 @@ def test_served_api_answers_the_web_ui_operations(served: Any) -> None:
     )
     assert nodes == [{"id": "node:one", "labels": ["Agent"]}]
     # The autonomy verdict ask is not the operation's own call.
+    # A run first looks whether all agents are stopped, for its person and for everybody.
     assert [
         method for method, _params, _graph in client.sent if method != "Decide"
-    ] == ["Uql", "GetNodesByLabel"]
+    ] == ["KvGet", "KvGet", "Uql", "GetNodesByLabel"]
 
 
 @pytest.fixture

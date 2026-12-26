@@ -15,6 +15,7 @@ import ipaddress
 import json
 import logging
 from abc import ABC, abstractmethod
+from collections.abc import Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
@@ -331,6 +332,7 @@ class AnonymousTaskReadOwner:
         harness: Any = None,
         graph: Any = None,
         step: Any = None,
+        choice: Mapping[str, Any] | None = None,
     ) -> A2ATask:
         raise PermissionError("Anonymous mutation is unavailable")
 
