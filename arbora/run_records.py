@@ -67,10 +67,14 @@ _OF_THE_PERSON = (
 
 
 def run_record_query(where: str, returning: str, *, kept_by_process: bool) -> str:
-    """The query for the records of the run ``$run_id``. No other code writes one."""
+    """The query for the records of the run ``$run_id``. No other code writes one.
+
+    The engine looks up the first equality in its index, so the run stands first: the type
+    would give the records of every run.
+    """
     whose = _OF_THE_PERSON if kept_by_process else ""
     return (
-        f"MATCH (e) WHERE e.type = 'RunEvent' AND e.run_id = $run_id {whose}"
+        f"MATCH (e) WHERE e.run_id = $run_id AND e.type = 'RunEvent' {whose}"
         f"AND {where} RETURN {returning}"
     )
 

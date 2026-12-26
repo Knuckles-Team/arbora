@@ -127,7 +127,7 @@ async def test_get_reads_durable_reply_on_fresh_authority(monkeypatch: Any) -> N
         assert task is not None and task.artifacts is not None
         assert task.artifacts[0].parts[0].text == "persisted reply"
     assert len(queries) == 2
-    assert "MATCH (e) WHERE e.type = 'RunEvent'" in queries[0][0]
+    assert "MATCH (e) WHERE e.run_id = $run_id" in queries[0][0]
     assert queries[0][1] == {"run_id": TASK, "event_type": "graph_complete"}
 
 

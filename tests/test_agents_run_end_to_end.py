@@ -191,7 +191,7 @@ class FakeEngine:
         return True
 
     def query_cypher(self, query: str, params: dict[str, Any]) -> list[Any]:
-        assert "MATCH (e) WHERE e.type = 'RunEvent'" in query
+        assert "MATCH (e) WHERE e.run_id = $run_id" in query
         if "event_type = 'tool_call'" in query:
             return self.calls.get(params["run_id"], [])
         return self._payloads(params)
