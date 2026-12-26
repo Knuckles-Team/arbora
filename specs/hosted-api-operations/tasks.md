@@ -685,9 +685,9 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T9160 [US1] ARBORA-OPS-R918.18 An approver sees the arguments of a call, and a secret value is masked. Bound to tests/access/test_shown_arguments.py. Size: S, 1 PR, 4 hours.
 - [x] T9611 [US1] ARBORA-OPS-R918.18.1 A connector says that an argument is an identifier and no secret. Bound to tests/access/test_plain_arguments.py. Size: S, 1 PR, 3 hours.
 - [ ] T9161 [US1] ARBORA-OPS-R918.19 State that arbora acts on is written only by the operation that owns it. Bound to tests/api/test_owned_namespaces.py. Size: S, 1 PR, 2 hours.
-- [ ] T9197 [US1] ARBORA-OPS-R918.20 One approval covers its operation and the one call that this operation makes. Bound to tests/api/test_inner_calls.py. Size: M, 1 PR, 6 hours.
-- [ ] T9198 [US1] ARBORA-OPS-R918.27 A person decides through a client that the operator names. Bound to tests/access/test_approval_decision.py and tests/api/test_approval_clients.py. Size: M, 1 PR, 6 hours.
-- [ ] T9199 [US1] ARBORA-OPS-R918.28 A connector call that needs a person can always be asked for. Bound to tests/api/test_built_in_rule.py. Size: M, 1 PR, 6 hours.
+- [ ] T9749 [US1] ARBORA-OPS-R918.20 One approval covers its operation and the one call that this operation makes. Bound to tests/api/test_inner_calls.py. Size: M, 1 PR, 6 hours.
+- [ ] T9750 [US1] ARBORA-OPS-R918.27 A person decides through a client that the operator names. Bound to tests/access/test_approval_decision.py and tests/api/test_approval_clients.py. Size: M, 1 PR, 6 hours.
+- [ ] T9751 [US1] ARBORA-OPS-R918.28 A connector call that needs a person can always be asked for. Bound to tests/api/test_built_in_rule.py. Size: M, 1 PR, 6 hours.
 - [ ] T9200 [US1] ARBORA-OPS-R918.29 One person can let arbora approve in their place. Bound to tests/api/test_bypass_approvals.py. Size: M, 1 PR, 6 hours.
 - [ ] T9202 [US1] ARBORA-OPS-R918.34 A stored action rule that cannot be read holds what it may cover. Bound to tests/access/test_action_rules_real_engine.py. Size: M, 1 PR, 6 hours.
 - [ ] T9204 [US1] ARBORA-OPS-R918.51 An approver reads exactly what they approve, and whether they can decide now. Bound to tests/api/test_approval_content.py. Size: S, 1 PR, 3 hours.
@@ -710,8 +710,8 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T9610 [US1] ARBORA-OPS-R918.79 Who reviews a release sees which tools it says spend nothing. Size: S, 1 PR, 3 hours.
 - [ ] T9609 [US1] ARBORA-OPS-R918.78 A test's stand-in for an operation takes only what the operation takes. Size: M, 1 PR, 4 hours.
 - [ ] T9521 [US1] ARBORA-OPS-R918.60 One approval for one desktop session. Size: S, 1 PR, 4 hours.
-- [ ] T9195 [US1] ARBORA-OPS-R918.16 A governance record of a person's operation is written and read back by the process.
-- [ ] T9196 [US1] ARBORA-OPS-R918.17 The deployment's role list names each scope that the service identity works with.
+- [ ] T9752 [US1] ARBORA-OPS-R918.16 A governance record of a person's operation is written and read back by the process.
+- [ ] T9753 [US1] ARBORA-OPS-R918.17 The deployment's role list names each scope that the service identity works with.
 - [ ] T9105 [US1] ARBORA-OPS-R992 Store the approval rule state as data with one transition function. Size: M, 1 PR, 4 hours.
 - [ ] T9106 [US1] ARBORA-OPS-R992.1 Bind the weakening theorem to the rule write path. Size: S, 1 PR, 3 hours.
 - [ ] T9107 [US1] ARBORA-OPS-R992.2 Make the tenant seed a named machine with a per-tenant state. Size: S, 1 PR, 3 hours.
@@ -1358,15 +1358,15 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Refusal triggers: SOURCE_NOT_FOUND, SCOPE_REQUIRED.
   - Release: the release after medulla 3.3.7.
   - Accept: `pytest tests/ingest/test_scheduled_source_sync_served.py::test_a_schedule_syncs_a_source_and_a_second_tick_writes_nothing -q`.
-- [ ] T9197 [US1] ARBORA-OPS-R020.6.10 Give the records of a source their readers.
+- [ ] T9754 [US1] ARBORA-OPS-R020.6.10 Give the records of a source their readers.
   - Files: `arbora/api/domain/ingest/source_readers.py`, `arbora/ingest/connector_sources.py`, `arbora/mcp_server/server.py`, new: `tests/ingest/test_source_readers.py`.
   - Refusal triggers: UNAVAILABLE.
   - Accept: `pytest tests/ingest/test_source_readers.py -q`.
-- [ ] T9198 [US1] ARBORA-OPS-R020.6.11 Let the owner of a server, or an administrator, set who reads its sources.
+- [ ] T9755 [US1] ARBORA-OPS-R020.6.11 Let the owner of a server, or an administrator, set who reads its sources.
   - Files: new: `arbora/api/ops/fleet_source_readers.py`, `arbora/fleet/server_registry.py`, `arbora/fleet/server_admin.py`, new: `tests/fleet/test_source_readers_setting.py`.
   - Refusal triggers: CONFIRMATION_REQUIRED, SCOPE_REQUIRED, POLICY_DENIED, CONFLICT, UNAVAILABLE.
   - Accept: `pytest tests/fleet/test_source_readers_setting.py -q`.
-- [ ] T9199 [US1] ARBORA-OPS-R020.6.12 Name the readers of what arbora itself brings in.
+- [ ] T9756 [US1] ARBORA-OPS-R020.6.12 Name the readers of what arbora itself brings in.
   - Files: `arbora/api/ops/research.py`, `arbora/finance/import_ports.py`, `arbora/inventory/ingest.py`, and their tests.
   - Refusal triggers: none of its own.
   - Accept: `pytest tests/api/test_research_ops.py tests/api/test_finance_import_served.py tests/inventory/test_ingest_writer.py -q`.
@@ -1473,7 +1473,7 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Outcome: The test must find rows by words, title and other scripts, keep each document once, keep an engine refusal, and give a stranger nothing.
   - Refusal triggers: UNAVAILABLE, SCOPE_REQUIRED.
   - Accept: `pytest tests/api/test_retrieval_text.py -q`.
-- [x] T9197 [US1] ARBORA-OPS-R939 Serve the evaluation reads.
+- [x] T9757 [US1] ARBORA-OPS-R939 Serve the evaluation reads.
   - Files: new: `arbora/api/ops/decision_evaluations.py`, `arbora/api/ops/registry_factory.py`, new: `tests/api/test_decision_evaluations_served.py`.
   - Outcome: Both views reach the engine as reads of the caller, with the tenant of the caller and the given cursor.
   - Refusal triggers: SCOPE_REQUIRED, INVALID_ARGUMENT, UNAVAILABLE.
@@ -1488,3 +1488,56 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Outcome: The test must let a named reader recall the turn, and refuse it to an unnamed member, to one who added themselves and, for new turns, to one whose name was taken off.
   - Refusal triggers: none of its own.
   - Accept: `pytest tests/api/test_shared_turns_real_engine.py -q`.
+- [ ] T9187 [US1] ARBORA-OPS-R929 Serve the evaluations.
+  - Files: new: `arbora/api/ops/eval_ops.py`, new: `tests/api/test_eval_ops.py`.
+  - Outcome: The three children must pass together.
+  - Accept: `pytest tests/api/test_eval_ops.py::test_a_reviewer_settles_a_difference_and_sees_the_facts -q`.
+- [ ] T9188 [US1] ARBORA-OPS-R929.1 Serve the differences.
+  - Files: new: `arbora/api/ops/eval_ops.py`, new: `tests/api/test_eval_ops.py`.
+  - Outcome: The test must list two records, settle one as a person, again, and as an agent.
+  - Refusal triggers: PRINCIPAL_NOT_ALLOWED, DISAGREEMENT_UNKNOWN, DISAGREEMENT_ALREADY_RESOLVED.
+  - Accept: `pytest tests/api/test_eval_ops.py::test_only_a_person_settles_a_difference -q`.
+- [ ] T9189 [US1] ARBORA-OPS-R929.2 Compare a version in the background.
+  - Files: new: `arbora/api/ops/eval_shadow.py`, new: `tests/integration/test_shadow_version.py`.
+  - Outcome: The test must send requests, compare both answers, and let the new version try to write.
+  - Refusal triggers: EVAL_SHARE_INVALID.
+  - Accept: `pytest tests/integration/test_shadow_version.py::test_the_new_version_answers_and_nobody_sees_it -q`.
+- [ ] T9190 [US1] ARBORA-OPS-R929.3 Take in the signs.
+  - Files: new: `arbora/api/ops/eval_ops.py`, new: `tests/api/test_eval_ops.py`.
+  - Outcome: The test must send the four signs, one of them twice.
+  - Accept: `pytest tests/api/test_eval_ops.py::test_one_sign_is_one_record -q`.
+- [ ] T9191 [US1] ARBORA-OPS-R878.1 List the controls.
+  - Files: `arbora/api/ops/models.py`, new: `tests/api/test_reasoning_choice.py`.
+  - Outcome: The test must list a model of each form and one with unknown controls.
+  - Accept: `pytest tests/api/test_reasoning_choice.py::test_the_list_shows_the_controls_of_each_model -q`.
+- [ ] T9192 [US1] ARBORA-OPS-R930 Join the choice, the call and the record.
+  - Files: new: `tests/integration/test_reasoning_choice_served.py`.
+  - Outcome: The six children must pass together with a stand-in server that has reasoning on and off.
+  - Accept: `pytest tests/integration/test_reasoning_choice_served.py::test_easy_hard_and_retry_are_visible_in_the_record -q`.
+- [ ] T9193 [US1] ARBORA-OPS-R930.1 Take the wish.
+  - Files: new: `arbora/api/reasoning_choice.py`, new: `tests/api/test_reasoning_choice.py`, `arbora/api/contracts/agent_control_contracts.py`.
+  - Outcome: The test must send each wish through each verb and through a run, and an unknown one.
+  - Refusal triggers: REASONING_VALUE_UNKNOWN, REASONING_VALUE_FORBIDDEN.
+  - Accept: `pytest tests/api/test_reasoning_choice.py::test_a_wish_reaches_the_engine_from_each_verb -q`.
+- [ ] T9194 [US1] ARBORA-OPS-R930.2 Send the setting.
+  - Files: new: `arbora/api/reasoning_choice.py`, new: `tests/api/test_reasoning_choice.py`.
+  - Outcome: The test must call a stand-in server with each form, and one server that refuses it.
+  - Refusal triggers: REASONING_SETTING_REJECTED.
+  - Accept: `pytest tests/api/test_reasoning_choice.py::test_each_form_reaches_a_stand_in_server -q`.
+- [ ] T9195 [US1] ARBORA-OPS-R930.3 Record the settings.
+  - Files: new: `arbora/api/reasoning_choice.py`, new: `tests/api/test_reasoning_choice.py`.
+  - Outcome: The test must run with an allowed wish, with a loose one that is not allowed and with a model that reports nothing.
+  - Accept: `pytest tests/api/test_reasoning_choice.py::test_the_record_holds_three_settings_for_each_attempt -q`.
+- [ ] T9196 [US1] ARBORA-OPS-R930.4 Start the next attempt.
+  - Files: new: `tests/integration/test_reasoning_choice_served.py`.
+  - Outcome: The test must fail a read twice, fail an action after its write, reach the time limit and ask for another try as a person.
+  - Refusal triggers: ATTEMPTS_EXHAUSTED.
+  - Accept: `pytest tests/integration/test_reasoning_choice_served.py::test_a_run_with_an_effect_is_not_tried_again -q`.
+- [ ] T9197 [US1] ARBORA-OPS-R930.5 Return the best attempt.
+  - Files: new: `arbora/api/reasoning_choice.py`, new: `tests/api/test_reasoning_choice.py`.
+  - Outcome: The test must give a worse second attempt and a better one.
+  - Accept: `pytest tests/api/test_reasoning_choice.py::test_the_better_first_attempt_is_returned -q`.
+- [ ] T9198 [US1] ARBORA-OPS-R930.6 Filter the reasoning.
+  - Files: new: `tests/integration/test_reasoning_choice_served.py`.
+  - Outcome: The test must send a marked reasoning text and search every store and log, with the switch off, on and ended.
+  - Accept: `pytest tests/integration/test_reasoning_choice_served.py::test_no_store_holds_the_text_of_the_reasoning -q`.

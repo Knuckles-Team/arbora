@@ -168,3 +168,24 @@ def _assert_full_suite_job_is_github_hosted() -> None:
         if "Full test suite" in step.get("name", "")
     ]
     assert len(full_suite) == 1 and "pytest --hook-stage manual" in full_suite[0]["run"]
+
+
+def test_no_pull_request_job_that_runs_its_code_gets_a_secret() -> None:
+    jobs = _ci()["jobs"]
+    holders = {name for name, job in jobs.items() if "secrets." in yaml.safe_dump(job)}
+    assert holders == {"privacy", "main-checks"}
+    assert jobs["main-checks"]["if"] == "github.event_name != 'pull_request'"
+    job = jobs["privacy"]
+    assert job["needs"] == ["freeze-gate-source"]
+    assert "privacy" in jobs["ci-required"]["needs"]
+    checkout, _uv, check = job["steps"]
+    assert checkout["with"] == {"path": "candidate", "persist-credentials": False}
+    # The tree of the pull request is data: nothing starts in it or from it.
+    assert check["working-directory"] == "${{ runner.temp }}"
+    assert "uvx --no-config --from" in check["run"]
+    assert "pipelines@${PIPELINES_REF}" in check["run"]
+    assert check["run"].count("candidate") == 1
+    assert '--root "$GITHUB_WORKSPACE/candidate"' in check["run"]
+    # The hook command reads the tree's own declarations, which can name commands.
+    assert "pipelines-hook" not in check["run"]
+    assert "python -I -c" in check["run"]

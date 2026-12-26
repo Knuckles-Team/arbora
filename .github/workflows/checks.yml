@@ -5,7 +5,8 @@ name: Checks
 # Python 3.12 backward leg and the advisory scanner quality. ci.yml calls this
 # on a push to main and nightly (check only, never publishes); release.yml
 # calls it on a v* tag or manual dispatch before its publish jobs. It holds no
-# write permission and no secret. The caller owns concurrency.
+# write permission; its one secret is the list of names for the gates. The caller
+# owns concurrency.
 #
 # Modeled on the meristem / medulla release workflows. Shared
 # gates come from Knuckles-Team/pipelines at `main`. The package is pure Python
@@ -69,6 +70,9 @@ jobs:
     timeout-minutes: 60
     name: gates
     needs: [freeze-gate-source]
+    # This job gets the identity list and runs the tree's code, so no caller may
+    # run it for a pull request.
+    if: github.event_name != 'pull_request'
     # GitHub-hosted runner for the full suite (ARBORA-RELEASE-R001.4): the
     # suite includes the real-sandbox execution-run tests, whose bubblewrap
     # launches need network namespaces; the homelab self-hosted runner is an

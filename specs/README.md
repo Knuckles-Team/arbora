@@ -38,6 +38,7 @@ States are `SPECIFIED`, `LANDED`, and `VERIFIED`. The generator sets them. See t
 | Directory | Spec ID | Owned requirement IDs |
 |---|---|---|
 | [`a2a/spec.md`](a2a/spec.md) | `ARBORA-A2A` | `ARBORA-A2A-R001`–`R021` (defined in [requirements.md](a2a/requirements.md)) |
+| [`monitoring/spec.md`](monitoring/spec.md) | `ARBORA-MONITORING` | `ARBORA-MONITORING-R001`–`R029` (defined in [requirements.md](monitoring/requirements.md)) |
 | [`adaptive-capacity/spec.md`](adaptive-capacity/spec.md) | `ARBORA-CAPACITY-001` | `ARBORA-CAPACITY-R001`–`R002` |
 | [`builtin-agent-catalog/spec.md`](builtin-agent-catalog/spec.md) | `ARBORA-BUILTIN-001` | `ARBORA-BUILTIN-R001`–`R005` |
 | [`catalog-projection/spec.md`](catalog-projection/spec.md) | `ARBORA-CATALOG-PROJECTION` | `ARBORA-CATALOG-PROJECTION-R001`–`R007` (defined in [requirements.md](catalog-projection/requirements.md)) |

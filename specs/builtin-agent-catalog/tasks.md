@@ -116,3 +116,6 @@ Each task line reads `- [ ] T001 [P] [US1] <ID>-R012.4 description`. The task nu
   - Outcome: The test must start a template with one required argument, without and with its value.
   - Refusal triggers: `agent_needs_arguments`.
   - Accept: `pytest tests/a2a/test_template_start.py::test_a_missing_argument_is_asked_for -q`.
+- [ ] T9122 [US5] ARBORA-BUILTIN-R082 Build and prove: The catalog holds an `alert-triage` agent for alerts and warnings.
+- [ ] T9123 [US5] ARBORA-BUILTIN-R083 Build and prove: The `alert-triage` agent owns a served prompt document.
+- [ ] T9124 [US5] ARBORA-BUILTIN-R084 Build and prove: The `alert-triage` agent hands deep work to two other built-in agents.
