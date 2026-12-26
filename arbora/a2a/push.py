@@ -36,6 +36,7 @@ from urllib.parse import urlsplit
 from arbora import work_items
 from arbora.api.domain.a2a.models import A2APushTarget
 from arbora.core.a2a_errors import A2AInvalid, A2ARefusal
+from arbora.core.agent_names import OWN_WORK_SCOPE
 from arbora.messaging.webhook_delivery import (
     canonical_body,
     clamp_setting,
@@ -255,7 +256,7 @@ class PushDeliveryWorker:
         kept = {"url": target.url, "token": token, "key": target.signature_key}
         handle = ""
         for _ in range(_CAS_TRIES):
-            item = self._authority._authorized_item(task_id, "kg:write")
+            item = self._authority._authorized_item(task_id, OWN_WORK_SCOPE)
             if item is None:
                 break
             owner = str((item.get("metadata") or {}).get("a2a_owner_ref") or "")
@@ -329,7 +330,7 @@ class PushDeliveryWorker:
 
     def _removed(self, task_id: str, config_id: str) -> bool:
         """Take the target away; False when the task changed under it."""
-        item = self._authority._authorized_item(task_id, "kg:write") or {}
+        item = self._authority._authorized_item(task_id, OWN_WORK_SCOPE) or {}
         metadata = dict(item.get("metadata") or {})
         held = list(metadata.get(TARGETS_KEY, ()))
         gone = [target for target in held if _id_of(target) == config_id]

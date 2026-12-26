@@ -157,7 +157,8 @@ def world(
     place = _kept_at(place)
     items = work_items or PushWorkItems(clock)
     engine = SimpleNamespace(work_items=items)
-    who = _session(frozenset({"kg:read", "kg:write"}))
+    # The rights of an ordinary person: their own work, not the shared graph.
+    who = _session(frozenset({"kg:read", "work:write"}))
     authority = WorkItemA2AAuthority(
         lambda: engine, origins=RunOriginRegistry(), clock=clock, config=RuntimeConfig()
     )
