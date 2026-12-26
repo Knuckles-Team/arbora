@@ -9,6 +9,7 @@ operator to confirm. Nothing runs from this operation.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Mapping
 from pathlib import Path
 from types import MappingProxyType
@@ -557,6 +558,10 @@ async def _require_destructive_approval(
         raise ManifestRefused("APPROVAL_MISMATCH", {"elevation_id": elevation_id})
 
 
+def _now_ms() -> int:
+    return int(time.time() * 1000)
+
+
 async def handle_manifest_apply(
     context: Any, params: Mapping[str, Any], op: OpSpec
 ) -> dict[str, Any]:
@@ -588,9 +593,7 @@ async def handle_manifest_apply(
                 key_prefix=key_prefix,
             )
 
-        clock = context.services.get("now_ms")
-
-        async def record(component_id: str, image: str) -> bool:
+        async def record(component_id: str, image: str, started_ms: int) -> bool:
             return await record_rollout(
                 invoke,
                 context.caller,
@@ -598,10 +601,13 @@ async def handle_manifest_apply(
                 component_id=component_id,
                 artifact_digest=image,
                 target=target,
-                now_ms=int(clock()) if callable(clock) else 0,
+                started_ms=started_ms,
+                finished_ms=_now_ms(),
             )
 
-        receipt = await apply_manifest(manifest, diff, rollout=rollout, record=record)
+        receipt = await apply_manifest(
+            manifest, diff, rollout=rollout, record=record, now_ms=_now_ms
+        )
     except ManifestRefused as error:
         raise _refused(error) from error
     return receipt.as_dict()

@@ -14,6 +14,7 @@ from typing import Any, cast
 from arbora.core.settings import RuntimeConfig
 from arbora.fleet.declarations import RESOURCES_URI
 from arbora.fleet.delivered import WheelDocument, delivered_pack
+from arbora.fleet.oauth_brokers import oauth_gated
 from arbora.fleet.onboarding_steps import PACK_STEP, onboarding_step
 
 logger = logging.getLogger(__name__)
@@ -34,6 +35,8 @@ class FleetEndpoint:
     url: str
     #: The private hosts that the operator named for this one.
     private_hosts: tuple[str, ...] = ()
+    #: The server takes the account of a person, so arbora itself may read nothing there.
+    of_a_person: bool = False
 
 
 def _endpoint(name: object, spec: object) -> FleetEndpoint | None:
@@ -47,7 +50,7 @@ def _endpoint(name: object, spec: object) -> FleetEndpoint | None:
         return None
     if transport.replace("_", "-") not in _HTTP_TRANSPORTS:
         return None
-    return FleetEndpoint(name, url, _named_hosts(spec))
+    return FleetEndpoint(name, url, _named_hosts(spec), oauth_gated(spec))
 
 
 def _named_hosts(spec: dict[str, Any]) -> tuple[str, ...]:

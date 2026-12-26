@@ -12,6 +12,7 @@ from dataclasses import replace
 from types import MappingProxyType
 from typing import Any
 
+from arbora.api.errors import FleetRefusal
 from arbora.api.invoke.action_class import DIRECT_CALL_REQUIRED
 from arbora.api.invoke.hooks import HookOutcome
 from arbora.api.invoke.raised_refusals import OperationRefused, typed_refusal
@@ -24,6 +25,7 @@ __all__ = [
     "LOST",
     "conflict_code",
     "hooked",
+    "refused_by_authority",
     "refused_effect",
     "require_source_block",
     "unresolved_effect",
@@ -56,6 +58,15 @@ def refused_effect(exc: OperationRefused, not_ready: Mapping[str, Any]) -> OpErr
         return OpError(exc.code, exc.details)
     _logger.warning("fleet effect authority refused fleet.call: %s", exc.code)
     return OpError("UNAVAILABLE", {"reason": "fleet effect authority unavailable"})
+
+
+def refused_by_authority(exc: OperationRefused | FleetRefusal) -> OpError:
+    """The answer to a refusal; a fleet one: the caller's own account there is missing."""
+    from arbora.api.mcp.discovery import not_ready_detail
+
+    if isinstance(exc, FleetRefusal):
+        return typed_refusal(exc)
+    return refused_effect(exc, not_ready_detail())
 
 
 def unresolved_effect(exc: Exception) -> OpError:

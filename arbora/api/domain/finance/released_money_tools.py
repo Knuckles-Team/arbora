@@ -62,6 +62,8 @@ _RELEASED: Mapping[str, _Tool] = MappingProxyType(
         "emerald_xrpl_escrow_create": _REFUSED,
         "emerald_xrpl_escrow_refuse": _REFUSED,
         "emerald_xrpl_escrow_release": _REFUSED,
+        # Signs a transaction and pays its fee, so a person is asked each time.
+        "emerald_xrpl_offer_cancel": _ASKS,
         "emerald_xrpl_offer_create": _REFUSED,
         "emerald_xrpl_send_rlusd": _REFUSED,
         "emerald_xrpl_send_xrp": _REFUSED,
@@ -69,6 +71,8 @@ _RELEASED: Mapping[str, _Tool] = MappingProxyType(
         "emerald_xrpl_trust_raise": _REFUSED,
         "emerald_xrpl_trust_remove": _REFUSED,
         "emerald_xrpl_trust_set": _REFUSED,
+        # A new account on the ledger may need a funded reserve.
+        "emerald_xrpl_wallet_create": _ASKS,
         # These two reach payroll and payments by their arguments.
         "erpnext_call_method": _ASKS,
         "erpnext_run_document_method": _ASKS,

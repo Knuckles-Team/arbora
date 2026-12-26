@@ -244,6 +244,7 @@ def test_who_approves_a_rule_change_reads_the_new_rule_and_the_old_one() -> None
         effect=Effect.WRITE,
         confirm=SimpleNamespace(value="plan"),
         secret_arguments=None,
+        plain_arguments=frozenset(),
         fixed_values=frozenset(),
         only_a_person=False,
         pays=False,

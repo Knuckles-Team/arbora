@@ -15,17 +15,19 @@ import contextvars
 import logging
 import threading
 from collections.abc import Coroutine, Mapping
-from typing import Any
+from typing import Any, NoReturn, cast
 
 from pydantic import ValidationError
 
 from arbora.api.domain.fleet.admission_models import canonical_digest
+from arbora.fleet.admitted_lists import confirmed_definitions, has_no_list_for_all
 from arbora.fleet.catalog_sources import external_definitions
 from arbora.fleet.configured_fleet import ConfiguredRegistry, ConfiguredView
+from arbora.fleet.declared_addresses import undeclared_inputs
 from arbora.fleet.release_proof import (
     EFFECT_ORDER,
     awaits_confirmation,
-    stated_effects,
+    declared_effects,
 )
 from arbora.fleet.server_class import ServerClassConflict, stdio_notice
 from arbora.fleet.server_registry import (
@@ -94,8 +96,9 @@ class ServerAdmin:
         self._late: threading.Timer | None = None
 
     def remember_first_sight(self) -> None:
-        """Record what the outside servers of the fleet file served first."""
+        """Record what the fleet file names, and what its outside servers served first."""
         if isinstance(self._registry, ConfiguredRegistry):
+            self._registry.remember_settings()
             self._registry.remember_first_sight()
 
     def remember_packs(self) -> None:
@@ -214,12 +217,13 @@ class ServerAdmin:
             )
         except (ValueError, ValidationError) as exc:
             raise RegistryRefused("REGISTRATION_INVALID", str(exc)[:200]) from exc
+        _require_login_of_the_file(registration)
         created = await self._write(
             self._registry.register, registration, actor=_actor(caller)
         )
         await self._apply(created)
         await self._look_at(created)
-        return self._report(created)
+        return self._report(created) | _only_after_a_sign_in(created)
 
     async def _look_at(self, registration: ServerRegistration) -> None:
         """Read what a pending server serves now, so the operator sees its digest.
@@ -229,7 +233,7 @@ class ServerAdmin:
         in the background instead, with its pack.
         """
         _read_soon(registration)
-        if registration.kind != "pending" or not registration.wanted:
+        if not _may_be_looked_at(registration):
             return
         try:
             await self._mux.probe_server(registration.name, force=True)
@@ -321,17 +325,23 @@ class ServerAdmin:
         operator approves what they saw, never what arrived afterwards.
         """
         name = str(params["name"])
-        items, digests = await self._observe(name)
+        info = await self._observe(name)
+        items, digests = external_definitions(name, info)
         effects, unattended = _approval(params, name, items, digests)
-        decided = {"approved": digests, "effects": effects, "actor": _actor(caller)}
-        return self._report(await self._recorded(name, unattended, decided))
+        own = has_no_list_for_all(self._registry.get(name))
+        asked = _asked_of_a_person(declared_effects(info), effects, own=own)
+        _require_stated(name, effects, unattended, asked)
+        kept = {False: _whole_list, True: _for_everybody}[own]
+        decided = {"effects": effects, "actor": _actor(caller)}
+        decided |= kept(name, info, digests, effects)
+        done = await self._recorded(name, unattended, decided)
+        return self._report(done)
 
     async def _recorded(
         self, name: str, unattended: tuple[str, ...], decided: Mapping[str, Any]
     ) -> ServerRegistration:
         """Write the decision; a connector runs on, an external server starts anew."""
         if awaits_confirmation(name):
-            _require_whole_list(name, decided["effects"], unattended)
             return await self._write(self._registry.confirm_connector, name, **decided)
         admitted = await self._write(
             self._registry.admit_external, name, unattended=unattended, **decided
@@ -339,19 +349,18 @@ class ServerAdmin:
         await self._apply(admitted)
         return admitted
 
-    async def _observe(self, name: str) -> tuple[Any, dict[str, str]]:
-        """Probe a pending server now: what it serves and the digest of each definition."""
+    async def _observe(self, name: str) -> Mapping[str, Any]:
+        """Ask the server now, as the caller where it answers each person: what it serves."""
         current = await self._write(self._registry.get, name)
         if current is None:
             raise RegistryRefused("SERVER_UNKNOWN", name)
-        if current.kind == "connector":
-            _require_awaited(name)
+        _require_admissible(current)
         info = await self._mux.probe_server(name, force=True)
         if self._mux.transport.release_refusals.get(name) == ServerClassConflict.code:
             raise ServerClassConflict(name, "serves connector resources")
         if not info or info.get("error"):
-            raise RegistryRefused("SERVER_UNREACHABLE", name)
-        return external_definitions(name, info)
+            _refuse_silent(current)
+        return cast("Mapping[str, Any]", info)
 
     def _report(self, registration: ServerRegistration) -> dict[str, Any]:
         """The registration as an operator may see it; it holds no secret value."""
@@ -415,17 +424,114 @@ def _approval(
     return effects, unattended
 
 
+def _asked_of_a_person(
+    stated: Mapping[str, str], effects: Mapping[str, str], *, own: bool
+) -> Mapping[str, str]:
+    """What the confirmation has to name: every tool, or those chosen of an own list."""
+    return {tool: stated[tool] for tool in effects} if own else stated
+
+
+def _whole_list(
+    _name: str,
+    _info: Mapping[str, Any],
+    digests: Mapping[str, str],
+    _effects: Mapping[str, str],
+) -> dict[str, Any]:
+    return {"approved": digests}
+
+
+def _for_everybody(
+    name: str,
+    info: Mapping[str, Any],
+    digests: Mapping[str, str],
+    effects: Mapping[str, str],
+) -> dict[str, Any]:
+    """The tools that the administrator names, of a list that was made for them alone.
+
+    Everything else in it stays with them, also its digest (ARBORA-IDENTITY-R059.8).
+    """
+    if not effects:
+        raise RegistryRefused("REGISTRATION_INVALID", f"{name}: name each tool")
+    return {
+        "approved": {f"tool:{tool}": digests[f"tool:{tool}"] for tool in effects},
+        "definitions": confirmed_definitions(info, effects.keys()),
+    }
+
+
+_FILE_ENTRY = (
+    "its tools are listed only after a sign-in: name the server with its oauth_provider, "
+    "or with the header it needs, under mcpServers in mcp_config.json; then connect an "
+    "account and confirm the tools"
+)
+
+
+_SIGN_IN_FIRST = "SIGN_IN_BEFORE_ADMISSION"
+
+
+def _may_be_looked_at(registration: ServerRegistration) -> bool:
+    """An account is never shown to an address that nobody has approved."""
+    return all(
+        (
+            registration.kind == "pending",
+            registration.wanted,
+            not _only_after_a_sign_in(registration),
+        )
+    )
+
+
+def _require_admissible(current: ServerRegistration) -> None:
+    if current.kind == "connector":
+        _require_awaited(current.name)
+    elif _only_after_a_sign_in(current):
+        raise RegistryRefused(_SIGN_IN_FIRST, _FILE_ENTRY)
+
+
+def _refuse_silent(current: ServerRegistration) -> NoReturn:
+    if _only_after_a_sign_in(current):
+        raise RegistryRefused(_SIGN_IN_FIRST, _FILE_ENTRY)
+    raise RegistryRefused("SERVER_UNREACHABLE", current.name)
+
+
+def _require_login_of_the_file(registration: ServerRegistration) -> None:
+    """Only the fleet file gives a server a login provider (ARBORA-FLEET-R101.25)."""
+    asks = registration.auth.kind == "oauth"
+    if asks and undeclared_inputs(registration.child_config()):
+        raise RegistryRefused(_SIGN_IN_FIRST, _FILE_ENTRY)
+
+
+def _only_after_a_sign_in(registration: ServerRegistration) -> dict[str, str]:
+    """Why a pending server has no tools to admit, and what brings it in.
+
+    Pending means that nobody has decided to trust the address, so no person's account is
+    used there (ARBORA-FLEET-R101.61).
+    """
+    view = registry_view()
+    refused = view is not None and registration.name in view.asks_for_a_sign_in
+    asks = refused or registration.auth.kind == "oauth"
+    if registration.kind != "pending" or not asks:
+        return {}
+    return {"reason": "tools are listed only after a sign-in", "next_step": _FILE_ENTRY}
+
+
 def _require_awaited(name: str) -> None:
     """Only a connector without a proven pack takes a person's word (R101.40)."""
     if not awaits_confirmation(name):
         raise ServerClassConflict(name, "registered as a connector")
 
 
+def _require_stated(name: str, *confirmed: Any) -> None:
+    """The rules for a connector; an outside server has those of its admission."""
+    if awaits_confirmation(name):
+        _require_whole_list(name, *confirmed)
+
+
 def _require_whole_list(
-    name: str, effects: Mapping[str, str], unattended: tuple[str, ...]
+    name: str,
+    effects: Mapping[str, str],
+    unattended: tuple[str, ...],
+    stated: Mapping[str, str],
 ) -> None:
     """A person confirms every tool of a connector, and none milder than it says itself."""
-    stated = stated_effects(name)
     if unattended or effects.keys() != stated.keys():
         raise RegistryRefused("REGISTRATION_INVALID", "name each tool with its effect")
     order = EFFECT_ORDER.index

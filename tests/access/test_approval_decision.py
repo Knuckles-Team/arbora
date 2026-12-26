@@ -26,7 +26,8 @@ NOW = 1_000_000
 T = "t1"
 GATE = Gate(frozenset({"operator"}))
 GRANT = {"op_id": "host.remove", "request_digest": "d", "proposer": "agent:a"} | {
-    "proposer_kind": "service"
+    "proposer_kind": "service",
+    "arguments": "{}",
 }
 
 

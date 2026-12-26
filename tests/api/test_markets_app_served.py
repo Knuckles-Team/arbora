@@ -5,13 +5,14 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
 from typing import Any
 
 import msgpack
 import pytest
 
 from arbora.api.ops import finance_import as imp
-from arbora.api.ops import market_compute
+from arbora.api.ops import market_compute, registry_factory
 from arbora.api.registry import offer
 from tests.api._market_support import MarketServed, capture_with_bindings, plain
 from tests.api.test_finance_import_served import (
@@ -121,6 +122,9 @@ def _offer_the_import(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(imp, "require_csv_preview", lambda: sdk())
     for handler in (imp.handle_import_preview, imp.handle_import_commit):
         monkeypatch.delattr(handler, offer._MARK)
+    # The registry of the process may be composed already, without the two.
+    fresh = lru_cache(maxsize=1)(registry_factory._composed.__wrapped__)
+    monkeypatch.setattr(registry_factory, "_composed", fresh)
 
 
 def _journey(

@@ -6,10 +6,11 @@ others. What can not be read to its end is told as ``UNREADABLE``, never left ou
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import unicodedata
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from typing import Any, NamedTuple
 from urllib.parse import unquote
 
@@ -17,6 +18,7 @@ __all__ = [
     "HOLDS_JSON",
     "UNREADABLE",
     "Told",
+    "beside_the_loop",
     "decoded",
     "is_broken",
     "is_choice",
@@ -31,6 +33,8 @@ __all__ = [
 _DEPTH = 5
 #: The word in front makes it count as spending wherever words are judged.
 UNREADABLE = "pay: too deep to read"
+#: Arguments with more signs and values than this are judged beside the serving loop.
+_LONG = 65_536
 #: Arguments that may hold the real ones as one text.
 HOLDS_JSON = ("json", "params", "arguments", "args", "payload", "input", "body")
 #: Arguments with which one tool chooses among several operations.
@@ -108,6 +112,25 @@ def decoded(text: str) -> str:
             return text
         text = inner
     return UNREADABLE
+
+
+def _is_long(arguments: Any) -> bool:
+    """Whether to read them takes a while; it stops counting as soon as that is known."""
+    left, waiting = _LONG, [arguments]
+    while waiting:
+        value = waiting.pop()
+        left -= len(value) if hasattr(value, "__len__") else 1
+        if left < 0:
+            return True
+        waiting += [one for pair in parts_of(value) for one in pair]
+    return False
+
+
+async def beside_the_loop[Found](arguments: Any, judge: Callable[[], Found]) -> Found:
+    """What ``judge`` says of the arguments, without holding up other callers for long ones."""
+    if _is_long(arguments):
+        return await asyncio.to_thread(judge)
+    return judge()
 
 
 def told_by(arguments: Any, *, everything: bool) -> Iterator[Told]:

@@ -269,6 +269,8 @@ class OpSpec(BaseModel):
     #: The secret argument paths of one connector call, set by the invoke pipeline from
     #: the tool's own declaration; ``None`` when none was read. Not part of the contract.
     secret_arguments: frozenset[str] | None = Field(default=None, exclude=True)
+    #: The arguments of that call that the tool says are identifiers and no secrets.
+    plain_arguments: frozenset[str] = Field(default=frozenset(), exclude=True)
     #: The values that the called tool's schema fixes, for whoever approves the call.
     fixed_values: frozenset[tuple[str, str]] = Field(default=frozenset(), exclude=True)
     #: The digest of the called tool's definition, for the plan (ARBORA-OPS-R918.54).

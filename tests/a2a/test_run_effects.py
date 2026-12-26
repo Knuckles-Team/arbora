@@ -133,9 +133,11 @@ async def _remote_tool() -> None:
 
 
 async def _tool_client() -> None:
+    from arbora.fleet.client_rules import ClientRules
     from arbora.fleet.client_toolsets import _HostToolClient
 
-    await _HostToolClient(SimpleNamespace(call_tool=_never)).call_tool("t")
+    client = SimpleNamespace(call_tool=_never)
+    await _HostToolClient(client, ClientRules(())).call_tool("t")
 
 
 async def _operation() -> None:

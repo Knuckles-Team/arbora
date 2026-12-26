@@ -116,7 +116,11 @@ def _decision(**said: Any) -> Any:
     return fleet_decision(**{**unproven, **said})
 
 
-PROVEN = {"release": "", "secret_arguments": frozenset({"token"})}
+PROVEN = {
+    "release": "",
+    "secret_arguments": frozenset({"token"}),
+    "plain_arguments": frozenset({"wallet_token"}),
+}
 
 
 @pytest.mark.spec("ARBORA-FLEET-R101.55")
@@ -126,7 +130,9 @@ def test_the_proof_of_the_same_release_may_come_while_a_call_is_checked(
     """Else the first call after a start is refused for nothing that a person did."""
     caplog.set_level("INFO")
     assert changed_meanwhile(_decision(), _decision(**PROVEN)) is None
-    assert "changed=release,secret_arguments goes_on=True" in caplog.text
+    assert (
+        "changed=release,secret_arguments,plain_arguments goes_on=True" in caplog.text
+    )
 
 
 @pytest.mark.spec("ARBORA-FLEET-R101.55")
@@ -154,6 +160,14 @@ def test_any_other_change_is_refused_and_named(
     told = _DETAIL_PROJECTORS[ArboraErrorCode.UNAVAILABLE](refused.details)
     assert told["reason"] == "changed_while_it_was_checked"
     assert named in told["next_step"]
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.18.1")
+def test_another_list_of_identifiers_after_the_proof_is_a_change() -> None:
+    now = _decision(**{**PROVEN, "plain_arguments": frozenset({"token"})})
+    refused = changed_meanwhile(_decision(**PROVEN), now)
+    assert refused is not None
+    assert "plain arguments" in str(refused.details["next_step"])
 
 
 @pytest.mark.spec("ARBORA-FLEET-R101.55")

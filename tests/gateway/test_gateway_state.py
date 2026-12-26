@@ -18,11 +18,6 @@ from arbora.gateway.state import GatewayState, Slot, gateway_of
 
 #: Names that held gateway state at module level before the gateway field existed.
 DELETED = {
-    "arbora.gateway.remote_oauth_api": (
-        "_BROKER",
-        "_SCOPE_POLICY",
-        "remote_oauth_router",
-    ),
     "arbora.gateway.dashboard_api": ("_aggregator", "dashboard_router"),
     "arbora.gateway.enhanced_catalog_api": ("_reader",),
     "arbora.gateway.fleet": (

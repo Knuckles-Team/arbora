@@ -188,6 +188,17 @@ def is_payment(grant: Mapping[str, Any]) -> bool:
     )
 
 
+def leads_to_payment(op: Any, inner: InnerPlan | None) -> bool:
+    """The same before there is a plan: ``op`` pays, or the call that it hands on does."""
+    return any(
+        (
+            op.id in MONEY_OPERATIONS,
+            op.pays,
+            inner is not None and inner.pays,
+        )
+    )
+
+
 def inner_text(inner: InnerPlan | None) -> str:
     """The part of a plan binding for ``inner``; empty when the plan covers no call."""
     return "" if inner is None else inner.as_text()

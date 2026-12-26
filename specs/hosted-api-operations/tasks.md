@@ -683,6 +683,7 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [ ] T824 [US1] ARBORA-OPS-R918.9 A deployment of one person approves its own proposal after a fresh sign-in. Bound to tests/api/test_single_person_approvals.py. Size: S, 1 PR, 2 hours.
 - [ ] T9140 [US1] ARBORA-OPS-R918.15 One function decides whether an approval counts. Bound to tests/access/test_approval_decision.py. Size: M, 1 PR, 6 hours.
 - [ ] T9160 [US1] ARBORA-OPS-R918.18 An approver sees the arguments of a call, and a secret value is masked. Bound to tests/access/test_shown_arguments.py. Size: S, 1 PR, 4 hours.
+- [x] T9611 [US1] ARBORA-OPS-R918.18.1 A connector says that an argument is an identifier and no secret. Bound to tests/access/test_plain_arguments.py. Size: S, 1 PR, 3 hours.
 - [ ] T9161 [US1] ARBORA-OPS-R918.19 State that arbora acts on is written only by the operation that owns it. Bound to tests/api/test_owned_namespaces.py. Size: S, 1 PR, 2 hours.
 - [ ] T9197 [US1] ARBORA-OPS-R918.20 One approval covers its operation and the one call that this operation makes. Bound to tests/api/test_inner_calls.py. Size: M, 1 PR, 6 hours.
 - [ ] T9198 [US1] ARBORA-OPS-R918.27 A person decides through a client that the operator names. Bound to tests/access/test_approval_decision.py and tests/api/test_approval_clients.py. Size: M, 1 PR, 6 hours.
@@ -705,6 +706,9 @@ Each line below names one active row that no earlier task covers. The descriptio
 - [x] T9593 [US1] ARBORA-OPS-R918.76 The checkpoint of a source is moved by arbora alone. Bound to tests/ingest/test_source_checkpoints.py. Size: S, 1 PR, 3 hours.
 - [ ] T9723 [US1] ARBORA-OPS-R918.85 Rules get stricter by themselves and looser only by a person. Bound to tests/access/test_stricter_rules.py::test_refusals_make_a_rule_stricter_and_never_looser. Size: S, 1 PR, 6 hours. Release: the release after the current one.
 - [x] T9595 [US1] ARBORA-OPS-R916.2 A person reads what their own run called. Bound to tests/api/test_run_calls.py. Size: S, 1 PR, 3 hours.
+- [ ] T9608 [US1] ARBORA-OPS-R918.77 A person's reason for a decision is kept and can be read. Size: S, 1 PR, 3 hours.
+- [ ] T9610 [US1] ARBORA-OPS-R918.79 Who reviews a release sees which tools it says spend nothing. Size: S, 1 PR, 3 hours.
+- [ ] T9609 [US1] ARBORA-OPS-R918.78 A test's stand-in for an operation takes only what the operation takes. Size: M, 1 PR, 4 hours.
 - [ ] T9521 [US1] ARBORA-OPS-R918.60 One approval for one desktop session. Size: S, 1 PR, 4 hours.
 - [ ] T9195 [US1] ARBORA-OPS-R918.16 A governance record of a person's operation is written and read back by the process.
 - [ ] T9196 [US1] ARBORA-OPS-R918.17 The deployment's role list names each scope that the service identity works with.
@@ -811,6 +815,8 @@ Each line below names one active row that no earlier task covers. The descriptio
   - Refusal triggers: RELEASE_EVIDENCE_MISSING: the engine found no passed validation or build record, or the release evidence rule fails (declared in `arbora/api/engine_errors.py`); RELEASE_ARTIFACT_SET_INCOMPLETE: a required target has no passing build for the source tree of the Release (declared in `arbora/api/engine_errors.py`); RELEASE_ARTIFACT_DIGEST_DIFFERS: two passing builds of one target hold different member digests (declared in `arbora/api/engine_errors.py`); JOB_RECORD_CREDENTIAL_PRESENT: a field of the record carries a secret value (declared in `arbora/api/engine_errors.py`)
 - [ ] T9470 [US1] ARBORA-OPS-R918.12.1 A sign-in counts for exactly the confirmation it was made for. Bound to tests/identity/test_fresh_sign_in.py.
 - [ ] T9474 [US1] ARBORA-OPS-R918.12.2 A person confirms a change of the installation by signing in again. Bound to tests/api/test_console_confirm.py. Size: M, 1 PR, 6 hours.
+- [ ] T9527 [US1] ARBORA-OPS-R918.12.3 The only approver approves their own request by signing in again for it.
+- [x] T9534 [US1] ARBORA-OPS-R918.12.4 A sign-in opens an own payment only when it proves a second factor. Bound to tests/api/test_single_person_approvals.py. Size: S, 1 PR, 2 hours.
   - Machine: n/a: the row holds no lifecycle and stores no state of its own
   - Storage: n/a: the row writes no record of its own Migration: none.
   - Flags: no feature flag and no setting; the code ships in every arbora build profile.

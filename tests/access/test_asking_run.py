@@ -32,6 +32,7 @@ OP: Any = SimpleNamespace(
     effect=SimpleNamespace(value="destructive"),
     confirm=SimpleNamespace(value="console"),
     secret_arguments=None,
+    plain_arguments=frozenset(),
     fixed_values=frozenset(),
 )
 

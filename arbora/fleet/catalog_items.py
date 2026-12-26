@@ -10,7 +10,10 @@ from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any, Literal
 
-from arbora.access.shown_arguments import declared_secret_arguments
+from arbora.access.shown_arguments import (
+    declared_plain_arguments,
+    declared_secret_arguments,
+)
 from arbora.api.domain.fleet.ranking import FLOOR_ONLY, RankCandidate, RankingPort
 from arbora.fleet.declarations import RESOURCES_URI
 from arbora.fleet.surfaces import count_items, surface_report
@@ -58,6 +61,9 @@ class CatalogItem:
     #: The argument paths the tool declares as secret (ARBORA-OPS-R918.18); ``None``
     #: when the declaration was not read, and then no value of a call is shown.
     secret_arguments: frozenset[str] | None = field(default=None, repr=False)
+    #: The argument paths that name something and are no secret, by the accepted pack
+    #: alone (ARBORA-OPS-R918.18.1); what only the running server says is not believed.
+    plain_arguments: frozenset[str] = field(default=frozenset(), repr=False)
     #: A connector only passes this tool on; its declarations are not the connector's.
     passed_on: bool = field(default=False, repr=False)
     #: The tenant a feed-event item belongs to (ARBORA-FLEET-R008.2); ``None``
@@ -535,6 +541,9 @@ def _with_engine_tool_contract(
         annotations=dict(hints) if hints else None,
         secret_arguments=declared_secret_arguments(
             _engine_tool_body(provided.content.body), body=True
+        ),
+        plain_arguments=declared_plain_arguments(
+            _engine_tool_body(provided.content.body)
         ),
         held=(provided.entry.entry_revision, server.component.entry_revision),
         proof=str(getattr(provided.entry, "proof", "")),

@@ -15,6 +15,7 @@ from functools import partial
 from itertools import chain
 from typing import Any, cast
 
+from arbora.fleet.admitted_lists import has_no_list_for_all, with_the_entry
 from arbora.fleet.catalog_items import (
     CatalogItem,
     CredentialMode,
@@ -231,6 +232,13 @@ def _secret_arguments(pack: CatalogItem, live: CatalogItem) -> frozenset[str] | 
     return frozenset().union(*read) if read and not live.passed_on else None
 
 
+def _plain_arguments(pack: CatalogItem, live: CatalogItem) -> frozenset[str]:
+    """What the pack calls no secret, as long as the live tool does not say otherwise."""
+    if live.passed_on:
+        return frozenset()
+    return pack.plain_arguments - (live.secret_arguments or frozenset())
+
+
 def _held(item: CatalogItem, policy: _ServerPolicy) -> tuple[int, int] | None:
     """What a listed item outside the pack is held by; a tool there has no record."""
     return None if item.kind == "tool" else (0, policy.revision)
@@ -274,6 +282,7 @@ def _merge_probed_item(
                 else previous.annotations
             ),
             secret_arguments=_secret_arguments(previous, item),
+            plain_arguments=_plain_arguments(previous, item),
             passed_on=item.passed_on,
         )
 
@@ -445,7 +454,7 @@ def _accepted(
     registration: ServerRegistration, digests: Mapping[str, str]
 ) -> Mapping[str, str]:
     """What a person approved, else what the server served first."""
-    if registration.approved_by:
+    if any((registration.approved_by, has_no_list_for_all(registration))):
         return registration.approved
     return _first_seen(registration.name, digests) or registration.approved
 
@@ -620,6 +629,40 @@ def _serve_by_class(
         ServerClass.PENDING: _merge_nothing,
     }[policy.server_class]
     return serve(merged, server, info, policy, held, items_of)
+
+
+def tools_told_to_one(
+    server: str, info: Mapping[str, Any]
+) -> Mapping[str, CatalogItem]:
+    """The items of a server without a pack, from what it told the person who asks.
+
+    They have the rules that the shared catalog gives such a server: what nobody has
+    confirmed asks, and what changed since asks again (ARBORA-IDENTITY-R059.8).
+    """
+    merged: dict[str, CatalogItem] = {}
+    probe = {server: info}
+    if _merge_unadmitted_items(merged, {}, probe):
+        merged = {**_unconfirmed_tools(server, info), **merged}
+    _mark_unproven(merged, probe, {}, {})
+    with_the_entry(merged)
+    return merged
+
+
+def _unconfirmed_tools(
+    server: str, info: Mapping[str, Any]
+) -> Mapping[str, CatalogItem]:
+    """The tools of an outside server that a person has to confirm at each call."""
+    registration = policy_for(server).registration
+    if registration is None or registration.kind != "external":
+        return {}
+    tools = [i for i in items_from_child_probe(server, info) if i.kind == "tool"]
+    return {item.id: _asking_item(item, registration) for item in tools}
+
+
+def _asking_item(item: CatalogItem, registration: ServerRegistration) -> CatalogItem:
+    served = _external_item(item, registration)
+    details = {**(served.details or {}), "attended_only": True}
+    return replace(served, effect_override="destructive", details=details)
 
 
 def _merge_nothing(*_ignored: Any) -> bool:
@@ -1122,4 +1165,5 @@ class CombinedFleetSource:
         effects = with_settled_effects(merged, effects)
         ask_until_settled(merged, self._asks_alone)
         marked = _mark_unproven(merged, probe, effects, self._marked)
+        with_the_entry(merged)
         return _Merged(merged, effects, scopes, marked, held, unadmitted, damaged)

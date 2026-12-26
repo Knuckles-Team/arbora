@@ -366,7 +366,8 @@ class _Withdrawing(str):
 async def test_an_answer_dropped_by_the_merge_does_not_end_a_read() -> None:
     from arbora.fleet.catalog_composition import _cached_protocol
 
-    one, answer = _Withdrawing("one"), {"error": None}
+    one: Any = _Withdrawing("one")
+    answer = {"error": None}
     cache: dict[str, Any] = {one: answer, "gone": answer, "two": answer}
     one.cache = cache
     names: dict[str, Any] = {"one": {}, "gone": {}, "two": {}}

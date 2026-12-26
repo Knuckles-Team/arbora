@@ -650,7 +650,18 @@ def _fleet_details(code: str, details: Mapping[str, Any]) -> dict[str, Any]:
     reference = _audit_reference(details.get("audit_ref"))
     known = _known(detail=detail, audit_ref=reference) | _typed_reason(details)
     step = _texts(details, {"next_step": SENTENCE})
-    return projected | known | step | _retry_hint(details)
+    ways = _ways_to_connect(code, server)
+    return projected | known | step | _retry_hint(details) | ways
+
+
+def _ways_to_connect(code: str, server: str) -> dict[str, str]:
+    """The page for a missing sign-in, made of the server's name and of nothing it says.
+
+    A server that answers with this code itself therefore leads nowhere else.
+    """
+    from arbora.security.anonymous import how_to_connect
+
+    return how_to_connect(server) if code == "INTERACTION_REQUIRED" else {}
 
 
 def _known(**texts: str | None) -> dict[str, str]:

@@ -73,6 +73,7 @@ async def _through_file(
     server: FastMCP, given: dict[str, Any], tmp_path: Path, **how: Any
 ) -> None:
     config = how.pop("config", RuntimeConfig())
+    config.mcp_http_allowed_private_hosts = ["127.0.0.1"]
     path = tmp_path / "servers.json"
     path.write_text('{"mcpServers": {"files": {"url": "http://127.0.0.1:9/mcp"}}}')
     (toolset,) = client_toolsets.load_config_toolsets(path, config=config, **how)

@@ -15,6 +15,7 @@ from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, fields, replace
+from functools import partial
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, NoReturn
 
@@ -23,6 +24,7 @@ from arbora.api.domain.fleet.approval_meta import approval_kwargs
 from arbora.api.domain.fleet.approval_scope import ApprovalScope, scope_or_plain
 from arbora.api.errors import FleetRefusal, fleet_detail
 from arbora.api.registry import Confirm, Effect, Executor, PrincipalRule
+from arbora.core.call_texts import beside_the_loop
 from arbora.core.claims import claim_values
 from arbora.core.connector_calls import (
     bound_release,
@@ -345,6 +347,8 @@ class AdmittedTool:
     release: str = ""
     #: The argument paths the tool declares as secret; ``None`` when none could be read.
     secret_arguments: frozenset[str] | None = None
+    #: The argument paths that its accepted pack calls identifiers and no secrets.
+    plain_arguments: frozenset[str] = frozenset()
     #: The argument values that the tool's input schema fixes.
     fixed_values: FixedValues = frozenset()
     #: The digest of what the tool says about itself (:func:`definition_digest`).
@@ -361,6 +365,7 @@ _CHANGED: Mapping[str, str] = MappingProxyType(
         "connection": "the server, its address or its proven release",
         "release": "its proven release",
         "secret_arguments": "the declared secret arguments",
+        "plain_arguments": "the arguments that it calls no secret",
         "fixed_values": "the input schema",
         "argument_names": "the input schema",
         "confirm_argument": "the input schema",
@@ -418,6 +423,7 @@ def _as_admitted(admitted: AdmittedTool, now: AdmittedTool) -> AdmittedTool:
         admitted,
         required_scopes=now.required_scopes,
         secret_arguments=now.secret_arguments,
+        plain_arguments=now.plain_arguments,
         fixed_values=now.fixed_values,
         definition=now.definition,
     )
@@ -596,6 +602,7 @@ def _described(
         connection=connection,
         release=_release_mark(item),
         secret_arguments=getattr(item, "secret_arguments", None),
+        plain_arguments=getattr(item, "plain_arguments", frozenset()),
         fixed_values=fixed_values(getattr(item, "schema", None)),
         definition=bound_definition(item),
     )
@@ -1093,13 +1100,22 @@ class FleetGateway:
         self, _op: Any, params: Mapping[str, Any], caller: Any
     ) -> FleetCallDecision:
         """Resolve B's canonical decision using current admitted authority only."""
-        from arbora.api.invoke import FleetCallDecision
-
         server, tool = params["server"], params["tool"]
         self._asked_calls.require_direct(server, caller)
         target = shown_target(tool, params.get("arguments"))
         descriptor = await self._admitted_tool(caller, server, tool)
         _refuse_unread(server, descriptor)
+        return await beside_the_loop(
+            params.get("arguments"),
+            partial(self._decision, params, descriptor, target),
+        )
+
+    def _decision(
+        self, params: Mapping[str, Any], descriptor: AdmittedTool, target: FixedValues
+    ) -> FleetCallDecision:
+        from arbora.api.invoke import FleetCallDecision
+
+        server, tool = params["server"], params["tool"]
         effect, confirm, principal = self._judged(
             server, tool, descriptor, params.get("arguments")
         )
@@ -1121,6 +1137,7 @@ class FleetGateway:
             resource_param=getattr(descriptor, "resource_param", None),
             release=descriptor.release,
             secret_arguments=descriptor.secret_arguments,
+            plain_arguments=descriptor.plain_arguments,
             fixed_values=descriptor.fixed_values | target,
             confirm_argument=descriptor.confirm_argument,
             definition=descriptor.definition,
@@ -1150,6 +1167,11 @@ class FleetGateway:
         _refuse_unknown_claim(descriptor, arguments)
         declared = self._declared(server, tool, descriptor, arguments)
         return self._asked_calls.judged(server, tool, declared, arguments)
+
+    def _judged_now(self, server: str, tool: str, *facts: Any) -> tuple[Any, Any]:
+        """What the call counts as when it leaves, and why a run may make it."""
+        judged = self._judged(server, tool, *facts)
+        return judged, self._asked_calls.free_in_run(server, tool, facts[-1])
 
     def _declared(
         self, server: str, tool: str, descriptor: AdmittedTool, arguments: Any
@@ -1248,11 +1270,12 @@ class FleetGateway:
         # here, the single hand-off to every child transport.
         arguments = claim_values(arguments)
         descriptor = await self._admitted_again(caller, server, tool)
-        judged = self._judged(server, tool, descriptor, arguments)
+        judged, stops = await beside_the_loop(
+            arguments, partial(self._judged_now, server, tool, descriptor, arguments)
+        )
         # An approval for a stricter effect holds; a milder one covers nothing stricter.
         if _order(judged[0]) > _order(expected_effect):
             _refuse_changed(server, "what the call may do")
-        stops = self._asked_calls.free_in_run(server, tool, arguments)
         confirm = _attended_confirm(descriptor, judged[1], stops)
         _refuse_unasked(server, tool, confirm, fleet_decision)
         arguments = _confirmed_arguments(server, tool, descriptor, arguments)

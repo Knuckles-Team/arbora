@@ -17,6 +17,7 @@ if _typing.TYPE_CHECKING:
     pass
 import arbora.core.priority as _resource_priority
 import arbora.fleet.child_resilience as _child_resilience
+from arbora.fleet.admitted_lists import admitted_lists
 from arbora.fleet.answer_time import within_own_time
 from arbora.fleet.child_payload_bounds import (
     _bounded_descriptor_catalog,
@@ -45,7 +46,12 @@ from arbora.fleet.oauth_brokers import (
     called_as_the_person,
     oauth_gated,
 )
-from arbora.fleet.person_questions import LIVE_QUESTION_S, PersonQuestions, Told
+from arbora.fleet.person_questions import (
+    LIVE_QUESTION_S,
+    PersonQuestions,
+    Told,
+    noting_a_sign_in,
+)
 from arbora.fleet.release_proof import (
     EVIDENCE,
     PER_PERSON,
@@ -370,15 +376,13 @@ class FleetProbe:
         self._probe_cache[server_name] = kept
 
     def shared_view(self) -> dict[str, dict]:
-        """The kept answers that hold for everybody.
+        """The answers that hold for everybody, and what an administrator confirmed.
 
-        Read from a copy: the thread that merges the catalog drops some meanwhile.
-        """
-        return {
-            server: info
-            for server, info in dict(self._probe_cache).items()
-            if not info.keys() & {PER_PERSON, RELEASE_ONLY}
-        }
+        Read from a copy: the thread that merges the catalog drops some meanwhile."""
+        kept = dict(self._probe_cache).items()
+        own = {PER_PERSON, RELEASE_ONLY}
+        shared = {name: info for name, info in kept if not info.keys() & own}
+        return shared | admitted_lists()
 
     def _resident(self, server_name: str, info: dict) -> dict:
         """What the process keeps of a probe.
@@ -863,8 +867,12 @@ class FleetProbe:
                     self._child_policy_admitted_tools.pop(server_name, None)
 
         asked = release_seen(server_name)
+        needed: dict[str, _typing.Any] = {}
         with self.transport.instructions_apart():
-            info, discovery_binding = await _run_bounded_probe(_probe, probe_to)
+            info, discovery_binding = await _run_bounded_probe(
+                partial(noting_a_sign_in, server_name, _probe, needed), probe_to
+            )
+            info.update(needed)
             result = self._cache_probe(server_name, info, asked)
         if discovery_binding is not None and info.get("error") is None:
             self._record_discovery_binding(server_name, result, discovery_binding)

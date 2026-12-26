@@ -96,6 +96,7 @@ def test_what_a_call_says_about_itself_changes_nothing() -> None:
         effect=SimpleNamespace(value="write"),
         confirm=SimpleNamespace(value="plan"),
         secret_arguments=(),
+        plain_arguments=frozenset(),
         fixed_values=frozenset(),
         definition="",
         only_a_person=False,

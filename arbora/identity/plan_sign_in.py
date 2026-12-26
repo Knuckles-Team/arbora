@@ -1,4 +1,4 @@
-"""A fresh sign-in as the confirmation of one held plan (ARBORA-OPS-R918.12.2).
+"""A fresh sign-in as the confirmation of one held plan or one approval (R918.12.2, .3).
 
 The page shows a held plan. The person signs in again at the provider for exactly it, and
 the call may start within five minutes, once, in the same browser. What the page knows of
@@ -20,10 +20,22 @@ from .fresh_sign_in import (
     FreshSignIn,
     FreshSignInRefused,
     RequiredMethods,
+    proves_second_factor,
 )
 from .sign_in_checks import SignInMisconfigured
 
-__all__ = ["PlanSignIn", "PlanSignInRefused", "ShownPlan", "plan_sign_in", "required"]
+__all__ = [
+    "APPROVE",
+    "CALL",
+    "PlanSignIn",
+    "PlanSignInRefused",
+    "ShownPlan",
+    "plan_sign_in",
+    "required",
+]
+
+#: What a sign-in is for: the call of a held plan, or the approval of one request.
+CALL, APPROVE = "call", "approve"
 
 _HOST_WAY = (
     "Nothing was changed. On the host of arbora, the command arbora-identity does without "
@@ -58,15 +70,17 @@ class PlanSignInRefused(PermissionError):
 
 @dataclass(frozen=True, slots=True)
 class ShownPlan:
-    """One held plan as the page shows it, and who looks at it."""
+    """One held plan or one request for approval as the page shows it, and who looks."""
 
     tenant: str
+    #: The plan, or the approval item.
     plan_ref: str
     #: What the page shows: the operation and its arguments.
     content: Mapping[str, Any]
     person: str
     #: The account at the provider, from the verified token of this request.
     subject: str
+    purpose: str = CALL
 
     def digest(self) -> str:
         text = json.dumps(self.content, sort_keys=True, separators=(",", ":"))
@@ -89,7 +103,7 @@ class PlanSignIn:
 
     def _binding(self, plan: ShownPlan, browser: str, started: int) -> FreshBinding:
         return FreshBinding(
-            purpose="call",
+            purpose=plan.purpose,
             tenant=plan.tenant,
             reference=plan.plan_ref,
             shown_digest=plan.digest(),
@@ -111,28 +125,34 @@ class PlanSignIn:
         self,
         query: Mapping[str, str],
         cookie: str,
-        shown: Callable[[str], Awaitable[ShownPlan]],
-    ) -> tuple[str, str]:
-        """The plan that the provider's answer confirms, and the proof for the browser."""
+        shown: Callable[[str, str], Awaitable[ShownPlan]],
+    ) -> tuple[FreshBinding, str]:
+        """What the provider's answer confirms, and the proof for the browser."""
 
         async def binding_of(
-            reference: str, browser: str, started: int
+            purpose: str, reference: str, browser: str, started: int
         ) -> FreshBinding:
-            return self._binding(await shown(reference), browser, started)
+            return self._binding(await shown(purpose, reference), browser, started)
 
         with _refusals():
             binding, proof = await self._flow().complete(query, cookie, binding_of)
-        return binding.reference, f"{binding.started_at_ms}.{proof}"
+        return binding, f"{binding.started_at_ms}.{proof}"
 
-    async def spend(self, plan: ShownPlan, proof: str, cookie: str) -> tuple[int, str]:
-        """Use the proof up: when the person signed in, and how."""
+    async def spend(
+        self, plan: ShownPlan, proof: str, cookie: str
+    ) -> tuple[int, str, bool]:
+        """Use the proof up: when and how the person signed in, and with two factors.
+
+        The second factor is judged by what the installation demands now.
+        """
         started, _, name = proof.partition(".")
         if not started.isdecimal() or int(started) <= 0:
             raise _refused(FreshFlowRefused("FRESH_SIGN_IN_SPENT"))
         binding = self._binding(plan, cookie_digest(cookie), int(started))
         with _refusals():
             fresh = await self._flow().spend(name, cookie, binding)
-        return fresh.auth_time_ms, _method(fresh)
+        second = proves_second_factor(fresh, required())
+        return fresh.auth_time_ms, _method(fresh), second
 
 
 def _refused(fault: Exception) -> PlanSignInRefused:

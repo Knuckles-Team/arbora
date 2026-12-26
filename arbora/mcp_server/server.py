@@ -13,11 +13,13 @@ from typing import Any
 from scion_sdk.mcp.network import build_network_serving_config
 
 from arbora.access.action_policy import ActionPolicies
+from arbora.api.domain.fleet.account_contract import CONNECTED_ACCOUNTS
 from arbora.browser_control.browser_state import BrowserState
 from arbora.content import register_installed_content
 from arbora.core.engine_loop import ENGINE_LOOP
 from arbora.core.environment import read_env, write_env
 from arbora.core.settings import RuntimeConfig
+from arbora.fleet.connected_accounts import ConnectedAccounts
 from arbora.fleet.state import FleetState
 from arbora.identity.ports import BrowserBoundaryFactory, IdentityLifecycle
 from arbora.mcp_server import runtime
@@ -258,6 +260,7 @@ def _served_invocation(
             "fleet_gateway": fleet,
             "source_readers": SourceReaders(),
             "server_admin": LateServerAdmin(),
+            CONNECTED_ACCOUNTS: ConnectedAccounts(host.fleet.oauth_brokers),
             "intent_verbs": host.caches.tools.verbs,
             "workflow_worker": WorkflowRunStarter(
                 host.engine.served,
@@ -315,6 +318,11 @@ def _bind_source_readers(readers: Any, fleet_mux: Any) -> None:
     readers.bind(config_of, _registered_server, answers_per_person)
 
 
+def _bind_accounts(accounts: ConnectedAccounts | None, fleet_mux: Any) -> None:
+    if accounts is not None:
+        accounts.bind(fleet_mux.load_catalog)
+
+
 def _bind_served_fleet(
     invocation: HostedInvocation | None, fleet_mux: Any, reader: Any
 ) -> None:
@@ -329,6 +337,7 @@ def _bind_served_fleet(
     bind_credential_authority(fleet_mux, invocation)
     bound = getattr(invocation.services.runtime, "bindings", {})
     _bind_source_readers(bound.get("source_readers"), fleet_mux)
+    _bind_accounts(bound.get(CONNECTED_ACCOUNTS), fleet_mux)
     late = bound.get("fleet_gateway")
     if isinstance(late, LateFleetGateway):
         bind_fleet_gateway(

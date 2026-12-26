@@ -23,6 +23,7 @@ from arbora.fleet.configured_fleet import (
     ConfiguredView,
     configured_registrations,
     is_configured,
+    refused_entries,
 )
 from arbora.fleet.evidence_first import (
     ReleaseEvent,
@@ -514,15 +515,15 @@ def install_configured_fleet(multiplexer: Any) -> ConfiguredView:
     """Make the fleet file the registry view and the running catalog, with no engine."""
     from arbora.core.settings import mcp_config_path
 
-    fault = ""
+    fault, refused = "", {}
+    hosts = multiplexer.fleet.config.mcp_http_allowed_private_hosts
     try:
-        configured = configured_registrations(
-            mcp_config_path(), multiplexer.fleet.config.mcp_http_allowed_private_hosts
-        )
+        configured = configured_registrations(mcp_config_path(), hosts)
+        refused = refused_entries(mcp_config_path(), hosts)
     except (OSError, ValueError) as exc:
         logger.error("the fleet file is not readable: %s", exc, exc_info=True)
         configured, fault = {}, type(exc).__name__
-    view = ConfiguredView(configured)
+    view = ConfiguredView(configured, refused)
     if fault:
         view.faults["fleet_file"] = fault
     view.private_hosts = tuple(multiplexer.fleet.config.mcp_http_allowed_private_hosts)

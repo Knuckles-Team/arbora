@@ -380,6 +380,8 @@ def _child_failure_result(
     in an ``ExceptionGroup`` whose text is only "unhandled errors in a
     TaskGroup". The leaves are the cause:
 
+    * the account of the caller signs nothing in: ``INTERACTION_REQUIRED`` when the person
+      has to connect it, ``PROVIDER_UNAVAILABLE`` when it can not be renewed now;
     * a connector that says it refused before the call began: ``CHILD_NOT_EXECUTED``;
     * any other error after the call was sent, unless the tool only reads or the server
       says that it began nothing: ``INDETERMINATE`` (ARBORA-FLEET-R103.6);
@@ -423,10 +425,28 @@ def _not_sent(
 ) -> _typing.Any:
     """What is known from where the call was when it failed; else ``None``."""
     return (
-        _told_outcome(server_name, leaves, call)
+        _known_outcome(server_name, leaves, call)
         or _stopped_before_the_send(leaves)
         or _never_sent(leaves, exc, call)
     )
+
+
+def _known_outcome(
+    server_name: str, leaves: list[BaseException], call: _typing.Any
+) -> _typing.Any:
+    return _not_signed_in(server_name, leaves, call) or _told_outcome(
+        server_name, leaves, call
+    )
+
+
+def _not_signed_in(
+    server_name: str, leaves: list[BaseException], call: _typing.Any
+) -> _typing.Any:
+    """The error of a call that nobody signed in for, so it did not run; else ``None``."""
+    from arbora.fleet.connected_account import missing_sign_in
+
+    said = missing_sign_in(server_name, leaves, call)
+    return _classified_child_error(*said) if said else None
 
 
 def _unreached(leaves: list[BaseException], detail: str | None) -> _typing.Any:

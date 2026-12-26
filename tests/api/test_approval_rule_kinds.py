@@ -120,7 +120,7 @@ def test_what_a_run_asks_for_is_judged_by_its_own_built_in_rule() -> None:
     assert [said.person for said in keeper.said] == ["person:ed"]
 
 
-def _at_the_connector(host: _Host, change: Callable[[], None]) -> None:
+def _at_the_connector(host: _Host, change: Callable[[], object]) -> None:
     """``change`` happens when arbora's last look at the plan is over."""
     forward = host.connector.call
 

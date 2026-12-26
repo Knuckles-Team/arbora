@@ -78,7 +78,6 @@ _AGENT_CATALOG_QUERY = """
 MATCH (a:Agent)
 OPTIONAL MATCH (a)-[:usesTool]->(t)
 RETURN a.id AS id,
-       a.agent_id AS agent_id,
        a.name AS name,
        a.description AS description,
        a.system_prompt AS system_prompt,
@@ -197,9 +196,8 @@ def _agent_row_projection(raw_row: Any) -> _AgentRowProjection | None:
     if status != "active":
         return None
 
-    fallback_id = _text(row.get("id"), field="id", identity="agent")
-    explicit_id = _text(row.get("agent_id"), field="agent_id", identity="agent")
-    agent_id = explicit_id or fallback_id
+    # Only the id of the row is the agent's own; whoever writes a row can claim any other.
+    agent_id = _text(row.get("id"), field="id", identity="agent")
     if not agent_id:
         raise CatalogReadError("agent catalog row has no agent identity")
     name = _text(row.get("name"), field="name", identity=agent_id) or agent_id
@@ -228,23 +226,17 @@ def _merge_agent_row(
 ) -> None:
     if projection is None:
         return
-    existing = records.get(projection.agent_id)
-    if existing is None:
-        existing = _AgentAccumulator(
+    # One row for each tool of the same agent.
+    existing = records.setdefault(
+        projection.agent_id,
+        _AgentAccumulator(
             agent_id=projection.agent_id,
             name=projection.name,
             description=projection.description,
             system_prompt=projection.system_prompt,
             tools=set(),
-        )
-        records[projection.agent_id] = existing
-    elif (
-        existing.name != projection.name
-        or existing.description != projection.description
-        or existing.system_prompt != projection.system_prompt
-    ):
-        logger.warning("two agents have the id %s", projection.agent_id)
-        return
+        ),
+    )
     if projection.tool_name:
         existing.tools.add(projection.tool_name)
 

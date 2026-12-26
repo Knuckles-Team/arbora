@@ -8,9 +8,10 @@ import secrets
 import time
 from base64 import urlsafe_b64decode, urlsafe_b64encode
 from binascii import Error as Base64Error
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Collection, Mapping
 from dataclasses import asdict, dataclass, replace
 from enum import StrEnum
+from functools import partial
 from types import MappingProxyType
 from typing import Any, Protocol, cast
 
@@ -39,12 +40,14 @@ from arbora.api.invoke.inner_calls import (
     inner_effect_of,
     inner_text,
     is_payment,
+    leads_to_payment,
     needs_a_person,
     shown_calls,
 )
 from arbora.api.invoke.open_calls import Earlier, OpenCalls
 from arbora.api.invoke.run_questions import RunQuestions
 from arbora.api.invoke.steps import RequestCaller
+from arbora.core.call_texts import beside_the_loop
 from arbora.core.claims import claim_values, params_digest
 from arbora.core.connector_calls import bound_release, same_tool
 from arbora.run_origin import AGENT_RUN, asked_over, current_run_id
@@ -201,6 +204,9 @@ class PlanBinding:
     #: Which agent asked, for which step of which run; empty outside of a run
     #: (ARBORA-A2A-R043.1).
     asked_as: str = ""
+    #: The arguments that the called tool declares secret, as a JSON list, or empty when it
+    #: says nothing (ARBORA-OPS-R918.12.4).
+    declared_secrets: str = ""
 
     def as_issued(self, grant: Mapping[str, Any]) -> PlanBinding:
         """This binding with the way in which the plan of ``grant`` was asked for."""
@@ -259,6 +265,7 @@ def approval_grant(
         "asked_as": binding.asked_as,
         "arguments": binding.arguments,
         "pays": _yes(is_payment(binding.as_grant())),
+        "declared_secrets": binding.declared_secrets,
         **gate.as_grant(),
     }
 
@@ -280,7 +287,14 @@ def _proposer_kind(caller: RequestCaller) -> str:
 
 def _shown(op: Any, params: Mapping[str, Any], inner: InnerPlan | None) -> str:
     """What the approver reads: the arguments, and first the call that they lead to."""
-    text = shown_plan_arguments(op.id, params, op.secret_arguments, op.fixed_values)
+    text = shown_plan_arguments(
+        op.id,
+        params,
+        op.secret_arguments,
+        op.fixed_values,
+        plain=op.plain_arguments,
+        pays=leads_to_payment(op, inner),
+    )
     calls = shown_calls(inner)
     if not calls:
         return text
@@ -290,6 +304,10 @@ def _shown(op: Any, params: Mapping[str, Any], inner: InnerPlan | None) -> str:
 
 def _yes(answer: bool) -> str:
     return "yes" if answer else ""
+
+
+def _declared(paths: Collection[str] | None) -> str:
+    return "" if paths is None else json.dumps(sorted(paths))
 
 
 def bind_plan(
@@ -318,6 +336,20 @@ def bind_plan(
         _yes(op.pays),
         page_port(),
         asking_agent(),
+        _declared(op.secret_arguments),
+    )
+
+
+async def bound_plan(
+    op: Any,
+    params: Mapping[str, Any],
+    caller: RequestCaller,
+    registry_digest: str,
+    inner: InnerPlan | None = None,
+) -> PlanBinding:
+    """The same, without holding up other callers while long arguments are read."""
+    return await beside_the_loop(
+        params, partial(bind_plan, op, params, caller, registry_digest, inner)
     )
 
 

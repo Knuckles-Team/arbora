@@ -720,9 +720,9 @@ def _admitted(name: str) -> Any:
 
 def _found(items: Any) -> Any:
     async def admitted_tool(_caller: Any, server: str, tool: str) -> Any:
-        return next(
-            i for i in items if (i.server, i.kind, i.name) == (server, "tool", tool)
-        )
+        named = (server, "tool", tool)
+        found = (i for i in items if (i.server, i.kind, i.name) == named)
+        return next(found, None)
 
     return admitted_tool
 

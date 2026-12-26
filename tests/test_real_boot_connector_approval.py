@@ -19,6 +19,7 @@ import pytest
 from medulla import MedullaClient
 
 from arbora.api.domain.mcp_server.effect_journal import EFFECT_KIND
+from arbora.fleet.not_ready import Reading
 from arbora.semantic_provisioning import CONTROL_GRAPH
 from tests import test_real_boot
 from tests._boot_undeclared_connector import ANSWER
@@ -36,6 +37,7 @@ from tests.test_real_boot import (
     ROLES,
     TENANT,
     _booted_stack,
+    _wait,
     pytestmark,
 )
 from tests.test_real_boot_governance import PERSON_ROLES, Door
@@ -44,6 +46,8 @@ __all__ = ["pytestmark"]
 
 #: A connector without an identity of its own, which believes only arbora's voucher.
 STARTED = "wiper"
+#: In the operator's list of payment servers; no server has this name.
+NOBODY = "wipper"
 UNDECLARED = ("_boot_undeclared_connector.py", *FIXTURES[0][1:])
 
 
@@ -67,7 +71,9 @@ def people(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, Any]]
         patched.setattr(test_real_boot, "FIXTURES", (UNDECLARED, *FIXTURES[1:]))
         patched.setattr(test_real_boot, "MORE_SERVERS", {STARTED: started})
         with _booted_stack(
-            before_serve=two_people, signer_grants=(f"tenant:{TENANT}",)
+            before_serve=two_people,
+            signer_grants=(f"tenant:{TENANT}",),
+            extra_env={"FLEET_PAYMENT_SERVERS": NOBODY},
         ) as stack:
             issuer = held["issuer"]
 
@@ -112,10 +118,26 @@ def values_shown(read: dict[str, Any]) -> set[str]:
     return {value for name, value in read.items() if name.startswith("arguments.")}
 
 
+def once_read(people: dict[str, Any], arguments: dict[str, Any]) -> Any:
+    """The answer to a first call, after arbora has read the connector.
+
+    Until then arbora sends nothing, and its answer says to try again.
+    """
+    answers: list[Any] = []
+
+    def read() -> bool:
+        answers.append(people["asks"].post("fleet.call", arguments))
+        return Reading.BEING_READ not in answers[-1].text
+
+    logs = people["stack"]["logs"]
+    _wait(read, timeout=60, what="the first read of the connector", logs=logs)
+    return answers[-1]
+
+
 def approved(people: dict[str, Any], arguments: dict[str, Any]) -> dict[str, str]:
     """The plan of ``arguments``, after the other person has read and approved it."""
     asks, decides = people["asks"], people["decides"]
-    preview = refusal(asks.post("fleet.call", arguments))
+    preview = refusal(once_read(people, arguments))
     plan = {"Arbora-Plan-Ref": preview["details"]["plan_ref"]}
     for _ in range(2):  # asking again before the decision keeps the request open
         waiting = refusal(asks.post("fleet.call", arguments, **plan, **once()))
@@ -215,3 +237,13 @@ def test_no_work_item_holds_what_a_connector_answered(people: dict[str, Any]) ->
     broken = call("a", "wreck")
     refusal(asks.post("fleet.call", broken, **approved(people, broken), **once()))
     assert ANSWER not in kept(people["stack"])[1]
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.72")
+def test_the_operator_reads_which_payment_server_nobody_has(
+    people: dict[str, Any],
+) -> None:
+    status = people["asks"].answer("fleet.status", {})["value"]
+    assert status["unregistered_payment_servers"] == [NOBODY]
+    log = people["stack"]["log_path"].read_text(errors="replace")
+    assert f"FLEET_PAYMENT_SERVERS names no registered server: {NOBODY}" in log

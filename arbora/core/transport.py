@@ -45,11 +45,6 @@ __all__ = [
 ]
 
 DEFAULT_HTTP_TIMEOUT_S = 30.0
-PROXY_REFUSED = (
-    "arbora judges this address itself, so the request can not go through the proxy of a "
-    "TLS profile; take the proxy out of the profile and send the traffic of this host "
-    "through an egress gateway"
-)
 _LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 
 
@@ -61,6 +56,14 @@ def _package_version() -> str:
         return version("arbora")
     except PackageNotFoundError:  # a version lookup never breaks a client
         return "0"
+
+
+#: Names what to change; the address of the proxy stays out of it.
+PROXY_REFUSED = (
+    "PROXY_NOT_ALLOWED: a client that checks the address of each request can not go "
+    "through a proxy; take the proxy out of the TLS profile of this service, and send the "
+    "traffic of this host through an egress gateway"
+)
 
 
 def standard_headers() -> dict[str, str]:
@@ -123,7 +126,7 @@ def _client_kwargs(
     return kwargs
 
 
-def _refuse_a_proxy(client: Mapping[str, Any]) -> None:
+def refuse_proxy(client: Mapping[str, Any]) -> None:
     """A proxy resolves and dials for itself, so nobody could judge the address."""
     if client.get("proxy") or client.get("mounts"):
         raise EgressPolicyError(PROXY_REFUSED)
@@ -137,7 +140,7 @@ def _egress(
 ) -> EgressOptions | None:
     if not pin_egress:
         return None
-    _refuse_a_proxy(client)
+    refuse_proxy(client)
     return EgressOptions(
         pin_egress=True,
         allowed_private_hosts=tuple(allowed_private_hosts),

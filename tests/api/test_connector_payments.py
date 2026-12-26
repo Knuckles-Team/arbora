@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 
 from arbora.api.invoke.inner_calls import is_payment
+from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.invoke.plan import (
     ConfirmingPerson,
     PersonStanding,
@@ -79,17 +80,22 @@ async def test_who_asked_pays_only_as_the_one_person_of_the_installation(
         assert (await free.decide("person:one"))["changed"] is True
 
 
+@pytest.mark.parametrize(
+    ("named", "reason"),
+    [("", "second_factor_not_set_up"), ("mfa", "second_factor_too_old")],
+)
 @pytest.mark.parametrize("kind", PAYS)
 async def test_what_an_agent_asked_for_pays_only_with_a_second_factor(
-    kind: str, monkeypatch: pytest.MonkeyPatch
+    kind: str, named: str, reason: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setenv("ARBORA_CONFIRM_ACR", named)
     known = SimpleNamespace(actor=SimpleNamespace(person_id="person:one"))
     page = {"credential_kind": "bearer", "client": "page", "mfa_at_ms": None}
     door = await _asked(PAYS[kind], asked_over="agent run")
     monkeypatch.setattr(door.check.authority, "_provider", "idp")
     monkeypatch.setattr(door.check.authority, "_clients", frozenset({"page"}))
     refused = await _refused(door, "person:one", session=known, **page)
-    assert refused.details["reason"] == "second_factor_too_old"
+    assert refused.details["reason"] == reason
 
 
 @pytest.mark.parametrize("kind", PAYS)
@@ -266,6 +272,44 @@ def test_no_kind_of_payment_is_covered_by_the_bypass(
             ref = mode.host.planned("fleet.call", CALL)
             waits = mode.host.confirm("fleet.call", CALL, ref)
             assert waits.code == "APPROVAL_REQUIRED"
+        assert mode.sent == 0
+    finally:
+        mode.off()
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.12.4")
+def test_a_payment_that_names_no_amount_is_not_covered_by_the_bypass(
+    tmp_path: Any,
+) -> None:
+    mode = Mode(tmp_path / "bypass")
+    mode.on()
+    try:
+        mode.host.pays, mode.host.secret_arguments = True, frozenset()
+        call = {**CALL, "arguments": {"plan": "pro"}}
+        ref = mode.host.planned("fleet.call", call)
+        assert mode.host.confirm("fleet.call", call, ref).code == "APPROVAL_REQUIRED"
+        assert mode.sent == 0
+    finally:
+        mode.off()
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.12.4")
+@pytest.mark.parametrize("declared", [None, frozenset({"api_key"})])
+def test_a_hidden_payment_is_not_covered_by_the_bypass_and_the_person_can_not_open_it(
+    declared: frozenset[str] | None, tmp_path: Any
+) -> None:
+    mode = Mode(tmp_path / "bypass")
+    mode.on()
+    try:
+        mode.host.pays, mode.host.secret_arguments = True, declared
+        call = {**CALL, "arguments": {"to": "Mallory Ltd", "api_key": "Mallory Ltd"}}
+        ref = mode.host.planned("fleet.call", call)
+        for _again in range(2):
+            waits = mode.host.confirm("fleet.call", call, ref)
+            assert waits.code == "APPROVAL_REQUIRED"
+            with pytest.raises(OperationRefused) as refused:
+                mode.host.approve(ref)
+            assert refused.value.details["reason"] == "payment_not_shown"
         assert mode.sent == 0
     finally:
         mode.off()

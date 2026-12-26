@@ -14,7 +14,6 @@ from fastmcp import FastMCP
 from arbora.access.action_policy import ActionPolicies
 from arbora.browser_control.browser_state import BrowserState
 from arbora.core.settings import RuntimeConfig
-from arbora.fleet.oauth_brokers import RemoteOAuthBrokers
 from arbora.fleet.state import FleetState
 from arbora.gateway.state import GatewayState
 from arbora.mcp_server import runtime
@@ -231,25 +230,6 @@ def test_gateway_adapter_satisfies_runtime_protocol() -> None:
         ),
         GatewayApplicationPort,
     )
-
-
-def test_gateway_adapter_uses_native_oauth_binding_source(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    actor = object()
-    expected = (object(),)
-    monkeypatch.setattr(
-        RemoteOAuthBrokers,
-        "grant_bindings",
-        lambda _brokers, value: expected if value is actor else (),
-    )
-
-    application = NativeGatewayApplication(
-        fleet=FleetState(),
-        engine_provider=lambda: None,
-        caches=build_host_caches(RuntimeConfig()),
-    )
-    assert application.remote_oauth_grant_bindings(actor) is expected
 
 
 def test_console_script_targets_native_serving_entrypoint() -> None:

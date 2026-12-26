@@ -13,6 +13,7 @@ import pytest
 
 from arbora.access.action_policy import ActionPolicies
 from arbora.observability.state import Telemetry
+from arbora.webui_host.connect_shell import ConnectShell
 
 
 def _package(name: str) -> types.ModuleType:
@@ -291,8 +292,10 @@ def test_run_web_ui_builds_the_live_contact_delivery_path(
     assert calls["browser_policy"] is policies.for_engine("arbora-engine")
     assert callable(calls["browser_runner"])
     assert calls["browser_revalidator"] is revalidate_browser_control_session
+    served = calls["uvicorn_config"].pop("app")
+    assert isinstance(served, ConnectShell), "the page to connect an account"
+    assert served._app == "webui-app"
     assert calls["uvicorn_config"] == {
-        "app": "webui-app",
         "host": listener,
         "port": 8181,
         "access_log": False,

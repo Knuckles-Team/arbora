@@ -31,6 +31,10 @@ a container.
 `UNSECURED local anonymous mode: no credentials, loopback access only` to the log, and a
 client that connects sees the tools `find`, `ask`, `why`, `write`, `act` and `manage`.
 
+**Accounts at other services:** `arbora open --connect <server>` connects your own account at
+a server that asks for one. [The page about connectors](fleet.md#a-server-that-asks-for-a-persons-own-account)
+says where the token lies.
+
 **How you decide:** `arbora open` shows the page of the arbora that runs. There you confirm what
 can not be undone. It needs the web interface: `pip install 'arbora[overstory]'`.
 
@@ -467,7 +471,10 @@ a new sign-in. Without it arbora refuses and names the reason. Then use the comm
 at the provider as a second address to come back to. The provider decides how the person signs
 in, for example with a password and a code. Arbora records the method that the provider names.
 `ARBORA_CONFIRM_ACR` (one of these values) and `ARBORA_CONFIRM_AMR` (all of these values), each
-separated by spaces, demand a certain method for every confirmation.
+separated by spaces, demand a certain method for every confirmation. When you are the only
+approver, one of them must be set before you can approve a payment that you or your agent
+asked for: name what your provider says after a second factor. The request must also show
+every value of the payment.
 
 An installation without sign-in asks for the confirmation on its own page on the same machine.
 The secret of the installation is not enough.

@@ -43,11 +43,14 @@ class UnaskedCalls:
             lambda name: is_payment_server(name, config),
         )
 
-    def require(self, listed: Iterable[Any], tool: str, arguments: Any) -> None:
+    def require(
+        self, listed: Iterable[Any], tool: str, arguments: Any, *, own: str = ""
+    ) -> None:
         """Refuse the call by name when ``fleet.call`` would ask a person for it.
 
         ``listed`` are the tools that the server names now; one that it does not name says
-        nothing about itself, so it counts as destructive.
+        nothing about itself, so it counts as destructive. ``own`` is the name that the
+        server gave to the tool, where the client calls it by another one.
         """
         found = next((one for one in listed if one.name == tool), None)
         schema = getattr(found, "input_schema", None)
@@ -57,9 +60,13 @@ class UnaskedCalls:
         declared = annotation_effect(
             getattr(found, "annotations", None), confirming=confirming
         )
-        judged = [declared, self._of_its_pack(tool)]
-        if any(self._asks(tool, one, arguments) for one in judged):
+        if self._asks_a_person(own or tool, declared, arguments):
             self._refuse(tool)
+
+    def _asks_a_person(self, tool: str, declared: Any, arguments: Any) -> bool:
+        """By what the server says now, or by what the record of the connector keeps."""
+        judged = (declared, self._of_its_pack(tool))
+        return any(self._asks(tool, one, arguments) for one in judged)
 
     def _of_its_pack(self, tool: str) -> Any:
         """The effect that the record of the connector keeps; a read when it keeps none."""

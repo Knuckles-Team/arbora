@@ -3,8 +3,8 @@
 The catalog writer is :mod:`meristem.knowledge_graph.core.fleet_catalog_tables`;
 this module is deliberately a reader.  It never starts MCP children, probes a
 live server, writes a row, or falls back to a second store.  Authorization is
-resolved from the ambient verified :class:`GraphSession` plus the
-process-owned broker's current exact OAuth-grant fingerprints, then embedded in
+resolved from the ambient verified :class:`GraphSession` plus the fingerprints of
+the accounts that the caller connected, then embedded in
 the catalog SQL predicate before filtering, sorting, pagination, or counts.
 
 CONCEPT:MERISTEM-KG.ingest.fleet-catalog-relational-tables
@@ -119,7 +119,7 @@ async def _offload_catalog_call(
 
 
 def _resolve_current_discovery_grants(actor: Any) -> tuple[str, ...]:
-    """Resolve current grant fingerprints from the process-owned broker set."""
+    """The fingerprints of the accounts that the caller connected."""
 
     raise not_served(
         "knowledge_graph.core.discovery_authority", "MEDULLA-PLACEMENT-R611"

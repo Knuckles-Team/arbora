@@ -22,7 +22,7 @@ from scion_sdk.mcp.call_context import RECEIPT_META_KEY
 from arbora.api.domain.fleet.approval_proof_models import ApprovedPlan
 from arbora.api.domain.fleet.plan_confirmation import confirmed_plan_call
 from arbora.core.settings import mcp_config_path
-from arbora.fleet import approval_voucher
+from arbora.fleet import approval_voucher, proxied_calls
 from arbora.fleet.approval_voucher import ApprovalVouchers
 from arbora.fleet.configured_fleet import ConfiguredView, configured_registrations
 from arbora.fleet.server_registry import install_registry_view
@@ -194,6 +194,18 @@ async def test_a_connector_that_dies_leaves_the_outcome_unknown(host: Host) -> N
     answer = await host.call("wipe_and_die")
     assert _code(answer) == "INDETERMINATE"
     assert host.done() == ["/file-1"]
+
+
+@pytest.mark.spec("ARBORA-FLEET-R101.60")
+async def test_the_session_of_one_call_asks_the_switches_before_it_sends(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Also when the check in front of the session is missing on some way."""
+    entry = {**_child(tmp_path), "disabledTools": ["wipe"]}
+    host = await Host(tmp_path, monkeypatch, {"wiper": entry}).start()
+    monkeypatch.setattr(proxied_calls, "_way_of", lambda *_call: "send")
+    assert (await host.call()).is_error and host.done() == []
+    install_registry_view(None)
 
 
 async def test_nobody_approved_so_nothing_is_signed(host: Host) -> None:

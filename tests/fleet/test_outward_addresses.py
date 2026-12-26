@@ -11,7 +11,8 @@ from scion_sdk.http.egress_policy import EgressPolicyError, PinnedEgressViolatio
 
 from arbora.a2a import push
 from arbora.a2a.peer_transport import A2APeerTransport
-from arbora.fleet import client_toolsets, remote_oauth_broker
+from arbora.core.settings import RuntimeConfig
+from arbora.fleet import client_toolsets, oauth_brokers
 from arbora.messaging import media, memory_webhooks
 from arbora.messaging.backends import slack
 from arbora.messaging.models import MediaAttachment
@@ -34,7 +35,7 @@ def _post_of_the_worker() -> Callable[..., Any]:
 
 
 def _sign_in(url: str) -> None:
-    with remote_oauth_broker._default_broker_http_client() as client:
+    with oauth_brokers._provider_client({}, RuntimeConfig()) as client:
         client.post(url, data={"refresh_token": "s"})
 
 
@@ -87,15 +88,14 @@ def test_a_proxy_of_a_tls_profile_gets_no_request(
         "scion_sdk.tls.resolve.resolve_tls_profile",
         lambda *_a, **_k: _Proxied(str(connector[0])),
     )
-    with pytest.raises(EgressPolicyError, match="proxy of a TLS profile"):
+    with pytest.raises(EgressPolicyError, match="PROXY_NOT_ALLOWED"):
         send(url)
     assert connector[1].requests == []
 
 
 def test_a_toolset_goes_through_no_proxy(connector: Any) -> None:
-    make = client_toolsets._http_client_factory(_Proxied(str(connector[0])), 1.0, ())
-    with pytest.raises(EgressPolicyError, match="proxy of a TLS profile"):
-        make()
+    with pytest.raises(EgressPolicyError, match="PROXY_NOT_ALLOWED"):
+        client_toolsets._http_client_factory(_Proxied(str(connector[0])), 1.0, ())
 
 
 async def test_an_attachment_is_not_read_from_an_address_inside(

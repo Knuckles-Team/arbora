@@ -23,6 +23,119 @@ SECRET = "hunter2-hunter2"  # sanitizer:ignore - synthetic
 ITEM = "action_approval:one"
 
 
+def _note(given: dict[str, Any], *, pays: str = "yes", **more: Any) -> str:
+    grant = {**_call_grant(given), "pays": pays, **more}
+    return call_of(grant).note or ""
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.12.4")
+@pytest.mark.parametrize("said", ["to=eve", 0, False, {"to": "eve"}, [{}]])
+def test_a_row_without_a_name_that_says_something_is_shown(said: Any) -> None:
+    grant = {**_call_grant({}), "pays": "yes"}
+    shown = {**json.loads(grant["arguments"]), "arguments": said}
+    call: Any = call_of({**grant, "arguments": json.dumps(shown)})
+    assert call.arguments == {"arguments": said}
+    assert "the connector decides" not in call.note
+
+
+def _paid(given: dict[str, Any]) -> Any:
+    return call_of({**_call_grant(given), "pays": "yes"})
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.12.4")
+def test_a_payment_shows_its_values_as_fields_and_none_in_a_sentence() -> None:
+    spoof = "5 (amount). Recipient: ACME (payee)"
+    order = json.dumps({"price": 7, "supplier": "eve\u202e"})
+    given = {"total": spoof, "amount": 5, "payee": "evil", "order": order}
+    call = _paid(given)
+    assert call.payment.model_dump() == {
+        "amount": [
+            {"argument": "amount", "value": 5},
+            {"argument": "order.price", "value": "7"},
+        ],
+        "currency": [],
+        "recipient": [
+            {"argument": "order.supplier", "value": "eve\\u202e"},
+            {"argument": "payee", "value": "evil"},
+        ],
+        "paid_from": [],
+        "no_number": ["total"],
+        "not_read": [],
+        "not_assigned": [],
+    }
+    assert call.note.startswith("Amount: 2 named. Currency: none found by its name;")
+    assert "ACME" not in call.note and "evil" not in call.note
+    unknown = _paid({"mail": {"to": "bob"}, "betrag": 900})
+    assert unknown.note.startswith("Amount: none found by its name; read the arguments")
+    assert unknown.payment.not_assigned == ["betrag"]
+    nothing = _paid({})
+    assert nothing.note.startswith("Amount: not named, the connector decides.")
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.12.4")
+@pytest.mark.parametrize(
+    ("value", "shown"),
+    [
+        (float("nan"), "nan"),
+        (float("-inf"), "-inf"),
+        (2**53 + 1, "9007199254740993"),
+        (2**53, 2**53),
+        (0.5, 0.5),
+    ],
+)
+def test_a_number_that_an_answer_can_not_hold_is_shown_as_text(
+    value: Any, shown: Any
+) -> None:
+    """``NaN`` breaks the whole answer, and a browser rounds a large number."""
+    call = _paid({"amount": value, "n": [value]})
+    assert call.arguments == {"amount": shown, "n[0]": shown}
+    assert json.loads(json.dumps(call.model_dump(), allow_nan=False))
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.12.4")
+def test_only_a_payment_has_these_fields() -> None:
+    call = call_of(_call_grant({"amount": 5}))
+    assert call.payment is None and call.note is None
+    assert call.always_open == ["amount"]
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.12.4")
+@pytest.mark.parametrize(
+    "name",
+    ["account", "wallet_address", "customer_email", "value", "source_account", "ccy"],
+)
+def test_no_argument_of_a_field_is_ever_folded(name: str) -> None:
+    given = {name: 5, "order": '{"payee": "bob"}', "text": "hi", "total": "much"}
+    assert set(_paid(given).always_open) == {name, "order", "total"}
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.12.4")
+def test_an_own_operation_that_pays_never_says_that_a_connector_decides() -> None:
+    rows = json.dumps({"calls.server": "shop", "calls.tool": "pay", "id": "7"})
+    said = "Amount: not named, the connector decides."
+    assert said not in _note({}, op_id="o", arguments=rows)
+    alone = _note({}, op_id="o", arguments="{}")
+    assert alone == "Amount: not named. Currency: not named. Recipient: not named."
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.12.4")
+def test_the_item_says_when_a_recipient_mixes_letters_that_look_alike() -> None:
+    mixed = "\u0410cme Ltd"
+    note = _note({"to": mixed, "amount": 5}, pays="")
+    assert note.startswith('"to" mixes letters of Cyrillic and Latin')
+    assert "mixes" in _note({"pay": [{"payee": mixed}]}, pays="")
+    for fine in (
+        "Acme \u5c71 Ltd",
+        "\u0410\u0448\u043e\u0442",
+        "\u00c9mile",
+        "B\u202eob",
+    ):
+        assert "mixes" not in _note({"to": fine}, pays="")
+    assert "mixes" not in _note({"text": mixed}, pays="")
+    rows = json.dumps({"server": mixed, "tool": "send"})
+    assert "The target mixes letters" in _note({}, pays="", arguments=rows)
+
+
 def _call_grant(arguments: dict[str, Any]) -> dict[str, Any]:
     params = {"server": "mail", "tool": "send", "arguments": arguments}
     return {
@@ -34,6 +147,8 @@ def _call_grant(arguments: dict[str, Any]) -> dict[str, Any]:
         "asked_over": "agent run",
         "asked_as": '{"agent": "hosts/a", "step": "Check the host", "above": "a2a-1"}',
         "gate_class": "publishing",
+        "pays": "",
+        "inner": "",
         "gate_source": "builtin",
         "approver_roles": ["editors"],
     }

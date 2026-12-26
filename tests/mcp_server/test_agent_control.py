@@ -116,6 +116,8 @@ async def test_the_served_program_decides_no_approval(programs: list[Any]) -> No
     context: Any = SimpleNamespace(
         caller=SimpleNamespace(session=person), client=_Client(), services=services
     )
+    op = get_registry().get("rlm.run")
+    assert op is not None
     with use_session(person):
         op = get_registry().get("rlm.run")
         assert op is not None

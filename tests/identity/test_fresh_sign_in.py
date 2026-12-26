@@ -15,6 +15,7 @@ from arbora.identity.fresh_sign_in import (
     RequiredMethods,
     check_fresh,
     fresh_from_claims,
+    proves_second_factor,
 )
 
 pytestmark = pytest.mark.spec("ARBORA-OPS-R918.12.1")
@@ -175,3 +176,16 @@ def test_a_sealed_proof_without_a_part_is_refused(name: str) -> None:
     for value in (None, True):
         with pytest.raises(FreshSignInRefused, match="changed"):
             FreshSignIn.unsealed({**sealed, name: value})
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.12.4")
+def test_only_a_named_method_proves_a_second_factor() -> None:
+    proof = replace(_fresh(_claims()), acr="2", amr=("pwd", "otp"))
+    for demanded, proved in (
+        (RequiredMethods(), False),
+        (RequiredMethods(acr=("2",)), True),
+        (RequiredMethods(amr=("otp",)), True),
+        (RequiredMethods(acr=("3",)), False),
+        (RequiredMethods(acr=("2",), amr=("hwk",)), False),
+    ):
+        assert proves_second_factor(proof, demanded) is proved

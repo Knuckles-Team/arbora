@@ -83,7 +83,7 @@ from arbora.api.invoke.pipeline_services import (
     InvokeServices,
     _valid_key,
 )
-from arbora.api.invoke.plan import bind_plan
+from arbora.api.invoke.plan import bound_plan
 from arbora.api.invoke.plan_arguments import with_planned_arguments
 from arbora.api.invoke.privacy import PERSISTED_FIELDS, mask_persisted_arguments
 from arbora.api.invoke.raised_refusals import (
@@ -114,7 +114,7 @@ from arbora.api.invoke.told_ends import (
     LOST,
     conflict_code,
     hooked,
-    refused_effect,
+    refused_by_authority,
     require_source_block,
     unresolved_effect,
     unsettled,
@@ -192,7 +192,6 @@ async def _effective_op(
 
     from arbora.api.mcp.discovery import (
         discovery_budget_s,
-        not_ready_detail,
         out_of_time_detail,
     )
 
@@ -204,8 +203,8 @@ async def _effective_op(
     except TimeoutError:
         # A fleet still coming up answers fast and typed (ARBORA-FLEET-R062).
         return OpError("UNAVAILABLE", out_of_time_detail())
-    except OperationRefused as exc:
-        return refused_effect(exc, not_ready_detail())
+    except (OperationRefused, FleetRefusal) as exc:
+        return refused_by_authority(exc)
     except Exception as exc:  # refused closed; the cause is logged
         _logger.warning(
             "fleet effect authority refused fleet.call: %s",
@@ -225,6 +224,7 @@ async def _effective_op(
                 "scopes": op.scopes | resolved.required_scopes,
                 "executor_scopes": resolved.executor_scopes,
                 "secret_arguments": resolved.secret_arguments,
+                "plain_arguments": resolved.plain_arguments,
                 "fixed_values": resolved.fixed_values,
                 "definition": resolved.definition,
                 "built_in_rule": resolved.built_in_rule,
@@ -299,14 +299,15 @@ async def _dispatch(
         return await services.runtime.dispatch(op, params, context)
 
 
-def _journal_binding(
+async def _journal_binding(
     op: Any,
     params: Mapping[str, Any],
     caller: RequestCaller,
     services: InvokeServices,
     decision: FleetCallDecision | None,
 ) -> str:
-    binding = bind_plan(op, params, caller, services.registry.digest).as_grant()
+    bound = await bound_plan(op, params, caller, services.registry.digest)
+    binding = bound.as_grant()
     # The same call with the same key is one call, whichever run repeats it.
     del binding["asked_by_run"], binding["asked_as"]
     _bind_browser_origin(binding, op, caller)
@@ -445,14 +446,13 @@ class _Call:
             inner=self.inner,
         )
 
-    @property
-    def approved_inner(self) -> ApprovedInner | None:
+    async def approved_inner(self) -> ApprovedInner | None:
         """What the handler may hand on to its inner call, once the plan is consumed."""
         if self.inner is None or self.plan_ref is None:
             return None
         return ApprovedInner(
             self.plan_ref,
-            bind_plan(
+            await bound_plan(
                 self.op,
                 self.arguments,
                 self.caller,
@@ -880,7 +880,7 @@ async def _reserve_journal_entry(call: _Call) -> EffectReservation | OpError:
     try:
         reservation = await services.effects.reserve(
             call.caller.request_id,
-            _journal_binding(
+            await _journal_binding(
                 call.op, call.arguments, call.caller, services, call.decision
             ),
             _called(call),
@@ -917,7 +917,7 @@ async def _taken_over(
     try:
         return await services.effects.take_over(
             call.caller.request_id,
-            _journal_binding(
+            await _journal_binding(
                 call.op, call.arguments, call.caller, services, call.decision
             ),
         )
@@ -1012,7 +1012,7 @@ async def _live_plan_refusal(call: _Call) -> OpError | None:
     """Why the plan does not fit this call; one with a reason is of a plan never used."""
     if call.plan_ref is None:
         return None
-    binding = bind_plan(
+    binding = await bound_plan(
         call.op, call.arguments, call.caller, call.services.registry.digest, call.inner
     )
     try:
@@ -1063,6 +1063,7 @@ async def _dispatch_outcome(call: _Call, audit_ref: str) -> OpResult | OpError:
 async def _watched_outcome(call: _Call, audit_ref: str) -> OpResult | OpError:
     dispatch_key = ("plan:" + call.plan_ref) if call.plan_ref else call.idempotency_key
     try:
+        inner = await call.approved_inner()
         value = await asyncio.wait_for(
             _dispatch(
                 call.op,
@@ -1074,7 +1075,7 @@ async def _watched_outcome(call: _Call, audit_ref: str) -> OpResult | OpError:
                 audit_ref,
                 call.surface.value,
                 call.envelope,
-                (call.approved_inner, call.covered_by),
+                (inner, call.covered_by),
             ),
             timeout=DISPATCH_TIMEOUT_SECONDS,
         )

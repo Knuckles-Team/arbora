@@ -26,7 +26,7 @@ FORBIDDEN_OWNER = frozenset({"owner", "owner_ref"})
 
 @dataclass(frozen=True, slots=True)
 class PlanConfirmation:
-    """The person just confirmed one held plan themselves (ARBORA-OPS-R918.12.2).
+    """The person just confirmed one held plan or one approval themselves (R918.12.2, .3).
 
     They signed in again at the provider for it, or they use arbora's own page on this
     machine where nobody signs in. Only the confirmation page's door makes one.
@@ -36,10 +36,16 @@ class PlanConfirmation:
     at_ms: int
     #: How the provider says that they signed in, as far as it says so.
     method: str = ""
+    #: The one approval that they confirm in place of a plan (ARBORA-OPS-R918.12.3).
+    approval_id: str = ""
+    #: The provider proved a second factor in the way that the installation names.
+    second_factor: bool = False
 
     def evidence(self) -> str:
-        """For the audit entry: when the person signed in for this, and how."""
-        return f"at={self.at_ms}; {self.method or 'the provider names no method'}"
+        """For the audit entry: when the person confirmed on the page, and how."""
+        proved = {True: "proven", False: "not proven"}[self.second_factor]
+        how = self.method or "the provider names no method"
+        return f"at={self.at_ms}; {how}; second factor {proved}"
 
 
 @dataclass(frozen=True, slots=True)

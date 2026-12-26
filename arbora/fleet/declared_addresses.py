@@ -12,18 +12,27 @@ import logging
 import re
 from collections.abc import Iterable, Mapping
 from functools import lru_cache
+from ipaddress import ip_address
 from pathlib import Path
+from posixpath import normpath
+from socket import inet_aton, inet_ntoa
 from types import MappingProxyType
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from arbora.fleet.mcp_catalog import parse_mcp_servers
 from arbora.security.service_addresses import bind_address_rule
 
+#: Where a declaration names the fields that its record had from the fleet file and that
+#: no entry gives now.
+LOST_FIELDS = "_lost_fields"
+
 __all__ = [
+    "LOST_FIELDS",
     "REFERENCE_HINT",
     "bind_launch_addresses",
     "declares",
+    "same_place",
     "same_server",
     "undeclared_inputs",
 ]
@@ -113,6 +122,38 @@ def same_server(url: str, registered: str) -> bool:
     return address == named or _same_stream(address, named)
 
 
+def _this_computer(host: str) -> bool:
+    """Whether ``host`` is a name or an address of the loopback."""
+    if host == "localhost" or host.endswith(".localhost"):
+        return True
+    try:
+        found = ip_address(inet_ntoa(inet_aton(host)) if ":" not in host else host)
+    except (OSError, ValueError):
+        return False
+    return (getattr(found, "ipv4_mapped", None) or found).is_loopback
+
+
+def _place(url: str) -> Address | None:
+    """The address of ``url`` in one spelling, without its query."""
+    address = _address(url)
+    if address is None:
+        return None
+    scheme, name, port, path = address
+    host = name.rstrip(".")
+    here = "localhost" if _this_computer(host) else host
+    return (scheme, here, port, normpath("/" + unquote(path).lstrip("/")))
+
+
+def same_place(url: str, registered: str) -> bool:
+    """Whether both name one server, however they spell it; it grants nothing.
+
+    A rule for the registered server holds for ``url`` then. What only the exact address
+    may have, such as a credential, asks :func:`same_server` or the text itself.
+    """
+    place = _place(url)
+    return place is not None and place == _place(registered)
+
+
 def declares(url: str) -> bool:
     """Whether the fleet file names the address of ``url``."""
     address = _address(url)
@@ -161,18 +202,32 @@ def _provider(declaration: Mapping[str, Any]) -> str:
     return json.dumps(provider, sort_keys=True, default=str) if provider else ""
 
 
+def _owner(declaration: Mapping[str, Any]) -> str:
+    return str(declaration.get("credential_owner") or "")
+
+
+def _foreign_logins(
+    declaration: Mapping[str, Any], entries: list[Mapping[str, Any]]
+) -> tuple[str, ...]:
+    """The login provider and the owner of an account that no entry gives this target."""
+    logins = {
+        "oauth_provider": _provider(declaration) in {"", *map(_provider, entries)},
+        "credential_owner": _owner(declaration) in {"", *map(_owner, entries)},
+    }
+    return tuple(name for name, named in logins.items() if not named)
+
+
 def undeclared_inputs(declaration: Mapping[str, Any]) -> tuple[str, ...]:
-    """The references, and a login provider, that the deployment does not give this server.
+    """The references, and a login, that the deployment does not give this server.
 
     The fleet file gives them to one target: the same address, or the same command with
     the same arguments. Another target gets none of them, whatever its name is.
     """
-    provider = _provider(declaration)
+    lost = tuple(declaration.get(LOST_FIELDS, ()))
     asked = _expansions(declaration)
-    if not asked and not provider:
-        return ()
+    if not any((asked, _provider(declaration), _owner(declaration))):
+        return lost
     target = _target(declaration)
     entries = [item for item in _deployment(_servers) if _target(item) == target]
     given = frozenset().union(*map(_expansions, entries))
-    named = not provider or provider in map(_provider, entries)
-    return (*sorted(asked - given), *(() if named else ("oauth_provider",)))
+    return (*sorted(asked - given), *_foreign_logins(declaration, entries), *lost)

@@ -2,20 +2,27 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import threading
 import time
+from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from arbora.api.domain.finance import released_money_tools
+from arbora.api.errors import FleetRefusal
 from arbora.api.registry import Confirm, Effect, PrincipalRule
+from arbora.api.registry.spec import FreeInRun
+from arbora.core.call_texts import beside_the_loop
 from arbora.core.payment_facts import holds_payment_facts
 from arbora.core.tool_words import named_as_spending, reads_and_spends
 from arbora.fleet import asked_calls, release_proof, server_registry
 from arbora.fleet.asked_calls import AskedCalls
 from arbora.fleet.declarations import Declarations
-from arbora.fleet.gateway_ops import FleetGateway
+from arbora.fleet.gateway_ops import AdmittedTool, ConfirmingTools, FleetGateway
 from arbora.fleet.listed_servers import (
     is_payment_server,
     unregistered_payment_servers,
@@ -116,6 +123,16 @@ def test_a_look_at_payments_waits_for_nobody(tool: str, arguments: Any) -> None:
 def test_a_read_that_its_connector_calls_money_asks(calls: AskedCalls) -> None:
     assert calls.judged(SHOP, "look", READ, {}) == ASKS
     assert calls.pays(SHOP, "look", {}, Effect.READ) is True
+
+
+@pytest.mark.parametrize(
+    "tool", ["emerald_xrpl_offer_cancel", "emerald_xrpl_wallet_create"]
+)
+def test_what_signs_on_a_ledger_pays_whatever_its_pack_says(tool: str) -> None:
+    """A wrong statement of the connector takes no signature out of the question."""
+    calls = _calls(tool, said={tool: ()}, connector="emerald-exchange-mcp")
+    assert calls.pays(SHOP, tool, {}, Effect.WRITE) is True
+    assert calls.judged(SHOP, tool, PLAIN, {}) == ASKS
 
 
 @pytest.mark.parametrize(
@@ -523,6 +540,31 @@ def test_it_pays_when_somebody_says_so_or_it_is_another_tool(
     assert calls.pays(SHOP, tool, arguments, Effect.WRITE) is True
 
 
+#: The connector that each pack names in ``connector://resources``, and its tools.
+OWN_NAMES = {
+    "erpnext-mcp": "erpnext_",
+    "firefly-iii-mcp": "firefly_iii_",
+    "servicenow-mcp": "servicenow_",
+    "twenty-mcp": "twenty_",
+}
+
+
+def test_each_reviewed_tool_is_excepted_under_the_name_that_its_pack_states() -> None:
+    listed = {
+        (connector, tool)
+        for connector, begins in OWN_NAMES.items()
+        for tool in released_money_tools._BOOKKEEPING
+        if tool.startswith(begins)
+    }
+    assert len(listed) == len(released_money_tools._BOOKKEEPING) == 21
+    price = {"amount": {"value": "10.00", "currency": "EUR"}}
+    pays = {
+        _calls(tool, connector=connector).pays(SHOP, tool, price, Effect.WRITE)
+        for connector, tool in listed
+    }
+    assert pays == {False}
+
+
 @pytest.mark.parametrize(
     "tool",
     [
@@ -547,6 +589,8 @@ FACTS = [
     ({"a": {"unit_amount": 5}, "currencyCode": "eur"}, True),
     ({"amount": "5 EUR"}, True),
     ({"amount": "\u20ac5"}, True),
+    ({"to": "NO93 8601 1117 947"}, True),
+    ({"amount": "EUR"}, False),
     ({"to": "GB83WEST12345698765432"}, False),
     ({"amount": 5}, False),
     ({"amount": {"amountMicros": 5, "currencyCode": "eur"}}, True),
@@ -642,22 +686,124 @@ LONG = {
 }
 
 
+def _best_of_three(took: Callable[[int], float], length: int) -> float:
+    return min(took(length) for _ in range(3))
+
+
 @pytest.mark.parametrize("text", LONG.values(), ids=LONG)
 @pytest.mark.parametrize("key", ["amount", "payload"])
 @pytest.mark.parametrize("tool", ["store_entry", "api_request", "execute_sql"])
 def test_a_long_text_holds_up_nobody(tool: str, key: str, text: str) -> None:
     """Ten times the text takes about ten times as long, never a hundred times.
 
-    The call is judged on the loop that serves everybody.
+    Both are the best of three and count this thread only: what other threads of the
+    test process do meanwhile is no work of the judgement.
     """
 
     def took(length: int) -> float:
         calls, arguments = _calls(tool, "emerald_payments_send"), {key: text[:length]}
-        begun = time.process_time()
+        begun = time.thread_time()
         calls.judged(SHOP, tool, PLAIN, arguments)
-        return time.process_time() - begun
+        return time.thread_time() - begun
 
-    assert took(M) < 40 * max(min(took(M // 10) for _ in range(3)), 0.02)
+    assert _best_of_three(took, M) < 40 * max(_best_of_three(took, M // 10), 0.02)
+
+
+class _Slow(AskedCalls):
+    """Its first judgement ends only when the loop has served somebody else."""
+
+    def __init__(self, held: Declarations) -> None:
+        super().__init__(lambda _: "", held, lambda _: False)
+        self.begun, self.served = threading.Event(), threading.Event()
+
+    def judged(
+        self, server: str, tool: str, declared: Any, arguments: Any = None
+    ) -> Any:
+        self.begun.set()
+        assert self.served.wait(20), "the loop waited for the judgement"
+        return super().judged(server, tool, declared, arguments)
+
+
+async def _yes(*_args: Any) -> bool:
+    return True
+
+
+def _served(calls: AskedCalls, **facts: Any) -> tuple[FleetGateway, Any]:
+    """The gateway over one tool that reads, and a person who calls it."""
+    found = AdmittedTool(
+        {"readOnlyHint": True}, None, frozenset(), "delegated", **facts
+    )
+
+    async def tool_for(*_args: Any) -> AdmittedTool:
+        return found
+
+    async def answer(*_args: Any, **_kwargs: Any) -> dict[str, bool]:
+        return {"done": True}
+
+    gateway = FleetGateway(
+        tool_for=tool_for,
+        policy_check=_yes,
+        delegated_call=answer,
+        confirming_tools=ConfirmingTools(),
+        asked_calls=calls,
+    )
+    scopes = frozenset({"mcp:delegate"})
+    caller: Any = SimpleNamespace(effective_scopes=scopes, session=object())
+    caller.direct = True
+    return gateway, caller
+
+
+NAMED = {"server": SHOP, "tool": "store_entry"}
+
+
+@pytest.mark.parametrize("door", ["effect", "call"])
+async def test_others_are_served_while_a_long_call_is_judged(door: str) -> None:
+    calls = _Slow(Declarations())
+    gateway, caller = _served(calls)
+    long: Any = {**NAMED, "arguments": {"notes": ["a" * 1000] * 4_000}}
+    asked = {
+        "effect": lambda: gateway.effect(None, long, caller),
+        "call": lambda: gateway.call(
+            **long, caller=caller, expected_effect=Effect.READ
+        ),
+    }[door]
+    running = asyncio.create_task(asked())
+    while not calls.begun.is_set():
+        await asyncio.sleep(0.001)
+    # The loop runs on while the judgement still waits.
+    calls.served.set()
+    assert await running
+
+
+async def test_a_stop_of_an_attended_tool_leaves_without_a_question(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = AskedCalls(lambda _: "", Declarations(), lambda _: False)
+    gateway, caller = _served(calls, attended_only=True)
+    sent = {**NAMED, "arguments": {}, "caller": caller, "expected_effect": Effect.READ}
+    with pytest.raises(FleetRefusal, match="CONFIRMATION_REQUIRED"):
+        await gateway.call(**sent)
+    monkeypatch.setattr(calls, "free_in_run", lambda *_: FreeInRun.ALWAYS)
+    assert await gateway.call(**sent) == {"done": True}
+
+
+@pytest.mark.parametrize(
+    ("arguments", "long"),
+    [
+        ({"a": "x" * 65_000}, False),
+        ({"a": "x" * 70_000}, True),
+        ({"a": [{"b": "x" * 700}] * 100}, True),
+        ({"a": list(range(70_000))}, True),
+        ({"x" * 70_000: 1}, True),
+        (dict.fromkeys(map(str, range(20_000)), 1), True),
+        (None, False),
+    ],
+)
+async def test_only_long_arguments_are_judged_on_another_thread(
+    arguments: Any, long: bool
+) -> None:
+    here = threading.get_ident()
+    assert (await beside_the_loop(arguments, threading.get_ident) != here) is long
 
 
 def test_an_amount_of_many_digits_is_judged_at_once() -> None:

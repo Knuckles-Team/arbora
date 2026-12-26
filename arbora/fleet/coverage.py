@@ -195,3 +195,17 @@ def check_fleet_coverage(
         zero_tools=tuple(zero_tools),
         ok=not missing and not zero_tools,
     )
+
+
+def nothing_compared(ok: bool | None, state: str, detail: str) -> dict[str, Any]:
+    """The coverage block without a registry; ``ok`` is ``None`` where that is normal."""
+    key = "state" if ok is None else "error"
+    return {
+        "ok": ok,
+        key: state,
+        "detail": detail,
+        "registered": [],
+        "covered": [],
+        "missing": [],
+        "zero_tools": [],
+    }

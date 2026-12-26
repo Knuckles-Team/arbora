@@ -59,7 +59,9 @@ class FakeSecretsBackend(SecretsBackend):
         with self._lock:
             return sorted(self._store)
 
-    def compare_and_set(self, key: str, expected: str, value: str, **metadata) -> bool:
+    def compare_and_set(
+        self, key: str, expected: str | None, value: str, **metadata
+    ) -> bool:
         with self._lock:
             if self._store.get(key) != expected:
                 return False

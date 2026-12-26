@@ -32,12 +32,20 @@ from types import MappingProxyType
 from typing import Any, Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PrivateAttr,
+    ValidationError,
+    field_validator,
+)
 
 from arbora.api.domain.fleet.admission_models import canonical_digest
 from arbora.core.settings import RuntimeConfig
 from arbora.fleet.admission import Facts
 from arbora.fleet.declared_addresses import (
+    LOST_FIELDS,
     REFERENCE_HINT,
     declares,
     undeclared_inputs,
@@ -139,6 +147,14 @@ _AUTH_CHECKS: Mapping[str, Callable[[DeclaredAuth], None]] = MappingProxyType(
 )
 
 
+def _login_of(auth: DeclaredAuth) -> dict[str, Any]:
+    if auth.kind == "oauth":
+        return {"oauth_provider": dict(auth.oauth_provider or {})}
+    if auth.kind == "header" and auth.header and auth.secret_ref:
+        return {"headers": {auth.header: auth.secret_ref}}
+    return {}
+
+
 class ServerRegistration(_Closed):
     """One server as the engine records it."""
 
@@ -163,6 +179,9 @@ class ServerRegistration(_Closed):
     effects: dict[str, str] = Field(default_factory=dict)
     #: Approved definition digests by item key (``tool:<name>``).
     approved: dict[str, str] = Field(default_factory=dict)
+    #: The definitions that an administrator confirmed for everybody, of a server that
+    #: tells its tools only to one person at a time (ARBORA-IDENTITY-R059.8).
+    definitions: tuple[dict[str, Any], ...] = ()
     #: The external tools an operator allows in unattended runs.
     unattended: tuple[str, ...] = ()
     desired: Desired = "enabled"
@@ -198,6 +217,12 @@ class ServerRegistration(_Closed):
     proof_failed: str = Field(default="", max_length=128)
     #: The person who connected this server. A record from before names nobody.
     connected_by: str = Field(default="", max_length=512)
+    #: The connection fields that the fleet file named when the record was written, so a
+    #: start without that entry does not run the server without them (R101.60).
+    settings: tuple[str, ...] = ()
+    #: Their values. Only the fleet file gives them: no record holds them, and no request
+    #: can name them.
+    _connection: dict[str, Any] | None = PrivateAttr(default=None)
 
     @field_validator("readers")
     @classmethod
@@ -238,9 +263,27 @@ class ServerRegistration(_Closed):
         """Whether arbora connects to the server at all, also to check its release."""
         return self.desired == "enabled"
 
+    def with_connection(self, given: Mapping[str, Any]) -> ServerRegistration:
+        """The same server with the connection fields of its entry in the fleet file."""
+        found = self.model_copy(update={"settings": tuple(sorted(given))})
+        found._connection = dict(given)
+        return found
+
+    def connected_as(self, named: ServerRegistration) -> ServerRegistration:
+        """The same server with what the fleet file says about its connection now."""
+        found = self.model_copy()
+        found._connection = named._connection
+        return found
+
+    def _connection_fields(self) -> dict[str, Any]:
+        """What the fleet file gives the connection, or the names of what is lost."""
+        if self._connection is not None:
+            return self._connection
+        return {LOST_FIELDS: list(self.settings)} if self.settings else {}
+
     def child_config(self) -> dict[str, Any]:
         """The declaration the child transport opens; it holds no secret value."""
-        cfg: dict[str, Any] = {"name": self.name}
+        cfg: dict[str, Any] = {**self._connection_fields(), "name": self.name}
         if self.transport == "stdio":
             cfg["command"] = self.command
             cfg["args"] = list(self.args)
@@ -252,10 +295,7 @@ class ServerRegistration(_Closed):
             if self.allowed_private_hosts:
                 cfg["allowed_private_hosts"] = list(self.allowed_private_hosts)
             cfg |= _named_keys(self)
-            if self.auth.kind == "header" and self.auth.header and self.auth.secret_ref:
-                cfg["headers"] = {self.auth.header: self.auth.secret_ref}
-            if self.auth.kind == "oauth":
-                cfg["oauth_provider"] = dict(self.auth.oauth_provider or {})
+            cfg |= _login_of(self.auth)
         if not self.wanted:
             cfg["disabled"] = True
         return cfg
@@ -268,7 +308,8 @@ class ServerRegistration(_Closed):
             self.command,
             self.args,
             tuple(sorted(self.env.items())),
-            self.auth.model_dump_json(),
+            # The record holds sorted names, the fleet file those of its author.
+            json.dumps(self.auth.model_dump(mode="json"), sort_keys=True),
             self.allowed_private_hosts,
             self.listener_key_ref,
             self.voucher_key_ref,
@@ -365,6 +406,8 @@ class ServerRegistryView:
         self.listener_keys: dict[str, str] = {}
         #: Why the release of a server can not be recorded, in words (ARBORA-HOST-R037.7).
         self.record_refused: dict[str, str] = {}
+        #: The pending servers that answered nothing without a sign-in (R101.61).
+        self.asks_for_a_sign_in: set[str] = set()
         #: The digest of each refused key, to notice when it was replaced.
         self.refused_keys: dict[str, bytes] = {}
         #: The tools that a connector says it does not serve, and why (R101.50).
@@ -405,6 +448,7 @@ class ServerRegistryView:
     def put(self, registration: ServerRegistration) -> None:
         """Take a new record; its server may be tried again with its key."""
         self.listener_keys.pop(registration.name, None)
+        self.asks_for_a_sign_in.discard(registration.name)
         self.withheld.pop(registration.name, None)
         self.record_refused.pop(registration.name, None)
         with self._lock:
@@ -624,7 +668,12 @@ class ServerRegistry:
             current.kind == "external"
         ):
             candidate = candidate.model_copy(
-                update={"kind": "pending", "approved": {}, "effects": {}}
+                update={
+                    "kind": "pending",
+                    "approved": {},
+                    "effects": {},
+                    "definitions": (),
+                }
             )
         nxt = candidate.model_copy(
             update={"revision": current.revision + 1, "origin": "operator"}
@@ -677,6 +726,7 @@ class ServerRegistry:
         effects: Mapping[str, str],
         unattended: tuple[str, ...],
         actor: str,
+        definitions: tuple[dict[str, Any], ...] = (),
     ) -> ServerRegistration:
         """Record the operator's approval of one server as external.
 
@@ -691,6 +741,7 @@ class ServerRegistry:
                 "kind": "external",
                 "approved": dict(approved),
                 "effects": dict(effects),
+                "definitions": definitions,
                 "unattended": unattended,
                 "approved_by": actor,
                 "origin": "operator",
@@ -707,6 +758,7 @@ class ServerRegistry:
         approved: Mapping[str, str],
         effects: Mapping[str, str],
         actor: str,
+        definitions: tuple[dict[str, Any], ...] = (),
     ) -> ServerRegistration:
         """Record the tools and effects a person confirmed for a connector without a pack."""
         current = self._require(name)
@@ -716,6 +768,7 @@ class ServerRegistry:
             update={
                 "approved": dict(approved),
                 "effects": dict(effects),
+                "definitions": definitions,
                 "approved_by": actor,
                 "origin": "operator",
                 "revision": current.revision + 1,
@@ -1030,8 +1083,27 @@ def _entry_args(entry: Mapping[str, Any], stdio: bool) -> tuple[str, ...]:
 
 
 def _entry_auth(entry: Mapping[str, Any]) -> DeclaredAuth:
+    """The provider where people connect an account, else the one header of the entry."""
+    provider, headers = entry.get("oauth_provider"), entry.get("headers")
+    if not provider:
+        return _entry_header(headers or {})
+    if headers:
+        raise ValueError(
+            "a server takes a header or an account of the person, not both"
+        )
+    return DeclaredAuth(kind="oauth", oauth_provider=_usable_provider(provider))
+
+
+def _usable_provider(provider: Any) -> Any:
+    """``provider`` as it was written; only its form is judged here."""
+    from arbora.fleet.remote_oauth_tokens import ProviderDescriptor
+
+    ProviderDescriptor.model_validate(provider)
+    return provider
+
+
+def _entry_header(headers: Any) -> DeclaredAuth:
     """A header whose value is already a secret reference is declared; any other header is not."""
-    headers = entry.get("headers") or {}
     if not (isinstance(headers, Mapping) and len(headers) == 1):
         return DeclaredAuth()
     header, value = next(iter(headers.items()))

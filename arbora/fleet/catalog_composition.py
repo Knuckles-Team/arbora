@@ -19,8 +19,9 @@ from types import SimpleNamespace
 from typing import Any, Protocol, cast
 
 from arbora.api.domain.fleet.ranking import FLOOR_ONLY
+from arbora.fleet.admitted_lists import with_admitted_lists
 from arbora.fleet.catalog_items import CatalogItem, FleetCatalog
-from arbora.fleet.catalog_sources import CombinedFleetSource, SdkRead
+from arbora.fleet.catalog_sources import CombinedFleetSource, SdkRead, tools_told_to_one
 from arbora.fleet.configured_fleet import learn_registration
 from arbora.fleet.engine_standing import EngineStanding, Part, Standing
 from arbora.fleet.evidence_first import wait_for_proofs
@@ -38,9 +39,11 @@ from arbora.fleet.multiplexer_ops import (
     UnadmittedServers,
 )
 from arbora.fleet.not_ready import note_answer
+from arbora.fleet.person_questions import SIGN_IN, Told
 from arbora.fleet.pin_store import PinStore
 from arbora.fleet.release_proof import (
     forget_answer,
+    has_pack,
     has_told_its_lists,
     is_replaced,
     known_facts,
@@ -106,7 +109,7 @@ async def _cached_protocol(mux: CachedProbe) -> Mapping[str, Mapping[str, Any]]:
     # probe is served all the same (ARBORA-FLEET-R101.10).
     registered = {*mux.status_snapshot().get("children", {}), *serving_names()}
     # A copy: the thread that merges the catalog drops the answers of a changed server.
-    held = dict(mux._probe_cache)
+    held = with_admitted_lists(dict(mux._probe_cache))
     return dict(filter(lambda entry: entry[0] in registered, held.items()))
 
 
@@ -137,6 +140,14 @@ def _summary(info: Mapping[str, Any] | None) -> dict[str, Any]:
         "error": info.get("error"),
         "probed_at": info.get("probed_at"),
     }
+
+
+def _account_missing(told: Told) -> dict[str, Any]:
+    """The code and the sentence for the person whose account the server wants."""
+    if told.sign_in is None:
+        return {}
+    code, sentence = told.sign_in
+    return {"error": sentence, SIGN_IN: code}
 
 
 def _asks_as_the_person(mux: Any, server: str) -> bool:
@@ -295,7 +306,8 @@ class ProbePrimer:
             told = await self._mux.probe.outcome_for_the_caller(server, force=True)
             if told is None:
                 return _summary(None)
-            return {"tools": told.tools, "error": told.error}
+            row = {"tools": told.tools, "error": told.error, **told.open}
+            return row | _account_missing(told)
         async with self._lock(server):
             return _summary(await self._refreshed_now(server))
 
@@ -306,8 +318,22 @@ def _named(servers: Iterable[str]) -> list[str]:
 
 
 def own_effects_of(mux: Any) -> dict[str, Any]:
-    asks = getattr(getattr(mux, "probe", None), "effects_for_the_caller", None)
-    return {} if asks is None else {"own_effects": asks}
+    probe = getattr(mux, "probe", None)
+    asks = getattr(probe, "effects_for_the_caller", None)
+    if asks is None:
+        return {}
+    return {"own_effects": asks, "own_items": partial(_own_items, mux)}
+
+
+async def _own_items(mux: Any, server: str) -> Mapping[str, CatalogItem] | None:
+    """What a server without a pack tells the caller alone; it is asked now.
+
+    Nothing of it is kept, and nobody else sees it (ARBORA-FLEET-R021.5). ``None`` for a
+    server that tells everybody the same: then the shared catalog counts.
+    """
+    if not _asks_as_the_person(mux, server) or has_pack(server):
+        return None
+    return tools_told_to_one(server, await mux.probe.probe_server(server))
 
 
 def probe_primer(

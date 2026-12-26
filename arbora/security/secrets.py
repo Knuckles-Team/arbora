@@ -104,6 +104,12 @@ class SecretsConfig(BaseModel):
 # ---------------------------------------------------------------------------
 
 
+class SecretStoreUnanswered(RuntimeError):
+    """The secret store did not answer, which is not the same as an empty place."""
+
+    code = "PERSISTENCE_FAILED"
+
+
 class SecretsBackend(abc.ABC):
     """Abstract base class for secrets storage backends."""
 
@@ -139,25 +145,35 @@ class SecretsBackend(abc.ABC):
         self.set(key, value, **metadata)
         return True
 
+    @abc.abstractmethod
     def compare_and_set(
-        self, key: str, expected: str, value: str, **metadata: Any
+        self, key: str, expected: str | None, value: str, **metadata: Any
     ) -> bool:
         """Replace ``key``'s value only when it currently equals ``expected``.
 
-        Returns ``True`` on a successful conditional replace. This default is a
-        best-effort, non-atomic read-check-write; the durable engine backend
-        overrides it with an atomic compare-and-set so a versioned rotation is
-        race-safe. Used by signing-key rotation (new active version, old -> grace).
+        The store itself decides between two writers, so exactly one of them wins.
+        ``None`` stands for a key without a value, also one whose last value was deleted.
         """
-        if self.get(key) != expected:
-            return False
-        self.set(key, value, **metadata)
-        return True
+
+    def look(self, key: str) -> str | None:
+        """The value, or ``None`` when there surely is none.
+
+        Raises:
+            SecretStoreUnanswered: the store did not say.
+        """
+        return self.get(key)
 
 
 # ---------------------------------------------------------------------------
 # Engine-backed Backend (the durable default)
 # ---------------------------------------------------------------------------
+
+
+def _deleted_version(nothing: Any) -> int:
+    """The version that was deleted by hand; 0 when the vault knows no such key."""
+    said = getattr(nothing, "json", None) or {}
+    metadata = (said.get("data") or {}).get("metadata") or {}
+    return int(metadata.get("version") or 0)
 
 
 class VaultBackend(SecretsBackend):
@@ -453,7 +469,42 @@ class VaultBackend(SecretsBackend):
         """
         return self._create(self._full_path(key), {"value": value, **metadata})
 
-    def _create(self, path: str, secret: dict[str, Any]) -> bool:
+    def _version_of(self, key: str) -> tuple[str | None, int]:
+        """The value and the version that holds it; version 0 for a new key.
+
+        A value that somebody deleted by hand is none, but its version still counts for
+        the next write.
+
+        Raises:
+            SecretStoreUnanswered: the vault did not say whether there is one.
+        """
+        from hvac.exceptions import InvalidPath
+
+        self._ensure_authenticated()
+        try:
+            answer = self._client.secrets.kv.v2.read_secret_version(
+                path=self._full_path(key), mount_point=self._mount
+            )
+        except InvalidPath as nothing:
+            return None, _deleted_version(nothing)
+        except Exception as error:
+            raise SecretStoreUnanswered("the secret store did not answer") from error
+        held = answer["data"]
+        return held["data"].get("value"), int(held["metadata"]["version"])
+
+    def look(self, key: str) -> str | None:
+        return self._version_of(key)[0]
+
+    def compare_and_set(
+        self, key: str, expected: str | None, value: str, **metadata: Any
+    ) -> bool:
+        """The vault takes the write only on the version that held ``expected``."""
+        found, version = self._version_of(key)
+        if found != expected:
+            return False
+        return self._create(self._full_path(key), {"value": value, **metadata}, version)
+
+    def _create(self, path: str, secret: dict[str, Any], version: int = 0) -> bool:
         from hvac.exceptions import InvalidRequest, VaultError
 
         self._ensure_authenticated()
@@ -461,7 +512,7 @@ class VaultBackend(SecretsBackend):
             self._client.secrets.kv.v2.create_or_update_secret(
                 path=path,
                 secret=secret,
-                cas=0,
+                cas=version,
                 mount_point=self._mount,
             )
         except VaultError as error:
@@ -555,14 +606,17 @@ class SecretsClient:
         return self._backend.set_if_absent(key, value, **metadata)
 
     def compare_and_set(
-        self, key: str, expected: str, value: str, **metadata: Any
+        self, key: str, expected: str | None, value: str, **metadata: Any
     ) -> bool:
         """Conditionally replace ``key`` only if it currently equals ``expected``.
 
-        Atomic on the engine backend; the substrate for versioned signing-key
-        rotation. ``False`` means the stored value moved — re-read with :meth:`get`.
+        ``False`` means the stored value moved: read it again with :meth:`look`.
         """
         return self._backend.compare_and_set(key, expected, value, **metadata)
+
+    def look(self, key: str) -> str | None:
+        """The value, ``None`` when there surely is none; raises when nobody can say."""
+        return self._backend.look(key)
 
     def delete(self, key: str) -> bool:
         """Delete a secret."""

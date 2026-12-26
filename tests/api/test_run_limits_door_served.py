@@ -116,7 +116,7 @@ async def test_a_call_past_the_door_is_refused_in_a_run_with_limits() -> None:
         return []
 
     toolset = SimpleNamespace(client=SimpleNamespace(list_tools=list_tools))
-    judge = SimpleNamespace(require=lambda *_call: None)
+    judge: Any = SimpleNamespace(require=lambda *_call: None)
     asked = _asked_calls(toolset, judge)
     with bind_run_limits(RunLimits(frozenset({FIND}))):
         with pytest.raises(RunLimitExceeded, match="outside of arbora's door"):

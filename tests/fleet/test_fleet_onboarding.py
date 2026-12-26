@@ -304,6 +304,24 @@ def test_endpoints_keep_only_enabled_streamable_http_servers() -> None:
     )
 
 
+@pytest.mark.spec("ARBORA-IDENTITY-R059")
+def test_a_server_that_only_a_person_can_read_fails_no_deployment() -> None:
+    """Arbora has no account there, so its command can not read the pack."""
+    from arbora.deployment.production_ops import _of_people
+
+    theirs = {"url": "http://n/mcp", "oauth_provider": {"provider_id": "n"}}
+    servers = {"notes": theirs, "mail": {"url": "http://m/mcp"}}
+    endpoints = fleet_endpoints(json.dumps({"mcpServers": servers}).encode())
+    assert {item.name: item.of_a_person for item in endpoints} == {
+        "notes": True,
+        "mail": False,
+    }
+    assert _of_people({"notes": "MCPError", "mail": "MCPError"}, endpoints) == {
+        "failed": {"mail": "MCPError"},
+        "read_only_by_a_person": {"notes": "MCPError"},
+    }
+
+
 def test_configured_fleet_reads_the_active_arbora_directory(
     tmp_path, monkeypatch
 ) -> None:

@@ -163,6 +163,7 @@ SENDERS = {
     "fleet/connector_read.py::read_connector": "a job; the gateway refuses all but a read",
     "api/ops/development_effects.py::_sent": "unpacked for FleetCaller.call, so fleet.call checks it",
     "mcp_server/fleet_composition.py::LateFleetGateway.call": "the gateway itself, bound late",
+    "fleet/child_send.py::send_to_child": "the last line, asks the switches; its users are listed",
     "fleet/child_mounts.py::ChildMounts.__init__": "the transport under the gateway",
     "fleet/child_mounts.py::ChildMounts._call_shared": "the transport under the gateway",
     "fleet/child_resilience.py::ChildRuntime._send_tool.invoke": "the transport under the gateway",
@@ -202,7 +203,8 @@ SENDERS = {
 }
 
 #: What hands a call to a tool. ``call_fleet_tool`` counts when it is the one of
-#: ``arbora.fleet_tool_call``, which opens an own connection beside the gateway.
+#: ``arbora.fleet_tool_call``, which opens an own connection beside the gateway, and
+#: ``send_to_child`` wherever it comes from ``arbora.fleet.child_send``.
 _TRANSPORT = frozenset(
     {
         "delegate_server_tool",
@@ -217,6 +219,7 @@ _TRANSPORT = frozenset(
     }
 )
 _DIRECT = "arbora.fleet_tool_call"
+_SENDING = {_DIRECT: "call_fleet_tool", "arbora.fleet.child_send": "send_to_child"}
 
 
 def _direct_names(tree: ast.Module) -> set[str]:
@@ -224,9 +227,9 @@ def _direct_names(tree: ast.Module) -> set[str]:
     return {
         alias.asname or alias.name
         for node in ast.walk(tree)
-        if isinstance(node, ast.ImportFrom) and node.module == _DIRECT
+        if isinstance(node, ast.ImportFrom)
         for alias in node.names
-        if alias.name == "call_fleet_tool"
+        if alias.name == _SENDING.get(str(node.module))
     }
 
 
@@ -276,11 +279,17 @@ def _found_in(text: str) -> set[str]:
         "getattr(client, 'call_tool')(tool, {})",
         "call_fleet_tool(tool=tool, server=server, read_only=True)",
         "other(tool=tool, server=server, read_only=True)",
+        "send_to_child(client, tool, {}, serves)",
+        "partial(sending, client, tool)",
     ],
 )
 def test_every_form_of_a_request_is_seen(line: str) -> None:
     names = "call_fleet_tool, call_fleet_tool as other"
-    text = f"from {_DIRECT} import {names}\nclass A:\n  def b(self):\n    {line}\n"
+    sender = (
+        "from arbora.fleet.child_send import send_to_child, send_to_child as sending"
+    )
+    text = f"from {_DIRECT} import {names}\n{sender}\n"
+    text += f"class A:\n  def b(self):\n    {line}\n"
     assert _found_in(text) == {"A.b"}
 
 

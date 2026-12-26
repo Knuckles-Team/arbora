@@ -24,6 +24,7 @@ from typing import Any
 from scion_sdk.runner.errors import ReleaseVerificationError
 
 from arbora.api.domain.fleet.admission_models import canonical_digest
+from arbora.fleet.declared_addresses import same_place
 from arbora.fleet.server_registry import ServerRegistration, registry_view
 
 __all__ = [
@@ -40,6 +41,7 @@ __all__ = [
     "mark_description",
     "mark_result",
     "policy_for",
+    "policy_for_launch",
     "policy_for_url",
     "refuse_connector_claim",
     "call_needs_approval",
@@ -77,11 +79,13 @@ class ConnectionPolicy:
 
     server_class: ServerClass
     registration: ServerRegistration | None = None
+    #: Whether the target is spelled as its registration; else it gets no credential.
+    as_registered: bool = True
 
     @property
     def sends_arbora_credentials(self) -> bool:
         """Only a connector that is switched on receives an arbora credential."""
-        return self._switched_on(ServerClass.CONNECTOR)
+        return all((self.as_registered, self._switched_on(ServerClass.CONNECTOR)))
 
     @property
     def callable(self) -> bool:
@@ -116,18 +120,44 @@ def policy_for_url(url: str) -> ConnectionPolicy:
 
     A URL carries the service credential only when the registry holds that URL
     as a connector; a URL the registry does not hold is pending. arbora's own
-    door is no exception: a run calls it as itself, never as the service.
+    door is no exception: a run calls it as itself, never as the service. Another
+    spelling of a registered address names the same server with the same rules, and gets
+    no credential. One that fits several servers is not callable.
     """
     view = registry_view()
     if view is None:
         return ConnectionPolicy(ServerClass.CONNECTOR)
     if not view.loaded:
         return ConnectionPolicy(ServerClass.PENDING)
+    return _policy_at(url, [item for item in view.snapshot() if item.url])
+
+
+def _policy_at(url: str, known: list[ServerRegistration]) -> ConnectionPolicy:
+    """The class of the one registration at this address, by its text or by its place."""
     wanted = str(url).rstrip("/")
-    for registration in view.snapshot():
-        if registration.url and registration.url.rstrip("/") == wanted:
-            return ConnectionPolicy(ServerClass(registration.kind), registration)
-    return ConnectionPolicy(ServerClass.PENDING)
+    exact = [item for item in known if item.url.rstrip("/") == wanted]
+    if exact:
+        return ConnectionPolicy(ServerClass(exact[0].kind), exact[0])
+    return _spelled_otherwise([item for item in known if same_place(url, item.url)])
+
+
+def _spelled_otherwise(found: list[ServerRegistration]) -> ConnectionPolicy:
+    """The class of a server that was found, but not by the text of its registration."""
+    if not found:
+        return ConnectionPolicy(ServerClass.PENDING)
+    kind = ServerClass(found[0].kind) if len(found) == 1 else ServerClass.PENDING
+    return ConnectionPolicy(kind, found[0], as_registered=False)
+
+
+def policy_for_launch(command: str, args: Iterable[Any]) -> ConnectionPolicy:
+    """The class of the server that a command starts; one nobody registered may start."""
+    view = registry_view()
+    launched = (command, tuple(map(str, args)))
+    held = view.snapshot() if view is not None and view.loaded else ()
+    found = [r for r in held if r.command and (r.command, tuple(r.args)) == launched]
+    if not found:
+        return ConnectionPolicy(ServerClass.CONNECTOR)
+    return _spelled_otherwise(found)
 
 
 def refuse_connector_claim(

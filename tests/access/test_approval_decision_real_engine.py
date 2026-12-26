@@ -344,34 +344,30 @@ async def _bypass(stack: dict[str, Any], _patch: pytest.MonkeyPatch) -> None:
     runtime = Runtime(stack)
     await _prepare(runtime, stack["signer_key"])
     await _make_an_approver(runtime)
+    scopes = ("work:read", "work:write")
+    async with runtime.as_principal(PROCESS_SUBJECT, *scopes) as client:
+
+        async def process() -> Any:
+            return client
+
+        claims = runtime.claims(PROCESS_SUBJECT, scopes)
+        await _approved_by_bypass(runtime, OpenCalls(process, lambda: claims))
+
+
+async def _approved_by_bypass(runtime: Runtime, open_calls: OpenCalls) -> None:
     authority = _authority_of(runtime)
     until = int(time.time() * 1000) + 600_000
     switch: list[Any] = [Bypass(TENANT, "usr:bootstrap", ("editor",), 1, until)]
     bypass = BypassApprovals(Path("/"), authority, read=lambda *_: switch[0])
     grants = ExpectedGrants(ProcessKeyValues(runtime, TENANT_GRAPH, TENANT).send)
-    scopes = ("work_item:read", "kg:read")
-    async with runtime.as_principal(PROCESS_SUBJECT, *scopes) as journal:
-
-        async def client() -> Any:
-            return journal
-
-        store = EgPlanStore(
-            SimpleNamespace(control_leases=_ProcessLeases(runtime)),
-            lease_kind="arbora.plan",
-            authority=authority,
-            expected=lambda _tenant: grants,
-            bypass=bypass,
-            open_calls=OpenCalls(
-                client, lambda: runtime.claims(PROCESS_SUBJECT, scopes)
-            ),
-        )
-        await _approves_by_itself(runtime, store, bypass, switch)
-
-
-async def _approves_by_itself(
-    runtime: Runtime, store: EgPlanStore, bypass: BypassApprovals, switch: list[Any]
-) -> None:
-    until = switch[0].until_ms
+    store = EgPlanStore(
+        SimpleNamespace(control_leases=_ProcessLeases(runtime)),
+        lease_kind="arbora.plan",
+        authority=authority,
+        expected=lambda _tenant: grants,
+        bypass=bypass,
+        open_calls=open_calls,
+    )
     gate = GateResolution("production_qa", ("operator",), 600_000, "engine")
     binding = PlanBinding(
         "host.remove", "d" * 64, OWNER, TENANT, "r", "g", "destructive", "plan", "human"

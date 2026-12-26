@@ -9,7 +9,7 @@ No live engine or services: the aggregator and daemon are replaced by fakes.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from types import SimpleNamespace
 from typing import Any
 
@@ -61,9 +61,6 @@ class _UnservedPort:
 
     def mount_rest_routes(self, app: Any, *, prefix: str) -> None:
         raise AssertionError("this fake mounts no routes")
-
-    def remote_oauth_grant_bindings(self, actor: Any) -> Sequence[Any]:
-        raise AssertionError("this fake holds no grant bindings")
 
 
 class _ServedApplication(_UnservedPort):

@@ -111,7 +111,7 @@ class _Onboarding(FleetOnboarding):
         terms: Any = None,
     ) -> str:
         self.events.append("import")
-        return ""
+        return "7" * 64
 
 
 class _Stack:

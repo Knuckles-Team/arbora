@@ -2,11 +2,8 @@
 
 CONCEPT:MERISTEM-ECO.mcp.profile-differences-from-client — Fleet-Scale MCP Multiplexer Hardening.
 
-The multiplexer aggregates ~50 child MCP servers behind one endpoint. Before
-this module, every child was a single shared ``ClientSession`` with no
-concurrency control: one slow or wedged child head-of-line blocked every
-caller, and a crashed child hard-failed all of its tools until the whole
-multiplexer was restarted.
+The multiplexer aggregates many child MCP servers behind one endpoint. One slow
+child must not block every caller, and one that crashed must come back alone.
 
 :class:`ChildRuntime` wraps each child with the per-server hardening layer:
 
@@ -44,9 +41,7 @@ is absent — the multiplexer runs standalone, so this stays import-light:
 ``..._mcp_child_breaker_state{server}``, ``..._mcp_child_restarts_total{server}``,
 ``..._mcp_child_queue_depth{server}``.
 
-Tenant note: all callers still share each child's credentials (the child
-process owns ONE identity). Per-caller credential injection is a deployment
-follow-up, not handled here.
+All callers of one child share its one identity here.
 """
 
 from __future__ import annotations
@@ -62,6 +57,7 @@ import time
 from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from functools import partial
 from types import MappingProxyType
 from typing import Any
 
@@ -79,6 +75,7 @@ from arbora.fleet.child_machines import (
     breaker_transition,
     child_transition,
 )
+from arbora.fleet.child_send import send_to_child
 from arbora.fleet.protocol_compat import mcp_protocol_error
 from arbora.observability.gateway_metrics import (
     MCP_CHILD_BREAKER_STATE,
@@ -1297,6 +1294,9 @@ class ChildRuntime:
         probe_claimed: bool,
     ) -> Any:
         """Retain the slot through preflight, dispatch and detached completion."""
+        from arbora.fleet.admitted_lists import serves_tool
+
+        serves = partial(serves_tool, self.cfg)
         self._in_flight += 1
         preflight_abandoned = False
         owner = asyncio.current_task()
@@ -1316,7 +1316,7 @@ class ChildRuntime:
             # ARBORA-FLEET-R015.2: a plan-confirmed destructive call arms this
             # session to answer the connector's confirmation request.
             async with self._confirmations.armed(session, self.name, original_name):
-                return await session.call_tool(original_name, arguments)
+                return await send_to_child(session, original_name, arguments, serves)
 
         inner = asyncio.ensure_future(invoke())
         inner.add_done_callback(self._finish_call)

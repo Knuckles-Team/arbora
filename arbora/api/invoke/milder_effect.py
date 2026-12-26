@@ -33,8 +33,9 @@ _ORDER = tuple(_CONFIRMS)
 #: that no longer has it, and never the other way round.
 _STRICTER = ("only_a_person", "pays")
 #: What the proof of a release settles. Until it is there no secret argument can be read,
-#: which hides more than the declaration does. Nothing else may differ.
-_OF_THE_PROOF = ("release", "secret_arguments")
+#: which hides more than the declaration does, and nothing is called an identifier.
+#: Nothing else may differ.
+_OF_THE_PROOF = ("release", "secret_arguments", "plain_arguments")
 
 _logger = logging.getLogger(__name__)
 

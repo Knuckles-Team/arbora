@@ -67,6 +67,8 @@ class FleetCallDecision:
     release: str = ""
     #: The argument paths the tool declares as secret; ``None`` when none could be read.
     secret_arguments: frozenset[str] | None = None
+    #: The argument paths that the accepted pack calls identifiers and no secrets.
+    plain_arguments: frozenset[str] = frozenset()
     #: The argument values that the tool's input schema fixes.
     fixed_values: frozenset[tuple[str, str]] = frozenset()
     #: The tool takes a ``confirm`` argument, which arbora sets under a used plan.
@@ -198,7 +200,6 @@ EXTERNAL_EFFECT_OPERATIONS: tuple[str, ...] = (
     "ontology.object_views.put",
     "ontology.objects.edit",
     "ontology.objects.revert",
-    "resources.spawn",
     "roles.instances.create",
     "roles.instances.retire",
     "roles.instances.update",

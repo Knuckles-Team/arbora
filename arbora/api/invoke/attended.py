@@ -26,6 +26,7 @@ from arbora.security.operation_result import OpError
 __all__ = [
     "DECISION_OPERATION",
     "attended_refusal",
+    "approval_factor",
     "own_factor",
     "person_asked",
     "person_confirms",
@@ -35,6 +36,8 @@ __all__ = [
 
 #: The approval check judges the client of a decision itself; a denial needs none.
 DECISION_OPERATION = "approvals.decide"
+#: It tells the person whether they could decide now, so it has to see the same way.
+_SHOWS_DECISION = "approvals.get"
 #: Operations whose caller gets a connector's answer directly, or no value of it at all:
 #: ``secrets.sync`` copies between stores and answers with names only.
 _DIRECT = frozenset({CALLED_TOOL_OPERATION, "secrets.sync"})
@@ -62,7 +65,8 @@ _LOCAL_PAGE = MappingProxyType(
 
 
 def _is_personal(op_id: str, params: Any) -> bool:
-    return op_id == DECISION_OPERATION or is_personal(op_id, params)
+    named = op_id in {DECISION_OPERATION, _SHOWS_DECISION}
+    return named or is_personal(op_id, params)
 
 
 def _is_direct(op_id: str, caller: Any) -> bool:
@@ -115,6 +119,21 @@ def own_factor(caller: Any) -> int | None:
     """When the person confirmed this plan or entered a second factor, in their own request."""
     given = getattr(caller, "confirmation", None)
     return _session_factor(caller) if given is None else int(given.at_ms)
+
+
+def approval_factor(caller: Any, approval_id: str, *, money: bool) -> int | None:
+    """The same for a decision about ``approval_id`` (ARBORA-OPS-R918.12.3).
+
+    A sign-in for one approval counts for no other one, and one for a held plan for none.
+    For ``money`` it counts only when the provider proved a second factor
+    (ARBORA-OPS-R918.12.4).
+    """
+    given = getattr(caller, "confirmation", None)
+    if given is None:
+        return _session_factor(caller)
+    strong = given.second_factor or not money
+    counts = given.approval_id == approval_id and strong
+    return int(given.at_ms) if counts else _session_factor(caller)
 
 
 def _session_factor(caller: Any) -> int | None:

@@ -29,7 +29,7 @@ from arbora.access.approval_leases import ACTION_APPROVAL_KIND
 from arbora.access.asking_run import RUN_ENDED, RUN_UNFINISHED, run_did_not_finish
 from arbora.access.bypass_approvals import BypassApprovals
 from arbora.api.invoke.approval_rules import OPERATOR_ROLE
-from arbora.api.invoke.attended import own_factor
+from arbora.api.invoke.attended import approval_factor
 from arbora.api.invoke.gate_class import (
     MAX_EXPIRY_MS,
     GateReader,
@@ -111,6 +111,49 @@ def approvals_of(context: Any) -> Approvals:
             },
         )
     return bound
+
+
+#: What a sign-in for the one approval changes; every other reason stays.
+_SIGN_IN_HELPS = frozenset({"second_factor_too_old", "approval_client_unknown"})
+
+
+#: Why a sign-in can not open a payment, and what to do about it.
+_NO_FACTOR = (
+    "second_factor_not_set_up",
+    "set up a second factor at your sign-in provider and name it in ARBORA_CONFIRM_ACR "
+    "or ARBORA_CONFIRM_AMR",
+)
+
+
+def _sign_in_proves_a_factor() -> bool:
+    """Whether the installation names what a second factor is (ARBORA-OPS-R918.12.4)."""
+    from arbora.identity.plan_sign_in import required
+
+    return bool(required().demands)
+
+
+def _next_for(
+    refusal: ApprovalRefusal, lease: Mapping[str, Any], caller: Any, request: Request
+) -> ApprovalRefusal:
+    """``refusal`` with the page where the person can go on (ARBORA-OPS-R918.12.3).
+
+    A session of arbora's own sign-in has a second factor already.
+    """
+    helps = refusal.reason in _SIGN_IN_HELPS and caller.credential_kind == "bearer"
+    if not helps:
+        return refusal
+    if request.gate.money and not _sign_in_proves_a_factor():
+        return ApprovalRefusal(refusal.code, *_NO_FACTOR)
+    return refusal.at_page(f"/console/approve/{lease.get('lease_id')}")
+
+
+def _factor_of(caller: Any, lease: Mapping[str, Any], request: Request) -> int | None:
+    """When the person proved it is them."""
+    money = request.gate.money
+    found = approval_factor(caller, str(lease.get("lease_id")), money=money)
+    by_page = getattr(caller, "confirmation", None) is not None
+    weak = money and by_page and not _sign_in_proves_a_factor()
+    return None if weak else found
 
 
 def refused(refusal: ApprovalRefusal, **details: Any) -> OperationRefused:
@@ -457,7 +500,7 @@ class Approvals:
                 way=Way(
                     client=caller.client,
                     here=_known_here(caller),
-                    mfa_at_ms=own_factor(caller),
+                    mfa_at_ms=_factor_of(caller, lease, request),
                 ),
                 now_ms=self._clock_ms(),
             )
@@ -466,7 +509,7 @@ class Approvals:
                 refusal.code == "APPROVAL_REQUIRED"
                 and request.proposer == caller.principal
             ):
-                raise ApprovalRefusal(
+                refusal = ApprovalRefusal(
                     "SELF_APPROVAL", refusal.reason, refusal.next_step
-                ) from refusal
-            raise
+                )
+            raise _next_for(refusal, lease, caller, request) from None

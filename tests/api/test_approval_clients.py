@@ -134,6 +134,8 @@ def test_what_an_agent_run_asks_for_never_carries_the_client_of_the_page() -> No
     [
         ("approvals.decide", False, "page"),
         (TOGGLE, False, "page"),
+        # It tells the person whether they could decide.
+        ("approvals.get", False, "page"),
         # Nothing that calls another operation passes the client on.
         ("approvals.decide", True, ""),
         ("commands.execute", False, ""),

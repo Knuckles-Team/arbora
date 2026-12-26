@@ -568,24 +568,6 @@ tasks:
     op: quality.scores
     params_match: {}
   budget: 3
-- id: resources-list
-  area: records
-  family: resources.list
-  prompt: 'List resources. For example: list resources.'
-  expect:
-    kind: op_call
-    op: resources.list
-    params_match: {}
-  budget: 3
-- id: resources-spawn
-  area: records
-  family: resources.spawn
-  prompt: 'Spawn a resource. For example: spawn a resource.'
-  expect:
-    kind: op_call
-    op: resources.spawn
-    params_match: {}
-  budget: 4
 - id: roles-instances
   area: records
   family: roles.instances

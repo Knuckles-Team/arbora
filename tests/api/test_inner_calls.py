@@ -124,6 +124,8 @@ class _Host:
         #: What the gateway says of the called tool while the bypass is on.
         self.only_a_person = False
         self.pays = False
+        self.secret_arguments: frozenset[str] | None = None
+        self.plain_arguments: frozenset[str] = frozenset()
         self.asker: dict[str, Any] = {}
 
         async def reader(name: str, _tenant: str) -> Any:
@@ -144,6 +146,8 @@ class _Host:
                 only_a_person=self.only_a_person,
                 pays=self.pays,
                 definition=self.definition,
+                secret_arguments=self.secret_arguments,
+                plain_arguments=self.plain_arguments,
             )
 
         wanted = {"fleet.call", "agents.library.delete", *INNER_CALLS}

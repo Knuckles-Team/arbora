@@ -456,6 +456,16 @@ State: READY FOR IMPLEMENTATION. Check a task only with an exact commit and test
   - Files: `arbora/fleet_tool_call.py`, `arbora/api/domain/mcp_server/backing/context_helpers.py`, `arbora/messaging/service.py`, new: `tests/security/test_caller_in_threads.py`.
   - Accept: `pytest tests/security/test_caller_in_threads.py -q`.
 - [ ] T209 [US1] ARBORA-IDENTITY-R053.1 Remove the fallback to the process session.
+- [x] T9601 [US1] ARBORA-IDENTITY-R059.1 One sign-in at a provider is one state machine. Bound to tests/fleet/test_connect_machine.py. Size: S, 1 PR, 3 hours.
+- [x] T9602 [US1] ARBORA-IDENTITY-R059.2 Arbora serves the way back itself. Bound to tests/api/test_connect_page.py. Size: M, 1 PR, 4 hours.
+- [x] T9603 [US1] ARBORA-IDENTITY-R059.3 The person who began gets the token, and nobody else. Bound to tests/api/test_connect_page.py. Size: M, 1 PR, 4 hours.
+- [x] T9604 [US1] ARBORA-IDENTITY-R059.4 The token is kept where the installation keeps secrets. Bound to tests/security/test_private_store.py. Size: M, 1 PR, 4 hours.
+- [x] T9605 [US1] ARBORA-IDENTITY-R059.5 Every request to a provider goes to a judged address. Bound to tests/fleet/test_connect_addresses.py. Size: S, 1 PR, 2 hours.
+- [x] T9606 [US1] ARBORA-IDENTITY-R059.6 A call without a sign-in says where to sign in, and does not wait. Bound to tests/fleet/test_connect_refusal.py. Size: S, 1 PR, 3 hours.
+- [x] T9617 [US1] ARBORA-IDENTITY-R059.7 A connected account is renewed once for everybody, and says when the person has to sign in again. Bound to tests/fleet/test_connected_account_store.py. Size: M, 1 PR, 4 hours.
+- [x] T9632 [US1] ARBORA-IDENTITY-R059.8 A tool of a server that asks for a person's account can be called, and an administrator confirms it for everybody. Bound to tests/fleet/test_admitted_lists.py. Size: M, 1 PR, 4 hours.
+- [ ] T9636 [US1] ARBORA-IDENTITY-R059.9 An administrator confirms prompts and resources of such a server too. Size: S, 1 PR, 3 hours.
+- [x] T9607 [US1] ARBORA-IDENTITY-R059 A person connects their account at a third-party server, with and without sign-in at arbora: the real boot in both modes. Bound to tests/identity/test_connect_real_boot.py. Size: S, 1 PR, 3 hours.
   - Files: `arbora/mcp_server/served_engine.py` and the background tasks of the host.
   - Release: the release after the current one.
 - [x] T9598 [US1] ARBORA-IDENTITY-R060 SCIM and the directory sync administer people with a right for one call.

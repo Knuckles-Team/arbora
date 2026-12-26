@@ -141,6 +141,9 @@ One approval covers one call with exactly its arguments, and is used once.
 - A call that pays asks a person each time: a signed-in one, with a second factor. The
   bypass never covers it, and without sign-in it is refused. An order and a transfer of
   funds stay refused; arbora carries out none in this version.
+- Nobody can approve a payment of which a value is hidden, whoever decides. The connector
+  has to declare which arguments are secret, and only a credential such as `api_key` may be
+  one. The refusal names the hidden argument.
 - At a payment system every call that is no read counts as a payment. arbora knows such a
   server by what it declares and by its known tools for orders and transfers. Name one that
   declares nothing in `FLEET_PAYMENT_SERVERS`, for example `["shop-billing"]`. A tool there
@@ -234,9 +237,97 @@ that carries other engine methods inside takes ordinary calls only.
 - **Secrets.** A header reference, an environment reference and a login provider are
   taken only from the same file: the entry with the same address, or with the same
   command and arguments, must hold them. Another registration is refused with
-  `REGISTRATION_INVALID`. A pending server is called without its header, so a server
+  `REGISTRATION_INVALID`, or with `SIGN_IN_BEFORE_ADMISSION` for a login provider. A pending server is called without its header, so a server
   that asks for the header even for its tool list cannot be approved in this version.
   arbora's own client secret, the engine secret and arbora's signing keys are never sent.
 - **Rights.** The scope `fleet:control` equals administrator rights. A server that is
   registered with a command starts that command with the rights of arbora's own process.
   Give the scope only to administrators.
+
+## The fields of a server in mcp_config.json
+
+Arbora takes these fields and no others. An unknown field, or a value of the wrong kind,
+stops this one server; the log and `fleet.status` name the server and the field.
+
+| Field | Meaning |
+|---|---|
+| `url`, `transport` or `type`, `allowed_private_hosts` | The address of a server on the network. |
+| `command`, `args`, `env` | The program that arbora starts. |
+| `headers`, `oauth_provider` | How arbora signs in: one header with a reference to a secret, or each person's own account. |
+| `listener_key_ref`, `voucher_key_ref` | The settings with the keys that the server and arbora share. |
+| `kind`, `package`, `disabled` | `connector` or `external`, the package of a connector, and `true` to switch the server off. |
+| `enabledTools`, `disabledTools` | Names or patterns. A tool that is switched off is in no list and can not be called. |
+| `required_scopes` | The scopes that a caller needs for every tool of the server. |
+| `requires_actor`, `client_id`, `forward_credential`, `credential_grant`, `credential_owner` | What a connector gets of the person who calls. |
+| `timeout`, `initialization_timeout`, `probe_timeout`, `call_timeout`, `queue_timeout` | Limits in seconds. |
+| `max_concurrency`, `pool_size`, `breaker_threshold` | Limits of the connection. |
+| `tls_profile`, `tls_profile_ref`, `prefix` | The TLS profile, and the prefix of the tool names. |
+
+## A server that asks for a person's own account
+
+Some servers take no key of the deployment: each person signs in at the provider of the
+server. Write the provider beside the address in `mcp_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "notes": {
+      "url": "https://notes.example/mcp",
+      "oauth_provider": {
+        "provider_id": "notes",
+        "resource_url": "https://notes.example/mcp",
+        "dynamic_client_registration": true
+      }
+    }
+  }
+}
+```
+
+A provider that takes no registration of its own accord needs a `client_id` in the place of
+`dynamic_client_registration`. Register the client there as a public client with PKCE and
+this address to come back to: the address of arbora's web interface, followed by
+`/auth/connect/callback/` and the SHA-256 of the provider's `issuer`, exactly as its metadata
+writes it. Each provider has its own address, so a code tells whose it is:
+
+```bash
+printf '%s' 'https://login.example' | sha256sum | cut -d' ' -f1
+```
+
+`resource_url` is the `url` of the server. Name the rights that arbora should ask for in
+`scopes`; without it the provider decides, and the page shows what it allowed.
+
+- **Connect.** A call without an account is refused with "sign-in to notes needed" and the
+  address of the page. Without sign-in at arbora, `arbora open --connect notes` shows it.
+  Nothing waits for you: connect the account and make the call again.
+- **Whose account.** The token belongs to the person who connected it, and calls of
+  others never use it. Without sign-in at arbora it belongs to the person at this computer,
+  and only the page on this computer can connect it. A program that holds the local secret
+  counts as you and can call with the account, on an open listener also from another machine.
+- **Renewal.** Arbora renews the token by itself. When the provider refuses that, the next
+  call asks you to sign in again. When the provider does not answer, the account stays.
+- **Disconnect.** The same page ends the connection. Arbora deletes the token and tells the
+  provider, if the provider offers that. The page says when it could not, and when the
+  secret store did not remove the former versions of the token.
+
+**Its tools.** Such a server tells its tools only to a person with an account. Until an
+administrator confirms them, each call of a tool asks the person who makes it. To confirm
+them, connect your account, call `fleet.catalog.refresh` for the server, and send the call
+that the answer shows under `admit`. Name only the tools that everybody should see: their
+names, descriptions and parameters then become visible to everybody who may use the server,
+and agents find them. Each person still needs an own account to call them. When the server
+changes the definition of a tool, that tool asks again. Prompts and resources stay with the
+person who asked for them.
+
+A server like this comes in through `mcp_config.json`. `fleet.server.register` keeps it
+pending, because no account is used at an address that nobody has approved.
+
+**Where the token lies.** With `SECRETS_VAULT_URL` it lies in that secret store, in every
+mode. People who sign in at arbora need such a store; without one no account can be
+connected. Without sign-in and without a store it lies in the file `connected-accounts` of
+arbora's data directory, in the folder `access`, sealed with the key in
+`connected-accounts.key`. A program that runs as your user can read both files, as it can
+read the local secret. A backup that should keep the accounts needs both files, and whoever
+has both can use the accounts. Without them you connect the accounts again.
+
+`onboard-fleet` can not read such a server, because arbora has no account there. It names the
+server under `read_only_by_a_person` and does not fail for it.

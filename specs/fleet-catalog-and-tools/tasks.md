@@ -638,6 +638,9 @@ The WebUI bridge is configured by the host and discovered through the existing p
   - Files: `arbora/api/invoke/milder_effect.py`, `arbora/api/invoke/pipeline.py`, `arbora/fleet/release_proof.py`, `arbora/fleet/asked_calls.py`, `arbora/fleet/gateway_ops.py`.
   - Tests: `tests/api/test_milder_effect.py`, `tests/fleet/test_unread_connector.py`.
 - [ ] T9541 [US1] ARBORA-FLEET-R101.54 A person states the effect of an outside tool whose server states none.
+- [x] T9633 [US1] ARBORA-FLEET-R101.60 One list says which fields a server of the fleet file can have. Bound to tests/fleet/test_entry_fields.py. Size: M, 1 PR, 4 hours.
+- [x] T9634 [US1] ARBORA-FLEET-R101.61 A pending server gets no account of a person. Bound to tests/fleet/test_admitted_lists.py. Size: S, 1 PR, 2 hours.
+- [ ] T9635 [US1] ARBORA-FLEET-R101.62 A server that asks for a sign-in is admitted at run time in two steps. Size: M, 1 PR, 6 hours.
 - [ ] T331 [US1] ARBORA-FLEET-R101.2 Behavior: an operator admits a pending server as external.
 - [ ] T332 [US1] ARBORA-FLEET-R101.3 Behavior: a changed definition holds its tool.
 - [ ] T333 [US1] ARBORA-FLEET-R101.4 Behavior: the operator declares the upstream auth.

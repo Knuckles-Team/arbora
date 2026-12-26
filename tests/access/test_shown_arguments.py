@@ -100,6 +100,7 @@ def _plan(arguments: dict[str, Any], secret: frozenset[str] | None) -> PlanBindi
         effect=effect,
         confirm=effect,
         secret_arguments=secret,
+        plain_arguments=frozenset(),
         fixed_values=frozenset(),
         only_a_person=False,
         pays=False,
@@ -205,17 +206,24 @@ def test_the_pack_and_the_live_tool_are_read_together() -> None:
     )
 
     def merged(pack: frozenset[str] | None, meta: dict[str, Any] | None) -> Any:
-        items = {"fleet:tool:mail/drop": replace(_tool(None), secret_arguments=pack)}
+        stored = replace(
+            _tool(None), secret_arguments=pack, plain_arguments=frozenset("bc")
+        )
+        items = {"fleet:tool:mail/drop": stored}
         _merge_probed_item(items, _tool(meta), policy=policy, subject_id=None)  # type: ignore[arg-type]
+        plain.append(items["fleet:tool:mail/drop"].plain_arguments)
         return items["fleet:tool:mail/drop"].secret_arguments
 
-    live = {"scion/secretArguments": ["b"]}
+    plain: list[Any] = []
+    live = {"scion/secretArguments": ["b"], "scion/plainArguments": ["d"]}
     assert merged(frozenset({"a"}), live) == {"a", "b"}
     assert merged(None, live) == {"b"}
     assert merged(frozenset({"a"}), None) == {"a"}
     assert merged(None, None) is None
     # A tool that the connector only passes on has no declaration of the connector.
     assert merged(frozenset(), {**live, "scion/upstream": {"namespace": "x1"}}) is None
+    # What is no secret counts by the pack alone, less what the live tool calls secret.
+    assert plain == [{"c"}, {"c"}, {"b", "c"}, {"b", "c"}, set()]
 
 
 async def test_the_stored_console_plan_is_sealed_and_reviewed_masked() -> None:
@@ -233,6 +241,7 @@ async def test_the_stored_console_plan_is_sealed_and_reviewed_masked() -> None:
         effect=SimpleNamespace(value="destructive"),
         confirm=SimpleNamespace(value="console"),
         secret_arguments=None,
+        plain_arguments=frozenset(),
         fixed_values=frozenset(),
         only_a_person=False,
         pays=False,
@@ -256,6 +265,7 @@ async def test_a_plan_sealed_before_the_last_start_says_what_to_do() -> None:
         effect=SimpleNamespace(value="destructive"),
         confirm=SimpleNamespace(value="console"),
         secret_arguments=None,
+        plain_arguments=frozenset(),
         fixed_values=frozenset(),
         only_a_person=False,
         pays=False,
@@ -479,7 +489,6 @@ HIDDEN = {
     "fleet.servers.update": "config",
     "identity.providers.upsert": "config_json secret_ref",
     "identity.users.create": "email",
-    "market.order.confirm": "required_gate_manifest_digest manifest_gate_ids gate_receipts",
     "ops.config.set": "value",
     "ops.process.terminate": "evidence",
     "policy.retire": "constitution",
@@ -487,7 +496,7 @@ HIDDEN = {
     "secrets.sync": "values",
     "source.commit": "run_trace_id trailers admission_record_digest",
     "source.edit_symbol": "ops run_trace_id admission_record_digest",
-    "wallet.operate": "confirmation proof",
+    "wallet.operate": "proof",
 }
 #: Operations that need a person and show names only; the engine's generic methods too.
 NAMES_ONLY = {"browser.revoke_lease", "federation.sources.register"}
@@ -545,3 +554,19 @@ def test_a_masked_argument_shows_its_name_and_its_kind() -> None:
         "arguments.rows[0].key": f"{MASK} text",
         "arguments.rows[1].key": f"{MASK} number",
     }
+
+
+@pytest.mark.parametrize(("texts", "whole"), [(1, True), (3, False)])
+def test_an_own_payment_holds_less_because_its_arguments_are_stored_too(
+    texts: int, whole: bool
+) -> None:
+    """The engine's record takes 64 KiB, and an own operation keeps its sealed call in it.
+
+    A connector's call with the same three texts is shown whole.
+    """
+    long = "w" * 8_000
+    own = dict.fromkeys(["platform", "channel_id", "text"][:texts], long)
+    rows = shown_plan_arguments("messaging.send", own, frozenset(), pays=True)
+    assert (long in rows) is whole
+    call = {"server": "s", "tool": "t", "arguments": own}
+    assert long in shown_plan_arguments("fleet.call", call, frozenset(), pays=True)

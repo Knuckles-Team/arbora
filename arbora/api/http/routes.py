@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 from collections.abc import Awaitable, Callable, Iterator, Mapping
 from contextlib import contextmanager
 from secrets import token_hex
@@ -92,6 +93,16 @@ def error_response(
     return JSONResponse(envelope, status_code=status, headers=headers)
 
 
+def _no_number(text: str) -> float:
+    raise ValueError(f"{text[:20]} is no number that can be passed on")
+
+
+def _finite(text: str) -> float:
+    """A number that nobody could write down again changes what a person approves."""
+    read = float(text)
+    return read if math.isfinite(read) else _no_number(text)
+
+
 async def _json_body_params(request: Request) -> dict[str, Any]:
     """Parse and bound a non-GET request's JSON object body."""
 
@@ -110,7 +121,7 @@ async def _json_body_params(request: Request) -> dict[str, Any]:
         raw.extend(chunk)
     import json
 
-    parsed = json.loads(raw)
+    parsed = json.loads(raw, parse_constant=_no_number, parse_float=_finite)
     if not isinstance(parsed, dict):
         raise ValueError("Object body required")
     return parsed

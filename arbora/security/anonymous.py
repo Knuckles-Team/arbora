@@ -8,12 +8,13 @@ from __future__ import annotations
 
 import atexit
 import ipaddress
+import shlex
 from argparse import Namespace
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from arbora.core.agent_names import PUBLIC_CARD_PATH
 from arbora.core.settings import RuntimeConfig
@@ -170,6 +171,7 @@ _ON_THE_PAGE = (
     "the person runs the open_command on this computer, not the program that asks, and "
     "decides on the page of this arbora. Then send the same call again with the same plan"
 )
+_INSTALL = "pip install 'arbora[overstory]'"
 _NO_PAGE = (
     "no page of this arbora runs, so nobody can decide this. The person installs the "
     "web interface with the install_command if it is missing, and starts arbora again "
@@ -186,7 +188,7 @@ def how_to_decide(approval_id: str) -> dict[str, str]:
     if page is None:
         return {
             "next_step": _NO_PAGE,
-            "install_command": "pip install 'arbora[overstory]'",
+            "install_command": _INSTALL,
             "start_command": _COMMAND,
         }
     return {
@@ -194,6 +196,18 @@ def how_to_decide(approval_id: str) -> dict[str, str]:
         "console_url": f"/console/approve/{approval_id}",
         "open_command": f"arbora open --port {page.port} --approval {approval_id}",
     }
+
+
+def how_to_connect(server: str) -> dict[str, str]:
+    """Where the person connects their account at ``server`` (ARBORA-IDENTITY-R059.6)."""
+    way = {"connect_url": f"/auth/connect?server={quote(server, safe='')}"}
+    if not enabled():
+        return way
+    page = _ACCESS.page if _ACCESS is not None else None
+    if page is None:
+        return {"start_command": _COMMAND, "install_command": _INSTALL}
+    command = f"arbora open --port {page.port} --connect {shlex.quote(server)}"
+    return {**way, "open_command": command}
 
 
 def listener_admitted(host: str) -> bool:

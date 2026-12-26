@@ -29,6 +29,7 @@ from typing import Any
 
 from arbora.core.transport import host_of
 from arbora.fleet.admission import Facts
+from arbora.fleet.entry_fields import connection_of, entry_fault
 from arbora.fleet.mcp_catalog import parse_mcp_servers
 from arbora.fleet.server_class import INSTRUCTIONS_KEY
 from arbora.fleet.server_registry import (
@@ -62,6 +63,8 @@ logger = logging.getLogger(__name__)
 PACK_EFFECTS = "pack-effects"
 #: How many former releases of a connector arbora still knows; a late answer is younger.
 _REPLACED_KEPT = 16
+#: What it says when arbora records which connection fields the fleet file names.
+FILE_SETTINGS = "file-settings"
 #: What it says when arbora records how the check of a release ended.
 RELEASE_CHECK = "release-check"
 
@@ -109,15 +112,47 @@ def _kind(entry: Mapping[str, Any], private_hosts: Collection[str]) -> str:
     return "connector" if not url or _inside(url, private_hosts) else "external"
 
 
+_NO_ENTRY = "the name or the form of the entry is not valid"
+_NO_SERVER = "its address, command, login or keys can not be used"
+
+
+def _fault_of(name: str, entry: Any, private_hosts: Collection[str]) -> str:
+    """What the entry says that arbora can not take; empty when it reads well."""
+    if not isinstance(entry, Mapping) or not _NAME.fullmatch(name):
+        return _NO_ENTRY
+    return entry_fault(entry, _kind(entry, private_hosts))
+
+
+def _taken(
+    name: str, entry: Any, private_hosts: Collection[str]
+) -> ServerRegistration | None:
+    if _fault_of(name, entry, private_hosts):
+        return None
+    return _from_file_entry(name, entry, frozenset())
+
+
+def refused_entries(
+    path: Path | None, private_hosts: Collection[str] = ()
+) -> dict[str, str]:
+    """Why each server that the fleet file names and arbora does not take is left out."""
+    if path is None or not path.is_file():
+        return {}
+    entries = parse_mcp_servers(path.read_bytes()).items()
+    return {
+        str(name): _fault_of(str(name), entry, private_hosts) or _NO_SERVER
+        for name, entry in entries
+        if _taken(str(name), entry, private_hosts) is None
+    }
+
+
 def _registration(
     name: str, entry: Any, private_hosts: Collection[str]
 ) -> ServerRegistration | None:
     """One entry of the fleet file as a registration; ``None`` for an unusable one."""
-    usable = isinstance(entry, Mapping) and _NAME.fullmatch(name)
-    found = _from_file_entry(name, entry, frozenset()) if usable else None
+    found = _taken(name, entry, private_hosts)
     if found is None:
-        logger.warning("the entry %r of the fleet file is not usable", name)
         return None
+    found = found.with_connection(connection_of(entry))
     package = entry.get("package")
     return found.model_copy(
         update={
@@ -172,9 +207,17 @@ def release_digest(evidence: str) -> str:
 class ConfiguredView(ServerRegistryView):
     """The registry view of a deployment: its fleet file under the engine's records."""
 
-    def __init__(self, configured: Mapping[str, ServerRegistration]) -> None:
+    def __init__(
+        self,
+        configured: Mapping[str, ServerRegistration],
+        refused: Mapping[str, str] = MappingProxyType({}),
+    ) -> None:
         super().__init__()
         self.configured = dict(configured)
+        #: The servers that the fleet file names in a way that arbora does not take, and
+        #: why. None of them is served, also not as an earlier start recorded it.
+        self.refused_entries = dict(refused)
+        self._name_the_refused()
         #: Whether the engine's records were read; no server is contacted before.
         self.recorded = False
         self._proofs: dict[str, tuple[tuple[Any, ...], str]] = {}
@@ -297,7 +340,7 @@ class ConfiguredView(ServerRegistryView):
         gone = frozenset(r.name for r in registrations if self.left_the_file(r))
         if gone and not self.configured:
             self.faults.setdefault("fleet_file", "NO_USABLE_ENTRY")
-            gone = frozenset()
+            gone &= self.refused_entries.keys()
         self._note_gone(gone)
         return tuple(r for r in registrations if r.name not in gone)
 
@@ -482,6 +525,11 @@ class ConfiguredView(ServerRegistryView):
         found = self._by_name.get(name)
         return found.revision if found is not None else 0
 
+    def _name_the_refused(self) -> None:
+        for name, why in self.refused_entries.items():
+            self.faults[f"fleet_file:{name}"] = why
+            logger.error("the server %r of the fleet file is not served: %s", name, why)
+
     def said_by(self, stored: ServerRegistration) -> Facts:
         """What the engine's record of a connector says about its use."""
         return self._merged(stored).facts()
@@ -506,8 +554,14 @@ class ConfiguredView(ServerRegistryView):
             return stored
         desired = _desired(stored, named)
         if _admitted_outside(stored, named):
-            return stored.model_copy(update={"desired": desired})
-        kept = {"desired": desired, "revision": stored.revision}
+            admitted = stored.model_copy(update={"desired": desired})
+            return admitted.connected_as(named)
+        kept = {
+            "desired": desired,
+            "revision": stored.revision,
+            # As recorded: the difference to the file is written down.
+            "settings": stored.settings,
+        }
         kept |= _kept_readers(stored, named)
         return named.model_copy(update=kept | _kept_effects(stored, named))
 
@@ -582,6 +636,7 @@ def _confirmation(
         include={
             "approved",
             "approved_by",
+            "definitions",
             "proof_failed",
             "pack_release",
             "pack_digest",
@@ -697,6 +752,13 @@ class ConfiguredRegistry(ServerRegistry):
             current = self._view.get(name)
             if current is not None and _takes_first_sight(current, digests):
                 self._remember(current, "first-sight", approved=digests)
+
+    def remember_settings(self) -> None:
+        """Record which connection fields the fleet file names for each recorded server."""
+        for name, named in self._view.configured.items():
+            current = self._view.get(name)
+            if current is not None and current.settings != named.settings:
+                self._remember(current, FILE_SETTINGS, settings=named.settings)
 
     def remember_packs(self) -> None:
         """Record the effects and the scopes of each proven connector's pack.

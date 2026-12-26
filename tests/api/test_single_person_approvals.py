@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
+import json
 import time
 from dataclasses import replace
 from types import SimpleNamespace
@@ -23,6 +25,7 @@ from arbora.access.local_approval import LocalApprovalAuthority
 from arbora.api.errors import _approval_details
 from arbora.api.invoke import pipeline_authority
 from arbora.api.invoke.approval_rules import default_rules, seed_default_rules
+from arbora.api.invoke.attended import approval_factor
 from arbora.api.invoke.inner_calls import InnerPlan
 from arbora.api.invoke.pipeline import OperationRefused
 from arbora.api.invoke.pipeline_authority import _console_ready, approval_wait
@@ -33,6 +36,7 @@ from arbora.api.invoke.plan import (
     PlanBinding,
     approval_id_for,
 )
+from arbora.api.invoke.steps import PlanConfirmation
 from arbora.api.ops import approvals
 from arbora.api.ops.registry_factory import get_registry
 from arbora.api.registry import PrincipalRule, Surface
@@ -282,7 +286,8 @@ def _gate(**changes: Any) -> Any:
 
 
 def _binding(op_id: str, effect: str) -> PlanBinding:
-    return PlanBinding(op_id, "d", "person:one", "t1", "r", "g", effect, "plan")
+    said = {"arguments": "{}"}
+    return PlanBinding(op_id, "d", "person:one", "t1", "r", "g", effect, "plan", **said)
 
 
 class Door:
@@ -480,7 +485,11 @@ def _held_call(door: Door, monkeypatch: pytest.MonkeyPatch, roles: Any) -> Any:
     from arbora.api.invoke.steps import PlanConfirmation
 
     monkeypatch.setattr(time, "time", lambda: NOW / 1000)
-    monkeypatch.setattr(pipeline_authority, "bind_plan", lambda *_: door.binding)
+
+    async def bound(*_call: Any) -> PlanBinding:
+        return door.binding
+
+    monkeypatch.setattr(pipeline_authority, "bound_plan", bound)
 
     @contextlib.asynccontextmanager
     async def as_caller(caller: Any) -> Any:
@@ -651,6 +660,129 @@ async def _refused(door: Door, who: str, **facts: Any) -> Any:
         await approvals.handle_approvals_decide(ctx, params, None)  # type: ignore[arg-type]
     assert door.item["status"] == "active"
     return refused.value
+
+
+def _signed_in_for(approval_id: str, at_ms: int = NOW) -> dict[str, Any]:
+    """A person of the provider who signed in again for one request on arbora's page."""
+    given = PlanConfirmation("", at_ms, "acr=1", approval_id)
+    return {"credential_kind": "bearer", "mfa_at_ms": None, "confirmation": given}
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.12.3")
+async def test_the_only_approver_decides_after_a_sign_in_for_this_request() -> None:
+    door = await _door()
+    item = approval_id_for(door.ref)
+    nothing = {**_signed_in_for(item), "confirmation": None}
+    told = (await _refused(door, "person:one", **nothing)).details
+    assert told["reason"] == "second_factor_too_old"
+    assert told["console_url"] == f"/console/approve/{item}"
+    assert "console_url" in told["next_step"]
+    for given in (
+        _signed_in_for("action_approval:another"),
+        _signed_in_for(item, NOW - 300_001),
+        _signed_in_for(item, NOW + 1),
+    ):
+        refused = await _refused(door, "person:one", **given)
+        assert refused.details["reason"] == "second_factor_too_old"
+    ctx = person_context(
+        door.leases,
+        door.check.host,
+        "person:one",
+        ROLE,
+        **{"tenant": "t1", **_signed_in_for(item)},
+    )
+    params = {"approval_id": item, "decision": "approved"}
+    params |= {"plan_digest": "d", "reason": "ok"}
+    answer = await approvals.handle_approvals_decide(ctx, params, None)  # type: ignore[arg-type]
+    assert answer["changed"] is True and answer["single_operator_reauth"] is True
+    assert await door.confirm() is None
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.12.3")
+async def test_a_sign_in_changes_nothing_beside_another_approver() -> None:
+    door = await _door(people=TWO)
+    refused = await _refused(
+        door, "person:one", **_signed_in_for(approval_id_for(door.ref))
+    )
+    assert (refused.code, refused.details["reason"]) == (
+        "SELF_APPROVAL",
+        "another_approver_exists",
+    )
+    assert "console_url" not in refused.details
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.12.4")
+@pytest.mark.parametrize(
+    ("named", "strong", "money", "counts"),
+    [
+        # A sign-in for a held plan names no approval.
+        ("", False, False, False),
+        ("a-1", False, False, True),
+        ("a-2", True, False, False),
+        ("a-1", False, True, False),
+        ("", True, True, False),
+        ("a-1", True, True, True),
+    ],
+)
+def test_what_a_sign_in_on_the_page_counts_for(
+    named: str, strong: bool, money: bool, counts: bool
+) -> None:
+    given = PlanConfirmation("p-1", 7, "pwd", named, strong)
+    caller = _caller(credential_kind="bearer", confirmation=given)
+    assert (approval_factor(caller, "a-1", money=money) == 7) is counts
+
+
+async def _paying(**facts: str) -> tuple[Door, dict[str, Any]]:
+    """An own payment, and the same person after a sign-in that proved two factors."""
+    shown = json.dumps({"server": "shop", "tool": "buy", "arguments.amount": "5 EUR"})
+    door = Door("fleet.call", "destructive", _gate(), ALONE)
+    said = {"pays": "yes", "arguments": shown, **facts}
+    door.binding = dataclasses.replace(door.binding, **said)
+    await door.propose()
+    given = _signed_in_for(approval_id_for(door.ref))
+    proved = dataclasses.replace(given["confirmation"], second_factor=True)
+    return door, {**given, "confirmation": proved}
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.12.4")
+@pytest.mark.parametrize("named", ["ARBORA_CONFIRM_ACR", "ARBORA_CONFIRM_AMR"])
+async def test_the_only_person_pays_after_a_sign_in_that_proved_two_factors(
+    named: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(named, "mfa")
+    door, proved = await _paying()
+    item = approval_id_for(door.ref)
+    weak = {**proved, "confirmation": PlanConfirmation("", NOW, "pwd", item)}
+    refused = await _refused(door, "person:one", **weak)
+    assert refused.details["reason"] == "second_factor_too_old"
+    assert refused.details["console_url"] == f"/console/approve/{item}"
+    ctx = person_context(
+        door.leases, door.check.host, "person:one", ROLE, **{"tenant": "t1", **proved}
+    )
+    params = {"approval_id": item, "decision": "approved"}
+    params |= {"plan_digest": "d", "reason": "ok"}
+    answer = await approvals.handle_approvals_decide(ctx, params, None)  # type: ignore[arg-type]
+    assert answer["changed"] is True
+    assert await door.confirm() is None
+
+
+@pytest.mark.spec("ARBORA-OPS-R918.12.4")
+async def test_a_payment_says_what_is_missing_before_a_sign_in_can_open_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    door, proved = await _paying()
+    refused = await _refused(door, "person:one", **proved)
+    assert refused.details["reason"] == "second_factor_not_set_up"
+    assert "ARBORA_CONFIRM_ACR" in refused.details["next_step"]
+    assert "console_url" not in refused.details
+    monkeypatch.setenv("ARBORA_CONFIRM_ACR", "mfa")
+    hidden = {"server": "shop", "tool": "buy"}
+    for value in ("[NOT_SHOWN]", f"{'a' * 500} [9 more characters not shown]"):
+        shown = json.dumps({**hidden, "arguments.amount": value})
+        door, proved = await _paying(arguments=shown)
+        refused = await _refused(door, "person:one", **proved)
+        assert refused.details["reason"] == "payment_not_shown"
+        assert "console_url" not in refused.details
 
 
 @pytest.mark.asyncio

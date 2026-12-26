@@ -324,6 +324,11 @@ async def test_security_verdicts_and_refusals_emit_security_audit() -> None:
         def delete(self, key: str) -> bool:
             return False
 
+        def compare_and_set(
+            self, key: str, expected: str | None, value: str, **metadata: Any
+        ) -> bool:
+            return False
+
         def list_keys(self) -> list[str]:
             return []
 

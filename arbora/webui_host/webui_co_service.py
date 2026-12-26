@@ -51,6 +51,7 @@ if TYPE_CHECKING:
     from arbora.observability.state import Telemetry
 from arbora.core.environment import default_env, read_env
 from arbora.security.local_access import DEFAULT_WEB_UI_PORT, WEB_UI_PORT_ENV
+from arbora.webui_host.connect_shell import ConnectShell
 
 __all__ = [
     "WebParts",
@@ -242,7 +243,9 @@ def _serve_web_ui(
     # searches and graph symbols — same redaction posture as overstory's own
     # standalone entrypoint.
     server = uvicorn.Server(
-        uvicorn.Config(app, host=bind_host, port=bind_port, access_log=False)
+        uvicorn.Config(
+            ConnectShell(app), host=bind_host, port=bind_port, access_log=False
+        )
     )
     # Signal handlers may only be installed from the main thread, and the
     # supervisor owns shutdown through ``stop_event`` regardless.

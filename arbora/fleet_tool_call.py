@@ -15,6 +15,7 @@ import contextvars
 import json
 from collections.abc import Callable, Collection, Coroutine, Iterator, Mapping
 from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
@@ -176,6 +177,28 @@ def _require_unattended(server: str, tool: str) -> None:
         raise FleetToolCallError("APPROVAL_REQUIRED")
 
 
+def _require_served(tool: str, policy: Any, entry: Mapping[str, Any]) -> None:
+    """Refuse a tool that the deployment switched off, before anything opens.
+
+    The configured entry and the registration of the server both have to allow it.
+    """
+    from arbora.fleet.child_send import SWITCHED_OFF
+    from arbora.fleet.client_config import rule_of
+
+    try:
+        served = all(rule_of(said)(tool) for said in (entry, _config_of(policy)))
+    except ValueError as fault:
+        raise FleetToolCallError(str(fault)) from fault
+    if not served:
+        raise FleetToolCallError(SWITCHED_OFF)
+
+
+def _config_of(policy: Any) -> Mapping[str, Any]:
+    """What the fleet says of the server; nothing for one that it does not know."""
+    known = policy.registration
+    return {} if known is None else known.child_config()
+
+
 def _registered(policy: Any, server: str) -> str:
     """The registered name of the target, also when the caller named its address."""
     return policy.registration.name if policy.registration is not None else server
@@ -266,10 +289,12 @@ async def _call_connector(
     server, url = target
     actor, exchange, config, gate = caller
     credential = _credential(actor, server, url, exchange, config)
+    _require_served(tool, policy, {})
     if client is None:
         _require_unattended(_registered(policy, server), tool)
         host = _host_config(config)
         entry = _target_entry(server, url)
+        _require_served(tool, policy, entry)
         named = _named_hosts(policy, entry, host)
         await _require_address(entry, named)
         client = _connector_client(server, entry, timeout, named, host)
@@ -295,6 +320,7 @@ async def _call_external(
     server, _url = target
     registration = policy.registration
     _require_unattended(server, tool)
+    _require_served(tool, policy, {})
     async with external_transport(registration, config=caller[2]) as transport:
         # release-gate: covered by arbora.fleet_tool_call._gated_call
         client = Client(transport, timeout=timeout)
@@ -327,6 +353,8 @@ async def _gated_call(
     from scion_sdk.runner.errors import ReleaseVerificationError
     from scion_sdk.transports.mcp_session import decode_tool_result
 
+    from arbora.fleet.admitted_lists import serves_tool
+    from arbora.fleet.child_send import send_to_child
     from arbora.fleet.release_gate import admit_connection
 
     attach_forward_credential(client, credential)
@@ -335,7 +363,9 @@ async def _gated_call(
             # The one gate, by class, before the tool call (ARBORA-HOST-R037.3).
             await admit_connection(open_client, label, policy)
             await gate(open_client, tool)
-            return decode_tool_result(await open_client.call_tool(tool, arguments))
+            served = partial(serves_tool, _config_of(policy))
+            answer = await send_to_child(open_client, tool, arguments, served)
+            return decode_tool_result(answer)
     except (ReleaseVerificationError, FleetToolCallError):
         raise  # a typed refusal keeps its code
     except Exception as exc:

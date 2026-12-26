@@ -85,12 +85,12 @@ _DEFINED = MappingProxyType(
         # Money.
         "finance.delegation.grant": "grant expires_in_s",
         "finance.delegation.revoke": "grant",
-        "market.order.confirm": "proposal_id candidate_revision snapshot_digest expected_promoted_revision",
+        "market.order.confirm": "proposal_id candidate_revision snapshot_digest required_gate_manifest_digest manifest_gate_ids gate_receipts expected_promoted_revision",
         "order.proposal.confirm": "proposal_id admission_digest approver_set_digest",
         "orders.change": "order_id action account_id quantity limit_price",
         "orders.paper_submit": "account_id symbol side qty order_type limit_price mode",
         "positions.change": "position_id account_id target_quantity",
-        "wallet.operate": "intent",
+        "wallet.operate": "intent confirmation",
         # The host and what runs on it.
         "bundle.import": "bundle_ref target_graph_prefix on_conflict",
         "capacity.throttle.set_mode": "child operation_class mode",

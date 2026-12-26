@@ -12,6 +12,7 @@ from contextvars import ContextVar
 from typing import Any
 
 __all__ = [
+    "asked_once",
     "call_facts",
     "running_operation",
     "shared_fact",
@@ -72,3 +73,17 @@ def waiting_for(what: str) -> Iterator[None]:
 def waited_for() -> str:
     """What the invocation waited for when its time ran out; empty when nothing is noted."""
     return str((_facts.get() or {}).get(_WAITS, ""))
+
+
+def asked_once[Fact](
+    read: Callable[[], Awaitable[Fact]],
+) -> Callable[[], Awaitable[Fact]]:
+    """``read``, whose first answer serves each later question of the same check."""
+    told: list[Fact] = []
+
+    async def answer() -> Fact:
+        if not told:
+            told.append(await read())
+        return told[0]
+
+    return answer

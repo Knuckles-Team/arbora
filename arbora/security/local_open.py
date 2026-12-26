@@ -90,6 +90,13 @@ def _used(port: int, code: str) -> bool:
     return not waits
 
 
+def _page_path(page: ServedPage, approval: str | None, server: str | None) -> str:
+    """The page to connect the account at ``server``, else the page of the requests."""
+    if server is not None:
+        return f"auth/connect?server={quote(server, safe='')}"
+    return _path_of(page, approval)
+
+
 def _path_of(page: ServedPage, approval: str | None) -> str:
     """The one request, else all that wait where nothing but decisions is served."""
     if approval is not None:
@@ -169,11 +176,18 @@ def _client_lines(port: int) -> str:
     )
 
 
-def _open_page(given: int | None, approval: str | None, *, printed: bool) -> None:
+def _open_page(
+    given: int | None, approval: str | None, server: str | None, *, printed: bool
+) -> None:
     page = _page_of(given)
     code = issue_code(page.port)
-    url = f"http://127.0.0.1:{page.port}/{_path_of(page, approval)}#code={code}"
-    _show(page.port, code, url, printed=printed)
+    path = _page_path(page, approval, server)
+    _show(
+        page.port,
+        code,
+        f"http://127.0.0.1:{page.port}/{path}#code={code}",
+        printed=printed,
+    )
 
 
 def _client_port(given: int | None) -> int:
@@ -194,13 +208,18 @@ def _answer(args: argparse.Namespace) -> None:
     if args.client:
         sys.stdout.write(_client_lines(_client_port(args.port)))
     else:
-        _open_page(args.port, args.approval, printed=args.print)
+        _open_page(args.port, args.approval, args.connect, printed=args.print)
 
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="arbora open")
     parser.add_argument("--port", type=int)
     parser.add_argument("--approval", help="open the page at this waiting request")
+    parser.add_argument(
+        "--connect",
+        metavar="SERVER",
+        help="open the page to connect your account there",
+    )
     parser.add_argument("--client", action="store_true")
     parser.add_argument(
         "--print",

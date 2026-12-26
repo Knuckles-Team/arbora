@@ -142,6 +142,7 @@ class _Calls(ProxiedCalls):
 
     def __init__(self, refused: Exception) -> None:
         self._refused = refused
+        self.load_catalog: Any = dict
 
     async def _send_admitted_child_once(self, *_args: Any, **_options: Any) -> Any:
         raise self._refused
