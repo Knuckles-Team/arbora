@@ -390,11 +390,14 @@ def commit_result(
     error_ref: str | None = None,
     retryable: bool = False,
     run_completion: Mapping[str, Any] | None = None,
+    now: float | None = None,
 ) -> CommitResult:
     """Commit an outcome (``CommitWorkItemResult``).
 
     Return ``committed`` when the requested outcome applied, ``noop`` when the
-    WorkItem was already terminal, and the engine status otherwise.
+    WorkItem was already terminal, and the engine status otherwise. ``now`` is the
+    caller's clock: whoever sends the same end again sends the same time, else the engine
+    takes it for another request under the key of the first.
     """
     completion = {}
     if run_completion is not None:
@@ -409,7 +412,7 @@ def commit_result(
             work_item_id=item_id,
             idempotency_key=_key("commit", item_id, fence["fencing_token"], outcome),
             outcome=outcome,
-            now_ms=_now_ms(),
+            now_ms=_now_ms(now),
             result_ref=result_ref,
             error_ref=error_ref,
             retryable=retryable,

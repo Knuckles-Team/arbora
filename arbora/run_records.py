@@ -12,7 +12,10 @@ from collections.abc import Callable, Mapping
 from functools import partial
 from typing import Any
 
+from arbora.core.in_order import InOrder
+
 __all__ = [
+    "RUN_RECORDS",
     "RUN_RECORD_KINDS",
     "Query",
     "read_run_records",
@@ -20,6 +23,9 @@ __all__ = [
     "write_run_record",
 ]
 
+#: The records under way, in the order of their run. A run asks its model again, and ends,
+#: only after what it did is written (ARBORA-A2A-R001.10).
+RUN_RECORDS = InOrder()
 #: Every kind of event of a run that is kept. The process writes no other.
 RUN_RECORD_KINDS = frozenset(
     {

@@ -66,6 +66,7 @@ def build_host_ports(
     from arbora.current_plan_publication import publication_scope
     from arbora.fleet import client_toolsets
     from arbora.fleet.gated_model import model_resolver
+    from arbora.run_records import RUN_RECORDS
 
     slot = host.runs.ports
     # The accepted packs of the served fleet; a call that goes past it is judged by them.
@@ -84,7 +85,10 @@ def build_host_ports(
     # The engine is resolved when a run binds, never at composition.
     store = checkpoint_store(host.engine.served)
     record_events = partial(
-        record_run_event, engine_provider=host.engine.served, notify=TERMINALS.note
+        record_run_event,
+        engine_provider=host.engine.served,
+        notify=TERMINALS.note,
+        put=RUN_RECORDS.put,
     )
     base: dict[str, Any] = {
         "decide": partial(decide_run, config=host.config, shape_plan=shaped_run_plan),

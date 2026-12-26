@@ -30,6 +30,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mappin
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
+from functools import partial
 from operator import attrgetter
 from types import MappingProxyType
 from typing import Any, Literal, cast
@@ -656,19 +657,44 @@ def ignore_event(event: Mapping[str, Any]) -> None:
     """The default ``notify`` of :func:`record_run_event`: nobody watches the terminals."""
 
 
+def write_now(_run_id: str, write: Callable[[], None]) -> None:
+    """The default ``put`` of :func:`record_run_event`."""
+    write()
+
+
+def _keep_event(engine: Any, node_id: str, properties: dict[str, Any]) -> None:
+    from arbora.run_records import write_run_record
+
+    try:
+        if not write_run_record(engine, node_id, properties):
+            logger.warning("run event not persisted: no engine is bound")
+    except Exception as exc:  # the trace never fails the run
+        # The engine's refusal code and detail are public contract values;
+        # they name why the write was refused, never a payload value.
+        logger.warning(
+            "run event %s of run %s not persisted: %s %s %s",
+            properties["event_type"],
+            properties["run_id"],
+            type(exc).__name__,
+            getattr(exc, "code", ""),
+            getattr(exc, "detail", ""),
+            exc_info=True,
+        )
+
+
 def record_run_event(
     event: Mapping[str, Any],
     *,
     engine_provider: Callable[[], Any],
     notify: Callable[[Mapping[str, Any]], None] = ignore_event,
+    put: Callable[[str, Callable[[], None]], None] = write_now,
 ) -> None:
     """Write one run event to the engine as a ``RunEvent`` node.
 
     Arbora's process writes it, and only a kind of ``RUN_RECORD_KINDS``. A failed write is
     logged, never raised: a run does not fail because its trace could not be stored.
+    ``put`` does the write of a run; the served host takes it off the event loop.
     """
-    from arbora.run_records import write_run_record
-
     run_id = event.get("run_id")
     event_type = event.get("type")
     step = event.get("step", 0)
@@ -708,21 +734,7 @@ def record_run_event(
             properties[key] = str(event.get(key) or "")[:256]
         properties["ok"] = bool(event.get("ok"))
         properties["at_ms"] = event.get("at_ms", 0)
-    try:
-        if not write_run_record(engine, node_id, properties):
-            logger.warning("run event not persisted: no engine is bound")
-    except Exception as exc:  # the trace never fails the run
-        # The engine's refusal code and detail are public contract values;
-        # they name why the write was refused, never a payload value.
-        logger.warning(
-            "run event %s of run %s not persisted: %s %s %s",
-            properties["event_type"],
-            run_id,
-            type(exc).__name__,
-            getattr(exc, "code", ""),
-            getattr(exc, "detail", ""),
-            exc_info=True,
-        )
+    put(str(run_id), partial(_keep_event, engine, node_id, properties))
 
 
 def _status_value(status: Any) -> Any:
@@ -858,10 +870,15 @@ class AgentRunPort:
         """The result of the harness; a run that arbora or a bound ended has none."""
         from meristem.graph import RunFailed
 
+        from arbora.run_records import RUN_RECORDS
+
         try:
             result = await self._executor.execute_agent(request, **kwargs)
         except RunFailed as failed:
             raise _why_ended(ownership, failed) from None
+        finally:
+            # The end of a run is shown only with everything that led to it.
+            await RUN_RECORDS.done(str(request.run_id))
         return _completed(ownership, result)
 
     def _capabilities(self, session: GraphSession, observer: Any) -> dict[str, Any]:

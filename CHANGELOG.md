@@ -4,6 +4,8 @@
 
 ### Added
 
+- `slow_after_seconds` in the capacity section of a model says from when on an answer counts as slow. Before, each answer that took more than two seconds took a place away, so a model that thinks soon served one request at a time.
+- A slow engine no longer holds up all runs while it keeps the record of one. A run whose end was stored but not confirmed no longer shows `failed` after `completed`.
 - The intent tools say what each of their parameters means, for MCP clients and for the agents of arbora. Before, a model had to guess them.
 - A run whose model sends one refused call again and again ends with the reason `REFUSED_AGAIN`.
 - A conversation has a memory. A run that goes on with a conversation, for example a chat in the web interface, reads what you asked the same agent before and what it answered. Before, each message began with an empty model. The earlier text is bounded, and secrets in it are masked.

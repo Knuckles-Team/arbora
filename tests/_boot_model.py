@@ -26,6 +26,9 @@ SLOW_AFTER_TOOL_TRIGGER = "__arbora_test_slow_after_tool__"
 #: The JSON after this text is a tool call that the model makes once: ``{"tool", "with"}``.
 #: Its reply then repeats what the tool answered.
 TOOL_CALL_TRIGGER = "__arbora_test_tool_call__"
+#: The JSON after this text says how a run goes: ``{"requests", "seconds"}``. Each request
+#: takes so long, and each one before the last calls ``find``.
+STEPS_TRIGGER = "__arbora_test_steps__"
 MAX_ASTRAL_REPLY = "😀" * 65_536
 OVERSIZED_EVENT_REPLY = "😀" * 100_000
 
@@ -90,6 +93,46 @@ def _tool_call(messages: list[dict]) -> dict | None:
     return {"index": 0, "id": "call-boot", "type": "function", "function": function}
 
 
+def _steps(messages: list[dict]) -> dict:
+    """What a person's text orders for every request of its run; empty for any other."""
+    asked = [t for t in _texts(messages, "user") if STEPS_TRIGGER in t]
+    return json.loads(asked[-1].split(STEPS_TRIGGER, 1)[1]) if asked else {}
+
+
+def _next_step(messages: list[dict]) -> dict | None:
+    """The search that a run in steps makes before its last request."""
+    done = len(_texts(messages, "tool"))
+    if done + 1 >= _steps(messages).get("requests", 0):
+        return None
+    function = {"name": "find", "arguments": json.dumps({"intent": f"step {done}"})}
+    return {
+        "index": 0,
+        "id": f"call-{done}",
+        "type": "function",
+        "function": function,
+    }
+
+
+def _call_of(messages: list[dict]) -> dict | None:
+    """The tool call that belongs into the next answer, if any does."""
+    return _tool_call(messages) or _next_step(messages)
+
+
+def _record_times(request: dict, began: float) -> None:
+    """Append when a request of a run in steps began and ended."""
+    path, messages = os.getenv("BOOT_MODEL_REQUESTS"), request.get("messages", [])
+    if not path or not _steps(messages):
+        return
+    row = {
+        "user": _texts(messages, "user")[-1],
+        "step": len(_texts(messages, "tool")),
+        "began": began,
+        "ended": time.time(),
+    }
+    with Path(path + ".times").open("a") as times:
+        times.write(json.dumps(row) + "\n")
+
+
 def _as_tool_call(answer: dict, call: dict) -> dict:
     """``answer`` with a tool call in the place of its text."""
     choice = answer["choices"][0]
@@ -101,7 +144,7 @@ def _as_tool_call(answer: dict, call: dict) -> dict:
 
 def _ordered(request: dict, answers: list[dict]) -> list[dict]:
     """The answers, with a tool call when the request orders one."""
-    call = _tool_call(_with_tools(request))
+    call = _call_of(_with_tools(request))
     if call is None:
         return answers
     first = _as_tool_call(answers[0], call)
@@ -183,7 +226,10 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         request = json.loads(self.rfile.read(length) or b"{}")
         messages = json.dumps(request.get("messages", []))
         _record_request(request)
+        began = time.time()
         time.sleep(60 * _is_slow(request, messages))
+        time.sleep(_steps(request.get("messages", [])).get("seconds", 0))
+        _record_times(request, began)
         nonces, reply = _reply(request, messages)
         if receipt_path := os.getenv("BOOT_MODEL_RECEIPTS"):
             with Path(receipt_path).open("a") as receipts:

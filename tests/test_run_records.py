@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
+import time
 from dataclasses import replace
+from functools import partial
 from types import SimpleNamespace
 from typing import Any
 
@@ -10,7 +13,7 @@ import pytest
 
 from arbora import agent_runs, run_records
 from arbora.mcp_server import served_engine
-from arbora.security.session import use_session
+from arbora.security.session import current_session, use_session
 from tests.a2a.test_operation_bridge import session
 
 pytestmark = pytest.mark.spec("ARBORA-OPS-R021.4.5.1.2.1")
@@ -144,3 +147,34 @@ def test_a_persons_own_record_counts_only_for_an_older_run(
     )
     assert rows == expected
     assert query(WHERE, "e.payload", {}) == expected
+
+
+@pytest.mark.spec("ARBORA-A2A-R001.10")
+async def test_a_slow_engine_holds_up_nobody_while_it_keeps_a_record() -> None:
+    """One loop serves every run, so a write that waits must not stop it."""
+    from arbora.mcp_server.harness_ports import build_host_ports
+    from arbora.mcp_server.host_context import build_host_context
+
+    kept: list[Any] = []
+
+    def create(_id: str, _label: str, properties: dict[str, Any]) -> bool:
+        time.sleep(0.2)
+        kept.append((properties["run_id"], properties["step"], current_session()))
+        return True
+
+    events: Any = build_host_ports(build_host_context()).events
+    engine = SimpleNamespace(create_run_record=create)
+    emit = partial(
+        events.func, **{**events.keywords, "engine_provider": lambda: engine}
+    )
+    began = time.monotonic()
+    with use_session(PERSON):
+        for step in range(3):
+            for run in ("a", "b"):
+                emit({"type": "step_usage", "run_id": run, "step": step})
+    assert time.monotonic() - began < 0.2, "the loop waited for the engine"
+    while len(kept) < 6:
+        await asyncio.sleep(0.01)
+    assert [(step, who) for run, step, who in kept if run == "a"] == [
+        (step, PERSON) for step in range(3)
+    ]

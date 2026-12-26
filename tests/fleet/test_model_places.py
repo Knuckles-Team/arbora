@@ -124,6 +124,30 @@ async def test_a_lead_with_many_sub_agents_counts_as_one() -> None:
 
 
 @pytest.mark.spec("ARBORA-CAPACITY-R752.1")
+async def test_a_swarm_of_fifty_does_not_hold_up_one_question() -> None:
+    slots, order, ends = _slots(14), [], []
+
+    async def ask(run: str, root: str) -> None:
+        end = asyncio.Event()
+        async with slots.slot("m", run, root):
+            order.append(run)
+            ends.append(end)
+            await end.wait()
+
+    swarm = [asyncio.create_task(ask(f"agent-{n}", "swarm")) for n in range(50)]
+    await _settle()
+    question = asyncio.create_task(ask("question", "question"))
+    await _settle()
+    assert len(order) == 14
+    ends[0].set()
+    await _settle()
+    assert order[14:] == ["question"]
+    for task in (*swarm, question):
+        task.cancel()
+    await asyncio.gather(*swarm, question, return_exceptions=True)
+
+
+@pytest.mark.spec("ARBORA-CAPACITY-R752.1")
 async def test_a_place_goes_to_the_one_who_waits_and_not_to_a_newcomer() -> None:
     requests = _Requests(_slots(1))
     await requests.ask("first", "a")
@@ -275,6 +299,37 @@ async def test_a_run_and_its_sub_agents_count_as_one_run() -> None:
     door = ModelDoor(_Slots(gate, ModelObservations()), run_of=lambda: run)
     async with door("m", TestModel()).place(), door("m", TestModel()).place():
         assert asked == [("m", "r2", "r1")] * 2
+
+
+def _timed(capacity: Mapping[str, Any]) -> tuple[_Requests, ModelObservations]:
+    """Requests that each take nine seconds."""
+    now = iter(range(0, 100_000, 9_000))
+    kept = ModelObservations(lambda: next(now))
+    gate: Any = _Limit(1)
+    entry = {"capacity": capacity}
+    slots = ModelSlots(gate, kept, entry_of=lambda _name: entry)
+    return _Requests(slots), kept
+
+
+@pytest.mark.spec("ARBORA-CAPACITY-R752.9")
+@pytest.mark.parametrize(("named", "told"), [(None, 0), (60, 0), (5, 9_000)])
+async def test_only_an_answer_that_is_slow_for_its_model_is_told_as_slow(
+    named: float | None, told: int
+) -> None:
+    requests, kept = _timed({"slow_after_seconds": named})
+    await requests.ask("answered", "a")
+    await requests.end("answered")
+    [answer] = kept.recorded("m")
+    assert (answer["latency_ms"], answer["outcome"]) == (told, "success")
+
+
+@pytest.mark.spec("ARBORA-CAPACITY-R752.9")
+async def test_a_run_that_a_person_stops_is_no_failure_of_the_model() -> None:
+    requests, kept = _timed({})
+    await requests.ask("stopped", "a")
+    requests.tasks["stopped"].cancel()
+    await _settle()
+    assert kept.recorded("m") == []
 
 
 # --- several processes ---

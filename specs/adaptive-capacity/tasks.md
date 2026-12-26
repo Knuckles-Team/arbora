@@ -42,6 +42,7 @@
 - [ ] T9547 ARBORA-CAPACITY-R752.6 Arbora processes wait in one line for a model. Bound to tests/fleet/test_model_places.py::test_two_processes_wait_in_one_line.
 - [x] T9548 ARBORA-CAPACITY-R752.7 The bounds of a run come from the operator, and a run that meets one says which. Bound to tests/core/test_run_bounds.py::test_a_plan_has_no_fixed_number_of_steps.
 - [ ] T9589 ARBORA-CAPACITY-R752.8 A large plan reaches the engine in parts. Bound to tests/api/test_plan_run_ops.py::test_a_large_plan_runs_in_parts.
+- [x] T9660 ARBORA-CAPACITY-R752.9 An answer that takes long takes no place away. Bound to tests/test_real_boot_many_runs.py::test_the_runs_do_not_wait_for_each_other.
 - [ ] T027 ARBORA-CAPACITY-R753 Pass `max_working_bytes` from the host grant on each `IndexRepository` job.
 - [ ] T028 ARBORA-CAPACITY-R754 Build-slot leases are served through the one door, and one command runs a child under a lease (rollup).
 - [ ] T029 ARBORA-CAPACITY-R754.1 Six served operations request, start, renew, release, revoke and inspect a lease.

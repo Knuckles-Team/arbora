@@ -48,6 +48,7 @@ class ModelDoor:
     @asynccontextmanager
     async def _place(self, endpoint: str) -> AsyncIterator[None]:
         run = self.run_of()
+        await _recorded(run)
         async with AsyncExitStack() as held:
             try:
                 await self._go_on(run)
@@ -70,6 +71,14 @@ class ModelDoor:
         # A run and all runs below it are one in the line (ARBORA-CAPACITY-R752.1).
         root = getattr(run, "root_run", None)
         return self.slots.slot(endpoint, getattr(run, "run_id", None), root)
+
+
+async def _recorded(run: Any) -> None:
+    """What the run did until now is on its record before it goes on."""
+    from arbora.run_records import RUN_RECORDS
+
+    if run is not None:
+        await RUN_RECORDS.done(str(run.run_id))
 
 
 async def _require_right() -> None:

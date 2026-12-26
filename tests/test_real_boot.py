@@ -102,6 +102,9 @@ FIXTURES: tuple[tuple[str, str, str], ...] = (
 MORE_SERVERS: Mapping[str, Any] = {}
 #: What starts arbora; a boot that needs another start script replaces this.
 ARBORA_ENTRY: tuple[str, ...] = ()
+#: What the operator declares about the boot model beside its address, for example its
+#: ``capacity``. Without one it takes a single request at a time.
+MODEL_ENTRY: Mapping[str, Any] = MappingProxyType({})
 FIXTURE_WHEEL_VERSION = "0.1.0"
 PROCESS_SUBJECT = "arbora-process"
 #: Graph administration plus the exact capabilities Arbora needs to provision
@@ -1221,6 +1224,7 @@ def _do_booted_stack(
                                 "id": "boot-model",
                                 "base_url": f"http://127.0.0.1:{model_port}/v1",
                                 "api_key_env": "ARBORA_BOOT_MODEL_KEY",
+                                **MODEL_ENTRY,
                             }
                         ]
                     ),

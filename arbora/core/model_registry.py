@@ -19,6 +19,7 @@ __all__ = [
     "model_entries",
     "model_entry",
     "model_registry",
+    "slow_after_seconds",
     "wait_seconds",
 ]
 
@@ -99,6 +100,16 @@ def wait_seconds(entry: Mapping[str, Any] | None) -> float:
     """How long a request waits for a place of this model (ARBORA-CAPACITY-R752.4)."""
     capacity = (entry or {}).get("capacity") or {}
     return float(capacity.get("wait_seconds") or WAIT_SECONDS)
+
+
+def slow_after_seconds(entry: Mapping[str, Any] | None) -> float | None:
+    """From when on an answer of this model counts as slow; ``None`` when nobody said it.
+
+    Only the operator knows how long a good answer of a model takes
+    (ARBORA-CAPACITY-R752.9).
+    """
+    named = ((entry or {}).get("capacity") or {}).get("slow_after_seconds")
+    return None if named is None else float(named)
 
 
 def longest_wait_seconds(config: RuntimeConfig) -> float:

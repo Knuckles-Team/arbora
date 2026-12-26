@@ -18,12 +18,17 @@ list or as the file named by `MODEL_REGISTRY_PATH`. Add a `capacity` section to 
 | `ceiling` | The highest limit the engine may raise it to. |
 | `cell_ceiling` | The hard cap of the endpoint's capacity cell; `ceiling` may not exceed it. |
 | `group_slots` | Slots of the group available to all endpoints that name it. |
-
 | `wait_seconds` | Optional. How long a request waits for a place. Default 3600. |
+| `slow_after_seconds` | Optional. From when on an answer counts as slow. Not set means that no answer is slow. |
 
 The first six fields are required. An entry that omits any of them is treated as declaring
 nothing: the endpoint falls back to a limit of 1, and arbora logs one warning for it at
 start.
+
+Each slow answer halves the limit, down to `min`. Each other answer gives one place back,
+up to `ceiling`. Set `slow_after_seconds` only to a time that your model never needs when it
+works well: a model that thinks can need a minute. Several failures in a row close the
+endpoint for a short time. A run that a person stops counts as neither.
 
 Example (`CHAT_MODELS`):
 

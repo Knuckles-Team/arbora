@@ -7,7 +7,9 @@ engine's breaker-narrowed limit and the group slots it granted. Arbora holds no 
 of its own; with no decision the gate answers its fallback. An endpoint whose breaker is
 open (an effective limit of zero) refuses ``CAPACITY_THROTTLED`` instead of queueing.
 The slot also records each call's latency and outcome, the observations the next
-engine question carries.
+engine question carries. The engine takes a place away for each slow answer. A model that
+thinks or writes much is not overloaded, so an answer is slow only from the time on that
+the operator named for this model (ARBORA-CAPACITY-R752.9).
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ import time
 from collections import defaultdict, deque
 from collections.abc import AsyncIterator, Callable, Hashable, Iterator, Mapping
 from contextlib import asynccontextmanager, contextmanager
+from functools import partial
 from typing import Any
 
 from arbora.api.domain.fleet.throttle_service import (
@@ -27,7 +30,7 @@ from arbora.api.domain.fleet.throttle_service import (
     ModelCapacity,
     ModelCapacityGate,
 )
-from arbora.core.model_registry import wait_seconds
+from arbora.core.model_registry import slow_after_seconds, wait_seconds
 from arbora.core.run_end import RunEnd, RunEnded
 from arbora.fleet.model_places import PlaceQueue, Pool, Ticket
 from arbora.observability.gateway_metrics import MODEL_REQUESTS, MODEL_WAIT_SECONDS
@@ -116,6 +119,12 @@ def model_limits(
     return rows
 
 
+def _slow_ms(took_ms: int, slow_after_s: float | None) -> int:
+    """The time of an answer that is slow for its model, else zero."""
+    is_slow = slow_after_s is not None and took_ms > 1000 * slow_after_s
+    return took_ms if is_slow else 0
+
+
 class ModelObservations:
     """The latest call observations of each endpoint, newest last."""
 
@@ -125,15 +134,42 @@ class ModelObservations:
             lambda: deque(maxlen=MAX_OBSERVATIONS)
         )
 
-    def record(self, endpoint: str, *, started_ms: int, ok: bool) -> None:
+    def record(
+        self,
+        endpoint: str,
+        *,
+        started_ms: int,
+        ok: bool,
+        slow_after_s: float | None = None,
+    ) -> None:
+        """Keep one answer; its time counts only when it is slow for this model."""
         now = self.clock_ms()
         self._rows[endpoint].append(
             {
                 "at_ms": now,
-                "latency_ms": max(now - started_ms, 0),
+                "latency_ms": _slow_ms(max(now - started_ms, 0), slow_after_s),
                 "outcome": "success" if ok else "failure",
             }
         )
+
+    @contextmanager
+    def timed(self, endpoint: str, slow_after_s: float | None) -> Iterator[None]:
+        """Keep the answer that the block waits for.
+
+        A run that a person stops says nothing about the model, so nothing is kept.
+        """
+        keep = partial(
+            self.record,
+            endpoint,
+            started_ms=self.clock_ms(),
+            slow_after_s=slow_after_s,
+        )
+        try:
+            yield
+        except Exception:
+            keep(ok=False)
+            raise
+        keep(ok=True)
 
     def recorded(self, endpoint: str) -> list[dict[str, Any]]:
         return list(self._rows[endpoint])
@@ -266,17 +302,8 @@ class ModelSlots:
                 await self._place(ticket)
             MODEL_WAIT_SECONDS.labels(endpoint).observe(time.monotonic() - ticket.since)
             with _counted(endpoint, "under_way"):
-                async with self._observed(endpoint):
+                slow = slow_after_seconds(self._entry_of(endpoint))
+                with self._observations.timed(endpoint, slow):
                     yield
         finally:
             self._queue.leave(ticket)
-
-    @asynccontextmanager
-    async def _observed(self, endpoint: str) -> AsyncIterator[None]:
-        started = self._observations.clock_ms()
-        ok = False
-        try:
-            yield
-            ok = True
-        finally:
-            self._observations.record(endpoint, started_ms=started, ok=ok)

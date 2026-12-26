@@ -25,7 +25,7 @@ async def invoke(monkeypatch, execute, *, commit_error=False):
     monkeypatch.setattr(work_items, "claim_specific", lambda *a, **k: CLAIM)
     commits = []
 
-    def commit(*args, **kwargs):
+    def commit(*args, now, **kwargs):
         commits.append(kwargs)
         if commit_error:
             raise RuntimeError("native commit failed")

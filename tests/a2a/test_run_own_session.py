@@ -203,6 +203,32 @@ async def test_the_end_is_stored_although_a_last_write_fails(
     assert (door.log[-1], door.row["status"]) == (f"commit:{ended}", ended)
 
 
+@pytest.mark.parametrize("taken_as", ["the same request", "another request"])
+async def test_an_end_whose_answer_was_lost_is_stored_once(
+    taken_as: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The engine keeps its answer under the key of a write, and compares the request."""
+    monkeypatch.setattr(run_lifecycle, "_WRITE_AGAIN_S", (0.0, 0.0))
+    door, asked = Door(), []
+    commit = door._commit
+
+    def answer_lost(**fields: Any) -> Any:
+        time.sleep(0.002)  # the time of the request is in milliseconds
+        asked.append(fields)
+        if len(asked) == 1:
+            commit(**fields)
+            raise ConnectionError("the answer was lost")
+        first = {**asked[0], "seen": taken_as}
+        if {**fields, "seen": "the same request"} != first:
+            raise ValueError("IDEMPOTENCY_CONFLICT")
+        return {"outcome": "committed"}
+
+    monkeypatch.setattr(door, "_commit", answer_lost)
+    events = await _run(SlowAgent(), door)
+    said = [state for state, _reason, _text in events.seen]
+    assert (door.row["status"], said[-1]) == ("succeeded", "completed"), said
+
+
 @pytest.mark.parametrize(
     ("reason", "waits"), [("DELEGATION_ENDED", True), ("PERSON_DISABLED", False)]
 )

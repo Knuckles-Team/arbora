@@ -74,6 +74,7 @@ def test_build_host_ports_sets_every_named_provider_on_the_real_record() -> None
     from arbora.agent_host.port_backends import TERMINALS
     from arbora.agent_runs import decide_run, record_run_event, resolve_model
     from arbora.fleet.gated_model import ModelDoor
+    from arbora.run_records import RUN_RECORDS
 
     assert type(ports) is HostPorts
     assert isinstance(ports.decide, partial)
@@ -91,6 +92,7 @@ def test_build_host_ports_sets_every_named_provider_on_the_real_record() -> None
     assert ports.events.keywords == {
         "engine_provider": host.engine.served,
         "notify": TERMINALS.note,
+        "put": RUN_RECORDS.put,
     }
     for name in (
         "native",

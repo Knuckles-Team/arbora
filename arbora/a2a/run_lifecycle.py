@@ -1119,10 +1119,12 @@ class RunLifecycle:
 
         failure: str | None = None
         status: str
+        # A repeat of a write names the same time, so it is the same request.
+        commit = partial(work_items.commit_result, now=self._get_clock()())
         try:
             status = await _stored(
                 partial(
-                    work_items.commit_result,
+                    commit,
                     work_engine,
                     item_id,
                     claim,
@@ -1133,13 +1135,9 @@ class RunLifecycle:
                 )
             )
         except Exception as exc:  # the failed edge is the answer
-            if outcome != "succeeded":
-                raise
+            status = await self._status_without_answer(item_id, outcome, exc)
             failure = _refusal_reason(exc)
-            logging.getLogger(__name__).warning(
-                "A2A run %s commit failed: %s", item_id, type(exc).__name__
-            )
-            status = "commit_failed"
+            logger.warning("A2A run %s commit failed", item_id, exc_info=True)
         applied = not isinstance(status, str) or status in {"committed", "noop"}
         if applied or status in _TERMINAL or outcome != "succeeded":
             if self._get_events() is not None:
@@ -1157,7 +1155,7 @@ class RunLifecycle:
         )
         await _stored(
             partial(
-                work_items.commit_result,
+                commit,
                 work_engine,
                 item_id,
                 claim,
@@ -1170,6 +1168,29 @@ class RunLifecycle:
         )
         if self._get_events() is not None:
             self._get_events().notify(item_id)
+
+    async def _status_without_answer(
+        self, item_id: str, outcome: RequestedOutcome, failed: Exception
+    ) -> str:
+        """What stands on the record after a write of the end that got no answer."""
+        if await self._has_ended(item_id):
+            return "noop"
+        if outcome != "succeeded":
+            raise failed
+        return "commit_failed"
+
+    async def _has_ended(self, item_id: str) -> bool:
+        """Whether the record says that the run is over; no answer is not a yes."""
+        from arbora import work_items
+
+        try:
+            item = await asyncio.to_thread(
+                work_items.get_work_item, self._engine()[1], item_id
+            )
+        except Exception:
+            logger.warning("A2A run %s can not be read back", item_id, exc_info=True)
+            return False
+        return (item or {}).get("status") in _TERMINAL
 
     async def _publish(
         self,
